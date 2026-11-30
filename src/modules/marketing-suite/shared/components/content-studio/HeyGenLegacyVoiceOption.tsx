@@ -1,4 +1,4 @@
-import { ChevronRight, Volume2 } from "lucide-react";
+import { ChevronRight, Play } from "lucide-react";
 import { HEYGEN_THEME } from "./heygenTheme";
 
 interface HeyGenLegacyVoiceOptionProps {
@@ -16,18 +16,18 @@ export function HeyGenLegacyVoiceOption({
     <button
       type="button"
       onClick={onClick}
-      className={`flex w-full items-center justify-between rounded-[20px] border ${HEYGEN_THEME.border} ${HEYGEN_THEME.surfaceMuted} p-3 text-left transition-all duration-200 hover:border-cyan-400 hover:bg-cyan-50/40 hover:shadow-sm`}
+      className={`flex w-full items-center justify-between gap-3 rounded-xl border ${HEYGEN_THEME.border} ${HEYGEN_THEME.surface} p-2.5 text-left transition-colors duration-150 hover:border-primary/60 hover:bg-surface-container-low/60 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface`}
     >
-      <div className="flex items-center gap-3">
-        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-cyan-50 text-cyan-600">
-          <Volume2 className="h-5 w-5" />
+      <div className="flex min-w-0 items-center gap-3">
+        <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-surface-container text-on-surface">
+          <Play className="ml-0.5 size-4 fill-current" aria-hidden="true" />
         </div>
-        <div>
-          <p className="text-sm font-bold text-slate-900">{selectedVoiceName || "Chọn giọng đọc"}</p>
-          <p className="text-xs text-slate-500">{selectedVoiceLanguage || "Thư viện giọng đọc HeyGen AI"}</p>
+        <div className="min-w-0">
+          <p className="truncate text-sm font-medium text-on-surface">{selectedVoiceName || "Chọn giọng đọc"}</p>
+          <p className="truncate text-xs text-on-surface-variant">{selectedVoiceLanguage || "Thư viện giọng đọc HeyGen AI"}</p>
         </div>
       </div>
-      <ChevronRight className="h-4 w-4 text-slate-400" />
+      <ChevronRight className="size-4 shrink-0 text-on-surface-variant" aria-hidden="true" />
     </button>
   );
 }
