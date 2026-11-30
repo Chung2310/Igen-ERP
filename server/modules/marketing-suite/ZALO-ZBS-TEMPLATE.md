@@ -194,3 +194,12 @@ Tra bảng mã chính thức khi cần phân loại lỗi ngoài danh sách này
 | Chữ ký sai hoặc App, OA, doanh nghiệp khác phạm vi | Sự kiện bị từ chối hoặc bỏ qua theo quyền, lịch sử gửi và hội thoại của doanh nghiệp khác được bảo vệ |
 
 Triển khai theo thứ tự **kết nối OA và thử Inbox → duyệt một mẫu có CTA về OA → gửi thử cho quản trị viên → kiểm tra giao tin và AI trả lời → bật gửi cho một nhóm nhỏ khách đủ điều kiện**.
+
+
+## Kết quả gửi và xóa phiên
+
+- Trạng thái nội bộ `completed` chỉ kết thúc xử lý hàng đợi, không chứng minh đã giao. Lịch sử và chi tiết hiển thị cùng bộ đếm theo từng tin: đã giao/đọc, Zalo tiếp nhận, thất bại, cần bổ sung và chưa rõ kết quả; lý do lỗi hiển thị trực tiếp, kể cả lỗi -127 đã lưu trước bản cập nhật này.
+- Worker tự đối soát tin SĐT có mã tin ở trạng thái accepted/unknown. Mỗi lần tối đa 5 tin; xoay vòng theo lần kiểm tra gần nhất, cooldown mỗi phiên 30 giây và kiểm tra nền tối đa một phiên mỗi 10 giây. Chỉ API trạng thái trả 1 hoặc webhook xác thực mới xác nhận đã giao; 0 chỉ là Zalo đã tiếp nhận. Lỗi đối soát không được đổi thành lỗi gửi hay tự gửi lại. UID tiếp tục nhận xác nhận qua webhook.
+- Webhook SĐT dùng delivery_time làm thời điểm nhận tin, không dùng timestamp thay thế. SĐT được chuẩn hóa trước khi khớp App/OA/người nhận/mã tin; không nới phạm vi xác thực hay đối chiếu.
+- Quản trị viên có quyền omni-inbox:manage được xóa phiên nháp, đã xử lý hoặc đã hủy khỏi danh sách sau xác nhận. Phiên còn chạy hoặc tin đang sending bị chặn; hủy phần chưa gửi trước. Xóa là ẩn lịch sử có lưu dấu người/thời điểm xóa; không thu hồi tin, không xóa dữ liệu đối soát. Bản nháp đã xóa không thể xác nhận gửi sau đó.
+- Tài liệu trạng thái: https://docs.zaloplatforms.com/docs/ZBS/gui-tin-template-qua-sdt/api-truy-xuat-thong-tin-gui-tin-qua-sdt/api-lay-thong-tin-trang-thai-gui-tin-qua-sdt

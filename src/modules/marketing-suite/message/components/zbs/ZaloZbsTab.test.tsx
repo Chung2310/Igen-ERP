@@ -5,8 +5,8 @@ import ZaloZbsTab from "./ZaloZbsTab";
 import ZaloLeadSendDialog from "./ZaloLeadSendDialog";
 import { zbsService } from "../../services/zbsService";
 import { crmService } from "../../services/crmService";
-import type { ZbsBatch, ZbsTemplate } from "../../../../../../shared/marketing-suite/zbs";
-vi.mock("../../services/zbsService", () => ({ zbsService: { accounts: vi.fn(), templates: vi.fn(), sync: vi.fn(), draft: vi.fn(), confirm: vi.fn(), batches: vi.fn(), batch: vi.fn(), control: vi.fn(), saveMapping: vi.fn() } }));
+import { countZbsRows, type ZbsBatch, type ZbsTemplate } from "../../../../../../shared/marketing-suite/zbs";
+vi.mock("../../services/zbsService", () => ({ zbsService: { accounts: vi.fn(), templates: vi.fn(), sync: vi.fn(), draft: vi.fn(), confirm: vi.fn(), batches: vi.fn(), batch: vi.fn(), control: vi.fn(), reconcile: vi.fn(), deleteBatch: vi.fn(), saveMapping: vi.fn() } }));
 vi.mock("../../services/crmService", () => ({ crmService: { getLeadPage: vi.fn() } }));
 const template: ZbsTemplate = { templateId: "123", name: "Thông báo báo giá", status: "ENABLE", params: [], buttons: [], previewUrl: "", uidSupported: true, phoneSupported: true, priceUid: 200, pricePhone: 300, mapping: {} };
 const batch: ZbsBatch = { id: "preview-1", name: "Đợt gửi", oaId: "123456", templateId: "123", templateName: template.name, method: "uid", status: "draft", test: false, development: false, createdAt: "2026-11-28T03:00:00.000Z", expiresAt: "2026-11-29T03:00:00.000Z", estimatedCost: 200,
@@ -272,4 +272,43 @@ it("explains the default phone-test restriction and preserves an explicit advanc
   await waitFor(() => expect(zbsService.draft).toHaveBeenCalledWith(expect.objectContaining({ method: "phone", development: false, test: true, leadIds: [], manualRecipient: "0912345678" })));
   expect(zbsService.saveMapping).not.toHaveBeenCalled();
   expect(crmService.getLeadPage).not.toHaveBeenCalled();
+});
+
+it("distinguishes accepted messages from delivery and shows failure reasons directly in history", async () => {
+  const accepted = { ...batch, status: "completed" as const, rows: [{ ...batch.rows[0], status: "accepted" as const }] };
+  const failed = { ...batch, id: "failed", name: "Phiên thất bại", status: "completed" as const, rows: [{ ...batch.rows[0], status: "failed" as const, reason: "Zalo từ chối yêu cầu (mã -127). Kiểm tra quyền OA, mẫu, dữ liệu, số dư và hạn mức." }] };
+  vi.mocked(zbsService.batches).mockResolvedValue({ data: [accepted, failed].map(b => ({ ...b, total: 1, delivered: 0, counts: countZbsRows(b.rows), issues: b.rows.map(row => row.reason).filter(Boolean) })), hasMore: false });
+  render(<ZaloZbsTab canManage onBackToLeads={() => {}} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Lịch sử gửi" }));
+  expect(await screen.findByText("Đã gửi, chờ xác nhận giao")).toBeTruthy();
+  expect(screen.getByText("Gửi thất bại")).toBeTruthy();
+  expect(screen.getByText(/Tin thử chỉ gửi được tới số điện thoại quản trị viên/)).toBeTruthy();
+  expect(screen.queryByText("Hoàn tất")).toBeNull();
+});
+it("confirms deletion, preserves the session when cancelled, and refreshes history only after success", async () => {
+  const completed = { ...batch, status: "completed" as const, total: 1, delivered: 1, counts: countZbsRows([{ status: "delivered" }]) };
+  vi.mocked(zbsService.batches).mockResolvedValue({ data: [completed], hasMore: false });
+  vi.mocked(zbsService.deleteBatch).mockImplementation(async () => { vi.mocked(zbsService.batches).mockResolvedValue({ data: [], hasMore: false }); return { success: true }; });
+  render(<ZaloZbsTab canManage onBackToLeads={() => {}} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Lịch sử gửi" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Xóa phiên Đợt gửi" }));
+  const dialog = await screen.findByRole("alertdialog", { name: "Xóa phiên gửi?" });
+  expect(zbsService.deleteBatch).not.toHaveBeenCalled();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Hủy" }));
+  expect(screen.getByRole("button", { name: "Xóa phiên Đợt gửi" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Xóa phiên Đợt gửi" }));
+  fireEvent.click(within(screen.getByRole("alertdialog", { name: "Xóa phiên gửi?" })).getByRole("button", { name: "Xóa phiên" }));
+  await waitFor(() => expect(zbsService.deleteBatch).toHaveBeenCalledExactlyOnceWith(batch.id));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Xóa phiên Đợt gửi" })).toBeNull());
+});
+it("does not offer deletion to readers and disables deletion while a session is active", async () => {
+  vi.mocked(zbsService.batches).mockResolvedValue({ data: [{ ...batch, status: "queued", total: 1, delivered: 0 }], hasMore: false });
+  const view = render(<ZaloZbsTab canManage onBackToLeads={() => {}} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Lịch sử gửi" }));
+  expect(await screen.findByRole("button", { name: "Xóa phiên Đợt gửi" })).toHaveProperty("disabled", true);
+  view.unmount();
+  render(<ZaloZbsTab canManage={false} onBackToLeads={() => {}} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Lịch sử gửi" }));
+  await screen.findByText("0/1 đã giao");
+  expect(screen.queryByRole("button", { name: "Xóa phiên Đợt gửi" })).toBeNull();
 });

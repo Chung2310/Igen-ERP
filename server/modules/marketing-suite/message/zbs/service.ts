@@ -6,12 +6,14 @@ import { withLeadZaloIdentities } from "../service/lead-zalo-identity.service";
 import { ZbsBatchModel, ZbsOaLockModel, ZbsTemplateModel } from "./model";
 import { assertZbsOa, fetchZbsTemplate, zbsProviderRequest } from "./provider";
 import { buildZbsRows, templateHash, validateMapping, zbsError } from "./core";
+import { readableZbsReason } from "../../../../../shared/marketing-suite/zbs";
 import { resolveZaloAppConfig } from "../../shared/zalo-app-config";
 
 export async function zbsAppId(companyCode: string, oaId: string) { return (await resolveZaloAppConfig(oaId, companyCode)).appId; }
 export function publicBatch(value: any): ZbsBatch {
   return { id: String(value._id), name: value.name, oaId: value.oaId, templateId: value.templateId, templateName: value.templateName,
-    method: value.method, status: value.status, test: value.test, development: value.development, rows: value.rows,
+    method: value.method, status: value.status, test: value.test, development: value.development,
+    rows: value.rows.map((row: { reason: string }) => ({ ...row, reason: readableZbsReason(row.reason || "") })), statusSyncError: value.statusSyncError || "",
     createdAt: new Date(value.createdAt).toISOString(), expiresAt: new Date(value.expiresAt).toISOString(),
     estimatedCost: value.estimatedCost ?? null, ...(value.confirmedAt ? { confirmedAt: new Date(value.confirmedAt).toISOString() } : {}) };
 }
@@ -136,9 +138,18 @@ export async function createZbsDraft(companyCode: string, userId: string, input:
 }
 export async function getZbsBatch(companyCode: string, id: string) {
   if (!Types.ObjectId.isValid(id)) throw zbsError("Đợt gửi không hợp lệ.");
-  const batch = await ZbsBatchModel.findOne({ _id: id, companyCode }).lean();
+  const batch = await ZbsBatchModel.findOne({ _id: id, companyCode, deletedAt: { $exists: false } }).lean();
   if (!batch) throw zbsError("Không tìm thấy đợt gửi.", 404);
   return batch;
+}
+export async function deleteZbsBatch(companyCode: string, userId: string, id: string) {
+  const batch = await getZbsBatch(companyCode, id);
+  const allowed: ZbsBatch["status"][] = ["draft", "completed", "cancelled"];
+  if (!allowed.includes(batch.status)) throw zbsError("Hãy hủy phần chưa gửi và đợi tin đang gửi xử lý xong trước khi xóa phiên.", 409);
+  const result = await ZbsBatchModel.updateOne({ _id: id, companyCode, deletedAt: { $exists: false }, status: { $in: allowed },
+    "rows.status": { $ne: "sending" }, $or: [{ status: "draft" }, { "rows.status": { $ne: "pending" } }],
+  }, { $set: { deletedAt: new Date(), deletedBy: userId } });
+  if (!result.modifiedCount) throw zbsError("Phiên vừa thay đổi trạng thái. Hãy tải lại trước khi xóa.", 409);
 }
 export async function confirmZbsBatch(companyCode: string, userId: string, id: string) {
   const batch = await getZbsBatch(companyCode, id);
@@ -147,7 +158,7 @@ export async function confirmZbsBatch(companyCode: string, userId: string, id: s
   if (!batch.rows.some(r => r.status === "pending")) throw zbsError("Không có người nhận đủ điều kiện.");
   const template = await fetchZbsTemplate(companyCode, batch.oaId, batch.templateId, batch.appId);
   if (template.status !== "ENABLE" || templateHash(template) !== batch.templateHash) throw zbsError("Mẫu hoặc đơn giá đã thay đổi. Hãy tạo bản xem trước mới.", 409);
-  const updated = await ZbsBatchModel.findOneAndUpdate({ _id: id, companyCode, status: "draft" }, {
+  const updated = await ZbsBatchModel.findOneAndUpdate({ _id: id, companyCode, status: "draft", deletedAt: { $exists: false } }, {
     $set: { status: "queued", confirmedAt: new Date(), confirmedBy: userId },
   }, { returnDocument: "after" }).lean();
   return publicBatch(updated || await getZbsBatch(companyCode, id));

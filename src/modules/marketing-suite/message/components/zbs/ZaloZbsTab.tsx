@@ -9,7 +9,7 @@ import { HrPageTitle } from "../../../../../components/hr/HrPageTitle";
 import { primaryCreateButtonClass } from "../../../../../components/common/primaryCreateButton";
 import { cn } from "../../../../student-management/lib/utils";
 import { formatAssistantTemporalValue } from "../../../../../shared/assistant-date";
-import { zbsBatchLabels, zbsRowLabels, type ZbsBatch, type ZbsBatchSummary, type ZbsMapping, type ZbsMethod, type ZbsTemplate } from "../../../../../../shared/marketing-suite/zbs";
+import { countZbsRows, readableZbsReason, zbsResultLabel, zbsBatchLabels, zbsRowLabels, type ZbsRowCounts, type ZbsBatch, type ZbsBatchSummary, type ZbsMapping, type ZbsMethod, type ZbsTemplate } from "../../../../../../shared/marketing-suite/zbs";
 import { type ExtendedLeadCard } from "../../services/crmService";
 import { zbsService, type ZbsAccount } from "../../services/zbsService";
 import { fieldInputClass, secondaryBtnClass } from "../crm/crmFormStyles";
@@ -35,6 +35,21 @@ function mappedText(field: ZbsMapping[string] | undefined, lead: ExtendedLeadCar
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="flex min-w-0 flex-col gap-1.5 text-sm text-on-surface"><span>{label}</span>{children}</label>;
 }
+function BatchOutcome({ status, counts, total, delivered, issues = [], statusSyncError }: {
+  status: ZbsBatch["status"]; counts?: ZbsRowCounts; total: number; delivered: number; issues?: string[]; statusSyncError?: string;
+}) {
+  return <div className="space-y-1 text-sm" aria-live="polite">
+    <p className={cn("font-medium", counts?.failed && "text-error")}>{zbsResultLabel(status, counts)}</p>
+    <p className="text-xs tabular-nums">{delivered}/{total} đã giao</p>
+    {Boolean(counts?.accepted) && <p className="text-xs tabular-nums">{counts!.accepted} tin Zalo đã tiếp nhận, chờ xác nhận giao</p>}
+    {Boolean(counts?.failed) && <p className="text-xs text-error tabular-nums">{counts!.failed} tin thất bại</p>}
+    {Boolean(counts?.blocked) && <p className="text-xs tabular-nums">{counts!.blocked} tin cần bổ sung dữ liệu</p>}
+    {Boolean(counts?.unknown) && <p className="text-xs tabular-nums">{counts!.unknown} tin chưa rõ kết quả, cần đối soát</p>}
+    {issues.map(reason => <p key={reason} className="max-w-sm text-pretty text-xs text-on-surface-variant">{readableZbsReason(reason)}</p>)}
+    {statusSyncError && <p className="max-w-sm text-pretty text-xs text-error">Chưa cập nhật được trạng thái từ Zalo: {statusSyncError}</p>}
+  </div>;
+}
+
 function Rows({ batch, historyLeadId }: { batch: ZbsBatch; historyLeadId?: string }) {
   const [status, setStatus] = useState("");
   const rows = batch.rows.filter(r => (!status || r.status === status) && (!historyLeadId || r.leadId === historyLeadId));
@@ -48,7 +63,7 @@ function Rows({ batch, historyLeadId }: { batch: ZbsBatch; historyLeadId?: strin
           <td className="px-4 py-3 align-top">{row.name}</td>
           <td className="px-4 py-3 align-top"><span className="block text-xs text-on-surface-variant">{row.method === "uid" ? "UID" : "SĐT"}</span><span className="break-all tabular-nums">{row.recipient || "—"}</span></td>
           <td className="px-4 py-3 align-top"><dl className="space-y-1">{Object.entries(row.data).map(([key, value]) => <div key={key}><dt className="text-xs text-on-surface-variant">{key}</dt><dd className="break-words">{value || "—"}</dd></div>)}</dl></td>
-          <td className="px-4 py-3 align-top"><span>{zbsRowLabels[row.status]}</span>{row.reason && <p className="mt-1 text-pretty text-xs text-on-surface-variant">{row.reason}</p>}</td>
+          <td className="px-4 py-3 align-top"><span>{zbsRowLabels[row.status]}</span>{row.reason && <p className="mt-1 text-pretty text-xs text-on-surface-variant">{readableZbsReason(row.reason)}</p>}</td>
           <td className="px-4 py-3 align-top text-xs tabular-nums">{time(row.readAt || row.deliveredAt || row.sentAt)}</td>
         </tr>)}</tbody>
       </table>
@@ -130,6 +145,7 @@ export default function ZaloZbsTab({ canManage, initialLeadIds = [], initialOaId
   const [templateSyncError, setTemplateSyncError] = useState("");
   const [notice, setNotice] = useState("");
   const [accountRetry, setAccountRetry] = useState(0);
+  const [deleteTarget, setDeleteTarget] = useState<Pick<ZbsBatchSummary, "id" | "name">>();
   const [confirm, setConfirm] = useState<"send" | "cancel">();
   const [revision, setRevision] = useState(0);
   const templateSelection = useRef(templateId);
@@ -261,7 +277,7 @@ export default function ZaloZbsTab({ canManage, initialLeadIds = [], initialOaId
         {leadMode ? <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <Field label="OA gửi tin"><StyledSelect ariaLabel="OA gửi tin" value={oaId} options={accounts.map(a => ({ value: a.oaId, label: a.name }))} disabled={busy || loading} onChange={changeOa} /></Field>
           <Field label="Mẫu tin"><StyledSelect ariaLabel="Mẫu tin gửi cho Lead" value={templateId} searchable searchPlaceholder="Tìm tên hoặc mã mẫu…" placeholder="Chọn mẫu đã duyệt"
-            options={templates.filter(t => t.status === "ENABLE").map(t => ({ value: t.templateId, label: `${t.name} · #${t.templateId}` }))} disabled={busy || loading} onChange={selectTemplate} /></Field>
+            options={templates.filter(t => t.status === "ENABLE").map(t => ({ value: t.templateId, label: `${t.name} · #${t.templateId}` }))} disabled={busy || loading || !templates.some(item => item.status === "ENABLE")} onChange={selectTemplate} /></Field>
           <ErpRefreshButton loading={busy || loading} onClick={() => void run(async () => { const result = await zbsService.sync(oaId); applyTemplateList(result.data, true); setTemplateSyncError(templateSyncWarning(result.data)); setNotice(`Đã đồng bộ ${result.data.length} mẫu.`); })}>Đồng bộ mẫu</ErpRefreshButton>
         </div> : <>
         <TableFilterToolbar appearance="plain" totalCount={loading ? undefined : visibleTemplates.length} countLabel="mẫu"
@@ -382,15 +398,18 @@ export default function ZaloZbsTab({ canManage, initialLeadIds = [], initialOaId
         {historyLeadId && <p className="text-pretty text-sm">Đang xem các lần gửi trên tất cả OA của khách đã chọn từ Lead.</p>}
         <ErpRefreshButton disabled={busy} onClick={() => setRevision(r => r + 1)} />
         <div className="overflow-x-auto rounded-xl border border-outline-variant bg-surface-container-lowest" role="region" aria-label="Danh sách đợt gửi" tabIndex={0}>
-          <table className="w-full min-w-2xl text-sm"><ErpTableHead columns={["Đợt gửi", "Mẫu tin", "Phương thức", "Kết quả", "Ngày tạo"]} />
+          <table className="w-full min-w-2xl text-sm"><ErpTableHead columns={["Đợt gửi", "Mẫu tin", "Phương thức", "Kết quả", "Ngày tạo", ...(canManage ? ["Thao tác"] : [])]} />
             <tbody className="divide-y divide-outline-variant">{batches.filter(b => view !== "history" || b.status !== "draft").map(b => <tr key={b.id}>
               <td className="px-4 py-3"><button type="button" className={secondaryBtnClass} onClick={() => void run(async () => { setBatch((await zbsService.batch(b.id)).data); })}>{b.name}</button>{b.test && <span className="ml-2 text-xs">Gửi thử</span>}</td>
               <td className="px-4 py-3">{b.templateName}</td><td className="px-4 py-3">{b.method === "uid" ? "UID" : "SĐT"}</td>
-              <td className="px-4 py-3"><span>{zbsBatchLabels[b.status]}</span><p className="text-xs tabular-nums">{b.delivered}/{b.total} đã giao</p></td>
+              <td className="px-4 py-3"><BatchOutcome {...b} /></td>
               <td className="px-4 py-3 tabular-nums">{time(b.createdAt)}</td>
+              {canManage && <td className="px-4 py-3"><button type="button" className={secondaryBtnClass} disabled={busy || !["draft", "completed", "cancelled"].includes(b.status)}
+                aria-label={`Xóa phiên ${b.name}`} onClick={() => setDeleteTarget({ id: b.id, name: b.name })}>Xóa phiên</button>
+                {!["draft", "completed", "cancelled"].includes(b.status) && <p className="mt-1 text-pretty text-xs text-on-surface-variant">Mở phiên để hủy phần chưa gửi trước khi xóa.</p>}</td>}
             </tr>)}</tbody>
           </table>
-          {!batches.length && <p className="p-4 text-pretty text-sm text-on-surface-variant">Chưa có đợt gửi. Chọn mẫu trong Mẫu tin để tạo đợt gửi đầu tiên.</p>}
+          {!batches.length && <p className="p-4 text-pretty text-sm text-on-surface-variant">Chưa có phiên gửi. Gửi thử tại Mẫu tin hoặc gửi cho khách từ danh sách Lead.</p>}
         </div>
         <div className="flex items-center gap-2"><button type="button" className={secondaryBtnClass} disabled={page <= 1} onClick={() => setPage(p => p - 1)}>Trang trước</button><span className="text-xs tabular-nums">Trang {page}</span><button type="button" className={secondaryBtnClass} disabled={!hasMore} onClick={() => setPage(p => p + 1)}>Trang sau</button></div>
       </section>}
@@ -404,12 +423,15 @@ export default function ZaloZbsTab({ canManage, initialLeadIds = [], initialOaId
         </div>}
       </div>
     </ErpModal>}
-    {batch && <ErpModal native title={batch.status === "draft" ? "Xem trước tin nhắn" : batch.name} maxWidth="max-w-6xl" closeDisabled={busy} onClose={() => { if (!busy) { setBatch(undefined); setError(""); } }}>
+    {batch && <ErpModal native title={batch.status === "draft" ? "Xem trước tin nhắn" : batch.name} maxWidth="max-w-6xl" closeDisabled={busy} onClose={() => { if (!busy) { setBatch(undefined); setError(""); setRevision(r => r + 1); } }}>
       <div className="space-y-4">
         {error && <p role="alert" className="text-pretty text-sm text-error">{error}</p>}
-        <p className="text-pretty text-sm">{batch.templateName} · {batch.method === "uid" ? "UID" : "SĐT"} · {zbsBatchLabels[batch.status]}{batch.development ? " · Chế độ thử cho quản trị viên" : ""}</p>
+        <p className="text-pretty text-sm">{batch.templateName} · {batch.method === "uid" ? "UID" : "SĐT"}{batch.development ? " · Chế độ thử cho quản trị viên" : ""}</p>
         <p className="text-pretty text-sm tabular-nums">{batch.rows.length} người nhận · {batch.status === "draft" ? `${eligible} đủ điều kiện · ${batch.rows.length - eligible} cần bổ sung · ` : ""}Dự kiến: {money(batch.estimatedCost)}</p>
         {batch.status === "draft" && <p className="text-pretty text-xs text-on-surface-variant">Chỉ gửi các dòng đủ điều kiện. Nội dung dùng mẫu đã duyệt trên Zalo và dữ liệu từng khách bên dưới. Bản xem trước hết hạn lúc {time(batch.expiresAt)}.</p>}
+        {batch.status !== "draft" && <BatchOutcome status={batch.status} counts={countZbsRows(batch.rows)} total={batch.rows.length}
+          delivered={batch.rows.filter(row => ["delivered", "read"].includes(row.status)).length}
+          issues={[...new Set(batch.rows.filter(row => row.reason).map(row => row.reason))].slice(0, 3)} statusSyncError={batch.statusSyncError} />}
         <Rows key={batch.id} batch={batch} historyLeadId={historyLeadId} />
         <div className="flex flex-wrap gap-2">
           <button type="button" className={secondaryBtnClass} onClick={() => exportBatch(batch)}>Xuất kết quả CSV</button>
@@ -418,13 +440,15 @@ export default function ZaloZbsTab({ canManage, initialLeadIds = [], initialOaId
             setName(`${batch.name} — SĐT`.slice(0, 120)); setMethod("phone"); setDevelopment(false); setComposer(true); setView("templates"); setBatch(undefined); setError("");
           }}>Soạn đợt SĐT riêng cho Lead thiếu UID</button>}
           {canManage && batch.status !== "draft" && <button type="button" className={secondaryBtnClass} disabled={busy}
-            onClick={() => void run(async () => { setBatch((await zbsService.reconcile(batch.id)).data); setNotice("Đã đối soát các tin SĐT có mã tin và cập nhật xác nhận giao tin hiện có."); })}>Đối soát trạng thái</button>}
+            onClick={() => void run(async () => { setBatch((await zbsService.reconcile(batch.id)).data); setNotice("Đã tải trạng thái hiện có. Hệ thống tự đối soát tin SĐT có mã tin; các lần cập nhật gần nhau dùng kết quả đã lưu."); })}>Cập nhật trạng thái từ Zalo</button>}
           {canManage && (leadMode || batch.test) && batch.status === "draft" && <button type="button" className={primaryCreateButtonClass} disabled={busy || eligible === 0} onClick={() => setConfirm("send")}>Xác nhận gửi {eligible} tin</button>}
           {canManage && ["queued", "running", "paused"].includes(batch.status) && <>
             <button type="button" className={secondaryBtnClass} disabled={busy} onClick={() => void run(async () => { setBatch((await zbsService.control(batch.id, batch.status === "paused" ? "resume" : "pause")).data); setRevision(r => r + 1); })}>{batch.status === "paused" ? "Tiếp tục" : "Tạm dừng phần chưa gửi"}</button>
             <button type="button" className={secondaryBtnClass} disabled={busy} onClick={() => setConfirm("cancel")}>Hủy phần chưa gửi</button>
           </>}
+          {canManage && ["draft", "completed", "cancelled"].includes(batch.status) && <button type="button" className={cn(secondaryBtnClass, "text-error")} disabled={busy} onClick={() => setDeleteTarget({ id: batch.id, name: batch.name })}>Xóa phiên</button>}
         </div>
+        {batch.rows.some(row => row.status === "accepted") && <p className="text-pretty text-xs text-on-surface-variant">Zalo đã tiếp nhận chưa có nghĩa khách đã nhận tin. Hệ thống tự cập nhật xác nhận giao qua webhook hoặc đối soát SĐT; không tự gửi lại tin.</p>}
         {batch.status === "queued" && <p className="text-pretty text-xs text-on-surface-variant">Đã xếp hàng. Tiến độ gửi sẽ được cập nhật tự động.</p>}
         <ConfirmDialog native appearance="erp" icon="question" isOpen={Boolean(confirm)} isSubmitting={busy} error={error}
           title={confirm === "send" ? "Xác nhận gửi mẫu Zalo" : "Hủy các tin chưa gửi?"}
@@ -436,5 +460,14 @@ export default function ZaloZbsTab({ canManage, initialLeadIds = [], initialOaId
           })} />
       </div>
     </ErpModal>}
+    <ConfirmDialog native appearance="erp" tone="danger" isOpen={Boolean(deleteTarget)} isSubmitting={busy} error={error}
+      title="Xóa phiên gửi?" description={`Xóa phiên “${deleteTarget?.name || ""}” khỏi danh sách. Tin đã gửi không bị thu hồi.`}
+      confirmLabel="Xóa phiên" onClose={() => { if (!busy) { setDeleteTarget(undefined); setError(""); } }}
+      onConfirm={() => { if (deleteTarget) void run(async () => {
+        await zbsService.deleteBatch(deleteTarget.id);
+        setBatches(current => current.filter(item => item.id !== deleteTarget.id));
+        if (batch?.id === deleteTarget.id) setBatch(undefined);
+        setDeleteTarget(undefined); setPage(1); setRevision(r => r + 1); setNotice("Đã xóa phiên khỏi danh sách.");
+      }); }} />
   </div>;
 }
