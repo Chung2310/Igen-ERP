@@ -89,10 +89,11 @@ Dùng một tài khoản Linux riêng cho runner. Không dùng lại `/root/.loc
 
    ```sh
    sudo install -o root -g root -m 0600 /dev/null /etc/igen-codex-runner.env
-   sudo nano /etc/igen-codex-runner.env
+   umask 077
+   cat > /etc/igen-codex-runner.env
    ```
 
-   Trong trình soạn thảo, dán các dòng sau. Thay `<docker-host-gateway-ip>` bằng kết quả lệnh ở bước 4; thay `<paste-token-here>` bằng token vừa tạo:
+   Sau lệnh `cat`, terminal sẽ chờ bạn nhập nội dung. Dán các dòng sau, thay `<docker-host-gateway-ip>` bằng kết quả lệnh ở bước 4 và `<paste-token-here>` bằng token vừa tạo. Khi dán xong, nhấn `Ctrl+D` để kết thúc nhập và lưu file:
 
    ```dotenv
    CODEX_RUNNER_HOST=<docker-host-gateway-ip>
@@ -106,7 +107,7 @@ Dùng một tài khoản Linux riêng cho runner. Không dùng lại `/root/.loc
    CODEX_HOME=/home/igen-codex/.codex
    ```
 
-   Trong `nano`, lưu bằng `Ctrl+O`, nhấn `Enter`, rồi thoát bằng `Ctrl+X`. Kiểm tra file có quyền `600`:
+   Kiểm tra file có quyền `600`:
 
    ```sh
    sudo stat -c '%a %U:%G %n' /etc/igen-codex-runner.env
