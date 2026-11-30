@@ -363,8 +363,10 @@ it("exports a filtered ERP list through the conversation and restores its file i
 it("reads a text document, honors explicit user values, confirms and creates exactly one student", async () => {
   state.interpret.mockResolvedValueOnce({ actionId: "student.create", values: { phone: "0909999999" }, intentType: "workflow", newRequest: true });
   state.provider.mockResolvedValueOnce({ text: JSON.stringify({ fullName: "Nguyễn An", phone: "0900000000", email: "an@example.com", registrationDate: "2026-11-14" }) });
-  const preview = await turn({ mode: "work", text: "Tạo học viên theo hồ sơ, dùng số điện thoại 0909999999", conversationUpload: { fileName: "ho-so.txt", buffer: Buffer.from("Nguyễn An, 0900000000, an@example.com, đăng ký 14/11/2026") } });
+  const attachmentRefs = [{ id: randomUUID(), fileName: "ho-so.txt" }];
+  const preview = await turn({ mode: "work", text: "Tạo học viên theo hồ sơ, dùng số điện thoại 0909999999", conversationUpload: { fileName: "ho-so.txt", buffer: Buffer.from("Nguyễn An, 0900000000, an@example.com, đăng ký 14/11/2026") }, attachmentRefs });
   expect(preview.status).toBe("confirmation");
+  expect(state.session.messages.find((message: any) => message.role === "user")?.attachmentRefs).toEqual(attachmentRefs);
   expect(students).toHaveLength(0);
   const created = await confirm(preview);
   expect(created.status).toBe("completed");

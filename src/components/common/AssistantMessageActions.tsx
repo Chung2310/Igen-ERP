@@ -71,6 +71,7 @@ export function AssistantMessageActions({ content }: { content: string }) {
       await copyReplyToClipboard();
       setFeedbackIsError(false);
       copyConfirmation.confirm();
+      setFeedback("Đã sao chép câu trả lời để bạn dán chia sẻ.");
     } catch {
       setFeedbackIsError(true);
       setFeedback("Không thể chia sẻ hoặc sao chép câu trả lời. Vui lòng thử lại.");
@@ -86,26 +87,41 @@ export function AssistantMessageActions({ content }: { content: string }) {
       className={cn("grid size-8 place-items-center rounded-md bg-transparent text-on-surface-variant/70 hover:bg-surface-container-low hover:text-on-surface", focusClass)}>
       <Share2 className="size-4" aria-hidden="true" />
     </button>
-    {copyConfirmation.copied && <span role="status" className="sr-only">Đã sao chép câu trả lời.</span>}
+    {copyConfirmation.copied && !feedback && <span role="status" className="sr-only">Đã sao chép câu trả lời.</span>}
     {feedback && <span role={feedbackIsError ? "alert" : "status"} className="max-w-48 text-pretty text-xs text-on-surface-variant">{feedback}</span>}
   </div>;
 }
 
-export function AssistantUserMessageActions({ content, onEdit, editDisabled = false }: { content: string; onEdit: () => void; editDisabled?: boolean }) {
+export function AssistantUserMessageActions({ content, onEdit, getAttachments, editDisabled = false }: { content: string; onEdit: () => void; getAttachments?: () => Promise<File[]>; editDisabled?: boolean }) {
   const [feedback, setFeedback] = useState("");
   const copyConfirmation = useCopyConfirmation();
 
-  async function copyRequestToClipboard() {
+  async function copyRequestToClipboard(): Promise<boolean> {
     if (!navigator.clipboard?.writeText) throw new Error("Clipboard API không khả dụng.");
+    let attachments: File[] = [];
+    let attachmentLookupFailed = false;
+    try { attachments = await getAttachments?.() || []; } catch { attachmentLookupFailed = true; }
+    if (attachments.length === 1 && attachments[0].type && navigator.clipboard.write
+      && typeof ClipboardItem !== "undefined" && typeof ClipboardItem.supports === "function" && ClipboardItem.supports(attachments[0].type)) {
+      try {
+        await navigator.clipboard.write([new ClipboardItem({
+          "text/plain": new Blob([content], { type: "text/plain" }),
+          [attachments[0].type]: attachments[0],
+        })]);
+        return true;
+      } catch { /* Fall back to copying the text when binary clipboard access is denied. */ }
+    }
     await navigator.clipboard.writeText(content);
+    return attachments.length === 0 && !attachmentLookupFailed;
   }
 
   async function copyRequest() {
     setFeedback("");
     copyConfirmation.reset();
     try {
-      await copyRequestToClipboard();
+      const attachmentCopied = await copyRequestToClipboard();
       copyConfirmation.confirm();
+      if (!attachmentCopied) setFeedback("Đã sao chép phần chữ. Trình duyệt chưa hỗ trợ chép kèm tệp; dùng nút Sửa yêu cầu để giữ tệp.");
     } catch {
       setFeedback("Không thể sao chép yêu cầu. Vui lòng thử lại.");
     }
@@ -116,8 +132,14 @@ export function AssistantUserMessageActions({ content, onEdit, editDisabled = fa
     copyConfirmation.reset();
     try {
       if (typeof navigator.share === "function") {
-        await navigator.share({ text: content });
-        setFeedback("Đã chia sẻ yêu cầu.");
+        let files: File[] = [];
+        let attachmentLookupFailed = false;
+        try { files = await getAttachments?.() || []; } catch { attachmentLookupFailed = true; }
+        const canShareFiles = files.length > 0 && typeof navigator.canShare === "function" && navigator.canShare({ files });
+        await navigator.share({ text: content, ...(canShareFiles ? { files } : {}) });
+        setFeedback(attachmentLookupFailed
+          ? "Đã chia sẻ phần chữ. Không tìm thấy tệp gốc trên thiết bị này."
+          : files.length && !canShareFiles ? "Đã chia sẻ phần chữ. Thiết bị chưa hỗ trợ chia sẻ kèm tệp." : "Đã chia sẻ yêu cầu.");
         return;
       }
     } catch (cause) {
@@ -125,8 +147,9 @@ export function AssistantUserMessageActions({ content, onEdit, editDisabled = fa
     }
 
     try {
-      await copyRequestToClipboard();
+      const attachmentCopied = await copyRequestToClipboard();
       copyConfirmation.confirm();
+      if (!attachmentCopied) setFeedback("Đã sao chép phần chữ. Trình duyệt chưa hỗ trợ chép kèm tệp; dùng nút Sửa yêu cầu để giữ tệp.");
     } catch {
       setFeedback("Không mở được chia sẻ hoặc sao chép yêu cầu. Vui lòng thử lại.");
     }
@@ -145,7 +168,7 @@ export function AssistantUserMessageActions({ content, onEdit, editDisabled = fa
       className={cn("grid size-8 place-items-center rounded-md bg-transparent text-on-surface-variant/70 hover:bg-surface-container-low hover:text-on-surface", focusClass)}>
       <Share2 className="size-4" aria-hidden="true" />
     </button>
-    {copyConfirmation.copied && <span role="status" className="sr-only">Đã sao chép yêu cầu.</span>}
+    {copyConfirmation.copied && !feedback && <span role="status" className="sr-only">Đã sao chép yêu cầu.</span>}
     {feedback && <span role="status" className="max-w-40 text-right text-xs text-on-surface-variant">{feedback}</span>}
   </div>;
 }

@@ -26,6 +26,11 @@ export interface AssistantIllustration {
   sourceCredit?: string;
 }
 
+export interface AssistantChatAttachmentReference {
+  id: string;
+  fileName: string;
+}
+
 export interface AssistantChatMessage {
   role: "user" | "assistant";
   content: string;
@@ -38,4 +43,5 @@ export interface AssistantChatMessage {
   files?: AssistantGeneratedFile[];
   sources?: AssistantSource[];
   illustrations?: AssistantIllustration[];
+  attachmentRefs?: AssistantChatAttachmentReference[];
 }
