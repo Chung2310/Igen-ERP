@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useId, useRef, useState } from "react";
 import { animate, useReducedMotion } from "motion/react";
 import { AudioLines, Brain, ChartNoAxesCombined, ChevronDown, ChevronRight, FileAudio, FileImage, FileText, History, Image, Maximize2, MessageSquare, MessageSquarePlus, Mic, MicOff, Minimize2, Music2, Network, NotebookPen, Paperclip, Plus, Presentation, RefreshCw, Search, SendHorizontal, Settings2, Square, Star, Trash2, UserRound, Video, Volume2, VolumeX, WandSparkles, Youtube, X, type LucideIcon } from "lucide-react";
 import { assistantService, AssistantServiceError, type AssistantConversationCursor, type AssistantConversationSummary, type AssistantTurnInput } from "../../services/assistantService";
+import { readAssistantConversationAttachment, storeAssistantConversationAttachments } from "../../services/assistantConversationAttachments";
 import { playAssistantSpeech, unlockAssistantSpeechPlayback, type AssistantSpeechPlayback } from "../../shared/assistant-speech-playback";
 import { isAssistantConversationImageName, maxAssistantConversationImageBatchBytes, maxAssistantConversationImageCount, maxAssistantConversationImageFileBytes } from "../../shared/assistant-conversation-upload";
 import { defaultAssistantSettings, type AssistantSettings, type AssistantTableAttachment } from "../../shared/assistant-workflow";
@@ -19,7 +20,7 @@ import { AssistantActionProductTable, AssistantMessageContent } from "./Assistan
 import { formatActionPreviewValues } from "./assistant-message-format";
 import { getAssistantImageGenerationRequest } from "../../shared/assistant-image-generation";
 import { AssistantGeneratedFiles } from "./AssistantGeneratedFiles";
-import type { AssistantChatMessage, AssistantIllustration, AssistantSource } from "../../shared/assistant-document";
+import type { AssistantChatAttachmentReference, AssistantChatMessage, AssistantIllustration, AssistantSource } from "../../shared/assistant-document";
 import { assistantSourceKind, safeAssistantHttpUrl } from "./assistant-link-utils";
 import { AssistantSidebarIcon, type AssistantSidebarIconName } from "./AssistantSidebarIcon";
 import { HrFilledSidebarToggleIcon } from "./HrFilledSidebarIcon";
@@ -272,6 +273,18 @@ function readHistory(key: string, welcome = welcomeMessage): Message[] {
   return [welcome];
 }
 
+function editableAssistantMessageContent(content: string, references: AssistantChatAttachmentReference[] = []) {
+  const lines = content.split("\n");
+  let hadAttachmentLabel = false;
+  while (lines.length && /^(?:📎 |Đã đính kèm )/u.test(lines[lines.length - 1].trim())) {
+    lines.pop();
+    hadAttachmentLabel = true;
+  }
+  const editableContent = lines.join("\n").trimEnd();
+  const generatedAttachmentPrompt = references.some(reference => editableContent.trim() === `Đính kèm ${reference.fileName}`);
+  return { content: generatedAttachmentPrompt ? "" : editableContent, hadAttachmentLabel };
+}
+
 function storedAssistantMode(scope: string): AssistantMode {
   try { return localStorage.getItem(`igen_erp_chatbot_mode:${scope}`) === "work" ? "work" : "qa"; }
   catch { return "qa"; }
@@ -504,9 +517,12 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
     setPromptLibraryOpen(false);
   };
   const [attachment, setAttachment] = useState<AssistantTableAttachment | null>(null);
+  const [tableOriginalFile, setTableOriginalFile] = useState<File | null>(null);
   const [attachmentSubmitted, setAttachmentSubmitted] = useState(false);
   const [fileAttachment, setFileAttachment] = useState<File | null>(null);
   const [imageAttachments, setImageAttachments] = useState<File[]>([]);
+  const attachmentFilesRef = useRef(new Map<string, File>());
+  const attachmentPreparationRef = useRef(false);
   const [imageAttachmentPreviews, setImageAttachmentPreviews] = useState<Array<{ file: File; url: string }>>([]);
   const [attachmentPreview, setAttachmentPreview] = useState<{ file: File; url: string } | null>(null);
   const [attachmentError, setAttachmentError] = useState("");
@@ -751,6 +767,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
     setReferenceSelectionError("");
     setPassword("");
     setAttachment(null);
+    setTableOriginalFile(null);
     setAttachmentSubmitted(false);
     setFileAttachment(null);
     setImageAttachments([]);
@@ -773,6 +790,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
     setPassword("");
     setInput("");
     setAttachment(null);
+    setTableOriginalFile(null);
     setAttachmentSubmitted(false);
     setFileAttachment(null);
     setImageAttachments([]);
@@ -807,6 +825,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
     setRecoverableAttachmentError(false);
     if (turnRequest.file || turnRequest.files?.length || (turnRequest.attachment && turnRequest.mode === "qa")) {
       setAttachment(null);
+      setTableOriginalFile(null);
       setAttachmentSubmitted(false);
       setFileAttachment(null);
       setImageAttachments([]);
@@ -865,6 +884,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
       }
       if (turnMode === "work" && (result.status === "completed" || result.status === "cancelled") && turnIsActive()) {
         setAttachment(null);
+        setTableOriginalFile(null);
         setAttachmentSubmitted(false);
         setFileAttachment(null);
         setImageAttachments([]);
@@ -1071,6 +1091,54 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
     onAssistantModeChange(assistantMode);
   };
 
+  const persistMessageAttachments = async (files: File[]): Promise<AssistantChatAttachmentReference[]> => {
+    if (!files.length) return [];
+    const references = files.map(file => ({ id: crypto.randomUUID(), fileName: file.name }));
+    references.forEach((reference, index) => attachmentFilesRef.current.set(reference.id, files[index]));
+    try { await storeAssistantConversationAttachments(references, files); } catch { /* The current session can still edit from its in-memory files. */ }
+    return references;
+  };
+
+  const getMessageAttachmentFiles = async (references: AssistantChatAttachmentReference[] = []): Promise<File[]> => {
+    const files = await Promise.all(references.map(async reference => {
+      const inMemoryFile = attachmentFilesRef.current.get(reference.id);
+      if (inMemoryFile) return inMemoryFile;
+      try { return await readAssistantConversationAttachment(reference.id); } catch { return null; }
+    }));
+    if (files.some(file => !file)) throw new Error("Không tìm thấy tệp gốc trên thiết bị này. Hãy đính kèm lại tệp trước khi gửi.");
+    return files as File[];
+  };
+
+  const restoreMessageAttachments = async (references: AssistantChatAttachmentReference[]) => {
+    if (!references.length) return;
+    setIsReadingAttachment(true);
+    setAttachmentError("");
+    setAttachment(null); setAttachmentSubmitted(false); setTableOriginalFile(null); setFileAttachment(null); setImageAttachments([]);
+    if (attachmentInputRef.current) attachmentInputRef.current.value = "";
+    try {
+      const files = await getMessageAttachmentFiles(references);
+      if (files.length > 1) {
+        if (!files.every(file => isAssistantConversationImageName(file.name))) throw new Error("Chỉ có thể khôi phục cùng lúc nhiều ảnh đính kèm.");
+        setImageAttachments(files);
+      } else {
+        const file = files[0];
+        const extension = file.name.split(".").pop()?.toLocaleLowerCase("en-US") || "";
+        if (["csv", "xlsx", "xls"].includes(extension)) {
+          setAttachment(await readAssistantTableFile(file));
+          setTableOriginalFile(file);
+        } else {
+          setFileAttachment(file);
+        }
+      }
+      setRecoverableAttachmentError(false);
+      setError("");
+    } catch (cause) {
+      setAttachmentError((cause as Error).message || "Không thể khôi phục tệp đính kèm.");
+    } finally {
+      setIsReadingAttachment(false);
+    }
+  };
+
   const handleSend = async (textToSend = input) => {
     const pendingAttachment = attachment && (assistantMode === "qa" || !attachmentSubmitted) ? attachment : undefined;
     const pendingFile = fileAttachment || undefined;
@@ -1078,7 +1146,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
     const pendingFileName = pendingAttachment?.fileName || pendingFile?.name || (pendingImages ? `${pendingImages.length} ảnh` : "");
     const rawText = textToSend.trim();
     const text = rawText || (pendingFileName ? `Đính kèm ${pendingFileName}` : "");
-    if (isViewingHistory || !text || isLoading || !synced || isListening || isReadingAttachment || retryRef.current) return;
+    if (isViewingHistory || !text || isLoading || !synced || isListening || isReadingAttachment || retryRef.current || attachmentPreparationRef.current) return;
     stopReplySpeech();
     if (assistantMode === "qa" && projectsRef.current.some(project => project.conversations.some(item => item.sourceConversationId === conversationId))) {
       const projectUpdatedAt = new Date().toISOString();
@@ -1086,16 +1154,21 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
         ? { ...project, conversations: project.conversations.map(item => item.sourceConversationId === conversationId ? { ...item, title: item.title === "Cuộc trò chuyện mới" ? text.slice(0, 100) : item.title, preview: text.slice(0, 6000), updatedAt: projectUpdatedAt } : item) }
         : project));
     }
+    const attachedFiles = [...(pendingImages || []), ...(pendingFile ? [pendingFile] : []), ...(pendingAttachment && tableOriginalFile ? [tableOriginalFile] : [])];
+    attachmentPreparationRef.current = attachedFiles.length > 0;
+    let attachmentRefs: AssistantChatAttachmentReference[] = [];
+    try { attachmentRefs = await persistMessageAttachments(attachedFiles); }
+    finally { attachmentPreparationRef.current = false; }
     const attachmentLabel = pendingImages
       ? `📎 ${pendingImages.length} ảnh: ${pendingImages.map(file => file.name).join(", ")}`
       : pendingFileName ? `📎 ${pendingFileName}${pendingAttachment ? ` · ${pendingAttachment.rows.length} dòng` : ""}` : "";
-    saveHistory([...messages, { role: "user", content: rawText ? `${rawText}${attachmentLabel ? `\n${attachmentLabel}` : ""}` : attachmentLabel, createdAt: new Date().toISOString() }]);
+    saveHistory([...messages, { role: "user", content: rawText ? `${rawText}${attachmentLabel ? `\n${attachmentLabel}` : ""}` : attachmentLabel, createdAt: new Date().toISOString(), ...(attachmentRefs.length ? { attachmentRefs } : {}) }]);
     setInput(""); setLastReply(null); setRevealingReply(null); setSelectedReferences({}); setReferenceSearches({}); setReferenceSelectionError(""); setVoiceError("");
-    await submitTurn({ conversationId, requestId: crypto.randomUUID(), mode: assistantMode, text, ...(assistantMode === "qa" ? { research: true } : {}), ...(pendingAttachment ? { attachment: pendingAttachment } : {}), ...(pendingFile ? { file: pendingFile } : {}), ...(pendingImages ? { files: pendingImages } : {}) });
+    await submitTurn({ conversationId, requestId: crypto.randomUUID(), mode: assistantMode, text, ...(assistantMode === "qa" ? { research: true } : {}), ...(pendingAttachment ? { attachment: pendingAttachment } : {}), ...(pendingFile ? { file: pendingFile } : {}), ...(pendingImages ? { files: pendingImages } : {}), ...(attachmentRefs.length ? { attachmentRefs } : {}) });
   };
   const submitRecognizedVoice = async (recognizedText: string) => {
     const text = recognizedText.trim();
-    if (isViewingHistory || !text || isLoading || !synced || isReadingAttachment || retryRef.current) return;
+    if (isViewingHistory || !text || isLoading || !synced || isReadingAttachment || retryRef.current || attachmentPreparationRef.current) return;
     stopReplySpeech();
     const pendingAttachment = attachment && (assistantMode === "qa" || !attachmentSubmitted) ? attachment : undefined;
     const pendingFile = fileAttachment || undefined;
@@ -1105,10 +1178,15 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
       startProjectConversation(selectedProjectId, text);
       return;
     }
+    const attachedFiles = [...(pendingImages || []), ...(pendingFile ? [pendingFile] : []), ...(pendingAttachment && tableOriginalFile ? [tableOriginalFile] : [])];
+    attachmentPreparationRef.current = attachedFiles.length > 0;
+    let attachmentRefs: AssistantChatAttachmentReference[] = [];
+    try { attachmentRefs = await persistMessageAttachments(attachedFiles); }
+    finally { attachmentPreparationRef.current = false; }
     const attachmentLabel = pendingImages ? `📎 ${pendingImages.length} ảnh: ${pendingImages.map(file => file.name).join(", ")}` : pendingFileName ? `📎 ${pendingFileName}${pendingAttachment ? ` · ${pendingAttachment.rows.length} dòng` : ""}` : "";
-    saveHistory([...messages, { role: "user", content: `${text}${attachmentLabel ? `\n${attachmentLabel}` : ""}`, createdAt: new Date().toISOString() }]);
+    saveHistory([...messages, { role: "user", content: `${text}${attachmentLabel ? `\n${attachmentLabel}` : ""}`, createdAt: new Date().toISOString(), ...(attachmentRefs.length ? { attachmentRefs } : {}) }]);
     setInput(""); setLastReply(null); setSelectedReferences({}); setReferenceSearches({}); setReferenceSelectionError(""); setVoiceError("");
-    await submitTurn({ conversationId, requestId: crypto.randomUUID(), mode: assistantMode, text, ...(assistantMode === "qa" ? { research: true } : {}), ...(pendingAttachment ? { attachment: pendingAttachment } : {}), ...(pendingFile ? { file: pendingFile } : {}), ...(pendingImages ? { files: pendingImages } : {}) });
+    await submitTurn({ conversationId, requestId: crypto.randomUUID(), mode: assistantMode, text, ...(assistantMode === "qa" ? { research: true } : {}), ...(pendingAttachment ? { attachment: pendingAttachment } : {}), ...(pendingFile ? { file: pendingFile } : {}), ...(pendingImages ? { files: pendingImages } : {}), ...(attachmentRefs.length ? { attachmentRefs } : {}) });
   };
   recognizedVoiceHandlerRef.current = text => { void submitRecognizedVoice(text); };
   useEffect(() => {
@@ -1215,6 +1293,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
         }
         setImageAttachments(nextImages);
         setAttachment(null);
+        setTableOriginalFile(null);
         setAttachmentSubmitted(false);
         setFileAttachment(null);
         return;
@@ -1229,12 +1308,14 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
         setImageAttachments([]);
         setAttachmentSubmitted(false);
         setAttachment(await readAssistantTableFile(file));
+        setTableOriginalFile(file);
       } else {
         if (assistantMode !== "qa" && !["pdf", "docx", "txt", "png", "jpg", "jpeg", "webp"].includes(extension)) throw new Error("Thao tác hỗ trợ Excel, CSV, PDF, DOCX, TXT và ảnh JPG/PNG/WebP. Video dùng trong Trò chuyện.");
         if (!["pdf", "docx", "txt", "png", "jpg", "jpeg", "webp", "mp4", "mov", "webm", "m4v"].includes(extension)) throw new Error("Định dạng chưa hỗ trợ. Chọn PDF, DOCX, TXT, ảnh JPG/PNG/WebP hoặc video MP4/MOV/WebM.");
         const maxBytes = ["mp4", "mov", "webm", "m4v"].includes(extension) ? 50 * 1024 * 1024 : 20 * 1024 * 1024;
         if (file.size > maxBytes) throw new Error(`Tệp không được vượt quá ${maxBytes === 50 * 1024 * 1024 ? "50" : "20"} MB.`);
         setAttachment(null);
+        setTableOriginalFile(null);
         setImageAttachments([]);
         setAttachmentSubmitted(false);
         setFileAttachment(file);
@@ -1252,7 +1333,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
     attachmentButtonRef.current?.focus({ preventScroll: true });
   };
   const removeAttachment = () => {
-    setAttachment(null); setAttachmentSubmitted(false); setFileAttachment(null); setImageAttachments([]); setAttachmentError(""); setRecoverableAttachmentError(false); setError("");
+    setAttachment(null); setTableOriginalFile(null); setAttachmentSubmitted(false); setFileAttachment(null); setImageAttachments([]); setAttachmentError(""); setRecoverableAttachmentError(false); setError("");
     if (attachmentInputRef.current) attachmentInputRef.current.value = "";
     attachmentButtonRef.current?.focus({ preventScroll: true });
   };
@@ -1567,7 +1648,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
   const startNew = () => {
     const id = crypto.randomUUID();
     try { localStorage.setItem(conversationKey, id); localStorage.removeItem(requestKey); } catch { /* Keep in memory. */ }
-    closeSpeech(); stopReplySpeech(); retryRef.current = null; setIsViewingHistory(false); setView("chat"); setConversationId(id); setSynced(false); setLastReply(null); setSelectedReferences({}); setReferenceSearches({}); saveHistory([activeWelcomeMessage], true); setError(""); setInput(""); setAttachment(null); setAttachmentSubmitted(false); setFileAttachment(null); setImageAttachments([]); setAttachmentError(""); setVoiceError("");
+    closeSpeech(); stopReplySpeech(); retryRef.current = null; setIsViewingHistory(false); setView("chat"); setConversationId(id); setSynced(false); setLastReply(null); setSelectedReferences({}); setReferenceSearches({}); saveHistory([activeWelcomeMessage], true); setError(""); setInput(""); setAttachment(null); setTableOriginalFile(null); setAttachmentSubmitted(false); setFileAttachment(null); setImageAttachments([]); setAttachmentError(""); setVoiceError("");
     onAssistantModeChange(assistantMode);
   };
 
@@ -2118,13 +2199,18 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
                               </p>
                             </div>
                             <AssistantUserMessageActions
-                              content={message.content}
+                              content={editableAssistantMessageContent(message.content, message.attachmentRefs).content}
+                              getAttachments={message.attachmentRefs?.length ? () => getMessageAttachmentFiles(message.attachmentRefs) : undefined}
                               editDisabled={isLoading || isViewingHistory || Boolean(retryRef.current)}
                               onEdit={() => {
-                                setInput(message.content);
+                                const editableMessage = editableAssistantMessageContent(message.content, message.attachmentRefs);
+                                setInput(editableMessage.content);
+                                setAttachmentError("");
+                                if (message.attachmentRefs?.length) void restoreMessageAttachments(message.attachmentRefs);
+                                else if (editableMessage.hadAttachmentLabel) setAttachmentError("Tệp gốc của tin nhắn cũ chưa được lưu. Hãy đính kèm lại tệp trước khi gửi.");
                                 requestAnimationFrame(() => {
                                   inputRef.current?.focus();
-                                  inputRef.current?.setSelectionRange(message.content.length, message.content.length);
+                                  inputRef.current?.setSelectionRange(editableMessage.content.length, editableMessage.content.length);
                                 });
                               }}
                             />
