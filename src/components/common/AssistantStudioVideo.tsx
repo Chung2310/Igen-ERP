@@ -953,7 +953,7 @@ export function AssistantStudioVideo({
                 aria-invalid={Boolean(error)}
                 aria-describedby={error ? "studio-video-prompt-count studio-video-error" : "studio-video-prompt-count"}
                 placeholder="Mô tả chi tiết video muốn tạo, nên dùng tag (@) để gắn ảnh hoặc video tham chiếu, giúp AI hiểu chính xác yêu cầu hơn. Ví dụ: Một nhân viên (@Ảnh 1) phát biểu tại phòng họp (@Video 1). Máy quay cận cảnh nhân viên, sau đó chuyển sang góc quay toàn cảnh nhóm đang thảo luận. Nhân viên mỉm cười, âm thanh là tiếng nói chuyện nhỏ và tiếng lật trang giấy."
-                className="min-h-40 w-full resize-none bg-transparent px-3 pt-2.5 pb-1 text-sm text-on-surface placeholder:text-on-surface-variant/80 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                className="min-h-40 w-full resize-none bg-transparent px-3 pt-2.5 pb-1 text-sm text-on-surface placeholder:text-slate-400 dark:placeholder:text-on-surface-variant/55 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
               />
               <div className="flex items-center justify-between gap-2 px-2 pb-2 pt-1">
                 <div className="flex min-w-0 flex-wrap items-center gap-1">

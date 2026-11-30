@@ -293,15 +293,12 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .assistant-user-message-actions,
-  .assistant-ai-message-actions {
+  .assistant-user-message-actions {
     opacity: 0;
   }
 
   .assistant-user-message:hover .assistant-user-message-actions,
-  .assistant-user-message:focus-within .assistant-user-message-actions,
-  .assistant-ai-message:hover .assistant-ai-message-actions,
-  .assistant-ai-message:focus-within .assistant-ai-message-actions {
+  .assistant-user-message:focus-within .assistant-user-message-actions {
     opacity: 1;
   }
 }
@@ -569,13 +566,13 @@
   margin-inline: auto;
 }
 
-.assistant-workspace[data-chat-home="true"] .assistant-landing-composer button:not(:disabled) {
+.assistant-workspace[data-chat-home="true"] .assistant-landing-composer button:not(:disabled):not(.assistant-image-remove) {
   border-color: color-mix(in srgb, #7567ff 28%, var(--color-outline-variant));
   background: color-mix(in srgb, #7567ff 8%, var(--color-surface-container-lowest));
   color: #5844b7;
 }
 
-.assistant-workspace[data-chat-home="true"] .assistant-landing-composer button:not(:disabled):hover {
+.assistant-workspace[data-chat-home="true"] .assistant-landing-composer button:not(:disabled):not(.assistant-image-remove):hover {
   border-color: #7567ff;
   background: color-mix(in srgb, #7567ff 14%, var(--color-surface-container-lowest));
 }

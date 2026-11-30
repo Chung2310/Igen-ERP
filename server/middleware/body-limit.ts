@@ -45,6 +45,7 @@ const studioImageEditParser = parserPair("22mb");
 const studioSlideEditParser = parserPair("10mb");
 const architectureImageParser = parserPair("8mb");
 const architectureGenerationParser = parserPair("22mb");
+const notebookChatParser = parserPair("50mb");
 
 const STUDIO_VIDEO_REFERENCE_ROUTES = [
   "/api/v1/gemini/generate-video",
@@ -76,6 +77,8 @@ export const selectiveBodyParser: RequestHandler = (req, res, next) => {
     ? studioImageEditParser
     : req.path === "/api/v1/chatbot/assistant/studio/images"
     ? studioImageParser
+    : req.path === "/api/v1/chatbot/agents/notebook/chat"
+    ? notebookChatParser
     : isLargeBodyRoute(req.path) ? largeParser : generalParser;
   parser(req, res, next);
 };

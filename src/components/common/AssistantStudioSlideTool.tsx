@@ -584,7 +584,7 @@ export function AssistantStudioSlideTool({ onBack, initialDeckId = null }: { onB
           onChange={event => setPrompt(event.target.value)}
           placeholder="Nhập chủ đề, thông điệp hoặc đính kèm tài liệu để tạo slide báo cáo..."
           aria-describedby="assistant-slide-count"
-          className="min-h-20 w-full resize-none border-0 bg-transparent px-2 py-1 text-sm text-on-surface placeholder:text-on-surface/45 focus:outline-none focus:ring-0 sm:min-h-24 sm:text-base"
+          className="min-h-20 w-full resize-none border-0 bg-transparent px-2 py-1 text-sm text-on-surface placeholder:text-slate-400 dark:placeholder:text-on-surface-variant/55 focus:outline-none focus:ring-0 sm:min-h-24 sm:text-base"
         />
 
         <div className="mt-2 flex items-center justify-between gap-2 border-t border-outline-variant/40 pt-2.5">

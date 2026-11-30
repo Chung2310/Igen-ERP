@@ -16,7 +16,7 @@ import { defaultAssistantSpeechControls, type AssistantSpeechControls } from "..
 
 export type AudioTool = "clone" | "speak" | "transcribe";
 type AssistantSpeechHistoryEntry = AssistantSpeechHistoryItem & { audioUrl: string };
-const inputClass = "w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-2 text-sm text-on-surface focus:border-primary focus:outline-none";
+const inputClass = "w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-2 text-sm text-on-surface placeholder:text-slate-400 dark:placeholder:text-on-surface-variant/55 focus:border-primary focus:outline-none";
 const buttonClass = "rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-on-primary hover:opacity-90 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50";
 const focusClass = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-container-lowest";
 const speechPauseLabels: { key: "pausePeriod" | "pauseComma" | "pauseSemicolon" | "pauseNewline"; label: string }[] = [
