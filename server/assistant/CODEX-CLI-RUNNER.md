@@ -75,14 +75,29 @@ Dùng một tài khoản Linux riêng cho runner. Không dùng lại `/root/.loc
    docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}'
    ```
 
-5. Tạo token riêng trên VPS bằng lệnh `openssl rand -hex 32`. Dùng cùng một giá trị trong file môi trường của runner và secret triển khai staging. Không commit token lên Git hoặc gửi token trong cuộc trò chuyện.
+5. Tạo một mật khẩu ngẫu nhiên để container ERP xác thực với runner trên VPS. Giá trị này gọi là token. Lưu cùng một token ở hai nơi: `CODEX_RUNNER_TOKEN` trên VPS và `ASSISTANT_CODEX_CLI_RUNNER_TOKEN` trong cấu hình staging của GitHub. Không commit token lên Git hoặc gửi token trong cuộc trò chuyện.
 
-   Tạo file `/etc/igen-codex-runner.env`, đặt quyền truy cập là `0600`, rồi thêm các cấu hình sau:
+   Tạo token trên VPS:
+
+   ```sh
+   openssl rand -hex 32
+   ```
+
+   Lệnh in ra một chuỗi dài. Giữ lại chuỗi này để nhập vào file runner và GitHub ở bước dưới. Không chia sẻ token.
+
+   Tạo file cấu hình riêng cho runner, chỉ cho `root` đọc và sửa:
+
+   ```sh
+   sudo install -o root -g root -m 0600 /dev/null /etc/igen-codex-runner.env
+   sudo nano /etc/igen-codex-runner.env
+   ```
+
+   Trong trình soạn thảo, dán các dòng sau. Thay `<docker-host-gateway-ip>` bằng kết quả lệnh ở bước 4; thay `<paste-token-here>` bằng token vừa tạo:
 
    ```dotenv
    CODEX_RUNNER_HOST=<docker-host-gateway-ip>
    CODEX_RUNNER_PORT=8787
-   CODEX_RUNNER_TOKEN=<generated-token>
+   CODEX_RUNNER_TOKEN=<paste-token-here>
    CODEX_RUNNER_BIN=/home/igen-codex/.local/bin/codex
    CODEX_RUNNER_CWD=/opt/igen-codex/source
    CODEX_RUNNER_MODEL=
@@ -90,6 +105,14 @@ Dùng một tài khoản Linux riêng cho runner. Không dùng lại `/root/.loc
    CODEX_RUNNER_MAX_CONCURRENCY=2
    CODEX_HOME=/home/igen-codex/.codex
    ```
+
+   Trong `nano`, lưu bằng `Ctrl+O`, nhấn `Enter`, rồi thoát bằng `Ctrl+X`. Kiểm tra file có quyền `600`:
+
+   ```sh
+   sudo stat -c '%a %U:%G %n' /etc/igen-codex-runner.env
+   ```
+
+   Kết quả cần có `600 root:root /etc/igen-codex-runner.env`.
 
 6. Runner cũng cần Node.js trên VPS để chạy file service; việc cài Codex CLI ở bước 3 không cần npm. Kiểm tra Node.js đã có chưa:
 
@@ -135,7 +158,7 @@ Dùng một tài khoản Linux riêng cho runner. Không dùng lại `/root/.loc
 
 ## Cấu hình ứng dụng staging
 
-Thêm các dòng sau vào secret GitHub Actions `ENV_FILE` dùng cho lần triển khai nhánh `develop`. Token phải trùng với giá trị `CODEX_RUNNER_TOKEN` trên VPS:
+Trong GitHub, mở **Settings → Secrets and variables → Actions → `ENV_FILE` → Edit**. Đây là file cấu hình đầy đủ của ứng dụng: giữ nguyên các dòng đang có, chỉ thêm hoặc cập nhật các dòng dưới đây. Giá trị `ASSISTANT_CODEX_CLI_RUNNER_TOKEN` phải giống hệt `CODEX_RUNNER_TOKEN` đã lưu trên VPS:
 
 ```dotenv
 ASSISTANT_PLANNER_PROVIDER=codex-cli
