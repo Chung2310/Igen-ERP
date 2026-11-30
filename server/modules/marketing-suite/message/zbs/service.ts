@@ -18,7 +18,7 @@ export function publicBatch(value: any): ZbsBatch {
 export function publicTemplate(value: any): ZbsTemplate {
   return { templateId: value.templateId, name: value.name, status: value.status, params: value.params, buttons: value.buttons,
     previewUrl: value.previewUrl, uidSupported: value.uidSupported, phoneSupported: value.phoneSupported,
-    priceUid: value.priceUid ?? null, pricePhone: value.pricePhone ?? null, mapping: value.mapping || {}, syncedAt: value.syncedAt?.toISOString() };
+    priceUid: value.priceUid ?? null, pricePhone: value.pricePhone ?? null, mapping: value.mapping || {}, syncedAt: value.syncedAt?.toISOString(), detailsError: value.detailsError || "" };
 }
 const TEMPLATE_SYNC_INTERVAL = 5 * 60_000;
 function loadZbsTemplates(companyCode: string, oaId: string, appId: string) {
@@ -50,20 +50,47 @@ async function refreshZbsTemplates(companyCode: string, oaId: string, appId: str
   try {
   // A different API process may have refreshed between the cache read and lease acquisition.
   if (!force && lease.nextAt && +lease.nextAt > Date.now()) return loadZbsTemplates(companyCode, oaId, appId);
-  const templates: ZbsTemplate[] = [];
+  const summaries: Array<Record<string, any>> = [];
   let complete = false;
   for (let offset = 0; offset < 5000; offset += 100) {
     await renew();
-    const result = await zbsProviderRequest(companyCode, oaId, `/template/all?offset=${offset}&limit=100&filterPreset=1`, undefined, false, appId);
+    // List the OA's templates, including templates created by another authorized App.
+    // App-specific access is still checked by Zalo on every detail and send request.
+    const result = await zbsProviderRequest(companyCode, oaId, `/template/all?offset=${offset}&limit=100&filterPreset=0`, undefined, false, appId);
     if (!Array.isArray(result.data)) throw zbsError("Danh sách mẫu từ Zalo không hợp lệ.", 502);
     for (const summary of result.data) {
-      await renew();
-      const template = await fetchZbsTemplate(companyCode, oaId, String(summary.templateId), appId);
-      templates.push(template);
+      if (!summary || !/^[0-9]{1,100}$/.test(String(summary.templateId || ""))) throw zbsError("Danh sách mẫu từ Zalo có mã mẫu không hợp lệ.", 502);
+      summaries.push(summary);
     }
     if (result.data.length < 100 || offset + 100 >= Number(result.metadata?.total)) { complete = true; break; }
   }
   if (!complete) throw zbsError("OA có quá nhiều mẫu cho một lần đồng bộ. Chưa thay đổi danh sách mẫu hiện có.", 422);
+  const cached = new Map((await loadZbsTemplates(companyCode, oaId, appId)).map(item => [item.templateId, item]));
+  const unique = [...new Map(summaries.map(summary => [String(summary.templateId), summary])).values()];
+  const templates: ZbsTemplate[] = new Array(unique.length);
+  let cursor = 0;
+  async function hydrate() {
+    while (cursor < unique.length) {
+      const index = cursor++;
+      const summary = unique[index];
+      const id = String(summary.templateId);
+      await renew();
+      try { templates[index] = await fetchZbsTemplate(companyCode, oaId, id, appId); }
+      catch (error) {
+        if ([403, 409].includes((error as { statusCode?: number }).statusCode || 0)) throw error;
+        const previous = cached.get(id);
+        const detailsError = typeof (error as { providerCode?: number }).providerCode === "number" && error instanceof Error
+          ? error.message : "Chưa tải được chi tiết mẫu từ Zalo. Hãy đồng bộ lại.";
+        templates[index] = { templateId: id, name: String(summary.templateName || previous?.name || id), status: String(summary.status || previous?.status || "UNKNOWN"),
+          params: previous?.params || [], buttons: previous?.buttons || [], previewUrl: previous?.previewUrl || "",
+          uidSupported: false, phoneSupported: false, priceUid: null, pricePhone: null, mapping: {}, detailsError };
+      }
+    }
+  }
+  // Bound parallel reads so many templates do not hold the UI behind sequential network requests.
+  const hydration = await Promise.allSettled(Array.from({ length: Math.min(4, unique.length) }, hydrate));
+  const failed = hydration.find((result): result is PromiseRejectedResult => result.status === "rejected");
+  if (failed) throw failed.reason;
   const syncedAt = new Date();
   for (const template of templates) {
     await renew();
@@ -73,7 +100,7 @@ async function refreshZbsTemplates(companyCode: string, oaId: string, appId: str
     }, { upsert: true });
   }
   await renew();
-  await ZbsTemplateModel.updateMany({ companyCode, oaId, appId, templateId: { $nin: templates.map(t => t.templateId) } }, { $set: { status: "UNAVAILABLE", uidSupported: false, phoneSupported: false, syncedAt } });
+  await ZbsTemplateModel.updateMany({ companyCode, oaId, appId, templateId: { $nin: templates.map(t => t.templateId) } }, { $set: { status: "UNAVAILABLE", uidSupported: false, phoneSupported: false, detailsError: "", syncedAt } });
   await ZbsOaLockModel.updateOne({ _id: key, owner }, { $set: { nextAt: new Date(Date.now() + TEMPLATE_SYNC_INTERVAL) } });
   return loadZbsTemplates(companyCode, oaId, appId);
   } finally { await ZbsOaLockModel.updateOne({ _id: key, owner }, { $set: { until: new Date(0) } }); }

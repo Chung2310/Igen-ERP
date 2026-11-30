@@ -6,6 +6,7 @@ export type ZbsTemplate = {
   buttons: Array<{ title: string; content: string; type: number }>;
   previewUrl: string; uidSupported: boolean; phoneSupported: boolean;
   priceUid: number | null; pricePhone: number | null; mapping: ZbsMapping; syncedAt?: string;
+  detailsError?: string;
 };
 export type ZbsRowStatus = "blocked" | "pending" | "sending" | "accepted" | "delivered" | "read" | "failed" | "unknown" | "cancelled";
 export type ZbsRow = {
