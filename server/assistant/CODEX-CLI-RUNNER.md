@@ -1,19 +1,19 @@
-# Codex CLI runner outside the ERP container
+# Chạy Codex CLI trên VPS, bên ngoài container ERP
 
-The ERP container can use a Codex CLI process on its VPS host through a small authenticated HTTP runner. The runner accepts only planner/analysis jobs, runs a fixed `codex exec --sandbox read-only` command, and always uses one configured source directory. It never accepts a command or working directory from the ERP container.
+Container ERP có thể gửi yêu cầu đến một runner HTTP có xác thực để chạy Codex CLI trên VPS. Runner chỉ nhận tác vụ lập kế hoạch hoặc phân tích, luôn chạy lệnh cố định `codex exec --sandbox read-only` và chỉ đọc một thư mục mã nguồn đã cấu hình. Container ERP không thể gửi lệnh tùy ý hoặc chọn thư mục làm việc.
 
-## VPS setup
+## Cài runner trên VPS
 
-Use a dedicated Linux account for the runner. Do not reuse `/root/.local/bin/codex` or run the service as root.
+Dùng một tài khoản Linux riêng cho runner. Không dùng lại `/root/.local/bin/codex` và không chạy service bằng tài khoản `root`.
 
-1. Create the runner account and source directory:
+1. Tạo tài khoản runner và thư mục mã nguồn:
 
    ```sh
    useradd --create-home --shell /bin/bash igen-codex
    install -d -o igen-codex -g igen-codex -m 0750 /opt/igen-codex/source
    ```
 
-2. Export a clean source snapshot from the VPS checkout. Replace `/path/to/host/checkout` with the repository path on the VPS. `git archive` includes committed files only, so an untracked `.env` is not copied:
+2. Tạo bản sao mã nguồn sạch từ checkout trên VPS. Thay `/path/to/host/checkout` bằng đường dẫn đến repository trên VPS. `git archive` chỉ đưa vào các file đã commit nên sẽ không sao chép file `.env` chưa được theo dõi bởi Git:
 
    ```sh
    git -C /path/to/host/checkout archive HEAD | tar -x -C /opt/igen-codex/source
@@ -21,19 +21,19 @@ Use a dedicated Linux account for the runner. Do not reuse `/root/.local/bin/cod
    chmod -R u=rwX,g=rX,o= /opt/igen-codex/source
    ```
 
-   Refresh this snapshot after deploying source changes. Keep credentials, `.env` files, production data, and MCP configuration out of the runner workspace.
+   Cập nhật bản sao này sau mỗi lần triển khai thay đổi mã nguồn. Không để thông tin đăng nhập, file `.env`, dữ liệu production hoặc cấu hình MCP trong thư mục runner đọc được.
 
-3. Install and authenticate Codex CLI for `igen-codex`, then copy `server/assistant/codex-cli-runner.mjs` to `/opt/igen-codex/codex-cli-runner.mjs` with read permission for that account. Set `CODEX_RUNNER_BIN` below to the path returned by `command -v codex` for that account. The CLI login for `root` is not shared with `igen-codex`.
+3. Cài đặt và đăng nhập Codex CLI bằng tài khoản `igen-codex`. Sau đó sao chép file `server/assistant/codex-cli-runner.mjs` vào `/opt/igen-codex/codex-cli-runner.mjs` và cấp quyền đọc cho tài khoản này. Ở bước cấu hình bên dưới, đặt `CODEX_RUNNER_BIN` thành đường dẫn mà lệnh `command -v codex` trả về khi chạy bằng tài khoản đó. Phiên đăng nhập CLI của `root` không được dùng chung với `igen-codex`.
 
-4. Find the Docker host gateway. Bind the runner to that address so its port is not listening on the VPS public interface:
+4. Tìm địa chỉ gateway từ Docker đến máy chủ. Cho runner lắng nghe tại địa chỉ này để cổng dịch vụ không mở trên giao diện mạng công khai của VPS:
 
    ```sh
    docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}'
    ```
 
-5. Generate a private token on the VPS with `openssl rand -hex 32`. Put the same value in the runner environment file and in the staging deployment secret. Do not commit or send the token in chat.
+5. Tạo token riêng trên VPS bằng lệnh `openssl rand -hex 32`. Dùng cùng một giá trị trong file môi trường của runner và secret triển khai staging. Không commit token lên Git hoặc gửi token trong cuộc trò chuyện.
 
-   Create `/etc/igen-codex-runner.env` with mode `0600` and these settings:
+   Tạo file `/etc/igen-codex-runner.env`, đặt quyền truy cập là `0600`, rồi thêm các cấu hình sau:
 
    ```dotenv
    CODEX_RUNNER_HOST=<docker-host-gateway-ip>
@@ -47,11 +47,11 @@ Use a dedicated Linux account for the runner. Do not reuse `/root/.local/bin/cod
    CODEX_HOME=/home/igen-codex/.codex
    ```
 
-6. Create `/etc/systemd/system/igen-codex-runner.service`, replacing `/usr/bin/node` if `command -v node` returns another path:
+6. Tạo file service `/etc/systemd/system/igen-codex-runner.service`. Nếu `command -v node` trả về đường dẫn khác `/usr/bin/node`, hãy thay đường dẫn đó trong `ExecStart`:
 
    ```ini
    [Unit]
-   Description=Read-only Codex runner for iGen ERP
+   Description=Codex runner chỉ đọc cho iGen ERP
    After=network.target docker.service
 
    [Service]
@@ -74,7 +74,7 @@ Use a dedicated Linux account for the runner. Do not reuse `/root/.local/bin/cod
    WantedBy=multi-user.target
    ```
 
-   Start it with:
+   Nạp lại cấu hình systemd, bật và khởi chạy service:
 
    ```sh
    systemctl daemon-reload
@@ -82,9 +82,9 @@ Use a dedicated Linux account for the runner. Do not reuse `/root/.local/bin/cod
    systemctl status igen-codex-runner
    ```
 
-## Staging app settings
+## Cấu hình ứng dụng staging
 
-Add these to the GitHub Actions `ENV_FILE` secret used for the `develop` deployment. Keep the token identical to `CODEX_RUNNER_TOKEN`:
+Thêm các dòng sau vào secret GitHub Actions `ENV_FILE` dùng cho lần triển khai nhánh `develop`. Token phải trùng với giá trị `CODEX_RUNNER_TOKEN` trên VPS:
 
 ```dotenv
 ASSISTANT_PLANNER_PROVIDER=codex-cli
@@ -94,12 +94,12 @@ ASSISTANT_CODEX_CLI_TIMEOUT_MS=90000
 ASSISTANT_CODEX_CLI_MAX_CONCURRENCY=2
 ```
 
-The Docker Compose file adds `host.docker.internal` using Docker's host-gateway mapping. The app container does not need `ASSISTANT_CODEX_CLI_BIN` or `ASSISTANT_CODEX_CLI_CWD` in runner mode; those are configured on the VPS runner.
+Docker Compose đã ánh xạ `host.docker.internal` đến gateway của máy chủ. Khi dùng runner, container ứng dụng không cần cấu hình `ASSISTANT_CODEX_CLI_BIN` hoặc `ASSISTANT_CODEX_CLI_CWD`; hai giá trị này được cấu hình trên runner của VPS.
 
-After redeploying, check reachability from the staging container:
+Sau khi triển khai lại, kiểm tra kết nối từ container staging:
 
 ```sh
 docker exec igen-erp-staging node -e 'fetch("http://host.docker.internal:8787/healthz").then(async r => { console.log(r.status, await r.text()); process.exitCode = r.ok ? 0 : 1 }).catch(e => { console.error(e.message); process.exitCode = 1 })'
 ```
 
-Expected response: `200 {"ok":true}`. The health endpoint has no credentials or prompt data; execution requests require the shared bearer token.
+Kết quả mong đợi: `200 {"ok":true}`. Endpoint kiểm tra tình trạng không yêu cầu thông tin xác thực và không nhận nội dung yêu cầu; endpoint chạy tác vụ yêu cầu bearer token dùng chung.
