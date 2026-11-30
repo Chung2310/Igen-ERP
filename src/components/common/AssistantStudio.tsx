@@ -155,8 +155,8 @@ export function AssistantStudio({ historyItem, onHistoryItemBack, initialToolReq
             <LongToShortWorkspace key={selected.id} onBack={backToStudioHome} />
           </Suspense>
         ) : <div className="flex h-full min-h-0 flex-col overflow-hidden">
-          <div className="shrink-0 px-4 py-3 sm:px-8"><AssistantStudioBreadcrumb title={selected.title} onBack={backToStudioHome} /></div>
-          {canUseMarketingTools ? <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-5 sm:px-8">
+          <div className="shrink-0 px-3 py-2.5 sm:px-4"><AssistantStudioBreadcrumb title={selected.title} onBack={backToStudioHome} /></div>
+          {canUseMarketingTools ? <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4 sm:px-4">
             <Suspense fallback={<div className="flex min-h-48 items-center justify-center gap-2 text-sm text-on-surface-variant" role="status"><LoaderCircle className="size-4" aria-hidden="true" /><span>Đang mở công cụ…</span></div>}>
                 {selected.id === "ai-presenter" ? <HeyGenWorkspace key={selected.id} />
                   : selected.id === "image-motion" ? <KlingMotionWorkspace key={selected.id} />

@@ -605,7 +605,7 @@ export function HeyGenWorkspace({
     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface";
 
   return (
-    <div className="mx-auto w-full max-w-[1440px] space-y-5 pb-6">
+    <div className="w-full space-y-5 pb-6">
       <div className={`flex h-[calc(100dvh-190px)] min-h-[560px] max-h-[760px] w-full overflow-hidden rounded-xl border ${HEYGEN_THEME.border} ${HEYGEN_THEME.surface}`}>
         <HeyGenVideoPreview
           selectedAvatar={selectedAvatar}
