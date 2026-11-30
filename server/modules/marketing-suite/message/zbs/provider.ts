@@ -27,10 +27,18 @@ export async function zbsProviderRequest(companyCode: string, oaId: string, path
     ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(10_000), redirect: "error",
   });
   // A transport error or an invalid response does not establish that Zalo rejected a send.
-  if (!response.ok) throw zbsError("Chưa xác định được kết quả từ Zalo. Cần đối soát trước khi gửi lại.", 502);
+  if (!response.ok) throw zbsError(body ? "Chưa xác định được kết quả từ Zalo. Cần đối soát trước khi gửi lại." : `Không thể tải dữ liệu Zalo (HTTP ${response.status}). Hãy thử lại hoặc kiểm tra kết nối OA.`, 502);
   const result = await response.json();
   if (typeof result?.error !== "number") throw zbsError("Phản hồi Zalo không hợp lệ; cần đối soát.", 502);
-  if (result.error !== 0) throw Object.assign(zbsError(`Zalo từ chối yêu cầu (mã ${result.error}). Kiểm tra quyền OA, mẫu, dữ liệu, số dư và hạn mức.`, 422), { providerCode: result.error });
+  if (result.error !== 0) {
+    const readErrors: Record<number, string> = {
+      [-223]: "OA chưa cấp quyền cho API này. Bật quyền đọc Message Template trên App rồi cấp quyền lại cho OA.",
+      [-138]: "App chưa được cấp quyền dùng API này. Kiểm tra quyền Message Template trên Zalo Developers.",
+      [-117]: "App hiện tại chưa có quyền truy cập mẫu này. Kiểm tra App và OA đã dùng để tạo mẫu.",
+      [-124]: "Token OA không còn hợp lệ. Hãy kết nối lại OA.",
+    };
+    throw Object.assign(zbsError(`Zalo từ chối yêu cầu (mã ${result.error}). ${!body && readErrors[result.error] || "Kiểm tra quyền OA, mẫu, dữ liệu, số dư và hạn mức."}`, 422), { providerCode: result.error });
+  }
   return result;
 }
 
@@ -48,7 +56,7 @@ export function normalizeZbsTemplate(raw: Record<string, any>): ZbsTemplate {
     previewUrl: /^https:\/\/(account\.zalo\.(cloud|solutions))\//.test(raw.previewUrl || "") ? raw.previewUrl : "",
     // Missing UID pricing is treated as unknown support, never guessed from approval alone.
     uidSupported: price(raw.price_uid) !== null, phoneSupported: price(raw.price_sdt ?? raw.price) !== null,
-    priceUid: price(raw.price_uid), pricePhone: price(raw.price_sdt ?? raw.price), mapping: {},
+    priceUid: price(raw.price_uid), pricePhone: price(raw.price_sdt ?? raw.price), mapping: {}, detailsError: "",
   };
 }
 export async function fetchZbsTemplate(companyCode: string, oaId: string, templateId: string, expectedAppId?: string) {
