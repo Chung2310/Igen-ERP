@@ -57,6 +57,7 @@ import {
   type LeadBulkAction,
   type LeadFieldFilter,
 } from "../../services/crmService";
+import { LeadActionMenu, leadActionItemClass, leadDangerActionClass } from "./LeadActionMenu";
 import { LeadDetailDrawer } from "./LeadDetailDrawer";
 import { fieldInputClass, secondaryBtnClass } from "./crmFormStyles";
 import { LeadContractReconciliation } from "./LeadContractReconciliation";
@@ -1214,29 +1215,31 @@ export const LeadTable: React.FC<LeadTableProps> = ({
               void loadLeads();
             }}
           />
+          <LeadActionMenu label="Quản lý">{close => <>
           <button
             type="button"
             aria-haspopup="dialog"
-            onClick={() => setBuilderState({ open: true, addColumn: false, accountKey: builderInitialAccountKey })}
-            className={secondaryBtnClass}
+            onClick={() => { close(); setBuilderState({ open: true, addColumn: false, accountKey: builderInitialAccountKey }); }}
+            className={leadActionItemClass}
           >
             <Settings2 aria-hidden="true" className="size-3.5 text-primary" />
             Thiết lập thu thập Lead
           </button>
-          {canReconcileContracts && <button type="button" aria-haspopup="dialog" className={secondaryBtnClass}
-            onClick={() => setReconciliationOpen(true)}>
+          {canReconcileContracts && <button type="button" aria-haspopup="dialog" className={leadActionItemClass}
+            onClick={() => { close(); setReconciliationOpen(true); }}>
             <FileCheck2 aria-hidden="true" className="size-3.5" />
             Đối soát khách hàng nhà mạng
           </button>}
           <button
             type="button"
             disabled={exporting}
-            onClick={() => void handleExport()}
-            className={secondaryBtnClass}
+            onClick={() => { close(); void handleExport(); }}
+            className={leadActionItemClass}
           >
             {exporting ? <Loader2 aria-hidden="true" className="size-3.5 animate-spin" /> : <Download aria-hidden="true" className="size-3.5" />}
             Xuất Excel
           </button>
+          </>}</LeadActionMenu>
           <button type="button" onClick={() => onCreateLead(visibleColumns)} className={primaryCreateButtonClass}>
             <Plus aria-hidden="true" className="size-4" />
             Thêm Lead
@@ -1585,15 +1588,19 @@ export const LeadTable: React.FC<LeadTableProps> = ({
               const oaIds = [...new Set(selectedRows.map(lead => lead.zaloIdentity?.oaId || (lead.sourcePlatform === "zalo" ? lead.sourceAccountId : undefined)).filter(Boolean))];
               onSendZalo(selectedRows.map(lead => lead.id), false, oaIds.length === 1 ? oaIds[0] : undefined, selectedRows);
             }}>Gửi mẫu Zalo</button>}
+          <LeadActionMenu label="Thao tác khác" disabled={bulkBusy}>{close => <div className="space-y-2">
           {canManageLeads && (
             <>
+              <p className="px-2 text-xs font-medium text-on-surface">Cập nhật Lead đã chọn</p>
+              <label className="block space-y-1 px-2 text-xs text-on-surface-variant"><span>Trạng thái chốt</span>
               <StyledSelect ariaLabel="Trạng thái chốt hàng loạt" placeholder="Trạng thái chốt"
                 value={bulkStatus} options={bulkStatusOptions} onChange={setBulkStatus} disabled={!canSelectRows}
-                className="h-9 w-44" appearance="erp" />
+                className="h-9 w-full" appearance="erp" /></label>
+              <label className="block space-y-1 px-2 text-xs text-on-surface-variant"><span>Tình trạng Bot</span>
               <StyledSelect ariaLabel="Tình trạng Bot hàng loạt" placeholder="Tình trạng Bot"
                 value={bulkCollectionStatus} options={bulkCollectionOptions} onChange={setBulkCollectionStatus}
-                disabled={!canSelectRows} className="h-9 w-44" appearance="erp" />
-              <button type="button" className={secondaryBtnClass} disabled={!canSelectRows || (!bulkStatus && !bulkCollectionStatus)}
+                disabled={!canSelectRows} className="h-9 w-full" appearance="erp" /></label>
+              <button type="button" className={leadActionItemClass} disabled={!canSelectRows || (!bulkStatus && !bulkCollectionStatus)}
                 onClick={() => void applyBulkAction({
                   action: "update",
                   ...(bulkStatus ? { status: bulkStatus as ExtendedLeadCard["status"] } : {}),
@@ -1603,17 +1610,18 @@ export const LeadTable: React.FC<LeadTableProps> = ({
               </button>
             </>
           )}
-          <button type="button" className={secondaryBtnClass} disabled={!canSelectRows || exporting}
-            onClick={() => void handleExport(selectedRows)}>
+          <button type="button" className={leadActionItemClass} disabled={!canSelectRows || exporting}
+            onClick={() => { close(); void handleExport(selectedRows); }}>
             <Download aria-hidden="true" className="size-3.5" /> Xuất Excel đã chọn
           </button>
           {canManageLeads && (
             <button type="button" aria-haspopup="dialog" disabled={!canSelectRows}
-              className={cn(secondaryBtnClass, "text-error")}
-              onClick={() => { setBulkError(""); setBulkDelete({ query: pageQuery, ids: selectedRows.map(lead => lead.id) }); }}>
+              className={leadDangerActionClass}
+              onClick={() => { close(); setBulkError(""); setBulkDelete({ query: pageQuery, ids: selectedRows.map(lead => lead.id) }); }}>
               <Trash2 aria-hidden="true" className="size-3.5" /> Xóa đã chọn
             </button>
           )}
+          </div>}</LeadActionMenu>
           <button type="button" className={secondaryBtnClass} disabled={bulkBusy}
             onClick={() => { setSelection(null); setBulkError(""); }}>Bỏ chọn</button>
           {bulkError && !deleteBatch && <p role="alert" className="w-full px-1 text-xs text-error">{bulkError}</p>}
@@ -2034,36 +2042,38 @@ export const LeadTable: React.FC<LeadTableProps> = ({
                           >
                             <PanelRightOpen aria-hidden="true" className="size-3.5" />
                           </button>
+                          <LeadActionMenu label="Thêm" ariaLabel={`Thao tác khác cho ${lead.customerName}`} className="min-h-7 px-2">{close => <>
                           {(lead.sourceConversationId || lead.telecomConversationId) && (
                             <button
                               type="button"
                               aria-label={`Mở hội thoại với ${lead.customerName}`}
                               title="Mở hội thoại Omni-Inbox"
-                              onClick={() => openLeadConversation(lead)}
-                              className="inline-flex size-7 items-center justify-center rounded-md text-on-surface-variant hover:bg-primary/10 hover:text-primary focus-visible:outline-1 focus-visible:outline-primary"
+                              onClick={() => { close(); openLeadConversation(lead); }}
+                              className={leadActionItemClass}
                             >
-                              <MessageCircle aria-hidden="true" className="size-3.5" />
+                              <MessageCircle aria-hidden="true" className="size-3.5" /> Mở hội thoại
                             </button>
                           )}
+                          <button
+                            type="button"
+                            aria-label={`Xóa ${lead.customerName}`}
+                            title="Xóa Lead"
+                            onClick={() => { close(); setDeleteTarget(lead); }}
+                            className={leadDangerActionClass}
+                          >
+                            <Trash2 aria-hidden="true" className="size-3.5" /> Xóa Lead
+                          </button>
+                          </>}</LeadActionMenu>
                           <button
                             type="button"
                             aria-label={syncedModule ? `${lead.customerName} đã đồng bộ module` : `Đồng bộ ${lead.customerName} sang module`}
                             title={syncedModule ? `Đã chuyển sang ${syncedModule}` : "Đồng bộ sang module khác"}
                             disabled={Boolean(syncedModule)}
                             onClick={() => setSyncLead(lead)}
-                            className="order-last inline-flex min-h-7 w-full items-center justify-center gap-1.5 rounded-md border border-outline-variant px-1 text-xs text-on-surface hover:bg-primary/10 hover:text-primary focus-visible:outline-1 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
+                            className="inline-flex min-h-7 w-full items-center justify-center gap-1.5 rounded-md border border-outline-variant px-1 text-xs text-on-surface hover:bg-primary/10 hover:text-primary focus-visible:outline-1 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
                           >
                             <ArrowRightLeft aria-hidden="true" className="size-3.5" />
                             {syncedModule ? "Đã đồng bộ module" : "Đồng bộ module"}
-                          </button>
-                          <button
-                            type="button"
-                            aria-label={`Xóa ${lead.customerName}`}
-                            title="Xóa Lead"
-                            onClick={() => setDeleteTarget(lead)}
-                            className="inline-flex size-7 items-center justify-center rounded-md text-on-surface-variant hover:bg-error-container hover:text-error focus-visible:outline-1 focus-visible:outline-primary"
-                          >
-                            <Trash2 aria-hidden="true" className="size-3.5" />
                           </button>
                         </div>
                       </td>

@@ -14,6 +14,8 @@ document.body.style.margin = '0';
 document.body.className = 'bg-surface font-sans';
 const state = query.get('state');
 const lead = { id: '111111111111111111111111', customerName: 'Nguyễn Văn An', company: 'Doanh nghiệp thử nghiệm', phone: '0912345678', sourcePlatform: 'zalo', zaloIdentity: { oaId: '123456789', uid: '00123456789012345' }, answers: { ma_yeu_cau: 'BG001' }, intakeFields: [{ key: 'ma_yeu_cau', label: 'Mã yêu cầu' }] };
+if (query.get('conversation') === '1') Object.assign(lead, { sourceConversationId: 'qa-conversation' });
+if (query.get('synced') === '1') Object.assign(lead, { moduleSync: { targetModule: 'healthcare', targetRecordId: 'qa-patient' } });
 const template = { templateId: '12345', name: 'Thông báo báo giá đã sẵn sàng', status: 'ENABLE', params: [{ name: 'ten_khach_hang', required: true, type: 'STRING', minLength: 0, maxLength: 100 }, { name: 'ma_yeu_cau', required: true, type: 'STRING', minLength: 0, maxLength: 50 }], buttons: [{ title: 'Liên hệ CSKH', content: 'https://zalo.me/123456789', type: 3 }], previewUrl: '', uidSupported: true, phoneSupported: true, priceUid: 200, pricePhone: 300, syncedAt: '2026-11-28T04:00:00.000Z', mapping: { ten_khach_hang: { source: 'lead', key: 'customerName' }, ma_yeu_cau: { source: 'answer', key: 'ma_yeu_cau' } } };
 if (state === 'partial') Object.assign(template, { detailsError: 'Zalo từ chối yêu cầu (mã -117). App hiện tại chưa có quyền truy cập mẫu này. Kiểm tra App và OA đã dùng để tạo mẫu.', uidSupported: false, phoneSupported: false });
 // Public example preview URL from the official Zalo template-detail documentation.
