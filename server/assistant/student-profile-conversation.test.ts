@@ -56,7 +56,10 @@ vi.mock("./settings", async () => {
   const { defaultAssistantSettings } = await import("../../src/shared/assistant-workflow");
   return { getSettings: vi.fn(async () => ({ ...defaultAssistantSettings, memoryEnabled: false, autoMemoryEnabled: false, responseRules: "" })) };
 });
-vi.mock("./interpreter", () => ({ interpretRequest: state.interpret, isEmployeeDetailsIntent: () => false }));
+vi.mock("./interpreter", async () => {
+  const actual = await vi.importActual<typeof import("./interpreter")>("./interpreter");
+  return { ...actual, interpretRequest: state.interpret, isEmployeeDetailsIntent: () => false };
+});
 vi.mock("./semantic-interpreter", () => ({ interpretRequest: state.interpret }));
 vi.mock("./reply-rules", () => ({ applyAssistantResponseRules: async (reply: unknown) => reply }));
 vi.mock("./documents", () => ({ answerAssistantConversation: vi.fn() }));
@@ -229,6 +232,37 @@ it.each([false, true].flatMap(withDraft => ["discovery", "ambiguous", "general_q
   if (withDraft) expect(state.session.pending).toEqual(pending);
 });
 
+it("previews and imports an attached student table when an explicit create request is classified as ambiguous", async () => {
+  state.interpret.mockResolvedValueOnce({ actionId: null, values: {}, intentType: "ambiguous", clarification: "Bạn muốn dùng tệp này để làm gì?" });
+  const attachment = {
+    fileName: "student-roster.xlsx",
+    headers: ["Họ và tên", "Số điện thoại", "Email", "Ngày sinh", "Địa chỉ", "Ngày đăng ký"],
+    rows: [
+      { "Họ và tên": "Nguyễn Minh Anh", "Số điện thoại": "0900000101", "Email": "minh.anh.qa@example.test", "Ngày sinh": "2002-03-14", "Địa chỉ": "Cầu Giấy, Hà Nội", "Ngày đăng ký": "2026-11-01" },
+      { "Họ và tên": "Trần Quốc Bảo", "Số điện thoại": "0900000102", "Email": "quoc.bao.qa@example.test", "Ngày sinh": "2001-09-08", "Địa chỉ": "Thủ Đức, TP HCM", "Ngày đăng ký": "2026-11-02" },
+    ],
+  };
+  const preview = await turn({
+    mode: "work",
+    text: "Tạo mới một hồ sơ cho từng học viên trong bảng Excel đính kèm. Nhập toàn bộ danh sách này vào phân hệ Học viên.",
+    attachment,
+  });
+
+  expect(preview.status).toBe("confirmation");
+  expect(preview.action?.title).toBe("Tạo nhiều hồ sơ học viên");
+  expect(students).toHaveLength(0);
+
+  const created = await confirm(preview);
+  expect(created.status).toBe("completed");
+  expect(students).toHaveLength(2);
+  expect(students.map(student => student.email)).toEqual(["minh.anh.qa@example.test", "quoc.bao.qa@example.test"]);
+  const importCall = fetcher.mock.calls.find(([url, init]) => new URL(String(url)).pathname === "/api/v1/students/bulk" && init?.method === "POST");
+  expect(JSON.parse(String(importCall?.[1]?.body)).students).toMatchObject([
+    { sourceRow: 2, fullName: "Nguyễn Minh Anh", phone: "0900000101", email: "minh.anh.qa@example.test", birthday: "2002-03-14", address: "Cầu Giấy, Hà Nội", registrationDate: "2026-11-01" },
+    { sourceRow: 3, fullName: "Trần Quốc Bảo", phone: "0900000102", email: "quoc.bao.qa@example.test", birthday: "2001-09-08", address: "Thủ Đức, TP HCM", registrationDate: "2026-11-02" },
+  ]);
+});
+
 it("rejecting a preview clears queued dependent work and cannot revive it on the next lookup", async () => {
   const preview = await paymentPreview();
   state.session.remainingRequests = ["Tạo thêm một phiếu thu sau bước vừa rồi"];
@@ -395,6 +429,12 @@ beforeEach(() => {
     const body = init?.body ? JSON.parse(String(init.body)) : {};
     if (path === "/api/v1/courses" && method === "GET") { const rows = filterBySearch(courses, "title", "code"); return json({ success: true, courses: rows, total: rows.length, page: 1, limit: 100, totalPages: 1 }); }
     if (path === "/api/v1/students" && method === "GET") { const rows = filterBySearch(students, "fullName", "phone", "email"); return json({ success: true, students: rows, total: rows.length, page: 1, limit: 100, totalPages: 1 }); }
+    if (path === "/api/v1/students/bulk-preview" && method === "POST") return json({ success: true, errors: [], feeUpdates: [] });
+    if (path === "/api/v1/students/bulk" && method === "POST") {
+      const imported = body.students.map((student: any, index: number) => ({ _id: `student-${index + 1}`, ...student }));
+      students.push(...imported);
+      return json({ success: true, importedCount: imported.length, skippedCount: 0, errors: [] });
+    }
     if (path === "/api/v1/student-quality" && method === "GET") { const rows = filterBySearch(qualityRows, "studentName", "studentPhone", "batchCode", "courseTitle"); return json({ success: true, items: rows, total: rows.length, page: 1, limit: 100, totalPages: 1 }); }
     if (path === "/api/v1/batches" && method === "GET") { const rows = filterBySearch(batches, "name", "code"); return json({ success: true, batches: rows, total: rows.length, page: 1, limit: 100, totalPages: 1 }); }
     if (path === "/api/v1/branches" && method === "GET") return json({ success: true, branches: [{ _id: req.user.branchId, name: "Trụ sở chính", code: "HQ" }] });

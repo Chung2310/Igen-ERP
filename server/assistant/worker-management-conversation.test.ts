@@ -52,7 +52,10 @@ vi.mock("./settings", async () => {
   const { defaultAssistantSettings } = await import("../../src/shared/assistant-workflow");
   return { getSettings: vi.fn(async () => ({ ...defaultAssistantSettings, memoryEnabled: false, autoMemoryEnabled: false, responseRules: "" })) };
 });
-vi.mock("./interpreter", () => ({ interpretRequest: state.interpret, isEmployeeDetailsIntent: () => false }));
+vi.mock("./interpreter", async () => {
+  const actual = await vi.importActual<typeof import("./interpreter")>("./interpreter");
+  return { ...actual, interpretRequest: state.interpret, isEmployeeDetailsIntent: () => false };
+});
 vi.mock("./semantic-interpreter", () => ({ interpretRequest: state.interpret }));
 vi.mock("./reply-rules", () => ({ applyAssistantResponseRules: async (reply: unknown) => reply }));
 vi.mock("./documents", () => ({ answerAssistantConversation: vi.fn() }));
@@ -71,6 +74,8 @@ const turn = (input: any) => processTurn(req, { conversationId: "worker-conversa
 const json = (data: unknown) => new Response(JSON.stringify(data), { headers: { "Content-Type": "application/json" } });
 let fetcher: ReturnType<typeof vi.fn>;
 let savedWorker: Record<string, unknown> | undefined;
+let savedWorkers: Record<string, unknown>[];
+let savedPartners: Record<string, unknown>[];
 
 async function useSemanticModel(actionId: string, values: Record<string, unknown>) {
   const actual = await vi.importActual<typeof import("./semantic-interpreter")>("./semantic-interpreter");
@@ -421,9 +426,19 @@ it("collects missing commission rules instead of inventing them for a named new 
 
 beforeEach(() => {
   state.session = null; state.turns = []; state.interpret.mockReset(); state.provider.mockReset();
-  savedWorker = undefined;
+  savedWorker = undefined; savedWorkers = []; savedPartners = [];
   fetcher = vi.fn(async (url: URL, init?: RequestInit) => {
     const path = new URL(String(url)).pathname;
+    if (path === "/api/v1/worker-management/workers/bulk" && init?.method === "POST") {
+      const body = JSON.parse(String(init.body || "{}"));
+      savedWorkers = body.workers;
+      return json({ importedCount: savedWorkers.length, skippedCount: 0, errors: [] });
+    }
+    if (path === "/api/v1/partners/bulk" && init?.method === "POST") {
+      const body = JSON.parse(String(init.body || "{}"));
+      savedPartners = body.partners;
+      return json({ success: true, importedCount: savedPartners.length, skippedCount: 0, errors: [] });
+    }
     if (path === "/api/v1/worker-management/projects") return json({ success: true, data: [{ _id: projectId, id: projectId, code: "P-10", name: "Dự án lắp đặt", status: "active" }] });
     if (path === "/api/v1/worker-management/workers" && init?.method === "POST") {
       const body = JSON.parse(String(init.body || "{}"));
@@ -442,6 +457,52 @@ beforeEach(() => {
     throw new Error(`Unexpected API: ${path}`);
   });
   vi.stubGlobal("fetch", fetcher);
+});
+
+it("previews and imports an attached worker table when the model marks an explicit import as ambiguous", async () => {
+  state.interpret.mockResolvedValueOnce({ actionId: null, values: {}, intentType: "ambiguous", clarification: "Bạn muốn dùng tệp này để làm gì?" });
+  const attachment = {
+    fileName: "worker-roster.xlsx",
+    headers: ["Họ và tên", "Số điện thoại", "Email", "Ngày sinh", "Địa chỉ", "Ngày đăng ký", "Loại lao động", "Quốc tịch"],
+    rows: [
+      { "Họ và tên": "QA Worker An", "Số điện thoại": "0900000301", Email: "worker.an.qa@example.test", "Ngày sinh": "1998-04-12", "Địa chỉ": "Hà Nội", "Ngày đăng ký": "2026-11-03", "Loại lao động": "Chính thức", "Quốc tịch": "Việt Nam" },
+      { "Họ và tên": "QA Worker Bình", "Số điện thoại": "0900000302", Email: "worker.binh.qa@example.test", "Ngày sinh": "1997-08-23", "Địa chỉ": "TP HCM", "Ngày đăng ký": "2026-11-04", "Loại lao động": "Thời vụ", "Quốc tịch": "Việt Nam" },
+    ],
+  };
+  const preview = await turn({ mode: "work", text: "Tạo mới nhiều hồ sơ người lao động từ bảng Excel đính kèm và nhập vào phân hệ Quản lý lao động.", attachment });
+  expect(preview.status, JSON.stringify(preview)).toBe("confirmation");
+  expect(preview.action?.title).toBe("Tạo nhiều hồ sơ lao động");
+  expect(savedWorkers).toHaveLength(0);
+
+  const created = await turn({ decision: { id: preview.action!.id, confirmed: true } });
+  expect(created.status, JSON.stringify(created)).toBe("completed");
+  expect(savedWorkers).toMatchObject([
+    { fullName: "QA Worker An", phone: "0900000301", email: "worker.an.qa@example.test", birthday: "1998-04-12", laborType: "official", nationality: "Việt Nam" },
+    { fullName: "QA Worker Bình", phone: "0900000302", email: "worker.binh.qa@example.test", birthday: "1997-08-23", laborType: "seasonal", nationality: "Việt Nam" },
+  ]);
+});
+
+it("previews and imports an attached student-partner table when the model marks an explicit import as ambiguous", async () => {
+  state.interpret.mockResolvedValueOnce({ actionId: null, values: {}, intentType: "ambiguous", clarification: "Bạn muốn dùng tệp này để làm gì?" });
+  const attachment = {
+    fileName: "partner-roster.xlsx",
+    headers: ["Tên đối tác", "Số điện thoại", "Email", "Ngân hàng", "Số tài khoản", "Chủ tài khoản", "Đang hoạt động"],
+    rows: [
+      { "Tên đối tác": "QA Partner An", "Số điện thoại": "0900000201", Email: "partner.an.qa@example.test", "Ngân hàng": "Vietcombank", "Số tài khoản": "0123456789", "Chủ tài khoản": "QA PARTNER AN", "Đang hoạt động": "Có" },
+      { "Tên đối tác": "QA Partner Bình", "Số điện thoại": "0900000202", Email: "partner.binh.qa@example.test", "Ngân hàng": "BIDV", "Số tài khoản": "9876543210", "Chủ tài khoản": "QA PARTNER BINH", "Đang hoạt động": "Có" },
+    ],
+  };
+  const preview = await turn({ mode: "work", text: "Tạo mới nhiều cộng tác viên giới thiệu học viên từ bảng Excel đính kèm và nhập vào phân hệ Học viên.", attachment });
+  expect(preview.status, JSON.stringify(preview)).toBe("confirmation");
+  expect(preview.action?.title).toBe("Tạo nhiều đối tác");
+  expect(savedPartners).toHaveLength(0);
+
+  const created = await turn({ decision: { id: preview.action!.id, confirmed: true } });
+  expect(created.status, JSON.stringify(created)).toBe("completed");
+  expect(savedPartners).toMatchObject([
+    { name: "QA Partner An", phone: "0900000201", email: "partner.an.qa@example.test", bankName: "Vietcombank", bankAccountNo: "0123456789", isActive: true },
+    { name: "QA Partner Bình", phone: "0900000202", email: "partner.binh.qa@example.test", bankName: "BIDV", bankAccountNo: "9876543210", isActive: true },
+  ]);
 });
 
 it("lets the user choose a contract by its worker and contract code before confirming deletion", async () => {
