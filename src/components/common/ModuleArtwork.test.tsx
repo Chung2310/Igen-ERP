@@ -5,6 +5,8 @@ import { ModuleArtwork } from "./ModuleArtwork";
 
 const launcherModules: TabType[] = [
   "GYM",
+  "TRỢ LÝ KIẾN TRÚC",
+  "BÁO GIÁ",
   "TỔNG QUAN",
   "TRỢ LÝ AI",
   "NHÂN SỰ",
@@ -23,10 +25,12 @@ const launcherModules: TabType[] = [
   "OMNI INBOX",
   "MARKETING",
   "KHO TRI THỨC",
+  "VĂN BẢN PHÁP LUẬT",
   "TÍCH HỢP MARKETING",
   "GÓI AI & LƯỢT SỬ DỤNG",
   "QUẢN LÝ TÀI NGUYÊN",
   "TRÒ CHUYỆN",
+  "PHÂN TÍCH & BÁO CÁO",
   "QUẢN TRỊ USER",
   "CÀI ĐẶT",
 ];
@@ -39,22 +43,24 @@ describe("ModuleArtwork", () => {
     expect(rendered).not.toContain(fallback);
   });
 
-  it("uses soft gradient tiles with custom white pictograms", () => {
-    const svg = renderToStaticMarkup(<ModuleArtwork module="NHÂN SỰ" />);
-    expect(svg).toContain('<linearGradient');
-    expect(svg).toContain('stop-color="#F58AA0"');
-    expect(svg).toContain('fill="#FFFFFF"');
-    expect(svg).not.toContain('class="lucide');
+  it("uses ERP-MOBILE gradient tiles (56x56, rx=15.5) with white pictograms", () => {
+    const hr = renderToStaticMarkup(<ModuleArtwork module="NHÂN SỰ" />);
+    expect(hr).toContain('viewBox="0 0 56 56"');
+    expect(hr).toContain('rx="15.5"');
+    expect(hr).toContain("<linearGradient");
+    expect(hr).toContain('stop-color="#FF8452"');
+    expect(hr).toContain('fill="#FFFFFF"');
+    expect(hr).not.toContain('class="lucide');
     const chat = renderToStaticMarkup(<ModuleArtwork module="TRÒ CHUYỆN" />);
-    expect(chat).toContain('stop-color="#B39AE9"');
-    expect(chat).toContain('M6 9h31');
+    expect(chat).toContain('stop-color="#8E62FF"');
+    expect(chat).toContain("M18.5 14.5H37.5");
   });
 
   it("keeps Báo giá and Tài chính visually distinct", () => {
     const quotation = renderToStaticMarkup(<ModuleArtwork module="BÁO GIÁ" />);
     const finance = renderToStaticMarkup(<ModuleArtwork module="TÀI CHÍNH" />);
-    expect(quotation).toContain('M10 5h21l8 8');
-    expect(finance).toContain('m5 18 19-11 19 11');
+    expect(quotation).toContain('stop-color="#22CA7E"');
+    expect(finance).toContain('stop-color="#2D9CDB"');
     expect(quotation).not.toBe(finance);
   });
 });
