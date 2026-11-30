@@ -1,4 +1,7 @@
 import mongoose from "mongoose";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { UserModel } from "../../../../model/user.model";
@@ -9,7 +12,7 @@ import { ZbsBatchModel, ZbsOaLockModel, ZbsReceiptModel, ZbsTemplateModel } from
 import { buildZbsRows, normalizeZbsPhone, validateMapping } from "./core";
 import { normalizeZbsTemplate, sendZbsRow } from "./provider";
 import { confirmZbsBatch, createZbsDraft, getZbsBatch, publicBatch, syncZbsTemplates } from "./service";
-import { processNextZbsMessage } from "./worker";
+import { processNextZbsMessage, startZbsWorker } from "./worker";
 import { receiveZbsReceipt } from "./webhook";
 import { getEffectivePermissions } from "../../../../middleware/auth";
 
@@ -51,6 +54,22 @@ beforeEach(async () => {
   leadId = String(lead._id);
 });
 const draft = (extra = {}) => createZbsDraft("ACME", userId, { name: "Đợt gửi", oaId, templateId: "123", method: "uid", leadIds: [leadId], mapping, ...extra });
+
+it("marks an idle sender healthy only after it can poll the Mongo outbox, without calling Zalo", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "zbs-poll-health-"));
+  const heartbeat = join(directory, "heartbeat");
+  vi.stubEnv("ZBS_WORKER_HEARTBEAT_FILE", heartbeat);
+  const stop = startZbsWorker();
+  try {
+    await vi.waitFor(async () => expect(Number(await readFile(heartbeat, "utf8"))).toBeGreaterThan(Date.now() - 10000));
+    expect(provider).not.toHaveBeenCalled();
+  } finally {
+    await stop();
+    vi.stubEnv("ZBS_WORKER_HEARTBEAT_FILE", "");
+    await rm(heartbeat, { force: true });
+    await rm(directory, { recursive: true });
+  }
+});
 
 describe("ZBS recipients and mapping", () => {
   it("normalizes Vietnamese numbers and preserves UID strings scoped to OA", () => {

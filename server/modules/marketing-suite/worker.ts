@@ -1,5 +1,6 @@
 import "dotenv/config";
 import mongoose from "mongoose";
+import { rm } from "node:fs/promises";
 import { connectDB } from "../../config/database";
 import { stopMarketingQueueWorkers } from "./shared/queue-runtime";
 import { stopMarketingEventRelay } from "./shared/event-relay";
@@ -12,8 +13,10 @@ async function main() {
   if (!process.env.MARKETING_QUEUE_PREFIX) throw new Error("MARKETING_QUEUE_PREFIX is required and must be unique per application/environment.");
   process.env.MARKETING_WORKER_PROCESS = "true";
   const role = process.env.MARKETING_WORKER_ROLE || "all";
-  if (!["all", "campaign", "inbox", "media"].includes(role)) throw new Error("Invalid MARKETING_WORKER_ROLE.");
+  if (!["all", "campaign", "inbox", "media", "zbs"].includes(role)) throw new Error("Invalid MARKETING_WORKER_ROLE.");
+  if (process.env.ZBS_WORKER_HEARTBEAT_FILE) await rm(process.env.ZBS_WORKER_HEARTBEAT_FILE, { force: true });
   await connectDB();
+  if (["all", "inbox", "zbs"].includes(role)) stopZbs = startZbsWorker();
   if (role === "all" || role === "campaign") {
     const campaign = await import("./campaign/queue/campaign-workers");
     const scheduler = await import("./campaign/service/campaign-scheduler.service");
@@ -23,7 +26,6 @@ async function main() {
     sheet.initCampaignContentSheetAIWorker(); orders.initCampaignAssetOrderAIWorker();
   }
   if (role === "all" || role === "inbox") {
-    stopZbs = startZbsWorker();
     const inbox = await import("./message/service/ai-auto-reply.service");
     const deposits = await import("./message/service/cake-deposit-worker");
     const customerSheets = await import("./message/service/page-customer-sheet.service");
@@ -42,6 +44,7 @@ async function main() {
     const caption = await import("./shared/queue/video-caption-queue");
     bulk.initBulkCreateWorker(); caption.initVideoCaptionWorker();
   }
+  console.log(`[ERP Marketing worker] Started role=${role}`);
 }
 let stopping = false;
 async function stop() {
