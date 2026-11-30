@@ -141,7 +141,7 @@ export default function ZaloZbsTab({ canManage, initialLeadIds = [], initialOaId
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [templateSearch, setTemplateSearch] = useState("");
   const [templateStatus, setTemplateStatus] = useState("ENABLE");
-  const [view, setView] = useState<"templates" | "batches" | "history">(historyLeadId ? "history" : "templates");
+  const [view, setView] = useState<"templates" | "history">(historyLeadId ? "history" : "templates");
   const [method, setMethod] = useState<ZbsMethod>("uid");
   const [mapping, setMapping] = useState<ZbsMapping>({});
   const [name, setName] = useState("");
@@ -278,7 +278,7 @@ export default function ZaloZbsTab({ canManage, initialLeadIds = [], initialOaId
     {!leadMode && <><div className="flex flex-wrap items-center justify-between gap-3"><HrPageTitle>Zalo ZBS</HrPageTitle>
       <button type="button" className={secondaryBtnClass} onClick={onBackToLeads}>Về danh sách Lead</button></div>
     <div className="flex flex-wrap items-center gap-2">
-      {([['templates', 'Mẫu tin'], ['batches', 'Đợt gửi'], ['history', 'Lịch sử gửi']] as const).map(([key, label]) =>
+      {([['templates', 'Mẫu tin'], ['history', 'Lịch sử gửi']] as const).map(([key, label]) =>
         <button type="button" key={key} aria-pressed={view === key} className={cn(secondaryBtnClass, view === key && "border-primary text-primary")}
           onClick={() => { setView(key); setPage(1); }}>{label}</button>)}
     </div>
@@ -415,14 +415,14 @@ export default function ZaloZbsTab({ canManage, initialLeadIds = [], initialOaId
         </section>}
         </div>
       </>}
-      {view !== "templates" && <section className="space-y-3" aria-label={view === "history" ? "Lịch sử gửi" : "Đợt gửi"}>
+      {view !== "templates" && <section className="space-y-3" aria-label="Lịch sử gửi">
         {historyLeadId && <p className="text-pretty text-sm">Đang xem các lần gửi trên tất cả OA của khách đã chọn từ Lead.</p>}
         <ErpRefreshButton disabled={busy} onClick={() => setRevision(r => r + 1)} />
         <div className="overflow-x-auto rounded-xl border border-outline-variant bg-surface-container-lowest" role="region" aria-label="Danh sách đợt gửi" tabIndex={0}>
           <table className="w-full min-w-xl table-fixed text-left text-sm">
             <colgroup><col className="w-52" /><col className="w-36" /><col className="w-48" />{canManage && <col className="w-24" />}</colgroup>
             <ErpTableHead columns={["Đợt gửi", "Mẫu tin", "Kết quả", ...(canManage ? ["Thao tác"] : [])]} />
-            <tbody className="divide-y divide-outline-variant">{batches.filter(b => view !== "history" || b.status !== "draft").map(b => <tr key={b.id}>
+            <tbody className="divide-y divide-outline-variant">{batches.map(b => <tr key={b.id}>
               <td className="px-4 py-3 align-top"><button type="button" className="min-h-9 w-full text-left font-medium text-on-surface hover:text-primary focus-visible:outline-1 focus-visible:outline-primary" title={b.name}
                 onClick={() => void run(async () => { setBatch((await zbsService.batch(b.id)).data); })}><span className="line-clamp-2 break-words">{b.name}</span></button>
                 <div className="mt-1 space-y-0.5 text-xs text-on-surface-variant"><p className="whitespace-nowrap">{b.test ? "Gửi thử · " : ""}{b.method === "uid" ? "UID" : "SĐT"}</p><time dateTime={b.createdAt} aria-label={`Ngày tạo: ${time(b.createdAt)}`} className="block whitespace-nowrap tabular-nums">{time(b.createdAt)}</time></div></td>

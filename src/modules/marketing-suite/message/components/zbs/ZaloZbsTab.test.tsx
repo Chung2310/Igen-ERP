@@ -274,6 +274,15 @@ it("explains the default phone-test restriction and preserves an explicit advanc
   expect(crmService.getLeadPage).not.toHaveBeenCalled();
 });
 
+it("uses one sending history including drafts without a duplicate batches tab", async () => {
+  vi.mocked(zbsService.batches).mockResolvedValue({ data: [{ ...batch, name: "Phiên nháp còn giữ", total: 1, delivered: 0 }], hasMore: false });
+  render(<ZaloZbsTab canManage onBackToLeads={() => {}} />);
+  expect(screen.queryByRole("button", { name: "Đợt gửi" })).toBeNull();
+  fireEvent.click(await screen.findByRole("button", { name: "Lịch sử gửi" }));
+  expect(await screen.findByRole("button", { name: "Phiên nháp còn giữ" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Xóa phiên Phiên nháp còn giữ" })).toHaveProperty("disabled", false);
+});
+
 it("keeps history concise and distinguishes accepted messages from delivery while preserving full guidance in details", async () => {
   const accepted = { ...batch, status: "completed" as const, rows: [{ ...batch.rows[0], status: "accepted" as const }] };
   const failed = { ...batch, id: "failed", name: "Phiên thất bại", status: "completed" as const, rows: [{ ...batch.rows[0], status: "failed" as const, reason: "Zalo từ chối yêu cầu (mã -127). Kiểm tra quyền OA, mẫu, dữ liệu, số dư và hạn mức." }] };
