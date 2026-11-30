@@ -39,6 +39,7 @@ describe("assistant image field extraction", () => {
 
     expect(values).toEqual({ displayName: "Nguyễn An", birthDate: "1992-03-04", email: "an@example.com" });
     const request = state.openrouterChat.mock.calls[0]?.[0];
+    expect(request.maxRetries).toBe(1);
     expect(request.messages[0].content).toContain("không đáng tin cậy");
     expect(request.messages[1].content).toEqual(expect.arrayContaining([
       expect.objectContaining({ type: "image_url", image_url: { url: "data:image/jpeg;base64,ZmFrZQ==" } }),
@@ -60,6 +61,17 @@ describe("assistant image field extraction", () => {
 
     expect(values).toEqual({});
   });
+
+  it("normalizes spaces and punctuation in an extracted student phone number", async () => {
+    state.openrouterChat.mockResolvedValueOnce({ text: JSON.stringify({ phone: "0987 654 321" }) });
+    const values = await extractAssistantAttachmentValues({
+      requestText: "Tạo hồ sơ học viên theo ảnh",
+      operation: operationById("student.create")!,
+      attachments: [{ fileName: "student.png", dataUrl: "data:image/jpeg;base64,ZmFrZQ==" }],
+    });
+    expect(values).toEqual({ phone: "0987654321" });
+  });
+
   it('does not take roles or hierarchy changes from an uploaded document', async () => {
     state.openrouterChat.mockResolvedValueOnce({ text: JSON.stringify({ displayName: 'QA Nhân sự', role: 'admin', level: 1, parentId: 'pretend-admin' }) });
     const values = await extractAssistantAttachmentValues({ requestText: 'Tạo nhân sự theo ảnh', operation: operationById('employee.create')!, attachments: [{ fileName: 'qa.png', dataUrl: 'data:image/png;base64,ZmFrZQ==' }] });

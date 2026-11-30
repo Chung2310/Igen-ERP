@@ -39,6 +39,7 @@ import { AssistantApiRejection } from "./api-rejection";
 import { projectInstructionsForConversation } from "./projects";
 import { readAssistantConversationFile, readAssistantConversationImages, type AssistantConversationFileContext } from "./conversation-file";
 import { extractAssistantAttachmentValues } from "./attachment-values";
+import { pendingActionIdForImageContinuation } from "./attachment-continuation";
 import { legalAnswerReply, legalQuestionValues } from "./legal-reference";
 import { compositeQueryRequestText, projectCompositeSourceData, publicCompositeResultFields } from "./composite-query";
 import { buildAssistantAnalysisBusinessContext, isAssistantReadOnlyResult, requiresAssistantAnalysis, synthesizeAssistantAnalysis, type CompositeReportConversationTurn } from "./composite-report";
@@ -3002,6 +3003,21 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
             interpreted = { ...focusedContinuation, newRequest: false };
           }
         }
+      }
+      const pendingOperationForImage = pending ? operationById(pending.actionId) : undefined;
+      const imageContinuationActionId = pendingActionIdForImageContinuation({
+        mode: assistantMode,
+        hasVisualAttachments: Boolean(conversationFile?.visualAttachments?.length),
+        pendingActionId: pending?.actionId,
+        pendingStatus: session.lastReply?.status,
+        pendingActionMethod: pendingOperationForImage?.method,
+        pendingActionReadOnly: pendingOperationForImage?.readOnly,
+        interpretedActionId: interpreted.actionId,
+        interpretedNewRequest: interpreted.newRequest,
+        interpretedCancelled: interpreted.cancel,
+      });
+      if (imageContinuationActionId) {
+        interpreted = { ...interpreted, actionId: imageContinuationActionId, intentType: "workflow", newRequest: false };
       }
       const correctsPendingReference = pending?.actionId === interpreted.actionId
         && Boolean(pending?.awaitingPathReferenceKeys?.length) && isReferenceCorrectionReply(input.text || "");

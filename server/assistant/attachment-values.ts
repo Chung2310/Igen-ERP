@@ -18,6 +18,9 @@ function safeImageFieldValue(fieldType: string, value: unknown): string | number
   if (fieldType === "boolean") return typeof value === "boolean" ? value : undefined;
   if (typeof value !== "string" || !value.trim()) return undefined;
   const normalized = value.trim();
+  if (fieldType === "phone" && /^[+()\d\s.-]+$/.test(normalized)) {
+    return normalized.replace(/[\s().-]/g, "");
+  }
   if (fieldType === "date") {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(normalized)) return undefined;
     const date = new Date(`${normalized}T00:00:00.000Z`);
@@ -92,7 +95,7 @@ export async function extractAssistantAttachmentValues(input: {
     temperature: 0,
     jsonMode: true,
     maxTokens: 6000,
-    maxRetries: 0,
+    maxRetries: 1,
   });
   return parseImageValues(text, input.operation);
 }
