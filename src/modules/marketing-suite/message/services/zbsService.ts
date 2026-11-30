@@ -18,6 +18,7 @@ export const zbsService = {
   draft: (input: ZbsDraftInput) => request<{ data: ZbsBatch }>("/drafts", "POST", input),
   batch: (id: string) => request<{ data: ZbsBatch }>(`/batches/${id}`),
   batches: (oaId: string, page: number, leadId = "") => request<{ data: ZbsBatchSummary[]; hasMore: boolean }>(`/batches?${new URLSearchParams({ oaId, page: String(page), ...(leadId ? { leadId } : {}) })}`),
+  deleteBatch: (id: string) => request<{ success: boolean }>(`/batches/${id}`, "DELETE"),
   confirm: (id: string) => request<{ data: ZbsBatch }>(`/batches/${id}/confirm`, "POST", { confirmed: true }),
   reconcile: (id: string) => request<{ data: ZbsBatch }>(`/batches/${id}/reconcile`, "POST", {}),
   control: (id: string, action: "pause" | "resume" | "cancel") => request<{ data: ZbsBatch }>(`/batches/${id}/control`, "POST", { action }),
