@@ -3,10 +3,15 @@ import { useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LeadTable } from "./LeadTable";
+import { leadModuleDestinationService } from "../../../shared/services/leadModuleDestinationService";
 import { LeadIntakeBuilderModal } from "./LeadIntakeBuilderModal";
 import { CreateLeadModal } from "./CreateLeadModal";
 import { crmService, type ActiveLeadIntakeProfile, type ExtendedLeadCard } from "../../services/crmService";
 import { DEFAULT_HIDDEN_SYSTEM_COLUMNS, downloadLeadsExcel, saveSheetLayout, type LeadAccountOption } from "./leadSheetUtils";
+
+vi.mock("../../../shared/services/leadModuleDestinationService", () => ({
+  leadModuleDestinationService: { resolveForLead: vi.fn() },
+}));
 
 vi.mock("./leadSheetUtils", async (importOriginal) => ({
   ...await importOriginal<typeof import("./leadSheetUtils")>(),
@@ -83,6 +88,7 @@ const sampleLead: ExtendedLeadCard = {
 beforeEach(() => {
   vi.resetAllMocks();
   localStorage.clear();
+  vi.mocked(leadModuleDestinationService.resolveForLead).mockResolvedValue({ targetModule: "healthcare", availableModules: ["healthcare"] });
   vi.mocked(crmService.getActiveLeadIntakeProfiles).mockResolvedValue(activeProfiles);
   vi.mocked(crmService.getLeadPage).mockResolvedValue({
     data: [sampleLead],
@@ -177,6 +183,21 @@ describe("LeadTable", () => {
     expect(send).toHaveBeenCalledExactlyOnceWith(["lead-1"], false, "123456", [chosen]);
     expect(screen.getByRole("checkbox", { name: `Chọn ${sampleLead.customerName}, dòng 1` })).toHaveProperty("checked", true);
   });
+  it("opens module sync independently while the selected Lead can also be sent a Zalo template", async () => {
+    const send = vi.fn();
+    render(<LeadTable searchQuery="" setSearchQuery={vi.fn()} onCreateLead={vi.fn()} deleteLead={vi.fn()}
+      handleGoToChat={vi.fn()} activeChannel="all" companyCode="SPA01" branchId="main" canManageLeads onSendZalo={send} />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: `Chọn ${sampleLead.customerName}, dòng 1` }));
+    expect(screen.getByRole("button", { name: "Gửi mẫu Zalo" })).toBeTruthy();
+    const sync = screen.getByRole("button", { name: `Đồng bộ ${sampleLead.customerName} sang module` });
+    expect(sync.textContent).toContain("Đồng bộ module");
+    fireEvent.click(sync);
+    expect(await screen.findByRole("dialog", { name: `Đồng bộ Lead: ${sampleLead.customerName}` })).toBeTruthy();
+    await waitFor(() => expect(leadModuleDestinationService.resolveForLead).toHaveBeenCalledWith(sampleLead.id, expect.any(AbortSignal)));
+    expect(send).not.toHaveBeenCalled();
+    expect(screen.getByRole("checkbox", { name: `Chọn ${sampleLead.customerName}, dòng 1`, hidden: true })).toHaveProperty("checked", true);
+  });
+
   it("updates only the selected page in one batch", async () => {
     vi.mocked(crmService.getLeadPage).mockResolvedValue({
       data: [sampleLead, { ...sampleLead, id: "lead-2", customerName: "Khách thứ hai" }],

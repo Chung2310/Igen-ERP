@@ -170,8 +170,6 @@ function LeadDetailDrawerPanel({
         </header>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-outline-variant bg-surface-container-low px-4 py-2.5 sm:px-5">
-          {onSendZalo && <button type="button" className={secondaryBtnClass} onClick={() => onSendZalo(lead)}>Gửi mẫu Zalo</button>}
-          {onZaloHistory && <button type="button" className={secondaryBtnClass} onClick={() => onZaloHistory(lead)}>Lịch sử gửi Zalo</button>}
           <button type="button" onClick={() => onOpenChat(lead)} className={secondaryBtnClass}>
             <MessageCircle aria-hidden="true" className="size-3.5 text-primary" />
             Mở hội thoại
@@ -185,8 +183,10 @@ function LeadDetailDrawerPanel({
             <ArrowRightLeft aria-hidden="true" className="size-3.5" />
             {syncedModule
               ? `Đã chuyển sang ${syncedModule === "students" ? "Học viên" : syncedModule === "healthcare" ? "Bệnh nhân" : "Lao động"}`
-              : "Đồng bộ module"}
+              : "Đồng bộ sang module"}
           </button>
+          {onSendZalo && <button type="button" className={secondaryBtnClass} onClick={() => onSendZalo(lead)}>Gửi mẫu Zalo</button>}
+          {onZaloHistory && <button type="button" className={secondaryBtnClass} onClick={() => onZaloHistory(lead)}>Lịch sử gửi Zalo</button>}
           <button
             type="button"
             onClick={() => onRequestDelete(lead)}

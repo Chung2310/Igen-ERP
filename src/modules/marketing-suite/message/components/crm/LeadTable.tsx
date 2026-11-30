@@ -1856,9 +1856,9 @@ export const LeadTable: React.FC<LeadTableProps> = ({
 
                 <th
                   scope="col"
-                  style={{ width: 112, minWidth: 112, maxWidth: 112 }}
+                  style={{ width: 160, minWidth: 160, maxWidth: 160 }}
                   className={cn(
-                    "sm:sticky sm:right-0 sm:z-30 w-28 border-b border-l border-outline-variant bg-surface-container-low px-2.5 py-2 text-center font-medium",
+                    "sticky right-0 z-30 w-40 border-b border-l border-outline-variant bg-surface-container-low px-2.5 py-2 text-center font-medium",
                     scrollState.canRight && "sm:border-l-outline sm:shadow-sm",
                   )}
                 >
@@ -2018,13 +2018,13 @@ export const LeadTable: React.FC<LeadTableProps> = ({
                       <td className="border-b border-r border-outline-variant bg-surface-container-low/25 px-2 py-1 align-middle" />
 
                       <td
-                        style={{ width: 112, minWidth: 112, maxWidth: 112 }}
+                        style={{ width: 160, minWidth: 160, maxWidth: 160 }}
                         className={cn(
-                          "sm:sticky sm:right-0 sm:z-10 w-28 border-b border-l border-outline-variant bg-surface-container-lowest px-2 py-1 align-middle text-center group-hover/row:bg-surface-container-low",
+                          "sticky right-0 z-10 w-40 border-b border-l border-outline-variant bg-surface-container-lowest px-2 py-1 align-middle text-center group-hover/row:bg-surface-container-low",
                           scrollState.canRight && "sm:border-l-outline sm:shadow-sm",
                         )}
                       >
-                        <div className="inline-flex items-center justify-end gap-1">
+                        <div className="flex flex-wrap items-center justify-center gap-1">
                           <button
                             type="button"
                             aria-label={`Chi tiết ${lead.customerName}`}
@@ -2051,9 +2051,10 @@ export const LeadTable: React.FC<LeadTableProps> = ({
                             title={syncedModule ? `Đã chuyển sang ${syncedModule}` : "Đồng bộ sang module khác"}
                             disabled={Boolean(syncedModule)}
                             onClick={() => setSyncLead(lead)}
-                            className="inline-flex size-7 items-center justify-center rounded-md text-on-surface-variant hover:bg-primary/10 hover:text-primary focus-visible:outline-1 focus-visible:outline-primary disabled:opacity-40"
+                            className="order-last inline-flex min-h-7 w-full items-center justify-center gap-1.5 rounded-md border border-outline-variant px-1 text-xs text-on-surface hover:bg-primary/10 hover:text-primary focus-visible:outline-1 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
                           >
                             <ArrowRightLeft aria-hidden="true" className="size-3.5" />
+                            {syncedModule ? "Đã đồng bộ module" : "Đồng bộ module"}
                           </button>
                           <button
                             type="button"

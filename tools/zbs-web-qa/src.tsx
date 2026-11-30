@@ -32,6 +32,7 @@ globalThis.fetch = async (input, init) => {
   if (url.includes('/accounts')) data = state === 'empty' ? [] : [{ oaId: '123456789', name: 'OA Doanh nghiệp thử nghiệm' }];
   else if (url.includes('/templates')) data = state === 'no-template' ? [] : fixtures;
   else if (url.includes('/telecom-invoices')) return Response.json({ data: { items: [] } });
+  else if (url.endsWith('/module-destination')) return Response.json({ data: { targetModule: 'healthcare', availableModules: ['students', 'healthcare', 'workers'] } });
   else if (url.includes('/omni-inbox/leads')) return Response.json({ data: [lead, { ...lead, id: '222222222222222222222222', customerName: 'Trần Thị Bình', zaloIdentity: undefined }], total: 2, totalPages: 1, page: 1, limit: 50 });
   else if (url.endsWith('/drafts')) { const chosen = fixtures.find(t => t.templateId === body.templateId) || template; batch = { id: '333333333333333333333333', name: body.name, oaId: body.oaId, templateId: chosen.templateId, templateName: chosen.name, method: body.method, status: 'draft', test: body.test, development: body.development, createdAt: '2026-11-28T04:00:00.000Z', expiresAt: '2026-11-29T04:00:00.000Z', estimatedCost: 200, rows: [{ id: 'row1', leadId: lead.id, name: lead.customerName, recipient: body.method === 'uid' ? lead.zaloIdentity.uid : '84912345678', method: body.method, data: { ten_khach_hang: lead.customerName, ma_yeu_cau: 'BG001' }, status: 'pending', reason: '', trackingId: 'qa1' }] }; data = batch; }
   else if (url.endsWith('/confirm')) { batch.status = 'queued'; data = batch; }
