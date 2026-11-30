@@ -3,7 +3,7 @@ import type { AssistantSlideHistoryItem } from "../shared/assistant-slide";
 import type { AssistantSpeechHistoryItem } from "./assistantSpeechHistory";
 import type { AssistantStudioTranscript } from "./assistantService";
 
-export type AssistantStudioCreationKind = "create-image" | "infographic" | "edit-image" | "mindmap";
+export type AssistantStudioCreationKind = "create-image" | "create-video" | "infographic" | "edit-image" | "mindmap";
 
 export interface AssistantStudioCreationRecord {
   id: string;
@@ -113,7 +113,7 @@ export function combineAssistantStudioHistory(input: {
     ...input.creations.map((item) => ({
       id: `${item.kind}:${item.id}`,
       kind: item.kind,
-      label: item.kind === "create-image" ? "Tạo ảnh" : item.kind === "infographic" ? "Tạo graphic" : item.kind === "mindmap" ? "Tạo Mindmap" : "Chỉnh sửa ảnh",
+      label: item.kind === "create-image" ? "Tạo ảnh" : item.kind === "create-video" ? "Tạo video" : item.kind === "infographic" ? "Tạo graphic" : item.kind === "mindmap" ? "Tạo Mindmap" : "Chỉnh sửa ảnh",
       title: item.title,
       summary: item.summary,
       createdAt: item.createdAt,

@@ -1,11 +1,12 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { AudioLines, BarChart3, FileAudio, FileText, History, Image, Network, Presentation, WandSparkles, X } from "lucide-react";
+import { AudioLines, BarChart3, FileAudio, FileText, History, Image, Network, Presentation, Video, WandSparkles, X } from "lucide-react";
 import { cn } from "../../modules/student-management/lib/utils";
 
-export type AssistantStudioHistoryKind = "image" | "edit-image" | "infographic" | "chart" | "mindmap" | "slide" | "speech" | "transcription";
+export type AssistantStudioHistoryKind = "image" | "video" | "edit-image" | "infographic" | "chart" | "mindmap" | "slide" | "speech" | "transcription";
 
 const historyKinds: Record<AssistantStudioHistoryKind, { icon: typeof History; color: string }> = {
   image: { icon: Image, color: "bg-pink-500" },
+  video: { icon: Video, color: "bg-primary" },
   "edit-image": { icon: WandSparkles, color: "bg-violet-500" },
   infographic: { icon: FileText, color: "bg-orange-500" },
   chart: { icon: BarChart3, color: "bg-blue-500" },

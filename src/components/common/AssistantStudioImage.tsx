@@ -11,6 +11,13 @@ import { assistantStudioTitleAccentClass, assistantStudioTitleClass } from "./as
 import { useAssistantStudioStyleFavorites } from "./useAssistantStudioStyleFavorites";
 import { extraImageSamples } from "./assistantStudioExtraImageSamples";
 import { AssistantStudioImageLibrary } from "./AssistantStudioImageLibrary";
+import { AssistantStudioHeroSlideshow, type AssistantStudioHeroSlide } from "./AssistantStudioHeroSlideshow";
+
+const imageHeroSlides: readonly AssistantStudioHeroSlide[] = [
+  { src: "/ai-studio-image-hero.png", alt: "Minh họa bãi biển, bình hoa và đồ uống được tạo bằng AI" },
+  { src: "/ai-studio-image-hero-2.png", alt: "Minh họa biệt thự biển, cà phê sáng và bình minh vùng núi được tạo bằng AI" },
+  { src: "/ai-studio-image-hero-3.png", alt: "Minh họa phố cổ đèn lồng, chai nước hoa và thành phố xanh tương lai được tạo bằng AI" },
+];
 
 const fieldClass = "w-full rounded-md border border-outline-variant bg-surface-container-lowest px-3 py-2.5 text-sm text-on-surface focus:border-primary focus:outline-none";
 const focusClass = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface";
@@ -284,12 +291,12 @@ export function AssistantStudioImage({ onBack, historyItem, initialStyleId }: { 
                 <h2 className={cn("mx-auto max-w-3xl", assistantStudioTitleClass)}>
                   <span className={assistantStudioTitleAccentClass}>Thỏa sức sáng tạo</span>{" "}
                   <span className="text-on-surface">hình ảnh đa phong cách</span>{" "}
-                  <span className="text-primary">cùng AI</span>
+                  <span className={assistantStudioTitleAccentClass}>cùng AI</span>
                 </h2>
                 <p className="text-pretty text-sm sm:text-base text-on-surface-variant">Mô tả ý tưởng và chọn khung hình để bắt đầu.</p>
               </div>
               <div className="my-5 flex w-full justify-center">
-                <img src="/ai-studio-image-hero.png" alt="Minh họa bãi biển, bình hoa và đồ uống được tạo bằng AI" width="1536" height="1024" className="h-auto max-h-[38dvh] w-full max-w-2xl object-contain drop-shadow-xs" />
+                <AssistantStudioHeroSlideshow slides={imageHeroSlides} />
               </div>
               <AssistantStudioImageLibrary samples={allStyleSamples} favoriteIds={favoriteIds} onToggleFavorite={toggleFavorite} selectedPrompt={prompt} disabled={loading} onSelect={sample => { setPrompt(sample.prompt); setSelectedStyleId(sample.id); setAspectRatio(sample.aspectRatio); setError(""); }} />
             </div>}

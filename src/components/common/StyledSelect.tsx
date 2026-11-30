@@ -20,6 +20,8 @@ type StyledSelectProps = {
   className?: string;
   menuClassName?: string;
   menuLabel?: string;
+  menuFooter?: ReactNode;
+  menuMinWidth?: number;
   appearance?: "default" | "erp";
   describedBy?: string;
   required?: boolean;
@@ -38,6 +40,8 @@ export function StyledSelect({
   className = "",
   menuClassName = "",
   menuLabel,
+  menuFooter,
+  menuMinWidth,
   describedBy,
   required = false,
   searchable = false,
@@ -62,18 +66,19 @@ export function StyledSelect({
   const updatePosition = useCallback(() => {
     const bounds = triggerRef.current?.getBoundingClientRect();
     if (!bounds) return;
-    const desiredHeight = Math.min(280, visibleOptions.length * 40 + 12 + (menuLabel ? 28 : 0) + (searchable ? 46 : 0));
+    const desiredWidth = Math.min(Math.max(bounds.width, menuMinWidth ?? 0), window.innerWidth - 24);
+    const desiredHeight = Math.min(320, visibleOptions.length * 40 + 12 + (menuLabel ? 28 : 0) + (searchable ? 46 : 0) + (menuFooter ? 52 : 0));
     const spaceBelow = window.innerHeight - bounds.bottom - 12;
     const spaceAbove = bounds.top - 12;
     const placeAbove = spaceBelow < desiredHeight && spaceAbove > spaceBelow;
     const maxHeight = Math.min(desiredHeight, Math.max(80, placeAbove ? spaceAbove : spaceBelow));
     setPosition({
       top: placeAbove ? bounds.top - maxHeight - 6 : bounds.bottom + 6,
-      left: Math.max(12, Math.min(bounds.left, window.innerWidth - bounds.width - 12)),
-      width: Math.min(bounds.width, window.innerWidth - 24),
+      left: Math.max(12, Math.min(bounds.left, window.innerWidth - desiredWidth - 12)),
+      width: desiredWidth,
       maxHeight,
     });
-  }, [visibleOptions.length, menuLabel, searchable]);
+  }, [visibleOptions.length, menuLabel, searchable, menuFooter, menuMinWidth]);
 
   const openMenu = () => {
     if (disabled || options.length === 0) return;
@@ -243,6 +248,11 @@ export function StyledSelect({
               </button>
             );
           })}
+          {menuFooter && (
+            <div role="presentation" className="mt-1 border-t border-outline-variant/70 px-3 py-2 text-xs text-on-surface-variant">
+              {menuFooter}
+            </div>
+          )}
         </div>, portalRoot || document.body,
       )}
     </>

@@ -291,7 +291,7 @@ export function HeyGenOptionsDrawer(props: HeyGenOptionsDrawerProps) {
           disabled={isGenerating}
           className={`flex min-h-11 w-full items-center justify-center gap-2 rounded-lg ${HEYGEN_THEME.accentSolid} px-4 py-2.5 text-sm font-medium text-on-primary transition-colors duration-150 ${HEYGEN_THEME.accentSolidHover} cursor-pointer disabled:cursor-not-allowed disabled:opacity-50`}
         >
-          {isGenerating ? <><LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />Đang render…</> : <><SlidersHorizontal className="size-4" aria-hidden="true" />Render video</>}
+          {isGenerating ? <><LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />Đang tạo video…</> : <><SlidersHorizontal className="size-4" aria-hidden="true" />Tạo video</>}
         </button>
       </div>
     </div>

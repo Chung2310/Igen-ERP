@@ -26,10 +26,10 @@ describe("AssistantStudio", () => {
     expect(screen.getByRole("button", { name: /Tạo Mindmap/ }).querySelector('img[src="/ai-studio-mindmap.webp"]')).not.toBeNull();
     expect(screen.queryByRole("button", { name: /Soạn nội dung/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /^Video$/ }));
-    const videoTool = screen.getByRole("button", { name: /Phác thảo cảnh quay từ một ý tưởng/ });
+    const videoTool = screen.getByRole("button", { name: /Tạo video chuyên nghiệp bằng AI/ });
     const youtubeTool = screen.getByRole("button", { name: /Lấy những ý chính từ một video/ });
+    expect(screen.queryByRole("button", { name: /Tạo video từ nội dung/ })).toBeNull();
     const gatedVideoTools = [
-      screen.getByRole("button", { name: /Tạo video từ nội dung/ }),
       screen.getByRole("button", { name: /Tạo video người dẫn AI/ }),
       screen.getByRole("button", { name: /Tạo chuyển động từ hình ảnh/ }),
       screen.getByRole("button", { name: /Cắt video dài thành video ngắn/ }),
@@ -38,15 +38,15 @@ describe("AssistantStudio", () => {
       expect(tool).toHaveProperty("disabled", true);
       expect(within(tool).getByText("Cần quyền Marketing")).toBeTruthy();
     }
-    expect(videoTool).toHaveProperty("disabled", true);
+    expect(videoTool).toHaveProperty("disabled", false);
     expect(youtubeTool).toHaveProperty("disabled", true);
-    expect(within(videoTool).getAllByText("Sắp ra mắt").length).toBeGreaterThan(0);
     expect(within(youtubeTool).getAllByText("Sắp ra mắt").length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: /Tạo hình ảnh/ })).toBeNull();
 
     fireEvent.click(videoTool);
-    expect(screen.getByRole("heading", { name: "Chào mừng đến với iGen AI Studio" })).toBeTruthy();
-    expect(screen.queryByRole("textbox", { name: "Ý tưởng video" })).toBeNull();
+    expect(screen.getByRole("form", { name: "Thiết lập tạo video" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Tạo video chuyên nghiệp bằng AI theo ý tưởng, phong cách riêng" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "AI Studio" }));
 
     fireEvent.click(screen.getByRole("button", { name: "Âm thanh" }));
     const voiceGenerationTool = screen.getByRole("button", { name: /Tạo giọng đọc/ });
@@ -66,8 +66,8 @@ describe("AssistantStudio", () => {
   it("enables the migrated video and voice tools with Marketing access", () => {
     render(<AssistantStudio canUseMarketingTools />);
     fireEvent.click(screen.getByRole("button", { name: "Video" }));
+    expect(screen.queryByRole("button", { name: /Tạo video từ nội dung/ })).toBeNull();
     for (const name of [
-      /Tạo video từ nội dung/,
       /Tạo video người dẫn AI/,
       /Tạo chuyển động từ hình ảnh/,
       /Cắt video dài thành video ngắn/,

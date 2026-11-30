@@ -33,9 +33,9 @@ export function ModelSelectionPopover({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-sm">
       <div className={`w-full max-w-[360px] rounded-[24px] border ${HEYGEN_THEME.border} ${HEYGEN_THEME.surface} p-3 shadow-2xl`}>
         <div className="mb-2 flex items-center justify-between gap-2 px-1 py-1">
-          <p className={`text-[10px] font-bold uppercase tracking-[0.18em] ${HEYGEN_THEME.textMuted}`}>{title}</p>
-          <button type="button" onClick={onClose} className="flex h-8 w-8 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-100 hover:text-slate-900">
-            <X className="h-4 w-4" />
+          <h2 className="text-balance text-sm font-bold text-on-surface">{title}</h2>
+          <button type="button" aria-label="Đóng" onClick={onClose} className="flex size-8 items-center justify-center rounded-full text-on-surface-variant transition hover:bg-surface-container-low hover:text-on-surface">
+            <X className="size-4" aria-hidden="true" />
           </button>
         </div>
         <div className="space-y-2">
@@ -187,7 +187,7 @@ export function PickerPopover({
 
           {/* ── Sidebar ── */}
           <div className="w-52 shrink-0 overflow-y-auto border-r border-slate-100 bg-slate-50/60 py-3 px-2">
-            <p className="mb-2 px-2 text-[10px] font-bold uppercase tracking-[0.15em] text-slate-400">
+            <p className="mb-2 px-2 text-xs font-semibold text-on-surface-variant">
               Nhóm avatar
             </p>
             <ul className="space-y-1">

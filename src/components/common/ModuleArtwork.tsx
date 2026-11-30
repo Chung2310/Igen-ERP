@@ -3,131 +3,678 @@ import type { TabType } from "../../types";
 
 type ArtworkProps = { module: TabType; className?: string };
 
-// Custom detailed app marks on soft gradient tiles.
-const accentPalettes = {
-  blue: { from: "#67B3F2", bg: "#2477E8", mid: "#8ED4FF", light: "#DDF3FF", detail: "#FFE28B" },
-  coral: { from: "#F58AA0", bg: "#E95070", mid: "#FFB5C0", light: "#FFE2E7", detail: "#FFD58B" },
-  orange: { from: "#F6B363", bg: "#D77D19", mid: "#FFD087", light: "#FFF0D7", detail: "#7F4612" },
-  teal: { from: "#57D4C5", bg: "#0A9F96", mid: "#92E4D6", light: "#E0FFF6", detail: "#FFDA88" },
-  violet: { from: "#B39AE9", bg: "#7958C9", mid: "#CAB9F4", light: "#F0E9FF", detail: "#FFDC8D" },
-} as const;
-
-const accentByModule: Partial<Record<TabType, keyof typeof accentPalettes>> = {
-  "GYM": "orange",
-  "BÁO GIÁ": "teal", "TỔNG QUAN": "blue", "TRỢ LÝ AI": "blue", "NHÂN SỰ": "coral", "ĐỐI TÁC LAO ĐỘNG": "orange",
-  "ĐỐI TÁC": "violet", "KHO & SẢN PHẨM": "teal", "SỬA CHỮA & BẢO HÀNH": "orange",
-  "QUẢN LÝ HỌC VIÊN": "blue", "QUẢN LÝ LAO ĐỘNG": "teal", "QUẢN LÝ Y TẾ": "teal",
-  "QUẢN LÝ KHÁCH HÀNG": "coral", "BÁN LẺ": "orange",
-  "ĐỐI TÁC BÁN LẺ": "teal", "TÀI CHÍNH": "blue",
-  "TRỢ LÝ KIẾN TRÚC": "blue",
-  "CHIẾN DỊCH NỘI DUNG": "coral",
-  "OMNI INBOX": "violet",
-  "MARKETING": "orange", "KHO TRI THỨC": "teal",
-  "TÍCH HỢP MARKETING": "blue", "GÓI AI & LƯỢT SỬ DỤNG": "violet",
-  "QUẢN LÝ TÀI NGUYÊN": "orange", "TRÒ CHUYỆN": "violet",
-  "QUẢN TRỊ USER": "blue", "CÀI ĐẶT": "teal",
-  "VĂN BẢN PHÁP LUẬT": "blue",
+export type ModuleIconPalette = {
+  from: string;
+  to: string;
+  accent: string;
 };
 
-export function ModuleArtwork({ module, className = "" }: ArtworkProps) {
-  const accent = accentPalettes[accentByModule[module] ?? "blue"];
-  const a = {
-    blue: "#FFFFFF", mint: accent.mid, gold: accent.light,
-    coral: accent.detail, white: accent.bg,
-  };
-  let art: ReactNode;
-  switch (module) {
-    case "GYM":
-      art = (
-        <g transform="rotate(-35 24 24)">
-          <rect x="14" y="21" width="20" height="6" rx="2" fill={a.gold} />
-          <path d="M18 24h12" stroke={a.white} strokeWidth="1.8" strokeLinecap="round" opacity=".75" />
-          <rect x="9.5" y="10.5" width="6" height="27" rx="3" fill={a.blue} />
-          <rect x="3.5" y="14.5" width="5" height="19" rx="2.5" fill={a.mint} />
-          <rect x="1.5" y="21" width="2.5" height="6" rx="1.2" fill={a.coral} />
-          <rect x="32.5" y="10.5" width="6" height="27" rx="3" fill={a.blue} />
-          <rect x="39.5" y="14.5" width="5" height="19" rx="2.5" fill={a.mint} />
-          <rect x="44" y="21" width="2.5" height="6" rx="1.2" fill={a.coral} />
-        </g>
-      ); break;
-    case "TRỢ LÝ KIẾN TRÚC":
-      art = (
+/**
+ * Maps web ERP TabType to the shared mobile icon slug (synced with ERP-MOBILE/src/components/ModuleAppIcons.tsx).
+ * New web-only slugs follow the exact same 56x56 / rx="15.5" structure so they can be copied straight back to mobile.
+ */
+export const MODULE_ICON_SLUGS: Partial<Record<TabType, string>> = {
+  // Synced 1:1 with ERP-MOBILE
+  "GÓI AI & LƯỢT SỬ DỤNG": "ai-plans",
+  "QUẢN TRỊ USER": "users",
+  "NHÂN SỰ": "hr",
+  "QUẢN LÝ LAO ĐỘNG": "worker-management",
+  "QUẢN LÝ HỌC VIÊN": "student-management",
+  "QUẢN LÝ TÀI NGUYÊN": "resources",
+  "TÀI NGUYÊN": "resources",
+  "BÁO GIÁ": "quotes",
+  "KHO & SẢN PHẨM": "inventory",
+  "BÁN LẺ": "retail-sales",
+  "SỬA CHỮA & BẢO HÀNH": "repair-warranty",
+  "ĐỐI TÁC": "student-partners",
+  "ĐỐI TÁC LAO ĐỘNG": "labor-partners",
+  "ĐỐI TÁC BÁN LẺ": "retail-partners",
+
+  // Extended web modules (ready to port back to ERP-MOBILE)
+  "GYM": "gym",
+  "TRỢ LÝ KIẾN TRÚC": "architect-assistant",
+  "TỔNG QUAN": "overview",
+  "TRỢ LÝ AI": "ai-assistant",
+  "QUẢN LÝ Y TẾ": "healthcare",
+  "QUẢN LÝ KHÁCH HÀNG": "customer-management",
+  "TÀI CHÍNH": "finance",
+  "CHIẾN DỊCH NỘI DUNG": "social-marketing",
+  "OMNI INBOX": "omni-inbox",
+  "MARKETING": "marketing",
+  "KHO TRI THỨC": "company-knowledge",
+  "TÍCH HỢP MARKETING": "marketing-integrations",
+  "TRÒ CHUYỆN": "chat",
+  "VĂN BẢN PHÁP LUẬT": "legal-reference",
+  "PHÂN TÍCH & BÁO CÁO": "analytics",
+  "CÀI ĐẶT": "settings",
+};
+
+export const MODULE_PALETTES: Record<string, ModuleIconPalette> = {
+  // Synced 1:1 with ERP-MOBILE/src/components/ModuleAppIcons.tsx
+  "quick-attendance": { from: "#16C9A2", to: "#089974", accent: "#0DA981" },
+  "ai-plans": { from: "#8E63FA", to: "#5E38E8", accent: "#6C42EE" },
+  users: { from: "#28C4FF", to: "#0B8CE8", accent: "#1299EE" },
+  hr: { from: "#FF8452", to: "#F25430", accent: "#F5603A" },
+  "worker-management": { from: "#86DA1C", to: "#4BB60B", accent: "#5DC210" },
+  "student-management": { from: "#1EC5B5", to: "#0A968D", accent: "#11A79B" },
+  resources: { from: "#FFD22A", to: "#F4A307", accent: "#F7B010" },
+  quotes: { from: "#22CA7E", to: "#0DA361", accent: "#14B06B" },
+  inventory: { from: "#3E7EFF", to: "#1E54E8", accent: "#2860EE" },
+  "retail-sales": { from: "#FF9E2C", to: "#EB6209", accent: "#F27814" },
+  "repair-warranty": { from: "#5B6CFF", to: "#3844E6", accent: "#4854F0" },
+  "student-partners": { from: "#38B6FF", to: "#0E7AE6", accent: "#1E92F0" },
+  "labor-partners": { from: "#34D399", to: "#059669", accent: "#10B981" },
+  "retail-partners": { from: "#F45CA8", to: "#D12677", accent: "#E0398B" },
+
+  // Extended web modules (ready to port back to ERP-MOBILE)
+  gym: { from: "#FF5E62", to: "#E12D39", accent: "#EE3E48" },
+  "architect-assistant": { from: "#2BB8F0", to: "#1560C8", accent: "#1E88DC" },
+  overview: { from: "#3B9BFF", to: "#1A63EB", accent: "#2578F2" },
+  "ai-assistant": { from: "#9E62FF", to: "#6231E8", accent: "#7B46F2" },
+  healthcare: { from: "#FF5E7E", to: "#E11D48", accent: "#F0355E" },
+  "customer-management": { from: "#FF6B9D", to: "#D92B6B", accent: "#EC4482" },
+  finance: { from: "#2D9CDB", to: "#1455B8", accent: "#1F74CA" },
+  "social-marketing": { from: "#FF6B57", to: "#E0343E", accent: "#EE4B4B" },
+  "omni-inbox": { from: "#9D6BFF", to: "#6739E8", accent: "#7E4FF2" },
+  marketing: { from: "#FFA524", to: "#F05319", accent: "#F8741E" },
+  "company-knowledge": { from: "#24C7D8", to: "#0888A2", accent: "#12A6BC" },
+  "marketing-integrations": { from: "#38A8FF", to: "#1766E5", accent: "#2482F0" },
+  chat: { from: "#8E62FF", to: "#5A32E6", accent: "#7145F2" },
+  "legal-reference": { from: "#5B7BFF", to: "#344FD6", accent: "#4462EA" },
+  analytics: { from: "#38BDF8", to: "#0284C7", accent: "#0EA5E9" },
+  settings: { from: "#64748B", to: "#334155", accent: "#475569" },
+};
+
+const DEFAULT_PALETTE: ModuleIconPalette = {
+  from: "#4B83FF",
+  to: "#2458E8",
+  accent: "#2D62EE",
+};
+
+function renderGlyph(slug: string, accent: string): ReactNode {
+  switch (slug) {
+    // ── Synced 1:1 with ERP-MOBILE/src/components/ModuleAppIcons.tsx ──
+    case "quick-attendance":
+      return (
         <>
-          <path d="M7 40V10l30 30H7Z" fill={a.gold} />
-          <path d="M13 34V22l12 12H13Z" fill={a.white} />
-          <path d="M7 18h3M7 24h2.4M7 30h3M15 40v-3M21 40v-2.4M27 40v-3" stroke={a.white} strokeWidth="1.8" strokeLinecap="round" />
-          <g transform="rotate(-40 26 24)">
-            <rect x="23" y="18" width="6" height="23" rx="3" fill={a.coral} />
-            <rect x="24.5" y="21" width="1.6" height="16" rx="0.8" fill={a.mint} opacity=".55" />
-            <path d="M14 9.5h19c2.6 0 5 1.3 6.4 3.4l-3.3 2.3c-.8-.9-1.9-1.4-3.1-1.4H29v4.8a1.6 1.6 0 0 1-1.6 1.6h-2.8a1.6 1.6 0 0 1-1.6-1.6v-4.8h-4.5v1.6a1.5 1.5 0 0 1-1.5 1.5H14a2 2 0 0 1-2-2v-3.4a2 2 0 0 1 2-2Z" fill={a.blue} />
-            <rect x="23" y="18" width="6" height="2.6" rx="1" fill={a.mint} />
+          <circle cx="26.5" cy="27" r="12.5" fill="#FFFFFF" />
+          <path
+            d="M26.5 20.4V27.2L31 29.8"
+            stroke={accent}
+            strokeWidth="2.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            fill="none"
+          />
+          <rect x="23.5" y="11.2" width="6" height="2.6" rx="1.3" fill="#FFFFFF" fillOpacity={0.86} />
+          <circle cx="38.2" cy="37.4" r="6.8" fill={accent} />
+          <circle cx="38.2" cy="37.4" r="5.3" fill="#FFFFFF" />
+          <path
+            d="M35.7 37.5L37.4 39.2L40.9 35.7"
+            stroke={accent}
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            fill="none"
+          />
+        </>
+      );
+
+    case "ai-plans":
+      return (
+        <>
+          <path
+            d="M25.5 14C26.75 21.1 30.9 25.25 38 26.5C30.9 27.75 26.75 31.9 25.5 39C24.25 31.9 20.1 27.75 13 26.5C20.1 25.25 24.25 21.1 25.5 14Z"
+            fill="#FFFFFF"
+          />
+          <path
+            d="M38.5 13.5C39.05 16.55 40.85 18.35 43.9 18.9C40.85 19.45 39.05 21.25 38.5 24.3C37.95 21.25 36.15 19.45 33.1 18.9C36.15 18.35 37.95 16.55 38.5 13.5Z"
+            fill="#FFFFFF"
+            fillOpacity={0.82}
+          />
+          <circle cx="38.5" cy="36.5" r="2.3" fill="#FFFFFF" fillOpacity={0.68} />
+        </>
+      );
+
+    case "users":
+      return (
+        <>
+          <circle cx="36.2" cy="22.8" r="4.1" fill="#FFFFFF" fillOpacity={0.72} />
+          <path
+            d="M32.4 37.8C32.7 33.2 35.5 30.2 39.2 30.2C42.1 30.2 44.3 32.1 45 35.2C45.3 36.6 44.3 37.8 42.9 37.8H32.4Z"
+            fill="#FFFFFF"
+            fillOpacity={0.72}
+          />
+          <circle cx="23.5" cy="21.2" r="5.5" fill="#FFFFFF" />
+          <path
+            d="M12.5 38.5C12.5 32.6 17.2 28.8 23.5 28.8C29.8 28.8 34.5 32.6 34.5 38.5C34.5 39.7 33.5 40.7 32.3 40.7H14.7C13.5 40.7 12.5 39.7 12.5 38.5Z"
+            fill="#FFFFFF"
+          />
+        </>
+      );
+
+    case "hr":
+      return (
+        <>
+          <rect x="23" y="12.5" width="10" height="5" rx="2.5" fill="#FFFFFF" fillOpacity={0.72} />
+          <rect x="13" y="16.5" width="30" height="26" rx="6" fill="#FFFFFF" />
+          <circle cx="22.5" cy="26.2" r="3.4" fill={accent} />
+          <path
+            d="M17.2 36.2C17.4 33 19.6 31.1 22.5 31.1C25.4 31.1 27.6 33 27.8 36.2C27.9 36.9 27.3 37.5 26.6 37.5H18.4C17.7 37.5 17.1 36.9 17.2 36.2Z"
+            fill={accent}
+          />
+          <rect x="30.5" y="24.2" width="8.5" height="2.7" rx="1.35" fill={accent} />
+          <rect x="30.5" y="29.5" width="6.5" height="2.7" rx="1.35" fill={accent} fillOpacity={0.65} />
+        </>
+      );
+
+    case "worker-management":
+      return (
+        <>
+          <path
+            d="M16.5 28.5V26.2C16.5 20.1 21.4 15.2 27.5 15.2H28.5C34.6 15.2 39.5 20.1 39.5 26.2V28.5H16.5Z"
+            fill="#FFFFFF"
+          />
+          <rect x="26.1" y="13.5" width="3.8" height="10.5" rx="1.9" fill="#FFFFFF" />
+          <rect x="13.2" y="27.2" width="29.6" height="4.1" rx="2.05" fill="#FFFFFF" />
+          <path
+            d="M18.2 34.8C20.5 38.4 24 40.3 28 40.3C32 40.3 35.5 38.4 37.8 34.8"
+            stroke="#FFFFFF"
+            strokeOpacity={0.88}
+            strokeWidth="3.6"
+            strokeLinecap="round"
+            fill="none"
+          />
+        </>
+      );
+
+    case "student-management":
+      return (
+        <>
+          <path
+            d="M28 15.5L11.5 23.2L28 30.9L44.5 23.2L28 15.5Z"
+            fill="#FFFFFF"
+          />
+          <path
+            d="M18.5 28.3V34.6C18.5 37.4 22.8 39.8 28 39.8C33.2 39.8 37.5 37.4 37.5 34.6V28.3L28 32.8L18.5 28.3Z"
+            fill="#FFFFFF"
+            fillOpacity={0.84}
+          />
+          <path
+            d="M41.5 24.8V34.2"
+            stroke="#FFFFFF"
+            strokeWidth="2.6"
+            strokeLinecap="round"
+          />
+          <circle cx="41.5" cy="35.6" r="2.2" fill="#FFFFFF" />
+        </>
+      );
+
+    case "resources":
+      return (
+        <>
+          <path
+            d="M14 19.2C14 16.9 15.9 15 18.2 15H24.6C25.9 15 27.1 15.6 27.9 16.6L29.6 18.8H37.8C40.1 18.8 42 20.7 42 23V25.5H14V19.2Z"
+            fill="#FFFFFF"
+            fillOpacity={0.72}
+          />
+          <rect x="13.5" y="21.2" width="29" height="19.8" rx="5.2" fill="#FFFFFF" />
+          <rect x="22" y="29.4" width="12" height="3" rx="1.5" fill={accent} fillOpacity={0.78} />
+        </>
+      );
+
+    case "quotes":
+      return (
+        <>
+          <path
+            d="M16 17.2C16 14.6 18.1 12.5 20.7 12.5H31.2L39.5 20.8V38.8C39.5 41.4 37.4 43.5 34.8 43.5H20.7C18.1 43.5 16 41.4 16 38.8V17.2Z"
+            fill="#FFFFFF"
+          />
+          <path
+            d="M31.2 12.5V18.3C31.2 19.7 32.3 20.8 33.7 20.8H39.5L31.2 12.5Z"
+            fill={accent}
+            fillOpacity={0.35}
+          />
+          <rect x="20.8" y="24" width="13.4" height="2.7" rx="1.35" fill={accent} />
+          <rect x="20.8" y="29.5" width="9.5" height="2.7" rx="1.35" fill={accent} fillOpacity={0.72} />
+          <rect x="20.8" y="35" width="6.5" height="2.7" rx="1.35" fill={accent} fillOpacity={0.5} />
+        </>
+      );
+
+    case "inventory":
+      return (
+        <>
+          <path
+            d="M25.8 14.8C27.1 13.7 28.9 13.7 30.2 14.8L41.8 24.4C42.6 25.1 43 26 43 27V37.6C43 39.5 41.5 41 39.6 41H35.2V31.4C35.2 29.8 33.9 28.5 32.3 28.5H23.7C22.1 28.5 20.8 29.8 20.8 31.4V41H16.4C14.5 41 13 39.5 13 37.6V27C13 26 13.4 25.1 14.2 24.4L25.8 14.8Z"
+            fill="#FFFFFF"
+          />
+          <rect x="23.6" y="31.4" width="8.8" height="9.6" rx="2.2" fill="#FFFFFF" fillOpacity={0.62} />
+        </>
+      );
+
+    case "retail-sales":
+      return (
+        <>
+          <path
+            d="M21 21.5V19C21 15.1 24.1 12 28 12C31.9 12 35 15.1 35 19V21.5"
+            stroke="#FFFFFF"
+            strokeOpacity={0.82}
+            strokeWidth="3.2"
+            strokeLinecap="round"
+            fill="none"
+          />
+          <path
+            d="M14.5 21.5C14.5 20.1 15.6 19 17 19H39C40.4 19 41.5 20.1 41.5 21.5L40.1 38.2C39.9 40.9 37.6 43 34.9 43H21.1C18.4 43 16.1 40.9 15.9 38.2L14.5 21.5Z"
+            fill="#FFFFFF"
+          />
+          <circle cx="22.8" cy="25.8" r="2.2" fill={accent} />
+          <circle cx="33.2" cy="25.8" r="2.2" fill={accent} />
+          <path
+            d="M23 32.5C24.3 34.8 26 35.8 28 35.8C30 35.8 31.7 34.8 33 32.5"
+            stroke={accent}
+            strokeWidth="2.6"
+            strokeLinecap="round"
+            fill="none"
+          />
+        </>
+      );
+
+    case "repair-warranty":
+      return (
+        <>
+          <path
+            d="M28 12.2L40.2 17.2C41.3 17.6 42 18.7 42 19.9V28.4C42 35.4 36.2 40.8 28 43.8C19.8 40.8 14 35.4 14 28.4V19.9C14 18.7 14.7 17.6 15.8 17.2L28 12.2Z"
+            fill="#FFFFFF"
+          />
+          <path
+            d="M22.2 28.4L26.2 32.4L34.4 23.8"
+            stroke={accent}
+            strokeWidth="3.4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            fill="none"
+          />
+        </>
+      );
+
+    case "student-partners":
+      return (
+        <>
+          <circle cx="35.6" cy="23.2" r="4.1" fill="#FFFFFF" fillOpacity={0.76} />
+          <path
+            d="M31.4 39.2C31.8 34.4 34.6 31.2 38.4 31.2C41.4 31.2 43.4 33.1 44 36.4C44.2 37.9 43.2 39.2 41.7 39.2H31.4Z"
+            fill="#FFFFFF"
+            fillOpacity={0.76}
+          />
+          <circle cx="22.8" cy="23.8" r="5" fill="#FFFFFF" />
+          <path
+            d="M12.2 39.4C12.2 33.9 16.7 30.4 22.8 30.4C28.9 30.4 33.4 33.9 33.4 39.4C33.4 40.6 32.4 41.6 31.2 41.6H14.4C13.2 41.6 12.2 40.6 12.2 39.4Z"
+            fill="#FFFFFF"
+          />
+          <path d="M22.8 14L15.8 17.2L22.8 20.4L29.8 17.2L22.8 14Z" fill="#FFFFFF" fillOpacity={0.92} />
+        </>
+      );
+
+    case "labor-partners":
+      return (
+        <>
+          <path
+            d="M22 18.8V16.8C22 15.1 23.4 13.8 25 13.8H31C32.6 13.8 34 15.1 34 16.8V18.8"
+            stroke="#FFFFFF"
+            strokeOpacity={0.82}
+            strokeWidth="3"
+            strokeLinecap="round"
+            fill="none"
+          />
+          <rect x="13" y="18.8" width="30" height="22.4" rx="5.5" fill="#FFFFFF" />
+          <path
+            d="M13 27.6H43"
+            stroke={accent}
+            strokeOpacity={0.3}
+            strokeWidth="2.2"
+          />
+          <rect x="24.2" y="25.2" width="7.6" height="5.2" rx="2.2" fill={accent} />
+        </>
+      );
+
+    case "retail-partners":
+      return (
+        <>
+          <rect x="17" y="11.5" width="22" height="33" rx="4.8" fill="#FFFFFF" />
+          <rect x="25" y="14" width="6" height="1.6" rx="0.8" fill={accent} fillOpacity={0.6} />
+          <rect x="25.2" y="40.5" width="5.6" height="1.6" rx="0.8" fill={accent} fillOpacity={0.6} />
+          <rect x="19.5" y="17.2" width="17" height="21.4" rx="2.2" fill={accent} fillOpacity={0.16} />
+          <circle cx="31.6" cy="25.2" r="2.1" fill={accent} fillOpacity={0.58} />
+          <path
+            d="M29.4 33.4C29.7 30.9 30.9 29.4 32.5 29.4C33.8 29.4 34.7 30.4 35 32.1C35.1 32.8 34.6 33.4 33.9 33.4H29.4Z"
+            fill={accent}
+            fillOpacity={0.58}
+          />
+          <circle cx="25.8" cy="24.2" r="2.75" fill={accent} />
+          <path
+            d="M21.2 33.8C21.2 30.8 23.2 28.8 25.8 28.8C28.4 28.8 30.4 30.8 30.4 33.8C30.4 34.4 29.9 34.9 29.3 34.9H22.3C21.7 34.9 21.2 34.4 21.2 33.8Z"
+            fill={accent}
+          />
+        </>
+      );
+
+    // ── Extended web modules (56x56 mobile style — ready to port back to ERP-MOBILE) ──
+    case "gym":
+      return (
+        <g transform="rotate(-35 28 28)">
+          <rect x="19" y="25.5" width="18" height="5" rx="2.5" fill="#FFFFFF" fillOpacity={0.86} />
+          <rect x="14.5" y="16.5" width="5.5" height="23" rx="2.75" fill="#FFFFFF" />
+          <rect x="9.5" y="20" width="4.2" height="16" rx="2.1" fill="#FFFFFF" fillOpacity={0.76} />
+          <rect x="36" y="16.5" width="5.5" height="23" rx="2.75" fill="#FFFFFF" />
+          <rect x="42.3" y="20" width="4.2" height="16" rx="2.1" fill="#FFFFFF" fillOpacity={0.76} />
+          <rect x="24.5" y="26.9" width="7" height="2.2" rx="1.1" fill={accent} fillOpacity={0.72} />
+        </g>
+      );
+
+    case "architect-assistant":
+      return (
+        <>
+          <path
+            d="M14 14.5C14 13.4 15.3 12.8 16.1 13.6L42.4 39.9C43.2 40.7 42.6 42 41.5 42H16.5C15.1 42 14 40.9 14 39.5V14.5Z"
+            fill="#FFFFFF"
+          />
+          <path d="M20 25.5L30.5 36H20V25.5Z" fill={accent} />
+          <rect x="14" y="21.5" width="3.2" height="1.9" rx="0.95" fill={accent} fillOpacity={0.7} />
+          <rect x="14" y="27.2" width="4.4" height="1.9" rx="0.95" fill={accent} fillOpacity={0.7} />
+          <rect x="14" y="32.9" width="3.2" height="1.9" rx="0.95" fill={accent} fillOpacity={0.7} />
+          <g transform="rotate(-45 34.5 21.5)">
+            <rect x="27.5" y="18.8" width="13.5" height="5.4" rx="2.2" fill="#FFFFFF" fillOpacity={0.86} />
+            <path d="M27.5 19.3L23 21.5L27.5 23.7V19.3Z" fill="#FFFFFF" />
           </g>
         </>
-      ); break;
-    case "TỔNG QUAN":
-      art = <><path d="M7 36V25h8v11z" fill={a.mint}/><path d="M18 36V17h8v19z" fill={a.blue}/><path d="M29 36V10h8v26z" fill={a.gold}/><path d="M6 39h33" stroke={a.white} strokeWidth="3" strokeLinecap="round"/><circle cx="33" cy="10" r="4" fill={a.coral}/></>; break;
-    case "TRỢ LÝ AI":
-      art = <><path d="M24 7v8" stroke={a.blue} strokeWidth="3" strokeLinecap="round"/><circle cx="24" cy="7" r="3.5" fill={a.coral}/><rect x="4" y="24" width="6" height="11" rx="2" fill={a.mint}/><rect x="38" y="24" width="6" height="11" rx="2" fill={a.mint}/><rect x="8" y="15" width="32" height="28" rx="8" fill={a.blue}/><rect x="12" y="20" width="24" height="16" rx="5" fill={a.gold}/><circle cx="19" cy="28" r="2.5" fill={a.white}/><circle cx="29" cy="28" r="2.5" fill={a.white}/><path d="M21 39h6" stroke={a.white} strokeWidth="2.5" strokeLinecap="round"/></>; break;
-    case "NHÂN SỰ":
-      art = <><circle cx="17" cy="16" r="7" fill={a.gold}/><circle cx="32" cy="18" r="6" fill={a.coral}/><path d="M5 35c0-8 5-13 12-13s12 5 12 13v4H5z" fill={a.blue}/><path d="M25 27c2-3 5-4 8-4 6 0 10 5 10 12v4H30v-4c0-3-2-6-5-8" fill={a.mint}/><path d="M11 35h12" stroke={a.white} strokeWidth="2" strokeLinecap="round"/></>; break;
-    case "KHO & SẢN PHẨM":
-      art = <><path d="m5 16 18-9 18 9-18 9z" fill={a.gold}/><path d="M5 19 23 28v14L5 33z" fill={a.blue}/><path d="m41 19-18 9v14l18-9z" fill={a.mint}/><path d="m14 12 18 9M23 28v14" stroke={a.white} strokeWidth="2" opacity=".8"/></>; break;
-    case "SỬA CHỮA & BẢO HÀNH":
-      art = <><path d="M30 7a11 11 0 0 0-10 14L7 34a5 5 0 0 0 7 7l13-13A11 11 0 0 0 41 17l-8 7-7-3-3-7z" fill={a.blue}/><path d="M30 7a11 11 0 0 0-10 14l7 7A11 11 0 0 0 41 17l-8 7-7-3-3-7z" fill={a.mint}/><circle cx="11" cy="37" r="2" fill={a.white}/><path d="m30 30 5 2v5l-5 3-5-3v-5z" fill={a.gold}/></>; break;
-    case "QUẢN LÝ HỌC VIÊN":
-      art = <><path d="m4 17 19-9 19 9-19 9z" fill={a.blue}/><path d="M12 24v9c7 6 15 6 22 0v-9l-11 5z" fill={a.mint}/><circle cx="23" cy="17" r="4" fill={a.gold}/><path d="M42 18v13" stroke={a.gold} strokeWidth="3" strokeLinecap="round"/><circle cx="42" cy="34" r="3" fill={a.coral}/></>; break;
-    case "QUẢN LÝ Y TẾ":
-      art = <><path d="M9 29V20c0-6 5-11 11-11h8c6 0 11 5 11 11v9H9Z" fill={a.blue}/><path d="M9 29h30v6a5 5 0 0 1-5 5H14a5 5 0 0 1-5-5v-6Z" fill={a.gold}/><path d="M22 14h4v4h4v4h-4v4h-4v-4h-4v-4h4v-4Z" fill={a.white}/><path d="M12 31h24" stroke={a.mint} strokeWidth="2" strokeLinecap="round"/></>; break;
-    case "QUẢN LÝ LAO ĐỘNG":
-      art = <><path d="M8 16h32v24H8z" rx="4" fill={a.blue}/><path d="M17 16v-4a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v4" fill="none" stroke={a.gold} strokeWidth="4"/><path d="M8 22h32v7H8z" fill={a.mint}/><path d="M21 24h6v9h-6z" fill={a.gold}/></>; break;
-    case "QUẢN LÝ KHÁCH HÀNG":
-      art = <><rect x="5" y="9" width="38" height="31" rx="5" fill={a.blue}/><circle cx="17" cy="21" r="6" fill={a.mint}/><path d="M9 34c0-5 3-8 8-8s8 3 8 8z" fill={a.mint}/><path d="M29 18h9m-9 6h9m-9 6h6" stroke={a.white} strokeWidth="2.5" strokeLinecap="round"/><circle cx="39" cy="36" r="5" fill={a.coral}/><path d="m37 36 1.5 1.5 3-3" stroke={a.blue} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></>; break;
-    case "BÁN LẺ":
-      art = <><path d="M6 20 10 9h28l4 11v7H6z" fill={a.coral}/><path d="M10 9h28l4 11H6z" fill={a.gold}/><path d="M7 27h34v14H7z" fill={a.blue}/><path d="M15 28h10v13H15z" fill={a.white}/><path d="M31 31h7v6h-7z" fill={a.mint}/><path d="M6 20c0 5 7 7 9 1 2 6 8 6 10 0 2 6 8 6 10 0 2 6 7 4 7-1" fill={a.coral}/></>; break;
-    case "BÁO GIÁ":
-      art = <><path d="M10 5h21l8 8v27a3 3 0 0 1-3 3H10a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3Z" fill={a.blue}/><path d="M31 5v8h8z" fill={a.gold}/><path d="M13 18h18M13 24h15M13 30h10" stroke={a.white} strokeWidth="2.5" strokeLinecap="round"/><circle cx="32" cy="35" r="8" fill={a.mint}/><path d="m28.5 35 2.5 2.5 4.5-5" stroke={a.white} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/></>; break;
-    case "TÀI CHÍNH":
-      art = <><path d="m5 18 19-11 19 11v4H5z" fill={a.gold}/><path d="M8 24h6v13H8zm13 0h6v13h-6zm13 0h6v13h-6z" fill={a.blue}/><path d="M5 38h38v4H5z" fill={a.mint}/><circle cx="24" cy="16" r="3" fill={a.white}/></>; break;
-    case "QUẢN LÝ TÀI NGUYÊN":
-      art = <><path d="M5 13h16l4 5h18v22H5z" fill={a.gold}/><path d="M5 22h38v18H5z" fill={a.blue}/><path d="m24 25 7 3v5c0 5-4 7-7 9-3-2-7-4-7-9v-5z" fill={a.mint}/><path d="m21 32 2 2 4-4" fill="none" stroke={a.white} strokeWidth="2.5" strokeLinecap="round"/></>; break;
-    case "TRÒ CHUYỆN":
-      art = <><path d="M6 9h31a5 5 0 0 1 5 5v18a5 5 0 0 1-5 5H20L9 43v-6H6a4 4 0 0 1-4-4V13a4 4 0 0 1 4-4" fill={a.blue}/><circle cx="14" cy="23" r="3" fill={a.white}/><circle cx="24" cy="23" r="3" fill={a.gold}/><circle cx="34" cy="23" r="3" fill={a.mint}/></>; break;
-    case "ĐỐI TÁC":
-      art = <><circle cx="12" cy="17" r="5" fill={a.gold}/><circle cx="36" cy="17" r="5" fill={a.mint}/><path d="M3 34c0-7 4-11 9-11s9 4 9 11v4H3z" fill={a.gold}/><path d="M27 34c0-7 4-11 9-11s9 4 9 11v4H27z" fill={a.mint}/><circle cx="24" cy="13" r="6" fill={a.blue}/><path d="M12 36c0-9 5-15 12-15s12 6 12 15v5H12z" fill={a.blue}/></>; break;
-    case "ĐỐI TÁC LAO ĐỘNG":
-      art = <><path d="M9 19c0-8 6-13 15-13s15 5 15 13z" fill={a.gold}/><path d="M6 19h36v5H6z" fill={a.blue}/><path d="M17 8v8m14-8v8" stroke={a.white} strokeWidth="2" strokeLinecap="round"/><circle cx="15" cy="30" r="5" fill={a.blue}/><circle cx="33" cy="30" r="5" fill={a.mint}/><path d="M5 42c0-5 4-8 10-8s10 3 10 8zm18 0c0-5 4-8 10-8s10 3 10 8z" fill={a.blue}/><path d="M23 42c0-5 4-8 10-8s10 3 10 8z" fill={a.mint}/><path d="m20 34 4 3 4-3" fill="none" stroke={a.gold} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"/></>; break;
-    case "ĐỐI TÁC BÁN LẺ":
-      art = <><path d="M5 12h24l5 8H5z" fill={a.gold}/><path d="M7 21h25v19H7z" fill={a.blue}/><path d="M12 27h8v13h-8zm11 0h6v7h-6z" fill={a.white}/><path d="M33 9h10v13H33z" fill={a.mint}/><circle cx="38" cy="14" r="2" fill={a.white}/><path d="m30 29 7-4 8 4-8 5z" fill={a.coral}/><path d="m30 29 7 5v8l-7-5z" fill={a.gold}/><path d="m45 29-8 5v8l8-5z" fill={a.mint}/></>; break;
-    case "CHIẾN DỊCH NỘI DUNG":
-      art = (
+      );
+
+    case "overview":
+      return (
         <>
-          <path d="M13 28l3.5 10.5a2 2 0 0 1-1.9 2.6h-2.2a2 2 0 0 1-1.9-1.4L7.5 29" fill={a.mint} />
-          <rect x="5" y="18" width="8" height="11" rx="4" fill={a.gold} />
-          <path d="M12 18.5 31 10a2 2 0 0 1 2.8 1.8v23.4A2 2 0 0 1 31 37l-19-8.5Z" fill={a.blue} />
-          <rect x="30" y="11" width="4" height="25" rx="2" fill={a.mint} />
-          <path d="M38 17c2.4 2.2 2.4 10.8 0 13M41.5 13.5c3.8 4 3.8 16 0 20" stroke={a.gold} strokeWidth="2.8" strokeLinecap="round" />
-          <path d="m11 6 1.5 3.5L16 11l-3.5 1.5L11 16l-1.5-3.5L6 11l3.5-1.5Z" fill={a.coral} />
+          <rect x="14" y="29" width="7" height="11" rx="2.8" fill="#FFFFFF" fillOpacity={0.72} />
+          <rect x="24.5" y="22.5" width="7" height="17.5" rx="2.8" fill="#FFFFFF" fillOpacity={0.88} />
+          <rect x="35" y="15.5" width="7" height="24.5" rx="2.8" fill="#FFFFFF" />
+          <rect x="12.5" y="41.8" width="31" height="2.6" rx="1.3" fill="#FFFFFF" fillOpacity={0.62} />
+          <circle cx="17.5" cy="23.5" r="2.4" fill="#FFFFFF" />
         </>
-      ); break;
-    case "OMNI INBOX":
-      art = <><path d="M5 10h27v23H15L5 40z" fill={a.blue}/><path d="M19 18h25v23l-8-6H19z" fill={a.mint}/><path d="M10 17h14M10 23h9" stroke={a.white} strokeWidth="2" strokeLinecap="round"/><circle cx="27" cy="27" r="2.5" fill={a.gold}/><circle cx="35" cy="27" r="2.5" fill={a.coral}/></>; break;
-    case "MARKETING":
-      art = <><path d="M24 6 9 25h12l-3 17 21-24H27l4-12z" fill={a.gold}/><path d="m24 6-4 18h-9z" fill={a.blue}/><circle cx="37" cy="35" r="6" fill={a.mint}/><path d="m34 35 2 2 4-5" fill="none" stroke={a.white} strokeWidth="2"/></>; break;
-    case "KHO TRI THỨC":
-      art = <><path d="M6 10h17v31H6a5 5 0 0 0-4 2V14a4 4 0 0 1 4-4" fill={a.blue}/><path d="M42 10H25v31h17a5 5 0 0 1 4 2V14a4 4 0 0 0-4-4" fill={a.mint}/><path d="M8 17h10M8 23h10M30 17h10M30 23h10" stroke={a.white} strokeWidth="2" strokeLinecap="round"/><circle cx="24" cy="8" r="4" fill={a.gold}/></>; break;
-    case "TÍCH HỢP MARKETING":
-      art = <><rect x="4" y="8" width="17" height="15" rx="3" fill={a.blue}/><rect x="27" y="25" width="17" height="15" rx="3" fill={a.mint}/><path d="M21 15h9v10M27 20l3 5 5-3M27 33h-9V23M21 28l-3-5-5 3" fill="none" stroke={a.gold} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"/><circle cx="12" cy="15" r="3" fill={a.white}/><circle cx="36" cy="33" r="3" fill={a.white}/></>; break;
-    case "GÓI AI & LƯỢT SỬ DỤNG":
-      art = <><path d="m24 4 4 14 14 4-14 4-4 14-4-14-14-4 14-4z" fill={a.blue}/><path d="m24 10 2 8 8 4-8 2-2 8-2-8-8-2 8-4z" fill={a.mint}/><circle cx="38" cy="36" r="5" fill={a.gold}/><circle cx="8" cy="37" r="3" fill={a.coral}/></>; break;
-    case "QUẢN TRỊ USER":
-      art = <><path d="m24 5 17 7v12c0 11-7 16-17 20C14 40 7 35 7 24V12z" fill={a.blue}/><circle cx="24" cy="19" r="6" fill={a.gold}/><path d="M13 34c1-7 5-10 11-10s10 3 11 10" fill={a.mint}/></>; break;
-    case "CÀI ĐẶT":
-      art = <><path d="M20 4h8l2 6 5 2 6-3 5 7-4 5v6l4 5-5 7-6-3-5 2-2 6h-8l-2-6-5-2-6 3-5-7 4-5v-6l-4-5 5-7 6 3 5-2z" fill={a.blue}/><circle cx="24" cy="24" r="12" fill={a.mint}/><circle cx="24" cy="24" r="7" fill={a.white}/><circle cx="24" cy="24" r="4" fill={a.gold}/></>; break;
-    case "VĂN BẢN PHÁP LUẬT":
-      art = <><path d="M24 8v27m-15-20h30M12 16 6 27m6-11 6 11m18-11-6 11m6-11 6 11" fill="none" stroke={a.blue} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/><circle cx="24" cy="8" r="3" fill={a.gold}/><path d="M5 27h14c-1 4-3.5 6-7 6s-6-2-7-6Zm24 0h14c-1 4-3.5 6-7 6s-6-2-7-6Z" fill={a.mint}/><path d="M18 37h12m-9-3h6" stroke={a.gold} strokeWidth="2.5" strokeLinecap="round"/><path d="M22 35h4v2h-4z" fill={a.white}/></>; break;
+      );
+
+    case "ai-assistant":
+      return (
+        <>
+          <path d="M28 12.5V17" stroke="#FFFFFF" strokeOpacity={0.84} strokeWidth="2.8" strokeLinecap="round" />
+          <circle cx="28" cy="11.5" r="2.4" fill="#FFFFFF" />
+          <rect x="10.5" y="25.5" width="3.5" height="8.5" rx="1.75" fill="#FFFFFF" fillOpacity={0.72} />
+          <rect x="42" y="25.5" width="3.5" height="8.5" rx="1.75" fill="#FFFFFF" fillOpacity={0.72} />
+          <rect x="14.5" y="17" width="27" height="24.5" rx="7.5" fill="#FFFFFF" />
+          <rect x="18.5" y="22.5" width="19" height="11" rx="4.5" fill={accent} />
+          <circle cx="24" cy="28" r="2.1" fill="#FFFFFF" />
+          <circle cx="32" cy="28" r="2.1" fill="#FFFFFF" />
+          <rect x="24.2" y="36.2" width="7.6" height="2.2" rx="1.1" fill={accent} fillOpacity={0.65} />
+        </>
+      );
+
+    case "healthcare":
+      return (
+        <>
+          <path
+            d="M22.5 19V16.8C22.5 15.1 23.9 13.8 25.5 13.8H30.5C32.1 13.8 33.5 15.1 33.5 16.8V19"
+            stroke="#FFFFFF"
+            strokeOpacity={0.82}
+            strokeWidth="3"
+            strokeLinecap="round"
+            fill="none"
+          />
+          <rect x="13" y="19" width="30" height="23" rx="6" fill="#FFFFFF" />
+          <rect x="25.6" y="24" width="4.8" height="13" rx="1.8" fill={accent} />
+          <rect x="21.5" y="28.1" width="13" height="4.8" rx="1.8" fill={accent} />
+        </>
+      );
+
+    case "customer-management":
+      return (
+        <>
+          <circle cx="25.2" cy="21" r="5.6" fill="#FFFFFF" />
+          <path
+            d="M13.5 38.8C13.5 32.7 18.4 28.8 25.2 28.8C32 28.8 36.9 32.7 36.9 38.8C36.9 40 35.9 41 34.7 41H15.7C14.5 41 13.5 40 13.5 38.8Z"
+            fill="#FFFFFF"
+          />
+          <circle cx="38.2" cy="36.8" r="7" fill={accent} />
+          <circle cx="38.2" cy="36.8" r="5.5" fill="#FFFFFF" />
+          <path
+            d="M38.2 33.2L39.25 35.35L41.6 35.7L39.9 37.35L40.3 39.7L38.2 38.6L36.1 39.7L36.5 37.35L34.8 35.7L37.15 35.35L38.2 33.2Z"
+            fill={accent}
+          />
+        </>
+      );
+
+    case "finance":
+      return (
+        <>
+          <path
+            d="M27.1 13.4C27.6 13.1 28.4 13.1 28.9 13.4L42 20.6C42.8 21.1 42.5 22.4 41.5 22.4H14.5C13.5 22.4 13.2 21.1 14 20.6L27.1 13.4Z"
+            fill="#FFFFFF"
+          />
+          <circle cx="28" cy="18.6" r="1.7" fill={accent} />
+          <rect x="16.5" y="24.5" width="4.5" height="12" rx="1.6" fill="#FFFFFF" fillOpacity={0.86} />
+          <rect x="25.75" y="24.5" width="4.5" height="12" rx="1.6" fill="#FFFFFF" fillOpacity={0.86} />
+          <rect x="35" y="24.5" width="4.5" height="12" rx="1.6" fill="#FFFFFF" fillOpacity={0.86} />
+          <rect x="13" y="38.2" width="30" height="4" rx="2" fill="#FFFFFF" />
+        </>
+      );
+
+    case "social-marketing":
+      return (
+        <>
+          <path
+            d="M18 32L20.5 39.5C20.9 40.6 22 41.3 23.1 41H24.6C25.8 40.7 26.5 39.4 26.1 38.2L23.8 31.8"
+            fill="#FFFFFF"
+            fillOpacity={0.76}
+          />
+          <path
+            d="M15 23.5C13.3 23.5 12 24.8 12 26.5V29.5C12 31.2 13.3 32.5 15 32.5H20L33.2 38.2C34.5 38.8 36 37.8 36 36.4V19.6C36 18.2 34.5 17.2 33.2 17.8L20 23.5H15Z"
+            fill="#FFFFFF"
+          />
+          <path
+            d="M39.5 23.5C41.4 25.4 41.4 30.6 39.5 32.5"
+            stroke="#FFFFFF"
+            strokeOpacity={0.88}
+            strokeWidth="2.8"
+            strokeLinecap="round"
+            fill="none"
+          />
+          <path
+            d="M43 20.2C46.2 23.6 46.2 32.4 43 35.8"
+            stroke="#FFFFFF"
+            strokeOpacity={0.62}
+            strokeWidth="2.6"
+            strokeLinecap="round"
+            fill="none"
+          />
+        </>
+      );
+
+    case "omni-inbox":
+      return (
+        <>
+          <path
+            d="M23 15.5H39C41.5 15.5 43.5 17.5 43.5 20V28.5C43.5 31 41.5 33 39 33H37V36.8L32.2 33H23C20.5 33 18.5 31 18.5 28.5V20C18.5 17.5 20.5 15.5 23 15.5Z"
+            fill="#FFFFFF"
+            fillOpacity={0.68}
+          />
+          <path
+            d="M16.5 21.5H33C35.5 21.5 37.5 23.5 37.5 26V34.5C37.5 37 35.5 39 33 39H22.2L16.5 43V39C14 39 12 37 12 34.5V26C12 23.5 14 21.5 16.5 21.5Z"
+            fill="#FFFFFF"
+          />
+          <rect x="17.5" y="27.2" width="14" height="2.6" rx="1.3" fill={accent} />
+          <rect x="17.5" y="32" width="9.5" height="2.6" rx="1.3" fill={accent} fillOpacity={0.68} />
+        </>
+      );
+
+    case "marketing":
+      return (
+        <>
+          <path
+            d="M30.4 12.5L16.2 29.8C15.5 30.7 16.1 32 17.3 32H26.4L24.6 42.8C24.4 44.1 26 44.9 26.8 43.9L40.8 26.2C41.5 25.3 40.9 24 39.7 24H30.8L32.6 13.6C32.8 12.3 31.2 11.5 30.4 12.5Z"
+            fill="#FFFFFF"
+          />
+          <circle cx="17.5" cy="18.5" r="2.4" fill="#FFFFFF" fillOpacity={0.76} />
+          <circle cx="39.5" cy="37.5" r="2.4" fill="#FFFFFF" fillOpacity={0.76} />
+        </>
+      );
+
+    case "company-knowledge":
+      return (
+        <>
+          <path
+            d="M13 18.2C13 16.6 14.3 15.4 15.9 15.5C19.8 15.7 23.6 16.9 26.8 19.2V40.5C23.5 38.4 19.6 37.3 15.6 37.2C14.1 37.2 13 36 13 34.5V18.2Z"
+            fill="#FFFFFF"
+          />
+          <path
+            d="M43 18.2C43 16.6 41.7 15.4 40.1 15.5C36.2 15.7 32.4 16.9 29.2 19.2V40.5C32.5 38.4 36.4 37.3 40.4 37.2C41.9 37.2 43 36 43 34.5V18.2Z"
+            fill="#FFFFFF"
+            fillOpacity={0.82}
+          />
+          <rect x="16.5" y="22.5" width="7" height="2.3" rx="1.15" fill={accent} />
+          <rect x="16.5" y="27.5" width="5.5" height="2.3" rx="1.15" fill={accent} fillOpacity={0.68} />
+          <rect x="32.5" y="22.5" width="7" height="2.3" rx="1.15" fill={accent} />
+          <rect x="32.5" y="27.5" width="5.5" height="2.3" rx="1.15" fill={accent} fillOpacity={0.68} />
+        </>
+      );
+
+    case "marketing-integrations":
+      return (
+        <>
+          <rect x="13" y="13.5" width="15" height="14" rx="4.2" fill="#FFFFFF" />
+          <circle cx="20.5" cy="20.5" r="2.6" fill={accent} />
+          <rect x="28" y="28.5" width="15" height="14" rx="4.2" fill="#FFFFFF" fillOpacity={0.84} />
+          <circle cx="35.5" cy="35.5" r="2.6" fill={accent} />
+          <path
+            d="M31.5 18.5H35.5C37.2 18.5 38.5 19.8 38.5 21.5V25"
+            stroke="#FFFFFF"
+            strokeOpacity={0.82}
+            strokeWidth="2.8"
+            strokeLinecap="round"
+            fill="none"
+          />
+          <path
+            d="M24.5 37.5H20.5C18.8 37.5 17.5 36.2 17.5 34.5V31"
+            stroke="#FFFFFF"
+            strokeOpacity={0.82}
+            strokeWidth="2.8"
+            strokeLinecap="round"
+            fill="none"
+          />
+        </>
+      );
+
+    case "chat":
+      return (
+        <>
+          <path
+            d="M18.5 14.5H37.5C41.1 14.5 44 17.4 44 21V31.5C44 35.1 41.1 38 37.5 38H24.2L16.5 43.2V37.7C13.9 36.9 12 34.4 12 31.5V21C12 17.4 14.9 14.5 18.5 14.5Z"
+            fill="#FFFFFF"
+          />
+          <circle cx="21.5" cy="26.3" r="2.5" fill={accent} />
+          <circle cx="28" cy="26.3" r="2.5" fill={accent} fillOpacity={0.78} />
+          <circle cx="34.5" cy="26.3" r="2.5" fill={accent} fillOpacity={0.56} />
+        </>
+      );
+
+    case "legal-reference":
+      return (
+        <>
+          <path d="M28 14V40" stroke="#FFFFFF" strokeWidth="3" strokeLinecap="round" />
+          <circle cx="28" cy="13.5" r="2.5" fill="#FFFFFF" />
+          <path d="M16 19.5H40" stroke="#FFFFFF" strokeWidth="2.8" strokeLinecap="round" />
+          <path
+            d="M18 19.5L13.5 29.5H22.5L18 19.5Z"
+            stroke="#FFFFFF"
+            strokeOpacity={0.78}
+            strokeWidth="2"
+            strokeLinejoin="round"
+            fill="none"
+          />
+          <path
+            d="M12.5 29.5H23.5C22.9 32.8 20.7 34.5 18 34.5C15.3 34.5 13.1 32.8 12.5 29.5Z"
+            fill="#FFFFFF"
+          />
+          <path
+            d="M38 19.5L33.5 29.5H42.5L38 19.5Z"
+            stroke="#FFFFFF"
+            strokeOpacity={0.78}
+            strokeWidth="2"
+            strokeLinejoin="round"
+            fill="none"
+          />
+          <path
+            d="M32.5 29.5H43.5C42.9 32.8 40.7 34.5 38 34.5C35.3 34.5 33.1 32.8 32.5 29.5Z"
+            fill="#FFFFFF"
+          />
+          <rect x="20.5" y="39.5" width="15" height="3.2" rx="1.6" fill="#FFFFFF" fillOpacity={0.86} />
+        </>
+      );
+
+    case "analytics":
+      return (
+        <>
+          <path
+            d="M26.5 16.5C19.6 16.5 14 22.1 14 29C14 35.9 19.6 41.5 26.5 41.5C33.4 41.5 39 35.9 39 29H26.5V16.5Z"
+            fill="#FFFFFF"
+          />
+          <path d="M30 13.5V25.5H42C42 18.9 36.6 13.5 30 13.5Z" fill="#FFFFFF" fillOpacity={0.78} />
+        </>
+      );
+
+    case "settings":
+      return (
+        <>
+          <rect x="25.2" y="13.5" width="5.6" height="29" rx="2.5" fill="#FFFFFF" />
+          <rect x="25.2" y="13.5" width="5.6" height="29" rx="2.5" fill="#FFFFFF" transform="rotate(45 28 28)" />
+          <rect x="25.2" y="13.5" width="5.6" height="29" rx="2.5" fill="#FFFFFF" transform="rotate(90 28 28)" />
+          <rect x="25.2" y="13.5" width="5.6" height="29" rx="2.5" fill="#FFFFFF" transform="rotate(135 28 28)" />
+          <circle cx="28" cy="28" r="11" fill="#FFFFFF" />
+          <circle cx="28" cy="28" r="5.2" fill={accent} />
+        </>
+      );
+
     default:
-      art = <><rect x="10" y="10" width="28" height="28" rx="7" fill={a.blue}/><circle cx="24" cy="24" r="9" fill={a.gold}/><circle cx="24" cy="24" r="4" fill={a.white}/><path d="M22 4h4v6h-4zM22 38h4v6h-4zM4 22h6v4H4zM38 22h6v4h-6z" fill={a.mint}/></>;
+      return (
+        <>
+          <rect x="15.5" y="15.5" width="10.5" height="10.5" rx="3.2" fill="#FFFFFF" />
+          <rect x="30" y="15.5" width="10.5" height="10.5" rx="3.2" fill="#FFFFFF" fillOpacity={0.78} />
+          <rect x="15.5" y="30" width="10.5" height="10.5" rx="3.2" fill="#FFFFFF" fillOpacity={0.78} />
+          <rect x="30" y="30" width="10.5" height="10.5" rx="3.2" fill="#FFFFFF" />
+        </>
+      );
   }
-  const gradientId = useId().replace(/:/g, "");
-  return <svg viewBox="0 0 48 48" className={className} fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false"><defs><linearGradient id={gradientId} x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stopColor={accent.from}/><stop offset="100%" stopColor={accent.bg}/></linearGradient></defs><rect x="0.5" y="0.5" width="47" height="47" rx="11" fill={"url(#" + gradientId + ")"} stroke="rgba(255, 255, 255, 0.32)"/><g transform="translate(4 4) scale(.833333)">{art}</g></svg>;
+}
+
+export function ModuleArtwork({ module, className = "" }: ArtworkProps) {
+  const slug = MODULE_ICON_SLUGS[module] ?? "";
+  const palette = MODULE_PALETTES[slug] ?? DEFAULT_PALETTE;
+  const gradientId = `mod_bg_${useId().replace(/:/g, "")}`;
+
+  return (
+    <svg
+      viewBox="0 0 56 56"
+      className={className}
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <defs>
+        <linearGradient id={gradientId} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor={palette.from} />
+          <stop offset="100%" stopColor={palette.to} />
+        </linearGradient>
+      </defs>
+
+      <rect x="0" y="0" width="56" height="56" rx="15.5" fill={`url(#${gradientId})`} />
+
+      {renderGlyph(slug, palette.accent)}
+    </svg>
+  );
 }
