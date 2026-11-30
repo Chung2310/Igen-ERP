@@ -12,15 +12,46 @@ services:
     environment:
       QUOTATION_WORKERS_ENABLED: "true"
       QUOTATION_QUEUE_PREFIX: "${QUOTATION_QUEUE_PREFIX:-${CONTAINER_NAME:-igen-erp}-quotation}"
+      MARKETING_QUEUE_PREFIX: "${MARKETING_QUEUE_PREFIX:-${CONTAINER_NAME:-igen-erp}-marketing}"
     volumes:
       - .env:/app/.env
       - ./logs:/app/logs
       - ai_settlement_journal:/app/server/cache/ai-settlements
     networks:
       - default_network
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     dns:
       - 8.8.8.8
       - 1.1.1.1
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Always-on Zalo sender. Other Marketing/AI jobs remain opt-in below.
+  zalo-worker:
+    image: ghcr.io/chung2310/igen-erp:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    init: true
+    command: ["node", "--max-old-space-size=512", "dist-server/marketing-worker.cjs"]
+    mem_limit: 768m
+    env_file: [.env]
+    environment:
+      MARKETING_WORKERS_ENABLED: "true"
+      MARKETING_WORKER_ROLE: "zbs"
+      MARKETING_QUEUE_PREFIX: "${MARKETING_QUEUE_PREFIX:-${CONTAINER_NAME:-igen-erp}-marketing}"
+      ZBS_WORKER_HEARTBEAT_FILE: "/tmp/zbs-worker-heartbeat"
+    networks: [default_network]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "node", "tools/check-zalo-worker-env.cjs", "--heartbeat"]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
     logging:
       driver: "json-file"
       options:
@@ -38,7 +69,10 @@ services:
     environment:
       MARKETING_WORKERS_ENABLED: "true"
       MARKETING_WORKER_ROLE: ${MARKETING_WORKER_ROLE:-all}
+      MARKETING_QUEUE_PREFIX: "${MARKETING_QUEUE_PREFIX:-${CONTAINER_NAME:-igen-erp}-marketing}"
     networks: [default_network]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     logging:
       driver: "json-file"
       options:
