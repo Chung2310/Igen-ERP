@@ -23,7 +23,41 @@ Dùng một tài khoản Linux riêng cho runner. Không dùng lại `/root/.loc
 
    Cập nhật bản sao này sau mỗi lần triển khai thay đổi mã nguồn. Không để thông tin đăng nhập, file `.env`, dữ liệu production hoặc cấu hình MCP trong thư mục runner đọc được.
 
-3. Cài đặt và đăng nhập Codex CLI bằng tài khoản `igen-codex`. Sau đó sao chép file `server/assistant/codex-cli-runner.mjs` vào `/opt/igen-codex/codex-cli-runner.mjs` và cấp quyền đọc cho tài khoản này. Ở bước cấu hình bên dưới, đặt `CODEX_RUNNER_BIN` thành đường dẫn mà lệnh `command -v codex` trả về khi chạy bằng tài khoản đó. Phiên đăng nhập CLI của `root` không được dùng chung với `igen-codex`.
+3. Cài và đăng nhập Codex CLI bằng chính tài khoản `igen-codex`. Binary `/root/.local/bin/codex` và phiên đăng nhập của `root` nằm trong thư mục riêng của `root`, vì vậy service `igen-codex` không nên dùng trực tiếp chúng.
+
+   Cài Codex CLI vào thư mục riêng của `igen-codex` bằng npm:
+
+   ```sh
+   sudo -u igen-codex -H bash -lc 'npm install --global --prefix "$HOME/.local" @openai/codex'
+   ```
+
+   Kiểm tra binary được cài đúng tài khoản:
+
+   ```sh
+   sudo -u igen-codex -H bash -lc '"$HOME/.local/bin/codex" --version'
+   ```
+
+   VPS thường không có trình duyệt đồ họa, nên đăng nhập bằng mã thiết bị:
+
+   ```sh
+   sudo -u igen-codex -H bash -lc 'CODEX_HOME="$HOME/.codex" "$HOME/.local/bin/codex" login --device-auth'
+   ```
+
+   Lệnh sẽ hiện mã và địa chỉ đăng nhập. Mở địa chỉ đó trên máy tính của bạn, đăng nhập tài khoản ChatGPT cần dùng và nhập mã. Không gửi mã này cho người khác. Nếu CLI báo chưa bật đăng nhập bằng mã thiết bị, hãy bật tùy chọn Codex device code trong phần cài đặt bảo mật ChatGPT rồi chạy lại lệnh.
+
+   Xác nhận phiên đăng nhập đã được lưu cho `igen-codex`:
+
+   ```sh
+   sudo -u igen-codex -H bash -lc 'CODEX_HOME="$HOME/.codex" "$HOME/.local/bin/codex" login status'
+   ```
+
+   Sao chép runner từ checkout trên VPS vào vị trí cố định và chỉ cấp quyền đọc cho tài khoản service:
+
+   ```sh
+   install -o root -g igen-codex -m 0640 /path/to/host/checkout/server/assistant/codex-cli-runner.mjs /opt/igen-codex/codex-cli-runner.mjs
+   ```
+
+   Trong file cấu hình ở bước 5, đặt `CODEX_RUNNER_BIN=/home/igen-codex/.local/bin/codex` và `CODEX_HOME=/home/igen-codex/.codex`. Không sao chép file đăng nhập từ `/root/.codex` sang tài khoản service; lệnh đăng nhập phía trên đã tạo phiên riêng cho `igen-codex`.
 
 4. Tìm địa chỉ gateway từ Docker đến máy chủ. Cho runner lắng nghe tại địa chỉ này để cổng dịch vụ không mở trên giao diện mạng công khai của VPS:
 
@@ -39,7 +73,7 @@ Dùng một tài khoản Linux riêng cho runner. Không dùng lại `/root/.loc
    CODEX_RUNNER_HOST=<docker-host-gateway-ip>
    CODEX_RUNNER_PORT=8787
    CODEX_RUNNER_TOKEN=<generated-token>
-   CODEX_RUNNER_BIN=/path/returned/by/command-v/codex
+   CODEX_RUNNER_BIN=/home/igen-codex/.local/bin/codex
    CODEX_RUNNER_CWD=/opt/igen-codex/source
    CODEX_RUNNER_MODEL=
    CODEX_RUNNER_TIMEOUT_MS=90000
