@@ -62,6 +62,7 @@ import { LeadDetailDrawer } from "./LeadDetailDrawer";
 import { fieldInputClass, secondaryBtnClass } from "./crmFormStyles";
 import { LeadContractReconciliation } from "./LeadContractReconciliation";
 import { LeadIntakeBuilderModal } from "./LeadIntakeBuilderModal";
+import { LeadBulkModuleSyncModal } from "./LeadBulkModuleSyncModal";
 import { LeadModuleSyncModal } from "./LeadModuleSyncModal";
 import { LeadSheetCell, type CellDirection } from "./LeadSheetCell";
 import { SocialPlatformIcon } from "./SocialPlatformIcon";
@@ -252,6 +253,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
     }
     handleGoToChat(lead.customerName, lead.sourceConversationId, lead.sourcePlatform, lead.sourceAccountId);
   };
+  const [bulkSyncLeads, setBulkSyncLeads] = useState<ExtendedLeadCard[] | null>(null);
   const [syncLead, setSyncLead] = useState<ExtendedLeadCard | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ExtendedLeadCard | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -1583,6 +1585,9 @@ export const LeadTable: React.FC<LeadTableProps> = ({
         <div role="group" aria-label="Thao tác hàng loạt Lead" aria-busy={bulkBusy}
           className="flex flex-wrap items-center gap-2 rounded-xl border border-outline-variant bg-surface-container-lowest p-2.5">
           <span className="px-1 text-sm font-medium tabular-nums">Đã chọn {selectedCount} Lead</span>
+          {canManageLeads && <button type="button" className={secondaryBtnClass} disabled={!canSelectRows} onClick={() => setBulkSyncLeads([...selectedRows])}>
+            <ArrowRightLeft aria-hidden="true" className="size-3.5" /> Đồng bộ module
+          </button>}
           {canManageLeads && onSendZalo && <button type="button" className={secondaryBtnClass}
             disabled={!canSelectRows} onClick={() => {
               const oaIds = [...new Set(selectedRows.map(lead => lead.zaloIdentity?.oaId || (lead.sourcePlatform === "zalo" ? lead.sourceAccountId : undefined)).filter(Boolean))];
@@ -2028,11 +2033,11 @@ export const LeadTable: React.FC<LeadTableProps> = ({
                       <td
                         style={{ width: 160, minWidth: 160, maxWidth: 160 }}
                         className={cn(
-                          "sticky right-0 z-10 w-40 border-b border-l border-outline-variant bg-surface-container-lowest px-2 py-1 align-middle text-center group-hover/row:bg-surface-container-low",
+                          "sticky right-0 z-10 w-40 border-b border-l border-outline-variant bg-surface-container-lowest px-2 py-2 align-middle text-center group-hover/row:bg-surface-container-low",
                           scrollState.canRight && "sm:border-l-outline sm:shadow-sm",
                         )}
                       >
-                        <div className="flex flex-wrap items-center justify-center gap-1">
+                        <div className="flex flex-wrap items-center justify-center gap-2">
                           <button
                             type="button"
                             aria-label={`Chi tiết ${lead.customerName}`}
@@ -2296,6 +2301,10 @@ export const LeadTable: React.FC<LeadTableProps> = ({
           setDeleteTarget(lead);
         }}
       />
+
+      {bulkSyncLeads && <LeadBulkModuleSyncModal leads={bulkSyncLeads} companyCode={companyCode} branchId={branchId}
+        onClose={() => setBulkSyncLeads(null)}
+        onCompleted={(id, moduleSync) => setLeads(current => current.map(lead => lead.id === id ? { ...lead, moduleSync } : lead))} />}
 
       {/* Sync Lead to Education / Healthcare / Workers Module */}
       {syncLead && (

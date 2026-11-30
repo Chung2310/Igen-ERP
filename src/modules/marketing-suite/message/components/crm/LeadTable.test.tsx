@@ -234,6 +234,21 @@ describe("LeadTable", () => {
     expect(send).toHaveBeenCalledExactlyOnceWith([sampleLead.id], true, undefined);
   });
 
+  it("opens bulk module preview for exactly checked Leads and preserves the selection on close", async () => {
+    vi.mocked(crmService.getLeadPage).mockResolvedValue({ data: [sampleLead, { ...sampleLead, id: "other", customerName: "Chưa chọn" }], total: 2, totalPages: 1, page: 1, limit: 25 });
+    render(<LeadTable searchQuery="" setSearchQuery={vi.fn()} onCreateLead={vi.fn()} deleteLead={vi.fn()}
+      handleGoToChat={vi.fn()} activeChannel="all" companyCode="SPA01" branchId="main" canManageLeads />);
+    const selected = await screen.findByRole("checkbox", { name: `Chọn ${sampleLead.customerName}, dòng 1` });
+    fireEvent.click(selected);
+    fireEvent.click(screen.getByRole("button", { name: "Đồng bộ module" }));
+    const preview = within(screen.getByRole("dialog", { name: "Đồng bộ các Lead đã chọn sang module" }));
+    expect(preview.getByRole("article", { name: `Lead 1: ${sampleLead.customerName}` })).toBeTruthy();
+    expect(preview.queryByText("Chưa chọn")).toBeNull();
+    fireEvent.click(preview.getAllByRole("button", { name: "Đóng" }).at(-1)!);
+    expect(selected).toHaveProperty("checked", true);
+    expect(screen.getByRole("button", { name: `Đồng bộ ${sampleLead.customerName} sang module` })).toHaveProperty("disabled", false);
+  });
+
   it("updates only the selected page in one batch", async () => {
     vi.mocked(crmService.getLeadPage).mockResolvedValue({
       data: [sampleLead, { ...sampleLead, id: "lead-2", customerName: "Khách thứ hai" }],
