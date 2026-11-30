@@ -3031,6 +3031,20 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       if (interpreted.cancel) remainingRequests = [];
       if (interpreted.actionId || interpreted.newRequest) pendingMemoryProposal = "";
       if (interpreted.actionId && interpreted.remainingRequests && (!pending || interpreted.newRequest)) remainingRequests = interpreted.remainingRequests;
+      const visualUploadCanResolveExplicitWrite = assistantMode === "work"
+        && Boolean(conversationFile?.visualAttachments?.length)
+        && (!interpreted.intentType || interpreted.intentType === "ambiguous");
+      if (!interpreted.actionId && !interpreted.cancel && !interpreted.businessDiscovery
+        && (input.attachment && !interpreted.intentType || visualUploadCanResolveExplicitWrite)) {
+        // The filename is data, not an instruction to create or update a record.
+        const combinedText = input.text || "";
+        const fallbackActionId = directStudentRecordActionId(combinedText, workflows)
+          || directWorkerRecordActionId(combinedText, workflows);
+        if (fallbackActionId) {
+          interpreted.actionId = fallbackActionId;
+          interpreted.intentType = "workflow";
+        }
+      }
       if (conversationFile && interpreted.actionId) {
         const selectedOperation = await assertOperation(req, interpreted.actionId);
         if (selectedOperation) {
@@ -3043,16 +3057,6 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
           for (const [key, value] of Object.entries(imageValues)) {
             if (isBlank(interpreted.values[key])) interpreted.values[key] = value;
           }
-        }
-      }
-      if (input.attachment && !interpreted.actionId && !interpreted.cancel && !interpreted.businessDiscovery && !interpreted.intentType) {
-        // The filename is data, not an instruction to create or update a record.
-        const combinedText = input.text || "";
-        const fallbackActionId = directStudentRecordActionId(combinedText, workflows)
-          || directWorkerRecordActionId(combinedText, workflows);
-        if (fallbackActionId) {
-          interpreted.actionId = fallbackActionId;
-          interpreted.intentType = "workflow";
         }
       }
       if (interpreted.actionId) {
