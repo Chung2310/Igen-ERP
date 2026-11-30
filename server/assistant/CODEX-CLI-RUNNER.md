@@ -25,13 +25,19 @@ Dùng một tài khoản Linux riêng cho runner. Không dùng lại `/root/.loc
 
 3. Cài và đăng nhập Codex CLI bằng chính tài khoản `igen-codex`. Binary `/root/.local/bin/codex` và phiên đăng nhập của `root` nằm trong thư mục riêng của `root`, vì vậy service `igen-codex` không nên dùng trực tiếp chúng.
 
-   Cài Codex CLI vào thư mục riêng của `igen-codex` bằng npm:
+   Cài Codex CLI bằng bộ cài chính thức. Cách này tải binary vào thư mục riêng của `igen-codex` và không cần `npm`:
 
    ```sh
-   sudo -u igen-codex -H bash -lc 'npm install --global --prefix "$HOME/.local" @openai/codex'
+   sudo -u igen-codex -H bash -lc 'curl -fsSL https://chatgpt.com/codex/install.sh | sh'
    ```
 
-   Kiểm tra binary được cài đúng tài khoản:
+   Nếu VPS chưa có `curl`, dùng `wget`:
+
+   ```sh
+   sudo -u igen-codex -H bash -lc 'wget -qO- https://chatgpt.com/codex/install.sh | sh'
+   ```
+
+   Kiểm tra binary được cài đúng tài khoản. Bộ cài mặc định đặt binary tại `/home/igen-codex/.local/bin/codex`:
 
    ```sh
    sudo -u igen-codex -H bash -lc '"$HOME/.local/bin/codex" --version'
@@ -81,7 +87,14 @@ Dùng một tài khoản Linux riêng cho runner. Không dùng lại `/root/.loc
    CODEX_HOME=/home/igen-codex/.codex
    ```
 
-6. Tạo file service `/etc/systemd/system/igen-codex-runner.service`. Nếu `command -v node` trả về đường dẫn khác `/usr/bin/node`, hãy thay đường dẫn đó trong `ExecStart`:
+6. Runner cũng cần Node.js trên VPS để chạy file service; việc cài Codex CLI ở bước 3 không cần npm. Kiểm tra Node.js đã có chưa:
+
+   ```sh
+   node --version
+   command -v node
+   ```
+
+   Nên dùng Node.js 22. Nếu VPS chưa có Node.js, hãy cài Node.js 22 theo hệ điều hành của VPS trước khi tiếp tục. Tạo file service `/etc/systemd/system/igen-codex-runner.service`; nếu `command -v node` trả về đường dẫn khác `/usr/bin/node`, hãy thay đường dẫn đó trong `ExecStart`:
 
    ```ini
    [Unit]
