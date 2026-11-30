@@ -44,7 +44,7 @@ export function translateJobStatus(status: string): string {
       return "Đang chờ trong hàng đợi";
     case "processing":
     case "running":
-      return "Đang render video...";
+      return "Đang tạo video...";
     case "completed":
       return "Hoàn thành";
     case "failed":
@@ -138,12 +138,6 @@ export function HeyGenWorkspace({
     [personalVoices, voices, selectedHeyGenVoiceId]
   );
   const personalHeyGenVoices = useMemo(() => personalVoices, [personalVoices]);
-  const personalVoiceHint = useMemo(() => {
-    if (personalVoices.length > 0) {
-      return "Đang hiển thị đúng danh sách My Voice riêng từ HeyGen.";
-    }
-    return "Chưa nhận được voice nào từ HeyGen cho tài khoản hiện tại.";
-  }, [personalVoices.length]);
   const activeScript = useMemo(() => {
     if (selectedAvatarModel === "Avatar III" || usePersonalVoiceMode) {
       return avatarThreeScript;
@@ -254,7 +248,7 @@ export function HeyGenWorkspace({
       if (usesTextToVoice) {
         if (selectedAvatarId && selectedHeyGenVoiceId && avatarThreeScript.trim()) {
           autoTriggeredRef.current = true;
-          toast.info("Chế độ AutoTrigger: Tự động khởi chạy video text-to-voice HeyGen...");
+          toast.info("Đang tự động khởi tạo video người dẫn AI...");
           void handleGenerate();
         }
       } else {
@@ -464,11 +458,11 @@ export function HeyGenWorkspace({
 
     if (selectedModel.engineType === "avatar_iii" || usePersonalVoiceMode) {
       if (!avatarThreeScript.trim()) {
-        setErrorMessage("Vui lòng nhập kịch bản phát thanh để render bằng HeyGen voice.");
+        setErrorMessage("Vui lòng nhập nội dung lời thoại trước khi tạo video.");
         return;
       }
       if (!selectedHeyGenVoiceId) {
-        setErrorMessage("Vui lòng chọn giọng nói HeyGen.");
+        setErrorMessage("Vui lòng chọn giọng đọc trước khi tạo video.");
         return;
       }
     } else {
@@ -492,7 +486,7 @@ export function HeyGenWorkspace({
         resolution: "720p" as const,
         engineType: selectedModel.engineType,
         title: selectedModel.engineType === "avatar_iii" ? "Video Avatar III" : "Video người nói",
-        description: selectedModel.engineType === "avatar_iii" ? "Tạo từ kịch bản văn bản" : "Video avatar với HeyGen Studio",
+        description: selectedModel.engineType === "avatar_iii" ? "Tạo từ kịch bản văn bản" : "Video người dẫn AI",
         avatarBackground,
         backgroundColor,
         avatarLayout,
@@ -531,7 +525,7 @@ export function HeyGenWorkspace({
       }
 
       if (finalVideoUrl && cardId && onMediaSaved) {
-        toast.info("Đang tối ưu lưu trữ video trên Cloudinary...");
+        toast.info("Đang lưu video vào thư viện...");
         try {
           const filename = `human_video_${Date.now()}.mp4`;
           const cloudinaryUrl = await marketingService.uploadMediaToStorage(finalVideoUrl, filename, 'video');
@@ -611,7 +605,7 @@ export function HeyGenWorkspace({
     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface";
 
   return (
-    <div className="mx-auto w-full max-w-[1440px] space-y-5 pb-6">
+    <div className="w-full space-y-5 pb-6">
       <div className={`flex h-[calc(100dvh-190px)] min-h-[560px] max-h-[760px] w-full overflow-hidden rounded-xl border ${HEYGEN_THEME.border} ${HEYGEN_THEME.surface}`}>
         <HeyGenVideoPreview
           selectedAvatar={selectedAvatar}
@@ -703,7 +697,7 @@ export function HeyGenWorkspace({
         >
           {errorMessage ? <p>{errorMessage}</p> : null}
           {!errorMessage && warnings.length > 0 ? <p>{warnings[0]}</p> : null}
-          {!errorMessage && !warnings.length && jobStatus ? <p>Trạng thái render: {translateJobStatus(jobStatus)}</p> : null}
+          {!errorMessage && !warnings.length && jobStatus ? <p>Trạng thái tạo video: {translateJobStatus(jobStatus)}</p> : null}
         </div>
       ) : null}
 
@@ -750,7 +744,7 @@ export function HeyGenWorkspace({
                   const isCompleted = status === "completed";
                   const isFailed = ["failed", "error", "canceled"].includes(status);
                   const isProcessing = !isCompleted && !isFailed;
-                  const renderName = `Render ${history.length - index}`;
+                  const renderName = `Video ${history.length - index}`;
                   const itemRatio = item.metadata?.aspectRatio || "16:9";
                   const videoUrl = item.url || item.captionedVideoUrl || item.videoPageUrl || "";
                   const hasVideoUrl = isPlayableVideoUrl(videoUrl);
@@ -891,7 +885,7 @@ export function HeyGenWorkspace({
                 />
               ) : (
                 <div className="flex size-full flex-col items-center justify-center bg-surface-container-low p-6 text-center">
-                  <span className="mb-1.5 text-sm font-semibold text-error">Video này render bị lỗi</span>
+                  <span className="mb-1.5 text-sm font-semibold text-error">Tạo video không thành công</span>
                   <p className="max-w-xs text-pretty text-xs text-on-surface-variant">
                     {previewItem.error || "Không thể phát video này do lỗi hệ thống HeyGen."}
                   </p>
@@ -1009,9 +1003,8 @@ export function HeyGenWorkspace({
               setUsePersonalVoiceMode(true);
               setAvatarThreeScript((current) => current.trim() || selectedAudio?.prompt || initialPrompt || "");
               setIsAudioPickerOpen(false);
-              toast.info(`Đã chọn giọng cá nhân "${item.name}" và bật chế độ text-to-voice của HeyGen.`);
+              toast.info(`Đã chọn giọng cá nhân "${item.name}".`);
             }}
-            personalHint={`${personalVoiceHint} Khi chọn giọng cá nhân, bạn có thể dùng text-to-voice HeyGen cho Avatar IV/V hoặc Avatar III.`}
             onClose={() => setIsAudioPickerOpen(false)}
           />
         </Suspense>

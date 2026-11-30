@@ -222,31 +222,31 @@ export function HeyGenVideoPreview({
     });
   }
 
-  const aspectClass =
+  const stageSizeClass =
     aspectRatio === "9:16"
-      ? "aspect-[9/16] max-w-[280px]"
+      ? "aspect-[9/16] h-full max-w-full"
       : aspectRatio === "1:1"
-      ? "aspect-square max-w-[420px]"
-      : "aspect-[16/9] max-w-[920px]";
+        ? "aspect-square h-full max-w-full"
+        : "size-full";
 
   const scriptInputTitle = selectedAvatarModel === "Avatar III"
     ? "Kịch bản phát thanh (Avatar III)"
     : usePersonalVoiceMode
-      ? `Kịch bản text-to-voice (${selectedAvatarModel || "HeyGen"})`
+      ? `Kịch bản đọc (${selectedAvatarModel || "Giọng cá nhân"})`
       : "Kịch bản phát thanh";
 
   const scriptInputPlaceholder = usePersonalVoiceMode
-    ? "Nhập nội dung văn bản để HeyGen My Voice đọc trực tiếp..."
-    : "Nhập nội dung văn bản để avatar phát biểu...";
+    ? "Nhập nội dung văn bản để người dẫn đọc trực tiếp..."
+    : "Nhập nội dung văn bản để người dẫn phát biểu...";
 
   return (
     <div className={`flex min-h-0 flex-1 flex-col ${HEYGEN_THEME.surface} text-on-surface`}>
-      <div className="relative flex min-h-0 flex-1 items-center justify-center bg-surface-container-low/60 px-4 py-3">
+      <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-slate-950">
         <div
           ref={stageRef}
           onDragOver={handlePreviewDragOver}
           onDrop={handlePreviewDrop}
-          className={`relative ${aspectClass} h-full max-h-[420px] w-full overflow-hidden rounded-xl border ${HEYGEN_THEME.border} bg-slate-950 transition-all duration-150`}
+          className={`relative ${stageSizeClass} overflow-hidden bg-slate-950 transition-all duration-150`}
         >
           {renderablePreviewVideoUrl ? (
             <video
@@ -295,7 +295,7 @@ export function HeyGenVideoPreview({
         </div>
       </div>
 
-      <div className={`flex items-center justify-between border-t ${HEYGEN_THEME.border} ${HEYGEN_THEME.surfaceMuted} px-4 py-2.5`}>
+      <div className={`flex items-center justify-between border-t ${HEYGEN_THEME.border} ${HEYGEN_THEME.surface} px-4 py-2.5`}>
         <div className="flex items-center gap-3">
           <button
             type="button"
@@ -347,7 +347,7 @@ export function HeyGenVideoPreview({
         />
       ) : null}
 
-      <div className={`space-y-2 border-t ${HEYGEN_THEME.border} ${HEYGEN_THEME.surfaceMuted} p-3`}>
+      <div className={`space-y-2 border-t ${HEYGEN_THEME.border} ${HEYGEN_THEME.surface} p-3`}>
         <h4 className="text-xs font-medium text-on-surface-variant">Các phân cảnh</h4>
         <div className="flex items-center gap-3 overflow-x-auto py-1">
           <div className={`relative flex h-20 w-36 shrink-0 flex-col overflow-hidden rounded-lg border-2 border-primary ${HEYGEN_THEME.surface}`}>
@@ -356,13 +356,13 @@ export function HeyGenVideoPreview({
             ) : (
               <div className="flex h-13 w-full items-center justify-center bg-surface-container-low text-xs text-on-surface-variant">Chưa chọn avatar</div>
             )}
-            <div className={`flex flex-1 items-center justify-between px-2.5 text-xs font-medium tabular-nums text-on-surface-variant ${HEYGEN_THEME.surfaceMuted}`}>
+            <div className={`flex flex-1 items-center justify-between border-t ${HEYGEN_THEME.border} px-2.5 text-xs font-medium tabular-nums text-on-surface-variant ${HEYGEN_THEME.surface}`}>
               <span>Phân cảnh 1</span>
               <span>{MOCK_DURATION}s</span>
             </div>
           </div>
 
-          <button type="button" className={`flex h-20 w-24 shrink-0 flex-col items-center justify-center gap-1 rounded-lg border border-dashed ${HEYGEN_THEME.border} ${HEYGEN_THEME.surfaceMuted} text-on-surface-variant transition-colors duration-150 hover:border-primary hover:bg-surface-container-lowest hover:text-primary cursor-pointer`}>
+          <button type="button" className={`flex h-20 w-24 shrink-0 flex-col items-center justify-center gap-1 rounded-lg border border-dashed ${HEYGEN_THEME.border} ${HEYGEN_THEME.surface} text-on-surface-variant transition-colors duration-150 hover:border-primary hover:bg-surface-container-low hover:text-primary cursor-pointer`}>
             <Plus className="size-4" aria-hidden="true" />
             <span className="text-xs font-medium">Thêm cảnh</span>
           </button>

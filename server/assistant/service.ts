@@ -46,7 +46,7 @@ import { buildAssistantAnalysisBusinessContext, isAssistantReadOnlyResult, requi
 import { derivePreviousMonthIssueRows, deriveRetailBusinessOverviewRows } from "./retail-business-overview";
 export { missingOptionalCreateFields } from "./completion";
 const ASSISTANT_TURN_RECOVERY_WINDOW_MS = 8 * 60_000;
-export interface TurnInput { conversationId: string; requestId: string; projectId?: string; mode?: "work" | "qa"; research?: boolean; text?: string; attachment?: AssistantTableAttachment; conversationUpload?: { buffer: Buffer; fileName: string }; conversationUploads?: Array<{ buffer: Buffer; fileName: string }>; referenceSelections?: Record<string, string[]>; skipReferenceKeys?: string[]; trainingContent?: AssistantTrainingContentForm; acceptanceLines?: AssistantQuotationAcceptanceLinesInput; decision?: { id: string; confirmed: boolean; password?: string }; }
+export interface TurnInput { conversationId: string; requestId: string; projectId?: string; mode?: "work" | "qa"; research?: boolean; text?: string; attachment?: AssistantTableAttachment; conversationUpload?: { buffer: Buffer; fileName: string }; conversationUploads?: Array<{ buffer: Buffer; fileName: string }>; attachmentRefs?: Array<{ id: string; fileName: string }>; referenceSelections?: Record<string, string[]>; skipReferenceKeys?: string[]; trainingContent?: AssistantTrainingContentForm; acceptanceLines?: AssistantQuotationAcceptanceLinesInput; decision?: { id: string; confirmed: boolean; password?: string }; }
 export interface PendingAction { id: string; actionId: string; provided: Record<string, unknown>; intent: string; resolved?: Record<string, AssistantValue>; readV2?: import("./read-v2-contract").PendingReadV2; productReadProof?: import("./product-read-prototype").ProductReadProofV1; selectedProductVariant?: { productId: string; variantId: string }; explicitReferenceKeys?: string[]; workflowVersion: number; preview: NonNullable<AssistantReply["action"]>; attachmentSummary?: { fieldKey: string; fileName: string; rowCount: number }; confirmationDetails?: Record<string, Array<{ label: string; value: string }>>; awaitingReferenceKeys?: string[]; awaitingReferenceLabels?: Record<string, string>; awaitingPathReferenceKeys?: string[]; skippedReferenceKeys?: string[]; referenceSelections?: AssistantReferenceSelection[]; defaultedKeys?: string[]; }
 const legacyWorkerAssistantActionIds: Record<string, string> = {
   "api.get.b070dbb8162243a4": "worker.labor.contract.list",
@@ -1962,7 +1962,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
     : memoryCommand && containsSensitiveMemoryContent(memoryCommand)
       ? "Yêu cầu ghi nhớ bị từ chối vì chứa thông tin nhạy cảm."
       : userContent;
-  const history = [...session.messages, { role: "user", content: historyContent, createdAt: new Date().toISOString() }];
+  const history = [...session.messages, { role: "user", content: historyContent, createdAt: new Date().toISOString(), ...(input.attachmentRefs?.length ? { attachmentRefs: input.attachmentRefs } : {}) }];
 
   const execute = async (op: AssistantOperation, workflow: AssistantWorkflow, values: Record<string, AssistantValue>, password?: string, reportConstraintText = input.text || pending?.intent || ""): Promise<AssistantReply> => {
     fallbackOperation = op;
@@ -3031,6 +3031,32 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       if (interpreted.cancel) remainingRequests = [];
       if (interpreted.actionId || interpreted.newRequest) pendingMemoryProposal = "";
       if (interpreted.actionId && interpreted.remainingRequests && (!pending || interpreted.newRequest)) remainingRequests = interpreted.remainingRequests;
+      const previousUserText = [...session.messages].reverse().find((message: any) => message?.role === "user" && typeof message.content === "string")?.content || "";
+      const previousAssistantText = normalizeAssistantText(session.lastReply?.reply || "");
+      const previousAssistantAskedForImage = /\b(?:gui|gui lai|dinh kem|tai len|chon)\b.{0,60}\b(?:anh|hinh|photo|image)\b/.test(previousAssistantText);
+      const currentTurnOnlyResendsImage = Boolean(conversationFile?.visualAttachments?.length)
+        && normalizeAssistantText(input.text || "") === normalizeAssistantText(`Đính kèm ${conversationFile.fileName}`);
+      const previousAttachmentActionCandidate = assistantMode === "work" && !pending && currentTurnOnlyResendsImage && previousAssistantAskedForImage
+        ? directStudentRecordActionId(previousUserText, workflows) || directWorkerRecordActionId(previousUserText, workflows)
+        : null;
+      const previousRequestedAttachmentAction = operationById(previousAttachmentActionCandidate || "")?.assistantMetadata?.intent === "create"
+        ? previousAttachmentActionCandidate
+        : null;
+      const visualUploadCanResolveExplicitWrite = assistantMode === "work"
+        && Boolean(conversationFile?.visualAttachments?.length)
+        && (!interpreted.intentType || interpreted.intentType === "ambiguous" || Boolean(previousRequestedAttachmentAction));
+      if (!interpreted.actionId && !interpreted.cancel && !interpreted.businessDiscovery
+        && (input.attachment && !interpreted.intentType || visualUploadCanResolveExplicitWrite)) {
+        // The filename is data, not an instruction to create or update a record.
+        const combinedText = input.text || "";
+        const fallbackActionId = previousRequestedAttachmentAction
+          || directStudentRecordActionId(combinedText, workflows)
+          || directWorkerRecordActionId(combinedText, workflows);
+        if (fallbackActionId) {
+          interpreted.actionId = fallbackActionId;
+          interpreted.intentType = "workflow";
+        }
+      }
       if (conversationFile && interpreted.actionId) {
         const selectedOperation = await assertOperation(req, interpreted.actionId);
         if (selectedOperation) {
@@ -3043,16 +3069,6 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
           for (const [key, value] of Object.entries(imageValues)) {
             if (isBlank(interpreted.values[key])) interpreted.values[key] = value;
           }
-        }
-      }
-      if (input.attachment && !interpreted.actionId && !interpreted.cancel && !interpreted.businessDiscovery && !interpreted.intentType) {
-        // The filename is data, not an instruction to create or update a record.
-        const combinedText = input.text || "";
-        const fallbackActionId = directStudentRecordActionId(combinedText, workflows)
-          || directWorkerRecordActionId(combinedText, workflows);
-        if (fallbackActionId) {
-          interpreted.actionId = fallbackActionId;
-          interpreted.intentType = "workflow";
         }
       }
       if (interpreted.actionId) {

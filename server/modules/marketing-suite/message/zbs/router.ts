@@ -1,13 +1,13 @@
 import { Router, type Request, type Response } from "express";
-import type { ZbsBatch } from "../../../../../shared/marketing-suite/zbs";
+import { countZbsRows, readableZbsReason, type ZbsBatch } from "../../../../../shared/marketing-suite/zbs";
 import type { AuthenticatedRequest } from "../../../../middleware/auth";
 import { SocialIntegrationModel } from "../../shared/model/social-integration.model";
 import { UserModel } from "../../../../model/user.model";
 import { ZbsBatchModel, ZbsTemplateModel } from "./model";
-import { confirmZbsBatch, createZbsDraft, getZbsBatch, publicBatch, publicTemplate, syncZbsTemplates, zbsAppId } from "./service";
+import { confirmZbsBatch, createZbsDraft, deleteZbsBatch, getZbsBatch, publicBatch, publicTemplate, syncZbsTemplates, zbsAppId } from "./service";
 import { assertZbsOa, zbsProviderRequest } from "./provider";
 import { validateMapping, zbsError } from "./core";
-import { applyZbsReceipts } from "./worker";
+import { applyZbsReceipts, reconcileZbsBatch } from "./receipts";
 
 export const zbsRouter = Router();
 // Mounted after suiteAccess: omni-inbox module + read/manage permissions apply to every route.
@@ -44,14 +44,16 @@ zbsRouter.put("/templates/:templateId/mapping", route(async (req, res, companyCo
 zbsRouter.post("/drafts", route(async (req, res, companyCode, userId) => res.status(201).json({ data: await createZbsDraft(companyCode, userId, req.body) })));
 zbsRouter.get("/batches", route(async (req, res, companyCode) => {
   const page = Math.max(1, Math.min(10000, Math.floor(Number(req.query.page) || 1)));
-  const query = { companyCode, ...(req.query.oaId ? { oaId: String(req.query.oaId) } : {}),
+  const query = { companyCode, deletedAt: { $exists: false }, ...(req.query.oaId ? { oaId: String(req.query.oaId) } : {}),
     ...(req.query.leadId ? { "rows.leadId": String(req.query.leadId) } : {}) };
-  const batches = await ZbsBatchModel.aggregate([
-    { $match: query }, { $sort: { createdAt: -1 } }, { $skip: (page - 1) * 25 }, { $limit: 25 },
-    { $project: { name: 1, templateName: 1, method: 1, status: 1, createdAt: 1, test: 1,
-      total: { $size: "$rows" }, delivered: { $size: { $filter: { input: "$rows", as: "row", cond: { $in: ["$$row.status", ["delivered", "read"]] } } } } } },
-  ]);
-  res.json({ data: batches.map(b => ({ id: String(b._id), name: b.name, templateName: b.templateName, method: b.method, status: b.status, createdAt: b.createdAt.toISOString(), test: b.test, total: b.total, delivered: b.delivered })), page, hasMore: await ZbsBatchModel.countDocuments(query) > page * 25 });
+  const batches = await ZbsBatchModel.find(query).sort({ createdAt: -1 }).skip((page - 1) * 25).limit(25)
+    .select("name templateName method status createdAt test rows.status rows.reason statusSyncError").lean();
+  res.json({ data: batches.map(b => {
+    const counts = countZbsRows(b.rows);
+    return { id: String(b._id), name: b.name, templateName: b.templateName, method: b.method, status: b.status,
+      createdAt: b.createdAt.toISOString(), test: b.test, total: b.rows.length, delivered: counts.delivered + counts.read, counts,
+      issues: [...new Set(b.rows.filter(row => row.reason).map(row => readableZbsReason(row.reason)))].slice(0, 3), statusSyncError: b.statusSyncError || "" };
+  }), page, hasMore: await ZbsBatchModel.countDocuments(query) > page * 25 });
 }));
 zbsRouter.get("/batches/:id", route(async (req, res, companyCode) => {
   const batch = await getZbsBatch(companyCode, String(req.params.id)); await applyZbsReceipts(String(batch._id));
@@ -74,15 +76,11 @@ zbsRouter.post("/batches/:id/control", route(async (req, res, companyCode) => {
   res.json({ data: publicBatch(result) });
 }));
 zbsRouter.post("/batches/:id/reconcile", route(async (req, res, companyCode) => {
-  const batch = await getZbsBatch(companyCode, String(req.params.id));
-  await assertZbsOa(companyCode, batch.oaId);
-  for (const row of batch.rows.filter(r => r.method === "phone" && r.messageId && ["accepted", "unknown"].includes(r.status)).slice(0, 50)) {
-    const response = await zbsProviderRequest(companyCode, batch.oaId, `/message/status?${new URLSearchParams({ message_id: row.messageId!, phone: row.recipient })}`, undefined, false, batch.appId);
-    const deliveredAt = new Date(Number(response.data?.delivery_time));
-    if (response.data?.status === 1 && Number.isFinite(+deliveredAt)) await ZbsBatchModel.updateOne({ _id: batch._id, rows: { $elemMatch: { id: row.id, status: { $in: ["accepted", "unknown"] } } } }, {
-      $set: { "rows.$.status": "delivered", "rows.$.deliveredAt": deliveredAt.toISOString(), "rows.$.reason": "" },
-    });
-  }
-  await applyZbsReceipts(String(batch._id));
+  await getZbsBatch(companyCode, String(req.params.id));
+  await reconcileZbsBatch(companyCode, String(req.params.id));
   res.json({ data: publicBatch(await getZbsBatch(companyCode, String(req.params.id))) });
+}));
+zbsRouter.delete("/batches/:id", route(async (req, res, companyCode, userId) => {
+  await deleteZbsBatch(companyCode, userId, String(req.params.id));
+  res.json({ success: true });
 }));

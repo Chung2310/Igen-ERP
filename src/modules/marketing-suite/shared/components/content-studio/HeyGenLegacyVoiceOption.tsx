@@ -23,7 +23,7 @@ export function HeyGenLegacyVoiceOption({
           <Volume2 className="h-5 w-5" />
         </div>
         <div>
-          <p className="text-sm font-bold text-slate-900">{selectedVoiceName || "Chọn giọng nói HeyGen"}</p>
+          <p className="text-sm font-bold text-slate-900">{selectedVoiceName || "Chọn giọng đọc"}</p>
           <p className="text-xs text-slate-500">{selectedVoiceLanguage || "Thư viện giọng đọc HeyGen AI"}</p>
         </div>
       </div>

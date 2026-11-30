@@ -8,7 +8,7 @@ const rowSchema = new Schema<ZbsRow>({
   method: { type: String, enum: ["uid", "phone"], required: true }, data: { type: Schema.Types.Mixed, default: {} },
   status: { type: String, enum: ["blocked", "pending", "sending", "accepted", "delivered", "read", "failed", "unknown", "cancelled"], required: true },
   reason: String, trackingId: String, messageId: String, sentAt: String, deliveredAt: String, readAt: String,
-  suggestedMethod: { type: String, enum: ["phone"] },
+  suggestedMethod: { type: String, enum: ["phone"] }, statusCheckedAt: String,
 }, { _id: false });
 
 export type StoredTemplate = Omit<ZbsTemplate, "syncedAt"> & { companyCode: string; oaId: string; appId: string; syncedAt: Date };
@@ -25,17 +25,20 @@ export const ZbsTemplateModel = model<StoredTemplate>("ZbsTemplate", templateSch
 export type StoredBatch = Omit<ZbsBatch, "id" | "createdAt" | "expiresAt" | "confirmedAt"> & {
   companyCode: string; appId: string; createdBy: string; confirmedBy?: string; createdAt: Date; expiresAt: Date;
   confirmedAt?: Date; templateHash: string; leaseUntil?: Date; leaseToken?: string;
+  deletedAt?: Date; deletedBy?: string; nextStatusCheckAt?: Date; lastReconciledAt?: Date;
 };
 const batchSchema = new Schema<StoredBatch>({
   companyCode: { type: String, required: true }, appId: { type: String, required: true },
   createdBy: { type: String, required: true }, confirmedBy: String, name: String,
   oaId: { type: String, required: true }, templateId: String, templateName: String, method: { type: String, enum: ["uid", "phone"] },
   status: { type: String, enum: ["draft", "queued", "running", "paused", "completed", "cancelled"], required: true },
+  deletedAt: Date, deletedBy: String, nextStatusCheckAt: Date, lastReconciledAt: Date, statusSyncError: String,
   test: Boolean, development: Boolean, rows: { type: [rowSchema], required: true },
   estimatedCost: Number, expiresAt: Date, confirmedAt: Date, templateHash: String, leaseUntil: Date, leaseToken: String,
 }, { timestamps: true, versionKey: false });
 batchSchema.index({ companyCode: 1, createdAt: -1 });
 batchSchema.index({ status: 1, leaseUntil: 1, createdAt: 1 });
+batchSchema.index({ "rows.status": 1, nextStatusCheckAt: 1, lastReconciledAt: 1 });
 export const ZbsBatchModel = model<StoredBatch>("ZbsBatch", batchSchema);
 
 const lockSchema = new Schema({ _id: String, owner: String, until: Date, nextAt: Date }, { versionKey: false });

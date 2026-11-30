@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { renderToStaticMarkup } from "react-dom/server";
 import { AssistantQuickPromptSuggestions, ChatbotWidget } from "./ChatbotWidget";
 import { assistantService } from "../../services/assistantService";
+import { readAssistantConversationAttachment, storeAssistantConversationAttachments } from "../../services/assistantConversationAttachments";
 
 vi.mock("../../context/AuthContext", () => ({
   useAuth: () => ({ userProfile: { displayName: "An", companyCode: "MAIN", uid: "test" } }),
@@ -29,6 +30,10 @@ vi.mock("../../services/assistantService", () => ({ assistantService: {
     ],
   }),
 } }));
+vi.mock("../../services/assistantConversationAttachments", () => ({
+  readAssistantConversationAttachment: vi.fn(),
+  storeAssistantConversationAttachments: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock("./assistant-table-file", () => ({
   readAssistantTableFile: vi.fn(async (file: File) => ({
     fileName: file.name,
@@ -48,9 +53,40 @@ afterEach(() => {
   vi.clearAllMocks();
   vi.mocked(assistantService.state).mockImplementation(() => new Promise(() => undefined));
   vi.mocked(assistantService.turn).mockReset();
+  vi.mocked(readAssistantConversationAttachment).mockReset();
+  vi.mocked(storeAssistantConversationAttachments).mockReset().mockResolvedValue(undefined);
 });
 
 describe("ChatbotWidget welcome", () => {
+  it("restores an uploaded file when editing and resending its request", async () => {
+    const scope = "edit-attachment-message-test";
+    const file = new File(["image bytes"], "student.png", { type: "image/png" });
+    const attachmentRefs = [{ id: "11111111-1111-4111-8111-111111111111", fileName: file.name }];
+    localStorage.setItem(`igen_erp_chatbot_mode:${scope}:company`, "qa");
+    vi.mocked(assistantService.state).mockResolvedValue({
+      messages: [{ role: "user", content: `Tạo học viên mới\n📎 ${file.name}`, createdAt: new Date().toISOString(), attachmentRefs }],
+      busy: false,
+      mode: "qa",
+      lastReply: null,
+    });
+    vi.mocked(readAssistantConversationAttachment).mockResolvedValue(file);
+    vi.mocked(assistantService.turn).mockResolvedValue({ status: "completed", reply: "Đã tạo học viên." });
+
+    render(<ChatbotWidget storageScope={scope} mode="standalone" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Sửa yêu cầu" }));
+
+    const input = screen.getByRole("textbox", { name: "Tin nhắn cho trợ lý ảo" }) as HTMLTextAreaElement;
+    await waitFor(() => expect(input.value).toBe("Tạo học viên mới"));
+    expect(await screen.findByRole("button", { name: "Xóa tệp student.png" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Gửi tin nhắn" }));
+
+    await waitFor(() => expect(assistantService.turn).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(assistantService.turn).mock.calls[0][0]).toMatchObject({ text: "Tạo học viên mới", file });
+    expect(vi.mocked(assistantService.turn).mock.calls[0][0].attachmentRefs).toEqual([expect.objectContaining({ fileName: file.name, id: expect.any(String) })]);
+    expect(storeAssistantConversationAttachments).toHaveBeenCalledWith(vi.mocked(assistantService.turn).mock.calls[0][0].attachmentRefs!, [file]);
+  }, 15000);
+
   it("submits missing scalar fields and reference choices together without sending prose to the model", async () => {
     const scope = "missing-info-form-test";
     localStorage.setItem(`igen_erp_chatbot_mode:${scope}:company`, "work");

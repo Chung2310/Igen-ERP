@@ -14,7 +14,7 @@ export function HeyGenLegacyScriptInput({
   placeholder = "Nhập nội dung văn bản để avatar phát biểu...",
 }: HeyGenLegacyScriptInputProps) {
   return (
-    <div className={`space-y-2 border-t ${HEYGEN_THEME.border} ${HEYGEN_THEME.surfaceMuted} px-4 py-3`}>
+    <div className={`space-y-2 border-t ${HEYGEN_THEME.border} ${HEYGEN_THEME.surface} px-4 py-3`}>
       <div className="flex items-center justify-between">
         <h4 className="text-xs font-medium text-on-surface-variant">{title}</h4>
         <span className="text-xs font-medium tabular-nums text-on-surface-variant">{(value || "").length} ký tự</span>

@@ -1,4 +1,4 @@
-import type { ZbsTemplate, ZbsRow } from "../../../../../shared/marketing-suite/zbs";
+import { zbsErrorHint, type ZbsTemplate, type ZbsRow } from "../../../../../shared/marketing-suite/zbs";
 import { assertMarketingAccountOwnership } from "../../shared/account-ownership";
 import { SocialIntegrationModel } from "../../shared/model/social-integration.model";
 import { UserModel } from "../../../../model/user.model";
@@ -37,7 +37,7 @@ export async function zbsProviderRequest(companyCode: string, oaId: string, path
       [-117]: "App hiện tại chưa có quyền truy cập mẫu này. Kiểm tra App và OA đã dùng để tạo mẫu.",
       [-124]: "Token OA không còn hợp lệ. Hãy kết nối lại OA.",
     };
-    throw Object.assign(zbsError(`Zalo từ chối yêu cầu (mã ${result.error}). ${!body && readErrors[result.error] || "Kiểm tra quyền OA, mẫu, dữ liệu, số dư và hạn mức."}`, 422), { providerCode: result.error });
+    throw Object.assign(zbsError(`Zalo từ chối yêu cầu (mã ${result.error}). ${(!body && readErrors[result.error]) || zbsErrorHint(result.error) || "Kiểm tra quyền OA, mẫu, dữ liệu, số dư và hạn mức."}`, 422), { providerCode: result.error });
   }
   return result;
 }
