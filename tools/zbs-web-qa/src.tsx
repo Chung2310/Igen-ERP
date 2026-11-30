@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './qa.css';
 import ZaloZbsTab from '../../src/modules/marketing-suite/message/components/zbs/ZaloZbsTab';
+import ZaloLeadSendDialog from '../../src/modules/marketing-suite/message/components/zbs/ZaloLeadSendDialog';
 import ZaloAppConnection from '../../src/modules/marketing-suite/shared/components/settings/ZaloAppConnection';
 import { LeadTable } from '../../src/modules/marketing-suite/message/components/crm/LeadTable';
 import '../../src/modules/marketing-suite/shared/marketing-workspace.css';
@@ -40,14 +41,15 @@ globalThis.fetch = async (input, init) => {
 };
 function Harness() {
   const [search, setSearch] = useState('');
-  const [entry, setEntry] = useState<{ ids: string[]; history?: boolean }>();
+  const [entry, setEntry] = useState<{ ids: string[]; history?: boolean; leads?: any[] }>();
   const leadSurface = query.get('surface') === 'lead';
   if (query.get('surface') === 'zalo-app') return <main className="marketing-workspace mx-auto max-w-3xl space-y-4 p-4 text-on-surface"><h1 className="text-balance text-xl font-semibold">Kết nối Zalo OA</h1><ZaloAppConnection navigate={() => {}} integration={query.get('existing') === '1' ? { _id: 'fixture', zaloAppMode: 'custom', zaloAppId: '200', hasZaloAppSecret: true, hasZaloWebhookSecret: true } as any : undefined} /></main>;
   return <div className="marketing-workspace crm-workspace" style={{ height: '100dvh' }}>
-    {leadSurface && <div hidden={Boolean(entry)} className="h-full"><LeadTable searchQuery={search} setSearchQuery={setSearch}
+    {leadSurface && <div hidden={Boolean(entry?.history)} className="h-full"><LeadTable searchQuery={search} setSearchQuery={setSearch}
       onCreateLead={() => {}} deleteLead={() => {}} handleGoToChat={() => {}} activeChannel="all" companyCode="ZBS-QA" branchId=""
-      canManageLeads onSendZalo={(ids, history) => setEntry({ ids, history })} /></div>}
-    {(!leadSurface || entry) && <ZaloZbsTab canManage={state !== 'readonly'}
+      canManageLeads onSendZalo={(ids, history, _oa, leads) => setEntry({ ids, history, leads })} /></div>}
+    {leadSurface && entry && !entry.history && <ZaloLeadSendDialog leadIds={entry.ids} leads={entry.leads} onClose={() => setEntry(undefined)} />}
+    {(!leadSurface || entry?.history) && <ZaloZbsTab canManage={state !== 'readonly'}
       initialLeadIds={entry?.ids || (query.get('compose') === '1' ? [lead.id] : [])} historyLeadId={entry?.history ? entry.ids[0] : undefined}
       onBackToLeads={() => setEntry(undefined)} />}
   </div>;

@@ -166,6 +166,17 @@ describe("LeadTable", () => {
     expect(screen.queryByText(`UID ${uid}`)).toBeNull();
   });
 
+  it("passes only checked Leads and their collected fields to the Zalo send popup", async () => {
+    const chosen = { ...sampleLead, sourcePlatform: "zalo" as const, sourceAccountId: "123456" };
+    vi.mocked(crmService.getLeadPage).mockResolvedValue({ data: [chosen, { ...sampleLead, id: "lead-2", customerName: "Khách chưa chọn" }], total: 2, page: 1, limit: 25, totalPages: 1 });
+    const send = vi.fn();
+    render(<LeadTable searchQuery="Minh" setSearchQuery={vi.fn()} onCreateLead={vi.fn()} deleteLead={vi.fn()} handleGoToChat={vi.fn()}
+      activeChannel="all" companyCode="SPA01" branchId="main" canManageLeads onSendZalo={send} />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: `Chọn ${sampleLead.customerName}, dòng 1` }));
+    fireEvent.click(screen.getByRole("button", { name: "Gửi mẫu Zalo" }));
+    expect(send).toHaveBeenCalledExactlyOnceWith(["lead-1"], false, "123456", [chosen]);
+    expect(screen.getByRole("checkbox", { name: `Chọn ${sampleLead.customerName}, dòng 1` })).toHaveProperty("checked", true);
+  });
   it("updates only the selected page in one batch", async () => {
     vi.mocked(crmService.getLeadPage).mockResolvedValue({
       data: [sampleLead, { ...sampleLead, id: "lead-2", customerName: "Khách thứ hai" }],

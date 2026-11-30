@@ -105,7 +105,7 @@ interface LeadTableProps {
   refreshToken?: number;
   canReconcileContracts?: boolean;
   canManageLeads?: boolean;
-  onSendZalo?: (leadIds: string[], history?: boolean, oaId?: string) => void;
+  onSendZalo?: (leadIds: string[], history?: boolean, oaId?: string, leads?: ExtendedLeadCard[]) => void;
 }
 
 const DEFAULT_PAGE_SIZE = 25;
@@ -1582,8 +1582,8 @@ export const LeadTable: React.FC<LeadTableProps> = ({
           <span className="px-1 text-sm font-medium tabular-nums">Đã chọn {selectedCount} Lead</span>
           {canManageLeads && onSendZalo && <button type="button" className={secondaryBtnClass}
             disabled={!canSelectRows} onClick={() => {
-              const oaIds = [...new Set(selectedRows.map(lead => lead.zaloIdentity?.oaId).filter(Boolean))];
-              onSendZalo(selectedRows.map(lead => lead.id), false, oaIds.length === 1 ? oaIds[0] : undefined);
+              const oaIds = [...new Set(selectedRows.map(lead => lead.zaloIdentity?.oaId || (lead.sourcePlatform === "zalo" ? lead.sourceAccountId : undefined)).filter(Boolean))];
+              onSendZalo(selectedRows.map(lead => lead.id), false, oaIds.length === 1 ? oaIds[0] : undefined, selectedRows);
             }}>Gửi mẫu Zalo</button>}
           {canManageLeads && (
             <>
@@ -2263,7 +2263,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
         onOpenSource={photo => { setReconciliationOpen(false); handleGoToChat("", photo.conversationId, photo.platform, photo.pageId); }}
         onSaved={() => void loadLeads()} />}
       <LeadDetailDrawer
-        onSendZalo={canManageLeads && onSendZalo ? lead => { setDetailLead(null); onSendZalo([lead.id], false, lead.zaloIdentity?.oaId); } : undefined}
+        onSendZalo={canManageLeads && onSendZalo ? lead => { setDetailLead(null); onSendZalo([lead.id], false, lead.zaloIdentity?.oaId || (lead.sourcePlatform === "zalo" ? lead.sourceAccountId : undefined), [lead]); } : undefined}
         onZaloHistory={onSendZalo ? lead => { setDetailLead(null); onSendZalo([lead.id], true, lead.zaloIdentity?.oaId); } : undefined}
         lead={leads.find(lead => lead.id === detailLead?.id) ?? detailLead}
         configuredFields={scopedProfile?.fields || []}

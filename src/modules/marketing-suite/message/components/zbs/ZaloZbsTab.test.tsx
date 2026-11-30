@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import ZaloZbsTab from "./ZaloZbsTab";
+import ZaloLeadSendDialog from "./ZaloLeadSendDialog";
 import { zbsService } from "../../services/zbsService";
 import { crmService } from "../../services/crmService";
 import type { ZbsBatch, ZbsTemplate } from "../../../../../../shared/marketing-suite/zbs";
@@ -23,6 +24,36 @@ beforeEach(() => {
   HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+it("opens a Lead send popup with the exact selected recipients, template preview and mapping, without reselecting Leads", async () => {
+  const param = { name: "ma", required: true, type: "STRING", minLength: 0, maxLength: 50, acceptNull: false };
+  const first: ZbsTemplate = { ...template, params: [param], mapping: { ma: { source: "constant", key: "FIRST" } } };
+  const second: ZbsTemplate = { ...first, templateId: "456", name: "Nhắc thanh toán", previewUrl: "https://account.zalo.cloud/znspreview/second", mapping: { ma: { source: "constant", key: "SECOND" } } };
+  vi.mocked(zbsService.sync).mockResolvedValue({ data: [first, second] });
+  const close = vi.fn();
+  render(<ZaloLeadSendDialog leadIds={["selected-1", "selected-2"]} leads={[
+    { id: "selected-1", customerName: "Khách đã lọc A", phone: "0912345678" },
+    { id: "selected-2", customerName: "Khách đã lọc B", phone: "0987654321" },
+  ] as never} onClose={close} />);
+  await screen.findByText("Đã chọn 2 Lead. Chọn mẫu để xem nội dung và cấu hình dữ liệu.");
+  await waitFor(() => expect(screen.getByRole("button", { name: "Mẫu tin gửi cho Lead" }).hasAttribute("disabled")).toBe(false));
+  fireEvent.click(screen.getByRole("button", { name: "Mẫu tin gửi cho Lead" }));
+  fireEvent.click(screen.getByRole("option", { name: /Nhắc thanh toán/ }));
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  expect(screen.getByTitle("Bản xem trước mẫu Nhắc thanh toán").getAttribute("src")).toBe(second.previewUrl);
+  expect(screen.getByText("Khách đã lọc A · 0912345678")).toBeTruthy();
+  expect(screen.getByText("Khách đã lọc B · 0987654321")).toBeTruthy();
+  expect(screen.queryByRole("textbox", { name: "Tìm Lead nhận tin" })).toBeNull();
+  expect(crmService.getLeadPage).not.toHaveBeenCalled();
+  expect((screen.getByRole("textbox", { name: "Giá trị cố định cho ma" }) as HTMLInputElement).value).toBe("SECOND");
+  fireEvent.click(screen.getByRole("button", { name: "Kiểm tra và xem trước" }));
+  await screen.findByRole("dialog", { name: "Kiểm tra trước khi gửi" });
+  expect(zbsService.draft).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ leadIds: ["selected-1", "selected-2"], templateId: "456", method: "uid", test: false, mapping: second.mapping }));
+  expect(zbsService.confirm).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Xác nhận gửi 1 tin" }));
+  const confirmation = await screen.findByRole("alertdialog", { name: "Xác nhận gửi mẫu Zalo" });
+  fireEvent.click(within(confirmation).getByRole("button", { name: "Gửi ngay" }));
+  await waitFor(() => expect(zbsService.confirm).toHaveBeenCalledExactlyOnceWith("preview-1"));
+});
 it("opens from selected Leads, defaults to UID and requires an explicit confirmation after preview", async () => {
   render(<ZaloZbsTab canManage initialLeadIds={["lead-1"]} onBackToLeads={() => {}} />);
   await screen.findByRole("button", { name: "Kiểm tra và xem trước" });

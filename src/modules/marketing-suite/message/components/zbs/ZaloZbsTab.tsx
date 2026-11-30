@@ -58,9 +58,38 @@ function exportBatch(batch: ZbsBatch) {
   const anchor = document.createElement("a"); anchor.href = url; anchor.download = `zalo-${batch.id}.csv`; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export default function ZaloZbsTab({ canManage, initialLeadIds = [], initialOaId, historyLeadId, onBackToLeads }: {
+function TemplateInformation({ template, compact = false }: { template: ZbsTemplate; compact?: boolean }) {
+  const previewUrl = template && /^https:\/\/account\.zalo\.(cloud|solutions)\//.test(template.previewUrl) ? template.previewUrl : "";
+  return <div className="space-y-3">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-on-surface-variant"><span className="tabular-nums">Mã mẫu #{template.templateId}</span><span>{templateLabels[template.status] || template.status}</span><span>Cập nhật: {time(template.syncedAt)}</span></div>
+        <div className={cn("grid gap-4", !compact && "lg:grid-cols-2")}>
+          <section className="min-w-0 space-y-3" aria-label="Nội dung mẫu">
+            <h4 className="text-balance text-sm font-semibold">Nội dung mẫu</h4>
+            {previewUrl ? <>
+              <iframe key={previewUrl} title={`Bản xem trước mẫu ${template.name}`} src={previewUrl} loading="lazy" referrerPolicy="no-referrer" sandbox="allow-scripts allow-same-origin" className="h-96 w-full rounded-lg border border-outline-variant bg-surface" />
+              <div className="space-y-2"><a href={previewUrl} target="_blank" rel="noopener noreferrer" className={secondaryBtnClass}>Mở bản xem trước trên Zalo (tab mới)</a><p className="text-pretty text-xs text-on-surface-variant">Nếu bản xem trước không hiển thị, mở trực tiếp trên Zalo.</p></div>
+            </> : <div className="rounded-lg border border-dashed border-outline-variant bg-surface-container-low p-5"><p className="text-pretty text-sm text-on-surface-variant">Zalo chưa cung cấp bản xem trước cho mẫu này.</p></div>}
+          </section>
+          <div className="min-w-0 space-y-4">
+            <dl className="grid grid-cols-2 gap-3 rounded-lg border border-outline-variant p-3 text-sm">
+              <div><dt className="text-xs text-on-surface-variant">Gửi UID</dt><dd className="mt-1 tabular-nums">{template.uidSupported ? money(template.priceUid) : "Chưa xác nhận hỗ trợ"}</dd></div>
+              <div><dt className="text-xs text-on-surface-variant">Gửi SĐT</dt><dd className="mt-1 tabular-nums">{template.phoneSupported ? money(template.pricePhone) : "Chưa xác nhận hỗ trợ"}</dd></div>
+            </dl>
+            <section className="space-y-2" aria-label="Biến dữ liệu của mẫu">
+              <h4 className="text-balance text-sm font-semibold">Biến dữ liệu <span className="font-normal tabular-nums text-on-surface-variant">({template.params.length})</span></h4>
+              {template.params.length ? <dl className="divide-y divide-outline-variant rounded-lg border border-outline-variant px-3">{template.params.map(param => <div key={param.name} className="flex flex-wrap items-start justify-between gap-2 py-2 text-xs"><dt className="break-all font-medium">{param.name}</dt><dd className="text-on-surface-variant">{param.required ? "Bắt buộc" : "Tùy chọn"} · Tối đa {param.maxLength} ký tự</dd></div>)}</dl> : <p className="text-pretty text-xs text-on-surface-variant">Mẫu không có biến dữ liệu.</p>}
+            </section>
+            {template.buttons.length > 0 && <section className="space-y-2" aria-label="Nút trong mẫu"><h4 className="text-balance text-sm font-semibold">Nút trong mẫu</h4><ul className="space-y-2">{template.buttons.map((button, index) => <li key={index} className="rounded-lg border border-outline-variant p-2 text-xs"><span className="font-medium">{button.title}</span><p className="mt-1 break-all text-pretty text-on-surface-variant">{button.content}</p></li>)}</ul></section>}
+          </div>
+        </div>
+  </div>;
+}
+
+export default function ZaloZbsTab({ canManage, initialLeadIds = [], initialOaId, historyLeadId, onBackToLeads, mode = "workspace", initialLeads = [], onBusyChange }: {
+  mode?: "workspace" | "lead-send"; initialLeads?: ExtendedLeadCard[]; onBusyChange?: (busy: boolean) => void;
   canManage: boolean; initialLeadIds?: string[]; initialOaId?: string; historyLeadId?: string; onBackToLeads: () => void;
 }) {
+  const leadMode = mode === "lead-send";
   const [accounts, setAccounts] = useState<ZbsAccount[]>([]);
   const [oaId, setOaId] = useState("");
   const [templates, setTemplates] = useState<ZbsTemplate[]>([]);
@@ -77,7 +106,7 @@ export default function ZaloZbsTab({ canManage, initialLeadIds = [], initialOaId
   const [manualRecipient, setManualRecipient] = useState("");
   const [manual, setManual] = useState(false);
   const [selected, setSelected] = useState<string[]>(initialLeadIds);
-  const [leads, setLeads] = useState<ExtendedLeadCard[]>([]);
+  const [leads, setLeads] = useState<ExtendedLeadCard[]>(initialLeads);
   const [search, setSearch] = useState("");
   const [leadPage, setLeadPage] = useState(1);
   const [leadTotalPages, setLeadTotalPages] = useState(0);
@@ -102,7 +131,6 @@ export default function ZaloZbsTab({ canManage, initialLeadIds = [], initialOaId
   const template = templates.find(t => t.templateId === templateId);
   const query = templateSearch.trim().toLocaleLowerCase("vi");
   const visibleTemplates = templates.filter(t => (!templateStatus || t.status === templateStatus) && (!query || `${t.name} ${t.templateId}`.toLocaleLowerCase("vi").includes(query)));
-  const previewUrl = template && /^https:\/\/account\.zalo\.(cloud|solutions)\//.test(template.previewUrl) ? template.previewUrl : "";
 
   function applyTemplateList(data: ZbsTemplate[], initial = false) {
     setTemplates(data);
@@ -151,13 +179,13 @@ export default function ZaloZbsTab({ canManage, initialLeadIds = [], initialOaId
     return () => { controller.abort(); clearInterval(timer); document.removeEventListener("visibilitychange", tick); };
   }, [oaId, canManage]);
   useEffect(() => {
-    if (!composer || manual) return;
+    if (!composer || manual || leadMode) return;
     let alive = true; setLeadLoading(true);
     const timer = setTimeout(() => { void crmService.getLeadPage({ page: leadPage, limit: 50, search, includeZaloUid: true }).then(result => {
       if (alive) { setLeads(result.data); setLeadTotalPages(result.totalPages); }
     }).catch(e => { if (alive) setError(e.message); }).finally(() => { if (alive) setLeadLoading(false); }); }, 200);
     return () => { alive = false; clearTimeout(timer); };
-  }, [composer, manual, leadPage, search]);
+  }, [composer, manual, leadPage, search, leadMode]);
   useEffect(() => {
     if (view === "templates") return;
     let alive = true;
@@ -180,25 +208,26 @@ export default function ZaloZbsTab({ canManage, initialLeadIds = [], initialOaId
   }, [batch?.id, batch?.status === "draft"]);
 
   async function run(action: () => Promise<void>) {
-    setBusy(true); setError(""); setNotice("");
+    setBusy(true); onBusyChange?.(true); setError(""); setNotice("");
     try { await action(); } catch (e) { setError(e instanceof Error ? e.message : "Không thể thực hiện thao tác."); }
-    finally { setBusy(false); }
+    finally { setBusy(false); onBusyChange?.(false); }
   }
-  function selectTemplate(id: string) { if (templateSelection.current !== id) { templateSelection.current = id; setTemplateId(id); setMapping(templates.find(t => t.templateId === id)?.mapping || {}); } setDetailsOpen(true); setError(""); }
+  function selectTemplate(id: string) { if (templateSelection.current !== id) { templateSelection.current = id; setTemplateId(id); setMapping(templates.find(t => t.templateId === id)?.mapping || {}); } setDetailsOpen(!leadMode); if (leadMode) setComposer(true); setError(""); }
   function changeOa(id: string) { templateSelection.current = ""; setTemplates([]); setTemplateId(""); setMapping({}); setDetailsOpen(false); setTemplateSearch(""); setComposer(initialLeadIds.length > 0 && !historyLeadId); setOaId(id); setPage(1); }
   function openComposer(isTest: boolean) { setDetailsOpen(false); setTest(isTest); setDevelopment(isTest && method === "phone"); setManual(false); setComposer(true); setBatch(undefined); setError(""); if (isTest) setSelected([]); }
   const answerOptions = [...new Map(leads.flatMap(lead => (lead.intakeFields || []).map(field => [field.key, { value: field.key, label: field.label }] as const))).values()];
   const supported = template?.status === "ENABLE" && (method === "uid" ? template.uidSupported : template.phoneSupported);
   const eligible = batch?.rows.filter(r => r.status === "pending").length || 0;
 
-  return <div className="h-full min-w-0 space-y-4 overflow-y-auto p-3 text-on-surface sm:p-4" aria-busy={busy || loading}>
-    <div className="flex flex-wrap items-center justify-between gap-3"><HrPageTitle>Zalo ZBS</HrPageTitle>
+  return <div className={leadMode ? "min-w-0 space-y-4 text-on-surface" : "h-full min-w-0 space-y-4 overflow-y-auto p-3 text-on-surface sm:p-4"} aria-busy={busy || loading}>
+    {!leadMode && <><div className="flex flex-wrap items-center justify-between gap-3"><HrPageTitle>Zalo ZBS</HrPageTitle>
       <button type="button" className={secondaryBtnClass} onClick={onBackToLeads}>Về danh sách Lead</button></div>
     <div className="flex flex-wrap items-center gap-2">
       {([['templates', 'Mẫu tin'], ['batches', 'Đợt gửi'], ['history', 'Lịch sử gửi']] as const).map(([key, label]) =>
         <button type="button" key={key} aria-pressed={view === key} className={cn(secondaryBtnClass, view === key && "border-primary text-primary")}
           onClick={() => { setView(key); setPage(1); }}>{label}</button>)}
     </div>
+    </>}
     {(error || templateSyncError) && <div role="alert" className="space-y-2 rounded-xl border border-error bg-surface-container-lowest p-3 text-sm text-on-surface"><p className="text-pretty">{error || templateSyncError}</p>
       {!accounts.length && <button type="button" className={secondaryBtnClass} disabled={loading || busy} onClick={() => setAccountRetry(r => r + 1)}>Tải lại kết nối OA</button>}</div>}
     {notice && <p role="status" className="text-pretty text-sm">{notice}</p>}
@@ -211,6 +240,12 @@ export default function ZaloZbsTab({ canManage, initialLeadIds = [], initialOaId
       {accounts.length > 0 && view !== "templates" && !historyLeadId && <Field label="OA gửi tin"><StyledSelect ariaLabel="OA gửi tin" value={oaId} options={accounts.map(a => ({ value: a.oaId, label: a.name }))}
         disabled={busy} onChange={changeOa} className="w-full sm:w-80" /></Field>}
       {view === "templates" && <>
+        {leadMode ? <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <Field label="OA gửi tin"><StyledSelect ariaLabel="OA gửi tin" value={oaId} options={accounts.map(a => ({ value: a.oaId, label: a.name }))} disabled={busy || loading} onChange={changeOa} /></Field>
+          <Field label="Mẫu tin"><StyledSelect ariaLabel="Mẫu tin gửi cho Lead" value={templateId} searchable searchPlaceholder="Tìm tên hoặc mã mẫu…" placeholder="Chọn mẫu đã duyệt"
+            options={templates.filter(t => t.status === "ENABLE").map(t => ({ value: t.templateId, label: `${t.name} · #${t.templateId}` }))} disabled={busy || loading} onChange={selectTemplate} /></Field>
+          <ErpRefreshButton loading={busy || loading} onClick={() => void run(async () => { const result = await zbsService.sync(oaId); applyTemplateList(result.data, true); setTemplateSyncError(templateSyncWarning(result.data)); setNotice(`Đã đồng bộ ${result.data.length} mẫu.`); })}>Đồng bộ mẫu</ErpRefreshButton>
+        </div> : <>
         <TableFilterToolbar appearance="plain" totalCount={loading ? undefined : visibleTemplates.length} countLabel="mẫu"
           search={{ value: templateSearch, onChange: setTemplateSearch, ariaLabel: "Tìm mẫu tin", placeholder: "Tìm tên hoặc mã mẫu…", disabled: loading }}
           actions={canManage && <ErpRefreshButton loading={busy} disabled={loading} onClick={() => void run(async () => {
@@ -243,9 +278,15 @@ export default function ZaloZbsTab({ canManage, initialLeadIds = [], initialOaId
               : <button type="button" className={secondaryBtnClass} onClick={() => { setTemplateSearch(""); setTemplateStatus(""); }}>Xóa bộ lọc mẫu</button>}
           </div>}
         </div>
+        </>}
+        {leadMode && loading && <p role="status" className="text-pretty text-sm text-on-surface-variant">Đang đồng bộ mẫu từ Zalo…</p>}
+        {leadMode && !loading && !templates.some(t => t.status === "ENABLE") && <p role="status" className="text-pretty text-sm text-on-surface-variant">Chưa tải được mẫu đã duyệt để gửi. Kiểm tra đúng OA và bấm Đồng bộ mẫu.</p>}
+        {leadMode && !template && <p className="text-pretty text-sm tabular-nums">Đã chọn {selected.length} Lead. Chọn mẫu để xem nội dung và cấu hình dữ liệu.</p>}
+        <div className={cn(leadMode && template && "grid gap-4 lg:grid-cols-2")}>
+        {leadMode && template && <section className="min-w-0 space-y-3" aria-label="Mẫu đã chọn"><h3 className="text-balance text-sm font-semibold">{template.name}</h3><TemplateInformation template={template} compact />{template.detailsError && <p role="alert" className="text-pretty text-sm text-error">{template.detailsError}</p>}</section>}
         {composer && canManage && template && <section className="space-y-4 rounded-xl border border-outline-variant bg-surface-container-lowest p-4" aria-label={test ? "Gửi thử mẫu" : "Tạo đợt gửi"}>
           <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-balance text-sm font-medium">{test ? "Gửi thử mẫu" : "Tạo đợt gửi"} · {template.name}</h3>
-            <button type="button" className={secondaryBtnClass} onClick={() => setDetailsOpen(true)}>Xem chi tiết mẫu đang soạn</button></div>
+            {!leadMode && <button type="button" className={secondaryBtnClass} onClick={() => setDetailsOpen(true)}>Xem chi tiết mẫu đang soạn</button>}</div>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Tên lần gửi"><input className={fieldInputClass} value={name} maxLength={120} onChange={e => setName(e.target.value)} placeholder={test ? "Thử mẫu Zalo" : "Chăm sóc khách hàng"} /></Field>
             <Field label="Phương thức"><StyledSelect ariaLabel="Phương thức gửi" value={method} disabled={busy} onChange={value => { setMethod(value as ZbsMethod); setDevelopment(test && value === "phone"); }}
@@ -254,7 +295,11 @@ export default function ZaloZbsTab({ canManage, initialLeadIds = [], initialOaId
           <p className="text-pretty text-xs text-on-surface-variant">UID chỉ dùng với đúng OA. Gửi SĐT là một đợt riêng; hệ thống không tự chuyển sang SĐT khi UID lỗi.</p>
           {!supported && <p role="status" className="text-pretty text-sm text-error">Mẫu chưa được duyệt hoặc chưa xác nhận hỗ trợ phương thức đã chọn.</p>}
           {test && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={manual} onChange={e => { setManual(e.target.checked); setSelected([]); }} className="accent-primary" />Nhập người nhận thử thủ công</label>}
-          {manual ? <Field label={method === "uid" ? "UID nhận thử của OA này" : "SĐT nhận thử"}><input className={fieldInputClass} value={manualRecipient} maxLength={40} onChange={e => setManualRecipient(e.target.value)} /></Field>
+          {leadMode ? <section className="space-y-2 rounded-lg border border-outline-variant p-3" aria-label="Lead đã chọn">
+              <p className="text-pretty text-sm font-medium tabular-nums">{selected.length} Lead đã chọn từ danh sách</p>
+              <ul className="max-h-32 space-y-1 overflow-y-auto text-sm">{initialLeads.filter(lead => selected.includes(lead.id)).map(lead => <li key={lead.id}>{lead.customerName}{lead.phone ? ` · ${lead.phone}` : ""}</li>)}</ul>
+              <p className="text-pretty text-xs text-on-surface-variant">Hệ thống kiểm tra UID/SĐT và dữ liệu của từng Lead ở bước xem trước.</p>
+            </section> : manual ? <Field label={method === "uid" ? "UID nhận thử của OA này" : "SĐT nhận thử"}><input className={fieldInputClass} value={manualRecipient} maxLength={40} onChange={e => setManualRecipient(e.target.value)} /></Field>
             : <div className="space-y-3">
               <TableFilterToolbar search={{ value: search, onChange: value => { setSearch(value); setLeadPage(1); }, ariaLabel: "Tìm Lead nhận tin", placeholder: "Tìm tên, SĐT, thông tin đã thu thập…" }}
                 actions={<><button type="button" className={secondaryBtnClass} disabled={!selected.length || busy} onClick={() => setSelected([])}>Bỏ chọn ({selected.length})</button>
@@ -301,14 +346,15 @@ export default function ZaloZbsTab({ canManage, initialLeadIds = [], initialOaId
           {test && method === "phone" && <label className="flex items-center gap-2 text-pretty text-sm"><input type="checkbox" checked={development} onChange={e => setDevelopment(e.target.checked)} className="accent-primary" />Development — chỉ gửi tới SĐT quản trị viên OA/App</label>}
           {test && method === "uid" && <p className="text-pretty text-xs text-on-surface-variant">Gửi thử UID là tin thật và có thể phát sinh phí theo mẫu.</p>}
           {(manual ? !manualRecipient.trim() : !selected.length) && <p id="zbs-recipient-help" className="text-pretty text-sm text-on-surface-variant">{manual ? "Nhập UID hoặc SĐT nhận thử để kiểm tra mẫu." : "Chọn ít nhất một Lead để kiểm tra mẫu."}</p>}
-          <div className="flex flex-wrap gap-2"><button type="button" className={primaryCreateButtonClass} aria-describedby={(manual ? !manualRecipient.trim() : !selected.length) ? "zbs-recipient-help" : undefined} disabled={busy || !supported || (manual ? !manualRecipient.trim() : !selected.length)}
+          <div className="flex flex-wrap gap-2"><button type="button" className={primaryCreateButtonClass} aria-describedby={(manual ? !manualRecipient.trim() : !selected.length) ? "zbs-recipient-help" : undefined} disabled={busy || Boolean(template.detailsError) || !supported || (manual ? !manualRecipient.trim() : !selected.length)}
             onClick={() => void run(async () => {
               const result = await zbsService.draft({ name: name.trim() || (test ? "Thử mẫu Zalo" : "Đợt gửi Zalo"), oaId, templateId, method, mapping,
                 leadIds: manual ? [] : selected, test, development, ...(manual ? { manualRecipient: manualRecipient.trim() } : {}) });
               setBatch(result.data);
             })}>{busy ? "Đang kiểm tra…" : "Kiểm tra và xem trước"}</button>
-            <button type="button" className={secondaryBtnClass} disabled={busy} onClick={() => setComposer(false)}>Đóng phần soạn</button></div>
+            <button type="button" className={secondaryBtnClass} disabled={busy} onClick={() => leadMode ? onBackToLeads() : setComposer(false)}>{leadMode ? "Hủy" : "Đóng phần soạn"}</button></div>
         </section>}
+        </div>
       </>}
       {view !== "templates" && <section className="space-y-3" aria-label={view === "history" ? "Lịch sử gửi" : "Đợt gửi"}>
         {historyLeadId && <p className="text-pretty text-sm">Đang xem các lần gửi trên tất cả OA của khách đã chọn từ Lead.</p>}
@@ -329,27 +375,7 @@ export default function ZaloZbsTab({ canManage, initialLeadIds = [], initialOaId
     </>}
     {detailsOpen && template && <ErpModal native title={template.name} maxWidth="max-w-5xl" closeDisabled={busy} onClose={() => setDetailsOpen(false)}>
       <div className="space-y-4">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-on-surface-variant"><span className="tabular-nums">Mã mẫu #{template.templateId}</span><span>{templateLabels[template.status] || template.status}</span><span>Cập nhật: {time(template.syncedAt)}</span></div>
-        <div className="grid gap-4 lg:grid-cols-2">
-          <section className="min-w-0 space-y-3" aria-label="Nội dung mẫu">
-            <h4 className="text-balance text-sm font-semibold">Nội dung mẫu</h4>
-            {previewUrl ? <>
-              <iframe key={previewUrl} title={`Bản xem trước mẫu ${template.name}`} src={previewUrl} loading="lazy" referrerPolicy="no-referrer" sandbox="allow-scripts allow-same-origin" className="h-96 w-full rounded-lg border border-outline-variant bg-surface" />
-              <div className="space-y-2"><a href={previewUrl} target="_blank" rel="noopener noreferrer" className={secondaryBtnClass}>Mở bản xem trước trên Zalo (tab mới)</a><p className="text-pretty text-xs text-on-surface-variant">Nếu bản xem trước không hiển thị, mở trực tiếp trên Zalo.</p></div>
-            </> : <div className="rounded-lg border border-dashed border-outline-variant bg-surface-container-low p-5"><p className="text-pretty text-sm text-on-surface-variant">Zalo chưa cung cấp bản xem trước cho mẫu này.</p></div>}
-          </section>
-          <div className="min-w-0 space-y-4">
-            <dl className="grid grid-cols-2 gap-3 rounded-lg border border-outline-variant p-3 text-sm">
-              <div><dt className="text-xs text-on-surface-variant">Gửi UID</dt><dd className="mt-1 tabular-nums">{template.uidSupported ? money(template.priceUid) : "Chưa xác nhận hỗ trợ"}</dd></div>
-              <div><dt className="text-xs text-on-surface-variant">Gửi SĐT</dt><dd className="mt-1 tabular-nums">{template.phoneSupported ? money(template.pricePhone) : "Chưa xác nhận hỗ trợ"}</dd></div>
-            </dl>
-            <section className="space-y-2" aria-label="Biến dữ liệu của mẫu">
-              <h4 className="text-balance text-sm font-semibold">Biến dữ liệu <span className="font-normal tabular-nums text-on-surface-variant">({template.params.length})</span></h4>
-              {template.params.length ? <dl className="divide-y divide-outline-variant rounded-lg border border-outline-variant px-3">{template.params.map(param => <div key={param.name} className="flex flex-wrap items-start justify-between gap-2 py-2 text-xs"><dt className="break-all font-medium">{param.name}</dt><dd className="text-on-surface-variant">{param.required ? "Bắt buộc" : "Tùy chọn"} · Tối đa {param.maxLength} ký tự</dd></div>)}</dl> : <p className="text-pretty text-xs text-on-surface-variant">Mẫu không có biến dữ liệu.</p>}
-            </section>
-            {template.buttons.length > 0 && <section className="space-y-2" aria-label="Nút trong mẫu"><h4 className="text-balance text-sm font-semibold">Nút trong mẫu</h4><ul className="space-y-2">{template.buttons.map((button, index) => <li key={index} className="rounded-lg border border-outline-variant p-2 text-xs"><span className="font-medium">{button.title}</span><p className="mt-1 break-all text-pretty text-on-surface-variant">{button.content}</p></li>)}</ul></section>}
-          </div>
-        </div>
+        <TemplateInformation template={template} />
         {(template.detailsError || template.status !== "ENABLE" || !template.uidSupported && !template.phoneSupported) && <p id="zbs-template-detail-error" role="status" className="text-pretty text-sm text-error">{template.detailsError || (template.status !== "ENABLE" ? "Mẫu chưa được duyệt hoặc không còn khả dụng để gửi." : "Chưa xác nhận được phương thức gửi. Đồng bộ lại trước khi sử dụng mẫu.")}</p>}
         {canManage && <div className="flex flex-wrap justify-end gap-2 border-t border-outline-variant pt-3">
           <button type="button" className={secondaryBtnClass} disabled={busy || Boolean(template.detailsError) || template.status !== "ENABLE" || !template.uidSupported && !template.phoneSupported} aria-describedby={template.detailsError || template.status !== "ENABLE" || !template.uidSupported && !template.phoneSupported ? "zbs-template-detail-error" : undefined} onClick={() => openComposer(true)}>Gửi thử mẫu</button>
