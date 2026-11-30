@@ -7,6 +7,7 @@ import { StyledSelect } from "../../../../../components/common/StyledSelect";
 import { DateInput24 } from "../../../../../components/common/TimeInput24";
 import { primaryCreateButtonClass } from "../../../../../components/common/primaryCreateButton";
 import { crmService, type ExtendedLeadCard } from "../../services/crmService";
+import { LeadActionMenu, leadActionItemClass, leadDangerActionClass } from "./LeadActionMenu";
 import { LeadTelecomInvoices } from "./LeadTelecomInvoices";
 import { LeadContractPhotos } from "./LeadContractPhotos";
 import { COLLECTION_STATUS_META, LEAD_STATUS_META, parseMultiSelectValue, PLATFORM_LABELS, type LeadSocialPlatform } from "./leadSheetUtils";
@@ -170,12 +171,6 @@ function LeadDetailDrawerPanel({
         </header>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-outline-variant bg-surface-container-low px-4 py-2.5 sm:px-5">
-          {onSendZalo && <button type="button" className={secondaryBtnClass} onClick={() => onSendZalo(lead)}>Gửi mẫu Zalo</button>}
-          {onZaloHistory && <button type="button" className={secondaryBtnClass} onClick={() => onZaloHistory(lead)}>Lịch sử gửi Zalo</button>}
-          <button type="button" onClick={() => onOpenChat(lead)} className={secondaryBtnClass}>
-            <MessageCircle aria-hidden="true" className="size-3.5 text-primary" />
-            Mở hội thoại
-          </button>
           <button
             type="button"
             disabled={Boolean(syncedModule)}
@@ -185,16 +180,24 @@ function LeadDetailDrawerPanel({
             <ArrowRightLeft aria-hidden="true" className="size-3.5" />
             {syncedModule
               ? `Đã chuyển sang ${syncedModule === "students" ? "Học viên" : syncedModule === "healthcare" ? "Bệnh nhân" : "Lao động"}`
-              : "Đồng bộ module"}
+              : "Đồng bộ sang module"}
           </button>
+          {onSendZalo && <button type="button" className={secondaryBtnClass} onClick={() => onSendZalo(lead)}>Gửi mẫu Zalo</button>}
+          <LeadActionMenu label="Thêm" ariaLabel="Thao tác khác của Lead" disabled={saving}>{close => <>
+          <button type="button" onClick={() => { close(); onOpenChat(lead); }} className={leadActionItemClass}>
+            <MessageCircle aria-hidden="true" className="size-3.5 text-primary" />
+            Mở hội thoại
+          </button>
+          {onZaloHistory && <button type="button" className={leadActionItemClass} onClick={() => { close(); onZaloHistory(lead); }}>Lịch sử gửi Zalo</button>}
           <button
             type="button"
-            onClick={() => onRequestDelete(lead)}
-            className={`${secondaryBtnClass} ml-auto text-error hover:bg-error-container`}
+            onClick={() => { close(); onRequestDelete(lead); }}
+            className={leadDangerActionClass}
           >
             <Trash2 aria-hidden="true" className="size-3.5" />
             Xóa Lead
           </button>
+          </>}</LeadActionMenu>
         </div>
 
         <form onSubmit={(event) => void handleSave(event)} className="flex min-h-0 flex-1 flex-col">

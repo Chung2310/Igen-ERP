@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './qa.css';
 import ZaloZbsTab from '../../src/modules/marketing-suite/message/components/zbs/ZaloZbsTab';
+import ZaloLeadSendDialog from '../../src/modules/marketing-suite/message/components/zbs/ZaloLeadSendDialog';
 import ZaloAppConnection from '../../src/modules/marketing-suite/shared/components/settings/ZaloAppConnection';
 import { LeadTable } from '../../src/modules/marketing-suite/message/components/crm/LeadTable';
 import '../../src/modules/marketing-suite/shared/marketing-workspace.css';
@@ -13,7 +14,12 @@ document.body.style.margin = '0';
 document.body.className = 'bg-surface font-sans';
 const state = query.get('state');
 const lead = { id: '111111111111111111111111', customerName: 'Nguyễn Văn An', company: 'Doanh nghiệp thử nghiệm', phone: '0912345678', sourcePlatform: 'zalo', zaloIdentity: { oaId: '123456789', uid: '00123456789012345' }, answers: { ma_yeu_cau: 'BG001' }, intakeFields: [{ key: 'ma_yeu_cau', label: 'Mã yêu cầu' }] };
+if (query.get('conversation') === '1') Object.assign(lead, { sourceConversationId: 'qa-conversation' });
+if (query.get('synced') === '1') Object.assign(lead, { moduleSync: { targetModule: 'healthcare', targetRecordId: 'qa-patient' } });
 const template = { templateId: '12345', name: 'Thông báo báo giá đã sẵn sàng', status: 'ENABLE', params: [{ name: 'ten_khach_hang', required: true, type: 'STRING', minLength: 0, maxLength: 100 }, { name: 'ma_yeu_cau', required: true, type: 'STRING', minLength: 0, maxLength: 50 }], buttons: [{ title: 'Liên hệ CSKH', content: 'https://zalo.me/123456789', type: 3 }], previewUrl: '', uidSupported: true, phoneSupported: true, priceUid: 200, pricePhone: 300, syncedAt: '2026-11-28T04:00:00.000Z', mapping: { ten_khach_hang: { source: 'lead', key: 'customerName' }, ma_yeu_cau: { source: 'answer', key: 'ma_yeu_cau' } } };
+if (state === 'partial') Object.assign(template, { detailsError: 'Zalo từ chối yêu cầu (mã -117). App hiện tại chưa có quyền truy cập mẫu này. Kiểm tra App và OA đã dùng để tạo mẫu.', uidSupported: false, phoneSupported: false });
+// Public example preview URL from the official Zalo template-detail documentation.
+if (query.get('preview') === '1') template.previewUrl = 'https://account.zalo.solutions/znspreview/c1t6Wk43sxXTiLPyC__hXQ==';
 const fixtures = query.get('multiple') === '1' ? [template,
   { ...template, templateId: '67890', name: 'Nhắc thanh toán theo yêu cầu' },
   { ...template, templateId: '99999', name: 'Chăm sóc sau giao dịch', status: 'PENDING_REVIEW' },
@@ -28,6 +34,7 @@ globalThis.fetch = async (input, init) => {
   if (url.includes('/accounts')) data = state === 'empty' ? [] : [{ oaId: '123456789', name: 'OA Doanh nghiệp thử nghiệm' }];
   else if (url.includes('/templates')) data = state === 'no-template' ? [] : fixtures;
   else if (url.includes('/telecom-invoices')) return Response.json({ data: { items: [] } });
+  else if (url.endsWith('/module-destination')) return Response.json({ data: { targetModule: 'healthcare', availableModules: ['students', 'healthcare', 'workers'] } });
   else if (url.includes('/omni-inbox/leads')) return Response.json({ data: [lead, { ...lead, id: '222222222222222222222222', customerName: 'Trần Thị Bình', zaloIdentity: undefined }], total: 2, totalPages: 1, page: 1, limit: 50 });
   else if (url.endsWith('/drafts')) { const chosen = fixtures.find(t => t.templateId === body.templateId) || template; batch = { id: '333333333333333333333333', name: body.name, oaId: body.oaId, templateId: chosen.templateId, templateName: chosen.name, method: body.method, status: 'draft', test: body.test, development: body.development, createdAt: '2026-11-28T04:00:00.000Z', expiresAt: '2026-11-29T04:00:00.000Z', estimatedCost: 200, rows: [{ id: 'row1', leadId: lead.id, name: lead.customerName, recipient: body.method === 'uid' ? lead.zaloIdentity.uid : '84912345678', method: body.method, data: { ten_khach_hang: lead.customerName, ma_yeu_cau: 'BG001' }, status: 'pending', reason: '', trackingId: 'qa1' }] }; data = batch; }
   else if (url.endsWith('/confirm')) { batch.status = 'queued'; data = batch; }
@@ -37,14 +44,15 @@ globalThis.fetch = async (input, init) => {
 };
 function Harness() {
   const [search, setSearch] = useState('');
-  const [entry, setEntry] = useState<{ ids: string[]; history?: boolean }>();
+  const [entry, setEntry] = useState<{ ids: string[]; history?: boolean; leads?: any[] }>();
   const leadSurface = query.get('surface') === 'lead';
   if (query.get('surface') === 'zalo-app') return <main className="marketing-workspace mx-auto max-w-3xl space-y-4 p-4 text-on-surface"><h1 className="text-balance text-xl font-semibold">Kết nối Zalo OA</h1><ZaloAppConnection navigate={() => {}} integration={query.get('existing') === '1' ? { _id: 'fixture', zaloAppMode: 'custom', zaloAppId: '200', hasZaloAppSecret: true, hasZaloWebhookSecret: true } as any : undefined} /></main>;
   return <div className="marketing-workspace crm-workspace" style={{ height: '100dvh' }}>
-    {leadSurface && <div hidden={Boolean(entry)} className="h-full"><LeadTable searchQuery={search} setSearchQuery={setSearch}
+    {leadSurface && <div hidden={Boolean(entry?.history)} className="h-full"><LeadTable searchQuery={search} setSearchQuery={setSearch}
       onCreateLead={() => {}} deleteLead={() => {}} handleGoToChat={() => {}} activeChannel="all" companyCode="ZBS-QA" branchId=""
-      canManageLeads onSendZalo={(ids, history) => setEntry({ ids, history })} /></div>}
-    {(!leadSurface || entry) && <ZaloZbsTab canManage={state !== 'readonly'}
+      canManageLeads onSendZalo={(ids, history, _oa, leads) => setEntry({ ids, history, leads })} /></div>}
+    {leadSurface && entry && !entry.history && <ZaloLeadSendDialog leadIds={entry.ids} leads={entry.leads} onClose={() => setEntry(undefined)} />}
+    {(!leadSurface || entry?.history) && <ZaloZbsTab canManage={state !== 'readonly'}
       initialLeadIds={entry?.ids || (query.get('compose') === '1' ? [lead.id] : [])} historyLeadId={entry?.history ? entry.ids[0] : undefined}
       onBackToLeads={() => setEntry(undefined)} />}
   </div>;

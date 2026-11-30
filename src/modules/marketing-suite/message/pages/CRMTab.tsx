@@ -64,6 +64,7 @@ const ChatTestTab = lazy(() =>
   import("../components/crm/ChatTestTab").then(module => ({ default: module.ChatTestTab }))
 );
 const ZaloZbsTab = lazy(() => import("../components/zbs/ZaloZbsTab"));
+const ZaloLeadSendDialog = lazy(() => import("../components/zbs/ZaloLeadSendDialog"));
 const OmniChatTab = lazy(() =>
   import("../components/crm/OmniChatTab").then((module) => ({
     default: module.OmniChatTab,
@@ -90,7 +91,7 @@ export default function CRMTab() {
   const [leadSheetRefreshToken, setLeadSheetRefreshToken] = useState(0);
   const [inboxLeadSettingsScope, setInboxLeadSettingsScope] = useState<string | null>(null);
   const [directConversationId, setDirectConversationId] = useState<string>();
-  const [zbsEntry, setZbsEntry] = useState<{ leadIds: string[]; history?: boolean; oaId?: string; nonce: number }>();
+  const [zbsEntry, setZbsEntry] = useState<{ leadIds: string[]; leads?: ExtendedLeadCard[]; history?: boolean; oaId?: string; nonce: number }>();
 
   useEffect(() => {
     if (subTab !== "LEAD") return;
@@ -1622,6 +1623,10 @@ export default function CRMTab() {
 
       <div className="min-h-0 flex-grow flex-1 overflow-hidden" id="crm_tab_main_content">
         <Suspense fallback={<TabLoader label="Đang tải dữ liệu CRM..." />}>
+          <Suspense fallback={<p role="status" className="p-3 text-sm text-on-surface-variant">Đang mở popup gửi Zalo…</p>}>
+            {zbsEntry && !zbsEntry.history && hasPermission("omni-inbox:manage") && <ZaloLeadSendDialog key={zbsEntry.nonce}
+              leadIds={zbsEntry.leadIds} leads={zbsEntry.leads} oaId={zbsEntry.oaId} onClose={() => setZbsEntry(undefined)} />}
+          </Suspense>
           {subTab === "ZALO ZBS" && <ZaloZbsTab key={`${userProfile?.companyCode}:${zbsEntry?.nonce || 0}`}
             canManage={hasPermission("omni-inbox:manage")} initialLeadIds={zbsEntry?.leadIds}
             initialOaId={zbsEntry?.oaId}
@@ -1652,7 +1657,7 @@ export default function CRMTab() {
               refreshToken={leadSheetRefreshToken}
               canReconcileContracts={hasPermission("omni-inbox:manage")}
               canManageLeads={hasPermission("omni-inbox:manage")}
-              onSendZalo={(leadIds, history, oaId) => { setZbsEntry({ leadIds, history, oaId, nonce: Date.now() }); setSubTab("ZALO ZBS"); }}
+              onSendZalo={(leadIds, history, oaId, leads) => { setZbsEntry({ leadIds, leads, history, oaId, nonce: Date.now() }); if (history) setSubTab("ZALO ZBS"); }}
             />
             </div>
           )}
