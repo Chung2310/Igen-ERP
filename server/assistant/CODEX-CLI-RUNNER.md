@@ -122,7 +122,13 @@ Dùng một tài khoản Linux riêng cho runner. Không dùng lại `/root/.loc
    command -v node
    ```
 
-   Nên dùng Node.js 22. Nếu VPS chưa có Node.js, hãy cài Node.js 22 theo hệ điều hành của VPS trước khi tiếp tục. Tạo file service `/etc/systemd/system/igen-codex-runner.service`; nếu `command -v node` trả về đường dẫn khác `/usr/bin/node`, hãy thay đường dẫn đó trong `ExecStart`:
+   Nên dùng Node.js 22. Nếu VPS chưa có Node.js, hãy cài Node.js 22 theo hệ điều hành của VPS trước khi tiếp tục. Tạo file service bằng lệnh dưới đây; terminal sẽ chờ bạn dán nội dung cấu hình ở dưới:
+
+   ```sh
+   cat > /etc/systemd/system/igen-codex-runner.service
+   ```
+
+   Nếu `command -v node` trả về đường dẫn khác `/usr/bin/node`, hãy thay đường dẫn đó trong `ExecStart`. Dán toàn bộ phần `[Unit]` đến `[Install]`, rồi nhấn `Ctrl+D` để lưu:
 
    ```ini
    [Unit]
