@@ -1297,6 +1297,16 @@ function contextualPartnerCreate(text: string, workflows: AssistantWorkflow[], m
   if (available.length > 1) return { suggestedActionIds: available.map(candidate => candidate.actionId) };
   throw new AssistantError("Bạn chưa có quyền tạo cộng tác viên hoặc chưa bật phân hệ liên quan.", 403);
 }
+
+export function directPartnerRecordActionId(text: string, workflows: AssistantWorkflow[]): string | null {
+  const resolution = contextualPartnerCreate(text, workflows, []);
+  if (!resolution || !("actionId" in resolution)) return null;
+  const operation = ASSISTANT_OPERATIONS.find(candidate => candidate.id === resolution.actionId);
+  return operation?.fields.some(field => field.structure?.type === "array" && field.structure.items?.type === "object")
+    ? operation.id
+    : null;
+}
+
 function normalizeIntentText(text: string) {
   return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[\u0111\u0110]/g, "d").toLowerCase();
 }

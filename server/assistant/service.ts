@@ -12,7 +12,7 @@ import { actorScope, assertOperation, currentWorkflow, listWorkflows } from "./w
 import { AssistantError, collectValues, isAssistantFieldApplicable, isBlank } from "./policy";
 import { callOperation, lookupRecords, projectRecords, resolveNamedReferenceSelectors, resolveReferences, suggestReferenceOptions, UncertainExecutionError } from "./executor";
 import { getSettings } from "./settings";
-import { directStudentRecordActionId, directWorkerRecordActionId, isEmployeeDetailsIntent } from "./interpreter";
+import { directPartnerRecordActionId, directStudentRecordActionId, directWorkerRecordActionId, isEmployeeDetailsIntent } from "./interpreter";
 import { ASSISTANT_OPERATIONS, operationById, type AssistantOperation } from "./catalog";
 import { formatFriendlyAssistantResult, localizedAssistantFieldLabel } from "./result-format";
 import { missingReportConstraint } from "./report-constraints";
@@ -3045,11 +3045,19 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       const visualUploadCanResolveExplicitWrite = assistantMode === "work"
         && Boolean(conversationFile?.visualAttachments?.length)
         && (!interpreted.intentType || interpreted.intentType === "ambiguous" || Boolean(previousRequestedAttachmentAction));
+      const explicitFileImportActionId = assistantMode === "work"
+        && Boolean(input.attachment || conversationFile)
+        && (!interpreted.intentType || interpreted.intentType === "ambiguous")
+        ? directStudentRecordActionId(input.text || "", workflows)
+          || directWorkerRecordActionId(input.text || "", workflows)
+          || directPartnerRecordActionId(input.text || "", workflows)
+        : null;
       if (!interpreted.actionId && !interpreted.cancel && !interpreted.businessDiscovery
-        && (input.attachment && !interpreted.intentType || visualUploadCanResolveExplicitWrite)) {
+        && (input.attachment && !interpreted.intentType || explicitFileImportActionId || visualUploadCanResolveExplicitWrite)) {
         // The filename is data, not an instruction to create or update a record.
         const combinedText = input.text || "";
         const fallbackActionId = previousRequestedAttachmentAction
+          || explicitFileImportActionId
           || directStudentRecordActionId(combinedText, workflows)
           || directWorkerRecordActionId(combinedText, workflows);
         if (fallbackActionId) {

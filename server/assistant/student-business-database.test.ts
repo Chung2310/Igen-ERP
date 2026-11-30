@@ -215,19 +215,22 @@ it("ST-B02 image: resume a collecting student create from an attached profile ca
 
   state.interpret.mockResolvedValueOnce({ actionId: null, values: {}, intentType: "ambiguous" });
   state.interpret.mockResolvedValueOnce({ actionId: null, values: {}, intentType: "ambiguous" });
-  state.provider.mockResolvedValueOnce({ text: JSON.stringify({
-    fullName: "Nguyễn Văn Minh",
-    phone: "0987 654 321",
-    registrationDate: "2026-11-01",
-    birthday: "2002-08-15",
-    address: "Số 123 Nguyễn Văn Cừ, Long Biên, Hà Nội",
-  }) });
+  state.provider.mockResolvedValueOnce({ text: JSON.stringify({ fields: {
+    fullName: { value: "Nguyễn Văn Minh", confidence: "high", evidence: "Họ tên: Nguyễn Văn Minh" },
+    phone: { value: "0987 654 321", confidence: "high", evidence: "Số điện thoại: 0987 654 321" },
+    registrationDate: { value: "2026-11-01", confidence: "high", evidence: "Ngày đăng ký: 01/11/2026" },
+    birthday: { value: "2002-08-15", confidence: "high", evidence: "Ngày sinh: 15/08/2002" },
+    address: { value: "Số 123 Nguyễn Văn Cừ, Long Biên, Hà Nội", confidence: "high", evidence: "Địa chỉ: Số 123 Nguyễn Văn Cừ, Long Biên, Hà Nội" },
+    email: { value: "minh.trial@example.test", confidence: "medium", evidence: "Email: minh.trial@example.test" },
+  } }) });
   const imageReply = await turn({
     text: "Thông tin học viên trên ảnh",
     conversationUpload: { buffer: image, fileName: "student-profile.png" },
   });
   expect(imageReply.status, imageReply.reply).toBe("collecting");
   expect(imageReply.reply).toContain("Email");
+  expect(state.session.pending).toMatchObject({ actionId: "student.create", provided: { fullName: "Nguyễn Văn Minh", phone: "0987654321" } });
+  expect(state.session.pending.provided).not.toHaveProperty("email");
   expect(await Student.countDocuments()).toBe(0);
   const extractionRequest = state.provider.mock.calls[0]?.[0];
   expect(extractionRequest.maxRetries).toBe(1);
@@ -239,6 +242,7 @@ it("ST-B02 image: resume a collecting student create from an attached profile ca
   interpret("student.create", { email: "minh.trial@example.test" });
   const preview = await turn({ text: "Email minh.trial@example.test" });
   expect(preview.status, preview.reply).toBe("confirmation");
+  expect(state.session.pending).toMatchObject({ actionId: "student.create", provided: { fullName: "Nguyễn Văn Minh", phone: "0987654321", email: "minh.trial@example.test" } });
   expect(await Student.countDocuments()).toBe(0);
   const result = await confirm(preview);
   expect(result.status, result.reply).toBe("completed");
@@ -256,13 +260,13 @@ it("ST-B02 image: resume a collecting student create from an attached profile ca
 it("ST-B02 image: route a new student request and attached card in the same turn", async () => {
   const image = await sharp({ create: { width: 2, height: 2, channels: 3, background: "white" } }).png().toBuffer();
   state.interpret.mockResolvedValueOnce({ actionId: null, values: {}, intentType: "ambiguous" });
-  state.provider.mockResolvedValueOnce({ text: JSON.stringify({
-    fullName: "Nguyễn Văn Minh",
-    phone: "0987 654 321",
-    registrationDate: "2026-11-01",
-    birthday: "2002-08-15",
-    address: "Số 123 Nguyễn Văn Cừ, Long Biên, Hà Nội",
-  }) });
+  state.provider.mockResolvedValueOnce({ text: JSON.stringify({ fields: {
+    fullName: { value: "Nguyễn Văn Minh", confidence: "high", evidence: "Họ tên: Nguyễn Văn Minh" },
+    phone: { value: "0987 654 321", confidence: "high", evidence: "Số điện thoại: 0987 654 321" },
+    registrationDate: { value: "2026-11-01", confidence: "high", evidence: "Ngày đăng ký: 01/11/2026" },
+    birthday: { value: "2002-08-15", confidence: "high", evidence: "Ngày sinh: 15/08/2002" },
+    address: { value: "Số 123 Nguyễn Văn Cừ, Long Biên, Hà Nội", confidence: "high", evidence: "Địa chỉ: Số 123 Nguyễn Văn Cừ, Long Biên, Hà Nội" },
+  } }) });
   const imageReply = await turn({
     mode: "work",
     text: "Thêm học viên mới với các thông tin trong ảnh",
@@ -277,6 +281,7 @@ it("ST-B02 image: route a new student request and attached card in the same turn
   interpret("student.create", { email: "minh.trial@example.test" });
   const preview = await turn({ mode: "work", text: "Email minh.trial@example.test" });
   expect(preview.status, preview.reply).toBe("confirmation");
+  expect(state.session.pending).toMatchObject({ actionId: "student.create", provided: { fullName: "Nguyễn Văn Minh", phone: "0987654321", email: "minh.trial@example.test" } });
   const result = await confirm(preview);
   expect(result.status, result.reply).toBe("completed");
   expect(parseAssistantResultTable(result.reply)?.rows).toHaveLength(1);
@@ -298,13 +303,13 @@ it("ST-B02 image: use the prior create request when the user re-sends a requeste
     lastReply: { status: "collecting", reply: "Bạn gửi ảnh chứa thông tin học viên giúp tôi nhé?" },
   };
   state.interpret.mockResolvedValueOnce({ actionId: null, values: {}, intentType: "ambiguous" });
-  state.provider.mockResolvedValueOnce({ text: JSON.stringify({
-    fullName: "Nguyễn Văn Minh",
-    phone: "0987 654 321",
-    registrationDate: "2026-11-01",
-    birthday: "2002-08-15",
-    address: "Số 123 Nguyễn Văn Cừ, Long Biên, Hà Nội",
-  }) });
+  state.provider.mockResolvedValueOnce({ text: JSON.stringify({ fields: {
+    fullName: { value: "Nguyễn Văn Minh", confidence: "high", evidence: "Họ tên: Nguyễn Văn Minh" },
+    phone: { value: "0987 654 321", confidence: "high", evidence: "Số điện thoại: 0987 654 321" },
+    registrationDate: { value: "2026-11-01", confidence: "high", evidence: "Ngày đăng ký: 01/11/2026" },
+    birthday: { value: "2002-08-15", confidence: "high", evidence: "Ngày sinh: 15/08/2002" },
+    address: { value: "Số 123 Nguyễn Văn Cừ, Long Biên, Hà Nội", confidence: "high", evidence: "Địa chỉ: Số 123 Nguyễn Văn Cừ, Long Biên, Hà Nội" },
+  } }) });
   const imageReply = await turn({
     mode: "work",
     text: "Đính kèm Vietnamese Student Profile Card.png",
@@ -313,11 +318,13 @@ it("ST-B02 image: use the prior create request when the user re-sends a requeste
   expect(imageReply.status, imageReply.reply).toBe("collecting");
   expect(imageReply.reply).toContain("Email");
   expect(state.provider).toHaveBeenCalledTimes(1);
+  expect(state.session.pending).toMatchObject({ actionId: "student.create", provided: { fullName: "Nguyễn Văn Minh", phone: "0987654321" } });
 
   interpret("student.create", { email: "minh.trial@example.test" });
   interpret("student.create", { email: "minh.trial@example.test" });
   const preview = await turn({ mode: "work", text: "Email minh.trial@example.test" });
   expect(preview.status, preview.reply).toBe("confirmation");
+  expect(state.session.pending).toMatchObject({ actionId: "student.create", provided: { fullName: "Nguyễn Văn Minh", phone: "0987654321", email: "minh.trial@example.test" } });
   const result = await confirm(preview);
   expect(result.status, result.reply).toBe("completed");
   expect(parseAssistantResultTable(result.reply)?.rows).toHaveLength(1);

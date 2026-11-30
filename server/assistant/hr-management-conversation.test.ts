@@ -2414,7 +2414,10 @@ it("filters today's attendance reports by status across different employees", as
 it("uses attached employee information in work mode and still asks for missing fields before confirmation", async () => {
   const { interpretRequest } = await vi.importActual<typeof import("./interpreter")>("./interpreter");
   state.interpret.mockImplementationOnce((...args: Parameters<typeof interpretRequest>) => interpretRequest(...args));
-  state.provider.mockResolvedValueOnce({ text: JSON.stringify({ displayName: "Trần Thu An", birthDate: "1992-03-04" }) });
+  state.provider.mockResolvedValueOnce({ text: JSON.stringify({ fields: {
+    displayName: { value: "Trần Thu An", confidence: "high", evidence: "Họ tên: Trần Thu An" },
+    birthDate: { value: "1992-03-04", confidence: "high", evidence: "Ngày sinh: 04/03/1992" },
+  } }) });
 
   const collecting = await turn({
     mode: "work",
@@ -2500,13 +2503,20 @@ it.each([true, false])('routes an attached image through production interpretati
     if (schema.featureKeys) return { text: JSON.stringify({ featureKeys: [assistantFunctionKey(defaultWorkflow(operationById('employee.create')!))], ambiguous: false, clarification: '' }) };
     if (schema.actionIds) return { text: JSON.stringify({ actionIds: ['employee.create', 'employee.update'] }) };
     const content = request.messages.at(-1).content;
-    if (Array.isArray(content)) return { text: JSON.stringify({ displayName: name, birthDate: '1998-03-12', email: 'image-qa@example.test', role: 'admin', level: 1 }) };
+    if (Array.isArray(content)) return { text: JSON.stringify({ fields: {
+      displayName: { value: name, confidence: 'high', evidence: `Họ tên: ${name}` },
+      birthDate: { value: '1998-03-12', confidence: 'high', evidence: 'Ngày sinh: 12/03/1998' },
+      email: { value: 'image-qa@example.test', confidence: 'high', evidence: 'Email: image-qa@example.test' },
+      role: { value: 'admin', confidence: 'high', evidence: 'Vai trò: admin' },
+      level: { value: 1, confidence: 'high', evidence: 'Cấp bậc: 1' },
+    } }) };
     const updating = content.includes('0900000001');
     return { text: JSON.stringify({ intentType: 'workflow', actionIntent: updating ? 'update' : 'create', actionId: updating ? 'employee.update' : 'employee.create', values: updating ? { id: name, phone: '0900000001' } : {}, requestCoverage: [{ evidence: content, requirement: updating ? 'Bổ sung hồ sơ vừa tạo' : 'Tạo nhân sự từ ảnh đã gửi', mappedTo: updating ? ['action', 'values.phone'] : ['action'] }] }) };
   });
   const first = await turn({ text: 'Tạo nhân sự từ ảnh đính kèm', conversationUpload: { buffer: Buffer.from('QA mock image'), fileName: 'qa-image.png' } });
-  const initialRouting = state.interpret.mock.calls[0][4];
-  expect(initialRouting).toContain('Server đã nhận một tệp đính kèm');
+  expect(state.provider.mock.calls.some(([request]) => request.messages.at(-1)?.content
+    && Array.isArray(request.messages.at(-1).content)
+    && request.messages.at(-1).content.some((part: any) => part.type === 'image_url'))).toBe(true);
   expect(state.session.pending.provided).toMatchObject({ displayName: name, birthDate: '1998-03-12', email: 'image-qa@example.test' });
   expect(state.session.pending.provided.role).not.toBe('admin');
   const preview = first.status === 'confirmation' ? first : await turn({ referenceSelections: {}, skipReferenceKeys: ['department'] });
