@@ -49,7 +49,10 @@ vi.mock("./settings", async () => {
   const { defaultAssistantSettings } = await import("../../src/shared/assistant-workflow");
   return { getSettings: vi.fn(async () => ({ ...defaultAssistantSettings, memoryEnabled: false, autoMemoryEnabled: false, responseRules: "" })) };
 });
-vi.mock("./interpreter", () => ({ interpretRequest: state.interpret, isEmployeeDetailsIntent: () => false }));
+vi.mock("./interpreter", async importOriginal => {
+  const actual = await importOriginal<typeof import("./interpreter")>();
+  return { ...actual, interpretRequest: state.interpret, isEmployeeDetailsIntent: () => false };
+});
 vi.mock("./semantic-interpreter", () => ({ interpretRequest: state.interpret }));
 vi.mock("./reply-rules", () => ({ applyAssistantResponseRules: async (reply: unknown) => reply }));
 vi.mock("./documents", () => ({ answerAssistantConversation: vi.fn() }));
@@ -248,6 +251,80 @@ it("ST-B02 image: resume a collecting student create from an attached profile ca
     address: "Số 123 Nguyễn Văn Cừ, Long Biên, Hà Nội",
   });
   expect(result.reply).not.toContain(String(saved!._id));
+});
+
+it("ST-B02 image: route a new student request and attached card in the same turn", async () => {
+  const image = await sharp({ create: { width: 2, height: 2, channels: 3, background: "white" } }).png().toBuffer();
+  state.interpret.mockResolvedValueOnce({ actionId: null, values: {}, intentType: "ambiguous" });
+  state.provider.mockResolvedValueOnce({ text: JSON.stringify({
+    fullName: "Nguyễn Văn Minh",
+    phone: "0987 654 321",
+    registrationDate: "2026-11-01",
+    birthday: "2002-08-15",
+    address: "Số 123 Nguyễn Văn Cừ, Long Biên, Hà Nội",
+  }) });
+  const imageReply = await turn({
+    mode: "work",
+    text: "Thêm học viên mới với các thông tin trong ảnh",
+    conversationUpload: { buffer: image, fileName: "Vietnamese Student Profile Card.png" },
+  });
+  expect(imageReply.status, imageReply.reply).toBe("collecting");
+  expect(imageReply.reply).toContain("Email");
+  expect(state.provider).toHaveBeenCalledTimes(1);
+  expect(await Student.countDocuments()).toBe(0);
+
+  interpret("student.create", { email: "minh.trial@example.test" });
+  interpret("student.create", { email: "minh.trial@example.test" });
+  const preview = await turn({ mode: "work", text: "Email minh.trial@example.test" });
+  expect(preview.status, preview.reply).toBe("confirmation");
+  const result = await confirm(preview);
+  expect(result.status, result.reply).toBe("completed");
+  expect(parseAssistantResultTable(result.reply)?.rows).toHaveLength(1);
+  const saved = await Student.findOne({ phone: "0987654321" }).lean();
+  expect(saved).toMatchObject({ fullName: "Nguyễn Văn Minh", email: "minh.trial@example.test" });
+});
+
+it("ST-B02 image: use the prior create request when the user re-sends a requested image", async () => {
+  const image = await sharp({ create: { width: 2, height: 2, channels: 3, background: "white" } }).png().toBuffer();
+  const requestText = "Thêm học viên mới với các thông tin trong ảnh\n📎 Vietnamese Student Profile Card.png";
+  state.session = {
+    messages: [
+      { role: "user", content: requestText },
+      { role: "assistant", content: "Bạn gửi ảnh chứa thông tin học viên giúp tôi nhé?" },
+    ],
+    pending: null,
+    busy: false,
+    messageCount: 2,
+    lastReply: { status: "collecting", reply: "Bạn gửi ảnh chứa thông tin học viên giúp tôi nhé?" },
+  };
+  state.interpret.mockResolvedValueOnce({ actionId: null, values: {}, intentType: "ambiguous" });
+  state.provider.mockResolvedValueOnce({ text: JSON.stringify({
+    fullName: "Nguyễn Văn Minh",
+    phone: "0987 654 321",
+    registrationDate: "2026-11-01",
+    birthday: "2002-08-15",
+    address: "Số 123 Nguyễn Văn Cừ, Long Biên, Hà Nội",
+  }) });
+  const imageReply = await turn({
+    mode: "work",
+    text: "Đính kèm Vietnamese Student Profile Card.png",
+    conversationUpload: { buffer: image, fileName: "Vietnamese Student Profile Card.png" },
+  });
+  expect(imageReply.status, imageReply.reply).toBe("collecting");
+  expect(imageReply.reply).toContain("Email");
+  expect(state.provider).toHaveBeenCalledTimes(1);
+
+  interpret("student.create", { email: "minh.trial@example.test" });
+  interpret("student.create", { email: "minh.trial@example.test" });
+  const preview = await turn({ mode: "work", text: "Email minh.trial@example.test" });
+  expect(preview.status, preview.reply).toBe("confirmation");
+  const result = await confirm(preview);
+  expect(result.status, result.reply).toBe("completed");
+  expect(parseAssistantResultTable(result.reply)?.rows).toHaveLength(1);
+  expect(await Student.findOne({ phone: "0987654321" }).lean()).toMatchObject({
+    fullName: "Nguyễn Văn Minh",
+    email: "minh.trial@example.test",
+  });
 });
 
 it.each(["cancel", "new-goal"])("ST-B10 real DB: %s invalidates a payment preview without creating a receipt", async kind => {

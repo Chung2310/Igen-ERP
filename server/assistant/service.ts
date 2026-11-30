@@ -3031,6 +3031,32 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       if (interpreted.cancel) remainingRequests = [];
       if (interpreted.actionId || interpreted.newRequest) pendingMemoryProposal = "";
       if (interpreted.actionId && interpreted.remainingRequests && (!pending || interpreted.newRequest)) remainingRequests = interpreted.remainingRequests;
+      const previousUserText = [...session.messages].reverse().find((message: any) => message?.role === "user" && typeof message.content === "string")?.content || "";
+      const previousAssistantText = normalizeAssistantText(session.lastReply?.reply || "");
+      const previousAssistantAskedForImage = /\b(?:gui|gui lai|dinh kem|tai len|chon)\b.{0,60}\b(?:anh|hinh|photo|image)\b/.test(previousAssistantText);
+      const currentTurnOnlyResendsImage = Boolean(conversationFile?.visualAttachments?.length)
+        && normalizeAssistantText(input.text || "") === normalizeAssistantText(`Đính kèm ${conversationFile.fileName}`);
+      const previousAttachmentActionCandidate = assistantMode === "work" && !pending && currentTurnOnlyResendsImage && previousAssistantAskedForImage
+        ? directStudentRecordActionId(previousUserText, workflows) || directWorkerRecordActionId(previousUserText, workflows)
+        : null;
+      const previousRequestedAttachmentAction = operationById(previousAttachmentActionCandidate || "")?.assistantMetadata?.intent === "create"
+        ? previousAttachmentActionCandidate
+        : null;
+      const visualUploadCanResolveExplicitWrite = assistantMode === "work"
+        && Boolean(conversationFile?.visualAttachments?.length)
+        && (!interpreted.intentType || interpreted.intentType === "ambiguous" || Boolean(previousRequestedAttachmentAction));
+      if (!interpreted.actionId && !interpreted.cancel && !interpreted.businessDiscovery
+        && (input.attachment && !interpreted.intentType || visualUploadCanResolveExplicitWrite)) {
+        // The filename is data, not an instruction to create or update a record.
+        const combinedText = input.text || "";
+        const fallbackActionId = previousRequestedAttachmentAction
+          || directStudentRecordActionId(combinedText, workflows)
+          || directWorkerRecordActionId(combinedText, workflows);
+        if (fallbackActionId) {
+          interpreted.actionId = fallbackActionId;
+          interpreted.intentType = "workflow";
+        }
+      }
       if (conversationFile && interpreted.actionId) {
         const selectedOperation = await assertOperation(req, interpreted.actionId);
         if (selectedOperation) {
@@ -3043,16 +3069,6 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
           for (const [key, value] of Object.entries(imageValues)) {
             if (isBlank(interpreted.values[key])) interpreted.values[key] = value;
           }
-        }
-      }
-      if (input.attachment && !interpreted.actionId && !interpreted.cancel && !interpreted.businessDiscovery && !interpreted.intentType) {
-        // The filename is data, not an instruction to create or update a record.
-        const combinedText = input.text || "";
-        const fallbackActionId = directStudentRecordActionId(combinedText, workflows)
-          || directWorkerRecordActionId(combinedText, workflows);
-        if (fallbackActionId) {
-          interpreted.actionId = fallbackActionId;
-          interpreted.intentType = "workflow";
         }
       }
       if (interpreted.actionId) {
