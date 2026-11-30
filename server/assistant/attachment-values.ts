@@ -97,7 +97,7 @@ function evidenceContainsValue(fieldType: string, value: string | number | boole
   if (fieldType === "datetime" && typeof value === "string") {
     if (!evidenceHasDate(value.slice(0, 10), evidence)) return false;
     const expectedTime = value.slice(11, 16);
-    const timeTokens = evidence.match(/\b(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?\b/g) || [];
+    const timeTokens: string[] = evidence.match(/\b(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?\b/g) || [];
     return timeTokens.some(token => token.slice(0, 5).padStart(5, "0") === expectedTime);
   }
   if (fieldType === "number" && typeof value === "number") {
