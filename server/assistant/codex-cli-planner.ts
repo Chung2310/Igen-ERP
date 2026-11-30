@@ -135,6 +135,48 @@ function parsePlannerOutput(output: string): string {
   }
 }
 
+async function runRemoteCodexRunner(
+  runnerUrl: string,
+  task: "planner" | "analysis",
+  prompt: string,
+  responseSchema: unknown,
+  model: string,
+  signal?: AbortSignal,
+) {
+  const token = process.env.ASSISTANT_CODEX_CLI_RUNNER_TOKEN?.trim();
+  if (!token) throw new AssistantError("Ch\u01b0a c\u1ea5u h\u00ecnh m\u00e3 b\u1ea3o v\u1ec7 Codex runner tr\u00ean VPS.", 503);
+  let endpoint: URL;
+  try {
+    endpoint = new URL("/v1/execute", runnerUrl.endsWith("/") ? runnerUrl : `${runnerUrl}/`);
+    if (!["http:", "https:"].includes(endpoint.protocol) || endpoint.username || endpoint.password) throw new Error("Invalid runner URL");
+  } catch {
+    throw new AssistantError("\u0110\u1ecba ch\u1ec9 Codex runner tr\u00ean VPS kh\u00f4ng h\u1ee3p l\u1ec7.", 503);
+  }
+  const timeoutSignal = AbortSignal.timeout(configuredTimeout());
+  const requestSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+  let response: Response;
+  try {
+    response = await fetch(endpoint, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+      body: JSON.stringify({ task, prompt, responseSchema, ...(model ? { model } : {}) }),
+      signal: requestSignal,
+    });
+  } catch {
+    if (signal?.aborted) throw new AssistantError("Y\u00eau c\u1ea7u ph\u00e2n t\u00edch \u0111\u00e3 h\u1ebft th\u1eddi gian.", 504);
+    if (timeoutSignal.aborted) throw new AssistantError("Codex ph\u00e2n t\u00edch qu\u00e1 l\u00e2u. B\u1ea1n th\u1eed l\u1ea1i nh\u00e9.", 504);
+    throw new AssistantError("Kh\u00f4ng k\u1ebft n\u1ed1i \u0111\u01b0\u1ee3c Codex runner tr\u00ean VPS.", 503);
+  }
+  if (!response.ok) {
+    if (response.status === 504) throw new AssistantError("Codex ph\u00e2n t\u00edch qu\u00e1 l\u00e2u. B\u1ea1n th\u1eed l\u1ea1i nh\u00e9.", 504);
+    throw new AssistantError("Codex runner tr\u00ean VPS ch\u01b0a x\u1eed l\u00fd \u0111\u01b0\u1ee3c y\u00eau c\u1ea7u.", response.status >= 500 ? 503 : 502);
+  }
+  const result = await response.json().catch(() => null) as { text?: unknown } | null;
+  if (!result || typeof result.text !== "string" || Buffer.byteLength(result.text) > MAX_STDOUT_BYTES) {
+    throw new AssistantError("Codex runner tr\u00ean VPS tr\u1ea3 v\u1ec1 k\u1ebft qu\u1ea3 kh\u00f4ng h\u1ee3p l\u1ec7.", 502);
+  }
+  return result.text;
+}
 /**
  * Runs Codex only as a read-only ERP intent planner. Business operations remain
  * validated and executed by the existing assistant service dispatcher.
@@ -144,8 +186,9 @@ async function codexCliChat(params: OpenRouterChatParams, task: "planner" | "ana
     throw new AssistantError("Codex planner cần JSON Schema để trả action có cấu trúc.", 500);
   }
 
+  const runnerUrl = process.env.ASSISTANT_CODEX_CLI_RUNNER_URL?.trim();
   const configuredCwd = process.env.ASSISTANT_CODEX_CLI_CWD?.trim();
-  if (!configuredCwd) {
+  if (!runnerUrl && !configuredCwd) {
     throw new AssistantError("Chưa cấu hình thư mục mã nguồn an toàn cho Codex planner.", 503);
   }
   if (signal?.aborted) throw new AssistantError("Yêu cầu phân tích đã hết thời gian.", 504);
@@ -153,12 +196,17 @@ async function codexCliChat(params: OpenRouterChatParams, task: "planner" | "ana
     throw new AssistantError("Codex planner đang bận. Bạn thử lại sau nhé.", 503);
   }
   activeCodexProcesses += 1;
-  const cwd = resolve(configuredCwd);
+  const cwd = configuredCwd ? resolve(configuredCwd) : "";
   const binary = process.env.ASSISTANT_CODEX_CLI_BIN?.trim() || "codex";
   const model = process.env.ASSISTANT_CODEX_CLI_MODEL?.trim();
   let temporaryDirectory: string | undefined;
 
   try {
+    if (runnerUrl) {
+      const taskPrompt = task === "planner" ? plannerPrompt(params) : analysisPrompt(params);
+      const text = await runRemoteCodexRunner(runnerUrl, task, taskPrompt, params.responseSchema, model || "", signal);
+      return { text: parsePlannerOutput(text) };
+    }
     let schemaPath: string | undefined;
     if (task === "analysis") {
       temporaryDirectory = await mkdtemp(join(tmpdir(), "igen-codex-planner-"));
