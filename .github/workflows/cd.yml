@@ -36,6 +36,9 @@ jobs:
       - name: Type check
         run: yarn typecheck
 
+      - name: Check Zalo worker environment diagnostics
+        run: node --test tools/check-zalo-worker-env.test.cjs tools/zalo-worker-deploy.test.cjs
+
       # The resolver test mocks binary discovery. Docker installs the runtime binaries.
       - name: Check optional media binary resolution
         run: yarn vitest run server/modules/marketing-suite/shared/service/media-binary.service.test.ts
@@ -161,10 +164,24 @@ jobs:
 
             # Tải (pull) image mới trước khi tắt container cũ để giảm tối đa downtime
             export COMPOSE_PROJECT_NAME="$CONTAINER_NAME"
-            IMAGE_TAG="$IMAGE_TAG" CONTAINER_NAME="$CONTAINER_NAME" docker compose pull
+            IMAGE_TAG="$IMAGE_TAG" CONTAINER_NAME="$CONTAINER_NAME" docker compose -f docker-compose.yml pull
 
-            # Khởi động lại container mới (Docker compose tự động recreate và restart với downtime tối thiểu)
-            IMAGE_TAG="$IMAGE_TAG" CONTAINER_NAME="$CONTAINER_NAME" docker compose up -d --pull never --remove-orphans
+            # Validate only required configuration; never print env values or send messages.
+            IMAGE_TAG="$IMAGE_TAG" CONTAINER_NAME="$CONTAINER_NAME" docker compose -f docker-compose.yml run --rm --no-deps --entrypoint node zalo-worker tools/check-zalo-worker-env.cjs
+
+            IMAGE_TAG="$IMAGE_TAG" CONTAINER_NAME="$CONTAINER_NAME" docker compose -f docker-compose.yml up -d --pull never --no-deps igen-erp
+            IMAGE_TAG="$IMAGE_TAG" CONTAINER_NAME="$CONTAINER_NAME" docker compose -f docker-compose.yml up -d --pull never --no-deps zalo-worker
+            worker_id=$(IMAGE_TAG="$IMAGE_TAG" docker compose -f docker-compose.yml ps -q zalo-worker)
+            worker_healthy=0
+            for attempt in $(seq 1 90); do
+              if [ -n "$worker_id" ] && [ "$(docker inspect --format '{{.State.Health.Status}}' "$worker_id")" = healthy ]; then
+                worker_healthy=1
+                break
+              fi
+              sleep 2
+            done
+            [ "$worker_healthy" = 1 ] || { echo "Zalo worker failed its queue-poll health check."; exit 1; }
+
 
             # Giải phóng dung lượng ổ đĩa bằng cách xóa các image dangling/rác cũ và build cache
             docker image prune -f || echo "Warning: Docker image cleanup failed"
@@ -217,8 +234,11 @@ jobs:
             IMAGE_TAG="$IMAGE_TAG" CONTAINER_NAME="$CONTAINER_NAME" docker compose -f docker-compose.yml pull
             expected_image=$(docker image inspect --format '{{.Id}}' "$IMAGE_REF")
 
-            # Khởi động lại container mới
-            IMAGE_TAG="$IMAGE_TAG" CONTAINER_NAME="$CONTAINER_NAME" docker compose -f docker-compose.yml up -d --remove-orphans
+            # Validate only required configuration; never print env values or send messages.
+            IMAGE_TAG="$IMAGE_TAG" CONTAINER_NAME="$CONTAINER_NAME" docker compose -f docker-compose.yml run --rm --no-deps --entrypoint node zalo-worker tools/check-zalo-worker-env.cjs
+
+            # Start API first. Keep the old sender until the new API passes health.
+            IMAGE_TAG="$IMAGE_TAG" CONTAINER_NAME="$CONTAINER_NAME" docker compose -f docker-compose.yml up -d --no-deps igen-erp
 
             healthy=0
             if [ "$(docker inspect --format '{{.Image}}' "$CONTAINER_NAME")" = "$expected_image" ]; then
@@ -239,6 +259,22 @@ jobs:
               exit 1
             fi
             echo "ERP production health check passed."
+
+            IMAGE_TAG="$IMAGE_TAG" CONTAINER_NAME="$CONTAINER_NAME" docker compose -f docker-compose.yml up -d --no-deps zalo-worker
+            worker_id=$(IMAGE_TAG="$IMAGE_TAG" docker compose -f docker-compose.yml ps -q zalo-worker)
+            worker_healthy=0
+            for attempt in $(seq 1 90); do
+              if [ -n "$worker_id" ] && [ "$(docker inspect --format '{{.Image}}' "$worker_id")" = "$expected_image" ] && [ "$(docker inspect --format '{{.State.Health.Status}}' "$worker_id")" = healthy ]; then
+                worker_healthy=1
+                break
+              fi
+              sleep 2
+            done
+            if [ "$worker_healthy" != 1 ]; then
+              echo "API is healthy, but the Zalo worker failed its image/queue-poll health check. Deployment is incomplete."
+              exit 1
+            fi
+            echo "ERP production API and Zalo worker health checks passed."
 
             # Remove only the replaced image after the new API and database are healthy.
             if [ -n "$previous_image" ] && [ "$previous_image" != "$expected_image" ]; then
