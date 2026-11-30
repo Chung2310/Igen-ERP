@@ -606,7 +606,7 @@ export function HeyGenWorkspace({
 
   return (
     <div className="w-full space-y-5 pb-6">
-      <div className={`flex h-[calc(100dvh-190px)] min-h-[560px] max-h-[760px] w-full overflow-hidden rounded-xl border ${HEYGEN_THEME.border} ${HEYGEN_THEME.surface}`}>
+      <div className={`flex w-full flex-col gap-3 rounded-2xl ${HEYGEN_THEME.workspaceBg} lg:h-[calc(100dvh-180px)] lg:min-h-[580px] lg:max-h-[780px] lg:flex-row`}>
         <HeyGenVideoPreview
           selectedAvatar={selectedAvatar}
           script={activeScript}
@@ -704,7 +704,7 @@ export function HeyGenWorkspace({
       <section
         ref={historySectionRef}
         aria-label="Lịch sử tạo video"
-        className="rounded-xl border border-outline-variant bg-surface-container-lowest p-5"
+        className={`${HEYGEN_THEME.card} p-5`}
       >
         <div className="flex items-center justify-between gap-3 border-b border-outline-variant pb-3.5">
           <h2 className="text-balance text-sm font-semibold text-on-surface">Lịch sử tạo video</h2>
@@ -752,7 +752,7 @@ export function HeyGenWorkspace({
                   return (
                     <div
                       key={item._id || item.id || index}
-                      className={`group/card relative aspect-[16/9] w-56 shrink-0 overflow-hidden rounded-lg border-2 bg-black transition-colors duration-150 ${
+                      className={`group/card relative aspect-[16/9] w-56 shrink-0 overflow-hidden rounded-xl border-2 bg-surface-container-low transition-colors duration-150 ${
                         index === 0
                           ? "border-primary"
                           : "border-outline-variant hover:border-outline"
@@ -773,27 +773,13 @@ export function HeyGenWorkspace({
                       >
                         {isCompleted ? (
                           <>
-                            {item.thumbnailUrl ? (
-                              <img
-                                src={item.thumbnailUrl}
-                                alt={renderName}
-                                loading="lazy"
-                                className="absolute inset-0 size-full object-cover"
-                              />
-                            ) : hasVideoUrl ? (
-                              <video
-                                src={videoUrl}
-                                preload="metadata"
-                                playsInline
-                                className="absolute inset-0 size-full object-cover bg-transparent"
-                              />
-                            ) : (
-                              <div className="absolute inset-0 flex items-center justify-center bg-surface-container-low">
-                                <Play className="size-7 text-on-surface-variant" aria-hidden="true" />
-                              </div>
-                            )}
-                            <span className="absolute inset-0 flex items-center justify-center bg-black/25 transition-opacity duration-150 group-hover/card:bg-black/35">
-                              <span className="flex size-10 items-center justify-center rounded-full bg-white/95 text-slate-900 shadow-xs">
+                            <HistoryCardThumbnail
+                              thumbnailUrl={item.thumbnailUrl}
+                              videoUrl={hasVideoUrl ? videoUrl : ""}
+                              alt={renderName}
+                            />
+                            <span className="absolute inset-0 flex items-center justify-center bg-black/20 transition-opacity duration-150 group-hover/card:bg-black/30">
+                              <span className="flex size-10 items-center justify-center rounded-full bg-surface-container-lowest text-on-surface shadow-sm">
                                 <Play className="ml-0.5 size-4 fill-current" aria-hidden="true" />
                               </span>
                             </span>
@@ -1018,18 +1004,63 @@ export function HeyGenWorkspace({
   );
 }
 
+function HistoryCardThumbnail({
+  thumbnailUrl,
+  videoUrl,
+  alt,
+}: {
+  thumbnailUrl?: string;
+  videoUrl?: string;
+  alt: string;
+}) {
+  const [stage, setStage] = useState<"image" | "video" | "fallback">(
+    thumbnailUrl ? "image" : videoUrl ? "video" : "fallback"
+  );
+
+  useEffect(() => {
+    setStage(thumbnailUrl ? "image" : videoUrl ? "video" : "fallback");
+  }, [thumbnailUrl, videoUrl]);
+
+  if (stage === "image" && thumbnailUrl) {
+    return (
+      <img
+        src={thumbnailUrl}
+        alt={alt}
+        loading="lazy"
+        onError={() => setStage(videoUrl ? "video" : "fallback")}
+        className="absolute inset-0 size-full object-cover"
+      />
+    );
+  }
+
+  if (stage === "video" && videoUrl) {
+    return (
+      <video
+        src={videoUrl}
+        preload="metadata"
+        muted
+        playsInline
+        onError={() => setStage("fallback")}
+        className="absolute inset-0 size-full object-cover bg-surface-container-low"
+      />
+    );
+  }
+
+  return <div className="absolute inset-0 bg-surface-container-low" aria-hidden="true" />;
+}
+
 function PagerButton({ children, disabled, onClick }: { children: ReactNode; disabled: boolean; onClick: () => void }) {
   return <button type="button" onClick={onClick} disabled={disabled} className={`inline-flex h-9 items-center justify-center rounded-full border ${HEYGEN_THEME.border} bg-white px-4 text-xs font-bold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50`}>{children}</button>;
 }
 
 function DrawerFallback() {
-  return <div className={`h-full w-[340px] shrink-0 border-l ${HEYGEN_THEME.border} ${HEYGEN_THEME.surfaceMuted} xl:w-[360px]`} />;
+  return <div className={`h-full w-full shrink-0 lg:w-[320px] xl:w-[340px] ${HEYGEN_THEME.card}`} />;
 }
 
 function ModalFallback({ label }: { label: string }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-sm">
-      <div className={`rounded-[24px] border ${HEYGEN_THEME.border} ${HEYGEN_THEME.surface} px-6 py-5 text-sm font-semibold text-slate-600 shadow-2xl`}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+      <div className={`rounded-2xl border ${HEYGEN_THEME.border} ${HEYGEN_THEME.surface} px-6 py-5 text-sm font-medium text-on-surface-variant shadow-xl`}>
         {label}
       </div>
     </div>
