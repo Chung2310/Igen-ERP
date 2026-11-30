@@ -3,13 +3,16 @@ import { FacebookAutoReplyJobModel } from "../model/facebook-auto-reply-job.mode
 import { emitToMessengerAccount } from "../../shared/socket";
 
 export const ZALO_OA_MESSAGE_EVENTS = ["oa_send_text", "oa_send_image", "oa_send_gif", "oa_send_list", "oa_send_file", "oa_send_sticker"];
+export const ZALO_HUMAN_REPLY_EVENTS = ZALO_OA_MESSAGE_EVENTS.filter(event => event !== "oa_send_list");
 
 export function isZaloHumanReply(body: { event_name?: string; sender?: { admin_id?: string } }) {
-  return ZALO_OA_MESSAGE_EVENTS.includes(body.event_name || "") && typeof body.sender?.admin_id === "string" && Boolean(body.sender.admin_id.trim());
+  // OA list/template messages can be sent by a campaign and are not a staff takeover.
+  return ZALO_HUMAN_REPLY_EVENTS.includes(body.event_name || "") && typeof body.sender?.admin_id === "string" && Boolean(body.sender.admin_id.trim());
 }
 
 // OA Admin supplies admin_id; API echoes must never pause the bot.
 export async function handleZaloHumanReply(body: any, oaId: string) {
+  if (!isZaloHumanReply(body)) return;
   const recipientId = String(body.recipient?.id || "");
   const messageId = String(body.message?.msg_id || "");
   const time = Number(body.timestamp);

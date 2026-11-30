@@ -191,7 +191,7 @@ export function AssistantStudioInfographic({ onBack, historyItem }: { onBack: ()
           disabled={loading}
           aria-describedby="studio-infographic-count"
           placeholder="Ví dụ: Quy trình kê khai thuế của hộ kinh doanh, gồm các bước, thời hạn và lưu ý quan trọng…"
-          className="min-h-52 w-full resize-y rounded-md border border-outline-variant bg-surface-container-lowest px-3 py-3 text-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
+          className="min-h-52 w-full resize-y rounded-md border border-outline-variant bg-surface-container-lowest px-3 py-3 text-sm text-on-surface placeholder:text-slate-400 dark:placeholder:text-on-surface-variant/55 focus:border-primary focus:outline-none"
         />
         <div className="mt-1 flex justify-end text-xs text-on-surface-variant">
           <span id="studio-infographic-count" className="shrink-0 tabular-nums">{prompt.length.toLocaleString("vi-VN")}/1.500</span>

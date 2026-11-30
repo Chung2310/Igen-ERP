@@ -27,6 +27,7 @@ import { assertZaloDeliveryCurrent, beginZaloFollowUpDelivery, expireZaloFollowU
 import { CRMTicketModel } from "../model/crm-ticket.model";
 import { TelecomInvoiceSettingsModel } from "../model/telecom-invoice.model";
 import { syncZaloNativeHandoff, ZaloHistoryUnavailableError } from "./zalo-native-handoff";
+import { isZaloHumanReply } from "./zalo-human-reply";
 
 const mocks = vi.hoisted(() => ({ dispatch: vi.fn(), cancel: vi.fn(), intake: vi.fn(), contractOcr: vi.fn() }));
 vi.mock("./ai-auto-reply.service.ts", () => ({
@@ -128,7 +129,7 @@ it("diagnoses rejected OA webhook signatures without accepting or logging the pa
   expect(JSON.stringify(log.mock.calls)).not.toContain(req.body.message.text);
 });
 
-it.each(["oa_send_text", "oa_send_image", "oa_send_gif", "oa_send_list", "oa_send_file", "oa_send_sticker"])("pauses only the targeted OA conversation, cancels queued AI and deduplicates %s from OA Admin", async eventName => {
+it.each(["oa_send_text", "oa_send_image", "oa_send_gif", "oa_send_file", "oa_send_sticker"])("pauses only the targeted OA conversation, cancels queued AI and deduplicates %s from OA Admin", async eventName => {
   const timestamp = Date.now();
   const conversation = await ZaloConversationModel.create({ oaId: "oa", recipientId: "customer", lastMessageAt: new Date(timestamp - 1000) });
   const other = await ZaloConversationModel.create({ oaId: "oa", recipientId: "other" });
@@ -150,6 +151,47 @@ it.each(["oa_send_text", "oa_send_image", "oa_send_gif", "oa_send_list", "oa_sen
   await zaloMessengerService.handleWebhookEvent(body);
   expect((await ZaloConversationModel.findById(conversation._id))?.aiPausedUntil).toBeFalsy();
   expect(mocks.dispatch).not.toHaveBeenCalled();
+});
+
+it("does not treat an OA list template as a staff reply even with admin metadata", async () => {
+  const conversation = await ZaloConversationModel.create({ oaId: "oa", recipientId: "customer" });
+  const body = { event_name: "oa_send_list", sender: { id: "oa", admin_id: "staff" },
+    recipient: { id: "customer" }, timestamp: Date.now(), message: { msg_id: "campaign-card", text: "Promotion" } };
+  expect(isZaloHumanReply(body)).toBe(false);
+  await enqueueZaloWebhook(body);
+  await zaloMessengerService.handleWebhookEvent(body);
+  expect(await MessengerBackgroundJobModel.countDocuments({ kind: "zalo-webhook" })).toBe(0);
+  expect((await ZaloConversationModel.findById(conversation._id))?.aiPausedUntil).toBeNull();
+});
+
+it.each(["pending", "processing"])("delivers AI despite a legacy %s campaign webhook and native campaign history", async status => {
+  const now = Date.now();
+  vi.mocked(UserModel.findOne).mockResolvedValue(null);
+  vi.spyOn(zaloMessengerService, "getAccessTokenByOAId").mockResolvedValue("test-token");
+  const conversation = await ZaloConversationModel.create({ oaId: "oa", recipientId: "customer" });
+  const conversationId = String(conversation._id);
+  await ZaloMessageModel.create({ conversationId, senderId: "customer", recipientId: "oa",
+    direction: "inbound", messageId: "customer-question", text: "Hello", timestamp: new Date(now) });
+  // Simulate a card accepted by the old classifier before the deployment.
+  await enqueueZaloWebhook({ event_name: "oa_send_text", sender: { id: "oa", admin_id: "staff" },
+    recipient: { id: "customer" }, message: { msg_id: "campaign-card" } });
+  await MessengerBackgroundJobModel.updateMany({}, { $set: { status, "payload.event_name": "oa_send_list" } });
+  const send = vi.fn()
+    .mockResolvedValueOnce(Response.json({ error: 0, data: [
+      { src: 0, message_id: "campaign-card", time: now - 1000, type: "list", message: "Promotion" },
+      { src: 0, message_id: "campaign-template", time: now - 2000, type: "template", message: "Offer" },
+      { src: 0, message_id: "empty-card", time: now - 3000 },
+    ] }))
+    .mockResolvedValueOnce(Response.json({ error: 0, data: { message_id: "ai-answer" } }));
+  vi.stubGlobal("fetch", send);
+  await expect(zaloMessengerService.sendReply("oa", conversationId, "AI answer", "ai",
+    () => assertZaloDeliveryCurrent(conversationId, "oa", "customer-question")))
+    .resolves.toMatchObject({ messageId: "ai-answer" });
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(send.mock.calls[1][0]).toContain("/oa/message/cs");
+  expect((await ZaloConversationModel.findById(conversation._id))?.aiPausedUntil).toBeNull();
+  expect(await ZaloMessageModel.countDocuments({ conversationId, direction: "outbound" })).toBe(1);
+  expect(mocks.cancel).not.toHaveBeenCalled();
 });
 
 it("counts Zalo's pause from the latest OA Admin send, including delayed and reordered webhooks", async () => {
@@ -585,6 +627,24 @@ it("extends native handoff from the last manual send and does not repause a resu
   await zaloMessengerService.resumeAIAutoReply("oa", conversationId);
   // The older, previously unseen send must not restart a pause after resume.
   expect(await syncZaloNativeHandoff("oa", conversationId, "test-token")).toBe(false);
+});
+
+it("ignores OA campaign cards in native history while preserving a real manual reply", async () => {
+  const now = Date.now();
+  const conversation = await ZaloConversationModel.create({ oaId: "oa", recipientId: "customer" });
+  const conversationId = String(conversation._id);
+  const history = [
+    { src: 0, message_id: "empty-card", time: now - 9 * 60_000 },
+    { src: 0, message_id: "list-card", time: now - 8 * 60_000, type: "list", message: "Promotion" },
+  ];
+  vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => Response.json({ error: 0, data: history })));
+  expect(await syncZaloNativeHandoff("oa", conversationId, "test-token")).toBe(false);
+  expect(await ZaloMessageModel.countDocuments({ conversationId })).toBe(0);
+  expect((await ZaloConversationModel.findById(conversation._id))?.aiPausedUntil).toBeNull();
+
+  history.push({ src: 0, message_id: "staff-text", time: now - 60_000, type: "text", message: "I can help" });
+  expect(await syncZaloNativeHandoff("oa", conversationId, "test-token")).toBe(true);
+  expect(await ZaloMessageModel.countDocuments({ conversationId, direction: "outbound" })).toBe(1);
 });
 
 it("ignores ERP bot sends, inbound messages and expired native sends when checking Zalo history", async () => {

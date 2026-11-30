@@ -6,6 +6,13 @@ export class ZaloHistoryUnavailableError extends Error {
   constructor() { super("Không kiểm tra được lịch sử Zalo. Kiểm tra quyền quản lý tin nhắn và kết nối OA; AI chưa gửi để tránh trả lời cùng nhân viên."); }
 }
 
+export function isZaloNativeHumanReplyCandidate(item: Record<string, unknown>): boolean {
+  const type = typeof item.type === "string" ? item.type.trim().toLowerCase() : "";
+  const text = typeof item.message === "string" ? item.message.trim() : "";
+  const url = typeof item.url === "string" ? item.url.trim() : "";
+  return type !== "list" && type !== "template" && Boolean(text || url);
+}
+
 /** Check the actual OA conversation immediately before an AI send, including
  * when the admin webhook is missing or delayed. Never import old
  * customer history, and never mistake an already recorded ERP send for staff. */
@@ -37,8 +44,12 @@ export async function syncZaloNativeHandoff(oaId: string, conversationId: string
     const rawTime = Number(item.time);
     const time = rawTime > 100_000_000_000 ? rawTime : rawTime * 1000;
     if (!messageId || !Number.isFinite(time) || time <= now - 30 * 60_000 || time > now) return [];
-    const url = typeof item.url === "string" ? item.url : "";
-    return [{ messageId, timestamp: new Date(time), text: typeof item.message === "string" ? item.message : "",
+    const text = typeof item.message === "string" ? item.message.trim() : "";
+    const url = typeof item.url === "string" ? item.url.trim() : "";
+    // OA cards/templates appear in native history as outbound messages, often
+    // without text or a media URL. They must not pause a customer-service bot.
+    if (!isZaloNativeHumanReplyCandidate(item)) return [];
+    return [{ messageId, timestamp: new Date(time), text,
       attachments: url ? [{ type: item.type === "photo" ? "image" : String(item.type || "file"), url }] : [],
     }];
   }).sort((left, right) => right.timestamp.getTime() - left.timestamp.getTime());

@@ -697,6 +697,16 @@ html:not(.dark) #app_root_layout :is(input, textarea):not([class*="placeholder:"
   opacity: 1;
 }
 
+html:not(.dark) #app_root_layout .assistant-workspace :is(input, textarea)::placeholder {
+  color: #94a3b8;
+  opacity: 1;
+}
+
+html.dark #app_root_layout .assistant-workspace :is(input, textarea)::placeholder {
+  color: var(--color-on-surface-variant);
+  opacity: 0.55;
+}
+
 /* Search hints share one muted treatment, including fields with local placeholder classes. */
 :is(
   input[type="search"],

@@ -61,7 +61,7 @@ async function getPdfText(buffer: Buffer): Promise<string> {
   }
 }
 
-export async function extractSpeechDocument(input: { buffer: Buffer; fileName: string }): Promise<{ fileName: string; text: string }> {
+export async function extractSpeechDocument(input: { buffer: Buffer; fileName: string; maxCharacters?: number | null }): Promise<{ fileName: string; text: string }> {
   if (!input.buffer.length) throw new AssistantError("Tệp tài liệu đang trống.", 400);
   if (input.buffer.length > MAX_FILE_BYTES) throw new AssistantError("Tệp tài liệu không được vượt quá 20 MB.", 413);
   const fileName = input.fileName.replace(/[\\/\u0000-\u001f]/g, "_").slice(-180) || "tai-lieu";
@@ -80,8 +80,9 @@ export async function extractSpeechDocument(input: { buffer: Buffer; fileName: s
   }
 
   if (!text) throw new AssistantError("Không tìm thấy văn bản trong tệp. PDF scan cần được OCR trước.", 422);
-  if (text.length > MAX_TEXT_CHARACTERS) {
-    throw new AssistantError("Tài liệu vượt quá 10.000 ký tự. Hãy chia nhỏ tài liệu rồi tải từng phần.", 413);
+  const maxCharacters = input.maxCharacters === undefined ? MAX_TEXT_CHARACTERS : input.maxCharacters;
+  if (maxCharacters !== null && text.length > maxCharacters) {
+    throw new AssistantError(`Tài liệu vượt quá ${maxCharacters.toLocaleString("vi-VN")} ký tự. Hãy chia nhỏ tài liệu rồi tải từng phần.`, 413);
   }
   return { fileName, text };
 }
