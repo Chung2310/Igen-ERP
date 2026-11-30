@@ -82,6 +82,7 @@ import { getBusinessOverview } from "../service/business-overview.service";
 import { CompanyModel } from "../model/company.model";
 import { parseBusinessDate } from "../../shared/business-calendar";
 import * as XLSX from "xlsx";
+import sharp from "sharp";
 import { readAssistantTableFile } from "../../src/components/common/assistant-table-file";
 import { requireAnyPermission } from "../middleware/auth";
 import { UserModel } from "../model/user.model";
@@ -201,6 +202,52 @@ it("ST-B02 real DB: create, agree to supplement, update the same record, read it
   expect(updated.reply).not.toContain(String(original!._id));
   expect(await Student.countDocuments()).toBe(1);
   expect(await Student.findById(original!._id).lean()).toMatchObject({ phone: "0900000000", address: "12 Nguyễn Trãi" });
+});
+
+it("ST-B02 image: resume a collecting student create from an attached profile card", async () => {
+  const image = await sharp({ create: { width: 2, height: 2, channels: 3, background: "white" } }).png().toBuffer();
+  interpret("student.create", {});
+  const collecting = await turn({ text: "Thêm hồ sơ học viên mới" });
+  expect(collecting.status).toBe("collecting");
+
+  state.interpret.mockResolvedValueOnce({ actionId: null, values: {}, intentType: "ambiguous" });
+  state.interpret.mockResolvedValueOnce({ actionId: null, values: {}, intentType: "ambiguous" });
+  state.provider.mockResolvedValueOnce({ text: JSON.stringify({
+    fullName: "Nguyễn Văn Minh",
+    phone: "0987 654 321",
+    registrationDate: "2026-11-01",
+    birthday: "2002-08-15",
+    address: "Số 123 Nguyễn Văn Cừ, Long Biên, Hà Nội",
+  }) });
+  const imageReply = await turn({
+    text: "Thông tin học viên trên ảnh",
+    conversationUpload: { buffer: image, fileName: "student-profile.png" },
+  });
+  expect(imageReply.status, imageReply.reply).toBe("collecting");
+  expect(imageReply.reply).toContain("Email");
+  expect(await Student.countDocuments()).toBe(0);
+  const extractionRequest = state.provider.mock.calls[0]?.[0];
+  expect(extractionRequest.maxRetries).toBe(1);
+  expect(extractionRequest.messages[1].content).toEqual(expect.arrayContaining([
+    expect.objectContaining({ type: "image_url" }),
+  ]));
+
+  interpret("student.create", { email: "minh.trial@example.test" });
+  interpret("student.create", { email: "minh.trial@example.test" });
+  const preview = await turn({ text: "Email minh.trial@example.test" });
+  expect(preview.status, preview.reply).toBe("confirmation");
+  expect(await Student.countDocuments()).toBe(0);
+  const result = await confirm(preview);
+  expect(result.status, result.reply).toBe("completed");
+  expect(parseAssistantResultTable(result.reply)?.rows).toHaveLength(1);
+  const saved = await Student.findOne({ phone: "0987654321" }).lean();
+  expect(saved).toMatchObject({
+    fullName: "Nguyễn Văn Minh",
+    birthday: "2002-08-15",
+    email: "minh.trial@example.test",
+    address: "Số 123 Nguyễn Văn Cừ, Long Biên, Hà Nội",
+  });
+  expect(result.reply).not.toContain(String(saved!._id));
 });
 
 it.each(["cancel", "new-goal"])("ST-B10 real DB: %s invalidates a payment preview without creating a receipt", async kind => {

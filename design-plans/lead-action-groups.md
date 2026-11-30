@@ -20,7 +20,7 @@ Keep primary business actions visible and group secondary actions by scope. Modu
 
 ## Changes
 1. LeadTable page toolbar: keep Add Lead and refresh visible; put intake configuration, optional reconciliation and full export under labeled Quản lý disclosure/menu.
-2. Selected Lead toolbar: show count, Send Zalo (existing permission), Bỏ chọn and Thao tác khác. Secondary actions include updating status/Bot, export selected and delete selected. Updates may open the existing-style dialog to pick status/Bot and apply; preserve disabled/busy states and errors. Do not turn multi-recipient sync into a new feature.
+2. Selected Lead toolbar: show count, direct Đồng bộ module, Send Zalo (existing permission), Bỏ chọn and Thao tác khác. Secondary actions include updating status/Bot, export selected and delete selected. Preserve disabled/busy states and errors.
 3. Row actions: directly expose details and labeled module sync. Put conversation and delete under clearly named row options. Keep 160px sticky action column if appropriate, avoid adding width/height. Disabled already-synced state retained. DOM and visual action order match.
 4. Drawer: direct module sync and Send Zalo, with Thêm grouping conversation, history and deletion. Keep save and close in their established locations.
 
@@ -40,3 +40,9 @@ Keep primary business actions visible and group secondary actions by scope. Modu
 
 ## Design documentation
 - None beyond this accepted plan.
+
+## User correction after a84f8bc1
+- Screenshot shows action buttons crowded against row borders. Add real vertical breathing room within the action cell (for example py-2 and gap-2 with shared semantic styles); preserve 160px sticky action column and directly visible labeled sync button. Keep menu and detail on first row and sync on second row, no wrapping text.
+- User explicitly requires bulk module sync of checked Leads. This supersedes earlier exclusion of multi-recipient sync. Add direct bulk button to selected toolbar (same management permission as send/update). Open preview dialog listing exactly the selected Leads, skip already linked/transferred records, resolve module destinations and allowed modules for each, require explicit destination choice when mixed/unconfigured, allow one common permitted target. Validate required data before creation; show missing fields per row and let user correct them or skip blocked rows.
+- Reuse single sync's field mapping/create/link workflow through shared helpers; process eligible rows sequentially after explicit confirmation, show progress and per-row results, update parent with successful links, never silently re-create a target when linking failed. Retry only failed linking using retained target ID. No real record creation in QA; all tests/browser use mocked data. Preserve successes and selection when closing.
+- Add meaningful tests for selected IDs, skips, missing required values, partial failure, retained IDs on link retry, and direct single sync still available. Typecheck/build + focused tests and rendered 390/768/1440 required.

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { writeFile } from "node:fs/promises";
 import type { ZbsRow } from "../../../../../shared/marketing-suite/zbs";
 import { getEffectivePermissions } from "../../../../middleware/auth";
 import { UserModel } from "../../../../model/user.model";
@@ -100,7 +101,9 @@ export function startZbsWorker() {
   let stopped = false;
   const tick = () => {
     if (active || stopped) return;
-    active = processNextZbsMessage().catch(() => { console.error("[ZBS worker] Không thể xử lý hàng đợi."); }).finally(() => { active = undefined; });
+    active = processNextZbsMessage().then(async () => {
+      if (process.env.ZBS_WORKER_HEARTBEAT_FILE) await writeFile(process.env.ZBS_WORKER_HEARTBEAT_FILE, String(Date.now()));
+    }).catch(() => { console.error("[ZBS worker] Không thể xử lý hàng đợi."); }).finally(() => { active = undefined; });
   };
   const timer = setInterval(tick, 1000); timer.unref(); tick();
   stopWorker = async () => { stopped = true; clearInterval(timer); await active; stopWorker = undefined; };
