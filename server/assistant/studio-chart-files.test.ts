@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as XLSX from "xlsx";
-import { parseStudioChartFile } from "./studio-chart-files";
+import { decodeUploadFileName, parseStudioChartFile } from "./studio-chart-files";
 
 describe("parseStudioChartFile", () => {
   it("reads CSV data and keeps missing cells empty", async () => {
@@ -29,5 +29,13 @@ describe("parseStudioChartFile", () => {
 
     expect(result.sheets[0].name).toBe("Doanh thu");
     expect(result.sheets[0].rows[1]["Doanh thu"]).toBe(15_500_000);
+  });
+
+  it("decodes UTF-8 Vietnamese filenames mangled as latin1 by multer while preserving valid UTF-8", () => {
+    const expected = "KHÁCH_HÀNG_THEO_THÁNG_2026 (2).xlsx";
+    const mojibake = Buffer.from(expected, "utf8").toString("latin1");
+    expect(decodeUploadFileName(mojibake)).toBe(expected);
+    expect(decodeUploadFileName(expected)).toBe(expected);
+    expect(decodeUploadFileName("báo-cáo-tháng-11.xlsx")).toBe("báo-cáo-tháng-11.xlsx");
   });
 });

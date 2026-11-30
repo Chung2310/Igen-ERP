@@ -1748,29 +1748,31 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
         {!recoverableAttachmentError && <button type="button" onClick={() => { if (retryRef.current) void submitTurn(retryRef.current); else { setSynced(false); if (mode === "popup") { setIsOpen(false); document.getElementById("erp-chatbot-panel")?.hidePopover(); } } }} className={cn("rounded px-2 py-1 text-sm font-medium text-primary underline", focusClass)}>{retryRef.current ? "Kiểm tra lại yêu cầu" : mode === "popup" ? "Đóng và mở lại để tải" : "Thử tải lại"}</button>}
       </div>}
       <form data-has-attachment={Boolean(currentAttachmentName || imageAttachments.length || attachmentError || isReadingAttachment)} onSubmit={(event) => { event.preventDefault(); if (projectId) sendProjectPrompt(projectId); else void handleSend(); }} className={cn("border border-outline-variant bg-surface-container-lowest", placement === "landing" ? isStandaloneChatHome ? "assistant-landing-composer flex flex-col rounded-3xl p-3 shadow-sm sm:p-4" : stackedLandingComposer ? "assistant-landing-composer flex flex-col rounded-2xl px-3 py-2 shadow-sm" : "assistant-landing-composer flex flex-col rounded-3xl p-2.5 shadow-sm sm:p-3" : currentAttachmentName || imageAttachments.length || attachmentError || isReadingAttachment || compactConversationComposer ? "assistant-conversation-composer flex flex-col items-stretch gap-1 rounded-2xl px-3 py-2 shadow-sm" : "assistant-conversation-composer flex items-center gap-1.5 rounded-full px-3 py-1.5 shadow-sm")}>
-        {imageAttachments.length > 0 && <div className="min-w-0 rounded-2xl border border-outline-variant bg-surface-container-low p-3">
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <p role="status" aria-live="polite" className="text-sm font-medium text-on-surface">Ảnh đính kèm ({imageAttachments.length}/{maxAssistantConversationImageCount})</p>
-            <p className="text-xs text-on-surface-variant">{(imageAttachments.reduce((total, file) => total + file.size, 0) / (1024 * 1024)).toFixed(1)} MB</p>
+        {imageAttachments.length > 0 && <div className="mb-2 min-w-0">
+          <div className="mb-1.5 flex items-center justify-between gap-2 px-1">
+            <p role="status" aria-live="polite" className="text-xs font-medium tabular-nums text-on-surface-variant">Ảnh đính kèm ({imageAttachments.length}/{maxAssistantConversationImageCount})</p>
+            <p className="text-xs tabular-nums text-on-surface-variant">{(imageAttachments.reduce((total, file) => total + file.size, 0) / (1024 * 1024)).toFixed(1)} MB</p>
           </div>
-          <ul aria-label="Ảnh đã chọn" className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-            {imageAttachmentPreviews.map(({ file, url }, index) => <li key={`${file.name}-${file.lastModified}-${index}`} className="min-w-0 overflow-hidden rounded-xl border border-outline-variant bg-surface-container-lowest">
-              <div className="relative aspect-square bg-surface-container-low">
-                <img src={url} alt={`Xem trước ảnh ${file.name}`} className="size-full object-cover" />
-                <button type="button" onClick={() => removeImageAttachment(file)} aria-label={`Xóa ảnh ${file.name}`} title={`Xóa ảnh ${file.name}`} className={cn("absolute right-1.5 top-1.5 flex size-8 items-center justify-center rounded-full border border-outline-variant bg-surface-container-lowest text-on-surface shadow-sm hover:bg-surface-container-high", focusClass)}>
-                  <X className="size-4" aria-hidden="true" />
-                </button>
-              </div>
-              <p className="truncate px-2 py-1.5 text-xs text-on-surface-variant" title={file.name}>{file.name}</p>
+          <ul aria-label="Ảnh đã chọn" className="flex max-h-44 flex-wrap gap-2 overflow-y-auto px-1">
+            {imageAttachmentPreviews.map(({ file, url }, index) => <li key={`${file.name}-${file.lastModified}-${index}`} className="relative size-20 shrink-0 overflow-hidden rounded-xl border border-outline-variant bg-surface-container-low" title={file.name}>
+              <img src={url} alt={`Xem trước ảnh ${file.name}`} className="size-full object-cover" />
+              <button type="button" onClick={() => removeImageAttachment(file)} aria-label={`Xóa ảnh ${file.name}`} title={`Xóa ảnh ${file.name}`} className={cn("assistant-image-remove absolute right-1 top-1 flex size-6 items-center justify-center rounded-full border border-outline-variant bg-surface-container-lowest/90 text-on-surface shadow-xs hover:bg-surface-container-high", focusClass)}>
+                <X className="size-3.5" aria-hidden="true" />
+              </button>
             </li>)}
           </ul>
-          <p className="mt-2 text-xs text-on-surface-variant">{imageAttachments.length === 1 ? "Ảnh sẽ được gửi cùng tin nhắn, tối đa 20 MB." : "Mỗi ảnh tối đa 10 MB; tổng dung lượng ảnh tối đa 50 MB."}</p>
+          {imageAttachments.length === 1 && <p className="mt-1.5 px-1 text-pretty text-xs text-on-surface-variant">Ảnh sẽ được gửi cùng tin nhắn, tối đa 20 MB.</p>}
         </div>}
-        {currentAttachmentName && <div className="min-w-0 max-w-full rounded-2xl border border-outline-variant bg-surface-container-low p-3 shadow-xs">
+        {attachmentPreviewUrl && fileAttachment && !isVideoAttachment && !attachment ? <div className="mb-2 flex items-center gap-2 px-1">
+          <div className="relative size-20 shrink-0 overflow-hidden rounded-xl border border-outline-variant bg-surface-container-low" title={currentAttachmentName}>
+            <img src={attachmentPreviewUrl} alt={`Xem trước ảnh ${currentAttachmentName}`} className="size-full object-cover" />
+            <button type="button" onClick={removeAttachment} aria-label={`Xóa tệp ${currentAttachmentName}`} title="Xóa ảnh" className={cn("assistant-image-remove absolute right-1 top-1 flex size-6 items-center justify-center rounded-full border border-outline-variant bg-surface-container-lowest/90 text-on-surface shadow-xs hover:bg-surface-container-high", focusClass)}>
+              <X className="size-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        </div> : currentAttachmentName && <div className="mb-2 min-w-0 max-w-full rounded-2xl border border-outline-variant bg-surface-container-low p-3 shadow-xs">
           {attachmentPreviewUrl && fileAttachment && <div className="mb-3 w-fit max-w-full overflow-hidden rounded-xl border border-outline-variant bg-surface-container-lowest">
-            {isVideoAttachment
-              ? <video src={attachmentPreviewUrl} controls playsInline preload="metadata" aria-label={`Xem trước video ${currentAttachmentName}`} className="max-h-32 w-56 max-w-full bg-surface-container-lowest object-contain">Trình duyệt không hỗ trợ xem video này.</video>
-              : <img src={attachmentPreviewUrl} alt={`Xem trước ảnh ${currentAttachmentName}`} className="mx-auto max-h-32 max-w-48 object-contain" />}
+            <video src={attachmentPreviewUrl} controls playsInline preload="metadata" aria-label={`Xem trước video ${currentAttachmentName}`} className="max-h-32 w-56 max-w-full bg-surface-container-lowest object-contain">Trình duyệt không hỗ trợ xem video này.</video>
           </div>}
           <div className="flex min-w-0 items-start gap-2.5">
             <AssistantFileTypeIcon fileName={currentAttachmentName} className="mt-0.5 size-7 shrink-0" />
@@ -2152,14 +2154,16 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
 
                             <AssistantResearchSources sources={message.sources} />
                             {message.files?.length ? <AssistantGeneratedFiles files={message.files} branchId={branchId} /> : null}
-                            <AssistantMessageActions content={message.content} />
-                            {assistantMode === "work" && message.createdAt && <AssistantAnswerFeedback
-                              key={`${conversationId}:${message.createdAt}`}
-                              conversationId={conversationId}
-                              answerAt={message.createdAt}
-                              branchId={branchId}
-                              initialFeedback={message.feedback}
-                            />}
+                            <div className="mt-1 flex flex-wrap items-center gap-1">
+                              <AssistantMessageActions content={message.content} />
+                              {assistantMode === "work" && message.createdAt && <AssistantAnswerFeedback
+                                key={`${conversationId}:${message.createdAt}`}
+                                conversationId={conversationId}
+                                answerAt={message.createdAt}
+                                branchId={branchId}
+                                initialFeedback={message.feedback}
+                              />}
+                            </div>
                           </div>}
                         </div>
                       </React.Fragment>;
@@ -2232,7 +2236,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
                     {showReplyDetails && lastReply?.link && <a href={lastReply.link} className={cn("inline-block rounded px-2 py-1 text-sm text-primary underline", focusClass)}>{["failed", "unsupported", "uncertain"].includes(lastReply.status) ? "Mở phân hệ để kiểm tra" : "Xem kết quả"}</a>}
                     {isLoading && isOpen && <div role="status" aria-label={quotationFileProgressText || (isGeneratingImageRequest ? "Đang phân tích yêu cầu tạo ảnh" : retryRef.current?.research ? "Đang nghiên cứu web nhiều nguồn" : retryRef.current ? "Đang soạn câu trả lời" : "Đang tải cuộc trò chuyện")} className="assistant-thinking-status flex items-center py-1 text-on-surface-variant">
                       <span className="assistant-thinking-dots" aria-hidden="true"><span /><span /><span /></span>
-                      {quotationFileProgressText ? <span className="ml-2 text-pretty text-sm">{quotationFileProgressText}</span> : isGeneratingImageRequest ? <span className="ml-2 text-pretty text-sm">Đang phân tích yêu cầu và tạo hình ảnh…</span> : retryRef.current?.research && <span className="ml-2 text-pretty text-sm">Đang nghiên cứu và đối chiếu nhiều nguồn…</span>}
+                      {quotationFileProgressText ? <span className="ml-2 text-pretty text-sm">{quotationFileProgressText}</span> : isGeneratingImageRequest && <span className="ml-2 text-pretty text-sm">Đang phân tích yêu cầu và tạo hình ảnh…</span>}
                     </div>}
                   </div>
                 </div>

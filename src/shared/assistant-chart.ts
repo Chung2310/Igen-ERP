@@ -44,6 +44,9 @@ export interface AssistantChartResult {
   rows: AssistantChartRow[];
   insights: string[];
   highlightLabels: string[];
+  palette?: string[];
+  highlightColor?: string | null;
+  colorByCategory?: boolean;
   warnings: string[];
   sourceSheet: string;
   sourceRowCount: number;

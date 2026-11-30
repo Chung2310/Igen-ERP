@@ -415,6 +415,8 @@ describe("ChatbotWidget welcome", () => {
     expect(await screen.findByAltText("Xem trước ảnh anh-mot.png")).toBeTruthy();
     expect(await screen.findByAltText("Xem trước ảnh anh-hai.jpg")).toBeTruthy();
     expect(screen.getByText("Ảnh đính kèm (2/10)")).toBeTruthy();
+    expect(screen.queryByText("anh-mot.png")).toBeNull();
+    expect(screen.queryByText("anh-hai.jpg")).toBeNull();
     fireEvent.change(container.querySelector<HTMLTextAreaElement>("#erp-chatbot-input")!, { target: { value: "So sánh hai ảnh này" } });
     fireEvent.click(container.querySelector<HTMLButtonElement>('button[type="submit"]')!);
 
@@ -435,7 +437,9 @@ describe("ChatbotWidget welcome", () => {
 
     const file = new File(["image bytes"], "cccd.png", { type: "image/png" });
     fireEvent.change(container.querySelector<HTMLInputElement>('input[type="file"]')!, { target: { files: [file] } });
-    expect(await screen.findByText("Tệp sẽ được đọc khi gửi")).toBeTruthy();
+    expect(await screen.findByAltText("Xem trước ảnh cccd.png")).toBeTruthy();
+    expect(screen.queryByText("cccd.png")).toBeNull();
+    expect(screen.queryByText("Tệp sẽ được đọc khi gửi")).toBeNull();
     fireEvent.change(container.querySelector<HTMLTextAreaElement>("#erp-chatbot-input")!, { target: { value: "Tạo nhân sự theo thông tin trên CCCD này" } });
     fireEvent.click(container.querySelector<HTMLButtonElement>('button[type="submit"]')!);
 

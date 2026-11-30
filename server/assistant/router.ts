@@ -38,6 +38,7 @@ import { listStudioTranscripts, transcribeStudioAudio } from "./studio-transcrip
 import { downloadAssistantFile } from "./documents";
 import { extractSpeechDocument } from "./studio-speech-document";
 import { createStudioChart, deleteStudioChart, editStudioChart, getStudioChart, listStudioCharts, studioChartEditSchema, studioChartRequestSchema } from "./studio-charts";
+import { decodeUploadFileName } from "./studio-chart-files";
 import { createStudioSlideDeck, getStudioSlideDeck, listStudioSlideDecks, studioSlideDeckUpdateSchema, studioSlideRequestSchema, updateStudioSlideDeck } from "./studio-slides";
 import { createStudioMindmap, studioMindmapRequestSchema } from "./studio-mindmaps";
 import { getAssistantProjectFile, listAssistantProjects, saveAssistantProjectCollection, saveAssistantProjectFile } from "./projects";
@@ -148,20 +149,20 @@ assistantRouter.patch("/studio/slides/:deckId", validateRequest({ params: Joi.ob
 }));
 assistantRouter.post("/studio/slides", expensiveApiRateLimiter, (req, res, next) => studioSlideUpload.single("document")(req, res, (error) => error ? res.status(error.code === "LIMIT_FILE_SIZE" ? 413 : 400).json({ success: false, message: error.code === "LIMIT_FILE_SIZE" ? "Tài liệu không được vượt quá 20 MB." : "Chỉ hỗ trợ PDF, Word (.docx), PowerPoint (.pptx) và TXT." }) : next()), validateRequest({ body: studioSlideRequestSchema }), wrap(req => {
   if (!req.user?.companyCode || !req.user.id) throw new AssistantError("Cần chọn doanh nghiệp để tạo slide.", 403);
-  return createStudioSlideDeck({ ...req.body, file: req.file ? { buffer: req.file.buffer, fileName: req.file.originalname } : undefined, companyCode: req.user.companyCode, userId: req.user.id });
+  return createStudioSlideDeck({ ...req.body, file: req.file ? { buffer: req.file.buffer, fileName: decodeUploadFileName(req.file.originalname) } : undefined, companyCode: req.user.companyCode, userId: req.user.id });
 }));
 assistantRouter.post("/studio/mindmaps", expensiveApiRateLimiter, (req, res, next) => studioMindmapUpload.single("document")(req, res, (error) => error ? res.status(error.code === "LIMIT_FILE_SIZE" ? 413 : 400).json({ success: false, message: error.code === "LIMIT_FILE_SIZE" ? "Tệp tài liệu không được vượt quá 20 MB." : "Chỉ hỗ trợ PDF, Word (.docx), PowerPoint (.pptx) và TXT." }) : next()), validateRequest({ body: studioMindmapRequestSchema }), wrap(req => {
   if (!req.user?.companyCode || !req.user.id) throw new AssistantError("Cần chọn doanh nghiệp để tạo mindmap.", 403);
-  return createStudioMindmap({ ...req.body, file: req.file ? { buffer: req.file.buffer, fileName: req.file.originalname } : undefined, companyCode: req.user.companyCode, userId: req.user.id });
+  return createStudioMindmap({ ...req.body, file: req.file ? { buffer: req.file.buffer, fileName: decodeUploadFileName(req.file.originalname) } : undefined, companyCode: req.user.companyCode, userId: req.user.id });
 }));
 assistantRouter.post("/speech/document", expensiveApiRateLimiter, (req, res, next) => speechDocumentUpload.single("document")(req, res, (error) => error ? res.status(error.code === "LIMIT_FILE_SIZE" ? 413 : 400).json({ success: false, message: error.code === "LIMIT_FILE_SIZE" ? "Tệp tài liệu không được vượt quá 20 MB." : "Chỉ hỗ trợ tệp PDF, Word (.docx) và văn bản (.txt)." }) : next()), wrap(req => {
   if (!req.file) throw new AssistantError("Tải lên tệp PDF, Word (.docx) hoặc văn bản (.txt).", 400);
-  return extractSpeechDocument({ buffer: req.file.buffer, fileName: req.file.originalname });
+  return extractSpeechDocument({ buffer: req.file.buffer, fileName: decodeUploadFileName(req.file.originalname) });
 }));
 assistantRouter.post("/studio/transcriptions", expensiveApiRateLimiter, (req, res, next) => studioAudioUpload.single("audio")(req, res, (error) => error ? res.status(413).json({ success: false, message: "Tệp âm thanh vượt giới hạn 50 MB hoặc không hợp lệ." }) : next()), wrap(req => {
   if (!req.user?.companyCode || !req.user.id) throw new AssistantError("Cần chọn doanh nghiệp để lưu bản chép lời.", 403);
   if (!req.file) throw new AssistantError("Chọn tệp MP3, WAV, M4A, OGG, FLAC hoặc WEBM.", 400);
-  return transcribeStudioAudio({ buffer: req.file.buffer, fileName: req.file.originalname.slice(0, 255), companyCode: req.user.companyCode, userId: req.user.id });
+  return transcribeStudioAudio({ buffer: req.file.buffer, fileName: decodeUploadFileName(req.file.originalname).slice(0, 255), companyCode: req.user.companyCode, userId: req.user.id });
 }));
 assistantRouter.get("/studio/transcriptions", wrap(req => {
   if (!req.user?.companyCode || !req.user.id) throw new AssistantError("Cần chọn doanh nghiệp để xem bản chép lời.", 403);
@@ -175,7 +176,7 @@ assistantRouter.get("/studio/charts", wrap(req => {
 assistantRouter.post("/studio/charts", expensiveApiRateLimiter, (req, res, next) => studioChartUpload.single("file")(req, res, (error) => error ? res.status(error.code === "LIMIT_FILE_SIZE" ? 413 : 400).json({ success: false, message: error.code === "LIMIT_FILE_SIZE" ? "Tệp không được vượt quá 20 MB." : "Tệp tải lên không hợp lệ hoặc không đúng định dạng hỗ trợ." }) : next()), validateRequest({ body: studioChartRequestSchema }), wrap(req => {
   if (!req.user?.companyCode || !req.user.id) throw new AssistantError("Cần chọn doanh nghiệp để tạo biểu đồ.", 403);
   if (!req.file) throw new AssistantError("Đính kèm tệp dữ liệu trước khi tạo biểu đồ.", 400);
-  return createStudioChart({ buffer: req.file.buffer, fileName: req.file.originalname, prompt: req.body.prompt, chartType: req.body.chartType, companyCode: req.user.companyCode, userId: req.user.id });
+  return createStudioChart({ buffer: req.file.buffer, fileName: decodeUploadFileName(req.file.originalname), prompt: req.body.prompt, chartType: req.body.chartType, companyCode: req.user.companyCode, userId: req.user.id });
 }));
 assistantRouter.get("/studio/charts/:chartId", validateRequest({ params: Joi.object({ chartId: Joi.string().hex().length(24).required() }) }), wrap(req => {
   if (!req.user?.companyCode || !req.user.id) throw new AssistantError("Cần chọn doanh nghiệp để xem biểu đồ.", 403);
