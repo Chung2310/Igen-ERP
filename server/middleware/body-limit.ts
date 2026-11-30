@@ -39,6 +39,7 @@ const generalParser = parserPair(ddosConfig.generalBodyLimit);
 const largeParser = parserPair(ddosConfig.largeBodyLimit);
 const klingMotionParser = parserPair("90mb");
 const studioVideoReferenceParser = parserPair("12mb");
+const studioVideoGenerationParser = parserPair("55mb");
 const studioImageParser = parserPair("8mb");
 const studioImageEditParser = parserPair("22mb");
 const studioSlideEditParser = parserPair("10mb");
@@ -69,6 +70,8 @@ export const selectiveBodyParser: RequestHandler = (req, res, next) => {
     ? architectureGenerationParser
     : /^\/api\/v1\/architect-assistant\/projects\/[^/]+\/videos$/i.test(req.path)
     ? architectureImageParser
+    : req.path === "/api/v1/chatbot/assistant/studio/videos"
+    ? studioVideoGenerationParser
     : req.path === "/api/v1/chatbot/assistant/studio/images/edit"
     ? studioImageEditParser
     : req.path === "/api/v1/chatbot/assistant/studio/images"

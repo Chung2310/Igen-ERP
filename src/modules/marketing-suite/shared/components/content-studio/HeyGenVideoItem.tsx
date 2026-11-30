@@ -207,7 +207,7 @@ export function HeyGenVideoItem({
           {isProcessing && !item.thumbnailUrl ? (
             <div className="absolute inset-x-0 bottom-3 z-20 flex justify-center">
               <span className="rounded-full bg-slate-950/70 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-cyan-300">
-                Đang render ({pseudoProgress}%)
+                Đang tạo video ({pseudoProgress}%)
               </span>
             </div>
           ) : null}

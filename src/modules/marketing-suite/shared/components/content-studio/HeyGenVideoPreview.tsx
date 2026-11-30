@@ -232,12 +232,12 @@ export function HeyGenVideoPreview({
   const scriptInputTitle = selectedAvatarModel === "Avatar III"
     ? "Kịch bản phát thanh (Avatar III)"
     : usePersonalVoiceMode
-      ? `Kịch bản text-to-voice (${selectedAvatarModel || "HeyGen"})`
+      ? `Kịch bản đọc (${selectedAvatarModel || "Giọng cá nhân"})`
       : "Kịch bản phát thanh";
 
   const scriptInputPlaceholder = usePersonalVoiceMode
-    ? "Nhập nội dung văn bản để HeyGen My Voice đọc trực tiếp..."
-    : "Nhập nội dung văn bản để avatar phát biểu...";
+    ? "Nhập nội dung văn bản để người dẫn đọc trực tiếp..."
+    : "Nhập nội dung văn bản để người dẫn phát biểu...";
 
   return (
     <div className={`flex min-h-0 flex-1 flex-col ${HEYGEN_THEME.surface} text-on-surface`}>
