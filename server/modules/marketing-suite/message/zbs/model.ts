@@ -17,7 +17,7 @@ const templateSchema = new Schema<StoredTemplate>({
   templateId: { type: String, required: true }, name: String, status: String,
   params: { type: [paramSchema], default: [] }, buttons: { type: [buttonSchema], default: [] },
   previewUrl: String, uidSupported: Boolean, phoneSupported: Boolean, priceUid: Number, pricePhone: Number,
-  mapping: { type: Schema.Types.Mixed, default: {} }, syncedAt: Date,
+  mapping: { type: Schema.Types.Mixed, default: {} }, syncedAt: Date, detailsError: String,
 }, { versionKey: false });
 templateSchema.index({ companyCode: 1, oaId: 1, appId: 1, templateId: 1 }, { unique: true });
 export const ZbsTemplateModel = model<StoredTemplate>("ZbsTemplate", templateSchema);

@@ -115,10 +115,11 @@ it("automatically refreshes multiple templates, caches successful sync and disco
   expect(phoneBody).toMatchObject({ template_id: "456", phone: "84912345678" });
   expect(phoneBody).not.toHaveProperty("user_id");
 });
-it("fetches all template pages and leaves the cached list untouched if a detail request fails", async () => {
+it("fetches all OA template pages and keeps a visible summary when one detail request fails", async () => {
   provider.mockImplementation(async url => {
     const parsed = new URL(String(url));
     if (parsed.pathname === "/template/all") {
+      expect(parsed.searchParams.get("filterPreset")).toBe("0");
       const offset = Number(parsed.searchParams.get("offset"));
       return Response.json({ error: 0, data: Array.from({ length: offset === 0 ? 100 : 2 }, (_, index) => ({ templateId: String(offset + index + 1) })), metadata: { total: 102 } });
     }
@@ -127,15 +128,56 @@ it("fetches all template pages and leaves the cached list untouched if a detail 
   expect(await syncZbsTemplates("ACME", oaId)).toHaveLength(102);
   expect(provider.mock.calls.some(([url]) => String(url).includes("offset=100"))).toBe(true);
   provider.mockImplementation(async url => {
-    if (String(url).includes("/template/all")) return Response.json({ error: 0, data: [{ templateId: "1" }, { templateId: "2" }], metadata: { total: 2 } });
+    if (String(url).includes("/template/all")) return Response.json({ error: 0, data: [{ templateId: "1", status: "DISABLE" }, { templateId: "2", templateName: "Mẫu chưa tải chi tiết", status: "ENABLE" }], metadata: { total: 2 } });
     if (String(url).includes("template_id=2")) throw new Error("provider unavailable");
     return Response.json({ error: 0, data: { ...raw, templateId: "1", status: "DISABLE" } });
   });
-  await expect(syncZbsTemplates("ACME", oaId)).rejects.toThrow();
-  expect(await ZbsTemplateModel.countDocuments({ status: "ENABLE" })).toBe(102);
+  const partial = await syncZbsTemplates("ACME", oaId);
+  expect(partial.find(item => item.templateId === "2")).toMatchObject({ name: "Mẫu chưa tải chi tiết", status: "ENABLE", uidSupported: false, phoneSupported: false, detailsError: expect.stringContaining("Chưa tải được") });
+  expect(await ZbsTemplateModel.countDocuments({ status: "UNAVAILABLE" })).toBe(100);
   const lock = await ZbsOaLockModel.findOne({ _id: /^templates:/ }).lean();
   expect(lock?.until?.getTime()).toBe(0);
 }, 15000);
+it("discovers existing OA templates outside the current App and isolates detail permission failures", async () => {
+  provider.mockImplementation(async url => {
+    const parsed = new URL(String(url));
+    if (parsed.pathname === "/template/all") return Response.json({ error: 0, data: parsed.searchParams.get("filterPreset") === "0" ? [
+      { templateId: "123", templateName: "Mẫu có sẵn", status: "ENABLE" },
+      { templateId: "456", templateName: "Mẫu cần cấp quyền", status: "ENABLE" },
+    ] : [], metadata: { total: 2 } });
+    if (parsed.searchParams.get("template_id") === "456") return Response.json({ error: -117 });
+    return Response.json({ error: 0, data: raw });
+  });
+  const result = await syncZbsTemplates("ACME", oaId);
+  expect(result).toHaveLength(2);
+  expect(result.find(item => item.templateId === "123")?.uidSupported).toBe(true);
+  expect(result.find(item => item.templateId === "456")).toMatchObject({ name: "Mẫu cần cấp quyền", uidSupported: false, phoneSupported: false, detailsError: expect.stringContaining("mã -117") });
+  await expect(draft({ templateId: "456" })).rejects.toThrow("mã -117");
+  expect(await ZbsBatchModel.countDocuments()).toBe(0);
+  // If the list itself fails, retain the successful cached list rather than marking it empty.
+  provider.mockResolvedValue(Response.json({ error: -223 }));
+  await expect(syncZbsTemplates("ACME", oaId)).rejects.toThrow("Bật quyền đọc Message Template");
+  expect(await ZbsTemplateModel.countDocuments()).toBe(2);
+  await ZbsTemplateModel.updateOne({ templateId: "456" }, { $set: { mapping } });
+  provider.mockImplementation(async url => Response.json(String(url).includes("/template/all") ? { error: 0, data: [{ templateId: "456" }], metadata: { total: 1 } }
+    : { error: 0, data: { ...raw, templateId: "456", templateName: "Mẫu đã cấp quyền" } }));
+  const retried = await syncZbsTemplates("ACME", oaId);
+  expect(retried.find(item => item.templateId === "456")).toMatchObject({ detailsError: "", uidSupported: true, phoneSupported: true, mapping });
+});
+it("bounds parallel detail reads while loading more than one template at a time", async () => {
+  let active = 0; let peak = 0;
+  provider.mockImplementation(async url => {
+    const parsed = new URL(String(url));
+    if (parsed.pathname === "/template/all") return Response.json({ error: 0, data: Array.from({ length: 9 }, (_, index) => ({ templateId: String(index + 1) })), metadata: { total: 9 } });
+    active++; peak = Math.max(peak, active);
+    await new Promise(resolve => setTimeout(resolve, 10));
+    active--;
+    return Response.json({ error: 0, data: { ...raw, templateId: parsed.searchParams.get("template_id") } });
+  });
+  expect(await syncZbsTemplates("ACME", oaId)).toHaveLength(9);
+  expect(peak).toBeGreaterThan(1);
+  expect(peak).toBeLessThanOrEqual(4);
+});
 it("previews immutable Lead values, confirms once, dispatches one UID message and receives read/delivery events", async () => {
   const preview = await draft();
   expect(preview.rows[0]).toMatchObject({ recipient: "0012345678901234567", data: { ten: "Khách A", ma: "BG001" } });
