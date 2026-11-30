@@ -28,14 +28,18 @@ Dùng một tài khoản Linux riêng cho runner. Không dùng lại `/root/.loc
    Cài Codex CLI bằng bộ cài chính thức. Cách này tải binary vào thư mục riêng của `igen-codex` và không cần `npm`:
 
    ```sh
-   sudo -u igen-codex -H bash -lc 'curl -fsSL https://chatgpt.com/codex/install.sh | sh'
+   cd /tmp
+   sudo -u igen-codex -H bash -lc 'cd "$HOME" && set -o pipefail && curl -fsSL https://chatgpt.com/codex/install.sh | sh'
    ```
 
    Nếu VPS chưa có `curl`, dùng `wget`:
 
    ```sh
-   sudo -u igen-codex -H bash -lc 'wget -qO- https://chatgpt.com/codex/install.sh | sh'
+   cd /tmp
+   sudo -u igen-codex -H bash -lc 'cd "$HOME" && set -o pipefail && wget -qO- https://chatgpt.com/codex/install.sh | sh'
    ```
+
+   Chạy các lệnh này từ `/tmp` hoặc thư mục khác mà `igen-codex` có thể truy cập. Không chạy chúng khi thư mục hiện tại là `/root`; nếu thấy `find: Failed to restore initial working directory: /root: Permission denied`, đổi sang `/tmp` rồi chạy lại.
 
    Kiểm tra binary được cài đúng tài khoản. Bộ cài mặc định đặt binary tại `/home/igen-codex/.local/bin/codex`:
 
