@@ -2304,9 +2304,16 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
                       {lastReply.action.values.some(item => !item.defaulted) && <dl className={cn("grid grid-cols-1 gap-2 p-3", (!headerPanel || fullscreen) && "sm:grid-cols-2")}>
                         {formatActionPreviewValues(lastReply.action.values).map(item => <div key={item.label} className={cn("min-w-0 rounded-lg border border-outline-variant bg-surface-container-lowest p-2.5", (!headerPanel || fullscreen) && item.fullWidth && "sm:col-span-2")}>
                           <dt className="text-xs text-on-surface/70">{item.label}</dt>
-                          <dd className="mt-1 whitespace-pre-line break-words text-pretty font-medium tabular-nums">
+                          <dd className={cn("mt-1 break-words text-pretty", item.productTable || item.resultTable ? "font-normal" : "whitespace-pre-line font-medium tabular-nums")}>
                             {item.productTable
                               ? <AssistantActionProductTable label={item.label} table={item.productTable} />
+                              : item.resultTable
+                                ? <details className="min-w-0">
+                                  <summary className={cn("w-fit cursor-pointer rounded-sm py-1 text-primary", focusClass)}>Xem {item.resultTable.rows.length} dòng chi tiết</summary>
+                                  <div className="mt-2 max-h-72 overflow-y-auto rounded-lg">
+                                    <AssistantMessageContent content={String(item.value)} />
+                                  </div>
+                                </details>
                               : String(item.value)}
                           </dd>
                         </div>)}

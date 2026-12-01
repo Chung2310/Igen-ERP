@@ -1,3 +1,4 @@
+import { parseAssistantResultTable } from "../../shared/assistant-result-table";
 export { parseAssistantResultTable, type AssistantResultTable, type AssistantResultTableRow } from "../../shared/assistant-result-table";
 
 export interface AssistantSuccessCard {
@@ -73,12 +74,13 @@ export function formatActionPreviewValues<
     .map(item => ({
       ...item,
       productTable: parseActionPreviewProductTable(item.label, item.value),
+      resultTable: parseAssistantResultTable(String(item.value)),
       fullWidth: false,
     }));
 
   let pendingSingleIndex: number | null = null;
   for (let index = 0; index < visible.length; index += 1) {
-    if (visible[index].productTable) {
+    if (visible[index].productTable || visible[index].resultTable) {
       if (pendingSingleIndex !== null) {
         visible[pendingSingleIndex].fullWidth = true;
         pendingSingleIndex = null;

@@ -5,8 +5,9 @@ vi.mock("../service/openrouter.service", () => ({ openrouterChat: provider }));
 
 import { interpretRequest } from "./interpreter";
 import { ASSISTANT_OPERATIONS, defaultWorkflow, operationById } from "./catalog";
-import { mapAssistantTableAttachment } from "./table-import";
+import { assistantTablePreview, mapAssistantTableAttachment } from "./table-import";
 import { validateStructuredField } from "./structured-data";
+import { parseAssistantResultTable } from "../../src/shared/assistant-result-table";
 
 afterEach(() => provider.mockReset());
 
@@ -46,6 +47,31 @@ describe("assistant bulk table import routing and column mapping", () => {
     });
 
     expect(mapped.rows[0]).toMatchObject({ fullName: "Nguyễn Văn An", status: "Chờ nhập học" });
+  });
+
+  it("formats attached student rows as a readable table without internal field keys", () => {
+    const bulkOp = operationById("student.bulk.create")!;
+    const preview = assistantTablePreview(bulkOp, "students", JSON.stringify([{
+      sourceRow: 2,
+      fullName: "TEST_HV_01 Nguyễn Minh Anh",
+      phone: "0900000101",
+      email: "test.hocvien.01@example.test",
+      birthday: "2002-03-14",
+      address: "Cầu Giấy, Hà Nội",
+      registrationDate: "2026-11-01",
+    }]));
+
+    expect(preview).toHaveLength(1);
+    expect(preview[0].label).toBe("Bản xem trước danh sách");
+    expect(preview[0].value).not.toContain("fullName");
+    expect(preview[0].value).not.toContain("sourceRow");
+    expect(parseAssistantResultTable(preview[0].value)).toMatchObject({
+      headers: expect.arrayContaining(["Họ và tên", "Số điện thoại", "Email", "Ngày sinh", "Địa chỉ", "Ngày đăng ký"]),
+      rows: [{ values: expect.objectContaining({
+        "Họ và tên": "TEST_HV_01 Nguyễn Minh Anh",
+        "Ngày sinh": "14/03/2002",
+      }) }],
+    });
   });
 
   it("reports the student, field, invalid value and allowed values for an unsupported status", () => {
