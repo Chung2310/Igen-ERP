@@ -18,3 +18,7 @@
 .kanban-status-header--done {
   --kanban-status-gradient: linear-gradient(115deg, #18c93a 0%, #12b332 100%);
 }
+
+.visible-scrollbar.kanban-task-scrollbar::-webkit-scrollbar {
+  height: 2px !important;
+}

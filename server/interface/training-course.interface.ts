@@ -7,12 +7,14 @@ export interface ILesson {
   content?: string;
   fileName?: string;
   uploadToken?: string;
+  attachments?: { url: string; fileName: string; uploadToken?: string }[];
 }
 
 export interface IQuizQuestion {
   question: string;
   options: string[];
   correctOptionIndex: number;
+  explanation?: string;
 }
 
 export interface ITrainingCourse extends Document {
@@ -34,4 +36,5 @@ export interface ITrainingCourse extends Document {
   autoAssignOnboarding: boolean;
   lessons: ILesson[];
   quizzes: IQuizQuestion[];
+  passingScorePercent?: number;
 }

@@ -17,7 +17,7 @@ it('keeps the shell available after a route exception and recovers on retry', as
   render(<><nav>Sidebar available</nav><AppRouterView activeTab="TỔNG QUAN" userProfile={profile} /></>);
   expect(screen.getByText('Sidebar available')).toBeTruthy();
   expect(screen.getByRole('alert')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Thử lại phân hệ' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
   expect(await screen.findByText('Page ready')).toBeTruthy();
 });
 it('retries a failed dynamic import once without requiring a click', async () => {
@@ -34,8 +34,8 @@ it('offers recovery when a lazy module never settles', async () => {
   render(<AppRouterView activeTab="TỔNG QUAN" userProfile={profile} />);
   expect(screen.getByRole('status').textContent).toContain('Đang tải');
   await act(async () => { await vi.advanceTimersByTimeAsync(20000); });
-  expect(screen.getByText('Tải phân hệ lâu hơn dự kiến')).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Thử lại phân hệ' })).toBeTruthy();
+  expect(screen.getByText('Trang đang tải lâu hơn dự kiến')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Thử lại' })).toBeTruthy();
 });
 it('never mounts a page after its route access is revoked', () => {
   const page = vi.fn(() => <p>Private content</p>);

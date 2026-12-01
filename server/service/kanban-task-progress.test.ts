@@ -8,7 +8,7 @@ const task = { assigneeUid: "owner", status: "Not Started", dueDate: "2026-09-30
 const now = "2026-09-16T08:00:00.000Z";
 describe("task progress and support", () => {
   it.each([[0, "Not Started"], [1, "In Progress"], [99, "In Progress"], [100, "Done"]])("maps %s percent to %s", (progress, status) => {
-    const result = taskActivityUpdate(task, { action: "progress", progress, note: "Đã kiểm tra bo mạch" }, owner, now);
+    const result = taskActivityUpdate(task, { action: "progress", progress, note: "Đã kiểm tra bo mạch", ...(progress === 100 ? { endTime: now } : {}) }, owner, now);
     expect(result.update.status).toBe(status);
     expect(result.history.action).toContain("Đã kiểm tra bo mạch");
     if (progress === 100) expect(result.update).toMatchObject({ completedAt: now, endTime: now, helpRequested: false, requestedHelperUid: "" });
@@ -25,7 +25,7 @@ describe("task progress and support", () => {
     const joined = { ...help, ...taskActivityUpdate(help, { action: "join", assigneeUid: "helper" }, helper, now).update };
     expect(joined.assigneeUid).toBe("owner");
     expect((joined as any).helpers).toEqual([{ uid: "helper", name: "Bình" }]);
-    const done = { ...joined, ...taskActivityUpdate(joined, { action: "progress", progress: 100, note: "Đã xong" }, owner, now).update };
+    const done = { ...joined, ...taskActivityUpdate(joined, { action: "progress", progress: 100, note: "Đã xong", endTime: now }, owner, now).update };
     const rows = aggregateMonthlyKpiRows([owner, helper].map(user => ({ employeeId: user.uid, employeeName: user.name, employeeAvatar: "" })), [done], "2026-09");
     expect(rows.map(row => row.completedTasks)).toEqual([1, 0]);
     expect((done as any).helpRequested).toBe(false);
@@ -38,7 +38,12 @@ describe("task progress and support", () => {
   it("clears completion on reopening and retains original timestamp for repeated completion reports", () => {
     const done = { ...task, status: "Done", completedAt: now, endTime: now };
     expect(taskActivityUpdate(done, { action: "progress", progress: 50, note: "Cần kiểm tra lại" }, owner).update.completedAt).toBe("");
-    expect(taskActivityUpdate(done, { action: "progress", progress: 100, note: "Bổ sung báo cáo" }, owner).update.completedAt).toBe(now);
+    expect(taskActivityUpdate(done, { action: "progress", progress: 100, note: "Bổ sung báo cáo", endTime: now }, owner).update.completedAt).toBe(now);
+  });
+  it("requires an explicitly entered completion time after the start", () => {
+    expect(() => taskActivityUpdate(task, { action: "progress", progress: 100, note: "Đã xong" }, owner, now)).toThrow("Vui lòng nhập thời gian hoàn thành công việc");
+    expect(() => taskActivityUpdate(task, { action: "progress", progress: 100, note: "Đã xong", endTime: "2026-09-16T06:00:00.000Z" }, owner, now)).toThrow("Thời gian kết thúc không được trước thời gian bắt đầu.");
+    expect(taskActivityUpdate(task, { action: "progress", progress: 100, note: "Đã xong", endTime: now }, owner, now).update.actualTime).toBe(1);
   });
   it("guards archived tasks, duplicate joins, completed help and unauthorized closure", () => {
     expect(() => taskActivityUpdate({ ...task, status: "Archived" }, { action: "help", note: "Help" }, owner)).toThrow();

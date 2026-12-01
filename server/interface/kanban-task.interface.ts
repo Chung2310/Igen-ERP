@@ -54,4 +54,6 @@ export interface IKanbanTask extends Document {
   workflowStepId?: string;
   participantId?: string;
   isFromWorkflow?: boolean;
+  trainingEnrollmentId?: string;
+  trainingCourseId?: string;
 }

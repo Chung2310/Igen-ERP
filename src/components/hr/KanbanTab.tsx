@@ -60,6 +60,7 @@ interface KanbanTabProps {
   isManager: boolean;
   usersList: UserProfile[];
   activeBranchId?: string;
+  onOpenTraining?: (courseId: string) => void;
 }
 
 type KanbanViewTab = "By project" | "Board" | "All tasks" | "Monthly KPI";
@@ -428,18 +429,20 @@ export function AttachmentEditor({
  * Các trường bắt buộc phải điền trước khi đánh dấu Hoàn thành —
  * đảm bảo task Done luôn đủ dữ liệu để tính KPI và truy vết.
  */
-type DoneFieldKey = "dueDate" | "startTime" | "estTime";
+type DoneFieldKey = "dueDate" | "startTime" | "estTime" | "endTime";
 
 const getMissingDoneFields = (info: {
   dueDate?: string;
   startTime?: string;
   estTime?: number;
+  endTime?: string;
 }): { key: DoneFieldKey; label: string }[] => {
   const missing: { key: DoneFieldKey; label: string }[] = [];
   const due = (info.dueDate || "").trim();
   if (!due || due === "Chưa cập nhật") missing.push({ key: "dueDate", label: "Hạn chót" });
   if (!info.startTime) missing.push({ key: "startTime", label: "Ngày giờ bắt đầu" });
   if (!info.estTime || info.estTime <= 0) missing.push({ key: "estTime", label: "Số giờ phải làm" });
+  if (!info.endTime) missing.push({ key: "endTime", label: "Ngày giờ kết thúc" });
   return missing;
 };
 
@@ -477,16 +480,18 @@ const formatDatetime = (dtStr?: string) => {
 function TaskTable({
   tasks,
   showProjectColumn = false,
+  fillAvailableHeight = false,
   projects,
   onSelectTask
 }: {
   tasks: HRTask[];
   showProjectColumn?: boolean;
+  fillAvailableHeight?: boolean;
   projects: Project[];
   onSelectTask: (task: HRTask) => void;
 }) {
   return (
-    <div className="overflow-x-auto rounded-xl border border-[#E7EEF5] bg-white">
+    <div role="region" aria-label="Bảng công việc, cuộn ngang để xem thêm cột" tabIndex={0} className={cn("visible-scrollbar kanban-task-scrollbar max-w-full overflow-x-auto rounded-xl border border-[#E7EEF5] bg-white", fillAvailableHeight && "grow shrink-0")}>
         <table className={`w-full border-collapse text-left text-sm [&_th]:border-r [&_td]:border-r [&_th]:border-[#EEF3F8] [&_td]:border-[#F0F4F8] [&_th]:font-medium [&_th:last-child]:border-r-0 [&_td:last-child]:border-r-0 ${showProjectColumn ? "min-w-[1560px]" : "min-w-[1460px]"}`}>
         <thead>
           <tr className="select-none border-b border-[#EEF3F8] bg-[#F8FBFE] text-slate-600">
@@ -638,6 +643,7 @@ export default function KanbanTab({
   isManager,
   usersList,
   activeBranchId,
+  onOpenTraining,
 }: KanbanTabProps) {
   const [tasks, setTasks] = useState<HRTask[]>([]);
   const tasksRef = React.useRef<HRTask[]>([]);
@@ -658,7 +664,8 @@ export default function KanbanTab({
     dueDate: string;
     startTime: string;
     estTime: number | "";
-  }>({ dueDate: "", startTime: "", estTime: "" });
+    endTime: string;
+  }>({ dueDate: "", startTime: "", estTime: "", endTime: "" });
   const [taskToDelete, setTaskToDelete] = useState<string | null>(null);
   const [projectToDelete, setProjectToDelete] = useState<{ id: string; name: string } | null>(null);
   const [isDeletingTask, setIsDeletingTask] = useState(false);
@@ -833,8 +840,8 @@ export default function KanbanTab({
         `Bạn có task mới từ quy trình «${data?.workflowName || ""}»: ${data?.title || ""}`
       );
     });
-    const offTaskUpdated = socketService.on("kanban:task-updated", fetchProjects);
-    const offTaskDeleted = socketService.on("kanban:task-deleted", fetchProjects);
+    const offTaskUpdated = socketService.on("kanban:task-updated", () => { fetchTasks(); fetchProjects(); });
+    const offTaskDeleted = socketService.on("kanban:task-deleted", () => { fetchTasks(); fetchProjects(); });
     const offProjectUpdated = socketService.on("kanban:project-updated", fetchProjects);
     return () => { off(); offTaskUpdated(); offTaskDeleted(); offProjectUpdated(); };
   }, [fetchTasks, fetchProjects, selectedCompanyCode]);
@@ -891,13 +898,6 @@ export default function KanbanTab({
     }
   }, [selectedKanbanTask, presetDoneOnOpen]);
 
-  // Tự động gán thời gian hoàn thành khi chuyển trạng thái sang Done
-  useEffect(() => {
-    if (editStatus === "Done" && editStartTime && !editEndTime) {
-      setEditEndTime(getLocalDatetimeString());
-    }
-  }, [editStatus, editStartTime, editEndTime]);
-
   // Tự động ghi thời gian bắt đầu khi chuyển sang Đang làm (tự thu thập thay vì bắt điền tay)
   useEffect(() => {
     if (editStatus === "In Progress" && !editStartTime) {
@@ -921,6 +921,8 @@ export default function KanbanTab({
       } else {
         setEditActualTime("");
       }
+    } else {
+      setEditActualTime("");
     }
   }, [editStartTime, editEndTime]);
 
@@ -953,13 +955,24 @@ export default function KanbanTab({
 
     // Đánh dấu Hoàn thành → bắt buộc điền đầy đủ thông tin
     if (editStatus === "Done") {
+      if (selectedKanbanTask.id === "new") {
+        toast.warning("Hãy tạo công việc trước khi đánh dấu hoàn thành.");
+        return;
+      }
       const missing = getMissingDoneFields({
         dueDate: editDueDate,
         startTime: editStartTime,
         estTime: editEstTime === "" ? 0 : Number(editEstTime),
+        endTime: editEndTime,
       });
       if (missing.length > 0) {
-        toast.warning(`Để đánh dấu Hoàn thành, vui lòng điền đầy đủ: ${missing.map((m) => m.label).join(", ")}.`);
+        toast.warning(missing.some((field) => field.key === "endTime")
+          ? "Vui lòng nhập thời gian hoàn thành công việc"
+          : `Vui lòng điền: ${missing.map((field) => field.label).join(", ")}.`);
+        return;
+      }
+      if (!Number.isFinite(new Date(editEndTime).getTime()) || new Date(editEndTime).getTime() < new Date(editStartTime).getTime()) {
+        toast.warning("Thời gian kết thúc không được trước thời gian bắt đầu.");
         return;
       }
     }
@@ -976,16 +989,8 @@ export default function KanbanTab({
       const estNum = editEstTime === "" ? 0 : Number(editEstTime);
       const actNum = editActualTime === "" ? 0 : Number(editActualTime);
 
-      let finalEndTime = editEndTime;
-      let finalActualTime = actNum;
-      if (editStatus === "Done" && editStartTime && !editEndTime) {
-        finalEndTime = getLocalDatetimeString();
-        const start = new Date(editStartTime).getTime();
-        const end = new Date(finalEndTime).getTime();
-        if (!isNaN(start) && !isNaN(end) && end >= start) {
-          finalActualTime = Number(((end - start) / (1000 * 60 * 60)).toFixed(1));
-        }
-      }
+      const finalEndTime = editStatus === "Done" ? editEndTime : "";
+      const finalActualTime = editStatus === "Done" ? actNum : 0;
 
       if (selectedKanbanTask.id === "new") {
         const initialHistory = [
@@ -1200,6 +1205,10 @@ export default function KanbanTab({
   const moveTaskStatus = async (id: string, newStatus: "Not Started" | "In Progress" | "Review/Testing" | "Done" | "Archived") => {
     try {
       const taskObj = tasks.find(t => t.id === id);
+      if (taskObj?.trainingEnrollmentId) {
+        toast.warning("Tiến độ công việc đào tạo được cập nhật trong mục Đào tạo.");
+        return;
+      }
       const userName = userProfile?.displayName || userProfile?.email || "Thành viên";
       const oldStatus = taskObj?.status || "Not Started";
       const updatedHistory = [
@@ -1211,8 +1220,6 @@ export default function KanbanTab({
         }
       ];
 
-      let endTimeUpdate = undefined;
-      let actualTimeUpdate = undefined;
       let startTimeUpdate = undefined;
 
       // Bắt đầu làm → tự ghi thời gian bắt đầu (không bắt người dùng điền tay)
@@ -1228,17 +1235,10 @@ export default function KanbanTab({
             dueDate: "",
             startTime: getLocalDatetimeString(),
             estTime: "",
+            endTime: "",
           });
           setQuickDone({ task: taskObj, missing });
           return;
-        }
-        if (taskObj.startTime && !taskObj.endTime) {
-          endTimeUpdate = getLocalDatetimeString();
-          const start = new Date(taskObj.startTime).getTime();
-          const end = new Date(endTimeUpdate).getTime();
-          if (!isNaN(start) && !isNaN(end) && end >= start) {
-            actualTimeUpdate = Number(((end - start) / (1000 * 60 * 60)).toFixed(1));
-          }
         }
       }
 
@@ -1246,8 +1246,6 @@ export default function KanbanTab({
         status: newStatus,
         history: updatedHistory
       };
-      if (endTimeUpdate !== undefined) updateData.endTime = endTimeUpdate;
-      if (actualTimeUpdate !== undefined) updateData.actualTime = actualTimeUpdate;
       if (startTimeUpdate !== undefined) updateData.startTime = startTimeUpdate;
 
       const res = await fetch(`/api/v1/kanban/tasks/${id}`, {
@@ -1288,22 +1286,27 @@ export default function KanbanTab({
           : qdFields.estTime === ""
             ? 0
             : Number(qdFields.estTime),
+      endTime: t.endTime || qdFields.endTime,
     };
     const stillMissing = getMissingDoneFields(merged);
     if (stillMissing.length > 0) {
-      toast.warning(`Vui lòng điền: ${stillMissing.map((m) => m.label).join(", ")}.`);
+      toast.warning(stillMissing.some((field) => field.key === "endTime")
+        ? "Vui lòng nhập thời gian hoàn thành công việc"
+        : `Vui lòng điền: ${stillMissing.map((field) => field.label).join(", ")}.`);
       return;
     }
 
     try {
       const userName = userProfile?.displayName || userProfile?.email || "Thành viên";
-      const endTime = t.endTime || getLocalDatetimeString();
+      const endTime = merged.endTime;
       let actualTime = t.actualTime || 0;
       const start = new Date(merged.startTime).getTime();
       const end = new Date(endTime).getTime();
-      if (!isNaN(start) && !isNaN(end) && end >= start) {
-        actualTime = Number(((end - start) / (1000 * 60 * 60)).toFixed(1));
+      if (isNaN(start) || isNaN(end) || end < start) {
+        toast.warning("Thời gian kết thúc không được trước thời gian bắt đầu.");
+        return;
       }
+      actualTime = Number(((end - start) / (1000 * 60 * 60)).toFixed(1));
 
       const updateData: any = {
         ...merged,
@@ -1349,6 +1352,7 @@ export default function KanbanTab({
         dueDate: editDueDate,
         startTime: editStartTime,
         estTime: editEstTime === "" ? 0 : Number(editEstTime),
+        endTime: editEndTime,
       })
       : [];
   const missingKeySet = new Set(doneMissing.map((m) => m.key));
@@ -1531,7 +1535,7 @@ export default function KanbanTab({
                     className="flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[#DCE7F4] px-3 py-2 text-sm font-normal text-[#007EB8] transition-all hover:bg-[#E8F7FF] active:scale-95 cursor-pointer"
                   >
                     <FolderPlus className="size-4 text-primary" aria-hidden="true" />
-                    Tạo dự án & lĩnh vực
+                    Tạo dự án mới
                   </button>
 
                   <button
@@ -1577,7 +1581,7 @@ export default function KanbanTab({
                 <div className="rounded-2xl border border-dashed border-[#DCE7F4] bg-[#F8FCFF] px-4 py-16 text-center text-slate-500 select-none">
                   <HrEmptyIllustration kind="task" className="mx-auto" />
                   <p className="text-base font-normal text-slate-800">Chưa có dự án và công việc nào</p>
-                  {isManager && <p className="text-sm mt-1">Dùng “Tạo dự án & Lĩnh vực” hoặc “Giao việc mới” để bắt đầu.</p>}
+                  {isManager && <p className="text-sm mt-1">Dùng “Tạo dự án mới” hoặc “Giao việc mới” để bắt đầu.</p>}
                 </div>
               ) : (
                 <>
@@ -1597,9 +1601,6 @@ export default function KanbanTab({
                             <ChevronRight className={`h-4.5 w-4.5 text-slate-550 transition-transform ${isExpanded ? "rotate-90" : ""}`} />
                             <FolderOpen className="size-4 shrink-0 text-primary" aria-hidden="true" />
                             <div className="min-w-0 flex-1"><h3 className="truncate text-base font-medium text-slate-800">{proj.name}</h3><KanbanProjectSummary project={proj} /></div>
-                            <span className="rounded-full bg-[#E8F7FF] px-2 py-0.5 text-xs text-[#007EB8]">
-                              {projTasks.length} việc
-                            </span>
                           </div>
                           <div className="flex items-center gap-4 text-xs font-normal text-gray-400">
                             <span>Tạo ngày: {new Date(proj.createdAt).toLocaleDateString("vi-VN")}</span>
@@ -1644,9 +1645,6 @@ export default function KanbanTab({
                         <ChevronRight className={`h-4.5 w-4.5 text-slate-550 transition-transform ${expandedProjects.unassigned ? "rotate-90" : ""}`} />
                         <Tag className="h-4 w-4 text-slate-500 shrink-0" />
                         <h3 className="text-sm font-normal text-slate-700">Công việc không thuộc dự án</h3>
-                        <span className="px-2 py-0.5 bg-white text-[#007EB8] text-xs rounded-full">
-                          {visibleTasks.filter(t => !t.projectId).length} việc
-                        </span>
                       </div>
                     </div>
                     {expandedProjects.unassigned && (
@@ -1674,9 +1672,6 @@ export default function KanbanTab({
                   <span className="text-sm font-semibold">
                     Chưa bắt đầu
                   </span>
-                  <span className="rounded-sm bg-surface-container-lowest px-1.5 tabular-nums text-xs font-semibold text-on-surface">
-                    {visibleTasks.filter(t => t.status === "Not Started" || t.status === "todo").length}
-                  </span>
                 </div>
                 <div className="space-y-1.5">
                   {!visibleTasks.some(t => t.status === "Not Started" || t.status === "todo") && <p className="pt-5 text-center text-xs text-slate-400">Chưa có công việc</p>}
@@ -1701,9 +1696,6 @@ export default function KanbanTab({
                 <div className={cn("kanban-status-header mb-2 flex items-center justify-between gap-1.5 rounded-sm px-2.5 py-2 select-none", boardStatusHeaderTones["In Progress"])}>
                   <span className="text-sm font-semibold">
                     Đang thực hiện
-                  </span>
-                  <span className="rounded-sm bg-surface-container-lowest px-1.5 tabular-nums text-xs font-semibold text-on-surface">
-                    {visibleTasks.filter(t => t.status === "In Progress" || t.status === "doing").length}
                   </span>
                 </div>
                 <div className="space-y-1.5">
@@ -1730,9 +1722,6 @@ export default function KanbanTab({
                   <span className="text-sm font-semibold">
                     Đang kiểm thử
                   </span>
-                  <span className="rounded-sm bg-surface-container-lowest px-1.5 tabular-nums text-xs font-semibold text-on-surface">
-                    {visibleTasks.filter(t => t.status === "Review/Testing").length}
-                  </span>
                 </div>
                 <div className="space-y-1.5">
                   {!visibleTasks.some(t => t.status === "Review/Testing") && <p className="pt-5 text-center text-xs text-slate-400">Chưa có công việc</p>}
@@ -1757,9 +1746,6 @@ export default function KanbanTab({
                 <div className={cn("kanban-status-header mb-2 flex items-center justify-between gap-1.5 rounded-sm px-2.5 py-2 select-none", boardStatusHeaderTones.Done)}>
                   <span className="text-sm font-semibold">
                     Đã hoàn thành
-                  </span>
-                  <span className="rounded-sm bg-surface-container-lowest px-1.5 tabular-nums text-xs font-semibold text-on-surface">
-                    {visibleTasks.filter(t => t.status === "Done" || t.status === "done").length}
                   </span>
                 </div>
                 <div className="space-y-1.5">
@@ -1787,6 +1773,7 @@ export default function KanbanTab({
             <TaskTable
               tasks={visibleTasks}
               showProjectColumn={true}
+              fillAvailableHeight
               projects={projects}
               onSelectTask={setSelectedKanbanTask}
             />
@@ -1859,6 +1846,17 @@ export default function KanbanTab({
                   />
                 </div>
               )}
+              {quickDone.missing.some((m) => m.key === "endTime") && (
+                <div>
+                  <label className="block text-slate-600 mb-1">Kết thúc thực tế</label>
+                  <DateTimeInput24
+                    value={qdFields.endTime}
+                    onChange={(value) => setQdFields((fields) => ({ ...fields, endTime: value }))}
+                    className="w-full"
+                    ariaLabel="Thời gian kết thúc thực tế"
+                  />
+                </div>
+              )}
             </div>
             <div className="mt-5 flex items-center justify-between gap-2 text-sm font-medium">
               <button
@@ -1906,7 +1904,11 @@ export default function KanbanTab({
             </div>
 
             <div className="min-h-0 flex-1 overflow-y-auto px-4 py-2">
-            {selectedKanbanTask.id !== "new" && <KanbanTaskProgress
+            {selectedKanbanTask.trainingEnrollmentId && <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-outline-variant bg-surface-container-low p-3 text-sm text-on-surface">
+              <span>Tiến độ đào tạo: {selectedKanbanTask.progress || 0}%. Hoàn thành khóa học để cập nhật công việc này.</span>
+              {onOpenTraining && selectedKanbanTask.trainingCourseId && <button type="button" onClick={() => onOpenTraining(selectedKanbanTask.trainingCourseId!)} className="rounded-lg border border-primary px-3 py-1.5 text-xs font-medium text-primary hover:bg-surface-container-lowest focus-visible:outline-2 focus-visible:outline-primary">Mở khóa đào tạo</button>}
+            </div>}
+            {selectedKanbanTask.id !== "new" && !selectedKanbanTask.trainingEnrollmentId && <KanbanTaskProgress
               key={selectedKanbanTask.id}
               task={tasks.find(task => task.id === selectedKanbanTask.id) || selectedKanbanTask}
               uid={userProfile?.uid || userProfile?.id || ""}
@@ -1921,6 +1923,7 @@ export default function KanbanTab({
               <input
                 type="text"
                 value={editTitle}
+                readOnly={Boolean(selectedKanbanTask.trainingEnrollmentId)}
                 onChange={(e) => setEditTitle(e.target.value)}
                 placeholder="Tiêu đề công việc..."
                 className="w-full rounded-xl border border-[#DCE7F4] bg-white px-3 py-2 text-base font-normal text-slate-800 placeholder-slate-400 outline-none focus:border-[#00ADFC] focus:ring-2 focus:ring-[#00ADFC]/15 font-sans"
@@ -1932,12 +1935,12 @@ export default function KanbanTab({
               <div className="space-y-2 lg:contents">
                 <div className="flex items-center gap-4">
                   <span className="w-24 text-slate-600 select-none flex items-center gap-1.5"><Users className="w-3.5 h-3.5 text-[#00ADFC]" /> Giao cho</span>
-                  <div className="min-w-0 flex-1"><HrFormSelect value={editAssigneeUid} onChange={setEditAssigneeUid} label="Giao cho" options={employees.map(emp => ({ value: emp.id, label: emp.name }))} /></div>
+                  <div className="min-w-0 flex-1"><HrFormSelect value={editAssigneeUid} onChange={setEditAssigneeUid} label="Giao cho" options={employees.map(emp => ({ value: emp.id, label: emp.name }))} disabled={Boolean(selectedKanbanTask.trainingEnrollmentId)} /></div>
                 </div>
 
                 <div className="flex items-center gap-4">
                   <span className="w-24 text-slate-600 select-none flex items-center gap-1.5"><Clock className="w-3.5 h-3.5 text-[#00ADFC]" /> Trạng thái</span>
-                  <div className="min-w-0 flex-1"><HrFormSelect value={editStatus} onChange={(value) => setEditStatus(value as typeof editStatus)} label="Trạng thái" options={[{ value: "Not Started", label: "Chưa bắt đầu" }, { value: "In Progress", label: "Đang thực hiện" }, { value: "Review/Testing", label: "Đang kiểm thử" }, { value: "Done", label: "Đã hoàn thành" }]} /></div>
+                  <div className="min-w-0 flex-1"><HrFormSelect value={editStatus} onChange={(value) => setEditStatus(value as typeof editStatus)} label="Trạng thái" options={[{ value: "Not Started", label: "Chưa bắt đầu" }, { value: "In Progress", label: "Đang thực hiện" }, { value: "Review/Testing", label: "Đang kiểm thử" }, ...(selectedKanbanTask.id === "new" ? [] : [{ value: "Done", label: "Đã hoàn thành" }])]} disabled={Boolean(selectedKanbanTask.trainingEnrollmentId)} /></div>
                 </div>
 
                 <div className="flex items-center gap-4">
@@ -1947,14 +1950,14 @@ export default function KanbanTab({
 
                 <div className="flex items-center gap-4">
                   <span className="w-24 text-slate-600 select-none flex items-center gap-1.5"><Tag className="w-3.5 h-3.5 text-[#00ADFC]" /> Phân loại</span>
-                  <div className="min-w-0 flex-1"><HrFormSelect value={editCategory} onChange={(value) => { setEditCategory(value); if (value !== SALES_TASK_CATEGORY) setEditSalesKpiTarget(""); }} label="Phân loại" options={categoryOptions} disabled={!isManager} /></div>
-                  <button
+                  <div className="min-w-0 flex-1"><HrFormSelect value={editCategory} onChange={(value) => { setEditCategory(value); if (value !== SALES_TASK_CATEGORY) setEditSalesKpiTarget(""); }} label="Phân loại" options={categoryOptions} disabled={!isManager || Boolean(selectedKanbanTask.trainingEnrollmentId)} /></div>
+                  {!selectedKanbanTask.trainingEnrollmentId && <button
                     type="button"
                     onClick={() => setIsCategoryModalOpen(true)}
                     aria-label="Tạo nhãn phân loại"
                     title="Tạo nhãn phân loại"
                     className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#DCE7F4] text-[#007EB8] transition-colors hover:bg-[#E8F7FF] cursor-pointer"
-                  ><Plus className="h-4 w-4" /></button>
+                  ><Plus className="h-4 w-4" /></button>}
                 </div>
               </div>
 
@@ -2001,14 +2004,15 @@ export default function KanbanTab({
                   />
                 </div>
 
-                <div className="flex items-center gap-4">
+                {selectedKanbanTask.id !== "new" && editStatus === "Done" && <div className="flex items-center gap-4">
                   <span className="w-24 text-slate-600 select-none flex items-center gap-1.5"><Calendar className="w-3.5 h-3.5 text-[#00ADFC]" /> Kết thúc</span>
                   <DateTimeInput24
                     value={editEndTime}
                     onChange={setEditEndTime}
-                    className="min-w-0 flex-1"
+                    className={missingCls("endTime", "min-w-0 flex-1")}
+                    ariaLabel="Thời gian kết thúc thực tế"
                   />
-                </div>
+                </div>}
 
                 <div className="flex items-center gap-4">
                   <span className="w-24 text-slate-600 select-none flex items-center gap-1.5"><Clock className="w-3.5 h-3.5 text-[#00ADFC]" /> Số giờ (h)</span>
@@ -2114,7 +2118,9 @@ export default function KanbanTab({
             {/* Cảnh báo cố định khi chọn Hoàn thành mà còn thiếu thông tin */}
             {doneMissing.length > 0 && (
               <div className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] font-semibold text-rose-600">
-                Để đánh dấu Hoàn thành, cần điền: {doneMissing.map((m) => m.label).join(", ")}
+                {doneMissing.some((field) => field.key === "endTime")
+                  ? "Vui lòng nhập thời gian hoàn thành công việc"
+                  : `Vui lòng điền: ${doneMissing.map((field) => field.label).join(", ")}`}
               </div>
             )}
 
@@ -2123,7 +2129,7 @@ export default function KanbanTab({
             {/* Action buttons */}
             <div className="flex shrink-0 items-center justify-between border-t border-[#E8F0F8] bg-white px-4 py-2 text-sm font-normal">
               <div>
-                {selectedKanbanTask.id !== "new" && (isManager || selectedKanbanTask.creatorUid === userProfile?.uid) && (
+                {selectedKanbanTask.id !== "new" && !selectedKanbanTask.trainingEnrollmentId && (isManager || selectedKanbanTask.creatorUid === userProfile?.uid) && (
                   <button
                     type="button"
                     onClick={() => {
@@ -2328,19 +2334,19 @@ function KanbanCard({
   return (
     <div
       onClick={onClick}
-      draggable
-      title="Kéo thả để đổi trạng thái công việc"
+      draggable={!task.trainingEnrollmentId}
+      title={task.trainingEnrollmentId ? "Tiến độ được đồng bộ từ khóa đào tạo" : "Kéo thả để đổi trạng thái công việc"}
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
       className={cn(
         "group relative min-w-0 space-y-1.5 rounded-sm border border-outline-variant border-l-2 bg-surface-container-lowest p-2.5 text-left shadow-sm transition-[box-shadow,opacity] duration-200 hover:shadow-md",
         cardAccent,
-        isDragging ? "opacity-45" : "cursor-grab active:cursor-grabbing",
+        isDragging ? "opacity-45" : task.trainingEnrollmentId ? "cursor-pointer" : "cursor-grab active:cursor-grabbing",
       )}
     >
       <div className="flex min-w-0 items-start justify-between gap-2">
         <h4 className="min-w-0 truncate text-sm font-semibold leading-snug text-on-surface" title={task.title}>{task.title}</h4>
-        {canDelete && <button
+        {canDelete && !task.trainingEnrollmentId && <button
           type="button"
           aria-label={`Xóa công việc ${task.title}`}
           title="Xóa công việc"

@@ -834,7 +834,7 @@ export default function CalendarTab({
         ) : (
         <>
         {/* ===== HEADER CONTROLS + BẢNG CHẤM CÔNG ===== */}
-        <div className="flex-1 flex flex-col min-w-0">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           {/* Header Controls */}
           <div className="flex items-center justify-between gap-3 border-b border-[#e5eef8] bg-white px-5 py-3 shrink-0 flex-wrap">
             {/* Tiêu đề + chọn tháng */}
@@ -925,7 +925,7 @@ export default function CalendarTab({
           </div>
 
           {/* Bảng Grid Chấm Công */}
-          <div ref={attendanceTableScrollRef} className="min-h-0 flex-1 overflow-auto visible-scrollbar">
+          <div ref={attendanceTableScrollRef} role="region" aria-label="Bảng chấm công chi tiết, cuộn ngang để xem các ngày còn lại" tabIndex={0} className="visible-scrollbar min-h-0 flex-1 overflow-auto">
             {isLogsLoading ? (
               <div className="flex items-center justify-center h-full text-slate-400 gap-2">
                 <div className="w-5 h-5 border-2 border-cyan-600 border-t-transparent rounded-full animate-spin" />
@@ -1441,13 +1441,13 @@ export default function CalendarTab({
 
   return (
     <div
-      className={`flex min-h-0 flex-col h-full bg-white px-2 pb-2 pt-0 md:px-3 md:pb-3 ${
+      className={`flex min-h-0 flex-1 flex-col bg-white px-2 pt-0 md:px-3 ${currentSubTab === "attendance" ? "pb-0" : "pb-2 md:pb-3"} ${
         currentSubTab === "attendance" ? "overflow-hidden" : "overflow-y-auto"
       }`}
       id="calendar_tab_wrapper"
     >
       {/* Subtab Switcher */}
-      <ModuleNavigation label="Mục Lịch và chấm công" activeValue={currentSubTab} layout="horizontal" className="mb-2 px-0 sm:px-0">
+      <ModuleNavigation label="Mục Lịch và chấm công" activeValue={currentSubTab} layout="horizontal" className="-ml-2 mb-2 px-0 sm:px-0">
         <ModuleNavigationButton active={currentSubTab === "schedule"} icon={<CalendarIcon />} onClick={() => setCurrentSubTab("schedule")}>Lịch trình</ModuleNavigationButton>
         <ModuleNavigationButton active={currentSubTab === "attendance"} icon={<Clock />} onClick={() => setCurrentSubTab("attendance")}>Lịch sử chấm công</ModuleNavigationButton>
         <ModuleNavigationButton active={currentSubTab === "requests"} icon={<CheckCircle />} onClick={() => setCurrentSubTab("requests")}>Đơn từ</ModuleNavigationButton>

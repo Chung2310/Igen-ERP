@@ -28,18 +28,44 @@ import { ConfirmDialog } from "../common/ConfirmDialog";
 import { HrFormSelect } from "./HrFormSelect";
 import { primaryCreateButtonClass } from "../common/primaryCreateButton";
 import { TrainingCourseCardArtwork } from "./TrainingCourseCardArtwork";
+import { TrainingCourseMonitorPanel } from "./TrainingCourseMonitorPanel";
+import { DocxPreview } from "../resource/DocxPreview";
+import { evaluateTrainingQuiz, trainingPassingScorePercent } from "../../shared/trainingQuiz";
 
-function TrainingProgressIcon({ className = "h-5 w-5" }: { className?: string }) {
+function lessonAttachments(lesson: Lesson) {
+  return lesson.attachments?.length
+    ? lesson.attachments
+    : lesson.url && lesson.type !== "video"
+      ? [{ url: lesson.url, fileName: lesson.fileName || lesson.title, uploadToken: lesson.uploadToken }]
+      : [];
+}
+
+function TrainingPdfPreview({ src, title, className }: { src: string; title: string; className: string }) {
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+
   return (
-    <svg className={className} viewBox="0 0 32 32" fill="none" aria-hidden="true">
-      <rect x="3" y="4" width="26" height="24" rx="7" fill="#D9F3FF" stroke="#8DDCFF" />
-      <path d="M8 22h16" stroke="#007EB8" strokeWidth="1.5" strokeLinecap="round" />
-      <rect x="9" y="17" width="3" height="5" rx="1" fill="#76CFFF" />
-      <rect x="15" y="13" width="3" height="9" rx="1" fill="#25B6FA" />
-      <rect x="21" y="9" width="3" height="13" rx="1" fill="#007EB8" />
-      <path d="m9.5 12.5 4.2-3 3.4 1.5 5.2-4" stroke="#006AA6" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="m19.8 7 2.5-.5-.3 2.5" stroke="#006AA6" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
+    <div className={`relative ${className}`}>
+      {failed ? (
+        <div className="flex h-full items-center justify-center p-4 text-center text-xs text-on-surface-variant">
+          Không tải được bản xem trước. Bạn có thể tải tài liệu về để mở.
+        </div>
+      ) : (
+        <iframe
+          src={src}
+          title={title}
+          onLoad={() => setLoading(false)}
+          onError={() => { setLoading(false); setFailed(true); }}
+          className={`h-full w-full border-0 ${loading ? "opacity-0" : "opacity-100"}`}
+        />
+      )}
+      {loading && (
+        <div role="status" className="absolute inset-0 flex items-center justify-center gap-2 bg-surface-container-lowest text-xs text-on-surface-variant">
+          <RefreshCw className="size-4 animate-spin" aria-hidden="true" />
+          Đang tải tài liệu...
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -115,6 +141,8 @@ interface TrainingTabProps {
   setCourses: React.Dispatch<React.SetStateAction<TrainingCourse[]>>;
   fetchCourses: (compCode: string) => Promise<void>;
   employees: EmployeeNode[];
+  targetCourseId?: string | null;
+  onTargetCourseOpened?: () => void;
 }
 
 export default function TrainingTab({
@@ -124,7 +152,9 @@ export default function TrainingTab({
   courses,
   setCourses,
   fetchCourses,
-  employees
+  employees,
+  targetCourseId,
+  onTargetCourseOpened,
 }: TrainingTabProps) {
   const isSupervisor = isManager || (userProfile?.level !== undefined && userProfile?.level <= 3);
   const [enrollments, setEnrollments] = useState<TrainingEnrollment[]>([]);
@@ -159,6 +189,7 @@ export default function TrainingTab({
   const [courseFormDesc, setCourseFormDesc] = useState("");
   const [courseFormCategory, setCourseFormCategory] = useState("Văn hóa");
   const [courseFormDuration, setCourseFormDuration] = useState("");
+  const [courseFormPassingScorePercent, setCourseFormPassingScorePercent] = useState("80");
   const [courseFormIsRequired, setCourseFormIsRequired] = useState(false);
   const [courseFormAutoOnboarding, setCourseFormAutoOnboarding] = useState(false);
 
@@ -166,11 +197,17 @@ export default function TrainingTab({
   const [courseFormLessons, setCourseFormLessons] = useState<Lesson[]>([]);
   const [courseFormQuizzes, setCourseFormQuizzes] = useState<QuizQuestion[]>([]);
   const [uploadingLessonFileIndex, setUploadingLessonFileIndex] = useState<number | null>(null);
+  const [courseFormPreview, setCourseFormPreview] = useState<{ lessonIndex: number; url: string; fileName: string } | null>(null);
   const lessonFileInputsRef = useRef<(HTMLInputElement | null)[]>([]);
 
   // Active study player state
   const [activeStudyCourse, setActiveStudyCourse] = useState<TrainingCourse | null>(null);
+  const [monitorCourse, setMonitorCourse] = useState<TrainingCourse | null>(null);
+  const monitorTriggerRef = useRef<HTMLButtonElement>(null);
+  const canMonitorCourses = userProfile?.role === "admin" || userProfile?.role === "superadmin";
   const [activeLessonIndex, setActiveLessonIndex] = useState<number>(-1);
+  const [activeAttachmentIndex, setActiveAttachmentIndex] = useState(0);
+  const [failedDocumentPreviewUrl, setFailedDocumentPreviewUrl] = useState<string | null>(null);
   const [quizAnswers, setQuizAnswers] = useState<number[]>([]);
   const [quizSubmitted, setQuizSubmitted] = useState<boolean>(false);
   const [quizErrors, setQuizErrors] = useState<boolean[]>([]);
@@ -178,8 +215,10 @@ export default function TrainingTab({
 
   // Supervisory view filter
   const [trainingFilter, setTrainingFilter] = useState<string | null>(null);
-  const [courseSearch, setCourseSearch] = useState("");
   const [supervisorEnrollments, setSupervisorEnrollments] = useState<TrainingEnrollment[]>([]);
+  const [supervisorLoading, setSupervisorLoading] = useState(false);
+  const [supervisorError, setSupervisorError] = useState("");
+  const [courseSearch, setCourseSearch] = useState("");
   const normalizedCourseSearch = courseSearch.trim().toLocaleLowerCase("vi");
   const visibleCourses = normalizedCourseSearch
     ? courses.filter((course) => [course.title, course.category, course.instructor]
@@ -205,33 +244,61 @@ export default function TrainingTab({
     }
   };
 
-  const fetchSupervisorEnrollments = async (companyCode: string) => {
-    try {
-      const res = await fetch(`/api/v1/crud/training-enrollments?companyCode=${encodeURIComponent(companyCode)}`, {
-        headers: {
-          "Authorization": `Bearer ${getAccessToken()}`,
-        },
-      });
-      if (!res.ok) throw new Error("Không thể tải tiến độ đào tạo cấp dưới");
-      const json = await res.json();
-      const list: TrainingEnrollment[] = (json.data || []).map((item: any) => ({
-        ...item,
-        id: item._id,
-      }));
-      setSupervisorEnrollments(list);
-    } catch (err) {
-      console.error("Lỗi tải tiến độ học giám sát:", err);
-    }
-  };
-
   useEffect(() => {
     if (selectedCompanyCode && userProfile) {
       fetchMyEnrollments(userProfile.uid);
-      if (isSupervisor) {
-        fetchSupervisorEnrollments(selectedCompanyCode);
-      }
     }
-  }, [selectedCompanyCode, userProfile, isSupervisor]);
+  }, [selectedCompanyCode, userProfile]);
+
+  useEffect(() => {
+    if (!isSupervisor || !trainingFilter || !selectedCompanyCode) {
+      setSupervisorEnrollments([]);
+      setSupervisorLoading(false);
+      setSupervisorError("");
+      return;
+    }
+    const controller = new AbortController();
+    const load = async () => {
+      setSupervisorLoading(true);
+      setSupervisorError("");
+      setSupervisorEnrollments([]);
+      try {
+        const all: TrainingEnrollment[] = [];
+        const pageSize = 100;
+        for (let page = 1; ; page += 1) {
+          const params = new URLSearchParams({ companyCode: selectedCompanyCode, uid: trainingFilter, page: String(page), limit: String(pageSize) });
+          const response = await fetch(`/api/v1/crud/training-enrollments?${params}`, {
+            headers: { Authorization: `Bearer ${getAccessToken()}` },
+            signal: controller.signal,
+          });
+          if (!response.ok) throw new Error("Không thể tải tiến độ học của nhân viên.");
+          const result = await response.json();
+          const rows = Array.isArray(result.data) ? result.data as TrainingEnrollment[] : [];
+          all.push(...rows);
+          if (rows.length < pageSize || all.length >= Number(result.total)) break;
+        }
+        if (!controller.signal.aborted) setSupervisorEnrollments(all);
+      } catch (reason) {
+        if (!controller.signal.aborted) setSupervisorError(reason instanceof Error ? reason.message : "Không thể tải tiến độ học của nhân viên.");
+      } finally {
+        if (!controller.signal.aborted) setSupervisorLoading(false);
+      }
+    };
+    void load();
+    return () => controller.abort();
+  }, [isSupervisor, trainingFilter, selectedCompanyCode]);
+
+  useEffect(() => {
+    if (!targetCourseId) return;
+    const course = courses.find(item => item.id === targetCourseId);
+    if (!course) return;
+    setActiveStudyCourse(course);
+    setActiveLessonIndex(-1);
+    setMonitorCourse(null);
+    setQuizAnswers([]);
+    setQuizSubmitted(false);
+    onTargetCourseOpened?.();
+  }, [courses, targetCourseId, onTargetCourseOpened]);
 
   const handleOpenEditCourse = (course: TrainingCourse) => {
     setEditingCourse(course);
@@ -239,6 +306,7 @@ export default function TrainingTab({
     setCourseFormDesc(course.description || "");
     setCourseFormCategory(course.category || "Văn hóa");
     setCourseFormDuration(course.duration || "");
+    setCourseFormPassingScorePercent(String(trainingPassingScorePercent(course.passingScorePercent)));
     setCourseFormIsRequired(course.isRequired || false);
     setCourseFormAutoOnboarding(course.autoAssignOnboarding || false);
     setCourseFormLessons(course.lessons || []);
@@ -253,15 +321,22 @@ export default function TrainingTab({
     setCourseFormDesc("");
     setCourseFormCategory("Văn hóa");
     setCourseFormDuration("");
+    setCourseFormPassingScorePercent("80");
     setCourseFormIsRequired(false);
     setCourseFormAutoOnboarding(false);
     setCourseFormLessons([]);
     setCourseFormQuizzes([]);
+    setCourseFormPreview(null);
   };
 
   const handleCreateCourse = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!userProfile || !courseFormTitle.trim()) return;
+    const passingScorePercent = Number(courseFormPassingScorePercent);
+    if (!Number.isInteger(passingScorePercent) || passingScorePercent < 1 || passingScorePercent > 100) {
+      toast.error("Điểm đạt phải là số nguyên từ 1 đến 100%.");
+      return;
+    }
     const companyCode = selectedCompanyCode || userProfile.companyCode || "SYSTEM";
     if (userProfile.role !== "superadmin" && (!companyCode || companyCode === "SYSTEM")) {
       toast.error("Tài khoản của bạn chưa được gắn với doanh nghiệp. Không thể tạo khóa học.");
@@ -278,6 +353,7 @@ export default function TrainingTab({
           tags: [courseFormCategory],
           isRequired: courseFormIsRequired,
           duration: courseFormDuration.trim() || "Chưa xác định",
+          passingScorePercent,
           instructor: creatorName,
           companyCode: companyCode,
           autoAssignOnboarding: courseFormAutoOnboarding,
@@ -311,9 +387,6 @@ export default function TrainingTab({
         if (courseFormIsRequired) {
           await fetchMyEnrollments(userProfile.uid);
         }
-        if (isSupervisor) {
-          await fetchSupervisorEnrollments(companyCode);
-        }
         return;
       }
 
@@ -326,6 +399,7 @@ export default function TrainingTab({
         isRequired: courseFormIsRequired,
         icon: "book",
         duration: courseFormDuration.trim() || "Chưa xác định",
+        passingScorePercent,
         instructor: creatorName,
         companyCode: companyCode,
         creatorUid: userProfile.uid,
@@ -416,9 +490,6 @@ export default function TrainingTab({
 
       if (courseFormIsRequired) {
         await fetchMyEnrollments(userProfile.uid);
-      }
-      if (isSupervisor) {
-        await fetchSupervisorEnrollments(companyCode);
       }
     } catch (err) {
       console.error("Lỗi tạo khóa học:", err);
@@ -511,7 +582,7 @@ export default function TrainingTab({
         }
       }
 
-      if (nextIdx === -1 && lessons.length > 0 && !existing.quizPassed && (course.quizzes && course.quizzes.length > 0)) {
+      if (nextIdx === -1 && !existing.quizPassed && (course.quizzes && course.quizzes.length > 0)) {
         nextIdx = lessons.length;
       }
 
@@ -613,66 +684,39 @@ export default function TrainingTab({
       return;
     }
 
-    let allCorrect = true;
-    const errorsCopy = new Array(quizzes.length).fill(false);
-    for (let i = 0; i < quizzes.length; i++) {
-      if (quizAnswers[i] !== quizzes[i].correctOptionIndex) {
-        allCorrect = false;
-        errorsCopy[i] = true;
+    const result = evaluateTrainingQuiz(quizzes, quizAnswers, activeStudyCourse.passingScorePercent);
+    const totalItems = (activeStudyCourse.lessons?.length ?? 0) + 1;
+    const finishedItems = (enroll.completedLessons || []).length + Number(result.passed);
+    const progressPercent = Math.round(finishedItems * 100 / totalItems);
+    const newStatus: TrainingEnrollment["status"] = result.passed && progressPercent >= 100 ? "completed" : "in_progress";
+    setIsQuizEvaluating(true);
+    try {
+      const updateData = {
+        quizPassed: result.passed,
+        quizCorrectCount: result.correctCount,
+        quizScorePercent: result.scorePercent,
+        progress: progressPercent,
+        status: newStatus,
+        ...(newStatus === "completed" ? { completedAt: new Date().toISOString() } : {}),
+      };
+      const res = await fetch(`/api/v1/crud/training-enrollments/${enroll.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${getAccessToken()}` },
+        body: JSON.stringify(updateData),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.message || "Nộp bài thi thất bại");
       }
-    }
-
-    if (allCorrect) {
-      setIsQuizEvaluating(true);
-      const totalLessons = activeStudyCourse.lessons?.length ?? 0;
-      const totalItems = totalLessons + 1;
-      const finishedItems = (enroll.completedLessons || []).length + 1;
-      const progressPercent = Math.round((finishedItems / (totalItems || 1)) * 100);
-      const isCourseDone = progressPercent >= 100;
-      const newStatus = isCourseDone ? "completed" : "in_progress";
-
-      try {
-        const updateData: Record<string, any> = {
-          quizPassed: true,
-          progress: progressPercent,
-          status: newStatus,
-        };
-        if (isCourseDone) {
-          updateData.completedAt = new Date().toISOString();
-        }
-
-        const res = await fetch(`/api/v1/crud/training-enrollments/${enroll.id}`, {
-          method: "PATCH",
-          headers: {
-            "Content-Type": "application/json",
-            "Authorization": `Bearer ${getAccessToken()}`,
-          },
-          body: JSON.stringify(updateData),
-        });
-
-        if (!res.ok) {
-          const err = await res.json().catch(() => ({}));
-          throw new Error(err.message || "Nộp bài thi thất bại");
-        }
-
-        setEnrollments(prev => prev.map(e => e.id === enroll.id
-          ? { ...e, quizPassed: true, progress: progressPercent, status: newStatus }
-          : e
-        ));
-
-        setQuizSubmitted(true);
-        setQuizErrors(errorsCopy);
-        toast.success("Xuất sắc! Bạn đã trả lời đúng tất cả các câu hỏi trắc nghiệm!");
-      } catch (err) {
-        console.error(err);
-        toast.error(getApiErrorMessage(err, "Không thể lưu kết quả thi."));
-      } finally {
-        setIsQuizEvaluating(false);
-      }
-    } else {
+      setEnrollments(prev => prev.map(item => item.id === enroll.id ? { ...item, ...updateData } : item));
       setQuizSubmitted(true);
-      setQuizErrors(errorsCopy);
-      toast.error("Có câu trả lời chưa đúng. Vui lòng kiểm tra lại!");
+      setQuizErrors(result.errors);
+      if (result.passed) toast.success(`Đạt bài kiểm tra: ${result.correctCount}/${quizzes.length} câu đúng (${result.scorePercent}%).`);
+      else toast.error(`Chưa đạt: ${result.correctCount}/${quizzes.length} câu đúng (${result.scorePercent}%). Cần ít nhất ${result.requiredCorrect} câu đúng.`);
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Không thể lưu kết quả thi."));
+    } finally {
+      setIsQuizEvaluating(false);
     }
   };
 
@@ -774,9 +818,9 @@ export default function TrainingTab({
     setUploadingLessonFileIndex(index);
     try {
       const { url, uploadToken } = await authService.uploadManagedFile(file, "hr.training");
-      setCourseFormLessons(prev => prev.map((les, idx) =>
-        idx === index ? { ...les, url, fileName: file.name, uploadToken } : les
-      ));
+      setCourseFormLessons(prev => prev.map((les, idx) => idx === index
+        ? { ...les, url: "", fileName: undefined, uploadToken: undefined, attachments: [...lessonAttachments(les), { url, fileName: file.name, uploadToken }] }
+        : les));
       toast.success(`Đã tải lên tài liệu "${file.name}" thành công!`);
     } catch (err: any) {
       toast.error(err?.message || "Tải file tài liệu thất bại.");
@@ -785,10 +829,18 @@ export default function TrainingTab({
     }
   };
 
+  const handleRemoveLessonAttachment = (lessonIndex: number, fileIndex: number) => {
+    const removed = courseFormLessons[lessonIndex] ? lessonAttachments(courseFormLessons[lessonIndex])[fileIndex] : undefined;
+    if (removed?.url === courseFormPreview?.url) setCourseFormPreview(null);
+    setCourseFormLessons(prev => prev.map((lesson, index) => index === lessonIndex
+      ? { ...lesson, url: "", fileName: undefined, uploadToken: undefined, attachments: lessonAttachments(lesson).filter((_, index) => index !== fileIndex) }
+      : lesson));
+  };
+
   const handleAddQuizForm = () => {
     setCourseFormQuizzes(prev => [
       ...prev,
-      { question: "", options: ["", ""], correctOptionIndex: 0 }
+      { question: "", options: ["", ""], correctOptionIndex: 0, explanation: "" }
     ]);
   };
 
@@ -798,6 +850,10 @@ export default function TrainingTab({
 
   const handleQuizQuestionChange = (index: number, question: string) => {
     setCourseFormQuizzes(prev => prev.map((q, idx) => idx === index ? { ...q, question } : q));
+  };
+
+  const handleQuizExplanationChange = (index: number, explanation: string) => {
+    setCourseFormQuizzes(prev => prev.map((question, idx) => idx === index ? { ...question, explanation } : question));
   };
 
   const handleQuizOptionChange = (qIndex: number, optIndex: number, value: string) => {
@@ -844,13 +900,13 @@ export default function TrainingTab({
         <div className="min-h-full space-y-4 rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 sm:p-6" id="elearning_catalog">
           <div className="flex flex-wrap items-center gap-2.5">
             <label className="relative min-w-0 flex-1 basis-56 sm:max-w-md">
-              <span className="sr-only">Tìm khóa học</span>
+              <span className="sr-only">Tìm khóa đào tạo theo tên, danh mục hoặc người hướng dẫn</span>
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-on-surface-variant" aria-hidden="true" />
               <input
                 type="search"
                 value={courseSearch}
                 onChange={(event) => setCourseSearch(event.target.value)}
-                placeholder="Tìm theo tên, danh mục hoặc giảng viên..."
+                placeholder="Tìm theo tên, danh mục hoặc người hướng dẫn..."
                 className="min-h-10 w-full rounded-xl border border-outline-variant bg-surface-container-lowest py-2 pl-9 pr-3 text-sm text-on-surface placeholder:text-on-surface-variant/50 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
               />
             </label>
@@ -862,7 +918,7 @@ export default function TrainingTab({
                   label="Giám sát tiến độ học nhân viên"
                   options={[
                     { value: "", label: "Giám sát tiến độ học nhân viên" },
-                    ...employees.map(emp => ({ value: emp.id, label: `${emp.name} (${emp.role})` })),
+                    ...employees.map(employee => ({ value: employee.id, label: `${employee.name} (${employee.role})` })),
                   ]}
                 />
               </div>
@@ -875,7 +931,7 @@ export default function TrainingTab({
                 className={`w-full justify-center sm:w-auto ${primaryCreateButtonClass}`}
               >
                 <Plus className="size-4 stroke-[2.5]" aria-hidden="true" />
-                Tạo khóa học
+                Tạo khóa đào tạo
               </button>
             </div>}
           </div>
@@ -897,10 +953,9 @@ export default function TrainingTab({
               </div>
             ) : (
               visibleCourses.map((course) => {
-                const targetUid = trainingFilter || userProfile?.uid || "";
-
-                const enrollList = trainingFilter ? supervisorEnrollments : enrollments;
-                const myEnrollment = enrollList.find(e => e.courseId === course.id && e.uid === targetUid);
+                const targetUid = trainingFilter || userProfile?.uid;
+                const visibleEnrollments = trainingFilter ? supervisorEnrollments : enrollments;
+                const myEnrollment = visibleEnrollments.find(e => e.courseId === course.id && e.uid === targetUid);
 
                 const progress = myEnrollment ? myEnrollment.progress : 0;
                 const isCompleted = myEnrollment ? myEnrollment.status === "completed" : false;
@@ -956,6 +1011,7 @@ export default function TrainingTab({
                         <span className="shrink-0 text-xs text-on-surface tabular-nums">{progress}%</span>
                       </div>
                       <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
+                        {canMonitorCourses && <button type="button" onClick={() => { setActiveStudyCourse(course); setActiveLessonIndex(-1); setMonitorCourse(course); }} className="inline-flex h-8 items-center justify-center rounded-md border border-outline-variant px-2 text-xs font-medium text-primary hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary" aria-label={`Giám sát tiến độ học khóa ${course.title}`}>Giám sát</button>}
                         {isSupervisor && course.creatorUid === userProfile?.uid && !trainingFilter && (
                           <>
                             <button type="button" onClick={() => handleOpenEditCourse(course)} className="flex size-8 items-center justify-center rounded-lg text-on-surface hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary" title="Sửa khóa học" aria-label={`Sửa khóa học ${course.title}`}><Edit2 className="size-4" aria-hidden="true" /></button>
@@ -979,24 +1035,15 @@ export default function TrainingTab({
               })
             )}
           </div>
-          {/* Monitor Training Progress Banner */}
           {trainingFilter && (
-            <div className="flex flex-col gap-3 rounded-xl border border-outline-variant bg-primary-container p-3 text-left sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex min-w-0 items-center gap-2.5">
-                <TrainingProgressIcon className="h-8 w-8 shrink-0" />
-                <div className="min-w-0">
-                  <p className="text-sm font-medium text-on-surface">Tiến độ của {employees.find(e => e.id === trainingFilter)?.name || "Nhân sự"}</p>
-                  <p className="text-pretty text-xs text-on-surface-variant">Đang xem kết quả học tập của nhân viên. Chọn lại bộ lọc để trở về khóa học của bạn.</p>
-                </div>
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-outline-variant bg-primary-container p-3 text-left">
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-on-surface">Tiến độ của {employees.find(employee => employee.id === trainingFilter)?.name || "Nhân sự"}</p>
+                {supervisorLoading && <p role="status" className="text-xs text-on-surface-variant">Đang tải tiến độ học...</p>}
+                {supervisorError && <p role="alert" className="text-xs text-on-surface-variant">{supervisorError}</p>}
               </div>
-              <button
-                type="button"
-                onClick={() => setTrainingFilter(null)}
-                aria-label="Đóng giám sát"
-                title="Đóng giám sát"
-                className="flex size-8 shrink-0 self-end items-center justify-center rounded-lg text-on-surface-variant transition-colors hover:bg-surface-container-lowest focus-visible:outline-2 focus-visible:outline-primary sm:self-auto"
-              >
-                <X className="h-4 w-4" aria-hidden="true" />
+              <button type="button" onClick={() => setTrainingFilter(null)} aria-label="Đóng giám sát" className="rounded-lg p-1 text-on-surface-variant hover:bg-surface-container-lowest focus-visible:outline-2 focus-visible:outline-primary">
+                <X className="size-4" aria-hidden="true" />
               </button>
             </div>
           )}
@@ -1010,7 +1057,7 @@ export default function TrainingTab({
             <div className="mb-2 flex shrink-0 items-center justify-between border-b border-slate-100 pb-2">
               <h4 className="flex items-center gap-2 text-sm text-slate-900 font-sans">
                 <span className="h-4 w-1 rounded-full bg-[#00ADFC]" />
-                {editingCourse ? "Cập Nhật Khóa Học" : "Tạo Khóa Học Mới"}
+                {editingCourse ? "Cập nhật khóa đào tạo" : "Tạo khóa đào tạo mới"}
               </h4>
               <button type="button" onClick={handleCloseModal} aria-label="Đóng" className="flex h-8 w-8 items-center justify-center rounded-full bg-rose-500 text-white transition-colors hover:bg-rose-600 cursor-pointer" data-erp-modal-close>
                 <X className="h-4 w-4" />
@@ -1020,8 +1067,9 @@ export default function TrainingTab({
             <div className="grid min-h-0 grid-cols-1 gap-3 overflow-y-auto pr-1 text-xs lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
               <div className="grid min-w-0 content-start gap-2.5">
               <div>
-                <label className="block font-bold text-gray-500 mb-1 font-sans">Tên khóa học *</label>
+                <label htmlFor="training-course-title" className="block font-bold text-gray-500 mb-1 font-sans">Tên khóa đào tạo *</label>
                 <input
+                  id="training-course-title"
                   type="text"
                   required
                   placeholder="Ví dụ: Quy chế bảo mật và ISO 27001"
@@ -1032,9 +1080,10 @@ export default function TrainingTab({
               </div>
 
               <div>
-                <label className="block font-bold text-gray-500 mb-1 font-sans">Mô tả tóm tắt</label>
+                <label htmlFor="training-course-description" className="block font-bold text-gray-500 mb-1 font-sans">Mô tả nội dung chính khóa đào tạo</label>
                 <textarea
-                  placeholder="Mô tả nội dung chính khóa học..."
+                  id="training-course-description"
+                  placeholder="Mô tả nội dung chính khóa đào tạo..."
                   value={courseFormDesc}
                   onChange={(e) => setCourseFormDesc(e.target.value)}
                   className="w-full resize-y rounded-xl border border-gray-200 bg-white p-2.5 text-slate-850 outline-none min-h-[56px] hover:border-gray-300 focus:border-[#00ADFC] focus:ring-2 focus:ring-[#00ADFC]/20"
@@ -1058,8 +1107,9 @@ export default function TrainingTab({
                 </div>
 
                 <div>
-                  <label className="block font-bold text-gray-500 mb-1 font-sans">Thời lượng học</label>
+                  <label htmlFor="training-course-duration" className="block font-bold text-gray-500 mb-1 font-sans">Thời lượng</label>
                   <input
+                    id="training-course-duration"
                     type="text"
                     placeholder="Ví dụ: 2 giờ 30 phút"
                     value={courseFormDuration}
@@ -1077,7 +1127,7 @@ export default function TrainingTab({
                     onChange={(e) => setCourseFormIsRequired(e.target.checked)}
                     className="rounded text-[#007eb8] focus:ring-[#00ADFC]/20 cursor-pointer"
                   />
-                  Khóa học bắt buộc (Tự gán toàn bộ nhân viên)
+                  Khóa đào tạo bắt buộc
                 </label>
 
                 <label className="flex items-center gap-2 cursor-pointer">
@@ -1123,6 +1173,7 @@ export default function TrainingTab({
                             onClick={() => handleRemoveLessonForm(index)}
                             className="absolute top-2 right-2 text-slate-400 hover:text-rose-600 transition-colors p-1 hover:bg-slate-50 rounded-lg cursor-pointer"
                             title="Xóa bài học"
+                            aria-label={`Xóa bài học ${index + 1}`}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -1130,8 +1181,9 @@ export default function TrainingTab({
 
                         <div className="grid grid-cols-3 gap-2">
                           <div className="col-span-2">
-                            <label className="block text-[9px] font-bold text-slate-450 uppercase mb-1 select-none">Tên bài học *</label>
+                            <label htmlFor={`training-lesson-title-${index}`} className="block text-[9px] font-bold text-slate-450 uppercase mb-1 select-none">Tên bài học *</label>
                             <input
+                              id={`training-lesson-title-${index}`}
                               type="text"
                               required
                               placeholder="Bài giảng chính..."
@@ -1141,11 +1193,11 @@ export default function TrainingTab({
                             />
                           </div>
                           <div>
-                            <label className="block text-[9px] font-bold text-slate-450 uppercase mb-1 select-none">Loại bài giảng</label>
+                            <label className="block text-[9px] font-bold text-slate-450 uppercase mb-1 select-none">Phân loại</label>
                             <HrFormSelect
                               value={les.type}
                               onChange={(value) => handleLessonFormChange(index, "type", value)}
-                              label="Loại bài giảng"
+                              label="Phân loại"
                               options={[
                                 { value: "text", label: "Văn bản / Doc" },
                                 { value: "video", label: "Video" },
@@ -1172,12 +1224,13 @@ export default function TrainingTab({
                               {/* File upload for text/document lesson */}
                               <div>
                                 <label className="block text-[9px] font-bold text-slate-450 uppercase mb-1 select-none">Tài liệu đính kèm (PDF, Word, PPT...)</label>
-                                <div className="flex items-center gap-2">
+                                <div className="flex flex-wrap items-center gap-2">
                                   <input
                                     ref={el => { lessonFileInputsRef.current[index] = el; }}
                                     type="file"
                                     accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.md"
                                     className="hidden"
+                                    aria-label={`Chọn tài liệu cho bài học ${index + 1}`}
                                     onChange={(e) => {
                                       const file = e.target.files?.[0];
                                       e.target.value = "";
@@ -1196,35 +1249,45 @@ export default function TrainingTab({
                                       <><Upload className="w-3 h-3" /> Tải file lên</>  
                                     )}
                                   </button>
-                                  {les.url && (
-                                    <a
-                                      href={les.url}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="flex items-center gap-1 text-[10px] text-emerald-700 font-bold hover:underline truncate max-w-[180px]"
-                                      title={les.url}
-                                    >
-                                      <Paperclip className="w-3 h-3 shrink-0" />
-                                      Xem tài liệu
-                                    </a>
-                                  )}
-                                  {les.url && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleLessonFormChange(index, "url", "")}
-                                      className="text-[10px] text-rose-500 hover:text-rose-700 font-bold cursor-pointer"
-                                      title="Xóa tài liệu"
-                                    >
-                                      <X className="w-3.5 h-3.5" />
-                                    </button>
-                                  )}
                                 </div>
+                                {lessonAttachments(les).length > 0 && (
+                                  <ul className="mt-2 space-y-1" aria-label={`Tài liệu bài học ${index + 1}`}>
+                                    {lessonAttachments(les).map((attachment, fileIndex) => (
+                                      <li key={`${attachment.url}-${fileIndex}`} className="flex min-w-0 items-center gap-2 rounded-lg border border-outline-variant bg-surface-container-lowest px-2 py-1 text-xs">
+                                        <Paperclip className="size-3.5 shrink-0 text-on-surface-variant" aria-hidden="true" />
+                                        <button type="button" onClick={() => setCourseFormPreview({ lessonIndex: index, url: attachment.url, fileName: attachment.fileName })} className="min-w-0 flex-1 truncate text-left text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary" title={`Xem ${attachment.fileName}`}>
+                                          {attachment.fileName}
+                                        </button>
+                                        <button type="button" onClick={() => handleRemoveLessonAttachment(index, fileIndex)} aria-label={`Xóa tài liệu ${attachment.fileName}`} className="rounded p-1 text-on-surface-variant hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+                                          <X className="size-3.5" aria-hidden="true" />
+                                        </button>
+                                      </li>
+                                    ))}
+                                  </ul>
+                                )}
+                                {courseFormPreview?.lessonIndex === index && lessonAttachments(les).some(file => file.url === courseFormPreview.url) && (
+                                  <div className="mt-2 rounded-lg border border-outline-variant bg-surface-container-lowest p-2">
+                                    <div className="mb-2 flex items-center justify-between gap-2 text-xs">
+                                      <span className="min-w-0 truncate font-medium text-on-surface">{courseFormPreview.fileName}</span>
+                                      <button type="button" onClick={() => setCourseFormPreview(null)} aria-label="Đóng xem tài liệu" className="rounded p-1 text-on-surface-variant focus-visible:outline-2 focus-visible:outline-primary"><X className="size-4" aria-hidden="true" /></button>
+                                    </div>
+                                    {courseFormPreview.fileName.toLowerCase().endsWith(".pdf") ? (
+                                      <TrainingPdfPreview key={courseFormPreview.url} title={courseFormPreview.fileName} src={`/api/v1/media/preview?url=${encodeURIComponent(courseFormPreview.url)}&token=${encodeURIComponent(getAccessToken() || "")}`} className="h-64 w-full" />
+                                    ) : courseFormPreview.fileName.toLowerCase().endsWith(".docx") && failedDocumentPreviewUrl !== courseFormPreview.url ? (
+                                      <DocxPreview key={courseFormPreview.url} downloadHref={`/api/v1/media/preview?url=${encodeURIComponent(courseFormPreview.url)}&token=${encodeURIComponent(getAccessToken() || "")}`} fileName={courseFormPreview.fileName} onError={() => setFailedDocumentPreviewUrl(courseFormPreview.url)} className="h-64" />
+                                    ) : (
+                                      <p className="text-xs text-on-surface-variant">Không thể xem trực tiếp tệp này. Hãy tải về để mở.</p>
+                                    )}
+                                    <a href={`/api/v1/media/download?url=${encodeURIComponent(courseFormPreview.url)}&filename=${encodeURIComponent(courseFormPreview.fileName)}&token=${encodeURIComponent(getAccessToken() || "")}`} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block text-xs text-primary hover:underline">Tải về tài liệu</a>
+                                  </div>
+                                )}
                               </div>
                               {/* Text content area */}
                               <div>
-                                <label className="block text-[9px] font-bold text-slate-450 uppercase mb-1 select-none">Nội dung bài viết (Tùy chọn)</label>
+                                <label htmlFor={`training-lesson-content-${index}`} className="block text-[9px] font-bold text-slate-450 uppercase mb-1 select-none">Nội dung (Tùy chọn)</label>
                                 <textarea
-                                  placeholder="Nhập giáo trình lý thuyết chi tiết..."
+                                  id={`training-lesson-content-${index}`}
+                                  placeholder="Nhập nội dung chi tiết..."
                                   value={les.content}
                                   onChange={(e) => handleLessonFormChange(index, "content", e.target.value)}
                                   className="w-full min-h-[48px] resize-y rounded-lg border border-transparent bg-slate-50 p-2 text-xs outline-none transition-all hover:border-slate-200 focus:border-[#00ADFC] focus:bg-white"
@@ -1241,8 +1304,12 @@ export default function TrainingTab({
 
               {/* Dynamic Quiz Form block */}
               <div className="space-y-2 border-t border-slate-100 pt-2">
+                <label htmlFor="training-passing-score" className="flex items-center gap-2 text-xs font-medium text-on-surface">
+                  Điểm đạt bài kiểm tra (%)
+                  <input id="training-passing-score" type="number" min={1} max={100} step={1} required value={courseFormPassingScorePercent} onChange={(event) => setCourseFormPassingScorePercent(event.target.value)} className="w-12 rounded-none border-x-0 border-t-0 border-b border-outline-variant bg-transparent px-0 py-0.5 text-center text-sm tabular-nums text-on-surface focus:border-primary focus:outline-none" />
+                </label>
                 <div className="flex justify-between items-center select-none">
-                  <h5 className="font-bold text-xs text-slate-800 uppercase font-sans">Bài Sát hạch Trắc nghiệm ({courseFormQuizzes.length})</h5>
+                  <h5 className="font-bold text-xs text-slate-800 uppercase font-sans">Bài kiểm tra trắc nghiệm ({courseFormQuizzes.length})</h5>
                   <button
                     type="button"
                     onClick={handleAddQuizForm}
@@ -1255,7 +1322,7 @@ export default function TrainingTab({
 
                 <div className="max-h-[min(28dvh,240px)] space-y-2 overflow-y-auto rounded-xl border border-slate-100 bg-slate-50/60 p-2">
                   {courseFormQuizzes.length === 0 ? (
-                    <p className="text-[11px] text-gray-400 italic text-center py-2 select-none">Khóa học chưa có bộ đề thi sát hạch nào. Không thi sát hạch sau khi học xong.</p>
+                    <p className="text-[11px] text-gray-400 italic text-center py-2 select-none">Khóa đào tạo này chưa có câu hỏi trắc nghiệm. Thêm câu hỏi nếu cần kiểm tra đánh giá chất lượng.</p>
                   ) : (
                     courseFormQuizzes.map((quiz, qIdx) => (
                       <div key={qIdx} className="relative space-y-2 rounded-xl border border-emerald-200 bg-white p-3 text-left shadow-2xs">
@@ -1264,13 +1331,15 @@ export default function TrainingTab({
                           onClick={() => handleRemoveQuizForm(qIdx)}
                           className="absolute top-2 right-2 text-slate-400 hover:text-rose-600 transition-colors p-1 hover:bg-slate-50 rounded-lg cursor-pointer"
                           title="Xóa câu hỏi"
+                          aria-label={`Xóa câu hỏi ${qIdx + 1}`}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
 
                         <div>
-                          <label className="block text-[9px] font-bold text-slate-450 uppercase mb-1 select-none">Câu hỏi {qIdx + 1} *</label>
+                          <label htmlFor={`training-quiz-question-${qIdx}`} className="block text-[9px] font-bold text-slate-450 uppercase mb-1 select-none">Câu hỏi {qIdx + 1} *</label>
                           <input
+                            id={`training-quiz-question-${qIdx}`}
                             type="text"
                             required
                             placeholder="Ví dụ: Đâu là định nghĩa đúng về bảo mật thông tin?"
@@ -1302,9 +1371,11 @@ export default function TrainingTab({
                                   onChange={() => handleQuizCorrectIndexChange(qIdx, optIdx)}
                                   className="text-emerald-500 focus:ring-emerald-500 cursor-pointer w-4 h-4 shrink-0 border-gray-300"
                                   title="Đánh dấu đáp án ĐÚNG"
+                                  aria-label={`Đánh dấu đáp án ${optIdx + 1} là đúng cho câu hỏi ${qIdx + 1}`}
                                 />
                                 <input
                                   type="text"
+                                  aria-label={`Đáp án ${optIdx + 1} của câu hỏi ${qIdx + 1}`}
                                   required
                                   placeholder={`Đáp án số ${optIdx + 1}`}
                                   value={opt}
@@ -1317,6 +1388,7 @@ export default function TrainingTab({
                                     onClick={() => handleRemoveQuizOption(qIdx, optIdx)}
                                     className="text-gray-400 hover:text-rose-600 transition-colors p-1 hover:bg-slate-50 rounded-lg cursor-pointer text-base leading-none"
                                     title="Xóa đáp án này"
+                                    aria-label={`Xóa đáp án ${optIdx + 1} của câu hỏi ${qIdx + 1}`}
                                   >
                                     &times;
                                   </button>
@@ -1324,6 +1396,10 @@ export default function TrainingTab({
                               </div>
                             ))}
                           </div>
+                        </div>
+                        <div>
+                          <label htmlFor={`training-quiz-explanation-${qIdx}`} className="mb-1 block text-xs font-medium text-on-surface">Giải thích đáp án (Tùy chọn)</label>
+                          <textarea id={`training-quiz-explanation-${qIdx}`} value={quiz.explanation || ""} onChange={(event) => handleQuizExplanationChange(qIdx, event.target.value)} placeholder="Giải thích vì sao đáp án này đúng..." className="min-h-14 w-full resize-y rounded-lg border border-outline-variant bg-surface-container-lowest p-2 text-xs text-on-surface focus:border-primary focus:outline-none" />
                         </div>
                       </div>
                     ))
@@ -1345,7 +1421,7 @@ export default function TrainingTab({
                 type="submit"
                 className="rounded-xl bg-[#00ADFC] px-5 py-2 text-white transition-all hover:bg-[#0097dc] active:scale-95 cursor-pointer font-sans"
               >
-                {editingCourse ? "Cập nhật khóa học" : "Đăng tải khóa học"}
+                {editingCourse ? "Cập nhật khóa đào tạo" : "Đăng tải khóa đào tạo"}
               </button>
             </div>
           </form>
@@ -1369,14 +1445,17 @@ export default function TrainingTab({
                   <h4 className="mt-1 truncate text-sm font-medium leading-snug text-on-surface">{activeStudyCourse.title}</h4>
                 </div>
               </div>
+              <div className="flex shrink-0 items-center gap-2">
+              {canMonitorCourses && !monitorCourse && <button ref={monitorTriggerRef} type="button" onClick={() => setMonitorCourse(activeStudyCourse)} className="rounded-lg border border-outline-variant px-3 py-2 text-xs font-medium text-primary hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary">Giám sát tiến độ học nhân viên</button>}
               <button
                 type="button"
-                onClick={() => setActiveStudyCourse(null)}
+                onClick={() => { setActiveStudyCourse(null); setMonitorCourse(null); }}
                 aria-label="Đóng"
                 className="flex size-9 shrink-0 items-center justify-center rounded-lg text-on-surface-variant transition-colors hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary"
                data-erp-modal-close>
                 <X className="size-5" aria-hidden="true" />
               </button>
+              </div>
             </div>
 
             {/* Main view study space */}
@@ -1405,6 +1484,7 @@ export default function TrainingTab({
                       {/* Course Overview / Introduction */}
                       <button
                         onClick={() => {
+                          setMonitorCourse(null);
                           setActiveLessonIndex(-1);
                           setQuizSubmitted(false);
                         }}
@@ -1424,6 +1504,7 @@ export default function TrainingTab({
                           <button
                             key={index}
                             onClick={() => {
+                              setMonitorCourse(null);
                               setActiveLessonIndex(index);
                               setQuizSubmitted(false);
                             }}
@@ -1454,9 +1535,10 @@ export default function TrainingTab({
                           <button
                             onClick={() => {
                               if (!isLessonsDone) {
-                                toast.warning("Bạn phải hoàn thành tất cả các bài giảng lý thuyết trước khi thi sát hạch!");
+                                toast.warning("Bạn cần hoàn thành tất cả bài học trước khi làm bài kiểm tra.");
                                 return;
                               }
+                              setMonitorCourse(null);
                               setActiveLessonIndex((activeStudyCourse.lessons || []).length);
                             }}
                             disabled={!isLessonsDone}
@@ -1467,7 +1549,7 @@ export default function TrainingTab({
                           >
                             <div className="flex items-center gap-2 min-w-0">
                               <HelpCircle className="w-4 h-4 text-emerald-600 shrink-0" />
-                              <span>Thi sát hạch MCQ</span>
+                              <span>Câu hỏi trắc nghiệm</span>
                             </div>
                             {isPassed && <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />}
                           </button>
@@ -1494,6 +1576,9 @@ export default function TrainingTab({
 
               {/* Right panel: Active lesson reader viewport */}
               <div className="training-study-scroll flex min-h-0 flex-1 flex-col justify-between overflow-y-auto bg-surface p-4 md:p-5">
+                {monitorCourse?.id === activeStudyCourse.id ? (
+                  <TrainingCourseMonitorPanel course={monitorCourse} companyCode={selectedCompanyCode} employees={employees} onClose={() => { setMonitorCourse(null); requestAnimationFrame(() => monitorTriggerRef.current?.focus()); }} />
+                ) : <>
                 {/* Section 1: Intro Overview display */}
                 {activeLessonIndex === -1 && (
                   <div className="mx-auto flex h-full w-full max-w-2xl flex-col justify-between gap-6 text-left">
@@ -1513,7 +1598,7 @@ export default function TrainingTab({
                         <ul className="list-inside list-disc space-y-1 rounded-xl border border-outline-variant bg-surface-container-lowest p-4 text-sm text-on-surface-variant">
                           <li>{activeStudyCourse.lessons?.length ?? 0} bài học</li>
                           {activeStudyCourse.quizzes && activeStudyCourse.quizzes.length > 0 ? (
-                            <li>Đạt 100% bài kiểm tra trắc nghiệm</li>
+                            <li>Đạt ít nhất {trainingPassingScorePercent(activeStudyCourse.passingScorePercent)}% bài kiểm tra trắc nghiệm</li>
                           ) : (
                             <li>Hoàn thành tất cả bài học</li>
                           )}
@@ -1546,6 +1631,8 @@ export default function TrainingTab({
                 {activeLessonIndex >= 0 && activeLessonIndex < (activeStudyCourse.lessons?.length ?? 0) && (() => {
                   const les = activeStudyCourse.lessons?.[activeLessonIndex];
                   if (!les) return null;
+                  const attachments = lessonAttachments(les);
+                  const attachment = attachments[activeAttachmentIndex] || attachments[0];
                   const isCompleted = enrollments.find(e => e.courseId === activeStudyCourse.id)?.completedLessons?.includes(`lesson_${activeLessonIndex}`);
 
                   return (
@@ -1595,15 +1682,15 @@ export default function TrainingTab({
                         ) : (
                           <div className="space-y-4">
                             {/* Document attachment preview */}
-                            {les.url && (
+                            {attachment && (
                               <div className="bg-white border border-gray-200 rounded-2xl shadow-xs overflow-hidden">
                                 <div className="space-y-2">
-                                  <div className="flex items-center justify-between px-4 py-2.5 bg-slate-50 border-b border-gray-100 select-none">
+                                  <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-slate-50 border-b border-gray-100">
                                     <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wide flex items-center gap-1.5 font-sans">
                                       <FileText className="w-3.5 h-3.5" /> Xem tài liệu bài giảng
                                     </span>
                                     <a
-                                      href={`/api/v1/media/download?url=${encodeURIComponent(les.url)}&filename=${encodeURIComponent(les.fileName || les.title || "tai-lieu-bai-giang")}&token=${encodeURIComponent(localStorage.getItem("accessToken") || "")}`}
+                                      href={`/api/v1/media/download?url=${encodeURIComponent(attachment.url)}&filename=${encodeURIComponent(attachment.fileName)}&token=${encodeURIComponent(localStorage.getItem("accessToken") || "")}`}
                                       target="_blank"
                                       rel="noopener noreferrer"
                                       className="text-[10px] font-bold text-[#007eb8] hover:text-[#006b9d] hover:underline flex items-center gap-1 font-sans"
@@ -1611,43 +1698,37 @@ export default function TrainingTab({
                                       <ExternalLink className="w-3 h-3" /> Tải về tài liệu
                                     </a>
                                   </div>
-                                  <div className="relative w-full" style={{ height: "550px" }}>
+                                  {attachments.length > 1 && <div className="flex flex-wrap gap-2 px-4" aria-label="Danh sách tài liệu bài giảng">
+                                    {attachments.map((file, index) => <button key={`${file.url}-${index}`} type="button" onClick={() => setActiveAttachmentIndex(index)} aria-pressed={file.url === attachment.url} className={`rounded-lg border px-2 py-1 text-xs focus-visible:outline-2 focus-visible:outline-primary ${file.url === attachment.url ? "border-primary text-primary" : "border-outline-variant text-on-surface-variant"}`}>{file.fileName}</button>)}
+                                  </div>}
+                                  <div className="relative min-h-[260px] w-full overflow-auto" style={{ height: "550px" }}>
                                     {(() => {
-                                      const url = les.url || "";
+                                      const url = attachment.url;
                                       const token = localStorage.getItem("accessToken") || "";
                                       const previewSrc = `/api/v1/media/preview?url=${encodeURIComponent(url)}&token=${encodeURIComponent(token)}`;
-                                      const ext = url.split("?")[0].split(".").pop()?.toLowerCase() ?? "";
-                                      const isPdf = ext === "pdf" || url.includes(".pdf");
-                                      const isOffice = ["doc", "docx", "ppt", "pptx", "xls", "xlsx"].includes(ext);
+                                      const nameExtension = attachment.fileName.match(/\.([a-z0-9]+)$/i)?.[1];
+                                      const urlExtension = url.split("?")[0].match(/\.([a-z0-9]+)$/i)?.[1];
+                                      const ext = (nameExtension || urlExtension || "").toLowerCase();
+                                      const isPdf = ext === "pdf";
                                       if (isPdf) {
                                         return (
-                                          <iframe
-                                            src={previewSrc}
-                                            className="w-full h-full border-0"
-                                            title={les.title}
-                                          />
+                                          <TrainingPdfPreview key={url} src={previewSrc} title={attachment.fileName} className="h-full w-full" />
                                         );
                                       }
-                                      if (isOffice) {
-                                        return (
-                                          <iframe
-                                            src={`https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(url)}`}
-                                            className="w-full h-full border-0"
-                                            title={les.title}
-                                          />
-                                        );
+                                      if (ext === "docx" && failedDocumentPreviewUrl !== url) {
+                                        return <DocxPreview key={url} downloadHref={previewSrc} fileName={attachment.fileName} onError={() => setFailedDocumentPreviewUrl(url)} />;
                                       }
                                       return (
-                                        <div className="flex flex-col items-center justify-center h-full gap-4 text-slate-400">
+                                        <div className="flex flex-col items-center justify-center h-full gap-4 text-on-surface-variant">
                                           <FileText className="w-12 h-12 opacity-30" />
-                                          <p className="text-xs font-medium">Không thể hiển thị trước định dạng này.</p>
+                                          <p className="text-xs font-medium">Không thể xem trực tiếp tệp này. Bạn có thể tải về để mở.</p>
                                           <a
-                                            href={url}
+                                            href={`/api/v1/media/download?url=${encodeURIComponent(url)}&filename=${encodeURIComponent(attachment.fileName)}&token=${encodeURIComponent(token)}`}
                                             target="_blank"
                                             rel="noopener noreferrer"
-                                            className="px-4 py-2 bg-[#E8F7FF] hover:bg-[#D8F1FF] border border-[#beeaff] text-[#007eb8] rounded-xl text-xs font-bold transition-all"
+                                            className="rounded-xl border border-outline-variant bg-surface-container-low px-4 py-2 text-xs font-bold text-primary hover:underline"
                                           >
-                                            Mở tài liệu trong tab mới
+                                            Tải về tài liệu
                                           </a>
                                         </div>
                                       );
@@ -1662,7 +1743,7 @@ export default function TrainingTab({
                                 {les.content}
                               </div>
                             )}
-                            {!les.url && !les.content && (
+                            {attachments.length === 0 && !les.content && (
                               <div className="bg-slate-50 border border-dashed border-slate-200 p-8 rounded-2xl text-center text-xs text-slate-400">
                                 Bài giảng này chưa có nội dung hoặc tài liệu đính kèm.
                               </div>
@@ -1707,11 +1788,15 @@ export default function TrainingTab({
                         <div className="pb-4 border-b select-none">
                           <span className="text-[10px] font-medium text-emerald-600 uppercase tracking-widest font-mono flex items-center gap-1">
                             <HelpCircle className="w-3.5 h-3.5" />
-                            Đánh giá sát hạch trắc nghiệm
+                            Bài kiểm tra trắc nghiệm
                           </span>
                           <h3 className="mt-1 text-balance font-sans text-lg font-semibold leading-snug text-on-surface">Bài thi cuối khóa: {activeStudyCourse.title}</h3>
-                          <p className="mt-1 text-pretty text-xs text-on-surface-variant">Trả lời đúng 100% số câu hỏi ({quizzes.length} câu) để hoàn thành bài kiểm tra.</p>
+                          <p className="mt-1 text-pretty text-xs text-on-surface-variant">Cần đúng ít nhất {Math.ceil(quizzes.length * trainingPassingScorePercent(activeStudyCourse.passingScorePercent) / 100)}/{quizzes.length} câu để đạt {trainingPassingScorePercent(activeStudyCourse.passingScorePercent)}%.</p>
                         </div>
+
+                        {quizSubmitted && <p role="status" className="rounded-lg border border-outline-variant bg-surface-container-low p-3 text-xs text-on-surface">
+                          Kết quả: {enrollments.find(item => item.courseId === activeStudyCourse.id)?.quizCorrectCount ?? 0}/{quizzes.length} câu đúng ({enrollments.find(item => item.courseId === activeStudyCourse.id)?.quizScorePercent ?? 0}%). {isPassed ? "Đã đạt." : "Chưa đạt, bạn có thể làm lại."}
+                        </p>}
 
                         {/* Quiz form listing */}
                         <div className="space-y-5">
@@ -1752,14 +1837,8 @@ export default function TrainingTab({
                                               next[idx] = oIdx;
                                               return next;
                                             });
-                                            // Xóa lỗi khi người dùng sửa
-                                            if (quizSubmitted) {
-                                              setQuizErrors(prev => {
-                                                const next = [...prev];
-                                                next[idx] = false;
-                                                return next;
-                                              });
-                                            }
+                                            setQuizSubmitted(false);
+                                            setQuizErrors([]);
                                           }}
                                           className="text-[#007eb8] focus:ring-[#00ADFC]/20 cursor-pointer w-4.5 h-4.5 shrink-0"
                                         />
@@ -1772,9 +1851,10 @@ export default function TrainingTab({
                                 {isError && (
                                   <div className="mt-3 text-[10px] text-rose-650 font-medium flex items-center gap-1 font-sans">
                                     <AlertCircle className="w-3.5 h-3.5" />
-                                    Câu trả lời chưa chính xác. Vui lòng chọn lại.
+                                    Câu trả lời chưa chính xác. Đáp án đúng: {q.options[q.correctOptionIndex]}.
                                   </div>
                                 )}
+                                {quizSubmitted && q.explanation?.trim() && <p className="mt-2 rounded-lg bg-surface-container-low p-2 text-xs text-on-surface">Giải thích: {q.explanation}</p>}
                               </div>
                             );
                           })}
@@ -1823,6 +1903,8 @@ export default function TrainingTab({
                     </div>
                   );
                 })()}
+
+                </>}
 
               </div>
             </div>
