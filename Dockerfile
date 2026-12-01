@@ -61,6 +61,7 @@ RUN --mount=type=cache,target=/home/node/.cache/yarn,uid=1000,gid=1000 \
 # directory — it is never served over HTTP)
 COPY --from=builder --chown=node:node /app/dist ./dist
 COPY --from=builder --chown=node:node /app/dist-server ./dist-server
+COPY --from=builder --chown=node:node /app/tools/check-zalo-worker-env.cjs ./tools/check-zalo-worker-env.cjs
 COPY --from=builder --chown=node:node /app/server/assets/fonts ./server/assets/fonts
 COPY --from=builder --chown=node:node /app/server/modules/marketing-suite/campaign/service/agents/skills ./server/modules/marketing-suite/campaign/service/agents/skills
 

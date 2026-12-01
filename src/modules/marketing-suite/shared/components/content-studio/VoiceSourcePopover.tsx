@@ -1,5 +1,5 @@
 import React from "react";
-import { AudioLines, Check, ExternalLink, LoaderCircle, MicVocal, Play, Sparkles, X } from "lucide-react";
+import { AudioLines, Check, ExternalLink, LoaderCircle, MicVocal, Play, X } from "lucide-react";
 import type { HeyGenLibraryItem } from "../../api/heygen";
 import type { ElevenLabsAudioRecord } from "./HeyGenPopovers";
 import { HEYGEN_THEME } from "./heygenTheme";
@@ -18,7 +18,6 @@ interface VoiceSourcePopoverProps {
   personalItems: HeyGenLibraryItem[];
   selectedPersonalId: string;
   onSelectPersonal: (item: HeyGenLibraryItem) => void;
-  personalHint?: string;
   onClose: () => void;
 }
 
@@ -34,17 +33,16 @@ export function VoiceSourcePopover({
   personalItems,
   selectedPersonalId,
   onSelectPersonal,
-  personalHint,
   onClose,
 }: VoiceSourcePopoverProps) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-sm">
-      <div className={`w-full max-w-[min(92vw,760px)] rounded-[28px] border ${HEYGEN_THEME.border} ${HEYGEN_THEME.surface} p-4 shadow-2xl`}>
+    <div role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+      <div className={`w-full max-w-[min(92vw,760px)] rounded-2xl border ${HEYGEN_THEME.border} ${HEYGEN_THEME.surface} p-4 shadow-xl`}>
         <div className="mb-3 flex items-center justify-between gap-3 px-1">
           <div>
-            <p className="text-sm font-semibold text-slate-900">{title}</p>
-            <p className={`text-xs ${HEYGEN_THEME.textMuted}`}>
-              Tách riêng nguồn giọng nói để dễ kiểm tra và debug từng luồng.
+            <h2 className="text-balance text-sm font-bold text-on-surface">{title}</h2>
+            <p className={`text-pretty text-xs ${HEYGEN_THEME.textMuted}`}>
+              Chọn tệp âm thanh có sẵn hoặc giọng đọc cá nhân của bạn.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -52,31 +50,32 @@ export function VoiceSourcePopover({
               <button
                 type="button"
                 onClick={onRefreshThirdParty}
-                className={`inline-flex h-8 items-center rounded-full border ${HEYGEN_THEME.border} ${HEYGEN_THEME.surfaceMuted} px-3 text-xs font-semibold text-slate-600 transition hover:text-slate-900`}
+                className={`inline-flex h-8 items-center rounded-full border ${HEYGEN_THEME.border} ${HEYGEN_THEME.surfaceMuted} px-3 text-xs font-medium text-on-surface-variant transition-colors hover:text-on-surface cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary`}
               >
                 Làm mới
               </button>
             ) : null}
             <button
               type="button"
+              aria-label="Đóng"
               onClick={onClose}
-              className={`flex h-8 w-8 items-center justify-center rounded-full border ${HEYGEN_THEME.border} ${HEYGEN_THEME.surfaceMuted} text-slate-500 transition hover:text-slate-900`}
+              className={`flex size-8 items-center justify-center rounded-lg border ${HEYGEN_THEME.border} ${HEYGEN_THEME.surfaceMuted} text-on-surface-variant transition-colors hover:text-on-surface cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary`}
             >
-              <X className="h-4 w-4" />
+              <X className="size-4" aria-hidden="true" />
             </button>
           </div>
         </div>
 
-        <div className={`mb-4 grid grid-cols-2 gap-2 rounded-[20px] border ${HEYGEN_THEME.border} ${HEYGEN_THEME.surfaceMuted} p-1`}>
+        <div className={`mb-3 grid grid-cols-2 gap-1.5 rounded-xl border ${HEYGEN_THEME.border} ${HEYGEN_THEME.surfaceMuted} p-1`}>
           <TabButton
             active={activeTab === "third-party"}
-            icon={<AudioLines className="h-4 w-4" />}
+            icon={<AudioLines className="size-4" aria-hidden="true" />}
             label="Giọng nói bên thứ 3"
             onClick={() => onTabChange("third-party")}
           />
           <TabButton
             active={activeTab === "personal"}
-            icon={<MicVocal className="h-4 w-4" />}
+            icon={<MicVocal className="size-4" aria-hidden="true" />}
             label="Giọng nói cá nhân"
             onClick={() => onTabChange("personal")}
           />
@@ -93,7 +92,6 @@ export function VoiceSourcePopover({
           <PersonalHeyGenVoiceList
             items={personalItems}
             selectedId={selectedPersonalId}
-            hint={personalHint}
             onSelect={onSelectPersonal}
           />
         )}
@@ -117,8 +115,10 @@ function TabButton({
     <button
       type="button"
       onClick={onClick}
-      className={`flex items-center justify-center gap-2 rounded-2xl px-3 py-2.5 text-sm font-semibold transition ${
-        active ? "bg-white text-cyan-700 shadow-sm ring-1 ring-cyan-100" : "text-slate-500 hover:bg-white hover:text-slate-900"
+      className={`flex items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+        active
+          ? "bg-surface-container-lowest text-primary shadow-xs ring-1 ring-outline-variant"
+          : "text-on-surface-variant hover:bg-surface-container-lowest hover:text-on-surface"
       }`}
     >
       {icon}
@@ -140,8 +140,8 @@ function ThirdPartyVoiceList({
 }) {
   if (isLoading) {
     return (
-      <div className={`flex min-h-[220px] items-center justify-center rounded-2xl border border-dashed ${HEYGEN_THEME.border} ${HEYGEN_THEME.surfaceMuted} text-sm ${HEYGEN_THEME.textMuted}`}>
-        <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />
+      <div className={`flex min-h-[220px] items-center justify-center rounded-xl border border-dashed ${HEYGEN_THEME.border} ${HEYGEN_THEME.surfaceMuted} text-sm ${HEYGEN_THEME.textMuted}`}>
+        <LoaderCircle className="mr-2 size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
         Đang tải audio...
       </div>
     );
@@ -150,64 +150,68 @@ function ThirdPartyVoiceList({
   if (items.length === 0) {
     return (
       <div className={`rounded-2xl border border-dashed ${HEYGEN_THEME.border} ${HEYGEN_THEME.surfaceMuted} px-4 py-6 text-center text-sm ${HEYGEN_THEME.textMuted}`}>
-        Chưa có audio ElevenLabs trong lịch sử.
+        Chưa có tệp giọng đọc nào trong lịch sử.
       </div>
     );
   }
 
   return (
-    <div className="grid max-h-[70vh] grid-cols-1 gap-3 overflow-y-auto pr-1">
+    <div className="grid max-h-[68vh] grid-cols-1 gap-2 overflow-y-auto pr-1">
       {items.map((item) => {
         const isSelected = item._id === selectedId;
         return (
-          <button
+          <div
             key={item._id}
-            type="button"
-            onClick={() => onSelect(item)}
-            className={`rounded-[18px] border p-3 text-left transition ${
-              isSelected ? `${HEYGEN_THEME.accentBorder} ${HEYGEN_THEME.accentBg}` : `${HEYGEN_THEME.border} ${HEYGEN_THEME.surfaceMuted} hover:bg-slate-50`
+            className={`flex items-center gap-2.5 rounded-xl border px-3 py-2 transition ${
+              isSelected ? `${HEYGEN_THEME.accentBorder} ${HEYGEN_THEME.accentBg}` : `${HEYGEN_THEME.border} ${HEYGEN_THEME.surfaceMuted} hover:bg-surface-container-lowest`
             }`}
           >
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex min-w-0 flex-1 items-center gap-3">
-                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-cyan-50 text-cyan-600">
-                  <AudioLines className="h-4 w-4" />
-                </div>
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold text-slate-900">{item.metadata?.title || item.metadata?.voiceName || "Audio ElevenLabs"}</p>
-                  <p className={`line-clamp-2 text-xs ${HEYGEN_THEME.textMuted}`}>{item.prompt || "Không có mô tả"}</p>
-                  <p className="mt-2 text-[11px] text-slate-400">{item.createdAt ? new Date(item.createdAt).toLocaleString("vi-VN") : "Mới tạo"}</p>
-                </div>
+            <button
+              type="button"
+              onClick={() => onSelect(item)}
+              className="flex min-w-0 flex-1 items-center gap-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-lg"
+            >
+              <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                <AudioLines className="size-4" aria-hidden="true" />
               </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2">
+                  <p className="truncate text-sm font-semibold text-on-surface">{item.metadata?.title || item.metadata?.voiceName || "Giọng đọc đã tạo"}</p>
+                  <span className="shrink-0 text-[11px] tabular-nums text-on-surface-variant">
+                    {item.createdAt ? new Date(item.createdAt).toLocaleDateString("vi-VN") : "Mới tạo"}
+                  </span>
+                </div>
+                <p className={`truncate text-xs ${HEYGEN_THEME.textMuted}`}>{item.prompt || "Không có mô tả"}</p>
+              </div>
+            </button>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <a
+                href={item.url}
+                target="_blank"
+                rel="noreferrer"
+                aria-label="Nghe audio"
+                title="Nghe audio"
+                className={`inline-flex size-7 items-center justify-center rounded-full border ${HEYGEN_THEME.border} bg-surface-container-lowest text-on-surface-variant transition hover:text-on-surface`}
+              >
+                <Play className="size-3.5" aria-hidden="true" />
+              </a>
+              <a
+                href={item.url}
+                target="_blank"
+                rel="noreferrer"
+                aria-label="Mở file audio"
+                title="Mở file"
+                className={`inline-flex size-7 items-center justify-center rounded-full border ${HEYGEN_THEME.border} bg-surface-container-lowest text-on-surface-variant transition hover:text-on-surface`}
+              >
+                <ExternalLink className="size-3.5" aria-hidden="true" />
+              </a>
               {isSelected ? (
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-cyan-600 text-white">
-                  <Check className="h-3.5 w-3.5" />
+                <span className="flex size-5 items-center justify-center rounded-full bg-primary text-on-primary">
+                  <Check className="size-3" aria-hidden="true" />
                 </span>
               ) : null}
             </div>
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              <a
-                href={item.url}
-                target="_blank"
-                rel="noreferrer"
-                onClick={(event) => event.stopPropagation()}
-                className={`inline-flex h-8 items-center gap-1.5 rounded-full border ${HEYGEN_THEME.border} bg-white px-3 text-xs font-semibold text-slate-600 transition hover:text-slate-900`}
-              >
-                <Play className="h-3.5 w-3.5" />
-                Nghe
-              </a>
-              <a
-                href={item.url}
-                target="_blank"
-                rel="noreferrer"
-                onClick={(event) => event.stopPropagation()}
-                className={`inline-flex h-8 items-center gap-1.5 rounded-full border ${HEYGEN_THEME.border} bg-white px-3 text-xs font-semibold text-slate-600 transition hover:text-slate-900`}
-              >
-                <ExternalLink className="h-3.5 w-3.5" />
-                Mở file
-              </a>
-            </div>
-          </button>
+          </div>
         );
       })}
     </div>
@@ -217,89 +221,77 @@ function ThirdPartyVoiceList({
 function PersonalHeyGenVoiceList({
   items,
   selectedId,
-  hint,
   onSelect,
 }: {
   items: HeyGenLibraryItem[];
   selectedId: string;
-  hint?: string;
   onSelect: (item: HeyGenLibraryItem) => void;
 }) {
   if (items.length === 0) {
     return (
       <div className={`rounded-2xl border border-dashed ${HEYGEN_THEME.border} ${HEYGEN_THEME.surfaceMuted} px-4 py-6 text-center text-sm ${HEYGEN_THEME.textMuted}`}>
-        Chưa tìm thấy `My Voice` nào từ HeyGen cho tài khoản này.
+        Chưa có giọng nói cá nhân nào cho tài khoản này.
       </div>
     );
   }
 
   return (
-    <div className="space-y-3">
-      <div className={`rounded-[18px] border ${HEYGEN_THEME.border} bg-cyan-50/70 px-4 py-3 text-xs text-cyan-800`}>
-        <div className="flex items-start gap-2">
-          <Sparkles className="mt-0.5 h-4 w-4 shrink-0" />
-          <div>
-            <p className="font-semibold">Nguồn giọng cá nhân lấy trực tiếp từ thư viện `My Voice` của HeyGen.</p>
-            {hint ? <p className="mt-1 text-cyan-700">{hint}</p> : null}
-          </div>
-        </div>
-      </div>
-      <div className="grid max-h-[64vh] grid-cols-1 gap-3 overflow-y-auto pr-1">
-        {items.map((item) => {
-          const isSelected = item.id === selectedId;
-          const hasPreviewAudio = Boolean(item.previewAudioUrl);
-          return (
+    <div className="grid max-h-[68vh] grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+      {items.map((item) => {
+        const isSelected = item.id === selectedId;
+        const hasPreviewAudio = Boolean(item.previewAudioUrl);
+        return (
+          <div
+            key={item.id}
+            className={`flex items-center gap-2.5 rounded-xl border px-3 py-2 transition ${
+              isSelected ? `${HEYGEN_THEME.accentBorder} ${HEYGEN_THEME.accentBg}` : `${HEYGEN_THEME.border} ${HEYGEN_THEME.surfaceMuted} hover:bg-surface-container-lowest`
+            }`}
+          >
             <button
-              key={item.id}
               type="button"
               onClick={() => onSelect(item)}
-              className={`rounded-[18px] border p-3 text-left transition ${
-                isSelected ? `${HEYGEN_THEME.accentBorder} ${HEYGEN_THEME.accentBg}` : `${HEYGEN_THEME.border} ${HEYGEN_THEME.surfaceMuted} hover:bg-slate-50`
-              }`}
+              className="flex min-w-0 flex-1 items-center gap-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-lg"
             >
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex min-w-0 items-center gap-3">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-cyan-50 text-cyan-600">
-                    <MicVocal className="h-4 w-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-slate-900">{item.name || item.id}</p>
-                    <p className={`text-xs ${HEYGEN_THEME.textMuted}`}>
-                      {[item.language, item.accent, item.gender].filter(Boolean).join(" • ") || "My Voice từ HeyGen"}
-                    </p>
-                    <p className="mt-1 text-[11px] text-slate-400">Voice ID: {item.id}</p>
-                  </div>
-                </div>
-                {isSelected ? (
-                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-cyan-600 text-white">
-                    <Check className="h-3.5 w-3.5" />
-                  </span>
-                ) : null}
+              <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                <MicVocal className="size-4" aria-hidden="true" />
               </div>
-              <div className="mt-3 flex items-center gap-2">
-                <a
-                  href={hasPreviewAudio ? item.previewAudioUrl : undefined}
-                  target="_blank"
-                  rel="noreferrer"
-                  aria-disabled={!hasPreviewAudio}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    if (!hasPreviewAudio) {
-                      event.preventDefault();
-                    }
-                  }}
-                  className={`inline-flex h-8 w-8 items-center justify-center rounded-full border ${HEYGEN_THEME.border} bg-white text-slate-600 transition ${
-                    hasPreviewAudio ? "hover:text-slate-900" : "cursor-not-allowed opacity-40"
-                  }`}
-                  title={hasPreviewAudio ? "Nghe thử voice" : "Voice này chưa có file nghe thử"}
-                >
-                  <Play className="h-3.5 w-3.5" />
-                </a>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-semibold text-on-surface">{item.name || item.id}</p>
+                <p className={`truncate text-xs ${HEYGEN_THEME.textMuted}`}>
+                  {[item.language, item.accent, item.gender].filter(Boolean).join(" • ") || "Giọng cá nhân"}
+                </p>
               </div>
             </button>
-          );
-        })}
-      </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {hasPreviewAudio ? (
+                <a
+                  href={item.previewAudioUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label={`Nghe thử ${item.name || item.id}`}
+                  title="Nghe thử voice"
+                  className={`inline-flex size-7 items-center justify-center rounded-full border ${HEYGEN_THEME.border} bg-surface-container-lowest text-on-surface-variant transition hover:text-on-surface`}
+                >
+                  <Play className="size-3.5" aria-hidden="true" />
+                </a>
+              ) : (
+                <span
+                  aria-hidden="true"
+                  title="Voice này chưa có file nghe thử"
+                  className={`inline-flex size-7 cursor-not-allowed items-center justify-center rounded-full border ${HEYGEN_THEME.border} bg-surface-container-lowest text-on-surface-variant opacity-40`}
+                >
+                  <Play className="size-3.5" />
+                </span>
+              )}
+              {isSelected ? (
+                <span className="flex size-5 items-center justify-center rounded-full bg-primary text-on-primary">
+                  <Check className="size-3" aria-hidden="true" />
+                </span>
+              ) : null}
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }

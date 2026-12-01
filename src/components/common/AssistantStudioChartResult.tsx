@@ -1,24 +1,37 @@
-import { useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, Pie, PieChart, ReferenceLine, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis, Area, AreaChart } from "recharts";
 import { ChevronDown, Download, FileImage, FileSpreadsheet, LoaderCircle, Sparkles, X } from "lucide-react";
 import { cn } from "../../modules/student-management/lib/utils";
 import type { AssistantChartResult } from "../../shared/assistant-chart";
-import { Assistant2DFileIcon } from "./Assistant2DFileIcon";
 import { chartTypes, type ChartType } from "./AssistantStudioChartTypes";
 import { StyledSelect } from "./StyledSelect";
 import { createAssistantChartWorkbook } from "./assistant-studio-chart-excel";
 import { createAssistantChartSvg } from "./assistant-studio-chart-png";
+import {
+  DEFAULT_DOM_CHART_COLORS,
+  chartNumericValues,
+  computeCategoryYAxisWidth,
+  computeXAxisLayout,
+  computeYAxisWidth,
+  formatCategoryAxisLabels,
+  formatChartNumber,
+  formatCompactAxisNumber,
+  resolveChartColors,
+  shouldCompactAxisValues,
+  truncateChartLabel,
+} from "./assistant-chart-layout";
 
-const chartColors = ["var(--color-primary)", "var(--color-tertiary)", "var(--color-change-up)", "var(--color-error)", "var(--color-secondary)", "var(--color-inverse-primary)", "var(--color-on-primary-fixed-variant)", "var(--color-on-tertiary-fixed-variant)"];
 const focusClass = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-container-lowest";
-const number = (value: unknown) => typeof value === "number" ? value.toLocaleString("vi-VN", { maximumFractionDigits: 2 }) : String(value ?? "");
+const number = formatChartNumber;
+const barHoverCursor = { fill: "var(--color-on-surface)", fillOpacity: 0.05 };
+const lineHoverCursor = { stroke: "var(--color-outline)", strokeDasharray: "3 3" };
 
 function dataRows(chart: AssistantChartResult) {
   return chart.rows.map((row) => ({ label: row.label, ...Object.fromEntries(chart.series.map((series, index) => [`value${index}`, row.values[index] ?? 0])) }));
 }
 
 function tooltipContentStyle() {
-  return { backgroundColor: "var(--color-surface-container-lowest)", border: "1px solid var(--color-outline-variant)", borderRadius: 6, color: "var(--color-on-surface)", boxShadow: "0 2px 8px rgb(15 23 42 / 10%)" };
+  return { backgroundColor: "var(--color-surface-container-lowest)", border: "1px solid var(--color-outline-variant)", borderRadius: 8, color: "var(--color-on-surface)", boxShadow: "0 4px 14px rgb(15 23 42 / 12%)", fontSize: 12 };
 }
 
 function FilledGradientSparkles({ gradientId }: { gradientId: string }) {
@@ -30,89 +43,199 @@ function FilledGradientSparkles({ gradientId }: { gradientId: string }) {
   </svg>;
 }
 
-function ChartVisualization({ chart }: { chart: AssistantChartResult }) {
+function ChartVisualization({ chart, containerWidth }: { chart: AssistantChartResult; containerWidth: number }) {
   const data = dataRows(chart);
-  const numericAxis = (value: number) => number(value);
-  const commonAxes = <>
+  const { palette, highlightColor, highlightSet, colorByCategory } = resolveChartColors(chart, DEFAULT_DOM_CHART_COLORS);
+  const hasHighlights = highlightSet.size > 0;
+  const numericValues = chartNumericValues(chart);
+  const compactY = shouldCompactAxisValues(numericValues, chart.unit);
+  const yAxisWidth = computeYAxisWidth(numericValues, compactY);
+  const plotWidth = Math.max(220, containerWidth - yAxisWidth - 28);
+  const rawLabels = chart.rows.map((row) => row.label);
+  const compactLabels = formatCategoryAxisLabels(rawLabels);
+  const compactLabelMap = new Map(rawLabels.map((label, index) => [label, compactLabels[index] ?? label]));
+  const xLayout = computeXAxisLayout(rawLabels, plotWidth);
+
+  const formatYAxisTick = (value: number) => formatCompactAxisNumber(value, compactY);
+  const formatXAxisTick = (value: string, index: number) =>
+    truncateChartLabel(compactLabelMap.get(value) ?? compactLabels[index] ?? value, xLayout.maxLabelChars);
+  const tooltipFormatter = (value: unknown, name: unknown) => {
+    const formatted = number(value);
+    const displayValue = chart.unit ? `${formatted} ${chart.unit}` : formatted;
+    const labelName = typeof name === "string" && name && name !== "Giá trị" ? name : (chart.yAxisLabel || "Giá trị");
+    return [displayValue, labelName];
+  };
+
+  const renderCartesianAxes = (cursor: typeof barHoverCursor | typeof lineHoverCursor) => <>
     <CartesianGrid stroke="var(--color-outline-variant)" strokeDasharray="3 4" vertical={false} />
-    <XAxis dataKey="label" tick={{ fill: "var(--color-on-surface-variant)", fontSize: 11 }} tickLine={false} axisLine={{ stroke: "var(--color-outline-variant)" }} interval="preserveStartEnd" />
-    <YAxis tickFormatter={numericAxis} tick={{ fill: "var(--color-on-surface-variant)", fontSize: 11 }} tickLine={false} axisLine={false} width={76} />
-    <Tooltip contentStyle={tooltipContentStyle()} formatter={(value) => [number(value), chart.unit || chart.yAxisLabel]} />
-    {chart.series.length > 1 && <Legend />}
+    <XAxis
+      dataKey="label"
+      interval={xLayout.interval}
+      height={xLayout.xAxisHeight}
+      angle={xLayout.angle}
+      textAnchor={xLayout.textAnchor}
+      tickFormatter={formatXAxisTick}
+      tick={{ fill: "var(--color-on-surface-variant)", fontSize: 11, dx: xLayout.dx, dy: xLayout.dy }}
+      tickLine={{ stroke: "var(--color-outline-variant)" }}
+      tickSize={4}
+      axisLine={{ stroke: "var(--color-outline-variant)" }}
+    />
+    <YAxis
+      tickFormatter={formatYAxisTick}
+      tick={{ fill: "var(--color-on-surface-variant)", fontSize: 11 }}
+      tickLine={false}
+      axisLine={false}
+      width={yAxisWidth}
+    />
+    <Tooltip contentStyle={tooltipContentStyle()} cursor={cursor} formatter={tooltipFormatter} />
+    {chart.series.length > 1 && <Legend wrapperStyle={{ paddingTop: 8, fontSize: 12 }} />}
   </>;
 
+  const chartMargin = { top: 16, right: 20, left: 14, bottom: xLayout.bottomMargin };
+
   if (chart.layout === "scatter") {
-    return <ScatterChart margin={{ top: 12, right: 16, bottom: 12, left: 4 }}>
+    const xValues = chart.rows.map((row) => row.x ?? row.values[0] ?? 0);
+    const compactX = shouldCompactAxisValues(xValues, "");
+    return <ScatterChart margin={{ top: 16, right: 24, bottom: 20, left: 14 }}>
       <CartesianGrid stroke="var(--color-outline-variant)" strokeDasharray="3 4" />
-      <XAxis type="number" dataKey="x" name={chart.xAxisLabel} tickFormatter={numericAxis} tick={{ fill: "var(--color-on-surface-variant)", fontSize: 11 }} label={{ value: chart.xAxisLabel, position: "insideBottom", offset: -4, fill: "var(--color-on-surface-variant)" }} />
-      <YAxis type="number" dataKey="y" name={chart.yAxisLabel} tickFormatter={numericAxis} tick={{ fill: "var(--color-on-surface-variant)", fontSize: 11 }} width={76} />
-      <ZAxis range={[48, 48]} />
-      <Tooltip contentStyle={tooltipContentStyle()} formatter={(value) => number(value)} />
-      <Scatter name={chart.series[0] || chart.yAxisLabel} data={chart.rows} fill={chartColors[0]} />
+      <XAxis type="number" dataKey="x" name={chart.xAxisLabel} padding={{ left: 10, right: 16 }} tickFormatter={(value: number) => formatCompactAxisNumber(value, compactX)} tick={{ fill: "var(--color-on-surface-variant)", fontSize: 11 }} label={{ value: chart.xAxisLabel, position: "insideBottom", offset: -8, fill: "var(--color-on-surface-variant)", fontSize: 11 }} />
+      <YAxis type="number" dataKey="y" name={chart.yAxisLabel} tickFormatter={formatYAxisTick} tick={{ fill: "var(--color-on-surface-variant)", fontSize: 11 }} width={yAxisWidth} />
+      <ZAxis range={[52, 52]} />
+      <Tooltip contentStyle={tooltipContentStyle()} cursor={{ strokeDasharray: "3 3", stroke: "var(--color-outline)" }} formatter={(value, name) => [chart.unit && name === chart.yAxisLabel ? `${number(value)} ${chart.unit}` : number(value), String(name || "")]} />
+      <Scatter name={chart.series[0] || chart.yAxisLabel} data={chart.rows} fill={palette[0]}>
+        {chart.rows.map((row, index) => <Cell key={`${row.label}-${index}`} fill={highlightSet.has(row.label) ? highlightColor : (colorByCategory ? palette[index % palette.length] : palette[0])} fillOpacity={hasHighlights && !highlightSet.has(row.label) ? 0.55 : 0.88} />)}
+      </Scatter>
     </ScatterChart>;
   }
 
   if (chart.layout === "gantt") {
     const ganttData = chart.rows.map((row) => ({ label: row.label, base: row.start ?? row.values[0] ?? 0, duration: Math.max(0, (row.end ?? row.values[1] ?? 0) - (row.start ?? row.values[0] ?? 0)) }));
     const usesDates = ganttData.some((row) => row.base > 10_000_000_000);
-    const formatDateTick = (value: number) => usesDates ? new Date(value).toLocaleDateString("vi-VN", { month: "short", year: "2-digit" }) : number(value);
-    return <BarChart data={ganttData} layout="vertical" margin={{ top: 10, right: 16, bottom: 10, left: 12 }}>
+    const formatDateTick = (value: number) => usesDates ? new Date(value).toLocaleDateString("vi-VN", { month: "short", year: "2-digit" }) : formatYAxisTick(value);
+    const categoryWidth = computeCategoryYAxisWidth(chart.rows.map((row) => row.label), containerWidth);
+    return <BarChart data={ganttData} layout="vertical" margin={{ top: 12, right: 20, bottom: 12, left: 8 }}>
       <CartesianGrid stroke="var(--color-outline-variant)" strokeDasharray="3 4" horizontal={false} />
       <XAxis type="number" domain={["dataMin", "dataMax"]} tickFormatter={formatDateTick} tick={{ fill: "var(--color-on-surface-variant)", fontSize: 11 }} />
-      <YAxis type="category" dataKey="label" width={130} tick={{ fill: "var(--color-on-surface-variant)", fontSize: 11 }} />
-      <Tooltip contentStyle={tooltipContentStyle()} formatter={(value) => number(value)} />
+      <YAxis type="category" dataKey="label" width={categoryWidth} tickFormatter={(value: string) => truncateChartLabel(value, 22)} tick={{ fill: "var(--color-on-surface-variant)", fontSize: 11 }} />
+      <Tooltip contentStyle={tooltipContentStyle()} cursor={barHoverCursor} formatter={tooltipFormatter} />
       <Bar dataKey="base" stackId="gantt" fill="transparent" isAnimationActive={false} />
-      <Bar dataKey="duration" stackId="gantt" name="Thời lượng" fill={chartColors[0]} isAnimationActive={false} />
+      <Bar dataKey="duration" stackId="gantt" name="Thời lượng" fill={palette[0]} radius={[0, 3, 3, 0]} isAnimationActive={false}>
+        {ganttData.map((row) => <Cell key={row.label} fill={highlightSet.has(row.label) ? highlightColor : palette[0]} fillOpacity={hasHighlights && !highlightSet.has(row.label) ? 0.55 : 1} />)}
+      </Bar>
     </BarChart>;
   }
 
   if (chart.layout === "waterfall") {
     const waterfallData = chart.rows.map((row) => ({ label: row.label, base: row.base ?? Math.min(row.start || 0, row.end || 0), increase: row.increase ?? Math.max(0, row.values[0] || 0), decrease: row.decrease ?? Math.max(0, -(row.values[0] || 0)) }));
-    return <BarChart data={waterfallData} margin={{ top: 10, right: 16, left: 4, bottom: 34 }}>
-      {commonAxes}
+    const increaseColor = chart.palette?.length ? palette[0] : palette[2];
+    const decreaseColor = chart.palette && chart.palette.length > 1 ? palette[1] : palette[3];
+    return <BarChart data={waterfallData} margin={chartMargin}>
+      {renderCartesianAxes(barHoverCursor)}
       <ReferenceLine y={0} stroke="var(--color-outline)" />
       <Bar dataKey="base" stackId="waterfall" fill="transparent" isAnimationActive={false} />
-      <Bar dataKey="increase" stackId="waterfall" name="Tăng" fill={chartColors[2]} isAnimationActive={false} />
-      <Bar dataKey="decrease" stackId="waterfall" name="Giảm" fill={chartColors[3]} isAnimationActive={false} />
+      <Bar dataKey="increase" stackId="waterfall" name="Tăng" fill={increaseColor} radius={[3, 3, 0, 0]} isAnimationActive={false}>
+        {waterfallData.map((row) => <Cell key={`inc-${row.label}`} fill={highlightSet.has(row.label) ? highlightColor : increaseColor} fillOpacity={hasHighlights && !highlightSet.has(row.label) ? 0.55 : 1} />)}
+      </Bar>
+      <Bar dataKey="decrease" stackId="waterfall" name="Giảm" fill={decreaseColor} radius={[0, 0, 3, 3]} isAnimationActive={false}>
+        {waterfallData.map((row) => <Cell key={`dec-${row.label}`} fill={highlightSet.has(row.label) ? highlightColor : decreaseColor} fillOpacity={hasHighlights && !highlightSet.has(row.label) ? 0.55 : 1} />)}
+      </Bar>
     </BarChart>;
   }
 
   if (chart.chartType === "Biểu đồ tròn" || chart.chartType === "Biểu đồ vòng") {
     const pieData = chart.rows.map((row) => ({ label: row.label, value: row.values[0] || 0 }));
-    return <PieChart>
-      <Tooltip contentStyle={tooltipContentStyle()} formatter={(value) => [`${number(value)}${chart.unit ? ` ${chart.unit}` : ""}`, "Giá trị"]} />
-      <Legend />
-      <Pie data={pieData} dataKey="value" nameKey="label" cx="50%" cy="50%" innerRadius={chart.chartType === "Biểu đồ vòng" ? "42%" : 0} outerRadius="76%" paddingAngle={2} label={({ name, percent }) => `${name}: ${((percent || 0) * 100).toLocaleString("vi-VN", { maximumFractionDigits: 1 })}%`} labelLine={false} isAnimationActive={false}>
-        {pieData.map((item, index) => <Cell key={item.label} fill={chart.highlightLabels.includes(item.label) ? "var(--color-primary)" : chartColors[index % chartColors.length]} />)}
+    return <PieChart margin={{ top: 12, right: 16, bottom: 12, left: 16 }}>
+      <Tooltip contentStyle={tooltipContentStyle()} formatter={(value, name) => [`${number(value)}${chart.unit ? ` ${chart.unit}` : ""}`, String(name || chart.yAxisLabel || "Giá trị")]} />
+      <Legend wrapperStyle={{ fontSize: 12, paddingTop: 8 }} />
+      <Pie data={pieData} dataKey="value" nameKey="label" cx="50%" cy="48%" innerRadius={chart.chartType === "Biểu đồ vòng" ? "40%" : 0} outerRadius="68%" paddingAngle={2} label={({ name, percent }) => `${truncateChartLabel(String(name ?? ""), 14)}: ${((percent || 0) * 100).toLocaleString("vi-VN", { maximumFractionDigits: 1 })}%`} labelLine={{ stroke: "var(--color-outline-variant)" }} isAnimationActive={false}>
+        {pieData.map((item, index) => {
+          const isHighlighted = highlightSet.has(item.label);
+          const sliceFill = isHighlighted && chart.highlightColor ? highlightColor : palette[index % palette.length];
+          return <Cell key={item.label} fill={sliceFill} fillOpacity={hasHighlights && !isHighlighted ? 0.42 : 1} stroke={isHighlighted ? highlightColor : undefined} strokeWidth={isHighlighted ? 2 : 0} />;
+        })}
       </Pie>
     </PieChart>;
   }
 
   if (chart.chartType === "Biểu đồ đường") {
-    return <LineChart data={data} margin={{ top: 10, right: 16, left: 4, bottom: 34 }}>
-      {commonAxes}
-      {chart.series.map((series, index) => <Line key={series} type="monotone" dataKey={`value${index}`} name={series} stroke={chartColors[index % chartColors.length]} strokeWidth={2} dot={{ r: 3 }} activeDot={{ r: 5 }} isAnimationActive={false} />)}
+    return <LineChart data={data} margin={chartMargin}>
+      {renderCartesianAxes(lineHoverCursor)}
+      {chart.series.map((series, index) => {
+        const seriesColor = palette[index % palette.length];
+        return <Line
+          key={series}
+          type="monotone"
+          dataKey={`value${index}`}
+          name={series}
+          stroke={seriesColor}
+          strokeWidth={2.25}
+          dot={(dotProps: { cx?: number; cy?: number; payload?: { label?: string }; index?: number }) => {
+            if (typeof dotProps.cx !== "number" || typeof dotProps.cy !== "number") return <g key={`empty-${series}-${dotProps.index ?? 0}`} />;
+            const isHighlighted = dotProps.payload?.label ? highlightSet.has(dotProps.payload.label) : false;
+            return <circle key={`${series}-${dotProps.index ?? 0}`} cx={dotProps.cx} cy={dotProps.cy} r={isHighlighted ? 5.5 : 3} fill={isHighlighted ? highlightColor : seriesColor} stroke={isHighlighted ? "#ffffff" : "none"} strokeWidth={isHighlighted ? 2 : 0} />;
+          }}
+          activeDot={{ r: 5.5 }}
+          isAnimationActive={false}
+        />;
+      })}
     </LineChart>;
   }
 
   if (chart.chartType === "Biểu đồ vùng") {
-    return <AreaChart data={data} margin={{ top: 10, right: 16, left: 4, bottom: 34 }}>
-      {commonAxes}
-      {chart.series.map((series, index) => <Area key={series} type="monotone" dataKey={`value${index}`} name={series} stroke={chartColors[index % chartColors.length]} fill={chartColors[index % chartColors.length]} fillOpacity={0.18} isAnimationActive={false} />)}
+    return <AreaChart data={data} margin={chartMargin}>
+      {renderCartesianAxes(lineHoverCursor)}
+      {chart.series.map((series, index) => {
+        const seriesColor = palette[index % palette.length];
+        return <Area
+          key={series}
+          type="monotone"
+          dataKey={`value${index}`}
+          name={series}
+          stroke={seriesColor}
+          strokeWidth={2}
+          fill={seriesColor}
+          fillOpacity={0.18}
+          dot={hasHighlights ? (dotProps: { cx?: number; cy?: number; payload?: { label?: string }; index?: number }) => {
+            if (typeof dotProps.cx !== "number" || typeof dotProps.cy !== "number") return <g key={`empty-${series}-${dotProps.index ?? 0}`} />;
+            const isHighlighted = dotProps.payload?.label ? highlightSet.has(dotProps.payload.label) : false;
+            if (!isHighlighted) return <g key={`${series}-${dotProps.index ?? 0}`} />;
+            return <circle key={`${series}-${dotProps.index ?? 0}`} cx={dotProps.cx} cy={dotProps.cy} r={5.5} fill={highlightColor} stroke="#ffffff" strokeWidth={2} />;
+          } : false}
+          isAnimationActive={false}
+        />;
+      })}
     </AreaChart>;
   }
 
   const horizontal = chart.chartType === "Biểu đồ thanh";
-  return <BarChart data={data} layout={horizontal ? "vertical" : "horizontal"} margin={{ top: 10, right: 16, left: 4, bottom: 34 }}>
-    <CartesianGrid stroke="var(--color-outline-variant)" strokeDasharray="3 4" horizontal={!horizontal} vertical={horizontal} />
+  const singleSeries = chart.series.length <= 1;
+  const horizontalCategoryWidth = horizontal ? computeCategoryYAxisWidth(chart.rows.map((row) => row.label), containerWidth) : 0;
+  return <BarChart
+    data={data}
+    layout={horizontal ? "vertical" : "horizontal"}
+    margin={horizontal ? { top: 12, right: 20, left: 8, bottom: 12 } : chartMargin}
+  >
     {horizontal
-      ? <><XAxis type="number" tickFormatter={numericAxis} tick={{ fill: "var(--color-on-surface-variant)", fontSize: 11 }} /><YAxis type="category" dataKey="label" width={140} tick={{ fill: "var(--color-on-surface-variant)", fontSize: 11 }} /></>
-      : <>{commonAxes}</>}
-    <Tooltip contentStyle={tooltipContentStyle()} formatter={(value) => [number(value), chart.unit || chart.yAxisLabel]} />
-    {chart.series.length > 1 && <Legend />}
-    {chart.series.map((series, index) => <Bar key={series} dataKey={`value${index}`} name={series} fill={chartColors[index % chartColors.length]} stackId={chart.chartType === "Biểu đồ xếp chồng" ? "stacked" : undefined} radius={horizontal ? [0, 3, 3, 0] : [3, 3, 0, 0]} isAnimationActive={false}>
-      {chart.rows.map((row) => <Cell key={`${series}-${row.label}`} fill={chart.highlightLabels.includes(row.label) ? "var(--color-primary)" : chartColors[index % chartColors.length]} />)}
-    </Bar>)}
+      ? <>
+          <CartesianGrid stroke="var(--color-outline-variant)" strokeDasharray="3 4" horizontal={false} />
+          <XAxis type="number" padding={{ left: 10, right: 18 }} tickFormatter={formatYAxisTick} tick={{ fill: "var(--color-on-surface-variant)", fontSize: 11 }} tickLine={false} axisLine={{ stroke: "var(--color-outline-variant)" }} />
+          <YAxis type="category" dataKey="label" width={horizontalCategoryWidth} tickFormatter={(value: string) => truncateChartLabel(value, 22)} tick={{ fill: "var(--color-on-surface-variant)", fontSize: 11 }} tickLine={false} axisLine={{ stroke: "var(--color-outline-variant)" }} />
+          <Tooltip contentStyle={tooltipContentStyle()} cursor={barHoverCursor} formatter={tooltipFormatter} />
+          {chart.series.length > 1 && <Legend wrapperStyle={{ paddingTop: 8, fontSize: 12 }} />}
+        </>
+      : renderCartesianAxes(barHoverCursor)}
+    {chart.series.map((series, index) => {
+      const seriesColor = palette[index % palette.length];
+      return <Bar key={series} dataKey={`value${index}`} name={series} fill={seriesColor} stackId={chart.chartType === "Biểu đồ xếp chồng" ? "stacked" : undefined} radius={horizontal ? [0, 3, 3, 0] : [3, 3, 0, 0]} isAnimationActive={false}>
+        {chart.rows.map((row, rowIndex) => {
+          const isHighlighted = highlightSet.has(row.label);
+          const baseColor = singleSeries && colorByCategory ? palette[rowIndex % palette.length] : seriesColor;
+          const cellFill = singleSeries && isHighlighted ? highlightColor : baseColor;
+          const cellOpacity = hasHighlights && !isHighlighted ? (singleSeries ? 0.62 : 0.45) : 1;
+          return <Cell key={`${series}-${row.label}`} fill={cellFill} fillOpacity={cellOpacity} />;
+        })}
+      </Bar>;
+    })}
   </BarChart>;
 }
 
@@ -162,7 +285,35 @@ export function AssistantStudioChartResult({ chart, onEdit }: { chart: Assistant
   const [editRequest, setEditRequest] = useState("");
   const [editError, setEditError] = useState("");
   const [editBusy, setEditBusy] = useState(false);
+  const [containerWidth, setContainerWidth] = useState(900);
   const csvRows = rowsForCsv(chart);
+  const chartNumeric = chartNumericValues(chart);
+  const compactYAxis = shouldCompactAxisValues(chartNumeric, chart.unit);
+  const yAxisWidth = computeYAxisWidth(chartNumeric, compactYAxis);
+  const plotWidth = Math.max(220, containerWidth - yAxisWidth - 34);
+  const xLayout = computeXAxisLayout(chart.rows.map((row) => row.label), plotWidth);
+  const usesCartesianXCategories =
+    chart.layout !== "scatter" &&
+    chart.layout !== "gantt" &&
+    chart.chartType !== "Biểu đồ tròn" &&
+    chart.chartType !== "Biểu đồ vòng" &&
+    chart.chartType !== "Biểu đồ thanh";
+  const minChartWidth = usesCartesianXCategories && xLayout.minPlotWidth > plotWidth
+    ? xLayout.minPlotWidth + yAxisWidth + 34
+    : undefined;
+
+  useEffect(() => {
+    const element = chartRef.current;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    const updateWidth = () => {
+      const next = Math.round(element.getBoundingClientRect().width);
+      if (next > 0) setContainerWidth(next);
+    };
+    updateWidth();
+    const observer = new ResizeObserver(updateWidth);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
 
   useLayoutEffect(() => {
     const dialog = editDialogRef.current;
@@ -275,16 +426,18 @@ export function AssistantStudioChartResult({ chart, onEdit }: { chart: Assistant
     setExportMenuOpen(false);
   }
 
-  return <section aria-labelledby="studio-chart-result-title" className="mx-auto w-full max-w-6xl px-4 py-5 pb-24 sm:px-6">
+  return <section aria-labelledby="studio-chart-result-title" className="mx-auto w-full max-w-6xl px-4 py-5 pb-28 sm:px-6">
     <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0"><p className="text-xs font-medium text-primary">{chart.chartType} · {chart.sourceSheet}</p><h1 id="studio-chart-result-title" data-typography="page-title" className="mt-1 text-balance text-lg font-semibold">{chart.title}</h1><p className="mt-1 text-pretty text-sm text-on-surface-variant">{chart.summary}</p></div>
     </div>
-    <div className="mb-4 flex flex-wrap gap-x-4 gap-y-1 text-xs text-on-surface-variant"><span className="inline-flex items-center gap-1.5"><Assistant2DFileIcon fileName={chart.fileName} className="size-10 shrink-0" />{chart.fileName}</span><span>{chart.sourceRowCount.toLocaleString("vi-VN")} dòng đã phân tích</span></div>
+    <div className="mb-4 flex flex-wrap gap-x-4 gap-y-1 text-xs text-on-surface-variant"><span>{chart.sourceRowCount.toLocaleString("vi-VN")} dòng đã phân tích</span></div>
     {chart.warnings.length > 0 && <ul className="mb-4 space-y-1 rounded-lg border border-tertiary bg-tertiary-container p-3 text-sm text-on-tertiary-container">{chart.warnings.map((warning, index) => <li key={`${warning}-${index}`}>{warning}</li>)}</ul>}
     <div className="rounded-xl border border-outline-variant bg-surface-container-lowest p-4 shadow-xs sm:p-6">
       <div className="text-center"><h2 className="text-balance text-lg font-semibold">{chart.title}</h2><p className="mt-1 text-xs text-on-surface-variant">{chart.yAxisLabel}{chart.unit ? ` · ${chart.unit}` : ""}</p></div>
-      <div ref={chartRef} role="img" aria-label={`${chart.chartType}: ${chart.title}. Dữ liệu chi tiết nằm trong bảng bên dưới.`} className="mx-auto mt-5 h-72 w-full max-w-5xl sm:h-96">
-        <ResponsiveContainer width="100%" height="100%"><ChartVisualization chart={chart} /></ResponsiveContainer>
+      <div ref={chartRef} role="img" aria-label={`${chart.chartType}: ${chart.title}. Dữ liệu chi tiết nằm trong bảng bên dưới.`} className="mx-auto mt-5 h-80 w-full max-w-5xl overflow-x-auto sm:h-[420px]">
+        <div className="h-full" style={minChartWidth ? { minWidth: `${minChartWidth}px` } : { width: "100%" }}>
+          <ResponsiveContainer width="100%" height="100%"><ChartVisualization chart={chart} containerWidth={minChartWidth ?? containerWidth} /></ResponsiveContainer>
+        </div>
       </div>
       {chart.insights.length > 0 && <section aria-labelledby="studio-chart-insights" className="mt-5 rounded-lg bg-surface-container-low p-4"><h3 id="studio-chart-insights" className="text-balance text-sm font-semibold">Nhận xét từ dữ liệu</h3><ul className="mt-2 list-disc space-y-1 pl-5 text-pretty text-sm text-on-surface-variant">{chart.insights.map((insight, index) => <li key={`${insight}-${index}`}>{insight}</li>)}</ul></section>}
       <div className="mt-6 overflow-x-auto"><h3 className="mb-2 text-balance text-sm font-semibold">Dữ liệu biểu đồ</h3><table className="w-full min-w-[480px] border-collapse text-left text-xs"><thead className="bg-surface-container-low"><tr>{csvRows[0].map((header, index) => <th key={`${header}-${index}`} scope="col" className={cn("border border-outline-variant p-2 font-semibold", index > 0 && "text-right")}>{header}</th>)}</tr></thead><tbody>{csvRows.slice(1).map((row, rowIndex) => <tr key={`${row[0]}-${rowIndex}`}><th scope="row" className="border border-outline-variant p-2 font-normal">{row[0]}</th>{row.slice(1).map((value, index) => <td key={`${rowIndex}-${index}`} className="border border-outline-variant p-2 text-right tabular-nums">{number(Number.isFinite(Number(value)) ? Number(value) : value)}</td>)}</tr>)}</tbody></table></div>
@@ -337,8 +490,8 @@ export function AssistantStudioChartResult({ chart, onEdit }: { chart: Assistant
             maxLength={2000}
             value={editRequest}
             onChange={(event) => { setEditRequest(event.target.value); setEditError(""); }}
-            placeholder="Mô tả điểm muốn thay đổi, ví dụ: đổi tiêu đề, làm nổi bật nhóm cao nhất, sắp xếp dữ liệu giảm dần…"
-            className="min-h-20 w-full resize-y rounded-lg border border-outline-variant bg-surface-container-lowest p-3 text-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
+            placeholder="Mô tả điểm muốn thay đổi, ví dụ: đổi màu xanh lá, làm nổi bật nhóm cao nhất, đổi tiêu đề…"
+            className="min-h-20 w-full resize-y rounded-lg border border-outline-variant bg-surface-container-lowest p-3 text-sm text-on-surface placeholder:text-slate-400 dark:placeholder:text-on-surface-variant/55 focus:border-primary focus:outline-none"
             aria-describedby={editError ? "studio-chart-edit-error studio-chart-edit-count" : "studio-chart-edit-count"}
           />
           <label htmlFor="studio-chart-edit-title" className="sr-only">Tiêu đề biểu đồ</label>

@@ -22,10 +22,23 @@ import { expensiveApiRateLimiter } from "../middleware/rate-limit";
 import { deleteAssistantMemory, listAssistantMemories, saveAssistantMemory, updateAssistantMemory } from "./memory";
 import { enhanceStudioImagePrompt, generateStudioImages, studioImageRatios } from "./studio-images";
 import { editStudioImage, studioEditModes } from "./studio-image-edit";
+import {
+  fetchStudioVideoBinary,
+  getStudioVideoJobStatus,
+  maxStudioVideoReferenceImages,
+  maxStudioVideoReferenceVideos,
+  optimizeStudioVideoPrompt,
+  studioVideoAspectRatios,
+  studioVideoMaxDuration,
+  studioVideoMinDuration,
+  studioVideoResolutions,
+  submitStudioVideoGeneration,
+} from "./studio-videos";
 import { listStudioTranscripts, transcribeStudioAudio } from "./studio-transcription";
 import { downloadAssistantFile } from "./documents";
 import { extractSpeechDocument } from "./studio-speech-document";
 import { createStudioChart, deleteStudioChart, editStudioChart, getStudioChart, listStudioCharts, studioChartEditSchema, studioChartRequestSchema } from "./studio-charts";
+import { decodeUploadFileName } from "./studio-chart-files";
 import { createStudioSlideDeck, getStudioSlideDeck, listStudioSlideDecks, studioSlideDeckUpdateSchema, studioSlideRequestSchema, updateStudioSlideDeck } from "./studio-slides";
 import { createStudioMindmap, studioMindmapRequestSchema } from "./studio-mindmaps";
 import { getAssistantProjectFile, listAssistantProjects, saveAssistantProjectCollection, saveAssistantProjectFile } from "./projects";
@@ -136,20 +149,20 @@ assistantRouter.patch("/studio/slides/:deckId", validateRequest({ params: Joi.ob
 }));
 assistantRouter.post("/studio/slides", expensiveApiRateLimiter, (req, res, next) => studioSlideUpload.single("document")(req, res, (error) => error ? res.status(error.code === "LIMIT_FILE_SIZE" ? 413 : 400).json({ success: false, message: error.code === "LIMIT_FILE_SIZE" ? "Tài liệu không được vượt quá 20 MB." : "Chỉ hỗ trợ PDF, Word (.docx), PowerPoint (.pptx) và TXT." }) : next()), validateRequest({ body: studioSlideRequestSchema }), wrap(req => {
   if (!req.user?.companyCode || !req.user.id) throw new AssistantError("Cần chọn doanh nghiệp để tạo slide.", 403);
-  return createStudioSlideDeck({ ...req.body, file: req.file ? { buffer: req.file.buffer, fileName: req.file.originalname } : undefined, companyCode: req.user.companyCode, userId: req.user.id });
+  return createStudioSlideDeck({ ...req.body, file: req.file ? { buffer: req.file.buffer, fileName: decodeUploadFileName(req.file.originalname) } : undefined, companyCode: req.user.companyCode, userId: req.user.id });
 }));
 assistantRouter.post("/studio/mindmaps", expensiveApiRateLimiter, (req, res, next) => studioMindmapUpload.single("document")(req, res, (error) => error ? res.status(error.code === "LIMIT_FILE_SIZE" ? 413 : 400).json({ success: false, message: error.code === "LIMIT_FILE_SIZE" ? "Tệp tài liệu không được vượt quá 20 MB." : "Chỉ hỗ trợ PDF, Word (.docx), PowerPoint (.pptx) và TXT." }) : next()), validateRequest({ body: studioMindmapRequestSchema }), wrap(req => {
   if (!req.user?.companyCode || !req.user.id) throw new AssistantError("Cần chọn doanh nghiệp để tạo mindmap.", 403);
-  return createStudioMindmap({ ...req.body, file: req.file ? { buffer: req.file.buffer, fileName: req.file.originalname } : undefined, companyCode: req.user.companyCode, userId: req.user.id });
+  return createStudioMindmap({ ...req.body, file: req.file ? { buffer: req.file.buffer, fileName: decodeUploadFileName(req.file.originalname) } : undefined, companyCode: req.user.companyCode, userId: req.user.id });
 }));
 assistantRouter.post("/speech/document", expensiveApiRateLimiter, (req, res, next) => speechDocumentUpload.single("document")(req, res, (error) => error ? res.status(error.code === "LIMIT_FILE_SIZE" ? 413 : 400).json({ success: false, message: error.code === "LIMIT_FILE_SIZE" ? "Tệp tài liệu không được vượt quá 20 MB." : "Chỉ hỗ trợ tệp PDF, Word (.docx) và văn bản (.txt)." }) : next()), wrap(req => {
   if (!req.file) throw new AssistantError("Tải lên tệp PDF, Word (.docx) hoặc văn bản (.txt).", 400);
-  return extractSpeechDocument({ buffer: req.file.buffer, fileName: req.file.originalname });
+  return extractSpeechDocument({ buffer: req.file.buffer, fileName: decodeUploadFileName(req.file.originalname) });
 }));
 assistantRouter.post("/studio/transcriptions", expensiveApiRateLimiter, (req, res, next) => studioAudioUpload.single("audio")(req, res, (error) => error ? res.status(413).json({ success: false, message: "Tệp âm thanh vượt giới hạn 50 MB hoặc không hợp lệ." }) : next()), wrap(req => {
   if (!req.user?.companyCode || !req.user.id) throw new AssistantError("Cần chọn doanh nghiệp để lưu bản chép lời.", 403);
   if (!req.file) throw new AssistantError("Chọn tệp MP3, WAV, M4A, OGG, FLAC hoặc WEBM.", 400);
-  return transcribeStudioAudio({ buffer: req.file.buffer, fileName: req.file.originalname.slice(0, 255), companyCode: req.user.companyCode, userId: req.user.id });
+  return transcribeStudioAudio({ buffer: req.file.buffer, fileName: decodeUploadFileName(req.file.originalname).slice(0, 255), companyCode: req.user.companyCode, userId: req.user.id });
 }));
 assistantRouter.get("/studio/transcriptions", wrap(req => {
   if (!req.user?.companyCode || !req.user.id) throw new AssistantError("Cần chọn doanh nghiệp để xem bản chép lời.", 403);
@@ -163,7 +176,7 @@ assistantRouter.get("/studio/charts", wrap(req => {
 assistantRouter.post("/studio/charts", expensiveApiRateLimiter, (req, res, next) => studioChartUpload.single("file")(req, res, (error) => error ? res.status(error.code === "LIMIT_FILE_SIZE" ? 413 : 400).json({ success: false, message: error.code === "LIMIT_FILE_SIZE" ? "Tệp không được vượt quá 20 MB." : "Tệp tải lên không hợp lệ hoặc không đúng định dạng hỗ trợ." }) : next()), validateRequest({ body: studioChartRequestSchema }), wrap(req => {
   if (!req.user?.companyCode || !req.user.id) throw new AssistantError("Cần chọn doanh nghiệp để tạo biểu đồ.", 403);
   if (!req.file) throw new AssistantError("Đính kèm tệp dữ liệu trước khi tạo biểu đồ.", 400);
-  return createStudioChart({ buffer: req.file.buffer, fileName: req.file.originalname, prompt: req.body.prompt, chartType: req.body.chartType, companyCode: req.user.companyCode, userId: req.user.id });
+  return createStudioChart({ buffer: req.file.buffer, fileName: decodeUploadFileName(req.file.originalname), prompt: req.body.prompt, chartType: req.body.chartType, companyCode: req.user.companyCode, userId: req.user.id });
 }));
 assistantRouter.get("/studio/charts/:chartId", validateRequest({ params: Joi.object({ chartId: Joi.string().hex().length(24).required() }) }), wrap(req => {
   if (!req.user?.companyCode || !req.user.id) throw new AssistantError("Cần chọn doanh nghiệp để xem biểu đồ.", 403);
@@ -192,6 +205,40 @@ assistantRouter.post("/studio/images", expensiveApiRateLimiter, validateRequest(
   count: Joi.number().integer().min(1).max(maxAssistantImageCount).required(),
   referenceImage: Joi.string().max(5_600_000).pattern(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/),
 }) }), wrap(req => generateStudioImages(req.body)));
+const studioVideoJobIdParam = Joi.string().trim().min(1).max(160).pattern(/^[A-Za-z0-9._:-]+$/).required();
+assistantRouter.post("/studio/videos/optimize-prompt", expensiveApiRateLimiter, validateRequest({ body: Joi.object({
+  prompt: Joi.string().trim().min(3).max(10000).required(),
+}) }), wrap(req => optimizeStudioVideoPrompt(req.body.prompt)));
+assistantRouter.post("/studio/videos", expensiveApiRateLimiter, validateRequest({ body: Joi.object({
+  prompt: Joi.string().trim().min(3).max(10000).required(),
+  aspectRatio: Joi.string().valid(...studioVideoAspectRatios).required(),
+  resolution: Joi.string().valid(...studioVideoResolutions).required(),
+  duration: Joi.number().integer().min(studioVideoMinDuration).max(studioVideoMaxDuration).required(),
+  referenceImages: Joi.array().max(maxStudioVideoReferenceImages).items(
+    Joi.string().max(5_600_000).pattern(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/),
+  ),
+  referenceVideos: Joi.array().max(maxStudioVideoReferenceVideos).items(
+    Joi.string().max(21_000_000).pattern(/^data:video\/(mp4|webm|quicktime);base64,[A-Za-z0-9+/]+={0,2}$/),
+  ),
+}) }), wrap(req => submitStudioVideoGeneration(req.body)));
+assistantRouter.get("/studio/videos/:jobId", validateRequest({ params: Joi.object({ jobId: studioVideoJobIdParam }) }), wrap(req => getStudioVideoJobStatus(req.params.jobId)));
+assistantRouter.get("/studio/videos/:jobId/content", validateRequest({ params: Joi.object({ jobId: studioVideoJobIdParam }), query: Joi.object({ index: Joi.number().integer().min(0).max(5).default(0) }) }), async (req: any, res: any) => {
+  try {
+    const index = typeof req.query.index === "number" ? req.query.index : Number(req.query.index || 0);
+    const media = await fetchStudioVideoBinary(req.params.jobId, Number.isFinite(index) ? index : 0);
+    res.setHeader("Content-Type", media.contentType);
+    res.setHeader("Content-Disposition", `inline; filename="igen-ai-video.mp4"`);
+    res.setHeader("Cache-Control", "private, max-age=3600");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    return res.send(media.buffer);
+  } catch (error) {
+    if (!(error instanceof AssistantError)) console.error("[assistant studio video content]", error);
+    return res.status(error instanceof AssistantError ? error.status : 500).json({
+      success: false,
+      message: error instanceof AssistantError ? error.message : "Không thể tải video lúc này.",
+    });
+  }
+});
 assistantRouter.patch("/settings", validateRequest({ body: Joi.object({ version: Joi.number().integer().min(0).required(), windowMode: Joi.string().valid("window", "fullscreen").required(), enterToSend: Joi.boolean().required(), showSuggestions: Joi.boolean().required(), instructions: Joi.string().max(2000).allow("").required(), responseRules: Joi.string().max(2000).allow(""), alwaysConfirm: Joi.boolean().required(), speakReplies: Joi.boolean().required(), speechVoice: Joi.string().trim().min(2).max(80).pattern(/^[a-z0-9][a-z0-9_-]*$/i), wakeWordEnabled: Joi.boolean().required(), memoryEnabled: Joi.boolean(), autoMemoryEnabled: Joi.boolean() }) }), wrap(req => saveSettings(req, req.body)));
 assistantRouter.get("/memory", wrap(listAssistantMemories));
 assistantRouter.post("/memory", validateRequest({ body: Joi.object({ content: Joi.string().trim().min(1).max(300).required() }) }), wrap(req => saveAssistantMemory(req, req.body.content, "manual")));

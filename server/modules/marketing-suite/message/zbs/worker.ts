@@ -1,30 +1,18 @@
 import { randomUUID } from "node:crypto";
+import { writeFile } from "node:fs/promises";
 import type { ZbsRow } from "../../../../../shared/marketing-suite/zbs";
 import { getEffectivePermissions } from "../../../../middleware/auth";
 import { UserModel } from "../../../../model/user.model";
 import { assertAccountUsable } from "../../../../security/account-access";
 import { companyModuleEnabled } from "../../shared/access";
-import { ZbsBatchModel, ZbsOaLockModel, ZbsReceiptModel } from "./model";
+import { ZbsBatchModel, ZbsOaLockModel } from "./model";
 import { fetchZbsTemplate, sendZbsRow } from "./provider";
 import { templateHash, zbsError } from "./core";
 
+import { applyZbsReceipts, reconcileNextZbsBatch } from "./receipts";
+export { applyZbsReceipts } from "./receipts";
+
 const LEASE = 120_000;
-export async function applyZbsReceipts(batchId: string) {
-  const batch = await ZbsBatchModel.findById(batchId).lean();
-  if (!batch) return;
-  for (const row of batch.rows.filter(r => ["sending", "unknown", "accepted", "delivered"].includes(r.status))) {
-    const keys: object[] = [{ trackingId: row.trackingId }];
-    if (row.messageId) keys.push({ messageId: row.messageId });
-    const receipts = await ZbsReceiptModel.find({ appId: batch.appId, oaId: batch.oaId, method: row.method, recipient: row.recipient, $or: keys }).sort({ status: 1 }).lean();
-    for (const receipt of receipts) {
-      const read = receipt.status === "read";
-      await ZbsBatchModel.updateOne({ _id: batchId, rows: { $elemMatch: { id: row.id, status: { $in: read ? ["sending", "unknown", "accepted", "delivered"] : ["sending", "unknown", "accepted"] } } } }, {
-        $set: { "rows.$.status": read ? "read" : "delivered", "rows.$.reason": "", "rows.$.messageId": receipt.messageId,
-          [read ? "rows.$.readAt" : "rows.$.deliveredAt"]: receipt.at?.toISOString() },
-      });
-    }
-  }
-}
 export async function processNextZbsMessage() {
   const now = new Date();
   await ZbsBatchModel.updateMany({ status: { $in: ["paused", "cancelled"] }, $or: [{ leaseUntil: { $lte: now } }, { leaseUntil: { $exists: false } }], "rows.status": "sending" }, {
@@ -76,7 +64,7 @@ export async function processNextZbsMessage() {
     } catch (error) {
       const known = typeof (error as { providerCode?: number }).providerCode === "number";
       result = { status: known ? "failed" : "unknown", reason: known && error instanceof Error ? error.message : "Chưa xác định kết quả. Cần đối soát trước khi gửi lại." };
-      if ([-117, -131, -135, -136, -137, -138, -144, -147, -1471, -249].includes((error as { providerCode?: number }).providerCode || 0)) pauseReason = result.reason || "Cần kiểm tra cấu hình hoặc hạn mức OA.";
+      if ([-115, -126, -117, -131, -135, -136, -137, -138, -144, -147, -1471, -249].includes((error as { providerCode?: number }).providerCode || 0)) pauseReason = result.reason || "Cần kiểm tra cấu hình hoặc hạn mức OA.";
     }
     await ZbsBatchModel.updateOne({ ...scope, rows: { $elemMatch: { id: row.id, status: "sending" } } }, {
       $set: Object.fromEntries(Object.entries(result).map(([key, value]) => [`rows.$.${key}`, value])),
@@ -98,9 +86,13 @@ export function startZbsWorker() {
   if (stopWorker) return stopWorker;
   let active: Promise<unknown> | undefined;
   let stopped = false;
+  let nextReconcile = 0;
   const tick = () => {
     if (active || stopped) return;
-    active = processNextZbsMessage().catch(() => { console.error("[ZBS worker] Không thể xử lý hàng đợi."); }).finally(() => { active = undefined; });
+    active = processNextZbsMessage().then(async () => {
+      if (Date.now() >= nextReconcile) { nextReconcile = Date.now() + 10000; await reconcileNextZbsBatch(); }
+      if (process.env.ZBS_WORKER_HEARTBEAT_FILE) await writeFile(process.env.ZBS_WORKER_HEARTBEAT_FILE, String(Date.now()));
+    }).catch(() => { console.error("[ZBS worker] Không thể xử lý hàng đợi."); }).finally(() => { active = undefined; });
   };
   const timer = setInterval(tick, 1000); timer.unref(); tick();
   stopWorker = async () => { stopped = true; clearInterval(timer); await active; stopWorker = undefined; };

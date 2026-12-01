@@ -39,11 +39,13 @@ const generalParser = parserPair(ddosConfig.generalBodyLimit);
 const largeParser = parserPair(ddosConfig.largeBodyLimit);
 const klingMotionParser = parserPair("90mb");
 const studioVideoReferenceParser = parserPair("12mb");
+const studioVideoGenerationParser = parserPair("55mb");
 const studioImageParser = parserPair("8mb");
 const studioImageEditParser = parserPair("22mb");
 const studioSlideEditParser = parserPair("10mb");
 const architectureImageParser = parserPair("8mb");
 const architectureGenerationParser = parserPair("22mb");
+const notebookChatParser = parserPair("50mb");
 
 const STUDIO_VIDEO_REFERENCE_ROUTES = [
   "/api/v1/gemini/generate-video",
@@ -69,10 +71,14 @@ export const selectiveBodyParser: RequestHandler = (req, res, next) => {
     ? architectureGenerationParser
     : /^\/api\/v1\/architect-assistant\/projects\/[^/]+\/videos$/i.test(req.path)
     ? architectureImageParser
+    : req.path === "/api/v1/chatbot/assistant/studio/videos"
+    ? studioVideoGenerationParser
     : req.path === "/api/v1/chatbot/assistant/studio/images/edit"
     ? studioImageEditParser
     : req.path === "/api/v1/chatbot/assistant/studio/images"
     ? studioImageParser
+    : req.path === "/api/v1/chatbot/agents/notebook/chat"
+    ? notebookChatParser
     : isLargeBodyRoute(req.path) ? largeParser : generalParser;
   parser(req, res, next);
 };

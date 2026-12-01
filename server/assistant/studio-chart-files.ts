@@ -18,8 +18,38 @@ const MAX_COLUMNS = 40;
 const MAX_EXTRACTED_CHARACTERS = 500_000;
 const WORD_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 
+function isSingleByteRange(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    if (value.charCodeAt(index) > 0xff) return false;
+  }
+  return true;
+}
+
+function hasC1ControlChar(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code >= 0x80 && code <= 0x9f) return true;
+  }
+  return false;
+}
+
+export function decodeUploadFileName(value: string): string {
+  const raw = String(value ?? "");
+  if (!raw || !isSingleByteRange(raw)) return raw;
+  const decoded = Buffer.from(raw, "latin1").toString("utf8");
+  if (
+    decoded !== raw &&
+    !decoded.includes("\ufffd") &&
+    !hasC1ControlChar(decoded) &&
+    Buffer.from(decoded, "utf8").toString("latin1") === raw
+  ) {
+    return decoded;
+  }
+  return raw;
+}
+
 function cleanFileName(value: string): string {
-  return value.replace(/[\\/\u0000-\u001f]/g, "_").slice(-180) || "du-lieu";
+  return decodeUploadFileName(value).replace(/[\\/\u0000-\u001f]/g, "_").slice(-180) || "du-lieu";
 }
 
 function cellText(value: unknown): ChartCell {

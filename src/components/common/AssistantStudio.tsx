@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useId, useMemo, useState, type FormEvent } from "react";
-import { ArrowUpRight, AudioLines, Clapperboard, FileAudio, FileText, Image, ImagePlay, LoaderCircle, Mic, Network, Presentation, Scissors, Search, Star, UserRound, Video, WandSparkles, Youtube } from "lucide-react";
+import { ArrowUpRight, AudioLines, FileAudio, FileText, Image, ImagePlay, LoaderCircle, Mic, Network, Presentation, Scissors, Search, Star, UserRound, Video, WandSparkles, Youtube } from "lucide-react";
 import { cn } from "../../modules/student-management/lib/utils";
 import "./AssistantStudio.css";
 import "./AssistantRainbowBorder.css";
@@ -14,14 +14,12 @@ import { AssistantStudioBrandMark } from "./AssistantStudioBrandMark";
 import { AssistantStudioBreadcrumb } from "./AssistantStudioBreadcrumb";
 import { AssistantStudioMindmap } from "./AssistantStudioMindmap";
 import { AssistantStudioSlideTool } from "./AssistantStudioSlideTool";
+import { AssistantStudioVideo } from "./AssistantStudioVideo";
 import { assistantStudioTitleAccentClass } from "./assistantStudioTitleStyles";
 import type { AssistantStudioCreationRecord, AssistantStudioHistoryEntry } from "../../services/assistantStudioHistory";
 import type { AssistantChartHistoryItem } from "../../shared/assistant-chart";
 import type { AssistantSlideHistoryItem } from "../../shared/assistant-slide";
 
-const SimpleVideoWorkspace = lazy(() =>
-  import("../../modules/marketing-suite/shared/components/content-studio/SimpleVideoWorkspace").then(module => ({ default: module.SimpleVideoWorkspace }))
-);
 const HeyGenWorkspace = lazy(() =>
   import("../../modules/marketing-suite/shared/components/content-studio/HeyGenWorkspace").then(module => ({ default: module.HeyGenWorkspace }))
 );
@@ -54,8 +52,7 @@ const tools: StudioTool[] = [
   { id: "edit-image", title: "Chỉnh sửa hình ảnh", description: "Mô tả phần bạn muốn thay đổi trên ảnh", category: "Hình ảnh", icon: WandSparkles, artworkImage: "/ai-studio-image-edit.webp", promptLabel: "Yêu cầu chỉnh sửa", promptPlaceholder: "Ví dụ: Xóa nền và giữ nguyên sản phẩm ở giữa ảnh…" },
   { id: "infographic", title: "Tạo infographic", description: "Trình bày thông tin bằng hình ảnh dễ hiểu", category: "Hình ảnh", icon: FileText, artworkImage: "/ai-studio-infographic.webp", promptLabel: "Nội dung infographic", promptPlaceholder: "Nhập các ý chính, số liệu và đối tượng người xem…" },
   { id: "chart", title: "Tạo biểu đồ", description: "Biến dữ liệu thành biểu đồ trực quan", category: "Hình ảnh", icon: Image, artworkImage: "/ai-studio-chart.webp", promptLabel: "Dữ liệu và mục tiêu", promptPlaceholder: "Mô tả dữ liệu, kiểu biểu đồ và điều bạn muốn làm nổi bật…" },
-  { id: "create-video", title: "Tạo video", description: "Phác thảo cảnh quay từ một ý tưởng", category: "Video", icon: Video, artworkImage: "/ai-studio-video.webp", promptLabel: "Ý tưởng video", promptPlaceholder: "Mô tả nội dung, thời lượng và phong cách video…", comingSoon: true },
-  { id: "content-video", title: "Tạo video từ nội dung", description: "Tạo video từ nội dung, hình ảnh và mô tả của bạn", category: "Video", icon: Clapperboard, artworkImage: "/ai-studio-content-video.webp", promptLabel: "Nội dung video", promptPlaceholder: "Mô tả video bạn muốn tạo…", requiresMarketingAccess: true },
+  { id: "create-video", title: "Tạo video", description: "Tạo video chuyên nghiệp bằng AI từ mô tả, ảnh và video tham chiếu", category: "Video", icon: Video, artworkImage: "/ai-studio-video.webp", promptLabel: "Mô tả video", promptPlaceholder: "Mô tả nội dung, thời lượng và phong cách video…" },
   { id: "ai-presenter", title: "Tạo video người dẫn AI", description: "Tạo video thuyết trình với người dẫn AI", category: "Video", icon: UserRound, artworkImage: "/ai-studio-ai-presenter.webp", promptLabel: "Kịch bản người dẫn", promptPlaceholder: "Nhập nội dung cho người dẫn AI…", requiresMarketingAccess: true },
   { id: "image-motion", title: "Tạo chuyển động từ hình ảnh", description: "Biến hình ảnh thành video có chuyển động", category: "Video", icon: ImagePlay, artworkImage: "/ai-studio-image-motion.webp", promptLabel: "Ảnh và chuyển động", promptPlaceholder: "Mô tả chuyển động mong muốn…", requiresMarketingAccess: true },
   { id: "long-to-short", title: "Cắt video dài thành video ngắn", description: "Tạo các video ngắn từ video dài", category: "Video", icon: Scissors, artworkImage: "/ai-studio-long-to-short.webp", promptLabel: "Video nguồn", promptPlaceholder: "Chọn video dài để cắt thành các video ngắn…", requiresMarketingAccess: true },
@@ -98,7 +95,7 @@ export function AssistantStudio({ historyItem, onHistoryItemBack, initialToolReq
   const [selectedImageStyleId, setSelectedImageStyleId] = useState<string | null>(null);
   const { favoriteIds: favoriteImageStyleIds, toggleFavorite: toggleImageStyleFavorite } = useAssistantStudioStyleFavorites("create-image");
   const selected = tools.find(tool => tool.id === selectedId);
-  const creationHistoryItem = historyItem && (historyItem.kind === "create-image" || historyItem.kind === "infographic" || historyItem.kind === "edit-image" || historyItem.kind === "mindmap") ? historyItem.payload as AssistantStudioCreationRecord : null;
+  const creationHistoryItem = historyItem && (historyItem.kind === "create-image" || historyItem.kind === "create-video" || historyItem.kind === "infographic" || historyItem.kind === "edit-image" || historyItem.kind === "mindmap") ? historyItem.payload as AssistantStudioCreationRecord : null;
   const chartHistoryId = historyItem?.kind === "chart" ? (historyItem.payload as AssistantChartHistoryItem).id : null;
   const slideHistoryId = historyItem?.kind === "slide" ? (historyItem.payload as AssistantSlideHistoryItem).id : null;
   const audioHistoryItem = historyItem && (historyItem.kind === "speech" || historyItem.kind === "transcription") ? historyItem : null;
@@ -107,6 +104,7 @@ export function AssistantStudio({ historyItem, onHistoryItemBack, initialToolReq
     if (!historyItem) return;
     const nextTool = historyItem.kind === "chart" ? "chart"
       : historyItem.kind === "create-image" ? "create-image"
+        : historyItem.kind === "create-video" ? "create-video"
         : historyItem.kind === "infographic" ? "infographic"
           : historyItem.kind === "edit-image" ? "edit-image"
             : historyItem.kind === "mindmap" ? "mindmap"
@@ -147,29 +145,33 @@ export function AssistantStudio({ historyItem, onHistoryItemBack, initialToolReq
   };
 
   const isMarketingWorkspace = Boolean(selected?.requiresMarketingAccess);
-  const isSplitTool = selected?.id === "create-image" || selected?.id === "edit-image" || selected?.id === "chart" || selected?.id === "infographic" || selected?.id === "slide" || selected?.id === "mindmap" || selected?.category === "Âm thanh" || isMarketingWorkspace;
+  const isSplitTool = selected?.id === "create-image" || selected?.id === "create-video" || selected?.id === "edit-image" || selected?.id === "chart" || selected?.id === "infographic" || selected?.id === "slide" || selected?.id === "mindmap" || selected?.category === "Âm thanh" || isMarketingWorkspace;
 
   return <section aria-label="AI Studio" className={cn("min-h-0 flex-1 bg-surface-container-lowest text-on-surface", isSplitTool ? "p-0 h-full overflow-hidden flex flex-col" : "overflow-y-auto px-4 py-8 sm:px-8 lg:px-12")}>
     <div className={cn("w-full", isSplitTool ? "h-full min-h-0 flex-1 flex flex-col" : selected ? "mx-auto max-w-6xl" : "max-w-none")}>
-      {isMarketingWorkspace && selected ? <div className="flex h-full min-h-0 flex-col overflow-hidden">
-        <div className="shrink-0 px-4 py-3 sm:px-8"><AssistantStudioBreadcrumb title={selected.title} onBack={backToStudioHome} /></div>
-        {canUseMarketingTools ? <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-5 sm:px-8">
+      {isMarketingWorkspace && selected ? (
+        selected.id === "long-to-short" && canUseMarketingTools ? (
           <Suspense fallback={<div className="flex min-h-48 items-center justify-center gap-2 text-sm text-on-surface-variant" role="status"><LoaderCircle className="size-4" aria-hidden="true" /><span>Đang mở công cụ…</span></div>}>
-              {selected.id === "content-video" ? <SimpleVideoWorkspace key={selected.id} />
-                : selected.id === "ai-presenter" ? <HeyGenWorkspace key={selected.id} />
-                  : selected.id === "image-motion" ? <KlingMotionWorkspace key={selected.id} />
-                    : selected.id === "long-to-short" ? <LongToShortWorkspace key={selected.id} />
-                      : selected.id === "voice-generation" ? <VoiceGenerationWorkspace key={selected.id} />
-                        : null}
+            <LongToShortWorkspace key={selected.id} onBack={backToStudioHome} />
           </Suspense>
-        </div> : <p className="m-4 rounded-lg border border-outline-variant bg-surface-container-low p-4 text-sm text-on-surface-variant" role="status">Bạn cần bật phân hệ Marketing và có quyền quản lý Marketing để dùng công cụ này.</p>}
-      </div> : selected?.id === "create-image" ? <AssistantStudioImage key={historyItem?.id ?? selectedImageStyleId ?? selected.id} historyItem={creationHistoryItem?.kind === "create-image" ? creationHistoryItem : null} initialStyleId={selectedImageStyleId} onBack={backToStudioHome} /> : selected?.id === "edit-image" ? <AssistantStudioEdit key={historyItem?.id ?? selected.id} historyItem={creationHistoryItem?.kind === "edit-image" ? creationHistoryItem : null} onBack={backToStudioHome} /> : selected?.id === "chart" ? <AssistantStudioChart key={historyItem?.id ?? selected.id} historyId={chartHistoryId} onBack={backToStudioHome} /> : selected?.id === "infographic" ? <AssistantStudioInfographic key={historyItem?.id ?? selected.id} historyItem={creationHistoryItem?.kind === "infographic" ? creationHistoryItem : null} onBack={backToStudioHome} /> : selected?.id === "slide" ? <AssistantStudioSlideTool key={historyItem?.id ?? selected.id} initialDeckId={slideHistoryId} onBack={backToStudioHome} /> : selected?.id === "mindmap" ? <AssistantStudioMindmap key={historyItem?.id ?? selected.id} historyItem={creationHistoryItem?.kind === "mindmap" ? creationHistoryItem : null} onBack={backToStudioHome} /> : selected?.category === "Âm thanh" ? <AssistantStudioAudio key={historyItem?.id ?? selected.id} historyItem={audioHistoryItem} tool={selected.id as AudioTool} onBack={backToStudioHome} /> : selected ? <>
+        ) : <div className="flex h-full min-h-0 flex-col overflow-hidden">
+          <div className="shrink-0 px-3 py-2.5 sm:px-4"><AssistantStudioBreadcrumb title={selected.title} onBack={backToStudioHome} /></div>
+          {canUseMarketingTools ? <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4 sm:px-4">
+            <Suspense fallback={<div className="flex min-h-48 items-center justify-center gap-2 text-sm text-on-surface-variant" role="status"><LoaderCircle className="size-4" aria-hidden="true" /><span>Đang mở công cụ…</span></div>}>
+                {selected.id === "ai-presenter" ? <HeyGenWorkspace key={selected.id} />
+                  : selected.id === "image-motion" ? <KlingMotionWorkspace key={selected.id} />
+                    : selected.id === "voice-generation" ? <VoiceGenerationWorkspace key={selected.id} />
+                      : null}
+            </Suspense>
+          </div> : <p className="m-4 rounded-lg border border-outline-variant bg-surface-container-low p-4 text-sm text-on-surface-variant" role="status">Bạn cần bật phân hệ Marketing và có quyền quản lý Marketing để dùng công cụ này.</p>}
+        </div>
+      ) : selected?.id === "create-image" ? <AssistantStudioImage key={historyItem?.id ?? selectedImageStyleId ?? selected.id} historyItem={creationHistoryItem?.kind === "create-image" ? creationHistoryItem : null} initialStyleId={selectedImageStyleId} onBack={backToStudioHome} /> : selected?.id === "create-video" ? <AssistantStudioVideo key={historyItem?.id ?? selected.id} historyItem={creationHistoryItem?.kind === "create-video" ? creationHistoryItem : null} onBack={backToStudioHome} /> : selected?.id === "edit-image" ? <AssistantStudioEdit key={historyItem?.id ?? selected.id} historyItem={creationHistoryItem?.kind === "edit-image" ? creationHistoryItem : null} onBack={backToStudioHome} /> : selected?.id === "chart" ? <AssistantStudioChart key={historyItem?.id ?? selected.id} historyId={chartHistoryId} onBack={backToStudioHome} /> : selected?.id === "infographic" ? <AssistantStudioInfographic key={historyItem?.id ?? selected.id} historyItem={creationHistoryItem?.kind === "infographic" ? creationHistoryItem : null} onBack={backToStudioHome} /> : selected?.id === "slide" ? <AssistantStudioSlideTool key={historyItem?.id ?? selected.id} initialDeckId={slideHistoryId} onBack={backToStudioHome} /> : selected?.id === "mindmap" ? <AssistantStudioMindmap key={historyItem?.id ?? selected.id} historyItem={creationHistoryItem?.kind === "mindmap" ? creationHistoryItem : null} onBack={backToStudioHome} /> : selected?.category === "Âm thanh" ? <AssistantStudioAudio key={historyItem?.id ?? selected.id} historyItem={audioHistoryItem} tool={selected.id as AudioTool} onBack={backToStudioHome} /> : selected ? <>
         <div className="mb-7"><AssistantStudioBreadcrumb title={selected.title} onBack={backToStudioHome} titleAsHeading={false} /></div>
         <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(280px,380px)]">
           <section aria-labelledby="studio-tool-title">
             <div className="mb-6 flex items-center gap-4"><ToolArtwork tool={selected} className="w-28 aspect-[3/2] sm:w-40" /><div><p className="mb-1 text-xs font-medium text-primary">{selected.category}</p><div className="flex flex-wrap items-center gap-2"><h1 id="studio-tool-title" data-typography="page-title" className="text-balance text-lg font-semibold">{selected.title}</h1>{selected.comingSoon && <ComingSoonBadge />}</div><p className="mt-1 text-pretty text-sm text-on-surface-variant">{selected.description}</p></div></div>
             <form onSubmit={prepareDraft} className="space-y-5 rounded-xl border border-outline-variant bg-surface-container-lowest p-5 sm:p-6">
-              <div><label htmlFor="studio-prompt" className="mb-2 block text-sm font-medium">{selected.promptLabel}</label><textarea id="studio-prompt" required rows={6} value={draft} onChange={event => { setDraft(event.target.value); setNotice(""); }} placeholder={selected.promptPlaceholder} className="w-full resize-y rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-3 text-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none" /></div>
+              <div><label htmlFor="studio-prompt" className="mb-2 block text-sm font-medium">{selected.promptLabel}</label><textarea id="studio-prompt" required rows={6} value={draft} onChange={event => { setDraft(event.target.value); setNotice(""); }} placeholder={selected.promptPlaceholder} className="w-full resize-y rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-3 text-sm text-on-surface placeholder:text-slate-400 dark:placeholder:text-on-surface-variant/55 focus:border-primary focus:outline-none" /></div>
               {selected.id === "edit-image" && <div><label htmlFor="studio-file" className="mb-2 block text-sm font-medium">Ảnh cần chỉnh sửa</label><input id="studio-file" type="file" accept="image/*" onChange={event => setFile(event.currentTarget.files?.[0] ?? null)} className="block w-full rounded-lg border border-outline-variant bg-surface-container-lowest p-3 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-surface-container-low file:px-3 file:py-2 file:text-on-surface focus:border-primary focus:outline-none" />{file && <p className="mt-2 text-xs text-on-surface-variant">Đã chọn: {file.name}</p>}</div>}
               <div className="flex flex-wrap items-center gap-3"><button type="submit" className={cn("inline-flex min-h-10 items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:bg-primary/90", focusClass)}>Chuẩn bị yêu cầu<ArrowUpRight className="size-4" aria-hidden="true" /></button><span className="text-xs text-on-surface-variant">Chưa kết nối dịch vụ AI</span></div>
               {notice && <p role="status" className="text-pretty rounded-lg border border-outline-variant bg-surface-container-low p-3 text-sm text-on-surface">{notice}</p>}
@@ -179,7 +181,7 @@ export function AssistantStudio({ historyItem, onHistoryItemBack, initialToolReq
         </div>
       </> : <>
         <header className="mb-9 text-left"><h1 aria-label="Chào mừng đến với iGen AI Studio" className="mx-0 flex max-w-full flex-wrap items-center gap-2 text-balance text-4xl! font-bold leading-tight! text-on-surface sm:text-5xl!"><span>Chào mừng đến với</span><span className={assistantStudioTitleAccentClass}>iGen AI Studio</span><AssistantStudioBrandMark className="size-8 shrink-0" /></h1></header>
-        <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center"><label className="relative block min-w-0 sm:w-72"><Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-on-surface-variant" aria-hidden="true" /><span className="sr-only">Tìm công cụ AI Studio</span><input value={query} onChange={event => setQuery(event.target.value)} type="search" placeholder="Tìm kiếm công cụ" className="h-10 w-full rounded-lg border border-outline-variant bg-surface-container-lowest pl-10 pr-3 text-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none" /></label><div role="group" aria-label="Lọc công cụ theo loại" className="flex flex-wrap gap-1">{categories.map(item => <button key={item} type="button" aria-pressed={category === item} onClick={() => setCategory(item)} className={cn("min-h-9 rounded-lg px-3 text-sm text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface", category === item && "bg-primary/10 font-medium text-primary", focusClass)}>{item}</button>)}</div></div>
+        <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center"><label className="relative block min-w-0 sm:w-72"><Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-on-surface-variant" aria-hidden="true" /><span className="sr-only">Tìm công cụ AI Studio</span><input value={query} onChange={event => setQuery(event.target.value)} type="search" placeholder="Tìm kiếm công cụ" className="h-10 w-full rounded-lg border border-outline-variant bg-surface-container-lowest pl-10 pr-3 text-sm text-on-surface placeholder:text-slate-400 dark:placeholder:text-on-surface-variant/55 focus:border-primary focus:outline-none" /></label><div role="group" aria-label="Lọc công cụ theo loại" className="flex flex-wrap gap-1">{categories.map(item => <button key={item} type="button" aria-pressed={category === item} onClick={() => setCategory(item)} className={cn("min-h-9 rounded-lg px-3 text-sm text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface", category === item && "bg-primary/10 font-medium text-primary", focusClass)}>{item}</button>)}</div></div>
         {filtered.length === 0 ? <div className="rounded-xl border border-outline-variant bg-surface-container-low p-8 text-center"><p className="text-sm font-medium">{category === "Yêu thích" && !query.trim() ? "Chưa có công cụ yêu thích." : "Không tìm thấy công cụ phù hợp."}</p>{category !== "Tất cả" && <button type="button" onClick={() => { setQuery(""); setCategory("Tất cả"); }} className={cn("mt-3 rounded-lg px-3 py-2 text-sm font-medium text-primary hover:bg-primary/10", focusClass)}>Xem tất cả công cụ</button>}</div> : <>
         {category === "Yêu thích" && <section aria-labelledby="studio-favorites-heading" className="mb-10">
           <h2 id="studio-favorites-heading" className="mb-4 text-balance text-lg font-semibold">Yêu thích</h2>

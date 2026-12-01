@@ -1,11 +1,11 @@
 import React from "react";
-import { CheckCircle2, Star } from "lucide-react";
+import { CheckCircle2, ThumbsDown, ThumbsUp } from "lucide-react";
 import { assistantService } from "../../services/assistantService";
 import { cn } from "../../modules/student-management/lib/utils";
 import type { AssistantChatMessage } from "../../shared/assistant-document";
 import { ErpModal } from "../../modules/student-management/components/Erp/ErpUI";
 
-const focusClass = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
+const focusClass = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-container-lowest";
 
 export function AssistantAnswerFeedback({
   conversationId,
@@ -19,7 +19,6 @@ export function AssistantAnswerFeedback({
   initialFeedback?: AssistantChatMessage["feedback"];
 }) {
   const inputId = React.useId();
-  const labelId = `${inputId}-label`;
   const commentId = `${inputId}-comment`;
   const commentHelpId = `${inputId}-comment-help`;
   const errorId = `${inputId}-error`;
@@ -74,28 +73,50 @@ export function AssistantAnswerFeedback({
     }
   };
 
-  return <section aria-label="Đánh giá câu trả lời" className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-on-surface-variant">
-    <span id={labelId} className="font-medium">Câu trả lời hữu ích?</span>
-    <div role="group" aria-labelledby={labelId} className="flex items-center gap-0.5">
-      {[1, 2, 3, 4, 5].map(value => <button
-        key={value}
-        type="button"
-        aria-label={`Đánh giá ${value} trên 5 sao`}
-        aria-pressed={rating === value}
-        disabled={saving}
-        onClick={() => chooseRating(value)}
-        className={cn("grid size-8 place-items-center rounded-md hover:bg-surface-container-low disabled:cursor-wait disabled:opacity-50", focusClass)}
-      ><Star aria-hidden="true" className={cn("size-4", rating >= value ? "fill-primary text-primary" : "text-on-surface-variant")} /></button>)}
-    </div>
+  const isLiked = rating >= 4;
+  const isDisliked = rating > 0 && rating <= 3;
+
+  return <div role="group" aria-label="Đánh giá câu trả lời" className="flex flex-wrap items-center gap-1 text-xs text-on-surface-variant">
+    <button
+      type="button"
+      aria-label="Thích câu trả lời (5 sao)"
+      title="Thích"
+      aria-pressed={isLiked}
+      disabled={saving}
+      onClick={() => chooseRating(5)}
+      className={cn(
+        "grid size-8 place-items-center rounded-md bg-transparent hover:bg-surface-container-low disabled:cursor-wait disabled:opacity-50",
+        isLiked ? "text-primary" : "text-on-surface-variant/70 hover:text-on-surface",
+        focusClass,
+      )}
+    >
+      <ThumbsUp aria-hidden="true" className={cn("size-4", isLiked && "fill-primary/15 text-primary")} />
+    </button>
+    <button
+      type="button"
+      aria-label="Không thích câu trả lời (1 sao)"
+      title="Không thích"
+      aria-pressed={isDisliked}
+      disabled={saving}
+      onClick={() => chooseRating(1)}
+      className={cn(
+        "grid size-8 place-items-center rounded-md bg-transparent hover:bg-surface-container-low disabled:cursor-wait disabled:opacity-50",
+        isDisliked ? "text-error" : "text-on-surface-variant/70 hover:text-on-surface",
+        focusClass,
+      )}
+    >
+      <ThumbsDown aria-hidden="true" className={cn("size-4", isDisliked && "fill-error/15 text-error")} />
+    </button>
     {savedRating > 0 && <>
-      <span role="status" className="text-on-surface-variant">Đã lưu đánh giá {savedRating}/5 sao.</span>
+      <span role="status" className="ml-1 text-on-surface-variant">
+        {savedRating >= 4 ? "Đã thích (5/5 sao)." : "Đã góp ý (1/5 sao)."}
+      </span>
       <button type="button" onClick={() => chooseRating(savedRating)} className={cn("rounded px-1 py-1 text-primary underline underline-offset-2", focusClass)}>Sửa đánh giá</button>
     </>}
-    <ErpModal isOpen={dialogOpen} native title="Gửi đánh giá câu trả lời" onClose={closeDialog} closeDisabled={saving} maxWidth="max-w-md">
+    <ErpModal isOpen={dialogOpen} native ariaLabel="Đánh giá câu trả lời" onClose={closeDialog} closeDisabled={saving} maxWidth="max-w-md">
       <form onSubmit={event => void save(event)} className="space-y-4">
-        <p className="text-pretty text-sm text-on-surface-variant">Bạn đã chọn {rating}/5 sao. Hãy ghi lý do để gửi đánh giá.</p>
         <div className="space-y-1.5">
-          <label htmlFor={commentId} className="block text-sm font-medium text-on-surface">Lý do đánh giá <span className="text-error">(bắt buộc)</span></label>
+          <label htmlFor={commentId} className="block text-base font-medium text-on-surface">Lý do đánh giá <span className="text-error">(bắt buộc)</span></label>
           <textarea
             id={commentId}
             value={comment}
@@ -106,14 +127,13 @@ export function AssistantAnswerFeedback({
             aria-describedby={`${commentHelpId}${error ? ` ${errorId}` : ""}`}
             aria-invalid={Boolean(error)}
             disabled={saving}
-            placeholder="Cho biết điều gì khiến bạn chọn số sao này"
+            placeholder="Cho biết lý do bạn thích hoặc chưa hài lòng với câu trả lời này"
             className="w-full resize-y rounded-md border border-outline-variant bg-surface-container-lowest px-3 py-2 text-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none disabled:opacity-60"
           />
-          <p id={commentHelpId} className="text-xs text-on-surface-variant">Tối đa 1.000 ký tự.</p>
+          <p id={commentHelpId} className="text-sm text-on-surface-variant">Tối đa 1.000 ký tự.</p>
           {error && <p id={errorId} role="alert" className="text-pretty text-sm text-error">{error}</p>}
         </div>
         <div className="flex flex-wrap justify-end gap-2 border-t border-outline-variant pt-3">
-          <button type="button" disabled={saving} onClick={closeDialog} className={cn("min-h-9 rounded-md border border-outline-variant px-3 py-1.5 text-sm text-on-surface hover:bg-surface-container-low disabled:opacity-50", focusClass)}>Hủy</button>
           <button type="submit" disabled={saving} className={cn("min-h-9 rounded-md bg-primary px-4 py-1.5 text-sm font-medium text-on-primary hover:bg-primary/90 disabled:cursor-wait disabled:opacity-60", focusClass)}>{saving ? "Đang gửi…" : "Gửi đánh giá"}</button>
         </div>
       </form>
@@ -129,5 +149,5 @@ export function AssistantAnswerFeedback({
         </div>
       </div>
     </ErpModal>
-  </section>;
+  </div>;
 }

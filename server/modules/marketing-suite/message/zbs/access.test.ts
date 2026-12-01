@@ -27,6 +27,8 @@ afterAll(async () => { await new Promise<void>((resolve, reject) => server.close
 it("protects all ZBS reads and mutations through the existing CRM module and permissions", async () => {
   expect((await fetch(`${origin}/batches`)).status).toBe(401);
   expect((await fetch(`${origin}/batches`, { headers: { authorization: "Bearer read" } })).status).toBe(200);
+  expect((await fetch(`${origin}/batches/id`, { method: "DELETE", headers: { authorization: "Bearer read" } })).status).toBe(403);
+  expect((await fetch(`${origin}/batches/id`, { method: "DELETE", headers: { authorization: "Bearer manage" } })).status).toBe(200);
   for (const path of ["templates/sync", "drafts", "batches/id/confirm", "batches/id/control", "batches/id/reconcile"]) {
     expect((await fetch(`${origin}/${path}`, { method: "POST", headers: { authorization: "Bearer read" } })).status).toBe(403);
     expect((await fetch(`${origin}/${path}`, { method: "POST", headers: { authorization: "Bearer manage" } })).status).toBe(200);

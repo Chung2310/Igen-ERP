@@ -101,14 +101,14 @@ function decodeCommonEntities(text: string): string {
   });
 }
 
-function readableText(html: string): string {
+function readableText(html: string, maxCharacters: number | null = MAX_PAGE_CHARACTERS): string {
   const withoutNonContentSections = html.replace(/<(script|style|noscript|svg|iframe|nav|header|footer|aside|form)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ");
   const safeMarkup = sanitizeHtml(withoutNonContentSections, {
     allowedTags: ["title", "main", "article", "section", "h1", "h2", "h3", "h4", "p", "br", "li", "ul", "ol", "table", "thead", "tbody", "tr", "th", "td", "blockquote", "pre", "code", "div"],
     allowedAttributes: {},
     exclusiveFilter: frame => BLOCKED_CONTENT_TAGS.has(frame.tag),
   });
-  return decodeCommonEntities(safeMarkup
+  const text = decodeCommonEntities(safeMarkup
     .replace(/<\/(?:title|main|article|section|h[1-4]|p|li|ul|ol|table|thead|tbody|tr|blockquote|pre|div)>/gi, "\n")
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<[^>]*>/g, " "))
@@ -116,8 +116,8 @@ function readableText(html: string): string {
     .replace(/\n[\t ]+/g, "\n")
     .replace(/[\t\f\v ]{2,}/g, " ")
     .replace(/\n{3,}/g, "\n\n")
-    .trim()
-    .slice(0, MAX_PAGE_CHARACTERS);
+    .trim();
+  return maxCharacters === null ? text : text.slice(0, maxCharacters);
 }
 
 function extractTitle(html: string, fallback: string): string {
@@ -127,8 +127,9 @@ function extractTitle(html: string, fallback: string): string {
   return title.slice(0, 120) || fallback;
 }
 
-export function parseWebpageHtml(html: string, fallbackTitle: string): { title: string; text: string } {
-  const text = readableText(html);
+export function parseWebpageHtml(html: string, fallbackTitle: string, options?: { maxCharacters?: number | null }): { title: string; text: string } {
+  const maxCharacters = options?.maxCharacters === undefined ? MAX_PAGE_CHARACTERS : options.maxCharacters;
+  const text = readableText(html, maxCharacters);
   if (!text) throw new AssistantError("Không tìm thấy nội dung văn bản trên trang web này.", 422);
   return { title: extractTitle(html, fallbackTitle), text };
 }
@@ -222,12 +223,14 @@ async function requestPublicPage(url: URL, redirects = 0): Promise<{ url: URL; c
   }
 }
 
-export async function extractWebpageText(rawUrl: string): Promise<{ url: string; title: string; text: string }> {
+export async function extractWebpageText(rawUrl: string, options?: { maxCharacters?: number | null }): Promise<{ url: string; title: string; text: string }> {
   const page = await requestPublicPage(validateWebUrl(rawUrl));
+  const maxCharacters = options?.maxCharacters === undefined ? MAX_PAGE_CHARACTERS : options.maxCharacters;
   const isPlainText = /^text\/plain(?:\s*;|$)/i.test(page.contentType);
+  const plainText = page.body.replace(/\r\n?/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
   const parsed = isPlainText
-    ? { title: page.url.hostname, text: page.body.replace(/\r\n?/g, "\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, MAX_PAGE_CHARACTERS) }
-    : parseWebpageHtml(page.body, page.url.hostname);
+    ? { title: page.url.hostname, text: maxCharacters === null ? plainText : plainText.slice(0, maxCharacters) }
+    : parseWebpageHtml(page.body, page.url.hostname, { maxCharacters });
   if (!parsed.text) throw new AssistantError("Không tìm thấy nội dung văn bản trên trang web này.", 422);
   return { url: page.url.href, ...parsed };
 }

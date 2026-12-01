@@ -78,7 +78,7 @@ export function AssistantMessageActions({ content }: { content: string }) {
     }
   }
 
-  return <div className="assistant-ai-message-actions mt-1 flex w-full items-center justify-start gap-1 transition-opacity motion-reduce:transition-none">
+  return <div className="assistant-ai-message-actions flex items-center justify-start gap-1 transition-opacity motion-reduce:transition-none">
     <button type="button" aria-label={copyConfirmation.copied ? "Đã sao chép câu trả lời" : "Sao chép câu trả lời"} title={copyConfirmation.copied ? undefined : "Sao chép"} onClick={() => void copyReply()}
       className={cn("grid size-8 place-items-center rounded-md bg-transparent text-on-surface-variant/70 hover:bg-surface-container-low hover:text-on-surface", focusClass)}>
       {copyConfirmation.copied ? <Check className="size-4 text-primary" aria-hidden="true" /> : <Copy className="size-4" aria-hidden="true" />}

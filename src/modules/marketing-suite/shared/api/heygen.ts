@@ -46,6 +46,9 @@ async function parseJsonResponse(response: Response, fallbackMessage: string) {
       }
     }
     const detailMsg = parsed?.details || parsed?.message || fallbackMessage;
+    if (/Chưa cấu hình khóa API HeyGen/i.test(`${parsed?.message || ""} ${parsed?.details || ""}`)) {
+      throw new Error("Liên hệ Quản trị viên để mở khóa tính năng này");
+    }
     throw new Error(parsed?.message && parsed?.details ? `${parsed.message} (${parsed.details})` : detailMsg);
   }
 

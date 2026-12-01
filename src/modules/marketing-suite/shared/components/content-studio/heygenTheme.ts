@@ -1,4 +1,5 @@
 export const HEYGEN_THEME = {
+  workspaceBg: "bg-surface-container-lowest",
   surface: "bg-surface-container-lowest",
   surfaceMuted: "bg-surface-container-low",
   surfaceSoft: "bg-surface-container",
@@ -8,12 +9,13 @@ export const HEYGEN_THEME = {
   accentSolid: "bg-primary",
   accentSolidHover: "hover:bg-primary/90",
   textMuted: "text-on-surface-variant",
+  card: "rounded-2xl border border-outline-variant bg-surface-container-lowest shadow-xs",
 } as const;
 
 export const HEYGEN_MODEL_OPTIONS = [
   { id: "Avatar V", description: "Chuyển động tự nhiên theo nội dung.", icon: "V", engineType: "avatar_v" as const },
   { id: "Avatar IV", description: "Chuyển động tiêu chuẩn, dễ dùng.", icon: "IV", engineType: "avatar_iv" as const },
-  { id: "Avatar III", description: "Sử dụng API v2 và giọng đọc HeyGen.", icon: "III", engineType: "avatar_iii" as const },
+  { id: "Avatar III", description: "Chuyển động cơ bản, dùng giọng đọc trực tiếp.", icon: "III", engineType: "avatar_iii" as const },
 ] as const;
 
 export const HEYGEN_CAPTION_STYLES = [

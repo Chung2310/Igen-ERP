@@ -1,4 +1,5 @@
 // Fixtures only: all API calls are intercepted here; this page cannot send Zalo messages.
+import { countZbsRows } from '../../shared/marketing-suite/zbs';
 import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './qa.css';
@@ -26,6 +27,12 @@ const fixtures = query.get('multiple') === '1' ? [template,
   { ...template, templateId: '99999', name: 'Chăm sóc sau giao dịch', status: 'PENDING_REVIEW' },
 ] : [template];
 let batch: any;
+let historyRecords: any[] = query.get('history') === '1' ? [
+  { id: 'qa-accepted', name: 'Tin đã gửi tới Zalo', oaId: '123456789', templateId: template.templateId, templateName: template.name, method: 'phone', test: true, development: false, status: 'completed', createdAt: '2026-11-30T04:00:00Z', expiresAt: '2026-12-01T04:00:00Z', estimatedCost: 300,
+    rows: [{ id: 'qa-row1', name: 'Khách thử', method: 'phone', recipient: '84912345678', status: 'accepted', messageId: 'qa-message', data: { ten_khach_hang: 'Khách thử' }, reason: '' }] },
+  { id: 'qa-failed', name: 'Tin thử bị từ chối', oaId: '123456789', templateId: template.templateId, templateName: template.name, method: 'phone', test: true, development: true, status: 'completed', createdAt: '2026-11-30T03:00:00Z', expiresAt: '2026-12-01T04:00:00Z', estimatedCost: 300,
+    rows: [{ id: 'qa-row2', name: 'Khách thử', method: 'phone', recipient: '84912345678', status: 'failed', data: {}, reason: 'Zalo từ chối yêu cầu (mã -127). Kiểm tra quyền OA, mẫu, dữ liệu, số dư và hạn mức.' }] },
+] : [];
 let createdModuleRecords = 0;
 const failedModuleLinks = new Set<string>();
 globalThis.fetch = async (input, init) => {
@@ -52,8 +59,16 @@ globalThis.fetch = async (input, init) => {
   else if (url.includes('/omni-inbox/leads')) return Response.json({ data: [lead, { ...lead, id: '222222222222222222222222', customerName: 'Trần Thị Bình', zaloIdentity: undefined, ...(query.get('missing') === '1' ? { answers: { ma_yeu_cau: 'BG002' } } : {}) }], total: 2, totalPages: 1, page: 1, limit: 50 });
   else if (url.endsWith('/drafts')) { const chosen = fixtures.find(t => t.templateId === body.templateId) || template; batch = { id: '333333333333333333333333', name: body.name, oaId: body.oaId, templateId: chosen.templateId, templateName: chosen.name, method: body.method, status: 'draft', test: body.test, development: body.development, createdAt: '2026-11-28T04:00:00.000Z', expiresAt: '2026-11-29T04:00:00.000Z', estimatedCost: 200, rows: [{ id: 'row1', leadId: body.manualRecipient ? undefined : lead.id, name: body.manualRecipient ? 'Gửi thử' : lead.customerName, recipient: body.manualRecipient || (body.method === 'uid' ? lead.zaloIdentity.uid : '84912345678'), method: body.method, data: Object.fromEntries(chosen.params.map(param => [param.name, body.mapping?.[param.name]?.source === 'constant' ? body.mapping[param.name].key : param.name === 'ten_khach_hang' ? lead.customerName : 'BG001'])), status: 'pending', reason: '', trackingId: 'qa1' }] }; data = batch; }
   else if (url.endsWith('/confirm')) { batch.status = 'queued'; data = batch; }
-  else if (/\/batches\/[^/?]+$/.test(url)) data = batch;
-  else if (url.includes('/batches')) return Response.json({ data: batch ? [{ ...batch, total: batch.rows.length, delivered: 0 }] : [], hasMore: false });
+  else if (url.endsWith('/reconcile')) {
+    const item = historyRecords.find(item => url.includes(item.id)) || batch;
+    item.rows.forEach((row: any) => { if (row.status === 'accepted') { row.status = 'delivered'; row.deliveredAt = new Date().toISOString(); } }); data = item;
+  }
+  else if (/\/batches\/[^/?]+$/.test(url)) {
+    const item = historyRecords.find(item => url.endsWith('/'+item.id)) || batch;
+    if (init?.method === 'DELETE') { historyRecords = historyRecords.filter(row => row.id !== item.id); if (batch?.id === item.id) batch = undefined; return Response.json({ success: true }); }
+    data = item;
+  }
+  else if (url.includes('/batches')) return Response.json({ data: [...historyRecords, ...(batch ? [batch] : [])].map(item => ({ ...item, total: item.rows.length, delivered: item.rows.filter((row: any) => ['delivered','read'].includes(row.status)).length, counts: countZbsRows(item.rows), issues: item.rows.map((row: any) => row.reason).filter(Boolean) })), hasMore: false });
   return Response.json({ data });
 };
 function Harness() {

@@ -1,4 +1,7 @@
 import mongoose from "mongoose";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { UserModel } from "../../../../model/user.model";
@@ -8,8 +11,14 @@ import { CRMTicketModel } from "../model/crm-ticket.model";
 import { ZbsBatchModel, ZbsOaLockModel, ZbsReceiptModel, ZbsTemplateModel } from "./model";
 import { buildZbsRows, normalizeZbsPhone, validateMapping } from "./core";
 import { normalizeZbsTemplate, sendZbsRow } from "./provider";
-import { confirmZbsBatch, createZbsDraft, getZbsBatch, publicBatch, syncZbsTemplates } from "./service";
-import { processNextZbsMessage } from "./worker";
+import { confirmZbsBatch, createZbsDraft, deleteZbsBatch, getZbsBatch, publicBatch, syncZbsTemplates } from "./service";
+import { processNextZbsMessage, startZbsWorker } from "./worker";
+import { reconcileNextZbsBatch, reconcileZbsBatch } from "./receipts";
+import { countZbsRows, zbsResultLabel } from "../../../../../shared/marketing-suite/zbs";
+import express from "express";
+import type { AddressInfo } from "node:net";
+import { zbsRouter } from "./router";
+const nativeFetch = globalThis.fetch;
 import { receiveZbsReceipt } from "./webhook";
 import { getEffectivePermissions } from "../../../../middleware/auth";
 
@@ -51,6 +60,22 @@ beforeEach(async () => {
   leadId = String(lead._id);
 });
 const draft = (extra = {}) => createZbsDraft("ACME", userId, { name: "Đợt gửi", oaId, templateId: "123", method: "uid", leadIds: [leadId], mapping, ...extra });
+
+it("marks an idle sender healthy only after it can poll the Mongo outbox, without calling Zalo", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "zbs-poll-health-"));
+  const heartbeat = join(directory, "heartbeat");
+  vi.stubEnv("ZBS_WORKER_HEARTBEAT_FILE", heartbeat);
+  const stop = startZbsWorker();
+  try {
+    await vi.waitFor(async () => expect(Number(await readFile(heartbeat, "utf8"))).toBeGreaterThan(Date.now() - 10000));
+    expect(provider).not.toHaveBeenCalled();
+  } finally {
+    await stop();
+    vi.stubEnv("ZBS_WORKER_HEARTBEAT_FILE", "");
+    await rm(heartbeat, { force: true });
+    await rm(directory, { recursive: true });
+  }
+});
 
 describe("ZBS recipients and mapping", () => {
   it("normalizes Vietnamese numbers and preserves UID strings scoped to OA", () => {
@@ -264,4 +289,97 @@ it("pauses the remaining recipients after a provider balance rejection", async (
   expect(result.rows.map(row => row.status)).toEqual(["failed", "pending"]);
   await processNextZbsMessage();
   expect(provider.mock.calls.filter(([url]) => String(url).includes("/message/template"))).toHaveLength(1);
+});
+
+it("automatically reconciles completed phone batches, observes cooldown and never sends the message again", async () => {
+  const preview = await draft({ method: "phone" });
+  await ZbsBatchModel.updateOne({ _id: preview.id }, { $set: { status: "completed", "rows.0.status": "accepted", "rows.0.messageId": "status-message" } });
+  let delivered = false;
+  provider.mockClear();
+  provider.mockImplementation(async () => Response.json({ error: 0, data: { status: delivered ? 1 : 0, delivery_time: "1764471600000" } }));
+  await reconcileNextZbsBatch();
+  expect((await getZbsBatch("ACME", preview.id)).rows[0].status).toBe("accepted");
+  delivered = true;
+  await reconcileZbsBatch("ACME", preview.id);
+  expect(provider).toHaveBeenCalledTimes(1);
+  await ZbsBatchModel.updateOne({ _id: preview.id }, { $unset: { nextStatusCheckAt: 1 } });
+  await reconcileNextZbsBatch();
+  const current = await getZbsBatch("ACME", preview.id);
+  expect(current.rows[0]).toMatchObject({ status: "delivered", deliveredAt: new Date(1764471600000).toISOString() });
+  expect(zbsResultLabel(current.status, countZbsRows(current.rows))).toBe("Đã giao tất cả");
+  expect(provider.mock.calls.every(([url, options]) => String(url).includes("/message/status?") && options?.method === "GET")).toBe(true);
+});
+it("keeps accepted status on reconciliation failure and records why delivery cannot be refreshed", async () => {
+  const preview = await draft({ method: "phone" });
+  await ZbsBatchModel.updateOne({ _id: preview.id }, { $set: { status: "completed", "rows.0.status": "accepted", "rows.0.messageId": "status-message" } });
+  provider.mockResolvedValue(Response.json({ error: -124 }));
+  await reconcileZbsBatch("ACME", preview.id);
+  const current = await getZbsBatch("ACME", preview.id);
+  expect(current.rows[0].status).toBe("accepted");
+  expect(current.statusSyncError).toContain("Token OA");
+  expect(zbsResultLabel(current.status, countZbsRows(current.rows))).toBe("Đã gửi, chờ xác nhận giao");
+  await receiveZbsReceipt({ app_id: current.appId, sender: { id: oaId }, recipient: { id: current.rows[0].recipient },
+    event_name: "user_received_message", timestamp: "1764471000000", message: { msg_id: "status-message", delivery_time: "1764471600000" } }, "ZNS");
+  expect(await getZbsBatch("ACME", preview.id)).toMatchObject({ statusSyncError: "", rows: [expect.objectContaining({ status: "delivered" })] });
+});
+it("shows a specific administrator-test error instead of a generic balance hint", async () => {
+  const preview = await draft({ method: "phone", test: true, development: true });
+  await confirmZbsBatch("ACME", userId, preview.id);
+  provider.mockImplementation(async url => Response.json(String(url).includes("/template/info") ? { error: 0, data: raw } : { error: -127 }));
+  await processNextZbsMessage();
+  const current = publicBatch(await getZbsBatch("ACME", preview.id));
+  expect(current.rows[0]).toMatchObject({ status: "failed", reason: expect.stringContaining("quản trị viên") });
+  expect(zbsResultLabel(current.status, countZbsRows(current.rows))).toBe("Gửi thất bại");
+});
+it("archives only inactive sessions in the owning company, retains audit data, and cannot confirm an archived draft", async () => {
+  const preview = await draft();
+  await expect(deleteZbsBatch("OTHER", userId, preview.id)).rejects.toMatchObject({ statusCode: 404 });
+  await deleteZbsBatch("ACME", userId, preview.id);
+  expect(await ZbsBatchModel.findById(preview.id).lean()).toMatchObject({ deletedBy: userId });
+  await expect(getZbsBatch("ACME", preview.id)).rejects.toMatchObject({ statusCode: 404 });
+  await expect(confirmZbsBatch("ACME", userId, preview.id)).rejects.toMatchObject({ statusCode: 404 });
+  const active = await draft();
+  await confirmZbsBatch("ACME", userId, active.id);
+  await expect(deleteZbsBatch("ACME", userId, active.id)).rejects.toMatchObject({ statusCode: 409 });
+  await ZbsBatchModel.updateOne({ _id: active.id }, { $set: { status: "cancelled", "rows.0.status": "sending" } });
+  await expect(deleteZbsBatch("ACME", userId, active.id)).rejects.toMatchObject({ statusCode: 409 });
+});
+it("returns consistent accepted/failure counts and helpful legacy errors in the history API, and hides deleted sessions", async () => {
+  const preview = await draft();
+  await ZbsBatchModel.updateOne({ _id: preview.id }, { $set: { status: "completed", "rows.0.status": "failed", "rows.0.reason": "Zalo từ chối yêu cầu (mã -127). Kiểm tra quyền OA, mẫu, dữ liệu, số dư và hạn mức." } });
+  const app = express(); app.use(express.json());
+  app.use((req, _res, next) => { (req as any).user = { id: userId, companyCode: "ACME" }; next(); });
+  app.use(zbsRouter);
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise<void>(resolve => server.once("listening", resolve));
+  try {
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const listed = await (await nativeFetch(`${url}/batches`)).json();
+    expect(listed.data[0]).toMatchObject({ id: preview.id, delivered: 0, counts: { failed: 1 }, issues: [expect.stringContaining("quản trị viên")] });
+    expect((await nativeFetch(`${url}/batches/${preview.id}`, { method: "DELETE" })).status).toBe(200);
+    expect((await (await nativeFetch(`${url}/batches`)).json()).data).toHaveLength(0);
+    expect((await nativeFetch(`${url}/batches/${preview.id}`)).status).toBe(404);
+  } finally { await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())); }
+});
+
+it("bounds status lookups and rotates through rows instead of starving messages beyond the first five", async () => {
+  const preview = await draft({ method: "phone" });
+  const rows = Array.from({ length: 6 }, (_, index) => ({ ...preview.rows[0], id: `row-${index}`, messageId: `message-${index}`, status: "accepted" }));
+  await ZbsBatchModel.updateOne({ _id: preview.id }, { $set: { status: "completed", rows } });
+  provider.mockClear(); provider.mockImplementation(async () => Response.json({ error: 0, data: { status: 0 } }));
+  await reconcileZbsBatch("ACME", preview.id);
+  expect(provider).toHaveBeenCalledTimes(5);
+  await ZbsBatchModel.updateOne({ _id: preview.id }, { $unset: { nextStatusCheckAt: 1 } });
+  await reconcileZbsBatch("ACME", preview.id);
+  expect(String(provider.mock.calls[5][0])).toContain("message_id=message-5");
+});
+it("does not fabricate phone delivery time from the webhook timestamp and normalizes the phone identity", async () => {
+  const preview = await draft({ method: "phone" });
+  const appId = (await getZbsBatch("ACME", preview.id)).appId;
+  await ZbsBatchModel.updateOne({ _id: preview.id }, { $set: { status: "completed", "rows.0.status": "accepted", "rows.0.messageId": "phone-message" } });
+  const body = { app_id: appId, sender: { id: oaId }, recipient: { id: "0912345678" }, event_name: "user_received_message", timestamp: "1764471000000", message: { msg_id: "phone-message" } };
+  await receiveZbsReceipt(body, "ZNS");
+  expect((await getZbsBatch("ACME", preview.id)).rows[0].status).toBe("accepted");
+  await receiveZbsReceipt({ ...body, message: { ...body.message, delivery_time: "1764471600000" } }, "ZNS");
+  expect((await getZbsBatch("ACME", preview.id)).rows[0]).toMatchObject({ status: "delivered", deliveredAt: new Date(1764471600000).toISOString() });
 });

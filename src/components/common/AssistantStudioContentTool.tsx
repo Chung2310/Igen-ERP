@@ -76,7 +76,7 @@ export function AssistantStudioContentTool({ kind, onBack }: { kind: ContentTool
         <div className="rounded-xl bg-surface-container-lowest p-3 sm:p-4">
           {isSlide || mindmapSource === "text" ? <>
             <label htmlFor={textareaId} className="sr-only">{isSlide ? "Chủ đề và yêu cầu tạo slide" : "Chủ đề và nội dung tạo mindmap"}</label>
-            <textarea id={textareaId} maxLength={10000} rows={5} value={prompt} onChange={event => setPrompt(event.target.value)} placeholder={isSlide ? "Nhập chủ đề, nội dung hoặc các yêu cầu cần thiết khi tạo slide" : "Nhập chủ đề hoặc nội dung văn bản bạn muốn tạo thành sơ đồ"} aria-describedby={countId} className="min-h-36 w-full resize-y border-0 bg-transparent px-1 py-1 text-sm text-on-surface placeholder:text-on-surface-variant focus:outline-none sm:min-h-40 sm:text-base" />
+            <textarea id={textareaId} maxLength={10000} rows={5} value={prompt} onChange={event => setPrompt(event.target.value)} placeholder={isSlide ? "Nhập chủ đề, nội dung hoặc các yêu cầu cần thiết khi tạo slide" : "Nhập chủ đề hoặc nội dung văn bản bạn muốn tạo thành sơ đồ"} aria-describedby={countId} className="min-h-36 w-full resize-y border-0 bg-transparent px-1 py-1 text-sm text-on-surface placeholder:text-slate-400 dark:placeholder:text-on-surface-variant/55 focus:outline-none sm:min-h-40 sm:text-base" />
             {fileName && <p className="mt-2 truncate text-xs text-on-surface-variant">{fileName}</p>}
           </> : mindmapSource === "document" ? <div className="flex min-h-36 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-outline-variant p-5 text-center sm:min-h-40">
             <Assistant2DFileIcon fileName={fileName || "file"} action={fileName ? undefined : "upload"} className="size-12 shrink-0" />
@@ -85,7 +85,7 @@ export function AssistantStudioContentTool({ kind, onBack }: { kind: ContentTool
             <button type="button" onClick={() => fileRef.current?.click()} className={cn("mt-1 rounded-lg border border-outline-variant px-3 py-2 text-sm font-medium text-primary hover:bg-primary/5", focusClass)}>Chọn tài liệu</button>
           </div> : <div className="flex min-h-36 items-center px-1 sm:min-h-40">
             <label htmlFor={textareaId} className="sr-only">Đường dẫn nguồn</label>
-            <input id={textareaId} type="url" placeholder="Dán đường dẫn bạn muốn chuyển thành mindmap" aria-describedby={countId} value={prompt} onChange={event => setPrompt(event.target.value)} className="h-12 w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 text-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none" />
+            <input id={textareaId} type="url" placeholder="Dán đường dẫn bạn muốn chuyển thành mindmap" aria-describedby={countId} value={prompt} onChange={event => setPrompt(event.target.value)} className="h-12 w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 text-sm text-on-surface placeholder:text-slate-400 dark:placeholder:text-on-surface-variant/55 focus:border-primary focus:outline-none" />
           </div>}
 
           <div className="mt-2 flex min-h-9 items-center justify-between gap-3 text-sm text-on-surface-variant">

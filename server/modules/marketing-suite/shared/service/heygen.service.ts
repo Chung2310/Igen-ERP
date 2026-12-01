@@ -581,17 +581,25 @@ export async function upsertVideoRecord(userId: string, payload: {
       ? [payload.description, `Motion: ${payload.motionText}`].filter(Boolean).join(" | ")
       : payload.description,
   };
+  const definedMetadata = Object.fromEntries(
+    Object.entries(metadata).filter(([, value]) => value !== undefined)
+  );
   const fallbackUrl = payload.videoUrl || `pending://heygen/${payload.videoId}`;
 
   if (existing) {
-    existing.url = payload.videoUrl || existing.url || fallbackUrl;
-    existing.prompt = payload.script || existing.prompt;
-    existing.metadata = {
-      ...existing.metadata,
-      ...metadata,
+    const updateFields: Record<string, any> = {
+      url: payload.videoUrl || existing.url || fallbackUrl,
+      prompt: payload.script || existing.prompt,
     };
-    await existing.save();
-    return existing.toObject();
+    for (const [key, value] of Object.entries(definedMetadata)) {
+      updateFields[`metadata.${key}`] = value;
+    }
+    const updated = await AIMediaModel.findByIdAndUpdate(
+      existing._id,
+      { $set: updateFields },
+      { new: true }
+    );
+    return updated ? updated.toObject() : existing.toObject();
   }
 
   return AIMediaModel.create({
@@ -599,7 +607,7 @@ export async function upsertVideoRecord(userId: string, payload: {
     mediaType: "video",
     url: fallbackUrl,
     prompt: payload.script,
-    metadata,
+    metadata: definedMetadata,
   });
 }
 
@@ -1225,9 +1233,7 @@ export const heygenService = {
     }
 
     const updates = await Promise.all(records.map(async (record) => {
-      record.url = resolvedNormalized.videoUrl || record.url || `pending://heygen/${resolvedNormalized.videoId}`;
-      record.metadata = {
-        ...record.metadata,
+      const webhookMeta: Record<string, any> = {
         status: resolvedNormalized.jobStatus,
         captionedVideoUrl: resolvedNormalized.captionedVideoUrl || record.metadata?.captionedVideoUrl,
         subtitleUrl: resolvedNormalized.subtitleUrl || record.metadata?.subtitleUrl,
@@ -1237,7 +1243,15 @@ export const heygenService = {
         heygenLastWebhookEvent: resolvedNormalized.eventType,
         heygenWebhookUpdatedAt: new Date().toISOString(),
       };
-      await record.save();
+      const updateFields: Record<string, any> = {
+        url: resolvedNormalized.videoUrl || record.url || `pending://heygen/${resolvedNormalized.videoId}`,
+      };
+      for (const [key, value] of Object.entries(webhookMeta)) {
+        if (value !== undefined) {
+          updateFields[`metadata.${key}`] = value;
+        }
+      }
+      await AIMediaModel.findByIdAndUpdate(record._id, { $set: updateFields });
       if (resolvedNormalized.videoUrl && record.metadata?.activeCardId) {
         await MarketingContentModel.findByIdAndUpdate(record.metadata.activeCardId, {
           $set: {

@@ -9,6 +9,13 @@ import { saveAssistantStudioCreationHistory, type AssistantStudioCreationRecord 
 import { AssistantStudioBreadcrumb } from "./AssistantStudioBreadcrumb";
 import { AssistantStudioHistoryAction, AssistantStudioHistoryDrawer, AssistantStudioHistoryKindIcon } from "./AssistantStudioHistoryDrawer";
 import { assistantStudioTitleAccentClass, assistantStudioTitleClass } from "./assistantStudioTitleStyles";
+import { AssistantStudioHeroSlideshow, type AssistantStudioHeroSlide } from "./AssistantStudioHeroSlideshow";
+
+const infographicHeroSlides: readonly AssistantStudioHeroSlide[] = [
+  { src: "/ai-studio-infographic-hero.png", alt: "Minh họa infographic với quy trình, mốc thời gian và biểu đồ" },
+  { src: "/ai-studio-infographic-hero-2.png", alt: "Minh họa infographic phễu tăng trưởng và chỉ số KPI trực quan" },
+  { src: "/ai-studio-infographic-hero-3.png", alt: "Minh họa infographic lộ trình dự án, biểu đồ Gantt và tiến độ" },
+];
 
 const focusClass = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface";
 const layouts = [
@@ -68,7 +75,7 @@ function LayoutArtwork({ kind, className = "" }: { kind: Layout["id"]; className
 }
 
 function EmptyArtwork() {
-  return <img src="/ai-studio-infographic-hero.png" alt="Minh họa infographic với quy trình, mốc thời gian và biểu đồ" width="1536" height="1024" className="h-auto max-h-[38dvh] w-full max-w-2xl object-contain drop-shadow-xs" />;
+  return <AssistantStudioHeroSlideshow slides={infographicHeroSlides} />;
 }
 export function AssistantStudioInfographic({ onBack, historyItem }: { onBack: () => void; historyItem?: AssistantStudioCreationRecord | null }) {
   const [prompt, setPrompt] = useState(() => historyItem?.prompt ?? "");
@@ -184,7 +191,7 @@ export function AssistantStudioInfographic({ onBack, historyItem }: { onBack: ()
           disabled={loading}
           aria-describedby="studio-infographic-count"
           placeholder="Ví dụ: Quy trình kê khai thuế của hộ kinh doanh, gồm các bước, thời hạn và lưu ý quan trọng…"
-          className="min-h-52 w-full resize-y rounded-md border border-outline-variant bg-surface-container-lowest px-3 py-3 text-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
+          className="min-h-52 w-full resize-y rounded-md border border-outline-variant bg-surface-container-lowest px-3 py-3 text-sm text-on-surface placeholder:text-slate-400 dark:placeholder:text-on-surface-variant/55 focus:border-primary focus:outline-none"
         />
         <div className="mt-1 flex justify-end text-xs text-on-surface-variant">
           <span id="studio-infographic-count" className="shrink-0 tabular-nums">{prompt.length.toLocaleString("vi-VN")}/1.500</span>

@@ -30,12 +30,12 @@ export function ModelSelectionPopover({
   onSelect: (value: string) => void;
 }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-sm">
-      <div className={`w-full max-w-[360px] rounded-[24px] border ${HEYGEN_THEME.border} ${HEYGEN_THEME.surface} p-3 shadow-2xl`}>
-        <div className="mb-2 flex items-center justify-between gap-2 px-1 py-1">
-          <p className={`text-[10px] font-bold uppercase tracking-[0.18em] ${HEYGEN_THEME.textMuted}`}>{title}</p>
-          <button type="button" onClick={onClose} className="flex h-8 w-8 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-100 hover:text-slate-900">
-            <X className="h-4 w-4" />
+    <div role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+      <div className={`w-full max-w-[380px] rounded-2xl border ${HEYGEN_THEME.border} ${HEYGEN_THEME.surface} p-4 shadow-xl`}>
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <h2 className="text-balance text-sm font-semibold text-on-surface">{title}</h2>
+          <button type="button" aria-label="Đóng" onClick={onClose} className="flex size-8 items-center justify-center rounded-lg text-on-surface-variant transition-colors hover:bg-surface-container-low hover:text-on-surface cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+            <X className="size-4" aria-hidden="true" />
           </button>
         </div>
         <div className="space-y-2">
@@ -46,18 +46,20 @@ export function ModelSelectionPopover({
                 key={item.id}
                 type="button"
                 onClick={() => onSelect(item.id)}
-                className={`flex w-full items-center gap-3 rounded-[18px] border px-3 py-3 text-left transition ${
-                  isSelected ? `${HEYGEN_THEME.accentBorder} ${HEYGEN_THEME.accentBg} text-slate-900` : `${HEYGEN_THEME.border} ${HEYGEN_THEME.surfaceMuted} text-slate-600 hover:bg-slate-50`
+                className={`flex w-full items-center gap-3 rounded-xl border px-3 py-3 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                  isSelected
+                    ? `${HEYGEN_THEME.accentBorder} ${HEYGEN_THEME.accentBg} text-on-surface`
+                    : `${HEYGEN_THEME.border} ${HEYGEN_THEME.surface} text-on-surface-variant hover:bg-surface-container-low`
                 }`}
               >
-                <div className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-fuchsia-300 via-violet-200 to-slate-300 text-xs font-bold text-slate-900">
+                <div className={`flex size-9 shrink-0 items-center justify-center rounded-lg text-xs font-semibold ${isSelected ? "bg-primary text-on-primary" : "bg-surface-container text-on-surface"}`}>
                   {item.icon}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="text-base font-bold">{item.id}</p>
-                  <p className="text-xs leading-5 text-slate-500">{item.description}</p>
+                  <p className="text-sm font-semibold text-on-surface">{item.id}</p>
+                  <p className="text-pretty text-xs leading-5 text-on-surface-variant">{item.description}</p>
                 </div>
-                {isSelected ? <Check className="h-5 w-5 text-cyan-600" /> : null}
+                {isSelected ? <Check className="size-4 shrink-0 text-primary" aria-hidden="true" /> : null}
               </button>
             );
           })}
@@ -143,29 +145,29 @@ export function PickerPopover({
 
   // UI render – split into two columns: folder list (left) and avatar grid (right)
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm">
+    <div role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
       <div
-        className={`flex w-full max-w-[min(92vw,820px)] flex-col overflow-hidden rounded-[28px] border ${HEYGEN_THEME.border} bg-white shadow-[0_32px_64px_rgba(0,0,0,0.18)]`}
+        className={`flex w-full max-w-[min(92vw,840px)] flex-col overflow-hidden rounded-2xl border ${HEYGEN_THEME.border} ${HEYGEN_THEME.surface} shadow-xl`}
         style={{ maxHeight: "min(90vh, 660px)" }}
       >
         {/* ── Header ── */}
-        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
+        <div className={`flex shrink-0 items-center justify-between gap-3 border-b ${HEYGEN_THEME.border} px-5 py-3.5`}>
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-cyan-400 to-violet-500 text-white shadow-sm">
-              <UserRound className="h-4 w-4" />
+            <div className="flex size-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
+              <UserRound className="size-4" aria-hidden="true" />
             </div>
             <div>
-              <p className="text-sm font-semibold text-slate-900">{title}</p>
-              <div className="flex items-center gap-1.5 mt-0.5">
-                <span className={`text-[11px] ${HEYGEN_THEME.textMuted}`}>
+              <p className="text-sm font-semibold text-on-surface">{title}</p>
+              <div className="mt-0.5 flex items-center gap-1.5">
+                <span className={`text-[11px] tabular-nums ${HEYGEN_THEME.textMuted}`}>
                   {isAvatarMode
                     ? `${folderNames.length} nhóm · ${items.filter(i => i.isCustom).length} avatar`
                     : `${items.length} mục`}
                 </span>
                 {selectedFolder && (
                   <>
-                    <span className="text-slate-300 text-[11px]">›</span>
-                    <span className="text-[11px] font-semibold text-cyan-600 truncate max-w-[140px]">
+                    <span className="text-[11px] text-on-surface-variant/60">›</span>
+                    <span className="max-w-[160px] truncate text-[11px] font-medium text-primary">
                       {selectedFolder}
                     </span>
                   </>
@@ -175,10 +177,11 @@ export function PickerPopover({
           </div>
           <button
             type="button"
+            aria-label="Đóng"
             onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-slate-500 transition hover:bg-slate-200 hover:text-slate-900"
+            className="flex size-8 items-center justify-center rounded-lg border border-outline-variant bg-surface-container-lowest text-on-surface-variant transition-colors hover:bg-surface-container-low hover:text-on-surface cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
-            <X className="h-4 w-4" />
+            <X className="size-4" aria-hidden="true" />
           </button>
         </div>
 
@@ -186,8 +189,8 @@ export function PickerPopover({
         <div className="flex flex-1 overflow-hidden">
 
           {/* ── Sidebar ── */}
-          <div className="w-52 shrink-0 overflow-y-auto border-r border-slate-100 bg-slate-50/60 py-3 px-2">
-            <p className="mb-2 px-2 text-[10px] font-bold uppercase tracking-[0.15em] text-slate-400">
+          <div className={`w-52 shrink-0 overflow-y-auto border-r ${HEYGEN_THEME.border} bg-surface-container-low/60 px-2 py-3`}>
+            <p className="mb-2 px-2 text-xs font-semibold text-on-surface-variant">
               Nhóm avatar
             </p>
             <ul className="space-y-1">
@@ -201,36 +204,36 @@ export function PickerPopover({
                     <button
                       type="button"
                       onClick={() => setSelectedFolder(name)}
-                      className={`group relative flex w-full items-center gap-2.5 overflow-hidden rounded-xl px-2 py-2 text-left transition-all duration-150 ${
+                      className={`group relative flex w-full items-center gap-2.5 overflow-hidden rounded-xl px-2 py-2 text-left transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                         isActive
-                          ? "bg-white shadow-sm ring-1 ring-slate-200"
-                          : "hover:bg-white/70"
+                          ? "bg-surface-container-lowest shadow-xs ring-1 ring-outline-variant"
+                          : "hover:bg-surface-container-lowest/70"
                       }`}
                     >
                       {/* Active left accent bar */}
                       {isActive && (
-                        <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-gradient-to-b from-cyan-400 to-violet-500" />
+                        <span className="absolute bottom-2 left-0 top-2 w-[3px] rounded-r-full bg-primary" />
                       )}
                       {/* Folder thumbnail */}
-                      <div className="ml-1 h-9 w-9 shrink-0 overflow-hidden rounded-lg bg-slate-200">
+                      <div className="ml-1 size-9 shrink-0 overflow-hidden rounded-lg bg-surface-container">
                         {thumb ? (
-                          <img src={thumb} alt={name} loading="lazy" decoding="async" className="h-full w-full object-cover" />
+                          <img src={thumb} alt={name} loading="lazy" decoding="async" className="size-full object-cover" />
                         ) : (
-                          <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-slate-200 to-slate-300">
-                            <UserRound className="h-4 w-4 text-slate-400" />
+                          <div className="flex size-full items-center justify-center bg-surface-container">
+                            <UserRound className="size-4 text-on-surface-variant" aria-hidden="true" />
                           </div>
                         )}
                       </div>
                       {/* Folder info */}
                       <div className="min-w-0 flex-1">
-                        <p className={`truncate text-xs font-semibold leading-tight ${isActive ? "text-slate-900" : "text-slate-600 group-hover:text-slate-800"}`}>
+                        <p className={`truncate text-xs font-semibold leading-tight ${isActive ? "text-on-surface" : "text-on-surface-variant group-hover:text-on-surface"}`}>
                           {name}
                         </p>
-                        <p className="text-[10px] text-slate-400 mt-0.5">{count} avatar</p>
+                        <p className="mt-0.5 text-[10px] tabular-nums text-on-surface-variant">{count} avatar</p>
                       </div>
                       {/* Count pill */}
                       {isActive && (
-                        <span className="shrink-0 rounded-full bg-cyan-100 px-1.5 py-0.5 text-[10px] font-bold text-cyan-700 tabular-nums">
+                        <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-primary">
                           {count}
                         </span>
                       )}
@@ -244,11 +247,11 @@ export function PickerPopover({
           {/* ── Avatar grid ── */}
           <div ref={gridScrollRef} className="flex-1 overflow-y-auto p-4">
             {filteredItems.length === 0 ? (
-              <div className="flex h-full flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-slate-200 bg-slate-50 py-10">
-                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-100">
-                  <UserRound className="h-5 w-5 text-slate-400" />
+              <div className="flex h-full flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-outline-variant bg-surface-container-low/60 py-10">
+                <div className="flex size-12 items-center justify-center rounded-full bg-surface-container">
+                  <UserRound className="size-5 text-on-surface-variant" aria-hidden="true" />
                 </div>
-                <p className="text-sm text-slate-400">Không có avatar nào trong nhóm này.</p>
+                <p className="text-sm text-on-surface-variant">{emptyLabel || "Không có avatar nào trong nhóm này."}</p>
               </div>
             ) : (
               <>
@@ -260,32 +263,32 @@ export function PickerPopover({
                         key={item.id}
                         type="button"
                         onClick={() => onSelect(item)}
-                        className={`group relative overflow-hidden rounded-2xl text-left transition-all duration-200 ${
+                        className={`group relative overflow-hidden rounded-xl text-left transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                           isSelected
-                            ? "ring-2 ring-cyan-500 ring-offset-2 shadow-[0_0_20px_rgba(6,182,212,0.25)]"
-                            : "ring-1 ring-slate-200 hover:ring-slate-300 hover:shadow-md"
-                        } hover:scale-[1.025]`}
+                            ? "ring-2 ring-primary ring-offset-2 ring-offset-surface shadow-sm"
+                            : "ring-1 ring-outline-variant hover:ring-outline hover:shadow-sm"
+                        }`}
                       >
                         {/* Thumbnail with gradient name overlay */}
-                        <div className="relative aspect-[2/3] w-full overflow-hidden bg-slate-100">
+                        <div className="relative aspect-[2/3] w-full overflow-hidden bg-surface-container-low">
                           <img
                             src={(item as { thumbnail?: string; avatarUrl?: string; previewImage?: string }).thumbnail || (item as { thumbnail?: string; avatarUrl?: string; previewImage?: string }).avatarUrl || item.previewImage || ''}
                             alt={item.name}
                             loading="lazy"
                             decoding="async"
-                            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.07]"
+                            className="size-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
                           />
-                          {/* Bottom gradient + name */}
-                          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/65 via-black/20 to-transparent px-2 pt-6 pb-2">
-                            <p className="truncate text-[11px] font-semibold leading-tight text-white drop-shadow">
+                          {/* Bottom scrim + name */}
+                          <div className="absolute inset-x-0 bottom-0 bg-black/60 px-2 py-1.5 backdrop-blur-[2px]">
+                            <p className="truncate text-[11px] font-medium leading-tight text-white">
                               {item.name}
                             </p>
                           </div>
                           {/* Selected overlay */}
                           {isSelected && (
-                            <div className="absolute inset-0 flex items-start justify-end bg-cyan-500/10 p-2">
-                              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-cyan-500 text-white shadow-lg">
-                                <Check className="h-3.5 w-3.5" />
+                            <div className="absolute inset-0 flex items-start justify-end bg-primary/10 p-2">
+                              <span className="flex size-6 items-center justify-center rounded-full bg-primary text-on-primary shadow-sm">
+                                <Check className="size-3.5" aria-hidden="true" />
                               </span>
                             </div>
                           )}
@@ -298,24 +301,24 @@ export function PickerPopover({
                 {/* ── Infinite scroll sentinel + progress ── */}
                 {hasMore ? (
                   <div ref={sentinelRef} className="mt-5 flex flex-col items-center gap-2 pb-2">
-                    <div className="w-full max-w-[180px] overflow-hidden rounded-full bg-slate-100 h-[3px]">
+                    <div className="h-[3px] w-full max-w-[180px] overflow-hidden rounded-full bg-surface-container">
                       <div
-                        className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-violet-400 transition-all duration-500"
+                        className="h-full rounded-full bg-primary transition-all duration-300"
                         style={{ width: `${Math.round((visibleCount / filteredItems.length) * 100)}%` }}
                       />
                     </div>
                     <div className="flex items-center gap-1.5">
-                      <LoaderCircle className="h-3.5 w-3.5 animate-spin text-slate-400" />
-                      <span className="text-[11px] text-slate-400">
+                      <LoaderCircle className="size-3.5 animate-spin text-on-surface-variant motion-reduce:animate-none" aria-hidden="true" />
+                      <span className="text-[11px] tabular-nums text-on-surface-variant">
                         {visibleCount} / {filteredItems.length} avatar
                       </span>
                     </div>
                   </div>
                 ) : filteredItems.length > PAGE_SIZE ? (
-                  <div className="mt-5 pb-2 flex items-center justify-center gap-1.5">
-                    <span className="h-px flex-1 bg-slate-100" />
-                    <p className="text-[11px] text-slate-400 px-2">Đã hiển thị tất cả {filteredItems.length} avatar</p>
-                    <span className="h-px flex-1 bg-slate-100" />
+                  <div className="mt-5 flex items-center justify-center gap-1.5 pb-2">
+                    <span className="h-px flex-1 bg-outline-variant" />
+                    <p className="px-2 text-[11px] tabular-nums text-on-surface-variant">Đã hiển thị tất cả {filteredItems.length} avatar</p>
+                    <span className="h-px flex-1 bg-outline-variant" />
                   </div>
                 ) : null}
               </>

@@ -1,15 +1,24 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { Request, Response } from "express";
-import { heygenService } from "../service/heygen.service";
+import { HeyGenApiError, heygenService } from "../service/heygen.service";
 import { walletService, API_COSTS } from "../service/wallet.service";
 import { billAiCall } from "../service/ai-subscription.service";
 
 function getErrorStatus(error: any) {
+  // A rejected provider credential must not be interpreted as an expired ERP session.
+  if (error instanceof HeyGenApiError && error.statusCode === 401) return 502;
   const statusCode = Number(error?.statusCode);
   if (statusCode >= 400 && statusCode < 500) {
     return statusCode;
   }
   return 500;
+}
+
+function getLibraryErrorMessage(error: any) {
+  if (error instanceof HeyGenApiError && error.statusCode === 401) {
+    return "HeyGen từ chối API Key. Vui lòng kiểm tra hoặc cập nhật key trong Cấu hình tích hợp.";
+  }
+  return error.message;
 }
 
 export const heygenController = {
@@ -23,7 +32,7 @@ export const heygenController = {
       return res.status(200).json(await heygenService.getLibrary(userId, force));
     } catch (error: any) {
       console.error("[heygenController.getLibrary] Error:", error);
-      return res.status(getErrorStatus(error)).json({ status: "error", message: "Không thể lấy thư viện HeyGen", details: error.message });
+      return res.status(getErrorStatus(error)).json({ status: "error", message: getLibraryErrorMessage(error), details: error.message });
     }
   },
 
@@ -43,7 +52,7 @@ export const heygenController = {
       return res.status(200).json(result);
     } catch (error: any) {
       console.error("[heygenController.createAvatarVideo] Error:", error);
-      const statusCode = error.statusCode || getErrorStatus(error);
+      const statusCode = getErrorStatus(error);
       return res.status(statusCode).json({ status: "error", message: error.message || "Lỗi tạo video avatar HeyGen", details: error.message });
     }
   },

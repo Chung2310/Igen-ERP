@@ -1,6 +1,7 @@
 import * as XLSX from "xlsx";
 import PizZip from "pizzip";
 import type { AssistantChartResult } from "../../shared/assistant-chart";
+import { DEFAULT_HEX_CHART_COLORS, resolveChartColors } from "./assistant-chart-layout";
 
 const chartNamespace = "http://schemas.openxmlformats.org/drawingml/2006/chart";
 const drawingNamespace = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
@@ -152,22 +153,88 @@ function titleXml(title: string, size = 1400): string {
   return `<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="${size}" b="1"/></a:pPr><a:r><a:rPr lang="vi-VN" sz="${size}" b="1"/><a:t>${xmlEscape(title)}</a:t></a:r><a:endParaRPr lang="vi-VN"/></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>`;
 }
 
-function seriesXml(series: ExportSeries, index: number, data: ExportData, rowCount: number, isScatter = false): string {
+function hexColor(color?: string): string | null {
+  const hex = color?.trim().replace(/^#/, "").toUpperCase();
+  return hex && /^[0-9A-F]{6}$/.test(hex) ? hex : null;
+}
+
+function solidFillShapeXml(color?: string, fallbackSchemeIndex = 0): string {
+  const hex = hexColor(color);
+  const colorFill = hex ? `<a:srgbClr val="${hex}"/>` : `<a:schemeClr val="accent${(fallbackSchemeIndex % 6) + 1}"/>`;
+  return `<c:spPr><a:solidFill>${colorFill}</a:solidFill><a:ln><a:solidFill>${colorFill}</a:solidFill></a:ln></c:spPr>`;
+}
+
+function dataPointShapeXml(index: number, color: string): string {
+  return `<c:dPt><c:idx val="${index}"/>${solidFillShapeXml(color, index)}</c:dPt>`;
+}
+
+function dataPointMarkerXml(index: number, color: string, size = 5): string {
+  return `<c:dPt><c:idx val="${index}"/><c:marker><c:symbol val="circle"/><c:size val="${size}"/>${solidFillShapeXml(color, index)}</c:marker></c:dPt>`;
+}
+
+type ChartColorConfig = ReturnType<typeof resolveChartColors>;
+
+function seriesBaseColor(chart: AssistantChartResult, colors: ChartColorConfig, seriesIndex: number): string {
+  if (chart.layout === "waterfall") {
+    if (seriesIndex === 1) return chart.palette?.length ? colors.palette[0] : colors.palette[2];
+    if (seriesIndex === 2) return chart.palette && chart.palette.length > 1 ? colors.palette[1] : colors.palette[3];
+  }
+  return colors.palette[seriesIndex % colors.palette.length];
+}
+
+function seriesDataPointsXml(
+  chart: AssistantChartResult,
+  data: ExportData,
+  series: ExportSeries,
+  seriesIndex: number,
+  colors: ChartColorConfig,
+  isScatter: boolean,
+): string {
+  if (series.transparent) return "";
+  const singleSeries = data.series.filter((item) => !item.transparent).length <= 1;
+  const baseColor = seriesBaseColor(chart, colors, seriesIndex);
+  const perCategory = singleSeries && colors.colorByCategory && chart.layout !== "gantt" && chart.layout !== "waterfall";
+  const hasHighlights = colors.highlightSet.size > 0;
+  if (!perCategory && !hasHighlights) return "";
+
+  return chart.rows.map((row, rowIndex) => {
+    const isHighlighted = colors.highlightSet.has(row.label);
+    if (!perCategory && !isHighlighted) return "";
+    const color = isHighlighted && (singleSeries || chart.layout === "waterfall" || chart.layout === "gantt")
+      ? colors.highlightColor
+      : (perCategory ? colors.palette[rowIndex % colors.palette.length] : baseColor);
+    if (isScatter) return dataPointMarkerXml(rowIndex, color, isHighlighted ? 7 : 5);
+    if (data.kind === "line") return isHighlighted ? dataPointMarkerXml(rowIndex, colors.highlightColor, 7) : "";
+    if (data.kind === "area") return "";
+    return dataPointShapeXml(rowIndex, color);
+  }).join("");
+}
+
+function seriesXml(
+  series: ExportSeries,
+  index: number,
+  chart: AssistantChartResult,
+  data: ExportData,
+  rowCount: number,
+  isScatter: boolean,
+  colors: ChartColorConfig,
+): string {
   const name = `<c:tx><c:strRef><c:f>${xmlEscape(headerFormula(series.column))}</c:f>${stringCache([series.name])}</c:strRef></c:tx>`;
-  const color = `accent${(index % 6) + 1}`;
+  const baseColor = seriesBaseColor(chart, colors, index);
   const shape = series.transparent
     ? `<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>`
-    : `<c:spPr><a:solidFill><a:schemeClr val="${color}"/></a:solidFill><a:ln><a:solidFill><a:schemeClr val="${color}"/></a:solidFill></a:ln></c:spPr>`;
+    : solidFillShapeXml(baseColor, index);
   const marker = data.kind === "line" || isScatter ? `<c:marker><c:symbol val="circle"/><c:size val="5"/></c:marker>` : "";
+  const dataPoints = seriesDataPointsXml(chart, data, series, index, colors, isScatter);
 
   if (isScatter) {
     const xValues = data.rows.map((row) => Number(row[data.xColumn!]));
     const yValues = data.rows.map((row) => Number(row[data.yColumn!]));
-    return `<c:ser><c:idx val="${index}"/><c:order val="${index}"/>${name}${shape}${marker}<c:xVal><c:numRef><c:f>${xmlEscape(dataFormula(data.xColumn!, rowCount))}</c:f>${numberCache(xValues)}</c:numRef></c:xVal><c:yVal><c:numRef><c:f>${xmlEscape(dataFormula(data.yColumn!, rowCount))}</c:f>${numberCache(yValues)}</c:numRef></c:yVal><c:smooth val="0"/></c:ser>`;
+    return `<c:ser><c:idx val="${index}"/><c:order val="${index}"/>${name}${shape}${marker}${dataPoints}<c:xVal><c:numRef><c:f>${xmlEscape(dataFormula(data.xColumn!, rowCount))}</c:f>${numberCache(xValues)}</c:numRef></c:xVal><c:yVal><c:numRef><c:f>${xmlEscape(dataFormula(data.yColumn!, rowCount))}</c:f>${numberCache(yValues)}</c:numRef></c:yVal><c:smooth val="0"/></c:ser>`;
   }
 
   const categories = data.rows.map((row) => String(row[data.categoryColumn!] ?? ""));
-  return `<c:ser><c:idx val="${index}"/><c:order val="${index}"/>${name}${shape}${marker}<c:cat><c:strRef><c:f>${xmlEscape(dataFormula(data.categoryColumn!, rowCount))}</c:f>${stringCache(categories)}</c:strRef></c:cat><c:val><c:numRef><c:f>${xmlEscape(dataFormula(series.column, rowCount))}</c:f>${numberCache(series.values)}</c:numRef></c:val>${data.kind === "line" ? `<c:smooth val="0"/>` : ""}</c:ser>`;
+  return `<c:ser><c:idx val="${index}"/><c:order val="${index}"/>${name}${shape}${marker}${dataPoints}<c:cat><c:strRef><c:f>${xmlEscape(dataFormula(data.categoryColumn!, rowCount))}</c:f>${stringCache(categories)}</c:strRef></c:cat><c:val><c:numRef><c:f>${xmlEscape(dataFormula(series.column, rowCount))}</c:f>${numberCache(series.values)}</c:numRef></c:val>${data.kind === "line" ? `<c:smooth val="0"/>` : ""}</c:ser>`;
 }
 
 function axisTitleXml(title: string): string {
@@ -185,26 +252,36 @@ function valueAxis(id: number, crossId: number, position: "l" | "b", title: stri
 function chartXml(chart: AssistantChartResult, data: ExportData): string {
   const rowCount = data.rows.length;
   const isScatter = data.kind === "scatter";
+  const colors = resolveChartColors(chart, DEFAULT_HEX_CHART_COLORS);
+  const singleVisibleSeries = data.series.filter((item) => !item.transparent).length <= 1;
+  const varyColors = singleVisibleSeries && colors.colorByCategory && chart.layout !== "gantt" && chart.layout !== "waterfall" ? 1 : 0;
   let plot: string;
 
   if (data.kind === "pie" || data.kind === "doughnut") {
     const series = data.series[0];
     const categories = data.rows.map((row) => String(row[data.categoryColumn!] ?? ""));
-    const pieSeries = `<c:ser><c:idx val="0"/><c:order val="0"/><c:tx><c:strRef><c:f>${xmlEscape(headerFormula(series.column))}</c:f>${stringCache([series.name])}</c:strRef></c:tx><c:cat><c:strRef><c:f>${xmlEscape(dataFormula(data.categoryColumn!, rowCount))}</c:f>${stringCache(categories)}</c:strRef></c:cat><c:val><c:numRef><c:f>${xmlEscape(dataFormula(series.column, rowCount))}</c:f>${numberCache(series.values)}</c:numRef></c:val></c:ser>`;
+    const pieDataPoints = chart.rows.map((row, rowIndex) => {
+      const isHighlighted = colors.highlightSet.has(row.label);
+      const sliceColor = isHighlighted && chart.highlightColor
+        ? colors.highlightColor
+        : colors.palette[rowIndex % colors.palette.length];
+      return dataPointShapeXml(rowIndex, sliceColor);
+    }).join("");
+    const pieSeries = `<c:ser><c:idx val="0"/><c:order val="0"/><c:tx><c:strRef><c:f>${xmlEscape(headerFormula(series.column))}</c:f>${stringCache([series.name])}</c:strRef></c:tx>${pieDataPoints}<c:cat><c:strRef><c:f>${xmlEscape(dataFormula(data.categoryColumn!, rowCount))}</c:f>${stringCache(categories)}</c:strRef></c:cat><c:val><c:numRef><c:f>${xmlEscape(dataFormula(series.column, rowCount))}</c:f>${numberCache(series.values)}</c:numRef></c:val></c:ser>`;
     const chartTag = data.kind === "doughnut" ? "doughnutChart" : "pieChart";
     const holeSize = data.kind === "doughnut" ? `<c:holeSize val="55"/>` : "";
     plot = `<c:${chartTag}><c:varyColors val="1"/>${pieSeries}<c:dLbls><c:showLegendKey val="0"/><c:showPercent val="1"/><c:showLeaderLines val="1"/></c:dLbls>${holeSize}<c:firstSliceAng val="0"/></c:${chartTag}>`;
     plot += `<c:legend><c:legendPos val="b"/><c:layout/><c:overlay val="0"/></c:legend>`;
   } else if (isScatter) {
-    plot = `<c:scatterChart><c:scatterStyle val="lineMarker"/><c:varyColors val="0"/>${data.series.map((item, index) => seriesXml(item, index, data, rowCount, true)).join("")}<c:axId val="10"/><c:axId val="20"/></c:scatterChart>${valueAxis(10, 20, "b", chart.xAxisLabel)}${valueAxis(20, 10, "l", chart.yAxisLabel)}`;
+    plot = `<c:scatterChart><c:scatterStyle val="lineMarker"/><c:varyColors val="${varyColors}"/>${data.series.map((item, index) => seriesXml(item, index, chart, data, rowCount, true, colors)).join("")}<c:axId val="10"/><c:axId val="20"/></c:scatterChart>${valueAxis(10, 20, "b", chart.xAxisLabel)}${valueAxis(20, 10, "l", chart.yAxisLabel)}`;
   } else {
-    const series = data.series.map((item, index) => seriesXml(item, index, data, rowCount)).join("");
+    const series = data.series.map((item, index) => seriesXml(item, index, chart, data, rowCount, false, colors)).join("");
     if (data.kind === "line") {
       plot = `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>${series}<c:marker val="1"/><c:smooth val="0"/><c:axId val="10"/><c:axId val="20"/></c:lineChart>`;
     } else if (data.kind === "area") {
       plot = `<c:areaChart><c:grouping val="standard"/><c:varyColors val="0"/>${series}<c:axId val="10"/><c:axId val="20"/></c:areaChart>`;
     } else {
-      plot = `<c:barChart><c:barDir val="${data.horizontal ? "bar" : "col"}"/><c:grouping val="${data.stacked ? "stacked" : "clustered"}"/><c:varyColors val="0"/>${series}${data.stacked ? `<c:overlap val="100"/>` : ""}<c:gapWidth val="70"/><c:axId val="10"/><c:axId val="20"/></c:barChart>`;
+      plot = `<c:barChart><c:barDir val="${data.horizontal ? "bar" : "col"}"/><c:grouping val="${data.stacked ? "stacked" : "clustered"}"/><c:varyColors val="${varyColors}"/>${series}${data.stacked ? `<c:overlap val="100"/>` : ""}<c:gapWidth val="70"/><c:axId val="10"/><c:axId val="20"/></c:barChart>`;
     }
     plot += data.horizontal
       ? `${categoryAxis(10, 20, "l", chart.xAxisLabel)}${valueAxis(20, 10, "b", chart.yAxisLabel, data.dateAxis)}`

@@ -109,7 +109,7 @@ export const assistantService = {
     if (!response.ok || !result.success) throw new Error(assistantErrorMessage(result.message, "Không thể tạo biểu đồ từ tệp dữ liệu."));
     return result.data as AssistantChartResult;
   },
-  editStudioChart: async (id: string, data: { request: string; title?: string; chartType?: AssistantChartType }): Promise<AssistantChartResult> =>
+  editStudioChart: async (id: string, data: { request: string; title?: string; chartType?: AssistantChartType; palette?: string[]; highlightColor?: string | null }): Promise<AssistantChartResult> =>
     request<AssistantChartResult>(`/studio/charts/${encodeURIComponent(id)}/edit`, { method: "POST", body: JSON.stringify(data) }),
   deleteStudioChart: (id: string) => request<{ deleted: boolean }>(`/studio/charts/${encodeURIComponent(id)}`, { method: "DELETE" }),
   extractSpeechDocument: async (file: File): Promise<{ fileName: string; text: string }> => {

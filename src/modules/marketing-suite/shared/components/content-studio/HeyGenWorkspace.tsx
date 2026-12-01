@@ -44,7 +44,7 @@ export function translateJobStatus(status: string): string {
       return "Đang chờ trong hàng đợi";
     case "processing":
     case "running":
-      return "Đang render video...";
+      return "Đang tạo video...";
     case "completed":
       return "Hoàn thành";
     case "failed":
@@ -138,12 +138,6 @@ export function HeyGenWorkspace({
     [personalVoices, voices, selectedHeyGenVoiceId]
   );
   const personalHeyGenVoices = useMemo(() => personalVoices, [personalVoices]);
-  const personalVoiceHint = useMemo(() => {
-    if (personalVoices.length > 0) {
-      return "Đang hiển thị đúng danh sách My Voice riêng từ HeyGen.";
-    }
-    return "Chưa nhận được voice nào từ HeyGen cho tài khoản hiện tại.";
-  }, [personalVoices.length]);
   const activeScript = useMemo(() => {
     if (selectedAvatarModel === "Avatar III" || usePersonalVoiceMode) {
       return avatarThreeScript;
@@ -254,7 +248,7 @@ export function HeyGenWorkspace({
       if (usesTextToVoice) {
         if (selectedAvatarId && selectedHeyGenVoiceId && avatarThreeScript.trim()) {
           autoTriggeredRef.current = true;
-          toast.info("Chế độ AutoTrigger: Tự động khởi chạy video text-to-voice HeyGen...");
+          toast.info("Đang tự động khởi tạo video người dẫn AI...");
           void handleGenerate();
         }
       } else {
@@ -464,11 +458,11 @@ export function HeyGenWorkspace({
 
     if (selectedModel.engineType === "avatar_iii" || usePersonalVoiceMode) {
       if (!avatarThreeScript.trim()) {
-        setErrorMessage("Vui lòng nhập kịch bản phát thanh để render bằng HeyGen voice.");
+        setErrorMessage("Vui lòng nhập nội dung lời thoại trước khi tạo video.");
         return;
       }
       if (!selectedHeyGenVoiceId) {
-        setErrorMessage("Vui lòng chọn giọng nói HeyGen.");
+        setErrorMessage("Vui lòng chọn giọng đọc trước khi tạo video.");
         return;
       }
     } else {
@@ -492,7 +486,7 @@ export function HeyGenWorkspace({
         resolution: "720p" as const,
         engineType: selectedModel.engineType,
         title: selectedModel.engineType === "avatar_iii" ? "Video Avatar III" : "Video người nói",
-        description: selectedModel.engineType === "avatar_iii" ? "Tạo từ kịch bản văn bản" : "Video avatar với HeyGen Studio",
+        description: selectedModel.engineType === "avatar_iii" ? "Tạo từ kịch bản văn bản" : "Video người dẫn AI",
         avatarBackground,
         backgroundColor,
         avatarLayout,
@@ -531,7 +525,7 @@ export function HeyGenWorkspace({
       }
 
       if (finalVideoUrl && cardId && onMediaSaved) {
-        toast.info("Đang tối ưu lưu trữ video trên Cloudinary...");
+        toast.info("Đang lưu video vào thư viện...");
         try {
           const filename = `human_video_${Date.now()}.mp4`;
           const cloudinaryUrl = await marketingService.uploadMediaToStorage(finalVideoUrl, filename, 'video');
@@ -611,8 +605,8 @@ export function HeyGenWorkspace({
     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface";
 
   return (
-    <div className="mx-auto w-full max-w-[1440px] space-y-5 pb-6">
-      <div className={`flex h-[calc(100dvh-190px)] min-h-[560px] max-h-[760px] w-full overflow-hidden rounded-xl border ${HEYGEN_THEME.border} ${HEYGEN_THEME.surface}`}>
+    <div className="w-full space-y-5 pb-6">
+      <div className={`flex w-full flex-col gap-3 rounded-2xl ${HEYGEN_THEME.workspaceBg} lg:h-[calc(100dvh-180px)] lg:min-h-[580px] lg:max-h-[780px] lg:flex-row`}>
         <HeyGenVideoPreview
           selectedAvatar={selectedAvatar}
           script={activeScript}
@@ -703,14 +697,14 @@ export function HeyGenWorkspace({
         >
           {errorMessage ? <p>{errorMessage}</p> : null}
           {!errorMessage && warnings.length > 0 ? <p>{warnings[0]}</p> : null}
-          {!errorMessage && !warnings.length && jobStatus ? <p>Trạng thái render: {translateJobStatus(jobStatus)}</p> : null}
+          {!errorMessage && !warnings.length && jobStatus ? <p>Trạng thái tạo video: {translateJobStatus(jobStatus)}</p> : null}
         </div>
       ) : null}
 
       <section
         ref={historySectionRef}
         aria-label="Lịch sử tạo video"
-        className="rounded-xl border border-outline-variant bg-surface-container-lowest p-5"
+        className={`${HEYGEN_THEME.card} p-5`}
       >
         <div className="flex items-center justify-between gap-3 border-b border-outline-variant pb-3.5">
           <h2 className="text-balance text-sm font-semibold text-on-surface">Lịch sử tạo video</h2>
@@ -750,7 +744,7 @@ export function HeyGenWorkspace({
                   const isCompleted = status === "completed";
                   const isFailed = ["failed", "error", "canceled"].includes(status);
                   const isProcessing = !isCompleted && !isFailed;
-                  const renderName = `Render ${history.length - index}`;
+                  const renderName = `Video ${history.length - index}`;
                   const itemRatio = item.metadata?.aspectRatio || "16:9";
                   const videoUrl = item.url || item.captionedVideoUrl || item.videoPageUrl || "";
                   const hasVideoUrl = isPlayableVideoUrl(videoUrl);
@@ -758,7 +752,7 @@ export function HeyGenWorkspace({
                   return (
                     <div
                       key={item._id || item.id || index}
-                      className={`group/card relative aspect-[16/9] w-56 shrink-0 overflow-hidden rounded-lg border-2 bg-black transition-colors duration-150 ${
+                      className={`group/card relative aspect-[16/9] w-56 shrink-0 overflow-hidden rounded-xl border-2 bg-surface-container-low transition-colors duration-150 ${
                         index === 0
                           ? "border-primary"
                           : "border-outline-variant hover:border-outline"
@@ -779,27 +773,13 @@ export function HeyGenWorkspace({
                       >
                         {isCompleted ? (
                           <>
-                            {item.thumbnailUrl ? (
-                              <img
-                                src={item.thumbnailUrl}
-                                alt={renderName}
-                                loading="lazy"
-                                className="absolute inset-0 size-full object-cover"
-                              />
-                            ) : hasVideoUrl ? (
-                              <video
-                                src={videoUrl}
-                                preload="metadata"
-                                playsInline
-                                className="absolute inset-0 size-full object-cover bg-transparent"
-                              />
-                            ) : (
-                              <div className="absolute inset-0 flex items-center justify-center bg-surface-container-low">
-                                <Play className="size-7 text-on-surface-variant" aria-hidden="true" />
-                              </div>
-                            )}
-                            <span className="absolute inset-0 flex items-center justify-center bg-black/25 transition-opacity duration-150 group-hover/card:bg-black/35">
-                              <span className="flex size-10 items-center justify-center rounded-full bg-white/95 text-slate-900 shadow-xs">
+                            <HistoryCardThumbnail
+                              thumbnailUrl={item.thumbnailUrl}
+                              videoUrl={hasVideoUrl ? videoUrl : ""}
+                              alt={renderName}
+                            />
+                            <span className="absolute inset-0 flex items-center justify-center bg-black/20 transition-opacity duration-150 group-hover/card:bg-black/30">
+                              <span className="flex size-10 items-center justify-center rounded-full bg-surface-container-lowest text-on-surface shadow-sm">
                                 <Play className="ml-0.5 size-4 fill-current" aria-hidden="true" />
                               </span>
                             </span>
@@ -891,7 +871,7 @@ export function HeyGenWorkspace({
                 />
               ) : (
                 <div className="flex size-full flex-col items-center justify-center bg-surface-container-low p-6 text-center">
-                  <span className="mb-1.5 text-sm font-semibold text-error">Video này render bị lỗi</span>
+                  <span className="mb-1.5 text-sm font-semibold text-error">Tạo video không thành công</span>
                   <p className="max-w-xs text-pretty text-xs text-on-surface-variant">
                     {previewItem.error || "Không thể phát video này do lỗi hệ thống HeyGen."}
                   </p>
@@ -1009,9 +989,8 @@ export function HeyGenWorkspace({
               setUsePersonalVoiceMode(true);
               setAvatarThreeScript((current) => current.trim() || selectedAudio?.prompt || initialPrompt || "");
               setIsAudioPickerOpen(false);
-              toast.info(`Đã chọn giọng cá nhân "${item.name}" và bật chế độ text-to-voice của HeyGen.`);
+              toast.info(`Đã chọn giọng cá nhân "${item.name}".`);
             }}
-            personalHint={`${personalVoiceHint} Khi chọn giọng cá nhân, bạn có thể dùng text-to-voice HeyGen cho Avatar IV/V hoặc Avatar III.`}
             onClose={() => setIsAudioPickerOpen(false)}
           />
         </Suspense>
@@ -1025,18 +1004,63 @@ export function HeyGenWorkspace({
   );
 }
 
+function HistoryCardThumbnail({
+  thumbnailUrl,
+  videoUrl,
+  alt,
+}: {
+  thumbnailUrl?: string;
+  videoUrl?: string;
+  alt: string;
+}) {
+  const [stage, setStage] = useState<"image" | "video" | "fallback">(
+    thumbnailUrl ? "image" : videoUrl ? "video" : "fallback"
+  );
+
+  useEffect(() => {
+    setStage(thumbnailUrl ? "image" : videoUrl ? "video" : "fallback");
+  }, [thumbnailUrl, videoUrl]);
+
+  if (stage === "image" && thumbnailUrl) {
+    return (
+      <img
+        src={thumbnailUrl}
+        alt={alt}
+        loading="lazy"
+        onError={() => setStage(videoUrl ? "video" : "fallback")}
+        className="absolute inset-0 size-full object-cover"
+      />
+    );
+  }
+
+  if (stage === "video" && videoUrl) {
+    return (
+      <video
+        src={videoUrl}
+        preload="metadata"
+        muted
+        playsInline
+        onError={() => setStage("fallback")}
+        className="absolute inset-0 size-full object-cover bg-surface-container-low"
+      />
+    );
+  }
+
+  return <div className="absolute inset-0 bg-surface-container-low" aria-hidden="true" />;
+}
+
 function PagerButton({ children, disabled, onClick }: { children: ReactNode; disabled: boolean; onClick: () => void }) {
   return <button type="button" onClick={onClick} disabled={disabled} className={`inline-flex h-9 items-center justify-center rounded-full border ${HEYGEN_THEME.border} bg-white px-4 text-xs font-bold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50`}>{children}</button>;
 }
 
 function DrawerFallback() {
-  return <div className={`h-full w-[340px] shrink-0 border-l ${HEYGEN_THEME.border} ${HEYGEN_THEME.surfaceMuted} xl:w-[360px]`} />;
+  return <div className={`h-full w-full shrink-0 lg:w-[320px] xl:w-[340px] ${HEYGEN_THEME.card}`} />;
 }
 
 function ModalFallback({ label }: { label: string }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-sm">
-      <div className={`rounded-[24px] border ${HEYGEN_THEME.border} ${HEYGEN_THEME.surface} px-6 py-5 text-sm font-semibold text-slate-600 shadow-2xl`}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+      <div className={`rounded-2xl border ${HEYGEN_THEME.border} ${HEYGEN_THEME.surface} px-6 py-5 text-sm font-medium text-on-surface-variant shadow-xl`}>
         {label}
       </div>
     </div>

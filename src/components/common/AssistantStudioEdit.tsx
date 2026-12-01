@@ -9,9 +9,16 @@ import { Assistant2DFileIcon } from "./Assistant2DFileIcon";
 import { AssistantStudioHistoryAction, AssistantStudioHistoryDrawer, AssistantStudioHistoryKindIcon } from "./AssistantStudioHistoryDrawer";
 import { assistantStudioTitleAccentClass, assistantStudioTitleClass } from "./assistantStudioTitleStyles";
 import { prioritizeAssistantStudioStyles, useAssistantStudioStyleFavorites } from "./useAssistantStudioStyleFavorites";
+import { AssistantStudioHeroSlideshow, type AssistantStudioHeroSlide } from "./AssistantStudioHeroSlideshow";
+
+const editHeroSlides: readonly AssistantStudioHeroSlide[] = [
+  { src: "/ai-studio-image-edit-hero.png", alt: "Minh hoạ chỉnh sửa hình ảnh bằng AI" },
+  { src: "/ai-studio-image-edit-hero-2.png", alt: "Minh họa tách nền và đổi nền sáng cho ảnh sản phẩm bằng AI" },
+  { src: "/ai-studio-image-edit-hero-3.png", alt: "Minh họa nâng cao độ nét và ánh sáng ảnh kiến trúc bằng AI" },
+];
 
 const MAX_FILE_BYTES = 15 * 1024 * 1024;
-const fieldClass = "w-full rounded-md border border-outline-variant bg-surface-container-lowest px-3 py-2.5 text-sm text-on-surface focus:border-primary focus:outline-none";
+const fieldClass = "w-full rounded-md border border-outline-variant bg-surface-container-lowest px-3 py-2.5 text-sm text-on-surface placeholder:text-slate-400 dark:placeholder:text-on-surface-variant/55 focus:border-primary focus:outline-none";
 const focusClass = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface";
 
 interface EditType {
@@ -383,13 +390,7 @@ export function AssistantStudioEdit({ onBack, historyItem }: { onBack: () => voi
 
             {/* Hero image */}
             <div className="my-5 flex w-full justify-center">
-              <img
-                src="/ai-studio-image-edit-hero.png"
-                alt="Minh hoạ chỉnh sửa hình ảnh bằng AI"
-                width="1536"
-                height="1024"
-                className="h-auto max-h-[38dvh] w-full max-w-2xl object-contain drop-shadow-xs"
-              />
+              <AssistantStudioHeroSlideshow slides={editHeroSlides} />
             </div>
 
             {/* Edit type picker */}
