@@ -28,7 +28,7 @@ describe("BranchManagementTab", () => {
     render(<BranchManagementTab />);
     await screen.findByText("Head Office");
     await user.click(screen.getByRole("button", { name: /Thêm chi nhánh/ }));
-    await user.click(screen.getByRole("button", { name: "Lấy vị trí hiện tại" }));
+    await user.click(screen.getByRole("button", { name: "Lấy vị trí" }));
     await waitFor(() => expect((screen.getByLabelText("Vĩ độ") as HTMLInputElement).value).toBe("10.7"));
     expect((screen.getByLabelText("Địa chỉ WiFi được phép") as HTMLTextAreaElement).value).toBe("");
     await user.click(screen.getByRole("button", { name: "Thêm địa chỉ WiFi" }));
@@ -48,7 +48,7 @@ describe("BranchManagementTab", () => {
     render(<BranchManagementTab />);
     await screen.findByText("Head Office");
     await user.click(screen.getByRole("button", { name: /Thêm chi nhánh/ }));
-    await user.click(screen.getByRole("button", { name: "Lấy vị trí hiện tại" }));
+    await user.click(screen.getByRole("button", { name: "Lấy vị trí" }));
 
     await waitFor(() => expect(toastMocks.error).toHaveBeenCalledWith(expect.stringMatching(/quyền truy cập vị trí/i)));
     await user.click(screen.getByRole("button", { name: "Thêm địa chỉ WiFi" }));
