@@ -144,13 +144,13 @@ async function runRemoteCodexRunner(
   signal?: AbortSignal,
 ) {
   const token = process.env.ASSISTANT_CODEX_CLI_RUNNER_TOKEN?.trim();
-  if (!token) throw new AssistantError("Ch\u01b0a c\u1ea5u h\u00ecnh m\u00e3 b\u1ea3o v\u1ec7 Codex runner tr\u00ean VPS.", 503);
+  if (!token) throw new AssistantError("Ch\u01b0a c\u1ea5u h\u00ecnh m\u00e3 b\u1ea3o v\u1ec7 Codex runner.", 503);
   let endpoint: URL;
   try {
     endpoint = new URL("/v1/execute", runnerUrl.endsWith("/") ? runnerUrl : `${runnerUrl}/`);
     if (!["http:", "https:"].includes(endpoint.protocol) || endpoint.username || endpoint.password) throw new Error("Invalid runner URL");
   } catch {
-    throw new AssistantError("\u0110\u1ecba ch\u1ec9 Codex runner tr\u00ean VPS kh\u00f4ng h\u1ee3p l\u1ec7.", 503);
+    throw new AssistantError("\u0110\u1ecba ch\u1ec9 Codex runner kh\u00f4ng h\u1ee3p l\u1ec7.", 503);
   }
   const timeoutSignal = AbortSignal.timeout(configuredTimeout());
   const requestSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
@@ -165,15 +165,15 @@ async function runRemoteCodexRunner(
   } catch {
     if (signal?.aborted) throw new AssistantError("Y\u00eau c\u1ea7u ph\u00e2n t\u00edch \u0111\u00e3 h\u1ebft th\u1eddi gian.", 504);
     if (timeoutSignal.aborted) throw new AssistantError("Codex ph\u00e2n t\u00edch qu\u00e1 l\u00e2u. B\u1ea1n th\u1eed l\u1ea1i nh\u00e9.", 504);
-    throw new AssistantError("Kh\u00f4ng k\u1ebft n\u1ed1i \u0111\u01b0\u1ee3c Codex runner tr\u00ean VPS.", 503);
+    throw new AssistantError("Kh\u00f4ng k\u1ebft n\u1ed1i \u0111\u01b0\u1ee3c Codex runner.", 503);
   }
   if (!response.ok) {
     if (response.status === 504) throw new AssistantError("Codex ph\u00e2n t\u00edch qu\u00e1 l\u00e2u. B\u1ea1n th\u1eed l\u1ea1i nh\u00e9.", 504);
-    throw new AssistantError("Codex runner tr\u00ean VPS ch\u01b0a x\u1eed l\u00fd \u0111\u01b0\u1ee3c y\u00eau c\u1ea7u.", response.status >= 500 ? 503 : 502);
+    throw new AssistantError("Codex runner ch\u01b0a x\u1eed l\u00fd \u0111\u01b0\u1ee3c y\u00eau c\u1ea7u.", response.status >= 500 ? 503 : 502);
   }
   const result = await response.json().catch(() => null) as { text?: unknown } | null;
   if (!result || typeof result.text !== "string" || Buffer.byteLength(result.text) > MAX_STDOUT_BYTES) {
-    throw new AssistantError("Codex runner tr\u00ean VPS tr\u1ea3 v\u1ec1 k\u1ebft qu\u1ea3 kh\u00f4ng h\u1ee3p l\u1ec7.", 502);
+    throw new AssistantError("Codex runner tr\u1ea3 v\u1ec1 k\u1ebft qu\u1ea3 kh\u00f4ng h\u1ee3p l\u1ec7.", 502);
   }
   return result.text;
 }

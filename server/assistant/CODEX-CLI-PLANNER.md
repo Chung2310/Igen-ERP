@@ -2,7 +2,7 @@
 
 Codex CLI đọc mã nguồn đã làm sạch để hiểu nghiệp vụ, phân tích yêu cầu và trả JSON theo schema của trợ lý. Khi action đọc dữ liệu hoàn tất, server lọc kết quả xuống các trường công khai được chọn rồi gửi cho agent tổng hợp theo yêu cầu ban đầu. Codex không gọi API ERP, không được cấp thông tin đăng nhập nghiệp vụ và không thực thi thao tác. `service.ts` vẫn kiểm tra workflow/quyền, hỏi xác nhận cần thiết rồi gọi action qua `dispatch()` và `completeAssistantOperation()`.
 
-## Bật trên máy chạy ứng dụng
+## Bật trên VPS/Linux
 
 - Cài Codex CLI và đăng nhập dưới một tài khoản hệ điều hành riêng cho planner; tài khoản đó chỉ nên đọc được checkout mã nguồn đã làm sạch, không đọc được file `.env`, khóa, dữ liệu production hoặc hồ sơ xác thực của ứng dụng.
 - Đặt `ASSISTANT_PLANNER_PROVIDER=codex-cli`.
@@ -12,6 +12,14 @@ Codex CLI đọc mã nguồn đã làm sạch để hiểu nghiệp vụ, phân 
 Không trỏ `ASSISTANT_CODEX_CLI_CWD` vào bản checkout phát triển có `.env`. Codex dùng mã nguồn trong workspace khi sandbox cho phép; process chỉ nhận các biến hệ thống tối thiểu, không chuyển tiếp biến môi trường ứng dụng ERP cho CLI.
 
 Nếu chính sách của Codex CLI trên máy chủ chặn lệnh đọc/tìm tệp, bước planner vẫn nhận hợp đồng workflow đã được server cấp; bước tổng hợp cũng nhận định nghĩa KPI/trường từ catalog runtime. Khi đó agent không khẳng định đã đọc mã nguồn trực tiếp. Muốn agent tự tra thêm mã nguồn tùy ý, môi trường CLI cần cho phép thao tác đọc tệp trong sandbox chỉ đọc.
+
+## Chạy local trên Windows
+
+Khi `ASSISTANT_PLANNER_PROVIDER=codex-cli`, lệnh `npm run dev` trên Windows tự bật runner Codex tại `127.0.0.1:18787`. Runner dùng `codex.exe` tìm thấy trên `PATH` và đăng nhập Codex CLI của tài khoản Windows đang chạy ERP. Xác nhận CLI đã đăng nhập bằng `codex login status` trước khi mở ERP. Có thể đổi cổng bằng `ASSISTANT_CODEX_LOCAL_RUNNER_PORT` hoặc đặt `ASSISTANT_CODEX_CLI_BIN` thành đường dẫn đầy đủ tới `codex.exe`.
+
+Dev script tạo một bản sao tạm từ các tệp mã nguồn đang được Git theo dõi trong working tree. Bản sao bỏ qua `.env`, credentials, thư mục build và dữ liệu local. Runner chỉ nghe trên loopback, tự tạo token dùng trong phiên chạy, và gọi Codex với `--ephemeral --sandbox read-only`. Khi dừng `npm run dev`, bản sao tạm được xóa. Không cần cấu hình địa chỉ `host.docker.internal` hay token runner thủ công cho luồng Windows local.
+
+Luồng này chỉ áp dụng cho `npm run dev` trên Windows. Cấu hình runner dành cho VPS/Docker bên dưới vẫn giữ nguyên.
 
 ## Luồng xử lý
 

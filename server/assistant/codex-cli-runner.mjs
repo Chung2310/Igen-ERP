@@ -74,7 +74,7 @@ function buildArgs(task, schemaPath, model) {
 }
 
 function codexEnvironment() {
-  const allowed = ["PATH", "HOME", "CODEX_HOME", "TEMP", "TMP", "TMPDIR"];
+  const allowed = ["PATH", "Path", "HOME", "CODEX_HOME", "TEMP", "TMP", "TMPDIR", "SystemRoot", "WINDIR"];
   const environment = {};
   for (const key of allowed) {
     const value = key === "CODEX_HOME" && CODEX_HOME ? CODEX_HOME : process.env[key];

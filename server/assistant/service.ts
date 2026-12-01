@@ -3045,10 +3045,18 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       const visualUploadCanResolveExplicitWrite = assistantMode === "work"
         && Boolean(conversationFile?.visualAttachments?.length)
         && (!interpreted.intentType || interpreted.intentType === "ambiguous" || Boolean(previousRequestedAttachmentAction));
+      const unsupportedStudentTableImportActionId = assistantMode === "work"
+        && Boolean(input.attachment)
+        && interpreted.intentType === "unsupported"
+        ? directStudentRecordActionId(input.text || "", workflows)
+        : null;
+      const unsupportedStudentTableImport = operationById(unsupportedStudentTableImportActionId || "")?.method === "POST"
+        && operationById(unsupportedStudentTableImportActionId || "")?.path === "/students/bulk";
       const explicitFileImportActionId = assistantMode === "work"
         && Boolean(input.attachment || conversationFile)
-        && (!interpreted.intentType || interpreted.intentType === "ambiguous")
-        ? directStudentRecordActionId(input.text || "", workflows)
+        && (!interpreted.intentType || interpreted.intentType === "ambiguous" || unsupportedStudentTableImport)
+        ? (unsupportedStudentTableImport ? unsupportedStudentTableImportActionId : null)
+          || directStudentRecordActionId(input.text || "", workflows)
           || directWorkerRecordActionId(input.text || "", workflows)
           || directPartnerRecordActionId(input.text || "", workflows)
         : null;

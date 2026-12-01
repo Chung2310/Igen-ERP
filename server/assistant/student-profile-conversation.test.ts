@@ -263,6 +263,23 @@ it("previews and imports an attached student table when an explicit create reque
   ]);
 });
 
+it("routes an explicit student list file import when the planner labels it unsupported", async () => {
+  state.interpret.mockResolvedValueOnce({ actionId: null, values: {}, intentType: "unsupported", unsupportedModule: null });
+  const preview = await turn({
+    mode: "work",
+    text: "Thêm danh sách học viên theo file",
+    attachment: {
+      fileName: "Danh_sach_hoc_vien.xlsx",
+      headers: ["Họ và tên", "Số điện thoại", "Email"],
+      rows: [{ "Họ và tên": "Nguyễn Minh Anh", "Số điện thoại": "0900000101", Email: "minh.anh.qa@example.test" }],
+    },
+  });
+
+  expect(preview.status).toBe("confirmation");
+  expect(preview.action?.title).toBe("Tạo nhiều hồ sơ học viên");
+  expect(students).toHaveLength(0);
+});
+
 it("rejecting a preview clears queued dependent work and cannot revive it on the next lookup", async () => {
   const preview = await paymentPreview();
   state.session.remainingRequests = ["Tạo thêm một phiếu thu sau bước vừa rồi"];
