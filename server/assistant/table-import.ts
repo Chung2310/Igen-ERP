@@ -1,6 +1,8 @@
 import type { AssistantDataShape, AssistantTableAttachment } from "../../src/shared/assistant-workflow";
 import type { AssistantOperation } from "./catalog";
 import { formatAssistantTemporalValue } from "../../src/shared/assistant-date";
+import { formatAssistantResultTable } from "../../src/shared/assistant-result-table";
+import { localizedAssistantFieldLabel } from "./result-format";
 
 export interface MappedAssistantTable {
   fieldKey: string;
@@ -9,22 +11,39 @@ export interface MappedAssistantTable {
   ignoredColumns?: string[];
 }
 
+const assistantTablePreviewFieldLabels: Record<string, string> = {
+  birthday: "Ngày sinh",
+  birthDate: "Ngày sinh",
+  registrationDate: "Ngày đăng ký",
+};
+
 export function assistantTablePreview(op: AssistantOperation, fieldKey: string, value: unknown) {
   const field = op.fields.find(candidate => candidate.key === fieldKey);
   const keys = field?.structure?.items?.keys;
   let rows: unknown;
   try { rows = typeof value === "string" ? JSON.parse(value) : value; } catch { return []; }
   if (!Array.isArray(rows)) return [];
-  const details = rows.slice(0, 20).map((row, index) => ({ label: `Dòng ${index + 1}`, value: row && typeof row === "object"
-    ? Object.entries(row).flatMap(([key, raw]) => {
-      const shape = keys?.[key];
-      if (!shape || /(?:password|secret|token|credential|permission|sourceRow|(?:^|_)id$|Id$)/.test(key)) return [];
+  const records = rows.slice(0, 20).map(row => {
+    if (!row || typeof row !== "object" || Array.isArray(row)) return { "Thông tin": String(row ?? "") };
+    const record: Record<string, string> = Object.create(null);
+    for (const [key, shape] of Object.entries(keys || {})) {
+      const raw = (row as Record<string, unknown>)[key];
+      if (raw === undefined || !Object.hasOwn(row, key) || /(?:password|secret|token|credential|permission|sourceRow|(?:^|_)id$|Id$)/.test(key)) continue;
       const text = typeof raw === "object" ? JSON.stringify(raw) : String(raw ?? "");
-      return [`${shape.label || key}: ${["date", "datetime"].includes(shape.type) ? formatAssistantTemporalValue(text) || text : text}`];
-    }).join(" · ") || "Xem dữ liệu trong tệp nguồn"
-    : String(row ?? "") }));
-  if (rows.length > 20) details.push({ label: "Các dòng còn lại", value: `Còn ${rows.length - 20} dòng trong tệp. Xác nhận sẽ áp dụng cho đủ ${rows.length} dòng.` });
-  return details;
+      const label = shape.label && shape.label !== key
+        ? shape.label
+        : assistantTablePreviewFieldLabels[key] || localizedAssistantFieldLabel(key, shape.label || key, op.id);
+      record[label] = ["date", "datetime"].includes(shape.type) ? formatAssistantTemporalValue(text) || text : text;
+    }
+    return Object.keys(record).length ? record : { "Thông tin": "Xem dữ liệu trong tệp nguồn" };
+  });
+  const remainingRows = rows.length > 20
+    ? [`Còn ${rows.length - 20} dòng chưa hiển thị. Xác nhận sẽ áp dụng cho đủ ${rows.length} dòng.`]
+    : [];
+  return [{
+    label: "Bản xem trước danh sách",
+    value: formatAssistantResultTable("Dữ liệu trong tệp", records, remainingRows),
+  }];
 }
 
 const aliases: Record<string, string[]> = {
