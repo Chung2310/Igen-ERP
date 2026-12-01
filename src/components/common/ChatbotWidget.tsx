@@ -8,6 +8,7 @@ import { isAssistantConversationImageName, maxAssistantConversationImageBatchByt
 import { defaultAssistantSettings, type AssistantSettings, type AssistantTableAttachment } from "../../shared/assistant-workflow";
 import { AssistantSettingsEditor } from "./AssistantSettingsEditor";
 import { AssistantFileTypeIcon } from "./AssistantFileTypeIcon";
+import { AssistantConversationAttachmentPreviews } from "./AssistantConversationAttachmentPreviews";
 import { AssistantMemoryManager } from "./AssistantMemoryManager";
 import "./ChatbotWidget.css";
 import type { AssistantReply, AssistantValue } from "../../shared/assistant-workflow";
@@ -2189,6 +2190,9 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
                       const previousDateKey = messageLocalDateKey(displayMessages[index - 1]?.createdAt);
                       const dateLabel = messageDateLabel(message.createdAt);
                       const time = messageTimeLabel(message.createdAt);
+                      const userMessageContent = message.role === "user" && message.attachmentRefs?.length
+                        ? editableAssistantMessageContent(message.content, message.attachmentRefs).content
+                        : message.content;
                       return <React.Fragment key={index}>
                         {dateKey && dateKey !== previousDateKey && <div className="flex items-center gap-3 py-1"><span className="h-px min-w-0 flex-1 bg-outline-variant/60" aria-hidden="true" /><time dateTime={message.createdAt} className="inline-flex min-h-6 shrink-0 items-center whitespace-nowrap rounded-full bg-surface-container-low px-3 text-xs font-medium leading-5 text-on-surface-variant">{dateLabel}</time><span className="h-px min-w-0 flex-1 bg-outline-variant/60" aria-hidden="true" /></div>}
                         <div className={cn("flex w-full items-start gap-2.5", message.role === "user" ? "justify-end" : "justify-start")}>
@@ -2196,9 +2200,10 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
                             {time && <time dateTime={message.createdAt} className="text-xs tabular-nums text-on-surface-variant">{time}</time>}
                             <div className="min-w-0 max-w-full overflow-hidden rounded-2xl bg-primary/10 px-3.5 py-2.5 text-sm leading-relaxed text-on-surface sm:max-w-3xl">
                               <span className="sr-only">Bạn: </span>
-                              <p className="whitespace-pre-wrap break-words text-pretty" style={{ overflowWrap: "anywhere" }}>
-                                {message.content.split(/(\*\*.*?\*\*)/g).map((part, i) => part.startsWith("**") && part.endsWith("**") ? <strong key={i}>{part.slice(2, -2)}</strong> : part)}
-                              </p>
+                              {userMessageContent && <p className="whitespace-pre-wrap break-words text-pretty" style={{ overflowWrap: "anywhere" }}>
+                                {userMessageContent.split(/(\*\*.*?\*\*)/g).map((part, i) => part.startsWith("**") && part.endsWith("**") ? <strong key={i}>{part.slice(2, -2)}</strong> : part)}
+                              </p>}
+                              {message.role === "user" && message.attachmentRefs?.length ? <AssistantConversationAttachmentPreviews references={message.attachmentRefs} /> : null}
                             </div>
                             <AssistantUserMessageActions
                               content={editableAssistantMessageContent(message.content, message.attachmentRefs).content}
@@ -2303,9 +2308,16 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
                       {lastReply.action.values.some(item => !item.defaulted) && <dl className={cn("grid grid-cols-1 gap-2 p-3", (!headerPanel || fullscreen) && "sm:grid-cols-2")}>
                         {formatActionPreviewValues(lastReply.action.values).map(item => <div key={item.label} className={cn("min-w-0 rounded-lg border border-outline-variant bg-surface-container-lowest p-2.5", (!headerPanel || fullscreen) && item.fullWidth && "sm:col-span-2")}>
                           <dt className="text-xs text-on-surface/70">{item.label}</dt>
-                          <dd className="mt-1 whitespace-pre-line break-words text-pretty font-medium tabular-nums">
+                          <dd className={cn("mt-1 break-words text-pretty", item.productTable || item.resultTable ? "font-normal" : "whitespace-pre-line font-medium tabular-nums")}>
                             {item.productTable
                               ? <AssistantActionProductTable label={item.label} table={item.productTable} />
+                              : item.resultTable
+                                ? <details className="min-w-0">
+                                  <summary className={cn("w-fit cursor-pointer rounded-sm py-1 text-primary", focusClass)}>Xem {item.resultTable.rows.length} dòng chi tiết</summary>
+                                  <div className="mt-2 max-h-72 overflow-y-auto rounded-lg">
+                                    <AssistantMessageContent content={String(item.value)} />
+                                  </div>
+                                </details>
                               : String(item.value)}
                           </dd>
                         </div>)}
