@@ -36,8 +36,8 @@ export function VoiceSourcePopover({
   onClose,
 }: VoiceSourcePopoverProps) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-sm">
-      <div className={`w-full max-w-[min(92vw,760px)] rounded-3xl border ${HEYGEN_THEME.border} ${HEYGEN_THEME.surface} p-4 shadow-2xl`}>
+    <div role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+      <div className={`w-full max-w-[min(92vw,760px)] rounded-2xl border ${HEYGEN_THEME.border} ${HEYGEN_THEME.surface} p-4 shadow-xl`}>
         <div className="mb-3 flex items-center justify-between gap-3 px-1">
           <div>
             <h2 className="text-balance text-sm font-bold text-on-surface">{title}</h2>
@@ -50,7 +50,7 @@ export function VoiceSourcePopover({
               <button
                 type="button"
                 onClick={onRefreshThirdParty}
-                className={`inline-flex h-8 items-center rounded-full border ${HEYGEN_THEME.border} ${HEYGEN_THEME.surfaceMuted} px-3 text-xs font-semibold text-on-surface-variant transition hover:text-on-surface`}
+                className={`inline-flex h-8 items-center rounded-full border ${HEYGEN_THEME.border} ${HEYGEN_THEME.surfaceMuted} px-3 text-xs font-medium text-on-surface-variant transition-colors hover:text-on-surface cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary`}
               >
                 Làm mới
               </button>
@@ -59,14 +59,14 @@ export function VoiceSourcePopover({
               type="button"
               aria-label="Đóng"
               onClick={onClose}
-              className={`flex size-8 items-center justify-center rounded-full border ${HEYGEN_THEME.border} ${HEYGEN_THEME.surfaceMuted} text-on-surface-variant transition hover:text-on-surface`}
+              className={`flex size-8 items-center justify-center rounded-lg border ${HEYGEN_THEME.border} ${HEYGEN_THEME.surfaceMuted} text-on-surface-variant transition-colors hover:text-on-surface cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary`}
             >
               <X className="size-4" aria-hidden="true" />
             </button>
           </div>
         </div>
 
-        <div className={`mb-3 grid grid-cols-2 gap-1.5 rounded-2xl border ${HEYGEN_THEME.border} ${HEYGEN_THEME.surfaceMuted} p-1`}>
+        <div className={`mb-3 grid grid-cols-2 gap-1.5 rounded-xl border ${HEYGEN_THEME.border} ${HEYGEN_THEME.surfaceMuted} p-1`}>
           <TabButton
             active={activeTab === "third-party"}
             icon={<AudioLines className="size-4" aria-hidden="true" />}
@@ -115,8 +115,10 @@ function TabButton({
     <button
       type="button"
       onClick={onClick}
-      className={`flex items-center justify-center gap-2 rounded-2xl px-3 py-2.5 text-sm font-semibold transition ${
-        active ? "bg-white text-cyan-700 shadow-sm ring-1 ring-cyan-100" : "text-slate-500 hover:bg-white hover:text-slate-900"
+      className={`flex items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+        active
+          ? "bg-surface-container-lowest text-primary shadow-xs ring-1 ring-outline-variant"
+          : "text-on-surface-variant hover:bg-surface-container-lowest hover:text-on-surface"
       }`}
     >
       {icon}
@@ -138,8 +140,8 @@ function ThirdPartyVoiceList({
 }) {
   if (isLoading) {
     return (
-      <div className={`flex min-h-[220px] items-center justify-center rounded-2xl border border-dashed ${HEYGEN_THEME.border} ${HEYGEN_THEME.surfaceMuted} text-sm ${HEYGEN_THEME.textMuted}`}>
-        <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />
+      <div className={`flex min-h-[220px] items-center justify-center rounded-xl border border-dashed ${HEYGEN_THEME.border} ${HEYGEN_THEME.surfaceMuted} text-sm ${HEYGEN_THEME.textMuted}`}>
+        <LoaderCircle className="mr-2 size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
         Đang tải audio...
       </div>
     );

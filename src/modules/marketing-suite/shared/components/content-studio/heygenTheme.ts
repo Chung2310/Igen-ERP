@@ -1,4 +1,5 @@
 export const HEYGEN_THEME = {
+  workspaceBg: "bg-surface-container-lowest",
   surface: "bg-surface-container-lowest",
   surfaceMuted: "bg-surface-container-low",
   surfaceSoft: "bg-surface-container",
@@ -8,6 +9,7 @@ export const HEYGEN_THEME = {
   accentSolid: "bg-primary",
   accentSolidHover: "hover:bg-primary/90",
   textMuted: "text-on-surface-variant",
+  card: "rounded-2xl border border-outline-variant bg-surface-container-lowest shadow-xs",
 } as const;
 
 export const HEYGEN_MODEL_OPTIONS = [
