@@ -76,6 +76,7 @@ export default function HRTab() {
   const [companies, setCompanies] = useState<any[]>([]);
   const [selectedCompanyCode, setSelectedCompanyCode] = useState<string>("");
   const [courses, setCourses] = useState<TrainingCourse[]>([]);
+  const [targetTrainingCourseId, setTargetTrainingCourseId] = useState<string | null>(null);
 
   // Load companies for superadmin, or set selected company code for admin/manager/user
   useEffect(() => {
@@ -254,7 +255,6 @@ export default function HRTab() {
             employees={employees}
             fetchUsers={fetchUsers}
             isManager={canManageOrgChart}
-            canManageDepartments={canManageDepartments}
             companies={companies}
             courses={courses}
             fetchCourses={fetchCourses}
@@ -271,6 +271,7 @@ export default function HRTab() {
             isManager={canManageKanban}
             usersList={usersList}
             activeBranchId={activeBranchId || undefined}
+            onOpenTraining={(courseId) => { setTargetTrainingCourseId(courseId); setSubTab("ĐÀO TẠO"); }}
           />
         )}
 
@@ -283,6 +284,8 @@ export default function HRTab() {
             setCourses={setCourses}
             fetchCourses={fetchCourses}
             employees={employees}
+            targetCourseId={targetTrainingCourseId}
+            onTargetCourseOpened={() => setTargetTrainingCourseId(null)}
           />
         )}
 

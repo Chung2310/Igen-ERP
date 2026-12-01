@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { HrEmptyIllustration } from "./HrEmptyIllustration";
 import {
   Users,
@@ -26,7 +26,6 @@ import {
   Crown
 } from "lucide-react";
 import { HrFormSelect } from "./HrFormSelect";
-import { HrDepartmentManager } from "./HrDepartmentManager";
 import { hrDepartmentService, type HrDepartment } from "../../services/hrDepartmentService";
 import { EmployeeNode, UserProfile, TrainingCourse } from "../../types";
 import { authService, getAccessToken } from "../../services/authService";
@@ -34,6 +33,7 @@ import { toast } from "../../pages/Toast";
 import { ConfirmDialog } from "../common/ConfirmDialog";
 import { getApiErrorMessage } from "../../utils/errorMessage";
 import { arrangeOrgChartEmployees, filterOrgChartEmployees, getManagerForEmployee } from "./orgChartUtils";
+import { calculateOrgChartFitZoom } from "./orgChartNavigation";
 import { useIsMobile } from "../../hooks/useMediaQuery";
 import { cn } from "../../modules/student-management/lib/utils";
 
@@ -44,7 +44,6 @@ interface OrgChartTabProps {
   employees: EmployeeNode[];
   fetchUsers: () => Promise<void>;
   isManager: boolean;
-  canManageDepartments: boolean;
   companies: any[];
   courses: TrainingCourse[];
   fetchCourses: (compCode: string) => Promise<void>;
@@ -178,7 +177,6 @@ export default function OrgChartTab({
   employees,
   fetchUsers,
   isManager,
-  canManageDepartments,
   companies,
   courses,
   fetchCourses,
@@ -186,11 +184,11 @@ export default function OrgChartTab({
   activeBranchId,
 }: OrgChartTabProps) {
   const isMobile = useIsMobile();
-  const [zoomLevel, setZoomLevel] = useState<number>(0.7);
+  const [zoomLevel, setZoomLevel] = useState<number>(1);
+  const autoFitRef = useRef(true);
   const [isChartFullscreen, setIsChartFullscreen] = useState(false);
   const [isSafari, setIsSafari] = useState<boolean>(false);
   const [departments, setDepartments] = useState<HrDepartment[]>([]);
-  const [isDepartmentManagerOpen, setIsDepartmentManagerOpen] = useState(false);
   const departmentCompanyCode = selectedCompanyCode || userProfile?.companyCode || "";
 
   const refreshDepartments = async () => {
@@ -238,6 +236,7 @@ export default function OrgChartTab({
   };
   const containerRef = useRef<HTMLDivElement>(null);
   const chartViewportRef = useRef<HTMLDivElement>(null);
+  const chartTreeRef = useRef<HTMLDivElement>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [startX, setStartX] = useState(0);
   const [startY, setStartY] = useState(0);
@@ -306,8 +305,9 @@ export default function OrgChartTab({
     const handleNativeWheel = (e: WheelEvent) => {
       e.preventDefault();
       e.stopPropagation();
+      autoFitRef.current = false;
       const zoomFactor = e.deltaY < 0 ? 0.05 : -0.05;
-      setZoomLevel((prev) => Math.max(0.3, Math.min(1.8, Number((prev + zoomFactor).toFixed(2)))));
+      setZoomLevel((prev) => Math.max(0.01, Math.min(1.5, Number((prev + zoomFactor).toFixed(2)))));
     };
 
     container.addEventListener("wheel", handleNativeWheel, { passive: false });
@@ -324,6 +324,26 @@ export default function OrgChartTab({
   const [activeDropdownCardId, setActiveDropdownCardId] = useState<string | null>(null);
   const [selectedLeaveBalance, setSelectedLeaveBalance] = useState<any>(null);
   const [viewMode, setViewMode] = useState<"tree" | "list">("tree");
+  useLayoutEffect(() => {
+    const viewport = containerRef.current;
+    const tree = chartTreeRef.current;
+    if (!viewport || !tree || viewMode !== "tree") return;
+
+    const fit = () => {
+      if (!autoFitRef.current) return;
+      const style = getComputedStyle(viewport);
+      const availableWidth = viewport.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      const availableHeight = viewport.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+      const bounds = tree.getBoundingClientRect();
+      const next = calculateOrgChartFitZoom(availableWidth, availableHeight, bounds.width / zoomLevel, bounds.height / zoomLevel);
+      setZoomLevel(previous => previous === next ? previous : next);
+    };
+    fit();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fit);
+    observer?.observe(viewport);
+    observer?.observe(tree);
+    return () => observer?.disconnect();
+  }, [employees, collapsedNodes, viewMode, isChartFullscreen, isSafari, zoomLevel]);
   const [listPage, setListPage] = useState<number>(1);
   const listLimit = 10;
 
@@ -1222,17 +1242,6 @@ export default function OrgChartTab({
 
   return (
     <>
-      {isDepartmentManagerOpen && <HrDepartmentManager
-        companyCode={departmentCompanyCode}
-        departments={departments}
-        managers={usersList.map(user => ({ id: user.uid, name: user.displayName || user.email || user.uid }))}
-        onClose={() => setIsDepartmentManagerOpen(false)}
-        onChanged={async (refreshUsers = false) => {
-          await refreshDepartments();
-          if (refreshUsers) await fetchUsers();
-          setFilterDepartment("Tất cả");
-        }}
-      />}
       {/* Division filter and search bar for Org Chart tab */}
       <div data-testid="org-chart-toolbar" className="flex shrink-0 flex-col gap-3 rounded-2xl border border-outline-variant bg-surface-container-lowest p-3 md:px-5 md:py-3.5 min-[1200px]:flex-row min-[1200px]:items-center min-[1200px]:justify-between">
         <div data-testid="org-chart-filters" className="grid w-full flex-1 grid-cols-1 items-stretch gap-2.5 min-[640px]:grid-cols-2 min-[1200px]:max-w-md">
@@ -1266,11 +1275,13 @@ export default function OrgChartTab({
             <span className="text-xs font-medium text-slate-500 normal-case">Thu phóng:</span>
             <input
               type="range"
-              min="0.5"
+              aria-label="Mức thu phóng sơ đồ tổ chức"
+              min="0.01"
               max="1.5"
-              step="0.05"
+              step="0.01"
               value={zoomLevel}
               onChange={(e) => {
+                autoFitRef.current = false;
                 setZoomLevel(parseFloat(e.target.value));
               }}
               className="w-20 accent-[#00ADFC] cursor-pointer"
@@ -1280,11 +1291,6 @@ export default function OrgChartTab({
 
           {isManager && (
             <>
-              {canManageDepartments && <button
-                type="button"
-                onClick={() => setIsDepartmentManagerOpen(true)}
-                className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-primary bg-surface-container-lowest px-3 py-2 text-xs font-semibold text-primary transition-colors hover:bg-surface focus-visible:outline-2 focus-visible:outline-primary min-[1200px]:w-auto"
-              ><Building2 className="size-4" aria-hidden="true" /> Quản lý phòng ban</button>}
               <button
                 data-testid="org-chart-add-button"
                 type="button"
@@ -1517,11 +1523,11 @@ export default function OrgChartTab({
                     ? {
                       transform: `scale(${zoomLevel})`,
                       transformOrigin: "top center",
-                      transition: "transform 0.2s ease-out",
+                      transition: autoFitRef.current ? "none" : "transform 0.2s ease-out",
                     }
                     : {
                       zoom: zoomLevel,
-                      transition: "zoom 0.2s ease-out",
+                      transition: autoFitRef.current ? "none" : "zoom 0.2s ease-out",
                     }
                 }
                 className="flex flex-col items-center mx-auto min-w-max"
@@ -1533,7 +1539,7 @@ export default function OrgChartTab({
                     <p className="text-xs mt-1">Vui lòng thêm thành viên mới đầu tiên</p>
                   </div>
                 ) : (
-                  <div className="flex items-start justify-center gap-4">{rootEmployees.map(root => renderBranch(root))}</div>
+                  <div ref={chartTreeRef} className="flex items-start justify-center gap-4">{rootEmployees.map(root => renderBranch(root))}</div>
                 )}
               </div>
             </div>

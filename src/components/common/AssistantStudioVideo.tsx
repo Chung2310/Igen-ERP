@@ -20,6 +20,8 @@ import {
   fetchStudioVideoBlobUrl,
   optimizeStudioVideoPrompt,
   pollStudioVideoStatus,
+  studioVideoBackupModelId,
+  studioVideoBusyMessage,
   studioVideoAspectRatios,
   studioVideoMaxDuration,
   studioVideoMaxPromptLength,
@@ -52,6 +54,11 @@ const maxImageBytes = 4 * 1024 * 1024;
 const maxVideoBytes = 15 * 1024 * 1024;
 const pollIntervalMs = 6_000;
 const maxPollAttempts = 90;
+
+function videoErrorMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  return message && /[^\x00-\x7F]/.test(message) ? message : studioVideoBusyMessage;
+}
 
 type UploadedReference = {
   id: string;
@@ -542,6 +549,13 @@ export function AssistantStudioVideo({
     setError("");
     setHistoryVideoLoading(true);
     try {
+      const status = await pollStudioVideoStatus(payload.jobId, controller.signal);
+      if (status.status === "failed" || status.status === "cancelled" || status.status === "expired") {
+        throw new Error(videoErrorMessage(status.error));
+      }
+      if (status.status !== "completed") {
+        throw new Error("Video vẫn đang được tạo. Hãy mở lại mục này sau ít phút.");
+      }
       const videoUrl = await fetchStudioVideoBlobUrl(payload.jobId, controller.signal);
       if (controller.signal.aborted) {
         URL.revokeObjectURL(videoUrl);
@@ -559,7 +573,7 @@ export function AssistantStudioVideo({
       });
     } catch (loadError) {
       if ((loadError as Error)?.name === "AbortError") return;
-      setError((loadError as Error).message || "Không thể tải lại video từ lịch sử.");
+      setError(`${videoErrorMessage(loadError)} Mã tác vụ: ${payload.jobId}.`);
     } finally {
       if (!controller.signal.aborted) setHistoryVideoLoading(false);
     }
@@ -627,7 +641,7 @@ export function AssistantStudioVideo({
       const optimized = await optimizeStudioVideoPrompt(prompt.trim());
       commitPromptChange(optimized.slice(0, studioVideoMaxPromptLength));
     } catch (optimizeError) {
-      setError((optimizeError as Error).message || "Không thể tối ưu prompt lúc này.");
+      setError(videoErrorMessage(optimizeError));
     } finally {
       setOptimizing(false);
     }
@@ -816,82 +830,108 @@ export function AssistantStudioVideo({
     setLoading(true);
     setLoadingPhase("Đang gửi yêu cầu tạo video đến iGenAI…");
 
+    let submittedJobId: string | null = null;
+    let firstJobId: string | null = null;
     try {
-      const submitted = await submitStudioVideo({
+      const videoRequest = {
         prompt: trimmedPrompt,
         aspectRatio,
         resolution,
         duration,
         ...(referenceImages.length ? { referenceImages: referenceImages.map((item) => item.dataUrl) } : {}),
         ...(referenceVideos.length ? { referenceVideos: referenceVideos.map((item) => item.dataUrl) } : {}),
-      });
-
-      if (controller.signal.aborted) return;
-      setLoadingPhase("AI đang dựng video (thường mất 1–3 phút)…");
-
-      let completed = false;
-      for (let attempt = 0; attempt < maxPollAttempts; attempt += 1) {
+      };
+      let completedPayload: StudioVideoHistoryPayload | null = null;
+      for (const modelId of [undefined, studioVideoBackupModelId] as const) {
         if (controller.signal.aborted) return;
-        if (attempt > 0) {
-          await new Promise<void>((resolve, reject) => {
-            const timeout = window.setTimeout(resolve, pollIntervalMs);
-            controller.signal.addEventListener("abort", () => {
-              window.clearTimeout(timeout);
-              reject(new DOMException("Aborted", "AbortError"));
-            }, { once: true });
+        if (modelId) setLoadingPhase("Model chính gặp lỗi. Đang thử model dự phòng…");
+        const submitted = await submitStudioVideo({ ...videoRequest, ...(modelId ? { modelId } : {}) });
+        submittedJobId = submitted.jobId;
+        if (!firstJobId) firstJobId = submitted.jobId;
+        const historyPayload: StudioVideoHistoryPayload = {
+          jobId: submitted.jobId,
+          model: modelId ? "iGenAI (dự phòng)" : submitted.model,
+          modelId: submitted.modelId,
+          aspectRatio: submitted.aspectRatio,
+          resolution: submitted.resolution,
+          duration: submitted.duration,
+          prompt: trimmedPrompt,
+          ...(modelId ? { fallbackOfJobId: firstJobId } : {}),
+        };
+        try {
+          await saveAssistantStudioCreationHistory({
+            userId: getAssistantSpeechHistoryUserId(),
+            kind: "create-video",
+            title: trimmedPrompt.slice(0, 100) || "Video đã tạo",
+            summary: `${modelId ? "Dự phòng · " : ""}${submitted.resolution} · ${submitted.aspectRatio} · ${submitted.duration}s`,
+            prompt: trimmedPrompt,
+            payload: historyPayload,
           });
+        } catch {
+          /* Keep the provider job running and expose its ID if browser storage is unavailable. */
         }
-        const poll = await pollStudioVideoStatus(submitted.jobId, controller.signal);
-        if (poll.status === "completed") {
-          completed = true;
-          break;
+
+        if (controller.signal.aborted) return;
+        setLoadingPhase("AI đang dựng video (thường mất 1–3 phút)…");
+
+        let completed = false;
+        let tryBackup = false;
+        for (let attempt = 0; attempt < maxPollAttempts; attempt += 1) {
+          if (controller.signal.aborted) return;
+          if (attempt > 0) {
+            await new Promise<void>((resolve, reject) => {
+              const timeout = window.setTimeout(resolve, pollIntervalMs);
+              controller.signal.addEventListener("abort", () => {
+                window.clearTimeout(timeout);
+                reject(new DOMException("Aborted", "AbortError"));
+              }, { once: true });
+            });
+          }
+          const poll = await pollStudioVideoStatus(submitted.jobId, controller.signal);
+          if (poll.status === "completed") {
+            completed = true;
+            break;
+          }
+          if (poll.status === "failed") {
+            if (!modelId) {
+              tryBackup = true;
+              break;
+            }
+            throw new Error(studioVideoBusyMessage);
+          }
+          if (poll.status === "cancelled" || poll.status === "expired") {
+            throw new Error(videoErrorMessage(poll.error));
+          }
         }
-        if (poll.status === "failed" || poll.status === "cancelled" || poll.status === "expired") {
-          throw new Error(poll.error || "Quá trình tạo video không thành công. Vui lòng thử lại.");
+
+        if (tryBackup) continue;
+        if (!completed) {
+          throw new Error("Quá trình tạo video mất quá nhiều thời gian. Vui lòng thử lại sau.");
         }
+        completedPayload = historyPayload;
+        break;
       }
 
-      if (!completed) {
-        throw new Error("Quá trình tạo video mất quá nhiều thời gian. Vui lòng thử lại sau.");
-      }
+      if (!completedPayload || !submittedJobId) throw new Error(studioVideoBusyMessage);
 
       setLoadingPhase("Đang tải video kết quả…");
-      const videoUrl = await fetchStudioVideoBlobUrl(submitted.jobId, controller.signal);
+      const videoUrl = await fetchStudioVideoBlobUrl(submittedJobId, controller.signal);
       if (controller.signal.aborted) {
         URL.revokeObjectURL(videoUrl);
         return;
       }
 
       replaceBlobUrl(videoUrl);
-      const historyPayload: StudioVideoHistoryPayload = {
-        jobId: submitted.jobId,
-        model: submitted.model,
-        modelId: submitted.modelId,
-        aspectRatio: submitted.aspectRatio,
-        resolution: submitted.resolution,
-        duration: submitted.duration,
-        prompt: trimmedPrompt,
-      };
       setResult({
-        ...historyPayload,
+        ...completedPayload,
         videoUrl,
       });
-
-      try {
-        await saveAssistantStudioCreationHistory({
-          userId: getAssistantSpeechHistoryUserId(),
-          kind: "create-video",
-          title: trimmedPrompt.slice(0, 100) || "Video đã tạo",
-          summary: `${submitted.resolution} · ${submitted.aspectRatio} · ${submitted.duration}s`,
-          prompt: trimmedPrompt,
-          payload: historyPayload,
-        });
-      } catch {
-        /* Keep generated video playable even if browser storage is full. */
-      }
     } catch (requestError) {
       if ((requestError as Error)?.name === "AbortError") return;
-      setError((requestError as Error).message || "Không thể tạo video lúc này. Vui lòng thử lại.");
+      const message = videoErrorMessage(requestError);
+      const jobIds = firstJobId && submittedJobId && firstJobId !== submittedJobId
+        ? `${firstJobId}, ${submittedJobId}` : submittedJobId;
+      setError(jobIds ? `${message} Mã tác vụ: ${jobIds}. Kiểm tra lại trong Lịch sử tạo video trước khi gửi yêu cầu mới.` : message);
     } finally {
       if (!controller.signal.aborted) {
         setLoading(false);

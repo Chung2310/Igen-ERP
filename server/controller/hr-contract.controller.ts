@@ -177,6 +177,7 @@ export const hrContractController = {
             employeeId: employeeFilter || undefined,
             days: configuredAlertDays,
             contractType: typeof req.query.contractType === "string" ? req.query.contractType : undefined,
+            includeAll: req.query.includeAllExpiryAlerts === "true",
           });
           return { alerts, configuredAlertDays };
         })(),

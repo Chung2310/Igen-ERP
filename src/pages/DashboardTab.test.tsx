@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from "react";
-import { cleanup, render, screen, fireEvent } from "@testing-library/react";
+import { cleanup, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import DashboardTab from "./DashboardTab";
 
@@ -136,7 +136,7 @@ describe("DashboardTab consolidated hub", () => {
 
   it("keeps the Marketing dashboard in the consolidated overview", async () => {
     render(<DashboardTab />);
-    const marketingTab = screen.getByRole("button", { name: "Marketing & CRM" });
+    const marketingTab = screen.getByRole("button", { name: "Marketing tự động" });
     expect(marketingTab.querySelector("svg")?.classList.contains("lucide-messages-square")).toBe(true);
     fireEvent.click(marketingTab);
     expect(await screen.findByTestId("marketing-section")).toBeTruthy();
@@ -154,7 +154,7 @@ describe("DashboardTab consolidated hub", () => {
     render(<DashboardTab />);
     expect(await screen.findByTestId("finance-section")).toBeTruthy();
     expect(request).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Y tế" }));
+    fireEvent.click(screen.getByRole("button", { name: "Quản lý Hệ thống Y tế" }));
     expect(await screen.findByText("Lượt khám trong kỳ", {}, { timeout: 5000 })).toBeTruthy();
     expect(window.location.search).toBe("?sub=y-te");
     expect(request.mock.calls[0]?.[0]).toMatch(/^\/api\/v1\/healthcare\/overview\?from=\d{4}-\d{2}-01&to=/);
@@ -165,8 +165,9 @@ describe("DashboardTab consolidated hub", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Kỳ thống kê" }));
     fireEvent.click(screen.getByRole("option", { name: "Hôm nay" }));
-    expect(await screen.findByText("Lượt khám hôm nay")).toBeTruthy();
-    expect(request.mock.calls[1]?.[0]).toMatch(/from=(\d{4}-\d{2}-\d{2})&to=\1$/);
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+    expect(screen.getByText("Lượt khám trong kỳ")).toBeTruthy();
+    expect(request.mock.calls[1]?.[0]).toMatch(/from=(\d{4}-\d{2}-\d{2})&to=\1(?:&|$)/);
   });
 
   it("hides Y tế for a user without healthcare access even when opening its overview URL", async () => {
@@ -177,7 +178,7 @@ describe("DashboardTab consolidated hub", () => {
     vi.stubGlobal("fetch", request);
     render(<DashboardTab />);
     expect(await screen.findByTestId("finance-section")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Y tế" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Quản lý Hệ thống Y tế" })).toBeNull();
     expect(request).not.toHaveBeenCalled();
   });
 
@@ -186,13 +187,13 @@ describe("DashboardTab consolidated hub", () => {
     render(<DashboardTab />);
     const navigation = screen.getByRole("navigation", { name: "Phân hệ Tổng quan" });
     expect(navigation.textContent).not.toContain("Tài chính");
-    expect(navigation.textContent).not.toContain("Bán lẻ & POS");
+    expect(navigation.textContent).not.toContain("Bán lẻ");
     expect(navigation.textContent).not.toContain("Nhân sự");
     expect(navigation.textContent).not.toContain("Báo giá");
-    expect(navigation.textContent).toContain("Học viên & Đào tạo");
+    expect(navigation.textContent).toContain("Học viên");
   });
 
-  it("shows Phòng Gym tab in Overview when gym module is enabled and renders PT dashboard", async () => {
+  it("shows the feature list's Gym title in Overview and renders PT dashboard", async () => {
     mockAuth.enabledModules = ["hr", "gym"];
     vi.stubGlobal(
       "fetch",
@@ -210,7 +211,7 @@ describe("DashboardTab consolidated hub", () => {
       ),
     );
     render(<DashboardTab />);
-    const gymTab = screen.getByRole("button", { name: "Phòng Gym" });
+    const gymTab = screen.getByRole("button", { name: "Quản lý chuỗi phòng Gym" });
     expect(gymTab).toBeTruthy();
     fireEvent.click(gymTab);
     expect(

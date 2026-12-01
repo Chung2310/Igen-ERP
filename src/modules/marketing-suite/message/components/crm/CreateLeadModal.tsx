@@ -138,7 +138,7 @@ export function CreateLeadModal({ columns, scope, accounts, conversations, onClo
         {fields.map(column => <LeadField key={column.key} column={column} value={values[column.key] || ""}
           disabled={saving} onChange={value => saveValue(column.key, value)} />)}
       </div>
-      {!fields.length && <p className="text-sm text-on-surface-variant">Hiện cột có thể nhập hoặc chọn tài khoản có cột thu thập.</p>}
+      {!fields.length && <p className="text-sm text-on-surface-variant">Chưa có thông tin để nhập cho Lead mới. Hãy thiết lập cột thu thập Lead hoặc chọn tài khoản đã được thiết lập.</p>}
       {error && <p role="alert" className="text-sm text-error">{error}</p>}
       <div className="flex justify-end gap-2 border-t border-outline-variant pt-3">
         <button type="button" onClick={onClose} disabled={saving} className="min-h-10 rounded-md border border-outline-variant px-4 text-sm text-on-surface hover:bg-surface-container-low">Hủy</button>

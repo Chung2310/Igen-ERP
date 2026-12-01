@@ -61,6 +61,8 @@ const KanbanTaskSchema = new Schema<IKanbanTask>({
   workflowStepId: { type: String, index: true },
   participantId: { type: String, index: true },
   isFromWorkflow: { type: Boolean, default: false },
+  trainingEnrollmentId: { type: String, index: true, unique: true, sparse: true },
+  trainingCourseId: { type: String, index: true },
 });
 
 export const KanbanTaskModel = model<IKanbanTask>("KanbanTask", KanbanTaskSchema);

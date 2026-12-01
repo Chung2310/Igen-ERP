@@ -97,7 +97,10 @@ hrDepartmentRouter.post("/", requirePermission(["hr:manage", "access:manage"]) a
   if (!companyCode) return res.status(400).json({ message: "Vui lòng chọn doanh nghiệp." });
   const name = normalizeName(req.body.name);
   try {
-    const department = await HrDepartmentModel.create({ companyCode, name, normalizedName: nameKey(name), ...await metadata(req.body, companyCode) });
+    const lastDepartment = req.body.sortOrder === undefined
+      ? await HrDepartmentModel.findOne({ companyCode }).sort({ sortOrder: -1 }).select("sortOrder").lean()
+      : null;
+    const department = await HrDepartmentModel.create({ companyCode, name, normalizedName: nameKey(name), sortOrder: req.body.sortOrder ?? Math.min(9999, (lastDepartment?.sortOrder ?? 0) + 1), ...await metadata(req.body, companyCode) });
     return res.status(201).json({ data: { id: String(department._id), name: department.name, employeeCount: 0, code: department.code, description: department.description, managerUid: department.managerUid, managerName: department.managerName, sortOrder: department.sortOrder, isActive: department.isActive } });
   } catch (error) { return fail(res, error, "Không thể thêm phòng ban."); }
 });

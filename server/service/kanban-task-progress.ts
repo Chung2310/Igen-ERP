@@ -37,11 +37,17 @@ export function taskActivityUpdate(task: any, input: any, actor: { uid: string; 
       if (progress > 0 && !task.actualStartTime) update.actualStartTime = now;
       if (progress > 0 && !task.startTime) update.startTime = now;
       if (progress === 100) {
-        update.completedAt = task.status === "Done" ? (task.completedAt || task.endTime || now) : now;
-        update.endTime = update.completedAt;
+        const endTime = String(input.endTime || "");
+        const end = new Date(endTime).getTime();
+        const start = new Date(task.startTime || update.startTime).getTime();
+        if (!endTime || !Number.isFinite(end)) fail(400, "Vui lòng nhập thời gian hoàn thành công việc");
+        if (Number.isFinite(start) && end < start) fail(400, "Thời gian kết thúc không được trước thời gian bắt đầu.");
+        update.completedAt = endTime;
+        update.endTime = endTime;
+        update.actualTime = Number(((end - start) / 3600000).toFixed(1));
         update.helpRequested = false;
         update.requestedHelperUid = "";
-      } else { update.completedAt = ""; update.endTime = ""; }
+      } else { update.completedAt = ""; update.endTime = ""; update.actualTime = 0; }
       action = `Báo cáo tiến độ ${progress}%${note ? `: ${note}` : ""}`;
       break;
     }

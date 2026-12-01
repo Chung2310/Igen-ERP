@@ -18,6 +18,7 @@ describe("BranchSwitcher", () => {
     render(<BranchSwitcher branches={branches} activeBranchId="main" onChange={onChange} />);
 
     const trigger = screen.getByRole("button", { name: /Chi nhánh đang chọn: Trụ sở chính/ });
+    expect(trigger.textContent).toBe("Trụ sở chính");
     await user.click(trigger);
     expect(screen.getByRole("option", { name: /Trụ sở chính/ }).getAttribute("aria-selected")).toBe("true");
     await user.click(screen.getByRole("option", { name: /Chi nhánh miền Nam/ }));

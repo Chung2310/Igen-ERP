@@ -153,6 +153,8 @@ export interface HRTask {
   workflowStepId?: string;
   participantId?: string;
   isFromWorkflow?: boolean;
+  trainingEnrollmentId?: string;
+  trainingCourseId?: string;
 }
 
 export interface Lesson {
@@ -162,12 +164,14 @@ export interface Lesson {
   content?: string;
   fileName?: string;
   uploadToken?: string;
+  attachments?: { url: string; fileName: string; uploadToken?: string }[];
 }
 
 export interface QuizQuestion {
   question: string;
   options: string[];
   correctOptionIndex: number;
+  explanation?: string;
 }
 
 export interface TrainingCourse {
@@ -189,6 +193,7 @@ export interface TrainingCourse {
   autoAssignOnboarding: boolean;
   lessons?: Lesson[];
   quizzes?: QuizQuestion[];
+  passingScorePercent?: number;
 }
 
 export interface TrainingEnrollment {
@@ -205,4 +210,6 @@ export interface TrainingEnrollment {
   createdAt: any;
   completedLessons?: string[];
   quizPassed?: boolean;
+  quizCorrectCount?: number;
+  quizScorePercent?: number;
 }

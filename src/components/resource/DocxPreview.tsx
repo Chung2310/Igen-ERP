@@ -8,10 +8,11 @@ interface DocxPreviewProps {
   fileName: string;
   /** Gọi khi không tải/render được file — cha sẽ hiển thị fallback tải xuống */
   onError: () => void;
+  className?: string;
 }
 
 /** Xem trước file Word (.docx): tải qua proxy rồi render bằng docx-preview. */
-export const DocxPreview: React.FC<DocxPreviewProps> = ({ downloadHref, fileName, onError }) => {
+export const DocxPreview: React.FC<DocxPreviewProps> = ({ downloadHref, fileName, onError, className = "h-[80vh]" }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const [loading, setLoading] = useState(true);
 
@@ -48,10 +49,11 @@ export const DocxPreview: React.FC<DocxPreviewProps> = ({ downloadHref, fileName
   }, [downloadHref]);
 
   return (
-    <div className="relative h-[80vh] overflow-auto bg-slate-100">
+    <div className={`relative overflow-auto bg-surface-container-low ${className}`}>
       {loading && (
-        <div className="absolute inset-0 flex items-center justify-center text-slate-300">
-          <Loader2 className="w-6 h-6 animate-spin" />
+        <div role="status" className="absolute inset-0 flex items-center justify-center gap-2 bg-surface-container-lowest text-sm text-on-surface-variant">
+          <Loader2 className="size-5 animate-spin" aria-hidden="true" />
+          Đang tải tài liệu...
         </div>
       )}
       <div ref={containerRef} className="docx-preview-container [&_.docx-wrapper]:bg-slate-100 [&_.docx-wrapper]:p-4" />

@@ -1,10 +1,19 @@
 import { describe, expect, it } from "vitest";
 import {
   calculateOrgChartZoom,
+  calculateOrgChartFitZoom,
   canScrollOrgChart,
   classifyOrgChartWheel,
   normalizeWheelDelta,
 } from "./orgChartNavigation";
+
+describe("calculateOrgChartFitZoom", () => {
+  it("fits both wide and tall organization trees without a fixed starting percentage", () => {
+    expect(calculateOrgChartFitZoom(800, 500, 1600, 400)).toBe(0.5);
+    expect(calculateOrgChartFitZoom(800, 500, 400, 2000)).toBe(0.25);
+    expect(calculateOrgChartFitZoom(800, 500, 200, 200)).toBe(1);
+  });
+});
 
 describe("classifyOrgChartWheel", () => {
   it("treats ctrl-wheel as pinch zoom", () => {

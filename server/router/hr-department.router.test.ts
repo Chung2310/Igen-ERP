@@ -78,6 +78,12 @@ describe("HR department API", () => {
     expect(await HrDepartmentModel.countDocuments({ companyCode: "A" })).toBe(0);
   });
 
+  it("appends a new department after the current display order", async () => {
+    const first = await request("POST", "/hr/departments", { companyCode: "A", name: "Kinh doanh" });
+    const second = await request("POST", "/hr/departments", { companyCode: "A", name: "Nhân sự" });
+    expect(second.body.data.sortOrder).toBeGreaterThan(first.body.data.sortOrder);
+  });
+
   it('preserves existing department timestamps when a GET encounters legacy employee department names',async()=>{
     await UserModel.create({email:'legacy@example.test',displayName:'QA Legacy',companyCode:'A',department:'Kinh doanh'});
     const saved=await HrDepartmentModel.create({companyCode:'A',name:'Kinh doanh',normalizedName:'kinh doanh'});

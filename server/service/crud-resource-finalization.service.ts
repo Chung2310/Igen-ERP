@@ -47,10 +47,13 @@ export function createCrudResourceFinalizationService(finalizer: SourceFinalizer
           entityId: sourceRecordId,
           entityLabel: item.title || "Khóa đào tạo",
           sourceRecordId,
-          uploads: (item.lessons || []).map((lesson: any, index: number) => ({
-            uploadToken: lesson.uploadToken,
-            sourceField: `lessons.${index}`,
-          })),
+          uploads: (item.lessons || []).flatMap((lesson: any, index: number) => [
+            ...(lesson.uploadToken ? [{ uploadToken: lesson.uploadToken, sourceField: `lessons.${index}` }] : []),
+            ...(lesson.attachments || []).flatMap((attachment: any, fileIndex: number) => attachment.uploadToken ? [{
+              uploadToken: attachment.uploadToken,
+              sourceField: `lessons.${index}.attachments.${fileIndex}`,
+            }] : []),
+          ]),
         });
       }
       if (modelName === "products") {

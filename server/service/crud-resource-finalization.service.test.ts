@@ -32,6 +32,21 @@ describe("CrudResourceFinalizationService", () => {
     expect(finalize).not.toHaveBeenCalled();
   });
 
+  it("finalizes every document attached to a training lesson", async () => {
+    const finalize = vi.fn(async () => []);
+    const service = createCrudResourceFinalizationService({ finalize });
+    await service.finalize("training-courses", {
+      _id: "course-1", title: "Onboarding", lessons: [{ attachments: [
+        { uploadToken: "file-1" }, { uploadToken: "file-2" },
+      ] }],
+    }, { companyCode: "ACME", actorId: "actor-1" });
+    const call = finalize.mock.calls[0] as unknown as [unknown, { uploads: unknown[] }];
+    expect(call[1].uploads).toEqual([
+      { uploadToken: "file-1", sourceField: "lessons.0.attachments.0" },
+      { uploadToken: "file-2", sourceField: "lessons.0.attachments.1" },
+    ]);
+  });
+
   it.each([
     ["hr-leave-templates", "hr.leave"],
     ["hr-leave-applications", "hr.leave"],

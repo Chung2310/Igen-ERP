@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { AssistantStudioVideo } from "./AssistantStudioVideo";
 import * as videoApi from "./assistantStudioVideoApi";
+import * as historyApi from "../../services/assistantStudioHistory";
 
 vi.mock("../../services/assistantStudioHistory", () => ({
   listAssistantStudioCreationHistory: vi.fn().mockResolvedValue([]),
@@ -15,6 +16,7 @@ vi.mock("../../services/assistantSpeechHistory", () => ({
 
 beforeEach(() => {
   vi.restoreAllMocks();
+  vi.clearAllMocks();
 });
 
 afterEach(() => {
@@ -92,6 +94,101 @@ describe("AssistantStudioVideo", () => {
     expect(pollSpy).toHaveBeenCalledWith("job-123", expect.any(AbortSignal));
     expect(blobSpy).toHaveBeenCalledWith("job-123", expect.any(AbortSignal));
     expect(screen.getByRole("link", { name: /Tải video/ }).getAttribute("href")).toBe("blob:http://localhost/video-123");
+  });
+
+  it("keeps an accepted job in history when polling fails", async () => {
+    vi.spyOn(videoApi, "submitStudioVideo").mockResolvedValue({
+      jobId: "job-paid-123", status: "pending", model: "iGenAI", modelId: "google/gemini-omni-1.2-flash",
+      aspectRatio: "16:9", resolution: "720p", duration: 8,
+    });
+    vi.spyOn(videoApi, "pollStudioVideoStatus").mockRejectedValue(new Error("Quá nhiều yêu cầu"));
+    render(<AssistantStudioVideo onBack={() => {}} />);
+
+    fireEvent.change(screen.getByRole("textbox", { name: /Mô tả video/ }), { target: { value: "Video giới thiệu sản phẩm" } });
+    fireEvent.click(screen.getByRole("button", { name: "Tạo video" }));
+
+    await waitFor(() => expect(screen.getByText(/Mã tác vụ: job-paid-123/)).toBeTruthy());
+    expect(videoApi.submitStudioVideo).toHaveBeenCalledOnce();
+    expect(historyApi.saveAssistantStudioCreationHistory).toHaveBeenCalledOnce();
+    expect(historyApi.saveAssistantStudioCreationHistory).toHaveBeenCalledWith(expect.objectContaining({
+      payload: expect.objectContaining({ jobId: "job-paid-123" }),
+    }));
+  });
+
+  it("shows a Vietnamese system message for a provider generation failure", async () => {
+    const submitSpy = vi.spyOn(videoApi, "submitStudioVideo")
+      .mockResolvedValueOnce({ jobId: "job-failed-123", status: "pending", model: "iGenAI", modelId: "google/gemini-omni-1.2-flash", aspectRatio: "16:9", resolution: "720p", duration: 8 })
+      .mockResolvedValueOnce({ jobId: "job-backup-failed", status: "pending", model: "iGenAI", modelId: "google/gemini-omni-1.1-flash", aspectRatio: "16:9", resolution: "720p", duration: 8 });
+    vi.spyOn(videoApi, "pollStudioVideoStatus")
+      .mockResolvedValueOnce({ jobId: "job-failed-123", status: "failed", error: "Video generation failed" })
+      .mockResolvedValueOnce({ jobId: "job-backup-failed", status: "failed", error: "Video generation failed" });
+    render(<AssistantStudioVideo onBack={() => {}} />);
+
+    fireEvent.change(screen.getByRole("textbox", { name: /Mô tả video/ }), { target: { value: "Video giới thiệu sản phẩm" } });
+    fireEvent.click(screen.getByRole("button", { name: "Tạo video" }));
+
+    await waitFor(() => expect(screen.getByText(/Hệ thống đang bận, vui lòng thử lại sau/)).toBeTruthy());
+    expect(screen.queryByText(/Video generation failed/)).toBeNull();
+    expect(submitSpy).toHaveBeenCalledTimes(2);
+    expect(screen.getByText(/Mã tác vụ: job-failed-123, job-backup-failed/)).toBeTruthy();
+  });
+
+  it("returns backup video even when the first model reports a specific failure", async () => {
+    const submitSpy = vi.spyOn(videoApi, "submitStudioVideo")
+      .mockResolvedValueOnce({ jobId: "job-blocked", status: "pending", model: "iGenAI", modelId: "google/gemini-omni-1.2-flash", aspectRatio: "16:9", resolution: "720p", duration: 8 })
+      .mockResolvedValueOnce({ jobId: "job-backup-ok", status: "pending", model: "iGenAI", modelId: "google/gemini-omni-1.1-flash", aspectRatio: "16:9", resolution: "720p", duration: 8 });
+    vi.spyOn(videoApi, "pollStudioVideoStatus")
+      .mockResolvedValueOnce({ jobId: "job-blocked", status: "failed", error: "Nội dung không vượt qua kiểm duyệt an toàn." })
+      .mockResolvedValueOnce({ jobId: "job-backup-ok", status: "completed" });
+    vi.spyOn(videoApi, "fetchStudioVideoBlobUrl").mockResolvedValue("blob:http://localhost/backup-video");
+    render(<AssistantStudioVideo onBack={() => {}} />);
+    fireEvent.change(screen.getByRole("textbox", { name: /Mô tả video/ }), { target: { value: "Video giới thiệu sản phẩm" } });
+    fireEvent.click(screen.getByRole("button", { name: "Tạo video" }));
+
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Video đã tạo" })).toBeTruthy());
+    expect(submitSpy).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/Hệ thống đang bận/)).toBeNull();
+  });
+
+  it("uses the backup model once after a confirmed system failure", async () => {
+    const submitSpy = vi.spyOn(videoApi, "submitStudioVideo")
+      .mockResolvedValueOnce({ jobId: "job-main", status: "pending", model: "iGenAI", modelId: "google/gemini-omni-1.2-flash", aspectRatio: "16:9", resolution: "720p", duration: 8 })
+      .mockResolvedValueOnce({ jobId: "job-backup", status: "pending", model: "iGenAI", modelId: "google/gemini-omni-1.1-flash", aspectRatio: "16:9", resolution: "720p", duration: 8 });
+    vi.spyOn(videoApi, "pollStudioVideoStatus")
+      .mockResolvedValueOnce({ jobId: "job-main", status: "failed", error: "Video generation failed" })
+      .mockResolvedValueOnce({ jobId: "job-backup", status: "completed" });
+    vi.spyOn(videoApi, "fetchStudioVideoBlobUrl").mockResolvedValue("blob:http://localhost/backup-video");
+    render(<AssistantStudioVideo onBack={() => {}} />);
+
+    fireEvent.change(screen.getByRole("textbox", { name: /Mô tả video/ }), { target: { value: "Video giới thiệu sản phẩm" } });
+    fireEvent.click(screen.getByRole("button", { name: "Tạo video" }));
+
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Video đã tạo" })).toBeTruthy());
+    expect(submitSpy).toHaveBeenCalledTimes(2);
+    expect(submitSpy).toHaveBeenNthCalledWith(2, expect.objectContaining({ modelId: videoApi.studioVideoBackupModelId }));
+    expect(historyApi.saveAssistantStudioCreationHistory).toHaveBeenCalledTimes(2);
+    expect(historyApi.saveAssistantStudioCreationHistory).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      payload: expect.objectContaining({ jobId: "job-backup", fallbackOfJobId: "job-main" }),
+    }));
+    expect(screen.getByText(/iGenAI \(dự phòng\)/)).toBeTruthy();
+  });
+
+  it("checks the provider job before loading an accepted video from history", async () => {
+    vi.mocked(historyApi.listAssistantStudioCreationHistory).mockResolvedValueOnce([{
+      id: "saved-1", userId: "test-user", kind: "create-video", title: "Video đã gửi",
+      summary: "720p · 16:9 · 8s", prompt: "Video đã gửi", createdAt: new Date().toISOString(),
+      payload: { jobId: "job-paid-123", model: "iGenAI", modelId: "google/gemini-omni-1.2-flash",
+        aspectRatio: "16:9", resolution: "720p", duration: 8, prompt: "Video đã gửi" },
+    }]);
+    const pollSpy = vi.spyOn(videoApi, "pollStudioVideoStatus").mockResolvedValue({ jobId: "job-paid-123", status: "completed" });
+    const blobSpy = vi.spyOn(videoApi, "fetchStudioVideoBlobUrl").mockResolvedValue("blob:http://localhost/recovered-video");
+    render(<AssistantStudioVideo onBack={() => {}} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Lịch sử" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Video đã gửi/ }));
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Video đã tạo" })).toBeTruthy());
+    expect(pollSpy).toHaveBeenCalledWith("job-paid-123", expect.any(AbortSignal));
+    expect(blobSpy).toHaveBeenCalledWith("job-paid-123", expect.any(AbortSignal));
   });
 
   it("rotates hero showcase slides every 3 seconds without dot controls", () => {

@@ -4,6 +4,13 @@
   color: var(--color-on-surface);
 }
 
+#crm_tab_main_content {
+  overflow: hidden;
+  border: 1px solid var(--color-surface-container-lowest);
+  border-radius: 6px;
+  background: var(--color-surface-container-lowest);
+}
+
 .crm-workspace :where(.font-extrabold) {
   font-weight: 600;
 }

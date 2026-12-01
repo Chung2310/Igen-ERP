@@ -19,11 +19,22 @@ describe('shared sidebar artwork', () => {
   });
 
   it('uses the HR line style for other modules and handles padded menu labels', () => {
-    const icon = svgFor('Hộp thư hội thoại ');
+    const icon = svgFor('Chatbot ');
     expect(icon).toContain('stroke-width="1.65"');
     expect(icon).toContain('stroke-linecap="round"');
     expect(icon).toContain('aria-hidden="true"');
     expect(svgFor('Mục chưa có')).toBe('');
+  });
+
+  it('gives Zalo ZBS a distinct icon with matching outline and filled styles', () => {
+    const outline = svgFor('Zalo ZBS');
+    const filled = renderToStaticMarkup(<>{getSidebarMenuFilledIcon('Zalo ZBS')}</>);
+    expect(outline).toContain('viewBox="0 0 24 24"');
+    expect(outline).toContain('stroke="currentColor"');
+    expect(outline).toContain('stroke-width="1.65"');
+    expect(outline).not.toBe(svgFor('Chatbot'));
+    expect(filled).toContain('fill="currentColor"');
+    expect(filled).toContain('stroke="var(--color-surface-container-lowest)"');
   });
 
   it('draws a custom icon for a menu label containing a live count', () => {

@@ -35,23 +35,24 @@ class RouteErrorBoundary extends Component<{ children: ReactNode; onRetry: () =>
   }
   render() {
     if (!this.state.failed) return this.props.children;
-    return <RouteRecovery title="Chưa thể hiển thị phân hệ" message="Mạng có thể bị gián đoạn hoặc ứng dụng đã có phiên bản mới. Bạn có thể thử lại hoặc chọn phân hệ khác trên thanh điều hướng." onRetry={this.props.onRetry} />;
+    return <RouteRecovery title="Hệ thống đang bận một chút" message="Vui lòng thử lại sau ít phút. Nếu trang vẫn chưa hiển thị, bạn có thể tải lại trang." onRetry={this.props.onRetry} />;
   }
 }
 function RoutePending({ onRetry }: { onRetry: () => void }) {
   const [slow, setSlow] = useState(false);
   useEffect(() => { const timer = setTimeout(() => setSlow(true), 20000); return () => clearTimeout(timer); }, []);
-  return slow ? <RouteRecovery title="Tải phân hệ lâu hơn dự kiến" message="Kiểm tra kết nối rồi thử lại. Bạn vẫn có thể chọn phân hệ khác trên thanh điều hướng." onRetry={onRetry} /> : <PageLoader label="Đang tải trang..." />;
+  return slow ? <RouteRecovery title="Trang đang tải lâu hơn dự kiến" message="Vui lòng thử lại sau ít phút. Nếu trang vẫn chưa hiển thị, bạn có thể tải lại trang." onRetry={onRetry} /> : <PageLoader label="Đang tải trang..." />;
 }
 function RouteRecovery({ title, message, onRetry }: { title: string; message: string; onRetry: () => void }) {
-  return <section className="space-y-4 rounded-2xl border border-outline-variant bg-surface-container-lowest p-6 text-on-surface">
+  return <div className="flex min-h-[calc(100dvh-7rem)] items-center justify-center px-4 py-8">
+  <section className="w-full max-w-lg space-y-4 rounded-2xl border border-outline-variant bg-surface-container-lowest p-6 text-center text-on-surface">
     <h1 className="text-balance text-lg font-semibold">{title}</h1>
     <p role="alert" className="text-pretty text-sm text-on-surface-variant [--color-on-surface-variant:var(--color-slate-600)]">{message}</p>
-    <div className="flex flex-wrap gap-3">
-      <button type="button" onClick={onRetry} className="min-h-11 rounded-xl bg-primary px-4 py-2 font-semibold text-on-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">Thử lại phân hệ</button>
-      <button type="button" onClick={() => window.location.reload()} className="min-h-11 rounded-xl border border-outline-variant px-4 py-2 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">Tải phiên bản mới</button>
+    <div className="flex flex-wrap justify-center gap-3">
+      <button type="button" onClick={onRetry} className="min-h-11 rounded-xl bg-primary px-4 py-2 font-semibold text-on-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">Thử lại</button>
+      <button type="button" onClick={() => window.location.reload()} className="min-h-11 rounded-xl border border-outline-variant px-4 py-2 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">Tải lại trang</button>
     </div>
-  </section>;
+  </section></div>;
 }
 function PageLoader({ label }: { label: string }) {
   return <div role="status" className="flex min-h-80 items-center justify-center rounded-2xl border border-outline-variant bg-surface-container-lowest p-6 text-sm font-semibold text-on-surface-variant [--color-on-surface-variant:var(--color-slate-600)]">{label}</div>;

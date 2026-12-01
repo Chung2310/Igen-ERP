@@ -19,6 +19,7 @@ import { PayrollRunModel } from "../model/payroll-run.model";
 import { TimekeepingAdjustmentAuditModel } from "../model/timekeeping-adjustment-audit.model";
 import { BranchModel } from "../model/branch.model";
 import { runAttendancePeriodMutation } from "../service/attendance-period-mutation.service";
+import { removeTrainingAssignmentTask, syncTrainingAssignmentTask } from "../service/training-assignment-task.service";
 import type { ClientSession } from "mongoose";
 
 const withSession = (query: any, session?: ClientSession) => session ? query.session(session) : query;
@@ -345,6 +346,7 @@ export const crudController = {
         actorId: req.user?.id || "",
         actorName: req.user?.email,
       });
+      if (modelName === "training-enrollments") await syncTrainingAssignmentTask(item as any);
       return res.status(201).json({
         status: "success",
         data: item,
@@ -604,6 +606,7 @@ export const crudController = {
         actorId: req.user?.id || "",
         actorName: req.user?.email,
       });
+      if (modelName === "training-enrollments" && item) await syncTrainingAssignmentTask(item as any);
 
       // Tự động đồng bộ sang hr-calendar-events khi đơn được duyệt — mỗi loại yêu cầu
       // sinh ra một sự kiện đúng loại trên tab Lịch trình.
@@ -735,6 +738,7 @@ export const crudController = {
       }
 
       const item = await crudService.delete(modelName as SupportedModelName, id, companyCode, userRole, req.user?.branchId);
+      if (modelName === "training-enrollments") await removeTrainingAssignmentTask(companyCode, id);
       await crudResourceFinalizationService.trash(modelName, { ...item, _id: (item as any)?._id || id }, {
         companyCode,
         branchId: req.user?.branchId,

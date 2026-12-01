@@ -356,6 +356,8 @@ export default function Header({ currentTab, onSearchSelect, onAssistantOpen, va
 
         <div className={isLauncher ? "flex min-w-0 items-center gap-1 sm:gap-3" : "ml-1 flex shrink-0 items-center gap-1 sm:ml-6 sm:gap-3"} id="header_controls">
 
+          {currentTab === "OMNI INBOX" && <div id="crm_header_channel_slot" className="flex min-w-0 max-w-44 shrink-0" />}
+
           {userProfile?.role === "admin" && branches.length > 0 && (
             <BranchSwitcher branches={branches} activeBranchId={activeBranchId} onChange={setActiveBranchId} />
           )}
@@ -410,7 +412,6 @@ export default function Header({ currentTab, onSearchSelect, onAssistantOpen, va
               </button>
             )
           )}
-
 
           <div className="flex shrink-0 items-center gap-1" aria-label="Lối tắt ERP">
             <button

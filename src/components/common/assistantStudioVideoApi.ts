@@ -1,6 +1,7 @@
 import { getAccessToken } from "../../services/authService";
 
 export const studioVideoModelId = "google/gemini-omni-1.2-flash" as const;
+export const studioVideoBackupModelId = "google/gemini-omni-1.1-flash" as const;
 export const studioVideoModelLabel = "iGenAI" as const;
 export const studioVideoAspectRatios = ["16:9", "9:16"] as const;
 export const studioVideoResolutions = ["360p", "720p", "1080p", "4K"] as const;
@@ -9,12 +10,14 @@ export const studioVideoMaxDuration = 15;
 export const studioVideoMaxPromptLength = 10_000;
 export const studioVideoMaxReferenceImages = 6;
 export const studioVideoMaxReferenceVideos = 3;
+export const studioVideoBusyMessage = "Hệ thống đang bận, vui lòng thử lại sau.";
 
 export type StudioVideoAspectRatio = (typeof studioVideoAspectRatios)[number];
 export type StudioVideoResolution = (typeof studioVideoResolutions)[number];
 
 export type StudioVideoRequest = {
   prompt: string;
+  modelId?: typeof studioVideoModelId | typeof studioVideoBackupModelId;
   aspectRatio: StudioVideoAspectRatio;
   resolution: StudioVideoResolution;
   duration: number;
@@ -41,6 +44,7 @@ export type StudioVideoPollResponse = {
 
 export type StudioVideoHistoryPayload = {
   jobId: string;
+  fallbackOfJobId?: string;
   model: string;
   modelId: string;
   aspectRatio: StudioVideoAspectRatio;
@@ -77,7 +81,7 @@ export async function submitStudioVideo(input: StudioVideoRequest): Promise<Stud
   });
   const payload = await response.json().catch(() => null) as { success?: boolean; data?: StudioVideoSubmitResponse; message?: string } | null;
   if (!response.ok || !payload?.success || !payload.data?.jobId) {
-    throw new Error(payload?.message || "Không thể tạo video lúc này. Vui lòng thử lại.");
+    throw new Error(response.status === 429 ? studioVideoBusyMessage : payload?.message || studioVideoBusyMessage);
   }
   return payload.data;
 }
@@ -90,7 +94,7 @@ export async function pollStudioVideoStatus(jobId: string, signal?: AbortSignal)
   });
   const payload = await response.json().catch(() => null) as { success?: boolean; data?: StudioVideoPollResponse; message?: string } | null;
   if (!response.ok || !payload?.success || !payload.data) {
-    throw new Error(payload?.message || "Không thể kiểm tra tiến độ tạo video.");
+    throw new Error(response.status === 429 ? studioVideoBusyMessage : payload?.message || studioVideoBusyMessage);
   }
   return payload.data;
 }
@@ -103,7 +107,7 @@ export async function fetchStudioVideoBlobUrl(jobId: string, signal?: AbortSigna
   });
   if (!response.ok) {
     const payload = await response.json().catch(() => null) as { message?: string } | null;
-    throw new Error(payload?.message || "Không thể tải tệp video kết quả.");
+    throw new Error(response.status === 429 ? studioVideoBusyMessage : payload?.message || studioVideoBusyMessage);
   }
   const blob = await response.blob();
   return URL.createObjectURL(blob);
