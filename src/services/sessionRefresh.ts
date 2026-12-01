@@ -8,16 +8,17 @@ export function wasTokenRefreshed(previous: string | null, token: string) {
 }
 
 /** Share one bounded refresh across the interceptor and older API clients. */
-export function refreshAccessToken(fetcher: typeof fetch = window.fetch): Promise<string | null> {
+export function refreshAccessToken(fetcher: typeof fetch = window.fetch, allowMissingToken = false): Promise<string | null> {
   const previous = localStorage.getItem('accessToken');
   if (pending && pendingToken === previous) return pending;
-  if (!previous) return Promise.resolve(null);
+  if (!previous && !allowMissingToken) return Promise.resolve(null);
   pendingToken = previous;
   const request = withRequestTimeout(async (signal) => {
     const response = await fetcher('/api/v1/auth/refresh-token', { method: 'POST', signal });
     if (signal.aborted || localStorage.getItem('accessToken') !== previous) throw new Error('Phiên đăng nhập đã thay đổi. Hãy thử lại.');
     if (response.status >= 400 && response.status < 500) {
       localStorage.removeItem('accessToken');
+      localStorage.removeItem('rememberLogin');
       window.dispatchEvent(new Event('unauthorized'));
       return null;
     }

@@ -792,7 +792,7 @@ export function AiCommentReplyManager({
   return (
     <div className="space-y-3 text-left" id="ai_comment_reply_manager_container">
       {/* Header Info Panel */}
-      <div className="rounded-md border border-outline-variant bg-surface-container-lowest p-3 md:p-4">
+      <div className="space-y-3">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant pb-3">
           <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto">
             {/* Platform Selection Tab */}
@@ -878,7 +878,7 @@ export function AiCommentReplyManager({
 
         <div className="grid grid-cols-1 gap-3 xl:grid-cols-5">
           {/* Left Column: Config settings (Accordion style) */}
-          <div className="space-y-3 rounded-md border border-outline-variant bg-surface-container-lowest p-3 xl:col-span-2">
+          <div className="space-y-3 xl:col-span-2">
 
             {/* Accordion 1: Cấu hình kịch bản & Chạy */}
             <div className="overflow-hidden rounded-md border border-outline-variant bg-surface-container-lowest">
@@ -896,7 +896,7 @@ export function AiCommentReplyManager({
               {sectionsExpanded.script && (
                 <div className="p-4 space-y-4 text-left">
                   {/* Toggles */}
-                  <div className="flex items-center justify-between rounded-md border border-outline-variant bg-surface-container-lowest p-3 hover:bg-primary/5">
+                  <div className="flex items-center justify-between gap-3 border-b border-outline-variant px-1 py-3">
                     <div className="text-left">
                       <h4 className="text-sm font-medium text-on-surface">Trả lời bình luận {activePlatform === "facebook" ? "FB" : "TikTok"}</h4>
                       <p className="text-[10px] text-gray-500 mt-0.5">Cho phép AI phản hồi bình luận.</p>
@@ -913,7 +913,7 @@ export function AiCommentReplyManager({
                   </div>
 
                   {/* Delay setting */}
-                  <div className="space-y-2 rounded-md border border-outline-variant bg-surface-container-lowest p-3">
+                  <div className="space-y-2 border-b border-outline-variant px-1 pb-3">
                     <div className="flex justify-between items-center text-xs">
                       <span className="font-medium text-on-surface">Độ trễ gửi câu trả lời</span>
                       <strong className="font-mono bg-white px-2 py-0.5 border border-gray-200 rounded text-gray-600">
@@ -1289,7 +1289,7 @@ export function AiCommentReplyManager({
                         {isExpanded && (
                           <div className="p-3.5 space-y-3 bg-white/50 border-t-0">
                             {postLogs.map((log) => (
-                              <div key={log._id} className="border border-gray-150 rounded-xl p-3 bg-gray-50/20 hover:bg-gray-50/50 transition-colors space-y-2.5">
+                              <div key={log._id} className="space-y-2.5 border-b border-outline-variant py-3 first:pt-0 last:border-b-0 last:pb-0">
                                 <div className="flex justify-between items-center text-[10px]">
                                   <div className="flex items-center gap-1.5">
                                     <span className={`px-1.5 py-0.5 rounded-full font-bold uppercase ${(log.status === "sent" || log.status === "success")
@@ -1310,11 +1310,11 @@ export function AiCommentReplyManager({
                                 </div>
 
                                 <div className="space-y-2 text-xs text-left">
-                                  <div className="bg-white border border-gray-150 rounded-lg p-2.5 shadow-2xs">
+                                  <div className="py-1">
                                     <p className="text-[9px] font-bold text-gray-400 uppercase tracking-wider">Khách bình luận:</p>
                                     <p className="text-gray-700 font-sans mt-0.5">{log.customerMessage}</p>
                                   </div>
-                                  <div className="bg-indigo-50/25 border border-indigo-100/50 rounded-lg p-2.5 shadow-2xs">
+                                  <div className="rounded-md bg-primary/5 px-2.5 py-2">
                                     <p className="text-[9px] font-bold text-indigo-600 uppercase tracking-wider">AI trả lời:</p>
                                     <p className="text-gray-800 font-sans font-semibold mt-0.5">{log.aiResponse}</p>
                                   </div>
@@ -1322,7 +1322,7 @@ export function AiCommentReplyManager({
 
                                 {/* Collapsible RAG context matching */}
                                 {log.contextPreview && (
-                                  <div className="border border-gray-150 rounded-lg overflow-hidden bg-white shadow-3xs">
+                                  <div className="overflow-hidden border-t border-outline-variant">
                                     <button
                                       onClick={() => toggleContextExpanded(log._id)}
                                       className="w-full px-2.5 py-1.5 flex justify-between items-center text-[9px] font-bold text-gray-500 hover:bg-slate-50 transition-colors"

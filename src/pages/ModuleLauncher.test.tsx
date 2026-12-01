@@ -35,5 +35,9 @@ describe("ModuleLauncher", () => {
     for (const name of ["Tài nguyên", "Tài khoản", "Hệ thống", "Trò chuyện"]) {
       expect(screen.getByRole("link", { name }).getAttribute("href")).toBeTruthy();
     }
+    expect(Array.from(screen.getByRole("list", { name: "Danh sách phân hệ" }).querySelectorAll("[data-default] a")).map((link) => link.textContent)).toEqual([
+      "Tài khoản", "Trò chuyện", "Tổng quan", "Hệ thống", "Tài nguyên",
+    ]);
+    expect(screen.getAllByRole("link").length).toBeGreaterThan(5);
   });
 });

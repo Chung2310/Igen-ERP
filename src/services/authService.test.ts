@@ -12,6 +12,30 @@ test('getMe preserves the session and surfaces a temporary server error', async 
   expect(localStorage.getItem('accessToken')).toBe('test-token');
 });
 
+test('remembered login restores the profile from the refresh cookie after the access token is gone', async () => {
+  localStorage.clear();
+  localStorage.setItem('rememberLogin', 'true');
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce(new Response(JSON.stringify({ accessToken: 'restored-token' })))
+    .mockResolvedValueOnce(new Response(JSON.stringify({ user: { _id: 'user-1' } })));
+  vi.stubGlobal('fetch', fetchMock);
+
+  await expect(authService.getMe()).resolves.toMatchObject({ uid: 'user-1' });
+  expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/auth/refresh-token');
+  expect(fetchMock.mock.calls[1][1].headers.Authorization).toBe('Bearer restored-token');
+  expect(localStorage.getItem('accessToken')).toBe('restored-token');
+});
+
+test('login sends the remember choice and stores it only after success', async () => {
+  localStorage.clear();
+  const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(JSON.stringify({ accessToken: 'token', user: { _id: 'user-1' } })));
+  vi.stubGlobal('fetch', fetchMock);
+
+  await authService.loginWithEmail('user@example.com', 'password', false);
+  expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toMatchObject({ rememberMe: false });
+  expect(localStorage.getItem('rememberLogin')).toBe('false');
+});
+
 test('getMe never restores a late response after the user has logged out', async () => {
   let complete!: (value: Response) => void;
   localStorage.setItem('accessToken', 'old-login');

@@ -189,14 +189,14 @@ describe("LeadTable", () => {
     expect(send).toHaveBeenCalledExactlyOnceWith(["lead-1"], false, "123456", [chosen]);
     expect(screen.getByRole("checkbox", { name: `Chọn ${sampleLead.customerName}, dòng 1` })).toHaveProperty("checked", true);
   });
-  it("opens module sync independently while the selected Lead can also be sent a Zalo template", async () => {
+  it("opens row sync from the action menu while selected Leads can still be sent a Zalo template", async () => {
     const send = vi.fn();
     render(<LeadTable searchQuery="" setSearchQuery={vi.fn()} onCreateLead={vi.fn()} deleteLead={vi.fn()}
       handleGoToChat={vi.fn()} activeChannel="all" companyCode="SPA01" branchId="main" canManageLeads onSendZalo={send} />);
     fireEvent.click(await screen.findByRole("checkbox", { name: `Chọn ${sampleLead.customerName}, dòng 1` }));
     expect(screen.getByRole("button", { name: "Gửi mẫu Zalo" })).toBeTruthy();
-    const sync = screen.getByRole("button", { name: `Đồng bộ ${sampleLead.customerName} sang module` });
-    expect(sync.textContent).toContain("Đồng bộ module");
+    fireEvent.click(screen.getByRole("button", { name: `Thao tác cho ${sampleLead.customerName}` }));
+    const sync = within(screen.getByRole("group", { name: `Thao tác cho ${sampleLead.customerName}` })).getByRole("button", { name: "Đồng bộ khách hàng" });
     fireEvent.click(sync);
     expect(await screen.findByRole("dialog", { name: `Đồng bộ Lead: ${sampleLead.customerName}` })).toBeTruthy();
     await waitFor(() => expect(leadModuleDestinationService.resolveForLead).toHaveBeenCalledWith(sampleLead.id, expect.any(AbortSignal)));
@@ -204,26 +204,27 @@ describe("LeadTable", () => {
     expect(screen.getByRole("checkbox", { name: `Chọn ${sampleLead.customerName}, dòng 1`, hidden: true })).toHaveProperty("checked", true);
   });
 
-  it("groups secondary row actions while module sync remains directly accessible", async () => {
+  it("groups row actions in one dropdown without changing their handlers", async () => {
     const chat = vi.fn();
     render(<LeadTable searchQuery="" setSearchQuery={vi.fn()} onCreateLead={vi.fn()} deleteLead={vi.fn()}
       handleGoToChat={chat} activeChannel="all" companyCode="SPA01" branchId="main" canManageLeads />);
-    const sync = await screen.findByRole("button", { name: `Đồng bộ ${sampleLead.customerName} sang module` });
-    expect(sync.textContent).toContain("Đồng bộ module");
+    const actions = await screen.findByRole("button", { name: `Thao tác cho ${sampleLead.customerName}` });
     expect(screen.queryByRole("button", { name: `Mở hội thoại với ${sampleLead.customerName}` })).toBeNull();
     expect(screen.queryByRole("button", { name: `Xóa ${sampleLead.customerName}` })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: `Thao tác khác cho ${sampleLead.customerName}` }));
+    fireEvent.click(actions);
+    const rowMenu = within(screen.getByRole("group", { name: `Thao tác cho ${sampleLead.customerName}` }));
+    expect(rowMenu.getByRole("button", { name: "Đồng bộ khách hàng" })).toHaveProperty("disabled", false);
     fireEvent.click(screen.getByRole("button", { name: `Mở hội thoại với ${sampleLead.customerName}` }));
     expect(chat).toHaveBeenCalledExactlyOnceWith(sampleLead.customerName, sampleLead.sourceConversationId, sampleLead.sourcePlatform, sampleLead.sourceAccountId);
     expect(screen.queryByRole("button", { name: `Xóa ${sampleLead.customerName}` })).toBeNull();
-    expect(sync).toHaveProperty("disabled", false);
   });
 
   it("keeps module sync and Zalo visible in details and groups history and deletion under Thêm", async () => {
     const send = vi.fn();
     render(<LeadTable searchQuery="" setSearchQuery={vi.fn()} onCreateLead={vi.fn()} deleteLead={vi.fn()}
       handleGoToChat={vi.fn()} activeChannel="all" companyCode="SPA01" branchId="main" canManageLeads onSendZalo={send} />);
-    fireEvent.click(await screen.findByRole("button", { name: `Chi tiết ${sampleLead.customerName}` }));
+    fireEvent.click(await screen.findByRole("button", { name: `Thao tác cho ${sampleLead.customerName}` }));
+    fireEvent.click(screen.getByRole("button", { name: "Xem chi tiết" }));
     const drawer = within(screen.getByRole("dialog", { name: sampleLead.customerName }));
     expect(drawer.getByRole("button", { name: "Đồng bộ sang module" })).toBeTruthy();
     expect(drawer.getByRole("button", { name: "Gửi mẫu Zalo" })).toBeTruthy();
@@ -240,13 +241,14 @@ describe("LeadTable", () => {
       handleGoToChat={vi.fn()} activeChannel="all" companyCode="SPA01" branchId="main" canManageLeads />);
     const selected = await screen.findByRole("checkbox", { name: `Chọn ${sampleLead.customerName}, dòng 1` });
     fireEvent.click(selected);
-    fireEvent.click(screen.getByRole("button", { name: "Đồng bộ module" }));
+    fireEvent.click(screen.getByRole("button", { name: "Đồng bộ khách hàng" }));
     const preview = within(screen.getByRole("dialog", { name: "Đồng bộ các Lead đã chọn sang module" }));
     expect(preview.getByRole("article", { name: `Lead 1: ${sampleLead.customerName}` })).toBeTruthy();
     expect(preview.queryByText("Chưa chọn")).toBeNull();
     fireEvent.click(preview.getAllByRole("button", { name: "Đóng" }).at(-1)!);
     expect(selected).toHaveProperty("checked", true);
-    expect(screen.getByRole("button", { name: `Đồng bộ ${sampleLead.customerName} sang module` })).toHaveProperty("disabled", false);
+    fireEvent.click(screen.getByRole("button", { name: `Thao tác cho ${sampleLead.customerName}` }));
+    expect(within(screen.getByRole("group", { name: `Thao tác cho ${sampleLead.customerName}` })).getByRole("button", { name: "Đồng bộ khách hàng" })).toHaveProperty("disabled", false);
   });
 
   it("updates only the selected page in one batch", async () => {
@@ -312,7 +314,7 @@ describe("LeadTable", () => {
     expect(screen.queryByRole("group", { name: "Thao tác hàng loạt Lead" })).toBeNull();
   });
 
-  it("keeps direct module sync available while protecting leads already transferred to a native module", async () => {
+  it("keeps sync available in row actions while protecting leads already transferred to a native module", async () => {
     vi.mocked(crmService.getLeadPage).mockResolvedValue({
       data: [sampleLead, {
         ...sampleLead,
@@ -330,8 +332,11 @@ describe("LeadTable", () => {
       deleteLead={vi.fn()} handleGoToChat={vi.fn()} activeChannel="all" companyCode="SPA01" branchId="main"
       accounts={accounts} enabledModules={["student"]} />);
 
-    expect(await screen.findByRole("button", { name: "Học viên cũ đã đồng bộ module" })).toHaveProperty("disabled", true);
-    expect(screen.getByRole("button", { name: `Đồng bộ ${sampleLead.customerName} sang module` })).toHaveProperty("disabled", false);
+    fireEvent.click(await screen.findByRole("button", { name: "Thao tác cho Học viên cũ" }));
+    expect(within(screen.getByRole("group", { name: "Thao tác cho Học viên cũ" })).getByRole("button", { name: "Đã đồng bộ khách hàng" })).toHaveProperty("disabled", true);
+    fireEvent.click(screen.getByRole("button", { name: "Thao tác cho Học viên cũ" }));
+    fireEvent.click(screen.getByRole("button", { name: `Thao tác cho ${sampleLead.customerName}` }));
+    expect(within(screen.getByRole("group", { name: `Thao tác cho ${sampleLead.customerName}` })).getByRole("button", { name: "Đồng bộ khách hàng" })).toHaveProperty("disabled", false);
   });
 
   it("waits one second after the last search edit before fetching", async () => {
@@ -415,7 +420,8 @@ describe("LeadTable", () => {
       onClose={vi.fn()} onSaved={onSaved} />);
     const dialog = within(screen.getByRole("dialog", { name: "Thiết lập thu thập Lead" }));
     await dialog.findByDisplayValue("Dịch vụ quan tâm");
-    fireEvent.click(dialog.getByRole("checkbox", { name: "Dùng bộ trường này cho mọi Page/OA" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Phạm vi áp dụng" }));
+    fireEvent.click(dialog.getByRole("option", { name: "Dùng bộ trường này cho mọi Page/OA" }));
     fireEvent.click(dialog.getByRole("button", { name: "Lưu & áp dụng" }));
 
     await waitFor(() => expect(onSaved).toHaveBeenCalledExactlyOnceWith(null, true));
@@ -438,7 +444,8 @@ describe("LeadTable", () => {
 
     expect(await screen.findByRole("button", { name: "Mã khách chung" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Dịch vụ quan tâm" })).toBeNull();
-    fireEvent.click(await screen.findByRole("button", { name: "Chi tiết Nguyễn Minh Anh" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Thao tác cho Nguyễn Minh Anh" }));
+    fireEvent.click(screen.getByRole("button", { name: "Xem chi tiết" }));
     expect(screen.getByLabelText("Mã khách chung")).toBeTruthy();
     expect(screen.getByLabelText("Dịch vụ quan tâm")).toBeTruthy();
     fireEvent.click(within(screen.getByRole("dialog")).getByText("Đóng"));
@@ -466,7 +473,7 @@ describe("LeadTable", () => {
     expect(crmService.saveAndActivateLeadIntakeProfile).not.toHaveBeenCalled();
   });
 
-  it("renders account worksheet tabs, custom chatbot columns, and avoids noisy empty cell placeholders", async () => {
+  it("selects one Lead Page from the compact dropdown and keeps custom chatbot columns", async () => {
     const onSelectAccountScope = vi.fn();
     render(
       <LeadTable
@@ -485,8 +492,11 @@ describe("LeadTable", () => {
     );
 
     expect(await screen.findByText("Nguyễn Minh Anh")).toBeTruthy();
-    expect(screen.getByRole("tab", { name: /Tất cả Lead/ })).toBeTruthy();
-    expect(screen.getByRole("tab", { name: /Spa Hoa Hồng/ }).getAttribute("aria-selected")).toBe("true");
+    const pageFilter = screen.getByRole("button", { name: "Lọc Lead theo Page" });
+    expect(pageFilter.textContent).toContain("Spa Hoa Hồng");
+    fireEvent.click(pageFilter);
+    expect(screen.getByRole("option", { name: /Spa Hoa Hồng/ }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("option", { name: "Tất cả Lead" })).toBeTruthy();
     expect(screen.getByRole("columnheader", { name: /Dịch vụ quan tâm/ })).toBeTruthy();
     expect(screen.getByRole("columnheader", { name: /Ngân sách dự kiến/ })).toBeTruthy();
     expect(screen.getByRole("columnheader", { name: /Xác nhận đặt lịch/ })).toBeTruthy();
@@ -495,7 +505,7 @@ describe("LeadTable", () => {
     expect(screen.queryByRole("columnheader", { name: /Giá trị dự kiến/ })).toBeNull();
     expect(screen.queryByText(/Nhập dữ liệu/)).toBeNull();
 
-    fireEvent.click(screen.getByRole("tab", { name: /Zalo Tư Vấn/ }));
+    fireEvent.click(screen.getByRole("option", { name: /Zalo Tư Vấn/ }));
     expect(onSelectAccountScope).toHaveBeenCalledWith("zalo", "zalo_01");
   });
 
@@ -585,7 +595,7 @@ describe("LeadTable", () => {
 
     await screen.findByText("Nguyễn Minh Anh");
 
-    fireEvent.click(screen.getByRole("button", { name: "Thêm cột Bot" }));
+    fireEvent.click(screen.getByRole("button", { name: "Thêm thông tin cần hỏi" }));
     expect(await screen.findByRole("dialog", { name: "Thiết lập thu thập Lead" })).toBeTruthy();
 
     const newLabelInput = await screen.findByRole("textbox", { name: "Tên cột 4" });
@@ -609,7 +619,7 @@ describe("LeadTable", () => {
     expect(onSelectAccountScope).toHaveBeenCalledWith("facebook", "page_spa_01");
   });
 
-  it("keeps field details and draft saving behind their controls", async () => {
+  it("keeps field details collapsed and allows saving a draft", async () => {
     vi.mocked(crmService.saveLeadIntakeDraft).mockResolvedValue({
       version: 4, status: "draft", goal: "Tư vấn", completionMessage: "Cảm ơn", fields: [],
     });
@@ -622,18 +632,17 @@ describe("LeadTable", () => {
     const dialog = within(await screen.findByRole("dialog", { name: "Thiết lập thu thập Lead" }));
     const details = await dialog.findByRole("button", { name: "Tùy chỉnh cột Dịch vụ quan tâm" });
     expect(dialog.queryByLabelText("Mã cột")).toBeNull();
-    expect(dialog.queryByRole("button", { name: "Lưu nháp" })).toBeNull();
+    expect(dialog.getByRole("button", { name: "Lưu nháp" })).toBeTruthy();
     fireEvent.click(details);
     expect(dialog.getByLabelText("Mã cột")).toBeTruthy();
     expect(dialog.getByLabelText("Gợi ý nhận diện dữ liệu cho cột Dịch vụ quan tâm")).toBeTruthy();
-    fireEvent.click(dialog.getByRole("button", { name: "Nâng cao" }));
     fireEvent.click(dialog.getByRole("button", { name: "Lưu nháp" }));
 
     await waitFor(() => expect(crmService.saveLeadIntakeDraft).toHaveBeenCalledWith(
       expect.objectContaining({ platform: "facebook", accountId: "page_spa_01" }),
     ));
     expect(crmService.saveAndActivateLeadIntakeProfile).not.toHaveBeenCalled();
-    expect(await dialog.findByText("Bản nháp")).toBeTruthy();
+    expect(await dialog.findByText("Đã lưu bản nháp.")).toBeTruthy();
   });
 
   it("omits bottom quick-add row, opens detail drawer, edits lead, and confirms deletion with ConfirmDialog", async () => {
@@ -665,7 +674,8 @@ describe("LeadTable", () => {
     expect(screen.queryByRole("button", { name: "Thêm dòng" })).toBeNull();
 
     // Open Detail Drawer & save
-    fireEvent.click(screen.getByRole("button", { name: "Chi tiết Nguyễn Minh Anh" }));
+    fireEvent.click(screen.getByRole("button", { name: "Thao tác cho Nguyễn Minh Anh" }));
+    fireEvent.click(screen.getByRole("button", { name: "Xem chi tiết" }));
     const drawer = await screen.findByRole("dialog");
     expect(within(drawer).getByText("Thông tin Lead theo bộ cột của bạn")).toBeTruthy();
     fireEvent.change(within(drawer).getByLabelText("Doanh nghiệp"), { target: { value: "Công ty ABC" } });
@@ -679,7 +689,7 @@ describe("LeadTable", () => {
     });
 
     // Delete via ConfirmDialog
-    fireEvent.click(screen.getByRole("button", { name: "Thao tác khác cho Nguyễn Minh Anh" }));
+    fireEvent.click(screen.getByRole("button", { name: "Thao tác cho Nguyễn Minh Anh" }));
     fireEvent.click(screen.getByRole("button", { name: "Xóa Nguyễn Minh Anh" }));
     expect(await screen.findByText("Xóa Lead khỏi bảng?")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Xóa Lead" }));

@@ -29,6 +29,7 @@ const fieldInputClass =
   "h-9 w-full rounded-xl border border-outline-variant bg-surface-container-lowest px-3 text-sm text-on-surface placeholder:text-on-surface-variant/60 outline-none focus:border-primary";
 const secondaryBtnClass =
   "inline-flex min-h-8 items-center gap-1.5 rounded-xl border border-outline-variant bg-surface-container-lowest px-3 text-xs font-medium text-on-surface hover:bg-surface-container-low focus-visible:outline-1 focus-visible:outline-primary";
+const SHOW_RECORDED_NEEDS_IN_CRM: boolean = false;
 
 const statusSelectOptions = Object.entries(LEAD_STATUS_META).map(([key, meta]) => ({ value: key, label: meta.label }));
 const collectionSelectOptions = [
@@ -211,7 +212,7 @@ function LeadDetailDrawerPanel({
               <LeadContractPhotos leadId={lead.id} onOpenSource={photo =>
                 onOpenChat({ ...lead, sourceConversationId: photo.conversationId, sourceAccountId: photo.pageId, sourcePlatform: photo.platform })} />
             </section>}
-            {Boolean(lead.needs?.length) && <section aria-label="Nhu cầu đã ghi nhận" className="space-y-2">
+            {SHOW_RECORDED_NEEDS_IN_CRM && Boolean(lead.needs?.length) && <section aria-label="Nhu cầu đã ghi nhận" className="space-y-2">
               <h4 className="text-sm font-semibold">Nhu cầu đã ghi nhận</h4>
               <ul className="space-y-2">{lead.needs?.map(need => <li key={need.id} className="rounded-md border border-outline-variant p-3 text-sm">
                 <p className="font-medium">{need.title} · {need.groupLabel}</p>

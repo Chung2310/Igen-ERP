@@ -114,7 +114,7 @@ export const authController = {
    */
   async login(req: Request, res: Response) {
     try {
-      const { email, password } = req.body;
+      const { email, password, rememberMe = true } = req.body;
       const result = await authService.login(email, password, getSuperAdminRequestMetadata(req));
       if (result.kind === "super_admin_challenge") {
         return res.status(202).json({ status: "challenge_required", challengeId: result.challengeId, enrollmentRequired: result.enrollmentRequired, expiresAt: result.expiresAt.toISOString() });
@@ -126,7 +126,7 @@ export const authController = {
         httpOnly: true,
         secure: process.env.NODE_ENV === "production",
         sameSite: "strict",
-        maxAge: 7 * 24 * 60 * 60 * 1000, // 7 ngày
+        ...(rememberMe ? { maxAge: 7 * 24 * 60 * 60 * 1000 } : {}),
       });
 
       const userObj = user.toObject();

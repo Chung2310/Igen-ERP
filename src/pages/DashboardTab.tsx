@@ -19,6 +19,9 @@ import {
   type DashboardSubTabType,
 } from "../router/subTabRoutes";
 import { ModuleNavigation, ModuleNavigationButton } from "../components/common/ModuleNavigation";
+import { getFeatureDisplayTitle } from "../config/featureDisplayTitle";
+import { getAvailableMenuItems } from "./Sidebar";
+import type { TabType } from "../types";
 import { HrSidebarIcon, type HrSidebarIconName } from "../components/common/HrSidebarIcon";
 import { OverviewPeriodContent, OverviewPeriodCustomRange, OverviewPeriodProvider, OverviewPeriodToolbar } from "../components/dashboard/OverviewPeriodContext";
 import "../components/dashboard/overview-tooltip.css";
@@ -59,6 +62,18 @@ interface SectionConfig {
   subtitle: string;
   icon: React.ElementType;
 }
+
+const SECTION_FEATURE_TABS: Record<DashboardSubTabType, TabType> = {
+  NHAN_SU: 'NHÂN SỰ',
+  BAO_GIA: 'BÁO GIÁ',
+  TAI_CHINH: 'TÀI CHÍNH',
+  BAN_LE: 'BÁN LẺ',
+  HOC_VIEN: 'QUẢN LÝ HỌC VIÊN',
+  LAO_DONG: 'QUẢN LÝ LAO ĐỘNG',
+  MARKETING: 'MARKETING',
+  Y_TE: 'QUẢN LÝ Y TẾ',
+  PHONG_GYM: 'GYM',
+};
 
 const ALL_SECTIONS: SectionConfig[] = [
   {
@@ -187,6 +202,7 @@ export default function DashboardTab() {
   const allowedSections = useMemo(() => {
     const modules = enabledModulesStr ? enabledModulesStr.split(",") : [];
     const checkPerm = (code: string) => hasPermission?.(code) || false;
+    const featureTitles = new Map(getAvailableMenuItems(userProfile, hasPermission, true).map((item) => [item.label, getFeatureDisplayTitle(item)]));
 
     return ALL_SECTIONS.filter((section) => {
       switch (section.value) {
@@ -252,8 +268,8 @@ export default function DashboardTab() {
         default:
           return true;
       }
-    });
-  }, [isAdmin, isManager, isTeacher, enabledModulesStr, hasPermission]);
+    }).map((section) => ({ ...section, label: featureTitles.get(SECTION_FEATURE_TABS[section.value]) ?? section.label }));
+  }, [isAdmin, isManager, isTeacher, enabledModulesStr, hasPermission, userProfile]);
 
   const defaultSubTab = allowedSections[0]?.value ?? "TAI_CHINH";
 
@@ -344,6 +360,7 @@ export default function DashboardTab() {
         label="Phân hệ Tổng quan"
         activeValue={resolvedSubTab}
         layout="horizontal"
+        scrollArrows
         className="mb-0"
         id="dashboard_sub_tabs_bar"
         actions={<OverviewPeriodToolbar />}

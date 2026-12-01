@@ -22,15 +22,17 @@ describe("BranchManagementTab", () => {
     branchMocks.currentIp.mockResolvedValue({ ip: "203.0.113.7" });
   });
 
-  it("captures the current coordinates and public IP", async () => {
+  it("adds current location and WiFi address with separate buttons", async () => {
     Object.defineProperty(navigator, "geolocation", { configurable: true, value: { getCurrentPosition: (success: any) => success({ coords: { latitude: 10.7, longitude: 106.6 } }) } });
     const user = userEvent.setup();
     render(<BranchManagementTab />);
     await screen.findByText("Head Office");
     await user.click(screen.getByRole("button", { name: /Thêm chi nhánh/ }));
-    await user.click(screen.getByRole("button", { name: /Lấy vị trí & IP hiện tại/ }));
+    await user.click(screen.getByRole("button", { name: "Lấy vị trí hiện tại" }));
     await waitFor(() => expect((screen.getByLabelText("Vĩ độ") as HTMLInputElement).value).toBe("10.7"));
-    expect((screen.getByLabelText("IP công cộng được phép") as HTMLTextAreaElement).value).toBe("203.0.113.7");
+    expect((screen.getByLabelText("Địa chỉ WiFi được phép") as HTMLTextAreaElement).value).toBe("");
+    await user.click(screen.getByRole("button", { name: "Thêm địa chỉ WiFi" }));
+    await waitFor(() => expect((screen.getByLabelText("Địa chỉ WiFi được phép") as HTMLTextAreaElement).value).toBe("203.0.113.7"));
   });
 
   it("keeps a public IPv6 address and explains a denied location permission", async () => {
@@ -46,10 +48,11 @@ describe("BranchManagementTab", () => {
     render(<BranchManagementTab />);
     await screen.findByText("Head Office");
     await user.click(screen.getByRole("button", { name: /Thêm chi nhánh/ }));
-    await user.click(screen.getByRole("button", { name: /Lấy vị trí & IP hiện tại/ }));
+    await user.click(screen.getByRole("button", { name: "Lấy vị trí hiện tại" }));
 
     await waitFor(() => expect(toastMocks.error).toHaveBeenCalledWith(expect.stringMatching(/quyền truy cập vị trí/i)));
-    expect((screen.getByLabelText("IP công cộng được phép") as HTMLTextAreaElement).value)
+    await user.click(screen.getByRole("button", { name: "Thêm địa chỉ WiFi" }));
+    expect((screen.getByLabelText("Địa chỉ WiFi được phép") as HTMLTextAreaElement).value)
       .toBe("2405:4802:219a:9eb0::/64");
   });
   afterEach(() => { cleanup(); vi.clearAllMocks(); });
@@ -61,7 +64,7 @@ describe("BranchManagementTab", () => {
     await user.click(screen.getByRole("button", { name: /Thêm chi nhánh/ }));
     await user.type(screen.getByLabelText("Mã chi nhánh"), "BR2");
     await user.type(screen.getByLabelText("Tên chi nhánh"), "Branch 2");
-    await user.click(screen.getByRole("button", { name: /Tạo chi nhánh/ }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Thêm chi nhánh" }));
     await waitFor(() => expect(branchMocks.create).toHaveBeenCalledWith(expect.objectContaining({ code: "BR2", name: "Branch 2" })));
     expect(await screen.findByText(/Thêm người dùng mới/i)).toBeTruthy();
     expect((screen.getByLabelText(/Quyền hạn/i) as HTMLSelectElement).value).toBe("branch_owner");
@@ -75,7 +78,7 @@ describe("BranchManagementTab", () => {
     await user.click(screen.getByRole("button", { name: /Thêm chi nhánh/i }));
     await user.type(screen.getByLabelText(/Mã chi nhánh/i), "BR2");
     await user.type(screen.getByLabelText(/Tên chi nhánh/i), "Branch 2");
-    await user.click(screen.getByRole("button", { name: /Tạo chi nhánh/i }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Thêm chi nhánh" }));
     await screen.findByText(/Thêm người dùng mới/i);
     await user.click(screen.getByRole("button", { name: /Hủy/i }));
     await waitFor(() => expect(branchMocks.removePending).toHaveBeenCalledWith("b2"));

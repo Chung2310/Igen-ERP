@@ -19,6 +19,33 @@ it('keeps calendar navigation horizontal without a left rail toggle', () => {
   expect(bar?.style.getPropertyValue('--module-navigation-left')).toBe('');
 });
 
+it('shows dashboard scroll arrows only for overflow and disables them at each end', () => {
+  render(
+    <ModuleNavigation label="Phân hệ Tổng quan" layout="horizontal" scrollArrows>
+      <ModuleNavigationButton active>Nhân sự</ModuleNavigationButton>
+      <ModuleNavigationButton active={false}>Tài chính</ModuleNavigationButton>
+    </ModuleNavigation>
+  );
+  const nav = screen.getByRole('navigation', { name: 'Phân hệ Tổng quan' });
+  expect(screen.queryByRole('button', { name: 'Cuộn Phân hệ Tổng quan sang phải' })).toBeNull();
+  Object.defineProperties(nav, {
+    clientWidth: { configurable: true, value: 200 },
+    scrollWidth: { configurable: true, value: 600 },
+  });
+  fireEvent(window, new Event('resize'));
+  const previous = screen.getByRole('button', { name: 'Cuộn Phân hệ Tổng quan sang trái' }) as HTMLButtonElement;
+  const next = screen.getByRole('button', { name: 'Cuộn Phân hệ Tổng quan sang phải' }) as HTMLButtonElement;
+  expect(previous.disabled).toBe(true);
+  expect(next.disabled).toBe(false);
+  nav.scrollBy = vi.fn();
+  fireEvent.click(next);
+  expect(nav.scrollBy).toHaveBeenCalledWith({ left: 160, behavior: 'smooth' });
+  nav.scrollLeft = 400;
+  fireEvent.scroll(nav);
+  expect(previous.disabled).toBe(false);
+  expect(next.disabled).toBe(true);
+});
+
 it('preserves selection, disabled actions and native keyboard focus', () => {
   const change = vi.fn();
   render(

@@ -286,10 +286,10 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
     setSavingConfig(true);
     try {
       await persistLocalConfig(localConfigRef.current);
-      toast.success("Đã lưu thiết lập rule, kịch bản và cấu hình chatbot Page thành công!");
+      toast.success("Đã lưu thiết lập rule, kịch bản và cấu hình chatbot thành công!");
     } catch (err: any) {
       console.error(err);
-      toast.error(err.message || "Không thể lưu thiết lập rule, kịch bản và cấu hình chatbot Page.");
+      toast.error(err.message || "Không thể lưu thiết lập rule, kịch bản và cấu hình chatbot.");
     } finally {
       setSavingConfig(false);
     }
@@ -837,7 +837,7 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
 
                         <p className="text-[10px] text-slate-500 truncate mt-1 leading-normal select-none">{cust.lastMessage}</p>
                         <p className="text-[9px] text-slate-400 mt-1">
-                          {cust.channel === "zalo" ? "Khách Zalo  " : cust.channel === "tiktok" ? "Khách TikTok " : "Khách Facebook "}
+                          {cust.channel === "zalo" ? "Zalo" : cust.channel === "tiktok" ? "TikTok" : "Facebook"}
                         </p>
 
                         <div className="flex flex-wrap items-center gap-1 mt-2.5">
@@ -931,7 +931,7 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
                   </div>
                   <p className="text-[10px] text-slate-500 font-mono mt-1 flex items-center gap-1.5">
                     <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${activeCustomer.channel === "zalo" ? "bg-cyan-400 animate-pulse" : activeCustomer.channel === "tiktok" ? "bg-black animate-pulse" : "bg-blue-500"}`} />
-                    {directChat ? "Chat trực tiếp trong ERP" : activeCustomer.channel === "zalo" ? "Khách Zalo " : activeCustomer.channel === "tiktok" ? "Khách TikTok " : "Khách Facebook  "}
+                    {directChat ? "Chat trực tiếp trong ERP" : activeCustomer.channel === "zalo" ? "Zalo" : activeCustomer.channel === "tiktok" ? "TikTok" : "Facebook"}
                   </p>
                 </div>
               </div>
@@ -948,33 +948,10 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
                     }`}
                 >
                   <Sliders className="h-3.5 w-3.5" />
-                  <span>{showConfig ? "Ẩn cấu hình chatbot" : directChat ? "Cấu hình chatbot" : "Cấu hình chatbot Page"}</span>
+                  <span>{showConfig ? "Ẩn cấu hình chatbot" : "Cấu hình chatbot"}</span>
                 </button>
 
-                {/* Source logo info */}
-                <span className={`px-3 py-1.5 rounded-full text-[10px] font-bold font-sans flex items-center gap-1.5 border shadow-sm ${activeCustomer.channel === "facebook"
-                  ? "bg-[#EAF8FF] text-[#008FCF] border-[#BEEBFF]"
-                  : activeCustomer.channel === "tiktok"
-                    ? "bg-slate-900 text-white border-slate-900"
-                    : "bg-[#EAF8FF] text-[#008FCF] border-[#BEEBFF]"
-                  }`}>
-                  {directChat ? <span>Hội thoại nội bộ</span> : activeCustomer.channel === "facebook" ? (
-                    <>
-                      <SocialPlatformIcon platform="facebook" className="h-3.5 w-3.5" />
-                      <span>Facebook Messenger</span>
-                    </>
-                  ) : activeCustomer.channel === "tiktok" ? (
-                    <>
-                      <SocialPlatformIcon platform="tiktok" className="h-3.5 w-3.5" />
-                      <span>TikTok Business Messaging</span>
-                    </>
-                  ) : (
-                    <>
-                      <SocialPlatformIcon platform="zalo" className="h-3.5 w-3.5" />
-                      <span>Zalo Inbox</span>
-                    </>
-                  )}
-                </span>
+                {directChat && <span className="flex items-center gap-1.5 rounded-full border border-[#BEEBFF] bg-[#EAF8FF] px-3 py-1.5 font-sans text-[10px] font-bold text-[#008FCF] shadow-sm">Hội thoại nội bộ</span>}
               </div>
             </div>
 

@@ -11,6 +11,7 @@ import { HrStatusBadge } from "./HrStatusBadge";
 import "./HrDepartmentManager.css";
 
 const fieldClass = "min-h-9 w-full rounded-xl border border-outline-variant bg-surface-container-lowest px-3 py-1.5 text-sm text-on-surface placeholder:text-on-surface-variant/50 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20";
+const secondaryActionButtonClass = "inline-flex h-8 shrink-0 items-center justify-center rounded-xl border border-outline-variant bg-surface-container-lowest px-4 text-xs font-semibold text-primary hover:bg-surface-container focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50";
 const closeButtonClass = "flex size-8 shrink-0 items-center justify-center rounded-full bg-error text-on-error shadow-xs transition-transform hover:bg-error/90 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-error disabled:cursor-not-allowed disabled:opacity-50";
 
 function DepartmentStatusBadge({ active }: { active: boolean }) {
@@ -81,7 +82,6 @@ function DepartmentFormFields({
   code,
   managerUid,
   description,
-  sortOrder,
   isActive,
   managers,
   managersLoading,
@@ -91,7 +91,6 @@ function DepartmentFormFields({
   onCodeChange,
   onManagerChange,
   onDescriptionChange,
-  onSortOrderChange,
   onActiveChange,
 }: {
   idPrefix: "new-hr-department" | "edit-hr-department";
@@ -100,7 +99,6 @@ function DepartmentFormFields({
   code: string;
   managerUid: string;
   description: string;
-  sortOrder: number;
   isActive: boolean;
   managers: Array<{ id: string; name: string }>;
   managersLoading: boolean;
@@ -110,7 +108,6 @@ function DepartmentFormFields({
   onCodeChange: (value: string) => void;
   onManagerChange: (value: string) => void;
   onDescriptionChange: (value: string) => void;
-  onSortOrderChange: (value: number) => void;
   onActiveChange: (value: boolean) => void;
 }) {
   return (
@@ -165,18 +162,6 @@ function DepartmentFormFields({
           className={fieldClass}
         />
       </label>
-      <label htmlFor={`${idPrefix}-sort-order`} className="space-y-2 text-sm text-on-surface-variant">
-        <span>Thứ tự hiển thị</span>
-        <input
-          id={`${idPrefix}-sort-order`}
-          type="number"
-          min={0}
-          max={9999}
-          value={sortOrder}
-          onChange={(event) => onSortOrderChange(Number(event.target.value))}
-          className={fieldClass}
-        />
-      </label>
       <label htmlFor={`${idPrefix}-active`} className="flex min-h-10 items-center gap-2 text-sm text-on-surface-variant">
         <input
           id={`${idPrefix}-active`}
@@ -199,7 +184,6 @@ export function HrDepartmentManager({ companyCode, departments, managers, manage
   const [newCode, setNewCode] = useState("");
   const [newManagerUid, setNewManagerUid] = useState("");
   const [newDescription, setNewDescription] = useState("");
-  const [newSortOrder, setNewSortOrder] = useState(0);
   const [newActive, setNewActive] = useState(true);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all");
@@ -209,16 +193,91 @@ export function HrDepartmentManager({ companyCode, departments, managers, manage
   const [editingCode, setEditingCode] = useState("");
   const [editingDescription, setEditingDescription] = useState("");
   const [editingManagerUid, setEditingManagerUid] = useState("");
-  const [editingSortOrder, setEditingSortOrder] = useState(0);
   const [editingActive, setEditingActive] = useState(true);
   const [busy, setBusy] = useState(false);
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<HrDepartment | null>(null);
+  const [isReordering, setIsReordering] = useState(false);
+  const [orderedIds, setOrderedIds] = useState<string[]>([]);
+  const draggingId = useRef<string | null>(null);
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
+  const reorderButtonRef = useRef<HTMLButtonElement>(null);
+  const firstDepartmentRef = useRef<HTMLLIElement>(null);
+  const dragPointerY = useRef(0);
+  const dragScrollSource = useRef<HTMLElement | null>(null);
+  const dragScrollFrame = useRef<number | null>(null);
+  const hasEnteredReorderRef = useRef(false);
+  useEffect(() => {
+    if (isReordering) {
+      hasEnteredReorderRef.current = true;
+      firstDepartmentRef.current?.focus();
+    } else if (hasEnteredReorderRef.current) {
+      reorderButtonRef.current?.focus();
+    }
+  }, [isReordering]);
+  const stopDragScroll = () => {
+    if (dragScrollFrame.current !== null) cancelAnimationFrame(dragScrollFrame.current);
+    dragScrollFrame.current = null;
+    dragScrollSource.current = null;
+  };
+  const startDragScroll = (source: HTMLElement, pointerY: number) => {
+    dragScrollSource.current = source;
+    dragPointerY.current = pointerY;
+    if (dragScrollFrame.current !== null) return;
+    const tick = () => {
+      const pointer = dragPointerY.current;
+      let element = dragScrollSource.current?.parentElement ?? null;
+      while (element) {
+        const canScroll = element === document.documentElement || /auto|scroll/.test(getComputedStyle(element).overflowY);
+        if (canScroll && element.scrollHeight > element.clientHeight) {
+          const rect = element.getBoundingClientRect();
+          if (pointer >= rect.top - 24 && pointer <= rect.bottom + 24) {
+            const direction = pointer < rect.top + 48 ? -1 : pointer > rect.bottom - 48 ? 1 : 0;
+            if (direction) {
+              const previous = element.scrollTop;
+              element.scrollTop += direction * 14;
+              if (element.scrollTop !== previous) break;
+            }
+          }
+        }
+        element = element.parentElement;
+      }
+      dragScrollFrame.current = requestAnimationFrame(tick);
+    };
+    dragScrollFrame.current = requestAnimationFrame(tick);
+  };
+  useEffect(() => () => stopDragScroll(), []);
   const normalizeSearch = (value: string) => value.trim().toLocaleLowerCase("vi").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d");
   const filteredDepartments = departments.filter(department =>
     (normalizeSearch(department.name).includes(normalizeSearch(search)) || normalizeSearch(department.code || "").includes(normalizeSearch(search)))
     && (statusFilter === "all" || (statusFilter === "active" ? department.isActive !== false : department.isActive === false))
   );
+  const departmentsById = new Map(departments.map(department => [department.id, department]));
+  const orderedDepartments = orderedIds.map(id => departmentsById.get(id)).filter((department): department is HrDepartment => Boolean(department));
+  const moveDepartment = (sourceId: string, targetId: string, position: "before" | "after" = "before") => {
+    if (sourceId === targetId) return;
+    setOrderedIds(current => {
+      const next = [...current];
+      const sourceIndex = next.indexOf(sourceId);
+      if (sourceIndex < 0 || !next.includes(targetId)) return current;
+      next.splice(sourceIndex, 1);
+      next.splice(next.indexOf(targetId) + (position === "after" ? 1 : 0), 0, sourceId);
+      return next;
+    });
+  };
+  const saveOrder = async () => {
+    setBusy(true);
+    try {
+      await Promise.all(orderedIds.map((id, index) => hrDepartmentService.setSortOrder(companyCode, id, index + 1)));
+      await onChanged();
+      setIsReordering(false);
+      toast.success("Đã cập nhật thứ tự phòng ban.");
+    } catch (error) {
+      toast.error((error as Error).message);
+      await onChanged();
+      setIsReordering(false);
+    } finally { setBusy(false); }
+  };
   const stats = {
     total: departments.length,
     active: departments.filter(department => department.isActive !== false).length,
@@ -228,7 +287,7 @@ export function HrDepartmentManager({ companyCode, departments, managers, manage
   const startEdit = (department: HrDepartment) => {
     setEditingId(department.id); setEditingName(department.name); setEditingCode(department.code || "");
     setEditingDescription(department.description || ""); setEditingManagerUid(department.managerUid || "");
-    setEditingSortOrder(department.sortOrder || 0); setEditingActive(department.isActive !== false);
+    setEditingActive(department.isActive !== false);
   };
   const actions = (department: HrDepartment, compact = false) => canManage && (
     <div className="flex shrink-0 items-center gap-1">
@@ -245,13 +304,12 @@ export function HrDepartmentManager({ companyCode, departments, managers, manage
         name,
         code: newCode.trim(),
         description: newDescription.trim(),
-        sortOrder: newSortOrder,
         isActive: newActive,
         ...(newManagerUid ? { managerUid: newManagerUid } : {}),
       };
       await hrDepartmentService.create(companyCode, input);
       setNewName("");
-      setNewCode(""); setNewManagerUid(""); setNewDescription(""); setNewSortOrder(0); setNewActive(true);
+      setNewCode(""); setNewManagerUid(""); setNewDescription(""); setNewActive(true);
       await onChanged();
       toast.success("Đã thêm phòng ban.");
       if (inline) setIsAddOpen(false);
@@ -264,7 +322,7 @@ export function HrDepartmentManager({ companyCode, departments, managers, manage
     if (!name) return toast.warning("Vui lòng nhập tên phòng ban.");
     setBusy(true);
     try {
-      const input: HrDepartmentInput = { name, code: editingCode.trim(), description: editingDescription.trim(), managerUid: editingManagerUid, sortOrder: editingSortOrder, isActive: editingActive };
+      const input: HrDepartmentInput = { name, code: editingCode.trim(), description: editingDescription.trim(), managerUid: editingManagerUid, isActive: editingActive };
       await hrDepartmentService.rename(companyCode, id, input);
       setEditingId(null);
       await onChanged(true);
@@ -293,7 +351,6 @@ export function HrDepartmentManager({ companyCode, departments, managers, manage
       code={newCode}
       managerUid={newManagerUid}
       description={newDescription}
-      sortOrder={newSortOrder}
       isActive={newActive}
       managers={managers}
       managersLoading={managersLoading}
@@ -303,7 +360,6 @@ export function HrDepartmentManager({ companyCode, departments, managers, manage
       onCodeChange={setNewCode}
       onManagerChange={setNewManagerUid}
       onDescriptionChange={setNewDescription}
-      onSortOrderChange={setNewSortOrder}
       onActiveChange={setNewActive}
     />
   );
@@ -342,7 +398,7 @@ export function HrDepartmentManager({ companyCode, departments, managers, manage
                 </div>)}
               </div>}
               <div className="flex flex-wrap items-center justify-between gap-3">
-                {departments.length > 0 && <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                {departments.length > 0 && !isReordering && <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                   <label className="relative min-w-44 flex-1 sm:max-w-xl">
                     <span className="sr-only">Tìm phòng ban</span>
                     <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-on-surface-variant" aria-hidden="true" />
@@ -355,13 +411,74 @@ export function HrDepartmentManager({ companyCode, departments, managers, manage
                   </div>
                 </div>}
                 <div className="ml-auto flex shrink-0 items-center gap-3">
-                  <span className="whitespace-nowrap tabular-nums text-xs text-on-surface-variant">{filteredDepartments.length}/{departments.length} phòng ban</span>
-                  {inline && canManage && <button type="button" onClick={() => setIsAddOpen(true)} className={primaryCreateButtonClass}><Plus className="size-4 stroke-[2.5]" aria-hidden="true" /> Thêm phòng ban</button>}
+                  {!isReordering && <span className="whitespace-nowrap tabular-nums text-xs text-on-surface-variant">{filteredDepartments.length}/{departments.length} phòng ban</span>}
+                  {!isReordering && canManage && departments.length > 1 && <button ref={reorderButtonRef} type="button" onClick={() => { setOrderedIds(departments.map(department => department.id)); setIsReordering(true); }} className={secondaryActionButtonClass}>Thay đổi thứ tự phòng ban</button>}
+                  {isReordering && <><button type="button" onClick={() => setIsReordering(false)} disabled={busy} className={secondaryActionButtonClass}>Hủy</button><button type="button" onClick={() => void saveOrder()} disabled={busy || orderedIds.every((id, index) => id === departments[index]?.id)} className={primaryCreateButtonClass}>Lưu thứ tự</button></>}
+                  {inline && canManage && !isReordering && <button type="button" onClick={() => setIsAddOpen(true)} className={primaryCreateButtonClass}><Plus className="size-4 stroke-[2.5]" aria-hidden="true" /> Thêm phòng ban</button>}
                 </div>
               </div>
               {departments.length === 0 && <div className="flex flex-col items-center rounded-xl border border-outline-variant bg-surface-container-lowest px-4 py-8 text-center text-pretty text-sm text-on-surface-variant"><HrEmptyIllustration kind="department" /><p className="mt-1">Chưa có phòng ban.{canManage ? " Hãy thêm phòng ban đầu tiên." : ""}</p></div>}
-              {departments.length > 0 && filteredDepartments.length === 0 && <div className="flex flex-col items-center rounded-xl border border-outline-variant bg-surface-container-lowest px-4 py-8 text-center text-pretty text-sm text-on-surface-variant"><HrEmptyIllustration kind="search" /><p className="mt-1">Không tìm thấy phòng ban phù hợp. Hãy đổi từ khóa hoặc bộ lọc.</p></div>}
-              {filteredDepartments.length > 0 && (viewMode === "grid" ? (
+              {isReordering && (
+                <ol
+                  className="space-y-2"
+                  aria-label="Sắp xếp phòng ban"
+                  onDragOver={event => {
+                    event.preventDefault();
+                    dragPointerY.current = event.clientY;
+                  }}
+                >
+                  {orderedDepartments.map((department, index) => (
+                    <li
+                      key={department.id}
+                      ref={index === 0 ? firstDepartmentRef : undefined}
+                      tabIndex={0}
+                      aria-label={`${department.name}, nhấn Alt và mũi tên lên hoặc xuống để đổi vị trí`}
+                      draggable={!busy}
+                      onKeyDown={event => {
+                        if (!event.altKey || busy) return;
+                        if (event.key === "ArrowUp" && index > 0) {
+                          event.preventDefault();
+                          moveDepartment(department.id, orderedIds[index - 1]);
+                        } else if (event.key === "ArrowDown" && index < orderedDepartments.length - 1) {
+                          event.preventDefault();
+                          moveDepartment(department.id, orderedIds[index + 1], "after");
+                        }
+                      }}
+                      onDragStart={event => {
+                        draggingId.current = department.id;
+                        event.dataTransfer.effectAllowed = "move";
+                        event.dataTransfer.setData("text/plain", department.id);
+                        startDragScroll(event.currentTarget, event.clientY);
+                      }}
+                      onDragOver={event => {
+                        event.preventDefault();
+                        dragPointerY.current = event.clientY;
+                        setDragOverId(department.id);
+                      }}
+                      onDrop={event => {
+                        event.preventDefault();
+                        moveDepartment(draggingId.current || event.dataTransfer.getData("text/plain"), department.id);
+                        draggingId.current = null;
+                        setDragOverId(null);
+                        stopDragScroll();
+                      }}
+                      onDragEnd={() => {
+                        draggingId.current = null;
+                        setDragOverId(null);
+                        stopDragScroll();
+                      }}
+                      className={cn(
+                        "cursor-grab rounded-lg border bg-surface-container-lowest p-3 text-sm text-on-surface focus-visible:outline-2 focus-visible:outline-primary",
+                        dragOverId === department.id ? "border-primary" : "border-outline-variant",
+                      )}
+                    >
+                      <span className="block truncate">{department.name}</span>
+                    </li>
+                  ))}
+                </ol>
+              )}
+              {!isReordering && departments.length > 0 && filteredDepartments.length === 0 && <div className="flex flex-col items-center rounded-xl border border-outline-variant bg-surface-container-lowest px-4 py-8 text-center text-pretty text-sm text-on-surface-variant"><HrEmptyIllustration kind="search" /><p className="mt-1">Không tìm thấy phòng ban phù hợp. Hãy đổi từ khóa hoặc bộ lọc.</p></div>}
+              {!isReordering && filteredDepartments.length > 0 && (viewMode === "grid" ? (
                 <ul className={cn("grid gap-3", inline && "grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))]")}>
                   {filteredDepartments.map(department => <li key={department.id} className="flex min-w-0 flex-col gap-2 rounded-xl border border-outline-variant bg-surface-container-lowest p-3">
                     <div className="flex items-start gap-2.5"><span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary-container text-on-primary-container"><Building2 className="size-4.5" aria-hidden="true" /></span><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium text-on-surface" title={department.name}>{department.name}</p><p className="truncate text-xs text-on-surface-variant" title={department.code || undefined}>{department.code || "Chưa có mã"}</p></div></div>
@@ -397,7 +514,6 @@ export function HrDepartmentManager({ companyCode, departments, managers, manage
                 code={editingCode}
                 managerUid={editingManagerUid}
                 description={editingDescription}
-                sortOrder={editingSortOrder}
                 isActive={editingActive}
                 managers={managers}
                 managersLoading={managersLoading}
@@ -407,7 +523,6 @@ export function HrDepartmentManager({ companyCode, departments, managers, manage
                 onCodeChange={setEditingCode}
                 onManagerChange={setEditingManagerUid}
                 onDescriptionChange={setEditingDescription}
-                onSortOrderChange={setEditingSortOrder}
                 onActiveChange={setEditingActive}
               />
             </div>

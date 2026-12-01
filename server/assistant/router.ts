@@ -25,6 +25,8 @@ import { editStudioImage, studioEditModes } from "./studio-image-edit";
 import {
   fetchStudioVideoBinary,
   getStudioVideoJobStatus,
+  STUDIO_VIDEO_MODEL_ID,
+  STUDIO_VIDEO_BACKUP_MODEL_ID,
   maxStudioVideoReferenceImages,
   maxStudioVideoReferenceVideos,
   optimizeStudioVideoPrompt,
@@ -206,11 +208,12 @@ assistantRouter.post("/studio/images", expensiveApiRateLimiter, validateRequest(
   referenceImage: Joi.string().max(5_600_000).pattern(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/),
 }) }), wrap(req => generateStudioImages(req.body)));
 const studioVideoJobIdParam = Joi.string().trim().min(1).max(160).pattern(/^[A-Za-z0-9._:-]+$/).required();
-assistantRouter.post("/studio/videos/optimize-prompt", expensiveApiRateLimiter, validateRequest({ body: Joi.object({
+assistantRouter.post("/studio/videos/optimize-prompt", validateRequest({ body: Joi.object({
   prompt: Joi.string().trim().min(3).max(10000).required(),
 }) }), wrap(req => optimizeStudioVideoPrompt(req.body.prompt)));
-assistantRouter.post("/studio/videos", expensiveApiRateLimiter, validateRequest({ body: Joi.object({
+assistantRouter.post("/studio/videos", validateRequest({ body: Joi.object({
   prompt: Joi.string().trim().min(3).max(10000).required(),
+  modelId: Joi.string().valid(STUDIO_VIDEO_MODEL_ID, STUDIO_VIDEO_BACKUP_MODEL_ID),
   aspectRatio: Joi.string().valid(...studioVideoAspectRatios).required(),
   resolution: Joi.string().valid(...studioVideoResolutions).required(),
   duration: Joi.number().integer().min(studioVideoMinDuration).max(studioVideoMaxDuration).required(),

@@ -27,6 +27,48 @@ async function selectTemplate(name: string) {
 }
 
 describe("Ready-made Lead templates", () => {
+  it("hides the unused advanced section while keeping draft save and AI suggestions available", async () => {
+    await open();
+    expect(screen.queryByRole("button", { name: "Nâng cao" })).toBeNull();
+    expect(screen.queryByText("Mục tiêu thu thập")).toBeNull();
+    expect(screen.getByRole("button", { name: "Lưu nháp" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "AI gợi ý" }));
+    expect(screen.getByRole("textbox", { name: "Mục tiêu thu thập của doanh nghiệp" })).toBeTruthy();
+  });
+
+  it("saves a draft directly from the footer", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Lưu nháp" }));
+    await waitFor(() => expect(crmService.saveLeadIntakeDraft).toHaveBeenCalledOnce());
+    expect(crmService.saveAndActivateLeadIntakeProfile).not.toHaveBeenCalled();
+    expect(screen.getByRole("status").textContent).toContain("Đã lưu bản nháp");
+  });
+
+  it("keeps the shared Page/OA scope in the scope dropdown and saves the existing shared flag", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Phạm vi áp dụng" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Dùng bộ trường này cho mọi Page/OA" }));
+    expect(screen.getByRole("button", { name: "Phạm vi áp dụng" }).textContent).toContain("Dùng bộ trường này cho mọi Page/OA");
+    fireEvent.click(screen.getByRole("button", { name: "Lưu & áp dụng" }));
+    await waitFor(() => expect(crmService.saveAndActivateLeadIntakeProfile).toHaveBeenCalledOnce());
+    expect(vi.mocked(crmService.saveAndActivateLeadIntakeProfile).mock.calls[0][0]).toMatchObject({ applyToAllAccounts: true });
+    expect(onSaved).toHaveBeenCalledWith(null, true);
+  });
+
+  it("applies the selected Page/OA fields to all accounts without reloading different fields", async () => {
+    render(<LeadIntakeBuilderModal isOpen accounts={[{ id: "page-1", platform: "facebook", accountId: "page-1", displayName: "Trang A" }]}
+      initialAccountKey="facebook:page-1" hideOcrSettings onSaved={onSaved} onClose={onClose} />);
+    await screen.findByDisplayValue("Họ và tên");
+    fireEvent.click(screen.getByRole("button", { name: "Phạm vi áp dụng" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Dùng bộ trường này cho mọi Page/OA" }));
+    expect(screen.getByRole("button", { name: "Phạm vi áp dụng" }).textContent).toContain("Dùng bộ trường này cho mọi Page/OA");
+    expect(crmService.getLeadIntakeProfilesForAccount).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "Lưu & áp dụng" }));
+    await waitFor(() => expect(crmService.saveAndActivateLeadIntakeProfile).toHaveBeenCalledOnce());
+    expect(vi.mocked(crmService.saveAndActivateLeadIntakeProfile).mock.calls[0][0]).toMatchObject({ applyToAllAccounts: true });
+    expect(onSaved).toHaveBeenCalledWith(null, true);
+  });
+
   it("replaces the editable old telecom columns with the customer-only template before activation", async () => {
     vi.mocked(crmService.getLeadIntakeProfilesForAccount).mockResolvedValue({ profiles: [{
       status: "active", version: 1, fields: [{ key: "tong_tien", label: "Tổng tiền", question: "Tổng?", type: "currency", required: true }],
@@ -100,6 +142,7 @@ describe("Ready-made Lead templates", () => {
     }], fallbackProfiles: [] } as never);
     render(<LeadIntakeBuilderModal isOpen accounts={[]} hideOcrSettings onSaved={onSaved} onClose={onClose} />);
     await screen.findByDisplayValue("Account");
+    expect(screen.queryByRole("region", { name: "Nhóm nhu cầu" })).toBeNull();
     await selectTemplate("Nhà mạng");
     fireEvent.click(screen.getByRole("button", { name: "Thêm cột từ mẫu" }));
     fireEvent.click(screen.getByRole("button", { name: "Thêm cột từ mẫu" }));
@@ -121,6 +164,30 @@ describe("Ready-made Lead templates", () => {
     await waitFor(() => expect(crmService.saveAndActivateLeadIntakeProfile).toHaveBeenCalledOnce());
     expect(vi.mocked(crmService.saveAndActivateLeadIntakeProfile).mock.calls[0][0].fields).toHaveLength(4);
     expect(crmService.suggestLeadIntakeProfile).not.toHaveBeenCalled();
+  });
+
+  it("opens settings for a newly added column even when the list already has many columns", async () => {
+    const existingFields = Array.from({ length: 6 }, (_, index) => ({
+      key: `cot_${index + 1}`, label: `Cột ${index + 1}`, question: `Cột ${index + 1}`, type: "text" as const, required: false,
+    }));
+    vi.mocked(crmService.getLeadIntakeProfilesForAccount).mockResolvedValue({ profiles: [{
+      status: "active", version: 1, fields: existingFields,
+    }], fallbackProfiles: [] } as never);
+    render(<LeadIntakeBuilderModal isOpen accounts={[]} hideOcrSettings onSaved={onSaved} onClose={onClose} />);
+    await screen.findByDisplayValue("Cột 6");
+    fireEvent.click(screen.getByRole("button", { name: "Thêm cột" }));
+    expect(screen.getByRole("button", { name: "Tùy chỉnh cột 7" }).getAttribute("aria-expanded")).toBe("true");
+    fireEvent.change(screen.getByRole("textbox", { name: "Tên cột 7" }), { target: { value: "Số liên hệ mới" } });
+    fireEvent.click(screen.getByRole("button", { name: "Kiểu dữ liệu cột 7" }));
+    fireEvent.click(await screen.findByRole("option", { name: "SĐT" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Gợi ý nhận diện dữ liệu cho cột Số liên hệ mới" }), {
+      target: { value: "Số để liên hệ" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Lưu & áp dụng" }));
+    await waitFor(() => expect(crmService.saveAndActivateLeadIntakeProfile).toHaveBeenCalledOnce());
+    expect(vi.mocked(crmService.saveAndActivateLeadIntakeProfile).mock.calls[0][0].fields).toEqual(expect.arrayContaining([
+      expect.objectContaining({ label: "Số liên hệ mới", question: "Số để liên hệ", type: "phone" }),
+    ]));
   });
 
   it("does not silently truncate a template when the existing profile is near the column limit", async () => {

@@ -945,6 +945,7 @@ code, kbd, samp, pre {
   background: color-mix(in srgb, var(--color-primary) 45%, var(--color-outline-variant)) !important;
 }
 
+
 /* Study popup: keep long lessons draggable without a heavy scrollbar. */
 .training-study-scroll {
   scrollbar-width: thin;

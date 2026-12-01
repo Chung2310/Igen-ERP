@@ -19,5 +19,6 @@ export const hrDepartmentService = {
   list: (companyCode: string) => request<HrDepartment[]>(query(companyCode)),
   create: (companyCode: string, input: HrDepartmentInput) => request<HrDepartment>("/", { method: "POST", body: JSON.stringify({ companyCode, ...input }) }),
   rename: (companyCode: string, id: string, input: HrDepartmentInput) => request<HrDepartment>(`/${encodeURIComponent(id)}${query(companyCode)}`, { method: "PATCH", body: JSON.stringify({ companyCode, ...input }) }),
+  setSortOrder: (companyCode: string, id: string, sortOrder: number) => request<HrDepartment>(`/${encodeURIComponent(id)}${query(companyCode)}`, { method: "PATCH", body: JSON.stringify({ companyCode, sortOrder }) }),
   remove: (companyCode: string, id: string) => request<{ id: string }>(`/${encodeURIComponent(id)}${query(companyCode)}`, { method: "DELETE" }),
 };
