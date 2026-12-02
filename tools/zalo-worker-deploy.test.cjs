@@ -14,7 +14,7 @@ test('the runtime diagnostic is included in the Docker build context and runner 
   assert.ok(fs.existsSync(path.join(root, 'tools/check-zalo-worker-env.cjs')));
 });
 
-test('resolved Compose starts an isolated Zalo sender by default and preserves the API queue namespace', () => {
+test('resolved Compose runs the Zalo sender in the API container and preserves its queue namespace', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zbs-compose-test-'));
   try {
     fs.writeFileSync(path.join(dir, '.env'), 'MARKETING_WORKER_ROLE=campaign\nMONGODB_URI=mongodb://host.docker.internal/test\n');
@@ -27,20 +27,18 @@ test('resolved Compose starts an isolated Zalo sender by default and preserves t
     };
     for (const prefix of ['', 'existing-prod-prefix']) {
       const services = compose(prefix);
-      const sender = services['zalo-worker'];
-      assert.equal(sender.profiles, undefined);
-      assert.equal(sender.image, services['igen-erp'].image);
-      assert.equal(sender.environment.MARKETING_WORKER_ROLE, 'zbs');
-      assert.equal(sender.environment.MARKETING_WORKERS_ENABLED, 'true');
-      assert.equal(sender.environment.MARKETING_QUEUE_PREFIX, prefix || 'igen-erp-production-marketing');
-      assert.equal(sender.environment.MARKETING_QUEUE_PREFIX, services['igen-erp'].environment.MARKETING_QUEUE_PREFIX);
-      assert.ok(sender.extra_hosts.some(value => value.includes('host.docker.internal')));
-      assert.ok(sender.healthcheck.test.includes('--heartbeat'));
+      const api = services['igen-erp'];
+      assert.equal(services['zalo-worker'], undefined);
+      assert.equal(api.environment.MARKETING_WORKER_ROLE, 'zbs');
+      assert.equal(api.environment.MARKETING_WORKERS_ENABLED, 'true');
+      assert.equal(api.environment.MARKETING_QUEUE_PREFIX, prefix || 'igen-erp-production-marketing');
+      assert.ok(api.extra_hosts.some(value => value.includes('host.docker.internal')));
+      assert.ok(api.healthcheck.test.includes('--heartbeat'));
     }
   } finally { fs.rmSync(dir, { recursive: true }); }
 });
 
-test('both deploy scripts have valid shell syntax and guard worker readiness; production updates sender after API health', () => {
+test('both deploy scripts have valid shell syntax and guard in-process Zalo worker readiness', () => {
   const lines = fs.readFileSync(path.join(root, '.github/workflows/cd.yml'), 'utf8').split(/\r?\n/);
   const scripts = [];
   for (let index = 0; index < lines.length; index++) {
@@ -58,7 +56,9 @@ test('both deploy scripts have valid shell syntax and guard worker readiness; pr
     assert.ok(script.includes('tools/check-zalo-worker-env.cjs'));
     assert.ok(script.includes('State.Health.Status'));
     assert.ok(script.includes('worker_healthy'));
+    assert.ok(script.includes('label=com.docker.compose.service=zalo-worker'));
+    assert.ok(!/up -d[^\n]*\bzalo-worker\b/.test(script));
   }
-  assert.ok(scripts[1].indexOf('ERP production health check passed.') < scripts[1].indexOf('up -d --no-deps zalo-worker'));
+  assert.ok(scripts[1].indexOf('ERP production health check passed.') < scripts[1].indexOf('in-process Zalo worker health checks passed.'));
   assert.ok(scripts[1].includes('expected_image'));
 });

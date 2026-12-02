@@ -24,15 +24,18 @@ beforeEach(() => {
   HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
-it("opens a Lead send popup with the exact selected recipients, template preview and mapping, without reselecting Leads", async () => {
+it("sends the selected Leads immediately after template selection, using their existing mapping", async () => {
   const param = { name: "ma", required: true, type: "STRING", minLength: 0, maxLength: 50, acceptNull: false };
-  const first: ZbsTemplate = { ...template, params: [param], mapping: { ma: { source: "constant", key: "FIRST" } } };
-  const second: ZbsTemplate = { ...first, templateId: "456", name: "Nhắc thanh toán", previewUrl: "https://account.zalo.cloud/znspreview/second", mapping: { ma: { source: "constant", key: "SECOND" } } };
+  const first: ZbsTemplate = { ...template, params: [param], mapping: { ma: { source: "answer", key: "ma" } } };
+  const second: ZbsTemplate = { ...first, templateId: "456", name: "Nhắc thanh toán", previewUrl: "https://account.zalo.cloud/znspreview/second", mapping: { ma: { source: "answer", key: "ma" } } };
   vi.mocked(zbsService.sync).mockResolvedValue({ data: [first, second] });
+  vi.mocked(zbsService.draft).mockResolvedValue({ data: { ...batch, rows: [
+    batch.rows[0], { ...batch.rows[0], id: "r2", leadId: "selected-2", name: "Khách đã lọc B", recipient: "0098765" },
+  ] } });
   const close = vi.fn();
   render(<ZaloLeadSendDialog leadIds={["selected-1", "selected-2"]} leads={[
-    { id: "selected-1", customerName: "Khách đã lọc A", phone: "0912345678" },
-    { id: "selected-2", customerName: "Khách đã lọc B", phone: "0987654321" },
+    { id: "selected-1", customerName: "Khách đã lọc A", phone: "0912345678", answers: { ma: "A-01" } },
+    { id: "selected-2", customerName: "Khách đã lọc B", phone: "0987654321", answers: { ma: "B-02" } },
   ] as never} onClose={close} />);
   await screen.findByText("Gửi cho 2 khách đã chọn");
   await waitFor(() => expect(screen.getByRole("button", { name: "Mẫu tin gửi cho Lead" }).hasAttribute("disabled")).toBe(false));
@@ -44,30 +47,32 @@ it("opens a Lead send popup with the exact selected recipients, template preview
   expect(screen.getByText("Khách đã lọc B · 0987654321")).toBeTruthy();
   expect(screen.queryByRole("textbox", { name: "Tìm Lead nhận tin" })).toBeNull();
   expect(crmService.getLeadPage).not.toHaveBeenCalled();
-  expect(screen.getByRole("textbox", { name: "Giá trị cố định cho ma" }).closest("details")?.open).toBe(false);
-  fireEvent.click(screen.getByText("Thiết lập nâng cao"));
-  expect((screen.getByRole("textbox", { name: "Giá trị cố định cho ma" }) as HTMLInputElement).value).toBe("SECOND");
-  fireEvent.click(screen.getByRole("button", { name: "Xem trước tin nhắn" }));
-  await screen.findByRole("dialog", { name: "Xem trước tin nhắn" });
+  expect(screen.queryByText("Thiết lập nâng cao")).toBeNull();
+  expect(screen.queryByRole("textbox", { name: "Giá trị cố định cho ma" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Gửi ngay" }));
   expect(zbsService.draft).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ leadIds: ["selected-1", "selected-2"], templateId: "456", method: "uid", test: false, mapping: second.mapping }));
-  expect(zbsService.confirm).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Xác nhận gửi 1 tin" }));
-  const confirmation = await screen.findByRole("alertdialog", { name: "Xác nhận gửi mẫu Zalo" });
-  fireEvent.click(within(confirmation).getByRole("button", { name: "Gửi ngay" }));
   await waitFor(() => expect(zbsService.confirm).toHaveBeenCalledExactlyOnceWith("preview-1"));
+  expect(screen.queryByRole("alertdialog", { name: "Xác nhận gửi mẫu Zalo" })).toBeNull();
+  expect(screen.queryByRole("dialog", { name: "Xem trước tin nhắn" })).toBeNull();
 });
-it("opens from selected Leads, defaults to UID and requires an explicit confirmation after preview", async () => {
+it("sends from selected Leads with one click and defaults to UID", async () => {
   render(<ZaloZbsTab mode="lead-send" canManage initialLeadIds={["lead-1"]} onBackToLeads={() => {}} />);
-  await screen.findByRole("button", { name: "Xem trước tin nhắn" });
-  fireEvent.click(screen.getByRole("button", { name: "Xem trước tin nhắn" }));
-  await screen.findByRole("dialog", { name: "Xem trước tin nhắn" });
+  await screen.findByRole("button", { name: "Gửi ngay" });
+  fireEvent.click(screen.getByRole("button", { name: "Gửi ngay" }));
   expect(zbsService.draft).toHaveBeenCalledWith(expect.objectContaining({ method: "uid", leadIds: ["lead-1"], test: false, development: false }));
-  expect(zbsService.confirm).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Xác nhận gửi 1 tin" }));
-  const confirm = await screen.findByRole("alertdialog", { name: "Xác nhận gửi mẫu Zalo" });
-  expect(zbsService.confirm).not.toHaveBeenCalled();
-  fireEvent.click(within(confirm).getByRole("button", { name: "Gửi ngay" }));
   await waitFor(() => expect(zbsService.confirm).toHaveBeenCalledExactlyOnceWith("preview-1"));
+  expect(screen.queryByRole("alertdialog", { name: "Xác nhận gửi mẫu Zalo" })).toBeNull();
+  expect(screen.queryByRole("dialog", { name: "Xem trước tin nhắn" })).toBeNull();
+});
+it("stops without sending when any selected Lead is not eligible", async () => {
+  vi.mocked(zbsService.draft).mockResolvedValue({ data: { ...batch, rows: [batch.rows[0], {
+    ...batch.rows[0], id: "r2", leadId: "lead-2", status: "blocked", reason: "Lead chưa có UID Zalo",
+  }] } });
+  render(<ZaloZbsTab mode="lead-send" canManage initialLeadIds={["lead-1", "lead-2"]} onBackToLeads={() => {}} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Gửi ngay" }));
+  expect(await screen.findByText("Chưa gửi. Kiểm tra lý do từng Lead bên dưới, bổ sung hồ sơ rồi gửi lại.")).toBeTruthy();
+  expect(zbsService.confirm).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button", { name: "Gửi lại 1 tin" })).toBeNull();
 });
 it("keeps sending actions unavailable to read-only users", async () => {
   render(<ZaloZbsTab canManage={false} onBackToLeads={() => {}} />);
@@ -87,7 +92,7 @@ it("shows a recoverable no-OA state and inline provider errors", async () => {
   render(<ZaloZbsTab canManage onBackToLeads={() => {}} />);
   expect((await screen.findByRole("alert")).textContent).toContain("Không thể kết nối");
 });
-it("auto-syncs multiple templates, requires a choice and dispatches the selected template with its own edited mapping", async () => {
+it("auto-syncs templates and keeps sample sending in Lead management", async () => {
   vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
   const param = { name: "ma", required: true, type: "STRING", minLength: 0, maxLength: 50, acceptNull: false };
   const first: ZbsTemplate = { ...template, params: [param], mapping: { ma: { source: "constant", key: "MA-A" } } };
@@ -102,19 +107,13 @@ it("auto-syncs multiple templates, requires a choice and dispatches the selected
   fireEvent.click(screen.getByRole("button", { name: "Xem chi tiết Nhắc thanh toán" }));
   const detail = await screen.findByRole("dialog", { name: second.name });
   expect(within(detail).getByText("Zalo chưa cung cấp bản xem trước cho mẫu này.")).toBeTruthy();
-  fireEvent.click(within(detail).getByRole("button", { name: "Gửi thử mẫu" }));
-  fireEvent.change(screen.getByRole("textbox", { name: "UID nhận thử của OA này" }), { target: { value: "0012345" } });
-  expect(screen.queryByRole("dialog", { name: second.name })).toBeNull();
-  const field = screen.getByRole("textbox", { name: "Giá trị thử: Mã" }) as HTMLInputElement;
-  expect(field.value).toBe("MA-B");
-  fireEvent.change(field, { target: { value: "MA-B-EDITED" } });
+  expect(within(detail).queryByRole("button", { name: "Gửi thử mẫu" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Xem trước tin nhắn" })).toBeNull();
   vi.mocked(zbsService.sync).mockResolvedValue({ data: [second, first, { ...first, templateId: "999", name: "Mẫu vừa được duyệt" }] });
   fireEvent(document, new Event("visibilitychange"));
   await screen.findByRole("button", { name: "Xem chi tiết Mẫu vừa được duyệt" });
-  expect(screen.getByText("#456 · Đang soạn")).toBeTruthy();
-  expect((screen.getByRole("textbox", { name: "Giá trị thử: Mã" }) as HTMLInputElement).value).toBe("MA-B-EDITED");
-  fireEvent.click(screen.getByRole("button", { name: "Xem trước tin nhắn" }));
-  await waitFor(() => expect(zbsService.draft).toHaveBeenCalledWith(expect.objectContaining({ templateId: "456", mapping: { ma: { source: "constant", key: "MA-B-EDITED" } } })));
+  expect(screen.getByRole("dialog", { name: second.name })).toBeTruthy();
+  expect(zbsService.draft).not.toHaveBeenCalled();
 });
 it("retains cached templates and shows the provider error if automatic refresh fails", async () => {
   vi.mocked(zbsService.sync).mockRejectedValue(new Error("Zalo tạm thời không phản hồi"));
@@ -123,18 +122,18 @@ it("retains cached templates and shows the provider error if automatic refresh f
   expect(screen.getByRole("alert").textContent).toContain("Zalo tạm thời không phản hồi");
   expect(zbsService.draft).not.toHaveBeenCalled();
 });
-it("shows a discovered template with its detail error and keeps send actions unavailable until retry succeeds", async () => {
+it("shows a discovered template error while keeping send actions in Lead management", async () => {
   vi.mocked(zbsService.sync).mockResolvedValueOnce({ data: [{ ...template, detailsError: "App chưa có quyền truy cập mẫu (mã -117).", uidSupported: false, phoneSupported: false }] });
   render(<ZaloZbsTab canManage onBackToLeads={() => {}} />);
   fireEvent.click(await screen.findByRole("button", { name: `Xem chi tiết ${template.name}` }));
   expect(screen.getByRole("alert").textContent).toContain("1 mẫu chưa tải được chi tiết");
   expect(screen.getByRole("alert").textContent).toContain("mã -117");
-  expect(screen.getByRole("button", { name: "Gửi thử mẫu" }).hasAttribute("disabled")).toBe(true);
+  expect(screen.queryByRole("button", { name: "Gửi thử mẫu" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Đóng" }));
   fireEvent.click(screen.getByRole("button", { name: "Đồng bộ mẫu" }));
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   fireEvent.click(screen.getByRole("button", { name: `Xem chi tiết ${template.name}` }));
-  expect(screen.getByRole("button", { name: "Gửi thử mẫu" }).hasAttribute("disabled")).toBe(false);
+  expect(screen.queryByRole("button", { name: "Gửi thử mẫu" })).toBeNull();
   expect(screen.queryByRole("alert")).toBeNull();
 });
 it("filters the compact table by name, ID and status and restores results after clearing filters", async () => {
@@ -175,40 +174,6 @@ it("does not embed or link an untrusted preview URL", async () => {
   expect(within(dialog).getByText("Zalo chưa cung cấp bản xem trước cho mẫu này.")).toBeTruthy();
 });
 
-it.each(["uid", "phone"] as const)("tests a template using a manual %s only, without loading Leads or saving their mapping", async method => {
-  const param = { name: "ten", required: true, type: "STRING", minLength: 0, maxLength: 50, acceptNull: false };
-  vi.mocked(zbsService.sync).mockResolvedValue({ data: [{ ...template, params: [param], mapping: { ten: { source: "lead", key: "customerName" } } }] });
-  vi.mocked(zbsService.draft).mockResolvedValue({ data: { ...batch, test: true, method, rows: [{ ...batch.rows[0], leadId: undefined, method }] } });
-  render(<ZaloZbsTab canManage initialLeadIds={["must-not-send"]} onBackToLeads={() => {}} />);
-  fireEvent.click(await screen.findByRole("button", { name: `Xem chi tiết ${template.name}` }));
-  expect(screen.queryByRole("button", { name: "Tạo đợt gửi" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Gửi thử mẫu" }));
-  expect(screen.queryByRole("textbox", { name: "Tìm Lead nhận tin" })).toBeNull();
-  expect(screen.queryByRole("checkbox", { name: "Nhập người nhận thử thủ công" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "Lưu cấu hình dữ liệu" })).toBeNull();
-  expect(screen.getByRole("button", { name: "Xem trước tin nhắn" })).toHaveProperty("disabled", true);
-  if (method === "phone") {
-    fireEvent.click(screen.getByRole("button", { name: "Phương thức gửi" }));
-    fireEvent.click(screen.getByRole("option", { name: "Qua số điện thoại" }));
-  }
-  const recipient = method === "uid" ? "0012345" : "0912345678";
-  fireEvent.change(screen.getByRole("textbox", { name: method === "uid" ? "UID nhận thử của OA này" : "SĐT nhận thử" }), { target: { value: ` ${recipient} ` } });
-  fireEvent.change(screen.getByRole("textbox", { name: "Giá trị thử: Tên khách" }), { target: { value: "Khách thử" } });
-  fireEvent.click(screen.getByRole("button", { name: "Xem trước tin nhắn" }));
-  await screen.findByRole("dialog", { name: "Xem trước tin nhắn" });
-  expect(zbsService.draft).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-    leadIds: [], manualRecipient: recipient, test: true, method, development: method === "phone",
-    mapping: { ten: { source: "constant", key: "Khách thử" } },
-  }));
-  expect(crmService.getLeadPage).not.toHaveBeenCalled();
-  expect(zbsService.saveMapping).not.toHaveBeenCalled();
-  expect(zbsService.confirm).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Xác nhận gửi 1 tin" }));
-  const confirmation = await screen.findByRole("alertdialog", { name: "Xác nhận gửi mẫu Zalo" });
-  fireEvent.click(within(confirmation).getByRole("button", { name: "Gửi ngay" }));
-  await waitFor(() => expect(zbsService.confirm).toHaveBeenCalledExactlyOnceWith("preview-1"));
-});
-
 it("keeps saved mappings automatic and shows only missing required customer values without overwriting other recipients", async () => {
   const param = { name: "code", required: true, type: "STRING", minLength: 0, maxLength: 50, acceptNull: false };
   const mapped: ZbsTemplate = { ...template, params: [param, { ...param, name: "amount", type: "NUMBER" }, { ...param, name: "nullable", acceptNull: true }, { ...param, name: "optional", required: false }], mapping: {
@@ -219,61 +184,58 @@ it("keeps saved mappings automatic and shows only missing required customer valu
     { id: "a", customerName: "Khách A", value: 0, answers: { ma: "A-001" }, intakeFields: [{ key: "ma", label: "Mã yêu cầu" }] },
     { id: "b", customerName: "Khách B", value: 0, answers: {}, intakeFields: [{ key: "ma", label: "Mã yêu cầu" }] },
   ] as never} onClose={() => {}} />);
-  const preview = await screen.findByRole("button", { name: "Xem trước tin nhắn" });
-  expect(screen.getByText(/1 khách chưa có thông tin này/)).toBeTruthy();
-  expect(screen.getByRole("textbox", { name: "Tên lần gửi" }).closest("details")?.open).toBe(false);
-  expect(screen.getByRole("button", { name: "Nguồn code" }).closest("details")?.open).toBe(false);
+  const send = await screen.findByRole("button", { name: "Gửi ngay" });
+  expect(screen.getByText(/thiếu ở 1 khách/)).toBeTruthy();
+  expect(screen.queryByText("Thiết lập nâng cao")).toBeNull();
+  expect(screen.queryByRole("textbox", { name: "Tên lần gửi" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Nguồn code" })).toBeNull();
   const missing = within(screen.getByRole("region", { name: "Thông tin cần bổ sung" }));
   expect(missing.queryByText("Giá trị")).toBeNull();
   expect(missing.queryByText("nullable")).toBeNull();
   expect(missing.queryByText("optional")).toBeNull();
-  expect(preview).toHaveProperty("disabled", false);
-  fireEvent.click(preview);
-  await waitFor(() => expect(zbsService.draft).toHaveBeenCalledWith(expect.objectContaining({ leadIds: ["a", "b"], mapping: mapped.mapping })));
+  expect(send).toHaveProperty("disabled", true);
+  fireEvent.click(send);
+  expect(zbsService.draft).not.toHaveBeenCalled();
+  expect(zbsService.confirm).not.toHaveBeenCalled();
   expect(zbsService.saveMapping).not.toHaveBeenCalled();
   expect(crmService.getLeadPage).not.toHaveBeenCalled();
 });
-it("keeps advanced mapping edits and the batch name in the exact preview payload", async () => {
-  const param = { name: "code", required: true, type: "STRING", minLength: 0, maxLength: 50, acceptNull: false };
-  vi.mocked(zbsService.sync).mockResolvedValue({ data: [{ ...template, params: [param], mapping: { code: { source: "answer", key: "old" } } }] });
-  render(<ZaloLeadSendDialog leadIds={["a"]} leads={[{ id: "a", customerName: "Khách A", answers: {} }] as never} onClose={() => {}} />);
-  fireEvent.click(await screen.findByRole("button", { name: "Điều chỉnh cách điền code" }));
-  fireEvent.change(screen.getByRole("textbox", { name: "Tên lần gửi" }), { target: { value: "Nhắc lịch" } });
-  fireEvent.click(screen.getByRole("button", { name: "Nguồn code" }));
-  fireEvent.click(screen.getByRole("option", { name: "Giá trị cố định" }));
-  fireEvent.change(screen.getByRole("textbox", { name: "Giá trị cố định cho code" }), { target: { value: "BOOK-01" } });
-  fireEvent.click(screen.getByRole("button", { name: "Xem trước tin nhắn" }));
-  await waitFor(() => expect(zbsService.draft).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ name: "Nhắc lịch", leadIds: ["a"], mapping: { code: { source: "constant", key: "BOOK-01" } }, development: false, test: false })));
+it("automatically maps template variables to Lead fields and collected answers without exposing advanced setup", async () => {
+  const params = [
+    { name: "ten", required: true, type: "STRING", minLength: 0, maxLength: 50, acceptNull: false },
+    { name: "phone", required: true, type: "STRING", minLength: 0, maxLength: 50, acceptNull: false },
+    { name: "ma_dat_lich", required: true, type: "STRING", minLength: 0, maxLength: 50, acceptNull: false },
+  ];
+  vi.mocked(zbsService.sync).mockResolvedValue({ data: [{ ...template, params, mapping: { ten: { source: "constant", key: "Giá trị cũ" } } }] });
+  render(<ZaloLeadSendDialog leadIds={["a"]} leads={[{
+    id: "a", customerName: "Khách A", phone: "0912345678", answers: { ma_dat_lich: "L-01" },
+    intakeFields: [{ key: "ma_dat_lich", label: "Mã đặt lịch" }],
+  }] as never} onClose={() => {}} />);
+  const send = await screen.findByRole("button", { name: "Gửi ngay" });
+  expect(screen.queryByText("Thiết lập nâng cao")).toBeNull();
+  expect(screen.queryByRole("textbox", { name: "Tên lần gửi" })).toBeNull();
+  fireEvent.click(send);
+  await waitFor(() => expect(zbsService.draft).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    name: `Gửi ${template.name}`, leadIds: ["a"], mapping: {
+      ten: { source: "lead", key: "customerName" },
+      phone: { source: "lead", key: "phone" },
+      ma_dat_lich: { source: "answer", key: "ma_dat_lich" },
+    }, development: false, test: false,
+  })));
+  await waitFor(() => expect(zbsService.confirm).toHaveBeenCalledExactlyOnceWith("preview-1"));
 });
-it("labels a missing shared constant as applying to all selected customers and retains the input while editing", async () => {
+it("shows missing required Lead data without exposing mapping or constant-value controls", async () => {
   const param = { name: "ma", required: true, type: "STRING", minLength: 0, maxLength: 50, acceptNull: false };
   vi.mocked(zbsService.sync).mockResolvedValue({ data: [{ ...template, params: [param], mapping: {} }] });
   render(<ZaloLeadSendDialog leadIds={["a", "b"]} onClose={() => {}} />);
-  const field = await screen.findByRole("textbox", { name: "Bổ sung Mã cho tất cả khách" });
-  expect(screen.getByText("Giá trị này sẽ dùng chung cho cả 2 khách đã chọn.")).toBeTruthy();
-  fireEvent.change(field, { target: { value: "X" } });
-  expect(screen.getByRole("textbox", { name: "Bổ sung Mã cho tất cả khách" })).toBe(field);
-  fireEvent.change(field, { target: { value: "X-02" } });
-  fireEvent.click(screen.getByRole("button", { name: "Xem trước tin nhắn" }));
-  await waitFor(() => expect(zbsService.draft).toHaveBeenCalledWith(expect.objectContaining({ leadIds: ["a", "b"], mapping: { ma: { source: "constant", key: "X-02" } } })));
-});
-
-it("explains the default phone-test restriction and preserves an explicit advanced change without saving template mapping", async () => {
-  render(<ZaloZbsTab canManage onBackToLeads={() => {}} />);
-  fireEvent.click(await screen.findByRole("button", { name: `Xem chi tiết ${template.name}` }));
-  fireEvent.click(screen.getByRole("button", { name: "Gửi thử mẫu" }));
-  fireEvent.click(screen.getByRole("button", { name: "Phương thức gửi" }));
-  fireEvent.click(screen.getByRole("option", { name: "Qua số điện thoại" }));
-  expect(screen.getByText(/Đang gửi thử đến số điện thoại quản trị viên OA\/App/)).toBeTruthy();
-  const advanced = screen.getByText("Thiết lập nâng cao").closest("details")!;
-  expect(advanced.open).toBe(false);
-  fireEvent.click(screen.getByText("Thiết lập nâng cao"));
-  fireEvent.click(screen.getByRole("checkbox", { name: "Chỉ gửi thử đến số điện thoại quản trị viên OA/App (Development)" }));
-  fireEvent.change(screen.getByRole("textbox", { name: "SĐT nhận thử" }), { target: { value: "0912345678" } });
-  fireEvent.click(screen.getByRole("button", { name: "Xem trước tin nhắn" }));
-  await waitFor(() => expect(zbsService.draft).toHaveBeenCalledWith(expect.objectContaining({ method: "phone", development: false, test: true, leadIds: [], manualRecipient: "0912345678" })));
-  expect(zbsService.saveMapping).not.toHaveBeenCalled();
-  expect(crmService.getLeadPage).not.toHaveBeenCalled();
+  const send = await screen.findByRole("button", { name: "Gửi ngay" });
+  expect(screen.getByText(/Mã · thiếu ở 2 khách/)).toBeTruthy();
+  expect(screen.queryByText("Thiết lập nâng cao")).toBeNull();
+  expect(screen.queryByRole("textbox", { name: "Bổ sung Mã cho tất cả khách" })).toBeNull();
+  expect(send).toHaveProperty("disabled", true);
+  fireEvent.click(send);
+  expect(zbsService.draft).not.toHaveBeenCalled();
+  expect(zbsService.confirm).not.toHaveBeenCalled();
 });
 
 it("uses one sending history including drafts without a duplicate batches tab", async () => {

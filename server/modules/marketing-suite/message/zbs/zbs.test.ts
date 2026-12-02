@@ -14,7 +14,7 @@ import { normalizeZbsTemplate, sendZbsRow } from "./provider";
 import { confirmZbsBatch, createZbsDraft, deleteZbsBatch, getZbsBatch, publicBatch, syncZbsTemplates } from "./service";
 import { processNextZbsMessage, startZbsWorker } from "./worker";
 import { reconcileNextZbsBatch, reconcileZbsBatch } from "./receipts";
-import { countZbsRows, zbsResultLabel } from "../../../../../shared/marketing-suite/zbs";
+import { countZbsRows, readableZbsReason, zbsResultLabel } from "../../../../../shared/marketing-suite/zbs";
 import express from "express";
 import type { AddressInfo } from "node:net";
 import { zbsRouter } from "./router";
@@ -36,6 +36,12 @@ let mongo: MongoMemoryServer;
 let userId: string;
 let leadId: string;
 const provider = vi.fn<typeof fetch>();
+it("explains common ZBS phone permission and recipient rejections", () => {
+  expect(readableZbsReason("Zalo từ chối yêu cầu (mã -1351). Kiểm tra quyền OA, mẫu, dữ liệu, số dư và hạn mức."))
+    .toBe("Zalo đang chặn quyền gửi SĐT của OA. Kiểm tra cảnh báo vi phạm hoặc liên hệ Zalo. (mã -1351)");
+  expect(readableZbsReason("Zalo từ chối yêu cầu (mã -141). Kiểm tra quyền OA, mẫu, dữ liệu, số dư và hạn mức."))
+    .toBe("Người nhận đã từ chối nhận tin qua SĐT từ OA này. (mã -141)");
+});
 beforeAll(async () => {
   mongo = await MongoMemoryServer.create();
   await mongoose.connect(mongo.getUri());
