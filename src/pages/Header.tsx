@@ -48,7 +48,7 @@ export default function Header({ currentTab, onSearchSelect, onAssistantOpen, va
   const [aiCredits, setAiCredits] = useState<number | null>(null);
   const formattedAiCredits = aiCredits === null
     ? null
-    : new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 }).format(aiCredits);
+    : new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 1 }).format(aiCredits);
   const openAssistant = () => onAssistantOpen ? onAssistantOpen() : onSearchSelect("TRỢ LÝ AI");
 
   useEffect(() => {

@@ -6,7 +6,7 @@ import type { TabType } from "../types";
 
 const mockLogout = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 const mockModules = vi.hoisted(() => ({ enabled: ["hr", "chat", "social-marketing"] }));
-const mockAiCreditBalance = vi.hoisted(() => vi.fn().mockResolvedValue({ credits: 12650, nextExpiryAt: null }));
+const mockAiCreditBalance = vi.hoisted(() => vi.fn().mockResolvedValue({ credits: 12650.1, nextExpiryAt: null }));
 
 vi.mock("../context/AuthContext", () => ({
   useAuth: () => ({ userProfile: { uid: "u1", role: "employee", displayName: "Nhân viên", email: "staff@example.com", companyCode: "MAIN", enabledModules: mockModules.enabled, permissions: ["marketing:read", "chat:read"] }, hasPermission: () => true, logout: mockLogout }),
@@ -106,7 +106,7 @@ describe("Header attendance with face checking disabled", () => {
     const navigate = vi.fn();
     render(<Header currentTab="NHÂN SỰ" onSearchSelect={navigate} />);
 
-    const creditsButton = await screen.findByRole("button", { name: "Doanh nghiệp còn 12.650 Credit AI. Mở bảng giá nạp" });
+    const creditsButton = await screen.findByRole("button", { name: "Doanh nghiệp còn 12.650,1 Credit AI. Mở bảng giá nạp" });
     await user.click(creditsButton);
     await user.click(screen.getByRole("button", { name: "Mở gói nâng cấp AI" }));
     await user.click(screen.getByRole("button", { name: "Mở Trợ lý AI" }));
