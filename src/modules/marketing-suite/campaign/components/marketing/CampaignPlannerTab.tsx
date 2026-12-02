@@ -3,8 +3,9 @@ import { CalendarClock, Loader2, Sparkles, FolderOpen, Upload, Zap, Plus, X, Che
 import { socialIntegrationService, SocialIntegration } from '../../../shared/services/socialIntegrationService';
 import { CampaignStatus, marketingCampaignService, MarketingCampaignSummary } from '../../services/marketingCampaignService';
 import { toast } from '../../../../../pages/Toast';
+import { StyledSelect, type StyledSelectOption } from '../../../../../components/common/StyledSelect';
 import { uploadEditorMedia } from '../../../shared/services/videoProjectMediaService';
-import CustomTimePicker from '../../../shared/components/common/CustomTimePicker';
+import { DateInput24, TimeInput24 } from '../../../../../components/common/TimeInput24';
 import CampaignPromptBox from './CampaignPromptBox';
 import CampaignDetailModal, { CampaignSlot } from './CampaignDetailModal';
 import CampaignItem from './CampaignItem';
@@ -22,6 +23,7 @@ interface CampaignPlannerTabProps {
 }
 
 const CAMPAIGN_TIMEZONE = 'Asia/Bangkok';
+const DEFAULT_ACCOUNT_OPTION_VALUE = '__default__';
 
 function getDateKeyInTimezone(date: Date, timezone = CAMPAIGN_TIMEZONE) {
   const parts = new Intl.DateTimeFormat('en-US', {
@@ -79,9 +81,6 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
   const [selectedPlatforms, setSelectedPlatforms] = useState<Array<'Facebook' | 'TikTok'>>(['Facebook']);
   const selectedPlatform = selectedPlatforms[0] || 'Facebook';
   const integrationId = integrationIds[selectedPlatform] || '';
-  const setIntegrationId = (value: string) => {
-    setIntegrationIds((current) => ({ ...current, [selectedPlatform]: value }));
-  };
   const togglePlatform = (platform: 'Facebook' | 'TikTok') => {
     setSelectedPlatforms((current) => {
       if (creationMode === 'single') return [platform];
@@ -115,9 +114,6 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
   const selectedAccountLabel = isTikTokCampaign
     ? 'Tài khoản TikTok nhận nội dung'
     : 'Facebook Page nhận bài đăng ngay';
-  const missingIntegrationLabel = isTikTokCampaign
-    ? 'Chưa có tài khoản TikTok doanh nghiệp được kết nối'
-    : (canUseLocalMockFacebookPage ? 'Fanpage Facebook giả lập (local)' : 'Chưa có Facebook Page được kết nối');
 
   // Cleanup customSchedule when date range changes
   const [previousDateRange, setPreviousDateRange] = useState({ startDate, endDate });
@@ -621,12 +617,12 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
     if (uploadingTikTokVideo) return toast.warning('Vui lòng chờ video TikTok tải lên hoàn tất.');
     const hasPersonalFacebook = Boolean(userProfile?.facebookIntegration?.isConnected && userProfile?.facebookIntegration?.pageId);
     if (selectedPlatforms.includes('TikTok') && !integrationIds.TikTok && !canUseLocalMockTikTokAccount) {
-      return toast.warning('Please connect an active TikTok business account before creating this campaign.');
+      return toast.warning('Vui lòng kết nối tài khoản TikTok doanh nghiệp đang hoạt động trước khi tạo chiến dịch.');
     }
     if (selectedPlatforms.includes('Facebook') && !integrationIds.Facebook
       && !(userProfile?.facebookIntegration?.isConnected && userProfile?.facebookIntegration?.pageId)
       && !canUseLocalMockFacebookPage) {
-      return toast.warning('Please connect a Facebook Page before creating this campaign.');
+      return toast.warning('Vui lòng kết nối Facebook Page trước khi tạo chiến dịch.');
     }
 
     const canUsePersonalFacebook = selectedPlatform === 'Facebook' && hasPersonalFacebook;
@@ -751,20 +747,66 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
   const statusLabel: Record<CampaignStatus, string> = {
     draft: 'Bản nháp', active: 'Đang chạy', paused: 'Tạm dừng', completed: 'Hoàn thành', cancelled: 'Đã hủy', failed: 'Có lỗi',
   };
-  const setupTitles = [
-    'Chọn nền tảng truyền thông',
-    'Chọn loại nội dung',
-    'Chọn nguồn media',
-    'Lên lịch đăng bài',
-  ];
-  const setupDescriptions = [
+  const setupQuestions = [
     'Bạn muốn triển khai chiến dịch trên nền tảng nào?',
     'Bạn muốn tạo một bài hay một chuỗi bài?',
     'Bạn muốn chuẩn bị ảnh và video bằng cách nào?',
-    'Chọn thời gian và tài khoản nhận bài đăng.',
+    'Lên lịch đăng bài',
   ];
-  const setupStepCount = isSinglePost && !isTikTokCampaign ? 3 : 4;
-  const isFinalSetupStep = setupStep === setupStepCount;
+  const activeSetupSteps: Array<1 | 2 | 3 | 4> = isTikTokCampaign
+    ? [1, 2, 4]
+    : isSinglePost
+      ? [1, 2, 3]
+      : [1, 2, 3, 4];
+  const setupStepCount = activeSetupSteps.length;
+  const currentSetupStepIndex = Math.max(0, activeSetupSteps.indexOf(setupStep));
+  const displayedSetupStep = currentSetupStepIndex + 1;
+  const isFinalSetupStep = currentSetupStepIndex === setupStepCount - 1;
+  const statusFilterOptions: StyledSelectOption[] = [
+    { value: 'all', label: 'Tất cả' },
+    { value: 'draft', label: 'Bản nháp' },
+    { value: 'active', label: 'Đang chạy' },
+    { value: 'paused', label: 'Tạm dừng' },
+    { value: 'completed', label: 'Hoàn thành' },
+    { value: 'cancelled', label: 'Đã hủy' },
+    { value: 'failed', label: 'Có lỗi' },
+  ];
+  const postsPerDayOptions: StyledSelectOption[] = [1, 2, 3, 4, 5].map((value) => ({
+    value: String(value),
+    label: `${value} bài`,
+  }));
+  const getPlatformAccountSelect = (platform: 'Facebook' | 'TikTok') => {
+    const platformIntegrations = integrations.filter((item) => item.platform === platform && item._id);
+    const defaultLabel = platform === 'Facebook' && userProfile?.facebookIntegration?.isConnected
+      ? userProfile.facebookIntegration.pageName || 'Facebook Page cá nhân'
+      : platform === 'Facebook' && canUseLocalMockFacebookPage && platformIntegrations.length === 0
+        ? 'Fanpage giả lập (local)'
+        : platform === 'TikTok' && canUseLocalMockTikTokAccount && platformIntegrations.length === 0
+          ? 'Tài khoản TikTok giả lập (local)'
+          : null;
+    const options: StyledSelectOption[] = [
+      ...(defaultLabel ? [{ value: DEFAULT_ACCOUNT_OPTION_VALUE, label: defaultLabel }] : []),
+      ...platformIntegrations.map((item) => ({
+        value: item._id,
+        label: item.displayName || item.username,
+      })),
+    ];
+    const currentId = integrationIds[platform] || '';
+    const value = currentId || (defaultLabel ? DEFAULT_ACCOUNT_OPTION_VALUE : '');
+    return {
+      value,
+      options,
+      disabled: options.length === 0,
+      placeholder: 'Chưa có tài khoản được kết nối',
+      onChange: (nextValue: string) => {
+        manuallySelectedIntegrations.current[platform] = true;
+        setIntegrationIds((current) => ({
+          ...current,
+          [platform]: nextValue === DEFAULT_ACCOUNT_OPTION_VALUE ? '' : nextValue,
+        }));
+      },
+    };
+  };
   const promptComposer = <CampaignPromptBox prompt={prompt} setPrompt={setPrompt} uploadedDocName={uploadedDocName} uploadedImageBase64={uploadedImageBase64} loadingDoc={loadingDoc} isDragging={isDragging} handleDragOver={handleDragOver} handleDragLeave={handleDragLeave} handleDrop={handleDrop} handleDocumentUpload={handleDocumentUpload} handleRemoveDocument={handleRemoveDocument} onClearAll={() => { setPrompt(''); setUploadedDocName(''); setUploadedDocText(''); setUploadedImageBase64(''); }} onSend={() => void sendChat()} sending={loading} allowAttachments variant={chatMessages.length === 0 ? 'landing' : 'conversation'} />;
 
   return (
@@ -824,14 +866,10 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
         {!showAdvancedSetup && (
           <div>
             <div className="flex items-start justify-between gap-4">
-              <div>
-                <p className="mb-2 text-xs font-medium text-primary">Bước {setupStep} / {setupStepCount}</p>
-                <h3 className="text-lg font-semibold text-on-surface">{setupTitles[setupStep - 1]}</h3>
-                <p className="mt-1 text-sm text-on-surface-variant">{setupDescriptions[setupStep - 1]}</p>
-              </div>
+              <h3 className="text-lg font-semibold text-on-surface">{setupQuestions[setupStep - 1]}</h3>
               <button type="button" onClick={closeSetup} aria-label="Đóng thiết lập" className="rounded-lg p-1.5 text-on-surface-variant hover:bg-surface-container-low"><X size={18} /></button>
             </div>
-            <div className="mt-5 flex gap-1.5" aria-hidden="true">{setupTitles.slice(0, setupStepCount).map((title, index) => <span key={title} className={`h-1 flex-1 rounded-full ${index < setupStep ? 'bg-primary' : 'bg-outline-variant'}`} />)}</div>
+            <div className="mt-5 flex gap-1.5" aria-hidden="true">{activeSetupSteps.map((step, index) => <span key={step} className={`h-1 flex-1 rounded-full ${index < displayedSetupStep ? 'bg-primary' : 'bg-outline-variant'}`} />)}</div>
 
             {setupStep === 1 && <div className="mt-6 space-y-5">
               <div className="grid grid-cols-3 gap-3">
@@ -842,22 +880,23 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
               </div>
               <p className="text-xs text-on-surface-variant">Có thể chọn cả Facebook và TikTok cho chiến dịch nhiều bài.</p>
               <div className="space-y-3">
-                {selectedPlatforms.map((platform) => (
-                  <label key={platform} className="block text-sm text-on-surface">
-                    {platform === 'Facebook' ? 'Facebook Page' : 'Kênh TikTok'}
-                    <select
-                      value={integrationIds[platform] || ''}
-                      onChange={(event) => {
-                        manuallySelectedIntegrations.current[platform] = true;
-                        setIntegrationIds((current) => ({ ...current, [platform]: event.target.value }));
-                      }}
-                      className="mt-1.5 w-full rounded-xl border border-outline-variant bg-surface-container-lowest px-3 py-2.5 text-sm text-on-surface focus:border-primary focus:outline-none"
-                    >
-                      <option value="" disabled={!(platform === 'Facebook' && (userProfile?.facebookIntegration?.isConnected || canUseLocalMockFacebookPage)) && !(platform === 'TikTok' && canUseLocalMockTikTokAccount)}>{platform === 'Facebook' && userProfile?.facebookIntegration?.isConnected ? userProfile.facebookIntegration.pageName || 'Facebook Page cá nhân' : platform === 'Facebook' && canUseLocalMockFacebookPage ? 'Fanpage giả lập (local)' : platform === 'TikTok' && canUseLocalMockTikTokAccount ? 'Tài khoản TikTok giả lập (local)' : 'Chưa có tài khoản được kết nối'}</option>
-                      {integrations.filter((item) => item.platform === platform).map((item) => <option key={item._id} value={item._id}>{item.displayName || item.username}</option>)}
-                    </select>
-                  </label>
-                ))}
+                {selectedPlatforms.map((platform) => {
+                  const accountSelect = getPlatformAccountSelect(platform);
+                  const fieldLabel = platform === 'Facebook' ? 'Facebook Page' : 'Kênh TikTok';
+                  return (
+                    <div key={platform}>
+                      <span className="mb-1.5 block text-sm font-medium text-on-surface">{fieldLabel}</span>
+                      <StyledSelect
+                        ariaLabel={fieldLabel}
+                        value={accountSelect.value}
+                        options={accountSelect.options}
+                        placeholder={accountSelect.placeholder}
+                        disabled={accountSelect.disabled}
+                        onChange={accountSelect.onChange}
+                      />
+                    </div>
+                  );
+                })}
               </div>
             </div>}
 
@@ -875,21 +914,63 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
             {setupStep === 4 && <div className="mt-6 max-h-[55vh] space-y-4 overflow-y-auto pr-1">
               {isSinglePost ? <p className="rounded-xl bg-primary/5 px-4 py-3 text-sm text-on-surface">{isTikTokCampaign ? 'Một bài sẽ bắt đầu chuẩn bị sau khi xác nhận lượt AI. Cần có video và duyệt trước khi đăng TikTok.' : 'Một bài sẽ bắt đầu xử lý và đăng ngay sau khi xác nhận lượt AI.'}</p> : <>
                 <div className="grid grid-cols-2 gap-3">
-                  <label className="text-sm font-medium text-on-surface">Bắt đầu<input type="date" min={today} value={startDate} onChange={(event) => setStartDate(event.target.value)} className="mt-1.5 w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-2 text-sm focus:border-primary focus:outline-none" /></label>
-                  <label className="text-sm font-medium text-on-surface">Kết thúc<input type="date" min={startDate || today} value={endDate} onChange={(event) => setEndDate(event.target.value)} className="mt-1.5 w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-2 text-sm focus:border-primary focus:outline-none" /></label>
+                  <div>
+                    <span className="mb-1.5 block text-sm font-medium text-on-surface">Bắt đầu</span>
+                    <DateInput24
+                      ariaLabel="Ngày bắt đầu"
+                      required
+                      min={today}
+                      value={startDate}
+                      onChange={(nextStart) => {
+                        setStartDate(nextStart);
+                        if (nextStart && endDate && nextStart > endDate) setEndDate(nextStart);
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <span className="mb-1.5 block text-sm font-medium text-on-surface">Kết thúc</span>
+                    <DateInput24
+                      ariaLabel="Ngày kết thúc"
+                      required
+                      min={startDate || today}
+                      value={endDate}
+                      onChange={setEndDate}
+                    />
+                  </div>
                 </div>
-                <label className="block text-sm font-medium text-on-surface">Số bài mỗi ngày<select value={postsPerDay} onChange={(event) => changePostsPerDay(Number(event.target.value))} className="mt-1.5 w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-2 text-sm focus:border-primary focus:outline-none">{[1, 2, 3, 4, 5].map((value) => <option key={value} value={value}>{value} bài</option>)}</select></label>
-                <div><p className="mb-1.5 text-sm font-medium text-on-surface">Giờ đăng</p><div className="grid grid-cols-2 gap-2">{postingTimes.map((time, index) => <input key={index} type="time" value={time} onChange={(event) => setPostingTimes((current) => current.map((item, itemIndex) => itemIndex === index ? event.target.value : item))} aria-label={`Giờ đăng bài ${index + 1}`} className="rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-2 text-sm focus:border-primary focus:outline-none" />)}</div></div>
+                <div>
+                  <span className="mb-1.5 block text-sm font-medium text-on-surface">Số bài mỗi ngày</span>
+                  <StyledSelect
+                    ariaLabel="Số bài mỗi ngày"
+                    value={String(postsPerDay)}
+                    options={postsPerDayOptions}
+                    onChange={(value) => changePostsPerDay(Number(value))}
+                  />
+                </div>
+                <div>
+                  <p className="mb-1.5 text-sm font-medium text-on-surface">Giờ đăng</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {postingTimes.map((time, index) => (
+                      <TimeInput24
+                        key={index}
+                        value={time}
+                        onChange={(newTime) => setPostingTimes((current) => current.map((item, itemIndex) => itemIndex === index ? newTime : item))}
+                        ariaLabel={`Giờ đăng bài ${index + 1}`}
+                        variant="compact"
+                        className="w-full"
+                      />
+                    ))}
+                  </div>
+                </div>
                 <label className="flex items-center gap-2 text-sm font-medium text-on-surface"><input type="checkbox" checked={publishMode === 'auto'} onChange={(event) => setPublishMode(event.target.checked ? 'auto' : 'manual')} className="accent-primary" /> Tự động đăng sau khi nội dung sẵn sàng</label>
               </>}
               {isSinglePost && isTikTokCampaign && <div className="rounded-xl border border-outline-variant p-3"><input ref={tiktokVideoInputRef} type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void handleTikTokVideoUpload(file); }} /><button type="button" onClick={() => tiktokVideoInputRef.current?.click()} disabled={uploadingTikTokVideo} className="inline-flex items-center gap-2 text-sm font-medium text-primary"><Upload size={16} />{uploadingTikTokVideo ? `Đang tải video ${tiktokUploadProgress}%` : uploadedTikTokVideo ? uploadedTikTokVideo.name : 'Tải video TikTok lên (hoặc nhập sau từ Drive)'}</button></div>}
-              <p className="text-xs text-on-surface-variant">{isSinglePost ? '1 bài đăng' : `${totalPosts} bài dự kiến`} · {selectedPlatforms.join(' + ')} · Asia/Bangkok</p>
               <button type="button" onClick={() => { setWizardStep(4); setShowAdvancedSetup(true); }} className="text-sm font-medium text-primary hover:underline">Tùy chọn lịch chi tiết</button>
             </div>}
 
             <div className="mt-6 flex items-center justify-between border-t border-outline-variant pt-4">
-              <button type="button" onClick={() => setupStep === 1 ? closeSetup() : setSetupStep(setupStep === 4 && isTikTokCampaign ? 2 : (setupStep - 1) as 1 | 2 | 3 | 4)} className="rounded-lg border border-outline-variant px-4 py-2 text-sm font-medium text-on-surface hover:bg-surface-container-low">Quay lại</button>
-              {!isFinalSetupStep ? <button type="button" onClick={() => { if (setupStep === 2 && !creationMode) return toast.warning('Vui lòng chọn một bài đăng hoặc chiến dịch nhiều bài.'); setSetupStep(setupStep === 2 && isTikTokCampaign ? 4 : (setupStep + 1) as 1 | 2 | 3 | 4); }} className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary/90">Tiếp tục</button> : <button type="button" onClick={() => void handleCreateCampaign()} disabled={loading || uploadingTikTokVideo || !dayCount || totalPosts > 450} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-40">{loading && <Loader2 size={14} className="animate-spin" />}{isSinglePost ? (isTikTokCampaign ? 'Tạo nội dung & yêu cầu video' : 'Tạo và đăng ngay 1 bài') : 'Tạo kế hoạch'}</button>}
+              <button type="button" onClick={() => currentSetupStepIndex === 0 ? closeSetup() : setSetupStep(activeSetupSteps[currentSetupStepIndex - 1])} className="rounded-lg border border-outline-variant px-4 py-2 text-sm font-medium text-on-surface hover:bg-surface-container-low">Quay lại</button>
+              {!isFinalSetupStep ? <button type="button" onClick={() => { if (setupStep === 2 && !creationMode) return toast.warning('Vui lòng chọn một bài đăng hoặc chiến dịch nhiều bài.'); setSetupStep(activeSetupSteps[currentSetupStepIndex + 1]); }} className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary/90">Tiếp tục</button> : <button type="button" onClick={() => void handleCreateCampaign()} disabled={loading || uploadingTikTokVideo || !dayCount || totalPosts > 450} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-40">{loading && <Loader2 size={14} className="animate-spin" />}{isSinglePost ? (isTikTokCampaign ? 'Tạo nội dung & yêu cầu video' : 'Tạo và đăng ngay 1 bài') : 'Tạo kế hoạch'}</button>}
             </div>
           </div>
         )}
@@ -1222,20 +1303,22 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                   </div>
 
                   <div>
-                    <label className="mb-1.5 block text-sm font-medium text-on-surface">
+                    <span className="mb-1.5 block text-sm font-medium text-on-surface">
                       {selectedAccountLabel}
-                    </label>
-                    <select
-                      value={integrationId}
-                      onChange={(event) => setIntegrationId(event.target.value)}
-                      className="w-full rounded-xl border border-outline-variant px-3 py-2 text-xs bg-surface-container-lowest text-on-surface focus:border-primary focus:outline-hidden shadow-2xs"
-                    >
-                      {!isTikTokCampaign && userProfile?.facebookIntegration?.isConnected && <option value="">{userProfile.facebookIntegration.pageName || 'Facebook Page cá nhân đã kết nối'}</option>}
-                      {integrations.filter((item) => item.platform === selectedPlatform).map((item) => <option key={item._id} value={item._id}>{item.displayName || item.username}</option>)}
-                      {!integrations.length && (isTikTokCampaign || !userProfile?.facebookIntegration?.isConnected) && (
-                        <option value="">{missingIntegrationLabel}</option>
-                      )}
-                    </select>
+                    </span>
+                    {(() => {
+                      const accountSelect = getPlatformAccountSelect(selectedPlatform);
+                      return (
+                        <StyledSelect
+                          ariaLabel={selectedAccountLabel}
+                          value={accountSelect.value}
+                          options={accountSelect.options}
+                          placeholder={accountSelect.placeholder}
+                          disabled={accountSelect.disabled}
+                          onChange={accountSelect.onChange}
+                        />
+                      );
+                    })()}
                   </div>
                 </div>
               ) : (
@@ -1244,26 +1327,29 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                     {/* Left Column: Dates & Count & Channel */}
                     <div className="space-y-4.5">
                       <div className="grid grid-cols-2 gap-2.5">
-                        <label className="text-sm font-medium text-on-surface-variant">
-                          Ngày bắt đầu
-                          <input
-                            type="date"
+                        <div>
+                          <span className="mb-1.5 block text-sm font-medium text-on-surface-variant">Ngày bắt đầu</span>
+                          <DateInput24
+                            ariaLabel="Ngày bắt đầu"
+                            required
                             min={today}
                             value={startDate}
-                            onChange={(event) => setStartDate(event.target.value)}
-                            className="mt-1.5 w-full rounded-lg border border-outline-variant px-2.5 py-1.5 text-xs font-normal focus:border-primary focus:outline-hidden"
+                            onChange={(nextStart) => {
+                              setStartDate(nextStart);
+                              if (nextStart && endDate && nextStart > endDate) setEndDate(nextStart);
+                            }}
                           />
-                        </label>
-                        <label className="text-sm font-medium text-on-surface-variant">
-                          Ngày kết thúc
-                          <input
-                            type="date"
+                        </div>
+                        <div>
+                          <span className="mb-1.5 block text-sm font-medium text-on-surface-variant">Ngày kết thúc</span>
+                          <DateInput24
+                            ariaLabel="Ngày kết thúc"
+                            required
                             min={startDate || today}
                             value={endDate}
-                            onChange={(event) => setEndDate(event.target.value)}
-                            className="mt-1.5 w-full rounded-lg border border-outline-variant px-2.5 py-1.5 text-xs font-normal focus:border-primary focus:outline-hidden"
+                            onChange={setEndDate}
                           />
-                        </label>
+                        </div>
                       </div>
 
                       <div>
@@ -1286,34 +1372,41 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                       </div>
 
                       <div>
-                        <label className="mb-1.5 block text-sm font-medium text-on-surface-variant">{isTikTokCampaign ? 'Tài khoản TikTok nhận lịch đăng' : 'Facebook Page nhận lịch đăng'}</label>
-                        <select
-                          value={integrationId}
-                          onChange={(event) => setIntegrationId(event.target.value)}
-                          className="w-full rounded-lg border border-outline-variant px-2.5 py-1.5 text-xs bg-surface-container-lowest text-on-surface focus:border-primary focus:outline-hidden"
-                        >
-                          {!isTikTokCampaign && userProfile?.facebookIntegration?.isConnected && <option value="">{userProfile.facebookIntegration.pageName || 'Facebook Page cá nhân đã kết nối'}</option>}
-                          {integrations.filter((item) => item.platform === selectedPlatform).map((item) => <option key={item._id} value={item._id}>{item.displayName || item.username}</option>)}
-                          {!integrations.length && (isTikTokCampaign || !userProfile?.facebookIntegration?.isConnected) && (
-                            <option value="">{missingIntegrationLabel}</option>
-                          )}
-                        </select>
+                        <span className="mb-1.5 block text-sm font-medium text-on-surface-variant">{isTikTokCampaign ? 'Tài khoản TikTok nhận lịch đăng' : 'Facebook Page nhận lịch đăng'}</span>
+                        {(() => {
+                          const accountSelect = getPlatformAccountSelect(selectedPlatform);
+                          const fieldLabel = isTikTokCampaign ? 'Tài khoản TikTok nhận lịch đăng' : 'Facebook Page nhận lịch đăng';
+                          return (
+                            <StyledSelect
+                              ariaLabel={fieldLabel}
+                              value={accountSelect.value}
+                              options={accountSelect.options}
+                              placeholder={accountSelect.placeholder}
+                              disabled={accountSelect.disabled}
+                              onChange={accountSelect.onChange}
+                            />
+                          );
+                        })()}
                       </div>
-                      {selectedPlatforms.slice(1).map((platform) => (
-                        <div key={platform}>
-                          <label className="mb-1.5 mt-3 block text-sm font-medium text-on-surface-variant">
-                            {platform} account
-                          </label>
-                          <select
-                            value={integrationIds[platform] || ''}
-                            onChange={(event) => setIntegrationIds((current) => ({ ...current, [platform]: event.target.value }))}
-                            className="w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-2.5 py-1.5 text-xs text-on-surface focus:border-primary focus:outline-hidden"
-                          >
-                            <option value="">Select an account</option>
-                            {integrations.filter((item) => item.platform === platform).map((item) => <option key={item._id} value={item._id}>{item.displayName || item.username}</option>)}
-                          </select>
-                        </div>
-                      ))}
+                      {selectedPlatforms.slice(1).map((platform) => {
+                        const accountSelect = getPlatformAccountSelect(platform);
+                        const fieldLabel = platform === 'Facebook' ? 'Facebook Page nhận lịch đăng' : 'Tài khoản TikTok nhận lịch đăng';
+                        return (
+                          <div key={platform}>
+                            <span className="mb-1.5 mt-3 block text-sm font-medium text-on-surface-variant">
+                              {fieldLabel}
+                            </span>
+                            <StyledSelect
+                              ariaLabel={fieldLabel}
+                              value={accountSelect.value}
+                              options={accountSelect.options}
+                              placeholder={accountSelect.placeholder}
+                              disabled={accountSelect.disabled}
+                              onChange={accountSelect.onChange}
+                            />
+                          </div>
+                        );
+                      })}
 
 
                     </div>
@@ -1342,8 +1435,11 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                           {postingTimes.map((time, index) => (
                             <div key={index} className="flex flex-col">
                               <span className="text-[9px] font-semibold text-on-surface-variant uppercase">Giờ {index + 1}</span>
-                              <CustomTimePicker
+                              <TimeInput24
                                 value={time}
+                                variant="compact"
+                                ariaLabel={`Giờ đăng ${index + 1}`}
+                                className="mt-1 w-full"
                                 onChange={(newTime) =>
                                   setPostingTimes((current) =>
                                     current.map((item, itemIndex) => (itemIndex === index ? newTime : item))
@@ -1474,9 +1570,12 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                                             </button>
                                           )}
                                         </div>
-                                        <CustomTimePicker
+                                        <TimeInput24
                                           value={time}
                                           disabled={!isCustomized}
+                                          variant="compact"
+                                          ariaLabel={`Giờ đăng bài ${idx + 1} ngày ${date}`}
+                                          className="mt-1 w-full"
                                           onChange={(newTime) => {
                                             const updatedTimes = times.map((t, tIdx) => tIdx === idx ? newTime : t);
                                             setCustomSchedule({
@@ -1600,15 +1699,17 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
         </div>
 
         {/* Filter Status Tabs */}
-        {campaigns.length > 0 && <select value={filterStatus} onChange={(event) => setFilterStatus(event.target.value as 'all' | CampaignStatus)} aria-label="Lọc chiến dịch" className="mx-2 mt-2.5 rounded-xl border border-outline-variant bg-surface-container-lowest px-2.5 py-1.5 text-sm text-on-surface focus:border-primary focus:outline-none">
-          <option value="all">Tất cả</option>
-          <option value="draft">Bản nháp</option>
-          <option value="active">Đang chạy</option>
-          <option value="paused">Tạm dừng</option>
-          <option value="completed">Hoàn thành</option>
-          <option value="cancelled">Đã hủy</option>
-          <option value="failed">Có lỗi</option>
-        </select>}
+        {campaigns.length > 0 && (
+          <div className="mx-2 mt-2.5">
+            <StyledSelect
+              ariaLabel="Lọc chiến dịch"
+              value={filterStatus}
+              options={statusFilterOptions}
+              onChange={(value) => setFilterStatus(value as 'all' | CampaignStatus)}
+              className="h-9"
+            />
+          </div>
+        )}
 
         {!loadingCampaigns && campaigns.length === 0 ? (
           <p className="px-3 py-8 text-center text-xs leading-relaxed text-on-surface/55">Chưa có chiến dịch nào. Nhập ý tưởng ở khung bên phải để bắt đầu.</p>

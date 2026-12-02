@@ -121,7 +121,7 @@ export default function FinancialManagementPage({ view }: {
             <Building2 className="h-3.5 w-3.5 text-on-surface-variant shrink-0" />
             <span>{branch?.activeBranch?.name || "Chi nhánh đang chọn"}</span>
           </div>
-          <button type="button" aria-label="Tải lại" onClick={() => setRevision(v => v + 1)} className="flex size-9 items-center justify-center rounded-md border border-outline-variant text-on-surface-variant hover:bg-surface-container-low hover:text-primary focus-visible:outline-2 focus-visible:outline-primary cursor-pointer">
+          <button hidden type="button" aria-label="Tải lại" onClick={() => setRevision(v => v + 1)} className="flex size-9 items-center justify-center rounded-md border border-outline-variant text-on-surface-variant hover:bg-surface-container-low hover:text-primary focus-visible:outline-2 focus-visible:outline-primary cursor-pointer">
             <RefreshCw size={15}/>
           </button>
         </div>

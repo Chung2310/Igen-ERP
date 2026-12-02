@@ -538,7 +538,7 @@ export default function CampaignAssetOrders({ campaignId }: CampaignAssetOrdersP
           <p className="mt-1 text-xs text-slate-500">Order tách riêng với bài đăng; chỉ khi bạn đưa sang Tạo hàng loạt mới tạo đầu ra.</p>
         </div>
         <div className="flex items-center gap-2">
-          <button type="button" onClick={() => void loadOrders()} className="rounded-lg border border-slate-200 p-2 text-slate-500 hover:bg-slate-50" title="Tải lại">
+          <button hidden type="button" onClick={() => void loadOrders()} className="rounded-lg border border-slate-200 p-2 text-slate-500 hover:bg-slate-50" title="Tải lại">
             <RefreshCw className="h-4 w-4" />
           </button>
           <button type="button" disabled={creating} onClick={() => void createOrder()} className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-3 py-2 text-xs font-bold text-white hover:bg-teal-700 disabled:opacity-50">
@@ -550,7 +550,7 @@ export default function CampaignAssetOrders({ campaignId }: CampaignAssetOrdersP
       {conflict && (
         <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">
           <span>{conflict}</span>
-          <button type="button" onClick={() => void loadOrders()} className="font-bold underline">Tải lại dữ liệu</button>
+          <button hidden type="button" onClick={() => void loadOrders()} className="font-bold underline">Tải lại dữ liệu</button>
         </div>
       )}
 

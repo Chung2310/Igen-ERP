@@ -719,7 +719,7 @@ export default function LongToShortTab({ onBack }: { onBack?: () => void }) {
               <Film className="size-3.5" aria-hidden="true" />
               <span className="tabular-nums">{projects.length} dự án</span>
             </span>
-            <button
+            <button hidden
               type="button"
               onClick={() => fetchProjects()}
               disabled={loading}

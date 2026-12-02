@@ -70,6 +70,20 @@ describe("studio-videos", () => {
     ).rejects.toThrow("Video dài 11–15 giây chỉ hỗ trợ tối đa 1 video tham chiếu.");
   });
 
+  it("submits the previous video's last frame as the first frame of a new job", async () => {
+    const submitSpy = vi.spyOn(openrouterVideoApi, "openrouterSubmitVideoGeneration").mockResolvedValue({
+      id: "vid_extended", status: "pending", pollingUrl: "/api/v1/videos/vid_extended",
+    });
+    await submitStudioVideoGeneration({
+      prompt: "Nhân vật bước tiếp vào căn phòng", aspectRatio: "16:9", resolution: "720p", duration: 8,
+      firstFrameImage: "data:image/jpeg;base64,AAAA",
+    });
+    expect(submitSpy).toHaveBeenCalledWith("test-openrouter-key", expect.objectContaining({
+      firstFrameImage: "data:image/jpeg;base64,AAAA",
+      inputReferences: undefined,
+    }));
+  });
+
   it("submits the requested backup model and reports the model actually used", async () => {
     const submitSpy = vi.spyOn(openrouterVideoApi, "openrouterSubmitVideoGeneration").mockResolvedValue({
       id: "vid_backup", status: "pending", pollingUrl: "/api/v1/videos/vid_backup",

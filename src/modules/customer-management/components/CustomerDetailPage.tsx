@@ -222,7 +222,7 @@ export default function CustomerDetailPage({ customer, branchId, canManage, canR
       {activeTab === "points" && (canRetailRead ? <PointsPanel key={reloadKey} customer={customer} branchId={branchId} canManage={canManagePoints} /> : <p className="rounded-xl border border-outline-variant bg-surface-container-low p-4 text-sm text-on-surface-variant">Tài khoản chưa có quyền xem dữ liệu bán lẻ.</p>)}
       {activeTab === "billing" && <BillingProfilesPanel customerId={customer._id} companyCode={customer.companyCode} canManage={canManage} onProfileCreated={onBillingProfileCreated} />}
     </div>
-    {activeTab !== "overview" && <button type="button" onClick={() => setReloadKey((value) => value + 1)} className="inline-flex min-h-9 items-center gap-2 rounded-md border border-outline-variant bg-surface-container-lowest px-3 text-sm font-medium text-on-surface hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"><History className="size-4" aria-hidden="true" />Tải lại mục này</button>}
+    {activeTab !== "overview" && <button hidden type="button" onClick={() => setReloadKey((value) => value + 1)} className="inline-flex min-h-9 items-center gap-2 rounded-md border border-outline-variant bg-surface-container-lowest px-3 text-sm font-medium text-on-surface hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"><History className="size-4" aria-hidden="true" />Tải lại mục này</button>}
     </div>
   </main>;
 }

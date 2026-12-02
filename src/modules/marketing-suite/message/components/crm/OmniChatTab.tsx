@@ -1122,7 +1122,7 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
                     <span className="relative inline-flex rounded-full h-2 w-2 bg-[#0068ff]"></span>
                   </span>
                   <span className="flex items-center gap-1.5 text-[12px] font-normal font-sans">
-                    <Bot size={13} />Chatbot Page đang tạm dừng phản hồi để bạn chat (tự động bật lại sau <strong>{aiCountdownText}</strong>)
+                    <Bot size={13} />Chatbot đang tạm dừng phản hồi để bạn chat (tự động bật lại sau <strong>{aiCountdownText}</strong>)
                   </span>
                 </div>
                 {onResumeAI && (

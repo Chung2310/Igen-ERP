@@ -159,7 +159,7 @@ export function TenantIntegrationsTab({ code }: { code: string }) {
   if (loading) return <p role="status" className="text-pretty py-10 text-center text-sm text-on-surface-variant">Đang tải cấu hình tích hợp…</p>;
   if (loadError) return <div className="space-y-3 rounded-xl border border-error/30 bg-error-container p-4 text-on-error-container">
     <p role="alert" className="text-pretty text-sm">{loadError}</p>
-    <button type="button" onClick={() => void load()} className="min-h-10 rounded-lg border border-outline-variant bg-surface-container-lowest px-3 text-sm font-medium text-on-surface focus-visible:outline-2 focus-visible:outline-primary">Tải lại</button>
+    <button hidden type="button" onClick={() => void load()} className="min-h-10 rounded-lg border border-outline-variant bg-surface-container-lowest px-3 text-sm font-medium text-on-surface focus-visible:outline-2 focus-visible:outline-primary">Tải lại</button>
   </div>;
   if (!settings) return null;
 

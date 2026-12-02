@@ -89,7 +89,7 @@ export function PayrollComplaintsPanel({ runId, runVersion, canManage, hasUnsave
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <button
+          <button hidden
             type="button"
             disabled={loading || publishing}
             onClick={() => void load().then(() => onChanged())}

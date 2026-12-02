@@ -758,10 +758,6 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
             </button>
           </div>
         )}
-        <p className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-700">
-          Đây là khu vực dùng chung theo doanh nghiệp. Nếu sửa hoặc xóa tại đây, mọi tài khoản cùng company sẽ bị ảnh hưởng.
-        </p>
-
         <div className="grid grid-cols-1 gap-3 xl:grid-cols-5">
           {/* Left: Form to Add/Edit Integration */}
           <div ref={integrationFormRef} tabIndex={-1} className="space-y-3 rounded-md border border-outline-variant bg-surface-container-lowest p-3 xl:col-span-2">
@@ -1394,7 +1390,7 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
               <h4 className="text-xs font-bold text-gray-700 uppercase tracking-wider">
                 Danh sách tài khoản ({companyIntegrations.length})
               </h4>
-              <button
+              <button hidden
                 onClick={() => {
                   fetchCompanyIntegrations();
                   fetchCompanyUsers();
@@ -1559,7 +1555,7 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
                 <h4 className="text-xs font-bold text-gray-700 uppercase tracking-wider flex items-center gap-1.5">
                   Tài khoản cá nhân của các thành viên ({memberIntegrations.length})
                 </h4>
-                <button
+                <button hidden
                   onClick={fetchCompanyUsers}
                   disabled={loadingUsers}
                   className="p-1.5 hover:bg-gray-100 text-gray-500 hover:text-gray-700 rounded-lg transition-all cursor-pointer border border-transparent hover:border-gray-200"

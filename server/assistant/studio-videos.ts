@@ -35,6 +35,7 @@ export type StudioVideoSubmitInput = {
   duration: number;
   referenceImages?: string[];
   referenceVideos?: string[];
+  firstFrameImage?: string;
 };
 
 const videoPromptResponseSchema = {
@@ -161,6 +162,18 @@ export async function submitStudioVideoGeneration(input: StudioVideoSubmitInput)
   const referenceImages = input.referenceImages ?? [];
   const referenceVideos = input.referenceVideos ?? [];
 
+  if (input.firstFrameImage) {
+    validateDataUrl(
+      input.firstFrameImage,
+      /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/,
+      maxStudioVideoReferenceImageBytes,
+      "Ảnh khung hình cuối phải là PNG, JPG hoặc WebP và không quá 4 MB.",
+    );
+    if (referenceImages.length || referenceVideos.length) {
+      throw new AssistantError("Không thể dùng đồng thời khung hình đầu và tệp tham chiếu.", 400);
+    }
+  }
+
   if (referenceImages.length > maxStudioVideoReferenceImages) {
     throw new AssistantError(`Chỉ hỗ trợ tối đa ${maxStudioVideoReferenceImages} ảnh tham chiếu.`, 400);
   }
@@ -203,6 +216,7 @@ export async function submitStudioVideoGeneration(input: StudioVideoSubmitInput)
       duration: input.duration,
       generateAudio: true,
       inputReferences: inputReferences.length ? inputReferences : undefined,
+      firstFrameImage: input.firstFrameImage,
     });
     return {
       jobId: job.id,

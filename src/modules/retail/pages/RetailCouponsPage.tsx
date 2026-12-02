@@ -352,7 +352,7 @@ export default function RetailCouponsPage({ canManagePoints = false }: { canMana
         <div className="flex shrink-0 items-center justify-end gap-2 pb-2 lg:pb-0">
           {activeSubTab === "coupons" ? (
             <>
-              <button
+              <button hidden
                 type="button"
                 onClick={() => setRevision((v) => v + 1)}
                 disabled={loading}
@@ -378,7 +378,7 @@ export default function RetailCouponsPage({ canManagePoints = false }: { canMana
             </>
           ) : activeSubTab === "automations" ? (
             <>
-              <button
+              <button hidden
                 type="button"
                 onClick={() => setAutomationsRevision((v) => v + 1)}
                 disabled={loadingAutomations}

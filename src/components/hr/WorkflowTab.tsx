@@ -605,7 +605,7 @@ export default function WorkflowTab({
             >
               <Tag className="h-4 w-4" aria-hidden="true" /> Tạo nhãn
             </button>
-            <button
+            <button hidden
               type="button"
               onClick={fetchWorkflows}
               disabled={loading}

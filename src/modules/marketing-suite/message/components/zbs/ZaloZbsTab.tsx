@@ -334,7 +334,7 @@ export default function ZaloZbsTab({ canManage, initialLeadIds = [], initialOaId
       <button type="button" className={secondaryBtnClass} onClick={onBackToLeads}>Về danh sách Lead</button>
     </div>}
     {(error || templateSyncError) && <div role="alert" className="space-y-2 rounded-xl border border-error bg-surface-container-lowest p-3 text-sm text-on-surface"><p className="text-pretty">{error || templateSyncError}</p>
-      {!accounts.length && <button type="button" className={secondaryBtnClass} disabled={loading || busy} onClick={() => setAccountRetry(r => r + 1)}>Tải lại kết nối OA</button>}</div>}
+      {!accounts.length && <button hidden type="button" className={secondaryBtnClass} disabled={loading || busy} onClick={() => setAccountRetry(r => r + 1)}>Tải lại kết nối OA</button>}</div>}
     {notice && <p role="status" className="text-pretty text-sm">{notice}</p>}
     {loading && (!accounts.length || view !== "templates") && <p role="status" className="text-sm text-on-surface-variant">Đang tải Zalo ZBS…</p>}
     {!loading && !error && !accounts.length && view === "templates" && <div className="rounded-xl border border-outline-variant bg-surface-container-lowest p-5 text-pretty">

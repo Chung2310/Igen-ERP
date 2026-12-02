@@ -159,7 +159,7 @@ export function CommissionLevelModal({ isOpen, onClose, selectedCenter }: Commis
   if (!isOpen) return null;
 
   return (
-    <ErpModal title="Cấu hình Level Hoa hồng" onClose={onClose} maxWidth="max-w-3xl">
+    <ErpModal title="Cài đặt % hoa hồng" onClose={onClose} maxWidth="max-w-3xl">
       <div className="space-y-6 text-left">
         {user?.role === 'superadmin' && (
           <ErpField label="Trung tâm quản lý *">
