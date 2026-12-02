@@ -2,11 +2,10 @@ import "../../shared/marketing-workspace.css";
 import "../crm-workspace.css";
 import React, { useState, useEffect, useLayoutEffect, useRef, lazy, Suspense } from "react";
 import { createPortal } from "react-dom";
-import { Zap, MessageSquare, Settings2, Users, FlaskConical } from "lucide-react";
+import { Zap, MessageSquare, Settings2, Users } from "lucide-react";
 import { CRMSubTabType, ChatMessage, CustomerInbox, AIChatConfig, ChatPagination } from "../../shared/types/index";
 import { toast } from "../../../../pages/Toast";
-import { crmService, subscribeCrmLeadChanges, type ConversationLead, type CreateLeadInput, type ExtendedLeadCard } from "../services/crmService";
-import { chatTestService } from "../services/chatTestService";
+import { clearPendingCrmConversation, crmService, readPendingCrmConversation, subscribeCrmLeadChanges, type ConversationLead, type CreateLeadInput, type ExtendedLeadCard, type PendingCrmConversationRequest } from "../services/crmService";
 import { useAuth } from "../../shared/context/AuthContext";
 import { useBranchOptional } from "../../../../context/BranchContext";
 import { fbMessengerService } from "../services/fbMessengerService";
@@ -60,9 +59,6 @@ const LeadTable = lazy(() =>
 const LeadIntakeBuilderModal = lazy(() =>
   import("../components/crm/LeadIntakeBuilderModal").then(module => ({ default: module.LeadIntakeBuilderModal }))
 );
-const ChatTestTab = lazy(() =>
-  import("../components/crm/ChatTestTab").then(module => ({ default: module.ChatTestTab }))
-);
 const ZaloZbsTab = lazy(() => import("../components/zbs/ZaloZbsTab"));
 const ZaloLeadSendDialog = lazy(() => import("../components/zbs/ZaloLeadSendDialog"));
 const OmniChatTab = lazy(() =>
@@ -84,6 +80,7 @@ const CRM_SUB_TAB_ROUTES = [
   { slug: "omni-chat", value: "OMNI-INBOX CHAT" as CRMSubTabType },
   { slug: "comment-reply", value: "AI COMMENT AUTO-REPLY" as CRMSubTabType },
   ...(SHOW_CHAT_TEST_IN_CRM ? [{ slug: "chat-test", value: "CHAT TEST" as CRMSubTabType }] : []),
+
   { slug: "zalo-zbs", value: "ZALO ZBS" as CRMSubTabType },
 ] as const;
 
@@ -98,7 +95,6 @@ export default function CRMTab() {
 
   const [leadSheetRefreshToken, setLeadSheetRefreshToken] = useState(0);
   const [inboxLeadSettingsScope, setInboxLeadSettingsScope] = useState<string | null>(null);
-  const [directConversationId, setDirectConversationId] = useState<string>();
   const [zbsEntry, setZbsEntry] = useState<{ leadIds: string[]; leads?: ExtendedLeadCard[]; history?: boolean; oaId?: string; nonce: number }>();
 
   useEffect(() => {
@@ -224,6 +220,7 @@ export default function CRMTab() {
   }, [userProfile, companySocialIntegrations]);
 
   const [selectedTiktokAccountId, setSelectedTiktokAccountId] = useState<string>("");
+  const pendingSourceConversationRef = useRef<PendingCrmConversationRequest | null>(null);
 
   const [showUnifiedDropdown, setShowUnifiedDropdown] = useState(false);
   const [unifiedDropdownPosition, setUnifiedDropdownPosition] = useState<{ top: number; left: number; width: number; maxHeight: number } | null>(null);
@@ -319,6 +316,39 @@ export default function CRMTab() {
       setSelectedTiktokAccountId("");
     }
   }, [tiktokAccounts, selectedTiktokAccountId]);
+
+  useEffect(() => {
+    const pending = readPendingCrmConversation();
+    if (!pending) return;
+    pendingSourceConversationRef.current = pending;
+    setSubTab("OMNI-INBOX CHAT");
+  }, [setSubTab]);
+
+  useEffect(() => {
+    const pending = pendingSourceConversationRef.current;
+    if (!pending) return;
+    if (Date.now() - pending.requestedAt > 120_000) {
+      pendingSourceConversationRef.current = null;
+      clearPendingCrmConversation();
+      return;
+    }
+
+    const accounts = pending.platform === "facebook"
+      ? facebookPages
+      : pending.platform === "zalo" ? zaloAccounts : tiktokAccounts;
+    const matchingAccount = accounts.find(account => account.username === pending.pageId);
+    if (!matchingAccount) return;
+
+    setActiveChannel(pending.platform);
+    if (pending.platform === "facebook") {
+      setSelectedFacebookPageId(matchingAccount.username);
+      localStorage.setItem("crm_selected_fb_page_id", matchingAccount.username);
+    } else if (pending.platform === "zalo") {
+      setSelectedZaloAccountId(matchingAccount.username);
+    } else {
+      setSelectedTiktokAccountId(matchingAccount.username);
+    }
+  }, [facebookPages, zaloAccounts, tiktokAccounts]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1372,6 +1402,7 @@ export default function CRMTab() {
       setSubTab("CHAT TEST");
       return;
     }
+
     const identityMatch = conversationId ? inboxCustomers.find(c => c.id === conversationId
       && c.channel === channel && (!accountId || c.accountId === accountId)) : undefined;
     const sameName = inboxCustomers.filter(c => c.name.toLowerCase() === customerName.toLowerCase());
@@ -1388,10 +1419,29 @@ export default function CRMTab() {
         setDirectConversationId(conversationId);
         setSubTab("CHAT TEST");
       }).catch(() => toast.warning("Chưa tìm thấy hội thoại nguồn của Lead trong hộp thư."));
+
     } else {
       toast.warning("Chưa tìm thấy hội thoại nguồn của Lead trong hộp thư.");
     }
   };
+
+  useEffect(() => {
+    const pending = pendingSourceConversationRef.current;
+    if (!pending) return;
+    if (Date.now() - pending.requestedAt > 120_000) {
+      pendingSourceConversationRef.current = null;
+      clearPendingCrmConversation();
+      return;
+    }
+
+    const customer = inboxCustomers.find(item => item.id === pending.conversationId
+      && item.channel === pending.platform && item.accountId === pending.pageId);
+    if (!customer) return;
+
+    pendingSourceConversationRef.current = null;
+    clearPendingCrmConversation();
+    handleGoToChat(customer.name, customer.id, customer.channel, customer.accountId);
+  }, [inboxCustomers, handleGoToChat]);
 
   // Keep the selected conversation synchronized with inbox updates.
   useEffect(() => {
@@ -1456,7 +1506,7 @@ export default function CRMTab() {
     },
     [],
   );
-  const hasSelectableChannels = subTab !== "CHAT TEST" && (facebookPages.length > 0 || zaloAccounts.length > 0 || tiktokAccounts.length > 0);
+  const hasSelectableChannels = facebookPages.length > 0 || zaloAccounts.length > 0 || tiktokAccounts.length > 0;
   const canConfigureInboxLead = subTab === "OMNI-INBOX CHAT" && hasPermission("omni-inbox:manage");
 
   const openInboxLeadSettings = () => {
@@ -1640,6 +1690,7 @@ export default function CRMTab() {
           { key: "AI COMMENT AUTO-REPLY" as CRMSubTabType, label: "AI phản hồi bình luận", icon: Zap },
           ...(SHOW_CHAT_TEST_IN_CRM && hasPermission("omni-inbox:manage") ? [{ key: "CHAT TEST" as CRMSubTabType, label: "Thử nghiệm chat", icon: FlaskConical }] : []),
         ].map(({ key, label, icon: Icon }) => <ModuleNavigationButton key={key} active={subTab === key} icon={<Icon />} onClick={() => { setShowUnifiedDropdown(false); setSubTab(key); }}>{label}</ModuleNavigationButton>)}
+
       </ModuleNavigation>
 
       <div className="min-h-0 flex-grow flex-1 overflow-hidden" id="crm_tab_main_content">
@@ -1657,6 +1708,7 @@ export default function CRMTab() {
             ? <ChatTestTab key={`${userProfile?.companyCode}:${userProfile?.uid}`} accounts={leadSheetAccounts}
                 onConfigureLead={setInboxLeadSettingsScope} settingsRevision={leadSheetRefreshToken} initialConversationId={directConversationId} />
             : <p role="alert" className="p-4 text-sm text-error">Bạn cần quyền quản lý hội thoại để thử nghiệm chatbot.</p>)}
+
           {(subTab === "LEAD" || (subTab === "ZALO ZBS" && zbsEntry)) && (
             <div hidden={subTab !== "LEAD"} className="h-full">
             <LeadTable
@@ -1676,7 +1728,6 @@ export default function CRMTab() {
               accounts={leadSheetAccounts}
               onSelectAccountScope={handleSelectLeadAccountScope}
               refreshToken={leadSheetRefreshToken}
-              canReconcileContracts={hasPermission("omni-inbox:manage")}
               canManageLeads={hasPermission("omni-inbox:manage")}
               onSendZalo={(leadIds, history, oaId, leads) => { setZbsEntry({ leadIds, leads, history, oaId, nonce: Date.now() }); if (history) setSubTab("ZALO ZBS"); }}
             />
@@ -1738,7 +1789,6 @@ export default function CRMTab() {
           isOpen
           accounts={leadSheetAccounts}
           initialAccountKey={inboxLeadSettingsScope}
-          hideOcrSettings={subTab === "CHAT TEST"}
           onClose={() => setInboxLeadSettingsScope(null)}
           onSaved={() => {
             setLeadSheetRefreshToken(current => current + 1);

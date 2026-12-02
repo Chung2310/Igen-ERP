@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from "react";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import MarketingIntegrationsPage from "./MarketingIntegrationsPage";
 
@@ -10,8 +10,7 @@ vi.mock("../components/settings/CompanyIntegrationsTab", () => ({ default: funct
   if (broken) throw new Error("Lỗi dữ liệu tích hợp Facebook");
   return <button type="button" onClick={() => setBroken(true)}>Facebook</button>;
 } }));
-vi.mock("../components/settings/PersonalIntegrationsTab", () => ({ default: () => <p>MXH cá nhân</p> }));
-vi.mock("../components/settings/IntegrationSettingsTab", () => ({ default: () => <p>Nội dung cấu hình tích hợp (Telegram & SePay)</p> }));
+vi.mock("../components/settings/PersonalIntegrationsTab", () => ({ default: () => <p>Personal social accounts</p> }));
 
 afterEach(cleanup);
 
@@ -28,17 +27,18 @@ it("keeps Marketing navigation visible when an integration form fails to render"
   }
 });
 
-it("switches between MXH Doanh nghiệp, MXH Cá nhân and Cấu hình tích hợp tabs", () => {
+it("switches between the two social account sections and omits general integration configuration", () => {
   render(<MarketingIntegrationsPage />);
 
+  const navigation = screen.getByRole("navigation", { name: /Marketing/ });
+  const socialButtons = within(navigation).getAllByRole("button");
+  expect(socialButtons).toHaveLength(2);
+  expect(socialButtons.every((button) => button.textContent?.includes("MXH"))).toBe(true);
   expect(screen.getByRole("button", { name: "Facebook" })).toBeDefined();
 
-  fireEvent.click(screen.getByRole("button", { name: "MXH Cá nhân" }));
-  expect(screen.getByText("MXH cá nhân")).toBeDefined();
+  fireEvent.click(socialButtons[1]);
+  expect(screen.getByText("Personal social accounts")).toBeDefined();
 
-  fireEvent.click(screen.getByRole("button", { name: "Cấu hình tích hợp" }));
-  expect(screen.getByText("Nội dung cấu hình tích hợp (Telegram & SePay)")).toBeDefined();
-
-  fireEvent.click(screen.getByRole("button", { name: "MXH Doanh nghiệp" }));
+  fireEvent.click(socialButtons[0]);
   expect(screen.getByRole("button", { name: "Facebook" })).toBeDefined();
 });

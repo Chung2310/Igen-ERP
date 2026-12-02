@@ -5,9 +5,11 @@ import { AssistantStudioVideo } from "./AssistantStudioVideo";
 import * as videoApi from "./assistantStudioVideoApi";
 import * as historyApi from "../../services/assistantStudioHistory";
 
+
 vi.mock("../../services/assistantStudioHistory", () => ({
   listAssistantStudioCreationHistory: vi.fn().mockResolvedValue([]),
-  saveAssistantStudioCreationHistory: vi.fn().mockResolvedValue({}),
+  saveAssistantStudioCreationHistory: vi.fn().mockResolvedValue({ id: "video-history-1" }),
+  updateAssistantStudioCreationHistory: vi.fn().mockResolvedValue({}),
 }));
 
 vi.mock("../../services/assistantSpeechHistory", () => ({
@@ -189,6 +191,84 @@ describe("AssistantStudioVideo", () => {
     await waitFor(() => expect(screen.getByRole("heading", { name: "Video đã tạo" })).toBeTruthy());
     expect(pollSpy).toHaveBeenCalledWith("job-paid-123", expect.any(AbortSignal));
     expect(blobSpy).toHaveBeenCalledWith("job-paid-123", expect.any(AbortSignal));
+  });
+
+  it("keeps the accepted job in history when generation fails after submission", async () => {
+    vi.spyOn(videoApi, "submitStudioVideo").mockResolvedValue({
+      jobId: "job-accepted",
+      status: "pending",
+      model: "iGenAI",
+      modelId: "google/gemini-omni-1.2-flash",
+      aspectRatio: "16:9",
+      resolution: "720p",
+      duration: 8,
+    });
+    vi.spyOn(videoApi, "pollStudioVideoStatus").mockResolvedValue({
+      jobId: "job-accepted",
+      status: "failed",
+      error: "Provider could not complete this request.",
+    });
+
+    render(<AssistantStudioVideo onBack={() => {}} />);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Video prompt for the accepted job" } });
+    fireEvent.submit(screen.getByRole("form"));
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert").textContent).toContain("job-accepted");
+    });
+
+    expect(historyApi.saveAssistantStudioCreationHistory).toHaveBeenCalledWith(expect.objectContaining({
+      kind: "create-video",
+      payload: expect.objectContaining({ jobId: "job-accepted", status: "pending" }),
+    }));
+    expect(historyApi.updateAssistantStudioCreationHistory).toHaveBeenCalledWith(
+      "video-history-1",
+      expect.objectContaining({ payload: expect.objectContaining({ jobId: "job-accepted", status: "failed" }) }),
+    );
+  });
+
+  it("resumes a saved video job from history and downloads its result", async () => {
+    const pollSpy = vi.spyOn(videoApi, "pollStudioVideoStatus").mockResolvedValue({
+      jobId: "job-resume",
+      status: "completed",
+      contentPath: "/api/v1/chatbot/assistant/studio/videos/job-resume/content",
+    });
+    const blobSpy = vi.spyOn(videoApi, "fetchStudioVideoBlobUrl").mockResolvedValue("blob:http://localhost/resumed-video");
+
+    render(<AssistantStudioVideo
+      onBack={() => {}}
+      historyItem={{
+        id: "video-history-pending",
+        userId: "test-user",
+        kind: "create-video",
+        title: "Saved video job",
+        summary: "Đang xử lý · 720p · 16:9 · 8s",
+        prompt: "Video prompt to resume",
+        createdAt: new Date().toISOString(),
+        payload: {
+          jobId: "job-resume",
+          model: "iGenAI",
+          modelId: "google/gemini-omni-1.2-flash",
+          status: "processing",
+          aspectRatio: "16:9",
+          resolution: "720p",
+          duration: 8,
+          prompt: "Video prompt to resume",
+        },
+      }}
+    />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Video đã tạo" })).toBeTruthy();
+    });
+
+    expect(pollSpy).toHaveBeenCalledWith("job-resume", expect.any(AbortSignal));
+    expect(blobSpy).toHaveBeenCalledWith("job-resume", expect.any(AbortSignal));
+    expect(historyApi.updateAssistantStudioCreationHistory).toHaveBeenCalledWith(
+      "video-history-pending",
+      expect.objectContaining({ payload: expect.objectContaining({ status: "completed" }) }),
+    );
+
   });
 
   it("rotates hero showcase slides every 3 seconds without dot controls", () => {

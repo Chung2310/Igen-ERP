@@ -3,34 +3,25 @@ import { Bot, ChevronDown, Send, Settings2, UserRound } from "lucide-react";
 import { createPortal } from "react-dom";
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
-import { getAccessToken } from "../../../shared/services/authService";
-import { useAuth } from "../../../shared/context/AuthContext";
 import { StyledSelect } from "../../../../../components/common/StyledSelect";
 
 type SavedRecords = { customer?: { id: string; name: string; phone: string }; order?: { id: string; orderCode: string; status: string; paymentStatus: string; total: number } };
 type Turn = { role: "customer" | "bot"; text: string; stage?: string; nextStep?: string; sources?: string[]; mode?: "ai" | "rule_demo"; persisted?: SavedRecords };
 type Conversation = { id: string; title: string; pageName: string; pageId?: string; rule?: string; mode?: "simulation" | "erp"; turns: Turn[]; updatedAt?: number };
 type Reply = { text: string; stage: string; nextStep: string; sources: string[]; mode?: "ai" | "rule_demo"; persisted?: SavedRecords };
+export type PageChatSimulationRequest = { message: string; history: Turn[]; documentText: string; rule: string; pageId?: string; mode: "simulation" | "erp"; conversationKey: string; turnId: string };
+export type PageChatSimulationReply = Reply;
 const cn = (...inputs: ClassValue[]) => twMerge(clsx(inputs));
 const makeConversation = (pageName = "Page mô phỏng", pageId = new URLSearchParams(window.location.search).get("pageId") || ""): Conversation => ({
   id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, title: "Cuộc trò chuyện mới", pageName, pageId, turns: [], updatedAt: Date.now(),
   mode: "simulation",
 });
-async function replyToCustomer(message: string, history: Turn[], documentText: string, rule: string, pageId: string | undefined,
-  mode: "simulation" | "erp", conversationKey: string, turnId: string): Promise<Reply> {
-  const response = await fetch(`/api/v1/company-knowledge/${mode === "erp" ? "simulate-page-chat-real" : "simulate-page-chat"}`, {
-    method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${getAccessToken()}` },
-    body: JSON.stringify(mode === "erp"
-      ? { message, pageId: pageId?.trim(), conversationKey, turnId }
-      : { message, history: history.map(({ role, text }) => ({ role, text })), documentText, rule, pageId: pageId?.trim() || undefined }),
-  });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.message || "Không thể mô phỏng câu trả lời.");
-  return result.data;
-}
-export function PageChatSimulator({ toolbarContainer }: { toolbarContainer: HTMLDivElement | null }) {
-  const { userProfile } = useAuth();
-  const storageKey = `marketing-page-chat-sim:${userProfile?.companyCode || "unknown"}`;
+export function PageChatSimulator({ toolbarContainer, storageScope, onReply }: {
+  toolbarContainer: HTMLDivElement | null;
+  storageScope: string;
+  onReply: (input: PageChatSimulationRequest) => Promise<PageChatSimulationReply>;
+}) {
+  const storageKey = `marketing-page-chat-sim:${storageScope}`;
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeId, setActiveId] = useState("");
   const [draft, setDraft] = useState("");
@@ -87,7 +78,10 @@ export function PageChatSimulator({ toolbarContainer }: { toolbarContainer: HTML
     setDraft(""); setBusy(true); setError("");
     save(conversations.map(item => item.id === id ? { ...item, title: item.turns.length ? item.title : message.slice(0, 45), turns: [...item.turns, { role: "customer", text: message }], updatedAt: Date.now() } : item));
     try {
-      const reply = await replyToCustomer(message, history, documentText, active.rule || "", active.pageId, mode, id, turnId);
+      const input: PageChatSimulationRequest = {
+        message, history, documentText, rule: active.rule || "", pageId: active.pageId, mode, conversationKey: id, turnId,
+      };
+      const reply = await onReply(input);
       setConversations(current => {
         const next = current.map(item => item.id === id ? { ...item, turns: [...item.turns, { role: "bot" as const, ...reply }], updatedAt: Date.now() } : item).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
         localStorage.setItem(storageKey, JSON.stringify(next.filter(item => item.turns.length > 0))); return next;

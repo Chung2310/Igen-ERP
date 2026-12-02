@@ -12,7 +12,7 @@ test("builds a sanitized activity event for authenticated mutations", () => {
     get: (name: string) => name === "user-agent" ? "Browser" : name === "authorization" ? "Bearer secret" : undefined,
     user: { id: "507f1f77bcf86cd799439011", companyCode: "ACME" },
     body: { password: "secret", message: "private" },
-  } as any, 200);
+  } as any, 200, undefined, { ok: true, token: "response-secret", result: "created" });
 
   assert.deepEqual(event, {
     userId: "507f1f77bcf86cd799439011",
@@ -23,6 +23,8 @@ test("builds a sanitized activity event for authenticated mutations", () => {
     method: "PATCH",
     route: "/api/v1/users/:id",
     description: "Cập nhật người dùng",
+    input: { body: { password: "[REDACTED]", message: "private" } },
+    output: { ok: true, token: "[REDACTED]", result: "created" },
     sourceIp: "203.0.113.7",
     userAgent: "Browser",
     deviceSummary: "Trình duyệt khác trên Thiết bị khác",

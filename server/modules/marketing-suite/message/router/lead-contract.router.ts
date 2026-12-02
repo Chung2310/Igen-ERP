@@ -38,6 +38,15 @@ leadContractRouter.get("/lead-contracts/providers", read, run(async (req, res) =
   return res.json({ status: "success", data: providers });
 }));
 
+leadContractRouter.get("/lead-contracts/leads/:id", read, run(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ status: "error", message: "Mã Lead không hợp lệ." });
+  const lead = await CRMTicketModel.findOne({ companyCode: req.user!.companyCode, _id: req.params.id })
+    .select("customerName phone email company productOfChoice status value createdAt answers intakeFields telecomSubscriberCode")
+    .lean();
+  if (!lead) return res.status(404).json({ status: "error", message: "Không tìm thấy Lead." });
+  return res.json({ status: "success", data: { ...lead, id: String(lead._id) } });
+}));
+
 leadContractRouter.get("/lead-contracts/scope", manage, run(async (req, res) => {
   const { from, to } = readLeadReconciliationRange(req.query.from, req.query.to);
   const data = await previewLeadReconciliation(req.user!.companyCode, String(req.query.provider || ""), { from, to });

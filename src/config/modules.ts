@@ -1,9 +1,9 @@
 import type { TabType, UserProfile } from "../types";
 
 /** Đồng bộ với server/config/module-keys.ts */
-export const MODULE_KEYS = ["gym", "hr", "inventory", "resource", "chat", "student", "worker", "student-partner", "labor-partner", "customer", "partner", "retail", "retail-partner", "repair", "finance", "marketing", "social-marketing", "omni-inbox", "company-knowledge", "legal-reference", "quotation", "healthcare", "architect-assistant"] as const;
+export const MODULE_KEYS = ["gym", "hr", "inventory", "resource", "chat", "student", "worker", "student-partner", "labor-partner", "customer", "partner", "retail", "retail-partner", "repair", "finance", "marketing", "social-marketing", "omni-inbox", "telecom-reconciliation", "company-knowledge", "legal-reference", "quotation", "healthcare", "architect-assistant"] as const;
 export type ModuleKey = (typeof MODULE_KEYS)[number];
-export const DEFAULT_MODULE_KEYS = MODULE_KEYS.filter((key) => key !== "gym" && key !== "partner" && key !== "retail" && key !== "retail-partner" && key !== "finance" && key !== "marketing" && key !== "social-marketing" && key !== "omni-inbox" && key !== "company-knowledge" && key !== "legal-reference" && key !== "quotation" && key !== "healthcare" && key !== "architect-assistant");
+export const DEFAULT_MODULE_KEYS = MODULE_KEYS.filter((key) => key !== "gym" && key !== "partner" && key !== "retail" && key !== "retail-partner" && key !== "finance" && key !== "marketing" && key !== "social-marketing" && key !== "omni-inbox" && key !== "telecom-reconciliation" && key !== "company-knowledge" && key !== "legal-reference" && key !== "quotation" && key !== "healthcare" && key !== "architect-assistant");
 
 /** Expand the legacy shared partner flag into independently configurable modules. */
 export function normalizeModuleKeys(input: readonly string[]): ModuleKey[] {
@@ -37,6 +37,7 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
   marketing: "Marketing tự động",
   "social-marketing": "Chiến dịch nội dung",
   "omni-inbox": "Hộp thư đa kênh",
+  "telecom-reconciliation": "Đối soát nhà mạng",
   "company-knowledge": "Kho tri thức",
   "legal-reference": "Văn bản pháp luật",
 };
@@ -62,6 +63,7 @@ export const MODULE_TAB_MAP: Partial<Record<ModuleKey, TabType>> = {
   marketing: "MARKETING",
   "social-marketing": "CHIẾN DỊCH NỘI DUNG",
   "omni-inbox": "OMNI INBOX",
+  "telecom-reconciliation": "ĐỐI SOÁT NHÀ MẠNG",
   "company-knowledge": "KHO TRI THỨC",
   "legal-reference": "VĂN BẢN PHÁP LUẬT",
 };
@@ -88,6 +90,7 @@ export const TAB_MODULE_MAP: Partial<Record<TabType, ModuleKey>> = {
   "MARKETING": "marketing",
   "CHIẾN DỊCH NỘI DUNG": "social-marketing",
   "OMNI INBOX": "omni-inbox",
+  "ĐỐI SOÁT NHÀ MẠNG": "telecom-reconciliation",
   "KHO TRI THỨC": "company-knowledge",
   "VĂN BẢN PHÁP LUẬT": "legal-reference",
 };
@@ -113,6 +116,7 @@ export const MODULE_OPTIONS = [
   { key: "marketing", label: MODULE_LABELS.marketing, moduleKeys: ["marketing"] },
   { key: "social-marketing", label: MODULE_LABELS["social-marketing"], moduleKeys: ["social-marketing"] },
   { key: "omni-inbox", label: MODULE_LABELS["omni-inbox"], moduleKeys: ["omni-inbox"] },
+  { key: "telecom-reconciliation", label: MODULE_LABELS["telecom-reconciliation"], moduleKeys: ["telecom-reconciliation"] },
   { key: "company-knowledge", label: MODULE_LABELS["company-knowledge"], moduleKeys: ["company-knowledge"] },
   { key: "legal-reference", label: MODULE_LABELS["legal-reference"], moduleKeys: ["legal-reference"] },
 ] as const satisfies ReadonlyArray<{ key: string; label: string; moduleKeys: readonly ModuleKey[] }>;
@@ -145,6 +149,7 @@ export const MODULE_READ_PERMISSIONS: Partial<Record<TabType, string[]>> = {
   "MARKETING": ["marketing:read", "marketing:manage"],
   "CHIẾN DỊCH NỘI DUNG": ["marketing:read", "marketing:manage"],
   "OMNI INBOX": ["omni-inbox:read", "omni-inbox:manage"],
+  "ĐỐI SOÁT NHÀ MẠNG": ["omni-inbox:manage"],
   "KHO TRI THỨC": ["company-knowledge:read", "company-knowledge:manage"],
   "VĂN BẢN PHÁP LUẬT": ["legal-reference:read", "legal-reference:manage"],
   "TÍCH HỢP MARKETING": ["social-integration:read", "social-integration:manage"],
@@ -192,7 +197,7 @@ export const HIDE_AI_AUTO_REPLY = true;
 export function isModuleEnabled(enabledModules: string[] | undefined, key: ModuleKey): boolean {
   if (key === "retail-partner") return Boolean(enabledModules?.includes("retail") && enabledModules.includes(key));
   if ((key === "student-partner" || key === "labor-partner") && enabledModules?.includes("partner")) return true;
-  if (key === "gym" || key === "retail" || key === "finance" || key === "social-marketing" || key === "omni-inbox" || key === "company-knowledge" || key === "legal-reference" || key === "quotation" || key === "healthcare" || key === "architect-assistant") return Boolean(enabledModules?.includes(key));
+  if (key === "gym" || key === "retail" || key === "finance" || key === "social-marketing" || key === "omni-inbox" || key === "telecom-reconciliation" || key === "company-knowledge" || key === "legal-reference" || key === "quotation" || key === "healthcare" || key === "architect-assistant") return Boolean(enabledModules?.includes(key));
   if (!enabledModules) return true;
   if (enabledModules.length === 0) return false;
   return enabledModules.includes(key);

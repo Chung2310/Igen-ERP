@@ -55,7 +55,6 @@ export default function AiSubscriptionsPage() {
           <div>
             <p className="sa-ai-eyebrow">Quản lý dịch vụ</p>
             <h2 id="sa-ai-title">Gói cước & hạn mức</h2>
-            <p className="sa-ai-muted">Thiết lập gói AI theo doanh nghiệp hoặc người dùng, và gói dịch vụ theo phân hệ.</p>
           </div>
         </div>
         <button type="button" className="sa-ai-button sa-ai-button-primary" disabled={loading} onClick={createPlan}>

@@ -8,5 +8,5 @@ export const MARKETING_SUITE_MENU = [
   { label: "MARKETING", title: "Marketing tự động", icon: HeartHandshake },
   { label: "OMNI INBOX", title: "CRM", icon: MessageSquare },
   { label: "KHO TRI THỨC", title: "Kho tri thức", icon: BookOpen },
-  { label: "TÍCH HỢP MARKETING", title: "Tích hợp & cấu hình", icon: Settings },
+  { label: "TÍCH HỢP MARKETING", title: "Tích hợp Marketing", icon: Settings },
 ] as const satisfies ReadonlyArray<{ label: TabType; title: string; icon: LucideIcon }>;
