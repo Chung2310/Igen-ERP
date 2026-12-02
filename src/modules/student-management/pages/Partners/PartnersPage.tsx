@@ -204,7 +204,7 @@ export function PartnersPage({ selectedCenter, canManagePartners }: PartnersPage
                 className="flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-semibold transition-all active:scale-95 cursor-pointer shadow-xs border border-slate-200/80"
               >
                 <Landmark className="w-3.5 h-3.5 text-[#00ADFC]" />
-                Cấu hình Level Hoa hồng
+                Cài đặt % hoa hồng
               </button>
             )}
             {actions.exportPartners && (
@@ -227,7 +227,7 @@ export function PartnersPage({ selectedCenter, canManagePartners }: PartnersPage
             )}
             {actions.createPartner && (
               <ErpPrimaryButton onClick={() => { setEditingPartner(null); setShowAddModal(true); }}>
-                Khai báo đối tác mới
+                Thêm đối tác mới
               </ErpPrimaryButton>
             )}
           </div>

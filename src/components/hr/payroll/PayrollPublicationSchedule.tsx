@@ -50,7 +50,7 @@ export function PayrollPublicationSchedule({ canManage }: { canManage: boolean }
           <Clock size={16} className="text-primary" />
           <h3 className="text-base font-medium text-on-surface text-balance">Lịch tự động phát hành lương tạm tính</h3>
         </div>
-        <button
+        <button hidden
           type="button"
           disabled={busy}
           onClick={() => void load()}

@@ -140,7 +140,7 @@ export function ActivityMonitorPage() {
       </div>
       <div className="flex shrink-0 flex-wrap gap-2">
         <ErpPrimaryButton type="button" icon={paused ? Play : Pause} onClick={togglePaused} disabled={!snapshot || page !== 1} aria-pressed={paused} className={secondaryClass}>{paused ? "Tiếp tục theo dõi" : "Tạm dừng luồng"}</ErpPrimaryButton>
-        <ErpPrimaryButton type="button" icon={RefreshCw} onClick={refresh} disabled={loading} className={buttonClass}>Tải lại</ErpPrimaryButton>
+        <ErpPrimaryButton hidden type="button" icon={RefreshCw} onClick={refresh} disabled={loading} className={buttonClass}>Tải lại</ErpPrimaryButton>
       </div>
     </header>
 
@@ -192,7 +192,7 @@ export function ActivityMonitorPage() {
         </div>
       </div> : <div className="rounded-xl border border-outline-variant bg-surface-container-lowest p-5">
         <p className="text-sm text-on-surface-variant">Chưa có doanh nghiệp phù hợp để giám sát.</p>
-        <button type="button" className="mt-2 rounded text-sm text-primary underline focus-visible:outline-2 focus-visible:outline-primary" onClick={() => setOptionsRevision((value) => value + 1)}>Tải lại danh sách</button>
+        <button hidden type="button" className="mt-2 rounded text-sm text-primary underline focus-visible:outline-2 focus-visible:outline-primary" onClick={() => setOptionsRevision((value) => value + 1)}>Tải lại danh sách</button>
       </div>}
     </section>
 

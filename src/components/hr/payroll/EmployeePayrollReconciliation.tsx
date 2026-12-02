@@ -43,7 +43,7 @@ export function EmployeePayrollReconciliation() {
             </p>
           </div>
         </div>
-        <button
+        <button hidden
           type="button"
           disabled={loading}
           className="inline-flex items-center gap-1.5 rounded-xl border border-outline-variant bg-surface-container-lowest px-3 py-1.5 text-xs font-semibold text-on-surface-variant hover:bg-surface hover:border-slate-300 disabled:opacity-50 cursor-pointer shadow-2xs transition-colors"

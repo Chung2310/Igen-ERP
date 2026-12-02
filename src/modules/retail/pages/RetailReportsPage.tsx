@@ -306,7 +306,7 @@ export default function RetailReportsPage({ overview = false }: { overview?: boo
           {/* Branch selector inline */}
             <Dropdown id="report-branch" aria-label="Chi nhánh báo cáo" value={selectedBranch || ""} disabled={!canSelectBranches || branchContext?.loading} onChange={(value) => setReportBranch({ workingKey, id: value })} options={[...(canSelectBranches ? [{ value: "all", label: "Tất cả chi nhánh" }] : []), ...branchOptions.map((branch) => ({ value: branch._id, label: branch.name }))]} variant="filter" size="sm" searchable />
 
-          <button
+          <button hidden
             type="button"
             aria-label="Tải lại báo cáo"
             disabled={loading}

@@ -23,6 +23,7 @@ export type StudioVideoRequest = {
   duration: number;
   referenceImages?: string[];
   referenceVideos?: string[];
+  firstFrameImage?: string;
 };
 
 export type StudioVideoSubmitResponse = {
@@ -55,6 +56,9 @@ export type StudioVideoHistoryPayload = {
   resolution: StudioVideoResolution;
   duration: number;
   prompt: string;
+  sourceJobId?: string;
+  sourceJobIds?: string[];
+  totalDuration?: number;
 };
 
 function authHeaders(includeJson = true): Record<string, string> {
@@ -115,4 +119,20 @@ export async function fetchStudioVideoBlobUrl(jobId: string, signal?: AbortSigna
   }
   const blob = await response.blob();
   return URL.createObjectURL(blob);
+}
+
+export async function fetchMergedStudioVideoBlobUrl(
+  jobIds: string[], resolution: StudioVideoResolution, aspectRatio: StudioVideoAspectRatio, signal?: AbortSignal,
+): Promise<string> {
+  const response = await fetch("/api/v1/chatbot/assistant/studio/videos/merge", {
+    method: "POST",
+    headers: authHeaders(true),
+    body: JSON.stringify({ jobIds, resolution, aspectRatio }),
+    signal,
+  });
+  if (!response.ok) {
+    const payload = await response.json().catch(() => null) as { message?: string } | null;
+    throw new Error(payload?.message || "Không thể ghép video lúc này.");
+  }
+  return URL.createObjectURL(await response.blob());
 }

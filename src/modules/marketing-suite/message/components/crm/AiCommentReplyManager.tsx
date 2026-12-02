@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Bot, Check, Clock3, FileText, MessageSquareText, Upload, Zap } from "lucide-react";
+import { Bot, Check, Clock3, FileText, Upload, Zap } from "lucide-react";
 import { toast } from "../../../../../pages/Toast";
 import { useAuth } from "../../../shared/context/AuthContext";
 import { getAccessToken } from "../../../shared/services/authService";
@@ -268,11 +268,73 @@ export function AiCommentReplyManager({
     : [...current, id]);
 
   if (!accounts.length) {
-    return <section className="mx-auto max-w-3xl rounded-2xl border border-outline-variant bg-surface-container-lowest p-6 text-center">
-      <MessageSquareText aria-hidden="true" className="mx-auto mb-3 size-8 text-on-surface-variant" />
-      <h2 className="text-base font-semibold text-on-surface">Chưa có trang social được kết nối</h2>
-      <p className="mt-1 text-sm text-on-surface-variant">Kết nối Facebook, Zalo hoặc TikTok để cấu hình chăm sóc AI.</p>
-    </section>;
+    return <div className="flex h-full min-h-[320px] items-center justify-center p-6">
+      <section className="mx-auto max-w-md text-center">
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 200 128"
+          fill="none"
+          className="mx-auto mb-5 h-32 w-48 select-none"
+        >
+          <defs>
+            <linearGradient id="ai-care-empty-bg" x1="36" y1="16" x2="164" y2="116" gradientUnits="userSpaceOnUse">
+              <stop stopColor="#4db2fa" stopOpacity="0.18" />
+              <stop offset="1" stopColor="#1982e6" stopOpacity="0.06" />
+            </linearGradient>
+            <linearGradient id="ai-care-empty-primary" x1="74" y1="30" x2="126" y2="90" gradientUnits="userSpaceOnUse">
+              <stop stopColor="#4db2fa" />
+              <stop offset="0.55" stopColor="#2196f3" />
+              <stop offset="1" stopColor="#1982e6" />
+            </linearGradient>
+          </defs>
+
+          {/* Soft ambient backdrop */}
+          <ellipse cx="100" cy="68" rx="74" ry="44" fill="url(#ai-care-empty-bg)" />
+
+          {/* Dashed connection arcs to 3 channel nodes */}
+          <path d="M52 50 C64 50 68 58 76 62" stroke="#2196f3" strokeOpacity="0.45" strokeWidth="1.75" strokeLinecap="round" strokeDasharray="3.5 4" />
+          <path d="M148 48 C136 48 132 58 124 62" stroke="#2196f3" strokeOpacity="0.45" strokeWidth="1.75" strokeLinecap="round" strokeDasharray="3.5 4" />
+          <path d="M144 90 C134 90 129 82 122 76" stroke="#2196f3" strokeOpacity="0.45" strokeWidth="1.75" strokeLinecap="round" strokeDasharray="3.5 4" />
+
+          {/* Left channel card (Facebook-like node) */}
+          <g>
+            <rect x="24" y="34" width="32" height="32" rx="10" fill="var(--color-surface-container-lowest)" stroke="#cde6fc" strokeWidth="1.5" />
+            <circle cx="40" cy="50" r="9" fill="#2196f3" fillOpacity="0.14" />
+            <path d="M41.5 55v-4.2h1.5l.3-1.8h-1.8v-1.1c0-.5.2-.9.9-.9h1V45.4c-.2 0-.8-.1-1.5-.1-1.5 0-2.5.9-2.5 2.6V49H38v1.8h1.4V55h2.1Z" fill="#1982e6" />
+          </g>
+
+          {/* Top-right channel card (Zalo-like node) */}
+          <g>
+            <rect x="144" y="30" width="32" height="32" rx="10" fill="var(--color-surface-container-lowest)" stroke="#cde6fc" strokeWidth="1.5" />
+            <rect x="151" y="38" width="18" height="14" rx="4.5" fill="#2196f3" fillOpacity="0.16" />
+            <path d="M156.5 43h7l-7 4.5h7" stroke="#1982e6" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+          </g>
+
+          {/* Bottom-right channel card (Video/TikTok-like node) */}
+          <g>
+            <rect x="140" y="74" width="30" height="30" rx="10" fill="var(--color-surface-container-lowest)" stroke="#cde6fc" strokeWidth="1.5" />
+            <circle cx="155" cy="89" r="8.5" fill="#2196f3" fillOpacity="0.12" />
+            <path d="M153.2 85.5l5.4 3.5-5.4 3.5v-7Z" fill="#1982e6" />
+          </g>
+
+          {/* Center AI Care hub card */}
+          <rect x="70" y="34" width="60" height="58" rx="16" fill="var(--color-surface-container-lowest)" stroke="#9bd0fb" strokeWidth="1.6" />
+          <rect x="79" y="43" width="42" height="26" rx="9" fill="url(#ai-care-empty-primary)" />
+          {/* AI Sparkle inside hub */}
+          <path d="M100 48.2c.4-.9 1.6-.9 2 0l1.1 2.7c.2.5.6.9 1.1 1.1l2.7 1.1c.9.4.9 1.6 0 2l-2.7 1.1c-.5.2-.9.6-1.1 1.1l-1.1 2.7c-.4.9-1.6.9-2 0l-1.1-2.7c-.2-.5-.6-.9-1.1-1.1l-2.7-1.1c-.9-.4-.9-1.6 0-2l2.7-1.1c.5-.2.9-.6 1.1-1.1l1.1-2.7Z" fill="#ffffff" />
+          {/* Skeleton reply lines */}
+          <rect x="82" y="75" width="36" height="4" rx="2" fill="#2196f3" fillOpacity="0.28" />
+          <rect x="88" y="82.5" width="24" height="3.5" rx="1.75" fill="#2196f3" fillOpacity="0.16" />
+
+          {/* Floating mini sparkles */}
+          <path d="M62 24l1.2 2.8 2.8 1.2-2.8 1.2L62 32l-1.2-2.8L58 28l2.8-1.2L62 24Z" fill="#4db2fa" />
+          <circle cx="136" cy="24" r="2.2" fill="#4db2fa" fillOpacity="0.7" />
+          <circle cx="52" cy="90" r="2.5" fill="#2196f3" fillOpacity="0.35" />
+        </svg>
+        <h2 className="text-base font-semibold text-on-surface">Chưa kết nối kênh mạng xã hội</h2>
+        <p className="mt-1.5 text-sm leading-relaxed text-on-surface-variant">Kết nối Facebook, Zalo hoặc TikTok để cấu hình chăm sóc AI.</p>
+      </section>
+    </div>;
   }
 
   const followUpMax = followUpUnit === "weeks" ? 12 : followUpUnit === "days" ? 84 : 2016;
@@ -283,12 +345,8 @@ export function AiCommentReplyManager({
     return <section role="status" className="mx-auto max-w-3xl rounded-2xl border border-outline-variant bg-surface-container-lowest p-6 text-center text-sm text-on-surface-variant">Bạn chưa có quyền cấu hình chăm sóc AI.</section>;
   }
 
-  return <div className="mx-auto grid h-full max-w-6xl grid-cols-1 gap-4 overflow-y-auto p-3 md:p-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+  return <div className="grid h-full w-full grid-cols-1 items-start gap-4 overflow-y-auto p-3 md:p-4 lg:grid-cols-[minmax(0,1fr)_360px]">
     <main className="space-y-4">
-      <header>
-        <h2 data-typography="page-title" className="text-lg font-semibold text-on-surface">Chăm sóc AI</h2>
-      </header>
-
       <section className="rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 md:p-5">
         <label htmlFor="ai-care-active-page" className="mb-2 block text-sm font-medium text-on-surface">Trang đang cấu hình</label>
         <select id="ai-care-active-page" disabled={loading} value={activeAccount?._id || ""} onChange={(event) => selectAccount(event.target.value)}
@@ -370,8 +428,8 @@ export function AiCommentReplyManager({
       </div>
     </main>
 
-    <aside className="space-y-3">
-      <section aria-labelledby="ai-care-targets-title" className="rounded-2xl border border-outline-variant bg-surface-container-lowest p-4">
+    <aside className="space-y-4">
+      <section aria-labelledby="ai-care-targets-title" className="rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 md:p-5">
         <h3 id="ai-care-targets-title" className="mb-3 text-sm font-semibold text-on-surface">Áp dụng cấu hình cho</h3>
         <div className="max-h-80 space-y-1 overflow-y-auto">
           {accounts.map((account) => <label key={account._id} className="flex min-h-10 cursor-pointer items-center gap-2 rounded-lg px-2 text-sm text-on-surface hover:bg-surface-container-low">
@@ -381,8 +439,8 @@ export function AiCommentReplyManager({
           </label>)}
         </div>
       </section>
-      <section className="rounded-2xl border border-outline-variant bg-surface-container-lowest p-4">
-        <p className="text-sm font-medium text-on-surface">Ảnh khách gửi</p>
+      <section className="rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 md:p-5">
+        <p className="text-sm font-semibold text-on-surface">Ảnh khách gửi</p>
         <p className="mt-1 text-xs text-on-surface-variant">AI tự đọc nội dung ảnh và dùng làm ngữ cảnh hội thoại.</p>
       </section>
       {loading && <p role="status" className="text-xs text-on-surface-variant">Đang tải cấu hình trang…</p>}

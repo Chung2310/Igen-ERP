@@ -1,5 +1,5 @@
 import type { Request, Response } from "express";
-import { cancelReceipt, confirmReceipt, createReceipt, createSupplier, deleteSupplier, listReceipts, listSuppliers, startReceiving, submitReceipt, updateReceipt, updateSupplier } from "./receiving.service";
+import { cancelReceipt, confirmReceipt, createReceipt, createSupplier, createSupplierPartner, deleteSupplier, listReceipts, listSuppliers, startReceiving, submitReceipt, updateReceipt, updateSupplier } from "./receiving.service";
 import { BranchModel } from "../../../model/branch.model";
 
 function actor(req: Request) { const user = (req as any).user || {}; return { id: user.id, email: user.email }; }
@@ -28,6 +28,7 @@ function sendError(res: Response, error: any) { return res.status(Number(error?.
 export const receivingController = {
   listSuppliers: async (req: Request, res: Response) => { try { return res.json({ status: "success", data: await listSuppliers({ ...{ companyCode: company(req) }, q: req.query.q, status: req.query.status }) }); } catch (error) { return sendError(res, error); } },
   createSupplier: async (req: Request, res: Response) => { try { return res.status(201).json({ status: "success", data: await createSupplier({ companyCode: company(req) }, req.body, actor(req)) }); } catch (error) { return sendError(res, error); } },
+  createSupplierPartner: async (req: Request, res: Response) => { try { return res.status(201).json({ status: "success", data: await createSupplierPartner({ companyCode: company(req) }, req.body, actor(req)) }); } catch (error) { return sendError(res, error); } },
   updateSupplier: async (req: Request, res: Response) => { try { return res.json({ status: "success", data: await updateSupplier({ companyCode: company(req) }, req.params.id, req.body, actor(req)) }); } catch (error) { return sendError(res, error); } },
   deleteSupplier: async (req: Request, res: Response) => { try { return res.json({ status: "success", data: await deleteSupplier({ companyCode: company(req) }, req.params.id) }); } catch (error) { return sendError(res, error); } },
   listReceipts: async (req: Request, res: Response) => { try { return res.json({ status: "success", data: await listReceipts(await scope(req), req.query) }); } catch (error) { return sendError(res, error); } },

@@ -237,13 +237,15 @@ interface DateInput24Props extends Omit<DateTimeInput24Props, "className"> {
   className?: string;
   ariaLabel?: string;
   showYearSelect?: boolean;
+  min?: string;
+  max?: string;
 }
 
 /** Branded date-only field with the same calendar popover used by DateTimeInput24. */
-export function DateInput24({ value, onChange, className = "", required, disabled, ariaLabel = "Chọn ngày", showYearSelect = true }: DateInput24Props) {
+export function DateInput24({ value, onChange, className = "", required, disabled, ariaLabel = "Chọn ngày", showYearSelect = true, min, max }: DateInput24Props) {
   return (
     <div className={`flex min-h-10 w-full items-center rounded-xl border border-[#DCE7F4] bg-white px-2.5 transition-colors hover:border-[#B8DFF3] focus-within:border-[#70D5FF] focus-within:ring-2 focus-within:ring-[#00ADFC]/15 ${className}`}>
-      <BrandedDateInput value={value} onChange={onChange} required={required} disabled={disabled} ariaLabel={ariaLabel} showYearSelect={showYearSelect} />
+      <BrandedDateInput value={value} onChange={onChange} required={required} disabled={disabled} ariaLabel={ariaLabel} showYearSelect={showYearSelect} min={min} max={max} />
     </div>
   );
 }
@@ -282,7 +284,7 @@ const parseDateValue = (value: string) => {
   return year && month && day ? new Date(year, month - 1, day) : null;
 };
 
-function BrandedDateInput({ value, onChange, required, disabled, ariaLabel, showYearSelect = true, className = "" }: Pick<DateTimeInput24Props, "value" | "onChange" | "required" | "disabled"> & { ariaLabel: string; showYearSelect?: boolean; className?: string }) {
+function BrandedDateInput({ value, onChange, required, disabled, ariaLabel, showYearSelect = true, className = "", min, max }: Pick<DateTimeInput24Props, "value" | "onChange" | "required" | "disabled"> & { ariaLabel: string; showYearSelect?: boolean; className?: string; min?: string; max?: string }) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -343,10 +345,15 @@ function BrandedDateInput({ value, onChange, required, disabled, ariaLabel, show
   }, [open]);
 
   const selected = parseDateValue(value);
+  const todayValue = toDateValue(new Date());
+  const isDateDisabled = (dateValue: string) => Boolean((min && dateValue < min) || (max && dateValue > max));
+  const isTodayDisabled = isDateDisabled(todayValue);
   const firstWeekday = (new Date(month.getFullYear(), month.getMonth(), 1).getDay() + 6) % 7;
   const days = Array.from({ length: 42 }, (_, index) => new Date(month.getFullYear(), month.getMonth(), index - firstWeekday + 1));
   const chooseDate = (date: Date) => {
-    onChange(toDateValue(date));
+    const nextValue = toDateValue(date);
+    if (isDateDisabled(nextValue)) return;
+    onChange(nextValue);
     setOpen(false);
     triggerRef.current?.focus();
   };
@@ -417,12 +424,13 @@ function BrandedDateInput({ value, onChange, required, disabled, ariaLabel, show
             {days.map((date) => {
               const dateValue = toDateValue(date);
               const isSelected = dateValue === value;
-              return <button key={dateValue} type="button" aria-label={`Chọn ngày ${new Intl.DateTimeFormat("vi-VN").format(date)}`} aria-pressed={isSelected} onClick={() => chooseDate(date)} className={cn("h-8 rounded-lg text-xs tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-primary", isSelected ? "bg-primary/10 text-primary" : date.getMonth() === month.getMonth() ? "text-on-surface hover:bg-primary/5" : "text-on-surface-variant hover:bg-primary/5", dateValue === toDateValue(new Date()) && !isSelected && "ring-1 ring-primary")}>{date.getDate()}</button>;
+              const isDisabledDay = isDateDisabled(dateValue);
+              return <button key={dateValue} type="button" disabled={isDisabledDay} aria-label={`Chọn ngày ${new Intl.DateTimeFormat("vi-VN").format(date)}`} aria-pressed={isSelected} onClick={() => chooseDate(date)} className={cn("h-8 rounded-lg text-xs tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent", isSelected ? "bg-primary/10 text-primary" : date.getMonth() === month.getMonth() ? "text-on-surface hover:bg-primary/5" : "text-on-surface-variant hover:bg-primary/5", dateValue === todayValue && !isSelected && "ring-1 ring-primary")}>{date.getDate()}</button>;
             })}
           </div>
           <div className={cn("mt-2 flex items-center border-t border-outline-variant pt-2 text-xs", required ? "justify-end" : "justify-between")}>
             {!required && <button type="button" onClick={() => { onChange(""); setOpen(false); }} className="rounded-md px-2 py-1 text-on-surface-variant hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-primary">Xóa ngày</button>}
-            <button type="button" onClick={() => chooseDate(new Date())} className="rounded-md bg-primary/10 px-2 py-1 text-primary hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-primary">Hôm nay</button>
+            <button type="button" disabled={isTodayDisabled} onClick={() => chooseDate(new Date())} className="rounded-md bg-primary/10 px-2 py-1 text-primary hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40">Hôm nay</button>
           </div>
         </div>, triggerRef.current?.closest("dialog") || document.body,
       )}

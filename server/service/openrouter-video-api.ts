@@ -14,6 +14,7 @@ export interface OpenRouterVideoSubmitOptions {
   duration: number;
   generateAudio?: boolean;
   inputReferences?: OpenRouterVideoReference[];
+  firstFrameImage?: string;
 }
 
 export interface OpenRouterVideoSubmitResult {
@@ -100,6 +101,7 @@ export async function openrouterSubmitVideoGeneration(
       duration: options.duration,
       generate_audio: options.generateAudio ?? true,
       ...(options.inputReferences?.length ? { input_references: options.inputReferences } : {}),
+      ...(options.firstFrameImage ? { frame_images: [{ type: "image_url", image_url: { url: options.firstFrameImage }, frame_type: "first_frame" }] } : {}),
     }),
   });
   if (!response.ok) {
