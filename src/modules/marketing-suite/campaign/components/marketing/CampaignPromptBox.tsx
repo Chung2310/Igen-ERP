@@ -1,5 +1,6 @@
 import React from 'react';
-import { Paperclip, Image as ImageIcon, FileText, Trash2, X, Loader2, Send } from 'lucide-react';
+import { Paperclip, Image as ImageIcon, FileText, Trash2, X, Loader2, SendHorizontal } from 'lucide-react';
+import './CampaignPromptBox.css';
 
 interface CampaignPromptBoxProps {
   prompt: string;
@@ -18,6 +19,7 @@ interface CampaignPromptBoxProps {
   sending?: boolean;
   allowAttachments?: boolean;
   placeholder?: string;
+  variant?: 'landing' | 'conversation';
 }
 
 export default function CampaignPromptBox({
@@ -36,15 +38,13 @@ export default function CampaignPromptBox({
   onSend,
   sending = false,
   allowAttachments = true,
-  placeholder = 'Ví dụ: Tạo chiến dịch 7 ngày ra mắt sản phẩm mới, tập trung vào khách hàng 25–35 tuổi, giọng văn gần gũi, mục tiêu tăng inbox...',
+  placeholder = 'Mô tả chiến dịch bạn muốn tạo...',
+  variant = 'landing',
 }: CampaignPromptBoxProps) {
+  const isLanding = variant === 'landing';
   return (
     <div
-      className={`relative flex flex-col bg-white border rounded-2xl transition-all overflow-hidden mb-4 ${
-        isDragging
-          ? "border-blue-400 ring-2 ring-blue-400/20 shadow-md"
-          : "border-gray-200 focus-within:border-blue-400 focus-within:ring-2 focus-within:ring-blue-400/15 hover:border-gray-300"
-      }`}
+      className={`${isLanding ? 'campaign-chat-home-composer p-3 sm:p-4' : 'campaign-chat-conversation-composer px-3 py-2.5'} relative flex w-full flex-col font-sans ${isDragging ? 'is-dragging' : ''}`}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
@@ -58,25 +58,25 @@ export default function CampaignPromptBox({
             if (prompt.trim() && !sending && !loadingDoc) onSend();
           }
         }}
-        rows={3}
+        rows={isLanding ? 2 : 1}
         placeholder={placeholder}
-        className="w-full text-left min-h-[80px] p-3 pb-1.5 bg-transparent text-xs outline-none resize-none"
+        className={`block w-full min-w-0 resize-none border-0 bg-transparent px-2.5 py-1.5 text-left font-sans font-normal text-on-surface outline-none placeholder:font-normal placeholder:text-on-surface/45 ${isLanding ? 'max-h-36 min-h-14 text-base leading-7 sm:text-lg' : 'max-h-28 min-h-9 text-sm leading-6'}`}
       />
 
       {/* Attached file chip */}
       {uploadedDocName && (
-        <div className="px-3 pb-1.5">
-          <div className="inline-flex items-center gap-2 pl-1.5 pr-1 py-1 bg-slate-50 border border-slate-200 rounded-lg max-w-xs group">
-            <div className="h-7 w-7 rounded-md bg-blue-50 border border-blue-100 flex items-center justify-center shrink-0 overflow-hidden">
+        <div className="px-1 pb-1.5">
+          <div className="group inline-flex max-w-xs items-center gap-2 rounded-lg border border-outline-variant bg-surface-container-low py-1 pr-1 pl-1.5">
+            <div className="flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-md border border-outline-variant bg-surface-container-lowest">
               {uploadedImageBase64 ? (
                 <img src={uploadedImageBase64} alt="Preview" className="h-full w-full object-cover rounded-sm" />
               ) : (
-                <FileText className="h-3.5 w-3.5 text-blue-600" />
+                <FileText className="size-3.5 text-primary" />
               )}
             </div>
             <div className="flex-1 min-w-0">
-              <p className="text-[11px] font-semibold text-gray-700 truncate leading-tight">{uploadedDocName}</p>
-              <p className="text-[9px] text-gray-400 font-mono leading-tight">
+              <p className="truncate text-xs font-medium leading-tight text-on-surface">{uploadedDocName}</p>
+              <p className="text-xs leading-tight text-on-surface-variant">
                 {loadingDoc
                   ? "Đang đọc để AI hiểu brief..."
                   : uploadedImageBase64
@@ -87,7 +87,7 @@ export default function CampaignPromptBox({
             <button
               type="button"
               onClick={handleRemoveDocument}
-              className="p-0.5 rounded-md text-gray-400 hover:text-red-500 hover:bg-red-50 transition-colors cursor-pointer opacity-0 group-hover:opacity-100"
+              className="cursor-pointer rounded-md p-0.5 text-on-surface-variant opacity-0 transition-colors hover:bg-surface-container-low hover:text-on-surface group-hover:opacity-100 focus-visible:opacity-100"
               title="Gỡ tập đính kèm"
             >
               <X className="h-3.5 w-3.5" />
@@ -98,17 +98,17 @@ export default function CampaignPromptBox({
 
       {/* Loading indicator */}
       {loadingDoc && (
-        <div className="flex items-center gap-1.5 px-3.5 pb-1.5 text-blue-600 text-[10px] font-bold font-mono select-none">
-          <Loader2 className="h-3 w-3 animate-spin text-blue-600" />
+        <div className="flex select-none items-center gap-1.5 px-1 pb-1.5 text-xs text-primary">
+          <Loader2 className="size-3 animate-spin" />
           <span>Đang đọc tài liệu để AI phân tích...</span>
         </div>
       )}
 
       {/* Bottom toolbar with attachment icons */}
-      <div className="flex items-center gap-0.5 px-2.5 py-1.5 border-t border-gray-100 bg-gray-50/40">
+      <div className="-mb-2 flex w-full shrink-0 items-center gap-1 pt-2">
         {/* Attach document */}
         {allowAttachments && <label
-          className="p-1.5 rounded-lg text-gray-400 hover:text-blue-600 hover:bg-blue-50 transition-all cursor-pointer group relative"
+          className="campaign-chat-home-tool group relative flex size-9 cursor-pointer items-center justify-center rounded-full transition-colors"
           title="Đính kèm tài liệu (PDF, DOCX, TXT, MD, Excel, CSV)"
         >
           <Paperclip className="h-4 w-4" />
@@ -123,7 +123,7 @@ export default function CampaignPromptBox({
 
         {/* Attach image */}
         {allowAttachments && <label
-          className="p-1.5 rounded-lg text-gray-400 hover:text-blue-600 hover:bg-blue-50 transition-all cursor-pointer group relative"
+          className="campaign-chat-home-tool group relative flex size-9 cursor-pointer items-center justify-center rounded-full transition-colors"
           title="Đính kèm ảnh"
         >
           <ImageIcon className="h-4 w-4" />
@@ -144,7 +144,7 @@ export default function CampaignPromptBox({
             onClick={onClearAll}
             aria-label="Xóa nội dung đã nhập"
             title="Xóa nội dung đã nhập"
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-[#ff1f1f] transition-colors hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-500"
+            className="campaign-chat-home-tool flex size-9 items-center justify-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           >
             <Trash2 className="h-4.5 w-4.5" />
           </button>
@@ -156,9 +156,9 @@ export default function CampaignPromptBox({
             disabled={!prompt.trim() || sending || loadingDoc}
             aria-label="Gửi tin nhắn"
             title="Gửi tin nhắn (Enter)"
-            className="ml-2 flex h-8 w-8 items-center justify-center rounded-lg bg-blue-600 text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+            className="campaign-chat-home-send flex size-9 items-center justify-center rounded-full text-white transition-colors disabled:cursor-not-allowed"
           >
-            {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+            {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <SendHorizontal className="h-4 w-4" />}
           </button>
         )}
       </div>

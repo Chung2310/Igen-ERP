@@ -765,76 +765,85 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
   ];
   const setupStepCount = isSinglePost && !isTikTokCampaign ? 3 : 4;
   const isFinalSetupStep = setupStep === setupStepCount;
+  const promptComposer = <CampaignPromptBox prompt={prompt} setPrompt={setPrompt} uploadedDocName={uploadedDocName} uploadedImageBase64={uploadedImageBase64} loadingDoc={loadingDoc} isDragging={isDragging} handleDragOver={handleDragOver} handleDragLeave={handleDragLeave} handleDrop={handleDrop} handleDocumentUpload={handleDocumentUpload} handleRemoveDocument={handleRemoveDocument} onClearAll={() => { setPrompt(''); setUploadedDocName(''); setUploadedDocText(''); setUploadedImageBase64(''); }} onSend={() => void sendChat()} sending={loading} allowAttachments variant={chatMessages.length === 0 ? 'landing' : 'conversation'} />;
 
   return (
-    <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[260px_minmax(0,1fr)] lg:items-stretch lg:gap-0 lg:rounded-2xl lg:border lg:border-slate-200 lg:bg-white">
-      <section className="flex min-h-[520px] min-w-0 w-full flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-xs md:p-7 lg:col-start-2 lg:row-start-1 lg:rounded-none lg:border-0 lg:shadow-none">
-        <div className="flex-1 space-y-5 overflow-y-auto py-6" aria-live="polite">
-          {chatMessages.length === 0 && (
-            <div className="mx-auto max-w-md py-16 text-center">
-              <svg aria-hidden="true" className="mx-auto mb-4 h-10 w-10 text-blue-600" viewBox="0 0 40 40" fill="none">
-                <rect x="5" y="4" width="30" height="32" rx="8" stroke="currentColor" strokeWidth="2.5" />
-                <path d="M12 14h16M12 20h12M12 26h8" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
-                <circle cx="28" cy="27" r="3" fill="currentColor" />
-              </svg>
-              <h3 className="text-lg font-bold text-slate-800">Bạn muốn tạo chiến dịch gì?</h3>
-              <p className="mt-2 text-sm text-slate-500">Mô tả sản phẩm, khách hàng và mục tiêu. Bạn có thể gửi tài liệu hoặc ảnh kèm theo.</p>
-            </div>
-          )}
-          {chatMessages.map((message, index) => (
-            <div key={`${index}-${message.role}`} className={`flex ${message.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-              <div className={`max-w-[90%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${message.role === 'user' ? 'bg-blue-600 text-white' : 'border border-slate-200 bg-slate-50 text-slate-700'}`}>
-                <p className="whitespace-pre-wrap">{message.text}</p>
-                {message.campaignId && chatCampaign?._id === message.campaignId && (
-                  <button type="button" onClick={() => setSelectedCampaignId(message.campaignId || null)} className="mt-3 flex w-full items-center justify-between gap-4 rounded-xl border border-blue-200 bg-white p-3 text-left text-blue-800 transition hover:bg-blue-50">
-                    <span><b className="block text-sm">{chatCampaign.title}</b><span className="mt-1 block text-xs">{chatCampaign.statistics.totalSlots} bài dự kiến · {statusLabel[chatCampaign.status]} · Xem chi tiết</span></span>
-                    <CalendarClock size={18} className="shrink-0" />
-                  </button>
+    <div className="grid h-full min-h-0 flex-1 grid-cols-1 gap-2 bg-surface font-sans text-on-surface lg:grid-cols-[248px_minmax(0,1fr)]">
+      <div className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-surface-container-lowest bg-surface-container-lowest lg:col-start-2 lg:row-start-1">
+        <section className={`relative flex min-h-0 min-w-0 flex-1 flex-col px-4 pb-4 pt-5 sm:px-8 sm:pb-5 sm:pt-6 ${chatMessages.length === 0 ? 'campaign-chat-home-canvas' : 'bg-surface-container-lowest'}`}>
+          <div className={`relative mx-auto min-h-0 w-full max-w-4xl flex-1 overflow-y-auto overscroll-contain ${chatMessages.length === 0 ? 'flex flex-col' : 'space-y-4 pb-5'}`} aria-live="polite">
+            {chatMessages.length === 0 && (
+              <div className="relative mx-auto flex min-h-full w-full max-w-[840px] flex-1 flex-col items-center justify-center gap-[18px] py-12 text-center">
+                <h2 className="campaign-welcome-title relative text-balance text-on-surface">Bạn muốn tạo chiến dịch gì?</h2>
+                <p className="sr-only">Mô tả sản phẩm, khách hàng và mục tiêu. Bạn có thể gửi tài liệu hoặc ảnh kèm theo.</p>
+                {chatCampaign && <p className="text-xs text-on-surface-variant">{chatCampaign.status === 'draft' ? 'Nhập một ý tưởng mới để bắt đầu chiến dịch khác.' : 'Mở chi tiết để theo dõi hoặc chỉnh sửa bài đang xử lý.'}</p>}
+                <div className="w-full max-w-[780px] text-left">{promptComposer}</div>
+              </div>
+            )}
+            {chatMessages.map((message, index) => (
+              <div key={`${index}-${message.role}`} className={`flex w-full items-start gap-2.5 ${message.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                {message.role === 'user' ? (
+                  <div className="min-w-0 max-w-full overflow-hidden rounded-2xl bg-primary/10 px-3.5 py-2.5 text-sm leading-relaxed text-on-surface sm:max-w-3xl">
+                    <p className="whitespace-pre-wrap break-words text-pretty">{message.text}</p>
+                  </div>
+                ) : (
+                  <div className="min-w-0 w-full max-w-4xl">
+                    <p aria-hidden="true" className="campaign-message-author text-xs font-normal">iGen AI</p>
+                    <div className="mt-1.5 min-w-0 text-sm leading-relaxed text-on-surface">
+                      <p className="whitespace-pre-wrap break-words text-pretty">{message.text}</p>
+                      {message.campaignId && chatCampaign?._id === message.campaignId && (
+                        <button type="button" onClick={() => setSelectedCampaignId(message.campaignId || null)} className="mt-3 flex w-full cursor-pointer items-center justify-between gap-4 rounded-xl border border-outline-variant bg-surface-container-lowest p-3 text-left text-on-surface transition hover:bg-surface-container-low">
+                          <span><b className="block text-sm font-semibold">{chatCampaign.title}</b><span className="mt-1 block text-xs text-on-surface-variant">{chatCampaign.statistics.totalSlots} bài dự kiến · {statusLabel[chatCampaign.status]} · Xem chi tiết</span></span>
+                          <CalendarClock size={18} className="shrink-0 text-primary" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 )}
               </div>
-            </div>
-          ))}
-        </div>
-        <div className="border-t border-slate-100 pt-4">
-          {chatCampaign && <p className="mb-2 text-xs text-slate-500">{chatCampaign.status === 'draft' ? 'Nhập một ý tưởng mới để bắt đầu chiến dịch khác.' : 'Mở chi tiết để theo dõi hoặc chỉnh sửa bài đang xử lý.'}</p>}
-          <CampaignPromptBox prompt={prompt} setPrompt={setPrompt} uploadedDocName={uploadedDocName} uploadedImageBase64={uploadedImageBase64} loadingDoc={loadingDoc} isDragging={isDragging} handleDragOver={handleDragOver} handleDragLeave={handleDragLeave} handleDrop={handleDrop} handleDocumentUpload={handleDocumentUpload} handleRemoveDocument={handleRemoveDocument} onClearAll={() => { setPrompt(''); setUploadedDocName(''); setUploadedDocText(''); setUploadedImageBase64(''); }} onSend={() => void sendChat()} sending={loading} allowAttachments />
-          <p className="text-[11px] text-slate-400">Enter để gửi · Shift + Enter để xuống dòng</p>
-        </div>
-      </section>
+            ))}
+          </div>
+          {chatMessages.length > 0 && <div className="relative mx-auto w-full max-w-4xl shrink-0 pt-2">
+            {chatCampaign && <p className="mb-2 text-xs text-on-surface-variant">{chatCampaign.status === 'draft' ? 'Nhập một ý tưởng mới để bắt đầu chiến dịch khác.' : 'Mở chi tiết để theo dõi hoặc chỉnh sửa bài đang xử lý.'}</p>}
+            {promptComposer}
+            <p className="sr-only">Enter để gửi · Shift + Enter để xuống dòng</p>
+          </div>}
+        </section>
 
-      {chatCampaign && <section className="w-full rounded-2xl border border-blue-100 bg-blue-50/50 p-5 lg:col-start-2 lg:row-start-2 lg:rounded-none lg:border-0 lg:border-t lg:border-slate-200">
-        <div className="flex items-center gap-2 text-blue-700"><CalendarClock size={18} /><h3 className="text-sm font-extrabold">Tóm tắt chiến dịch</h3></div>
-        <div className="mt-4 grid gap-3 text-xs text-slate-600 sm:grid-cols-3">
-          <div className="rounded-xl bg-white p-3"><b className="block text-slate-800">Hình thức</b>{chatCampaign.campaignType === 'single' ? 'Một bài đăng' : 'Chiến dịch nhiều bài'}</div>
-          <div className="rounded-xl bg-white p-3"><b className="block text-slate-800">Lịch</b>{chatCampaign.campaignType === 'single' ? (chatCampaign.platforms.includes('TikTok') ? 'Chuẩn bị ngay · duyệt video trước khi đăng' : 'Đăng ngay sau khi chuẩn bị xong') : `${chatCampaign.startDate} → ${chatCampaign.endDate}`}</div>
-          <div className="rounded-xl bg-white p-3"><b className="block text-slate-800">Sản lượng và nền tảng</b>{chatCampaign.statistics.totalSlots} bài · {chatCampaign.platforms.join(' + ')}</div>
-        </div>
-      </section>}
+        {chatCampaign && <section className="w-full shrink-0 border-t border-outline-variant bg-surface-container-low p-4 sm:px-8">
+          <div className="flex items-center gap-2 text-primary"><CalendarClock size={18} /><h3 className="text-sm font-semibold">Tóm tắt chiến dịch</h3></div>
+          <div className="mt-3 grid gap-3 text-sm text-on-surface-variant sm:grid-cols-3">
+            <div className="rounded-xl bg-surface-container-lowest p-3"><b className="block font-semibold text-on-surface">Hình thức</b>{chatCampaign.campaignType === 'single' ? 'Một bài đăng' : 'Chiến dịch nhiều bài'}</div>
+            <div className="rounded-xl bg-surface-container-lowest p-3"><b className="block font-semibold text-on-surface">Lịch</b>{chatCampaign.campaignType === 'single' ? (chatCampaign.platforms.includes('TikTok') ? 'Chuẩn bị ngay · duyệt video trước khi đăng' : 'Đăng ngay sau khi chuẩn bị xong') : `${chatCampaign.startDate} → ${chatCampaign.endDate}`}</div>
+            <div className="rounded-xl bg-surface-container-lowest p-3"><b className="block font-semibold text-on-surface">Sản lượng và nền tảng</b>{chatCampaign.statistics.totalSlots} bài · {chatCampaign.platforms.join(' + ')}</div>
+          </div>
+        </section>}
+      </div>
 
-      {showSetup && <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/55 p-3 backdrop-blur-xs md:p-6"><div className={`my-auto w-full rounded-2xl bg-white p-5 shadow-2xl md:p-6 ${showAdvancedSetup ? 'max-w-5xl' : 'max-w-xl'}`}>
+      {showSetup && <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-on-surface/45 p-3 md:p-6"><div className={`my-auto w-full rounded-2xl border border-outline-variant bg-surface-container-lowest p-5 font-sans text-on-surface shadow-xl md:p-6 ${showAdvancedSetup ? 'max-w-5xl' : 'max-w-xl'}`}>
         {!showAdvancedSetup && (
           <div>
             <div className="flex items-start justify-between gap-4">
               <div>
-                <p className="mb-2 text-[11px] font-semibold text-blue-600">Bước {setupStep} / {setupStepCount}</p>
-                <h3 className="text-lg font-bold text-slate-900">{setupTitles[setupStep - 1]}</h3>
-                <p className="mt-1 text-sm text-slate-500">{setupDescriptions[setupStep - 1]}</p>
+                <p className="mb-2 text-xs font-medium text-primary">Bước {setupStep} / {setupStepCount}</p>
+                <h3 className="text-lg font-semibold text-on-surface">{setupTitles[setupStep - 1]}</h3>
+                <p className="mt-1 text-sm text-on-surface-variant">{setupDescriptions[setupStep - 1]}</p>
               </div>
-              <button type="button" onClick={closeSetup} aria-label="Đóng thiết lập" className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"><X size={18} /></button>
+              <button type="button" onClick={closeSetup} aria-label="Đóng thiết lập" className="rounded-lg p-1.5 text-on-surface-variant hover:bg-surface-container-low"><X size={18} /></button>
             </div>
-            <div className="mt-5 flex gap-1.5" aria-hidden="true">{setupTitles.slice(0, setupStepCount).map((title, index) => <span key={title} className={`h-1 flex-1 rounded-full ${index < setupStep ? 'bg-blue-600' : 'bg-slate-200'}`} />)}</div>
+            <div className="mt-5 flex gap-1.5" aria-hidden="true">{setupTitles.slice(0, setupStepCount).map((title, index) => <span key={title} className={`h-1 flex-1 rounded-full ${index < setupStep ? 'bg-primary' : 'bg-outline-variant'}`} />)}</div>
 
             {setupStep === 1 && <div className="mt-6 space-y-5">
               <div className="grid grid-cols-3 gap-3">
-                {(['Facebook', 'TikTok'] as const).map((platform) => <button key={platform} type="button" onClick={() => togglePlatform(platform)} className={`flex min-h-28 flex-col items-center justify-center gap-2 rounded-xl border p-3 text-sm font-semibold transition ${selectedPlatforms.includes(platform) ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-slate-200 text-slate-700 hover:border-blue-300'}`}>
+                {(['Facebook', 'TikTok'] as const).map((platform) => <button key={platform} type="button" onClick={() => togglePlatform(platform)} className={`flex min-h-28 flex-col items-center justify-center gap-2 rounded-xl border p-3 text-sm font-medium transition-colors ${selectedPlatforms.includes(platform) ? 'border-primary bg-primary/5 text-on-surface' : 'border-outline-variant text-on-surface hover:bg-surface-container-low'}`}>
                   <img src={platform === 'Facebook' ? '/marketing-suite/facebook-logo.svg' : '/marketing-suite/tiktok-logo.svg'} alt="" aria-hidden="true" className="h-8 w-8 object-contain" />{platform}
                 </button>)}
-                <div aria-disabled="true" className="flex min-h-28 flex-col items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm font-semibold text-slate-400"><img src="/marketing-suite/zalo-logo.svg" alt="" aria-hidden="true" className="h-8 w-8 object-contain grayscale opacity-50" />Zalo</div>
+                <div aria-disabled="true" className="flex min-h-28 flex-col items-center justify-center gap-2 rounded-xl border border-outline-variant bg-surface-container-low p-3 text-sm font-medium text-on-surface-variant opacity-50"><img src="/marketing-suite/zalo-logo.svg" alt="" aria-hidden="true" className="h-8 w-8 object-contain grayscale opacity-50" />Zalo</div>
               </div>
-              <p className="text-xs text-slate-500">Có thể chọn cả Facebook và TikTok cho chiến dịch nhiều bài.</p>
+              <p className="text-xs text-on-surface-variant">Có thể chọn cả Facebook và TikTok cho chiến dịch nhiều bài.</p>
               <div className="space-y-3">
                 {selectedPlatforms.map((platform) => (
-                  <label key={platform} className="block text-sm text-slate-700">
+                  <label key={platform} className="block text-sm text-on-surface">
                     {platform === 'Facebook' ? 'Facebook Page' : 'Kênh TikTok'}
                     <select
                       value={integrationIds[platform] || ''}
@@ -842,7 +851,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                         manuallySelectedIntegrations.current[platform] = true;
                         setIntegrationIds((current) => ({ ...current, [platform]: event.target.value }));
                       }}
-                      className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 focus:border-blue-500 focus:outline-none"
+                      className="mt-1.5 w-full rounded-xl border border-outline-variant bg-surface-container-lowest px-3 py-2.5 text-sm text-on-surface focus:border-primary focus:outline-none"
                     >
                       <option value="" disabled={!(platform === 'Facebook' && (userProfile?.facebookIntegration?.isConnected || canUseLocalMockFacebookPage)) && !(platform === 'TikTok' && canUseLocalMockTikTokAccount)}>{platform === 'Facebook' && userProfile?.facebookIntegration?.isConnected ? userProfile.facebookIntegration.pageName || 'Facebook Page cá nhân' : platform === 'Facebook' && canUseLocalMockFacebookPage ? 'Fanpage giả lập (local)' : platform === 'TikTok' && canUseLocalMockTikTokAccount ? 'Tài khoản TikTok giả lập (local)' : 'Chưa có tài khoản được kết nối'}</option>
                       {integrations.filter((item) => item.platform === platform).map((item) => <option key={item._id} value={item._id}>{item.displayName || item.username}</option>)}
@@ -853,43 +862,43 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
             </div>}
 
             {setupStep === 2 && <div className="mt-6 grid grid-cols-2 gap-3">
-              <button type="button" onClick={() => { setCreationMode('single'); setSelectedPlatforms([selectedPlatform]); setImageMode(selectedPlatform === 'TikTok' ? 'order' : 'ai'); setStartDate(today); setEndDate(today); changePostsPerDay(1); }} className={`flex min-h-32 flex-col items-center justify-center gap-2 rounded-xl border p-4 text-center transition ${creationMode === 'single' ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-slate-200 text-slate-700 hover:border-blue-300'}`}><Zap size={26} /><b className="text-sm">Một bài đăng</b><span className="text-xs font-normal text-slate-500">Chuẩn bị nội dung và đăng ngay</span></button>
-              <button type="button" onClick={() => { setCreationMode('campaign'); setImageMode('order'); if (startDate === endDate) setEndDate(nextWeek); }} className={`flex min-h-32 flex-col items-center justify-center gap-2 rounded-xl border p-4 text-center transition ${creationMode === 'campaign' ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-slate-200 text-slate-700 hover:border-blue-300'}`}><CalendarClock size={26} /><b className="text-sm">Chiến dịch nhiều bài</b><span className="text-xs font-normal text-slate-500">Tạo kế hoạch và lịch đăng</span></button>
+              <button type="button" onClick={() => { setCreationMode('single'); setSelectedPlatforms([selectedPlatform]); setImageMode(selectedPlatform === 'TikTok' ? 'order' : 'ai'); setStartDate(today); setEndDate(today); changePostsPerDay(1); }} className={`flex min-h-32 flex-col items-center justify-center gap-2 rounded-xl border p-4 text-center transition-colors ${creationMode === 'single' ? 'border-primary bg-primary/5 text-on-surface' : 'border-outline-variant text-on-surface hover:bg-surface-container-low'}`}><Zap size={26} /><b className="text-sm font-medium">Một bài đăng</b><span className="text-xs font-normal text-on-surface-variant">Chuẩn bị nội dung và đăng ngay</span></button>
+              <button type="button" onClick={() => { setCreationMode('campaign'); setImageMode('order'); if (startDate === endDate) setEndDate(nextWeek); }} className={`flex min-h-32 flex-col items-center justify-center gap-2 rounded-xl border p-4 text-center transition-colors ${creationMode === 'campaign' ? 'border-primary bg-primary/5 text-on-surface' : 'border-outline-variant text-on-surface hover:bg-surface-container-low'}`}><CalendarClock size={26} /><b className="text-sm font-medium">Chiến dịch nhiều bài</b><span className="text-xs font-normal text-on-surface-variant">Tạo kế hoạch và lịch đăng</span></button>
             </div>}
 
             {setupStep === 3 && <div className="mt-6 grid grid-cols-2 gap-3">
-              <button type="button" onClick={() => setImageMode('ai')} className={`flex min-h-32 flex-col items-center justify-center gap-2 rounded-xl border p-4 text-center transition ${imageMode === 'ai' ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-slate-200 text-slate-700 hover:border-blue-300'}`}><Sparkles size={26} /><b className="text-sm">AI tạo ảnh</b><span className="text-xs font-normal text-slate-500">Tạo media khi chuẩn bị bài</span></button>
-              <button type="button" onClick={() => setImageMode('order')} className={`flex min-h-32 flex-col items-center justify-center gap-2 rounded-xl border p-4 text-center transition ${imageMode === 'order' ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-slate-200 text-slate-700 hover:border-blue-300'}`}><FolderOpen size={26} /><b className="text-sm">Media của bạn</b><span className="text-xs font-normal text-slate-500">Nhập từ Drive hoặc tải lên sau</span></button>
-              {setupStepCount === 3 && <p className="col-span-2 rounded-xl bg-blue-50 px-4 py-3 text-sm text-blue-900">{isTikTokCampaign ? 'Một bài sẽ bắt đầu chuẩn bị sau khi xác nhận lượt AI. Cần có video và duyệt trước khi đăng TikTok.' : 'Một bài sẽ bắt đầu xử lý và đăng ngay sau khi xác nhận lượt AI.'}</p>}
+              <button type="button" onClick={() => setImageMode('ai')} className={`flex min-h-32 flex-col items-center justify-center gap-2 rounded-xl border p-4 text-center transition-colors ${imageMode === 'ai' ? 'border-primary bg-primary/5 text-on-surface' : 'border-outline-variant text-on-surface hover:bg-surface-container-low'}`}><Sparkles size={26} /><b className="text-sm font-medium">AI tạo ảnh</b><span className="text-xs font-normal text-on-surface-variant">Tạo media khi chuẩn bị bài</span></button>
+              <button type="button" onClick={() => setImageMode('order')} className={`flex min-h-32 flex-col items-center justify-center gap-2 rounded-xl border p-4 text-center transition-colors ${imageMode === 'order' ? 'border-primary bg-primary/5 text-on-surface' : 'border-outline-variant text-on-surface hover:bg-surface-container-low'}`}><FolderOpen size={26} /><b className="text-sm font-medium">Media của bạn</b><span className="text-xs font-normal text-on-surface-variant">Nhập từ Drive hoặc tải lên sau</span></button>
+              {setupStepCount === 3 && <p className="col-span-2 rounded-xl bg-primary/5 px-4 py-3 text-sm text-on-surface">{isTikTokCampaign ? 'Một bài sẽ bắt đầu chuẩn bị sau khi xác nhận lượt AI. Cần có video và duyệt trước khi đăng TikTok.' : 'Một bài sẽ bắt đầu xử lý và đăng ngay sau khi xác nhận lượt AI.'}</p>}
             </div>}
 
             {setupStep === 4 && <div className="mt-6 max-h-[55vh] space-y-4 overflow-y-auto pr-1">
-              {isSinglePost ? <p className="rounded-xl bg-blue-50 px-4 py-3 text-sm text-blue-900">{isTikTokCampaign ? 'Một bài sẽ bắt đầu chuẩn bị sau khi xác nhận lượt AI. Cần có video và duyệt trước khi đăng TikTok.' : 'Một bài sẽ bắt đầu xử lý và đăng ngay sau khi xác nhận lượt AI.'}</p> : <>
+              {isSinglePost ? <p className="rounded-xl bg-primary/5 px-4 py-3 text-sm text-on-surface">{isTikTokCampaign ? 'Một bài sẽ bắt đầu chuẩn bị sau khi xác nhận lượt AI. Cần có video và duyệt trước khi đăng TikTok.' : 'Một bài sẽ bắt đầu xử lý và đăng ngay sau khi xác nhận lượt AI.'}</p> : <>
                 <div className="grid grid-cols-2 gap-3">
-                  <label className="text-xs font-semibold text-slate-700">Bắt đầu<input type="date" min={today} value={startDate} onChange={(event) => setStartDate(event.target.value)} className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" /></label>
-                  <label className="text-xs font-semibold text-slate-700">Kết thúc<input type="date" min={startDate || today} value={endDate} onChange={(event) => setEndDate(event.target.value)} className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" /></label>
+                  <label className="text-sm font-medium text-on-surface">Bắt đầu<input type="date" min={today} value={startDate} onChange={(event) => setStartDate(event.target.value)} className="mt-1.5 w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-2 text-sm focus:border-primary focus:outline-none" /></label>
+                  <label className="text-sm font-medium text-on-surface">Kết thúc<input type="date" min={startDate || today} value={endDate} onChange={(event) => setEndDate(event.target.value)} className="mt-1.5 w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-2 text-sm focus:border-primary focus:outline-none" /></label>
                 </div>
-                <label className="block text-xs font-semibold text-slate-700">Số bài mỗi ngày<select value={postsPerDay} onChange={(event) => changePostsPerDay(Number(event.target.value))} className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">{[1, 2, 3, 4, 5].map((value) => <option key={value} value={value}>{value} bài</option>)}</select></label>
-                <div><p className="mb-1.5 text-xs font-semibold text-slate-700">Giờ đăng</p><div className="grid grid-cols-2 gap-2">{postingTimes.map((time, index) => <input key={index} type="time" value={time} onChange={(event) => setPostingTimes((current) => current.map((item, itemIndex) => itemIndex === index ? event.target.value : item))} aria-label={`Giờ đăng bài ${index + 1}`} className="rounded-lg border border-slate-200 px-3 py-2 text-sm" />)}</div></div>
-                <label className="flex items-center gap-2 text-xs font-semibold text-slate-700"><input type="checkbox" checked={publishMode === 'auto'} onChange={(event) => setPublishMode(event.target.checked ? 'auto' : 'manual')} className="accent-blue-600" /> Tự động đăng sau khi nội dung sẵn sàng</label>
+                <label className="block text-sm font-medium text-on-surface">Số bài mỗi ngày<select value={postsPerDay} onChange={(event) => changePostsPerDay(Number(event.target.value))} className="mt-1.5 w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-2 text-sm focus:border-primary focus:outline-none">{[1, 2, 3, 4, 5].map((value) => <option key={value} value={value}>{value} bài</option>)}</select></label>
+                <div><p className="mb-1.5 text-sm font-medium text-on-surface">Giờ đăng</p><div className="grid grid-cols-2 gap-2">{postingTimes.map((time, index) => <input key={index} type="time" value={time} onChange={(event) => setPostingTimes((current) => current.map((item, itemIndex) => itemIndex === index ? event.target.value : item))} aria-label={`Giờ đăng bài ${index + 1}`} className="rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-2 text-sm focus:border-primary focus:outline-none" />)}</div></div>
+                <label className="flex items-center gap-2 text-sm font-medium text-on-surface"><input type="checkbox" checked={publishMode === 'auto'} onChange={(event) => setPublishMode(event.target.checked ? 'auto' : 'manual')} className="accent-primary" /> Tự động đăng sau khi nội dung sẵn sàng</label>
               </>}
-              {isSinglePost && isTikTokCampaign && <div className="rounded-xl border border-slate-200 p-3"><input ref={tiktokVideoInputRef} type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void handleTikTokVideoUpload(file); }} /><button type="button" onClick={() => tiktokVideoInputRef.current?.click()} disabled={uploadingTikTokVideo} className="inline-flex items-center gap-2 text-xs font-semibold text-blue-700"><Upload size={16} />{uploadingTikTokVideo ? `Đang tải video ${tiktokUploadProgress}%` : uploadedTikTokVideo ? uploadedTikTokVideo.name : 'Tải video TikTok lên (hoặc nhập sau từ Drive)'}</button></div>}
-              <p className="text-xs text-slate-500">{isSinglePost ? '1 bài đăng' : `${totalPosts} bài dự kiến`} · {selectedPlatforms.join(' + ')} · Asia/Bangkok</p>
-              <button type="button" onClick={() => { setWizardStep(4); setShowAdvancedSetup(true); }} className="text-xs font-semibold text-blue-700 hover:underline">Tùy chọn lịch chi tiết</button>
+              {isSinglePost && isTikTokCampaign && <div className="rounded-xl border border-outline-variant p-3"><input ref={tiktokVideoInputRef} type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void handleTikTokVideoUpload(file); }} /><button type="button" onClick={() => tiktokVideoInputRef.current?.click()} disabled={uploadingTikTokVideo} className="inline-flex items-center gap-2 text-sm font-medium text-primary"><Upload size={16} />{uploadingTikTokVideo ? `Đang tải video ${tiktokUploadProgress}%` : uploadedTikTokVideo ? uploadedTikTokVideo.name : 'Tải video TikTok lên (hoặc nhập sau từ Drive)'}</button></div>}
+              <p className="text-xs text-on-surface-variant">{isSinglePost ? '1 bài đăng' : `${totalPosts} bài dự kiến`} · {selectedPlatforms.join(' + ')} · Asia/Bangkok</p>
+              <button type="button" onClick={() => { setWizardStep(4); setShowAdvancedSetup(true); }} className="text-sm font-medium text-primary hover:underline">Tùy chọn lịch chi tiết</button>
             </div>}
 
-            <div className="mt-6 flex items-center justify-between border-t border-slate-100 pt-4">
-              <button type="button" onClick={() => setupStep === 1 ? closeSetup() : setSetupStep(setupStep === 4 && isTikTokCampaign ? 2 : (setupStep - 1) as 1 | 2 | 3 | 4)} className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50">Quay lại</button>
-              {!isFinalSetupStep ? <button type="button" onClick={() => { if (setupStep === 2 && !creationMode) return toast.warning('Vui lòng chọn một bài đăng hoặc chiến dịch nhiều bài.'); setSetupStep(setupStep === 2 && isTikTokCampaign ? 4 : (setupStep + 1) as 1 | 2 | 3 | 4); }} className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700">Tiếp tục</button> : <button type="button" onClick={() => void handleCreateCampaign()} disabled={loading || uploadingTikTokVideo || !dayCount || totalPosts > 450} className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300">{loading && <Loader2 size={14} className="animate-spin" />}{isSinglePost ? (isTikTokCampaign ? 'Tạo nội dung & yêu cầu video' : 'Tạo và đăng ngay 1 bài') : 'Tạo kế hoạch'}</button>}
+            <div className="mt-6 flex items-center justify-between border-t border-outline-variant pt-4">
+              <button type="button" onClick={() => setupStep === 1 ? closeSetup() : setSetupStep(setupStep === 4 && isTikTokCampaign ? 2 : (setupStep - 1) as 1 | 2 | 3 | 4)} className="rounded-lg border border-outline-variant px-4 py-2 text-sm font-medium text-on-surface hover:bg-surface-container-low">Quay lại</button>
+              {!isFinalSetupStep ? <button type="button" onClick={() => { if (setupStep === 2 && !creationMode) return toast.warning('Vui lòng chọn một bài đăng hoặc chiến dịch nhiều bài.'); setSetupStep(setupStep === 2 && isTikTokCampaign ? 4 : (setupStep + 1) as 1 | 2 | 3 | 4); }} className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary/90">Tiếp tục</button> : <button type="button" onClick={() => void handleCreateCampaign()} disabled={loading || uploadingTikTokVideo || !dayCount || totalPosts > 450} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-40">{loading && <Loader2 size={14} className="animate-spin" />}{isSinglePost ? (isTikTokCampaign ? 'Tạo nội dung & yêu cầu video' : 'Tạo và đăng ngay 1 bài') : 'Tạo kế hoạch'}</button>}
             </div>
           </div>
         )}
         {showAdvancedSetup && <>
-        <div className="mb-4 flex items-center justify-between"><div><h3 className="text-base font-extrabold text-slate-900">Tùy chọn lịch chi tiết</h3><p className="mt-1 text-xs text-slate-500">Thiết lập thêm khi lịch mặc định chưa phù hợp.</p></div><div className="flex items-center gap-2"><button type="button" onClick={() => setShowAdvancedSetup(false)} className="text-xs font-semibold text-blue-700 hover:underline">Quay lại</button><button type="button" onClick={closeSetup} aria-label="Đóng thiết lập" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><X size={18} /></button></div></div>
-      <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs md:p-6">
+        <div className="mb-4 flex items-center justify-between"><div><h3 className="text-base font-semibold text-on-surface">Tùy chọn lịch chi tiết</h3><p className="mt-1 text-sm text-on-surface-variant">Thiết lập thêm khi lịch mặc định chưa phù hợp.</p></div><div className="flex items-center gap-2"><button type="button" onClick={() => setShowAdvancedSetup(false)} className="text-sm font-medium text-primary hover:underline">Quay lại</button><button type="button" onClick={closeSetup} aria-label="Đóng thiết lập" className="rounded-lg p-2 text-on-surface-variant hover:bg-surface-container-low"><X size={18} /></button></div></div>
+      <section className="rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 md:p-6">
         <div>
           {/* Stepper Header Bar */}
-          <div className="mb-6 border-b border-slate-150 pb-4">
+          <div className="mb-6 border-b border-outline-variant pb-4">
             <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5">
               {[
                 { step: 2, label: 'Chọn nền tảng' },
@@ -909,24 +918,24 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                         setWizardStep(s.step as 1 | 2 | 3 | 4);
                       }
                     }}
-                    className={`group flex items-center gap-2 rounded-xl py-2 px-3 transition-all duration-200 cursor-pointer border ${isActive
-                      ? 'bg-gradient-to-r from-cyan-50 to-blue-50/80 border-cyan-400 text-cyan-950 shadow-md shadow-cyan-500/10 ring-2 ring-cyan-400/20'
+                    className={`group flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-sm transition-colors ${isActive
+                      ? 'border-primary bg-primary/5 text-on-surface'
                       : isCompleted
-                        ? 'bg-emerald-50/70 border-emerald-300 text-emerald-950 hover:bg-emerald-100/60 hover:-translate-y-0.5'
-                        : 'bg-slate-50/60 border-slate-200 text-slate-400 opacity-60 hover:opacity-80'
+                        ? 'border-outline-variant bg-surface-container-low text-on-surface hover:bg-surface-container-high'
+                        : 'border-outline-variant bg-surface-container-lowest text-on-surface-variant opacity-60 hover:opacity-80'
                       }`}
                   >
                     <div
-                      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold transition-transform duration-200 group-hover:scale-110 ${isActive
-                        ? 'bg-gradient-to-tr from-cyan-600 to-blue-600 text-white shadow-sm'
+                      className={`flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-medium ${isActive
+                        ? 'bg-primary text-white'
                         : isCompleted
-                          ? 'bg-gradient-to-tr from-emerald-500 to-teal-600 text-white'
-                          : 'bg-slate-200 text-slate-600'
+                          ? 'bg-primary/10 text-primary'
+                          : 'bg-surface-container-low text-on-surface-variant'
                         }`}
                     >
                       {isCompleted ? <Check size={14} /> : s.step}
                     </div>
-                    <span className={`text-xs font-bold truncate transition-colors ${isActive ? 'text-cyan-950' : isCompleted ? 'text-emerald-950' : 'text-slate-600'}`}>
+                    <span className={`truncate text-sm font-medium ${isActive || isCompleted ? 'text-on-surface' : 'text-on-surface-variant'}`}>
                       {s.label}
                     </span>
                   </button>
@@ -939,7 +948,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
           {wizardStep === 1 && (
             <div className="space-y-4 animate-fadeIn">
               <div className="flex items-center justify-between">
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wide">
+                <label className="block text-sm font-medium text-on-surface">
                   Nhập ý tưởng bài viết
                 </label>
               </div>
@@ -969,7 +978,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
           {wizardStep === 2 && (
             <div className="space-y-6 animate-fadeIn">
               <div>
-                <h3 className="mb-2 text-xs font-extrabold text-slate-900 uppercase tracking-wide">
+                <h3 className="mb-2 text-sm font-medium text-on-surface">
                   Chọn nền tảng truyền thông:
                 </h3>
                 <div className="flex flex-wrap items-center gap-2.5">
@@ -977,9 +986,9 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                   <button
                     type="button"
                     onClick={() => togglePlatform('Facebook')}
-                    className={`flex items-center gap-2 rounded-full border-2 px-4 py-1.5 text-xs font-extrabold shadow-2xs cursor-pointer transition-all ${selectedPlatforms.includes('Facebook')
-                        ? 'border-indigo-300 bg-indigo-50 text-indigo-700'
-                       : 'border-slate-200 bg-white text-slate-500 hover:border-indigo-300 hover:text-indigo-700'
+                    className={`flex cursor-pointer items-center gap-2 rounded-full border px-4 py-1.5 text-sm font-medium transition-colors ${selectedPlatforms.includes('Facebook')
+                        ? 'border-primary bg-primary/5 text-on-surface'
+                       : 'border-outline-variant bg-surface-container-lowest text-on-surface-variant hover:border-primary hover:text-primary'
                       }`}
                   >
                     <img src="/marketing-suite/facebook-logo.svg" alt="" aria-hidden="true" className="h-4 w-4 object-contain" />
@@ -990,7 +999,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                   <button
                     type="button"
                     disabled
-                    className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-slate-50/60 px-4 py-1.5 text-xs font-semibold text-slate-400 opacity-60 cursor-not-allowed"
+                    className="flex cursor-not-allowed items-center gap-2 rounded-full border border-outline-variant bg-surface-container-low px-4 py-1.5 text-sm text-on-surface-variant opacity-60"
                   >
                     <img src="/marketing-suite/zalo-logo.svg" alt="" aria-hidden="true" className="h-4 w-4 object-contain grayscale opacity-60" />
                     <span>Zalo</span>
@@ -1000,9 +1009,9 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                   <button
                     type="button"
                     onClick={() => { togglePlatform('TikTok'); setImageMode('order'); }}
-                    className={`flex items-center gap-2 rounded-full border-2 px-4 py-1.5 text-xs font-extrabold shadow-2xs cursor-pointer transition-all ${selectedPlatforms.includes('TikTok')
-                        ? 'border-indigo-300 bg-indigo-50 text-indigo-700'
-                       : 'border-slate-200 bg-white text-slate-500 hover:border-indigo-300 hover:text-indigo-700'
+                    className={`flex cursor-pointer items-center gap-2 rounded-full border px-4 py-1.5 text-sm font-medium transition-colors ${selectedPlatforms.includes('TikTok')
+                        ? 'border-primary bg-primary/5 text-on-surface'
+                       : 'border-outline-variant bg-surface-container-lowest text-on-surface-variant hover:border-primary hover:text-primary'
                       }`}
                   >
                     <img src="/marketing-suite/tiktok-logo.svg" alt="" aria-hidden="true" className="h-4 w-4 object-contain" />
@@ -1013,8 +1022,8 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
 
               <div>
                 <div className="mb-3 flex items-center justify-between">
-                  <h3 className="text-xs font-extrabold text-slate-900 uppercase tracking-wider flex items-center gap-2">
-                    <span className="h-2 w-2 rounded-full bg-indigo-600" />
+                  <h3 className="flex items-center gap-2 text-sm font-medium text-on-surface">
+                    <span className="size-2 rounded-full bg-primary" />
                     Chọn loại hình nội dung:
                   </h3>
                 </div>
@@ -1029,18 +1038,18 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                       setEndDate(today);
                       changePostsPerDay(1);
                     }}
-                    className={`group relative flex items-center gap-3.5 rounded-2xl border-2 p-3.5 text-left transition-all duration-300 cursor-pointer ${creationMode === 'single'
-                      ? 'border-indigo-500 bg-gradient-to-r from-indigo-50/90 to-purple-50/50 shadow-md shadow-indigo-500/10 ring-2 ring-indigo-500/20 -translate-y-0.5'
-                      : 'border-slate-200 bg-white hover:border-indigo-300 hover:bg-indigo-50/20 hover:-translate-y-0.5 hover:shadow-md'
+                    className={`group relative flex cursor-pointer items-center gap-3.5 rounded-2xl border p-3.5 text-left transition-colors ${creationMode === 'single'
+                      ? 'border-primary bg-primary/5'
+                      : 'border-outline-variant bg-surface-container-lowest hover:bg-surface-container-low'
                       }`}
                   >
-                    <div className={`rounded-xl p-2.5 shrink-0 transition-transform duration-300 group-hover:scale-110 ${creationMode === 'single' ? 'bg-gradient-to-br from-indigo-500 to-purple-600 text-white shadow-md shadow-indigo-500/30' : 'bg-slate-100 text-slate-500 group-hover:text-indigo-600'}`}>
+                    <div className={`shrink-0 rounded-xl p-2.5 ${creationMode === 'single' ? 'bg-primary/10 text-primary' : 'bg-surface-container-low text-on-surface-variant group-hover:text-primary'}`}>
                       <Zap size={20} />
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
-                        <span className="block text-xs font-extrabold text-slate-900">Một bài đăng</span>
-                        <span className="inline-flex items-center gap-1 rounded-full bg-indigo-100 px-1.5 py-0.5 text-[9px] font-bold text-indigo-700"><Zap size={10} />Đăng sau khi xác nhận</span>
+                        <span className="block text-sm font-medium text-on-surface">Một bài đăng</span>
+                        <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-1.5 py-0.5 text-xs text-primary"><Zap size={10} />Đăng sau khi xác nhận</span>
                       </div>
                     </div>
                   </button>
@@ -1052,18 +1061,18 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                       setImageMode('order');
                       if (startDate === endDate) setEndDate(nextWeek);
                     }}
-                    className={`group relative flex items-center gap-3.5 rounded-2xl border-2 p-3.5 text-left transition-all duration-300 cursor-pointer ${creationMode === 'campaign'
-                      ? 'border-cyan-500 bg-gradient-to-r from-cyan-50/90 to-blue-50/50 shadow-md shadow-cyan-500/10 ring-2 ring-cyan-500/20 -translate-y-0.5'
-                      : 'border-slate-200 bg-white hover:border-cyan-300 hover:bg-cyan-50/20 hover:-translate-y-0.5 hover:shadow-md'
+                    className={`group relative flex cursor-pointer items-center gap-3.5 rounded-2xl border p-3.5 text-left transition-colors ${creationMode === 'campaign'
+                      ? 'border-primary bg-primary/5'
+                      : 'border-outline-variant bg-surface-container-lowest hover:bg-surface-container-low'
                       }`}
                   >
-                    <div className={`rounded-xl p-2.5 shrink-0 transition-transform duration-300 group-hover:scale-110 ${creationMode === 'campaign' ? 'bg-gradient-to-br from-cyan-500 to-blue-600 text-white shadow-md shadow-cyan-500/30' : 'bg-slate-100 text-slate-500 group-hover:text-cyan-600'}`}>
+                    <div className={`shrink-0 rounded-xl p-2.5 ${creationMode === 'campaign' ? 'bg-primary/10 text-primary' : 'bg-surface-container-low text-on-surface-variant group-hover:text-primary'}`}>
                       <CalendarClock size={20} />
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
-                        <span className="block text-xs font-extrabold text-slate-900">Chiến dịch nhiều bài</span>
-                        <span className="inline-flex items-center gap-1 rounded-full bg-cyan-100 px-1.5 py-0.5 text-[9px] font-bold text-cyan-700"><Rocket size={10} />Lịch tự động</span>
+                        <span className="block text-sm font-medium text-on-surface">Chiến dịch nhiều bài</span>
+                        <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-1.5 py-0.5 text-xs text-primary"><Rocket size={10} />Lịch tự động</span>
                       </div>
                     </div>
                   </button>
@@ -1077,7 +1086,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
             <div className="space-y-5 animate-fadeIn">
               {/* Nguồn tư liệu & Hình ảnh */}
               <div>
-                <label className="mb-2 block text-xs font-bold text-slate-700 uppercase tracking-wide">
+                <label className="mb-2 block text-sm font-medium text-on-surface">
                   {isTikTokCampaign ? 'Chọn nguồn video cho bài viết' : 'Chọn nguồn ảnh cho bài viết'}
                 </label>
                 <div className={`grid gap-3 ${isTikTokCampaign && isSinglePost ? 'grid-cols-1' : 'grid-cols-2'}`}>
@@ -1085,16 +1094,16 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                     type="button"
                     disabled={isTikTokCampaign}
                     onClick={() => setImageMode('ai')}
-                    className={`flex items-center gap-3 rounded-xl border p-3.5 text-left transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-45 ${imageMode === 'ai'
-                      ? 'border-indigo-400 bg-indigo-50/50 shadow-2xs'
-                      : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                    className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${imageMode === 'ai'
+                      ? 'border-primary bg-primary/5'
+                      : 'border-outline-variant bg-surface-container-lowest text-on-surface hover:bg-surface-container-low'
                       }`}
                   >
-                    <div className={`rounded-lg p-2 ${imageMode === 'ai' ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-500'}`}>
+                    <div className={`rounded-lg p-2 ${imageMode === 'ai' ? 'bg-primary/10 text-primary' : 'bg-surface-container-low text-on-surface-variant'}`}>
                       <Sparkles size={16} />
                     </div>
                     <div>
-                      <span className="block text-xs font-bold text-slate-800">{isTikTokCampaign ? 'TikTok không nhận ảnh' : 'AI tự vẽ ảnh'}</span>
+                      <span className="block text-sm font-medium text-on-surface">{isTikTokCampaign ? 'TikTok không nhận ảnh' : 'AI tự vẽ ảnh'}</span>
                     </div>
                   </button>
 
@@ -1104,22 +1113,22 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                       setImageMode('order');
                       setUploadedTikTokVideo(null);
                     }}
-                    className={`flex items-center gap-3 rounded-xl border p-3.5 text-left transition-all cursor-pointer ${imageMode === 'order'
-                      ? 'border-indigo-400 bg-indigo-50/50 shadow-2xs'
-                      : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                    className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3.5 text-left transition-colors ${imageMode === 'order'
+                      ? 'border-primary bg-primary/5'
+                      : 'border-outline-variant bg-surface-container-lowest text-on-surface hover:bg-surface-container-low'
                       }`}
                   >
-                    <div className={`rounded-lg p-2 ${imageMode === 'order' ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-500'}`}>
+                    <div className={`rounded-lg p-2 ${imageMode === 'order' ? 'bg-primary/10 text-primary' : 'bg-surface-container-low text-on-surface-variant'}`}>
                       <FolderOpen size={16} />
                     </div>
                     <div>
-                      <span className="block text-xs font-bold text-slate-800">{isTikTokCampaign ? 'Nhập video từ Drive' : 'Nhập ảnh, video từ Drive'}</span>
-                      <span className="mt-0.5 block text-[10px] text-slate-500">{isTikTokCampaign ? 'Nhập video từ Google Drive trong chi tiết chiến dịch' : 'Nhập media từ Google Drive hoặc tải lên trong chi tiết chiến dịch'}</span>
+                      <span className="block text-sm font-medium text-on-surface">{isTikTokCampaign ? 'Nhập video từ Drive' : 'Nhập ảnh, video từ Drive'}</span>
+                      <span className="mt-0.5 block text-xs text-on-surface-variant">{isTikTokCampaign ? 'Nhập video từ Google Drive trong chi tiết chiến dịch' : 'Nhập media từ Google Drive hoặc tải lên trong chi tiết chiến dịch'}</span>
                     </div>
                   </button>
 
                   {isTikTokCampaign && isSinglePost && (
-                    <div className={`rounded-xl border p-3.5 ${uploadedTikTokVideo ? 'border-emerald-400 bg-emerald-50/60' : 'border-slate-200 bg-white'}`}>
+                    <div className={`rounded-xl border p-3.5 ${uploadedTikTokVideo ? 'border-emerald-400 bg-emerald-50/60' : 'border-outline-variant bg-surface-container-lowest'}`}>
                       <input
                         ref={tiktokVideoInputRef}
                         type="file"
@@ -1133,12 +1142,12 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                       />
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="flex min-w-0 items-center gap-3">
-                          <div className={`rounded-lg p-2 ${uploadedTikTokVideo ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-500'}`}>
+                          <div className={`rounded-lg p-2 ${uploadedTikTokVideo ? 'bg-emerald-600 text-white' : 'bg-surface-container-low text-on-surface-variant'}`}>
                             {uploadingTikTokVideo ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />}
                           </div>
                           <div className="min-w-0">
-                            <span className="block text-xs font-bold text-slate-800">Tải video trực tiếp cho bài này</span>
-                            <span className="mt-0.5 block text-[10px] text-slate-500">MP4, MOV hoặc WebM · tối đa 100MB</span>
+                            <span className="block text-xs font-bold text-on-surface">Tải video trực tiếp cho bài này</span>
+                            <span className="mt-0.5 block text-[10px] text-on-surface-variant">MP4, MOV hoặc WebM · tối đa 100MB</span>
                             {uploadedTikTokVideo && <span className="mt-1 block truncate text-[10px] font-bold text-emerald-700">Đã chọn: {uploadedTikTokVideo.name}</span>}
                           </div>
                         </div>
@@ -1148,7 +1157,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                               type="button"
                               disabled={uploadingTikTokVideo}
                               onClick={() => setUploadedTikTokVideo(null)}
-                              className="text-[10px] font-bold text-slate-500 hover:text-red-600 disabled:opacity-50"
+                              className="text-[10px] font-bold text-on-surface-variant hover:text-red-600 disabled:opacity-50"
                             >
                               Bỏ video
                             </button>
@@ -1165,11 +1174,11 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                       </div>
                       {uploadingTikTokVideo && (
                         <div className="mt-3">
-                          <div className="mb-1 flex items-center justify-between text-[10px] font-semibold text-slate-500">
+                          <div className="mb-1 flex items-center justify-between text-[10px] font-semibold text-on-surface-variant">
                             <span>Đang tải trực tiếp lên bộ nhớ video...</span>
                             <span>{tiktokUploadProgress}%</span>
                           </div>
-                          <div className="h-1.5 overflow-hidden rounded-full bg-slate-200">
+                          <div className="h-1.5 overflow-hidden rounded-full bg-surface-container-high">
                             <div
                               className="h-full rounded-full bg-emerald-500 transition-[width] duration-150"
                               style={{ width: `${tiktokUploadProgress}%` }}
@@ -1188,8 +1197,8 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
           {/* BƯỚC 4: CẤU HÌNH LỊCH CHẠY */}
           {wizardStep === 4 && (
             <div className="space-y-5 animate-fadeIn">
-              <div className={`flex items-start gap-3 rounded-xl border p-3.5 ${isSinglePost ? 'border-indigo-200 bg-indigo-50/60 text-indigo-950' : 'border-cyan-200 bg-cyan-50/60 text-cyan-950'}`}>
-                <div className={`rounded-lg p-2 text-white shadow-2xs ${isSinglePost ? 'bg-indigo-600' : 'bg-cyan-600'}`}>
+              <div className={`flex items-start gap-3 rounded-xl border p-3.5 ${isSinglePost ? 'border-primary/30 bg-primary/5 text-on-surface' : 'border-primary/30 bg-primary/5 text-on-surface'}`}>
+                <div className={`rounded-lg p-2 text-white shadow-2xs ${isSinglePost ? 'bg-primary' : 'bg-primary'}`}>
                   {isSinglePost ? <Zap size={16} /> : <CalendarClock size={16} />}
                 </div>
                 <div>
@@ -1199,11 +1208,11 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
 
               {isSinglePost ? (
                 <div className="space-y-4 animate-fadeIn">
-                  <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-3.5 text-xs text-indigo-950 flex items-center gap-3">
-                    <div className="rounded-lg bg-indigo-600 text-white p-1.5 shrink-0 shadow-2xs">
+                  <div className="rounded-xl border border-primary/30 bg-primary/5 p-3.5 text-xs text-on-surface flex items-center gap-3">
+                    <div className="rounded-lg bg-primary text-white p-1.5 shrink-0 shadow-2xs">
                       <Zap size={14} />
                     </div>
-                    <p className="font-bold text-indigo-950 text-xs">
+                    <p className="font-bold text-on-surface text-xs">
                       {isTikTokCampaign
                         ? (uploadedTikTokVideo
                           ? 'Video đã tải sẽ được gắn vào bài này. Hệ thống tạo nội dung, kiểm tra video, sau đó chờ bạn xác nhận xuất bản TikTok.'
@@ -1213,13 +1222,13 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                   </div>
 
                   <div>
-                    <label className="mb-1.5 block text-[11px] font-bold text-slate-700 uppercase tracking-wide">
+                    <label className="mb-1.5 block text-sm font-medium text-on-surface">
                       {selectedAccountLabel}
                     </label>
                     <select
                       value={integrationId}
                       onChange={(event) => setIntegrationId(event.target.value)}
-                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs bg-white text-slate-800 focus:border-indigo-600 focus:outline-hidden shadow-2xs"
+                      className="w-full rounded-xl border border-outline-variant px-3 py-2 text-xs bg-surface-container-lowest text-on-surface focus:border-primary focus:outline-hidden shadow-2xs"
                     >
                       {!isTikTokCampaign && userProfile?.facebookIntegration?.isConnected && <option value="">{userProfile.facebookIntegration.pageName || 'Facebook Page cá nhân đã kết nối'}</option>}
                       {integrations.filter((item) => item.platform === selectedPlatform).map((item) => <option key={item._id} value={item._id}>{item.displayName || item.username}</option>)}
@@ -1235,30 +1244,30 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                     {/* Left Column: Dates & Count & Channel */}
                     <div className="space-y-4.5">
                       <div className="grid grid-cols-2 gap-2.5">
-                        <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wide">
+                        <label className="text-sm font-medium text-on-surface-variant">
                           Ngày bắt đầu
                           <input
                             type="date"
                             min={today}
                             value={startDate}
                             onChange={(event) => setStartDate(event.target.value)}
-                            className="mt-1.5 w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-normal focus:border-indigo-600 focus:outline-hidden"
+                            className="mt-1.5 w-full rounded-lg border border-outline-variant px-2.5 py-1.5 text-xs font-normal focus:border-primary focus:outline-hidden"
                           />
                         </label>
-                        <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wide">
+                        <label className="text-sm font-medium text-on-surface-variant">
                           Ngày kết thúc
                           <input
                             type="date"
                             min={startDate || today}
                             value={endDate}
                             onChange={(event) => setEndDate(event.target.value)}
-                            className="mt-1.5 w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-normal focus:border-indigo-600 focus:outline-hidden"
+                            className="mt-1.5 w-full rounded-lg border border-outline-variant px-2.5 py-1.5 text-xs font-normal focus:border-primary focus:outline-hidden"
                           />
                         </label>
                       </div>
 
                       <div>
-                        <label className="mb-1.5 block text-[11px] font-bold text-slate-500 uppercase tracking-wide">Số bài mỗi ngày</label>
+                        <label className="mb-1.5 block text-sm font-medium text-on-surface-variant">Số bài mỗi ngày</label>
                         <div className="flex gap-1">
                           {[1, 2, 3, 4, 5].map((value) => (
                             <button
@@ -1266,8 +1275,8 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                               key={value}
                               onClick={() => changePostsPerDay(value)}
                               className={`h-7 w-8.5 rounded-lg border text-xs font-bold transition-all cursor-pointer ${postsPerDay === value
-                                ? 'border-indigo-600 bg-indigo-600 text-white'
-                                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                                ? 'border-primary bg-primary text-white'
+                                : 'border-outline-variant bg-surface-container-lowest text-on-surface-variant hover:bg-surface-container-low'
                                 }`}
                             >
                               {value}
@@ -1277,11 +1286,11 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                       </div>
 
                       <div>
-                        <label className="mb-1.5 block text-[11px] font-bold text-slate-500 uppercase tracking-wide">{isTikTokCampaign ? 'Tài khoản TikTok nhận lịch đăng' : 'Facebook Page nhận lịch đăng'}</label>
+                        <label className="mb-1.5 block text-sm font-medium text-on-surface-variant">{isTikTokCampaign ? 'Tài khoản TikTok nhận lịch đăng' : 'Facebook Page nhận lịch đăng'}</label>
                         <select
                           value={integrationId}
                           onChange={(event) => setIntegrationId(event.target.value)}
-                          className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs bg-white text-slate-800 focus:border-indigo-600 focus:outline-hidden"
+                          className="w-full rounded-lg border border-outline-variant px-2.5 py-1.5 text-xs bg-surface-container-lowest text-on-surface focus:border-primary focus:outline-hidden"
                         >
                           {!isTikTokCampaign && userProfile?.facebookIntegration?.isConnected && <option value="">{userProfile.facebookIntegration.pageName || 'Facebook Page cá nhân đã kết nối'}</option>}
                           {integrations.filter((item) => item.platform === selectedPlatform).map((item) => <option key={item._id} value={item._id}>{item.displayName || item.username}</option>)}
@@ -1292,13 +1301,13 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                       </div>
                       {selectedPlatforms.slice(1).map((platform) => (
                         <div key={platform}>
-                          <label className="mb-1.5 mt-3 block text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                          <label className="mb-1.5 mt-3 block text-sm font-medium text-on-surface-variant">
                             {platform} account
                           </label>
                           <select
                             value={integrationIds[platform] || ''}
                             onChange={(event) => setIntegrationIds((current) => ({ ...current, [platform]: event.target.value }))}
-                            className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-indigo-600 focus:outline-hidden"
+                            className="w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-2.5 py-1.5 text-xs text-on-surface focus:border-primary focus:outline-hidden"
                           >
                             <option value="">Select an account</option>
                             {integrations.filter((item) => item.platform === platform).map((item) => <option key={item._id} value={item._id}>{item.displayName || item.username}</option>)}
@@ -1310,29 +1319,29 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                     </div>
                     {/* Right Column: Auto-Publish & Posting Times */}
                     <div className="space-y-4.5">
-                      <div className="rounded-xl border border-slate-100 bg-slate-50/50 p-3 flex items-center justify-between gap-3">
+                      <div className="rounded-xl border border-outline-variant bg-surface-container-low p-3 flex items-center justify-between gap-3">
                         <div className="flex-1">
-                          <label className="text-[11px] font-bold text-slate-700 block uppercase tracking-wide">Tự động xuất bản</label>
+                          <label className="block text-sm font-medium text-on-surface">Tự động xuất bản</label>
                         </div>
                         <button
                           type="button"
                           onClick={() => setPublishMode(publishMode === 'auto' ? 'manual' : 'auto')}
-                          className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden ${publishMode === 'auto' ? 'bg-indigo-600' : 'bg-slate-200'
+                          className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden ${publishMode === 'auto' ? 'bg-primary' : 'bg-surface-container-high'
                             }`}
                         >
                           <span
-                            className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-xs ring-0 transition duration-200 ease-in-out ${publishMode === 'auto' ? 'translate-x-4' : 'translate-x-0'
+                            className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-surface-container-lowest shadow-xs ring-0 transition duration-200 ease-in-out ${publishMode === 'auto' ? 'translate-x-4' : 'translate-x-0'
                               }`}
                           />
                         </button>
                       </div>
 
                       <div>
-                        <label className="mb-1 block text-[11px] font-bold text-slate-500 uppercase tracking-wide">Khung giờ bài đăng</label>
+                        <label className="mb-1 block text-sm font-medium text-on-surface-variant">Khung giờ bài đăng</label>
                         <div className="grid grid-cols-3 gap-2">
                           {postingTimes.map((time, index) => (
                             <div key={index} className="flex flex-col">
-                              <span className="text-[9px] font-semibold text-slate-400 uppercase">Giờ {index + 1}</span>
+                              <span className="text-[9px] font-semibold text-on-surface-variant uppercase">Giờ {index + 1}</span>
                               <CustomTimePicker
                                 value={time}
                                 onChange={(newTime) =>
@@ -1349,25 +1358,25 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                   </div>
 
                   {/* Detailed custom schedule editor */}
-                  <div className="mt-5 border-t border-slate-100 pt-5">
+                  <div className="mt-5 border-t border-outline-variant pt-5">
                     <div className="flex items-center justify-between">
                       <div>
-                        <h4 className="text-xs font-extrabold text-slate-800">Tùy chỉnh lịch chi tiết từng ngày</h4>
+                        <h4 className="text-xs font-extrabold text-on-surface">Tùy chỉnh lịch chi tiết từng ngày</h4>
                       </div>
                       <button
                         type="button"
                         onClick={() => setShowCustomSchedule(!showCustomSchedule)}
-                        className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 transition cursor-pointer"
+                        className="rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-1.5 text-xs font-bold text-on-surface hover:bg-surface-container-low transition cursor-pointer"
                       >
                         {showCustomSchedule ? 'Thu gọn' : 'Cấu hình chi tiết'}
                       </button>
                     </div>
 
                     {showCustomSchedule && allDatesInRange.length > 0 && (
-                      <div className="mt-4 rounded-xl border border-slate-150 bg-slate-50/30 p-4">
+                      <div className="mt-4 rounded-xl border border-outline-variant bg-surface-container-low p-4">
                         {/* Pagination controls for days */}
-                        <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
-                          <span className="text-[11px] font-bold text-slate-500">
+                        <div className="mb-4 flex items-center justify-between border-b border-outline-variant pb-3">
+                          <span className="text-[11px] font-bold text-on-surface-variant">
                             Hiển thị ngày {Math.min(allDatesInRange.length, (customSchedulePage - 1) * 7 + 1)} - {Math.min(allDatesInRange.length, customSchedulePage * 7)} trong tổng số {allDatesInRange.length} ngày
                           </span>
                           <div className="flex items-center gap-1.5">
@@ -1375,7 +1384,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                               type="button"
                               disabled={customSchedulePage === 1}
                               onClick={() => setCustomSchedulePage(customSchedulePage - 1)}
-                              className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] font-bold text-slate-655 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                              className="rounded-md border border-outline-variant bg-surface-container-lowest px-2 py-1 text-[10px] font-bold text-on-surface-variant hover:bg-surface-container-low disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                             >
                               Tuần trước
                             </button>
@@ -1383,7 +1392,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                               type="button"
                               disabled={customSchedulePage >= Math.ceil(allDatesInRange.length / 7)}
                               onClick={() => setCustomSchedulePage(customSchedulePage + 1)}
-                              className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] font-bold text-slate-655 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                              className="rounded-md border border-outline-variant bg-surface-container-lowest px-2 py-1 text-[10px] font-bold text-on-surface-variant hover:bg-surface-container-low disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                             >
                               Tuần sau
                             </button>
@@ -1407,11 +1416,11 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                               }).format(parseDateKey(date) || new Date());
 
                               return (
-                                <div key={date} className="flex flex-col gap-3 rounded-lg border border-slate-150 bg-white p-3.5 shadow-2xs">
-                                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-slate-100 pb-2">
-                                    <span className="text-xs font-bold text-slate-800 capitalize">{formattedDate}</span>
+                                <div key={date} className="flex flex-col gap-3 rounded-lg border border-outline-variant bg-surface-container-lowest p-3.5 shadow-2xs">
+                                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-outline-variant pb-2">
+                                    <span className="text-xs font-bold text-on-surface capitalize">{formattedDate}</span>
                                     <div className="flex items-center gap-2">
-                                      <span className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${isCustomized ? 'bg-amber-50 text-amber-700 border border-amber-100' : 'bg-slate-100 text-slate-500'}`}>
+                                      <span className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${isCustomized ? 'bg-amber-50 text-amber-700 border border-amber-100' : 'bg-surface-container-low text-on-surface-variant'}`}>
                                         {isCustomized ? 'Đã tùy chỉnh' : 'Mặc định'}
                                       </span>
                                       {isCustomized ? (
@@ -1435,7 +1444,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                                               [date]: [...postingTimes]
                                             });
                                           }}
-                                          className="text-[10px] font-extrabold text-indigo-655 hover:underline cursor-pointer"
+                                          className="text-[10px] font-extrabold text-primary hover:underline cursor-pointer"
                                         >
                                           Tùy chỉnh ngày này
                                         </button>
@@ -1448,7 +1457,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                                     {times.map((time, idx) => (
                                       <div key={idx} className="flex flex-col w-32 relative">
                                         <div className="flex items-center justify-between select-none">
-                                          <span className="text-[10px] font-bold text-slate-500">Giờ bài {idx + 1}</span>
+                                          <span className="text-[10px] font-bold text-on-surface-variant">Giờ bài {idx + 1}</span>
                                           {isCustomized && times.length > 1 && (
                                             <button
                                               type="button"
@@ -1492,7 +1501,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                                             [date]: [...times, validatedHour]
                                           });
                                         }}
-                                        className="h-9 rounded-xl border border-dashed border-indigo-200 bg-indigo-50/30 px-3 text-[11px] font-extrabold text-indigo-655 hover:bg-indigo-50 hover:border-indigo-300 transition cursor-pointer"
+                                        className="h-9 rounded-xl border border-dashed border-primary/30 bg-primary/5 px-3 text-[11px] font-extrabold text-primary hover:bg-primary/5 hover:border-primary/40 transition cursor-pointer"
                                       >
                                         + Thêm khung giờ
                                       </button>
@@ -1538,12 +1547,12 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
         </div>
 
         {/* Wizard Footer Controls */}
-        <div className="mt-6 pt-4 border-t border-slate-150 flex items-center justify-between gap-3">
+        <div className="mt-6 pt-4 border-t border-outline-variant flex items-center justify-between gap-3">
           {wizardStep > 1 ? (
             <button
               type="button"
               onClick={() => wizardStep === 2 ? setShowAdvancedSetup(false) : setWizardStep((prev) => (prev - 1) as 1 | 2 | 3 | 4)}
-              className="rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 transition cursor-pointer flex items-center gap-1.5"
+              className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-outline-variant bg-surface-container-lowest px-5 py-2.5 text-sm font-medium text-on-surface transition-colors hover:bg-surface-container-low"
             >
               <span>◀ Quay lại</span>
             </button>
@@ -1561,7 +1570,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                 }
                 setWizardStep((prev) => (prev + 1) as 1 | 2 | 3 | 4);
               }}
-              className="rounded-xl bg-indigo-600 px-6 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-indigo-700 transition cursor-pointer flex items-center gap-1.5 ml-auto"
+              className="ml-auto flex cursor-pointer items-center gap-1.5 rounded-xl bg-primary px-6 py-2.5 text-sm font-medium text-white transition-colors hover:bg-primary/90"
             >
               <span className="inline-flex items-center gap-1">Tiếp tục (Bước {wizardStep + 1}/4) <ArrowRight size={14} /></span>
             </button>
@@ -1570,7 +1579,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
               type="button"
               onClick={() => void handleCreateCampaign()}
               disabled={loading || !creationMode || !initialBrief.trim() || !dayCount || (!isSinglePost && totalPosts > 450) || (isTikTokCampaign && !integrationIds.TikTok && !canUseLocalMockTikTokAccount)}
-              className="rounded-xl bg-indigo-600 px-6 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-slate-300 transition cursor-pointer flex items-center gap-2 ml-auto"
+              className="ml-auto flex cursor-pointer items-center gap-2 rounded-xl bg-primary px-6 py-2.5 text-sm font-medium text-white transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-40"
             >
               {loading ? <Loader2 size={16} className="animate-spin text-white" /> : <Sparkles size={16} />}
               <span>{loading
@@ -1583,15 +1592,15 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
       </>}
       </div></div>}
 
-      <aside className="min-w-0 rounded-2xl border border-slate-200 bg-white p-3 lg:col-start-1 lg:row-start-1 lg:row-span-2 lg:flex lg:max-h-[calc(100vh-12rem)] lg:flex-col lg:rounded-none lg:border-0 lg:border-r lg:border-slate-200">
-        <button type="button" onClick={startNewConversation} aria-pressed={newConversationSelected} className={`flex w-full items-center gap-2 rounded-xl border px-3 py-2.5 text-left text-xs font-bold transition ${newConversationSelected ? 'border-blue-200 bg-blue-50 text-blue-700' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}><Plus size={16} /> Chiến dịch mới</button>
-        <div className="mt-5 flex items-center justify-between gap-2 px-2">
-          <h3 className="text-xs font-bold text-slate-700">Chiến dịch đã tạo</h3>
-          {loadingCampaigns ? <Loader2 size={14} className="animate-spin text-blue-600" /> : <span className="text-[10px] text-slate-400">{totalCampaigns}</span>}
+      <aside className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-surface-container-lowest bg-surface-container-lowest p-2 lg:col-start-1 lg:row-start-1">
+        <button type="button" onClick={startNewConversation} aria-pressed={newConversationSelected} className={`campaign-side-item cursor-pointer ${newConversationSelected ? 'is-active' : ''}`}><Plus size={18} className="shrink-0" /><span className="campaign-side-label">Chiến dịch mới</span></button>
+        <div className="mt-4 flex items-center justify-between gap-2 px-3">
+          <h3 className="text-xs font-medium text-on-surface/65">Chiến dịch đã tạo</h3>
+          {loadingCampaigns ? <Loader2 size={14} className="animate-spin text-primary" /> : <span className="text-xs tabular-nums text-on-surface/55">{totalCampaigns}</span>}
         </div>
 
         {/* Filter Status Tabs */}
-        {campaigns.length > 0 && <select value={filterStatus} onChange={(event) => setFilterStatus(event.target.value as 'all' | CampaignStatus)} aria-label="Lọc chiến dịch" className="mx-2 mt-3 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] text-slate-600">
+        {campaigns.length > 0 && <select value={filterStatus} onChange={(event) => setFilterStatus(event.target.value as 'all' | CampaignStatus)} aria-label="Lọc chiến dịch" className="mx-2 mt-2.5 rounded-xl border border-outline-variant bg-surface-container-lowest px-2.5 py-1.5 text-sm text-on-surface focus:border-primary focus:outline-none">
           <option value="all">Tất cả</option>
           <option value="draft">Bản nháp</option>
           <option value="active">Đang chạy</option>
@@ -1602,9 +1611,9 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
         </select>}
 
         {!loadingCampaigns && campaigns.length === 0 ? (
-          <p className="px-2 py-8 text-center text-xs text-slate-400">Chưa có chiến dịch nào. Nhập ý tưởng ở khung bên phải để bắt đầu.</p>
+          <p className="px-3 py-8 text-center text-xs leading-relaxed text-on-surface/55">Chưa có chiến dịch nào. Nhập ý tưởng ở khung bên phải để bắt đầu.</p>
         ) : !loadingCampaigns && filteredCampaigns.length === 0 ? (
-          <div className="px-2 py-6 text-center text-xs text-slate-400">
+          <div className="px-3 py-6 text-center text-xs leading-relaxed text-on-surface/55">
             Không tìm thấy chiến dịch nào với trạng thái này.
           </div>
         ) : (
@@ -1623,23 +1632,23 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
 
             {/* Pagination Controls */}
             {totalPages > 1 && (
-              <div className="flex items-center justify-center gap-2 mt-3 pt-3 border-t border-slate-100 select-none">
+              <div className="mt-3 flex select-none items-center justify-center gap-2 border-t border-outline-variant pt-3">
                 <button
                   type="button"
                   onClick={() => void loadCampaigns(currentPage - 1)}
                   disabled={currentPage === 1}
-                  className="px-2 py-1 rounded-lg border border-slate-200 text-[10px] font-semibold hover:bg-slate-50 disabled:opacity-50 disabled:hover:bg-transparent transition cursor-pointer"
+                  className="cursor-pointer rounded-lg border border-outline-variant px-2 py-1 text-xs font-medium text-on-surface hover:bg-surface-container-low disabled:opacity-50"
                 >
                   Trang trước
                 </button>
-                <span className="text-[10px] text-slate-500 font-medium">
+                <span className="text-xs font-medium text-on-surface-variant">
                   Trang {currentPage} / {totalPages}
                 </span>
                 <button
                   type="button"
                   onClick={() => void loadCampaigns(currentPage + 1)}
                   disabled={currentPage === totalPages}
-                  className="px-2 py-1 rounded-lg border border-slate-200 text-[10px] font-semibold hover:bg-slate-50 disabled:opacity-50 disabled:hover:bg-transparent transition cursor-pointer"
+                  className="cursor-pointer rounded-lg border border-outline-variant px-2 py-1 text-xs font-medium text-on-surface hover:bg-surface-container-low disabled:opacity-50"
                 >
                   Trang sau
                 </button>
@@ -1755,22 +1764,22 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
       />
 
       {confirmConfig.isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs select-none">
-          <div className="w-full max-w-sm rounded-2xl border border-slate-100 bg-white p-5 shadow-xl animate-in fade-in zoom-in-95 duration-150">
-            <h3 className="text-sm font-extrabold text-slate-850">{confirmConfig.title || 'Xác nhận'}</h3>
-            <p className="mt-2 whitespace-pre-line text-xs font-medium leading-relaxed text-slate-500">{confirmConfig.message}</p>
+        <div className="fixed inset-0 z-50 flex select-none items-center justify-center bg-on-surface/45 p-4">
+          <div className="w-full max-w-sm rounded-2xl border border-outline-variant bg-surface-container-lowest p-5 font-sans text-on-surface shadow-xl">
+            <h3 className="text-base font-semibold text-on-surface">{confirmConfig.title || 'Xác nhận'}</h3>
+            <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-on-surface-variant">{confirmConfig.message}</p>
             <div className="mt-5 flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setConfirmConfig(prev => ({ ...prev, isOpen: false }))}
-                className="rounded-xl bg-slate-100 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-200 cursor-pointer transition-colors"
+                className="cursor-pointer rounded-xl border border-outline-variant px-4 py-2 text-sm font-medium text-on-surface transition-colors hover:bg-surface-container-low"
               >
                 {confirmConfig.cancelText || 'Hủy bỏ'}
               </button>
               <button
                 type="button"
                 onClick={confirmConfig.onConfirm}
-                className={`rounded-xl px-4 py-2 text-xs font-bold text-white cursor-pointer transition-colors ${confirmConfig.isDangerous ? 'bg-red-600 hover:bg-red-700' : 'bg-indigo-600 hover:bg-indigo-700'
+                className={`cursor-pointer rounded-xl px-4 py-2 text-sm font-medium transition-colors ${confirmConfig.isDangerous ? 'bg-red-600 text-white hover:bg-red-700' : 'bg-primary text-white hover:bg-primary/90'
                   }`}
               >
                 {confirmConfig.confirmText || 'Xác nhận'}
