@@ -40,13 +40,42 @@ function publicOrder(order: any) {
   };
 }
 
+async function createUniquePaymentCode() {
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const paymentCode = `IGERP${randomBytes(6).toString("hex").toUpperCase()}`;
+    const [setupCodeExists, creditCodeExists] = await Promise.all([
+      HeyGenAvatarSetupOrderModel.exists({ paymentCode }),
+      AiCreditPurchaseModel.exists({ paymentCode }),
+    ]);
+    if (!setupCodeExists && !creditCodeExists) return paymentCode;
+  }
+  throw Object.assign(new Error("Không tạo được mã thanh toán. Vui lòng thử lại."), { statusCode: 503 });
+}
+
+async function ensureCurrentPaymentCode(order: any) {
+  const legacyCode = String(order.paymentCode || "").trim().toUpperCase();
+  if (order.status !== "pending" || !/^AVTR[A-F0-9]{12}$/.test(legacyCode)) return order;
+
+  const paymentCode = await createUniquePaymentCode();
+  const updated = await HeyGenAvatarSetupOrderModel.findOneAndUpdate(
+    { _id: order._id, status: "pending", paymentCode: legacyCode },
+    { $set: { paymentCode, legacyPaymentCode: legacyCode } },
+    { returnDocument: "after" },
+  );
+  if (updated) return updated;
+
+  const latest = await HeyGenAvatarSetupOrderModel.findById(order._id).lean();
+  return latest || order;
+}
+
 export const heygenAvatarSetupService = {
   async createOrder(input: { companyCode: string; userId: string }) {
     const companyCode = normalizeCompanyCode(input.companyCode);
     const existing = await HeyGenAvatarSetupOrderModel.findOne({ companyCode, createdBy: input.userId, status: "pending" })
       .sort({ createdAt: -1 }).lean();
     if (existing) {
-      return { ...publicOrder(existing), qrUrl: makeQrUrl(existing.bankId, existing.accountNumber, existing.accountName, existing.amountVnd, existing.paymentCode) };
+      const current = await ensureCurrentPaymentCode(existing);
+      return { ...publicOrder(current), qrUrl: makeQrUrl(current.bankId, current.accountNumber, current.accountName, current.amountVnd, current.paymentCode) };
     }
 
     const bankId = process.env.AI_CREDIT_SEPAY_BANK_ID?.trim();
@@ -56,17 +85,7 @@ export const heygenAvatarSetupService = {
       throw Object.assign(new Error("Hệ thống chưa cấu hình thanh toán setup avatar."), { statusCode: 503 });
     }
 
-    let paymentCode = "";
-    for (let attempt = 0; attempt < 4; attempt += 1) {
-      paymentCode = `IGERP${randomBytes(6).toString("hex").toUpperCase()}`;
-      const [setupCodeExists, creditCodeExists] = await Promise.all([
-        HeyGenAvatarSetupOrderModel.exists({ paymentCode }),
-        AiCreditPurchaseModel.exists({ paymentCode }),
-      ]);
-      if (!setupCodeExists && !creditCodeExists) break;
-      paymentCode = "";
-    }
-    if (!paymentCode) throw Object.assign(new Error("Không tạo được mã thanh toán. Vui lòng thử lại."), { statusCode: 503 });
+    const paymentCode = await createUniquePaymentCode();
 
     const order = await HeyGenAvatarSetupOrderModel.create({
       companyCode,
@@ -91,9 +110,10 @@ export const heygenAvatarSetupService = {
       createdBy: userId,
     }).lean();
     if (!order) throw Object.assign(new Error("Không tìm thấy đơn setup avatar."), { statusCode: 404 });
+    const current = await ensureCurrentPaymentCode(order);
     return {
-      ...publicOrder(order),
-      qrUrl: makeQrUrl(order.bankId, order.accountNumber, order.accountName, order.amountVnd, order.paymentCode),
+      ...publicOrder(current),
+      qrUrl: makeQrUrl(current.bankId, current.accountNumber, current.accountName, current.amountVnd, current.paymentCode),
     };
   },
 
@@ -107,8 +127,11 @@ export const heygenAvatarSetupService = {
   }) {
     const order = await HeyGenAvatarSetupOrderModel.findOne({
       accountNumber: input.accountNumber,
-      paymentCode: input.paymentCode.trim().toUpperCase(),
       paymentProvider: "sepay",
+      $or: [
+        { paymentCode: input.paymentCode.trim().toUpperCase() },
+        { legacyPaymentCode: input.paymentCode.trim().toUpperCase() },
+      ],
     }).lean();
     if (!order) return { matched: false as const };
     if (!Number.isSafeInteger(input.transferAmount) || input.transferAmount !== order.amountVnd) {
