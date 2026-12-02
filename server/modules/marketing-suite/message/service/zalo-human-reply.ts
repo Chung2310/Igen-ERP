@@ -33,7 +33,9 @@ export async function recordZaloHumanReply(input: {
 }) {
   const { oaId, recipientId, messageId, timestamp, text, attachments } = input;
   if (await ZaloMessageModel.exists({ messageId, senderId: oaId, recipientId, direction: "outbound" })) return;
-  const pauseUntil = new Date(timestamp.getTime() + 30 * 60 * 1000);
+  const { aiAutoReplyService } = await import("./ai-auto-reply.service");
+  const pauseUntil = await aiAutoReplyService.getHumanReplyPauseUntil?.("zalo", oaId, timestamp)
+    || new Date(timestamp.getTime() + 30 * 60 * 1000);
   const conversation = await ZaloConversationModel.findOneAndUpdate({ oaId, recipientId }, {
     $setOnInsert: { oaId, recipientId, lastMessageAt: timestamp },
   }, { upsert: true, returnDocument: "after" });
@@ -44,7 +46,6 @@ export async function recordZaloHumanReply(input: {
     $or: [{ lastHumanReplyAt: null }, { lastHumanReplyAt: { $lt: timestamp } }],
   }, { $set: { lastHumanReplyAt: timestamp }, $max: { aiPausedUntil: pauseUntil } });
   if (paused.modifiedCount && pauseUntil > new Date()) {
-    const { aiAutoReplyService } = await import("./ai-auto-reply.service");
     aiAutoReplyService.cancelPendingReply(conversationId, "human_reply", "zalo");
     await FacebookAutoReplyJobModel.updateOne({ channel: "zalo", conversationId, status: { $in: ["pending", "processing"] } }, {
       $set: { status: "cancelled", lastError: "Cancelled after an OA administrator replied." },

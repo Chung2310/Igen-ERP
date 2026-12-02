@@ -38,6 +38,7 @@ import { buildChatBusinessContext } from "./chat-business-context";
 import { visualToImageObservation } from "./chat-visual-context";
 import { createChatAiTrace, describeChatAiTrace, withChatAiTrace } from "./chat-ai-trace";
 import { withAiUsage } from "../../shared/service/ai-subscription.service";
+import { addIndustryReplyGuidance } from "./industry-reply-guidance";
 import { assertZaloDeliveryCurrent, beginZaloFollowUpDelivery, expireZaloFollowUpDeliveries,
   readZaloFollowUpMessages, ZaloReplyCancelledError, zaloMessageOrder } from "./zalo-reply-context";
 
@@ -621,6 +622,18 @@ async function logAutoReplyFailure(params: {
 }
 
 export const aiAutoReplyService = {
+  async getHumanReplyPauseUntil(channel: "facebook" | "zalo" | "tiktok", platformId: string, timestamp = new Date()) {
+    try {
+      const owner = await resolveAutoReplyOwner(channel, String(platformId));
+      const configuredMinutes = Number(owner.aiConfig?.humanReplyPauseMinutes);
+      const pauseMinutes = Number.isFinite(configuredMinutes) ? Math.min(240, Math.max(5, configuredMinutes)) : 30;
+      return new Date(timestamp.getTime() + pauseMinutes * 60_000);
+    } catch (error) {
+      console.warn(`[AI AutoReply] Could not read human pause setting for ${channel}; using 30 minutes.`, error);
+      return new Date(timestamp.getTime() + 30 * 60_000);
+    }
+  },
+
   /**
    * Cancel any pending AI auto-reply for a conversation (e.g. when an agent replies manually)
    */
@@ -722,46 +735,6 @@ export const aiAutoReplyService = {
       user = selectedUser;
       aiConfig = resolvedAiConfig || selectedUser?.aiAutoReplyConfig || companyIntegrations[0]?.aiAutoReplyConfig || null;
 
-      if (aiConfig && aiConfig.enabled === false && aiConfig.disabledAt) {
-        const disabledTime = new Date(aiConfig.disabledAt).getTime();
-        const AUTO_RE_ENABLE_DELAY_MS = 30 * 60 * 1000; // 30 phút
-        if (Date.now() - disabledTime > AUTO_RE_ENABLE_DELAY_MS) {
-          console.log(`[AI AutoReply] 🤖 TỰ ĐỘNG BẬT LẠI AI: Cấu hình AI đã bị tắt quá 30 phút (từ ${new Date(disabledTime).toISOString()}). Tiến hành tự động bật lại.`);
-          
-          if (resolvedAiConfig || companyIntegrations[0]) {
-            // Cập nhật cho Social Integration
-            const { SocialIntegrationModel } = require("../../shared/model/social-integration.model.ts");
-            const integration = await SocialIntegrationModel.findOne({
-              platform: channel === "zalo" ? "Zalo" : channel === "tiktok" ? "TikTok" : "Facebook",
-              username: resolvedPlatformId,
-              isConnected: true
-            });
-            if (integration) {
-              await SocialIntegrationModel.findByIdAndUpdate(integration._id, {
-                $set: {
-                  "aiAutoReplyConfig.enabled": true,
-                  "aiAutoReplyConfig.disabledAt": null
-                }
-              });
-              console.log(`[AI AutoReply] Đã cập nhật database bật lại AI cho Integration: ${integration.displayName}`);
-            }
-          } else if (user) {
-            // Cập nhật cho User
-            await UserModel.findByIdAndUpdate(user._id, {
-              $set: {
-                "aiAutoReplyConfig.enabled": true,
-                "aiAutoReplyConfig.disabledAt": null
-              }
-            });
-            console.log(`[AI AutoReply] Đã cập nhật database bật lại AI cho User: ${user.email}`);
-          }
-
-          // Kích hoạt lại trong bộ nhớ để tin nhắn này được trả lời ngay lập tức
-          aiConfig.enabled = true;
-          aiConfig.disabledAt = null;
-        }
-      }
-
       if (aiConfig) {
         aiConfig = {
           ...aiConfig,
@@ -792,6 +765,11 @@ export const aiAutoReplyService = {
             enabled: !!aiConfig?.enabled,
           },
         });
+        return;
+      }
+
+      if (aiConfig.chatReplyEnabled === false) {
+        if (queueChannel) await cancelPendingAutoReplyJob(queueChannel, conversationId, incomingMessageId, "Chatbot replies are disabled for this account.");
         return;
       }
 
@@ -1212,7 +1190,7 @@ export const aiAutoReplyService = {
               });
               const effectiveRagContext = preparedReplyContext.ragContext;
               const pricingContextText = effectiveRagContext.pricingContextText || "";
-              const conversationalInstructions = buildChatConversationInstructions(aiConfig.advancedInstructions);
+              const conversationalInstructions = buildChatConversationInstructions(addIndustryReplyGuidance(aiConfig).advancedInstructions);
               const visualReply = preparedReplyContext.visualInput ? await geminiService.chat(groupedCustomerMessage, history,
                 { ...aiConfig, advancedInstructions: conversationalInstructions }, effectiveRagContext) : undefined;
               const visualContext = visualReply?.visual || preparedReplyContext.visualInput?.previous;
@@ -1400,7 +1378,8 @@ export const aiAutoReplyService = {
                 const latest = await FBMessageModel.findOne({ conversationId })
                   .sort({ timestamp: -1, createdAt: -1, _id: -1 }).lean();
                 let stopReason: string | undefined;
-                if (owner.companyCode !== targetCompanyCode || owner.source === "module_disabled" || owner.aiConfig?.enabled === false) {
+                if (owner.companyCode !== targetCompanyCode || owner.source === "module_disabled" || owner.aiConfig?.enabled === false
+                  || owner.aiConfig?.chatReplyEnabled === false) {
                   stopReason = "page_config_changed";
                 } else if (invoiceReply && invoiceAccount && !await TelecomInvoiceSettingsModel.exists(enabledTelecomInvoiceAccount(invoiceAccount))) {
                   stopReason = "page_config_changed";
@@ -1473,7 +1452,8 @@ export const aiAutoReplyService = {
                 if (channel === "zalo") {
                   lastZaloReply = await zaloMessengerService.sendReply(resolvedPlatformId, conversationId, bubbleText, "ai", async () => {
                     const owner = await resolveAutoReplyOwner("zalo", resolvedPlatformId);
-                    if (owner.companyCode !== targetCompanyCode || owner.source === "module_disabled" || !owner.aiConfig?.enabled) {
+                    if (owner.companyCode !== targetCompanyCode || owner.source === "module_disabled" || !owner.aiConfig?.enabled
+                      || owner.aiConfig?.chatReplyEnabled === false) {
                       throw new ZaloReplyCancelledError();
                     }
                     if (invoiceReply && invoiceAccount && !await TelecomInvoiceSettingsModel.exists(enabledTelecomInvoiceAccount(invoiceAccount))) {
@@ -1736,6 +1716,12 @@ export const aiAutoReplyService = {
           if (messages.length === 0) continue;
           const lastMsg = messages[messages.length - 1];
           if (lastMsg.direction === "inbound") continue;
+          const lastInbound = await FBMessageModel.findOne({ conversationId: conv._id, direction: "inbound" })
+            .sort({ timestamp: -1, createdAt: -1, _id: -1 }).select("timestamp").lean();
+          if (!isFacebookReplyWindowOpen(lastInbound?.timestamp, now)) {
+            await FBConversationModel.updateOne({ _id: conv._id, followUpStatus: "pending" }, { $set: { followUpStatus: "expired" } });
+            continue;
+          }
 
           turn = await claimFacebookFollowUp({ companyCode, pageId: conv.pageId,
             conversationId: String(conv._id), sourceMessageId: lastMsg.messageId });
@@ -1768,6 +1754,7 @@ export const aiAutoReplyService = {
               channel: "facebook",
               pageId: conv.pageId,
               topK: 5,
+              ...(owner.aiConfig?.scenarioDocumentId ? { documentId: owner.aiConfig.scenarioDocumentId } : {}),
             }),
           ]);
           const effectiveRagContext = aiKnowledgeService.buildEffectiveRagContext({
@@ -1779,7 +1766,7 @@ export const aiAutoReplyService = {
 
           const followUpRes = await withAiUsage({ companyCode: owner.companyCode }, () => geminiService.generateFollowUpMessage({
             history,
-            aiConfig: owner.aiConfig,
+            aiConfig: addIndustryReplyGuidance(owner.aiConfig),
             ragContext: effectiveRagContext,
           }));
           requireFacebookReplyText(followUpRes?.text);
@@ -1882,13 +1869,16 @@ export const aiAutoReplyService = {
               companyCode: owner.companyCode,
               query: conversationQuery,
               channel: "zalo",
+              pageId: conv.oaId,
               topK: 4,
             }),
             aiKnowledgeService.searchScenarioContext({
               companyCode: owner.companyCode,
               query: conversationQuery,
               channel: "zalo",
+              pageId: conv.oaId,
               topK: 5,
+              ...(owner.aiConfig?.scenarioDocumentId ? { documentId: owner.aiConfig.scenarioDocumentId } : {}),
             }),
           ]);
           const effectiveRagContext = aiKnowledgeService.buildEffectiveRagContext({
@@ -1900,7 +1890,7 @@ export const aiAutoReplyService = {
 
           const followUpRes = await withAiUsage({ companyCode: owner.companyCode }, () => geminiService.generateFollowUpMessage({
             history,
-            aiConfig: owner.aiConfig,
+            aiConfig: addIndustryReplyGuidance(owner.aiConfig),
             ragContext: effectiveRagContext,
           }));
 

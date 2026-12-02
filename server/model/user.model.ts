@@ -64,13 +64,17 @@ const GoogleDriveIntegrationSchema = new Schema(
 
 export const AiAutoReplyConfigSchema = new Schema(
   {
-    imageReplyEnabled: { type: Boolean, default: false },
+    imageReplyEnabled: { type: Boolean, default: true },
+    chatReplyEnabled: { type: Boolean },
+    humanReplyPauseMinutes: { type: Number, min: 5, max: 240, default: 30 },
     customerAddressStyle: { type: String, default: "" },
     customerServiceScript: { type: String, default: "" },
     customerServiceScriptFileName: { type: String, default: "" },
     autoFollowUpEnabled: { type: Boolean, default: false },
-    followUpDelayHours: { type: Number, default: 2 },
+    followUpDelayHours: { type: Number, min: 0.5, max: 2016, default: 2 },
     followUpPrompt: { type: String, default: "" },
+    businessIndustry: { type: String, enum: ["general", "retail", "food_beverage", "beauty", "education", "real_estate", "services"], default: "general" },
+    scenarioDocumentId: { type: String, default: "" },
     enabled: { type: Boolean, default: false },
     commentReplyEnabled: { type: Boolean, default: false },
     autoClassify: { type: Boolean, default: true },

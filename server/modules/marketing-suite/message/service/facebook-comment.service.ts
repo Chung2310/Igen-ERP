@@ -7,6 +7,7 @@ import { AIReplyLogModel } from "../model/ai-reply-log.model.ts";
 import { FacebookCommentDeliveryModel } from "../model/facebook-comment-delivery.model";
 import { randomUUID } from "node:crypto";
 import { withAiUsage } from "../../shared/service/ai-subscription.service";
+import { addIndustryReplyGuidance } from "./industry-reply-guidance";
 
 const processingComments = new Set<string>();
 const MAX_PUBLIC_ATTEMPTS = 5;
@@ -307,6 +308,7 @@ export const facebookCommentService = {
           channel: "facebook",
           pageId,
           topK: 5,
+          ...(aiConfig.scenarioDocumentId ? { documentId: aiConfig.scenarioDocumentId } : {}),
         }),
       ]);
 
@@ -318,7 +320,7 @@ export const facebookCommentService = {
       });
 
       // Gọi Gemini sinh câu trả lời dành riêng cho comment (bao gồm comment công khai và inbox riêng tư)
-      const aiResponse = await withAiUsage({ companyCode }, () => geminiService.chatComment(message, aiConfig, effectiveRagContext));
+      const aiResponse = await withAiUsage({ companyCode }, () => geminiService.chatComment(message, addIndustryReplyGuidance(aiConfig), effectiveRagContext));
 
       if (!aiResponse || (!aiResponse.publicComment && !(aiResponse as any).text)) {
         const canRetry = deliveryAttemptCount < MAX_PUBLIC_ATTEMPTS;
