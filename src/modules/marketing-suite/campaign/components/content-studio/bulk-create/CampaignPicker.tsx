@@ -65,7 +65,7 @@ export function CampaignPicker({
               placeholder="Tìm chiến dịch..."
               className="h-9 min-w-0 flex-1 bg-transparent text-sm text-slate-800 outline-none placeholder:text-slate-400"
             />
-            <button
+            <button hidden
               type="button"
               onClick={onLoad}
               disabled={loading}

@@ -52,7 +52,7 @@ export default function PendingCancellations({ onResolved }: { onResolved: () =>
   return <aside aria-busy={busy} className="overflow-hidden rounded-md border border-outline-variant bg-surface-container-lowest">
     <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:px-4">
       <h2 className="text-balance border-l-4 border-primary pl-2.5 text-sm font-medium text-on-surface">Yêu cầu hủy cần đối chiếu</h2>
-      <button type="button" disabled={busy} onClick={reload} className="inline-flex h-9 items-center gap-1.5 rounded-md border border-outline-variant bg-surface-container-lowest px-3 text-sm font-medium text-on-surface transition-colors hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50">
+      <button hidden type="button" disabled={busy} onClick={reload} className="inline-flex h-9 items-center gap-1.5 rounded-md border border-outline-variant bg-surface-container-lowest px-3 text-sm font-medium text-on-surface transition-colors hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50">
         <RefreshCw className={`size-3.5 text-primary ${busy ? "animate-spin" : ""}`} aria-hidden="true" />
         Tải lại yêu cầu hủy
       </button>

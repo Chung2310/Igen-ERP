@@ -66,7 +66,7 @@ export function SessionsTab() {
             Phiên hoạt động
           </h3>
         </div>
-        <button
+        <button hidden
           onClick={fetchSessions}
           disabled={loading}
           className="flex items-center gap-2 rounded-xl bg-slate-800 hover:bg-slate-700 active:bg-slate-900 border border-white/10 px-4 py-2 text-sm font-semibold text-slate-200 transition-all disabled:opacity-50"

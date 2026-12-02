@@ -61,7 +61,7 @@ export function AssistantWorkflowEditor() {
     {loading && <p role="status" className="text-sm">Đang tải workflow…</p>}
     {notice && <p role="status" className="text-pretty text-sm">{notice}</p>}
     {!loading && !workflows.length && !error && <p className="text-pretty text-sm">Tài khoản chưa có thao tác phù hợp trong danh mục đã tích hợp. Liên hệ quản trị viên để kiểm tra quyền và phân hệ.</p>}
-    {!loading && <button type="button" disabled={Boolean(busy) || dirty} onClick={() => void load()} className={cn("inline-flex items-center gap-2 rounded-xl border border-outline-variant px-3 py-2 text-sm disabled:opacity-50", focus)}><RefreshCw className="size-4" aria-hidden="true" />Tải lại danh sách</button>}
+    {!loading && <button hidden type="button" disabled={Boolean(busy) || dirty} onClick={() => void load()} className={cn("inline-flex items-center gap-2 rounded-xl border border-outline-variant px-3 py-2 text-sm disabled:opacity-50", focus)}><RefreshCw className="size-4" aria-hidden="true" />Tải lại danh sách</button>}
     {!loading && workflows.length > 0 && <div className="space-y-3">
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="space-y-1 text-sm font-medium"><span>Phân hệ</span><select value={moduleFilter} disabled={Boolean(busy) || dirty} onChange={event => filter(event.target.value, search)} className={cn(control, focus)}><option value="">Tất cả phân hệ</option>{[...new Set(workflows.map(w => w.module))].map(module => <option key={module} value={module}>{MODULE_LABELS[module as ModuleKey] || module}</option>)}</select></label>

@@ -25,7 +25,7 @@ export default function TreasuryPage({ permissions }: { permissions: readonly st
       {[["accounts", "Quỹ & tài khoản"], ["vouchers", "Phiếu thu / chi"], ["sources", "Giao dịch nguồn"], ["forecast", "Dự báo"], ["reconcile", "Đối soát"], ["periods", "Chốt sổ quỹ"]].map(([id, label]) => <button key={id} className={btn + (section === id ? " bg-primary-container text-on-primary-container" : "")} onClick={() => setSection(id)}>{label}</button>)}
       <div className="ml-auto flex flex-wrap items-center gap-2">
         {manage && section === "periods" && <button type="button" className={btn} onClick={() => open("Chốt sổ quỹ tháng", "/treasury/periods", [{ key: "month", label: "Tháng", type: "month" }, { key: "reason", label: "Căn cứ chốt sổ" }], { month: today().slice(0, 7), version: 0, action: "close" }, "Các phiếu trong kỳ phải được xử lý trước khi chốt. Số dư chốt được lưu cùng lịch sử.")}>Chốt tháng mới</button>}
-        <button type="button" className={btn} onClick={() => setRefresh(r => r + 1)}>Tải lại</button>
+        <button hidden type="button" className={btn} onClick={() => setRefresh(r => r + 1)}>Tải lại</button>
       </div>
     </div>
     {error && <p role="alert" className="rounded-md bg-error-container p-4 text-on-error-container">{error}</p>}

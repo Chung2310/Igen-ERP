@@ -121,7 +121,7 @@ function AlertPanel({ rows, failed, onRetry }: { rows: DashboardAlert[]; failed:
         <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-primary" />
       </button>
     </li>)}</ul> : <div className="flex min-h-56 flex-col items-center justify-center gap-3 rounded-xl bg-surface p-4 text-center">
-      <CheckCheck aria-hidden="true" className="size-7 text-primary" /><p className="text-pretty text-sm text-on-surface-variant">{failed ? 'Các khối chưa tải được sẽ chưa có cảnh báo để hiển thị.' : 'Chưa có cảnh báo trong các module được cấp quyền.'}</p><button type="button" onClick={onRetry} className={button}>Làm mới số liệu</button>
+      <CheckCheck aria-hidden="true" className="size-7 text-primary" /><p className="text-pretty text-sm text-on-surface-variant">{failed ? 'Các khối chưa tải được sẽ chưa có cảnh báo để hiển thị.' : 'Chưa có cảnh báo trong các module được cấp quyền.'}</p><button hidden type="button" onClick={onRetry} className={button}>Làm mới số liệu</button>
     </div>}
   </Panel>;
 }

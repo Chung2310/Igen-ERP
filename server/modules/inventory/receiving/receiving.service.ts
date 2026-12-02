@@ -8,6 +8,8 @@ import { GoodsReceiptModel } from "../../../model/goods-receipt.model";
 import { ProductCatalogModel } from "../../../model/product-catalog.model";
 import { ProductVariantModel } from "../../../model/product-variant.model";
 import { SupplierModel } from "../../../model/supplier.model";
+import { RetailPartnerModel } from "../../retail/models/retail-partner.model";
+import { runInTransaction } from "../../../config/database";
 import { getWarehouse } from "../warehouse/warehouse.service";
 import { writeStockMovement } from "../../../integrations/shared/stock-movement.service";
 import { validateReceivingSerialLines } from "../serials/serial-receiving-validation";
@@ -95,6 +97,41 @@ export async function createSupplier(scope: CustomerScope, input: any, actor: Ac
   const name = text(input?.name, "Tên nhà cung cấp", true);
   const code = await ensureSupplierCode(company, name, input?.code);
   return SupplierModel.create({ companyCode: company, code, name, taxCode: text(input?.taxCode, "Mã số thuế") || undefined, phone: text(input?.phone, "Số điện thoại") || undefined, email: text(input?.email, "Email").toLowerCase() || undefined, address: text(input?.address, "Địa chỉ") || undefined, paymentTerms: text(input?.paymentTerms, "Điều khoản thanh toán") || undefined, notes: text(input?.notes, "Ghi chú") || undefined, status: input?.status === "inactive" ? "inactive" : "active", createdBy: actorId(actor), updatedBy: actorId(actor) });
+}
+
+export async function createSupplierPartner(scope: CustomerScope, input: any, actor: Actor) {
+  const company = companyCode(scope.companyCode);
+  const code = text(input?.code, "Mã đối tác", true).toUpperCase();
+  const name = text(input?.name, "Tên đối tác", true);
+  if (!/^[A-Z0-9][A-Z0-9_-]{0,59}$/.test(code)) throw new ReceivingValidationError("Mã đối tác chỉ gồm chữ, số, dấu gạch nối hoặc gạch dưới (tối đa 60 ký tự).");
+  if (name.length > 200) throw new ReceivingValidationError("Tên đối tác không quá 200 ký tự.");
+  if (await SupplierModel.exists({ companyCode: company, code }) || await RetailPartnerModel.exists({ companyCode: company, code })) {
+    throw Object.assign(new Error("Mã đối tác đã được sử dụng."), { statusCode: 409 });
+  }
+  const phone = text(input?.phone, "Số điện thoại").slice(0, 30);
+  const email = text(input?.email, "Email").toLowerCase().slice(0, 200);
+  const address = text(input?.address, "Địa chỉ").slice(0, 500);
+  const userId = actorId(actor);
+  try {
+    return await runInTransaction(async (session) => {
+      const [supplier] = await SupplierModel.create([{
+        companyCode: company, code, name, phone, email, address, status: "active", createdBy: userId, updatedBy: userId,
+      }], { session });
+      try {
+        await RetailPartnerModel.create([{
+          companyCode: company, code, name, roles: ["supplier"], supplierId: String(supplier._id),
+          phone, email, address, status: "active", createdBy: userId, updatedBy: userId,
+        }], { session });
+      } catch (error) {
+        if (!session) await SupplierModel.deleteOne({ _id: supplier._id, companyCode: company });
+        throw error;
+      }
+      return supplier;
+    });
+  } catch (error: any) {
+    if (error?.code === 11000) throw Object.assign(new Error("Mã đối tác đã được sử dụng."), { statusCode: 409 });
+    throw error;
+  }
 }
 
 export async function updateSupplier(scope: CustomerScope, id: string, input: any, actor: Actor) {

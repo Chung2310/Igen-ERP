@@ -47,7 +47,7 @@ export function VoiceSourcePopover({
           </div>
           <div className="flex items-center gap-2">
             {activeTab === "third-party" ? (
-              <button
+              <button hidden
                 type="button"
                 onClick={onRefreshThirdParty}
                 className={`inline-flex h-8 items-center rounded-full border ${HEYGEN_THEME.border} ${HEYGEN_THEME.surfaceMuted} px-3 text-xs font-medium text-on-surface-variant transition-colors hover:text-on-surface cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary`}

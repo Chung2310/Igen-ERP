@@ -94,7 +94,7 @@ export default function HrDepartmentTab({ companyCode, fetchUsers, canManage = t
         {error && (
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-error bg-error-container p-3 text-sm text-on-error-container">
             <p role="alert" className="text-pretty">Không thể làm mới danh sách phòng ban: {error}</p>
-            <button type="button" onClick={() => void loadDepartments()} className="rounded-lg border border-error px-3 py-2 focus-visible:outline-2 focus-visible:outline-primary">
+            <button hidden type="button" onClick={() => void loadDepartments()} className="rounded-lg border border-error px-3 py-2 focus-visible:outline-2 focus-visible:outline-primary">
               Tải lại danh sách
             </button>
           </div>

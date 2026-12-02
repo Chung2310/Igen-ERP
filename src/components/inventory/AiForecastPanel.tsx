@@ -14,7 +14,6 @@ import {
   PackagePlus,
   RefreshCw,
   Search,
-  Sparkles,
   TrendingDown,
   TrendingUp,
   X,
@@ -861,7 +860,7 @@ export function AiForecastPanel({
               <div className="rounded-xl border border-slate-200/90 bg-slate-50/80 p-3 text-xs leading-relaxed text-slate-600">
                 <div className="flex items-center gap-1.5 font-bold text-slate-800 mb-1">
                   <BrainCircuit className="h-4 w-4 text-teal-600" />
-                  Định hướng từ AI Co-pilot
+                  Định hướng
                 </div>
                 <p>{selectedItemData.adjustment.action}</p>
               </div>
@@ -923,27 +922,15 @@ export function AiForecastPanel({
         </div>
       </div>
 
-      {/* ── 4. Khối Khuyến nghị Tối ưu hóa Tồn kho AI Co-pilot (Dưới cùng) ── */}
+      {/* ── 4. Khuyến nghị tồn kho ── */}
       <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs" id="forecast_recommendations_grid">
-        <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-          <div className="flex items-center gap-2">
-            <Sparkles className="h-4.5 w-4.5 text-amber-500" />
-            <h4 className="font-bold text-xs uppercase tracking-wide text-slate-800">
-              Đề xuất tối ưu hóa tồn kho AI Co-pilot
-            </h4>
-          </div>
-          <span className="font-mono text-[10px] text-slate-400">
-            Hồi quy nhu cầu 30 ngày (Trọng số 65% tuần gần nhất)
-          </span>
-        </div>
-
         {effectiveForecast.recommendations.length === 0 ? (
-          <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-6 text-center text-xs text-slate-500">
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-6 text-center text-xs text-slate-500">
             <InventoryEmptyIllustration kind="forecast" className="mx-auto" />
             Chưa có khuyến nghị khẩn cấp. Hệ thống sẽ tự động đề xuất khi phát hiện rủi ro thiếu hoặc dư tồn vượt ngưỡng.
           </div>
         ) : (
-          <div className="mt-4 grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-3">
             {effectiveForecast.recommendations.map((recommendation) => (
               <RecommendationCard
                 key={recommendation.id}

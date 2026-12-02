@@ -49,7 +49,7 @@ export function AiAssistantTab({
               <div className="text-slate-200 whitespace-pre-wrap leading-relaxed prose prose-invert max-w-none text-sm sm:text-base">
                 {analysis}
               </div>
-              <button
+              <button hidden
                 onClick={() => setAnalysis(null)}
                 className="mt-8 text-xs font-bold uppercase tracking-widest text-purple-400 hover:text-purple-300 transition-colors"
               >

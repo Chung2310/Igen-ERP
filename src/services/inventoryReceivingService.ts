@@ -13,6 +13,7 @@ const root = "/inventory";
 export const inventoryReceivingService = {
   async listSuppliers(params: { q?: string; status?: string } = {}) { const result = await apiFetch<Envelope<Supplier[]>>(`${root}/receiving/suppliers`, { params }); return result.data; },
   async createSupplier(input: Partial<Supplier> & { name: string }) { const result = await apiFetch<Envelope<Supplier>>(`${root}/receiving/suppliers`, { method: "POST", body: JSON.stringify(input) }); return result.data; },
+  async createSupplierPartner(input: { code: string; name: string; phone?: string; email?: string; address?: string }) { const result = await apiFetch<Envelope<Supplier>>(`${root}/receiving/suppliers/partner`, { method: "POST", body: JSON.stringify(input) }); return result.data; },
   async updateSupplier(id: string, input: Partial<Supplier>) { const result = await apiFetch<Envelope<Supplier>>(`${root}/receiving/suppliers/${id}`, { method: "PATCH", body: JSON.stringify(input) }); return result.data; },
   async deleteSupplier(id: string) { const result = await apiFetch<Envelope<Supplier>>(`${root}/receiving/suppliers/${id}`, { method: "DELETE" }); return result.data; },
   async listReceipts(params: { page?: number; limit?: number; status?: string; from?: string; to?: string; q?: string } = {}) { const result = await apiFetch<Envelope<{ items: GoodsReceipt[]; total: number; page: number; limit: number }>>(`${root}/receiving/receipts`, { params }); return result.data; },

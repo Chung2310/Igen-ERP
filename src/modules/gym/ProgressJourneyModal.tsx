@@ -229,7 +229,7 @@ export default function ProgressJourneyModal({
             <p className="text-xs text-on-surface-variant">{customer.phone}</p>
           </div>
           <div className="flex gap-2">
-            <button
+            <button hidden
               type="button"
               className={secondary}
               onClick={() => setRevision((value) => value + 1)}

@@ -134,7 +134,7 @@ export default function DashboardPage({
           </span>
           <HrPageTitle>Bảng điều khiển Huấn luyện viên</HrPageTitle>
         </div>
-        <button
+        <button hidden
           type="button"
           className={secondary}
           disabled={query.loading}

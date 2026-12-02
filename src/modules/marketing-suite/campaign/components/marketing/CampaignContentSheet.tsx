@@ -667,7 +667,7 @@ export default function CampaignContentSheet({ campaignId }: CampaignContentShee
             <Plus className="h-3.5 w-3.5" />
             Thêm trường
           </button>
-          <button
+          <button hidden
             type="button"
             onClick={() => void loadSheet()}
             className="rounded-lg border border-slate-200 p-2 text-slate-500 hover:bg-slate-50"
@@ -806,7 +806,7 @@ export default function CampaignContentSheet({ campaignId }: CampaignContentShee
             <AlertTriangle className="h-4 w-4" />
             {conflictMessage}
           </span>
-          <button type="button" onClick={() => void loadSheet()} className="font-bold underline">
+          <button hidden type="button" onClick={() => void loadSheet()} className="font-bold underline">
             Tải lại dữ liệu
           </button>
         </div>

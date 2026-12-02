@@ -135,7 +135,7 @@ export default function SubscriptionAssignmentPanel({ plans, plansLoading, plans
         {!tenantsLoading && !tenantsError && !tenants.length && <p className="sa-ai-muted">Chưa có doanh nghiệp. Tạo doanh nghiệp trước khi cấp gói AI.</p>}
 
         {company && <section className="sa-ai-current" aria-label="Gói doanh nghiệp đang sử dụng" aria-busy={currentLoading}>
-          <div className="sa-ai-current-heading"><span className="sa-ai-eyebrow">Gói hiện tại · {company}</span><button type="button" className="sa-ai-icon-button" aria-label="Tải lại gói hiện tại" disabled={Boolean(busy) || currentLoading} onClick={refreshCurrent}><RefreshCw size={15} aria-hidden="true" /></button></div>
+          <div className="sa-ai-current-heading"><span className="sa-ai-eyebrow">Gói hiện tại · {company}</span><button hidden type="button" className="sa-ai-icon-button" aria-label="Tải lại gói hiện tại" disabled={Boolean(busy) || currentLoading} onClick={refreshCurrent}><RefreshCw size={15} aria-hidden="true" /></button></div>
           {currentLoading ? <p className="sa-ai-loading" role="status"><Loader2 size={17} className="sa-ai-spin" aria-hidden="true" />Đang tải hạn mức…</p>
             : currentError ? <p role="alert" className="sa-ai-error-text">{currentError}</p>
               : subscription ? <>

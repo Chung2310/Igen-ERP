@@ -536,7 +536,7 @@ export function QuoteTemplatePanel({
 
         {loadFailed && (
           <div style={{ padding: "0 24px 20px", display: "flex", justifyContent: "center" }}>
-            <button className="button button-soft" disabled={loading || loadingMore} onClick={() => void load()}>
+            <button hidden className="button button-soft" disabled={loading || loadingMore} onClick={() => void load()}>
               Tải lại danh sách
             </button>
           </div>

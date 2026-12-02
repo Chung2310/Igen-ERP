@@ -2,6 +2,10 @@
 @import "tailwindcss";
 @import "./typography.css";
 
+[hidden] {
+  display: none !important;
+}
+
 /* Keep select menus aligned with the HR department dropdown across modules. */
 select:not([multiple]):not(.sr-only),
 select:not([multiple]):not(.sr-only) option {

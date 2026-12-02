@@ -55,7 +55,7 @@ export default function MarketingDeliveriesPage({ canManage }: { canManage: bool
           <option value="failed">Lỗi</option>
           <option value="skipped">Bỏ qua</option>
         </select>
-        <button type="button" onClick={load} className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50">Tải lại</button>
+        <button hidden type="button" onClick={load} className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50">Tải lại</button>
       </div>
 
       {loading ? (

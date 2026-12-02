@@ -1,9 +1,10 @@
-import React, { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import React, { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { InventoryEmptyIllustration } from "./InventoryEmptyIllustration";
 import { StyledSelect } from "../common/StyledSelect";
 import { DatePeriodFilter } from "../common/DatePeriodFilter";
 import { TableFilterToolbar } from "../common/TableFilterToolbar";
 import { ErpRefreshButton } from "../common/ErpRefreshButton";
+import { ErpModal } from "../common/ErpModal";
 import { primaryCreateButtonClass } from "../common/primaryCreateButton";
 import { Pagination } from "../common/Pagination";
 import {
@@ -14,6 +15,7 @@ import {
   Layers,
   PackagePlus,
   Pencil,
+  Plus,
   RefreshCw,
   Scan,
   Search,
@@ -40,6 +42,8 @@ import {
 import { toast } from "../../pages/Toast";
 import { listSupplierPartners, type SupplierPartnerOption } from "../../modules/partners/partnerApi";
 import { Dropdown, type DropdownOption } from "../common/Dropdown";
+import { erpInputClass } from "../../modules/student-management/components/Erp/ErpUI";
+import { cn } from "../../modules/student-management/lib/utils";
 import { emptyDatePeriodFilter, getDatePeriodRange, type DatePeriodFilterValue } from "../../utils/datePeriodFilter";
 
 type DraftLine = GoodsReceiptItem & { key: string; displayName: string };
@@ -423,6 +427,8 @@ function SearchableSelect({ options, value, onChange, onQueryChange, placeholder
 
 function ReceiptCreatorModal({ initialReceipt, onClose, onSaved }: { initialReceipt?: GoodsReceipt | null; onClose: () => void; onSaved: () => Promise<void> }) {
   const [suppliers, setSuppliers] = useState<SupplierPartnerOption[]>([]);
+  const [supplierCreateOpen, setSupplierCreateOpen] = useState(false);
+  const supplierCreateTriggerRef = useRef<HTMLButtonElement>(null);
   const supplierOptions: DropdownOption<string>[] = useMemo(
     () => suppliers.map((item) => ({ value: item.supplierId, label: `${item.name} (${item.code})` })),
     [suppliers],
@@ -440,6 +446,10 @@ function ReceiptCreatorModal({ initialReceipt, onClose, onSaved }: { initialRece
   const [financeTerms, setFinanceTerms] = useState(initialReceipt?.financeTerms || { dueOn: new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10), paidAmount: 0, paymentMethod: "cash" });
   const [lines, setLines] = useState<DraftLine[]>([]);
   const [saving, setSaving] = useState(false);
+  const closeSupplierCreate = () => {
+    setSupplierCreateOpen(false);
+    window.requestAnimationFrame(() => supplierCreateTriggerRef.current?.focus());
+  };
 
   // Advanced Bulk SKU & IMEI Manager states
   const [isBulkVariantModalOpen, setIsBulkVariantModalOpen] = useState(false);
@@ -688,7 +698,12 @@ function ReceiptCreatorModal({ initialReceipt, onClose, onSaved }: { initialRece
       <div className="bg-slate-50/50 -m-5 p-5">
         <div className="space-y-6 rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1.5">Nhà cung cấp</label>
+            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+              <label className="block text-sm font-medium text-slate-700">Nhà cung cấp</label>
+              <button ref={supplierCreateTriggerRef} type="button" onClick={() => setSupplierCreateOpen(true)} className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-outline-variant px-2.5 text-xs font-medium text-primary hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                <Plus className="size-3.5" aria-hidden="true" /> Thêm nhà cung cấp
+              </button>
+            </div>
             <Dropdown<string>
               aria-label="Nhà cung cấp"
               name="supplierId"
@@ -704,7 +719,6 @@ function ReceiptCreatorModal({ initialReceipt, onClose, onSaved }: { initialRece
               className="w-full"
               triggerClassName="w-full text-sm"
             />
-            <p className="mt-1.5 text-xs text-slate-500">Khai báo nhà cung cấp tại Đối tác bán lẻ, chọn vai trò Nhà cung cấp.</p>
           </div>
 
           <div className="rounded-lg border border-slate-200 bg-slate-50/50 p-4">
@@ -1092,8 +1106,62 @@ function ReceiptCreatorModal({ initialReceipt, onClose, onSaved }: { initialRece
           otherLinesSerials={otherLinesSerials}
         />
       )}
+      {supplierCreateOpen && <SupplierPartnerCreateDialog
+        onClose={closeSupplierCreate}
+        onCreated={(supplier) => {
+          setSuppliers((current) => [...current, { _id: supplier._id, supplierId: supplier._id, code: supplier.code, name: supplier.name }].sort((a, b) => a.name.localeCompare(b.name, "vi")));
+          setSupplierId(supplier._id);
+          closeSupplierCreate();
+        }}
+      />}
     </Modal>
   );
+}
+
+function SupplierPartnerCreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (supplier: { _id: string; code: string; name: string }) => void }) {
+  const [form, setForm] = useState({ code: "", name: "", phone: "", email: "", address: "" });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const fieldClass = erpInputClass(false);
+
+  const save = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    setError("");
+    try {
+      const supplier = await inventoryReceivingService.createSupplierPartner(form);
+      toast.success("Đã thêm nhà cung cấp.");
+      onCreated(supplier);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Không thêm được nhà cung cấp.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return <ErpModal title="Thêm đối tác mới" native maxWidth="max-w-2xl" onClose={onClose} closeDisabled={saving}>
+    <form onSubmit={(event) => void save(event)} aria-busy={saving} className="space-y-4">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <label className="space-y-1 text-xs font-semibold text-on-surface">Mã đối tác <span aria-hidden="true">*</span><input className={fieldClass} required maxLength={60} value={form.code} onChange={(event) => setForm({ ...form, code: event.target.value.toUpperCase() })} placeholder="Nhập mã đối tác..." /></label>
+        <label className="space-y-1 text-xs font-semibold text-on-surface">Tên đối tác <span aria-hidden="true">*</span><input className={fieldClass} required maxLength={200} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="Nhập tên đối tác..." /></label>
+        <label className="space-y-1 text-xs font-semibold text-on-surface">Số điện thoại<input className={fieldClass} type="tel" maxLength={30} value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} placeholder="Nhập số điện thoại..." /></label>
+        <label className="space-y-1 text-xs font-semibold text-on-surface">Địa chỉ Email<input className={fieldClass} type="email" maxLength={200} value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} placeholder="Nhập địa chỉ email..." /></label>
+        <label className="space-y-1 text-xs font-semibold text-on-surface sm:col-span-2">Địa chỉ<input className={fieldClass} maxLength={500} value={form.address} onChange={(event) => setForm({ ...form, address: event.target.value })} placeholder="Nhập địa chỉ..." /></label>
+      </div>
+      <fieldset className="space-y-2">
+        <legend className="text-xs font-semibold text-on-surface">Vai trò</legend>
+        <div className="grid gap-2 sm:grid-cols-3">
+          {(["Cộng tác viên bán lẻ", "Đại lý", "Nhà cung cấp"] as const).map((label) => <label key={label} className={cn("flex min-h-10 items-center gap-2 rounded-lg border bg-surface-container-lowest px-3 text-xs text-on-surface", label === "Nhà cung cấp" ? "border-primary bg-primary/5" : "cursor-not-allowed border-outline-variant opacity-50")}><input type="radio" name="supplier-partner-role" checked={label === "Nhà cung cấp"} disabled={label !== "Nhà cung cấp"} readOnly className="size-4 accent-primary" />{label}</label>)}
+        </div>
+      </fieldset>
+      {error && <p role="alert" className="text-sm text-error">{error}</p>}
+      <div className="flex justify-end gap-2 border-t border-outline-variant pt-3">
+        <button type="button" disabled={saving} onClick={onClose} className="min-h-9 rounded-lg border border-outline-variant px-4 text-sm text-on-surface hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50">Hủy</button>
+        <button type="submit" disabled={saving} className="min-h-9 rounded-lg bg-primary px-4 text-sm font-semibold text-on-primary hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50">{saving ? "Đang lưu..." : "Khai báo đối tác"}</button>
+      </div>
+    </form>
+  </ErpModal>;
 }
 
 function Modal({ title, onClose, children, wide = false }: { title: string; onClose: () => void; children: React.ReactNode; wide?: boolean }) {

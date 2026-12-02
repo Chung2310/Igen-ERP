@@ -36,6 +36,7 @@ import {
   studioVideoResolutions,
   submitStudioVideoGeneration,
 } from "./studio-videos";
+import { mergeStudioVideoJobs } from "./studio-video-merge";
 import { listStudioTranscripts, transcribeStudioAudio } from "./studio-transcription";
 import { downloadAssistantFile } from "./documents";
 import { extractSpeechDocument } from "./studio-speech-document";
@@ -223,7 +224,28 @@ assistantRouter.post("/studio/videos", validateRequest({ body: Joi.object({
   referenceVideos: Joi.array().max(maxStudioVideoReferenceVideos).items(
     Joi.string().max(21_000_000).pattern(/^data:video\/(mp4|webm|quicktime);base64,[A-Za-z0-9+/]+={0,2}$/),
   ),
+  firstFrameImage: Joi.string().max(5_600_000).pattern(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/),
 }) }), wrap(req => submitStudioVideoGeneration(req.body)));
+assistantRouter.post("/studio/videos/merge", expensiveApiRateLimiter, validateRequest({ body: Joi.object({
+  jobIds: Joi.array().min(2).max(8).items(studioVideoJobIdParam).required(),
+  resolution: Joi.string().valid(...studioVideoResolutions).required(),
+  aspectRatio: Joi.string().valid(...studioVideoAspectRatios).required(),
+}) }), async (req: any, res: any) => {
+  try {
+    const video = await mergeStudioVideoJobs(req.body.jobIds, req.body.resolution, req.body.aspectRatio);
+    res.setHeader("Content-Type", "video/mp4");
+    res.setHeader("Content-Disposition", `inline; filename="igen-ai-video-extended.mp4"`);
+    res.setHeader("Cache-Control", "private, no-store");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    return res.send(video);
+  } catch (error) {
+    if (!(error instanceof AssistantError)) console.error("[assistant studio video merge]", error);
+    return res.status(error instanceof AssistantError ? error.status : 500).json({
+      success: false,
+      message: error instanceof AssistantError ? error.message : "Không thể ghép video lúc này.",
+    });
+  }
+});
 assistantRouter.get("/studio/videos/:jobId", validateRequest({ params: Joi.object({ jobId: studioVideoJobIdParam }) }), wrap(req => getStudioVideoJobStatus(req.params.jobId)));
 assistantRouter.get("/studio/videos/:jobId/content", validateRequest({ params: Joi.object({ jobId: studioVideoJobIdParam }), query: Joi.object({ index: Joi.number().integer().min(0).max(5).default(0) }) }), async (req: any, res: any) => {
   try {

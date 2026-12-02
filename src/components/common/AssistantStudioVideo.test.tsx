@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { AssistantStudioVideo } from "./AssistantStudioVideo";
 import * as videoApi from "./assistantStudioVideoApi";
 import * as historyApi from "../../services/assistantStudioHistory";
+import * as videoFrame from "./studioVideoFrame";
 
 
 vi.mock("../../services/assistantStudioHistory", () => ({
@@ -16,6 +17,8 @@ vi.mock("../../services/assistantSpeechHistory", () => ({
   getAssistantSpeechHistoryUserId: () => "test-user",
 }));
 
+vi.mock("./studioVideoFrame", () => ({ captureStudioVideoLastFrame: vi.fn() }));
+
 beforeEach(() => {
   vi.restoreAllMocks();
   vi.clearAllMocks();
@@ -26,6 +29,77 @@ afterEach(() => {
 });
 
 describe("AssistantStudioVideo", () => {
+  it("restores an extended video as the combined output from history", async () => {
+    vi.spyOn(videoApi, "fetchMergedStudioVideoBlobUrl").mockResolvedValue("blob:http://localhost/restored-merge");
+    const clipSpy = vi.spyOn(videoApi, "fetchStudioVideoBlobUrl");
+    render(<AssistantStudioVideo onBack={() => {}} historyItem={{
+      id: "history-extension", userId: "test-user", kind: "create-video", title: "Cảnh tiếp theo",
+      summary: "Mở rộng video · 720p · 16:9 · 22s", prompt: "Cảnh tiếp theo", createdAt: new Date().toISOString(),
+      payload: { jobId: "job-third", sourceJobId: "job-second", sourceJobIds: ["job-first", "job-second"],
+        totalDuration: 22, model: "iGenAI", modelId: videoApi.studioVideoModelId,
+        status: "completed", aspectRatio: "16:9", resolution: "720p", duration: 8, prompt: "Cảnh tiếp theo" },
+    }} />);
+
+    await waitFor(() => expect(document.querySelector('video[src="blob:http://localhost/restored-merge"]')).toBeTruthy());
+    expect(videoApi.fetchMergedStudioVideoBlobUrl).toHaveBeenCalledWith(
+      ["job-first", "job-second", "job-third"], "720p", "16:9", expect.any(AbortSignal),
+    );
+    expect(clipSpy).not.toHaveBeenCalled();
+    expect(screen.getByRole("link", { name: /Tải video/ }).getAttribute("href")).toBe("blob:http://localhost/restored-merge");
+  });
+
+  it("extends a saved video from its last frame as a separate history entry", async () => {
+    const originalPrompt = "Cảnh đầu trong văn phòng";
+    const nextPrompt = "Nhân vật bước tiếp vào căn phòng";
+    const frame = "data:image/jpeg;base64,AAAA";
+    vi.mocked(videoFrame.captureStudioVideoLastFrame).mockResolvedValue(frame);
+    vi.spyOn(videoApi, "fetchStudioVideoBlobUrl")
+      .mockResolvedValueOnce("blob:http://localhost/original");
+    vi.spyOn(videoApi, "fetchMergedStudioVideoBlobUrl").mockResolvedValue("blob:http://localhost/merged");
+    vi.spyOn(videoApi, "submitStudioVideo").mockResolvedValue({
+      jobId: "job-new", status: "pending", model: "iGenAI", modelId: videoApi.studioVideoModelId,
+      aspectRatio: "16:9", resolution: "1080p", duration: 12,
+    });
+    vi.spyOn(videoApi, "pollStudioVideoStatus").mockResolvedValue({ jobId: "job-new", status: "completed" });
+
+    render(<AssistantStudioVideo onBack={() => {}} historyItem={{
+      id: "history-original", userId: "test-user", kind: "create-video", title: originalPrompt,
+      summary: "720p · 16:9 · 8s", prompt: originalPrompt, createdAt: new Date().toISOString(),
+      payload: { jobId: "job-original", model: "iGenAI", modelId: videoApi.studioVideoModelId,
+        status: "completed", aspectRatio: "16:9", resolution: "720p", duration: 8, prompt: originalPrompt },
+    }} />);
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Mở rộng video" })).toBeTruthy());
+    const video = document.querySelector('video[src="blob:http://localhost/original"]');
+    expect(video?.parentElement?.contains(screen.getByRole("button", { name: "Mở rộng video" }))).toBe(false);
+    expect(screen.getByText(originalPrompt, { selector: "figcaption span" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Mở rộng video" }));
+    expect(screen.getByRole("heading", { name: "Cảnh tiếp theo" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Mở rộng video" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Độ phân giải video mở rộng" }).textContent).toContain("720p");
+    expect(screen.getByRole("button", { name: "Thời lượng video mở rộng" }).textContent).toContain("8s");
+    fireEvent.click(screen.getByRole("button", { name: "Độ phân giải video mở rộng" }));
+    fireEvent.click(screen.getByRole("option", { name: "1080p" }));
+    fireEvent.click(screen.getByRole("button", { name: "Thời lượng video mở rộng" }));
+    fireEvent.click(screen.getByRole("option", { name: "12s" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Cảnh tiếp theo" }), { target: { value: nextPrompt } });
+    fireEvent.click(screen.getByRole("button", { name: "Tạo video tiếp" }));
+
+    await waitFor(() => expect(screen.getByText(nextPrompt)).toBeTruthy());
+    expect(videoFrame.captureStudioVideoLastFrame).toHaveBeenCalledWith("blob:http://localhost/original");
+    expect(videoApi.submitStudioVideo).toHaveBeenCalledWith(expect.objectContaining({
+      prompt: nextPrompt, firstFrameImage: frame, aspectRatio: "16:9", resolution: "1080p", duration: 12,
+    }));
+    expect(videoApi.fetchMergedStudioVideoBlobUrl).toHaveBeenCalledWith(
+      ["job-original", "job-new"], "1080p", "16:9", expect.any(AbortSignal),
+    );
+    expect(screen.getByText("20s", { exact: false })).toBeTruthy();
+    expect(historyApi.saveAssistantStudioCreationHistory).toHaveBeenCalledWith(expect.objectContaining({
+      kind: "create-video", prompt: nextPrompt,
+      payload: expect.objectContaining({ jobId: "job-new", sourceJobId: "job-original", sourceJobIds: ["job-original"], totalDuration: 20 }),
+    }));
+    expect(historyApi.updateAssistantStudioCreationHistory).not.toHaveBeenCalledWith("history-original", expect.anything());
+  });
   it("renders model, prompt controls, aspect ratio, resolution, duration slider, and templates", () => {
     render(<AssistantStudioVideo onBack={() => {}} />);
 
@@ -40,7 +114,7 @@ describe("AssistantStudioVideo", () => {
     expect(screen.getByRole("button", { name: "Tạo video" })).toHaveProperty("disabled", true);
 
     fireEvent.click(screen.getByRole("button", { name: /Độ phân giải/ }));
-    expect(screen.getByText("Độ phân giải 1080p và 4K là bản nâng cấp độ phân giải.")).toBeTruthy();
+    expect(screen.getByRole("option", { name: "1080p" })).toBeTruthy();
   });
 
   it("populates prompt and supports undo/redo when selecting a template", () => {
@@ -109,7 +183,8 @@ describe("AssistantStudioVideo", () => {
     fireEvent.change(screen.getByRole("textbox", { name: /Mô tả video/ }), { target: { value: "Video giới thiệu sản phẩm" } });
     fireEvent.click(screen.getByRole("button", { name: "Tạo video" }));
 
-    await waitFor(() => expect(screen.getByText(/Mã tác vụ: job-paid-123/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/Hãy mở lại lịch sử để tiếp tục kiểm tra/)).toBeTruthy());
+    expect(screen.queryByText(/job-paid-123|Mã tác vụ/i)).toBeNull();
     expect(videoApi.submitStudioVideo).toHaveBeenCalledOnce();
     expect(historyApi.saveAssistantStudioCreationHistory).toHaveBeenCalledOnce();
     expect(historyApi.saveAssistantStudioCreationHistory).toHaveBeenCalledWith(expect.objectContaining({
@@ -132,7 +207,7 @@ describe("AssistantStudioVideo", () => {
     await waitFor(() => expect(screen.getByText(/Hệ thống đang bận, vui lòng thử lại sau/)).toBeTruthy());
     expect(screen.queryByText(/Video generation failed/)).toBeNull();
     expect(submitSpy).toHaveBeenCalledTimes(2);
-    expect(screen.getByText(/Mã tác vụ: job-failed-123, job-backup-failed/)).toBeTruthy();
+    expect(screen.queryByText(/job-failed-123|job-backup-failed|Mã tác vụ/i)).toBeNull();
   });
 
   it("returns backup video even when the first model reports a specific failure", async () => {
@@ -172,7 +247,10 @@ describe("AssistantStudioVideo", () => {
     expect(historyApi.saveAssistantStudioCreationHistory).toHaveBeenNthCalledWith(2, expect.objectContaining({
       payload: expect.objectContaining({ jobId: "job-backup", fallbackOfJobId: "job-main" }),
     }));
-    expect(screen.getByText(/iGenAI \(dự phòng\)/)).toBeTruthy();
+    expect(screen.queryByText(/iGenAI \(dự phòng\)/)).toBeNull();
+    expect(historyApi.saveAssistantStudioCreationHistory).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      payload: expect.objectContaining({ model: "iGenAI" }),
+    }));
   });
 
   it("checks the provider job before loading an accepted video from history", async () => {
@@ -214,8 +292,9 @@ describe("AssistantStudioVideo", () => {
     fireEvent.submit(screen.getByRole("form"));
 
     await waitFor(() => {
-      expect(screen.getByRole("alert").textContent).toContain("job-accepted");
+      expect(screen.getByRole("alert").textContent).toContain("Hệ thống đang bận, vui lòng thử lại sau.");
     });
+    expect(screen.getByRole("alert").textContent).not.toContain("job-accepted");
 
     expect(historyApi.saveAssistantStudioCreationHistory).toHaveBeenCalledWith(expect.objectContaining({
       kind: "create-video",
