@@ -147,7 +147,7 @@ export function WarehouseSerialDetailModal({ balance, onClose }: Props) {
               <button
                 type="button"
                 onClick={handlePrintLabels}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-violet-700 bg-violet-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-800 transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-primary bg-primary px-3 py-1.5 text-xs font-semibold text-on-primary hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary transition-colors whitespace-nowrap"
               >
                 <Printer className="h-3.5 w-3.5" /> In tem
               </button>

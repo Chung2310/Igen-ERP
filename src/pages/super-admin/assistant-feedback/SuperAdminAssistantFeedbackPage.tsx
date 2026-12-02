@@ -116,7 +116,7 @@ export function SuperAdminAssistantFeedbackPage() {
       <div className="min-w-0">
         <h2 data-typography="page-title" className="text-balance text-lg font-semibold">Đánh giá trợ lý ERP</h2>
       </div>
-      <ErpPrimaryButton type="button" icon={RefreshCw} onClick={() => setRefreshKey(value => value + 1)} disabled={loading} className={actionClass}>Tải lại</ErpPrimaryButton>
+      <ErpPrimaryButton hidden type="button" icon={RefreshCw} onClick={() => setRefreshKey(value => value + 1)} disabled={loading} className={actionClass}>Tải lại</ErpPrimaryButton>
     </header>
 
     <form aria-label="Bộ lọc đánh giá" onSubmit={event => { event.preventDefault(); setAppliedSearch(searchDraft.trim()); changeFilter({ page: 1 }); }} className="grid gap-3 rounded-md border border-outline-variant bg-surface-container-lowest p-4 sm:grid-cols-2 xl:grid-cols-6">

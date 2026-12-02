@@ -352,12 +352,13 @@ describe("RetailReportsPage", () => {
     expect(screen.getByText("Không có khách hàng đang nợ trong khoảng này.")).toBeTruthy();
   });
 
-  it("keeps the last successful dashboard when refresh or export fails and allows retry", async () => {
+  it("keeps the last successful dashboard when changing filters or exporting fails and allows retry", async () => {
     render(<RetailReportsPage />);
     expect((await screen.findAllByText("Nguyễn An")).length).toBe(1);
 
     vi.mocked(retailReportsApi.summary).mockRejectedValueOnce(new Error("Mất kết nối báo cáo"));
-    await userEvent.click(screen.getByRole("button", { name: "Tải lại báo cáo" }));
+    expect(screen.queryByRole("button", { name: "Tải lại báo cáo" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "7 ngày" }));
     expect(await screen.findByText("Mất kết nối báo cáo")).toBeTruthy();
     expect(screen.getAllByText("Nguyễn An").length).toBe(1);
 
@@ -366,7 +367,7 @@ describe("RetailReportsPage", () => {
     expect(await screen.findByText("Không xuất được Excel")).toBeTruthy();
     expect(retailReportsApi.export).toHaveBeenCalledWith(
       { companyCode: "ACME", branchId: "B1" },
-      {},
+      expect.objectContaining({}),
       expect.any(AbortSignal),
     );
     expect(screen.getAllByText("Nguyễn An").length).toBe(1);

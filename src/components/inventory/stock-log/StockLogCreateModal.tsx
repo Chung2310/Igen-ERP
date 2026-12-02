@@ -136,11 +136,7 @@ export function StockLogCreateModal({
                 ? "Tạo phiếu xuất kho"
                 : "Tạo phiếu nhập xuất kho"}
             </h3>
-            <p className="mt-1 text-xs text-slate-500">
-              {outboundOnly
-                ? "Khai báo thông tin và danh sách hàng cần xuất."
-                : "Chọn loại phiếu, trạng thái xử lý và danh sách sản phẩm."}
-            </p>
+            {outboundOnly && <p className="mt-1 text-xs text-slate-500">Khai báo thông tin và danh sách hàng cần xuất.</p>}
           </div>
           <button
             type="button"

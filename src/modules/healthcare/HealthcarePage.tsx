@@ -2,7 +2,7 @@ import SupplyWorkspace from "./logistics/SupplyWorkspace";
 import HealthcareSidebarIcon from "./HealthcareSidebarIcon";
 import { useEffect, useMemo, useRef, useState } from "react";
 import LogisticsPage from "./logistics/LogisticsPage";
-import { CalendarPlus, CircleX, Eye, FileText, HeartHandshake, Pencil, Plus, RefreshCw, Trash2, Upload } from "lucide-react";
+import { CalendarPlus, CircleX, Eye, FileText, HeartHandshake, Pencil, Plus, Trash2, Upload } from "lucide-react";
 import { ConfirmDialog } from "../../components/common/ConfirmDialog";
 import { Dropdown } from "../../components/common/Dropdown";
 import { ErpModal } from "../../components/common/ErpModal";
@@ -333,11 +333,6 @@ export function HealthcareWorkspace({ branchId, hasPermission }: {
       </>}
       {currentImportKind && canViewImports && <IconActionButton label={canImport ? "Nhập Excel" : "Mẫu Excel và lịch sử"} icon={Upload} ariaHaspopup
         onClick={() => { returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; setImportKind(currentImportKind); }} />}
-      <IconActionButton label={activeQuery.refreshing || directory?.refreshing ? "Đang làm mới" : "Làm mới"} icon={RefreshCw}
-        disabled={activeQuery.refreshing || directory?.refreshing} onClick={() => {
-        activeQuery.refresh();
-        if (!editor) directory?.refresh();
-      }} />
       {showCreate && <IconActionButton label={createLabel[tab]} icon={Plus} ariaHaspopup disabled={Boolean(patientId && !patient.data)} onClick={openNew} />}
     </div>
   );

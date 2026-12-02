@@ -283,10 +283,39 @@ export function ProductCatalogV2Section({ workspace, branchId, branchName, branc
           placeholder: serviceView ? "Tìm tên hoặc mã dịch vụ..." : "Tìm tên, mã hoặc SKU...",
           ariaLabel: "Tìm trong danh mục",
         }}
-        totalCount={loading || loadError ? undefined : total}
-        countLabel={serviceView ? "dịch vụ" : mixedView ? "mục" : "hàng hóa"}
         hasActiveFilters={hasFilters}
         onResetFilters={resetFilter}
+        secondaryFilters={<>
+          <Dropdown<string>
+            aria-label="Nhóm danh mục"
+            value={selectedCategory}
+            onChange={value => { setSelectedCategory(value); setPage(1); }}
+            options={categoryFilterOptions}
+            searchable
+            searchPlaceholder="Tìm nhóm..."
+            variant="filter"
+            size="sm"
+            className="min-w-36"
+          />
+          <Dropdown<string>
+            aria-label="Trạng thái"
+            value={status}
+            onChange={value => { setStatus(value); setPage(1); }}
+            options={statusFilterOptions}
+            variant="filter"
+            size="sm"
+            className="min-w-36"
+          />
+          {mode === "mixed" && <div role="group" aria-label="Loại danh mục" className="flex flex-wrap gap-1 rounded-xl border border-outline-variant bg-surface-container-low p-1">
+            {([{ value: "", label: "Tất cả" }, { value: "goods", label: "Hàng hóa" }, { value: "services", label: "Dịch vụ" }] as const).map(option =>
+              <button key={option.value} type="button" aria-pressed={kind === option.value}
+                onClick={() => { setKind(option.value); setSelectedCategory(""); setSelectedBrand(""); setPage(1); }}
+                className={"rounded-lg px-2.5 py-1.5 text-xs font-medium focus-visible:outline-2 focus-visible:outline-primary " + (kind === option.value ? "bg-surface-container-lowest text-primary shadow-xs" : "text-on-surface hover:bg-surface-container-lowest")}>
+                {option.label}
+              </button>
+            )}
+          </div>}
+        </>}
         actions={
           <div className="flex flex-wrap items-center justify-end gap-2">
             {(canManage || canConfigureWorkspace) && <button type="button" onClick={() => {
@@ -302,26 +331,6 @@ export function ProductCatalogV2Section({ workspace, branchId, branchName, branc
           </div>
         }
       >
-        <Dropdown<string>
-          aria-label="Nhóm danh mục"
-          value={selectedCategory}
-          onChange={value => { setSelectedCategory(value); setPage(1); }}
-          options={categoryFilterOptions}
-          searchable
-          searchPlaceholder="Tìm nhóm..."
-          variant="filter"
-          size="sm"
-          className="min-w-36"
-        />
-        <Dropdown<string>
-          aria-label="Trạng thái"
-          value={status}
-          onChange={value => { setStatus(value); setPage(1); }}
-          options={statusFilterOptions}
-          variant="filter"
-          size="sm"
-          className="min-w-36"
-        />
         {!serviceView && resources.brands.length > 0 && <Dropdown<string>
           aria-label="Thương hiệu"
           value={selectedBrand}
@@ -332,15 +341,6 @@ export function ProductCatalogV2Section({ workspace, branchId, branchName, branc
           size="sm"
           className="min-w-36"
         />}
-        {mode === "mixed" && <div role="group" aria-label="Loại danh mục" className="flex flex-wrap gap-1 rounded-xl border border-outline-variant bg-surface-container-low p-1">
-          {([{ value: "", label: "Tất cả" }, { value: "goods", label: "Hàng hóa" }, { value: "services", label: "Dịch vụ" }] as const).map(option =>
-            <button key={option.value} type="button" aria-pressed={kind === option.value}
-              onClick={() => { setKind(option.value); setSelectedCategory(""); setSelectedBrand(""); setPage(1); }}
-              className={"rounded-lg px-2.5 py-1.5 text-xs font-medium focus-visible:outline-2 focus-visible:outline-primary " + (kind === option.value ? "bg-surface-container-lowest text-primary shadow-xs" : "text-on-surface hover:bg-surface-container-lowest")}>
-              {option.label}
-            </button>
-          )}
-        </div>}
       </TableFilterToolbar>
 
       {loading ? (

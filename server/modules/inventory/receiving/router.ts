@@ -5,6 +5,7 @@ import { receivingController } from "./receiving.controller";
 export const receivingRouter = Router();
 receivingRouter.get("/suppliers", requirePermission("inventory:read") as any, receivingController.listSuppliers as any);
 receivingRouter.post("/suppliers", requirePermission("inventory:manage") as any, receivingController.createSupplier as any);
+receivingRouter.post("/suppliers/partner", requirePermission("inventory:manage") as any, receivingController.createSupplierPartner as any);
 receivingRouter.patch("/suppliers/:id", requirePermission("inventory:manage") as any, receivingController.updateSupplier as any);
 receivingRouter.delete("/suppliers/:id", requirePermission("inventory:manage") as any, receivingController.deleteSupplier as any);
 receivingRouter.get("/receipts", requirePermission("inventory:read") as any, receivingController.listReceipts as any);

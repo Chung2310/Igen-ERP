@@ -9,6 +9,9 @@ type Props = ButtonHTMLAttributes<HTMLButtonElement> & {
 };
 
 export function ErpRefreshButton({ children = "Làm mới", loading = false, iconOnly = false, className, disabled, type = "button", ...props }: Props) {
+  const isManualRefresh = iconOnly || (typeof children === "string" && /^(Làm mới|Tải lại)/i.test(children));
+  if (isManualRefresh && !props.title?.startsWith("Tạo lại")) return null;
+
   return <button
     type={type}
     disabled={disabled || loading}

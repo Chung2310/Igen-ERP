@@ -712,7 +712,6 @@ function InventoryWorkspace() {
           {catalogLabel}
         </ModuleNavigationButton>
         {workspace && showStock && <>
-          <span aria-hidden="true" className="hidden px-3 pb-1 pt-3 text-xs font-medium text-on-surface-variant lg:block [[data-collapsed=true]_&]:lg:hidden">Vận hành kho</span>
           {[
           { id: "KHO HÀNG", label: "Kho hàng", icon: Warehouse },
           { id: "NHẬP HÀNG", label: "Nhập hàng", icon: PackagePlus },

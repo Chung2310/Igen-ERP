@@ -1030,6 +1030,7 @@ export function AiCommentReplyManager({
                     <div className="flex items-center justify-between mb-2">
                       <h5 className="text-[9px] font-bold text-gray-400 uppercase tracking-wider">Tráº¡ng thÃ¡i tri thá»©c RAG</h5>
                       <button
+                        hidden
                         onClick={fetchAIHealth}
                         disabled={loadingHealth}
                         className="p-1 hover:bg-gray-100 rounded text-gray-500 hover:text-indigo-650 disabled:opacity-50"
@@ -1206,7 +1207,7 @@ export function AiCommentReplyManager({
                     onChange={(e) => setSearchQuery(e.target.value)}
                     className="min-h-9 w-full rounded-md border border-outline-variant bg-surface-container-lowest px-3 py-1.5 text-sm text-on-surface placeholder:text-on-surface-variant outline-none focus:border-primary focus:ring-0 sm:w-48 focus:sm:w-60"
                   />
-                  <button
+                  <button hidden
                     onClick={() => fetchLogs(1)}
                     disabled={loadingLogs}
                     className="min-h-9 min-w-9 shrink-0 cursor-pointer rounded-md border border-outline-variant bg-surface-container-lowest p-1.5 text-primary hover:bg-primary/5 focus-visible:outline focus-visible:outline-1 focus-visible:outline-primary"

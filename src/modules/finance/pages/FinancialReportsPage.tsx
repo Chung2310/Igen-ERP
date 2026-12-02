@@ -608,7 +608,7 @@ export default function FinancialReportsPage({ permissions }: { permissions: rea
         )}
 
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          <button
+          <button hidden
             type="button"
             className={buttonClass}
             onClick={() => setRevision((r) => r + 1)}
