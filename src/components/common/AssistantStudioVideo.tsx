@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import {
   ChevronRight,
+  Copy,
   Download,
   ImagePlus,
   Info,
@@ -8,6 +9,7 @@ import {
   Mic,
   MicOff,
   Play,
+  Plus,
   Redo2,
   Undo2,
   Video,
@@ -16,7 +18,10 @@ import {
 } from "lucide-react";
 import { cn } from "../../modules/student-management/lib/utils";
 import { StyledSelect } from "./StyledSelect";
+import { ErpModal } from "./ErpModal";
+import { captureStudioVideoLastFrame } from "./studioVideoFrame";
 import {
+  fetchMergedStudioVideoBlobUrl,
   fetchStudioVideoBlobUrl,
   optimizeStudioVideoPrompt,
   pollStudioVideoStatus,
@@ -133,10 +138,15 @@ async function fetchStudioVideoWithRetry(jobId: string, signal: AbortSignal): Pr
 }
 
 function studioVideoHistorySummary(payload: StudioVideoHistoryPayload, status: StudioVideoJobStatus): string {
-  const settings = `${payload.resolution} · ${payload.aspectRatio} · ${payload.duration}s`;
-  if (status === "completed") return settings;
-  if (status === "failed" || status === "cancelled" || status === "expired") return `Không tạo được · ${settings}`;
-  return `Đang xử lý · ${settings}`;
+  const settings = `${payload.resolution} · ${payload.aspectRatio} · ${payload.totalDuration ?? payload.duration}s`;
+  const prefix = payload.sourceJobId ? "Mở rộng video · " : "";
+  if (status === "completed") return `${prefix}${settings}`;
+  if (status === "failed" || status === "cancelled" || status === "expired") return `${prefix}Không tạo được · ${settings}`;
+  return `${prefix}Đang xử lý · ${settings}`;
+}
+
+function studioVideoLineage(payload: StudioVideoHistoryPayload): string[] {
+  return [...(payload.sourceJobIds ?? (payload.sourceJobId ? [payload.sourceJobId] : [])), payload.jobId];
 }
 
 function videoErrorMessage(error: unknown): string {
@@ -583,11 +593,22 @@ export function AssistantStudioVideo({
     jobId: string;
     videoUrl: string;
     model: string;
+    modelId: string;
     aspectRatio: StudioVideoAspectRatio;
     resolution: StudioVideoResolution;
     duration: number;
     prompt: string;
+    sourceJobId?: string;
+    sourceJobIds?: string[];
+    totalDuration?: number;
   } | null>(null);
+  const [extensionOpen, setExtensionOpen] = useState(false);
+  const [extensionPrompt, setExtensionPrompt] = useState("");
+  const [extensionResolution, setExtensionResolution] = useState<StudioVideoResolution>("720p");
+  const [extensionDuration, setExtensionDuration] = useState(8);
+  const [extensionPreparing, setExtensionPreparing] = useState(false);
+  const [extensionError, setExtensionError] = useState("");
+  const [copyStatus, setCopyStatus] = useState("");
   const [historyVideoLoading, setHistoryVideoLoading] = useState(false);
 
   const [showHistory, setShowHistory] = useState(false);
@@ -648,20 +669,28 @@ export function AssistantStudioVideo({
         }
         setLoadingPhase("Đang tải video kết quả...");
       }
-      const videoUrl = await fetchStudioVideoWithRetry(payload.jobId, controller.signal);
+      const lineage = studioVideoLineage(completedPayload);
+      const videoUrl = lineage.length > 1
+        ? await fetchMergedStudioVideoBlobUrl(lineage, completedPayload.resolution, completedPayload.aspectRatio, controller.signal)
+        : await fetchStudioVideoWithRetry(payload.jobId, controller.signal);
       if (controller.signal.aborted) {
         URL.revokeObjectURL(videoUrl);
         return;
       }
       replaceBlobUrl(videoUrl);
+      setCopyStatus("");
       setResult({
         jobId: payload.jobId,
         videoUrl,
         model: payload.model || studioVideoModelLabel,
+        modelId: payload.modelId,
         aspectRatio: payload.aspectRatio,
         resolution: payload.resolution,
         duration: payload.duration,
         prompt: payload.prompt,
+        sourceJobId: payload.sourceJobId,
+        sourceJobIds: payload.sourceJobIds,
+        totalDuration: payload.totalDuration,
       });
     } catch (loadError) {
       if ((loadError as Error)?.name === "AbortError") return;
@@ -676,8 +705,8 @@ export function AssistantStudioVideo({
         } catch { /* Keep the failure visible when history storage is unavailable. */ }
       }
       setError(jobError?.jobStatus
-        ? `${jobError.message} (Mã tác vụ: ${payload.jobId})`
-        : `${videoErrorMessage(loadError)} (mã tác vụ: ${payload.jobId}). Job đã lưu trong lịch sử; hãy mở lại lịch sử để tiếp tục kiểm tra.`);
+        ? jobError.message
+        : `${videoErrorMessage(loadError)} Hãy mở lại lịch sử để tiếp tục kiểm tra.`);
     } finally {
       if (!controller.signal.aborted) {
         setHistoryVideoLoading(false);
@@ -920,14 +949,26 @@ export function AssistantStudioVideo({
     setLoadingPhase("");
   }
 
-  async function handleGenerateVideo(event: FormEvent<HTMLFormElement>) {
+  async function generateVideo(extension?: {
+    prompt: string;
+    firstFrameImage: string;
+    sourceJobId: string;
+    sourceJobIds: string[];
+    totalDuration: number;
+    modelId: string;
+    aspectRatio: StudioVideoAspectRatio;
+    resolution: StudioVideoResolution;
+    duration: number;
+  }) {
     let acceptedVideoPayload: StudioVideoHistoryPayload | null = null;
     let acceptedVideoHistoryId: string | null = null;
     let generationVideoCompleted = false;
-    event.preventDefault();
-    const trimmedPrompt = prompt.trim();
+    const trimmedPrompt = (extension?.prompt ?? prompt).trim();
+    const requestAspectRatio = extension?.aspectRatio ?? aspectRatio;
+    const requestResolution = extension?.resolution ?? resolution;
+    const requestDuration = extension?.duration ?? duration;
     if (loading || trimmedPrompt.length < 3) return;
-    if (duration > 10 && referenceVideos.length > 1) {
+    if (!extension && requestDuration > 10 && referenceVideos.length > 1) {
       setError("Video dài 11–15 giây chỉ hỗ trợ tối đa 1 video tham chiếu. Hãy giảm thời lượng hoặc bớt video tham chiếu.");
       return;
     }
@@ -951,29 +992,34 @@ export function AssistantStudioVideo({
     try {
       const videoRequest = {
         prompt: trimmedPrompt,
-        aspectRatio,
-        resolution,
-        duration,
-        ...(referenceImages.length ? { referenceImages: referenceImages.map((item) => item.dataUrl) } : {}),
-        ...(referenceVideos.length ? { referenceVideos: referenceVideos.map((item) => item.dataUrl) } : {}),
+        aspectRatio: requestAspectRatio,
+        resolution: requestResolution,
+        duration: requestDuration,
+        ...(extension ? { firstFrameImage: extension.firstFrameImage } : {}),
+        ...(!extension && referenceImages.length ? { referenceImages: referenceImages.map((item) => item.dataUrl) } : {}),
+        ...(!extension && referenceVideos.length ? { referenceVideos: referenceVideos.map((item) => item.dataUrl) } : {}),
       };
       let completedPayload: StudioVideoHistoryPayload | null = null;
-      for (const modelId of [undefined, studioVideoBackupModelId] as const) {
+      const modelIds = extension?.modelId === studioVideoBackupModelId
+        ? [studioVideoBackupModelId]
+        : [undefined, studioVideoBackupModelId];
+      for (const [modelIndex, modelId] of modelIds.entries()) {
         if (controller.signal.aborted) return;
-        if (modelId) setLoadingPhase("Model chính gặp lỗi. Đang thử model dự phòng…");
+        if (modelIndex > 0) setLoadingPhase("Model chính gặp lỗi. Đang thử model dự phòng…");
         const submitted = await submitStudioVideo({ ...videoRequest, ...(modelId ? { modelId } : {}) });
         submittedJobId = submitted.jobId;
         if (!firstJobId) firstJobId = submitted.jobId;
         const historyPayload: StudioVideoHistoryPayload = {
           jobId: submitted.jobId,
-          model: modelId ? "iGenAI (dự phòng)" : submitted.model,
+          model: modelId ? "iGenAI" : submitted.model,
           modelId: submitted.modelId,
           status: submitted.status,
           aspectRatio: submitted.aspectRatio,
           resolution: submitted.resolution,
           duration: submitted.duration,
           prompt: trimmedPrompt,
-          ...(modelId ? { fallbackOfJobId: firstJobId } : {}),
+          ...(extension ? { sourceJobId: extension.sourceJobId, sourceJobIds: extension.sourceJobIds, totalDuration: extension.totalDuration } : {}),
+          ...(modelIndex > 0 ? { fallbackOfJobId: firstJobId ?? undefined } : {}),
         };
         acceptedVideoPayload = historyPayload;
         acceptedVideoHistoryId = null;
@@ -984,9 +1030,7 @@ export function AssistantStudioVideo({
             payload: historyPayload,
           });
           acceptedVideoHistoryId = savedRecord.id;
-        } catch {
-          /* Keep the provider job running and expose its ID if browser storage is unavailable. */
-        }
+        } catch { /* Keep the provider job running if browser storage is unavailable. */ }
 
         if (controller.signal.aborted) return;
         setLoadingPhase("AI đang dựng video (thường mất 1–3 phút)…");
@@ -1060,8 +1104,10 @@ export function AssistantStudioVideo({
 
       if (!completedPayload || !submittedJobId) throw new Error(studioVideoBusyMessage);
 
-      setLoadingPhase("Đang tải video kết quả…");
-      const videoUrl = await fetchStudioVideoWithRetry(submittedJobId, controller.signal);
+      setLoadingPhase(extension ? "Đang ghép video…" : "Đang tải video kết quả…");
+      const videoUrl = extension && completedPayload.sourceJobIds?.length
+        ? await fetchMergedStudioVideoBlobUrl(studioVideoLineage(completedPayload), completedPayload.resolution, completedPayload.aspectRatio, controller.signal)
+        : await fetchStudioVideoWithRetry(submittedJobId, controller.signal);
 
       if (controller.signal.aborted) {
         URL.revokeObjectURL(videoUrl);
@@ -1069,6 +1115,7 @@ export function AssistantStudioVideo({
       }
 
       replaceBlobUrl(videoUrl);
+      setCopyStatus("");
       setResult({
         ...completedPayload,
         videoUrl,
@@ -1085,8 +1132,6 @@ export function AssistantStudioVideo({
     } catch (requestError) {
       if ((requestError as Error)?.name === "AbortError") return;
       const message = videoErrorMessage(requestError);
-      const jobIds = firstJobId && submittedJobId && firstJobId !== submittedJobId
-        ? `${firstJobId}, ${submittedJobId}` : submittedJobId;
       if (acceptedVideoPayload) {
         const jobError = requestError instanceof StudioVideoJobError ? requestError : null;
         const status = jobError?.jobStatus ?? (generationVideoCompleted ? "completed" : acceptedVideoPayload.status ?? "pending");
@@ -1111,11 +1156,9 @@ export function AssistantStudioVideo({
             });
           } catch { /* Keep the accepted job visible even when history storage is full. */ }
         }
-        setError(jobIds
-          ? `${message} Mã tác vụ: ${jobIds}. Job đã lưu trong lịch sử; hãy mở lại lịch sử để tiếp tục kiểm tra. Không cần gửi lại yêu cầu này.`
-          : message);
+        setError(`${message} Hãy mở lại lịch sử để tiếp tục kiểm tra. Không cần gửi lại yêu cầu này.`);
       } else {
-        setError(jobIds ? `${message} Mã tác vụ: ${jobIds}. Kiểm tra lại trong Lịch sử tạo video trước khi gửi yêu cầu mới.` : message);
+        setError(message);
       }
 
     } finally {
@@ -1123,6 +1166,50 @@ export function AssistantStudioVideo({
         setLoading(false);
         setLoadingPhase("");
       }
+    }
+  }
+
+  async function handleExtendVideo(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!result || extensionPreparing || extensionPrompt.trim().length < 3) return;
+    setExtensionError("");
+    const sourceJobIds = [...(result.sourceJobIds ?? (result.sourceJobId ? [result.sourceJobId] : [])), result.jobId];
+    if (sourceJobIds.length >= 8) {
+      setExtensionError("Chỉ hỗ trợ ghép tối đa 8 đoạn video.");
+      return;
+    }
+    setExtensionPreparing(true);
+    try {
+      const firstFrameImage = await captureStudioVideoLastFrame(result.videoUrl);
+      const source = result;
+      const nextPrompt = extensionPrompt.trim();
+      setExtensionOpen(false);
+      setExtensionPrompt("");
+      await generateVideo({
+        prompt: nextPrompt,
+        firstFrameImage,
+        sourceJobId: source.jobId,
+        sourceJobIds,
+        totalDuration: (source.totalDuration ?? source.duration) + extensionDuration,
+        modelId: source.modelId,
+        aspectRatio: source.aspectRatio,
+        resolution: extensionResolution,
+        duration: extensionDuration,
+      });
+    } catch (captureError) {
+      setExtensionError(captureError instanceof Error ? captureError.message : "Không đọc được khung hình cuối của video.");
+    } finally {
+      setExtensionPreparing(false);
+    }
+  }
+
+  async function handleCopyResultPrompt() {
+    if (!result) return;
+    try {
+      await navigator.clipboard.writeText(result.prompt);
+      setCopyStatus("Đã sao chép");
+    } catch {
+      setCopyStatus("Không thể sao chép. Vui lòng thử lại.");
     }
   }
 
@@ -1136,7 +1223,7 @@ export function AssistantStudioVideo({
       </div>
 
       <form
-        onSubmit={handleGenerateVideo}
+        onSubmit={(event) => { event.preventDefault(); void generateVideo(); }}
         className="flex h-full min-h-0 min-w-0 shrink-0 flex-col border-b border-outline-variant bg-surface-container-lowest lg:border-b-0 lg:border-r"
         aria-label="Thiết lập tạo video"
       >
@@ -1393,13 +1480,6 @@ export function AssistantStudioVideo({
                 onChange={(value) => setResolution(value as StudioVideoResolution)}
                 disabled={loading}
                 options={resolutionOptions}
-                menuMinWidth={300}
-                menuFooter={(
-                  <span className="flex items-start gap-1.5 leading-4">
-                    <Info className="mt-0.5 size-3.5 shrink-0 text-on-surface-variant" aria-hidden="true" />
-                    <span>Độ phân giải 1080p và 4K là bản nâng cấp độ phân giải.</span>
-                  </span>
-                )}
                 className="h-10 rounded-lg"
                 menuClassName="rounded-lg [&_[role=option]]:rounded-md"
               />
@@ -1501,7 +1581,7 @@ export function AssistantStudioVideo({
               <div>
                 <h2 className="text-balance text-lg font-semibold text-on-surface">Video đã tạo</h2>
                 <p className="text-sm text-on-surface-variant">
-                  {result.model} · {result.resolution} · {result.aspectRatio} · {result.duration}s
+                  {result.model} · {result.resolution} · {result.aspectRatio} · {result.totalDuration ?? result.duration}s
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -1525,15 +1605,33 @@ export function AssistantStudioVideo({
                 </button>
               </div>
             </div>
-            <figure className="overflow-hidden rounded-xl border border-outline-variant bg-surface-container-low">
-              <video
-                src={result.videoUrl}
-                controls
-                playsInline
-                className={cn("mx-auto max-h-[62dvh] w-full bg-black object-contain", result.aspectRatio === "9:16" && "max-w-sm")}
-              />
-              <figcaption className="border-t border-outline-variant bg-surface-container-lowest p-3.5 text-pretty text-sm text-on-surface-variant">
-                {result.prompt}
+            <figure className="min-w-0">
+              <div className="flex items-center justify-center gap-2 sm:gap-3">
+                <div className={cn("min-w-0", result.aspectRatio === "9:16" ? "w-full max-w-sm" : "flex-1")}>
+                  <video
+                    src={result.videoUrl}
+                    controls
+                    playsInline
+                    className="block max-h-[62dvh] w-full rounded-xl bg-black object-contain"
+                  />
+                </div>
+                <button
+                  type="button"
+                  aria-label="Mở rộng video"
+                  aria-haspopup="dialog"
+                  onClick={() => { setExtensionError(""); setExtensionPrompt(""); setExtensionResolution(result.resolution); setExtensionDuration(result.duration); setExtensionOpen(true); }}
+                  className={cn("group relative grid size-10 shrink-0 place-items-center rounded-full border border-outline-variant bg-surface-container-lowest text-primary shadow-sm hover:bg-primary-container", focusClass)}
+                >
+                  <Plus className="size-5" aria-hidden="true" />
+                  <span className="pointer-events-none absolute bottom-full right-0 mb-2 whitespace-nowrap rounded-md bg-on-surface px-2 py-1 text-xs font-medium text-surface opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">Mở rộng video</span>
+                </button>
+              </div>
+              <figcaption className="mt-3 flex min-w-0 items-start gap-2 text-sm text-on-surface-variant">
+                <span className="min-w-0 flex-1 line-clamp-2 break-words text-pretty">{result.prompt}</span>
+                <button type="button" aria-label="Sao chép mô tả video" title="Sao chép mô tả video" onClick={() => void handleCopyResultPrompt()} className={cn("grid size-8 shrink-0 place-items-center rounded-md hover:bg-surface-container-low", focusClass)}>
+                  <Copy className="size-4" aria-hidden="true" />
+                </button>
+                <span className="sr-only" role="status">{copyStatus}</span>
               </figcaption>
             </figure>
           </div>
@@ -1649,6 +1747,28 @@ export function AssistantStudioVideo({
           )}
         </section>
       </AssistantStudioHistoryDrawer>
+      <ErpModal isOpen={extensionOpen} native title="Cảnh tiếp theo" titleClassName="text-base sm:text-lg" maxWidth="max-w-lg" closeDisabled={extensionPreparing} onClose={() => setExtensionOpen(false)}>
+        <form onSubmit={(event) => void handleExtendVideo(event)} className="space-y-4">
+          <div className="space-y-1.5">
+            <textarea aria-label="Cảnh tiếp theo" value={extensionPrompt} maxLength={studioVideoMaxPromptLength} rows={5} required minLength={3} aria-invalid={Boolean(extensionError)} aria-describedby={extensionError ? "studio-video-extension-error" : undefined} onChange={(event) => { setExtensionPrompt(event.target.value); setExtensionError(""); }} placeholder="Ví dụ: Nhân vật bước tiếp vào căn phòng và nhìn quanh..." className={cn("w-full resize-y rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-2 text-sm text-on-surface focus:border-primary focus:outline-none", focusClass)} />
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <span className="block text-sm font-medium text-on-surface">Độ phân giải</span>
+              <StyledSelect appearance="erp" ariaLabel="Độ phân giải video mở rộng" value={extensionResolution} onChange={(value) => setExtensionResolution(value as StudioVideoResolution)} disabled={extensionPreparing} options={resolutionOptions} className="h-10 rounded-lg" />
+            </div>
+            <div className="space-y-1.5">
+              <span className="block text-sm font-medium text-on-surface">Thời lượng</span>
+              <StyledSelect appearance="erp" ariaLabel="Thời lượng video mở rộng" value={String(extensionDuration)} onChange={(value) => setExtensionDuration(Number(value))} disabled={extensionPreparing} options={Array.from({ length: studioVideoMaxDuration - studioVideoMinDuration + 1 }, (_, index) => ({ value: String(studioVideoMinDuration + index), label: `${studioVideoMinDuration + index}s` }))} className="h-10 rounded-lg" />
+            </div>
+          </div>
+          {extensionError && <p id="studio-video-extension-error" role="alert" className="text-pretty text-sm text-error">{extensionError}</p>}
+          <div className="flex justify-end gap-2">
+            <button type="button" disabled={extensionPreparing} onClick={() => setExtensionOpen(false)} className={cn("min-h-10 rounded-lg border border-outline-variant px-4 text-sm font-medium text-on-surface disabled:opacity-50", focusClass)}>Hủy</button>
+            <button type="submit" disabled={extensionPreparing || extensionPrompt.trim().length < 3} className={cn("inline-flex min-h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-on-primary disabled:opacity-50", focusClass)}>{extensionPreparing ? "Đang lấy khung hình…" : "Tạo video tiếp"}</button>
+          </div>
+        </form>
+      </ErpModal>
     </div>
   );
 }
