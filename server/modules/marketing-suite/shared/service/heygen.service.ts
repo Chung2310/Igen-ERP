@@ -876,6 +876,16 @@ export const heygenService = {
     };
   },
 
+  async estimateVideoDurationSeconds(userId: string, input: CreateAvatarVideoInput): Promise<number> {
+    const text = String(input.inputText || "").trim();
+    if (text) return Math.max(1, Math.ceil(text.length / 13));
+    const recordId = String(input.audioRecordId || "").trim();
+    if (!recordId) return 1;
+    const record = await AIMediaModel.findOne({ _id: recordId, userId, mediaType: "voice" }).select("metadata.duration").lean();
+    const duration = Number(record?.metadata?.duration);
+    return Number.isFinite(duration) && duration > 0 ? Math.ceil(duration) : 1;
+  },
+
   async createAvatarVideo(userId: string, input: CreateAvatarVideoInput) {
     if (input.engineType === "avatar_iii") {
       return heygenLegacyService.generateLegacyVideo(userId, input);

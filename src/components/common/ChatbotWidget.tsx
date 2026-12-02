@@ -819,7 +819,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
     const owningProject = turnMode === "qa" ? projectsRef.current.find(project => project.conversations.some(item => item.sourceConversationId === request.conversationId)) : undefined;
     const turnStorageKey = turnMode === "work" ? storageBaseKey : `${storageBaseKey}:qa`;
     const turnRequestKey = `${turnStorageKey}:request`;
-    let turnRequest: AssistantTurnInput = { ...request, mode: turnMode, ...(owningProject ? { projectId: owningProject.id } : {}) };
+    let turnRequest: AssistantTurnInput = { ...request, mode: turnMode, chatModel: settings.chatModel, ...(owningProject ? { projectId: owningProject.id } : {}) };
     const controller = new AbortController();
     requestRef.current = controller;
     retryRef.current = turnRequest;

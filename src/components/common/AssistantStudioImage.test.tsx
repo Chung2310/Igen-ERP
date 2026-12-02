@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { AssistantStudioImage } from "./AssistantStudioImage";
 import { requestStudioImages } from "./assistantStudioImageApi";
 
@@ -25,7 +25,7 @@ describe("AssistantStudioImage", () => {
     fireEvent.click(screen.getByRole("option", { name: "2 ảnh" }));
     fireEvent.change(screen.getByLabelText("Mô tả hình ảnh"), { target: { value: "Một khu vườn dưới nắng sớm" } });
     fireEvent.submit(screen.getByRole("form", { name: "Thiết lập tạo hình ảnh" }));
-    await waitFor(() => expect(requestStudioImages).toHaveBeenCalledWith({ prompt: "Một khu vườn dưới nắng sớm", aspectRatio: "16:9", count: 2 }));
+    await waitFor(() => expect(requestStudioImages).toHaveBeenCalledWith({ prompt: "Một khu vườn dưới nắng sớm", aspectRatio: "16:9", count: 2, tier: "nano-banana-21-1k" }));
     expect(screen.getByText("1 ảnh · iGenAI · 16:9")).toBeTruthy();
     expect(screen.getByRole("img", { name: "Ảnh AI đã tạo 1" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Tải ảnh" })).toBeTruthy();
@@ -46,6 +46,19 @@ describe("AssistantStudioImage", () => {
     expect(screen.queryByText("Gợi ý phong cách")).toBeNull();
   });
 
+  it("lets the user choose the Pro 2K tier and shows its estimated total", async () => {
+    vi.mocked(requestStudioImages).mockResolvedValue({ images: [{ url: "data:image/png;base64,YQ==" }], model: "iGenAI", aspectRatio: "1:1", tier: "nano-banana-pro-2k" });
+    render(<AssistantStudioImage onBack={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Chất lượng hình ảnh" }));
+    fireEvent.click(screen.getByRole("option", { name: "Nano Banana Pro · 2K · 5 Credit/ảnh" }));
+    fireEvent.click(screen.getByRole("button", { name: "Số lượng hình ảnh" }));
+    fireEvent.click(screen.getByRole("option", { name: "3 ảnh" }));
+    expect(screen.getByText("Dự kiến trừ 15 Credit cho 3 ảnh.")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Mô tả hình ảnh"), { target: { value: "Một căn nhà bên hồ" } });
+    fireEvent.submit(screen.getByRole("form", { name: "Thiết lập tạo hình ảnh" }));
+    await waitFor(() => expect(requestStudioImages).toHaveBeenCalledWith({ prompt: "Một căn nhà bên hồ", aspectRatio: "1:1", count: 3, tier: "nano-banana-pro-2k" }));
+  });
+
   it("shows the shape and orientation of aspect ratios in the menu and selected value", () => {
     render(<AssistantStudioImage onBack={() => {}} />);
     const trigger = screen.getByRole("button", { name: "Tỷ lệ khung hình" });
@@ -59,15 +72,18 @@ describe("AssistantStudioImage", () => {
     expect(trigger.querySelector("svg rect")).toBeTruthy();
   });
 
-  it("shows sample style library with 8 styles and applies prompt and ratio on selection", () => {
+  it("shows the sample style library and applies prompt and ratio on selection", () => {
     render(<AssistantStudioImage onBack={() => {}} />);
     expect(screen.getByRole("heading", { name: "Thư viện mẫu" })).toBeTruthy();
     const styleLabels = ["Poster", "Điện ảnh", "Quảng cáo", "Cổ trang", "Anime", "Ảnh thẻ", "Hoạt hình", "Banner"];
+    const styleLibrary = within(screen.getByRole("region", { name: "Thư viện mẫu" }));
+    const styleButtons = styleLibrary.getAllByRole("button").filter(button => button.hasAttribute("data-style-card"));
     for (const label of styleLabels) {
-      expect(screen.getByRole("button", { name: new RegExp(label) })).toBeTruthy();
+      expect(styleButtons.some(button => button.getAttribute("aria-label")?.includes(label))).toBe(true);
     }
-    const posterButton = screen.getByRole("button", { name: /Poster/ });
-    fireEvent.click(posterButton);
+    const posterButton = styleButtons.find(button => button.getAttribute("aria-label") === "Poster");
+    expect(posterButton).toBeTruthy();
+    fireEvent.click(posterButton!);
     const textarea = screen.getByLabelText("Mô tả hình ảnh") as HTMLTextAreaElement;
     expect(textarea.value).toContain("phong cách Poster");
     const ratioTrigger = screen.getByRole("button", { name: "Tỷ lệ khung hình" });

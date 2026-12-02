@@ -9,6 +9,7 @@ import {
 } from "../service/openrouter-video-api";
 import { AssistantError } from "./policy";
 import { STUDIO_IMAGE_SYSTEM_ERROR_MESSAGE, studioImageSystemError } from "./studio-image-errors";
+import { billAiCall } from "../modules/marketing-suite/shared/service/ai-subscription.service";
 
 export const STUDIO_VIDEO_BUSY_MESSAGE = "Hệ thống đang bận, vui lòng thử lại sau.";
 
@@ -208,8 +209,9 @@ export async function submitStudioVideoGeneration(input: StudioVideoSubmitInput)
   }
 
   try {
-    const job = await openrouterSubmitVideoGeneration(apiKey, {
-      model: input.modelId ?? STUDIO_VIDEO_MODEL_ID,
+    const modelId = input.modelId ?? STUDIO_VIDEO_MODEL_ID;
+    const job = await billAiCall("video", modelId, () => openrouterSubmitVideoGeneration(apiKey, {
+      model: modelId,
       prompt,
       aspectRatio: input.aspectRatio,
       resolution: input.resolution,
@@ -217,7 +219,7 @@ export async function submitStudioVideoGeneration(input: StudioVideoSubmitInput)
       generateAudio: true,
       inputReferences: inputReferences.length ? inputReferences : undefined,
       firstFrameImage: input.firstFrameImage,
-    });
+    }), { durationSeconds: input.duration, resolution: input.resolution });
     return {
       jobId: job.id,
       status: job.status,

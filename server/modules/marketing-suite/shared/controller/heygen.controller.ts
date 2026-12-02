@@ -1,7 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { Request, Response } from "express";
 import { HeyGenApiError, heygenService } from "../service/heygen.service";
-import { walletService, API_COSTS } from "../service/wallet.service";
 import { billAiCall } from "../service/ai-subscription.service";
 
 function getErrorStatus(error: any) {
@@ -43,11 +42,11 @@ export const heygenController = {
         return res.status(401).json({ status: "error", message: "Yêu cầu đăng nhập" });
       }
 
-      await walletService.checkBalance(userId, API_COSTS.HEYGEN_VIDEO);
-      const result = await billAiCall("video", req.body.engineType || "heygen-avatar", () =>
-        heygenService.createAvatarVideo(userId, req.body)
+      const durationSeconds = await heygenService.estimateVideoDurationSeconds(userId, req.body);
+      const result = await billAiCall("video", `heygen:${req.body.engineType || "avatar"}`, () =>
+        heygenService.createAvatarVideo(userId, req.body),
+        { durationSeconds },
       );
-      await walletService.deductBalance(userId, API_COSTS.HEYGEN_VIDEO, "Chi phí tạo video Avatar AI HeyGen");
 
       return res.status(200).json(result);
     } catch (error: any) {

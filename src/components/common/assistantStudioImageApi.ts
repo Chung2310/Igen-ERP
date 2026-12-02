@@ -1,4 +1,5 @@
 import { getAccessToken } from "../../services/authService";
+import type { AssistantImageTier } from "../../shared/assistant-image-generation";
 
 export const studioImageRatios = ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3"] as const;
 
@@ -6,6 +7,7 @@ export type StudioImageRequest = {
   prompt: string;
   aspectRatio: (typeof studioImageRatios)[number];
   count: number;
+  tier?: AssistantImageTier;
   referenceImage?: string;
 };
 
@@ -13,6 +15,7 @@ export type StudioImageResponse = {
   images: { url: string }[];
   model: string;
   aspectRatio: string;
+  tier?: AssistantImageTier;
   warning?: string;
 };
 

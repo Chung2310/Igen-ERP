@@ -716,10 +716,13 @@ function ScopedImageGenerationWorkspace({ initialPrompt, cardId, onMediaSaved, i
               id="content-studio-image-model"
               className="w-full rounded-xl border border-outline-variant bg-surface-container-lowest p-2.5 text-xs font-medium text-on-surface focus:border-primary focus:outline-none cursor-pointer"
               value={imageModel}
-              onChange={(e) => setImageModel(e.target.value)}
+              onChange={(e) => {
+                setImageModel(e.target.value);
+                if (e.target.value === 'gemini-banana-pro') setResolution('2K');
+              }}
             >
-              <option value="gemini-banana-pro">iGen Image Pro</option>
-              <option value="gemini-banana-flash">iGen Image Flash (Recraft)</option>
+              <option value="gemini-banana-pro">Nano Banana Pro (2K)</option>
+              <option value="gemini-banana-flash">Nano Banana 2.1</option>
             </select>
           </div>
 
@@ -743,7 +746,7 @@ function ScopedImageGenerationWorkspace({ initialPrompt, cardId, onMediaSaved, i
           <div className="flex flex-col gap-2 border-t border-slate-100 pt-3">
             <span className="text-[11px] font-bold text-slate-600 uppercase">Độ phân giải</span>
             <div className="grid grid-cols-2 gap-2">
-              {['1K'].map((res) => (
+              {(imageModel === 'gemini-banana-pro' ? ['2K'] : ['1K', '2K']).map((res) => (
                 <button
                   key={res}
                   type="button"
@@ -757,6 +760,9 @@ function ScopedImageGenerationWorkspace({ initialPrompt, cardId, onMediaSaved, i
                 </button>
               ))}
             </div>
+            <p className="text-pretty text-xs tabular-nums text-on-surface-variant">
+              {imageModel === 'gemini-banana-pro' ? '5 Credit/ảnh' : resolution === '2K' ? '3 Credit/ảnh' : '2 Credit/ảnh'}
+            </p>
           </div>
 
           {/* Progress Bar */}

@@ -6,6 +6,9 @@ import { AssistantSessionModel, AssistantTurnModel } from "./models";
 import { processTurn, type TurnInput } from "./service";
 import { openAssistantJob, sealAssistantJob } from "./job-crypto";
 import { executionFingerprint } from "./execution-budget";
+import { withAiUsage } from "../modules/marketing-suite/shared/service/ai-subscription.service";
+import { DEFAULT_ASSISTANT_CHAT_MODEL } from "../../src/shared/assistant-chat-models";
+import { getSettings } from "./settings";
 
 const schema = new Schema({
   userId: { type: String, required: true }, companyCode: { type: String, required: true }, branchId: { type: String, default: "" },
@@ -99,10 +102,10 @@ export async function runNextAssistantJob(): Promise<boolean> {
     await authenticate(req);
     const owner=scope(req);
     if (owner.userId!==job.userId || owner.companyCode!==job.companyCode || owner.branchId!==job.branchId) throw new AssistantError("Phạm vi truy cập đã thay đổi.",403);
-    let result=await processTurn(req,data.input,{background:true,cancelled:async()=>{
+    let result=await withAiUsage({ companyCode: req.user!.companyCode!, userId: req.user!.id, assistantModel: data.input.chatModel || (await getSettings(req)).chatModel || DEFAULT_ASSISTANT_CHAT_MODEL }, () => processTurn(req,data.input,{background:true,cancelled:async()=>{
       const current=await AssistantJobModel.findById(job._id).select("cancelRequested status").lean();
       return !current || current.status!=="running" || current.cancelRequested;
-    }});
+    }}));
     if (result.status==="processing") result={status:"uncertain",reply:"Mã yêu cầu này đang được xử lý ở một lượt khác. Cần kiểm tra kết quả trước khi thực hiện lại."};
     const cancelled=Boolean((await AssistantJobModel.findById(job._id).select("cancelRequested").lean())?.cancelRequested);
     await AssistantJobModel.updateOne({_id:job._id,status:"running"},{$set:{status:cancelled && result.status==="collecting"?"cancelled":["collecting","confirmation"].includes(result.status)?"waiting":result.status,active:false,result},$unset:{envelope:1}});
