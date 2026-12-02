@@ -1,7 +1,7 @@
-import type { AiSubscriptionPlan, AiSubscriptionSummary, AiSubscriptionHistory } from "../../shared/marketing-suite/subscription";
+import type { AiSubscriptionPlan, AiSubscriptionSummary, AiSubscriptionHistory, AiUsageHistoryData } from "../../shared/marketing-suite/subscription";
 import { superAdminRequest } from "./superAdminRequest";
 import { getAccessToken } from "./authService";
-export type { AiSubscriptionPlan, AiSubscriptionSummary, AiSubscriptionHistory, AiSubscriptionHistoryEvent } from "../../shared/marketing-suite/subscription";
+export type { AiSubscriptionPlan, AiSubscriptionSummary, AiSubscriptionHistory, AiSubscriptionHistoryEvent, AiUsageHistoryData, AiUsageHistoryEvent } from "../../shared/marketing-suite/subscription";
 export { formatAiPlanPrice } from "../../shared/marketing-suite/subscription";
 
 const root = "/api/v1/super-admin";
@@ -72,5 +72,16 @@ export async function getAiSubscriptionHistory(page = 1, signal?: AbortSignal): 
   if (!response.ok) throw new Error(payload?.message || 'Không thể tải lịch sử giao dịch gói AI.');
   const data = payload?.data;
   if (!data || !Array.isArray(data.items) || !Number.isInteger(data.page) || !Number.isInteger(data.totalPages)) throw new Error('Chưa nhận được lịch sử giao dịch. Vui lòng tải lại.');
+  return data;
+}
+
+export async function getAiUsageHistory(page = 1, signal?: AbortSignal): Promise<AiUsageHistoryData> {
+  const response = await fetch('/api/v1/marketing-subscription/usage?page=' + page, {
+    headers: { Authorization: `Bearer ${getAccessToken()}` }, signal,
+  });
+  const payload = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(payload?.message || 'Không thể tải lịch sử sử dụng AI.');
+  const data = payload?.data;
+  if (!data || !Array.isArray(data.items) || !Number.isInteger(data.page) || !Number.isInteger(data.totalPages) || !Number.isInteger(data.total)) throw new Error('Chưa nhận được lịch sử sử dụng AI. Vui lòng tải lại.');
   return data;
 }

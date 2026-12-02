@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { cn } from "../../modules/student-management/lib/utils";
 
 type PaginationProps = {
   currentPage: number;
@@ -43,13 +44,13 @@ export function Pagination({ currentPage, totalPages, onPageChange, className = 
   };
 
   return (
-    <div className={`flex flex-col gap-3 rounded-xl border border-gray-200 bg-white px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between ${className}`}>
+    <div className={cn("flex flex-col gap-3 rounded-xl border border-outline-variant bg-surface-container-lowest px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between", className)}>
       <div className="flex items-center gap-1.5">
         <button
           type="button"
           onClick={() => onPageChange(currentPage - 1)}
           disabled={currentPage === 1}
-          className="flex h-11 w-11 items-center justify-center rounded-lg border border-gray-200 text-gray-600 transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 sm:h-8 sm:w-8"
+          className="flex size-11 items-center justify-center rounded-lg border border-outline-variant text-on-surface-variant transition-colors hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50 sm:size-8"
           aria-label="Trang trước"
         >
           <ChevronLeft className="h-4 w-4" />
@@ -57,7 +58,7 @@ export function Pagination({ currentPage, totalPages, onPageChange, className = 
 
         {pageItems.map((item, index) =>
           item === "..." ? (
-            <span key={`ellipsis-${index}`} className="hidden h-8 min-w-8 items-center justify-center px-1 text-xs font-semibold text-gray-400 sm:flex">
+            <span key={`ellipsis-${index}`} className="hidden h-8 min-w-8 items-center justify-center px-1 text-xs font-semibold text-on-surface-variant sm:flex">
               ...
             </span>
           ) : (
@@ -65,11 +66,11 @@ export function Pagination({ currentPage, totalPages, onPageChange, className = 
               key={item}
               type="button"
               onClick={() => onPageChange(Number(item))}
-              className={`hidden h-8 min-w-8 items-center justify-center rounded-lg px-2 text-xs font-bold transition-colors sm:flex ${
-                currentPage === item
-                  ? "bg-slate-900 text-white"
-                  : "border border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
-              }`}
+              className={cn("hidden h-8 min-w-8 items-center justify-center rounded-lg px-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:flex", currentPage === item
+                ? "bg-primary text-on-primary"
+                : "border border-outline-variant bg-surface-container-lowest text-on-surface hover:bg-surface")}
+              aria-label={`Trang ${item}`}
+              aria-current={currentPage === item ? "page" : undefined}
             >
               {item}
             </button>
@@ -80,7 +81,7 @@ export function Pagination({ currentPage, totalPages, onPageChange, className = 
           type="button"
           onClick={() => onPageChange(currentPage + 1)}
           disabled={currentPage === totalPages}
-          className="flex h-11 w-11 items-center justify-center rounded-lg border border-gray-200 text-gray-600 transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 sm:h-8 sm:w-8"
+          className="flex size-11 items-center justify-center rounded-lg border border-outline-variant text-on-surface-variant transition-colors hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50 sm:size-8"
           aria-label="Trang sau"
         >
           <ChevronRight className="h-4 w-4" />
@@ -88,7 +89,7 @@ export function Pagination({ currentPage, totalPages, onPageChange, className = 
       </div>
 
       <div className="flex items-center gap-2 text-xs">
-        <span className="font-medium text-gray-500">Trang {currentPage}/{totalPages}</span>
+        <span className="font-medium text-on-surface-variant">Trang {currentPage}/{totalPages}</span>
         <input
           type="number"
           min={1}
@@ -98,16 +99,16 @@ export function Pagination({ currentPage, totalPages, onPageChange, className = 
           onKeyDown={(event) => {
             if (event.key === "Enter") submitJump();
           }}
-          className="h-11 w-16 rounded-lg border border-gray-200 bg-slate-50 px-2 text-center font-semibold text-gray-700 outline-none focus:border-slate-400 sm:h-8"
+          className="h-11 w-16 rounded-lg border border-outline-variant bg-surface px-2 text-center font-semibold text-on-surface outline-none focus:border-primary sm:h-8"
           aria-label="Nhập trang cần nhảy"
           key={currentPage}
         />
         <button
           type="button"
           onClick={submitJump}
-          className="h-11 rounded-lg border border-gray-200 px-3 font-bold text-gray-700 transition-colors hover:bg-gray-50 sm:h-8"
+          className="h-11 rounded-lg border border-outline-variant px-3 font-semibold text-on-surface transition-colors hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:h-8"
         >
-          Di
+          Đi
         </button>
       </div>
     </div>

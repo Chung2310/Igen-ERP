@@ -7,6 +7,7 @@ import { getCurrentAiSubscription, type AiSubscriptionSummary } from "../../../.
 import AiPlanCatalog from "./AiPlanCatalog";
 import AiCreditPricingPage from "./AiCreditPricingPage";
 import AiSubscriptionHistory from "./AiSubscriptionHistory";
+import AiUsageHistory from "./AiUsageHistory";
 import { socketService } from "../../../../services/socketService";
 import { ModuleNavigation, ModuleNavigationButton } from "../../../../components/common/ModuleNavigation";
 import { useSubTabRouter } from "../../../../hooks/useSubTabRouter";
@@ -113,6 +114,7 @@ function CompanyAiSubscription({ companyName, companyCode }: { companyName?: str
               </div>}
             </section>
             <AiSubscriptionHistory enabled={loaded && view === 'usage'} refreshKey={historyKey} />
+            <AiUsageHistory enabled={loaded && view === 'usage'} refreshKey={historyKey} />
           </div>
           <div id="ai_subscription_plans" hidden={view !== 'plans'}><AiPlanCatalog subscription={currentSubscription} companyName={companyName} companyCode={companyCode} subscriptionReady={quotaKnown} mobileDock={mobileDock} /></div>
           <div id="ai_subscription_credits" hidden={view !== 'credits'}>{view === 'credits' && <AiCreditPricingPage />}</div>
