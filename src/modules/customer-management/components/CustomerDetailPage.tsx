@@ -1,6 +1,6 @@
 import React from "react";
-import { ModuleNavigation, ModuleNavigationButton } from "../../../components/common/ModuleNavigation";
 import { primaryCreateButtonClass } from "../../../components/common/primaryCreateButton";
+import { cn } from "../../student-management/lib/utils";
 import { ArrowLeft, AtSign, CalendarDays, Coins, CreditCard, FileText, History, MapPin, Phone, ShoppingBag, UserRound } from "lucide-react";
 import type { Customer, CustomerPurchaseHistory } from "../types";
 import { customerApi } from "../customerApi";
@@ -139,9 +139,9 @@ function PointsPanel({ customer, branchId, canManage }: { customer: Customer; br
       <SummaryCard label="Tổng điểm đã tích" value={`${(account?.totalEarned || 0).toLocaleString("vi-VN")} điểm`} hint="Từ đơn bán lẻ đã thanh toán" />
       <SummaryCard label="Tổng điểm đã dùng" value={`${(account?.totalRedeemed || 0).toLocaleString("vi-VN")} điểm`} hint="Đã quy đổi trên đơn hàng" />
     </section>
-    {policy && <section className="rounded-xl border border-outline-variant bg-surface-container-lowest p-4">
+    {policy?.enabled && <section className="rounded-xl border border-outline-variant bg-surface-container-lowest p-4">
       <h3 className="text-sm font-semibold text-on-surface">Chính sách tích điểm và cấn trừ tiền</h3>
-      <p className="mt-2 text-sm leading-6 text-on-surface-variant text-pretty">{policy.enabled ? `Mua ${policy.earnVndPerPoint.toLocaleString("vi-VN")} ₫ được 1 điểm. Tại POS, 1 điểm cấn trừ ${policy.redeemVndPerPoint.toLocaleString("vi-VN")} ₫ trên đơn, tối đa ${policy.maxRedeemPercent}% giá trị hàng.` : "Chương trình tích điểm và cấn trừ bằng điểm đang tạm dừng."}</p>
+      <p className="mt-2 text-sm leading-6 text-on-surface-variant text-pretty">{`Mua ${policy.earnVndPerPoint.toLocaleString("vi-VN")} ₫ được 1 điểm. Tại POS, 1 điểm cấn trừ ${policy.redeemVndPerPoint.toLocaleString("vi-VN")} ₫ trên đơn, tối đa ${policy.maxRedeemPercent}% giá trị hàng.`}</p>
     </section>}
     {canManage && <form onSubmit={(event) => void submit(event)} className="grid gap-3 rounded-xl border border-outline-variant bg-surface-container-lowest p-4 sm:grid-cols-3 sm:items-end">
       <label className="text-sm font-medium text-on-surface">Điều chỉnh điểm (+/-)<input required type="number" step="1" value={amount} aria-invalid={Boolean(error)} aria-describedby={error ? "customer-points-error" : undefined} onChange={(event) => setAmount(Number(event.target.value))} className="mt-1 min-h-11 w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 text-sm text-on-surface focus-visible:outline-2 focus-visible:outline-primary" /></label>
@@ -194,14 +194,10 @@ function LedgerTable({ title, columns, rows, empty }: { title: string; columns: 
 export default function CustomerDetailPage({ customer, branchId, canManage, canRetailRead, canManagePoints, actionError, onBack, onEdit, onToggleStatus, onBillingProfileCreated }: Props) {
   const [activeTab, setActiveTab] = React.useState<DetailTab>("overview");
   const [reloadKey, setReloadKey] = React.useState(0);
-  return <main className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-surface text-on-surface">
-    <ModuleNavigation label="Các mục hồ sơ khách hàng" activeValue={activeTab}>
-      {tabs.map(({ id, label, icon: Icon }) => <ModuleNavigationButton key={id} active={activeTab === id} icon={<Icon />} onClick={() => setActiveTab(id)}>{label}</ModuleNavigationButton>)}
-    </ModuleNavigation>
-    <div className="min-h-0 flex-1 space-y-3 overflow-y-auto rounded-md border border-outline-variant bg-surface-container-lowest p-3 shadow-xs sm:p-4">
-    <header className="space-y-3 border-b border-outline-variant pb-4">
+  return <div className="space-y-4 text-on-surface">
+    <header className="space-y-3">
       {actionError && <p role="alert" className="rounded-xl border border-error bg-error-container p-3 text-sm text-on-error-container">{actionError}</p>}
-      <button type="button" onClick={onBack} className="inline-flex min-h-10 items-center gap-2 rounded-lg px-2 text-sm font-semibold text-on-surface-variant hover:bg-surface-container focus-visible:outline-2 focus-visible:outline-primary"><ArrowLeft className="size-4" aria-hidden="true" />Quay lại danh sách</button>
+      <button type="button" onClick={onBack} className="inline-flex min-h-9 items-center gap-2 rounded-lg px-2 text-sm font-semibold text-on-surface-variant hover:bg-surface-container focus-visible:outline-2 focus-visible:outline-primary"><ArrowLeft className="size-4" aria-hidden="true" />Quay lại danh sách</button>
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2"><h1 className="break-words text-lg font-semibold text-on-surface text-balance">{customer.name}</h1><span className="rounded-md bg-surface-container px-2 py-0.5 text-xs font-medium text-on-surface-variant">{customer.status === "active" ? "Đang hoạt động" : "Ngừng hoạt động"}</span><span className="rounded-md bg-primary-container px-2 py-0.5 text-xs font-medium text-on-primary-container">{customer.customerCode}</span></div>
@@ -213,6 +209,28 @@ export default function CustomerDetailPage({ customer, branchId, canManage, canR
         </div>
       </div>
     </header>
+    <nav aria-label="Các mục hồ sơ khách hàng" className="no-scrollbar flex items-center gap-1 overflow-x-auto border-b border-outline-variant">
+      {tabs.map(({ id, label, icon: Icon }) => {
+        const isActive = activeTab === id;
+        return (
+          <button
+            key={id}
+            type="button"
+            aria-current={isActive ? "page" : undefined}
+            onClick={() => setActiveTab(id)}
+            className={cn(
+              "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary",
+              isActive
+                ? "border-primary text-primary"
+                : "border-transparent text-on-surface-variant hover:border-outline-variant hover:text-on-surface",
+            )}
+          >
+            <Icon className="size-4 shrink-0" aria-hidden="true" />
+            <span>{label}</span>
+          </button>
+        );
+      })}
+    </nav>
     <div key={`${activeTab}-${reloadKey}`}>
       {activeTab === "overview" && <Overview customer={customer} branchId={branchId} />}
       {activeTab === 'transactions' && <React.Suspense fallback={<p role="status">Đang mở lịch sử giao dịch…</p>}><CustomerTransactionsPanel customerId={customer._id} companyCode={customer.companyCode} branchId={branchId} /></React.Suspense>}
@@ -223,6 +241,5 @@ export default function CustomerDetailPage({ customer, branchId, canManage, canR
       {activeTab === "billing" && <BillingProfilesPanel customerId={customer._id} companyCode={customer.companyCode} canManage={canManage} onProfileCreated={onBillingProfileCreated} />}
     </div>
     {activeTab !== "overview" && <button hidden type="button" onClick={() => setReloadKey((value) => value + 1)} className="inline-flex min-h-9 items-center gap-2 rounded-md border border-outline-variant bg-surface-container-lowest px-3 text-sm font-medium text-on-surface hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"><History className="size-4" aria-hidden="true" />Tải lại mục này</button>}
-    </div>
-  </main>;
+  </div>;
 }

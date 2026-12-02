@@ -244,7 +244,11 @@ export default function WorkerWorkspace() {
         canManage={canManage("project")}
       />
     ) : (
-      <NotificationsPage canManage={canManage("notification")} />
+      <NotificationsPage
+        canManage={canManage("notification")}
+        scope={scope}
+        projects={projects}
+      />
     );
 
   return (

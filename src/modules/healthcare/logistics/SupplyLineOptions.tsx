@@ -43,7 +43,7 @@ export function LineOptions({
         />
       )}
       {issue && (
-        <>
+        <div className="min-w-0 space-y-1 sm:col-span-2 lg:col-span-2">
           <Feedback loading={lots.loading} error={lots.error} onRetry={lots.refresh} />
           <Field
             name={`line-${index}-balance`}
@@ -64,10 +64,12 @@ export function LineOptions({
               if (row) onChange({ lot: row.lot, expiryDay: row.expiryDay, quality: row.quality });
             }}
           />
-          <p className="text-pretty text-xs text-on-surface-variant">
-            Hiển thị tối đa 100 lô. Có thể nhập chính xác số lô và hạn dùng để chọn lô khác.
-          </p>
-        </>
+          {available.length >= 100 && (
+            <p className="text-pretty text-xs text-on-surface-variant">
+              Hiển thị tối đa 100 lô. Có thể nhập chính xác số lô và hạn dùng để chọn lô khác.
+            </p>
+          )}
+        </div>
       )}
     </>
   );

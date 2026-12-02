@@ -37,7 +37,7 @@ export default function WalletTab() {
   const [depositAmount, setDepositAmount] = useState<string>("");
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [currentPage, setCurrentPage] = useState<number>(1);
-  const PAGE_SIZE = 10;
+  const [pageSize, setPageSize] = useState(10);
 
   // Tham số URL để xử lý callback PayOS & Mock Mode
   const [urlParams, setUrlParams] = useState<URLSearchParams>(new URLSearchParams());
@@ -210,10 +210,10 @@ export default function WalletTab() {
     }
   };
 
-  const totalPages = Math.ceil(transactions.length / PAGE_SIZE);
+  const totalPages = Math.ceil(transactions.length / pageSize);
   const activePage = Math.min(Math.max(1, currentPage), totalPages || 1);
-  const startIndex = (activePage - 1) * PAGE_SIZE;
-  const paginatedTransactions = transactions.slice(startIndex, startIndex + PAGE_SIZE);
+  const startIndex = (activePage - 1) * pageSize;
+  const paginatedTransactions = transactions.slice(startIndex, startIndex + pageSize);
 
   // 1. GIAO DIỆN GIẢ LẬP THANH TOÁN (MOCK CHECKOUT SCREEN)
   if (isMockPayment) {
@@ -511,12 +511,16 @@ export default function WalletTab() {
                       </tbody>
                     </table>
                   </div>
-                  {totalPages > 1 && (
+                  {transactions.length > 0 && (
                     <div className="mt-4 pt-4 border-t border-gray-100">
                       <Pagination
                         currentPage={activePage}
                         totalPages={totalPages}
                         onPageChange={(page) => setCurrentPage(page)}
+                        pageSize={pageSize}
+                        totalItems={transactions.length}
+                        onPageSizeChange={setPageSize}
+                        itemLabel="giao dịch"
                       />
                     </div>
                   )}

@@ -50,6 +50,7 @@ export default function RetailInvoicesPageContent() {
   const [isBulkExporting, setIsBulkExporting] = React.useState(false);
   const [total, setTotal] = React.useState(0);
   const [page, setPage] = React.useState(1);
+  const [pageSize, setPageSize] = React.useState(20);
   const [dateFilter, setDateFilter] = React.useState<DatePeriodFilterValue>(emptyDatePeriodFilter);
   const [loading, setLoading] = React.useState(false);
   const [selected, setSelected] = React.useState<RetailInvoice | null>(null);
@@ -102,7 +103,7 @@ export default function RetailInvoicesPageContent() {
     if (!scope) return;
     setLoading(true);
     try {
-      const data = await retailInvoicesApi.list(scope, { q, status: status || undefined, from: dateRange.from, to: dateRange.to, page, limit: 20 });
+      const data = await retailInvoicesApi.list(scope, { q, status: status || undefined, from: dateRange.from, to: dateRange.to, page, limit: pageSize });
       setItems(data.items);
       setTotal(data.total);
     } catch (cause) {
@@ -110,7 +111,7 @@ export default function RetailInvoicesPageContent() {
     } finally {
       setLoading(false);
     }
-  }, [scope, q, status, dateRange.from, dateRange.to, page]);
+  }, [scope, q, status, dateRange.from, dateRange.to, page, pageSize]);
 
   React.useEffect(() => {
     const timer = setTimeout(() => {
@@ -645,8 +646,12 @@ export default function RetailInvoicesPageContent() {
 
       <Pagination
         currentPage={page}
-        totalPages={Math.max(1, Math.ceil(total / 20))}
+        totalPages={Math.max(1, Math.ceil(total / pageSize))}
         onPageChange={setPage}
+        pageSize={pageSize}
+        totalItems={total}
+        onPageSizeChange={setPageSize}
+        itemLabel="hóa đơn"
       />
 
       {/* Invoice Detail Dialog */}

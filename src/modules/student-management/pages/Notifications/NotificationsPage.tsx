@@ -368,7 +368,7 @@ export function NotificationsPage({ canManage = true }: { canManage?: boolean })
     isFinishing: false
   });
 
-  const [apiStatus, setApiStatus] = useState<'Checking' | 'Ready' | 'Missing Key' | 'Error'>('Checking');
+  const [, setApiStatus] = useState<'Checking' | 'Ready' | 'Missing Key' | 'Error'>('Checking');
   const [smsApiStatus, setSmsApiStatus] = useState<'Checking' | 'Ready' | 'Sandbox' | 'Error'>('Checking');
   const [localVietqrConfig] = useState(() => {
     try {
@@ -1245,21 +1245,6 @@ export function NotificationsPage({ canManage = true }: { canManage?: boolean })
                 <div className="flex items-center justify-between">
                   <label className="block text-xs font-medium text-slate-600 text-left">Kênh gửi</label>
                   <div className="flex items-center gap-4">
-                    {channels.includes('Email') && (
-                      <div className="flex items-center gap-1.5 border-r border-slate-100 pr-4">
-                        <span className="text-[11px] font-normal text-slate-500">Dịch vụ gửi Email:</span>
-                        {apiStatus === 'Checking' && <Loader2 className="w-2.5 h-2.5 text-slate-400" />}
-                        {apiStatus === 'Ready' && (
-                          <div className="flex flex-col items-end gap-0.5">
-                            <span className="flex items-center gap-1 text-[11px] font-medium text-emerald-600">
-                              <CheckCircle2 size={8} /> Sẵn sàng
-                            </span>
-                          </div>
-                        )}
-                        {apiStatus === 'Missing Key' && <span className="text-[11px] font-medium text-rose-600">Thiếu Key</span>}
-                        {apiStatus === 'Error' && <span className="text-[11px] font-medium text-amber-600">Lỗi</span>}
-                      </div>
-                    )}
                     {channels.includes('SMS') && (
                       <div className="flex items-center gap-1.5">
                         <span className="text-[11px] font-normal text-slate-500">Dịch vụ gửi tin nhắn SMS:</span>
@@ -1274,9 +1259,6 @@ export function NotificationsPage({ canManage = true }: { canManage?: boolean })
                     )}
                   </div>
                 </div>
-                {channels.includes('Email') && apiStatus === 'Ready' && (
-                  <p className="text-[11px] font-normal italic text-slate-500 text-right">* Dịch vụ gửi thư: Gửi thư điện tử không giới hạn qua tài khoản của bạn.</p>
-                )}
               </div>
               <div className="flex flex-wrap items-center gap-4">
                 <button 

@@ -66,7 +66,7 @@ export function ExamsPage({ selectedCenter, canManage = true }: { selectedCenter
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
-  const pageSize = 5;
+  const [pageSize, setPageSize] = useState(50);
 
   React.useEffect(() => {
     const timer = setTimeout(() => {
@@ -447,6 +447,7 @@ export function ExamsPage({ selectedCenter, canManage = true }: { selectedCenter
             onPageChange={setCurrentPage}
             totalItems={filteredExams.length}
             pageSize={pageSize}
+            onPageSizeChange={setPageSize}
             itemName="đợt thi"
             className="mt-4 bg-white rounded-2xl border border-sky-100"
           />

@@ -10,7 +10,7 @@ import { openrouterChat } from "../service/openrouter.service";
 import { AssistantDocumentModel } from "./models";
 import { actorScope } from "./workflows";
 import { AssistantError } from "./policy";
-import { answerAssistantGeneralQuestion, answerAssistantResearchQuestion, assistantConversationContext, type AssistantGeneralAnswerInput } from "./general-answer";
+import { answerAssistantGeneralQuestion, answerAssistantResearchQuestion, assistantConversationContext, isCurrentInformationQuestion, type AssistantGeneralAnswerInput } from "./general-answer";
 import { documentFileName, documentMimeTypes, renderAssistantDocument, validateDocumentContent } from "./document-export";
 import { DOCUMENT_RULES_VERSION, documentCreationRules } from "./document-rules";
 import { verifyAssistantExport } from "./document-preflight";
@@ -189,6 +189,7 @@ export async function answerAssistantConversation(req: AuthenticatedRequest, inp
     const refersToDocument = filePattern.test(prompt) || /\b(?:bang nay|cot|sheet|vua tao|ban truoc)\b/.test(prompt);
     const stored = source && refersToDocument ? await AssistantDocumentModel.findOne({ ...scope, documentId: source.documentId, version: source.version }).select("+content").lean() : null;
     const currentGoldPrices = shouldAutoResearchGoldPrices(input.question, input.messages);
+    const currentInformation = isCurrentInformationQuestion(input.question);
     let gymKnowledgeHits: Awaited<ReturnType<typeof searchKnowledge>> = [];
     if (!currentGoldPrices) {
       try {
@@ -204,11 +205,11 @@ export async function answerAssistantConversation(req: AuthenticatedRequest, inp
       ...(!input.documentContext && stored ? { documentContext: { title: stored.title, version: stored.version, content: stored.content } } : {}),
       ...(gymKnowledgeHits.length ? { gymKnowledgeHits } : {}),
     };
-    if (input.documentContext || input.visualAttachments?.length || gymKnowledgeHits.length > 0) {
+    if ((input.documentContext || input.visualAttachments?.length || gymKnowledgeHits.length > 0) && !currentInformation) {
       const reply: AssistantReply = { status: "completed", reply: await answerAssistantGeneralQuestion(answerInput) };
       return addRecommendedIllustration(answerInput, reply);
     }
-    const mode = currentGoldPrices ? "gold-prices" : "deep";
+    const mode = currentGoldPrices ? "gold-prices" : currentInformation ? "information" : "deep";
     const reply: AssistantReply = { status: "completed", ...await answerAssistantResearchQuestion(answerInput, mode) };
     return addRecommendedIllustration(answerInput, reply);
   }

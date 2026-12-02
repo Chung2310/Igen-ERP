@@ -143,14 +143,14 @@ export default function GuideTab() {
       steps: [
         {
           title: "Tìm kiếm tài liệu dùng chung",
-          desc: "Vào mục Tài nguyên, bạn sẽ thấy các thư mục được chia theo chủ đề (Ví dụ: Quy định công ty, Mẫu hợp đồng, Hướng dẫn nghiệp vụ). Bạn có thể gõ từ khóa vào ô tìm kiếm để lọc nhanh file cần dùng."
+          desc: "Vào mục iGen Drive, bạn sẽ thấy các thư mục được chia theo chủ đề (Ví dụ: Quy định công ty, Mẫu hợp đồng, Hướng dẫn nghiệp vụ). Bạn có thể gõ từ khóa vào ô tìm kiếm để lọc nhanh file cần dùng."
         },
         {
           title: "Tải lên tài liệu mới",
           desc: "Nếu bạn có quyền, bạn có thể tạo thư mục mới hoặc tải file trực tiếp từ máy tính lên. Hãy đặt tên file rõ ràng, dễ hiểu và chọn đúng thư mục lưu trữ."
         }
       ],
-      protip: "Thay vì tải file hợp đồng hay quy trình về máy rồi gửi cho đồng nghiệp qua chat, bạn chỉ cần copy link của file đó trong mục Tài nguyên gửi cho đồng nghiệp để đảm bảo mọi người luôn dùng chung một bản cập nhật mới nhất.",
+      protip: "Thay vì tải file hợp đồng hay quy trình về máy rồi gửi cho đồng nghiệp qua chat, bạn chỉ cần copy link của file đó trong mục iGen Drive gửi cho đồng nghiệp để đảm bảo mọi người luôn dùng chung một bản cập nhật mới nhất.",
       warning: "Khi tải lên tài liệu nội bộ nhạy cảm, hãy chú ý chọn đúng phân quyền xem (cho cả công ty hay chỉ dành riêng cho cấp quản lý)."
     },
     {

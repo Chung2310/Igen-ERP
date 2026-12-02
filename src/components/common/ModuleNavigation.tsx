@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProp
 import { cn } from '../../modules/student-management/lib/utils';
 import { getSidebarMenuFilledIcon, getSidebarMenuIcon } from './SidebarMenuIcon';
 import { HrFilledSidebarToggleIcon } from './HrFilledSidebarIcon';
-import { GlobalSidebarSearch } from './GlobalSidebarSearch';
+import { GlobalSidebarSearch, type SidebarSearchItem } from './GlobalSidebarSearch';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import './module-navigation.css';
 
@@ -196,7 +196,28 @@ export function ModuleNavigation({
         {toggleIcon ? toggleIcon(collapsed) : <HrFilledSidebarToggleIcon collapsed={collapsed} />}
       </button>}
       {layout === 'sidebar' && headerAction !== null && (headerAction !== undefined || !collapsed) && <div data-module-navigation-header-action className="hidden lg:flex">
-        {headerAction ?? <GlobalSidebarSearch />}
+        {headerAction ?? <GlobalSidebarSearch
+          getItems={() => {
+            const container = railRef.current;
+            if (!container) return [];
+            const elements = Array.from(
+              container.querySelectorAll<HTMLElement>(
+                '[data-module-navigation-items] nav button:not(:disabled), [data-module-navigation-items] nav a[href], [data-module-navigation-footer] button:not(:disabled), [data-module-navigation-footer] a[href]'
+              )
+            );
+            const items: SidebarSearchItem[] = [];
+            elements.forEach((element, index) => {
+              const text = (element.getAttribute('title') || element.textContent || '').replace(/\s+/g, ' ').trim();
+              if (!text) return;
+              items.push({
+                id: `sidebar-nav-${index}-${text}`,
+                label: text,
+                onSelect: () => element.click(),
+              });
+            });
+            return items;
+          }}
+        />}
       </div>}
       <div data-module-navigation-items className="flex min-w-0 flex-1 items-center">
         {scrollArrows && layout === 'horizontal' && scrollState.overflow && <button

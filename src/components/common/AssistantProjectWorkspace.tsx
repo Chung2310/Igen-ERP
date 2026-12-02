@@ -5,6 +5,7 @@ import { assistantService } from "../../services/assistantService";
 import { assistantPageCreateButtonClass } from "./assistantPageCreateButton";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { AssistantProjectIcon, projectIconOptions } from "./AssistantProjectIcon";
+import { stripMarkdownForPreview } from "./assistant-message-format";
 import type { AssistantProject, AssistantProjectConversation, AssistantProjectFile, ProjectIcon, ProjectTone } from "./assistant-project-data";
 
 const focusClass = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-container-lowest";
@@ -192,7 +193,7 @@ export function AssistantProjectWorkspace({ projects, onProjectsChange, selected
         <li key={conversation.id} className="flex items-center gap-3 py-3">
           <button type="button" onClick={() => conversation.sourceConversationId && onOpenConversation?.(conversation.sourceConversationId)} disabled={!conversation.sourceConversationId} className={cn("min-w-0 flex-1 text-left disabled:cursor-default", focusClass)}>
             <span className="block truncate text-sm font-medium">{conversation.title}</span>
-            <span className="mt-1 block truncate text-xs text-on-surface-variant">{conversation.preview}</span>
+            <span className="mt-1 block truncate text-xs text-on-surface-variant">{stripMarkdownForPreview(conversation.preview)}</span>
           </button>
           <time className="shrink-0 text-xs tabular-nums text-on-surface-variant" dateTime={conversation.updatedAt || conversation.createdAt}>{new Date(conversation.updatedAt || conversation.createdAt).toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}</time>
           <details className="relative shrink-0" data-project-conversation-menu>

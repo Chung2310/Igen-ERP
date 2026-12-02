@@ -756,13 +756,8 @@
   transition: border-color 180ms ease, background 180ms ease, box-shadow 180ms ease, transform 180ms ease;
 }
 
-.assistant-workspace[data-chat-home="true"] .assistant-action-chip[data-feature] {
-  border-color: color-mix(in srgb, var(--assistant-accent) 42%, var(--color-outline-variant));
-  background: color-mix(in srgb, var(--assistant-accent) 8%, var(--color-surface-container-lowest));
-}
-
 .assistant-workspace[data-chat-home="true"] .assistant-action-chip:not(:disabled):is(:hover, :focus-visible) {
-  border-width: 2px;
+  border-width: 1.5px;
   border-color: transparent;
   background: linear-gradient(var(--color-surface-container-lowest), var(--color-surface-container-lowest)) padding-box,
     conic-gradient(from var(--landing-rainbow-angle), #ff57b3, #ff9d43, #ffe66d, #4ed9a2, #00adfc, #7567ff, #ff57b3) border-box;
@@ -771,24 +766,19 @@
   animation: landing-rainbow-spin 2.2s linear infinite;
 }
 
-.assistant-workspace[data-chat-home="true"] .assistant-action-chip:is([data-feature="notebook"], [data-feature="meeting"]):not(:disabled) {
+.assistant-workspace[data-chat-home="true"] .assistant-action-chip.is-featured:not(:disabled) {
+  border-width: 1.5px;
   border-color: transparent;
   background:
-    linear-gradient(112deg,
-      color-mix(in srgb, #00adfc 7%, var(--color-surface-container-lowest)) 0%,
-      var(--color-surface-container-lowest) 48%,
-      color-mix(in srgb, #7757d8 6%, var(--color-surface-container-lowest)) 100%) padding-box,
-    linear-gradient(110deg, #00adfc 0%, #5ba3e4 52%, #7757d8 100%) border-box;
+    linear-gradient(var(--color-surface-container-lowest), var(--color-surface-container-lowest)) padding-box,
+    linear-gradient(105deg, #e5aa61 0%, #dc86b7 52%, #a482dc 100%) border-box;
 }
 
-.assistant-workspace[data-chat-home="true"] .assistant-action-chip:is([data-feature="notebook"], [data-feature="meeting"]):not(:disabled):is(:hover, :focus-visible) {
+.assistant-workspace[data-chat-home="true"] .assistant-action-chip.is-featured:not(:disabled):is(:hover, :focus-visible) {
   background:
-    linear-gradient(112deg,
-      color-mix(in srgb, #00adfc 11%, var(--color-surface-container-lowest)) 0%,
-      var(--color-surface-container-lowest) 48%,
-      color-mix(in srgb, #7757d8 10%, var(--color-surface-container-lowest)) 100%) padding-box,
-    linear-gradient(110deg, #00adfc 0%, #5ba3e4 52%, #7757d8 100%) border-box;
-  box-shadow: 0 3px 10px color-mix(in srgb, #00adfc 14%, transparent);
+    linear-gradient(var(--color-surface-container-lowest), var(--color-surface-container-lowest)) padding-box,
+    linear-gradient(105deg, #e5aa61 0%, #dc86b7 52%, #a482dc 100%) border-box;
+  box-shadow: 0 3px 10px color-mix(in srgb, #dc86b7 20%, transparent);
   animation: none;
 }
 

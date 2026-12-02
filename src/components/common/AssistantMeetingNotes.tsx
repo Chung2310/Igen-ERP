@@ -3,6 +3,7 @@ import { AudioLines, Download, History, Mic, Pause, Play, Square, Upload, X } fr
 import { cn } from "../../modules/student-management/lib/utils";
 import { assistantService } from "../../services/assistantService";
 import { assistantAgentService } from "../../services/assistantAgentService";
+import { AssistantMessageContent } from "./AssistantMessageContent";
 
 type Meeting = { id: string; title: string; notes: string; transcript: string; summary?: string; fileName: string; createdAt: string };
 const limit = 50 * 1024 * 1024;
@@ -280,24 +281,30 @@ export function AssistantMeetingNotes({ standalone = true, storageScope = "brows
   }
 
   const action = cn("grid size-16 place-items-center rounded-full border border-outline-variant bg-surface-container-lowest shadow-md hover:bg-surface-container-low sm:size-20", focus);
-  return <section aria-label="Ghi chép cuộc họp" data-standalone={standalone} className="min-h-0 flex-1 overflow-y-auto bg-surface-container-lowest px-4 py-5 text-on-surface sm:px-8 lg:px-10">
-    <div className="mx-auto flex min-h-full w-full max-w-6xl flex-col">
-      <div className="flex justify-end">{!recording && <button type="button" aria-pressed={historyOpen} onClick={() => { setHistoryOpen(value => !value); setSelected(null); }} className={cn("inline-flex min-h-10 items-center gap-2 rounded-lg border border-outline-variant px-4 text-sm font-medium hover:bg-surface-container-low", focus)}><History className="size-4" aria-hidden="true" />Lịch sử</button>}</div>
+  return <section aria-label="Ghi chép cuộc họp" data-standalone={standalone} className="min-h-0 flex-1 overflow-y-auto bg-surface-container-lowest px-4 py-4 text-on-surface sm:px-6">
+    <div className={cn("flex min-h-full w-full flex-col", !selected && !historyOpen && "mx-auto max-w-6xl")}>
+      <div className="flex items-center justify-between gap-2">
+        {selected ? <button type="button" onClick={() => setSelected(null)} className={cn("text-sm font-medium text-primary hover:underline", focus)}>← Ghi chép mới</button> : <span />}
+        {!recording && <button type="button" aria-pressed={historyOpen} onClick={() => { setHistoryOpen(value => !value); setSelected(null); }} className={cn("inline-flex min-h-9 items-center gap-2 rounded-lg border border-outline-variant px-3.5 text-sm font-medium hover:bg-surface-container-low", focus)}><History className="size-4" aria-hidden="true" />Lịch sử</button>}
+      </div>
       {!recording && !selected && !historyOpen && <div role="group" aria-label="Nguồn âm thanh cuộc họp" className="mx-auto mt-3 flex w-full max-w-md rounded-lg bg-surface-container-low p-1"><button type="button" aria-pressed={mode === "record"} onClick={() => setMode("record")} className={cn("min-h-10 flex-1 rounded-md text-sm font-medium", mode === "record" ? "bg-surface-container-lowest text-primary shadow-sm" : "hover:bg-surface-container-high", focus)}>Ghi âm</button><button type="button" aria-pressed={mode === "upload"} onClick={() => setMode("upload")} className={cn("min-h-10 flex-1 rounded-md text-sm font-medium", mode === "upload" ? "bg-surface-container-lowest text-primary shadow-sm" : "hover:bg-surface-container-high", focus)}>Tải âm thanh</button></div>}
-      {historyOpen ? <div className="mx-auto mt-10 w-full max-w-3xl"><h2 className="text-balance text-xl font-semibold">Lịch sử ghi chép</h2><button type="button" onClick={() => setHistoryOpen(false)} className={cn("mt-4 min-h-10 rounded-lg bg-primary px-4 text-sm font-medium text-on-primary", focus)}>Tạo ghi chép mới</button>{history.length ? <ul className="mt-5 space-y-2">{history.map(entry => <li key={entry.id}><button type="button" onClick={() => { setSelected(entry); setHistoryOpen(false); }} className={cn("flex min-h-16 w-full flex-col justify-center rounded-xl border border-outline-variant px-4 text-left hover:bg-surface-container-low", focus)}><span className="font-medium">{entry.title}</span><span className="text-xs text-on-surface-variant">{new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" }).format(new Date(entry.createdAt))} · {entry.fileName}</span></button></li>)}</ul> : <p className="mt-6 text-pretty text-sm text-on-surface-variant">Chưa có bản ghi cuộc họp nào.</p>}</div>
-      : selected ? <div className="mx-auto mt-10 w-full max-w-4xl">
-        <button type="button" onClick={() => setSelected(null)} className={cn("mb-5 text-sm text-primary", focus)}>← Ghi chép mới</button>
-        <h2 className="text-balance text-2xl font-semibold">{selected.title}</h2>
-        <p className="mt-1 text-sm text-on-surface-variant">{selected.fileName}</p>
-        <section aria-labelledby="meeting-analysis-title" className="mt-5 rounded-xl border border-outline-variant p-5 sm:p-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h3 id="meeting-analysis-title" className="text-balance text-lg font-semibold">Phân tích và biên bản cuộc họp</h3>
-            <button type="button" onClick={() => downloadTranscript(selected)} className={cn("inline-flex min-h-10 items-center gap-2 rounded-lg border border-outline-variant px-4 text-sm font-medium text-primary hover:bg-surface-container-low", focus)}><Download className="size-4" aria-hidden="true" />Tải bản chép lời (.txt)</button>
-            <button type="button" disabled={summarizing} onClick={() => void summarize(selected)} className={cn("min-h-10 rounded-lg border border-outline-variant px-4 text-sm font-medium text-primary hover:bg-surface-container-low disabled:opacity-50", focus)}>{selected.summary ? "Tạo lại phân tích" : "Phân tích cuộc họp"}</button>
+      {historyOpen ? <div className="mt-4 w-full max-w-4xl"><h2 className="text-balance text-xl font-semibold">Lịch sử ghi chép</h2><button type="button" onClick={() => setHistoryOpen(false)} className={cn("mt-4 min-h-10 rounded-lg bg-primary px-4 text-sm font-medium text-on-primary", focus)}>Tạo ghi chép mới</button>{history.length ? <ul className="mt-5 space-y-2">{history.map(entry => <li key={entry.id}><button type="button" onClick={() => { setSelected(entry); setHistoryOpen(false); }} className={cn("flex min-h-16 w-full flex-col justify-center rounded-xl border border-outline-variant px-4 text-left hover:bg-surface-container-low", focus)}><span className="font-medium">{entry.title}</span><span className="text-xs text-on-surface-variant">{new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" }).format(new Date(entry.createdAt))} · {entry.fileName}</span></button></li>)}</ul> : <p className="mt-6 text-pretty text-sm text-on-surface-variant">Chưa có bản ghi cuộc họp nào.</p>}</div>
+      : selected ? <div className="mt-4 w-full">
+        <div className="mb-4">
+          <h2 className="text-balance text-xl font-semibold text-on-surface">{selected.title}</h2>
+          <p className="mt-1 text-xs text-on-surface-variant">{selected.fileName}</p>
+        </div>
+        <section aria-labelledby="meeting-analysis-title" className="rounded-xl border border-outline-variant bg-surface-container-lowest p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant pb-3.5">
+            <h3 id="meeting-analysis-title" className="text-balance text-base font-semibold text-on-surface">Phân tích và biên bản cuộc họp</h3>
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" onClick={() => downloadTranscript(selected)} className={cn("inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-outline-variant px-3 text-xs font-medium text-on-surface hover:bg-surface-container-low", focus)}><Download className="size-3.5 text-primary" aria-hidden="true" />Tải bản chép lời (.txt)</button>
+              <button type="button" disabled={summarizing} onClick={() => void summarize(selected)} className={cn("min-h-9 rounded-lg border border-primary/30 bg-primary/5 px-3 text-xs font-medium text-primary hover:bg-primary/10 disabled:opacity-50", focus)}>{selected.summary ? "Tạo lại phân tích" : "Phân tích cuộc họp"}</button>
+            </div>
           </div>
-          {summarizing ? <p role="status" className="mt-3 text-sm text-on-surface-variant">AI đang phân tích nội dung cuộc họp…</p> : selected.summary ? <p className="mt-3 whitespace-pre-wrap text-pretty text-sm leading-6">{selected.summary}</p> : <p className="mt-3 text-pretty text-sm text-on-surface-variant">Chưa có phân tích. Hãy chọn “Phân tích cuộc họp” để tạo biên bản.</p>}
+          {summarizing ? <p role="status" className="mt-4 text-sm text-on-surface-variant">AI đang phân tích nội dung cuộc họp…</p> : selected.summary ? <div className="mt-4 text-sm leading-relaxed text-on-surface"><AssistantMessageContent content={selected.summary} /></div> : <p className="mt-4 text-pretty text-sm text-on-surface-variant">Chưa có phân tích. Hãy chọn “Phân tích cuộc họp” để tạo biên bản.</p>}
         </section>
-        <details className="mt-4 rounded-xl border border-outline-variant p-5">
+        <details className="mt-4 rounded-xl border border-outline-variant bg-surface-container-lowest p-4 sm:p-5">
           <summary className={cn("cursor-pointer text-sm font-medium text-on-surface", focus)}>Xem bản chép lời và ghi chú đầu vào</summary>
           {selected.notes && <div className="mt-4 border-t border-outline-variant pt-4"><h3 className="text-balance text-sm font-semibold">Ghi chú đầu vào</h3><p className="mt-2 whitespace-pre-wrap text-pretty text-sm text-on-surface-variant">{formattedNotes(selected.notes)}</p></div>}
           <div className="mt-4 border-t border-outline-variant pt-4"><h3 className="text-balance text-sm font-semibold">Bản chép lời</h3><p className="mt-2 whitespace-pre-wrap text-pretty text-sm leading-6">{selected.transcript}</p></div>

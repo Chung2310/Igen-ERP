@@ -1,6 +1,10 @@
 import React from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { cn } from '../../lib/utils';
+import { Dropdown } from '../../../../components/common/Dropdown';
+import { STANDARD_PAGE_SIZE_OPTIONS } from '../../../../components/common/TablePagination';
+
+const SHOW_ALL_OPTION_VALUE = -1;
 
 interface PaginationProps {
   currentPage: number;
@@ -8,6 +12,9 @@ interface PaginationProps {
   onPageChange: (page: number) => void;
   totalItems: number;
   pageSize: number;
+  onPageSizeChange?: (size: number) => void;
+  pageSizeOptions?: number[];
+  showAllOption?: boolean;
   itemName?: string;
   className?: string;
 }
@@ -18,19 +25,41 @@ export function Pagination({
   onPageChange,
   totalItems,
   pageSize,
+  onPageSizeChange,
+  pageSizeOptions,
+  showAllOption = true,
   itemName = 'học viên',
   className
 }: PaginationProps) {
   const pageInputRef = React.useRef<HTMLInputElement>(null);
 
-  if (totalPages <= 1) return null;
+  if (totalItems === 0) return null;
+  if (!onPageSizeChange && totalPages <= 1) return null;
+
+  const baseNumericOptions = Array.from(
+    new Set([
+      ...(pageSizeOptions ?? STANDARD_PAGE_SIZE_OPTIONS),
+      ...(pageSize > 0 && pageSize < 50 ? [pageSize] : []),
+    ])
+  ).sort((a, b) => a - b);
+  const isShowingAll = showAllOption && pageSize >= Math.max(totalItems, 1000) && !baseNumericOptions.includes(pageSize);
+  const selectedDropdownValue = isShowingAll ? SHOW_ALL_OPTION_VALUE : pageSize;
+  const safeTotalPages = isShowingAll ? 1 : Math.max(1, totalPages);
 
   const startItem = ((currentPage - 1) * pageSize) + 1;
   const endItem = Math.min(currentPage * pageSize, totalItems);
-  const visiblePages = getVisiblePages(currentPage, totalPages);
+  const visiblePages = getVisiblePages(currentPage, safeTotalPages);
+
+  const dropdownOptions = [
+    ...baseNumericOptions.map((opt) => ({
+      value: opt,
+      label: `${opt} dòng`,
+    })),
+    ...(showAllOption ? [{ value: SHOW_ALL_OPTION_VALUE, label: 'Hiển thị hết' }] : []),
+  ];
 
   const changePage = (page: number) => {
-    const nextPage = Math.min(Math.max(page, 1), totalPages);
+    const nextPage = Math.min(Math.max(page, 1), safeTotalPages);
     onPageChange(nextPage);
     if (pageInputRef.current) {
       pageInputRef.current.value = String(nextPage);
@@ -51,58 +80,79 @@ export function Pagination({
 
   return (
     <div className={cn(
-      "flex flex-col sm:flex-row items-center justify-between px-6 py-4 bg-slate-50/50 border-t border-slate-100 gap-4 sm:gap-0 no-print",
+      "flex flex-col sm:flex-row items-center justify-between px-4 sm:px-6 py-3.5 bg-slate-50/50 border-t border-slate-100 gap-3 no-print",
       className
     )}>
-      <div className="text-xs font-medium text-slate-400 order-2 sm:order-1">
-        Hiển thị {startItem} - {endItem} của {totalItems} {itemName}
+      <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2.5 text-xs font-medium text-slate-500 order-2 sm:order-1">
+        <span>Hiển thị {startItem} - {endItem} của {totalItems} {itemName}</span>
+        {onPageSizeChange && (
+          <div className="flex items-center gap-1.5">
+            <span className="text-slate-300" aria-hidden="true">|</span>
+            <span className="text-slate-500">Mỗi trang:</span>
+            <Dropdown<number>
+              aria-label="Số lượng hiển thị mỗi trang"
+              value={selectedDropdownValue}
+              onChange={(val) => {
+                onPageSizeChange(val === SHOW_ALL_OPTION_VALUE ? Math.max(totalItems, 1000) : val);
+                onPageChange(1);
+              }}
+              options={dropdownOptions}
+              variant="default"
+              size="xs"
+              direction="up"
+            />
+          </div>
+        )}
       </div>
-      <div className="flex flex-wrap items-center justify-center gap-3 order-1 sm:order-2">
+      {safeTotalPages > 1 && <div className="flex flex-wrap items-center justify-center gap-3 order-1 sm:order-2">
         <div className="flex items-center gap-1">
-        <button 
-          onClick={() => changePage(currentPage - 1)}
-          disabled={currentPage === 1}
-          title="Trang trước"
-          className="p-2 rounded-lg border border-slate-200 bg-white text-slate-400 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
-        >
-          <ChevronLeft className="w-4 h-4" />
-        </button>
-        
-        <div className="hidden sm:flex items-center gap-1">
-          {visiblePages.map((page, index) => (
-            page === 'ellipsis' ? (
-              <span key={`ellipsis-${index}`} className="px-1 text-slate-400">
-                ...
-              </span>
-            ) : (
-              <button
-                key={page}
-                onClick={() => changePage(page)}
-                className={cn(
-                  "w-8 h-8 rounded-lg text-xs font-bold transition-all",
-                  currentPage === page 
-                    ? "bg-cyan-600 text-white shadow-md shadow-cyan-100" 
-                    : "bg-white border border-slate-200 text-slate-600 hover:border-cyan-600 hover:text-cyan-600"
-                )}
-              >
-                {page}
-              </button>
-            )
-          ))}
-        </div>
+          <button
+            type="button"
+            onClick={() => changePage(currentPage - 1)}
+            disabled={currentPage === 1}
+            title="Trang trước"
+            className="p-2 rounded-lg border border-slate-200 bg-white text-slate-400 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
 
-        <span className="sm:hidden text-xs font-bold text-slate-600 px-3">
-          Trang {currentPage} / {totalPages}
-        </span>
+          <div className="hidden sm:flex items-center gap-1">
+            {visiblePages.map((page, index) => (
+              page === 'ellipsis' ? (
+                <span key={`ellipsis-${index}`} className="px-1 text-slate-400">
+                  ...
+                </span>
+              ) : (
+                <button
+                  key={page}
+                  type="button"
+                  onClick={() => changePage(page)}
+                  className={cn(
+                    "w-8 h-8 rounded-lg text-xs font-bold transition-all",
+                    currentPage === page
+                      ? "bg-cyan-600 text-white shadow-md shadow-cyan-100"
+                      : "bg-white border border-slate-200 text-slate-600 hover:border-cyan-600 hover:text-cyan-600"
+                  )}
+                >
+                  {page}
+                </button>
+              )
+            ))}
+          </div>
 
-        <button 
-          onClick={() => changePage(currentPage + 1)}
-          disabled={currentPage === totalPages}
-          title="Trang sau"
-          className="p-2 rounded-lg border border-slate-200 bg-white text-slate-400 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
-        >
-          <ChevronRight className="w-4 h-4" />
-        </button>
+          <span className="sm:hidden text-xs font-bold text-slate-600 px-3">
+            Trang {currentPage} / {safeTotalPages}
+          </span>
+
+          <button
+            type="button"
+            onClick={() => changePage(currentPage + 1)}
+            disabled={currentPage === safeTotalPages}
+            title="Trang sau"
+            className="p-2 rounded-lg border border-slate-200 bg-white text-slate-400 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
         </div>
 
         <div className="flex items-center gap-2">
@@ -112,7 +162,7 @@ export function Pagination({
             ref={pageInputRef}
             type="number"
             min={1}
-            max={totalPages}
+            max={safeTotalPages}
             defaultValue={currentPage}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
@@ -130,7 +180,7 @@ export function Pagination({
             Đi
           </button>
         </div>
-      </div>
+      </div>}
     </div>
   );
 }

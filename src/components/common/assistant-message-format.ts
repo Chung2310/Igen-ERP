@@ -117,3 +117,32 @@ export function parseAssistantSuccessCard(content: string): AssistantSuccessCard
   const action = match[1].trim();
   return { title: action.charAt(0).toLocaleUpperCase("vi") + action.slice(1), fields, notes };
 }
+
+/** Convert markdown-formatted text (including flattened tables/headings/emphasis) into clean plain text for history previews. */
+export function stripMarkdownForPreview(content?: string | null): string {
+  if (!content) return "";
+  return content
+    .replace(/```[^\n]*\n?([\s\S]*?)```/g, "$1")
+    .replace(/```+/g, "")
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?/g, " ")
+    .replace(/\|+/g, " · ")
+    .replace(/(^|\n)\s{0,3}#{1,6}\s+/g, "$1")
+    .replace(/(^|\n)\s{0,3}>\s?/g, "$1")
+    .replace(/(^|\n)\s*[-*+]\s+\[[ xX]\]\s+/g, "$1")
+    .replace(/(^|\n)\s*[-*+]\s+/g, "$1")
+    .replace(/(^|\n)\s*([-*_])\2{2,}\s*(?=\n|$)/g, "$1")
+    .replace(/\*\*([^*\n]+)\*\*/g, "$1")
+    .replace(/__([^_\n]+)__/g, "$1")
+    .replace(/~~([^~\n]+)~~/g, "$1")
+    .replace(/(^|[^\w])\*([^*\n]+)\*(?=[^\w]|$)/g, "$1$2")
+    .replace(/(^|[^\w])_([^_\n]+)_(?=[^\w]|$)/g, "$1$2")
+    .replace(/`([^`\n]*)`/g, "$1")
+    .replace(/\*\*|__|~~|`/g, "")
+    .replace(/\s+/g, " ")
+    .replace(/(?:\s*·\s*)+/g, " · ")
+    .replace(/([:—–-])\s*·\s*/g, "$1 ")
+    .replace(/^\s*·\s*|\s*·\s*$/g, "")
+    .trim();
+}

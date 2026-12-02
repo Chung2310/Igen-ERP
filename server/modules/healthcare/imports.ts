@@ -3,7 +3,7 @@ import { Binary, MongoBulkWriteError, type Collection, type Db, type Filter } fr
 import PizZip from "pizzip";
 import XLSX from "xlsx";
 import { AppError, ConflictError, NotFoundError, ValidationError } from "../../errors/app-error";
-import { hospitalReportColumns, maxHospitalReportRows, type Appointment, type CareTask, type HealthcareList, type HealthcareRecord, type HospitalReportFields, type ImportJob, type ImportKind, type ImportRowResult, type ImportRowStatus, type Patient, type RecordInput, type Visit } from "../../../shared/healthcare";
+import { hospitalReportColumns, maxHospitalReportRows, parseExcelCheckFlag, type Appointment, type CareTask, type HealthcareList, type HealthcareRecord, type HospitalReportFields, type ImportJob, type ImportKind, type ImportRowResult, type ImportRowStatus, type Patient, type RecordInput, type Visit } from "../../../shared/healthcare";
 import { listRecords, newRecord, records, scopeFilter, textMatches, type HealthcareActor, type HealthcareScope, type Stored } from "./store";
 import { hospitalVisitInput, input, patientInput, visitInput } from "./validation";
 
@@ -208,6 +208,9 @@ function hospitalRow(row: ReturnType<typeof readHospitalReport>["rows"][number],
     dateOfBirth: normalizedBirthDate,
   });
   const date = hospitalVisitDate(row.visitDate, date1904);
+  const paid = parseExcelCheckFlag(fields.thanh_toan);
+  const prescribed = parseExcelCheckFlag(fields.ke_don);
+  const medicinePurchased = parseExcelCheckFlag(fields.mua_thuoc);
   const visit = input(hospitalVisitInput, {
     code: fields.ma_phieu, visitedOn: date.day,
     status: "imported", paymentNote: fields.thanh_toan,
@@ -221,6 +224,9 @@ function hospitalRow(row: ReturnType<typeof readHospitalReport>["rows"][number],
         department: fields.phong_ban.normalize("NFC"), doctor: fields.bac_si.normalize("NFC"),
         service: fields.dich_vu_dieu_tri.normalize("NFC").slice(0, 160), sourceStatus: fields.trang_thai.normalize("NFC"),
         followUpOn,
+        paid,
+        prescribed,
+        medicinePurchased,
         fields: {
           ...fields,
           ngay_gio_kham: date.local,

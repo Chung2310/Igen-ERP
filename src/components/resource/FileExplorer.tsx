@@ -872,31 +872,31 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
 
         {/* Vùng nội dung bên trái */}
         <div
-          className={`relative flex-1 overflow-y-auto rounded-2xl border ${
-            isDragging ? "border-dashed border-[#00adfc] bg-[#e8f7ff]" : "border-[#dce7f4] bg-[#f8fbff]"
+          className={`relative flex-1 overflow-y-auto rounded-xl border ${
+            isDragging ? "border-dashed border-primary bg-primary/5" : "border-outline-variant/70 bg-surface-container-lowest"
           } p-4 transition-colors`}
         >
           {isDragging && !isInsideFixedFolder && !showTrash && (
-            <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-[#e8f7ff]/90">
-              <div className="flex flex-col items-center gap-2 text-[#007eb8]">
+            <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-xl bg-primary/10">
+              <div className="flex flex-col items-center gap-2 text-primary">
                 <Upload className="w-10 h-10" />
-                <p className="font-bold">Thả tệp vào đây để tải lên</p>
+                <p className="font-semibold">Thả tệp vào đây để tải lên</p>
               </div>
             </div>
           )}
 
           {loading ? (
-            <div className="flex h-full min-h-[200px] items-center justify-center text-slate-400">
+            <div className="flex h-full min-h-[200px] items-center justify-center text-on-surface-variant">
               <Loader2 className="w-6 h-6 animate-spin" />
             </div>
           ) : items.length === 0 ? (
             <div className="flex h-full min-h-[240px] flex-col items-center justify-center gap-4 text-center">
-              <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-[#bceaff] bg-[#e8f7ff] text-[#008acb]">
+              <div className="flex h-16 w-16 items-center justify-center rounded-xl border border-primary/20 bg-primary/10 text-primary">
                 <FolderOpen className="h-8 w-8" strokeWidth={1.5} />
               </div>
               <div>
-                <p className="text-base font-semibold text-slate-800">{showTrash ? "Thùng rác trống" : "Thư mục trống"}</p>
-                <p className="mt-1 text-sm text-slate-500">
+                <p className="text-base font-semibold text-on-surface">{showTrash ? "Thùng rác trống" : "Thư mục trống"}</p>
+                <p className="mt-1 text-sm text-on-surface-variant">
                   {showTrash 
                     ? "Các tài liệu đã xóa sẽ tự động bị xóa vĩnh viễn sau 15 ngày."
                     : "Tạo thư mục mới hoặc kéo-thả tệp vào đây để bắt đầu."}
@@ -905,28 +905,28 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
             </div>
           ) : viewMode === "list" ? (
             <div className="flex flex-col gap-3">
-              <div className="bg-white rounded-2xl border border-slate-100/80 flex flex-col">
+              <div className="bg-surface-container-lowest rounded-xl border border-outline-variant/70 flex flex-col">
                 {/* Table Header */}
-                <div className="flex items-center px-6 py-4 bg-slate-50/50 border-b border-slate-100 text-[11px] font-extrabold uppercase tracking-wider text-slate-400 select-none text-left rounded-t-2xl">
-                  <div className="flex-1 pl-2">Tên</div>
+                <div className="flex items-center px-5 py-3 bg-surface-container-low/70 border-b border-outline-variant/70 text-xs font-semibold text-on-surface-variant select-none text-left rounded-t-xl">
+                  <div className="flex-1 pl-1">Tên</div>
                   <div className="w-56 pl-4">Ngày tạo</div>
                   <div className="w-32 text-right">Kích thước</div>
                   <div className="w-10"></div>
                 </div>
 
                 {/* Table Body (Folders + Files) - paginated */}
-                <div className="divide-y divide-slate-100">
+                <div className="divide-y divide-outline-variant/50">
                   {/* Render Folders */}
                   {pagedFolders.map((item) => {
                     const isFolder = item.type === "folder";
                     const canMutate = canMutateResourceItem(item);
-                    const iconDetails = isFolder ? { Icon: Folder, color: "text-[#008acb]" } : getFileIcon(item.mimeType, item.name);
+                    const iconDetails = isFolder ? { Icon: Folder, color: "text-primary" } : getFileIcon(item.mimeType, item.name);
                     const Icon = iconDetails.Icon;
 
                     return (
                       <div
                         key={item._id}
-                        className="group relative flex items-center px-6 py-3.5 hover:bg-slate-50/80 transition text-left text-sm"
+                        className="group relative flex items-center px-5 py-3 hover:bg-primary/5 transition text-left text-sm"
                       >
                         {/* Name - clickable */}
                         <div
@@ -937,19 +937,19 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
                           <div className="relative shrink-0">
                             {item.name.toUpperCase().includes("GOOGLE") ? (
                               <div className="relative">
-                                <FolderOpen className="h-6 w-6 text-[#008acb]" strokeWidth={1.5} />
+                                <FolderOpen className="h-5 w-5 text-primary" strokeWidth={1.5} />
                                 <div className="absolute inset-0 flex items-center justify-center mt-1">
-                                  <GoogleDriveLogo className="h-2.5 w-2.5 bg-white rounded-full p-0.5" />
+                                  <GoogleDriveLogo className="h-2.5 w-2.5 bg-surface-container-lowest rounded-full p-0.5" />
                                 </div>
                               </div>
                             ) : (
-                              <Icon className={`h-6 w-6 ${iconDetails.color}`} strokeWidth={1.5} />
+                              <Icon className={`h-5 w-5 ${iconDetails.color}`} strokeWidth={1.5} />
                             )}
                           </div>
-                          <span className="font-bold text-slate-700 truncate pr-2 hover:text-[#007eb8] transition-colors">{item.name}</span>
+                          <span className="font-medium text-on-surface truncate pr-2 group-hover:text-primary transition-colors">{item.name}</span>
                         </div>
-                        <div className="w-56 pl-4 text-slate-500 font-semibold">{formatDate(item.createdAt)}</div>
-                        <div className="w-32 text-right text-slate-400 font-semibold">—</div>
+                        <div className="w-56 pl-4 text-xs text-on-surface-variant font-normal">{formatDate(item.createdAt)}</div>
+                        <div className="w-32 text-right text-xs text-on-surface-variant/70 font-normal">—</div>
 
                         {/* Options menu - separate from clickable area */}
                         <div className="w-10 flex justify-center">
@@ -1055,7 +1055,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
                     return (
                       <div
                         key={item._id}
-                        className="group relative flex items-center px-6 py-3.5 hover:bg-slate-50/80 transition text-left text-sm"
+                        className="group relative flex items-center px-5 py-3 hover:bg-primary/5 transition text-left text-sm"
                       >
                         {/* Name - clickable */}
                         <div
@@ -1074,19 +1074,19 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
                         >
                           <div className="relative shrink-0">
                             {item.mimeType === "application/vnd.google-apps.spreadsheet" ? (
-                              <GoogleSheetsLogo className="w-6 h-6" />
+                              <GoogleSheetsLogo className="w-5 h-5" />
                             ) : item.mimeType === "application/vnd.google-apps.document" ? (
-                              <GoogleDocsLogo className="w-6 h-6" />
+                              <GoogleDocsLogo className="w-5 h-5" />
                             ) : item.mimeType === "application/vnd.google-apps.presentation" ? (
-                              <GoogleSlidesLogo className="w-6 h-6" />
+                              <GoogleSlidesLogo className="w-5 h-5" />
                             ) : (
-                              <Icon className={`h-6 w-6 ${iconDetails.color}`} strokeWidth={1.5} />
+                              <Icon className={`h-5 w-5 ${iconDetails.color}`} strokeWidth={1.5} />
                             )}
                           </div>
-                          <span className="font-bold text-slate-700 truncate pr-2 hover:text-[#007eb8] transition-colors">{item.name}</span>
+                          <span className="font-medium text-on-surface truncate pr-2 group-hover:text-primary transition-colors">{item.name}</span>
                         </div>
-                        <div className="w-56 pl-4 text-slate-500 font-semibold">{formatDate(item.createdAt)}</div>
-                        <div className="w-32 text-right text-slate-500 font-semibold">
+                        <div className="w-56 pl-4 text-xs text-on-surface-variant font-normal">{formatDate(item.createdAt)}</div>
+                        <div className="w-32 text-right text-xs text-on-surface-variant font-normal">
                           {item.size ? formatBytes(item.size) : "—"}
                         </div>
 
@@ -1219,10 +1219,10 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
                             key={p}
                             type="button"
                             onClick={() => setListPage(p as number)}
-                            className={`w-8 h-8 rounded-lg text-xs font-bold transition ${
+                            className={`w-8 h-8 rounded-lg text-xs font-medium transition ${
                               safeListPage === p
-                                ? "bg-[#00adfc] text-white shadow-sm"
-                                : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                                ? "bg-primary text-on-primary shadow-xs"
+                                : "border border-outline-variant bg-surface-container-lowest text-on-surface-variant hover:bg-primary/5 hover:text-primary"
                             }`}
                           >
                             {p}
@@ -2149,13 +2149,13 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
           >
             {/* Header: Title and New Chat Group Button */}
             <div className="flex items-center justify-between mb-4 border-b border-slate-100 pb-3 shrink-0">
-              <h3 className="text-xl font-bold text-slate-800">Gửi vào trò chuyện</h3>
+              <h3 className="text-lg font-medium text-slate-800">Gửi vào trò chuyện</h3>
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => {
                     toast.info("Tính năng tạo nhóm chat mới từ đây đang được phát triển.");
                   }}
-                  className="flex items-center gap-1.5 bg-cyan-600 hover:bg-cyan-700 text-white rounded-full px-4 py-2 transition text-xs font-black shadow-sm cursor-pointer active:scale-95 animate-fadeIn"
+                  className="flex items-center gap-1.5 bg-cyan-600 hover:bg-cyan-700 text-white rounded-full px-4 py-2 transition text-xs font-medium shadow-sm cursor-pointer active:scale-95 animate-fadeIn"
                 >
                   <Users className="h-4 w-4" />
                   <span>Nhóm chat mới</span>
@@ -2173,9 +2173,9 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
             <div className="flex items-center gap-2 mb-4 shrink-0">
               <button
                 onClick={() => setSendToChatTab("Thành viên")}
-                className={`px-4 py-1.5 rounded-full text-xs font-extrabold transition cursor-pointer ${
+                className={`px-4 py-1.5 rounded-full text-xs font-medium transition cursor-pointer ${
                   sendToChatTab === "Thành viên"
-                    ? "bg-slate-100 text-cyan-600 border border-cyan-600/30 font-black shadow-xs"
+                    ? "bg-slate-100 text-cyan-600 border border-cyan-600/30 shadow-xs"
                     : "bg-slate-50 text-slate-500 hover:bg-slate-100 hover:text-slate-700"
                 }`}
               >
@@ -2183,9 +2183,9 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
               </button>
               <button
                 onClick={() => setSendToChatTab("Nhóm")}
-                className={`px-4 py-1.5 rounded-full text-xs font-extrabold transition cursor-pointer ${
+                className={`px-4 py-1.5 rounded-full text-xs font-medium transition cursor-pointer ${
                   sendToChatTab === "Nhóm"
-                    ? "bg-slate-100 text-cyan-600 border border-cyan-600/30 font-black shadow-xs"
+                    ? "bg-slate-100 text-cyan-600 border border-cyan-600/30 shadow-xs"
                     : "bg-slate-50 text-slate-500 hover:bg-slate-100 hover:text-slate-700"
                 }`}
               >
@@ -2201,7 +2201,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
                 placeholder={`Tìm kiếm ${sendToChatTab.toLowerCase()}...`}
                 value={sendToChatSearch}
                 onChange={(e) => setSendToChatSearch(e.target.value)}
-                className="w-full text-xs bg-slate-50/50 hover:bg-slate-50 border border-slate-200 rounded-xl pl-9 pr-4 py-2 focus:outline-hidden focus:ring-2 focus:ring-cyan-600/20 text-slate-700 font-bold"
+                className="w-full text-xs bg-slate-50/50 hover:bg-slate-50 border border-slate-200 rounded-xl pl-9 pr-4 py-2 focus:outline-hidden focus:ring-2 focus:ring-cyan-600/20 text-slate-700 font-normal"
               />
             </div>
 
@@ -2242,25 +2242,25 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
                           {u.photoURL ? (
                             <img src={u.photoURL} alt={rawName} className="h-9 w-9 rounded-full object-cover bg-slate-200 shrink-0" />
                           ) : (
-                            <span className="h-9 w-9 rounded-full text-xs flex items-center justify-center text-white font-bold bg-purple-600 shrink-0">
+                            <span className="h-9 w-9 rounded-full text-xs flex items-center justify-center text-white font-medium bg-purple-600 shrink-0">
                               {initials}
                             </span>
                           )}
                           <div className="min-w-0">
-                            <p className="text-sm font-bold text-slate-800 truncate flex items-center gap-1.5">
+                            <p className="text-sm font-medium text-slate-800 truncate flex items-center gap-1.5">
                               {rawName}
                               {isMe && (
-                                <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-400 text-[9px] font-bold">Tôi</span>
+                                <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px] font-normal">Tôi</span>
                               )}
                             </p>
-                            <p className="text-[10px] text-slate-400 truncate">{u.email || ""}</p>
+                            <p className="text-[11px] text-slate-400 truncate">{u.email || ""}</p>
                           </div>
                         </div>
 
                         <button
                           onClick={() => handleSendToChat(u._id, "user")}
                           disabled={sendingToChatId !== null}
-                          className="px-4 py-1.5 rounded-xl bg-slate-100 hover:bg-cyan-600 text-slate-600 hover:text-white text-xs font-black transition cursor-pointer active:scale-95 flex items-center gap-1 disabled:opacity-50"
+                          className="px-4 py-1.5 rounded-xl bg-slate-100 hover:bg-cyan-600 text-slate-600 hover:text-white text-xs font-medium transition cursor-pointer active:scale-95 flex items-center gap-1 disabled:opacity-50"
                         >
                           {isSending ? (
                             <Loader2 className="h-3 w-3 animate-spin" />
@@ -2302,20 +2302,20 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
                           {r.avatarURL ? (
                             <img src={r.avatarURL} alt={rawName} className="h-9 w-9 rounded-full object-cover bg-slate-200 shrink-0" />
                           ) : (
-                            <span className="h-9 w-9 rounded-full text-xs flex items-center justify-center text-white font-bold bg-emerald-600 shrink-0">
+                            <span className="h-9 w-9 rounded-full text-xs flex items-center justify-center text-white font-medium bg-emerald-600 shrink-0">
                               {initials}
                             </span>
                           )}
                           <div className="min-w-0">
-                            <p className="text-sm font-bold text-slate-800 truncate">{rawName}</p>
-                            <p className="text-[10px] text-slate-400 truncate">{r.members?.length || 0} thành viên</p>
+                            <p className="text-sm font-medium text-slate-800 truncate">{rawName}</p>
+                            <p className="text-[11px] text-slate-400 truncate">{r.members?.length || 0} thành viên</p>
                           </div>
                         </div>
 
                         <button
                           onClick={() => handleSendToChat(r._id, "room")}
                           disabled={sendingToChatId !== null}
-                          className="px-4 py-1.5 rounded-xl bg-slate-100 hover:bg-cyan-600 text-slate-600 hover:text-white text-xs font-black transition cursor-pointer active:scale-95 flex items-center gap-1 disabled:opacity-50"
+                          className="px-4 py-1.5 rounded-xl bg-slate-100 hover:bg-cyan-600 text-slate-600 hover:text-white text-xs font-medium transition cursor-pointer active:scale-95 flex items-center gap-1 disabled:opacity-50"
                         >
                           {isSending ? (
                             <Loader2 className="h-3 w-3 animate-spin" />
@@ -2385,7 +2385,7 @@ const ResourceCard: React.FC<{
 }) => {
   const isFolder = item.type === "folder";
   const canMutate = canMutateResourceItem(item);
-  const { Icon, color } = isFolder ? { Icon: Folder, color: "text-[#008acb]" } : getFileIcon(item.mimeType, item.name);
+  const { Icon, color } = isFolder ? { Icon: Folder, color: "text-primary" } : getFileIcon(item.mimeType, item.name);
 
   return (
     <div
@@ -2396,16 +2396,16 @@ const ResourceCard: React.FC<{
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
       onDrop={onDrop}
-      className={`group relative flex h-44 w-40 cursor-pointer select-none flex-col items-center justify-between rounded-2xl border bg-white p-5 text-center shadow-xs transition-colors hover:border-[#8edcff] hover:bg-[#f8fbff] ${
+      className={`group relative flex min-h-44 w-44 cursor-pointer select-none flex-col items-center justify-between rounded-xl border bg-surface-container-lowest p-3.5 text-center transition-colors hover:border-primary/40 hover:bg-primary/5 ${
         isDraggedOver
-          ? "border-dashed border-[#00adfc] bg-[#e8f7ff]"
-          : "border-[#dce7f4]"
+          ? "border-dashed border-primary bg-primary/10"
+          : "border-outline-variant/80"
       } ${menuOpen ? "z-50" : "z-0"}`}
     >
       {/* Badge chia sẻ */}
       {item.isShared && (
         <div className="absolute top-1.5 left-2 z-10">
-          <span className="flex items-center gap-0.5 rounded-full bg-[#e8f7ff] px-1.5 py-0.5 text-[9px] font-semibold text-[#007eb8]">
+          <span className="flex items-center gap-0.5 rounded-full bg-primary/10 px-1.5 py-0.5 text-[9px] font-medium text-primary">
             <Share2 className="h-2.5 w-2.5" />
             Chia sẻ
           </span>
@@ -2579,7 +2579,7 @@ const ResourceCard: React.FC<{
       </div>
 
       {/* Center Icon */}
-      <div className="flex-1 flex items-center justify-center mt-4 w-full" onClick={onOpen}>
+      <div className="flex flex-1 items-center justify-center mt-2 w-full" onClick={onOpen}>
         {isFolder && item.name.toUpperCase().includes("GOOGLE") ? (
           <div className="relative rounded-2xl bg-[#e8f7ff] p-3.5 transition-colors group-hover:bg-[#d7f2ff]">
             <FolderOpen className="h-11 w-11 text-[#008acb]" strokeWidth={1.5} />
@@ -2604,27 +2604,27 @@ const ResourceCard: React.FC<{
             </div>
           </div>
         ) : (
-          <div className={`p-3.5 rounded-2xl transition duration-300 ${
+          <div className={`p-3 rounded-xl transition duration-200 ${
             isFolder 
-              ? "bg-[#e8f7ff] group-hover:bg-[#d7f2ff]"
+              ? "bg-primary/10 group-hover:bg-primary/15"
               : item.mimeType === "text/html" 
                 ? "bg-teal-50 group-hover:bg-teal-100/70"
-                : "bg-slate-50 group-hover:bg-slate-100/70"
+                : "bg-surface-container-low group-hover:bg-surface-container"
           }`}>
-            <Icon className={`w-11 h-11 ${color}`} strokeWidth={1.5} />
+            <Icon className={`w-10 h-10 ${color}`} strokeWidth={1.5} />
           </div>
         )}
       </div>
 
       {/* Info */}
-      <div className="mt-auto w-full pt-3" onClick={onOpen}>
-        <p className="truncate text-xs font-bold text-slate-800 px-0.5" title={item.name}>
+      <div className="mt-auto w-full pt-2.5" onClick={onOpen}>
+        <p className="truncate text-xs font-semibold text-on-surface px-0.5" title={item.name}>
           {item.name}
         </p>
-        <div className="mt-1">
+        <div className="mt-1 flex justify-center">
           <SystemManagedResourceBadge item={item} compact />
         </div>
-        <p className="truncate text-[10px] text-slate-400 font-semibold mt-1">
+        <p className="truncate text-[11px] text-on-surface-variant font-normal mt-1">
           {showTrash ? (
             (() => {
               if (!item.deletedAt) return "Còn 15 ngày";

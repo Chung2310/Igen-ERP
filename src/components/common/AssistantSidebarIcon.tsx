@@ -90,7 +90,7 @@ export function AssistantSidebarIcon({
         />
       </>
     ),
-    // Trợ lý ERP: Robot thân thiện bo tròn mềm mại với mắt cười & ăng-ten tròn
+    // Trợ lý iGenAI: Robot thân thiện bo tròn mềm mại với mắt cười & ăng-ten tròn
     assistant: (
       <>
         <rect x="3" y="6" width="18" height="14.2" rx="5.2" />

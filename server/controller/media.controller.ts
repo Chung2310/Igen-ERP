@@ -47,6 +47,12 @@ export function createMediaController(dependencies: MediaControllerDependencies)
         return res.status(200).json({ status: "success", url: secureUrl });
       } catch (error: any) {
         console.error("[mediaController.upload] Error:", error);
+        if (/cloud_name is disabled/i.test(String(error?.message || error))) {
+          return res.status(503).json({
+            status: "error",
+            message: "Tài khoản lưu trữ Cloudinary đang bị vô hiệu hóa. Vui lòng liên hệ quản trị viên để kích hoạt lại hoặc cập nhật cấu hình Cloudinary.",
+          });
+        }
         return res.status(500).json({
           status: "error",
           message: "Lỗi kết nối hoặc xử lý tải lên đa phương tiện tới Cloudinary",

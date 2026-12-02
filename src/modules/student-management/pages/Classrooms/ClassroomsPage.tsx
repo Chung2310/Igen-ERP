@@ -382,7 +382,7 @@ export function ClassroomsPage({ canManage = true }: { canManage?: boolean }) {
     return (localStorage.getItem('erp_view_mode_classrooms') as 'schedule' | 'list') || 'schedule';
   });
   const [currentPage, setCurrentPage] = useState(1);
-  const pageSize = viewMode === 'list' ? 8 : 6;
+  const [pageSize, setPageSize] = useState(50);
 
   // State to hold room details for modal view
   const [activeScheduleRoom, setActiveScheduleRoom] = useState<ResourceItem | null>(null);
@@ -733,6 +733,7 @@ export function ClassroomsPage({ canManage = true }: { canManage?: boolean }) {
               onPageChange={setCurrentPage}
               totalItems={filtered.length}
               pageSize={pageSize}
+              onPageSizeChange={setPageSize}
               itemName="phòng học"
             />
           </ErpCard>
@@ -800,6 +801,7 @@ export function ClassroomsPage({ canManage = true }: { canManage?: boolean }) {
               onPageChange={setCurrentPage}
               totalItems={filtered.length}
               pageSize={pageSize}
+              onPageSizeChange={setPageSize}
               itemName="phòng học"
             />
           </div>
