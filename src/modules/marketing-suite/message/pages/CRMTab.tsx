@@ -447,8 +447,9 @@ export default function CRMTab() {
   // AI assistant configurations
   const [aiConfig, setAIConfig] = useState<AIChatConfig>({
     enabled: true,
+    chatReplyEnabled: true,
     commentReplyEnabled: false,
-    imageReplyEnabled: false,
+    imageReplyEnabled: true,
     autoClassify: true,
     autoCloseDeal: true,
     autoFeedback: true,
@@ -483,8 +484,9 @@ export default function CRMTab() {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- Preserve the existing account/user configuration precedence and normalization across Page changes.
       setAIConfig({
         enabled: config.enabled ?? true,
+        chatReplyEnabled: config.chatReplyEnabled ?? config.enabled ?? true,
         commentReplyEnabled: config.commentReplyEnabled ?? false,
-        imageReplyEnabled: config.imageReplyEnabled ?? false,
+        imageReplyEnabled: config.imageReplyEnabled ?? true,
         autoClassify: true,
         autoCloseDeal: true,
         autoFeedback: true,
@@ -507,8 +509,9 @@ export default function CRMTab() {
       const fallbackConfig = targetIntegration ? undefined : userProfile?.aiAutoReplyConfig;
       setAIConfig({
         enabled: fallbackConfig?.enabled ?? true,
+        chatReplyEnabled: fallbackConfig?.chatReplyEnabled ?? fallbackConfig?.enabled ?? true,
         commentReplyEnabled: fallbackConfig?.commentReplyEnabled ?? false,
-        imageReplyEnabled: fallbackConfig?.imageReplyEnabled ?? false,
+        imageReplyEnabled: fallbackConfig?.imageReplyEnabled ?? true,
         autoClassify: true,
         autoCloseDeal: true,
         autoFeedback: true,
@@ -1669,9 +1672,9 @@ export default function CRMTab() {
       <ModuleNavigation label="Mục CRM" activeValue={subTab} id="crm_sub_tabs_switch" actions={crmActions}>
         {[
           { key: "LEAD" as CRMSubTabType, label: "Quản lý Lead", icon: Users },
-          { key: "OMNI-INBOX CHAT" as CRMSubTabType, label: "Chatbot", icon: MessageSquare },
+          { key: "OMNI-INBOX CHAT" as CRMSubTabType, label: "Hộp thư", icon: MessageSquare },
           { key: "ZALO ZBS" as CRMSubTabType, label: "Zalo ZBS", icon: MessageSquare },
-          { key: "AI COMMENT AUTO-REPLY" as CRMSubTabType, label: "AI phản hồi bình luận", icon: Zap },
+          { key: "AI COMMENT AUTO-REPLY" as CRMSubTabType, label: "Chăm sóc AI", icon: Zap },
         ].map(({ key, label, icon: Icon }) => <ModuleNavigationButton key={key} active={subTab === key} icon={<Icon />} onClick={() => { setShowUnifiedDropdown(false); setSubTab(key); }}>{label}</ModuleNavigationButton>)}
 
       </ModuleNavigation>
@@ -1743,11 +1746,12 @@ export default function CRMTab() {
               isZaloConnected={isZaloConnected}
               isInboxLoading={isInboxLoading}
               onResumeAI={handleResumeAI}
+              onOpenAiCareSettings={() => setSubTab("AI COMMENT AUTO-REPLY")}
             />
           )}
 
           {subTab === "AI COMMENT AUTO-REPLY" && (
-            <div className="h-full overflow-y-auto p-3 md:p-4">
+            <div className="h-full">
               <AiCommentReplyManager
                 facebookPages={facebookPages}
                 selectedFacebookPageId={selectedFacebookPageId}
@@ -1755,6 +1759,8 @@ export default function CRMTab() {
                 tiktokAccounts={tiktokAccounts}
                 selectedTiktokAccountId={selectedTiktokAccountId}
                 setSelectedTiktokAccountId={setSelectedTiktokAccountId}
+                selectedZaloAccountId={selectedZaloAccountId}
+                setSelectedZaloAccountId={setSelectedZaloAccountId}
                 companySocialIntegrations={companySocialIntegrations}
               />
             </div>

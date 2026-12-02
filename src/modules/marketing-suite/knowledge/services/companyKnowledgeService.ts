@@ -121,6 +121,7 @@ export const companyKnowledgeService = {
     return requestJson<{
       status: "success";
       title: string;
+      documentId: string;
       chunksCount: number;
     }>("/api/v1/company-knowledge/documents/upload", {
       method: "POST",

@@ -285,6 +285,27 @@ async function validateCompanyFacebookPages(companyCode: string, pageScope: Page
   }
 }
 
+async function validateCompanySocialPages(companyCode: string, pageScope: PageScope, pageIds: string[], channelScope: ChannelScope[]) {
+  if (pageScope !== "selected") return;
+  const platformByChannel = { facebook: "Facebook", zalo: "Zalo", tiktok: "TikTok" } as const;
+  const platforms = channelScope.includes("all") || !channelScope.length
+    ? Object.values(platformByChannel)
+    : channelScope.map((channel) => platformByChannel[channel]);
+  const validPageIds = await SocialIntegrationModel.distinct("username", {
+    companyCode,
+    platform: { $in: platforms },
+    isConnected: true,
+    username: { $in: pageIds },
+  });
+  const validSet = new Set(validPageIds.map(String));
+  const invalidPageIds = pageIds.filter((id) => !validSet.has(id));
+  if (invalidPageIds.length > 0) {
+    const error = new Error("Một hoặc nhiều trang social không thuộc doanh nghiệp hoặc đã ngắt kết nối.");
+    (error as Error & { status?: number }).status = 400;
+    throw error;
+  }
+}
+
 const VIETNAMESE_CHAR_MAP: Record<string, string> = {
   a: "[aàáảãạăằắẳẵặâầấẩẫậ]",
   e: "[eèéẻẽẹêềếểễệ]",
@@ -805,7 +826,11 @@ export const aiKnowledgeService = {
       params.sourceTitle,
       text
     );
-    await validateCompanyFacebookPages(companyCode, pageTarget.pageScope, pageTarget.pageIds);
+    if (documentType === "scenario") {
+      await validateCompanySocialPages(companyCode, pageTarget.pageScope, pageTarget.pageIds, channelScope);
+    } else {
+      await validateCompanyFacebookPages(companyCode, pageTarget.pageScope, pageTarget.pageIds);
+    }
 
     const existing = await AIKnowledgeDocumentModel.findOne({
       companyCode,
@@ -899,8 +924,12 @@ export const aiKnowledgeService = {
     channel?: "facebook" | "zalo" | "tiktok";
     pageId?: string;
     trainingKnowledge?: string;
+    scenarioDocumentId?: string;
   }) {
     const history = params.history || [];
+    const scenarioDocumentId = params.scenarioDocumentId && mongoose.isValidObjectId(params.scenarioDocumentId)
+      ? params.scenarioDocumentId
+      : undefined;
     const query = buildChatKnowledgeQuery(params.message, history);
     const scope = { companyCode: params.companyCode, channel: params.channel, pageId: params.pageId };
     const scenarioQuery = [...history.slice(-6).map((item) => item.text), params.message].join("\n").slice(-4000);
@@ -933,15 +962,18 @@ export const aiKnowledgeService = {
         ...scope, query, documentTypes, strictDocumentTypes: true, topK: 3,
         maxContextChars: Math.floor(7500 / groups.length),
       }))),
-      this.searchRelevantContext({
-        ...scope, query: scenarioQuery, documentTypes: ["scenario"], strictDocumentTypes: true,
-        preserveDocumentOrder: true, topK: 5, maxContextChars: 3500,
-      }),
+      scenarioDocumentId
+        ? this.searchRelevantContext({
+            ...scope, query: scenarioQuery, documentTypes: ["scenario"], strictDocumentTypes: true,
+            preserveDocumentOrder: true, topK: 5, maxContextChars: 3500,
+            documentId: scenarioDocumentId,
+          })
+        : Promise.resolve({ contextText: "", matches: 0, items: [], bestScore: 0, productCandidateNames: [], shouldAskProductConfirmation: false, debugQueryTokens: [], debugRawQueryTokens: [] }),
       hasPurchaseIntent
         ? this.searchRelevantContext({
             ...scope,
             query: `${categoryLookupQuery}\nDanh mục sản phẩm dịch vụ, link danh mục chính xác, từ khóa khách có thể dùng`,
-            documentTypes: ["product", "service", "general", "faq", "scenario"],
+            documentTypes: ["product", "service", "general", "faq"],
             strictDocumentTypes: true,
             topK: 12,
             maxContextChars: 4500,
@@ -1029,6 +1061,7 @@ export const aiKnowledgeService = {
     documentTypes?: KnowledgeDocumentType[];
     strictDocumentTypes?: boolean;
     preserveDocumentOrder?: boolean;
+    documentId?: string;
     maxContextChars?: number;
   }) {
     const companyCode = normalizeCompanyCode(params.companyCode);
@@ -1077,6 +1110,7 @@ export const aiKnowledgeService = {
     const permittedDocuments = await AIKnowledgeDocumentModel.find({
       companyCode,
       status: "active",
+      ...(params.documentId ? { _id: params.documentId } : {}),
       ...knowledgeUsageFilter(channel, purpose, params.pageId),
       ...(explicitTypes
         ? { documentType: { $in: explicitTypes } }
@@ -1240,7 +1274,11 @@ export const aiKnowledgeService = {
     channel?: "facebook" | "zalo" | "tiktok";
     pageId?: string;
     topK?: number;
+    documentId?: string;
   }) {
+    if (!params.documentId || !mongoose.isValidObjectId(params.documentId)) {
+      return { contextText: "", matches: 0, items: [], bestScore: 0, productCandidateNames: [], shouldAskProductConfirmation: false, debugQueryTokens: [], debugRawQueryTokens: [] };
+    }
     return this.searchRelevantContext({
       ...params,
       topK: params.topK || 5,

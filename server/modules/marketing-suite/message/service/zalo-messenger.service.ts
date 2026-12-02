@@ -650,7 +650,8 @@ export const zaloMessengerService = {
       }, { $set: { lastMessageText: text, lastMessageAt: sentAt, unreadCount: 0 } });
       if (senderType === "human") {
         await ZaloConversationModel.updateOne({ _id: conversation._id }, {
-          $set: { aiPausedUntil: new Date(Date.now() + 30 * 60 * 1000) },
+          $set: { aiPausedUntil: await aiAutoReplyService.getHumanReplyPauseUntil?.("zalo", oaId)
+            || new Date(Date.now() + 30 * 60_000) },
         });
       }
       const currentConversation = await ZaloConversationModel.findById(conversation._id);
