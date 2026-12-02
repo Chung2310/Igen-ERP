@@ -11,7 +11,7 @@ import { fetchOpenRouter } from '../../../../service/openrouter-transport';
 
 import { beginChatAiAttempt } from "../../message/service/chat-ai-trace";
 import { billAiCall } from "./ai-subscription.service";
-import { DEFAULT_IMAGE_MODEL, IMAGE_EDIT_MODEL, RECRAFT_ASPECT_RATIOS, RECRAFT_IMAGE_MODEL, generateRecraftImage } from "../../../../service/openrouter-image-api";
+import { DEFAULT_IMAGE_MODEL, IMAGE_EDIT_MODEL, NANO_BANANA_21_MODEL, RECRAFT_ASPECT_RATIOS, RECRAFT_IMAGE_MODEL, generateImageViaImagesApi, generateRecraftImage } from "../../../../service/openrouter-image-api";
 
 const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 
@@ -327,6 +327,7 @@ export interface OpenRouterImageParams {
   model?: string;
   aspectRatio?: string;
   resolution?: string;
+  useImagesApi?: boolean;
   /** Reference images (base64 data URL hoặc https URL) cho image-to-image */
   referenceImages?: string[];
   referenceImageRoles?: Array<"source" | "supporting" | "annotation">;
@@ -470,7 +471,7 @@ function sanitizePrompt(prompt: string): string {
  * Đây là cách chính thức theo OpenRouter SDK vì /images endpoint bị geo-block Vietnam
  */
 export async function openrouterGenerateImage(params: OpenRouterImageParams): Promise<{ url: string }> {
-  return billAiCall("image", params.model || process.env.OPENROUTER_IMAGE_MODEL || "default", () => openrouterGenerateImageUnmetered(params));
+  return billAiCall("image", params.model || process.env.OPENROUTER_IMAGE_MODEL || "default", () => openrouterGenerateImageUnmetered(params), { resolution: params.resolution });
 }
 
 async function openrouterGenerateImageUnmetered(params: OpenRouterImageParams): Promise<{ url: string }> {
@@ -526,6 +527,16 @@ async function openrouterGenerateImageUnmetered(params: OpenRouterImageParams): 
     if (!url) throw new Error("[Flux Fallback] Response has no image URL");
     return { url };
   };
+
+  if (params.useImagesApi || primaryModel === NANO_BANANA_21_MODEL) {
+    const resolution = ["512", "1K", "2K", "4K"].includes(params.resolution || "")
+      ? params.resolution as "512" | "1K" | "2K" | "4K"
+      : "1K";
+    return generateImageViaImagesApi(apiKey, primaryModel, params.prompt, ratioKey, undefined, {
+      inputReferences: referenceImages,
+      resolution,
+    });
+  }
 
   const tryGemini = async (model: string, prompt: string): Promise<{ url: string }> => {
     const headers = {

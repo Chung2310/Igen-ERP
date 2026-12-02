@@ -4,8 +4,44 @@ import { aiSubscriptionService } from "./service/ai-subscription.service";
 import { aiUserSubscriptionService } from "./service/ai-user-subscription.service";
 import { AiSubscriptionPlanModel, AiUsageModel } from "./model/ai-subscription.model";
 import { getSubscriptionHistory } from './service/ai-subscription-history.service';
+import { aiCreditService } from "./service/ai-credit.service";
 
 export const subscriptionRouter = Router();
+subscriptionRouter.get("/credits/packages", (_req, res) => {
+  return res.json({ status: "success", data: { packages: aiCreditService.packages() } });
+});
+subscriptionRouter.get("/credits", async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const companyCode = req.user?.companyCode?.trim().toUpperCase();
+    if (!companyCode) return res.status(403).json({ status: "error", message: "Không xác định được doanh nghiệp." });
+    const balance = await aiCreditService.balance(companyCode);
+    return res.json({ status: "success", data: balance });
+  } catch (error) { next(error); }
+});
+subscriptionRouter.post("/credits/orders", async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const companyCode = req.user?.companyCode?.trim().toUpperCase();
+    const userId = req.user?.id;
+    if (!companyCode || !userId) return res.status(403).json({ status: "error", message: "Không xác định được tài khoản doanh nghiệp." });
+    const order = await aiCreditService.createOrder({
+      companyCode,
+      userId,
+      monthlyCredits: Number(req.body?.monthlyCredits),
+      billingPeriod: req.body?.billingPeriod,
+    });
+    return res.status(201).json({ status: "success", data: { order } });
+  } catch (error) { next(error); }
+});
+subscriptionRouter.get("/credits/orders/:orderId", async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const companyCode = req.user?.companyCode?.trim().toUpperCase();
+    const userId = req.user?.id;
+    if (!companyCode || !userId) return res.status(403).json({ status: "error", message: "Không xác định được tài khoản doanh nghiệp." });
+    if (!/^[a-f\d]{24}$/i.test(req.params.orderId)) return res.status(400).json({ status: "error", message: "Mã đơn nạp Credit không hợp lệ." });
+    const order = await aiCreditService.getOrder(companyCode, userId, req.params.orderId);
+    return res.json({ status: "success", data: { order } });
+  } catch (error) { next(error); }
+});
 subscriptionRouter.get('/history', async (req: AuthenticatedRequest, res, next) => {
   try {
     const companyCode = req.user?.companyCode?.trim().toUpperCase();

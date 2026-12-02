@@ -129,6 +129,22 @@ it("diagnoses rejected OA webhook signatures without accepting or logging the pa
   expect(JSON.stringify(log.mock.calls)).not.toContain(req.body.message.text);
 });
 
+it("queues a signed ZBS template status event with its verified OA and App binding", async () => {
+  const timestamp = Date.now();
+  const body = { app_id: "test-app", event_name: "change_template_status", oa_id: "oa", template_id: "123",
+    status: { prev_status: "PENDING_REVIEW", new_status: "ENABLE" }, timestamp };
+  const rawBody = JSON.stringify(body);
+  const signature = createHash("sha256").update(`${body.app_id}${rawBody}${timestamp}test-secret`).digest("hex");
+  const req = { body, rawBody, get: () => `mac=${signature}` } as unknown as Request;
+  const res = { status: vi.fn().mockReturnThis(), json: vi.fn() };
+  await zaloMessengerController.receiveWebhookEvent(req, res as unknown as Response);
+  expect(res.status).toHaveBeenCalledWith(200);
+  expect(res.json).toHaveBeenCalledWith({ success: true, message: "ZBS_TEMPLATE_STATUS_QUEUED" });
+  expect(await MessengerBackgroundJobModel.findOne({ kind: "zbs-template-sync" }).lean()).toMatchObject({
+    status: "pending", payload: { companyCode: "ACME", appId: "test-app", oaId: "oa", templateId: "123", newStatus: "ENABLE" },
+  });
+});
+
 it.each(["oa_send_text", "oa_send_image", "oa_send_gif", "oa_send_file", "oa_send_sticker"])("pauses only the targeted OA conversation, cancels queued AI and deduplicates %s from OA Admin", async eventName => {
   const timestamp = Date.now();
   const conversation = await ZaloConversationModel.create({ oaId: "oa", recipientId: "customer", lastMessageAt: new Date(timestamp - 1000) });

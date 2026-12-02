@@ -41,6 +41,15 @@ type ZaloWebhookPayload = {
   message?: { msg_id?: string };
 };
 
+export type ZbsTemplateStatusWebhookPayload = {
+  companyCode: string;
+  oaId: string;
+  appId: string;
+  templateId: string;
+  newStatus: "ENABLE" | "PENDING_REVIEW" | "DELETE" | "REJECT" | "DISABLE";
+  timestamp: string;
+};
+
 export async function enqueueZaloWebhook(body: ZaloWebhookPayload, rawBody?: string) {
   const humanReply = isZaloHumanReply(body);
   if (!body.event_name || (!ZALO_MESSAGE_EVENTS.has(body.event_name) && !humanReply)) return "ignored_event" as const;
@@ -52,6 +61,10 @@ export async function enqueueZaloWebhook(body: ZaloWebhookPayload, rawBody?: str
     ...body, oa_id: oaId, sender: { ...body.sender, id: senderId }, message: { ...body.message, msg_id: messageId },
   });
   return "queued" as const;
+}
+
+export function enqueueZbsTemplateStatusWebhook(payload: ZbsTemplateStatusWebhookPayload) {
+  return enqueue("zbs-template-sync", [payload.companyCode, payload.appId, payload.oaId, payload.templateId, payload.newStatus, payload.timestamp], payload);
 }
 
 export function enqueueLeadIntakeRetry(input: ChatOrderFlowInput) {
@@ -85,7 +98,8 @@ export async function enqueueLeadContractOcr(input: Omit<LeadContractMessageJob,
   }
 }
 
-async function processJob(kind: MessengerBackgroundJobKind, payload: unknown) {
+type RescheduledJob = { rescheduleAt: Date; payload: object };
+async function processJob(kind: MessengerBackgroundJobKind, payload: unknown): Promise<void | RescheduledJob> {
   if (kind === "facebook-webhook") {
     const { pageId, messaging } = payload as FacebookWebhookPayload;
     const { fbMessengerService } = await import("./fb-messenger.service");
@@ -101,6 +115,11 @@ async function processJob(kind: MessengerBackgroundJobKind, payload: unknown) {
     const { zaloMessengerService } = await import("./zalo-messenger.service");
     await zaloMessengerService.handleWebhookEvent(payload, { resumeDispatch: true });
     return;
+  }
+  if (kind === "zbs-template-sync") {
+    const { processZbsTemplateStatusWebhook } = await import("../zbs/template-status-sync");
+    const result = await processZbsTemplateStatusWebhook(payload as ZbsTemplateStatusWebhookPayload);
+    return result ? { rescheduleAt: result.rescheduleAt, payload: result.payload } : undefined;
   }
   if (kind === "lead-contract-ocr") {
     const { processLeadContractMessage } = await import("./lead-contract-ocr");
@@ -186,7 +205,14 @@ async function runJobs(kind: MessengerBackgroundJobKind) {
     heartbeat.unref();
     try {
       if (job.attempts > MAX_ATTEMPTS) throw new Error("Retry limit exceeded");
-      await processJob(kind, job.payload);
+      const result = await processJob(kind, job.payload);
+      if (result) {
+        await MessengerBackgroundJobModel.updateOne(lease, {
+          $set: { status: "pending", dueAt: result.rescheduleAt, payload: result.payload, attempts: 0 },
+          $unset: { leaseToken: 1, leaseUntil: 1 },
+        });
+        continue;
+      }
       await MessengerBackgroundJobModel.updateOne(lease, {
         $set: { status: "completed", completedAt: new Date() },
         $unset: { leaseToken: 1, leaseUntil: 1, payload: 1 },
@@ -220,6 +246,7 @@ export function startMessengerBackgroundWorkers() {
   const timers = [
     startQueueRecovery(() => runJobs("facebook-webhook"), 1_000),
     startQueueRecovery(() => runJobs("zalo-webhook"), 1_000),
+    startQueueRecovery(() => runJobs("zbs-template-sync"), 1_000),
     startQueueRecovery(async () => {
       const { recoverZaloAutoReplyJobs } = await import("./ai-auto-reply.service");
       await recoverZaloAutoReplyJobs();
