@@ -1826,11 +1826,8 @@ export const LeadTable: React.FC<LeadTableProps> = ({
 
                 <th
                   scope="col"
-                  style={{ width: 160, minWidth: 160, maxWidth: 160 }}
-                  className={cn(
-                    "sticky right-0 z-30 w-40 border-b border-l border-outline-variant bg-surface-container-low px-2.5 py-2 text-center font-medium",
-                    scrollState.canRight && "sm:border-l-outline sm:shadow-sm",
-                  )}
+                  style={{ width: 96, minWidth: 96, maxWidth: 96 }}
+                  className="sticky right-0 z-30 w-24 whitespace-nowrap border-b border-l border-outline-variant bg-surface-container-low px-2.5 py-2 text-center font-medium"
                 >
                   Thao tác
                 </th>
@@ -1988,14 +1985,11 @@ export const LeadTable: React.FC<LeadTableProps> = ({
                       <td className="border-b border-r border-outline-variant bg-surface-container-low/25 px-2 py-1 align-middle" />
 
                       <td
-                        style={{ width: 160, minWidth: 160, maxWidth: 160 }}
-                        className={cn(
-                          "sticky right-0 z-10 w-40 border-b border-l border-outline-variant bg-surface-container-lowest px-2 py-2 align-middle text-center group-hover/row:bg-surface-container-low",
-                          scrollState.canRight && "sm:border-l-outline sm:shadow-sm",
-                        )}
+                        style={{ width: 96, minWidth: 96, maxWidth: 96 }}
+                        className="sticky right-0 z-10 w-24 border-b border-l border-outline-variant bg-surface-container-lowest px-2 py-2 align-middle text-center group-hover/row:bg-surface-container-low"
                       >
                         <div className="flex items-center justify-center">
-                          <LeadActionMenu label="Thao tác" ariaLabel={`Thao tác cho ${lead.customerName}`} className="min-h-8 px-2.5">{close => <>
+                          <LeadActionMenu label="Thao tác" ariaLabel={`Thao tác cho ${lead.customerName}`} iconOnly>{close => <>
                           <button
                             type="button"
                             onClick={() => { close(); setDetailLead(lead); }}

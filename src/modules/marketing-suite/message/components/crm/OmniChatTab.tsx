@@ -680,31 +680,33 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
   };
 
   return (
-    <div className="flex h-full min-h-0 overflow-hidden bg-surface-container-lowest" id="omni_inbox_layout">
+    <div className="flex h-full min-h-0 overflow-hidden bg-white" id="omni_inbox_layout">
 
       {/* L-Col: Inbox Customers list */}
-      {!directChat && <div className="flex h-full w-80 shrink-0 flex-col justify-between border-r border-outline-variant bg-surface-container-lowest" id="inbox_sidebar">
+      {!directChat && <div className="flex h-full w-80 shrink-0 flex-col justify-between border-r border-[#e5e7eb] bg-white" id="inbox_sidebar">
 
         {/* Search & Channel Filters Group */}
-        <div className="flex flex-col gap-3 p-4 border-b border-slate-100 shrink-0">
-          {directChat?.sidebarActions}
-          <div className="relative">
-            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-              <Search className="h-3.5 w-3.5 text-slate-400" />
+        <div className="flex flex-col border-b border-[#e5e7eb] shrink-0 bg-white">
+          <div className="flex flex-col gap-2 px-3 pt-2.5 pb-2">
+            {directChat?.sidebarActions}
+            <div className="relative">
+              <div className="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none">
+                <Search className="h-3.5 w-3.5 text-[#9ca3af]" />
+              </div>
+              <input
+                type="text"
+                aria-label="Tìm tên khách hàng"
+                placeholder="Tìm tên khách hàng..."
+                value={filterInbox}
+                onChange={(e) => setFilterInbox(e.target.value)}
+                className="h-8.5 w-full rounded-md border border-[#e5e7eb] bg-[#f8f9fb] pl-8 pr-3 text-[13px] text-[#111827] placeholder:text-[#9ca3af] outline-none transition-colors focus:border-[#93c5fd] focus:bg-white focus:ring-0"
+                id="inbox_sidebar_search"
+              />
             </div>
-            <input
-              type="text"
-              aria-label="Tìm tên khách hàng"
-              placeholder="Tìm tên khách hàng..."
-              value={filterInbox}
-              onChange={(e) => setFilterInbox(e.target.value)}
-              className="min-h-10 w-full rounded-md border border-outline-variant bg-surface-container-lowest pl-9 pr-3 text-sm text-on-surface placeholder:text-on-surface-variant outline-none focus:border-primary focus:ring-0"
-              id="inbox_sidebar_search"
-            />
           </div>
 
-          {/* Platform Filter Tabs with sliding scrollable design */}
-          <div className="relative w-full overflow-hidden">
+          {/* Platform Filter Tabs with flat underline indicator */}
+          <div className="relative w-full overflow-hidden px-2">
             {/* Embedded styles to hide scrollbar */}
             <style>{`
               .no-scrollbar::-webkit-scrollbar {
@@ -718,13 +720,13 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
               onMouseLeave={handleMouseLeave}
               onMouseUp={handleMouseUp}
               onMouseMove={handleMouseMove}
-              className="relative flex w-full gap-1 overflow-x-auto rounded-md border border-outline-variant bg-surface-container p-1 no-scrollbar select-none cursor-grab active:cursor-grabbing"
+              className="relative flex w-full gap-1 overflow-x-auto bg-white no-scrollbar select-none cursor-grab active:cursor-grabbing"
               id="inbox_sidebar_channel_tabs"
               style={{ scrollbarWidth: "none", msOverflowStyle: "none" }}
             >
-              {/* Sliding Pill Background Indicator */}
+              {/* Sliding Bottom Underline Indicator */}
               <div
-                className="absolute top-1 bottom-1 rounded bg-surface-container-lowest border border-outline-variant transition-[transform] duration-150"
+                className="absolute bottom-0 h-[2px] rounded-full bg-[#0068ff] transition-[left,width] duration-150"
                 style={{
                   width: `${indicatorStyle.width}px`,
                   left: `${indicatorStyle.left}px`,
@@ -733,9 +735,9 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
 
               {([
                 { key: "all", label: "Tất cả", icon: <Sliders className="h-3 w-3 shrink-0" /> },
-                { key: "facebook", label: "Facebook", icon: <SocialPlatformIcon platform="facebook" className="h-4 w-4" /> },
-                { key: "zalo", label: "Zalo", icon: <SocialPlatformIcon platform="zalo" className="h-4 w-4" /> },
-                { key: "tiktok", label: "TikTok", icon: <SocialPlatformIcon platform="tiktok" className="h-4 w-4" /> },
+                { key: "facebook", label: "Facebook", icon: <SocialPlatformIcon platform="facebook" className="h-3.5 w-3.5" /> },
+                { key: "zalo", label: "Zalo", icon: <SocialPlatformIcon platform="zalo" className="h-3.5 w-3.5" /> },
+                { key: "tiktok", label: "TikTok", icon: <SocialPlatformIcon platform="tiktok" className="h-3.5 w-3.5" /> },
               ] as const).map((tab) => {
                 const isTabActive = activeChannel === tab.key;
                 const count = tab.key === "all"
@@ -747,16 +749,16 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
                     type="button"
                     data-tab-key={tab.key}
                     onClick={() => setActiveChannel(tab.key)}
-                    className={`relative z-10 shrink-0 flex items-center gap-1.5 py-1.5 px-3 rounded-lg transition-all duration-300 cursor-pointer whitespace-nowrap ${
+                    className={`relative z-10 shrink-0 flex items-center gap-1.5 py-2 px-2.5 transition-colors duration-150 cursor-pointer whitespace-nowrap ${
                       isTabActive
-                        ? "text-on-surface font-semibold"
-                        : "text-on-surface-variant hover:text-on-surface font-medium"
+                        ? "text-[#0068ff] font-semibold"
+                        : "text-[#4b5563] hover:text-[#111827] font-normal"
                     }`}
                   >
                     {tab.icon}
-                    <span className="text-xs leading-none">{tab.label}</span>
-                    <span className={`px-1 py-0.5 rounded-full text-[8px] font-extrabold transition-colors duration-300 leading-none ${
-                      isTabActive ? "bg-[#00ADFC] text-white" : "bg-slate-200/80 text-slate-500"
+                    <span className="text-[12.5px] leading-none">{tab.label}</span>
+                    <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-medium transition-colors duration-150 leading-none ${
+                      isTabActive ? "bg-[#e8f2fe] text-[#0068ff]" : "bg-[#f3f4f6] text-[#6b7280]"
                     }`}>
                       {count}
                     </span>
@@ -770,13 +772,13 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
 
         {/* Thread list scroll content */}
         <div
-          className="flex-1 overflow-y-auto divide-y divide-slate-100/60"
+          className="flex-1 overflow-y-auto"
           id="inbox_thread_list"
           onScroll={handleSidebarScroll}
         >
           {isInboxLoading ? (
             Array.from({ length: 6 }).map((_, idx) => (
-              <div key={idx} className="p-4 flex items-center gap-3 animate-pulse border-b border-slate-50/50">
+              <div key={idx} className="px-3 py-2.5 flex items-center gap-2.5 animate-pulse border-b border-[#f0f2f5]">
                 <div className="w-10 h-10 bg-slate-100 rounded-full shrink-0" />
                 <div className="flex-1 flex flex-col gap-2 py-0.5">
                   <div className="flex justify-between items-center">
@@ -801,50 +803,50 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
                     <div
                       key={`${cust.channel || ""}:${cust.accountId || ""}:${cust.id}`}
                       onClick={() => handleSelectCustomer(cust)}
-                      className={`p-4 flex items-start gap-3.5 cursor-pointer transition-all duration-250 text-left relative group border-b border-slate-100/50 ${isActive
-                        ? "bg-[#EAF8FF] ring-1 ring-inset ring-[#BEEBFF] shadow-xs"
-                        : "hover:bg-slate-50/60 hover:translate-x-1"
+                      className={`px-3 py-2.5 flex items-start gap-2.5 cursor-pointer transition-colors duration-150 text-left relative group border-b border-[#f0f2f5] ${isActive
+                        ? "bg-[#e8f2fe]"
+                        : "bg-white hover:bg-[#f5f7fa]"
                         }`}
                       id={`inbox_thread_${cust.id}`}
                     >
                       {/* Avatar with dynamic channel source badge */}
-                      <div className="p-1.5 bg-white border border-slate-100 rounded-full select-none relative shadow-sm shrink-0 group-hover:scale-105 transition-transform duration-200">
+                      <div className="select-none relative shrink-0 mt-0.5">
                         {renderCustomerAvatar(cust, "h-10 w-10")}
-                        {/* Channel source badge in top-right */}
+                        {/* Channel source badge in bottom-right */}
                         {cust.channel === "facebook" ? (
-                          <span className="absolute -top-1 -right-1 rounded-full border border-white bg-white shadow-sm">
-                            <SocialPlatformIcon platform="facebook" className="h-4 w-4" />
+                          <span className="absolute -bottom-0.5 -right-0.5 rounded-full border border-white bg-white">
+                            <SocialPlatformIcon platform="facebook" className="h-3.5 w-3.5" />
                           </span>
                         ) : cust.channel === "zalo" ? (
-                          <span className="absolute -top-1 -right-1 rounded-full border border-white bg-white shadow-sm">
-                            <SocialPlatformIcon platform="zalo" className="h-4 w-4" />
+                          <span className="absolute -bottom-0.5 -right-0.5 rounded-full border border-white bg-white">
+                            <SocialPlatformIcon platform="zalo" className="h-3.5 w-3.5" />
                           </span>
                         ) : cust.channel === "tiktok" ? (
-                          <span className="absolute -top-1 -right-1 rounded-full border border-white bg-white shadow-sm">
-                            <SocialPlatformIcon platform="tiktok" className="h-4 w-4" />
+                          <span className="absolute -bottom-0.5 -right-0.5 rounded-full border border-white bg-white">
+                            <SocialPlatformIcon platform="tiktok" className="h-3.5 w-3.5" />
                           </span>
                         ) : null}
                       </div>
 
                       <div className="flex-1 min-w-0">
-                        <div className="flex justify-between items-center">
-                          <span className="font-bold text-xs text-slate-800 group-hover:text-[#008FCF] transition-colors duration-200 truncate">{cust.name}</span>
-                          <span className="text-[9px] text-slate-400 font-mono">{cust.time}</span>
+                        <div className="flex justify-between items-baseline gap-2">
+                          <span className={`text-[13.5px] leading-5 text-[#111827] truncate ${isActive ? "font-semibold" : "font-medium"}`}>{cust.name}</span>
+                          <span className="text-[11px] text-[#8c96a6] shrink-0 tabular-nums">{cust.time}</span>
                         </div>
 
-                        <p className="text-[10px] text-slate-500 truncate mt-1 leading-normal select-none">{cust.lastMessage}</p>
-                        <p className="text-[9px] text-slate-400 mt-1">
-                          {cust.channel === "zalo" ? "Zalo" : cust.channel === "tiktok" ? "TikTok" : "Facebook"}
-                        </p>
+                        <p className="text-[12.5px] text-[#6b7280] truncate mt-0.5 leading-[1.35] select-none">{cust.lastMessage}</p>
 
-                        <div className="flex flex-wrap items-center gap-1 mt-2.5">
+                        <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                          <span className="text-[11px] leading-none text-[#8c96a6]">
+                            {cust.channel === "zalo" ? "Zalo" : cust.channel === "tiktok" ? "TikTok" : "Facebook"}
+                          </span>
                           {cust.tags.filter(tag => !["Khách Lạnh", "Khách Ấm", "Khách Nóng", "Đã Chốt Đơn", "Khách Up-sell", "Khách bán thêm", "Sắp chốt HD", "Đã gửi báo giá", "Mới tiếp cận"].includes(tag)).map((tag, tIdx) => {
                             return (
-                              <span key={tIdx} className={`px-1.5 py-0.5 text-[8px] font-bold border rounded-md uppercase ${tag === "Khách Ấm"
-                                ? "bg-orange-50 text-orange-600 border-orange-100"
+                              <span key={tIdx} className={`px-1.5 py-0.5 text-[11px] leading-none border rounded-[4px] ${tag === "Khách Ấm"
+                                ? "bg-orange-50 text-orange-700 border-orange-200"
                                 : tag === "Khách VIP"
-                                  ? "bg-purple-50 text-purple-600 border-purple-100"
-                                  : "bg-slate-55 bg-slate-50 text-slate-500 border-slate-150"
+                                  ? "bg-purple-50 text-purple-700 border-purple-200"
+                                  : "bg-white text-[#4b5563] border-[#e5e7eb]"
                                 }`}>
                                 {tag}
                               </span>
@@ -854,7 +856,7 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
                       </div>
 
                       {cust.unreadCount > 0 && (
-                        <span className="absolute right-4 top-1/2 -translate-y-1/2 w-4.5 h-4.5 bg-rose-500 text-white text-[9px] font-extrabold rounded-full flex items-center justify-center shadow-md animate-scale-in">
+                        <span className="absolute right-3 bottom-2.5 min-w-[18px] h-[18px] px-1 bg-[#ef4444] text-white text-[10px] font-semibold rounded-full flex items-center justify-center">
                           {cust.unreadCount}
                         </span>
                       )}
@@ -863,7 +865,7 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
                 })}
 
               {inboxCustomers.length === 0 && (
-                <div className="flex flex-col items-center gap-1 p-6 text-center text-xs text-on-surface-variant">
+                <div className="flex flex-col items-center gap-1 p-6 text-center text-xs text-[#6b7280]">
                   <HrEmptyIllustration kind="notification" className="h-16 w-28" />
                   Chưa có cuộc hội thoại nào.
                 </div>
@@ -874,67 +876,68 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
       </div>}
 
       {/* M-Col: Active Conversation details */}
-      <div className="relative flex h-full min-w-0 flex-1 flex-col justify-between overflow-hidden bg-surface-container-lowest" id="chat_conversation_area"
+      <div className="relative flex h-full min-w-0 flex-1 flex-col justify-between overflow-hidden bg-[#f3f5f8]" id="chat_conversation_area"
         onPaste={directChat?.onPaste} onDragEnter={directChat?.onDragEnter} onDragOver={directChat?.onDragOver}
         onDragLeave={directChat?.onDragLeave} onDrop={directChat?.onDrop}>
         {directChat?.dropOverlay}
         {isInboxLoading ? (
-          <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-slate-400 bg-white">
-            <div className="animate-spin rounded-full h-8 w-8 border-2 border-slate-200 border-t-[#00ADFC] mb-3" />
-            <h4 className="font-extrabold text-slate-655 text-xs font-sans mb-1">Đang tải cuộc hội thoại...</h4>
-            <p className="text-[10px] text-slate-400 max-w-xs font-sans">Hệ thống đang đồng bộ dữ liệu tin nhắn từ trang của bạn.</p>
+          <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-slate-400 bg-[#f3f5f8]">
+            <div className="animate-spin rounded-full h-8 w-8 border-2 border-slate-200 border-t-[#0068ff] mb-3" />
+            <h4 className="font-semibold text-[#4b5563] text-xs font-sans mb-1">Đang tải cuộc hội thoại...</h4>
+            <p className="text-[11px] text-[#8c96a6] max-w-xs font-sans">Hệ thống đang đồng bộ dữ liệu tin nhắn từ trang của bạn.</p>
           </div>
         ) : !activeCustomer ? (
-          <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-slate-400 bg-white">
+          <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-slate-400 bg-[#f3f5f8]">
             <HrEmptyIllustration kind="notification" className="mb-2 h-24 w-40" />
-            <h4 className="mb-1 text-sm font-medium text-on-surface">Chưa chọn cuộc hội thoại</h4>
-            <p className="max-w-xs text-pretty text-xs leading-normal text-on-surface-variant">Vui lòng chọn một cuộc trò chuyện từ danh sách bên trái hoặc mở hội thoại từ một dòng Lead để bắt đầu.</p>
+            <h4 className="mb-1 text-sm font-medium text-[#111827]">Chưa chọn cuộc hội thoại</h4>
+            <p className="max-w-xs text-pretty text-xs leading-normal text-[#6b7280]">Vui lòng chọn một cuộc trò chuyện từ danh sách bên trái hoặc mở hội thoại từ một dòng Lead để bắt đầu.</p>
           </div>
         ) : (
           <>
             {/* Active Customer Info Top Header */}
-            <div className="p-4 border-b border-slate-200/80 bg-white/90 backdrop-blur flex items-center justify-between shrink-0 shadow-sm" id="chat_header">
-              <div className="flex items-center gap-3 text-left">
-                <span className="p-1.5 bg-gradient-to-br from-white to-slate-100 border border-slate-200 rounded-full select-none shadow-sm">
-                  {renderCustomerAvatar(activeCustomer, "h-11 w-11")}
+            <div className="px-4 py-2.5 border-b border-[#e5e7eb] bg-white flex items-center justify-between shrink-0" id="chat_header">
+              <div className="flex items-center gap-3 text-left min-w-0">
+                <span className="shrink-0 select-none">
+                  {renderCustomerAvatar(activeCustomer, "h-10 w-10")}
                 </span>
-                <div>
+                <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <h4 className="font-extrabold text-slate-800 text-sm font-sans">
+                    <h4 className="font-semibold text-[#111827] text-[15px] leading-snug font-sans truncate">
                       {activeCustomer.name}
                     </h4>
                     {activeCustomer.isVip && (
-                      <span className="px-1.5 py-0.5 bg-amber-500 text-white text-[8px] font-extrabold rounded-md shadow-sm">VIP</span>
+                      <span className="px-1.5 py-0.5 bg-amber-500 text-white text-[10px] font-semibold rounded-[4px]">VIP</span>
                     )}
-
+                  </div>
+                  <div className="flex items-center gap-1.5 flex-wrap mt-1">
                     {/* Lead status reflects data collection, not a sales stage. */}
                     {linkedLead ? (
-                      <div className="flex items-center gap-1.5">
-                        <span className="rounded-md border border-outline-variant bg-surface-container px-2 py-1 text-xs text-on-surface-variant">
+                      <>
+                        <span className="rounded-[5px] bg-[#eef0f3] px-2 py-0.5 text-[12px] leading-4 text-[#374151]">
                           Lead · {linkedLead.collectionStatus === "complete" ? "Đủ thông tin" : linkedLead.collectionStatus === "needs_human" ? "Chờ nhân viên" : "Đang thu thập"}
                         </span>
-                        {linkedLead.customerTransfer?.completedAt ? <span className="rounded-md bg-primary/5 px-2 py-1 text-xs text-primary">
+                        {linkedLead.customerTransfer?.completedAt ? <span className="rounded-[5px] bg-[#e8f2fe] px-2 py-0.5 text-[12px] leading-4 text-[#0068ff]">
                           Đã chuyển · {leadCustomerDestinationLabels[linkedLead.customerTransfer.destination]}
-                        </span> : linkedLead.moduleSync && <span className="rounded-md bg-primary/5 px-2 py-1 text-xs text-primary">
+                        </span> : linkedLead.moduleSync && <span className="rounded-[5px] bg-[#e8f2fe] px-2 py-0.5 text-[12px] leading-4 text-[#0068ff]">
                           Đã chuyển vào {linkedLead.moduleSync.targetModule === "students" ? "Học viên" : linkedLead.moduleSync.targetModule === "healthcare" ? "Y tế" : "Lao động"}
                         </span>}
-                      </div>
+                      </>
                     ) : (
                       <button type="button" onClick={() => onCreateLeadFromChat(activeCustomer)}
-                        className="rounded-md border border-outline-variant bg-surface-container px-2 py-1 text-xs font-medium text-on-surface hover:bg-surface-container-low focus-visible:outline-1 focus-visible:outline-primary">
+                        className="rounded-[5px] bg-[#eef0f3] px-2 py-0.5 text-[12px] leading-4 font-normal text-[#374151] hover:bg-[#e5e7eb] focus-visible:outline-1 focus-visible:outline-primary">
                         <Plus aria-hidden="true" className="mr-1 inline size-3" />Tạo Lead
                       </button>
                     )}
+                    <span className="rounded-[5px] bg-[#eef0f3] px-2 py-0.5 text-[12px] leading-4 text-[#4b5563] inline-flex items-center gap-1.5">
+                      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${activeCustomer.channel === "zalo" ? "bg-[#0068ff]" : activeCustomer.channel === "tiktok" ? "bg-[#111827]" : "bg-[#1877f2]"}`} />
+                      {directChat ? "Chat trực tiếp trong ERP" : activeCustomer.channel === "zalo" ? "Zalo" : activeCustomer.channel === "tiktok" ? "TikTok" : "Facebook"}
+                    </span>
                   </div>
-                  <p className="text-[10px] text-slate-500 font-mono mt-1 flex items-center gap-1.5">
-                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${activeCustomer.channel === "zalo" ? "bg-cyan-400 animate-pulse" : activeCustomer.channel === "tiktok" ? "bg-black animate-pulse" : "bg-blue-500"}`} />
-                    {directChat ? "Chat trực tiếp trong ERP" : activeCustomer.channel === "zalo" ? "Zalo" : activeCustomer.channel === "tiktok" ? "TikTok" : "Facebook"}
-                  </p>
                 </div>
               </div>
 
               {/* Header Actions: Collapsible config and channel badge */}
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0">
                 {directChat?.headerActions}
                 {/* Collapsible toggle button */}
                 {(onOpenAiCareSettings || directChat) && <button type="button" onClick={() => {
@@ -946,35 +949,35 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
                   <span>{directChat && showConfig ? "Ẩn cấu hình chatbot" : directChat ? "Cấu hình chatbot" : "Cấu hình chăm sóc AI"}</span>
                 </button>}
 
-                {directChat && <span className="flex items-center gap-1.5 rounded-full border border-[#BEEBFF] bg-[#EAF8FF] px-3 py-1.5 font-sans text-[10px] font-bold text-[#008FCF] shadow-sm">Hội thoại nội bộ</span>}
+                {directChat && <span className="flex items-center gap-1.5 rounded-md border border-[#bfdbfe] bg-[#e8f2fe] px-2.5 py-1 font-sans text-[12px] font-medium text-[#0068ff]">Hội thoại nội bộ</span>}
               </div>
             </div>
 
             {/* Messages dialogue stream feed container */}
-            <div className="flex-1 relative overflow-hidden flex flex-col justify-between">
+            <div className="flex-1 relative overflow-hidden flex flex-col justify-between bg-[#f3f5f8]">
               <div
                 ref={chatStreamRef}
                 onScroll={handleScroll}
-                className="flex-1 overflow-y-auto px-6 py-4 space-y-4"
+                className="flex-1 overflow-y-auto px-5 py-4 space-y-3"
                 id="chat_messages_stream"
                 style={{ maxHeight: "calc(85vh - 200px)" }}
               >
-                <div className="sticky top-0 z-10 flex justify-center pb-2">
+                <div className="flex justify-center pb-1">
                   {chatPagination.hasMore ? (
                     <button
                       type="button"
                       onClick={handleLoadOlderMessages}
                       disabled={chatPagination.loadingMore}
-                      className={`inline-flex items-center gap-2 rounded-full border px-4 py-2 text-[11px] font-bold shadow-sm backdrop-blur transition-all ${chatPagination.loadingMore
-                        ? "cursor-wait border-slate-200 bg-white/85 text-slate-400"
-                        : "border-[#BEEBFF] bg-white/90 text-[#008FCF] hover:border-[#00ADFC] hover:bg-[#EAF8FF]"
+                      className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[11.5px] font-medium transition-colors ${chatPagination.loadingMore
+                        ? "cursor-wait bg-[#e5e7eb] text-[#9ca3af]"
+                        : "bg-white border border-[#e5e7eb] text-[#374151] hover:bg-[#f9fafb]"
                         }`}
                     >
                       {chatPagination.loadingMore ? <Clock3 className="h-3.5 w-3.5 animate-spin" /> : <ChevronDown className="h-3.5 w-3.5 rotate-180" />}
                       <span>{chatPagination.loadingMore ? "Đang tải cuộc trò chuyện cũ..." : "Tải cuộc trò chuyện cũ hơn"}</span>
                     </button>
                   ) : (
-                    <span className="rounded-full border border-slate-200 bg-white/80 px-3 py-1 text-[10px] font-semibold text-slate-400 shadow-sm">
+                    <span className="py-0.5 text-[11px] font-normal text-[#9ca3af]">
                       Đang xem đoạn chat mới nhất
                     </span>
                   )}
@@ -1015,21 +1018,23 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
                   return (
                     <React.Fragment key={h.id}>
                       {showDateDivider && (
-                        <div className="flex justify-center my-3">
-                          <span className="bg-slate-100 text-slate-500 text-[9.5px] font-bold font-sans px-3 py-1 rounded-full shadow-xxs border border-slate-150/40">
+                        <div className="flex items-center gap-3 my-4 px-2">
+                          <div className="h-px flex-1 bg-[#e2e5ec]" />
+                          <span className="bg-[#9ca5b4] text-white text-[11.5px] font-normal font-sans px-3.5 py-0.5 rounded-full shrink-0">
                             {dateStr}
                           </span>
+                          <div className="h-px flex-1 bg-[#e2e5ec]" />
                         </div>
                       )}
                       <div
                         className={`flex flex-col ${isMe ? "items-end" : "items-start"} animate-fade-in-up`}
                       >
-                        <div className={`flex items-end gap-2 max-w-[78%] relative ${isMe ? "flex-row-reverse" : ""}`}>
+                        <div className={`flex items-start gap-2 max-w-[72%] relative ${isMe ? "flex-row-reverse" : ""}`}>
                           {!isMe && (
-                            <div className="shrink-0 mr-1 rounded-full shadow-sm select-none">
+                            <div className="shrink-0 select-none mt-0.5">
                               {isAI ? (
-                                <span className="text-lg w-8 h-8 bg-white border border-slate-200 rounded-full flex items-center justify-center">
-                                  <Bot size={17} className="text-sky-600" />
+                                <span className="w-8 h-8 bg-white border border-[#e5e7eb] rounded-full flex items-center justify-center">
+                                  <Bot size={16} className="text-[#0068ff]" />
                                 </span>
                               ) : (
                                 renderCustomerAvatar(activeCustomer, "h-8 w-8")
@@ -1037,39 +1042,39 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
                             </div>
                           )}
 
-                          <div className={`p-3.5 rounded-3xl relative shadow-xs transition-all duration-200 ${isMe
-                            ? "bg-[#00ADFC] text-white rounded-br-none text-left font-sans text-xs hover:shadow-md"
+                          <div className={`px-3.5 py-2 rounded-[8px] relative transition-colors duration-150 ${isMe
+                            ? "bg-[#d6e8ff] text-[#111827] text-left font-sans text-[13.5px]"
                             : isSystem
-                              ? "bg-emerald-50/90 border border-emerald-200 text-emerald-950 rounded-bl-none text-left font-mono text-[10.5px] shadow-sm shadow-emerald-500/5"
+                              ? "bg-[#ecfdf5] border border-[#bbf7d0] text-[#065f46] text-left font-sans text-[12.5px]"
                               : isAI
-                                ? "bg-[#EAF8FF] border border-[#CDEEFF] text-slate-800 rounded-bl-none text-left font-sans text-xs shadow-sm"
-                                : "bg-white border border-slate-100 hover:border-slate-200 text-slate-800 rounded-bl-none text-left font-sans text-xs hover:shadow-sm"
+                                ? "bg-white border border-[#eaedf2] text-[#111827] text-left font-sans text-[13.5px] shadow-[0_1px_1px_rgba(15,23,42,0.04)]"
+                                : "bg-white border border-[#eaedf2] text-[#111827] text-left font-sans text-[13.5px] shadow-[0_1px_1px_rgba(15,23,42,0.04)]"
                             }`}>
                             {isAI && (
-                              <span className={`mb-1 flex items-center gap-1 font-mono text-[8px] font-bold uppercase tracking-wider ${isSystem ? "text-emerald-600" : "text-[#008FCF]"
+                              <span className={`mb-1 flex items-center gap-1 font-sans text-[11px] font-medium ${isSystem ? "text-emerald-700" : "text-[#0068ff]"
                                 }`}>
-                                <Sparkles size={10} />{isSystem ? "Hệ thống AI tự động chốt sales" : "iGen AI Assistant (Trả lời tự động)"}
+                                <Sparkles size={11} />{isSystem ? "Hệ thống AI tự động chốt sales" : "iGen AI Assistant (Trả lời tự động)"}
                               </span>
                             )}
                             {visibleImages.map((attachment, imageIndex) => <button key={`${attachment.url}:${imageIndex}`} type="button"
-                              aria-label={`Xem ảnh đính kèm ${imageIndex + 1}`} className="mb-2 block max-w-full rounded-2xl focus-visible:outline-2 focus-visible:outline-primary"
+                              aria-label={`Xem ảnh đính kèm ${imageIndex + 1}`} className="mb-1.5 block max-w-full rounded-lg focus-visible:outline-2 focus-visible:outline-primary"
                               onClick={() => setLightboxImage(attachment.url)}>
                               <img
                                 src={attachment.url}
                                 alt={attachment.type === "sticker" ? "Biểu tượng đính kèm" : `Ảnh đính kèm ${imageIndex + 1}`}
-                                className="max-w-[220px] max-h-[220px] rounded-2xl mb-2 object-contain bg-white/70 cursor-zoom-in hover:brightness-95 active:scale-98 transition-all duration-200 border border-slate-150/40 shadow-xs"
+                                className="max-w-[220px] max-h-[220px] rounded-lg object-contain bg-white cursor-zoom-in hover:brightness-95 transition-all duration-150 border border-[#e5e7eb]"
                                 loading="lazy"
                                 referrerPolicy="no-referrer"
                               />
                             </button>)}
                             {displayText ? (
-                              <p className="leading-relaxed whitespace-pre-wrap select-text">{displayText}</p>
+                              <p className="leading-[1.45] whitespace-pre-wrap select-text">{displayText}</p>
                             ) : null}
                           </div>
                         </div>
 
-                        <span className="text-[8.5px] text-slate-400 font-mono mt-1.5 select-none font-sans">
-                          {isMe ? directChat ? "Bạn • " : "CRM Operator • " : isAI ? "Chatbot Page • " : `${activeCustomer.name} • `}
+                        <span className={`text-[11px] text-[#8c96a6] mt-1 select-none font-sans tabular-nums ${isMe ? "pr-0.5" : "pl-10"}`}>
+                          {isMe ? (directChat ? "Bạn • " : "") : isAI ? "Chatbot Page • " : ""}
                           {new Date(h.timestamp).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}
                         </span>
                       </div>
@@ -1079,14 +1084,14 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
 
                 {/* Pulsing Loading active thinking response from AI */}
                 {aiWaiting && (
-                  <div className="flex items-start gap-2.5 animate-pulse" id="ai_thinking_marker">
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#CDEEFF] bg-slate-50 text-sky-600 shadow-xxs animate-spin-slow"><Bot size={18} /></span>
-                    <div className="p-3 bg-[#EAF8FF] border border-[#CDEEFF] rounded-2xl rounded-bl-none text-left">
-                      <span className="text-[8px] font-mono block text-[#008FCF] font-bold mb-1 uppercase tracking-widest">Chatbot Page đang soạn câu trả lời...</span>
+                  <div className="flex items-start gap-2 animate-pulse" id="ai_thinking_marker">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#e5e7eb] bg-white text-[#0068ff]"><Bot size={16} /></span>
+                    <div className="px-3.5 py-2.5 bg-white border border-[#e5e7eb] rounded-[10px] text-left">
+                      <span className="text-[11px] font-sans block text-[#6b7280] font-medium mb-1">Chatbot Page đang soạn câu trả lời...</span>
                       <div className="flex gap-1.5 justify-center py-1">
-                        <span className="w-1.5 h-1.5 bg-[#008FCF] rounded-full animate-bounce" style={{ animationDelay: "0s" }} />
-                        <span className="w-1.5 h-1.5 bg-[#00ADFC] rounded-full animate-bounce" style={{ animationDelay: "0.2s" }} />
-                        <span className="w-1.5 h-1.5 bg-[#70D1FF] rounded-full animate-bounce" style={{ animationDelay: "0.4s" }} />
+                        <span className="w-1.5 h-1.5 bg-[#0068ff] rounded-full animate-bounce" style={{ animationDelay: "0s" }} />
+                        <span className="w-1.5 h-1.5 bg-[#60a5fa] rounded-full animate-bounce" style={{ animationDelay: "0.2s" }} />
+                        <span className="w-1.5 h-1.5 bg-[#93c5fd] rounded-full animate-bounce" style={{ animationDelay: "0.4s" }} />
                       </div>
                     </div>
                   </div>
@@ -1100,9 +1105,9 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
                 <button
                   type="button"
                   onClick={() => chatBottomRef.current?.scrollIntoView({ behavior: "smooth" })}
-                  className="absolute bottom-4 right-6 bg-white/90 backdrop-blur border border-slate-200 text-slate-700 hover:text-[#008FCF] hover:border-[#00ADFC] p-2.5 rounded-full shadow-lg hover:shadow-xl transition-all duration-200 animate-bounce active:scale-95 z-20 flex items-center gap-1.5 text-[10px] font-extrabold"
+                  className="absolute bottom-4 right-5 bg-white border border-[#e5e7eb] text-[#374151] hover:text-[#0068ff] hover:border-[#bfdbfe] px-3 py-1.5 rounded-full shadow-md transition-colors z-20 flex items-center gap-1.5 text-[12px] font-medium"
                 >
-                  <ChevronDown className="h-4 w-4 text-[#00ADFC]" />
+                  <ChevronDown className="h-3.5 w-3.5 text-[#0068ff]" />
                   <span>Cuộn xuống dưới</span>
                 </button>
               )}
@@ -1110,21 +1115,21 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
 
             {/* Inline warning banner if AI auto-reply is paused */}
             {aiConfig.enabled && aiCountdownText && (
-              <div className="mx-4 mb-2 px-4 py-2 bg-[#EAF8FF] border border-[#CDEEFF] rounded-xl flex items-center justify-between shadow-xxs animate-fade-in-up shrink-0">
-                <div className="flex items-center gap-2 text-slate-800">
+              <div className="mx-4 mb-2 px-3.5 py-2 bg-[#e8f2fe] border border-[#bfdbfe] rounded-lg flex items-center justify-between shrink-0">
+                <div className="flex items-center gap-2 text-[#1e3a8a]">
                   <span className="relative flex h-2 w-2">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#00ADFC] opacity-75"></span>
-                    <span className="relative inline-flex rounded-full h-2 w-2 bg-[#00ADFC]"></span>
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#0068ff] opacity-75"></span>
+                    <span className="relative inline-flex rounded-full h-2 w-2 bg-[#0068ff]"></span>
                   </span>
-                  <span className="flex items-center gap-1 text-[10px] font-medium font-sans">
-                    <Bot size={12} />Chatbot Page đang tạm dừng phản hồi để bạn chat (tự động bật lại sau <strong>{aiCountdownText}</strong>)
+                  <span className="flex items-center gap-1.5 text-[12px] font-normal font-sans">
+                    <Bot size={13} />Chatbot Page đang tạm dừng phản hồi để bạn chat (tự động bật lại sau <strong>{aiCountdownText}</strong>)
                   </span>
                 </div>
                 {onResumeAI && (
                   <button
                     type="button"
                     onClick={() => onResumeAI(activeCustomer.id, activeCustomer.channel || "facebook")}
-                    className="text-[9.5px] font-extrabold text-[#008FCF] hover:text-[#0077AD] hover:underline transition-colors duration-200 cursor-pointer"
+                    className="text-[12px] font-medium text-[#0068ff] hover:underline transition-colors cursor-pointer"
                   >
                     Bật lại AI ngay
                   </button>
@@ -1133,23 +1138,23 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
             )}
 
             {/* Chat Send Input Box area */}
-            <form onSubmit={handleSendChatMessage} className="p-4 border-t border-slate-100 bg-white shrink-0" id="chat_input_section">
+            <form onSubmit={handleSendChatMessage} className="px-4 pt-3 pb-4 border-t border-[#e5e7eb] bg-white shrink-0" id="chat_input_section">
               {directChat?.status}
               {directChat?.composer}
               {isFacebookReplyWindowExpired && (
-                <div className="mb-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[10px] font-medium text-amber-900">
+                <div className="mb-2.5 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] font-normal text-amber-900">
                   <Clock3 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                   <span>
                     Theo lịch sử hiện có, đã quá 24 giờ kể từ tin nhắn gần nhất của khách. Facebook có thể từ chối phản hồi; hệ thống sẽ kiểm tra lại khi gửi và hướng dẫn bạn nếu cần khách nhắn lại.
                   </span>
                 </div>
               )}
-              <div className="flex gap-3">
+              <div className="flex items-center gap-2 min-h-[44px]">
                 <input
                   type="text"
                   aria-label={directChat ? "Tin nhắn của khách" : "Nội dung phản hồi"}
                   placeholder={directChat ? "Nhắn với chatbot như khách hàng…" : `Gửi phản hồi cho ${activeCustomer.name}...`}
-                  className="flex-1 text-left px-4 py-3 border border-slate-200 bg-slate-50/40 rounded-xl text-xs focus:ring-4 focus:ring-[#00ADFC]/10 focus:border-[#00ADFC] outline-none font-sans"
+                  className="flex-1 text-left px-1 py-2 border-0 bg-transparent text-[14px] text-[#111827] placeholder:text-[#9ca3af] outline-none font-sans"
                   value={typeMessage}
                   onChange={(e) => setTypeMessage(e.target.value)}
                   disabled={aiWaiting}
@@ -1158,9 +1163,9 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
                   type="submit"
                   aria-label="Gửi tin nhắn"
                   disabled={aiWaiting || (!typeMessage.trim() && !directChat?.hasAttachment)}
-                  className={`p-3 rounded-xl transition-all shadow-sm flex items-center justify-center shrink-0 ${aiWaiting || (!typeMessage.trim() && !directChat?.hasAttachment)
-                    ? "bg-slate-100 text-slate-400 cursor-not-allowed border border-slate-200"
-                    : "bg-[#00ADFC] hover:bg-[#008FCF] text-white cursor-pointer active:scale-95 shadow-md shadow-[#00ADFC]/10"
+                  className={`size-9 rounded-lg transition-colors flex items-center justify-center shrink-0 ${aiWaiting || (!typeMessage.trim() && !directChat?.hasAttachment)
+                    ? "bg-transparent text-[#cbd5e1] cursor-not-allowed"
+                    : "bg-[#0068ff] hover:bg-[#0057d9] text-white cursor-pointer"
                     }`}
                 >
                   <Send className="w-4 h-4" />
