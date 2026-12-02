@@ -34,12 +34,18 @@ function mappedText(field: ZbsMapping[string] | undefined, lead: ExtendedLeadCar
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="flex min-w-0 flex-col gap-1.5 text-sm text-on-surface"><span>{label}</span>{children}</label>;
 }
+function displayZbsReason(reason: string) {
+  return readableZbsReason(reason)
+    .replace(/\s*\((?:mã(?: lỗi| HTTP)?\s*|HTTP\s*)?-?\d{2,4}\)/gi, "")
+    .replace(/\s*\b(?:HTTP\s*|mã(?: lỗi| HTTP)?\s*)-?\d{2,4}\b/gi, "")
+    .trim();
+}
 function briefHistoryReason(reason: string) {
   const code = reason.match(/mã\s+(-\d+)/i)?.[1];
-  if (code === "-127") return "Chỉ quản trị viên (mã -127)";
-  const firstSentence = readableZbsReason(reason).split(/[.!?]\s/)[0].replace(/\s*\(mã\s+-\d+\)/gi, "").replace(/[.!?]$/, "");
+  if (code === "-127") return "Chỉ quản trị viên";
+  const firstSentence = displayZbsReason(reason).split(/[.!?]\s/)[0].replace(/[.!?]$/, "");
   const short = firstSentence.length > 85 ? `${firstSentence.slice(0, 82).trimEnd()}…` : firstSentence;
-  return code ? `${short} (mã ${code})` : short;
+  return short;
 }
 
 function BatchOutcome({ status, counts, total, delivered, issues = [], statusSyncError, compact = false }: {
@@ -47,26 +53,23 @@ function BatchOutcome({ status, counts, total, delivered, issues = [], statusSyn
 }) {
   const result = zbsResultLabel(status, counts);
   if (compact) {
-    const label = ({ "Đã gửi, chờ xác nhận giao": "Chờ xác nhận giao", "Đã giao tất cả": "Đã giao", "Gửi thất bại": "Thất bại" } as Record<string, string>)[result] || result;
-    const summary = [`${delivered}/${total} đã giao`, counts?.failed ? `${counts.failed} lỗi` : counts?.blocked ? `${counts.blocked} cần bổ sung` : counts?.unknown ? `${counts.unknown} chưa rõ` : ""].filter(Boolean).join(" · ");
+    const label = ({ "Đã gửi, chờ xác nhận giao": "Chờ xác nhận giao", "Đã gửi tất cả": "Đã gửi", "Gửi thất bại": "Thất bại" } as Record<string, string>)[result] || result;
+    const summary = [`${delivered}/${total} đã gửi`, counts?.blocked ? `${counts.blocked} cần bổ sung` : counts?.unknown ? `${counts.unknown} chưa rõ` : ""].filter(Boolean).join(" · ");
     const reason = issues[0] ? briefHistoryReason(issues[0]) : statusSyncError ? "Chưa cập nhật được trạng thái Zalo" : "";
-    const reasonCode = reason.match(/\(mã\s+-\d+\)$/)?.[0];
-    const reasonText = reasonCode ? reason.slice(0, -reasonCode.length).trimEnd() : reason;
     return <div className="space-y-1" aria-live="polite">
       <p className={cn("text-sm font-medium", counts?.failed && "text-error")}>{label}</p>
       <p className="truncate text-xs text-on-surface-variant tabular-nums" title={summary}>{summary}</p>
-      {reason && <p className={cn("flex min-w-0 gap-1 text-xs", counts?.failed || statusSyncError ? "text-error" : "text-on-surface-variant")}><span className="truncate">{reasonText}</span>{reasonCode && <span className="shrink-0 whitespace-nowrap">{reasonCode.replace("mã ", "")}</span>}</p>}
+      {reason && <p className={cn("truncate text-xs", counts?.failed || statusSyncError ? "text-error" : "text-on-surface-variant")}>{reason}</p>}
     </div>;
   }
   return <div className="space-y-1 text-sm" aria-live="polite">
     <p className={cn("font-medium", counts?.failed && "text-error")}>{zbsResultLabel(status, counts)}</p>
-    <p className="text-xs tabular-nums">{delivered}/{total} đã giao</p>
+    <p className="text-xs tabular-nums">{delivered}/{total} đã gửi</p>
     {Boolean(counts?.accepted) && <p className="text-xs tabular-nums">{counts!.accepted} tin Zalo đã tiếp nhận, chờ xác nhận giao</p>}
-    {Boolean(counts?.failed) && <p className="text-xs text-error tabular-nums">{counts!.failed} tin thất bại</p>}
     {Boolean(counts?.blocked) && <p className="text-xs tabular-nums">{counts!.blocked} tin cần bổ sung dữ liệu</p>}
     {Boolean(counts?.unknown) && <p className="text-xs tabular-nums">{counts!.unknown} tin chưa rõ kết quả, cần đối soát</p>}
-    {issues.map(reason => <p key={reason} className="max-w-sm text-pretty text-xs text-on-surface-variant">{readableZbsReason(reason)}</p>)}
-    {statusSyncError && <p className="max-w-sm text-pretty text-xs text-error">Chưa cập nhật được trạng thái từ Zalo: {statusSyncError}</p>}
+    {issues.map(reason => <p key={reason} className="max-w-sm text-pretty text-xs text-on-surface-variant">{displayZbsReason(reason)}</p>)}
+    {statusSyncError && <p className="max-w-sm text-pretty text-xs text-error">Chưa cập nhật được trạng thái từ Zalo: {displayZbsReason(statusSyncError)}</p>}
   </div>;
 }
 
@@ -83,7 +86,7 @@ function Rows({ batch, historyLeadId }: { batch: ZbsBatch; historyLeadId?: strin
           <td className="px-4 py-3 align-top">{row.name}</td>
           <td className="px-4 py-3 align-top"><span className="block text-xs text-on-surface-variant">{row.method === "uid" ? "UID" : "SĐT"}</span><span className="break-all tabular-nums">{row.recipient || "—"}</span></td>
           <td className="px-4 py-3 align-top"><dl className="space-y-1">{Object.entries(row.data).map(([key, value]) => <div key={key}><dt className="text-xs text-on-surface-variant">{key}</dt><dd className="break-words">{value || "—"}</dd></div>)}</dl></td>
-          <td className="px-4 py-3 align-top"><span>{zbsRowLabels[row.status]}</span>{row.reason && <p className="mt-1 text-pretty text-xs text-on-surface-variant">{readableZbsReason(row.reason)}</p>}</td>
+          <td className="px-4 py-3 align-top"><span>{zbsRowLabels[row.status]}</span>{row.reason && <p className="mt-1 text-pretty text-xs text-on-surface-variant">{displayZbsReason(row.reason)}</p>}</td>
           <td className="px-4 py-3 align-top text-xs tabular-nums">{time(row.readAt || row.deliveredAt || row.sentAt)}</td>
         </tr>)}</tbody>
       </table>
@@ -94,7 +97,7 @@ function Rows({ batch, historyLeadId }: { batch: ZbsBatch; historyLeadId?: strin
 function exportBatch(batch: ZbsBatch) {
   const escape = (value: string) => `"${(/^[=+@\-\t\r]/.test(value) ? "'" + value : value).replaceAll('"', '""')}"`;
   const lines = [["Khách hàng", "Phương thức", "Người nhận", "Kết quả", "Chi tiết", "Thời điểm"],
-    ...batch.rows.map(row => [row.name, row.method === "uid" ? "UID" : "SĐT", row.recipient, zbsRowLabels[row.status], row.reason, time(row.readAt || row.deliveredAt || row.sentAt)])];
+    ...batch.rows.map(row => [row.name, row.method === "uid" ? "UID" : "SĐT", row.recipient, zbsRowLabels[row.status], displayZbsReason(row.reason), time(row.readAt || row.deliveredAt || row.sentAt)])];
   const url = URL.createObjectURL(new Blob(["\uFEFF" + lines.map(line => line.map(escape).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" }));
   const anchor = document.createElement("a"); anchor.href = url; anchor.download = `zalo-${batch.id}.csv`; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
