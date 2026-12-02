@@ -1,7 +1,6 @@
 import { ERP_LLM_MODEL } from "../../shared/llm-model";
 import { openrouterChat, openrouterGenerateImage } from "../service/openrouter.service";
-import { META_MUSE_IMAGE_MODEL } from "../service/openrouter-image-api";
-import { maxAssistantImageCount } from "../../src/shared/assistant-image-generation";
+import { assistantImageTierDetails, maxAssistantImageCount, type AssistantImageTier } from "../../src/shared/assistant-image-generation";
 import { AssistantError } from "./policy";
 import { STUDIO_IMAGE_SYSTEM_ERROR_MESSAGE, studioImageSystemError } from "./studio-image-errors";
 
@@ -25,6 +24,7 @@ export type StudioImageInput = {
   prompt: string;
   aspectRatio: (typeof studioImageRatios)[number];
   count: number;
+  tier?: AssistantImageTier;
   referenceImage?: string;
 };
 
@@ -85,12 +85,18 @@ export async function generateStudioImages(input: StudioImageInput) {
   const prompt = input.referenceImage && !/ảnh (gốc|đính kèm|tham chiếu)/i.test(input.prompt)
     ? `Dựa trên ảnh tham chiếu được đính kèm, giữ lại đặc điểm nhận diện của chủ thể/sản phẩm/khuôn mặt trong ảnh đó và tạo ảnh mới theo yêu cầu: ${input.prompt}`
     : input.prompt;
+  const tier = input.tier || "nano-banana-21-1k";
+  const tierDetails = assistantImageTierDetails[tier];
+  const model = tier === "nano-banana-pro-2k" ? "google/gemini-3-pro-image" : "google/gemini-nano-banana-2.1";
 
   const generations = await Promise.allSettled(
     Array.from({ length: input.count }, async () => {
       const result = await openrouterGenerateImage({
         prompt,
-        model: META_MUSE_IMAGE_MODEL,
+        model,
+        resolution: tierDetails.resolution,
+        useImagesApi: true,
+        exactModel: true,
         aspectRatio: input.aspectRatio,
         referenceImages: input.referenceImage ? [input.referenceImage] : undefined,
         allowFallback: false,
@@ -109,5 +115,5 @@ export async function generateStudioImages(input: StudioImageInput) {
   const warning = images.length < input.count
     ? `Đã tạo ${images.length}/${input.count} ảnh. ${STUDIO_IMAGE_SYSTEM_ERROR_MESSAGE}`
     : undefined;
-  return { images, model: "iGenAI", aspectRatio: input.aspectRatio, ...(warning ? { warning } : {}) };
+  return { images, model: "iGenAI", aspectRatio: input.aspectRatio, tier, ...(warning ? { warning } : {}) };
 }

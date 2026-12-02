@@ -12,6 +12,7 @@ import { useAssistantStudioStyleFavorites } from "./useAssistantStudioStyleFavor
 import { extraImageSamples } from "./assistantStudioExtraImageSamples";
 import { AssistantStudioImageLibrary } from "./AssistantStudioImageLibrary";
 import { AssistantStudioHeroSlideshow, type AssistantStudioHeroSlide } from "./AssistantStudioHeroSlideshow";
+import { assistantImageTierDetails, assistantImageTiers, type AssistantImageTier } from "../../shared/assistant-image-generation";
 
 const imageHeroSlides: readonly AssistantStudioHeroSlide[] = [
   { src: "/ai-studio-image-hero.png", alt: "Minh họa bãi biển, bình hoa và đồ uống được tạo bằng AI" },
@@ -171,6 +172,7 @@ export function AssistantStudioImage({ onBack, historyItem, initialStyleId }: { 
   const { favoriteIds, toggleFavorite } = useAssistantStudioStyleFavorites("create-image");
   const [aspectRatio, setAspectRatio] = useState<StudioImageRequest["aspectRatio"]>(initialStyle?.aspectRatio ?? "1:1");
   const [count, setCount] = useState(1);
+  const [tier, setTier] = useState<AssistantImageTier>("nano-banana-21-1k");
   const [prompt, setPrompt] = useState(() => historyItem?.prompt ?? initialStyle?.prompt ?? "");
   const [selectedStyleId, setSelectedStyleId] = useState<string | null>(initialStyle?.id ?? null);
   const [referenceImage, setReferenceImage] = useState("");
@@ -245,7 +247,7 @@ export function AssistantStudioImage({ onBack, historyItem, initialStyleId }: { 
     setError("");
     setLoading(true);
     try {
-      const response = await requestStudioImages({ prompt: prompt.trim(), aspectRatio, count, ...(referenceImage ? { referenceImage } : {}) });
+      const response = await requestStudioImages({ prompt: prompt.trim(), aspectRatio, count, tier, ...(referenceImage ? { referenceImage } : {}) });
       setResult(response);
       try {
         await saveAssistantStudioCreationHistory({
@@ -270,6 +272,7 @@ export function AssistantStudioImage({ onBack, historyItem, initialStyleId }: { 
           <div className="mb-1"><AssistantStudioBreadcrumb title="Tạo hình ảnh" onBack={onBack} /></div>
           <div><span className="mb-1 block text-sm font-medium">Mô hình</span><div className="flex h-10 items-center gap-1 rounded-md border border-outline-variant bg-surface-container-lowest px-2 text-sm text-on-surface" aria-label="Mô hình iGenAI"><img src="/igenai.png" alt="" aria-hidden="true" className="size-8 shrink-0 object-contain" />iGenAI</div></div>
           <div><span className="mb-1 block text-sm font-medium">Tỷ lệ khung hình</span><StyledSelect appearance="erp" ariaLabel="Tỷ lệ khung hình" value={aspectRatio} onChange={value => setAspectRatio(value as StudioImageRequest["aspectRatio"])} disabled={loading} options={aspectRatioOptions} className="h-10 rounded-md" menuClassName="rounded-md [&_[role=option]]:rounded-sm" /></div>
+          <div><span className="mb-1 block text-sm font-medium">Chất lượng hình ảnh</span><StyledSelect appearance="erp" ariaLabel="Chất lượng hình ảnh" value={tier} onChange={value => setTier(value as AssistantImageTier)} disabled={loading} options={assistantImageTiers.map(value => ({ value, label: `${assistantImageTierDetails[value].label} · ${assistantImageTierDetails[value].credits} Credit/ảnh` }))} className="h-10 rounded-md" menuClassName="rounded-md [&_[role=option]]:rounded-sm" /><p className="mt-1 text-pretty text-xs tabular-nums text-on-surface-variant">Dự kiến trừ {assistantImageTierDetails[tier].credits * count} Credit cho {count} ảnh.</p></div>
           <div>
             <label htmlFor="studio-image-prompt" className="mb-1 block text-sm font-medium">Mô tả hình ảnh</label>
             <textarea id="studio-image-prompt" required minLength={3} maxLength={2000} rows={6} value={prompt} onChange={event => { setPrompt(event.target.value); setSelectedStyleId(null); }} disabled={loading} aria-describedby="studio-image-prompt-count" placeholder="Mô tả chủ thể, bối cảnh, ánh sáng, màu sắc và các chi tiết bạn muốn xuất hiện…" className={cn(fieldClass, "min-h-32 resize-none")} />

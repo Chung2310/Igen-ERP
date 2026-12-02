@@ -38,9 +38,12 @@ it("sends the selected Leads immediately after template selection, using their e
     { id: "selected-2", customerName: "Khách đã lọc B", phone: "0987654321", answers: { ma: "B-02" } },
   ] as never} onClose={close} />);
   await screen.findByText("Gửi cho 2 khách đã chọn");
-  await waitFor(() => expect(screen.getByRole("button", { name: "Mẫu tin gửi cho Lead" }).hasAttribute("disabled")).toBe(false));
-  fireEvent.click(screen.getByRole("button", { name: "Mẫu tin gửi cho Lead" }));
-  fireEvent.click(screen.getByRole("option", { name: /Nhắc thanh toán/ }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Chọn mẫu tin Zalo" }).hasAttribute("disabled")).toBe(false));
+  fireEvent.click(screen.getByRole("button", { name: "Chọn mẫu tin Zalo" }));
+  const templatePicker = await screen.findByRole("dialog", { name: "Chọn mẫu tin Zalo" });
+  fireEvent.click(within(templatePicker).getByRole("button", { name: /Nhắc thanh toán/ }));
+  expect(within(templatePicker).getByTitle("Bản xem trước mẫu Nhắc thanh toán").getAttribute("src")).toBe(second.previewUrl);
+  fireEvent.click(within(templatePicker).getByRole("button", { name: "Chọn mẫu này" }));
   expect(screen.getAllByRole("dialog")).toHaveLength(1);
   expect(screen.getByTitle("Bản xem trước mẫu Nhắc thanh toán").getAttribute("src")).toBe(second.previewUrl);
   expect(screen.getByText("Khách đã lọc A · 0912345678")).toBeTruthy();

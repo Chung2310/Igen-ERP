@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ChevronDown } from "lucide-react";
 import { ErpRefreshButton } from "../../../../../components/common/ErpRefreshButton";
 import { ErpTableHead } from "../../../../../components/common/ErpTableHead";
 import { ErpModal } from "../../../../../components/common/ErpModal";
@@ -193,6 +194,8 @@ export default function ZaloZbsTab({ canManage, initialLeadIds = [], initialOaId
   const [oaId, setOaId] = useState("");
   const [templates, setTemplates] = useState<ZbsTemplate[]>([]);
   const [templateId, setTemplateId] = useState("");
+  const [templatePickerOpen, setTemplatePickerOpen] = useState(false);
+  const [previewTemplateId, setPreviewTemplateId] = useState("");
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [templateSearch, setTemplateSearch] = useState("");
   const [templateStatus, setTemplateStatus] = useState("ENABLE");
@@ -221,6 +224,8 @@ export default function ZaloZbsTab({ canManage, initialLeadIds = [], initialOaId
   templateSelection.current = templateId;
   actionBusy.current = busy;
   const template = templates.find(t => t.templateId === templateId);
+  const sendableTemplates = templates.filter(t => t.status === "ENABLE");
+  const previewTemplate = sendableTemplates.find(t => t.templateId === previewTemplateId) || sendableTemplates[0];
   const query = templateSearch.trim().toLocaleLowerCase("vi");
   const visibleTemplates = templates.filter(t => (!templateStatus || t.status === templateStatus) && (!query || `${t.name} ${t.templateId}`.toLocaleLowerCase("vi").includes(query)));
 
@@ -305,7 +310,12 @@ export default function ZaloZbsTab({ canManage, initialLeadIds = [], initialOaId
     }
     setDetailsOpen(!leadMode); if (leadMode) setComposer(true); setError("");
   }
-  function changeOa(id: string) { templateSelection.current = ""; setTemplates([]); setTemplateId(""); setMapping({}); setDetailsOpen(false); setTemplateSearch(""); setComposer(leadMode && initialLeadIds.length > 0 && !historyLeadId); setOaId(id); setPage(1); }
+  function openTemplatePicker() {
+    if (!sendableTemplates.length) return;
+    setPreviewTemplateId(sendableTemplates.some(item => item.templateId === templateId) ? templateId : sendableTemplates[0].templateId);
+    setTemplatePickerOpen(true);
+  }
+  function changeOa(id: string) { templateSelection.current = ""; setTemplates([]); setTemplateId(""); setMapping({}); setDetailsOpen(false); setTemplatePickerOpen(false); setTemplateSearch(""); setComposer(leadMode && initialLeadIds.length > 0 && !historyLeadId); setOaId(id); setPage(1); }
   const answerOptions = [...new Map(leads.flatMap(lead => (lead.intakeFields || []).map(field => [field.key, { value: field.key, label: field.label }] as const))).values()];
   const labelForParam = (key: string) => {
     const field = mapping[key];
@@ -347,8 +357,13 @@ export default function ZaloZbsTab({ canManage, initialLeadIds = [], initialOaId
       {view === "templates" && <>
         {leadMode ? <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <Field label="OA gửi tin"><StyledSelect ariaLabel="OA gửi tin" value={oaId} options={accounts.map(a => ({ value: a.oaId, label: a.name }))} disabled={busy || loading} onChange={changeOa} /></Field>
-          <Field label="Mẫu tin"><StyledSelect ariaLabel="Mẫu tin gửi cho Lead" value={templateId} searchable searchPlaceholder="Tìm tên hoặc mã mẫu…" placeholder="Chọn mẫu đã duyệt"
-            options={templates.filter(t => t.status === "ENABLE").map(t => ({ value: t.templateId, label: `${t.name} · #${t.templateId}` }))} disabled={busy || loading || !templates.some(item => item.status === "ENABLE")} onChange={selectTemplate} /></Field>
+          <div className="flex min-w-0 flex-col gap-1.5 text-sm text-on-surface">
+            <span>Mẫu tin</span>
+            <button type="button" aria-label="Chọn mẫu tin Zalo" aria-haspopup="dialog" aria-expanded={templatePickerOpen}
+              className={cn(secondaryBtnClass, "min-h-10 w-full justify-between text-sm")} disabled={busy || loading || !sendableTemplates.length} onClick={openTemplatePicker}>
+              <span className="min-w-0 truncate">{template?.name || "Chọn mẫu đã duyệt"}</span><ChevronDown className="size-4 shrink-0" aria-hidden="true" />
+            </button>
+          </div>
           <ErpRefreshButton loading={busy || loading} onClick={() => void run(async () => { const result = await zbsService.sync(oaId); applyTemplateList(result.data, true); setTemplateSyncError(templateSyncWarning(result.data)); setNotice(`Đã đồng bộ ${result.data.length} mẫu.`); })}>Đồng bộ mẫu</ErpRefreshButton>
         </div> : <>
         <TableFilterToolbar appearance="plain" totalCount={loading ? undefined : visibleTemplates.length} countLabel="mẫu"
@@ -457,6 +472,32 @@ export default function ZaloZbsTab({ canManage, initialLeadIds = [], initialOaId
       <div className="space-y-4">
         <TemplateInformation template={template} showMetadata={false} />
         {(template.detailsError || template.status !== "ENABLE" || !template.uidSupported && !template.phoneSupported) && <p id="zbs-template-detail-error" role="status" className="text-pretty text-sm text-error">{template.detailsError || (template.status !== "ENABLE" ? "Mẫu chưa được duyệt hoặc không còn khả dụng để gửi." : "Chưa xác nhận được phương thức gửi. Đồng bộ lại trước khi sử dụng mẫu.")}</p>}
+      </div>
+    </ErpModal>}
+    {leadMode && templatePickerOpen && <ErpModal native title="Chọn mẫu tin Zalo" maxWidth="max-w-5xl" closeDisabled={busy} onClose={() => setTemplatePickerOpen(false)}>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <section className="min-w-0 space-y-2" aria-label="Danh sách mẫu đã duyệt">
+          <h4 className="text-balance text-sm font-semibold">Mẫu đã duyệt</h4>
+          <div className="max-h-64 space-y-2 overflow-y-auto rounded-lg border border-outline-variant p-2 sm:max-h-96">
+            {sendableTemplates.map(item => <button key={item.templateId} type="button" aria-pressed={previewTemplate?.templateId === item.templateId}
+              className={cn("flex w-full flex-col items-start gap-1 rounded-lg border border-outline-variant bg-surface-container-lowest p-3 text-left hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+                previewTemplate?.templateId === item.templateId && "border-primary bg-primary/5")}
+              onClick={() => setPreviewTemplateId(item.templateId)}>
+              <span className="max-w-full truncate text-sm font-medium text-on-surface">{item.name}</span>
+              <span className="text-xs tabular-nums text-on-surface-variant">#{item.templateId} · Đã duyệt</span>
+            </button>)}
+          </div>
+        </section>
+        {previewTemplate ? <section className="min-w-0 space-y-2" aria-label={`Xem trước ${previewTemplate.name}`}>
+          <h4 className="text-balance break-words text-sm font-semibold">{previewTemplate.name}</h4>
+          <TemplateInformation template={previewTemplate} showMetadata={false} />
+          {previewTemplate.detailsError && <p role="status" className="text-pretty text-sm text-error">{previewTemplate.detailsError}</p>}
+        </section> : <p role="status" className="text-pretty text-sm text-on-surface-variant">Chưa có mẫu đã duyệt để xem trước.</p>}
+      </div>
+      <div className="flex flex-wrap justify-end gap-2">
+        <button type="button" className={secondaryBtnClass} disabled={busy} onClick={() => setTemplatePickerOpen(false)}>Đóng</button>
+        <button type="button" className={primaryCreateButtonClass} disabled={busy || !previewTemplate}
+          onClick={() => { if (!previewTemplate) return; selectTemplate(previewTemplate.templateId); setTemplatePickerOpen(false); }}>Chọn mẫu này</button>
       </div>
     </ErpModal>}
     {batch && <ErpModal native title={batch.status === "draft" ? "Xem trước tin nhắn" : batch.name} maxWidth="max-w-6xl" closeDisabled={busy} onClose={() => { if (!busy) { setBatch(undefined); setError(""); setRevision(r => r + 1); } }}>

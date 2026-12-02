@@ -14,21 +14,21 @@ const input: StudioImageInput = {
 afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks(); });
 
 describe("generateStudioImages", () => {
-  it("uses Meta Muse Image for new images even when legacy image model overrides are set", async () => {
+  it("uses Nano Banana 2.1 for new images even when legacy image model overrides are set", async () => {
     vi.stubEnv("OPENROUTER_API_KEY", "test-key");
     vi.stubEnv("IGENAI_IMAGE_MODEL", "recraft/recraft-v4.1-flash");
     vi.mocked(openrouterGenerateImage).mockResolvedValue({ url: "data:image/png;base64,YQ==" });
     await generateStudioImages({ ...input, count: 1 });
-    expect(openrouterGenerateImage).toHaveBeenCalledWith(expect.objectContaining({ model: "meta/muse-image", referenceImages: undefined, allowFallback: false }));
+    expect(openrouterGenerateImage).toHaveBeenCalledWith(expect.objectContaining({ model: "google/gemini-nano-banana-2.1", resolution: "1K", useImagesApi: true, exactModel: true, referenceImages: undefined, allowFallback: false }));
   });
-  it("uses Meta Muse Image with the ratio and reference for every requested image", async () => {
+  it("uses Nano Banana 2.1 with the ratio and reference for every requested image", async () => {
     vi.stubEnv("OPENROUTER_API_KEY", "test-key");
     vi.stubEnv("IGENAI_IMAGE_EDIT_MODEL", "google/gemini-3-pro-image");
     vi.mocked(openrouterGenerateImage).mockResolvedValueOnce({ url: "data:image/png;base64,YQ==" }).mockResolvedValueOnce({ url: "data:image/png;base64,Yg==" });
     const result = await generateStudioImages({ ...input, referenceImage: "data:image/png;base64,YQ==" });
     expect(result.images).toHaveLength(2);
     expect(openrouterGenerateImage).toHaveBeenCalledTimes(2);
-    expect(openrouterGenerateImage).toHaveBeenCalledWith(expect.objectContaining({ model: "meta/muse-image", aspectRatio: "16:9", referenceImages: ["data:image/png;base64,YQ=="], allowFallback: false }));
+    expect(openrouterGenerateImage).toHaveBeenCalledWith(expect.objectContaining({ model: "google/gemini-nano-banana-2.1", resolution: "1K", useImagesApi: true, exactModel: true, aspectRatio: "16:9", referenceImages: ["data:image/png;base64,YQ=="], allowFallback: false }));
     expect(result.model).toBe("iGenAI");
   });
 

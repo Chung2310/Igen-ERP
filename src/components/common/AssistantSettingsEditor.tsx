@@ -4,6 +4,7 @@ import type { AssistantSettings } from "../../shared/assistant-workflow";
 import { assistantService } from "../../services/assistantService";
 import { cn } from "../../modules/student-management/lib/utils";
 import AssistantSpeechVoicePicker from "./AssistantSpeechVoicePicker";
+import { ASSISTANT_CHAT_MODELS } from "../../shared/assistant-chat-models";
 
 const control = "min-h-11 w-full rounded-xl border border-outline-variant bg-surface-container-lowest px-3 py-2 text-base text-on-surface focus-visible:border-primary focus-visible:outline-none";
 const focusClass = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface";
@@ -172,6 +173,13 @@ export function AssistantSettingsEditor({ settings, onSave }: { settings: Assist
                 <option value="fullscreen">Toàn màn hình</option>
               </select>
               <p id="assistant-window-mode-help" className="text-pretty text-sm leading-6 text-on-surface-variant">Trên điện thoại, trợ lý luôn mở toàn màn hình.</p>
+            </div>
+            <div className="space-y-2 py-4 first:pt-0 last:pb-0">
+              <label htmlFor="assistant-chat-model" className="block text-sm font-medium">Mô hình trò chuyện</label>
+              <select id="assistant-chat-model" className={cn(control, "tabular-nums")} value={draft.chatModel} onChange={event => setDraft(current => ({ ...current, chatModel: event.target.value as AssistantSettings["chatModel"] }))} aria-describedby="assistant-chat-model-help">
+                {ASSISTANT_CHAT_MODELS.map(model => <option key={model.id} value={model.id}>{model.label} · {model.creditCost.toLocaleString("vi-VN")} credit/tin</option>)}
+              </select>
+              <p id="assistant-chat-model-help" className="text-pretty text-sm leading-6 text-on-surface-variant">Tính credit theo mô hình thực tế được dùng, kể cả khi chuyển sang mô hình dự phòng.</p>
             </div>
             {conversationSettings.map(item => <PreferenceToggle key={item.key} item={item} checked={draft[item.key]} onChange={value => updateToggle(item.key, value)} />)}
           </SettingsSection>

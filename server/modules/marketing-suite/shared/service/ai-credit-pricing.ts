@@ -1,9 +1,11 @@
 export type AiCreditPricingOptions = {
   resolution?: string;
   durationSeconds?: number;
+  creditCost?: number;
 };
 
 export const AI_CREDIT_PRICES = {
+  assistantOperation: 0.1,
   chat: {
     "openai/gpt-6-sol": 3.7,
     "openai/gpt-6-luna": 1,
@@ -41,9 +43,11 @@ function chatModelPrice(model: string): number | undefined {
   return undefined;
 }
 
-/** Prices one provider call. Unlisted assistant operations retain their current 1-credit call price. */
+/** Prices one AI call or executed Assistant operation. Unlisted call types retain their 1-credit price. */
 export function getAiCreditCost(kind: string, model: string, options: AiCreditPricingOptions = {}): number {
+  if (options.creditCost !== undefined) return normalizeAiCreditAmount(options.creditCost);
   const id = normalizedModel(model);
+  if (kind === "assistant_operation") return AI_CREDIT_PRICES.assistantOperation;
   if (kind === "text") return chatModelPrice(id) ?? 1;
 
   if (kind === "image") {

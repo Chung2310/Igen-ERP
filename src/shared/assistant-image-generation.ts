@@ -1,7 +1,14 @@
 export const assistantImageAspectRatios = ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3"] as const;
 export const maxAssistantImageCount = 4;
+export const assistantImageTiers = ["nano-banana-21-1k", "nano-banana-21-2k", "nano-banana-pro-2k"] as const;
+export const assistantImageTierDetails = {
+  "nano-banana-21-1k": { label: "Nano Banana 2.1 · 1K", resolution: "1K", credits: 2 },
+  "nano-banana-21-2k": { label: "Nano Banana 2.1 · 2K", resolution: "2K", credits: 3 },
+  "nano-banana-pro-2k": { label: "Nano Banana Pro · 2K", resolution: "2K", credits: 5 },
+} as const;
 
 export type AssistantImageAspectRatio = (typeof assistantImageAspectRatios)[number];
+export type AssistantImageTier = (typeof assistantImageTiers)[number];
 
 export interface AssistantImageGenerationRequest {
   prompt: string;

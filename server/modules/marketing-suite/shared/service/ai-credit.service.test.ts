@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 const models = vi.hoisted(() => ({
   purchaseFindOne: vi.fn(), purchaseFindOneAndUpdate: vi.fn(), purchaseFindById: vi.fn(), purchaseExists: vi.fn(), purchaseCreate: vi.fn(),
+  purchaseUpdateOne: vi.fn(),
   companyFindOne: vi.fn(),
 }));
 
@@ -9,6 +10,7 @@ vi.mock("../model/ai-credit.model", () => ({ AiCreditPurchaseModel: {
   findOne: models.purchaseFindOne,
   findOneAndUpdate: models.purchaseFindOneAndUpdate,
   findById: models.purchaseFindById,
+  updateOne: models.purchaseUpdateOne,
   exists: models.purchaseExists,
   create: models.purchaseCreate,
 } }));
@@ -24,6 +26,7 @@ beforeEach(() => {
   models.purchaseFindById.mockReset();
   models.purchaseExists.mockReset().mockResolvedValue(null);
   models.purchaseCreate.mockReset();
+  models.purchaseUpdateOne.mockReset();
   models.companyFindOne.mockReset();
 });
 afterEach(() => {vi.useRealTimers(); vi.unstubAllEnvs();});
@@ -82,4 +85,23 @@ test("does not credit the same purchase twice or accept a second transaction for
   expect(duplicate).toMatchObject({ matched: true, status: "paid" });
   expect(second).toMatchObject({ matched: true, status: "already_paid" });
   expect(models.purchaseFindOneAndUpdate).not.toHaveBeenCalled();
+});
+
+test("reserves and settles fractional credit prices without converting them to whole calls", async () => {
+  models.purchaseFindOneAndUpdate.mockResolvedValue({ _id: "purchase-id" });
+  await aiCreditService.reserveCredit("igen", 0.1);
+  expect(models.purchaseFindOneAndUpdate).toHaveBeenCalledWith(
+    expect.objectContaining({ creditsRemaining: { $gte: expect.any(Number) } }),
+    { $inc: { creditsRemaining: -0.1, creditsReserved: 0.1 } },
+    expect.objectContaining({ returnDocument: "after" }),
+  );
+
+  models.purchaseFindOneAndUpdate.mockClear();
+  models.purchaseUpdateOne.mockResolvedValue({ matchedCount: 1 });
+  await aiCreditService.settleCredit("purchase-id", "igen", 3.7, false);
+  expect(models.purchaseUpdateOne).toHaveBeenCalledWith(
+    expect.objectContaining({ creditsReserved: { $gte: expect.any(Number) } }),
+    { $inc: { creditsReserved: -3.7, creditsRemaining: 3.7 } },
+    {},
+  );
 });
