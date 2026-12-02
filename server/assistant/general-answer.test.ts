@@ -27,6 +27,7 @@ import {
   answerAssistantGeneralQuestion,
   answerAssistantResearchQuestion,
   assistantImageSearchQuery,
+  isCurrentInformationQuestion,
   sanitizeResearchReplyAndSources,
 } from "./general-answer";
 import {
@@ -37,6 +38,30 @@ import {
 } from "./image-search";
 
 describe("deep research image and link accuracy", () => {
+  it("anchors live weather search to Vietnam's current date and rejects answers without current sources", async () => {
+    state.openrouterChat.mockResolvedValueOnce({
+      text: "Dự báo cho hôm nay là trời nắng.",
+      citations: [{ title: "Dự báo thời tiết Hà Nội", url: "https://weather.example.com/hanoi" }],
+    });
+    await answerAssistantResearchQuestion({ question: "Thời tiết hôm nay ở Hà Nội thế nào?", messages: [] }, "information");
+    const request = state.openrouterChat.mock.calls.at(-1)?.[0];
+    const expectedTime = new Intl.DateTimeFormat("vi-VN", {
+      timeZone: "Asia/Ho_Chi_Minh", day: "2-digit", month: "2-digit", year: "numeric",
+      hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+    }).format(new Date());
+    expect(request).toMatchObject({ webSearch: true, webSearchMode: "fast" });
+    expect(request!.messages[0].content).toContain(expectedTime);
+    expect(request!.messages[0].content).toContain("ngày hiện tại là");
+    expect(isCurrentInformationQuestion("Thời tiết Đà Nẵng?")).toBe(true);
+    expect(isCurrentInformationQuestion("Tỷ giá USD hiện nay bao nhiêu?")).toBe(true);
+    expect(isCurrentInformationQuestion("Viết lời chúc cho hôm nay")).toBe(false);
+
+    state.openrouterChat.mockResolvedValueOnce({ text: "Hôm nay, ngày 18/6, trời nắng." });
+    const unsupported = await answerAssistantResearchQuestion({ question: "Thời tiết hôm nay ở Hà Nội thế nào?", messages: [] }, "information");
+    expect(unsupported.reply).toContain("chưa xác minh được nguồn cập nhật");
+    expect(unsupported.reply).not.toContain("18/6");
+  });
+
   it("answers who iGen AI is with Igen Technology branding and its website", async () => {
     const priorChatCalls = state.openrouterChat.mock.calls.length;
     const answer = await answerAssistantResearchQuestion({ question: "Bạn là ai?", messages: [] });

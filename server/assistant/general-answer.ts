@@ -32,6 +32,34 @@ export interface AssistantGeneralAnswerInput {
   research?: boolean;
 }
 
+export function isCurrentInformationQuestion(question: string) {
+  const normalized = question.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[đĐ]/g, "d")
+    .toLocaleLowerCase("vi").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const weatherQuestion = /\b(?:thoi tiet|du bao thoi tiet|weather|forecast)\b/.test(normalized)
+    || /\b(?:mưa|nắng|nhiệt độ|độ ẩm|trời|rain|sunny|humidity|temperature)\b/i.test(question);
+  if (weatherQuestion) return true;
+  const asksForCurrent = /\b(?:hom nay|sang nay|chieu nay|toi nay|hien nay|hien tai|bay gio|luc nay|gio|moi nhat|cap nhat|today|right now|currently|current|latest|live)\b/.test(normalized);
+  const changingInformation = /\b(?:tin tuc|news|su kien|event|gia vang|gia xang|gia dien|ty gia|exchange rate|lai suat|interest rate|chung khoan|co phieu|stock price|crypto|bitcoin|lich thi dau|ket qua|traffic|giao thong|tinh hinh|nhiet do|do am|humidity|temperature)\b/.test(normalized);
+  return asksForCurrent && changingInformation;
+}
+
+function currentVietnamTime() {
+  return new Intl.DateTimeFormat("vi-VN", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(new Date());
+}
+
+function currentVietnamTimeRule(value: string) {
+  const currentDate = value.slice(0, 10);
+  return `Mốc thời gian hiện tại: ${value}, múi giờ Asia/Ho_Chi_Minh; ngày hiện tại là ${currentDate}. Hiểu “hôm nay” theo đúng ngày này, không theo ngày cũ trong lịch sử hội thoại hoặc trí nhớ của mô hình. Với thời tiết và thông tin biến động, bắt buộc dùng kết quả web mới; kiểm tra ngày cập nhật và chỉ nêu dữ liệu áp dụng cho ngày hiện tại. Không dùng dự báo cũ hoặc ngày xuất bản cũ như dữ liệu hôm nay. Nếu không tìm được nguồn mới hoặc không đủ địa điểm để tra thời tiết, hãy nói rõ điều còn thiếu thay vì đoán.`;
+}
+
 export function appendGymKnowledgeCitations(
   reply: string,
   hits?: GymKnowledgeHit[],
@@ -367,6 +395,7 @@ export function sanitizeResearchReplyAndSources(
 
 export async function answerAssistantGeneralQuestion(input: AssistantGeneralAnswerInput): Promise<string> {
   if (isAssistantIdentityQuestion(input.question)) return assistantIdentityReply;
+  const timeRule = currentVietnamTimeRule(currentVietnamTime());
   const gymRagRule = input.gymKnowledgeHits?.length
     ? "\n\nKho tri thức Gym nội bộ (gymKnowledgeBase) được cung cấp trong ngữ cảnh JSON bên dưới gồm các đoạn tài liệu đã công bố của chi nhánh. Hãy ưu tiên sử dụng kiến thức và số liệu từ gymKnowledgeBase để trả lời câu hỏi chuyên môn Gym/InBody/Dinh dưỡng/Giáo án, nêu rõ tên tài liệu nguồn khi trích dẫn và không bịa đặt ngoài nội dung có thật."
     : "";
@@ -378,7 +407,7 @@ export async function answerAssistantGeneralQuestion(input: AssistantGeneralAnsw
         temperature: 0.4,
         maxRetries: 3,
         messages: [
-          { role: "system", content: `${systemPrompt}\n\n${machineFormatRule}${gymRagRule}` },
+          { role: "system", content: `${systemPrompt}\n\n${timeRule}\n\n${machineFormatRule}${gymRagRule}` },
           {
             role: "user",
             content: JSON.stringify({
@@ -416,22 +445,16 @@ export async function answerAssistantGeneralQuestion(input: AssistantGeneralAnsw
 
 export async function answerAssistantResearchQuestion(input: AssistantGeneralAnswerInput, mode: "deep" | "information" | "gold-prices" = "deep"): Promise<{ reply: string; sources?: OpenRouterCitation[]; illustrations?: AssistantIllustration[] }> {
   if (isAssistantIdentityQuestion(input.question)) return { reply: assistantIdentityReply, sources: [assistantIdentitySource] };
-  const currentVietnamTime = new Intl.DateTimeFormat("vi-VN", {
-    timeZone: "Asia/Ho_Chi_Minh",
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).format(new Date());
-  const goldPricePrompt = `Bạn đang tra cứu giá vàng hiện tại. Mặc định thị trường Việt Nam nếu người dùng chưa chỉ định thị trường khác. Thời điểm hiện tại ở Việt Nam: ${currentVietnamTime}. Bắt buộc tìm web ngay, không hỏi người dùng chọn loại vàng hay chọn chiều mua/bán. Với thị trường Việt Nam, tìm và tổng hợp các loại phổ biến, tối thiểu gồm vàng miếng SJC và vàng nhẫn tròn 9999 từ các thương hiệu/nhà bán uy tín có dữ liệu được tìm thấy. Trình bày bảng giá mua vào và bán ra, ghi rõ sản phẩm, thương hiệu, đơn vị (ưu tiên đồng/lượng) và thời điểm cập nhật do nguồn công bố. Không gộp vàng miếng với vàng nhẫn hoặc so sánh sản phẩm khác loại trên cùng một dòng. Gắn link Markdown tới nguồn tìm được cho từng dòng. Nếu không xác minh được một mức giá hoặc thời điểm cập nhật, ghi rõ là chưa có dữ liệu; tuyệt đối không đoán giá từ trí nhớ.`;
-  const automaticInformationPrompt = "Với mọi câu hỏi tìm hiểu thông tin hoặc sự kiện, bắt buộc dùng web search trước khi trả lời, kể cả kiến thức phổ thông. Trả lời câu hỏi hiện tại bằng bằng chứng tìm được; ưu tiên nguồn chính thức và nguồn gốc, thêm link Markdown sát các thông tin quan trọng, nêu ngày cập nhật cho nội dung có thể thay đổi. Cung cấp đủ dữ liệu hữu ích như số liệu, mốc thời gian, đơn vị và bối cảnh nhưng tránh lặp ý. Khi so sánh từ hai đối tượng trở lên, bắt buộc trình bày bằng bảng Markdown: mỗi hàng là một tiêu chí, mỗi cột là một đối tượng, dùng cùng đơn vị và mốc thời gian, thêm link nguồn sát từng dòng. Không tạo ảnh và không bịa URL ảnh. Nếu yêu cầu có vài cách hiểu hợp lý, nêu giả định và trả lời các cách hiểu phổ biến thay vì hỏi người dùng chọn trước. Không hỏi lại khi có thể đưa câu trả lời hữu ích với phạm vi phổ biến; chỉ hỏi sau khi đã trả lời phần xác minh được và còn thiếu dữ kiện khiến câu trả lời không thể dùng được. Không bịa nguồn hoặc dữ kiện; nói rõ khi nguồn tìm được không đủ.";
+  const vietnamTime = currentVietnamTime();
+  const timeRule = currentVietnamTimeRule(vietnamTime);
+  const currentDate = vietnamTime.slice(0, 10);
+  const goldPricePrompt = `Bạn đang tra cứu giá vàng hiện tại. Mặc định thị trường Việt Nam nếu người dùng chưa chỉ định thị trường khác. Bắt buộc tìm web ngay, không hỏi người dùng chọn loại vàng hay chọn chiều mua/bán. Với thị trường Việt Nam, tìm và tổng hợp các loại phổ biến, tối thiểu gồm vàng miếng SJC và vàng nhẫn tròn 9999 từ các thương hiệu/nhà bán uy tín có dữ liệu được tìm thấy. Trình bày bảng giá mua vào và bán ra, ghi rõ sản phẩm, thương hiệu, đơn vị (ưu tiên đồng/lượng) và thời điểm cập nhật do nguồn công bố. Không gộp vàng miếng với vàng nhẫn hoặc so sánh sản phẩm khác loại trên cùng một dòng. Gắn link Markdown tới nguồn tìm được cho từng dòng. Nếu không xác minh được một mức giá hoặc thời điểm cập nhật, ghi rõ là chưa có dữ liệu; tuyệt đối không đoán giá từ trí nhớ.`;
+  const automaticInformationPrompt = `Với mọi câu hỏi tìm hiểu thông tin hoặc sự kiện, bắt buộc dùng web search trước khi trả lời, kể cả kiến thức phổ thông. Mốc ngày hôm nay là ${currentDate}. Trả lời bằng bằng chứng tìm được; ưu tiên nguồn chính thức, nêu ngày cập nhật và gắn link Markdown sát các thông tin có thể thay đổi. Với thời tiết, tra cứu đúng địa điểm và ngày hôm nay; nếu thiếu địa điểm thì hỏi người dùng, không tự đoán. Nếu nguồn chỉ có ngày cũ hoặc không xác minh được thông tin hôm nay, nói rõ chưa có dữ liệu mới. Cung cấp đủ số liệu, mốc thời gian, đơn vị và bối cảnh nhưng tránh lặp ý. Khi so sánh từ hai đối tượng trở lên, trình bày bằng bảng Markdown với cùng đơn vị và mốc thời gian. Không tạo ảnh, không bịa URL, nguồn hoặc dữ kiện. Nếu yêu cầu có vài cách hiểu hợp lý, nêu giả định và trả lời phần xác minh được trước khi hỏi thêm.`;
   const researchPrompt = mode === "gold-prices"
-    ? `${systemPrompt}\n\n${machineFormatRule}\n\n${goldPricePrompt}`
+    ? `${systemPrompt}\n\n${timeRule}\n\n${machineFormatRule}\n\n${goldPricePrompt}`
     : mode === "information"
-      ? `${systemPrompt}\n\n${machineFormatRule}\n\n${automaticInformationPrompt}`
-      : `${systemPrompt}\n\n${machineFormatRule}\n\nDeep research mode: use web search to investigate the question from multiple angles and independent sources. Prefer primary and official sources, compare conflicting findings, date time-sensitive claims, distinguish established facts from estimates, and stay within the retrieved evidence. Provide relevant figures, dates, units, and context. Put comparisons in Markdown tables with one row per criterion and one column per compared item, using consistent units and dates. Add Markdown links immediately after important claims and use only URLs returned by web search. When the user asks for websites or documents, link to the relevant retrieved pages or direct document URLs. Do not create images or guess image URLs. Never invent links or sources; explain when evidence or independent sources are limited.`;
+      ? `${systemPrompt}\n\n${timeRule}\n\n${machineFormatRule}\n\n${automaticInformationPrompt}`
+      : `${systemPrompt}\n\n${timeRule}\n\n${machineFormatRule}\n\nDeep research mode: use web search to investigate the question from multiple angles and independent sources. Prefer primary and official sources, compare conflicting findings, date time-sensitive claims, distinguish established facts from estimates, and stay within the retrieved evidence. For weather and other changing information, use sources updated for ${currentDate}; never treat older data as current. Provide relevant figures, dates, units, and context. Put comparisons in Markdown tables with one row per criterion and one column per compared item, using consistent units and dates. Add Markdown links immediately after important claims and use only URLs returned by web search. When the user asks for websites or documents, link to the relevant retrieved pages or direct document URLs. Do not create images or guess image URLs. Never invent links or sources; explain when evidence or independent sources are limited.`;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const result = await Promise.race([
@@ -440,7 +463,7 @@ export async function answerAssistantResearchQuestion(input: AssistantGeneralAns
         temperature: 0.2,
         maxRetries: 3,
         webSearch: true,
-        webSearchMode: "deep",
+        webSearchMode: mode === "deep" ? "deep" : "fast",
         messages: [
           {
             role: "system",
@@ -454,6 +477,13 @@ export async function answerAssistantResearchQuestion(input: AssistantGeneralAns
               accountMemories: input.memories || [],
               currentSessionContext: input.sessionMemory || "",
               sourceDocument: input.documentContext || null,
+              ...(input.gymKnowledgeHits?.length ? {
+                gymKnowledgeBase: input.gymKnowledgeHits.map(hit => ({
+                  title: hit.title || "Tài liệu Kho tri thức Gym",
+                  topic: hit.topic,
+                  excerpt: hit.content,
+                })),
+              } : {}),
             }),
           },
           ...assistantConversationContext(input.messages),
@@ -467,7 +497,10 @@ export async function answerAssistantResearchQuestion(input: AssistantGeneralAns
     const rawReply = normalizeConversationReply(result.text.trim(), input.question);
     if (!rawReply) throw new Error("Research response was empty");
     const { reply, sources } = sanitizeResearchReplyAndSources(rawReply, result.citations || []);
-    const canShowIllustrations = allowsResearchIllustrations(input.question);
+    if (isCurrentInformationQuestion(input.question) && !sources.length) {
+      return { reply: `Mình chưa xác minh được nguồn cập nhật cho ngày ${currentDate}, nên chưa thể khẳng định thông tin hiện tại. Bạn thử lại sau ít phút nhé.` };
+    }
+    const canShowIllustrations = mode === "deep" && allowsResearchIllustrations(input.question);
     const extractedFromSources = canShowIllustrations && sources.length
       ? await extractIllustrationsFromSources(sources, { maxSources: 5, maxIllustrations: 4 })
       : [];
