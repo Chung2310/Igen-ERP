@@ -31,8 +31,7 @@ afterEach(() => {vi.useRealTimers(); vi.unstubAllEnvs();});
 test("uses the 500-Credit package increments shown in the price catalog", () => {
   const packages = aiCreditService.packages();
   expect(AI_CREDIT_PACKAGES).toHaveLength(50);
-  expect(packages[0]).toMatchObject({ monthlyCredits: 10, monthPriceVnd: 10_000, yearCredits: 0 });
-  expect(packages[1]).toMatchObject({ monthlyCredits: 500, monthPriceVnd: 500_000, yearCredits: 6_000, yearPriceVnd: 6_000_000 });
+  expect(packages[0]).toMatchObject({ monthlyCredits: 500, monthPriceVnd: 500_000, yearCredits: 6_000, yearPriceVnd: 6_000_000 });
   expect(packages.at(-1)).toMatchObject({ monthlyCredits: 25_000, monthPriceVnd: 25_000_000, yearCredits: 300_000, yearPriceVnd: 300_000_000 });
 });
 

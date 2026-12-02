@@ -9,7 +9,7 @@ type BillingPeriod = "month" | "year";
 const PACKAGES_PER_PAGE = 8;
 
 const formatNumber = (value: number) => value.toLocaleString("vi-VN");
-const formatCreditLabel = (value: number) => value < 500 ? formatNumber(value) : `${new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 }).format(value / 1_000)}K`;
+const formatCreditLabel = (value: number) => `${new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 }).format(value / 1_000)}K`;
 const formatVnd = (value: number) => new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 }).format(value);
 const formatVietnamDate = (value: string) => new Intl.DateTimeFormat("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
 
@@ -24,9 +24,8 @@ export default function AiCreditPricingPage() {
   const [paymentOrder, setPaymentOrder] = useState<AiCreditPurchaseOrder | null>(null);
   const [submittingCredits, setSubmittingCredits] = useState<number | null>(null);
   const [paymentError, setPaymentError] = useState("");
-  const periodPackages = period === "year" ? packages.filter(item => item.yearCredits > 0) : packages;
-  const pageCount = Math.ceil(periodPackages.length / PACKAGES_PER_PAGE);
-  const visiblePackages = periodPackages.slice(page * PACKAGES_PER_PAGE, (page + 1) * PACKAGES_PER_PAGE);
+  const pageCount = Math.ceil(packages.length / PACKAGES_PER_PAGE);
+  const visiblePackages = packages.slice(page * PACKAGES_PER_PAGE, (page + 1) * PACKAGES_PER_PAGE);
   const selectedPackage = packages.find((item) => item.monthlyCredits === selectedCredits);
   const yearlyPricing = period === "year";
 
@@ -161,7 +160,7 @@ export default function AiCreditPricingPage() {
                   <h3 className="text-balance text-xl font-semibold tabular-nums text-primary">{formatCreditLabel(periodCredits)} Credit</h3>
                   {recommended && <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-primary px-2 py-1 text-xs font-medium text-on-primary"><BadgeCheck className="size-3.5" aria-hidden="true" />Khuyên dùng</span>}
                 </div>
-                <p className="mt-2 text-pretty text-sm text-on-surface-variant">{credits === 10 ? "Gói dùng thử" : `Phù hợp cho ${formatNumber(users)} người dùng`}</p>
+                <p className="mt-2 text-pretty text-sm text-on-surface-variant">Phù hợp cho {formatNumber(users)} người dùng</p>
 
                 <div className="mt-8 flex min-h-8 items-baseline gap-2">
                   <p className="text-xl font-semibold tabular-nums text-on-surface">{formatVnd(price)}</p>
