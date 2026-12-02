@@ -44,7 +44,7 @@ describe('shared sidebar artwork', () => {
   });
 
   it('provides solid companions for student and other module sidebar icons', () => {
-    for (const label of ['Học phí', 'Kho hàng', 'Tài sản', 'Dự án', 'Doanh nghiệp']) {
+    for (const label of ['Học phí', 'Kho hàng', 'Tài sản', 'Dự án', 'Doanh nghiệp', 'Quản lý Lead', 'Hộp thư', 'Zalo ZBS', 'Chăm sóc AI']) {
       const filled = renderToStaticMarkup(<>{getSidebarMenuFilledIcon(label)}</>);
       expect(filled).toContain('fill="currentColor"');
       expect(filled).toContain('aria-hidden="true"');

@@ -143,7 +143,7 @@ const labelToArtwork: Record<string, keyof typeof artwork> = {
   'Tài sản': 'asset', 'Khấu hao': 'depreciation', 'Kiểm kê': 'check',
   'Cài đặt tự động': 'settings', 'Nhật ký gửi': 'history',
   'Tạo chiến dịch': 'ai',
-  'Phễu khách hàng': 'target', 'Hộp thư hội thoại': 'inbox', 'Chatbot': 'inbox', 'Zalo ZBS': 'zbs', 'AI phản hồi bình luận': 'ai', 'Thử nghiệm chat': 'flask',
+  'Phễu khách hàng': 'target', 'Hộp thư': 'inbox', 'Hộp thư hội thoại': 'inbox', 'Chatbot': 'inbox', 'Zalo ZBS': 'zbs', 'Chăm sóc AI': 'ai', 'AI phản hồi bình luận': 'ai', 'Thử nghiệm chat': 'flask',
   'Hạn mức': 'chart', 'Gói nâng cấp': 'gift',
   'Đối tác & hoa hồng': 'handshake', 'Chính sách': 'document', 'Hoa hồng sản phẩm': 'percent',
   'Bảo hành': 'shield', 'Đơn hàng': 'bag', 'Đổi trả': 'return', 'Hóa đơn': 'receipt',
