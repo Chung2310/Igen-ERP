@@ -47,3 +47,16 @@ it("does not render a removed active route for an extra frame", () => {
   expect(screen.getByLabelText("active").textContent).toBe("OVERVIEW");
   expect(new URLSearchParams(window.location.search).get("sub")).toBe("overview");
 });
+
+it("falls back to the default tab for a removed subtab URL", () => {
+  window.history.replaceState(null, "", "/?sub=chat-test");
+  const routes: SubTabRouteMap<Tab> = [
+    { slug: "overview", value: "OVERVIEW" },
+    { slug: "fees", value: "FEES" },
+  ];
+
+  render(<Probe routes={routes} onRender={() => undefined} />);
+
+  expect(screen.getByLabelText("active").textContent).toBe("OVERVIEW");
+  expect(new URLSearchParams(window.location.search).get("sub")).toBe("overview");
+});

@@ -16,6 +16,8 @@ export interface IUserActivityEvent {
   method?: string;
   route?: string;
   description: string;
+  input?: unknown;
+  output?: unknown;
   sourceIp?: string;
   userAgent?: string;
   deviceSummary?: string;
@@ -38,6 +40,7 @@ const schema = new Schema<IUserActivityEvent>({
   result: { type: String, enum: ["success", "failure"], required: true, immutable },
   method: { type: String, immutable }, route: { type: String, immutable },
   description: { type: String, required: true, immutable },
+  input: { type: Schema.Types.Mixed, immutable }, output: { type: Schema.Types.Mixed, immutable },
   sourceIp: { type: String, immutable }, userAgent: { type: String, immutable }, deviceSummary: { type: String, immutable },
   correlationId: { type: String, immutable }, durationMs: { type: Number, immutable },
   statusCode: { type: Number, immutable }, entityId: { type: String, maxlength: 128, immutable },

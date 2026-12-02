@@ -102,6 +102,25 @@ export async function saveAssistantStudioCreationHistory(input: Omit<AssistantSt
   return record;
 }
 
+export async function updateAssistantStudioCreationHistory(
+  id: string,
+  updates: Partial<Pick<AssistantStudioCreationRecord, "summary" | "payload">>,
+): Promise<AssistantStudioCreationRecord | null> {
+  const database = await openAssistantStudioDatabase();
+  const transaction = database.transaction(creationStoreName, "readwrite");
+  const store = transaction.objectStore(creationStoreName);
+  const request = store.get(id) as IDBRequest<AssistantStudioCreationRecord | undefined>;
+  let updatedRecord: AssistantStudioCreationRecord | null = null;
+  request.onsuccess = () => {
+    if (!request.result) return;
+    const nextRecord = { ...request.result, ...updates };
+    updatedRecord = nextRecord;
+    store.put(nextRecord);
+  };
+  await transactionDone(transaction);
+  return updatedRecord;
+}
+
 export function combineAssistantStudioHistory(input: {
   creations: AssistantStudioCreationRecord[];
   charts: AssistantChartHistoryItem[];

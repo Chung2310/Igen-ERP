@@ -60,8 +60,9 @@ async function authorizeSuiteRequest(req: AuthenticatedRequest, res: Response, n
   const leadIntakeSettings = /^\/marketing-settings\/(?:lead-intake-profiles|chat-flows)(?:\/|$)/.test(path);
   const integrations = !personalAiSettings && !campaignSettings && !leadIntakeSettings && /social-integrations|company-(?:telegram|heygen|sepay|cake|product)|marketing-settings|validate-token|validate-integration|save-integration|order-sheets|oauth|facebook\/config/.test(path);
   const knowledge = path.startsWith("/company-knowledge") || /^\/gemini\/(?:knowledge-health|clear-knowledge|customer-service-scenario|sync-drive|upload-document)/.test(path);
+  const telecomReconciliation = /^\/omni-inbox\/lead-contracts(?:\/|$)/.test(path);
   const inbox = personalAiSettings || leadIntakeSettings || /^\/(?:omni-inbox|zalo|tiktok\/messenger)/.test(path) || /^\/facebook\/(?:messenger|debug-ai-logs|comments)/.test(path) || /^\/gemini\/(?:chat|chat-comment|follow-up|test-reply|ai-reply-logs|extract-scenario)/.test(path);
-  const module: ModuleKey = knowledge ? "company-knowledge" : inbox ? "omni-inbox" : "social-marketing";
+  const module: ModuleKey = knowledge ? "company-knowledge" : telecomReconciliation ? "telecom-reconciliation" : inbox ? "omni-inbox" : "social-marketing";
   const enabled = integrations
     ? await companyModuleEnabled(companyCode, "social-marketing") || await companyModuleEnabled(companyCode, "omni-inbox")
     : await companyModuleEnabled(companyCode, module);
@@ -134,7 +135,7 @@ async function authorizeSuiteRequest(req: AuthenticatedRequest, res: Response, n
       if (!own?.isConnected || id !== value) return res.status(403).json({ status: "error", message: "Bạn không có quyền truy cập tài khoản này." });
     }
   }
-  const feature = integrations ? "social-integration" : knowledge ? "company-knowledge" : inbox ? "omni-inbox" : "marketing";
+  const feature = integrations ? "social-integration" : knowledge ? "company-knowledge" : telecomReconciliation || inbox ? "omni-inbox" : "marketing";
   const read = req.method === "GET" || path.endsWith("/test-search");
   return requirePermission(`${feature}:${read ? "read" : "manage"}`)(req, res, next);
 }

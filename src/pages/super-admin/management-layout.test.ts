@@ -11,25 +11,29 @@ test("super admin management screens protect narrow layouts and keep text readab
 
   assert.match(shell, /min-w-0/);
   assert.match(shell, /lg:flex-row/);
-  assert.match(shell, /UsersRound/);
-  assert.match(shell, /Building2/);
+  assert.match(tenants, /Building2/);
   assert.match(tenants, /text-slate-100/);
   assert.match(tenants, /truncate/);
   assert.match(users, /text-slate-100/);
   assert.match(users, /truncate/);
 });
 
-test("tenant cards drill into the full tenant detail page", () => {
+test("tenant details open in a tabbed dialog while the tenant list remains mounted", () => {
   const tenants = read("./tenants/TenantListPage.tsx");
   const shell = read("./SuperAdminShell.tsx");
   const detail = read("./tenants/TenantDetailPage.tsx");
 
   assert.match(tenants, /onSelect\?\.\(t\.code\)/);
   assert.match(shell, /selectedTenantCode/);
+  assert.match(shell, /<TenantListPage onSelect=\{setSelectedTenantCode\} \/>[\s\S]*<TenantDetailPage/);
   assert.match(shell, /<TenantDetailPage/);
   assert.match(shell, /onBack=\{\(\) => setSelectedTenantCode\(null\)\}/);
   assert.match(detail, /onBack\?: \(\) => void/);
-  assert.match(detail, /Quay lại danh sách/);
+  assert.match(detail, /native/);
+  assert.match(detail, /role="tablist"/);
+  for (const label of ["Thông tin", "Module", "Tài khoản"]) {
+    assert.match(detail, new RegExp(label));
+  }
 });
 test("audit timeline exposes operational trace filters and linked references", () => {
   const audit = read("../../components/super-admin/AuditTab.tsx");

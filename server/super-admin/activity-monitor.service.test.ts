@@ -30,7 +30,13 @@ describe("activity monitor", () => {
     expect(captured[0].$match.companyCode).toBe("ACME");
     expect(captured[1].$facet.data[1]).toEqual({ $skip: 30 });
     const lookup = captured[1].$facet.data.find((stage: any) => stage.$lookup).$lookup;
-    expect(lookup.pipeline).toEqual([{ $project: { displayName: 1, email: 1, role: 1 } }]);
+    expect(lookup).not.toHaveProperty("localField");
+    expect(lookup).not.toHaveProperty("foreignField");
+    expect(lookup.let).toEqual({ activityUserId: "$userId" });
+    expect(lookup.pipeline).toEqual([
+      { $match: { $expr: { $eq: ["$_id", "$$activityUserId"] } } },
+      { $project: { displayName: 1, email: 1, role: 1 } },
+    ]);
     expect(captured[1].$facet.data.at(-1).$project.password).toBeUndefined();
     expect(result.summary).toEqual({ failures: 3, companies: 2, activeUsers: 5 });
     expect(result.total).toBe(64);

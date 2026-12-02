@@ -105,6 +105,44 @@ export interface LeadIntakeProfileVersion {
 
 type CrmLeadRecord = ExtendedLeadCard & { _id?: string };
 
+export type PendingCrmConversationRequest = {
+  platform: TelecomInvoicePlatform;
+  pageId: string;
+  conversationId: string;
+  requestedAt: number;
+};
+
+const PENDING_CRM_CONVERSATION_KEY = "crm:pending-source-conversation";
+
+export function requestOpenCrmConversation(input: Omit<PendingCrmConversationRequest, "requestedAt">) {
+  sessionStorage.setItem(PENDING_CRM_CONVERSATION_KEY, JSON.stringify({ ...input, requestedAt: Date.now() }));
+  window.history.pushState(null, "", "/omni-inbox");
+  window.dispatchEvent(new PopStateEvent("popstate"));
+}
+
+export function readPendingCrmConversation(): PendingCrmConversationRequest | undefined {
+  const raw = sessionStorage.getItem(PENDING_CRM_CONVERSATION_KEY);
+  if (!raw) return undefined;
+  try {
+    const value = JSON.parse(raw) as Partial<PendingCrmConversationRequest>;
+    if (!["facebook", "zalo", "tiktok"].includes(String(value.platform))
+      || typeof value.pageId !== "string" || !value.pageId
+      || typeof value.conversationId !== "string" || !value.conversationId
+      || typeof value.requestedAt !== "number" || Date.now() - value.requestedAt > 120_000) {
+      sessionStorage.removeItem(PENDING_CRM_CONVERSATION_KEY);
+      return undefined;
+    }
+    return value as PendingCrmConversationRequest;
+  } catch {
+    sessionStorage.removeItem(PENDING_CRM_CONVERSATION_KEY);
+    return undefined;
+  }
+}
+
+export function clearPendingCrmConversation() {
+  sessionStorage.removeItem(PENDING_CRM_CONVERSATION_KEY);
+}
+
 type LeadIntakeProfileInput = Pick<LeadIntakeProfileVersion, "platform" | "accountId" | "applyToAllAccounts" | "goal" | "completionMessage" | "fields" | "sourceDocumentIds" | "needGroups">;
 
 function leadIntakeScopePayload(input: Pick<LeadIntakeProfileInput, "platform" | "accountId">) {
@@ -235,6 +273,11 @@ export const crmService = {
 
   async getLead(id: string) {
     const { data } = await apiFetch<{ data: CrmLeadRecord }>(`/omni-inbox/leads/${encodeURIComponent(id)}`);
+    return { ...data, id: data._id || data.id };
+  },
+
+  async getLeadContractLead(id: string) {
+    const { data } = await apiFetch<{ data: CrmLeadRecord }>(`/omni-inbox/lead-contracts/leads/${encodeURIComponent(id)}`);
     return { ...data, id: data._id || data.id };
   },
 

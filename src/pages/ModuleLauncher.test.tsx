@@ -34,7 +34,7 @@ describe("ModuleLauncher", () => {
     expect(screen.getByRole("link", { name: "Học viên" }).getAttribute("href")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Lao động" }).getAttribute("href")).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Bán lẻ" })).toBeNull();
-    expect(screen.getByRole("link", { name: "Tích hợp & cấu hình" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /^T.*Marketing$/ })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Chiến dịch nội dung" }).getAttribute("href")).toBe("/chien-dich-noi-dung");
     expect(screen.queryByRole("link", { name: "Marketing tự động" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Gói AI & lượt sử dụng" })).toBeNull();
