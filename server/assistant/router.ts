@@ -56,11 +56,11 @@ assistantRouter.use(requireAuth as any, requirePermission("chat:read") as any);
 assistantRouter.use((request, _response, next) => {
   const req = request as AuthenticatedRequest;
   if (!req.user?.companyCode) return next();
-  return withAiUsage({ companyCode: req.user.companyCode, userId: req.user.id, assistantModel: DEFAULT_ASSISTANT_CHAT_MODEL }, next);
+  return withAiUsage({ companyCode: req.user.companyCode, userId: req.user.id, assistantModel: DEFAULT_ASSISTANT_CHAT_MODEL, creditOnly: true }, next);
 });
 const withAssistantChatModel = async <T>(req: AuthenticatedRequest, input: { chatModel?: unknown }, action: () => T): Promise<T> => {
   const chatModel = isAssistantChatModel(input.chatModel) ? input.chatModel : (await getSettings(req)).chatModel || DEFAULT_ASSISTANT_CHAT_MODEL;
-  return withAiUsage({ companyCode: req.user!.companyCode!, userId: req.user!.id, assistantModel: chatModel }, action);
+  return withAiUsage({ companyCode: req.user!.companyCode!, userId: req.user!.id, assistantModel: chatModel, creditOnly: true }, action);
 };
 const id = Joi.string().guid({ version: ["uuidv4"] }).required();
 const wrap = (handler: (req: AuthenticatedRequest, res: Response) => Promise<unknown>) => async (req: any, res: any) => {

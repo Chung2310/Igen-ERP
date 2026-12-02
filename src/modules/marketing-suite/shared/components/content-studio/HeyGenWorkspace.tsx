@@ -1,9 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars, react-hooks/exhaustive-deps, react-refresh/only-export-components */
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { X, ChevronLeft, ChevronRight, Play, Download, Trash2, Pencil, LoaderCircle } from "lucide-react";
+import { X, ChevronLeft, ChevronRight, Play, Download, Trash2, Pencil, LoaderCircle, CheckCircle2 } from "lucide-react";
 import { elevenlabsApi } from "../../api/elevenlabs";
-import { type HeyGenLibraryItem, heygenApi } from "../../api/heygen";
+import { type HeyGenAvatarSetupOrder, type HeyGenLibraryItem, heygenApi } from "../../api/heygen";
 import type { ElevenLabsAudioRecord } from "./HeyGenPopovers";
 import { HeyGenVideoItem } from "./HeyGenVideoItem";
 import { HeyGenVideoPreview } from "./HeyGenVideoPreview";
@@ -13,6 +13,7 @@ import { marketingService } from "../../../campaign/services/marketingService";
 import { toast } from "../../../../../pages/Toast";
 import { socketService } from "../../../../../services/socketService";
 import { ConfirmDialog } from "../../../../../components/common/ConfirmDialog";
+import { ErpModal } from "../../../../../components/common/ErpModal";
 
 const HeyGenOptionsDrawer = lazy(() =>
   import("./HeyGenOptionsDrawer").then((module) => ({ default: module.HeyGenOptionsDrawer }))
@@ -104,6 +105,11 @@ export function HeyGenWorkspace({
   const [errorMessage, setErrorMessage] = useState("");
   const [warnings, setWarnings] = useState<string[]>([]);
   const [isAvatarPickerOpen, setIsAvatarPickerOpen] = useState(false);
+  const [avatarSetupOrder, setAvatarSetupOrder] = useState<HeyGenAvatarSetupOrder | null>(null);
+  const [isAvatarSetupPaymentOpen, setIsAvatarSetupPaymentOpen] = useState(false);
+  const [isAvatarSetupSuccessOpen, setIsAvatarSetupSuccessOpen] = useState(false);
+  const [isCreatingAvatarSetupOrder, setIsCreatingAvatarSetupOrder] = useState(false);
+  const [avatarSetupOrderError, setAvatarSetupOrderError] = useState("");
   const [isAudioPickerOpen, setIsAudioPickerOpen] = useState(false);
   const [isModelPickerOpen, setIsModelPickerOpen] = useState(false);
   const [isCardAudioLoaded, setIsCardAudioLoaded] = useState(false);
@@ -129,6 +135,51 @@ export function HeyGenWorkspace({
   const [avatarLayout, setAvatarLayout] = useState<"original" | "circle">("original");
   const [backgroundColor, setBackgroundColor] = useState("#ffffff");
   const historySectionRef = useRef<HTMLDivElement | null>(null);
+
+  const openAvatarSetupPayment = async () => {
+    setIsAvatarPickerOpen(false);
+    setIsAvatarSetupPaymentOpen(true);
+    setAvatarSetupOrder(null);
+    setAvatarSetupOrderError("");
+    setIsCreatingAvatarSetupOrder(true);
+    try {
+      const order = await heygenApi.createAvatarSetupOrder();
+      setAvatarSetupOrder(order);
+    } catch (error) {
+      setAvatarSetupOrderError(error instanceof Error ? error.message : "Không thể tạo đơn setup avatar.");
+    } finally {
+      setIsCreatingAvatarSetupOrder(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!avatarSetupOrder || avatarSetupOrder.status !== "pending") return;
+    let active = true;
+    let pending = false;
+    const checkPayment = async () => {
+      if (pending) return;
+      pending = true;
+      try {
+        const updated = await heygenApi.getAvatarSetupOrder(avatarSetupOrder.id);
+        if (!active) return;
+        setAvatarSetupOrder(updated);
+        if (updated.status === "paid") {
+          setIsAvatarSetupPaymentOpen(false);
+          setIsAvatarSetupSuccessOpen(true);
+        }
+      } catch {
+        // Keep polling so temporary network errors do not lose payment confirmation.
+      } finally {
+        pending = false;
+      }
+    };
+    const intervalId = window.setInterval(() => void checkPayment(), 4_000);
+    void checkPayment();
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+    };
+  }, [avatarSetupOrder?.id, avatarSetupOrder?.status]);
 
   const selectedAvatar = useMemo(() => avatars.find((avatar) => avatar.id === selectedAvatarId) || avatars[0] || null, [avatars, selectedAvatarId]);
   const selectedAudio = useMemo(() => audioRecords.find((record) => record._id === selectedAudioRecordId) || audioRecords[0] || null, [audioRecords, selectedAudioRecordId]);
@@ -959,7 +1010,7 @@ export function HeyGenWorkspace({
 
       {isAvatarPickerOpen ? (
         <Suspense fallback={<ModalFallback label="Đang tải danh sách avatar..." />}>
-          <PickerPopover title="Thay avatar" items={avatars} selectedId={selectedAvatarId} onClose={() => setIsAvatarPickerOpen(false)} onSelect={(item) => { setSelectedAvatarId(item.id); setIsAvatarPickerOpen(false); }} emptyLabel="Chưa có avatar nào được cấp cho tài khoản này." />
+          <PickerPopover title="Thay avatar" items={avatars} selectedId={selectedAvatarId} onClose={() => setIsAvatarPickerOpen(false)} onSelect={(item) => { setSelectedAvatarId(item.id); setIsAvatarPickerOpen(false); }} emptyLabel="Chưa có avatar nào được cấp cho tài khoản này." onSetupAvatar={() => void openAvatarSetupPayment()} isSettingUpAvatar={isCreatingAvatarSetupOrder} />
         </Suspense>
       ) : null}
       {isAudioPickerOpen ? (
@@ -1000,6 +1051,48 @@ export function HeyGenWorkspace({
           <ModelSelectionPopover title="Bộ máy chuyển động" items={HEYGEN_MODEL_OPTIONS.map((item) => ({ id: item.id, description: item.description, icon: item.icon }))} selectedValue={selectedAvatarModel} onClose={() => setIsModelPickerOpen(false)} onSelect={(value) => { setSelectedAvatarModel(value); setIsModelPickerOpen(false); }} />
         </Suspense>
       ) : null}
+      <ErpModal
+        isOpen={isAvatarSetupPaymentOpen}
+        native
+        title="Thanh toán setup avatar"
+        onClose={() => setIsAvatarSetupPaymentOpen(false)}
+        maxWidth="max-w-2xl"
+      >
+        {isCreatingAvatarSetupOrder && <p role="status" aria-busy="true" className="flex items-center gap-2 text-sm text-on-surface-variant"><LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />Đang tạo mã thanh toán…</p>}
+        {avatarSetupOrderError && <div role="alert" className="space-y-3 rounded-lg border border-error/30 bg-error-container p-3 text-sm text-on-error-container"><p>{avatarSetupOrderError}</p><button type="button" onClick={() => void openAvatarSetupPayment()} className="min-h-9 rounded-full border border-outline-variant bg-surface-container-lowest px-3 font-semibold text-on-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">Thử lại</button></div>}
+        {avatarSetupOrder && (
+          <div className="grid items-start gap-5 sm:grid-cols-[1fr_auto]">
+            <div className="space-y-3">
+              <p className="text-sm text-on-surface-variant">Chuyển đúng số tiền và giữ nguyên mã thanh toán để xác nhận tự động.</p>
+              <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[max-content_1fr]">
+                <dt className="text-on-surface-variant">Phí setup</dt><dd className="font-semibold tabular-nums text-on-surface">${avatarSetupOrder.amountUsd} USD</dd>
+                <dt className="text-on-surface-variant">Tỷ giá cố định</dt><dd className="font-medium tabular-nums text-on-surface">{new Intl.NumberFormat("vi-VN").format(avatarSetupOrder.exchangeRateVndPerUsd)} ₫/USD</dd>
+                <dt className="text-on-surface-variant">Số tiền chuyển</dt><dd className="font-semibold tabular-nums text-on-surface">{new Intl.NumberFormat("vi-VN").format(avatarSetupOrder.amountVnd)} ₫</dd>
+                <dt className="text-on-surface-variant">Mã thanh toán</dt><dd className="font-semibold tabular-nums text-on-surface">{avatarSetupOrder.paymentCode}</dd>
+                <dt className="text-on-surface-variant">Tài khoản nhận</dt><dd className="font-medium text-on-surface">{avatarSetupOrder.accountName} · {avatarSetupOrder.accountNumber}</dd>
+              </dl>
+              <p role="status" aria-live="polite" className="flex items-center gap-2 text-sm font-medium text-on-surface-variant"><LoaderCircle className="size-4 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />Đang chờ SePay xác nhận giao dịch…</p>
+            </div>
+            {avatarSetupOrder.status === "pending" && avatarSetupOrder.qrUrl && <img className="mx-auto size-52 rounded-lg border border-outline-variant object-contain" src={avatarSetupOrder.qrUrl} alt={`Mã QR thanh toán ${new Intl.NumberFormat("vi-VN").format(avatarSetupOrder.amountVnd)} đồng`} />}
+          </div>
+        )}
+      </ErpModal>
+      <ErpModal
+        isOpen={isAvatarSetupSuccessOpen}
+        native
+        title="Thanh toán thành công"
+        onClose={() => setIsAvatarSetupSuccessOpen(false)}
+        maxWidth="max-w-md"
+      >
+        <div role="status" aria-live="polite" className="space-y-3 py-1 text-center">
+          <CheckCircle2 className="mx-auto size-10 text-primary" aria-hidden="true" />
+          <p className="text-sm font-semibold text-on-surface">Đã nhận thanh toán ${avatarSetupOrder?.amountUsd ?? 60} USD ({new Intl.NumberFormat("vi-VN").format(avatarSetupOrder?.amountVnd ?? 1_620_000)} ₫).</p>
+          <p className="text-sm text-on-surface-variant">Yêu cầu setup avatar đã được ghi nhận.</p>
+        </div>
+        <div className="flex justify-end">
+          <button type="button" onClick={() => setIsAvatarSetupSuccessOpen(false)} className="min-h-10 rounded-full bg-primary px-5 text-sm font-semibold text-on-primary hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">Đóng</button>
+        </div>
+      </ErpModal>
     </div>
   );
 }
