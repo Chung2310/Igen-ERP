@@ -159,7 +159,9 @@ it("opens the provider preview in a sandboxed detail dialog and closes it with E
   const frame = within(dialog).getByTitle(`Bản xem trước mẫu ${template.name}`);
   expect(frame.getAttribute("src")).toBe(previewUrl);
   expect(frame.getAttribute("sandbox")).toBe("allow-scripts allow-same-origin");
-  expect(within(dialog).getByRole("link", { name: "Mở bản xem trước trên Zalo (tab mới)" }).getAttribute("href")).toBe(previewUrl);
+  const previewLink = within(dialog).getByRole("link", { name: "Mở bản xem trước trên Zalo" });
+  expect(previewLink.getAttribute("href")).toBe(previewUrl);
+  expect(previewLink.getAttribute("target")).toBe("_blank");
   fireEvent.keyDown(dialog, { key: "Escape" });
   expect(screen.queryByRole("dialog", { name: template.name })).toBeNull();
 });

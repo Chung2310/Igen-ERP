@@ -226,7 +226,7 @@ describe("LeadTable", () => {
     fireEvent.click(await screen.findByRole("button", { name: `Thao tác cho ${sampleLead.customerName}` }));
     fireEvent.click(screen.getByRole("button", { name: "Xem chi tiết" }));
     const drawer = within(screen.getByRole("dialog", { name: sampleLead.customerName }));
-    expect(drawer.getByRole("button", { name: "Đồng bộ sang module" })).toBeTruthy();
+    expect(drawer.getByRole("button", { name: "Đồng bộ khách hàng" })).toBeTruthy();
     expect(drawer.getByRole("button", { name: "Gửi mẫu Zalo" })).toBeTruthy();
     expect(drawer.queryByRole("button", { name: "Xóa Lead" })).toBeNull();
     expect(drawer.queryByRole("button", { name: "Lịch sử gửi Zalo" })).toBeNull();

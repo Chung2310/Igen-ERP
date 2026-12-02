@@ -5,7 +5,6 @@ import { ErpModal } from "../../../../../components/common/ErpModal";
 import { ConfirmDialog } from "../../../../../components/common/ConfirmDialog";
 import { StyledSelect } from "../../../../../components/common/StyledSelect";
 import { TableFilterToolbar } from "../../../../../components/common/TableFilterToolbar";
-import { HrPageTitle } from "../../../../../components/hr/HrPageTitle";
 import { primaryCreateButtonClass } from "../../../../../components/common/primaryCreateButton";
 import { cn } from "../../../../student-management/lib/utils";
 import { formatAssistantTemporalValue } from "../../../../../shared/assistant-date";
@@ -100,7 +99,7 @@ function exportBatch(batch: ZbsBatch) {
   const anchor = document.createElement("a"); anchor.href = url; anchor.download = `zalo-${batch.id}.csv`; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function TemplateInformation({ template, compact = false }: { template: ZbsTemplate; compact?: boolean }) {
+function TemplateInformation({ template, compact = false, showMetadata = true }: { template: ZbsTemplate; compact?: boolean; showMetadata?: boolean }) {
   const previewUrl = template && /^https:\/\/account\.zalo\.(cloud|solutions)\//.test(template.previewUrl) ? template.previewUrl : "";
   const metadata = (          <div className="min-w-0 space-y-4">
             <dl className="grid grid-cols-2 gap-3 rounded-lg border border-outline-variant p-3 text-sm">
@@ -115,15 +114,15 @@ function TemplateInformation({ template, compact = false }: { template: ZbsTempl
           </div>);
   return <div className="space-y-3">
         {!compact && <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-on-surface-variant"><span className="tabular-nums">Mã mẫu #{template.templateId}</span><span>{templateLabels[template.status] || template.status}</span><span>Cập nhật: {time(template.syncedAt)}</span></div>}
-        <div className={cn("grid gap-4", !compact && "lg:grid-cols-2")}>
+        <div className={cn("grid gap-4", !compact && showMetadata && "lg:grid-cols-2")}>
           <section className="min-w-0 space-y-3" aria-label="Nội dung mẫu">
             <h4 className="text-balance text-sm font-semibold">Nội dung mẫu</h4>
             {previewUrl ? <>
               <iframe key={previewUrl} title={`Bản xem trước mẫu ${template.name}`} src={previewUrl} loading="lazy" referrerPolicy="no-referrer" sandbox="allow-scripts allow-same-origin" className="h-96 w-full rounded-lg border border-outline-variant bg-surface" />
-              <div className="space-y-2"><a href={previewUrl} target="_blank" rel="noopener noreferrer" className={secondaryBtnClass}>Mở bản xem trước trên Zalo (tab mới)</a><p className="text-pretty text-xs text-on-surface-variant">Nếu bản xem trước không hiển thị, mở trực tiếp trên Zalo.</p></div>
+              <a href={previewUrl} target="_blank" rel="noopener noreferrer" className={secondaryBtnClass}>Mở bản xem trước trên Zalo</a>
             </> : <div className="rounded-lg border border-dashed border-outline-variant bg-surface-container-low p-5"><p className="text-pretty text-sm text-on-surface-variant">Zalo chưa cung cấp bản xem trước cho mẫu này.</p></div>}
           </section>
-          {compact ? <details className="rounded-lg border border-outline-variant p-3"><summary className="cursor-pointer text-sm focus-visible:outline-1 focus-visible:outline-primary">Thông tin chi tiết mẫu</summary><div className="mt-3 space-y-3"><div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-on-surface-variant"><span className="tabular-nums">Mã mẫu #{template.templateId}</span><span>{templateLabels[template.status] || template.status}</span><span>Cập nhật: {time(template.syncedAt)}</span></div>{metadata}</div></details> : metadata}
+          {compact ? <details className="rounded-lg border border-outline-variant p-3"><summary className="cursor-pointer text-sm focus-visible:outline-1 focus-visible:outline-primary">Thông tin chi tiết mẫu</summary><div className="mt-3 space-y-3"><div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-on-surface-variant"><span className="tabular-nums">Mã mẫu #{template.templateId}</span><span>{templateLabels[template.status] || template.status}</span><span>Cập nhật: {time(template.syncedAt)}</span></div>{metadata}</div></details> : showMetadata ? metadata : null}
 
         </div>
   </div>;
@@ -274,15 +273,15 @@ export default function ZaloZbsTab({ canManage, initialLeadIds = [], initialOaId
   const supported = template?.status === "ENABLE" && (method === "uid" ? template.uidSupported : template.phoneSupported);
   const eligible = batch?.rows.filter(r => r.status === "pending").length || 0;
 
-  return <div className={leadMode ? "min-w-0 space-y-4 text-on-surface" : "h-full min-w-0 space-y-4 overflow-y-auto p-3 text-on-surface sm:p-4"} aria-busy={busy || loading}>
-    {!leadMode && <><div className="flex flex-wrap items-center justify-between gap-3"><HrPageTitle>Zalo ZBS</HrPageTitle>
-      <button type="button" className={secondaryBtnClass} onClick={onBackToLeads}>Về danh sách Lead</button></div>
-    <div className="flex flex-wrap items-center gap-2">
-      {([['templates', 'Mẫu tin'], ['history', 'Lịch sử gửi']] as const).map(([key, label]) =>
-        <button type="button" key={key} aria-pressed={view === key} className={cn(secondaryBtnClass, view === key && "border-primary text-primary")}
-          onClick={() => { setView(key); setPage(1); }}>{label}</button>)}
-    </div>
-    </>}
+  return <div className={leadMode ? "min-w-0 space-y-4 text-on-surface" : "flex h-full min-h-0 min-w-0 flex-col gap-4 overflow-y-auto p-3 text-on-surface sm:p-4"} aria-busy={busy || loading}>
+    {!leadMode && <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        {([['templates', 'Mẫu tin'], ['history', 'Lịch sử gửi']] as const).map(([key, label]) =>
+          <button type="button" key={key} aria-pressed={view === key} className={cn(secondaryBtnClass, view === key && "border-primary text-primary")}
+            onClick={() => { setView(key); setPage(1); }}>{label}</button>)}
+      </div>
+      <button type="button" className={secondaryBtnClass} onClick={onBackToLeads}>Về danh sách Lead</button>
+    </div>}
     {(error || templateSyncError) && <div role="alert" className="space-y-2 rounded-xl border border-error bg-surface-container-lowest p-3 text-sm text-on-surface"><p className="text-pretty">{error || templateSyncError}</p>
       {!accounts.length && <button type="button" className={secondaryBtnClass} disabled={loading || busy} onClick={() => setAccountRetry(r => r + 1)}>Tải lại kết nối OA</button>}</div>}
     {notice && <p role="status" className="text-pretty text-sm">{notice}</p>}
@@ -313,16 +312,14 @@ export default function ZaloZbsTab({ canManage, initialLeadIds = [], initialOaId
             options={[{ value: "", label: "Tất cả trạng thái" }, ...Object.entries(templateLabels).map(([value, label]) => ({ value, label }))]} className="w-full sm:w-44" />
         </TableFilterToolbar>
         <div className="overflow-x-auto rounded-xl border border-outline-variant bg-surface-container-lowest" tabIndex={0} role="region" aria-label="Danh sách mẫu Zalo" aria-busy={loading}>
-          <table className="w-full min-w-2xl text-left text-sm">
-            <ErpTableHead columns={["Mẫu tin", "Trạng thái", "Gửi UID", "Gửi SĐT", "Cập nhật"]} />
+          <table className="w-full text-left text-sm">
+            <ErpTableHead columns={["Mẫu tin", "Trạng thái", "Cập nhật"]} />
             <tbody className="divide-y divide-outline-variant">{!loading && visibleTemplates.map(item => <tr key={item.templateId} className={cn("hover:bg-surface-container-low", composer && templateId === item.templateId && "bg-primary/5")}>
               <td className="max-w-sm px-4 py-3 align-top"><button type="button" aria-label={`Xem chi tiết ${item.name}`} disabled={busy}
                 className="max-w-full text-left font-medium text-on-surface hover:text-primary focus-visible:outline-1 focus-visible:outline-primary disabled:opacity-50"
                 onClick={() => selectTemplate(item.templateId)}>{item.name}</button><p className="mt-1 text-xs tabular-nums text-on-surface-variant">#{item.templateId}{composer && templateId === item.templateId ? " · Đang soạn" : ""}</p>
                 {item.detailsError && <p className="mt-1 text-pretty text-xs text-error">Chưa tải được chi tiết</p>}</td>
               <td className="whitespace-nowrap px-4 py-3 align-top"><span className={cn("inline-flex rounded-md border border-outline-variant px-2 py-1 text-xs", item.status === "ENABLE" && "border-primary/20 bg-primary/5 text-primary")}>{templateLabels[item.status] || item.status}</span></td>
-              <td className="whitespace-nowrap px-4 py-3 align-top tabular-nums">{item.uidSupported ? money(item.priceUid) : "—"}</td>
-              <td className="whitespace-nowrap px-4 py-3 align-top tabular-nums">{item.phoneSupported ? money(item.pricePhone) : "—"}</td>
               <td className="whitespace-nowrap px-4 py-3 align-top text-xs tabular-nums text-on-surface-variant">{time(item.syncedAt)}</td>
             </tr>)}</tbody>
           </table>
@@ -415,9 +412,9 @@ export default function ZaloZbsTab({ canManage, initialLeadIds = [], initialOaId
         </section>}
         </div>
       </>}
-      {view !== "templates" && <section className="space-y-3" aria-label="Lịch sử gửi">
+      {view !== "templates" && <section className="flex flex-1 flex-col gap-3" aria-label="Lịch sử gửi">
         {historyLeadId && <p className="text-pretty text-sm">Đang xem các lần gửi trên tất cả OA của khách đã chọn từ Lead.</p>}
-        <ErpRefreshButton disabled={busy} onClick={() => setRevision(r => r + 1)} />
+        <div><ErpRefreshButton disabled={busy} onClick={() => setRevision(r => r + 1)} /></div>
         <div className="overflow-x-auto rounded-xl border border-outline-variant bg-surface-container-lowest" role="region" aria-label="Danh sách đợt gửi" tabIndex={0}>
           <table className="w-full min-w-xl table-fixed text-left text-sm">
             <colgroup><col className="w-52" /><col className="w-36" /><col className="w-48" />{canManage && <col className="w-24" />}</colgroup>
@@ -437,14 +434,14 @@ export default function ZaloZbsTab({ canManage, initialLeadIds = [], initialOaId
           </table>
           {!batches.length && <p className="p-4 text-pretty text-sm text-on-surface-variant">Chưa có phiên gửi. Gửi thử tại Mẫu tin hoặc gửi cho khách từ danh sách Lead.</p>}
         </div>
-        <div className="flex items-center gap-2"><button type="button" className={secondaryBtnClass} disabled={page <= 1} onClick={() => setPage(p => p - 1)}>Trang trước</button><span className="text-xs tabular-nums">Trang {page}</span><button type="button" className={secondaryBtnClass} disabled={!hasMore} onClick={() => setPage(p => p + 1)}>Trang sau</button></div>
+        <div className="mt-auto flex items-center gap-2"><button type="button" className={secondaryBtnClass} disabled={page <= 1} onClick={() => setPage(p => p - 1)}>Trang trước</button><span className="text-xs tabular-nums">Trang {page}</span><button type="button" className={secondaryBtnClass} disabled={!hasMore} onClick={() => setPage(p => p + 1)}>Trang sau</button></div>
       </section>}
     </>}
-    {detailsOpen && template && <ErpModal native title={template.name} maxWidth="max-w-5xl" closeDisabled={busy} onClose={() => setDetailsOpen(false)}>
+    {detailsOpen && template && <ErpModal native title={template.name} maxWidth="max-w-xl" closeDisabled={busy} onClose={() => setDetailsOpen(false)}>
       <div className="space-y-4">
-        <TemplateInformation template={template} />
+        <TemplateInformation template={template} showMetadata={false} />
         {(template.detailsError || template.status !== "ENABLE" || !template.uidSupported && !template.phoneSupported) && <p id="zbs-template-detail-error" role="status" className="text-pretty text-sm text-error">{template.detailsError || (template.status !== "ENABLE" ? "Mẫu chưa được duyệt hoặc không còn khả dụng để gửi." : "Chưa xác nhận được phương thức gửi. Đồng bộ lại trước khi sử dụng mẫu.")}</p>}
-        {canManage && <div className="flex flex-wrap justify-end gap-2 border-t border-outline-variant pt-3">
+        {canManage && <div className="flex flex-wrap gap-2 border-t border-outline-variant pt-3">
           <button type="button" className={secondaryBtnClass} disabled={busy || Boolean(template.detailsError) || template.status !== "ENABLE" || !template.uidSupported && !template.phoneSupported} aria-describedby={template.detailsError || template.status !== "ENABLE" || !template.uidSupported && !template.phoneSupported ? "zbs-template-detail-error" : undefined} onClick={() => openComposer()}>Gửi thử mẫu</button>
         </div>}
       </div>

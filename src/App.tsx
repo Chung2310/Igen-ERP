@@ -352,7 +352,7 @@ function AppContent() {
           className={`min-w-0 flex-1 bg-surface ${
             resolvedActiveTab === "TRỢ LÝ AI"
               ? "flex min-h-0 flex-col overflow-hidden p-0"
-              : resolvedActiveTab === "TÍCH HỢP MARKETING"
+              : resolvedActiveTab === "TÍCH HỢP MARKETING" || resolvedActiveTab === "CHIẾN DỊCH NỘI DUNG"
                 ? "flex min-h-0 flex-col overflow-clip p-2"
               : `overflow-x-hidden overflow-y-auto ${activeTab === "TRÒ CHUYỆN" ? "p-0 sm:p-2" : "p-2"}`
           }`}

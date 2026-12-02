@@ -223,6 +223,7 @@ export function getAvailableMenuItems(userProfile: UserProfile | null, hasPermis
   const enabledTabs = new Set(filterEnabledTabs(baseMenuItems.map((item) => item.label), userProfile?.enabledModules, userProfile?.businessType));
   const menuItems: MenuItem[] = baseMenuItems
     .filter((item) => includeDisabled || enabledTabs.has(item.label))
+    .filter((item) => includeDisabled || item.label !== "MARKETING" || !userProfile?.enabledModules?.includes("social-marketing"))
     .filter((item) => includeDisabled || item.label !== "TÍCH HỢP MARKETING" || userProfile?.enabledModules?.some((key) => ["social-marketing", "omni-inbox"].includes(key)))
     .map((item) => {
       const requiredPerms = MODULE_READ_PERMISSIONS[item.label];
