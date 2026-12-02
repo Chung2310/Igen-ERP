@@ -96,7 +96,7 @@ export function StudentsPage({ onSelectStudent, onAddStudent, selectedCenter, ca
   const [rankFilter] = useState('Tất cả hạng');
   const [feeStatusFilter, setFeeStatusFilter] = useState('Tất cả học phí');
   const [currentPage, setCurrentPage] = useState(1);
-  const pageSize = 10;
+  const [pageSize, setPageSize] = useState(50);
   const [isDeleting, setIsDeleting] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [studentContextMenu, setStudentContextMenu] = useState<{ student: Student; x: number; y: number } | null>(null);
@@ -656,27 +656,32 @@ export function StudentsPage({ onSelectStudent, onAddStudent, selectedCenter, ca
       </div>
 
       {/* Filters Bar */}
-      <div className="filters-bar grid grid-cols-1 gap-2 rounded-md border border-outline-variant bg-surface-container-lowest p-3 shadow-sm sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
-        <div className="space-y-0.5">
-          <label className="text-xs font-normal text-slate-600">Khóa học</label>
+      <div
+        className={cn(
+          "filters-bar grid grid-cols-1 gap-3 rounded-md border border-outline-variant bg-surface-container-lowest p-3 shadow-sm sm:grid-cols-2 lg:grid-cols-3",
+          usesEducationBilling ? "xl:grid-cols-5" : "xl:grid-cols-4",
+        )}
+      >
+        <div className="min-w-0 space-y-1">
+          <label className="block text-xs font-normal text-slate-600">Khóa học</label>
           <RoadmapPicker value={category} placeholder="Chọn khóa học" options={[{ value: TAB_ALL, label: 'Tất cả khóa học' }, ...Array.from(new Map(categories.map((cat) => [cat.name, cat])).values()).map((cat: CourseCategoryItem) => ({ value: cat.name, label: cat.name })), { value: TAB_UNASSIGNED, label: operationalCopy.unassignedGroupLabel }]} onChange={(value) => setCategory(value || TAB_ALL)} />
         </div>
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="shrink-0 text-xs font-normal text-on-surface-variant">Từ</span>
-          <div className="min-w-0 flex-1"><VietnameseDatePicker ariaLabel="Từ ngày" value={startDate} onChange={setStartDate} selectionOnly variant="filter" /></div>
+        <div className="min-w-0 space-y-1">
+          <label className="block text-xs font-normal text-slate-600">Từ ngày</label>
+          <VietnameseDatePicker ariaLabel="Từ ngày" value={startDate} onChange={setStartDate} selectionOnly variant="filter" />
         </div>
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="shrink-0 text-xs font-normal text-on-surface-variant">Đến</span>
-          <div className="min-w-0 flex-1"><VietnameseDatePicker ariaLabel="Đến ngày" value={endDate} onChange={setEndDate} selectionOnly variant="filter" /></div>
+        <div className="min-w-0 space-y-1">
+          <label className="block text-xs font-normal text-slate-600">Đến ngày</label>
+          <VietnameseDatePicker ariaLabel="Đến ngày" value={endDate} onChange={setEndDate} selectionOnly variant="filter" />
         </div>
 
-        <div className="space-y-0.5">
-          <label className="text-xs font-normal text-slate-600">Sắp xếp</label>
+        <div className="min-w-0 space-y-1">
+          <label className="block text-xs font-normal text-slate-600">Sắp xếp</label>
           <RoadmapPicker value={sortBy} placeholder="Mới thêm trước" options={[{ value: 'newest', label: 'Mới thêm trước' }, { value: 'oldest', label: 'Cũ nhất trước' }, { value: 'name-asc', label: 'Họ tên A - Z' }, { value: 'name-desc', label: 'Họ tên Z - A' }, { value: 'registration-newest', label: 'Ngày đăng ký mới nhất' }, { value: 'registration-oldest', label: 'Ngày đăng ký cũ nhất' }]} onChange={(value) => setSortBy((value || 'newest') as StudentSortOption)} />
         </div>
 
-        {usesEducationBilling && <div className="space-y-0.5">
-          <label className="text-xs font-normal text-slate-600">Học phí</label>
+        {usesEducationBilling && <div className="min-w-0 space-y-1">
+          <label className="block text-xs font-normal text-slate-600">Học phí</label>
           <RoadmapPicker value={feeStatusFilter} placeholder="Tất cả học phí" options={[{ value: 'Tất cả học phí', label: 'Tất cả học phí' }, { value: 'Miễn phí', label: 'Miễn phí' }, { value: 'Đã đóng đủ', label: 'Đã đóng đủ' }, { value: 'Chưa đóng', label: 'Chưa đóng' }, { value: 'Còn thiếu', label: 'Còn thiếu' }]} onChange={(value) => setFeeStatusFilter(value || 'Tất cả học phí')} />
         </div>}
       </div>
@@ -970,6 +975,7 @@ export function StudentsPage({ onSelectStudent, onAddStudent, selectedCenter, ca
           onPageChange={setCurrentPage}
           totalItems={filteredStudents.length}
           pageSize={pageSize}
+          onPageSizeChange={setPageSize}
           itemName={entityLabel.singular}
           className="pagination-bar"
         />

@@ -110,10 +110,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
     && ['localhost', '127.0.0.1', '::1'].includes(window.location.hostname);
   const canUseLocalMockTikTokAccount = typeof window !== 'undefined'
     && ['localhost', '127.0.0.1', '::1'].includes(window.location.hostname);
-  const selectedPlatformLabel = selectedPlatforms.join(' + ');
-  const selectedAccountLabel = isTikTokCampaign
-    ? 'Tài khoản TikTok nhận nội dung'
-    : 'Facebook Page nhận bài đăng ngay';
+  const selectedAccountLabel = 'Tài khoản mạng xã hội nhận nội dung';
 
   // Cleanup customSchedule when date range changes
   const [previousDateRange, setPreviousDateRange] = useState({ startDate, endDate });
@@ -975,7 +972,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
           </div>
         )}
         {showAdvancedSetup && <>
-        <div className="mb-4 flex items-center justify-between"><div><h3 className="text-base font-semibold text-on-surface">Tùy chọn lịch chi tiết</h3><p className="mt-1 text-sm text-on-surface-variant">Thiết lập thêm khi lịch mặc định chưa phù hợp.</p></div><div className="flex items-center gap-2"><button type="button" onClick={() => setShowAdvancedSetup(false)} className="text-sm font-medium text-primary hover:underline">Quay lại</button><button type="button" onClick={closeSetup} aria-label="Đóng thiết lập" className="rounded-lg p-2 text-on-surface-variant hover:bg-surface-container-low"><X size={18} /></button></div></div>
+        <div className="mb-4 flex items-center justify-between"><h3 className="text-base font-semibold text-on-surface">Tùy chọn lịch chi tiết</h3><div className="flex items-center gap-2"><button type="button" onClick={() => setShowAdvancedSetup(false)} className="text-sm font-medium text-primary hover:underline">Quay lại</button><button type="button" onClick={closeSetup} aria-label="Đóng thiết lập" className="rounded-lg p-2 text-on-surface-variant hover:bg-surface-container-low"><X size={18} /></button></div></div>
       <section className="rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 md:p-6">
         <div>
           {/* Stepper Header Bar */}
@@ -1278,12 +1275,12 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
           {/* BƯỚC 4: CẤU HÌNH LỊCH CHẠY */}
           {wizardStep === 4 && (
             <div className="space-y-5 animate-fadeIn">
-              <div className={`flex items-start gap-3 rounded-xl border p-3.5 ${isSinglePost ? 'border-primary/30 bg-primary/5 text-on-surface' : 'border-primary/30 bg-primary/5 text-on-surface'}`}>
-                <div className={`rounded-lg p-2 text-white shadow-2xs ${isSinglePost ? 'bg-primary' : 'bg-primary'}`}>
+              <div className="flex items-center gap-3 rounded-xl border border-primary/30 bg-primary/5 p-3.5 text-on-surface">
+                <div className="rounded-lg bg-primary p-2 text-white shadow-2xs">
                   {isSinglePost ? <Zap size={16} /> : <CalendarClock size={16} />}
                 </div>
                 <div>
-                  <p className="text-xs font-bold">{isSinglePost ? `Một bài đăng ${selectedPlatformLabel}` : `Chiến dịch ${selectedPlatformLabel} nhiều bài`}</p>
+                  <p className="text-sm font-semibold">{isSinglePost ? 'Một bài đăng mạng xã hội' : 'Chiến dịch mạng xã hội nhiều bài'}</p>
                 </div>
               </div>
 
@@ -1372,10 +1369,10 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                       </div>
 
                       <div>
-                        <span className="mb-1.5 block text-sm font-medium text-on-surface-variant">{isTikTokCampaign ? 'Tài khoản TikTok nhận lịch đăng' : 'Facebook Page nhận lịch đăng'}</span>
+                        <span className="mb-1.5 block text-sm font-medium text-on-surface-variant">Tài khoản mạng xã hội nhận lịch đăng</span>
                         {(() => {
                           const accountSelect = getPlatformAccountSelect(selectedPlatform);
-                          const fieldLabel = isTikTokCampaign ? 'Tài khoản TikTok nhận lịch đăng' : 'Facebook Page nhận lịch đăng';
+                          const fieldLabel = 'Tài khoản mạng xã hội nhận lịch đăng';
                           return (
                             <StyledSelect
                               ariaLabel={fieldLabel}
@@ -1390,7 +1387,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                       </div>
                       {selectedPlatforms.slice(1).map((platform) => {
                         const accountSelect = getPlatformAccountSelect(platform);
-                        const fieldLabel = platform === 'Facebook' ? 'Facebook Page nhận lịch đăng' : 'Tài khoản TikTok nhận lịch đăng';
+                        const fieldLabel = `Tài khoản mạng xã hội nhận lịch đăng (${platform})`;
                         return (
                           <div key={platform}>
                             <span className="mb-1.5 mt-3 block text-sm font-medium text-on-surface-variant">
@@ -1430,11 +1427,11 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                       </div>
 
                       <div>
-                        <label className="mb-1 block text-sm font-medium text-on-surface-variant">Khung giờ bài đăng</label>
+                        <label className="mb-1.5 block text-sm font-medium text-on-surface-variant">Khung giờ bài đăng</label>
                         <div className="grid grid-cols-3 gap-2">
                           {postingTimes.map((time, index) => (
                             <div key={index} className="flex flex-col">
-                              <span className="text-[9px] font-semibold text-on-surface-variant uppercase">Giờ {index + 1}</span>
+                              <span className="text-xs font-medium text-on-surface-variant">Giờ {index + 1}</span>
                               <TimeInput24
                                 value={time}
                                 variant="compact"
@@ -1457,12 +1454,12 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                   <div className="mt-5 border-t border-outline-variant pt-5">
                     <div className="flex items-center justify-between">
                       <div>
-                        <h4 className="text-xs font-extrabold text-on-surface">Tùy chỉnh lịch chi tiết từng ngày</h4>
+                        <h4 className="text-sm font-semibold text-on-surface">Tùy chỉnh lịch chi tiết từng ngày</h4>
                       </div>
                       <button
                         type="button"
                         onClick={() => setShowCustomSchedule(!showCustomSchedule)}
-                        className="rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-1.5 text-xs font-bold text-on-surface hover:bg-surface-container-low transition cursor-pointer"
+                        className="rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-1.5 text-xs font-semibold text-on-surface hover:bg-surface-container-low transition cursor-pointer"
                       >
                         {showCustomSchedule ? 'Thu gọn' : 'Cấu hình chi tiết'}
                       </button>
@@ -1472,7 +1469,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                       <div className="mt-4 rounded-xl border border-outline-variant bg-surface-container-low p-4">
                         {/* Pagination controls for days */}
                         <div className="mb-4 flex items-center justify-between border-b border-outline-variant pb-3">
-                          <span className="text-[11px] font-bold text-on-surface-variant">
+                          <span className="text-xs font-medium text-on-surface-variant">
                             Hiển thị ngày {Math.min(allDatesInRange.length, (customSchedulePage - 1) * 7 + 1)} - {Math.min(allDatesInRange.length, customSchedulePage * 7)} trong tổng số {allDatesInRange.length} ngày
                           </span>
                           <div className="flex items-center gap-1.5">
@@ -1480,7 +1477,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                               type="button"
                               disabled={customSchedulePage === 1}
                               onClick={() => setCustomSchedulePage(customSchedulePage - 1)}
-                              className="rounded-md border border-outline-variant bg-surface-container-lowest px-2 py-1 text-[10px] font-bold text-on-surface-variant hover:bg-surface-container-low disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                              className="rounded-md border border-outline-variant bg-surface-container-lowest px-2.5 py-1.5 text-xs font-medium text-on-surface-variant hover:bg-surface-container-low disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                             >
                               Tuần trước
                             </button>
@@ -1488,7 +1485,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                               type="button"
                               disabled={customSchedulePage >= Math.ceil(allDatesInRange.length / 7)}
                               onClick={() => setCustomSchedulePage(customSchedulePage + 1)}
-                              className="rounded-md border border-outline-variant bg-surface-container-lowest px-2 py-1 text-[10px] font-bold text-on-surface-variant hover:bg-surface-container-low disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                              className="rounded-md border border-outline-variant bg-surface-container-lowest px-2.5 py-1.5 text-xs font-medium text-on-surface-variant hover:bg-surface-container-low disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                             >
                               Tuần sau
                             </button>
@@ -1514,9 +1511,9 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                               return (
                                 <div key={date} className="flex flex-col gap-3 rounded-lg border border-outline-variant bg-surface-container-lowest p-3.5 shadow-2xs">
                                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-outline-variant pb-2">
-                                    <span className="text-xs font-bold text-on-surface capitalize">{formattedDate}</span>
-                                    <div className="flex items-center gap-2">
-                                      <span className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${isCustomized ? 'bg-amber-50 text-amber-700 border border-amber-100' : 'bg-surface-container-low text-on-surface-variant'}`}>
+                                    <span className="text-sm font-semibold text-on-surface capitalize">{formattedDate}</span>
+                                    <div className="flex items-center gap-2.5">
+                                      <span className={`rounded-md px-2 py-0.5 text-xs font-medium ${isCustomized ? 'bg-amber-50 text-amber-700 border border-amber-100' : 'bg-surface-container-low text-on-surface-variant'}`}>
                                         {isCustomized ? 'Đã tùy chỉnh' : 'Mặc định'}
                                       </span>
                                       {isCustomized ? (
@@ -1527,7 +1524,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                                             delete updated[date];
                                             setCustomSchedule(updated);
                                           }}
-                                          className="text-[10px] font-extrabold text-red-550 hover:underline cursor-pointer"
+                                          className="text-xs font-semibold text-red-550 hover:underline cursor-pointer"
                                         >
                                           Reset về mặc định
                                         </button>
@@ -1540,7 +1537,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                                               [date]: [...postingTimes]
                                             });
                                           }}
-                                          className="text-[10px] font-extrabold text-primary hover:underline cursor-pointer"
+                                          className="text-xs font-semibold text-primary hover:underline cursor-pointer"
                                         >
                                           Tùy chỉnh ngày này
                                         </button>
@@ -1553,7 +1550,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                                     {times.map((time, idx) => (
                                       <div key={idx} className="flex flex-col w-32 relative">
                                         <div className="flex items-center justify-between select-none">
-                                          <span className="text-[10px] font-bold text-on-surface-variant">Giờ bài {idx + 1}</span>
+                                          <span className="text-xs font-medium text-on-surface-variant">Giờ bài {idx + 1}</span>
                                           {isCustomized && times.length > 1 && (
                                             <button
                                               type="button"
@@ -1564,7 +1561,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                                                   [date]: updatedTimes
                                                 });
                                               }}
-                                              className="text-[9px] font-extrabold text-red-500 hover:text-red-700 cursor-pointer"
+                                              className="text-xs font-semibold text-red-500 hover:text-red-700 cursor-pointer"
                                             >
                                               Xóa
                                             </button>
@@ -1600,7 +1597,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                                             [date]: [...times, validatedHour]
                                           });
                                         }}
-                                        className="h-9 rounded-xl border border-dashed border-primary/30 bg-primary/5 px-3 text-[11px] font-extrabold text-primary hover:bg-primary/5 hover:border-primary/40 transition cursor-pointer"
+                                        className="h-9 rounded-xl border border-dashed border-primary/30 bg-primary/5 px-3 text-xs font-semibold text-primary hover:bg-primary/5 hover:border-primary/40 transition cursor-pointer"
                                       >
                                         + Thêm khung giờ
                                       </button>

@@ -43,6 +43,25 @@ export interface AiSubscriptionHistory {
   totalPages: number;
 }
 
+export interface AiUsageHistoryEvent {
+  id: string;
+  kind: string;
+  model: string | null;
+  units: number;
+  creditCost: number | null;
+  billingScope: "company" | "user" | "credit";
+  status: "reserved" | "succeeded" | "released";
+  createdAt: string;
+  completedAt: string | null;
+}
+
+export interface AiUsageHistoryData {
+  items: AiUsageHistoryEvent[];
+  page: number;
+  totalPages: number;
+  total: number;
+}
+
 /** Missing prices on older plans must not be displayed as free. */
 export function formatAiPlanPrice(priceVnd: number | null | undefined): string {
   if (priceVnd == null) return "Chưa thiết lập giá";

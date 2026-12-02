@@ -57,8 +57,24 @@ export interface Visit extends HealthcareRecord {
     service?: string;
     sourceStatus: string;
     followUpOn: string;
+    paid?: boolean;
+    prescribed?: boolean;
+    medicinePurchased?: boolean;
     fields?: HospitalReportFields;
   };
+}
+
+export function isBareExcelCheckMarker(raw?: string | null): boolean {
+  const text = String(raw || "").trim().toLowerCase();
+  return ["x", "✓", "✔", "v", "1", "true", "yes", "có", "co"].includes(text);
+}
+
+export function parseExcelCheckFlag(raw?: string | null): boolean {
+  const text = String(raw || "").trim().toLowerCase();
+  if (!text) return false;
+  if (["0", "false", "no", "khong", "không", "chua", "chưa", "-", "—"].includes(text)) return false;
+  if (/^(chưa|chua|không|khong)\b/.test(text)) return false;
+  return true;
 }
 
 export interface Appointment extends HealthcareRecord {

@@ -75,7 +75,7 @@ export default function UserAdminTab() {
   const [filterStartDate, setFilterStartDate] = useState("");
   const [filterEndDate, setFilterEndDate] = useState("");
   const [userPage, setUserPage] = useState(1);
-  const USERS_PER_PAGE = 8;
+  const [usersPerPage, setUsersPerPage] = useState(50);
   
   // Register Company Modal States
   const [isCompanyModalOpen, setIsCompanyModalOpen] = useState(false);
@@ -388,11 +388,11 @@ export default function UserAdminTab() {
   });
 
 
-  const totalUserPages = Math.max(1, Math.ceil(visibleUsers.length / USERS_PER_PAGE));
+  const totalUserPages = Math.max(1, Math.ceil(visibleUsers.length / usersPerPage));
   const safeUserPage = Math.min(userPage, totalUserPages);
   const paginatedVisibleUsers = visibleUsers.slice(
-    (safeUserPage - 1) * USERS_PER_PAGE,
-    safeUserPage * USERS_PER_PAGE
+    (safeUserPage - 1) * usersPerPage,
+    safeUserPage * usersPerPage
   );
 
   const handleRoleChange = async (targetUid: string, targetName: string, newRole: string) => {
@@ -770,7 +770,10 @@ export default function UserAdminTab() {
                 rolePermissionsList={rolePermissionsList}
                 userPage={safeUserPage}
                 totalUserPages={totalUserPages}
+                pageSize={usersPerPage}
+                totalUsers={visibleUsers.length}
                 onPageChange={setUserPage}
+                onPageSizeChange={(size) => { setUsersPerPage(size); setUserPage(1); }}
                 getAvailableRoles={getAvailableRoles}
                 onRoleChange={handleRoleChange}
                 openActionMenuId={openActionMenuId}
@@ -819,7 +822,6 @@ export default function UserAdminTab() {
                     "timekeeping:read", "timekeeping:manage",
                     "payroll-period:read",
                     "work:read", "work:manage",
-                    "work:read", "work:manage",
                     "inventory:read", "inventory:manage",
                     "people:read", "people:manage",
                     "resource:read", "resource:manage",
@@ -830,7 +832,6 @@ export default function UserAdminTab() {
                     "access:read",
                     "timekeeping:read",
                     "work:read", "work:manage",
-                    "work:read",
                     "inventory:read",
                     "people:read",
                     "resource:read",
@@ -919,7 +920,7 @@ export default function UserAdminTab() {
                                 <Check className="h-3 w-3" /> Toàn quyền hệ thống
                               </span>
                             ) : (
-                              roleInfo.permissions.map(p => {
+                              Array.from(new Set(roleInfo.permissions)).map(p => {
                                 const sysPerm = systemPermissions.find(sp => sp.code === p);
                                 const labelText = getPermissionLabel(p, sysPerm?.name);
                                 return (
@@ -934,8 +935,8 @@ export default function UserAdminTab() {
                       </div>
 
                       {/* Actions */}
-                      <div className="mt-auto flex justify-end gap-2 border-t border-outline-variant pt-3">
-                        {canEditRole(roleInfo) && (
+                      <div className="mt-auto flex min-h-12 items-center justify-end gap-2 border-t border-outline-variant pt-3">
+                        {canEditRole(roleInfo) ? (
                           <button
                             onClick={() => {
                               setEditingRole(roleInfo as any);
@@ -949,7 +950,11 @@ export default function UserAdminTab() {
                           >
                             Thiết lập phân quyền
                           </button>
-                        )}
+                        ) : roleInfo.isDefault ? (
+                          <span className="inline-flex min-h-9 items-center text-xs text-on-surface-variant">
+                            Mặc định hệ thống
+                          </span>
+                        ) : null}
                         {!roleInfo.isDefault && (
                           <button
                             onClick={() => handleDeleteRole(roleInfo)}

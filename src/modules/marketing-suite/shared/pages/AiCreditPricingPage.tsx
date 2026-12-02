@@ -208,7 +208,7 @@ export default function AiCreditPricingPage() {
         <button type="button" disabled={page >= pageCount - 1} onClick={() => setPage((current) => Math.min(pageCount - 1, current + 1))} className="min-h-10 rounded-lg border border-outline-variant px-3 text-sm text-on-surface focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40">Gói tiếp</button>
       </div>}
 
-      {selectedPackage && <p className="rounded-lg border border-primary/20 bg-primary/5 p-3 text-pretty text-sm text-on-surface-variant">Lượt AI trong gói hiện có được dùng trước; khi hết lượt, mỗi lần gọi AI thành công trừ 1 Credit đã nạp.</p>}
+      {selectedPackage && <p className="rounded-lg border border-primary/20 bg-primary/5 p-3 text-pretty text-sm text-on-surface-variant">Lượt trong gói AI được dùng trước. Khi hết lượt, Credit sẽ được tính theo model và chức năng; xem chi tiết tại Lịch sử sử dụng AI.</p>}
 
       <ErpModal native isOpen={paymentOpen} onClose={() => setPaymentOpen(false)} title="Quét QR để nạp Credit" maxWidth="max-w-2xl">
         {submittingCredits !== null && <p role="status" className="text-sm text-on-surface-variant">Đang tạo mã QR thanh toán…</p>}

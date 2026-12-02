@@ -39,11 +39,11 @@ describe("ModuleLauncher", () => {
     expect(screen.queryByRole("link", { name: "Marketing tự động" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Gói AI & lượt sử dụng" })).toBeNull();
     expect(screen.getByRole("link", { name: "Nhân sự" }).querySelector('.module-launcher-icon-tile')?.className).not.toContain('bg-');
-    for (const name of ["Tài nguyên", "Tài khoản", "Hệ thống", "Trò chuyện"]) {
+    for (const name of ["iGen Drive", "Tài khoản", "Hệ thống", "Trò chuyện"]) {
       expect(screen.getByRole("link", { name }).getAttribute("href")).toBeTruthy();
     }
     expect(Array.from(screen.getByRole("list", { name: "Danh sách phân hệ" }).querySelectorAll("[data-default] a")).map((link) => link.textContent)).toEqual([
-      "Tài khoản", "Trò chuyện", "Tổng quan", "Hệ thống", "Tài nguyên",
+      "Tài khoản", "Trò chuyện", "Tổng quan", "Hệ thống", "iGen Drive",
     ]);
     expect(screen.getAllByRole("link").length).toBeGreaterThan(5);
   });

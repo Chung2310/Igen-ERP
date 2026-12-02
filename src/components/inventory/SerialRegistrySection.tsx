@@ -12,6 +12,7 @@ import {
 import { toast } from "../../pages/Toast";
 import { Dropdown, type DropdownOption } from "../common/Dropdown";
 import { TableFilterToolbar } from "../common/TableFilterToolbar";
+import { TablePagination } from "../common/TablePagination";
 import { ErpRefreshButton } from "../common/ErpRefreshButton";
 import { MetricBar } from "../common/MetricBar";
 import { InventoryEmptyIllustration } from "./InventoryEmptyIllustration";
@@ -121,7 +122,7 @@ export function SerialRegistrySection({ onTransfers }: { onTransfers?: () => voi
   // Pagination & Copying
   const [copiedSerial, setCopiedSerial] = useState<string | null>(null);
   const [page, setPage] = useState(1);
-  const pageSize = 15;
+  const [pageSize, setPageSize] = useState(50);
 
   // Load warehouses once
   useEffect(() => {
@@ -407,8 +408,8 @@ export function SerialRegistrySection({ onTransfers }: { onTransfers?: () => voi
               <button
                 type="button"
                 onClick={() => setViewMode("by_machine")}
-                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer ${viewMode === "by_machine"
-                    ? "bg-surface text-primary font-bold shadow-2xs"
+                className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-all cursor-pointer ${viewMode === "by_machine"
+                    ? "bg-surface text-primary shadow-2xs"
                     : "text-on-surface-variant hover:text-on-surface"
                   }`}
               >
@@ -417,8 +418,8 @@ export function SerialRegistrySection({ onTransfers }: { onTransfers?: () => voi
               <button
                 type="button"
                 onClick={() => setViewMode("flat")}
-                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer ${viewMode === "flat"
-                    ? "bg-surface text-primary font-bold shadow-2xs"
+                className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-all cursor-pointer ${viewMode === "flat"
+                    ? "bg-surface text-primary shadow-2xs"
                     : "text-on-surface-variant hover:text-on-surface"
                   }`}
               >
@@ -432,7 +433,7 @@ export function SerialRegistrySection({ onTransfers }: { onTransfers?: () => voi
                 <button
                   type="button"
                   onClick={expandAll}
-                  className="rounded-lg px-2 py-1 text-xs font-semibold text-on-surface-variant hover:bg-surface hover:text-primary transition-colors cursor-pointer"
+                  className="rounded-lg px-2 py-1 text-xs font-medium text-on-surface-variant hover:bg-surface hover:text-primary transition-colors cursor-pointer"
                   title="Mở rộng tất cả dòng máy"
                 >
                   Mở tất cả
@@ -440,7 +441,7 @@ export function SerialRegistrySection({ onTransfers }: { onTransfers?: () => voi
                 <button
                   type="button"
                   onClick={collapseAll}
-                  className="rounded-lg px-2 py-1 text-xs font-semibold text-on-surface-variant hover:bg-surface hover:text-primary transition-colors cursor-pointer"
+                  className="rounded-lg px-2 py-1 text-xs font-medium text-on-surface-variant hover:bg-surface hover:text-primary transition-colors cursor-pointer"
                   title="Thu gọn danh sách"
                 >
                   Thu gọn
@@ -513,15 +514,15 @@ export function SerialRegistrySection({ onTransfers }: { onTransfers?: () => voi
                   >
                     {/* Left: Expand chevron & Machine Title */}
                     <div className="flex items-start gap-2.5">
-                      <span className="mt-0.5 text-xs font-bold text-slate-400 select-none">
+                      <span className="mt-0.5 text-xs text-slate-400 select-none">
                         {isExpanded ? "▼" : "▶"}
                       </span>
                       <div>
                         <div className="flex items-center gap-2">
-                          <h3 className="font-extrabold text-sm text-slate-900 tracking-tight">
+                          <h3 className="font-semibold text-sm text-slate-900 tracking-tight">
                             {group.productName}
                           </h3>
-                          <span className="font-mono text-xs font-bold text-cyan-800 bg-cyan-50 px-2 py-0.5 rounded border border-cyan-200">
+                          <span className="font-mono text-xs font-medium text-cyan-800 bg-cyan-50 px-2 py-0.5 rounded border border-cyan-200">
                             {group.total} máy
                           </span>
                         </div>
@@ -530,7 +531,7 @@ export function SerialRegistrySection({ onTransfers }: { onTransfers?: () => voi
                           {group.skus.map((sku) => (
                             <span
                               key={sku}
-                              className="font-mono text-[11px] font-semibold bg-slate-100 text-slate-700 px-2 py-0.5 rounded border border-slate-200/80"
+                              className="font-mono text-[11px] bg-slate-100 text-slate-700 px-2 py-0.5 rounded border border-slate-200/80"
                             >
                               {sku}
                             </span>
@@ -542,7 +543,7 @@ export function SerialRegistrySection({ onTransfers }: { onTransfers?: () => voi
                     {/* Right: Quick Stats & Actions */}
                     <div className="flex items-center gap-2.5 flex-wrap sm:flex-nowrap shrink-0">
                       {/* Metric pills */}
-                      <div className="flex items-center gap-1.5 text-[11px] font-bold">
+                      <div className="flex items-center gap-1.5 text-[11px] font-medium">
                         <span className="rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-1">
                           Trong kho: {group.inStock}
                         </span>
@@ -570,7 +571,7 @@ export function SerialRegistrySection({ onTransfers }: { onTransfers?: () => voi
                           e.stopPropagation();
                           toggleGroup(group.key);
                         }}
-                        className="rounded-lg border border-slate-200 hover:bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700 transition-colors whitespace-nowrap"
+                        className="rounded-lg border border-slate-200 hover:bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors whitespace-nowrap"
                       >
                         {isExpanded ? "Thu gọn [-]" : `Xem ${group.total} IMEI [+]`}
                       </button>
@@ -582,13 +583,13 @@ export function SerialRegistrySection({ onTransfers }: { onTransfers?: () => voi
                     <div className="border-t border-slate-100 bg-slate-50/40 p-3 space-y-2.5">
                       {/* Nested toolbar */}
                       <div className="flex items-center justify-between text-xs">
-                        <span className="font-semibold text-slate-600 text-[11px] uppercase tracking-wide">
-                          Danh sách {group.total} mã thiết bị của <b>{group.productName}</b>
+                        <span className="font-medium text-slate-600 text-[11px] uppercase tracking-wide">
+                          Danh sách {group.total} mã thiết bị của {group.productName}
                         </span>
                         <button
                           type="button"
                           onClick={() => handleCopyAllForMachine(group)}
-                          className="rounded border border-slate-200 bg-white hover:bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-700 shadow-2xs transition-colors"
+                          className="rounded border border-slate-200 bg-white hover:bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-slate-700 shadow-2xs transition-colors"
                         >
                           Sao chép toàn bộ {group.total} IMEI
                         </button>
@@ -597,7 +598,7 @@ export function SerialRegistrySection({ onTransfers }: { onTransfers?: () => voi
                       {/* Sub-table */}
                       <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white shadow-2xs">
                         <table className="w-full min-w-[820px] text-left text-xs">
-                          <thead className="border-b border-slate-200 bg-slate-50/80 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                          <thead className="border-b border-slate-200 bg-slate-50/80 text-[10px] font-medium uppercase tracking-wider text-slate-500">
                             <tr>
                               <th className="w-[5%] px-3 py-2.5 text-center">#</th>
                               <th className="w-[25%] px-3 py-2.5">Mã IMEI / Serial</th>
@@ -608,7 +609,7 @@ export function SerialRegistrySection({ onTransfers }: { onTransfers?: () => voi
                               <th className="w-[10%] px-3 py-2.5 text-right">Thao tác</th>
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-slate-100 font-medium">
+                          <tbody className="divide-y divide-slate-100">
                             {group.items.map((item, idx) => {
                               const isCopied = copiedSerial === item.serialNumber;
                               const statusBadgeClass =
@@ -628,7 +629,7 @@ export function SerialRegistrySection({ onTransfers }: { onTransfers?: () => voi
                                   {/* IMEI / Serial */}
                                   <td className="px-3 py-2">
                                     <div className="flex items-center gap-1.5">
-                                      <span className="font-mono text-xs font-black text-slate-900 select-all tracking-wide">
+                                      <span className="font-mono text-xs text-slate-900 select-all tracking-wide">
                                         {item.serialNumber}
                                       </span>
                                       <button
@@ -655,7 +656,7 @@ export function SerialRegistrySection({ onTransfers }: { onTransfers?: () => voi
 
                                   {/* Warehouse */}
                                   <td className="px-3 py-2">
-                                    <span className="text-slate-700 font-semibold text-xs">
+                                    <span className="text-slate-700 text-xs">
                                       {getWarehouseName(item.warehouseId)}
                                     </span>
                                   </td>
@@ -663,7 +664,7 @@ export function SerialRegistrySection({ onTransfers }: { onTransfers?: () => voi
                                   {/* Status */}
                                   <td className="px-3 py-2">
                                     <span
-                                      className={`inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-bold border whitespace-nowrap ${statusBadgeClass}`}
+                                      className={`inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-medium border whitespace-nowrap ${statusBadgeClass}`}
                                     >
                                       {serialStatusLabel(item.status)}
                                     </span>
@@ -701,7 +702,7 @@ export function SerialRegistrySection({ onTransfers }: { onTransfers?: () => voi
                                             );
                                           }
                                         }}
-                                        className="rounded-md border border-slate-200 bg-white hover:bg-slate-50 px-2 py-0.5 text-[11px] font-bold text-cyan-800 shadow-2xs transition-colors cursor-pointer"
+                                        className="rounded-md border border-slate-200 bg-white hover:bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-cyan-800 shadow-2xs transition-colors cursor-pointer"
                                       >
                                         Lịch sử
                                       </button>
@@ -710,7 +711,7 @@ export function SerialRegistrySection({ onTransfers }: { onTransfers?: () => voi
                                         <button
                                           type="button"
                                           onClick={onTransfers}
-                                          className="rounded-md border border-slate-200 hover:bg-slate-50 px-1.5 py-0.5 text-[11px] font-semibold text-slate-700 transition-colors cursor-pointer"
+                                          className="rounded-md border border-slate-200 hover:bg-slate-50 px-1.5 py-0.5 text-[11px] font-medium text-slate-700 transition-colors cursor-pointer"
                                           title="Yêu cầu điều chuyển kho"
                                         >
                                           Chuyển
@@ -738,7 +739,7 @@ export function SerialRegistrySection({ onTransfers }: { onTransfers?: () => voi
         <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[880px] text-left text-sm">
-              <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-600">
+              <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-medium uppercase tracking-wider text-slate-600">
                 <tr>
                   <th className="w-[4%] px-3 py-3 text-center">#</th>
                   <th className="w-[22%] px-3 py-3">Mã IMEI / Serial</th>
@@ -782,7 +783,7 @@ export function SerialRegistrySection({ onTransfers }: { onTransfers?: () => voi
                         </td>
                         <td className="px-3 py-2.5">
                           <div className="flex items-center gap-1.5">
-                            <span className="font-mono text-xs font-black text-slate-900 select-all tracking-wide">
+                            <span className="font-mono text-xs text-slate-900 select-all tracking-wide">
                               {item.serialNumber}
                             </span>
                             <button
@@ -806,7 +807,7 @@ export function SerialRegistrySection({ onTransfers }: { onTransfers?: () => voi
                         </td>
                         <td className="px-3 py-2.5">
                           <div className="flex flex-col">
-                            <span className="text-xs font-bold text-slate-800 line-clamp-1">
+                            <span className="text-xs text-slate-800 line-clamp-1">
                               {item.productName || "Thiết bị chưa phân loại"}
                             </span>
                             <span className="font-mono text-[11px] text-slate-500 mt-0.5 line-clamp-1">
@@ -816,7 +817,7 @@ export function SerialRegistrySection({ onTransfers }: { onTransfers?: () => voi
                         </td>
                         <td className="px-3 py-2.5">
                           <span
-                            className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-bold border whitespace-nowrap ${statusBadgeClass}`}
+                            className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-medium border whitespace-nowrap ${statusBadgeClass}`}
                           >
                             {serialStatusLabel(item.status)}
                           </span>
@@ -848,7 +849,7 @@ export function SerialRegistrySection({ onTransfers }: { onTransfers?: () => voi
                                   );
                                 }
                               }}
-                              className="rounded-md border border-slate-200 bg-white hover:bg-slate-50 px-2 py-1 text-xs font-bold text-cyan-800 shadow-2xs transition-colors cursor-pointer"
+                              className="rounded-md border border-slate-200 bg-white hover:bg-slate-50 px-2 py-1 text-xs font-medium text-cyan-800 shadow-2xs transition-colors cursor-pointer"
                             >
                               Lịch sử
                             </button>
@@ -856,7 +857,7 @@ export function SerialRegistrySection({ onTransfers }: { onTransfers?: () => voi
                               <button
                                 type="button"
                                 onClick={onTransfers}
-                                className="rounded-md border border-slate-200 hover:bg-slate-50 px-2 py-1 text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
+                                className="rounded-md border border-slate-200 hover:bg-slate-50 px-2 py-1 text-xs font-medium text-slate-700 transition-colors cursor-pointer"
                               >
                                 Chuyển
                               </button>
@@ -872,36 +873,16 @@ export function SerialRegistrySection({ onTransfers }: { onTransfers?: () => voi
           </div>
 
           {/* Pagination Bar for flat view */}
-          {filteredItems.length > 0 && (
-            <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50/50 px-4 py-2.5 text-xs text-slate-600">
-              <span>
-                Hiển thị <b>{(currentPage - 1) * pageSize + 1}</b> -{" "}
-                <b>{Math.min(currentPage * pageSize, filteredItems.length)}</b> trong tổng số{" "}
-                <b>{filteredItems.length}</b> máy
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={currentPage <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  className="rounded-md border border-slate-200 bg-white px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 transition-colors shadow-2xs"
-                >
-                  Trước
-                </button>
-                <span className="font-bold text-slate-800">
-                  {currentPage} / {totalPages}
-                </span>
-                <button
-                  type="button"
-                  disabled={currentPage >= totalPages}
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  className="rounded-md border border-slate-200 bg-white px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 transition-colors shadow-2xs"
-                >
-                  Sau
-                </button>
-              </div>
-            </div>
-          )}
+          <TablePagination
+            appearance="erp"
+            currentPage={currentPage}
+            totalPages={totalPages}
+            pageSize={pageSize}
+            totalItems={filteredItems.length}
+            itemLabel="máy"
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+          />
         </div>
       )}
 
@@ -923,11 +904,11 @@ export function SerialRegistrySection({ onTransfers }: { onTransfers?: () => voi
             <div className="flex items-start justify-between border-b border-slate-200 px-5 py-4 bg-slate-50/70">
               <div>
                 <div className="flex items-center gap-2">
-                  <h3 className="font-black text-slate-900 text-base">
+                  <h3 className="font-semibold text-slate-900 text-base">
                     Lịch sử {history.item.serialNumber}
                   </h3>
                   <span
-                    className={`rounded px-2 py-0.5 font-mono text-[10px] font-bold border ${statusBadgeStyles[history.item.status] || "bg-slate-100 text-slate-700"
+                    className={`rounded px-2 py-0.5 font-mono text-[10px] font-medium border ${statusBadgeStyles[history.item.status] || "bg-slate-100 text-slate-700"
                       }`}
                   >
                     {serialStatusLabel(history.item.status)}
@@ -960,14 +941,14 @@ export function SerialRegistrySection({ onTransfers }: { onTransfers?: () => voi
                     className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs"
                   >
                     <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
-                      <strong className="text-xs font-bold text-slate-900">
+                      <span className="text-xs font-medium text-slate-900">
                         {serialEventLabel(event.eventType)}
-                      </strong>
+                      </span>
                       <span className="text-[11px] text-slate-400 font-mono">
                         {new Date(event.occurredAt).toLocaleString("vi-VN")}
                       </span>
                     </div>
-                    <p className="mt-1.5 text-xs text-slate-600 font-medium">
+                    <p className="mt-1.5 text-xs text-slate-600">
                       {serialStatusLabel(event.fromStatus)} → {serialStatusLabel(event.toStatus)} · {event.actorName}
                     </p>
                     {event.reason && (
@@ -985,7 +966,7 @@ export function SerialRegistrySection({ onTransfers }: { onTransfers?: () => voi
               <button
                 type="button"
                 onClick={() => setHistory(null)}
-                className="rounded-lg bg-slate-900 hover:bg-slate-800 px-4 py-1.5 text-xs font-bold text-white transition-colors"
+                className="rounded-lg bg-slate-900 hover:bg-slate-800 px-4 py-1.5 text-xs font-medium text-white transition-colors"
               >
                 Đóng
               </button>

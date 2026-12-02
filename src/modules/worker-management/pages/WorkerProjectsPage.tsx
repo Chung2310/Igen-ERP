@@ -1084,10 +1084,13 @@ function ProjectMeta({ project }: { project: WorkerProject }) {
 
 function MemberCount({ project }: { project: WorkerProject }) {
   return (
-    <span className="flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[9px] font-black text-slate-600">
-      <Users className="h-3 w-3 text-cyan-600" />
+    <span
+      className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-semibold tabular-nums text-slate-600"
+      title={`${project.workerIds.length}${project.quota ? `/${project.quota}` : ""} lao động`}
+    >
+      <Users className="h-3.5 w-3.5 shrink-0 text-cyan-600" aria-hidden="true" />
       {project.workerIds.length}
-      {project.quota ? `/${project.quota}` : ""} lao động
+      {project.quota ? `/${project.quota}` : ""}
     </span>
   );
 }

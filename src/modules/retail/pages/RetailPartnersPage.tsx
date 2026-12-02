@@ -185,12 +185,12 @@ export default function RetailPartnersPage() {
     : "";
 
   return (
-    <main className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-surface text-on-surface">
+    <main className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface text-on-surface">
       <h1 className="sr-only">Đối tác bán lẻ</h1>
       {canRead && <ModuleNavigation label="Quản lý đối tác bán lẻ" activeValue={tab}>
         {([["partners", "Đối tác & hoa hồng", UsersRound], ["policies", "Chính sách", Percent], ["products", "Hoa hồng sản phẩm", Package]] as const).map(([key, label, Icon]) => <ModuleNavigationButton key={key} active={tab === key} icon={<Icon />} aria-pressed={tab === key} onClick={() => setTab(key)}>{label}</ModuleNavigationButton>)}
       </ModuleNavigation>}
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto rounded-md border border-outline-variant bg-surface-container-lowest p-3 text-left shadow-xs sm:p-4">
+      <div className="min-h-0 min-w-0 flex-1 space-y-3 overflow-y-auto rounded-md border border-outline-variant bg-surface-container-lowest p-3 text-left shadow-xs sm:p-4">
         {canManage && <dialog
           ref={formDialogRef}
           aria-labelledby="retail-partner-form-title"
@@ -272,7 +272,7 @@ export default function RetailPartnersPage() {
             </div>
           </div>}
 
-          <ErpCard className="overflow-hidden border border-slate-200/80">
+          <ErpCard className="min-w-0 w-full overflow-hidden border border-slate-200/80">
             {loading ? <div role="status" aria-live="polite"><ErpLoadingState message="Đang tải danh sách đối tác..." /></div> : visible.length === 0 ? <>
               <ErpEmptyState illustration={filter || statusFilter !== "all" ? "generic" : "partner"} title={filter || statusFilter !== "all" ? "Không tìm thấy đối tác nào" : "Chưa có đối tác bán lẻ"} subtitle={filter || statusFilter !== "all" ? "Không có đối tác khớp với nội dung tìm kiếm hoặc trạng thái đã chọn." : "Khai báo đối tác để quản lý cộng tác viên, đại lý và nhà cung cấp bán lẻ."} />
               {(filter || statusFilter !== "all") && <div className="flex justify-center pb-8"><button type="button" onClick={() => { setFilter(""); setStatusFilter("all"); }} className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">Xóa bộ lọc</button></div>}
@@ -304,9 +304,9 @@ export default function RetailPartnersPage() {
                 </li>;
                 })}
               </ul>
-              <div className="hidden overflow-x-auto md:block">
-                <table className="w-full min-w-max text-left text-xs">
-                  <thead><tr className="border-b border-slate-200/80 bg-slate-50/70 text-xs font-semibold text-slate-600">
+              <div className="hidden w-full max-w-full overflow-x-auto md:block">
+                <table className="w-full min-w-[1040px] text-left text-xs">
+                  <thead><tr className="border-b border-slate-200/80 bg-slate-50/70 text-xs font-semibold text-slate-600 whitespace-nowrap">
                     <th scope="col" className="px-3.5 py-3 text-left font-semibold text-slate-700">Mã & tên đối tác</th>
                     <th scope="col" className="px-3.5 py-3 text-left font-semibold text-slate-700">Vai trò</th>
                     <th scope="col" className="px-3.5 py-3 text-left font-semibold text-slate-700">Liên hệ</th>

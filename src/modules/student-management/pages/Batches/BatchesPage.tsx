@@ -323,7 +323,7 @@ export function BatchesPage({ selectedCenter, canManage = true }: { selectedCent
   const [selectedStudentId, setSelectedStudentId] = useState('');
   const [viewingBatch, setViewingBatch] = useState<Batch | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
-  const pageSize = 8;
+  const [pageSize, setPageSize] = useState(50);
   const [deleteConfirm, setDeleteConfirm] = useState<{ isOpen: boolean; id: string; code: string }>({
     isOpen: false,
     id: '',
@@ -789,6 +789,7 @@ export function BatchesPage({ selectedCenter, canManage = true }: { selectedCent
             onPageChange={setCurrentPage}
             totalItems={filteredBatches.length}
             pageSize={pageSize}
+            onPageSizeChange={setPageSize}
             itemName={copy.entityNameLower}
           />
         </div>
@@ -849,6 +850,7 @@ export function BatchesPage({ selectedCenter, canManage = true }: { selectedCent
             onPageChange={setCurrentPage}
             totalItems={filteredBatches.length}
             pageSize={pageSize}
+            onPageSizeChange={setPageSize}
             itemName={copy.entityNameLower}
           />
         </ErpCard>

@@ -2,6 +2,10 @@ import { Activity, MoreVertical, Pencil, Shield, Trash2 } from "lucide-react";
 import { UserTableProps } from "./types";
 import { getRoleDisplayName } from "../../utils/permissionUtils";
 import { StyledSelect } from "../common/StyledSelect";
+import { Dropdown } from "../common/Dropdown";
+import { STANDARD_PAGE_SIZE_OPTIONS } from "../common/TablePagination";
+
+const SHOW_ALL_OPTION_VALUE = -1;
 
 export function UserListTable({
   users,
@@ -9,7 +13,10 @@ export function UserListTable({
   rolePermissionsList,
   userPage,
   totalUserPages,
+  pageSize = 50,
+  totalUsers,
   onPageChange,
+  onPageSizeChange,
   getAvailableRoles,
   onRoleChange,
   openActionMenuId,
@@ -147,8 +154,30 @@ export function UserListTable({
         </table>
       </div>
       <div className="flex shrink-0 flex-col gap-2 border-t border-outline-variant bg-surface px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between">
-        <div className="text-xs font-normal tabular-nums text-on-surface-variant">
-          Trang {userPage} / {totalUserPages} · Hiển thị {users.length} tài khoản
+        <div className="flex flex-wrap items-center gap-2 text-xs font-normal tabular-nums text-on-surface-variant">
+          {onPageSizeChange && (() => {
+            const totalCount = totalUsers ?? users.length;
+            const numericOptions = Array.from(new Set([...STANDARD_PAGE_SIZE_OPTIONS, ...(pageSize > 0 && pageSize < 50 ? [pageSize] : [])])).sort((a, b) => a - b);
+            const isShowingAll = pageSize >= Math.max(totalCount, 1000) && !numericOptions.includes(pageSize);
+            return (
+              <div className="flex items-center gap-1.5">
+                <span>Mỗi trang:</span>
+                <Dropdown<number>
+                  aria-label="Số dòng mỗi trang"
+                  value={isShowingAll ? SHOW_ALL_OPTION_VALUE : pageSize}
+                  onChange={(val) => onPageSizeChange(val === SHOW_ALL_OPTION_VALUE ? Math.max(totalCount, 1000) : val)}
+                  options={[
+                    ...numericOptions.map((opt) => ({ value: opt, label: `${opt} dòng` })),
+                    { value: SHOW_ALL_OPTION_VALUE, label: "Hiển thị hết" },
+                  ]}
+                  variant="default"
+                  size="xs"
+                  direction="up"
+                />
+              </div>
+            );
+          })()}
+          <span>Trang {userPage} / {totalUserPages} · Hiển thị {users.length} tài khoản</span>
         </div>
         <div className="flex items-center gap-2">
           <button

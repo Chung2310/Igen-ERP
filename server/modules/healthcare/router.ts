@@ -5,7 +5,7 @@ import multer from "multer";
 import type { Db, Filter } from "mongodb";
 import { getEffectivePermissions, hasAnyPermission, requirePermission, type AuthenticatedRequest } from "../../middleware/auth";
 import { NotFoundError, PayloadTooLargeError, ValidationError } from "../../errors/app-error";
-import { appointmentStatuses, careStatuses, visitStatuses, type HealthcareList, type HealthcareOverview, type HealthcarePatientList, type ImportKind, type ImportRowStatus } from "../../../shared/healthcare";
+import { appointmentStatuses, careStatuses, parseExcelCheckFlag, visitStatuses, type HealthcareList, type HealthcareOverview, type HealthcarePatientList, type ImportKind, type ImportRowStatus } from "../../../shared/healthcare";
 import { getImportJob, importHistory, importTemplate, listImportRows, queueImportCommit, queueImportFile, retryImportJob } from "./imports";
 import { calendarDay, dateRangeFilter, dayBounds, healthcareScope, healthcareStaff, listFilter, prepareAppointment, prepareCare, prepareVisit } from "./operations";
 import { buildHealthcareOverviewAnalytics } from "./overview-analytics";
@@ -115,6 +115,31 @@ const visitListing = route(async (req, res, db, actor) => {
   const page = await listClinicalRecords(records(db, "visits"), actor, listFilter(query, "visitedOn", visitStatuses),
     { visitedOn: -1, _id: -1 }, query,
     ["code", "doctorName", "report.doctor", "report.department", "report.sourceStatus", "report.service", "report.fields.dich_vu_dieu_tri"], catalogMatches);
+  const missingFlagIds = page.items
+    .filter(item => item.report && (item.report.paid === undefined || item.report.prescribed === undefined || item.report.medicinePurchased === undefined))
+    .map(item => item._id);
+  if (missingFlagIds.length) {
+    const rawFlags = await records(db, "visits")
+      .find({ ...scopeFilter(actor), _id: { $in: missingFlagIds } }, {
+        projection: { _id: 1, "report.fields.thanh_toan": 1, "report.fields.ke_don": 1, "report.fields.mua_thuoc": 1 },
+      })
+      .toArray();
+    const flagMap = new Map(rawFlags.map(row => [row._id, row.report?.fields]));
+    page.items = page.items.map(item => {
+      if (!item.report) return item;
+      const fields = flagMap.get(item._id);
+      if (!fields) return item;
+      return {
+        ...item,
+        report: {
+          ...item.report,
+          paid: item.report.paid ?? parseExcelCheckFlag(fields.thanh_toan ?? item.paymentNote),
+          prescribed: item.report.prescribed ?? parseExcelCheckFlag(fields.ke_don),
+          medicinePurchased: item.report.medicinePurchased ?? parseExcelCheckFlag(fields.mua_thuoc),
+        },
+      };
+    });
+  }
   res.json(await withPatients(db, actor, page));
 });
 healthcareRouter.get("/visits", permission("visits", "read"), visitListing);

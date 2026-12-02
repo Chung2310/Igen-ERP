@@ -12,6 +12,17 @@ function response() {
 }
 
 describe("mediaController managed upload", () => {
+  it("explains when the configured Cloudinary account is disabled", async () => {
+    const controller = createMediaController({
+      cloudinary: { uploadMedia: vi.fn().mockRejectedValue(new Error("Tải lên Cloudinary thất bại: cloud_name is disabled")) },
+      managedUpload: { createPendingUpload: vi.fn() },
+    });
+    const res = response();
+    await controller.upload({ body: { file: "data:image/webp;base64,QQ==" } } as any, res);
+    expect(res.statusCode).toBe(503);
+    expect(res.body.message).toContain("Cloudinary đang bị vô hiệu hóa");
+    expect(res.body.url).toBeUndefined();
+  });
   it("creates a tenant-bound pending upload when sourceType is present", async () => {
     const createPendingUpload = vi.fn(async () => ({
       _id: "pending-1",

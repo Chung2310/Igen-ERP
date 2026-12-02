@@ -282,50 +282,20 @@ export function ProductCatalogV2Section({ workspace, branchId, branchName, branc
           onChange: value => { setQuery(value); setPage(1); },
           placeholder: serviceView ? "Tìm tên hoặc mã dịch vụ..." : "Tìm tên, mã hoặc SKU...",
           ariaLabel: "Tìm trong danh mục",
+          className: "min-w-[180px] lg:max-w-xs",
         }}
         hasActiveFilters={hasFilters}
         onResetFilters={resetFilter}
-        secondaryFilters={<>
-          <Dropdown<string>
-            aria-label="Nhóm danh mục"
-            value={selectedCategory}
-            onChange={value => { setSelectedCategory(value); setPage(1); }}
-            options={categoryFilterOptions}
-            searchable
-            searchPlaceholder="Tìm nhóm..."
-            variant="filter"
-            size="sm"
-            className="min-w-36"
-          />
-          <Dropdown<string>
-            aria-label="Trạng thái"
-            value={status}
-            onChange={value => { setStatus(value); setPage(1); }}
-            options={statusFilterOptions}
-            variant="filter"
-            size="sm"
-            className="min-w-36"
-          />
-          {mode === "mixed" && <div role="group" aria-label="Loại danh mục" className="flex flex-wrap gap-1 rounded-xl border border-outline-variant bg-surface-container-low p-1">
-            {([{ value: "", label: "Tất cả" }, { value: "goods", label: "Hàng hóa" }, { value: "services", label: "Dịch vụ" }] as const).map(option =>
-              <button key={option.value} type="button" aria-pressed={kind === option.value}
-                onClick={() => { setKind(option.value); setSelectedCategory(""); setSelectedBrand(""); setPage(1); }}
-                className={"rounded-lg px-2.5 py-1.5 text-xs font-medium focus-visible:outline-2 focus-visible:outline-primary " + (kind === option.value ? "bg-surface-container-lowest text-primary shadow-xs" : "text-on-surface hover:bg-surface-container-lowest")}>
-                {option.label}
-              </button>
-            )}
-          </div>}
-        </>}
         actions={
-          <div className="flex flex-wrap items-center justify-end gap-2">
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
             {(canManage || canConfigureWorkspace) && <button type="button" onClick={() => {
               setWorkspaceDraft(mode);
               setWorkspaceSaveError("");
               setSetupOpen(true);
-            }} className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-outline-variant px-3 py-2 text-xs font-medium text-on-surface hover:bg-surface focus-visible:outline-2 focus-visible:outline-primary">
+            }} className="inline-flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-outline-variant px-3 py-2 text-xs font-medium text-on-surface hover:bg-surface focus-visible:outline-2 focus-visible:outline-primary">
               <Settings2 className="size-4" aria-hidden="true" /> Thiết lập danh mục
             </button>}
-            {canManage && <button type="button" onClick={() => setEditor("create")} className={primaryCreateButtonClass + " min-h-9"}>
+            {canManage && <button type="button" onClick={() => setEditor("create")} className={primaryCreateButtonClass + " min-h-9 shrink-0 whitespace-nowrap"}>
               <PackagePlus className="size-4" aria-hidden="true" /> {createLabel}
             </button>}
           </div>
@@ -339,8 +309,37 @@ export function ProductCatalogV2Section({ workspace, branchId, branchName, branc
           searchable={resources.brands.length > 8}
           variant="filter"
           size="sm"
-          className="min-w-36"
+          className="min-w-[132px] max-w-[180px]"
         />}
+        <Dropdown<string>
+          aria-label="Nhóm danh mục"
+          value={selectedCategory}
+          onChange={value => { setSelectedCategory(value); setPage(1); }}
+          options={categoryFilterOptions}
+          searchable
+          searchPlaceholder="Tìm nhóm..."
+          variant="filter"
+          size="sm"
+          className="min-w-[124px] max-w-[172px]"
+        />
+        <Dropdown<string>
+          aria-label="Trạng thái"
+          value={status}
+          onChange={value => { setStatus(value); setPage(1); }}
+          options={statusFilterOptions}
+          variant="filter"
+          size="sm"
+          className="min-w-[132px] max-w-[172px]"
+        />
+        {mode === "mixed" && <div role="group" aria-label="Loại danh mục" className="flex shrink-0 flex-wrap gap-1 rounded-xl border border-outline-variant bg-surface-container-low p-1">
+          {([{ value: "", label: "Tất cả" }, { value: "goods", label: "Hàng hóa" }, { value: "services", label: "Dịch vụ" }] as const).map(option =>
+            <button key={option.value} type="button" aria-pressed={kind === option.value}
+              onClick={() => { setKind(option.value); setSelectedCategory(""); setSelectedBrand(""); setPage(1); }}
+              className={"rounded-lg px-2.5 py-1.5 text-xs font-medium focus-visible:outline-2 focus-visible:outline-primary " + (kind === option.value ? "bg-surface-container-lowest text-primary shadow-xs" : "text-on-surface hover:bg-surface-container-lowest")}>
+              {option.label}
+            </button>
+          )}
+        </div>}
       </TableFilterToolbar>
 
       {loading ? (

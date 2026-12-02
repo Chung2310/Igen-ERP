@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { answerAssistantConversation, isAssistantDocumentRequest } from "./documents";
 import { AssistantDocumentModel } from "./models";
-import { answerAssistantGeneralQuestion } from "./general-answer";
+import { answerAssistantGeneralQuestion, answerAssistantResearchQuestion } from "./general-answer";
 import { createAssistantVisualIllustration, createAssistantVisualIllustrations, recommendAssistantVisualCreation } from "./assistant-visual-creation";
 import { enhanceStudioImagePrompt } from "./studio-images";
 
 vi.mock("./general-answer", async importOriginal => {
   const actual = await importOriginal<typeof import("./general-answer")>();
-  return { ...actual, answerAssistantGeneralQuestion: vi.fn() };
+  return { ...actual, answerAssistantGeneralQuestion: vi.fn(), answerAssistantResearchQuestion: vi.fn() };
 });
 vi.mock("./assistant-visual-creation", () => ({
   createAssistantVisualIllustration: vi.fn(),
@@ -35,6 +35,28 @@ const imagePlan = {
 };
 
 describe("assistant document requests", () => {
+  it("uses live web research for current weather even when a document is attached", async () => {
+    mockEmptyDocumentHistory();
+    vi.mocked(answerAssistantResearchQuestion).mockResolvedValueOnce({
+      reply: "Mình đã tra dự báo mới cho Hà Nội.",
+      sources: [{ title: "Dự báo thời tiết Hà Nội", url: "https://weather.example.com/hanoi" }],
+    });
+    const question = "Thời tiết hôm nay ở Hà Nội thế nào?";
+    const documentContext = { title: "Ghi chú", version: 1, content: "Thông tin tham khảo." };
+
+    const result = await answerAssistantConversation({ user: { id: "user-1", companyCode: "COMPANY-1" } } as never, {
+      conversationId: "conversation-weather",
+      requestId: "request-weather",
+      question,
+      messages: [],
+      documentContext,
+    });
+
+    expect(answerAssistantResearchQuestion).toHaveBeenCalledWith(expect.objectContaining({ question, documentContext }), "information");
+    expect(answerAssistantGeneralQuestion).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ status: "completed", reply: "Mình đã tra dự báo mới cho Hà Nội." });
+  });
+
   it("recognizes edits to an uploaded table as document requests", () => {
     const request = "Sua gia tri sai o cot trang thai";
 

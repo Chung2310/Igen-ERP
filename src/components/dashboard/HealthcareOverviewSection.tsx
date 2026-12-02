@@ -548,7 +548,7 @@ function HealthcareOverviewContent({
                 href={patientsHref}
                 className="inline-flex min-h-8 items-center gap-1 rounded-sm text-xs font-semibold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               >
-                Mở Quản lý y tế
+                Mở Quản lý Hệ thống Y tế
                 <ArrowRight className="size-3.5" aria-hidden="true" />
               </a>
             </div>

@@ -15,7 +15,6 @@ const CouponsPage = lazy(() => import("./pages/RetailCouponsPage"));
 const OrdersPage = lazy(() => import("./pages/RetailOrdersPageV2"));
 const ReturnsPage = lazy(() => import("./pages/RetailReturnsPage"));
 const InvoicesPage = lazy(() => import("./pages/RetailInvoicesPageContent"));
-const ReportsPage = lazy(() => import("./pages/RetailReportsPage"));
 const OrderWarrantyPage = lazy(() => import("./pages/OrderWarrantyPage"));
 const ShiftWorkspace = lazy(() => import("./pages/RetailShiftWorkspace"));
 const FinancePage = lazy(() => import("./pages/RetailFinancePage"));
@@ -27,7 +26,6 @@ const SUB_TABS = [
   { slug: "don-hang", value: "ĐƠN HÀNG" as const, label: "Đơn hàng", icon: ListOrdered },
   { slug: "doi-tra", value: "ĐỔI TRẢ" as const, label: "Đổi trả", icon: RotateCcw },
   { slug: "hoa-don", value: "HÓA ĐƠN" as const, label: "Hóa đơn", icon: FileText },
-  { slug: "bao-cao", value: "BÁO CÁO" as const, label: "Báo cáo", icon: ChartColumn },
   { slug: "ca-pos", value: "CA POS" as const, label: "Ca POS", icon: Clock3 },
   { slug: "tai-chinh", value: "TÀI CHÍNH" as const, label: "Tài chính", icon: ChartColumn },
   { slug: "cai-dat", value: "CÀI ĐẶT" as const, label: "Cài đặt", icon: Settings },
@@ -88,7 +86,6 @@ export default function RetailWorkspace() {
           {activeTab === "ĐƠN HÀNG" && <OrdersPage />}
           {activeTab === "ĐỔI TRẢ" && <ReturnsPage />}
           {activeTab === "HÓA ĐƠN" && <InvoicesPage />}
-          {activeTab === "BÁO CÁO" && <ReportsPage />}
           {activeTab === "CA POS" && <ShiftWorkspace />}
           {activeTab === "CÀI ĐẶT" && <SettingsPage />}
           {activeTab === "MÃ ƯU ĐÃI" && <CouponsPage canManagePoints={userProfile?.role === "admin" || userProfile?.role === "superadmin" || Boolean(userProfile?.permissions?.includes("*")) || Boolean(userProfile?.permissions?.includes("retail-points:manage") && userProfile?.permissions?.includes("retail-coupon:manage"))} />}

@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
 import React, { useEffect, useMemo, useState } from "react";
-import { CalendarDays, ChevronLeft, ChevronRight, Clock, Lightbulb } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, Clock } from "lucide-react";
 import { ContentApprovalCard, PublishEvent } from "../../../shared/types/index";
 import { toast } from "../../../../../pages/Toast";
 import { marketingCampaignService, MarketingCampaignCalendarSlot } from "../../services/marketingCampaignService";
@@ -195,7 +195,7 @@ export default function CalendarTab({ isUserRole, approvalCards }: CalendarTabPr
   return (
     <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(340px,1fr)]" id="publishing_calendar_block">
       {/* Left 2 Cols: Monthly grid view */}
-      <div className="flex min-w-0 flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 text-xs shadow-sm" id="calendar_grid_container">
+      <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 text-xs shadow-sm" id="calendar_grid_container">
         <div>
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
             <h4 className="flex items-center gap-2 font-sans text-base font-normal tracking-tight text-slate-900">
@@ -283,11 +283,6 @@ export default function CalendarTab({ isUserRole, approvalCards }: CalendarTabPr
             ))}
           </div>
         </div>
-
-        <div className="mt-4 flex min-h-11 items-center justify-center gap-2 rounded-xl bg-sky-50 px-3 py-2 text-center text-xs text-slate-500 select-none">
-          <Lightbulb className="h-4 w-4 shrink-0 text-sky-500" />
-          <span>Click chọn các ngày có gắn sự kiện để truy lục lịch truyền thông tương ứng của iGen Marketing</span>
-        </div>
       </div>
 
       {/* Right Card: Day content schedule timeline detail */}
@@ -350,9 +345,7 @@ export default function CalendarTab({ isUserRole, approvalCards }: CalendarTabPr
                 {loadingCalendar ? "Đang tải..." : `${joinedEvents.length} bài viết`}
               </span>
             </div>
-            <p className="mt-1 text-sm text-slate-500">Tất cả bài đăng dự kiến trong tháng này.</p>
-
-            <div className="mt-6 flex-1 space-y-4 overflow-y-auto rounded-2xl bg-slate-50/60 p-4 text-left text-xs text-slate-600">
+            <div className="mt-4 flex-1 space-y-4 overflow-y-auto rounded-2xl bg-slate-50/60 p-4 text-left text-xs text-slate-600">
               {displayedEvents.length === 0 ? (
                 <div className="flex h-full min-h-72 flex-col items-center justify-center gap-5 text-center text-sm text-slate-500">
                   <div className="relative flex h-24 w-24 items-center justify-center rounded-2xl bg-sky-100 text-sky-500 shadow-sm"><span className="absolute left-5 top-6 h-1.5 w-9 rounded-full bg-sky-400" /><span className="absolute left-5 top-10 h-1.5 w-12 rounded-full bg-sky-200" /><span className="absolute left-5 top-14 h-1.5 w-8 rounded-full bg-sky-200" /><CalendarDays className="absolute -bottom-2 -right-2 h-10 w-10 rounded-xl border-4 border-white bg-sky-500 p-1.5 text-white" /></div>

@@ -581,11 +581,9 @@ export default function BudgetPlanner({ onAiUsed }: { onAiUsed: () => void }) {
                 <h2 id="budget-dialog-title">
                   {dialogMode === "create" ? "Tạo Phương Án Tư Vấn Theo Ngân Sách" : "Chi Tiết Phương Án Đề Xuất"}
                 </h2>
-                <p>
-                  {dialogMode === "create"
-                    ? "Mô tả mục tiêu và ngân sách để nhận gợi ý sản phẩm phù hợp từ bảng giá."
-                    : "Phương án tính toán sơ bộ đã được AI đề xuất và lưu trữ."}
-                </p>
+                {dialogMode !== "create" && (
+                  <p>Phương án tính toán sơ bộ đã được AI đề xuất và lưu trữ.</p>
+                )}
               </div>
             </div>
 
@@ -682,7 +680,7 @@ export default function BudgetPlanner({ onAiUsed }: { onAiUsed: () => void }) {
                 <div className="bp-ai-hint-box">
                   <span className="bp-ai-hint-icon"><BudgetIcon name="lightbulb" size={19} /></span>
                   <div>
-                    <strong>Cơ chế tư vấn tự động của AI:</strong> Hệ thống sẽ so khớp yêu cầu với bảng giá hiện có của doanh nghiệp, tính toán định mức khối lượng ước tính và cân đối các hạng mục để đạt mức chi phí tối ưu nhất so với ngân sách bạn đã đặt ra.
+                    Hệ thống sẽ so khớp yêu cầu với bảng giá hiện có của doanh nghiệp, tính toán định mức khối lượng ước tính và cân đối các hạng mục để đạt mức chi phí tối ưu nhất so với ngân sách bạn đã đặt ra.
                   </div>
                 </div>
 

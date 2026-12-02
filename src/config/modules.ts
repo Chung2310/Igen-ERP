@@ -18,11 +18,11 @@ export function normalizeModuleKeys(input: readonly string[]): ModuleKey[] {
 export const MODULE_LABELS: Record<ModuleKey, string> = {
   gym: "Gym",
   quotation: "Báo giá",
-  healthcare: "Quản lý y tế",
+  healthcare: "Quản lý Hệ thống Y tế",
   "architect-assistant": "Trợ lý kiến trúc",
   hr: "Nhân sự",
   inventory: "Kho & Sản phẩm",
-  resource: "Quản lý tài nguyên",
+  resource: "iGen Drive",
   chat: "Trò chuyện",
   student: "Quản lý học viên",
   worker: "Quản lý lao động",

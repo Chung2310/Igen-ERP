@@ -13,7 +13,7 @@ import { useAuth } from "../../context/AuthContext";
 import { useBranch } from "../../context/BranchContext";
 import type { HealthcareTab as Tab } from "../../router/subTabRoutes";
 import { emptyDatePeriodFilter, getDatePeriodRange } from "../../utils/datePeriodFilter";
-import type { Appointment, CareTask, CatalogItem, HealthcareList, HealthcarePatientList, HealthcareStaff, ImportKind, Patient, Visit } from "../../../shared/healthcare";
+import { isBareExcelCheckMarker, parseExcelCheckFlag, type Appointment, type CareTask, type CatalogItem, type HealthcareList, type HealthcarePatientList, type HealthcareStaff, type ImportKind, type Patient, type Visit } from "../../../shared/healthcare";
 import { healthcareApi } from "./api";
 import { healthcareHref, healthcarePath, readHealthcareLocation } from "./navigation";
 import HospitalReportDetails from "./HospitalReportDetails";
@@ -52,20 +52,20 @@ const canFeature = (has: (permission: string) => boolean, tab: Tab, mode: "read"
 const labels = { visits: visitLabels, appointments: appointmentLabels, care: careLabels };
 const sectionHeaders = {
   patients: ["Họ và tên", "Ngày tạo hồ sơ", "Ngày sinh", "Giới tính", "Thao tác"],
-  visits: ["Bệnh nhân / Mã lượt", "Ngày khám", "Dịch vụ", "Bác sĩ / Phòng", "Trạng thái", "Thao tác"],
+  visits: ["Bệnh nhân / Mã lượt", "Ngày khám", "Dịch vụ", "Bác sĩ / Phòng", "Thanh toán", "Kê đơn", "Mua thuốc", "Trạng thái", "Thao tác"],
   appointments: ["Bệnh nhân", "Ngày và giờ", "Bác sĩ / Phòng", "Trạng thái", "Thao tác"],
   care: ["Việc chăm sóc", "Bệnh nhân", "Phụ trách", "Hạn xử lý", "Trạng thái", "Thao tác"],
   settings: ["Tên danh mục", "Mã danh mục", "Loại danh mục", "Trạng thái", "Thao tác"],
 };
 const sectionTableWidths: Record<keyof typeof sectionHeaders, string[]> = {
   patients: ["290px", "150px", "140px", "120px", "170px"],
-  visits: ["245px", "145px", "185px", "210px", "130px", "215px"],
+  visits: ["215px", "125px", "175px", "190px", "125px", "110px", "125px", "125px", "195px"],
   appointments: ["240px", "190px", "230px", "145px", "190px"],
   care: ["235px", "220px", "170px", "125px", "145px", "190px"],
   settings: ["36%", "16%", "16%", "18%", "14%"],
 };
 const sectionTableMinWidths: Record<keyof typeof sectionHeaders, string> = {
-  patients: "914px", visits: "1130px", appointments: "995px", care: "1085px", settings: "760px",
+  patients: "914px", visits: "1385px", appointments: "995px", care: "1085px", settings: "760px",
 };
 const dateLabels = { patients: "Ngày tạo hồ sơ", visits: "Ngày khám", appointments: "Ngày hẹn", care: "Hạn xử lý" };
 const searchHints = {
@@ -85,7 +85,7 @@ export default function HealthcarePage() {
   const branch = useBranch();
   if (branch.loading) return <div className={panelClass}><Feedback loading /></div>;
   if (!branch.activeBranchId) return <div className={panelClass}>
-    <Feedback error={branch.error || "Chọn chi nhánh đang hoạt động để sử dụng Quản lý y tế."} onRetry={branch.error ? branch.retry : undefined} />
+    <Feedback error={branch.error || "Chọn chi nhánh đang hoạt động để sử dụng Quản lý Hệ thống Y tế."} onRetry={branch.error ? branch.retry : undefined} />
   </div>;
   return <HealthcareWorkspace key={`${userProfile?.uid}:${userProfile?.companyCode}:${branch.activeBranchId}`}
     branchId={branch.activeBranchId} hasPermission={hasPermission} />;
@@ -502,17 +502,43 @@ export function HealthcareWorkspace({ branchId, hasPermission }: {
               const service = catalogMap.get(row.serviceId) || row.report?.service || "—";
               const doctor = catalogMap.get(row.doctorId) || row.doctorName || row.report?.doctor || "—";
               const room = catalogMap.get(row.roomId) || row.report?.department || "—";
+              const meaningfulPaymentNote = row.paymentNote && !isBareExcelCheckMarker(row.paymentNote) ? row.paymentNote : "";
+              const hasReportStatuses = Boolean(row.report);
+              const paid = row.report?.paid ?? parseExcelCheckFlag(row.paymentNote);
+              const prescribed = Boolean(row.report?.prescribed);
+              const medicinePurchased = Boolean(row.report?.medicinePurchased);
               return <tr key={row._id} className="transition-colors hover:bg-surface-container-low/40">
               <Cell><div className="min-w-0">{patientLink(row.patientId, true)}<span className="mt-1 block text-xs text-on-surface-variant">{row.code}</span>
-                {(row.note || row.paymentNote) && <details className="mt-1 text-xs">
+                {(row.note || meaningfulPaymentNote) && <details className="mt-1 text-xs">
                   <summary className="cursor-pointer rounded-sm text-on-surface-variant underline decoration-primary underline-offset-2 focus-visible:outline-2 focus-visible:outline-primary">Ghi chú</summary>
                   {row.note && <p className="mt-1 break-words">{row.note}</p>}
-                  {row.paymentNote && <p className="mt-1 break-words">Thanh toán tham khảo: {row.paymentNote}</p>}
+                  {meaningfulPaymentNote && <p className="mt-1 break-words">Thanh toán tham khảo: {meaningfulPaymentNote}</p>}
                 </details>}
               </div></Cell>
-              <Cell className="whitespace-nowrap"><span>{dayLabel(row.visitedOn)}</span>{row.report?.followUpOn && <span className="mt-1 block text-xs text-on-surface-variant">Tái khám {dayLabel(row.report.followUpOn)}</span>}</Cell>
+              <Cell align="center" className="whitespace-nowrap"><span>{dayLabel(row.visitedOn)}</span>{row.report?.followUpOn && <span className="mt-1 block text-xs text-on-surface-variant">Tái khám {dayLabel(row.report.followUpOn)}</span>}</Cell>
               <Cell className="min-w-0"><span className="line-clamp-1" title={service}>{service}</span></Cell>
               <Cell className="min-w-0"><span className="line-clamp-1" title={doctor}>{doctor}</span><span className="mt-1 block line-clamp-1 text-xs text-on-surface-variant" title={room}>{room}</span></Cell>
+              <Cell align="center">
+                {hasReportStatuses || paid ? (
+                  <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ${paid ? "border border-emerald-200 bg-emerald-50 text-emerald-700" : "border border-outline-variant/60 bg-surface-container text-on-surface-variant"}`}>
+                    {paid ? "Đã thanh toán" : "Chưa thanh toán"}
+                  </span>
+                ) : <span className="text-xs text-on-surface-variant">—</span>}
+              </Cell>
+              <Cell align="center">
+                {hasReportStatuses ? (
+                  <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ${prescribed ? "border border-sky-200 bg-sky-50 text-sky-700" : "border border-outline-variant/60 bg-surface-container text-on-surface-variant"}`}>
+                    {prescribed ? "Đã kê đơn" : "Chưa kê đơn"}
+                  </span>
+                ) : <span className="text-xs text-on-surface-variant">—</span>}
+              </Cell>
+              <Cell align="center">
+                {hasReportStatuses ? (
+                  <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ${medicinePurchased ? "border border-teal-200 bg-teal-50 text-teal-700" : "border border-outline-variant/60 bg-surface-container text-on-surface-variant"}`}>
+                    {medicinePurchased ? "Đã mua thuốc" : "Chưa mua thuốc"}
+                  </span>
+                ) : <span className="text-xs text-on-surface-variant">—</span>}
+              </Cell>
               <Cell align="center"><StatusBadge status={row.status} label={visitLabels[row.status]} /></Cell>
               <Cell align="right"><div className="flex items-center justify-end gap-2">
                 {canManage && <IconActionButton label={`Sửa lượt khám ${row.code}`} icon={Pencil} ariaHaspopup onClick={() => openEditor({ kind: "visits", record: row, patient: patientMap.get(row.patientId) })} />}

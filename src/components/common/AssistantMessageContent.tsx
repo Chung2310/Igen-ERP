@@ -285,12 +285,18 @@ function AssistantInlineIllustration({ illustration }: { illustration: Assistant
   </figure>;
 }
 
-function AssistantAnswerBlocks({ content, allowedLinkUrls, illustrations = [] }: { content: string; allowedLinkUrls?: readonly string[]; illustrations?: AssistantIllustration[] }) {
+function parseAssistantRenderableBlocks(content: string): AssistantRenderableBlock[] {
   const blocks: AssistantRenderableBlock[] = [];
   for (const block of parseAssistantMarkdownBlocks(content)) {
     if (block.type === "table") blocks.push({ type: "table", block });
     else blocks.push(...parseAssistantTextBlocks(block.content).map(textBlock => ({ type: "text" as const, block: textBlock })));
   }
+  return blocks;
+}
+
+function AssistantAnswerBlocks({ content, fullContent = content, isRevealing = false, allowedLinkUrls, illustrations = [] }: { content: string; fullContent?: string; isRevealing?: boolean; allowedLinkUrls?: readonly string[]; illustrations?: AssistantIllustration[] }) {
+  const blocks = parseAssistantRenderableBlocks(content);
+  const placementBlocks = isRevealing && fullContent !== content ? parseAssistantRenderableBlocks(fullContent) : blocks;
   const safeIllustrations = illustrations.slice(0, 4).flatMap(illustration => {
     const url = safeAssistantIllustrationUrl(illustration.url);
     return url ? [{ ...illustration, url }] : [];
@@ -301,11 +307,11 @@ function AssistantAnswerBlocks({ content, allowedLinkUrls, illustrations = [] }:
   };
   const unplaced: AssistantIllustration[] = [];
   for (const illustration of safeIllustrations) {
-    const matchingBlockIndex = blocks.findIndex(item => item.type === "text" && illustrationSourceMatchesBlock(illustration, item.block));
+    const matchingBlockIndex = placementBlocks.findIndex(item => item.type === "text" && illustrationSourceMatchesBlock(illustration, item.block));
     if (matchingBlockIndex >= 0) addIllustration(matchingBlockIndex, illustration);
     else unplaced.push(illustration);
   }
-  const paragraphIndexes = blocks.flatMap((item, index) => item.type === "text" && item.block.type === "paragraph" ? [index] : []);
+  const paragraphIndexes = placementBlocks.flatMap((item, index) => item.type === "text" && item.block.type === "paragraph" ? [index] : []);
   const freeParagraphIndexes = paragraphIndexes.filter(index => !illustrationsByBlock.has(index));
   const fallbackIndexes = freeParagraphIndexes.length ? freeParagraphIndexes : paragraphIndexes;
   unplaced.forEach((illustration, index) => {
@@ -313,17 +319,20 @@ function AssistantAnswerBlocks({ content, allowedLinkUrls, illustrations = [] }:
     const slot = Math.min(fallbackIndexes.length - 1, Math.floor((index + 1) * (fallbackIndexes.length + 1) / (unplaced.length + 1)) - 1);
     addIllustration(fallbackIndexes[Math.max(0, slot)], illustration);
   });
-  if (!paragraphIndexes.length && unplaced.length && blocks.length) {
-    unplaced.forEach(illustration => addIllustration(blocks.length - 1, illustration));
+  if (!paragraphIndexes.length && unplaced.length && placementBlocks.length) {
+    unplaced.forEach(illustration => addIllustration(placementBlocks.length - 1, illustration));
   }
 
   return <div className="min-w-0 space-y-3">
-    {blocks.map((item, index) => <Fragment key={`${item.type}-${index}`}>
-      {item.type === "table"
-        ? <AssistantMarkdownTable {...item.block} allowedLinkUrls={allowedLinkUrls} />
-        : <AssistantTextBlockView block={item.block} allowedLinkUrls={allowedLinkUrls} />}
-      {illustrationsByBlock.get(index)?.map((illustration, illustrationIndex) => <AssistantInlineIllustration key={`${illustration.url.slice(0, 80)}-${illustrationIndex}`} illustration={illustration} />)}
-    </Fragment>)}
+    {blocks.map((item, index) => {
+      const showBlockIllustrations = !isRevealing || index < blocks.length - 1;
+      return <Fragment key={`${item.type}-${index}`}>
+        {item.type === "table"
+          ? <AssistantMarkdownTable {...item.block} allowedLinkUrls={allowedLinkUrls} />
+          : <AssistantTextBlockView block={item.block} allowedLinkUrls={allowedLinkUrls} />}
+        {showBlockIllustrations && illustrationsByBlock.get(index)?.map((illustration, illustrationIndex) => <AssistantInlineIllustration key={`${illustration.url.slice(0, 80)}-${illustrationIndex}`} illustration={illustration} />)}
+      </Fragment>;
+    })}
   </div>;
 }
 
@@ -345,12 +354,14 @@ function AssistantMarkdownTable({ headers, alignments, rows, allowedLinkUrls }: 
 }
 
 export function AssistantMessageContent({ content, visibleCharacters, allowedLinkUrls, illustrations }: { content: string; visibleCharacters?: number; allowedLinkUrls?: readonly string[]; illustrations?: AssistantIllustration[] }) {
-  const visibleContent = visibleCharacters === undefined ? content : Array.from(content).slice(0, visibleCharacters).join("");
+  const chars = visibleCharacters === undefined ? undefined : Array.from(content);
+  const isRevealing = chars !== undefined && visibleCharacters !== undefined && visibleCharacters < chars.length;
+  const visibleContent = chars === undefined ? content : chars.slice(0, visibleCharacters).join("");
   const resultTable = parseAssistantResultTable(content);
   if (!resultTable) {
     const successCard = parseAssistantSuccessCard(visibleContent);
     if (!successCard) {
-      return <AssistantAnswerBlocks content={visibleContent} allowedLinkUrls={allowedLinkUrls} illustrations={illustrations} />;
+      return <AssistantAnswerBlocks content={visibleContent} fullContent={content} isRevealing={isRevealing} allowedLinkUrls={allowedLinkUrls} illustrations={illustrations} />;
     }
     return (
       <section className="min-w-0 overflow-hidden rounded-xl border border-outline-variant bg-surface-container-lowest">

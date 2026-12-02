@@ -173,40 +173,62 @@ function CustomerWorkspaceContent() {
     if (billingError) setError(`Đã lưu khách hàng nhưng chưa hoàn tất hồ sơ VAT: ${billingError}`);
   };
 
-  if (selected) return <>
-    <CustomerDetailPage
-      customer={selected}
-      branchId={activeBranchId}
-      canManage={canManage}
-      canRetailRead={canRetailRead}
-      canManagePoints={canManagePoints}
-      actionError={error}
-      onBack={() => { detailRequest.current++; setSelected(null); }}
-      onEdit={() => setEditing(selected)}
-      onBillingProfileCreated={async () => {
-        await load();
-        try { setSelected(await customerApi.detail(selected._id, companyCode)); }
-        catch (cause) { setError(cause instanceof Error ? cause.message : "Không làm mới được hồ sơ khách hàng."); }
-      }}
-      onToggleStatus={() => { setError(""); void customerApi
-        .setStatus(selected._id, selected.status === "active" ? "inactive" : "active", selected.version, companyCode)
-        .then((updated) => { setSelected(updated); void load(); })
-        .catch((cause) => setError(cause instanceof Error ? cause.message : "Không cập nhật được trạng thái.")); }}
-    />
-    {editing && editing !== "new" && <CustomerFormDialog
-      customer={editing}
-      onClose={() => setEditing(null)}
-      onSave={(input, billingProfile) => saveCustomer(editing, input, billingProfile)}
-    />}
-  </>;
-
   return (
     <section className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-surface text-on-surface">
-      <ModuleNavigation label="Mục Khách hàng" activeValue={activeTab}>
-        <ModuleNavigationButton active={activeTab === "list"} icon={<Users />} onClick={() => setActiveTab("list")}>Danh sách khách hàng</ModuleNavigationButton>
-        <ModuleNavigationButton active={activeTab === "settings"} icon={<Settings />} onClick={() => setActiveTab("settings")}>Cài đặt khách hàng</ModuleNavigationButton>
+      <ModuleNavigation label="Mục Khách hàng" activeValue={selected ? "list" : activeTab}>
+        <ModuleNavigationButton
+          active={Boolean(selected) || activeTab === "list"}
+          icon={<Users />}
+          onClick={() => {
+            detailRequest.current++;
+            setSelected(null);
+            setActiveTab("list");
+          }}
+        >
+          Danh sách khách hàng
+        </ModuleNavigationButton>
+        <ModuleNavigationButton
+          active={!selected && activeTab === "settings"}
+          icon={<Settings />}
+          onClick={() => {
+            detailRequest.current++;
+            setSelected(null);
+            setActiveTab("settings");
+          }}
+        >
+          Cài đặt khách hàng
+        </ModuleNavigationButton>
       </ModuleNavigation>
-      <div className={cn("min-h-0 flex-1 overflow-y-auto rounded-md border border-outline-variant bg-surface-container-lowest p-3 shadow-xs sm:p-4", activeTab === "list" ? "flex flex-col gap-3" : "space-y-3")}>
+      <div className={cn("min-h-0 flex-1 overflow-y-auto rounded-md border border-outline-variant bg-surface-container-lowest p-3 shadow-xs sm:p-4", !selected && activeTab === "list" ? "flex flex-col gap-3" : "space-y-3")}>
+      {selected ? (
+        <>
+          <CustomerDetailPage
+            customer={selected}
+            branchId={activeBranchId}
+            canManage={canManage}
+            canRetailRead={canRetailRead}
+            canManagePoints={canManagePoints}
+            actionError={error}
+            onBack={() => { detailRequest.current++; setSelected(null); }}
+            onEdit={() => setEditing(selected)}
+            onBillingProfileCreated={async () => {
+              await load();
+              try { setSelected(await customerApi.detail(selected._id, companyCode)); }
+              catch (cause) { setError(cause instanceof Error ? cause.message : "Không làm mới được hồ sơ khách hàng."); }
+            }}
+            onToggleStatus={() => { setError(""); void customerApi
+              .setStatus(selected._id, selected.status === "active" ? "inactive" : "active", selected.version, companyCode)
+              .then((updated) => { setSelected(updated); void load(); })
+              .catch((cause) => setError(cause instanceof Error ? cause.message : "Không cập nhật được trạng thái.")); }}
+          />
+          {editing && editing !== "new" && <CustomerFormDialog
+            customer={editing}
+            onClose={() => setEditing(null)}
+            onSave={(input, billingProfile) => saveCustomer(editing, input, billingProfile)}
+          />}
+        </>
+      ) : (
+        <>
       {canManage && (activeTab === "list" || (activeTab === "settings" && settings && !loadingSettings)) && <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         {canManage && activeTab === "list" && (
           <button
@@ -349,6 +371,8 @@ function CustomerWorkspaceContent() {
           )}
           <CustomerRetailPoliciesPanel companyCode={companyCode} branchId={activeBranchId} canRead={canRetailRead} canManagePoints={canManagePoints} />
         </div>
+      )}
+        </>
       )}
       </div>
     </section>
