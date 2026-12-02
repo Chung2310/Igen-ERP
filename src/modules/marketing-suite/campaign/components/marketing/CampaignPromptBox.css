@@ -5,6 +5,48 @@
   background-color: var(--color-surface-container-lowest);
 }
 
+:is(#root, body) .campaign-chat-home-canvas .campaign-welcome-title {
+  margin-bottom: 12px;
+  font-size: 24px !important;
+  font-weight: 600 !important;
+  line-height: 1.25 !important;
+  letter-spacing: -0.01em;
+}
+
+@media (min-width: 640px) {
+  :is(#root, body) .campaign-chat-home-canvas .campaign-welcome-title {
+    font-size: 30px !important;
+  }
+}
+
+.campaign-chat-home-composer textarea,
+.campaign-chat-conversation-composer textarea {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+.campaign-chat-home-composer textarea:focus,
+.campaign-chat-home-composer textarea:focus-visible,
+.campaign-chat-conversation-composer textarea:focus,
+.campaign-chat-conversation-composer textarea:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+.campaign-chat-home-composer textarea {
+  font-family: inherit !important;
+  font-size: 1rem !important;
+  font-weight: 400 !important;
+  line-height: 1.75rem !important;
+}
+
+@media (min-width: 640px) {
+  .campaign-chat-home-composer textarea {
+    font-size: 1.125rem !important;
+    line-height: 1.75rem !important;
+  }
+}
+
 .campaign-chat-home-canvas::before {
   position: absolute;
   z-index: -1;
@@ -71,9 +113,14 @@
   transition: opacity 150ms ease, background-color 150ms ease, color 150ms ease;
 }
 
+.campaign-chat-home-composer .campaign-chat-home-tool {
+  background: color-mix(in srgb, #7567ff 8%, var(--color-surface-container-lowest));
+  color: #5844b7;
+}
+
 .campaign-chat-home-composer .campaign-chat-home-tool:hover {
-  background: transparent;
-  opacity: 0.72;
+  background: color-mix(in srgb, #7567ff 14%, var(--color-surface-container-lowest));
+  opacity: 1;
 }
 
 .campaign-chat-conversation-composer .campaign-chat-home-tool:hover {

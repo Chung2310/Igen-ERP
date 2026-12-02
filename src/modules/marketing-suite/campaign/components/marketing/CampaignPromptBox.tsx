@@ -60,7 +60,7 @@ export default function CampaignPromptBox({
         }}
         rows={isLanding ? 2 : 1}
         placeholder={placeholder}
-        className={`block w-full min-w-0 resize-none border-0 bg-transparent px-2.5 py-1.5 text-left font-sans text-on-surface outline-none placeholder:text-on-surface/60 ${isLanding ? 'max-h-36 min-h-14 text-base leading-7 sm:text-lg' : 'max-h-28 min-h-9 text-sm leading-6'}`}
+        className={`block w-full min-w-0 resize-none border-0 bg-transparent px-2.5 py-1.5 text-left font-sans font-normal text-on-surface outline-none placeholder:font-normal placeholder:text-on-surface/45 ${isLanding ? 'max-h-36 min-h-14 text-base leading-7 sm:text-lg' : 'max-h-28 min-h-9 text-sm leading-6'}`}
       />
 
       {/* Attached file chip */}

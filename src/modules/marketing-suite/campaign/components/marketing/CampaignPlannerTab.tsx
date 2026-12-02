@@ -771,10 +771,10 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
     <div className="grid h-full min-h-0 flex-1 grid-cols-1 gap-2 bg-surface font-sans text-on-surface lg:grid-cols-[248px_minmax(0,1fr)]">
       <div className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-surface-container-lowest bg-surface-container-lowest lg:col-start-2 lg:row-start-1">
         <section className={`relative flex min-h-0 min-w-0 flex-1 flex-col px-4 pb-4 pt-5 sm:px-8 sm:pb-5 sm:pt-6 ${chatMessages.length === 0 ? 'campaign-chat-home-canvas' : 'bg-surface-container-lowest'}`}>
-          <div className="relative mx-auto min-h-0 w-full max-w-4xl flex-1 space-y-4 overflow-y-auto overscroll-contain pb-5" aria-live="polite">
+          <div className={`relative mx-auto min-h-0 w-full max-w-4xl flex-1 overflow-y-auto overscroll-contain ${chatMessages.length === 0 ? 'flex flex-col' : 'space-y-4 pb-5'}`} aria-live="polite">
             {chatMessages.length === 0 && (
-              <div className="relative mx-auto flex w-full max-w-[840px] flex-col items-center gap-[18px] pb-16 pt-24 text-center sm:pb-24 sm:pt-[164px]">
-                <h3 className="relative mb-2 text-balance text-2xl font-semibold leading-tight text-on-surface sm:text-[30px]">Bạn muốn tạo chiến dịch gì?</h3>
+              <div className="relative mx-auto flex min-h-full w-full max-w-[840px] flex-1 flex-col items-center justify-center gap-[18px] py-12 text-center">
+                <h2 className="campaign-welcome-title relative text-balance text-on-surface">Bạn muốn tạo chiến dịch gì?</h2>
                 <p className="sr-only">Mô tả sản phẩm, khách hàng và mục tiêu. Bạn có thể gửi tài liệu hoặc ảnh kèm theo.</p>
                 {chatCampaign && <p className="text-xs text-on-surface-variant">{chatCampaign.status === 'draft' ? 'Nhập một ý tưởng mới để bắt đầu chiến dịch khác.' : 'Mở chi tiết để theo dõi hoặc chỉnh sửa bài đang xử lý.'}</p>}
                 <div className="w-full max-w-[780px] text-left">{promptComposer}</div>
@@ -1595,8 +1595,8 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
       <aside className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-surface-container-lowest bg-surface-container-lowest p-2 lg:col-start-1 lg:row-start-1">
         <button type="button" onClick={startNewConversation} aria-pressed={newConversationSelected} className={`campaign-side-item cursor-pointer ${newConversationSelected ? 'is-active' : ''}`}><Plus size={18} className="shrink-0" /><span className="campaign-side-label">Chiến dịch mới</span></button>
         <div className="mt-4 flex items-center justify-between gap-2 px-3">
-          <h3 className="text-sm font-semibold text-on-surface">Chiến dịch đã tạo</h3>
-          {loadingCampaigns ? <Loader2 size={14} className="animate-spin text-primary" /> : <span className="text-xs text-on-surface-variant">{totalCampaigns}</span>}
+          <h3 className="text-xs font-medium text-on-surface/65">Chiến dịch đã tạo</h3>
+          {loadingCampaigns ? <Loader2 size={14} className="animate-spin text-primary" /> : <span className="text-xs tabular-nums text-on-surface/55">{totalCampaigns}</span>}
         </div>
 
         {/* Filter Status Tabs */}
@@ -1611,9 +1611,9 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
         </select>}
 
         {!loadingCampaigns && campaigns.length === 0 ? (
-          <p className="px-2 py-8 text-center text-sm text-on-surface-variant">Chưa có chiến dịch nào. Nhập ý tưởng ở khung bên phải để bắt đầu.</p>
+          <p className="px-3 py-8 text-center text-xs leading-relaxed text-on-surface/55">Chưa có chiến dịch nào. Nhập ý tưởng ở khung bên phải để bắt đầu.</p>
         ) : !loadingCampaigns && filteredCampaigns.length === 0 ? (
-          <div className="px-2 py-6 text-center text-sm text-on-surface-variant">
+          <div className="px-3 py-6 text-center text-xs leading-relaxed text-on-surface/55">
             Không tìm thấy chiến dịch nào với trạng thái này.
           </div>
         ) : (
