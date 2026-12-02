@@ -392,7 +392,8 @@ export const tiktokMessengerService = {
     conversation.lastMessageAt = sentAt;
     conversation.unreadCount = 0;
     if (senderType === "human") {
-      conversation.aiPausedUntil = new Date(Date.now() + 30 * 60 * 1000);
+      conversation.aiPausedUntil = await aiAutoReplyService.getHumanReplyPauseUntil?.("tiktok", conversation.businessAccountId)
+        || new Date(Date.now() + 30 * 60 * 1000);
     }
     await conversation.save();
     newMsg.status = "delivered";

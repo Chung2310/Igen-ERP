@@ -23,6 +23,8 @@ const chatSchema = {
     aiConfig: Joi.object({
       enabled: Joi.boolean().required(),
       imageReplyEnabled: Joi.boolean().optional(),
+      chatReplyEnabled: Joi.boolean().optional(),
+      humanReplyPauseMinutes: Joi.number().integer().min(5).max(240).optional(),
       autoClassify: Joi.boolean().required(),
       autoCloseDeal: Joi.boolean().required(),
       autoFeedback: Joi.boolean().required(),
@@ -33,8 +35,10 @@ const chatSchema = {
       trainingKnowledge: Joi.string().allow(""),
       model: Joi.string().allow("").optional(),
       autoFollowUpEnabled: Joi.boolean().optional(),
-      followUpDelayHours: Joi.number().min(1).max(72).optional(),
+      followUpDelayHours: Joi.number().min(0.5).max(2016).optional(),
       followUpPrompt: Joi.string().allow("").optional(),
+      businessIndustry: Joi.string().valid("general", "retail", "food_beverage", "beauty", "education", "real_estate", "services").optional(),
+      scenarioDocumentId: Joi.string().allow("").optional(),
     }).required(),
   }),
 };

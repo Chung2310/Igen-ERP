@@ -363,7 +363,8 @@ export const fbMessengerService = {
     // attribution too: a delayed echo of our own reply must not pause the bot.
     if (senderType !== "ai" && message.senderType !== "ai") {
       const sentAt = message.timestamp;
-      const pauseUntil = new Date(sentAt.getTime() + 30 * 60_000);
+      const pauseUntil = await aiAutoReplyService.getHumanReplyPauseUntil?.("facebook", pageId, sentAt)
+        || new Date(sentAt.getTime() + 30 * 60_000);
       const paused = await FBConversationModel.findOneAndUpdate({
         _id: conversation._id, pageId,
         $or: [{ lastHumanReplyAt: null }, { lastHumanReplyAt: { $lt: sentAt } }],
@@ -774,7 +775,8 @@ export const fbMessengerService = {
     if (senderType === "human") {
       aiAutoReplyService.cancelPendingReply(conversationId, "human_reply");
       await FBConversationModel.updateOne({ _id: conversation._id, pageId }, {
-        $set: { aiPausedUntil: new Date(Date.now() + 30 * 60 * 1000), followUpStatus: "responded" },
+        $set: { aiPausedUntil: await aiAutoReplyService.getHumanReplyPauseUntil?.("facebook", pageId)
+          || new Date(Date.now() + 30 * 60_000), followUpStatus: "responded" },
       });
     }
 
@@ -855,7 +857,8 @@ export const fbMessengerService = {
       conversation.lastMessageAt = new Date();
       conversation.unreadCount = 0;
       if (senderType === "human") {
-        conversation.aiPausedUntil = new Date(Date.now() + 30 * 60 * 1000); // Tạm dừng AI cho cuộc hội thoại này 30 phút
+        conversation.aiPausedUntil = await aiAutoReplyService.getHumanReplyPauseUntil?.("facebook", resolvedPageId)
+          || new Date(Date.now() + 30 * 60_000);
         conversation.followUpStatus = "responded";
       }
       const outboundMessageId = data.message_id || `out_${conversation._id.toString()}_${randomUUID()}`;

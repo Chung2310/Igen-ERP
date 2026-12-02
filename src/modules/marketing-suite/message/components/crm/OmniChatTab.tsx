@@ -42,6 +42,7 @@ type OmniChatTabProps = {
   isTiktokConnected?: boolean;
   isInboxLoading: boolean;
   onResumeAI?: (conversationId: string, channel: "facebook" | "zalo" | "tiktok") => Promise<void>;
+  onOpenAiCareSettings?: () => void;
   directChat?: {
     scopeKey: string;
     configScopeLabel?: string;
@@ -91,10 +92,10 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
   isTiktokConnected,
   isInboxLoading,
   onResumeAI,
+  onOpenAiCareSettings,
   directChat,
 }) => {
   const [filterInbox, setFilterInbox] = useState("");
-  const [showConfig, setShowConfig] = useState(false);
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
   const latestInboundMessage = [...chatHistory].reverse().find((message) => message.sender === "user");
   const isFacebookReplyWindowExpired = !directChat && activeCustomer?.channel === "facebook" && !!latestInboundMessage &&
@@ -237,6 +238,7 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
   };
 
   const [localConfig, setLocalConfig] = useState<AIChatConfig>(aiConfig);
+  const [showConfig, setShowConfig] = useState(false);
   const [savingConfig, setSavingConfig] = useState(false);
   const [localConfigDraftDirty, setLocalConfigDraftDirty] = useState(false);
   const configScopeKey = directChat?.scopeKey || resolveAiReplyScope({
@@ -646,13 +648,8 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
   }, [aiWaiting]);
 
   useEffect(() => {
-    if (showConfig) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- Retain the existing panel-open loading sequence for the asynchronous health request.
-      refreshAIHealth();
-    }
-  }, [showConfig]);
-
-
+    if (directChat && showConfig) refreshAIHealth();
+  }, [directChat, showConfig]);
 
   const renderCustomerAvatar = (customer: CustomerInbox, sizeClass: string) => {
     const hasImage = typeof customer.avatarUrl === "string" && customer.avatarUrl.startsWith("http");
@@ -943,16 +940,14 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
               <div className="flex items-center gap-2 shrink-0">
                 {directChat?.headerActions}
                 {/* Collapsible toggle button */}
-                <button
-                  onClick={() => setShowConfig(!showConfig)}
-                  className={`px-3 py-1.5 rounded-md text-[12px] font-medium transition-colors border flex items-center gap-1.5 cursor-pointer ${showConfig
-                    ? "bg-[#e8f2fe] text-[#0068ff] border-[#bfdbfe]"
-                    : "bg-white text-[#374151] border-[#d1d5db] hover:bg-[#f3f4f6]"
-                    }`}
-                >
-                  <Sliders className="h-3.5 w-3.5" />
-                  <span>{showConfig ? "Ẩn cấu hình chatbot" : "Cấu hình chatbot"}</span>
-                </button>
+                {(onOpenAiCareSettings || directChat) && <button type="button" onClick={() => {
+                  if (directChat) setShowConfig((open) => !open);
+                  else onOpenAiCareSettings?.();
+                }}
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-outline-variant bg-surface-container-lowest px-3 text-xs font-medium text-on-surface hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary">
+                  <Sliders aria-hidden="true" className="size-4 text-primary" />
+                  <span>{directChat && showConfig ? "Ẩn cấu hình chatbot" : directChat ? "Cấu hình chatbot" : "Cấu hình chăm sóc AI"}</span>
+                </button>}
 
                 {directChat && <span className="flex items-center gap-1.5 rounded-md border border-[#bfdbfe] bg-[#e8f2fe] px-2.5 py-1 font-sans text-[12px] font-medium text-[#0068ff]">Hội thoại nội bộ</span>}
               </div>
@@ -1181,43 +1176,40 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
         )}
       </div>
 
-      {/* R-Col: Config side-panel sidebar for custom AI assistant parameters (Collapsible) */}
-      {showConfig && (
-        <AiAssistantConfigPanel
-          scopeLabel={directChat?.configScopeLabel}
-          onClose={() => setShowConfig(false)}
-          localConfig={localConfig}
-          setLocalConfig={updateLocalConfig}
-          savingConfig={savingConfig}
-          handleSaveConfig={handleSaveConfig}
-          driveLink={driveLink}
-          setDriveLink={setDriveLink}
-          syncingDrive={syncingDrive}
-          handleSyncDrive={handleSyncDrive}
-          clearingKnowledge={clearingKnowledge}
-          handleClearKnowledge={handleClearKnowledge}
-          knowledgeHealth={knowledgeHealth}
-          loadingAIHealth={loadingAIHealth}
-          refreshAIHealth={refreshAIHealth}
-          testQuestion={testQuestion}
-          setTestQuestion={setTestQuestion}
-          testImages={testImages}
-          readingTestImages={readingTestImages}
-          handleAddTestImages={handleAddTestImages}
-          handleRemoveTestImage={index => setTestImages(images => images.filter((_, imageIndex) => imageIndex !== index))}
-          testReply={testReply}
-          testingAI={testingAI}
-          handleTestAIReply={handleTestAIReply}
-          aiReplyLogs={aiReplyLogs}
-          handleFeedback={handleFeedback}
-          handleApplyToAll={handleApplyToAllPages}
-          uploadingDoc={uploadingDoc}
-          handleUploadLocalDoc={handleUploadLocalDoc}
-          uploadingScenarioFile={uploadingScenarioFile}
-          handleUploadCustomerServiceScript={handleUploadCustomerServiceScript}
-          handleClearCustomerServiceScenario={handleClearCustomerServiceScenario}
-        />
-      )}
+      {directChat && showConfig && <AiAssistantConfigPanel
+        scopeLabel={directChat.configScopeLabel}
+        onClose={() => setShowConfig(false)}
+        localConfig={localConfig}
+        setLocalConfig={updateLocalConfig}
+        savingConfig={savingConfig}
+        handleSaveConfig={handleSaveConfig}
+        driveLink={driveLink}
+        setDriveLink={setDriveLink}
+        syncingDrive={syncingDrive}
+        handleSyncDrive={handleSyncDrive}
+        clearingKnowledge={clearingKnowledge}
+        handleClearKnowledge={handleClearKnowledge}
+        knowledgeHealth={knowledgeHealth}
+        loadingAIHealth={loadingAIHealth}
+        refreshAIHealth={refreshAIHealth}
+        testQuestion={testQuestion}
+        setTestQuestion={setTestQuestion}
+        testImages={testImages}
+        readingTestImages={readingTestImages}
+        handleAddTestImages={handleAddTestImages}
+        handleRemoveTestImage={index => setTestImages(images => images.filter((_, imageIndex) => imageIndex !== index))}
+        testReply={testReply}
+        testingAI={testingAI}
+        handleTestAIReply={handleTestAIReply}
+        aiReplyLogs={aiReplyLogs}
+        handleFeedback={handleFeedback}
+        handleApplyToAll={handleApplyToAllPages}
+        uploadingDoc={uploadingDoc}
+        handleUploadLocalDoc={handleUploadLocalDoc}
+        uploadingScenarioFile={uploadingScenarioFile}
+        handleUploadCustomerServiceScript={handleUploadCustomerServiceScript}
+        handleClearCustomerServiceScenario={handleClearCustomerServiceScenario}
+      />}
 
       {/* Premium Lightbox Modal */}
       {lightboxImage && (

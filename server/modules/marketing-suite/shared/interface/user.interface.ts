@@ -41,8 +41,10 @@ export interface ICanvaIntegration { connected:boolean; accessToken?:string; ref
 
 export interface IAiAutoReplyConfig {
   enabled: boolean;
+  chatReplyEnabled?: boolean;
   commentReplyEnabled?: boolean;
   imageReplyEnabled?: boolean;
+  humanReplyPauseMinutes?: number;
   autoClassify: boolean;
   autoCloseDeal: boolean;
   autoFeedback: boolean;
@@ -56,6 +58,8 @@ export interface IAiAutoReplyConfig {
   autoFollowUpEnabled?: boolean;
   followUpDelayHours?: number;
   followUpPrompt?: string;
+  businessIndustry?: "general" | "retail" | "food_beverage" | "beauty" | "education" | "real_estate" | "services";
+  scenarioDocumentId?: string;
   disabledAt?: string | null;
 }
 
