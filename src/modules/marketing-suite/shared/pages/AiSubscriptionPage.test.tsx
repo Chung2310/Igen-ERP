@@ -73,7 +73,10 @@ test('opens the credit price list directly and switches between monthly and year
 
   await user.click(screen.getByRole('button', { name: 'Nạp gói 6K Credit theo năm' }));
   expect(creditMocks.createOrder).toHaveBeenCalledWith(500, 'year');
-  expect(await screen.findByRole('heading', { name: 'Quét QR để nạp Credit' })).toBeTruthy();
+  const paymentDialog = await screen.findByRole('dialog', { name: 'Quét QR để nạp Credit' });
+  expect(await within(paymentDialog).findByText('DHABCDEF123456')).toBeTruthy();
+  await user.click(within(paymentDialog).getByRole('button', { name: 'Đóng' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
 
   await user.click(screen.getByRole('button', { name: 'Xem các gói Credit tiếp theo' }));
   expect(screen.getByRole('heading', { name: '54K Credit' })).toBeTruthy();

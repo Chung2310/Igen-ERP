@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { BadgeCheck, CheckCircle2, ChevronLeft, ChevronRight, CreditCard, Info } from "lucide-react";
+import { ErpModal } from "../../../../components/common/ErpModal";
 import { cn } from "../../../student-management/lib/utils";
 import { aiCreditService, type AiCreditBalance, type AiCreditBillingPeriod, type AiCreditPackage, type AiCreditPurchaseOrder } from "../../../../services/aiCreditService";
 
@@ -19,6 +20,7 @@ export default function AiCreditPricingPage() {
   const [packages, setPackages] = useState<AiCreditPackage[]>([]);
   const [catalogError, setCatalogError] = useState("");
   const [balance, setBalance] = useState<AiCreditBalance | null>(null);
+  const [paymentOpen, setPaymentOpen] = useState(false);
   const [paymentOrder, setPaymentOrder] = useState<AiCreditPurchaseOrder | null>(null);
   const [submittingCredits, setSubmittingCredits] = useState<number | null>(null);
   const [paymentError, setPaymentError] = useState("");
@@ -77,6 +79,9 @@ export default function AiCreditPricingPage() {
 
   const startTopUp = async (credits: number) => {
     if (submittingCredits !== null) return;
+    setPaymentOpen(true);
+    if (paymentOrder?.status === "pending" && paymentOrder.monthlyCredits === credits && paymentOrder.billingPeriod === period) return;
+    setPaymentOrder(null);
     setSelectedCredits(credits);
     setSubmittingCredits(credits);
     setPaymentError("");
@@ -168,13 +173,14 @@ export default function AiCreditPricingPage() {
                   aria-label={`Nạp gói ${formatCreditLabel(periodCredits)} Credit ${yearlyPricing ? "theo năm" : "theo tháng"}`}
                   aria-busy={submittingCredits === credits}
                   onClick={() => void startTopUp(credits)}
-                  disabled={submittingCredits !== null}
+                  aria-haspopup="dialog"
+                  aria-disabled={submittingCredits !== null}
                   className={cn(
                     "mt-5 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full border border-primary px-4 py-2 text-sm font-semibold text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-wait disabled:opacity-60",
                     recommended || selected ? "bg-primary text-on-primary hover:bg-primary/90" : "bg-surface hover:bg-primary/5",
                   )}
                 >
-                  <CreditCard className="size-4" aria-hidden="true" />{submittingCredits === credits ? "Đang tạo QR…" : "Nạp Credit"}
+                  <CreditCard className="size-4" aria-hidden="true" />{submittingCredits === credits ? "Đang tạo QR…" : "Nạp ngay"}
                 </button>
               </article>
             );
@@ -205,11 +211,12 @@ export default function AiCreditPricingPage() {
 
       {selectedPackage && <p className="rounded-lg border border-primary/20 bg-primary/5 p-3 text-pretty text-sm text-on-surface-variant">Lượt AI trong gói hiện có được dùng trước; khi hết lượt, mỗi lần gọi AI thành công trừ 1 Credit đã nạp.</p>}
 
+      <ErpModal native isOpen={paymentOpen} onClose={() => setPaymentOpen(false)} title="Quét QR để nạp Credit" maxWidth="max-w-2xl">
+        {submittingCredits !== null && <p role="status" className="text-sm text-on-surface-variant">Đang tạo mã QR thanh toán…</p>}
       {paymentError && <p role="alert" className="rounded-lg border border-error/30 bg-error-container p-3 text-pretty text-sm text-on-error-container">{paymentError}</p>}
 
-      {paymentOrder && <section className="grid gap-5 rounded-2xl border border-primary/30 bg-surface-container-lowest p-4 shadow-sm sm:grid-cols-[minmax(0,1fr)_220px] sm:p-5" aria-labelledby="ai_credit_payment_title">
+      {paymentOrder && <div className="grid items-start gap-5 sm:grid-cols-[1fr_auto]">
         <div className="space-y-3">
-          <h3 id="ai_credit_payment_title" className="text-lg font-semibold text-primary">Quét QR để nạp Credit</h3>
           <p className="text-sm text-on-surface-variant">Chuyển đúng số tiền và giữ nguyên nội dung chuyển khoản để SePay xác nhận tự động.</p>
           <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[max-content_1fr]">
             <dt className="text-on-surface-variant">Mã thanh toán</dt><dd className="font-semibold tabular-nums text-on-surface">{paymentOrder.paymentCode}</dd>
@@ -224,7 +231,8 @@ export default function AiCreditPricingPage() {
           </p>
         </div>
         {paymentOrder.status === "pending" && paymentOrder.qrUrl && <img className="mx-auto size-52 rounded-lg border border-outline-variant object-contain" src={paymentOrder.qrUrl} alt={`Mã QR thanh toán ${formatVnd(paymentOrder.amountVnd)} đồng`} />}
-      </section>}
+      </div>}
+      </ErpModal>
 
       <div className="flex items-start gap-2 rounded-lg border border-primary/20 bg-primary/5 p-4 text-pretty text-sm text-on-surface-variant">
         <Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
