@@ -25,7 +25,6 @@ import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { cn } from "../../../student-management/lib/utils";
 import { ModuleNavigation, ModuleNavigationButton } from "../../../../components/common/ModuleNavigation";
 import { useAuth } from "../../shared/context/AuthContext";
-import { PageChatSimulator } from "../components/knowledge/PageChatSimulator";
 import { useSubTabRouter } from "../../../../hooks/useSubTabRouter";
 import { FaqLearningSuggestionsPanel } from "../components/knowledge/FaqLearningSuggestionsPanel";
 import { KnowledgeDocumentTypeSelect } from "../components/knowledge/KnowledgeDocumentTypeSelect";
@@ -45,11 +44,10 @@ import {
 } from "../../shared/services/socialIntegrationService";
 import { toast } from "../../../../pages/Toast";
 
-type KnowledgeSection = "documents" | "faq_learning" | "test_search" | "page_chat";
+type KnowledgeSection = "documents" | "faq_learning" | "test_search";
 
 const KNOWLEDGE_SECTION_ROUTES = [
   { slug: "documents", value: "documents" },
-  { slug: "page-chat", value: "page_chat" },
 ] as const satisfies ReadonlyArray<{ slug: string; value: KnowledgeSection }>;
 
 const PURPOSES: Array<{
@@ -86,7 +84,7 @@ const DOCUMENT_TYPES: Array<{ id: KnowledgeDocumentType; label: string }> = [
   { id: "scenario", label: "Kịch bản chăm sóc khách hàng" },
 ];
 
-function KnowledgeNavIcon({ id }: { id: KnowledgeDocumentType | "page_chat" }) {
+function KnowledgeNavIcon({ id }: { id: KnowledgeDocumentType }) {
   const gradientId = useId().replace(/:/g, "");
   const main = `url(#${gradientId})`;
   const cutout = "var(--color-surface-container-lowest)";
@@ -145,7 +143,6 @@ function KnowledgeNavIcon({ id }: { id: KnowledgeDocumentType | "page_chat" }) {
             />
           </>
         );
-      case "page_chat":
       default:
         return (
           <>
@@ -365,7 +362,6 @@ export default function CompanyKnowledgePage() {
   const [editDocumentType, setEditDocumentType] = useState<KnowledgeDocumentType>("general");
 
   const [activeSection, setActiveSection] = useSubTabRouter<KnowledgeSection>(KNOWLEDGE_SECTION_ROUTES, "documents");
-  const [pageChatToolbarContainer, setPageChatToolbarContainer] = useState<HTMLDivElement | null>(null);
 
   // State cho RAG Search Simulator
   const [testQuery, setTestQuery] = useState("");
@@ -576,10 +572,7 @@ export default function CompanyKnowledgePage() {
     }
   }
 
-  const activeNavValue =
-    activeSection === "page_chat"
-      ? "page_chat"
-      : selectedKnowledgeSection;
+  const activeNavValue = selectedKnowledgeSection;
 
   return (
     <div className="marketing-workspace flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-surface">
@@ -616,30 +609,9 @@ export default function CompanyKnowledgePage() {
             </ModuleNavigationButton>
           );
         })}
-        <ModuleNavigationButton
-          active={activeSection === "page_chat"}
-          icon={<KnowledgeNavIcon id="page_chat" />}
-          filledIcon={<KnowledgeNavIcon id="page_chat" />}
-          preferProvidedIcon
-          onClick={() => setActiveSection("page_chat")}
-        >
-          Mô phỏng chat Page
-        </ModuleNavigationButton>
       </ModuleNavigation>
 
-      <div
-        className={cn(
-          "min-h-0 flex-1 rounded-md border border-outline-variant bg-surface-container-lowest",
-          activeSection === "page_chat"
-            ? "flex flex-col overflow-hidden"
-            : "overflow-y-auto px-4 pb-8 sm:px-5",
-        )}
-      >
-        {activeSection === "page_chat" && (
-          <div className="flex shrink-0 flex-wrap items-center gap-x-2.5 gap-y-2 border-b border-outline-variant px-4 py-2.5">
-            <div ref={setPageChatToolbarContainer} className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-2" />
-          </div>
-        )}
+      <div className="min-h-0 flex-1 overflow-y-auto rounded-md border border-outline-variant bg-surface-container-lowest px-4 pb-8 sm:px-5">
         {activeSection === "documents" && (
           <div className="flex flex-wrap items-center justify-end gap-2 border-b border-outline-variant py-2.5">
             <div className="flex shrink-0 items-center gap-1.5">
@@ -717,7 +689,6 @@ export default function CompanyKnowledgePage() {
           </div>
         )}
 
-        {activeSection === "page_chat" && <PageChatSimulator toolbarContainer={pageChatToolbarContainer} />}
         {activeSection === "faq_learning" && (
           <div className="mt-5">
             <FaqLearningSuggestionsPanel onKnowledgeUpdated={() => void loadData()} />

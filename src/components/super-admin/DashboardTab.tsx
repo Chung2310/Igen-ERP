@@ -176,9 +176,6 @@ export function DashboardTab() {
             <Server className="h-6 w-6 text-cyan-400" />
             Tổng quan hệ thống
           </h3>
-          <p className="text-sm text-slate-400 mt-1">
-            Theo dõi trạng thái sức khỏe, số liệu tài chính và hoạt động vận hành hệ thống.
-          </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2 rounded-xl bg-slate-900 border border-white/10 px-3 py-1.5">
@@ -357,13 +354,12 @@ export function DashboardTab() {
                       </td>
                       <td className="p-3 text-center">
                         <span
-                          className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
-                            act.result === "success"
+                          className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${act.result === "success"
                               ? "bg-green-500/10 text-green-400 border border-green-500/20"
                               : act.result === "partial"
-                              ? "bg-amber-500/10 text-amber-400 border border-amber-500/20"
-                              : "bg-red-500/10 text-red-400 border border-red-500/20"
-                          }`}
+                                ? "bg-amber-500/10 text-amber-400 border border-amber-500/20"
+                                : "bg-red-500/10 text-red-400 border border-red-500/20"
+                            }`}
                         >
                           {act.result === "success" ? "Thành công" : act.result === "partial" ? "Một phần" : "Thất bại"}
                         </span>

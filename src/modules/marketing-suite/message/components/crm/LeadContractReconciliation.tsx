@@ -27,16 +27,17 @@ function vietnamToday() {
 }
 const displayDay = (value: string) => value.replace(/^(\d{4})-(\d{2})-(\d{2})$/, "$3/$2/$1");
 
-export function LeadContractReconciliation({
-  onClose, onOpenLead, onOpenSource, onSaved,
-}: {
-  onClose: () => void;
+type LeadContractReconciliationProps = {
   onOpenLead: (lead: ExtendedLeadCard) => void;
-  onOpenSource: (photo: LeadContractPhoto) => void;
-  onSaved: () => void;
-}) {
+  onOpenSource?: (photo: LeadContractPhoto) => void;
+  onSaved?: () => void;
+} & ({ presentation: "page"; onClose?: () => void } | { presentation?: "modal"; onClose: () => void });
+
+export function LeadContractReconciliation({
+  onClose, onOpenLead, onOpenSource, onSaved, presentation = "modal",
+}: LeadContractReconciliationProps) {
   const [view, setView] = useState<"excel" | "review">("excel");
-  return <ErpModal native maxWidth="max-w-6xl" title="Đối soát khách hàng nhà mạng" onClose={onClose}>
+  const content = <>
     <div className="flex flex-wrap gap-2" role="group" aria-label="Nội dung đối soát">
       {([["excel", "Đối soát Excel"], ["review", "Ảnh chờ kiểm tra"]] as const).map(([value, label]) =>
         <button type="button" key={value} aria-pressed={view === value} onClick={() => setView(value)}
@@ -46,6 +47,16 @@ export function LeadContractReconciliation({
     </div>
     <div hidden={view !== "excel"}><ExcelComparison onOpenLead={onOpenLead} /></div>
     {view === "review" && <LeadContractPhotos onOpenSource={onOpenSource} onSaved={onSaved} />}
+  </>;
+  if (presentation === "page") return <section aria-labelledby="telecom-reconciliation-title" className="mx-auto w-full max-w-7xl space-y-4">
+    <header className="space-y-1">
+      <h1 id="telecom-reconciliation-title" data-typography="page-title" className="text-balance text-lg font-semibold text-on-surface">Đối soát khách hàng nhà mạng</h1>
+      <p className="text-pretty text-sm text-on-surface-variant">Đối chiếu bảng kê Excel với hồ sơ khách hàng và xử lý ảnh hợp đồng đang chờ kiểm tra.</p>
+    </header>
+    {content}
+  </section>;
+  return <ErpModal native maxWidth="max-w-6xl" title="Đối soát khách hàng nhà mạng" onClose={onClose}>
+    {content}
   </ErpModal>;
 }
 
@@ -140,7 +151,7 @@ function ExcelComparison({ onOpenLead }: { onOpenLead: (lead: ExtendedLeadCard) 
     setError("");
     setOpening(id);
     try {
-      onOpenLead(await crmService.getLead(id));
+      onOpenLead(await crmService.getLeadContractLead(id));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Không mở được Lead.");
     } finally {

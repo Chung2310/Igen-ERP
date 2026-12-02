@@ -27,7 +27,7 @@ export type StudioVideoRequest = {
 
 export type StudioVideoSubmitResponse = {
   jobId: string;
-  status: string;
+  status: StudioVideoJobStatus;
   model: string;
   modelId: string;
   aspectRatio: StudioVideoAspectRatio;
@@ -37,16 +37,20 @@ export type StudioVideoSubmitResponse = {
 
 export type StudioVideoPollResponse = {
   jobId: string;
-  status: "pending" | "processing" | "completed" | "failed" | "cancelled" | "expired";
+  status: StudioVideoJobStatus;
   contentPath?: string;
   error?: string;
 };
+
+export type StudioVideoJobStatus = "pending" | "processing" | "completed" | "failed" | "cancelled" | "expired";
 
 export type StudioVideoHistoryPayload = {
   jobId: string;
   fallbackOfJobId?: string;
   model: string;
   modelId: string;
+  status?: StudioVideoJobStatus;
+  error?: string;
   aspectRatio: StudioVideoAspectRatio;
   resolution: StudioVideoResolution;
   duration: number;

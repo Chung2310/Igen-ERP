@@ -95,6 +95,7 @@ export const TAB_SEO_MAP: Partial<Record<TabType, SeoMeta>> & Record<string, Seo
   "CHIẾN DỊCH NỘI DUNG": { title: "Chiến dịch nội dung", description: "Quản lý chiến dịch nội dung", keywords: "", path: "/chien-dich-noi-dung", robots: "noindex, nofollow" },
   "MARKETING": { title: "Marketing tự động", description: "Cài đặt chăm sóc khách hàng tự động và nhật ký gửi", keywords: "", path: "/marketing", robots: "noindex, nofollow" },
   "OMNI INBOX": { title: "Hộp thư đa kênh", description: "Quản lý hội thoại khách hàng", keywords: "", path: "/omni-inbox", robots: "noindex, nofollow" },
+  "ĐỐI SOÁT NHÀ MẠNG": { title: "Đối soát khách hàng nhà mạng", description: "Đối soát khách hàng nhà mạng từ bảng kê Excel và ảnh hợp đồng.", keywords: "", path: "/doi-soat-nha-mang", robots: "noindex, nofollow" },
   "KHO TRI THỨC": { title: "Kho tri thức doanh nghiệp", description: "Quản lý tri thức doanh nghiệp", keywords: "", path: "/kho-tri-thuc", robots: "noindex, nofollow" },
   "VĂN BẢN PHÁP LUẬT": { title: "Văn bản pháp luật", description: "Tra cứu và quản lý kho văn bản pháp luật", keywords: "", path: "/van-ban-phap-luat", robots: "noindex, nofollow" },
   "TÍCH HỢP MARKETING": { title: "Tích hợp Marketing", description: "Kết nối tài khoản Marketing", keywords: "", path: "/tich-hop-marketing", robots: "noindex, nofollow" },

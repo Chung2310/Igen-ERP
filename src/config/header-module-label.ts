@@ -19,6 +19,7 @@ export const HEADER_MODULE_LABELS: Record<TabType, string> = {
   "SỬA CHỮA & BẢO HÀNH": "SỬA CHỮA & BẢO HÀNH",
   "TÀI CHÍNH": "TÀI CHÍNH",
   "OMNI INBOX": "CRM",
+  "ĐỐI SOÁT NHÀ MẠNG": "ĐỐI SOÁT NHÀ MẠNG",
   "MARKETING": "CRM",
   "KHO TRI THỨC": "CRM",
   "VĂN BẢN PHÁP LUẬT": "PHÁP CHẾ",

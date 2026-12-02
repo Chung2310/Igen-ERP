@@ -9,7 +9,7 @@ const fieldClass = "min-h-9 w-full rounded-md border border-outline-variant bg-s
 
 export function LeadContractPhotos({ leadId, onOpenSource, onSaved }: {
   leadId?: string;
-  onOpenSource: (photo: LeadContractPhoto) => void;
+  onOpenSource?: (photo: LeadContractPhoto) => void;
   onSaved?: () => void;
 }) {
   const [data, setData] = useState<{ items: LeadContractPhoto[]; before?: string }>();
@@ -55,7 +55,7 @@ export function LeadContractPhotos({ leadId, onOpenSource, onSaved }: {
         </div>
         <p className="text-pretty text-sm text-on-surface-variant">{photo.provider} · {photo.platform === "zalo" ? "Zalo OA" : "Facebook Page"}</p>
         {photo.issue && <p className="text-pretty text-sm">{photo.issue}</p>}
-        <button type="button" className={linkClass} onClick={() => onOpenSource(photo)}>Mở hội thoại gốc</button>
+        {onOpenSource && <button type="button" className={linkClass} onClick={() => onOpenSource(photo)}>Mở hội thoại gốc</button>}
         {leadId ? <dl className="grid gap-y-1 text-sm sm:grid-cols-[auto_1fr] sm:gap-x-3">
           {photo.fields.filter(field => field.key !== photo.contractFieldKey && photo.values[field.key]).map(field =>
             <div key={field.key} className="sm:contents">

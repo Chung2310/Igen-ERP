@@ -11,6 +11,9 @@ export const tenantActions = {
   scheduleDeletion: registerAdminAction({ type: "tenant.deletion.schedule", risk: "dangerous", requiresReason: true, requiresStepUp: true, parse: tenantInput }),
   cancelDeletion: registerAdminAction({ type: "tenant.deletion.cancel", risk: "dangerous", requiresReason: true, requiresStepUp: true, parse: tenantInput }),
   updateModules: registerAdminAction({ type: "tenant.modules.update", risk: "sensitive", requiresReason: true, requiresStepUp: false, parse: tenantInput }),
+  updateIntegrationConfig: registerAdminAction({ type: "tenant.integration.config.update", risk: "sensitive", requiresReason: true, requiresStepUp: false, parse: tenantInput }),
+  testIntegration: registerAdminAction({ type: "tenant.integration.test", risk: "sensitive", requiresReason: true, requiresStepUp: false, parse: tenantInput }),
+  simulatePageChatTurn: registerAdminAction({ type: "tenant.integration.page-chat.turn", risk: "sensitive", requiresReason: false, requiresStepUp: false, parse: tenantInput }),
 };
 
 const userAccessAction = (type: string, risk: "standard" | "dangerous", requiresStepUp = false) => registerAdminAction({ type, risk, requiresReason: true, requiresStepUp, parse: (input: any) => input || {} });

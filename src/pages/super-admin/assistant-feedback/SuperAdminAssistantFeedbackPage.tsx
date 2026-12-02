@@ -115,7 +115,6 @@ export function SuperAdminAssistantFeedbackPage() {
     <header className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
       <div className="min-w-0">
         <h2 data-typography="page-title" className="text-balance text-lg font-semibold">Đánh giá trợ lý ERP</h2>
-        <p className="mt-1 max-w-2xl text-pretty text-sm text-on-surface-variant">Tổng hợp mức độ hữu ích và góp ý trên các câu trả lời trong chế độ thao tác ERP.</p>
       </div>
       <ErpPrimaryButton type="button" icon={RefreshCw} onClick={() => setRefreshKey(value => value + 1)} disabled={loading} className={actionClass}>Tải lại</ErpPrimaryButton>
     </header>

@@ -65,9 +65,6 @@ export function SessionsTab() {
             <Monitor className="h-6 w-6 text-cyan-400" />
             Phiên hoạt động
           </h3>
-          <p className="text-sm text-slate-400 mt-1">
-            Quản lý các phiên đăng nhập đặc quyền Super Admin hiện có trên hệ thống.
-          </p>
         </div>
         <button
           onClick={fetchSessions}
@@ -105,13 +102,12 @@ export function SessionsTab() {
             return (
               <div
                 key={session.sessionId}
-                className={`relative overflow-hidden rounded-2xl border p-5 backdrop-blur-xl transition-all hover:-translate-y-0.5 hover:shadow-xl ${
-                  isCurrent
+                className={`relative overflow-hidden rounded-2xl border p-5 backdrop-blur-xl transition-all hover:-translate-y-0.5 hover:shadow-xl ${isCurrent
                     ? "border-cyan-500/30 bg-slate-900/80 shadow-cyan-950/20"
                     : isRevoked
-                    ? "border-white/5 bg-slate-950/20 opacity-60"
-                    : "border-white/10 bg-slate-900/40"
-                }`}
+                      ? "border-white/5 bg-slate-950/20 opacity-60"
+                      : "border-white/10 bg-slate-900/40"
+                  }`}
               >
                 <div className="flex items-start justify-between gap-4">
                   <div className="space-y-1">
