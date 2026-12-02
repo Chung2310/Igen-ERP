@@ -258,7 +258,6 @@ export default function RetailSettingsPage() {
               </div>
               <div>
                 <h2 className="text-sm font-semibold text-slate-900">Vận hành kho & Bán hàng</h2>
-                <p className="text-[11px] text-slate-500">Quy tắc xuất bán và kiểm soát tồn kho tại quầy</p>
               </div>
             </div>
 
@@ -346,7 +345,6 @@ export default function RetailSettingsPage() {
               </div>
               <div>
                 <h2 className="text-sm font-semibold text-slate-900">Chiết khấu & Thuế VAT</h2>
-                <p className="text-[11px] text-slate-500">Giới hạn giảm giá tay và tỷ lệ thuế suất tự động</p>
               </div>
             </div>
 
@@ -450,20 +448,19 @@ export default function RetailSettingsPage() {
               </div>
               <div>
                 <h2 className="text-sm font-semibold text-slate-900">Định dạng mã chứng từ</h2>
-                <p className="text-[11px] text-slate-500">Tiền tố nhận diện đơn hàng và hóa đơn bán hàng</p>
               </div>
             </div>
 
             <div className="space-y-4 pt-5">
               <div className="grid grid-cols-2 gap-3">
-                {/* Prefix mã đơn */}
+                {/* Tiền tố mã đơn */}
                 <div className="space-y-1.5">
                   <label htmlFor="orderPrefix" className="text-xs font-semibold text-slate-700">
-                    Prefix mã đơn
+                    Tiền tố mã đơn
                   </label>
                   <input
                     id="orderPrefix"
-                    aria-label="Prefix mã đơn"
+                    aria-label="Tiền tố mã đơn"
                     type="text"
                     maxLength={8}
                     className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 font-mono text-xs font-semibold uppercase text-slate-800 shadow-xs transition focus:border-cyan-500 focus:outline-none focus:ring-2 focus:ring-cyan-500/20"
@@ -474,14 +471,14 @@ export default function RetailSettingsPage() {
                   <p className="text-[10px] text-slate-400">Tối đa 8 ký tự</p>
                 </div>
 
-                {/* Prefix hóa đơn */}
+                {/* Tiền tố hóa đơn */}
                 <div className="space-y-1.5">
                   <label htmlFor="invoicePrefix" className="text-xs font-semibold text-slate-700">
-                    Prefix hóa đơn
+                    Tiền tố hóa đơn
                   </label>
                   <input
                     id="invoicePrefix"
-                    aria-label="Prefix hóa đơn"
+                    aria-label="Tiền tố hóa đơn"
                     type="text"
                     maxLength={8}
                     className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 font-mono text-xs font-semibold uppercase text-slate-800 shadow-xs transition focus:border-cyan-500 focus:outline-none focus:ring-2 focus:ring-cyan-500/20"
@@ -524,7 +521,6 @@ export default function RetailSettingsPage() {
               </div>
               <div>
                 <h2 className="text-sm font-semibold text-slate-900">In ấn & Hóa đơn</h2>
-                <p className="text-[11px] text-slate-500">Kích thước khổ giấy và mẫu biểu xuất in</p>
               </div>
             </div>
 
@@ -591,8 +587,7 @@ export default function RetailSettingsPage() {
                 </select>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-cyan-100 bg-cyan-50/50 p-3.5">
-                <p className="max-w-md text-[11px] leading-relaxed text-slate-600">In hóa đơn mẫu để kiểm tra nội dung và khổ giấy đang chọn. Không tạo đơn bán thật.</p>
+              <div className="flex flex-wrap items-center justify-end gap-3 rounded-2xl border border-cyan-100 bg-cyan-50/50 p-3.5">
                 <button type="button" onClick={openTestReceipt} className="inline-flex min-h-9 items-center gap-2 rounded-xl bg-cyan-700 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-cyan-800 focus:outline-none focus:ring-2 focus:ring-cyan-500/25">
                   <Printer className="h-4 w-4" />
                   In thử hóa đơn

@@ -12,7 +12,7 @@ interface DocxPreviewProps {
 }
 
 /** Xem trước file Word (.docx): tải qua proxy rồi render bằng docx-preview. */
-export const DocxPreview: React.FC<DocxPreviewProps> = ({ downloadHref, fileName, onError, className = "h-[80vh]" }) => {
+export const DocxPreview: React.FC<DocxPreviewProps> = ({ downloadHref, fileName, onError, className = "min-h-0 flex-1 max-h-[calc(92vh-110px)]" }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const [loading, setLoading] = useState(true);
 
@@ -49,7 +49,7 @@ export const DocxPreview: React.FC<DocxPreviewProps> = ({ downloadHref, fileName
   }, [downloadHref]);
 
   return (
-    <div className={`relative overflow-auto bg-surface-container-low ${className}`}>
+    <div className={`visible-scrollbar relative overflow-auto overscroll-contain bg-surface-container-low ${className}`}>
       {loading && (
         <div role="status" className="absolute inset-0 flex items-center justify-center gap-2 bg-surface-container-lowest text-sm text-on-surface-variant">
           <Loader2 className="size-5 animate-spin" aria-hidden="true" />

@@ -29,7 +29,6 @@ vi.mock("./pages/RetailOrdersPageV2", () => ({ default: () => <div>Orders page</
 vi.mock("./pages/RetailReturnsPage", () => ({ default: () => <div>Returns page</div> }));
 vi.mock("./pages/RetailShiftsPage", () => ({ default: () => <div>Shifts page</div> }));
 vi.mock("./pages/RetailInvoicesPageContent", () => ({ default: () => <div>Invoices page</div> }));
-vi.mock("./pages/RetailReportsPage", () => ({ default: () => <div>Reports page</div> }));
 vi.mock("./pages/OrderWarrantyPage", () => ({ default: () => <div>Order warranty page</div> }));
 
 describe("RetailWorkspace", () => {
@@ -37,6 +36,7 @@ describe("RetailWorkspace", () => {
     render(<RetailWorkspace />);
 
     expect(screen.queryByRole("button", { name: "Khách hàng" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Báo cáo" })).toBeNull();
     expect(screen.getByRole("button", { name: "Đổi trả" })).toBeTruthy();
     expect(screen.getAllByRole("button", { name: "Ưu đãi và điểm" })).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "Mã ưu đãi" })).toBeNull();

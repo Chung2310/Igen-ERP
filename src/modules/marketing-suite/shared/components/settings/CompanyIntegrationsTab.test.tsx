@@ -84,8 +84,9 @@ it("switches Facebook and Zalo forms with existing connected accounts", async ()
   expect(screen.getByRole("button", { name: "Kết nối Zalo OA" })).toBeTruthy();
   expect(screen.queryByPlaceholderText("Vi du: Zalo OA Shop")).toBeNull();
   expect(screen.queryByRole("button", { name: "Lưu liên kết" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Nhập token thủ công" }));
-  expect(screen.getByPlaceholderText("Vi du: Zalo OA Shop")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Nhập token thủ công" })).toBeNull();
+  expect(screen.queryByText("Zalo Debug")).toBeNull();
+  expect(screen.queryByText("Facebook Debug")).toBeNull();
 });
 
 it("starts Zalo authorization without asking for credentials and shows server configuration errors", async () => {

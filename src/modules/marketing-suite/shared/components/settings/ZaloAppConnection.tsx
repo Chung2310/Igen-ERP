@@ -80,8 +80,8 @@ export default function ZaloAppConnection({ integration, onBusyChange, navigate 
           </ul>
           <p className="text-pretty">Quyền gửi SĐT và liên kết ZBS cần được thiết lập riêng trên Zalo. Kết nối OA thành công chưa xác nhận đã đủ mọi quyền; sau khi bổ sung quyền, hãy cấp quyền lại và thử đồng bộ mẫu.</p>
           <div className="flex flex-wrap gap-x-4 gap-y-2">
-            <a href={appSettingsUrl} target="_blank" rel="noopener noreferrer" className="font-medium text-primary underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">Mở cấu hình quyền trên Zalo (tab mới)</a>
-            <a href="https://docs.zaloplatforms.com/docs/ZBS/bat-dau/gioi-thieu-ve-cac-nhom-quyen-thuoc-zbs-template-message" target="_blank" rel="noopener noreferrer" className="text-primary underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">Hướng dẫn quyền ZBS (tab mới)</a>
+            <a href={appSettingsUrl} target="_blank" rel="noopener noreferrer" className="font-medium text-primary underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">Mở cấu hình quyền trên Zalo</a>
+            <a href="https://docs.zaloplatforms.com/docs/ZBS/bat-dau/gioi-thieu-ve-cac-nhom-quyen-thuoc-zbs-template-message" target="_blank" rel="noopener noreferrer" className="text-primary underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">Hướng dẫn quyền ZBS</a>
           </div>
         </div>
       </details>

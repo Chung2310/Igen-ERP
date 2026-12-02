@@ -195,7 +195,7 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
           </div>
 
           {/* Nội dung preview */}
-          <div className="min-h-0 flex-1 overflow-auto bg-slate-50">
+          <div className="visible-scrollbar flex min-h-0 flex-1 flex-col overflow-auto bg-slate-50">
             {isGoogleDoc ? (
               <iframe
                 src={embedUrl}

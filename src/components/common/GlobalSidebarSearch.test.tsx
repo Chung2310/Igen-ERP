@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { GlobalSidebarSearch } from './GlobalSidebarSearch';
 
 afterEach(cleanup);
@@ -34,4 +34,28 @@ it('closes with Escape and restores focus to the search button', () => {
   fireEvent.keyDown(document, { key: 'Escape' });
   expect(screen.queryByRole('searchbox')).toBeNull();
   expect(document.activeElement).toBe(trigger);
+});
+
+it('filters and selects current sidebar items when scoped items are provided', () => {
+  const onSelectStudio = vi.fn();
+  const onSelectNotebook = vi.fn();
+  render(
+    <GlobalSidebarSearch
+      items={[
+        { id: 'studio', label: 'AI Studio', group: 'Trợ lý AI', onSelect: onSelectStudio },
+        { id: 'notebook', label: 'Notebook', group: 'Trợ lý AI', onSelect: onSelectNotebook },
+      ]}
+    />
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Tìm kiếm trong ERP' }));
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Tìm kiếm trong ERP' }), { target: { value: 'AI' } });
+
+  expect(screen.getByRole('button', { name: /AI Studio/ })).toBeTruthy();
+  expect(screen.queryByText('Dự báo AI & cảnh báo tồn kho')).toBeNull();
+
+  fireEvent.click(screen.getByRole('button', { name: /AI Studio/ }));
+  expect(onSelectStudio).toHaveBeenCalledOnce();
+  expect(onSelectNotebook).not.toHaveBeenCalled();
+  expect(screen.queryByRole('searchbox')).toBeNull();
 });
