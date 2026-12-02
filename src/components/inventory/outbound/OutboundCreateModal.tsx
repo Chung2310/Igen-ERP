@@ -657,17 +657,9 @@ export function OutboundCreateModal({
         {/* Sticky Header */}
         <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50/90 px-6 py-4 shrink-0">
           <div>
-            <div className="flex items-center gap-2">
-              <span className="rounded-md bg-cyan-100 px-2 py-0.5 text-[11px] font-bold text-cyan-800 uppercase tracking-wide">
-                {initialTicket ? "Chỉnh sửa" : "Tạo mới"}
-              </span>
-              <h3 className="text-base sm:text-lg font-bold text-slate-900">
-                {initialTicket ? "Chỉnh sửa phiếu xuất kho" : "Tạo phiếu xuất kho mới"}
-              </h3>
-            </div>
-            <p className="mt-0.5 text-xs text-slate-500">
-              Chỉ định kho xuất, kiểm soát tồn khả dụng và chọn IMEI thực tế từng máy.
-            </p>
+            <h3 className="text-base sm:text-lg font-semibold text-slate-900">
+              {initialTicket ? "Chỉnh sửa phiếu xuất kho" : "Tạo phiếu xuất kho mới"}
+            </h3>
           </div>
           <button
             type="button"
@@ -776,7 +768,7 @@ export function OutboundCreateModal({
                         required={status === "Hoàn thành"}
                         className="h-10 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-800 placeholder:text-slate-400 focus:border-cyan-600 focus:outline-none shadow-2xs"
                       />
-                      <p className="mt-1 text-xs text-violet-700">Máy chuyển sang sử dụng nội bộ và không còn khả dụng để bán. Nhập lý do cấp phát vào ghi chú; thu hồi tại chi tiết phiếu.</p>
+                      <p className="mt-1 text-xs text-primary">Máy chuyển sang sử dụng nội bộ và không còn khả dụng để bán. Nhập lý do cấp phát vào ghi chú; thu hồi tại chi tiết phiếu.</p>
                     </div>
                   )}
 

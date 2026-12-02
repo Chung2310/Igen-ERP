@@ -121,7 +121,7 @@ export function FeesPage({ onSelectStudent, selectedCenter }: FeesPageProps) {
   };
 
   const [currentPage, setCurrentPage] = useState(1);
-  const itemsPerPage = 5;
+  const [itemsPerPage, setItemsPerPage] = useState(50);
 
   const handleExport = () => {
     if (filteredStudents.length === 0) {
@@ -245,61 +245,68 @@ export function FeesPage({ onSelectStudent, selectedCenter }: FeesPageProps) {
       </div>
 
       {/* Filters */}
-      <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-outline-variant bg-surface-container-lowest p-2 xl:flex-nowrap">
-        <div className="flex shrink-0 items-center gap-1">
-          {[
-            ['Hôm nay', 0], ['1 tuần', 7], ['1 tháng', 30], ['3 tháng', 90],
-          ].map(([label, days]) => (
-            <button key={String(days)} type="button" onClick={() => applyQuickRange(Number(days))} disabled={paymentsLoading} className="h-9 shrink-0 rounded-md border border-outline-variant bg-surface-container-lowest px-1.5 text-xs font-normal text-primary transition-colors hover:bg-primary/10 disabled:opacity-50">
-              {label}
-            </button>
-          ))}
+      <div className="space-y-3 rounded-md border border-outline-variant bg-surface-container-lowest p-3 shadow-sm">
+        {/* Row 1: Search, Quick Ranges & Export */}
+        <div className="flex flex-wrap items-center gap-2.5 border-b border-outline-variant/60 pb-3">
+          <div className="relative w-full sm:w-64 lg:w-72">
+            <label htmlFor="fee-student-search" className="sr-only">Tìm học viên</label>
+            <input
+              id="fee-student-search"
+              type="text"
+              placeholder="Tên / SĐT..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="h-9 w-full rounded-md border border-outline-variant bg-surface-container-lowest pl-9 pr-3 text-sm font-normal text-on-surface outline-none placeholder:text-on-surface-variant focus:border-primary"
+            />
+            <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-on-surface-variant" />
+          </div>
+
+          <div className="inline-flex h-9 shrink-0 items-center divide-x divide-outline-variant overflow-hidden rounded-md border border-outline-variant bg-surface-container-lowest">
+            {[
+              ['Hôm nay', 0], ['1 tuần', 7], ['1 tháng', 30], ['3 tháng', 90],
+            ].map(([label, days]) => (
+              <button
+                key={String(days)}
+                type="button"
+                onClick={() => applyQuickRange(Number(days))}
+                disabled={paymentsLoading}
+                className="h-full shrink-0 px-3 text-[13px] font-medium text-primary transition-colors hover:bg-primary/10 disabled:opacity-50"
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={handleExport}
+            className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-md border border-outline-variant bg-surface-container-lowest px-3 text-[13px] font-medium text-on-surface-variant transition-colors hover:bg-surface hover:text-primary focus-visible:outline-2 focus-visible:outline-primary sm:ml-auto"
+          >
+            <Download className="size-4" aria-hidden="true" /> Xuất báo cáo
+          </button>
         </div>
-        <div className="flex shrink-0 items-center gap-1 text-sm font-normal text-on-surface-variant">
-          <span className="shrink-0">Từ</span>
-          <div className="w-32 shrink-0">
+
+        {/* Row 2: Date Range, Debt Status & Apply */}
+        <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
+          <div className="min-w-0 space-y-1">
+            <label className="block text-[13px] font-medium text-slate-700">Từ ngày</label>
             <VietnameseDatePicker ariaLabel="Từ ngày" value={startDate} max={endDate || undefined} onChange={setStartDate} selectionOnly variant="filter" />
           </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-1 text-sm font-normal text-on-surface-variant">
-          <span className="shrink-0">Đến</span>
-          <div className="w-32 shrink-0">
+          <div className="min-w-0 space-y-1">
+            <label className="block text-[13px] font-medium text-slate-700">Đến ngày</label>
             <VietnameseDatePicker ariaLabel="Đến ngày" value={endDate} min={startDate || undefined} max={toDateInput(new Date())} onChange={setEndDate} selectionOnly variant="filter" />
           </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-1">
-          <span className="text-xs text-on-surface-variant">Nợ</span>
-          <div className="w-32 shrink-0">
-            <RoadmapPicker ariaLabel="Trạng thái nợ" value={debtFilter} placeholder="Tất cả" allowClear={false} options={[{ value: 'Tất cả', label: 'Tất cả' }, { value: 'Còn nợ', label: 'Còn nợ' }, { value: 'Đã hoàn thành', label: 'Đã hoàn thành' }, { value: 'Miễn phí', label: 'Miễn phí' }]} onChange={setDebtFilter} className="rounded-md" />
+          <div className="min-w-0 space-y-1">
+            <label className="block text-[13px] font-medium text-slate-700">Trạng thái nợ</label>
+            <RoadmapPicker ariaLabel="Trạng thái nợ" value={debtFilter} placeholder="Tất cả" allowClear={false} options={[{ value: 'Tất cả', label: 'Tất cả' }, { value: 'Còn nợ', label: 'Còn nợ' }, { value: 'Đã hoàn thành', label: 'Đã hoàn thành' }, { value: 'Miễn phí', label: 'Miễn phí' }]} onChange={setDebtFilter} />
           </div>
-        </div>
-        <div className="relative min-w-0 flex-1 basis-32">
-          <label htmlFor="fee-student-search" className="sr-only">Tìm học viên</label>
-          <input
-            id="fee-student-search"
-            type="text"
-            placeholder="Tên / SĐT..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="h-9 w-full rounded-md border border-outline-variant bg-surface-container-lowest pl-9 pr-3 text-sm font-normal text-on-surface outline-none placeholder:text-on-surface-variant focus:border-primary"
-          />
-          <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-on-surface-variant" />
-        </div>
-        <div className="ml-auto flex shrink-0 items-center gap-1.5">
           <button
             type="button"
             onClick={() => { setAppliedStartDate(startDate); setAppliedEndDate(endDate); }}
             disabled={paymentsLoading || (Boolean(startDate) !== Boolean(endDate))}
-            className="h-9 rounded-md bg-primary px-3 text-sm font-medium text-on-primary transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+            className="h-9 shrink-0 rounded-md bg-primary px-5 text-[13px] font-medium text-on-primary transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {paymentsLoading ? 'Đang lọc...' : 'Lọc'}
-          </button>
-          <button
-            type="button"
-            onClick={handleExport}
-            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-outline-variant bg-surface-container-lowest px-3 text-xs font-medium text-on-surface-variant transition-colors hover:bg-surface hover:text-primary focus-visible:outline-2 focus-visible:outline-primary"
-          >
-            <Download className="size-3.5" aria-hidden="true" /> Xuất báo cáo
           </button>
         </div>
       </div>
@@ -449,6 +456,7 @@ export function FeesPage({ onSelectStudent, selectedCenter }: FeesPageProps) {
           onPageChange={setCurrentPage}
           totalItems={filteredStudents.length}
           pageSize={itemsPerPage}
+          onPageSizeChange={setItemsPerPage}
           itemName="học viên"
           className="pagination-bar"
         />

@@ -20,7 +20,10 @@ export interface UserTableProps {
   rolePermissionsList: RolePermission[];
   userPage: number;
   totalUserPages: number;
+  pageSize?: number;
+  totalUsers?: number;
   onPageChange: (page: number | ((prev: number) => number)) => void;
+  onPageSizeChange?: (size: number) => void;
   getAvailableRoles: () => Array<{ role: string; displayName: string; level: number }>;
   onRoleChange: (uid: string, name: string, role: any) => void;
   openActionMenuId: string | null;

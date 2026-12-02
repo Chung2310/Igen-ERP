@@ -39,14 +39,14 @@ export default function SecurityTab() {
   };
 
   return (
-    <section className="rounded-md border border-outline-variant bg-surface-container-lowest p-4 shadow-sm sm:p-5">
+    <section className="flex h-full flex-col rounded-xl border border-outline-variant bg-surface-container-lowest p-4 sm:p-5">
       <h2 className="mb-4 flex items-center gap-2 border-b border-outline-variant pb-3 text-balance text-sm font-semibold text-on-surface">
         <Lock className="size-4 text-primary" aria-hidden="true" />
         Thay đổi mật khẩu tài khoản
       </h2>
 
-      <form onSubmit={handleUpdatePassword} className="space-y-4">
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+      <form onSubmit={handleUpdatePassword} className="flex flex-1 flex-col gap-4">
+        <div className="space-y-4">
           <div className="space-y-1.5 text-left">
             <label htmlFor="settings-new-password" className="block text-xs font-medium text-on-surface-variant">Mật khẩu mới <span aria-hidden="true" className="text-error">*</span></label>
             <div className="relative">
@@ -58,7 +58,7 @@ export default function SecurityTab() {
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 placeholder="Nhập tối thiểu 6 ký tự"
-                className="h-10 w-full rounded-md border border-outline-variant bg-surface-container-lowest py-0 pl-11 pr-10 text-sm text-on-surface outline-none placeholder:text-on-surface-variant focus:border-primary"
+                className="h-10 w-full rounded-lg border border-outline-variant bg-surface-container-lowest py-0 pl-11 pr-10 text-sm text-on-surface outline-none placeholder:text-on-surface-variant focus:border-primary"
               />
               <button
                 type="button"
@@ -82,17 +82,17 @@ export default function SecurityTab() {
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="Nhập lại mật khẩu mới"
-                className="h-10 w-full rounded-md border border-outline-variant bg-surface-container-lowest py-0 pl-11 pr-4 text-sm text-on-surface outline-none placeholder:text-on-surface-variant focus:border-primary"
+                className="h-10 w-full rounded-lg border border-outline-variant bg-surface-container-lowest py-0 pl-11 pr-4 text-sm text-on-surface outline-none placeholder:text-on-surface-variant focus:border-primary"
               />
             </div>
           </div>
         </div>
 
-        <div className="flex justify-end pt-1">
+        <div className="mt-auto flex justify-end pt-2">
           <button
             type="submit"
             disabled={updatingPassword}
-            className="inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-md bg-primary px-4 text-xs font-semibold text-on-primary hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-lg bg-primary px-4 text-xs font-semibold text-on-primary hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
           >
             <Lock className="h-4 w-4" />
             <span>{updatingPassword ? "Đang cập nhật..." : "Đổi mật khẩu"}</span>

@@ -34,7 +34,7 @@ function SettingsSection({ id, title, description, icon: Icon, children }: {
   icon: LucideIcon;
   children: ReactNode;
 }) {
-  return <section aria-labelledby={id} className="min-w-0 rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 sm:p-5">
+  return <section aria-labelledby={id} className="min-w-0 bg-surface-container-lowest px-5 py-5">
     <header className="mb-4 flex items-start gap-3">
       <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-surface-container-high text-primary">
         <Icon className="size-5" aria-hidden="true" />
@@ -154,28 +154,11 @@ export function AssistantSettingsEditor({ settings, onSave }: { settings: Assist
     }
   };
 
-  return <form aria-label="Cài đặt trợ lý" aria-busy={busy} className="flex min-h-0 flex-1 flex-col" onSubmit={event => void save(event)}>
-    <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain bg-surface p-4 sm:p-6">
-      <header className="mx-auto max-w-3xl">
-        <h3 className="text-balance text-lg font-semibold text-on-surface">Tùy chỉnh trải nghiệm</h3>
-        <p className="mt-1 text-pretty text-sm leading-6 text-on-surface-variant">Các tùy chọn dưới đây áp dụng cho tài khoản của bạn trên mọi thiết bị.</p>
-      </header>
-
-      <fieldset disabled={busy} className="mx-auto max-w-3xl min-w-0 space-y-4 disabled:opacity-60">
+  return <form aria-label="Cài đặt trợ lý" aria-busy={busy} className="flex min-h-0 flex-1 flex-col bg-surface-container-lowest" onSubmit={event => void save(event)}>
+    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-surface-container-lowest">
+      <fieldset disabled={busy} className="w-full min-w-0 disabled:opacity-60">
         <legend className="sr-only">Tùy chọn trợ lý</legend>
-        <div className="space-y-4">
-          <SettingsSection id="assistant-conversation-title" title="Trò chuyện" description="Thiết lập cách nhập yêu cầu và bắt đầu phiên chat." icon={MessageSquare}>
-            <div className="space-y-2 py-4 first:pt-0 last:pb-0">
-              <label htmlFor="assistant-window-mode" className="block text-sm font-medium">Kích thước khi mở</label>
-              <select id="assistant-window-mode" className={control} value={draft.windowMode} onChange={event => setDraft(current => ({ ...current, windowMode: event.target.value as AssistantSettings["windowMode"] }))} aria-describedby="assistant-window-mode-help">
-                <option value="window">Cửa sổ lớn</option>
-                <option value="fullscreen">Toàn màn hình</option>
-              </select>
-              <p id="assistant-window-mode-help" className="text-pretty text-sm leading-6 text-on-surface-variant">Trên điện thoại, trợ lý luôn mở toàn màn hình.</p>
-            </div>
-            {conversationSettings.map(item => <PreferenceToggle key={item.key} item={item} checked={draft[item.key]} onChange={value => updateToggle(item.key, value)} />)}
-          </SettingsSection>
-
+        <div className="divide-y divide-outline-variant">
           <SettingsSection id="assistant-response-title" title="Trả lời và xác nhận" description="Chọn cách trợ lý phản hồi và xử lý các thao tác cập nhật." icon={Settings2}>
             {responseSettings.map(item => <PreferenceToggle key={item.key} item={item} checked={draft[item.key]} onChange={value => updateToggle(item.key, value)} />)}
             <div className="space-y-2 py-4 first:pt-0 last:pb-0">
@@ -193,10 +176,6 @@ export function AssistantSettingsEditor({ settings, onSave }: { settings: Assist
               {previewState !== "idle" && <p role="status" className="text-pretty text-sm text-on-surface-variant">{previewState === "loading" ? "Đang tạo đoạn nghe thử…" : "Đang phát đoạn nghe thử."}</p>}
               {previewError && <p role="alert" className="text-pretty text-sm text-error">{previewError}</p>}
             </div>
-          </SettingsSection>
-
-          <SettingsSection id="assistant-memory-preferences-title" title="Ghi nhớ cá nhân" description="Kiểm soát việc lưu và sử dụng thông tin hữu ích cho riêng bạn." icon={Brain}>
-            {memorySettings.map(item => <PreferenceToggle key={item.key} item={item} checked={draft[item.key]} onChange={value => updateToggle(item.key, value)} />)}
           </SettingsSection>
 
           <SettingsSection id="assistant-personalization-title" title="Hướng dẫn và cách trả lời" description="Thêm quy ước riêng và điều chỉnh giọng điệu câu trả lời." icon={Bot}>
@@ -218,10 +197,10 @@ export function AssistantSettingsEditor({ settings, onSave }: { settings: Assist
       </fieldset>
     </div>
 
-    <footer className="shrink-0 space-y-2 border-t border-outline-variant bg-surface-container-lowest px-4 py-3 sm:px-6">
+    <footer className="shrink-0 space-y-2 border-t border-outline-variant bg-surface-container-lowest px-5 py-3">
       {error && <p role="alert" className="text-pretty text-sm text-error">{error}</p>}
       {notice && <p role="status" className="text-pretty text-sm text-on-surface">{notice}</p>}
-      <div className="mx-auto flex max-w-3xl flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <button type="submit" disabled={busy || !dirty} className={cn("min-h-11 rounded-xl bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-40", focusClass)}>{busy ? "Đang lưu…" : "Lưu cài đặt"}</button>
         <button type="button" disabled={busy || !dirty} onClick={() => { stopPreview(); setDraft(settings); setError(""); setNotice(""); }} className={cn("min-h-11 rounded-xl border border-outline-variant bg-surface-container-lowest px-4 py-2 text-sm font-medium text-on-surface hover:bg-surface-container-low disabled:cursor-not-allowed disabled:opacity-40", focusClass)}>Bỏ thay đổi</button>
         {error && <button type="button" disabled={busy} onClick={() => void reload()} className={cn("min-h-11 rounded-xl border border-outline-variant bg-surface-container-lowest px-4 py-2 text-sm font-medium text-on-surface hover:bg-surface-container-low disabled:opacity-40", focusClass)}>Tải lại cài đặt</button>}

@@ -27,7 +27,7 @@ describe("AssistantConversationAttachmentPreviews", () => {
 
     const image = await screen.findByRole("img", { name: "Ảnh đính kèm: student-card.png" });
     expect(image.getAttribute("src")).toBe("blob:attachment-preview");
-    expect(screen.getByText("student-card.png")).not.toBeNull();
+    expect(image.getAttribute("title")).toBe("student-card.png");
   });
 
   it("shows a named file card for non-image attachments", async () => {

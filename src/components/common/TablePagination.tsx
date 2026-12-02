@@ -3,6 +3,9 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "../../modules/student-management/lib/utils";
 import { Dropdown } from "./Dropdown";
 
+export const STANDARD_PAGE_SIZE_OPTIONS = [50, 100, 200] as const;
+const SHOW_ALL_OPTION_VALUE = -1;
+
 export interface TablePaginationProps {
   currentPage: number;
   totalPages: number;
@@ -12,6 +15,7 @@ export interface TablePaginationProps {
   onPageSizeChange: (size: number) => void;
   itemLabel?: string;
   pageSizeOptions?: number[];
+  showAllOption?: boolean;
   className?: string;
   appearance?: "erp";
 }
@@ -24,15 +28,24 @@ export function TablePagination({
   onPageChange,
   onPageSizeChange,
   itemLabel = "bản ghi",
-  pageSizeOptions = [10, 15, 25, 50],
+  pageSizeOptions = [...STANDARD_PAGE_SIZE_OPTIONS],
+  showAllOption = true,
   className = "",
   appearance,
 }: TablePaginationProps) {
   if (totalItems === 0) return null;
 
+  const isFixedSingleOption = pageSizeOptions.length === 1;
+  const allowShowAll = showAllOption && !isFixedSingleOption;
+  const baseNumericOptions = isFixedSingleOption
+    ? pageSizeOptions
+    : Array.from(new Set([...STANDARD_PAGE_SIZE_OPTIONS, ...(pageSize > 0 && pageSize < 50 ? [pageSize] : [])])).sort((a, b) => a - b);
+  const isShowingAll = allowShowAll && pageSize >= Math.max(totalItems, 1000) && !baseNumericOptions.includes(pageSize);
+  const selectedDropdownValue = isShowingAll ? SHOW_ALL_OPTION_VALUE : pageSize;
+
   const startItem = (currentPage - 1) * pageSize + 1;
   const endItem = Math.min(currentPage * pageSize, totalItems);
-  const safeTotalPages = Math.max(1, totalPages);
+  const safeTotalPages = isShowingAll ? 1 : Math.max(1, totalPages);
   const erp = appearance === "erp";
   const mutedText = erp ? "text-on-surface-variant" : "text-slate-500";
   const strongText = erp ? "text-on-surface" : "text-slate-800";
@@ -41,10 +54,13 @@ export function TablePagination({
     : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900";
   const buttonStyle = cn("rounded-lg border py-1 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer transition shadow-2xs", buttonColors);
 
-  const dropdownOptions = pageSizeOptions.map((opt) => ({
-    value: opt,
-    label: `${opt} dòng`,
-  }));
+  const dropdownOptions = [
+    ...baseNumericOptions.map((opt) => ({
+      value: opt,
+      label: `${opt} dòng`,
+    })),
+    ...(allowShowAll ? [{ value: SHOW_ALL_OPTION_VALUE, label: "Hiển thị hết" }] : []),
+  ];
 
   return (
     <div
@@ -57,9 +73,9 @@ export function TablePagination({
         <span className={cn("font-medium", mutedText)}>Mỗi trang:</span>
         <Dropdown<number>
           aria-label="Số dòng mỗi trang"
-          value={pageSize}
+          value={selectedDropdownValue}
           onChange={(val) => {
-            onPageSizeChange(val);
+            onPageSizeChange(val === SHOW_ALL_OPTION_VALUE ? Math.max(totalItems, 1000) : val);
             onPageChange(1);
           }}
           options={dropdownOptions}

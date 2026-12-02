@@ -8,7 +8,7 @@ import {
   Share2, Shield, Lock, Globe, Search, X, ChevronDown, Check, Users, Plus,
   Link as LinkIcon, FileSpreadsheet, Presentation, FolderPlus, Upload, MoreVertical,
   Info, Pencil, ArrowRightLeft, Copy, BellOff, MessageSquare, Briefcase, ChevronRight, ChevronLeft,
-  ExternalLink, Link, SlidersHorizontal, Calendar, List, LayoutGrid, Mic, Undo2, Redo2
+  ExternalLink, Link, Filter, Calendar, List, LayoutGrid, Mic, Undo2, Redo2
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { toast } from "./Toast";
@@ -1644,7 +1644,7 @@ export default function ResourceTab() {
         onDragLeave={isFolder ? handleFolderDragLeave : undefined}
         onDrop={isFolder ? (e) => handleFolderDrop(e, resource) : undefined}
         onDoubleClick={() => handleResourceClick(resource)}
-        className={`group relative flex flex-col items-center justify-between border rounded-2xl p-4 transition duration-150 select-none cursor-pointer text-center w-36 h-40 shadow-none ${isDragging
+        className={`group relative flex flex-col items-center justify-between border rounded-2xl p-4 transition duration-150 select-none cursor-pointer text-center w-36 min-h-40 shadow-none ${isDragging
             ? "opacity-40 scale-95 bg-slate-100 border-slate-300"
             : isDraggedOver
               ? "bg-teal-50 border-teal-300 border-dashed scale-105 shadow-md shadow-teal-200"
@@ -1836,7 +1836,7 @@ export default function ResourceTab() {
 
   return (
     <div
-      className="flex h-full flex-col overflow-hidden bg-[#f8fbff]"
+      className="flex h-full flex-col overflow-hidden bg-surface"
       onMouseDown={(e) => {
         // Close fixed dropdown when clicking outside it
         if (menuPosition && activeMenuId) {
@@ -1846,7 +1846,7 @@ export default function ResourceTab() {
       }}
     >
       {/* Main Content Area */}
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-[#f8fbff]">
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-surface">
         {/* Browser Tabs Bar - only render if > 1 tabs or current tab is a google-doc */}
         {(openedTabs.length > 1 || (openedTabs.length === 1 && openedTabs[0].type !== "explorer")) && (
           <div className="h-12 bg-slate-100/90 border-b border-slate-200 flex items-end px-4 gap-1 shrink-0 select-none">
@@ -1915,17 +1915,17 @@ export default function ResourceTab() {
           if (activeTab?.type === "google-doc") return null;
 
           return (
-            <div className="min-h-16 flex shrink-0 flex-wrap items-center gap-2 border-b border-[#dce7f4] bg-white px-3 py-2 text-left select-none sm:grid sm:grid-cols-3 sm:px-6 sm:py-0">
+            <div className="min-h-14 flex shrink-0 flex-wrap items-center gap-2 border-b border-outline-variant/70 bg-surface-container-lowest px-4 py-2 text-left select-none sm:grid sm:grid-cols-3 sm:px-6 sm:py-0">
               {/* Left: Title & Space Selector Dropdown */}
-              <div className="flex items-center gap-2 justify-start">
-                <span className="text-base font-semibold text-slate-800">Tài nguyên với</span>
+              <div className="flex items-center gap-2.5 justify-start">
+                <span className="text-sm font-semibold text-on-surface">iGen Drive</span>
                 <div className="relative" ref={dropdownRef}>
                   <button
                     onClick={() => setShowSpaceDropdown(!showSpaceDropdown)}
-                    className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-[#dce7f4] bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:border-[#8edcff] hover:bg-[#f3faff]"
+                    className="flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-outline-variant bg-surface-container-lowest px-3 text-xs font-medium text-on-surface transition-colors hover:border-primary/40 hover:bg-primary/5"
                   >
                     {selectedSpace === "personal" ? (
-                      <div className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#00adfc] text-[9px] font-bold text-white">
+                      <div className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary text-[9px] font-semibold text-on-primary">
                         {getInitials(
                           selectedOwnerId === userProfileId
                             ? (userProfile?.displayName || "Cá nhân")
@@ -1933,7 +1933,7 @@ export default function ResourceTab() {
                         )}
                       </div>
                     ) : (
-                      <div className={`h-5 w-5 rounded-full flex items-center justify-center text-[9px] font-black shrink-0 ${getBadgeColor(rooms.find(r => r._id === selectedSpace)?.name || "")}`}>
+                      <div className={`h-5 w-5 rounded-full flex items-center justify-center text-[9px] font-semibold shrink-0 ${getBadgeColor(rooms.find(r => r._id === selectedSpace)?.name || "")}`}>
                         {getInitials(rooms.find(r => r._id === selectedSpace)?.name || "")}
                       </div>
                     )}
@@ -1947,24 +1947,24 @@ export default function ResourceTab() {
                         : (rooms.find(r => r._id === selectedSpace)?.name || "Nhóm chung")
                       }
                     </span>
-                    <ChevronDown className={`h-3.5 w-3.5 text-slate-400 transition-transform duration-200 ${showSpaceDropdown ? "rotate-180" : ""}`} />
+                    <ChevronDown className={`h-3.5 w-3.5 text-on-surface-variant transition-transform duration-200 ${showSpaceDropdown ? "rotate-180" : ""}`} />
                   </button>
 
                   {showSpaceDropdown && (
-                    <div className="absolute left-0 mt-1.5 w-64 bg-white border border-slate-200 rounded-2xl shadow-xl z-50 p-1.5 animate-fadeIn max-h-[300px] overflow-y-auto">
-                      <div className="text-[9px] text-slate-400 font-bold px-2.5 py-1 uppercase tracking-wider text-left">Không gian lưu trữ</div>
+                    <div className="absolute left-0 mt-1.5 w-64 bg-surface-container-lowest border border-outline-variant rounded-xl shadow-lg z-50 p-1.5 animate-fadeIn max-h-[300px] overflow-y-auto">
+                      <div className="text-[10px] text-on-surface-variant font-semibold px-2.5 py-1 uppercase tracking-wider text-left">Không gian lưu trữ</div>
                       <button
                         onClick={() => {
                           setSelectedSpace("personal");
                           setSelectedOwnerId(userProfileId);
                           setShowSpaceDropdown(false);
                         }}
-                        className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-left text-xs font-bold transition ${selectedSpace === "personal" && selectedOwnerId === userProfileId
-                            ? "bg-[#e8f7ff] text-[#007eb8]"
-                            : "hover:bg-slate-50 text-slate-700"
+                        className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-left text-xs font-medium transition ${selectedSpace === "personal" && selectedOwnerId === userProfileId
+                            ? "bg-primary/10 text-primary"
+                            : "hover:bg-primary/5 text-on-surface"
                           }`}
                       >
-                        <div className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#00adfc] text-[9px] font-bold text-white">
+                        <div className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary text-[9px] font-semibold text-on-primary">
                           {getInitials(userProfile?.displayName || "LAT")}
                         </div>
                         <span className="truncate">{userProfile?.displayName ? `${userProfile.displayName} (Tôi)` : "Cá nhân"}</span>
@@ -1973,8 +1973,8 @@ export default function ResourceTab() {
                       {/* Admin/Superadmin: List all employees */}
                       {allStaff.length > 0 && subTab !== "GOOGLE DRIVE" && (
                         <>
-                          <div className="border-t border-slate-100 my-1"></div>
-                          <div className="text-[9px] text-slate-400 font-bold px-2.5 py-1 uppercase tracking-wider text-left">Không gian nhân sự</div>
+                          <div className="border-t border-outline-variant/60 my-1"></div>
+                          <div className="text-[10px] text-on-surface-variant font-semibold px-2.5 py-1 uppercase tracking-wider text-left">Không gian nhân sự</div>
                           <div className="max-h-48 overflow-y-auto">
                             {allStaff
                               .filter(u => (u.uid || u.id) !== userProfileId)
@@ -1988,12 +1988,12 @@ export default function ResourceTab() {
                                       setSelectedOwnerId(u.uid || u.id);
                                       setShowSpaceDropdown(false);
                                     }}
-                                    className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left text-xs font-bold transition ${isSelected
-                                        ? "bg-[#e8f7ff] text-[#007eb8]"
-                                        : "hover:bg-slate-50 text-slate-700"
+                                    className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left text-xs font-medium transition ${isSelected
+                                        ? "bg-primary/10 text-primary"
+                                        : "hover:bg-primary/5 text-on-surface"
                                       }`}
                                   >
-                                    <div className={`h-5 w-5 rounded-full flex items-center justify-center text-[9px] font-bold shrink-0 ${getBadgeColor(u.displayName || "")}`}>
+                                    <div className={`h-5 w-5 rounded-full flex items-center justify-center text-[9px] font-semibold shrink-0 ${getBadgeColor(u.displayName || "")}`}>
                                       {getInitials(u.displayName || "")}
                                     </div>
                                     <span className="truncate">{u.displayName}</span>
@@ -2006,8 +2006,8 @@ export default function ResourceTab() {
 
                       {rooms.length > 0 && (
                         <>
-                          <div className="border-t border-slate-100 my-1"></div>
-                          <div className="text-[9px] text-slate-400 font-bold px-2.5 py-1 uppercase tracking-wider text-left">Nhóm chung (Chat)</div>
+                          <div className="border-t border-outline-variant/60 my-1"></div>
+                          <div className="text-[10px] text-on-surface-variant font-semibold px-2.5 py-1 uppercase tracking-wider text-left">Nhóm chung (Chat)</div>
                           {rooms.map((room) => {
                             const isSelected = selectedSpace === room._id;
                             return (
@@ -2017,12 +2017,12 @@ export default function ResourceTab() {
                                   setSelectedSpace(room._id);
                                   setShowSpaceDropdown(false);
                                 }}
-                                className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left text-xs font-bold transition ${isSelected
-                                    ? "bg-[#e8f7ff] text-[#007eb8]"
-                                    : "hover:bg-slate-50 text-slate-700"
+                                className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left text-xs font-medium transition ${isSelected
+                                    ? "bg-primary/10 text-primary"
+                                    : "hover:bg-primary/5 text-on-surface"
                                   }`}
                               >
-                                <div className={`h-5 w-5 rounded-full flex items-center justify-center text-[9px] font-bold shrink-0 ${getBadgeColor(room.name || "")}`}>
+                                <div className={`h-5 w-5 rounded-full flex items-center justify-center text-[9px] font-semibold shrink-0 ${getBadgeColor(room.name || "")}`}>
                                   {getInitials(room.name || "")}
                                 </div>
                                 <span className="truncate">{room.name}</span>
@@ -2039,21 +2039,21 @@ export default function ResourceTab() {
               {/* Center: Pill tabs - Kho lưu trữ & Được chia sẻ */}
               <div className="flex items-center justify-center">
                 {subTab === "TÀI LIỆU KHÁC" && (
-                  <div className="flex items-center gap-1.5 rounded-xl border border-[#dce7f4] bg-[#f3faff] p-1">
+                  <div className="inline-flex items-center gap-1 rounded-lg border border-outline-variant bg-surface-container-low p-0.5">
                     <button
                       onClick={() => { setCurrentPill("KHO_LUU_TRU"); setViewingTrash(false); }}
-                      className={`px-4 py-2 rounded-xl text-xs font-bold transition-all duration-200 cursor-pointer ${currentPill === "KHO_LUU_TRU"
-                          ? "bg-[#00adfc] text-white shadow-sm"
-                          : "text-slate-600 hover:bg-[#e8f7ff] hover:text-[#007eb8]"
+                      className={`px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${currentPill === "KHO_LUU_TRU"
+                          ? "bg-primary text-on-primary shadow-xs"
+                          : "text-on-surface-variant hover:text-on-surface"
                         }`}
                     >
                       Kho lưu trữ
                     </button>
                     <button
                       onClick={() => { setCurrentPill("DUOC_CHIA_SE"); setViewingTrash(false); }}
-                      className={`px-4 py-2 rounded-xl text-xs font-bold transition-all duration-200 cursor-pointer ${currentPill === "DUOC_CHIA_SE"
-                          ? "bg-[#00adfc] text-white shadow-sm"
-                          : "text-slate-600 hover:bg-[#e8f7ff] hover:text-[#007eb8]"
+                      className={`px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${currentPill === "DUOC_CHIA_SE"
+                          ? "bg-primary text-on-primary shadow-xs"
+                          : "text-on-surface-variant hover:text-on-surface"
                         }`}
                     >
                       Được chia sẻ
@@ -2067,22 +2067,25 @@ export default function ResourceTab() {
                 {subTab === "TÀI LIỆU KHÁC" && currentPill === "KHO_LUU_TRU" ? (
                   <button
                     onClick={() => setViewingTrash(!viewingTrash)}
-                    className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#dce7f4] bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 transition-colors hover:border-[#8edcff] hover:bg-[#f3faff] hover:text-[#007eb8]"
+                    className={`flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors ${viewingTrash
+                        ? "border-primary bg-primary/10 text-primary"
+                        : "border-outline-variant bg-surface-container-lowest text-on-surface-variant hover:border-primary/40 hover:bg-primary/5 hover:text-primary"
+                      }`}
                   >
                     {viewingTrash ? (
                       <>
-                        <ArrowLeft className="h-3.5 w-3.5 text-slate-500" />
+                        <ArrowLeft className="h-3.5 w-3.5" />
                         <span>Quay lại</span>
                       </>
                     ) : (
                       <>
-                        <Trash2 className="h-3.5 w-3.5 text-slate-500" />
+                        <Trash2 className="h-3.5 w-3.5" />
                         <span>Thùng rác</span>
                       </>
                     )}
                   </button>
                 ) : (
-                  <div className="h-8 w-24"></div> // Khung giữ chỗ để không bị nhảy layout
+                  <div className="h-9 w-24"></div>
                 )}
               </div>
             </div>
@@ -2108,22 +2111,22 @@ export default function ResourceTab() {
 
 
             return (
-              <div className="flex-1 flex flex-col overflow-hidden">
-                {/* Unified Toolbar Row matching image 1 */}
-                <div className="min-h-16 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#dce7f4] bg-white px-3 py-2 select-none sm:px-6 sm:py-0">
+              <div className="flex-1 flex flex-col overflow-hidden bg-surface-container-lowest">
+                {/* Unified Toolbar Row */}
+                <div className="min-h-14 flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-outline-variant/60 bg-surface-container-lowest px-4 py-2.5 select-none sm:px-6">
                   {/* Left side search & count */}
-                  <div className="flex flex-col items-start gap-1">
-                    <div className="relative w-full sm:w-64">
-                      <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                  <div className="flex flex-1 flex-wrap items-center gap-2.5 sm:flex-initial">
+                    <div className="relative w-full sm:w-72">
+                      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-on-surface-variant/70" />
                       <input
                         type="text"
-                        placeholder="Tên file..."
+                        placeholder="Tìm kiếm tên tệp, thư mục..."
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
-                        className="w-full rounded-xl border border-[#dce7f4] bg-[#f8fbff] py-2 pr-4 pl-9 text-xs font-medium text-slate-700 outline-none placeholder:text-slate-400 focus:border-[#00adfc] focus:bg-white focus:ring-2 focus:ring-[#00adfc]/15"
+                        className="h-9 w-full rounded-lg border border-outline-variant bg-surface-container-low/60 pr-4 pl-9 text-xs font-normal text-on-surface outline-none placeholder:text-on-surface-variant/70 focus:border-primary focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary/15"
                       />
                     </div>
-                    <span className="pl-1 text-left text-[11px] font-medium text-slate-500">
+                    <span className="inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-lg border border-outline-variant/70 bg-surface-container-low px-3 text-xs font-medium text-on-surface-variant tabular-nums">
                       {subTab === "TÀI LIỆU KHÁC"
                         ? `${localItemsCount.count}/${localItemsCount.total} tệp`
                         : `${filteredResources.length}/${resources.length} tệp`
@@ -2136,48 +2139,73 @@ export default function ResourceTab() {
                     {/* Filters icon button */}
                     {subTab === "TÀI LIỆU KHÁC" && (
                       <button
+                        type="button"
                         onClick={() => setShowFilters(!showFilters)}
-                        className={`p-2 rounded-xl transition active:scale-95 border flex items-center justify-center h-9 w-9 cursor-pointer relative ${showFilters
-                            ? "border-[#00adfc] bg-[#e8f7ff] text-[#007eb8]"
-                            : "border-[#dce7f4] bg-white text-slate-600 hover:border-[#8edcff] hover:bg-[#f3faff] hover:text-[#007eb8]"
+                        className={`relative flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border transition active:scale-95 ${showFilters
+                            ? "border-primary bg-primary/10 text-primary"
+                            : "border-outline-variant bg-surface-container-lowest text-on-surface-variant hover:border-primary/40 hover:bg-primary/5 hover:text-primary"
                           }`}
                         title="Bộ lọc"
+                        aria-label="Bộ lọc"
                       >
-                        <SlidersHorizontal className="h-4 w-4" />
+                        <Filter className="h-4 w-4" />
                         {activeFiltersCount > 0 && (
-                          <span className="absolute -top-1.5 -right-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#00adfc] px-1 text-[9px] font-bold text-white">
+                          <span className="absolute -top-1.5 -right-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[9px] font-semibold text-on-primary">
                             {activeFiltersCount}
                           </span>
                         )}
                       </button>
                     )}
 
-                    {/* List/grid toggle */}
-                    <button
-                      onClick={() => setViewMode(viewMode === "grid" ? "list" : "grid")}
-                      className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border border-[#dce7f4] bg-white p-2 text-slate-600 transition-colors hover:border-[#8edcff] hover:bg-[#f3faff] hover:text-[#007eb8] active:scale-95"
-                      title={viewMode === "grid" ? "Xem dạng danh sách" : "Xem dạng lưới"}
+                    {/* View mode segmented switch (Grid & Table/List) */}
+                    <div
+                      role="group"
+                      aria-label="Chế độ hiển thị danh sách"
+                      className="inline-flex h-9 items-center rounded-lg border border-outline-variant bg-surface-container-low p-0.5"
                     >
-                      {viewMode === "grid" ? (
-                        <List className="h-4.5 w-4.5" />
-                      ) : (
-                        <LayoutGrid className="h-4.5 w-4.5" />
-                      )}
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => setViewMode("grid")}
+                        aria-pressed={viewMode === "grid"}
+                        title="Xem dạng lưới"
+                        aria-label="Xem dạng lưới"
+                        className={`flex h-full w-8 cursor-pointer items-center justify-center rounded-md transition-colors ${
+                          viewMode === "grid"
+                            ? "bg-surface-container-lowest text-primary shadow-xs"
+                            : "text-on-surface-variant hover:text-on-surface"
+                        }`}
+                      >
+                        <LayoutGrid className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setViewMode("list")}
+                        aria-pressed={viewMode === "list"}
+                        title="Xem dạng bảng danh sách"
+                        aria-label="Xem dạng bảng danh sách"
+                        className={`flex h-full w-8 cursor-pointer items-center justify-center rounded-md transition-colors ${
+                          viewMode === "list"
+                            ? "bg-surface-container-lowest text-primary shadow-xs"
+                            : "text-on-surface-variant hover:text-on-surface"
+                        }`}
+                      >
+                        <List className="h-4 w-4" />
+                      </button>
+                    </div>
 
                     {/* Popover Add Button */}
                     {!viewingTrash && (subTab === "TÀI LIỆU KHÁC" ? localFolderId !== "chat-attachments" : true) && (
                       <div className="relative" ref={addMenuRef}>
                         <button
                           onClick={() => setShowAddMenu(!showAddMenu)}
-                          className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl bg-[#00adfc] p-2 text-white shadow-sm transition-colors hover:bg-[#0098e0] active:scale-95"
+                          className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg bg-primary p-2 text-on-primary shadow-xs transition-colors hover:bg-primary/90 active:scale-95"
                           title="Thêm mới"
                         >
                           <Plus className="h-4 w-4" />
                         </button>
 
                         {showAddMenu && (
-                          <div className="absolute left-1/2 -translate-x-1/2 mt-1.5 w-60 bg-white border border-slate-200 rounded-2xl shadow-xl z-50 p-1.5 animate-fadeIn text-left">
+                          <div className="absolute right-0 mt-1.5 w-60 bg-surface-container-lowest border border-outline-variant rounded-xl shadow-lg z-50 p-1.5 animate-fadeIn text-left">
                             {subTab === "TÀI LIỆU KHÁC" ? (
                               <>
                                 {/* Tải tệp lên */}
@@ -2358,9 +2386,9 @@ export default function ResourceTab() {
                   </div>
                 </div>
 
-                {/* Advanced Filters Panel matching mockup */}
+                {/* Advanced Filters Panel */}
                 {showFilters && subTab === "TÀI LIỆU KHÁC" && (
-                  <div className="px-4 sm:px-6 py-3 border-b border-slate-100 bg-[#fbfcfc] flex flex-col gap-3 animate-fadeIn shrink-0 select-none text-left">
+                  <div className="px-4 sm:px-6 py-3 border-b border-outline-variant/60 bg-surface-container-low/40 flex flex-col gap-2.5 animate-fadeIn shrink-0 select-none text-left">
                     {/* CSS override to hide default browser date picker indicators but make them clickable */}
                     <style>{`
                       .style-date-input::-webkit-calendar-picker-indicator {
@@ -2380,10 +2408,10 @@ export default function ResourceTab() {
                     `}</style>
 
                     {/* Date filters and Clear button */}
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                       <div className="flex flex-wrap items-center gap-2">
                         {/* Từ ngày */}
-                        <div className="relative flex items-center bg-white border border-slate-200 rounded-xl px-3 py-1.5 shadow-2xs hover:border-slate-300 transition duration-150 w-full sm:w-auto">
+                        <div className="relative flex h-9 items-center bg-surface-container-lowest border border-outline-variant rounded-lg px-3 hover:border-primary/40 focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15 transition duration-150 w-full sm:w-auto">
                           <input
                             type={filterStartDate ? "date" : "text"}
                             onFocus={(e) => (e.target.type = "date")}
@@ -2393,13 +2421,13 @@ export default function ResourceTab() {
                             placeholder="Từ ngày"
                             value={filterStartDate}
                             onChange={(e) => setFilterStartDate(e.target.value)}
-                            className="text-xs font-bold text-slate-700 bg-transparent focus:outline-hidden pr-6 w-full sm:w-28 cursor-pointer style-date-input"
+                            className="text-xs font-medium text-on-surface placeholder:text-on-surface-variant/70 bg-transparent focus:outline-hidden pr-6 w-full sm:w-28 cursor-pointer style-date-input"
                           />
-                          <Calendar className="absolute right-3 h-3.5 w-3.5 text-slate-400 pointer-events-none" />
+                          <Calendar className="absolute right-3 h-3.5 w-3.5 text-on-surface-variant pointer-events-none" />
                         </div>
 
                         {/* Đến ngày */}
-                        <div className="relative flex items-center bg-white border border-slate-200 rounded-xl px-3 py-1.5 shadow-2xs hover:border-slate-300 transition duration-150 w-full sm:w-auto">
+                        <div className="relative flex h-9 items-center bg-surface-container-lowest border border-outline-variant rounded-lg px-3 hover:border-primary/40 focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15 transition duration-150 w-full sm:w-auto">
                           <input
                             type={filterEndDate ? "date" : "text"}
                             onFocus={(e) => (e.target.type = "date")}
@@ -2409,9 +2437,9 @@ export default function ResourceTab() {
                             placeholder="Đến ngày"
                             value={filterEndDate}
                             onChange={(e) => setFilterEndDate(e.target.value)}
-                            className="text-xs font-bold text-slate-700 bg-transparent focus:outline-hidden pr-6 w-full sm:w-28 cursor-pointer style-date-input"
+                            className="text-xs font-medium text-on-surface placeholder:text-on-surface-variant/70 bg-transparent focus:outline-hidden pr-6 w-full sm:w-28 cursor-pointer style-date-input"
                           />
-                          <Calendar className="absolute right-3 h-3.5 w-3.5 text-slate-400 pointer-events-none" />
+                          <Calendar className="absolute right-3 h-3.5 w-3.5 text-on-surface-variant pointer-events-none" />
                         </div>
                       </div>
 
@@ -2423,15 +2451,15 @@ export default function ResourceTab() {
                             setFilterEndDate("");
                             setFilterType("");
                           }}
-                          className="text-[10px] font-black text-rose-500 hover:text-rose-700 transition uppercase tracking-wider cursor-pointer text-left sm:text-right"
+                          className="text-xs font-medium text-error hover:underline transition cursor-pointer text-left sm:text-right"
                         >
-                          Xóa lọc
+                          Xóa bộ lọc
                         </button>
                       )}
                     </div>
 
                     {/* Filter Type Pills Row (Scrollable horizontally on mobile, wrapped on desktop) */}
-                    <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0 scrollbar-none whitespace-nowrap">
+                    <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 scrollbar-none whitespace-nowrap">
                       {[
                         { value: "folder", label: "Thư mục" },
                         { value: "image", label: "Hình ảnh" },
@@ -2448,9 +2476,9 @@ export default function ResourceTab() {
                           <button
                             key={type.value}
                             onClick={() => setFilterType(isActive ? "" : type.value)}
-                            className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition duration-150 cursor-pointer border flex-shrink-0 ${isActive
-                                ? "bg-slate-800 border-slate-800 text-white shadow-xs"
-                                : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50 hover:border-slate-300"
+                            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition duration-150 cursor-pointer border shrink-0 ${isActive
+                                ? "bg-primary/10 border-primary/40 text-primary"
+                                : "bg-surface-container-lowest border-outline-variant text-on-surface-variant hover:border-primary/40 hover:bg-primary/5 hover:text-primary"
                               }`}
                           >
                             {type.label}
