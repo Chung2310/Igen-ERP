@@ -71,7 +71,7 @@ export async function prepareChatReplyContext(input: {
   messages?: ChatSourceMessage[];
   imageUrls?: string[];
   uploadedImages?: string[];
-  aiConfig: { imageReplyEnabled?: boolean; trainingKnowledge?: string };
+  aiConfig: { imageReplyEnabled?: boolean; trainingKnowledge?: string; scenarioDocumentId?: string };
   deadlineAt?: number;
 }): Promise<PreparedChatReplyContext> {
   const timestamp = input.timestamp || new Date();
@@ -93,7 +93,7 @@ export async function prepareChatReplyContext(input: {
   let visualInput: ChatVisualInput | undefined;
   let memoryImages: Omit<PreparedChatImage, "dataUrl">[] = [];
   let observation;
-  if (input.aiConfig.imageReplyEnabled === true) {
+  if (input.aiConfig.imageReplyEnabled !== false) {
     const detailQuestion = needsAnotherLook(input.message);
     const visualFollowUp = refersToVisualSubject(input.message) || answersVisualQuestion(input.message, input.history) || detailQuestion;
     const memory = memoryScope && !resetMemory && (references.length || visualFollowUp)
@@ -144,11 +144,12 @@ export async function prepareChatReplyContext(input: {
   const [ragContext, pricingContextText, checkout, erpContext] = await Promise.all([
     aiKnowledgeService.prepareChatContext({
       companyCode: input.companyCode, message: retrievalMessage, history: input.history, channel: input.channel,
-      pageId: input.channel === "facebook" ? input.platformId : undefined, trainingKnowledge: input.aiConfig.trainingKnowledge,
+      pageId: input.platformId, trainingKnowledge: input.aiConfig.trainingKnowledge,
+      scenarioDocumentId: input.aiConfig.scenarioDocumentId,
     }),
     visualInput || (observation && isImagePriceInquiry(input.message))
-      ? aiKnowledgeService.getFullPricingContext({ companyCode: input.companyCode, channel: input.channel,
-        pageId: input.channel === "facebook" ? input.platformId : undefined }) : Promise.resolve(""),
+        ? aiKnowledgeService.getFullPricingContext({ companyCode: input.companyCode, channel: input.channel,
+        pageId: input.platformId }) : Promise.resolve(""),
     visualInput && !resetMemory && memoryScope?.channel === "facebook"
       ? CakeCheckoutModel.findOne({ companyCode: memoryScope.companyCode, pageId: memoryScope.platformId,
         conversationId: memoryScope.conversationId, ...(input.sessionId ? { sessionId: input.sessionId } : {}) }).lean()

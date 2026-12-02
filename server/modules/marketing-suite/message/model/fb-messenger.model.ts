@@ -20,7 +20,7 @@ export interface IFBConversation extends Document {
   lastAssistantMessageAt?: Date;
   lastAssistantMessageId?: string;
   followUpCount?: number;
-  followUpStatus?: "idle" | "pending" | "sent" | "responded";
+  followUpStatus?: "idle" | "pending" | "sent" | "responded" | "expired";
   productCatalogSentAt?: Date;
   productCatalogCategory?: string;
   productCatalogItemLabel?: string;
@@ -80,7 +80,7 @@ const FBConversationSchema: Schema = new Schema(
     lastAssistantMessageAt: { type: Date, default: null },
     lastAssistantMessageId: { type: String },
     followUpCount: { type: Number, default: 0 },
-    followUpStatus: { type: String, enum: ["idle", "pending", "sent", "responded"], default: "idle" },
+    followUpStatus: { type: String, enum: ["idle", "pending", "sent", "responded", "expired"], default: "idle" },
     productCatalogSentAt: { type: Date, default: null },
     productCatalogCategory: { type: String, default: "", trim: true },
     productCatalogItemLabel: { type: String, default: "sản phẩm", trim: true },

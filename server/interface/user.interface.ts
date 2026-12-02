@@ -49,12 +49,16 @@ export interface IZaloIntegration {
 
 export interface IAiAutoReplyConfig {
   imageReplyEnabled?: boolean;
+  chatReplyEnabled?: boolean;
+  humanReplyPauseMinutes?: number;
   customerAddressStyle?: string;
   customerServiceScript?: string;
   customerServiceScriptFileName?: string;
   autoFollowUpEnabled?: boolean;
   followUpDelayHours?: number;
   followUpPrompt?: string;
+  businessIndustry?: "general" | "retail" | "food_beverage" | "beauty" | "education" | "real_estate" | "services";
+  scenarioDocumentId?: string;
   enabled: boolean;
   commentReplyEnabled?: boolean;
   autoClassify: boolean;
