@@ -1,14 +1,16 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, MoreHorizontal } from "lucide-react";
 import { cn } from "../../../../student-management/lib/utils";
 import { secondaryBtnClass } from "./crmFormStyles";
 
 export const leadActionItemClass = "flex min-h-9 w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs text-on-surface hover:bg-surface-container-low focus-visible:outline-1 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50";
 export const leadDangerActionClass = cn(leadActionItemClass, "border-t border-outline-variant rounded-t-none text-error hover:bg-error-container");
 
+const iconOnlyBtnClass = "inline-flex size-8 items-center justify-center rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface focus-visible:outline-1 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50";
+
 /** Native popover supplies top-layer rendering, outside dismissal and Escape handling. */
-export function LeadActionMenu({ label, ariaLabel, disabled, children, className }: {
-  label: string; ariaLabel?: string; disabled?: boolean; className?: string;
+export function LeadActionMenu({ label, ariaLabel, disabled, iconOnly, children, className }: {
+  label: string; ariaLabel?: string; disabled?: boolean; iconOnly?: boolean; className?: string;
   children: (close: () => void) => ReactNode;
 }) {
   const id = useId();
@@ -41,10 +43,10 @@ export function LeadActionMenu({ label, ariaLabel, disabled, children, className
   }, [open]);
 
   return <>
-    <button ref={trigger} type="button" disabled={disabled} aria-label={ariaLabel} aria-expanded={open}
+    <button ref={trigger} type="button" disabled={disabled} aria-label={ariaLabel || label} title={iconOnly ? (ariaLabel || label) : undefined} aria-expanded={open}
       aria-controls={id} popoverTarget={id} popoverTargetAction="show" onClick={event => { if (open) { event.preventDefault(); close(); } else setOpen(true); }}
-      className={cn(secondaryBtnClass, "disabled:cursor-not-allowed disabled:opacity-50", className)}>
-      {label}<ChevronDown aria-hidden="true" className="size-3.5 shrink-0" />
+      className={cn(iconOnly ? iconOnlyBtnClass : secondaryBtnClass, "disabled:cursor-not-allowed disabled:opacity-50", className)}>
+      {iconOnly ? <MoreHorizontal aria-hidden="true" className="size-4 shrink-0" /> : <>{label}<ChevronDown aria-hidden="true" className="size-3.5 shrink-0" /></>}
     </button>
     <div ref={panel} id={id} popover="auto" role="group" aria-label={ariaLabel || label}
       onToggle={event => { if ((event.nativeEvent as ToggleEvent).newState === "closed") setOpen(false); }}

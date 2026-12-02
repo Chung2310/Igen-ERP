@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from "react";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import MarketingIntegrationsPage from "./MarketingIntegrationsPage";
 
@@ -10,35 +10,25 @@ vi.mock("../components/settings/CompanyIntegrationsTab", () => ({ default: funct
   if (broken) throw new Error("Lỗi dữ liệu tích hợp Facebook");
   return <button type="button" onClick={() => setBroken(true)}>Facebook</button>;
 } }));
-vi.mock("../components/settings/PersonalIntegrationsTab", () => ({ default: () => <p>Personal social accounts</p> }));
-
 afterEach(cleanup);
 
-it("keeps Marketing navigation visible when an integration form fails to render", () => {
+it("keeps the Marketing page available when the company integration form fails to render", () => {
   const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
   try {
     render(<MarketingIntegrationsPage />);
     fireEvent.click(screen.getByRole("button", { name: "Facebook" }));
     expect(screen.getByRole("alert").textContent).toContain("Lỗi dữ liệu tích hợp Facebook");
-    expect(screen.getByText("MXH Doanh nghiệp")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Tích hợp Marketing" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Thử lại" })).toBeTruthy();
   } finally {
     consoleSpy.mockRestore();
   }
 });
 
-it("switches between the two social account sections and omits general integration configuration", () => {
+it("shows only company social integrations without personal or general settings tabs", () => {
   render(<MarketingIntegrationsPage />);
 
-  const navigation = screen.getByRole("navigation", { name: /Marketing/ });
-  const socialButtons = within(navigation).getAllByRole("button");
-  expect(socialButtons).toHaveLength(2);
-  expect(socialButtons.every((button) => button.textContent?.includes("MXH"))).toBe(true);
   expect(screen.getByRole("button", { name: "Facebook" })).toBeDefined();
-
-  fireEvent.click(socialButtons[1]);
-  expect(screen.getByText("Personal social accounts")).toBeDefined();
-
-  fireEvent.click(socialButtons[0]);
-  expect(screen.getByRole("button", { name: "Facebook" })).toBeDefined();
+  expect(screen.queryByRole("button", { name: "MXH Cá nhân" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Cấu hình tích hợp" })).toBeNull();
 });
