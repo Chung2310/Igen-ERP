@@ -1,0 +1,154 @@
+/* Synchronized with Assistant chat-home & conversation styles (ChatbotWidget.css) */
+
+.campaign-chat-home-canvas {
+  isolation: isolate;
+  background-color: var(--color-surface-container-lowest);
+}
+
+.campaign-chat-home-canvas::before {
+  position: absolute;
+  z-index: -1;
+  inset: 50% 0 0;
+  background-image: radial-gradient(circle, color-mix(in srgb, var(--color-on-surface) 14%, transparent) 1.15px, transparent 1.5px);
+  background-size: 30px 30px;
+  content: "";
+  pointer-events: none;
+}
+
+.campaign-chat-home-composer {
+  border: 2px solid transparent;
+  border-radius: 28px;
+  background:
+    linear-gradient(var(--color-surface-container-lowest), var(--color-surface-container-lowest)) padding-box,
+    linear-gradient(115deg, #f0c3b2 0%, #ddc0e3 52%, #a9d5f0 100%) border-box;
+  box-shadow:
+    0 0 18px color-mix(in srgb, #f0c3b2 28%, transparent),
+    -12px 0 36px color-mix(in srgb, #f0c3b2 18%, transparent),
+    12px 0 36px color-mix(in srgb, #a9d5f0 18%, transparent),
+    0 -6px 28px color-mix(in srgb, #ddc0e3 16%, transparent),
+    0 12px 32px color-mix(in srgb, #a9d5f0 20%, transparent);
+  transition: box-shadow 180ms ease;
+}
+
+.campaign-chat-home-composer:focus-within,
+.campaign-chat-home-composer.is-dragging {
+  border-color: transparent;
+  box-shadow:
+    0 0 22px color-mix(in srgb, #f0c3b2 34%, transparent),
+    -14px 0 40px color-mix(in srgb, #f0c3b2 22%, transparent),
+    14px 0 40px color-mix(in srgb, #a9d5f0 22%, transparent),
+    0 -8px 32px color-mix(in srgb, #ddc0e3 20%, transparent),
+    0 14px 36px color-mix(in srgb, #a9d5f0 24%, transparent);
+}
+
+.campaign-chat-home-composer.is-dragging {
+  background:
+    linear-gradient(color-mix(in srgb, var(--color-primary) 5%, var(--color-surface-container-lowest)), color-mix(in srgb, var(--color-primary) 5%, var(--color-surface-container-lowest))) padding-box,
+    linear-gradient(115deg, #f0c3b2 0%, #ddc0e3 52%, #a9d5f0 100%) border-box;
+}
+
+.campaign-chat-conversation-composer {
+  border: 1px solid var(--color-outline-variant);
+  border-radius: 1.5rem;
+  background-color: var(--color-surface-container-lowest);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--color-on-surface) 6%, transparent);
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.campaign-chat-conversation-composer:focus-within,
+.campaign-chat-conversation-composer.is-dragging {
+  border-color: var(--color-primary);
+}
+
+.campaign-chat-conversation-composer.is-dragging {
+  background-color: color-mix(in srgb, var(--color-primary) 5%, var(--color-surface-container-lowest));
+}
+
+.campaign-chat-home-tool {
+  border: 0;
+  background: transparent;
+  color: var(--color-on-surface);
+  transition: opacity 150ms ease, background-color 150ms ease, color 150ms ease;
+}
+
+.campaign-chat-home-composer .campaign-chat-home-tool:hover {
+  background: transparent;
+  opacity: 0.72;
+}
+
+.campaign-chat-conversation-composer .campaign-chat-home-tool:hover {
+  background: var(--color-surface-container-low);
+}
+
+.campaign-chat-home-send:not(:disabled) {
+  background: linear-gradient(125deg, #00adfc, #7567ff);
+  color: #ffffff;
+  box-shadow: 0 4px 12px color-mix(in srgb, #7567ff 28%, transparent);
+}
+
+.campaign-chat-home-send:not(:disabled):hover {
+  background: linear-gradient(125deg, #079be0, #6858e8);
+}
+
+.campaign-chat-home-send:disabled {
+  background: color-mix(in srgb, var(--color-primary) 28%, var(--color-surface-container-lowest));
+  color: #ffffff;
+}
+
+/* Sidebar item styling synced with .assistant-side-item */
+.campaign-side-item {
+  display: flex;
+  width: 100%;
+  min-height: 36px;
+  align-items: center;
+  gap: 8px;
+  border-radius: 12px;
+  padding: 8px 12px;
+  text-align: left;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--color-on-surface);
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.campaign-side-item.is-active {
+  font-weight: 600;
+  background: color-mix(in srgb, var(--color-on-surface) 5%, var(--color-surface-container-lowest));
+}
+
+.campaign-side-item:not(.is-active):not(:disabled):hover,
+.campaign-side-item:not(.is-active):not(:disabled):focus-visible {
+  background: color-mix(in srgb, var(--color-on-surface) 5%, var(--color-surface-container-lowest));
+}
+
+.campaign-side-item:is(.is-active, :hover, :focus-visible):not(:disabled) .campaign-side-label {
+  background: linear-gradient(90deg, #4db2fa 0%, #2196f3 50%, #1982e6 100%);
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+
+.campaign-side-item:is(.is-active, :hover, :focus-visible):not(:disabled) svg {
+  color: var(--color-primary);
+}
+
+/* Assistant author gradient label synced with .assistant-message-author */
+.campaign-message-author {
+  display: inline-block;
+  background: linear-gradient(90deg, #00adfc 0%, #199bff 55%, #7567ff 100%);
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .campaign-chat-home-composer,
+  .campaign-chat-conversation-composer,
+  .campaign-chat-home-tool,
+  .campaign-side-item {
+    transition: none;
+  }
+}

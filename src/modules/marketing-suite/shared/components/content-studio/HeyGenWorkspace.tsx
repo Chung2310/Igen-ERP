@@ -86,10 +86,10 @@ export function HeyGenWorkspace({
   const [personalVoices, setPersonalVoices] = useState<HeyGenLibraryItem[]>([]);
   const [selectedHeyGenVoiceId, setSelectedHeyGenVoiceId] = useState("");
   const [usePersonalVoiceMode, setUsePersonalVoiceMode] = useState(
-    usePersonalVoice !== undefined ? usePersonalVoice : (engineType === "avatar_iii")
+    usePersonalVoice ?? true
   );
   const [voicePickerTab, setVoicePickerTab] = useState<"third-party" | "personal">(
-    (usePersonalVoice !== undefined ? usePersonalVoice : (engineType === "avatar_iii")) ? "personal" : "third-party"
+    (usePersonalVoice ?? true) ? "personal" : "third-party"
   );
   const [avatarThreeScript, setAvatarThreeScript] = useState(initialPrompt || "");
   const [history, setHistory] = useState<any[]>([]);
@@ -341,14 +341,14 @@ export function HeyGenWorkspace({
         setVoices(nextVoices);
         setPersonalVoices(nextPersonalVoices);
         setWarnings(libraryResult.value.warnings || []);
-        setSelectedAvatarId((current) => current && nextAvatars.some((avatar) => avatar.id === current) ? current : "");
+        setSelectedAvatarId((current) => current && nextAvatars.some((avatar) => avatar.id === current) ? current : nextAvatars[0]?.id || "");
         setSelectedHeyGenVoiceId((current) => {
           const personalIds = new Set(nextPersonalVoices.map((voice) => voice.id));
           const allIds = new Set(nextVoices.map((voice) => voice.id));
           if (current && (personalIds.has(current) || allIds.has(current))) {
             return current;
           }
-          return "";
+          return nextPersonalVoices[0]?.id || "";
         });
         preloadAvatarImages(nextAvatars);
       } else {
