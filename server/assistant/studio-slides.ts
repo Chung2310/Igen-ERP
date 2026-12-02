@@ -145,7 +145,7 @@ export async function createStudioSlideDeck(input: {
   const modelName = ERP_LLM_MODEL;
   try {
     // AI is called once to structure the slide content. Preview and PowerPoint rendering stay local.
-    const response = await withAiUsage({ companyCode: input.companyCode, userId: input.userId }, () =>
+    const response = await withAiUsage({ companyCode: input.companyCode, userId: input.userId, creditOnly: true }, () =>
       billAiCall("text", modelName, () => openrouterChat({
         model: modelName,
         temperature: 0.4,

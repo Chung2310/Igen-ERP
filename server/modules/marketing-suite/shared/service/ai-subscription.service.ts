@@ -10,14 +10,14 @@ import { aiCreditService } from "./ai-credit.service";
 import { getAiCreditCost, normalizeAiCreditAmount, type AiCreditPricingOptions } from "./ai-credit-pricing";
 import { readAiSettlementIntents, removeAiSettlementIntent, writeAiSettlementIntent } from "./ai-settlement-journal";
 
-export interface AiUsageContext { companyCode: string; userId?: string; campaignId?: string; slotId?: string; usageIds?: string[]; billingDepth?: number; assistantModel?: string }
+export interface AiUsageContext { companyCode: string; userId?: string; campaignId?: string; slotId?: string; usageIds?: string[]; billingDepth?: number; assistantModel?: string; creditOnly?: boolean }
 const contexts = new AsyncLocalStorage<AiUsageContext>();
 export const getAiUsageContext = () => contexts.getStore();
 export function withAiUsage<T>(context: AiUsageContext, action: () => T): T {
   const companyCode = context.companyCode?.trim().toUpperCase();
   if (!companyCode) throw quotaError("Không xác định được doanh nghiệp sử dụng AI.", 403);
   const parent = contexts.getStore();
-  return contexts.run({ ...context, companyCode, assistantModel: context.assistantModel ?? parent?.assistantModel, usageIds: context.usageIds || [] }, action);
+  return contexts.run({ ...context, companyCode, assistantModel: context.assistantModel ?? parent?.assistantModel, creditOnly: context.creditOnly ?? parent?.creditOnly, usageIds: context.usageIds || [] }, action);
 }
 export function quotaError(message: string, statusCode = 402) {
   return Object.assign(new Error(message), { statusCode, status: statusCode, code: "AI_SUBSCRIPTION_LIMIT" });
@@ -53,7 +53,12 @@ export const aiSubscriptionService = {
     companyCode = companyCode.trim().toUpperCase();
     await this.recoverExpired(companyCode);
     const paidCredits = (await aiCreditService.balance(companyCode)).credits;
-    const targetUserId = userId || getAiUsageContext()?.userId;
+    const context = getAiUsageContext();
+    if (context?.creditOnly) {
+      if ((context.billingDepth || 0) === 0 && paidCredits < units) throw quotaError(`Credit AI còn ${paidCredits}, tác vụ cần ${units} Credit.`);
+      return { remaining: paidCredits, billingScope: "credit" as const };
+    }
+    const targetUserId = userId || context?.userId;
     const userPlan = targetUserId && isValidObjectId(targetUserId) ? await AiUserSubscriptionModel.findOne({ userId: targetUserId, companyCode, status: "active", startsAt: { $lte: new Date() }, expiresAt: { $gt: new Date() } }).lean() : null;
     if (userPlan) {
       const remaining = Math.max(0, userPlan.aiLimit - userPlan.used - userPlan.reserved);
@@ -124,26 +129,29 @@ export const aiSubscriptionService = {
     return runWithOptionalTransaction(async (session) => {
       const now = new Date();
       const sessionOpt = session ? { session } : {};
-      const userPlan = context.userId && isValidObjectId(context.userId) ? await AiUserSubscriptionModel.findOne({
-        userId: context.userId, companyCode: context.companyCode, status: "active",
-        startsAt: { $lte: now }, expiresAt: { $gt: now },
-      }).select("_id").session(session ?? null).lean() : null;
-      const billingScope = userPlan ? "user" : "company";
-      const availability = { status: "active" as const, startsAt: { $lte: now }, expiresAt: { $gt: now },
-        $expr: { $lt: [{ $add: ["$used", "$reserved"] }, "$aiLimit"] } };
-      const period = userPlan
-        ? await AiUserSubscriptionModel.findOneAndUpdate({ _id: userPlan._id, ...availability }, { $inc: { reserved: 1 } }, { returnDocument: "after", ...sessionOpt })
-        : await AiSubscriptionPeriodModel.findOneAndUpdate({ companyCode: context.companyCode, ...availability }, { $inc: { reserved: 1 } }, { returnDocument: "after", ...sessionOpt });
-      if (period) {
-        const [usage] = await AiUsageModel.create([{
-          companyCode: context.companyCode, userId: context.userId, billingScope, campaignId: context.campaignId, slotId: context.slotId,
-          subscriptionId: period._id, requestKey: randomUUID(), kind, model, units: 1,
-          expiresAt: new Date(now.getTime() + 60 * 60_000),
-        }], sessionOpt);
-        return usage;
+      if (!context.creditOnly) {
+        const userPlan = context.userId && isValidObjectId(context.userId) ? await AiUserSubscriptionModel.findOne({
+          userId: context.userId, companyCode: context.companyCode, status: "active",
+          startsAt: { $lte: now }, expiresAt: { $gt: now },
+        }).select("_id").session(session ?? null).lean() : null;
+        const billingScope = userPlan ? "user" : "company";
+        const availability = { status: "active" as const, startsAt: { $lte: now }, expiresAt: { $gt: now },
+          $expr: { $lt: [{ $add: ["$used", "$reserved"] }, "$aiLimit"] } };
+        const period = userPlan
+          ? await AiUserSubscriptionModel.findOneAndUpdate({ _id: userPlan._id, ...availability }, { $inc: { reserved: 1 } }, { returnDocument: "after", ...sessionOpt })
+          : await AiSubscriptionPeriodModel.findOneAndUpdate({ companyCode: context.companyCode, ...availability }, { $inc: { reserved: 1 } }, { returnDocument: "after", ...sessionOpt });
+        if (period) {
+          const [usage] = await AiUsageModel.create([{
+            companyCode: context.companyCode, userId: context.userId, billingScope, campaignId: context.campaignId, slotId: context.slotId,
+            subscriptionId: period._id, requestKey: randomUUID(), kind, model, units: 1,
+            expiresAt: new Date(now.getTime() + 60 * 60_000),
+          }], sessionOpt);
+          return usage;
+        }
       }
 
       const creditPurchase = await aiCreditService.reserveCredit(context.companyCode, creditCost, session);
+      if (context.creditOnly && !creditPurchase) throw quotaError(`Không đủ Credit AI cho tác vụ (${creditCost} Credit). Vui lòng nạp thêm Credit.`);
       if (!creditPurchase) throw quotaError(`Gói AI đã hết lượt và Credit trong doanh nghiệp không đủ cho tác vụ (${creditCost} Credit). Vui lòng nạp thêm Credit.`);
       try {
         const [usage] = await AiUsageModel.create([{
