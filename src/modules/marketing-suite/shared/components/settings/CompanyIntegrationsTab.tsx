@@ -758,10 +758,6 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
             </button>
           </div>
         )}
-        <p className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-700">
-          Đây là khu vực dùng chung theo doanh nghiệp. Nếu sửa hoặc xóa tại đây, mọi tài khoản cùng company sẽ bị ảnh hưởng.
-        </p>
-
         <div className="grid grid-cols-1 gap-3 xl:grid-cols-5">
           {/* Left: Form to Add/Edit Integration */}
           <div ref={integrationFormRef} tabIndex={-1} className="space-y-3 rounded-md border border-outline-variant bg-surface-container-lowest p-3 xl:col-span-2">
