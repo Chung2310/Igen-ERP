@@ -76,8 +76,8 @@ Candidate giữ fingerprint đầu vào và trạng thái đánh giá. Phí gene
 3. Cấu hình `APP_URL` trỏ ERP, Redis và tiền tố queue duy nhất. Giữ MongoDB của ERP hiện có. Không sao chép cấu hình DB/token từ Marketing.
 4. Cấu hình provider thực sự sử dụng. Facebook/n8n dùng `N8N_FB_WEBHOOK_URL`; `N8N_CAMPAIGN_FB_WEBHOOK_URL` là tùy chọn ghi đè cho chiến dịch. `SUPERADMIN_ENCRYPTION_KEY` phải giữ ổn định; mất khóa sẽ không đọc được token đã mã hóa.
 5. `npm run build` tạo frontend, API và `dist-server/marketing-worker.cjs`.
-6. API: `npm start`. Worker: đặt `MARKETING_WORKERS_ENABLED=true`, chạy `npm run start:marketing-worker`. Có thể chọn role `campaign`, `inbox`, `media`, `zbs` hoặc `all`. Role `zbs` chỉ chạy gửi Zalo từ outbox MongoDB.
-7. Docker Compose tự chạy service `zalo-worker` (role `zbs`) cùng API. Các tác vụ Marketing khác có profile tùy chọn: `docker compose --profile marketing up -d`. Redis phải sẵn có trên mạng đã cấu hình; profile này không tạo hay cấu hình lại Redis.
+6. API: `npm start`. Worker ZBS có thể chạy cùng API khi đặt `MARKETING_WORKERS_ENABLED=true` và `MARKETING_WORKER_ROLE=zbs`. Các role `campaign`, `inbox`, `media` hoặc `all` vẫn chạy bằng `npm run start:marketing-worker`.
+7. Docker Compose chạy worker ZBS ngay trong container API `igen-erp` (role `zbs`), không tạo service/container worker riêng. Các tác vụ Marketing khác có profile tùy chọn: `docker compose --profile marketing up -d`. Redis phải sẵn có trên mạng đã cấu hình; profile này không tạo hay cấu hình lại Redis.
 8. Chỉ chạy một worker role inbox có follow-up/polling cho mỗi môi trường. Telegram polling mặc định tắt; chỉ bật `MARKETING_TELEGRAM_POLLING_ENABLED=true` với bot riêng của ERP.
 9. Đăng ký callback/webhook ERP tại các provider. Không chuyển webhook đang phục vụ Marketing sang ERP trong đợt sao chép code này.
 
@@ -130,18 +130,19 @@ ENV ERP đã bỏ các khóa Gemini API, HeyGen, PiAPI/Kling, Remotion/Hermes/Cl
 
 ## Kiểm tra worker Zalo trên production
 
-Service `zalo-worker` dùng cùng image, `.env`, MongoDB và khóa mã hóa như API; không dùng Redis để lấy tin Zalo. `MARKETING_WORKERS_ENABLED=true` và role `zbs` được Compose thiết lập riêng cho sender. `MARKETING_QUEUE_PREFIX` lấy env hiện có; nếu trống, Compose dùng `${CONTAINER_NAME}-marketing` cho cả API và worker, không đổi prefix đã cấu hình. Giữ prefix khác nhau giữa staging/prod. `host.docker.internal` được ánh xạ host-gateway ở cả API và các worker.
+Worker ZBS chạy cùng tiến trình trong container API `igen-erp`, dùng chung image, `.env`, MongoDB và khóa mã hóa; không dùng Redis để lấy tin Zalo. Compose bật `MARKETING_WORKERS_ENABLED=true`, role `zbs` và heartbeat trên container API. `MARKETING_QUEUE_PREFIX` lấy env hiện có; nếu trống, Compose dùng `${CONTAINER_NAME}-marketing` cho API. Giữ prefix khác nhau giữa staging/prod. `host.docker.internal` được ánh xạ host-gateway cho container API.
 
-Workflow kiểm tra env trước, đợi API healthy rồi mới cập nhật sender. Deploy chỉ thành công khi sender đúng image và heartbeat healthy. Heartbeat được cập nhật sau vòng đọc/xử lý hàng đợi Mongo thành công; không có nghĩa tin đã giao tới khách. Khi worker lỗi sau khi API đã healthy, workflow báo deployment incomplete và không dọn image cũ.
+Workflow kiểm tra env trước, đợi API và heartbeat ZBS trong cùng container healthy. Khi worker mới khỏe, workflow xóa container `zalo-worker` cũ còn sót từ bản deploy trước. Heartbeat được cập nhật sau vòng đọc/xử lý hàng đợi Mongo thành công; không có nghĩa tin đã giao tới khách. Nếu API hoặc worker lỗi, production quay lại image trước.
 
 ```bash
 cd /opt/igen-erp/production
 export COMPOSE_PROJECT_NAME=igen-erp-production IMAGE_TAG=production CONTAINER_NAME=igen-erp-production
 # Chỉ kiểm tra env: không khởi động sender, không gọi Zalo, không in secrets.
-docker compose -f docker-compose.yml run --rm --no-deps --entrypoint node zalo-worker tools/check-zalo-worker-env.cjs
+docker compose -f docker-compose.yml run --rm --no-deps --entrypoint node igen-erp tools/check-zalo-worker-env.cjs
 # Thêm --default-app vào cuối nếu OA dùng App mặc định trong env.
-docker compose -f docker-compose.yml ps zalo-worker
-docker compose -f docker-compose.yml logs --tail=100 zalo-worker
+docker compose -f docker-compose.yml ps igen-erp
+docker compose -f docker-compose.yml logs --tail=100 igen-erp
+docker compose -f docker-compose.yml exec igen-erp node tools/check-zalo-worker-env.cjs --heartbeat
 ```
 
 `[MISSING/INVALID]` là cấu hình bắt buộc còn thiếu/sai; `[OPTIONAL EMPTY]` với App mặc định có thể hợp lệ khi OA dùng App riêng trong DB. Kiểm tra env không xác nhận kết nối mạng, quyền App, token OA hay số dư. Cập nhật `ENV_FILE_PROD` trong GitHub Secrets để deploy sau không ghi đè cấu hình. Không thay khóa mã hóa hiện có. Worker sẽ xử lý cả các tin đã xác nhận đang chờ; không bấm gửi lại chỉ vì vừa khởi động worker.

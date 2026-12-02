@@ -167,20 +167,23 @@ jobs:
             IMAGE_TAG="$IMAGE_TAG" CONTAINER_NAME="$CONTAINER_NAME" docker compose -f docker-compose.yml pull
 
             # Validate only required configuration; never print env values or send messages.
-            IMAGE_TAG="$IMAGE_TAG" CONTAINER_NAME="$CONTAINER_NAME" docker compose -f docker-compose.yml run --rm --no-deps --entrypoint node zalo-worker tools/check-zalo-worker-env.cjs
+            IMAGE_TAG="$IMAGE_TAG" CONTAINER_NAME="$CONTAINER_NAME" docker compose -f docker-compose.yml run --rm --no-deps --entrypoint node igen-erp tools/check-zalo-worker-env.cjs
 
             IMAGE_TAG="$IMAGE_TAG" CONTAINER_NAME="$CONTAINER_NAME" docker compose -f docker-compose.yml up -d --pull never --no-deps igen-erp
-            IMAGE_TAG="$IMAGE_TAG" CONTAINER_NAME="$CONTAINER_NAME" docker compose -f docker-compose.yml up -d --pull never --no-deps zalo-worker
-            worker_id=$(IMAGE_TAG="$IMAGE_TAG" docker compose -f docker-compose.yml ps -q zalo-worker)
+            app_id=$(IMAGE_TAG="$IMAGE_TAG" docker compose -f docker-compose.yml ps -q igen-erp)
             worker_healthy=0
             for attempt in $(seq 1 90); do
-              if [ -n "$worker_id" ] && [ "$(docker inspect --format '{{.State.Health.Status}}' "$worker_id")" = healthy ]; then
+              if [ -n "$app_id" ] && [ "$(docker inspect --format '{{.State.Health.Status}}' "$app_id")" = healthy ]; then
                 worker_healthy=1
                 break
               fi
               sleep 2
             done
-            [ "$worker_healthy" = 1 ] || { echo "Zalo worker failed its queue-poll health check."; exit 1; }
+            [ "$worker_healthy" = 1 ] || { echo "In-process Zalo worker failed its queue-poll health check."; exit 1; }
+
+            # Remove the legacy sidecar only after the in-process sender is healthy.
+            legacy_worker_ids=$(docker ps -aq --filter "label=com.docker.compose.project=$CONTAINER_NAME" --filter "label=com.docker.compose.service=zalo-worker")
+            for legacy_worker_id in $legacy_worker_ids; do docker rm -f "$legacy_worker_id"; done
 
 
             # Giải phóng dung lượng ổ đĩa bằng cách xóa các image dangling/rác cũ và build cache
@@ -235,9 +238,9 @@ jobs:
             expected_image=$(docker image inspect --format '{{.Id}}' "$IMAGE_REF")
 
             # Validate only required configuration; never print env values or send messages.
-            IMAGE_TAG="$IMAGE_TAG" CONTAINER_NAME="$CONTAINER_NAME" docker compose -f docker-compose.yml run --rm --no-deps --entrypoint node zalo-worker tools/check-zalo-worker-env.cjs
+            IMAGE_TAG="$IMAGE_TAG" CONTAINER_NAME="$CONTAINER_NAME" docker compose -f docker-compose.yml run --rm --no-deps --entrypoint node igen-erp tools/check-zalo-worker-env.cjs
 
-            # Start API first. Keep the old sender until the new API passes health.
+            # Start API and in-process Zalo worker together. Keep the old sender until both are healthy.
             IMAGE_TAG="$IMAGE_TAG" CONTAINER_NAME="$CONTAINER_NAME" docker compose -f docker-compose.yml up -d --no-deps igen-erp
 
             healthy=0
@@ -260,21 +263,28 @@ jobs:
             fi
             echo "ERP production health check passed."
 
-            IMAGE_TAG="$IMAGE_TAG" CONTAINER_NAME="$CONTAINER_NAME" docker compose -f docker-compose.yml up -d --no-deps zalo-worker
-            worker_id=$(IMAGE_TAG="$IMAGE_TAG" docker compose -f docker-compose.yml ps -q zalo-worker)
+            app_id=$(IMAGE_TAG="$IMAGE_TAG" docker compose -f docker-compose.yml ps -q igen-erp)
             worker_healthy=0
             for attempt in $(seq 1 90); do
-              if [ -n "$worker_id" ] && [ "$(docker inspect --format '{{.Image}}' "$worker_id")" = "$expected_image" ] && [ "$(docker inspect --format '{{.State.Health.Status}}' "$worker_id")" = healthy ]; then
+              if [ -n "$app_id" ] && [ "$(docker inspect --format '{{.Image}}' "$app_id")" = "$expected_image" ] && [ "$(docker inspect --format '{{.State.Health.Status}}' "$app_id")" = healthy ]; then
                 worker_healthy=1
                 break
               fi
               sleep 2
             done
             if [ "$worker_healthy" != 1 ]; then
-              echo "API is healthy, but the Zalo worker failed its image/queue-poll health check. Deployment is incomplete."
+              echo "API is healthy, but the in-process Zalo worker failed its heartbeat check. Rolling back."
+              if [ -n "$previous_image" ]; then
+                docker tag "$previous_image" "$IMAGE_REF"
+                IMAGE_TAG="$IMAGE_TAG" CONTAINER_NAME="$CONTAINER_NAME" docker compose -f docker-compose.yml up -d --no-deps igen-erp
+              fi
               exit 1
             fi
-            echo "ERP production API and Zalo worker health checks passed."
+            echo "ERP production API and in-process Zalo worker health checks passed."
+
+            # Remove the legacy sidecar only after the in-process sender is healthy.
+            legacy_worker_ids=$(docker ps -aq --filter "label=com.docker.compose.project=$CONTAINER_NAME" --filter "label=com.docker.compose.service=zalo-worker")
+            for legacy_worker_id in $legacy_worker_ids; do docker rm -f "$legacy_worker_id"; done
 
             # Remove only the replaced image after the new API and database are healthy.
             if [ -n "$previous_image" ] && [ "$previous_image" != "$expected_image" ]; then
