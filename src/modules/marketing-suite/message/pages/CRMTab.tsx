@@ -72,15 +72,10 @@ const AiCommentReplyManager = lazy(() =>
   }))
 );
 
-// Keep the chat test implementation available for a future Super Admin move.
-const SHOW_CHAT_TEST_IN_CRM: boolean = false;
-
 const CRM_SUB_TAB_ROUTES = [
   { slug: "lead", value: "LEAD" as CRMSubTabType },
   { slug: "omni-chat", value: "OMNI-INBOX CHAT" as CRMSubTabType },
   { slug: "comment-reply", value: "AI COMMENT AUTO-REPLY" as CRMSubTabType },
-  ...(SHOW_CHAT_TEST_IN_CRM ? [{ slug: "chat-test", value: "CHAT TEST" as CRMSubTabType }] : []),
-
   { slug: "zalo-zbs", value: "ZALO ZBS" as CRMSubTabType },
 ] as const;
 
@@ -1394,12 +1389,7 @@ export default function CRMTab() {
 
   const handleGoToChat = (customerName: string, conversationId?: string, channel?: string, accountId?: string) => {
     if (conversationId && accountId?.startsWith("chat-test:")) {
-      if (!SHOW_CHAT_TEST_IN_CRM) {
-        toast.info("Cuộc trò chuyện thử nghiệm hiện không hiển thị trong CRM.");
-        return;
-      }
-      setDirectConversationId(conversationId);
-      setSubTab("CHAT TEST");
+      toast.info("Cuộc trò chuyện thử nghiệm hiện không hiển thị trong CRM.");
       return;
     }
 
@@ -1414,12 +1404,6 @@ export default function CRMTab() {
       toast.info(`Đã mở cuộc trò chuyện với ${customerName}`);
     } else if (!conversationId && sameName.length > 1) {
       toast.warning("Có nhiều khách trùng tên. Hãy mở hội thoại từ đúng tài khoản trong hộp thư.");
-    } else if (conversationId && SHOW_CHAT_TEST_IN_CRM) {
-      void chatTestService.read(conversationId).then(() => {
-        setDirectConversationId(conversationId);
-        setSubTab("CHAT TEST");
-      }).catch(() => toast.warning("Chưa tìm thấy hội thoại nguồn của Lead trong hộp thư."));
-
     } else {
       toast.warning("Chưa tìm thấy hội thoại nguồn của Lead trong hộp thư.");
     }
@@ -1688,7 +1672,6 @@ export default function CRMTab() {
           { key: "OMNI-INBOX CHAT" as CRMSubTabType, label: "Chatbot", icon: MessageSquare },
           { key: "ZALO ZBS" as CRMSubTabType, label: "Zalo ZBS", icon: MessageSquare },
           { key: "AI COMMENT AUTO-REPLY" as CRMSubTabType, label: "AI phản hồi bình luận", icon: Zap },
-          ...(SHOW_CHAT_TEST_IN_CRM && hasPermission("omni-inbox:manage") ? [{ key: "CHAT TEST" as CRMSubTabType, label: "Thử nghiệm chat", icon: FlaskConical }] : []),
         ].map(({ key, label, icon: Icon }) => <ModuleNavigationButton key={key} active={subTab === key} icon={<Icon />} onClick={() => { setShowUnifiedDropdown(false); setSubTab(key); }}>{label}</ModuleNavigationButton>)}
 
       </ModuleNavigation>
@@ -1704,11 +1687,6 @@ export default function CRMTab() {
             initialOaId={zbsEntry?.oaId}
             historyLeadId={zbsEntry?.history ? zbsEntry.leadIds[0] : undefined}
             onBackToLeads={() => setSubTab("LEAD")} />}
-          {SHOW_CHAT_TEST_IN_CRM && subTab === "CHAT TEST" && (hasPermission("omni-inbox:manage")
-            ? <ChatTestTab key={`${userProfile?.companyCode}:${userProfile?.uid}`} accounts={leadSheetAccounts}
-                onConfigureLead={setInboxLeadSettingsScope} settingsRevision={leadSheetRefreshToken} initialConversationId={directConversationId} />
-            : <p role="alert" className="p-4 text-sm text-error">Bạn cần quyền quản lý hội thoại để thử nghiệm chatbot.</p>)}
-
           {(subTab === "LEAD" || (subTab === "ZALO ZBS" && zbsEntry)) && (
             <div hidden={subTab !== "LEAD"} className="h-full">
             <LeadTable
