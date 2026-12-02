@@ -69,14 +69,13 @@ function publicOrder(order: any) {
 
 export const aiCreditService = {
   packages() {
-    const standard = AI_CREDIT_PACKAGES.map((monthlyCredits) => ({
+    return AI_CREDIT_PACKAGES.map((monthlyCredits) => ({
       monthlyCredits,
       monthCredits: monthlyCredits,
       yearCredits: monthlyCredits * 12,
       monthPriceVnd: monthlyCredits * AI_CREDIT_PRICE_VND,
       yearPriceVnd: monthlyCredits * 12 * AI_CREDIT_PRICE_VND,
     }));
-    return [{ monthlyCredits: 10, monthCredits: 10, monthPriceVnd: 10 * AI_CREDIT_PRICE_VND, yearCredits: 0, yearPriceVnd: 0 }, ...standard];
   },
 
   async balance(companyCodeInput: string) {
@@ -96,7 +95,7 @@ export const aiCreditService = {
   async createOrder(input: CreateOrderInput) {
     const companyCode = normalizeCompanyCode(input.companyCode);
     const monthlyCredits = Number(input.monthlyCredits);
-    if (!(monthlyCredits === 10 && input.billingPeriod === "month") && !AI_CREDIT_PACKAGES.includes(monthlyCredits)) throw Object.assign(new Error("Gói Credit không hợp lệ."), { statusCode: 400 });
+    if (!AI_CREDIT_PACKAGES.includes(monthlyCredits)) throw Object.assign(new Error("Gói Credit không hợp lệ."), { statusCode: 400 });
     const billingPeriod = input.billingPeriod;
     if (billingPeriod !== "month" && billingPeriod !== "year") throw Object.assign(new Error("Chu kỳ gói không hợp lệ."), { statusCode: 400 });
 

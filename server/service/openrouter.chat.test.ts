@@ -4,6 +4,12 @@ import { AI_PROVIDER_TEMPORARY_ERROR } from "../../src/shared/ai-provider-error"
 import { ERP_LLM_MODEL, ERP_LLM_FALLBACK_MODEL, llmSamplingParameters } from '../../shared/llm-model';
 import { withAssistantExecution } from '../assistant/execution-control';
 import { PlanCancelledError } from '../assistant/execution-budget';
+import { withAiUsage } from '../modules/marketing-suite/shared/service/ai-subscription.service';
+
+vi.mock('../modules/marketing-suite/shared/service/ai-subscription.service', async importOriginal => {
+  const actual = await importOriginal<typeof import('../modules/marketing-suite/shared/service/ai-subscription.service')>();
+  return { ...actual, billAiCall: (_kind: string, _model: string, action: () => Promise<unknown>) => action() };
+});
 
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
@@ -43,7 +49,21 @@ it("pins language calls to GPT-6 Luna despite legacy primary/fallback model sett
   expect(JSON.parse(String(fetchMock.mock.calls[0][1].body))).not.toHaveProperty("temperature");
 });
 
-it('omits unsupported sampling on Haiku 5.5 and preserves compatibility for other models', () => {
+it("uses the validated assistant chat model from the request context", async () => {
+  vi.stubEnv("OPENROUTER_API_KEY", "test-key");
+  const fetchMock = vi.fn().mockResolvedValueOnce(Response.json({ choices: [{ message: { content: "Trả lời" } }] }));
+  vi.stubGlobal("fetch", fetchMock);
+
+  await withAiUsage({ companyCode: "IGEN", assistantModel: "google/gemini-3.8-flash" }, () => openrouterChat({
+    model: ERP_LLM_MODEL,
+    maxRetries: 1,
+    messages: [{ role: "user", content: "fixture" }],
+  }));
+
+  expect(JSON.parse(String(fetchMock.mock.calls[0][1].body)).model).toBe("google/gemini-3.8-flash");
+});
+
+it('omits unsupported sampling on GPT-6 and preserves compatibility for other models', () => {
   expect(ERP_LLM_MODEL).toBe('openai/gpt-6-luna');
   expect(ERP_LLM_FALLBACK_MODEL).toBe('anthropic/claude-haiku-5.5');
   expect(llmSamplingParameters(ERP_LLM_MODEL, 0.7)).toEqual({});

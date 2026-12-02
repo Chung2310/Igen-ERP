@@ -1,5 +1,6 @@
 import sharp from "sharp";
 import { openrouterGenerateImage } from "../service/openrouter.service";
+import { NANO_BANANA_21_MODEL } from "../service/openrouter-image-api";
 import { AssistantError } from "./policy";
 import { STUDIO_IMAGE_SYSTEM_ERROR_MESSAGE, studioImageSystemError } from "./studio-image-errors";
 
@@ -102,7 +103,8 @@ export async function editStudioImage(input: StudioEditInput): Promise<{ image: 
     const result = await openrouterGenerateImage({
       model: removeBackground
         ? process.env.IGENAI_TRANSPARENT_IMAGE_EDIT_MODEL?.trim() || "openai/gpt-image-2.6-flare"
-        : process.env.IGENAI_IMAGE_EDIT_MODEL?.trim() || "google/gemini-3.1-flash-lite-image",
+        : process.env.IGENAI_IMAGE_EDIT_MODEL?.trim() || NANO_BANANA_21_MODEL,
+      ...(!removeBackground ? { resolution: "1K", useImagesApi: true, exactModel: true, creditCost: 1 } : {}),
       prompt: buildStudioEditPrompt(input.mode, input.prompt, Boolean(target)),
       referenceImages: [reference],
       preserveInputAspectRatio: true,

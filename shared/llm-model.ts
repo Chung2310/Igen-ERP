@@ -1,6 +1,7 @@
 /** One application policy for language/vision-to-text tasks; media generation uses its own models. */
 export const ERP_LLM_MODEL = "openai/gpt-6-luna";
 export const ERP_LLM_FALLBACK_MODEL = "anthropic/claude-haiku-5.5";
+export const ERP_ASSISTANT_LLM_FALLBACK_MODEL = "openai/gpt-6-sol";
 
 /** Fail over for availability failures, never for credentials, billing or bad input. */
 export function shouldFallbackLlm(error: unknown): boolean {

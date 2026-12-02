@@ -8,6 +8,11 @@ import {
   submitStudioVideoGeneration,
 } from "./studio-videos";
 
+vi.mock("../modules/marketing-suite/shared/service/ai-subscription.service", async importOriginal => {
+  const actual = await importOriginal<typeof import("../modules/marketing-suite/shared/service/ai-subscription.service")>();
+  return { ...actual, billAiCall: (_kind: string, _model: string, action: () => Promise<unknown>) => action() };
+});
+
 describe("studio-videos", () => {
   const originalKey = process.env.OPENROUTER_API_KEY;
 

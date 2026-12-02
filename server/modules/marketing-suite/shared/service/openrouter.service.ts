@@ -328,6 +328,7 @@ export interface OpenRouterImageParams {
   aspectRatio?: string;
   resolution?: string;
   useImagesApi?: boolean;
+  creditCost?: number;
   /** Reference images (base64 data URL hoặc https URL) cho image-to-image */
   referenceImages?: string[];
   referenceImageRoles?: Array<"source" | "supporting" | "annotation">;
@@ -471,7 +472,7 @@ function sanitizePrompt(prompt: string): string {
  * Đây là cách chính thức theo OpenRouter SDK vì /images endpoint bị geo-block Vietnam
  */
 export async function openrouterGenerateImage(params: OpenRouterImageParams): Promise<{ url: string }> {
-  return billAiCall("image", params.model || process.env.OPENROUTER_IMAGE_MODEL || "default", () => openrouterGenerateImageUnmetered(params), { resolution: params.resolution });
+  return billAiCall("image", params.model || process.env.OPENROUTER_IMAGE_MODEL || "default", () => openrouterGenerateImageUnmetered(params), { resolution: params.resolution, creditCost: params.creditCost });
 }
 
 async function openrouterGenerateImageUnmetered(params: OpenRouterImageParams): Promise<{ url: string }> {

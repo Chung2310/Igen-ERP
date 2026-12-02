@@ -1,6 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 const state=vi.hoisted(()=>({rows:[] as any[],execute:vi.fn(),auth:true,sessionUpdate:vi.fn(),turn:null as any}));
 vi.mock("../config/env",()=>({getJwtAccessSecret:()=>"test-job-encryption-secret-only"}));
+vi.mock("../modules/marketing-suite/shared/service/ai-subscription.service",()=>({withAiUsage:(_context:any,action:()=>unknown)=>action()}));
 vi.mock("./service",()=>({processTurn:state.execute}));
 vi.mock("./workflows",()=>({actorScope:(req:any)=>({userId:req.user.id,companyCode:req.user.companyCode})}));
 vi.mock("../middleware/auth",()=>({
@@ -24,7 +25,7 @@ vi.mock("mongoose",()=>{
 });
 import { submitAssistantJob, runNextAssistantJob, cancelAssistantJob, assistantJobStatus } from "./jobs";
 const req={user:{id:"u",companyCode:"c",branchId:"b"},headers:{authorization:"Bearer private"},socket:{localPort:4050,localAddress:"127.0.0.1"}} as any;
-const input={requestId:"r",conversationId:"v",text:"Đếm nhân viên"};
+const input={requestId:"r",conversationId:"v",text:"Đếm nhân viên",chatModel:"openai/gpt-6-luna" as const};
 beforeEach(()=>{state.rows=[];state.turn=null;state.auth=true;state.execute.mockReset();state.sessionUpdate.mockReset();vi.stubEnv("ASSISTANT_BACKGROUND_ENABLED","true");});
 it("deduplicates submissions and executes a claimed job once",async()=>{
   await submitAssistantJob(req,input);await submitAssistantJob(req,input);

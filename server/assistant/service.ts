@@ -20,6 +20,7 @@ import { hasAssistantOptionalInformationPrompt, presentAssistantReply } from "./
 import { applyAssistantResponseRules } from "./reply-rules";
 import { assistantCourseChoiceGuidance } from "./request-guidance";
 import { businessDiscoveryReply } from "./business-discovery";
+import { DEFAULT_ASSISTANT_CHAT_MODEL } from "../../src/shared/assistant-chat-models";
 import { appendAssistantFallback, type FallbackReason } from "./fallback-guidance";
 import { autoSaveAssistantMemories } from "./auto-memory";
 import { assistantMemoryContext, containsSensitiveMemoryContent, forgetAssistantMemoryByContent, parseExplicitMemoryCommand, parseExplicitMemoryForgetCommand, saveAssistantMemory } from "./memory";
@@ -40,13 +41,14 @@ import { projectInstructionsForConversation } from "./projects";
 import { readAssistantConversationFile, readAssistantConversationImages, type AssistantConversationFileContext } from "./conversation-file";
 import { extractAssistantAttachmentValues } from "./attachment-values";
 import { pendingActionIdForImageContinuation } from "./attachment-continuation";
+import { billAiCall, getAiUsageContext } from "../modules/marketing-suite/shared/service/ai-subscription.service";
 import { legalAnswerReply, legalQuestionValues } from "./legal-reference";
 import { compositeQueryRequestText, projectCompositeSourceData, publicCompositeResultFields } from "./composite-query";
 import { buildAssistantAnalysisBusinessContext, isAssistantReadOnlyResult, requiresAssistantAnalysis, synthesizeAssistantAnalysis, type CompositeReportConversationTurn } from "./composite-report";
 import { derivePreviousMonthIssueRows, deriveRetailBusinessOverviewRows } from "./retail-business-overview";
 export { missingOptionalCreateFields } from "./completion";
 const ASSISTANT_TURN_RECOVERY_WINDOW_MS = 8 * 60_000;
-export interface TurnInput { conversationId: string; requestId: string; projectId?: string; mode?: "work" | "qa"; research?: boolean; text?: string; attachment?: AssistantTableAttachment; conversationUpload?: { buffer: Buffer; fileName: string }; conversationUploads?: Array<{ buffer: Buffer; fileName: string }>; attachmentRefs?: Array<{ id: string; fileName: string }>; referenceSelections?: Record<string, string[]>; skipReferenceKeys?: string[]; trainingContent?: AssistantTrainingContentForm; acceptanceLines?: AssistantQuotationAcceptanceLinesInput; decision?: { id: string; confirmed: boolean; password?: string }; }
+export interface TurnInput { conversationId: string; requestId: string; projectId?: string; mode?: "work" | "qa"; chatModel?: import("../../src/shared/assistant-chat-models").AssistantChatModelId; research?: boolean; text?: string; attachment?: AssistantTableAttachment; conversationUpload?: { buffer: Buffer; fileName: string }; conversationUploads?: Array<{ buffer: Buffer; fileName: string }>; attachmentRefs?: Array<{ id: string; fileName: string }>; referenceSelections?: Record<string, string[]>; skipReferenceKeys?: string[]; trainingContent?: AssistantTrainingContentForm; acceptanceLines?: AssistantQuotationAcceptanceLinesInput; decision?: { id: string; confirmed: boolean; password?: string }; }
 export interface PendingAction { id: string; actionId: string; provided: Record<string, unknown>; intent: string; resolved?: Record<string, AssistantValue>; readV2?: import("./read-v2-contract").PendingReadV2; productReadProof?: import("./product-read-prototype").ProductReadProofV1; selectedProductVariant?: { productId: string; variantId: string }; explicitReferenceKeys?: string[]; workflowVersion: number; preview: NonNullable<AssistantReply["action"]>; attachmentSummary?: { fieldKey: string; fileName: string; rowCount: number }; confirmationDetails?: Record<string, Array<{ label: string; value: string }>>; awaitingReferenceKeys?: string[]; awaitingReferenceLabels?: Record<string, string>; awaitingPathReferenceKeys?: string[]; skippedReferenceKeys?: string[]; referenceSelections?: AssistantReferenceSelection[]; defaultedKeys?: string[]; }
 const legacyWorkerAssistantActionIds: Record<string, string> = {
   "api.get.b070dbb8162243a4": "worker.labor.contract.list",
@@ -1877,7 +1879,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
     fileName: file.fileName,
     digest: Buffer.isBuffer(file.buffer) ? createHash("sha256").update(file.buffer).digest("hex") : "invalid",
   }));
-  const digest = createHash("sha256").update(JSON.stringify({ conversationId: input.conversationId, projectId: input.projectId || "", mode: assistantMode, research: assistantMode === "qa", text: input.text || "", attachment: input.attachment || null, conversationFile: fileDigestInput, ...(conversationImageDigests?.length ? { conversationImages: conversationImageDigests } : {}), referenceSelections: input.referenceSelections || null, skipReferenceKeys: input.skipReferenceKeys || null, trainingContent: input.trainingContent || null, acceptanceLines: input.acceptanceLines || null, decision: input.decision ? { id: input.decision.id, confirmed: input.decision.confirmed } : null })).digest("hex");
+  const digest = createHash("sha256").update(JSON.stringify({ conversationId: input.conversationId, projectId: input.projectId || "", mode: assistantMode, chatModel: input.chatModel || DEFAULT_ASSISTANT_CHAT_MODEL, research: assistantMode === "qa", text: input.text || "", attachment: input.attachment || null, conversationFile: fileDigestInput, ...(conversationImageDigests?.length ? { conversationImages: conversationImageDigests } : {}), referenceSelections: input.referenceSelections || null, skipReferenceKeys: input.skipReferenceKeys || null, trainingContent: input.trainingContent || null, acceptanceLines: input.acceptanceLines || null, decision: input.decision ? { id: input.decision.id, confirmed: input.decision.confirmed } : null })).digest("hex");
   const requestFilter = { ...scope, requestId: input.requestId };
   let turn: any;
   try { turn = await AssistantTurnModel.create({ ...requestFilter, conversationId: input.conversationId, digest }); }
@@ -1974,7 +1976,10 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       const fingerprint = budget.beforeCall(op.id, resolved, readOnly);
       steps.push({ requestId: stepRequestId, actionId: op.id, status: "executing" });
       await AssistantTurnModel.updateOne({ _id: turn._id }, { $set: { steps } });
-      const result = lookup ? await lookup() : await callOperation(req, op, resolved, password, stepRequestId);
+      const perform = () => lookup ? lookup() : callOperation(req, op, resolved, password, stepRequestId);
+      const result = getAiUsageContext()
+        ? await billAiCall("assistant_operation", op.id, perform)
+        : await perform();
       if (readOnly) budget.afterRead(fingerprint, op.assistantFileFormat
         ? { fileName: result?.__assistantFile?.fileName, size: result?.__assistantFile?.bytes?.length, format: result?.__assistantFile?.format }
         : result);

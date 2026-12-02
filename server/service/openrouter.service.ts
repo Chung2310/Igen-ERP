@@ -10,8 +10,8 @@
 import { DEFAULT_IMAGE_MODEL, IMAGE_EDIT_MODEL, META_MUSE_IMAGE_MODEL, NANO_BANANA_21_MODEL, RECRAFT_ASPECT_RATIOS, RECRAFT_IMAGE_MODEL, TRANSPARENT_IMAGE_EDIT_MODEL, generateImageViaImagesApi, generateRecraftImage } from "./openrouter-image-api";
 import { canonicalAssistantLinkUrl, safeAssistantHttpUrl } from "../../src/components/common/assistant-link-utils";
 import { AI_PROVIDER_TEMPORARY_ERROR } from "../../src/shared/ai-provider-error";
-import { ERP_LLM_MODEL, ERP_LLM_FALLBACK_MODEL, llmSamplingParameters, shouldFallbackLlm } from "../../shared/llm-model";
-import { billAiCall } from "../modules/marketing-suite/shared/service/ai-subscription.service";
+import { ERP_ASSISTANT_LLM_FALLBACK_MODEL, ERP_LLM_MODEL, ERP_LLM_FALLBACK_MODEL, llmSamplingParameters, shouldFallbackLlm } from "../../shared/llm-model";
+import { billAiCall, getAiUsageContext } from "../modules/marketing-suite/shared/service/ai-subscription.service";
 import { withAssistantRequestControl, assertAssistantExecutionActive } from "../assistant/execution-control";
 import { createHash } from 'node:crypto';
 import { fetchOpenRouter,withProviderAttemptTimeout } from './openrouter-transport';
@@ -116,9 +116,9 @@ export type OpenRouterContentPart =
   | { type: "file"; file: { filename: string; file_data: string } };
 
 export interface OpenRouterChatParams {
-  /** Caller metadata retained for compatibility; the text wire model is ERP_LLM_MODEL. */
+  /** Caller metadata; Assistant turns use their selected model, other calls use the ERP default. */
   model: string;
-  /** Defaults to the shared Luna → Haiku chain; false explicitly disables failover. */
+  /** Defaults to the shared Luna fallback chain; false explicitly disables failover. */
   allowFallback?: boolean;
   /** Legacy metadata; the backup is pinned to ERP_LLM_FALLBACK_MODEL. */
   fallbackModel?: string;
@@ -146,7 +146,7 @@ export interface OpenRouterCitation {
 
 /**
  * Chat completions — text và/hoặc vision (base64 images).
- * Luna là model chính; Haiku là dự phòng duy nhất cho lỗi khả dụng.
+ * Luna là model mặc định; các lượt Trợ lý dự phòng sang Sol.
  * Giữ nguyên payload, quyền, schema và deadline; không chuyển sang FreeLLM.
  */
 export async function openrouterChat(params: OpenRouterChatParams): Promise<{ text: string; citations?: OpenRouterCitation[] }> {
@@ -158,7 +158,10 @@ export async function openrouterChat(params: OpenRouterChatParams): Promise<{ te
     throw new Error("[OpenRouter] OPENROUTER_API_KEY chưa được cấu hình trong .env");
   }
 
-  const mappedModel = ERP_LLM_MODEL;
+  const context = getAiUsageContext();
+  const mappedModel = context?.assistantModel || ERP_LLM_MODEL;
+  const assistantFallbackModel = mappedModel === ERP_ASSISTANT_LLM_FALLBACK_MODEL ? ERP_LLM_MODEL : ERP_ASSISTANT_LLM_FALLBACK_MODEL;
+  const fallbackModel = context?.assistantModel ? assistantFallbackModel : ERP_LLM_FALLBACK_MODEL;
 
   // Nếu có responseSchema, inject vào system prompt
   let messages = [...params.messages];
@@ -182,14 +185,18 @@ export async function openrouterChat(params: OpenRouterChatParams): Promise<{ te
 
   const allowFallback = params.allowFallback !== false;
   const deadlineAt = Date.now() + (params.timeoutMs ?? 40_000);
+  const run = (model: string, retries: number, timeoutMs: number) => {
+    const action = () => chatWithRetries(OPENROUTER_BASE_URL, apiKey, model, messages, temperature, jsonRequested, retries, params.webSearch, params.webSearchMode, maxTokens, timeoutMs, allowFallback);
+    return context ? billAiCall("text", model, action) : action();
+  };
   try {
-    return await chatWithRetries(OPENROUTER_BASE_URL, apiKey, mappedModel, messages, temperature, jsonRequested, maxRetries, params.webSearch, params.webSearchMode, maxTokens, params.timeoutMs, allowFallback);
+    return await run(mappedModel, maxRetries, params.timeoutMs ?? 40_000);
   } catch (error) {
     await assertAssistantExecutionActive();
     const remainingMs = deadlineAt - Date.now();
     if (!allowFallback || !shouldFallbackLlm(error) || remainingMs <= 0) throw error;
-    console.warn(`[OpenRouter] Primary unavailable; using fallback model=${ERP_LLM_FALLBACK_MODEL}`);
-    return chatWithRetries(OPENROUTER_BASE_URL, apiKey, ERP_LLM_FALLBACK_MODEL, messages, temperature, jsonRequested, 1, params.webSearch, params.webSearchMode, maxTokens, remainingMs);
+    console.warn(`[OpenRouter] Primary unavailable; using fallback model=${fallbackModel}`);
+    return run(fallbackModel, 1, remainingMs);
   }
 }
 
@@ -354,6 +361,7 @@ export interface OpenRouterImageParams {
   exactModel?: boolean;
   aspectRatio?: string;
   resolution?: string;
+  creditCost?: number;
   /** Use OpenRouter's Images API for providers that expose normalized output resolution tiers. */
   useImagesApi?: boolean;
   quality?: "low" | "medium" | "high" | "auto";
@@ -371,7 +379,9 @@ export interface OpenRouterImageParams {
  */
 export async function openrouterGenerateImage(params: OpenRouterImageParams): Promise<{ url: string }> {
   const model = params.model || process.env.OPENROUTER_IMAGE_MODEL || DEFAULT_IMAGE_MODEL;
-  return billAiCall("image", model, () => openrouterGenerateImageUnmetered(params), { resolution: params.resolution });
+  const context = getAiUsageContext();
+  const action = () => openrouterGenerateImageUnmetered(params);
+  return context ? billAiCall("image", model, action, { resolution: params.resolution, creditCost: params.creditCost }) : action();
 }
 
 async function openrouterGenerateImageUnmetered(params: OpenRouterImageParams): Promise<{ url: string }> {

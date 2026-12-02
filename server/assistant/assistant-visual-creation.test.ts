@@ -61,6 +61,7 @@ describe("assistant answer illustration", () => {
       images: [{ url: "https://images.example.com/workflow.webp" }],
       model: "iGenAI",
       aspectRatio: "16:9",
+      tier: "nano-banana-21-1k",
     });
 
     const illustration = await createAssistantVisualIllustration(recommendation, "data:image/png;base64,YQ==");
@@ -80,7 +81,7 @@ describe("assistant answer illustration", () => {
 
   it("compresses generated data images before storing them in the conversation", async () => {
     const png = await sharp(Buffer.alloc(4 * 4 * 4, 220), { raw: { width: 4, height: 4, channels: 4 } }).png().toBuffer();
-    vi.mocked(generateStudioImages).mockResolvedValue({ images: [{ url: `data:image/png;base64,${png.toString("base64")}` }], model: "iGenAI", aspectRatio: "16:9" });
+    vi.mocked(generateStudioImages).mockResolvedValue({ images: [{ url: `data:image/png;base64,${png.toString("base64")}` }], model: "iGenAI", aspectRatio: "16:9", tier: "nano-banana-21-1k" });
 
     const illustration = await createAssistantVisualIllustration(recommendation);
 
@@ -93,6 +94,7 @@ describe("assistant answer illustration", () => {
       images: [1, 2, 3].map(index => ({ url: `https://images.example.com/variation-${index}.webp` })),
       model: "iGenAI",
       aspectRatio: "16:9",
+      tier: "nano-banana-21-1k",
     });
 
     const illustrations = await createAssistantVisualIllustrations(recommendation, undefined, 3);

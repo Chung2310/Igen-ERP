@@ -10,13 +10,14 @@ import { aiCreditService } from "./ai-credit.service";
 import { getAiCreditCost, normalizeAiCreditAmount, type AiCreditPricingOptions } from "./ai-credit-pricing";
 import { readAiSettlementIntents, removeAiSettlementIntent, writeAiSettlementIntent } from "./ai-settlement-journal";
 
-export interface AiUsageContext { companyCode: string; userId?: string; campaignId?: string; slotId?: string; usageIds?: string[] }
+export interface AiUsageContext { companyCode: string; userId?: string; campaignId?: string; slotId?: string; usageIds?: string[]; billingDepth?: number; assistantModel?: string }
 const contexts = new AsyncLocalStorage<AiUsageContext>();
 export const getAiUsageContext = () => contexts.getStore();
 export function withAiUsage<T>(context: AiUsageContext, action: () => T): T {
   const companyCode = context.companyCode?.trim().toUpperCase();
   if (!companyCode) throw quotaError("Không xác định được doanh nghiệp sử dụng AI.", 403);
-  return contexts.run({ ...context, companyCode, usageIds: context.usageIds || [] }, action);
+  const parent = contexts.getStore();
+  return contexts.run({ ...context, companyCode, assistantModel: context.assistantModel ?? parent?.assistantModel, usageIds: context.usageIds || [] }, action);
 }
 export function quotaError(message: string, statusCode = 402) {
   return Object.assign(new Error(message), { statusCode, status: statusCode, code: "AI_SUBSCRIPTION_LIMIT" });
@@ -230,10 +231,11 @@ export function recoverPendingAiSettlements(): Promise<void> {
 export async function billAiCall<T>(kind: string, model: string, action: () => Promise<T>, pricingOptions: AiCreditPricingOptions = {}): Promise<T> {
   const context = getAiUsageContext();
   if (!context) throw quotaError("Thiếu phạm vi doanh nghiệp cho tác vụ AI.", 403);
+  if ((context.billingDepth || 0) > 0) return action();
   const usage = await aiSubscriptionService.reserve(context, kind, model, pricingOptions);
   let completed = false;
   try {
-    const result = await action();
+    const result = await contexts.run({ ...context, billingDepth: (context.billingDepth || 0) + 1 }, action);
     completed = true;
     await settleAiCall(String(usage._id), context.companyCode, true);
     context.usageIds?.push(String(usage._id));
