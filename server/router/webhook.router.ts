@@ -25,13 +25,13 @@ webhookRouter.post('/sepay/ai-credit', async (req, res, next) => {
   try {
     const tx = req.body;
     if (tx?.transferType !== 'in' || String(tx.id) === '0') return res.json({ success: true });
-    const avatarSetupCode = sepayPaymentCode(tx, 'AVTR');
-    if (/^AVTR[A-F0-9]{12}$/.test(avatarSetupCode)) {
+    const legacyAvatarSetupCode = sepayPaymentCode(tx, 'AVTR');
+    if (/^AVTR[A-F0-9]{12}$/.test(legacyAvatarSetupCode)) {
       if (!/^[1-9][0-9]*$/.test(String(tx.id)) || !Number.isSafeInteger(tx.transferAmount) || tx.transferAmount <= 0 || typeof tx.accountNumber !== 'string') {
         return res.status(400).json({ success: false });
       }
       const result = await heygenAvatarSetupService.processSePayPayment({
-        paymentCode: avatarSetupCode,
+        paymentCode: legacyAvatarSetupCode,
         accountNumber: tx.accountNumber.trim(),
         transactionId: String(tx.id),
         transferAmount: tx.transferAmount,
@@ -46,6 +46,20 @@ webhookRouter.post('/sepay/ai-credit', async (req, res, next) => {
     if (!/^(?:IGERP|AI)[A-F0-9]{12}$/.test(paymentCode)) return res.json({ success: true });
     if (!/^[1-9][0-9]*$/.test(String(tx.id)) || !Number.isSafeInteger(tx.transferAmount) || tx.transferAmount <= 0 || typeof tx.accountNumber !== 'string') {
       return res.status(400).json({ success: false });
+    }
+    if (paymentCode.startsWith('IGERP')) {
+      const setupResult = await heygenAvatarSetupService.processSePayPayment({
+        paymentCode,
+        accountNumber: tx.accountNumber.trim(),
+        transactionId: String(tx.id),
+        transferAmount: tx.transferAmount,
+        transactionDate: tx.transactionDate,
+        referenceCode: tx.referenceCode,
+      });
+      if (setupResult.matched) {
+        if (setupResult.status !== 'paid') console.warn('[HeyGen avatar setup] SePay reconciliation', tx.id, setupResult.status || 'unmatched');
+        return res.json({ success: true });
+      }
     }
     const result = await aiCreditService.processSePayPayment({
       paymentCode, accountNumber: tx.accountNumber.trim(), transactionId: String(tx.id),
