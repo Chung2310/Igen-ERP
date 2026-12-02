@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { AiCreditPurchaseModel } from "../model/ai-credit.model";
 import { HeyGenAvatarSetupOrderModel } from "../model/heygen-avatar-setup.model";
 
 export const HEYGEN_AVATAR_SETUP_USD = 60;
@@ -57,8 +58,12 @@ export const heygenAvatarSetupService = {
 
     let paymentCode = "";
     for (let attempt = 0; attempt < 4; attempt += 1) {
-      paymentCode = `AVTR${randomBytes(6).toString("hex").toUpperCase()}`;
-      if (!await HeyGenAvatarSetupOrderModel.exists({ paymentCode })) break;
+      paymentCode = `IGERP${randomBytes(6).toString("hex").toUpperCase()}`;
+      const [setupCodeExists, creditCodeExists] = await Promise.all([
+        HeyGenAvatarSetupOrderModel.exists({ paymentCode }),
+        AiCreditPurchaseModel.exists({ paymentCode }),
+      ]);
+      if (!setupCodeExists && !creditCodeExists) break;
       paymentCode = "";
     }
     if (!paymentCode) throw Object.assign(new Error("Không tạo được mã thanh toán. Vui lòng thử lại."), { statusCode: 503 });

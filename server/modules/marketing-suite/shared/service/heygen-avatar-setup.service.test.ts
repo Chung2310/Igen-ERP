@@ -3,17 +3,18 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 const models = vi.hoisted(() => {
   const query = { sort: vi.fn(), lean: vi.fn() };
   return {
-    exists: vi.fn(), create: vi.fn(), findOne: vi.fn(), findOneAndUpdate: vi.fn(), findById: vi.fn(), query,
+    setupExists: vi.fn(), creditExists: vi.fn(), create: vi.fn(), findOne: vi.fn(), findOneAndUpdate: vi.fn(), findById: vi.fn(), query,
   };
 });
 
 vi.mock("../model/heygen-avatar-setup.model", () => ({ HeyGenAvatarSetupOrderModel: {
-  exists: models.exists,
+  exists: models.setupExists,
   create: models.create,
   findOne: models.findOne,
   findOneAndUpdate: models.findOneAndUpdate,
   findById: models.findById,
 } }));
+vi.mock("../model/ai-credit.model", () => ({ AiCreditPurchaseModel: { exists: models.creditExists } }));
 
 import {
   HEYGEN_AVATAR_SETUP_AMOUNT_VND,
@@ -32,7 +33,7 @@ const order = {
   accountNumber: "12345678",
   accountName: "Igen ERP",
   bankId: "VCB",
-  paymentCode: "AVTRABCDEF123456",
+  paymentCode: "IGERPABCDEF123456",
   paymentProvider: "sepay",
   status: "pending",
   createdAt: new Date("2026-01-01T00:00:00.000Z"),
@@ -43,7 +44,8 @@ beforeEach(() => {
   models.query.sort.mockReturnValue(models.query);
   models.query.lean.mockResolvedValue(null);
   models.findOne.mockReturnValue(models.query);
-  models.exists.mockResolvedValue(false);
+  models.setupExists.mockResolvedValue(false);
+  models.creditExists.mockResolvedValue(false);
   models.create.mockResolvedValue(order);
   models.findOneAndUpdate.mockResolvedValue({ _id: order._id });
 });
@@ -63,11 +65,11 @@ test("creates the avatar setup QR at the fixed 27,000 VND per USD rate", async (
   expect(HEYGEN_AVATAR_SETUP_AMOUNT_VND).toBe(1_620_000);
   expect(models.create).toHaveBeenCalledWith(expect.objectContaining({
     companyCode: "IGEN", createdBy: "user-1", amountUsd: 60, exchangeRateVndPerUsd: 27_000,
-    amountVnd: 1_620_000, paymentCode: expect.stringMatching(/^AVTR[A-F0-9]{12}$/), status: "pending",
+    amountVnd: 1_620_000, paymentCode: expect.stringMatching(/^IGERP[A-F0-9]{12}$/), status: "pending",
   }));
   expect(created).toMatchObject({ amountUsd: 60, exchangeRateVndPerUsd: 27_000, amountVnd: 1_620_000 });
   expect(created.qrUrl).toContain("amount=1620000");
-  expect(created.qrUrl).toContain("addInfo=AVTR");
+  expect(created.qrUrl).toContain("addInfo=IGERP");
 });
 
 test("returns the QR image again while the order is pending", async () => {
@@ -77,7 +79,7 @@ test("returns the QR image again while the order is pending", async () => {
 
   expect(models.findOne).toHaveBeenCalledWith({ _id: "order-1", companyCode: "IGEN", createdBy: "user-1" });
   expect(current.qrUrl).toContain("amount=1620000");
-  expect(current.qrUrl).toContain("addInfo=AVTRABCDEF123456");
+  expect(current.qrUrl).toContain("addInfo=IGERPABCDEF123456");
 });
 
 test("marks an exact SePay transfer paid and rejects an amount mismatch", async () => {
