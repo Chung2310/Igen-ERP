@@ -70,12 +70,26 @@ export const zaloMessengerController = {
 
       const { verifyZaloConnectionWebhook } = await import("../../shared/zalo-app-config");
       const rawBody = (req as Request & { rawBody?: string }).rawBody;
-      if (!await verifyZaloConnectionWebhook({ signature: req.get("x-zevent-signature"), rawBody, body })) {
+      const verifiedBinding = await verifyZaloConnectionWebhook({ signature: req.get("x-zevent-signature"), rawBody, body });
+      if (!verifiedBinding) {
         console.warn("[Zalo Webhook] Signature rejected", {
           eventName,
           hasRawBody: Boolean(rawBody), hasSignature: Boolean(req.get("x-zevent-signature")),
         });
         return res.status(401).json({ success: false, message: "Invalid Zalo webhook signature." });
+      }
+
+      if (eventName === "change_template_status") {
+        const templateId = String(body?.template_id || "");
+        const newStatus = String(body?.status?.new_status || "").toUpperCase();
+        const allowedStatuses = ["ENABLE", "PENDING_REVIEW", "DELETE", "REJECT", "DISABLE"] as const;
+        if (/^[0-9]{1,100}$/.test(templateId) && (allowedStatuses as readonly string[]).includes(newStatus)) {
+          const { enqueueZbsTemplateStatusWebhook } = await import("../service/messenger-background-jobs");
+          await enqueueZbsTemplateStatusWebhook({ ...verifiedBinding, templateId, newStatus: newStatus as typeof allowedStatuses[number], timestamp: String(body?.timestamp || Date.now()) });
+          return res.status(200).json({ success: true, message: "ZBS_TEMPLATE_STATUS_QUEUED" });
+        }
+        console.warn("[Zalo Webhook] Invalid template status event", { eventName, oaId: verifiedBinding.oaId });
+        return res.status(200).json({ success: true, message: "EVENT_IGNORED" });
       }
 
       const { receiveZbsReceipt } = await import("../zbs/webhook");

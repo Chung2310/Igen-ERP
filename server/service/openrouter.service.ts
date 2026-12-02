@@ -7,10 +7,11 @@
  * Model tạo/chỉnh ảnh và fallback ảnh được cấu hình riêng.
  */
 
-import { DEFAULT_IMAGE_MODEL, IMAGE_EDIT_MODEL, META_MUSE_IMAGE_MODEL, RECRAFT_ASPECT_RATIOS, RECRAFT_IMAGE_MODEL, TRANSPARENT_IMAGE_EDIT_MODEL, generateImageViaImagesApi, generateRecraftImage } from "./openrouter-image-api";
+import { DEFAULT_IMAGE_MODEL, IMAGE_EDIT_MODEL, META_MUSE_IMAGE_MODEL, NANO_BANANA_21_MODEL, RECRAFT_ASPECT_RATIOS, RECRAFT_IMAGE_MODEL, TRANSPARENT_IMAGE_EDIT_MODEL, generateImageViaImagesApi, generateRecraftImage } from "./openrouter-image-api";
 import { canonicalAssistantLinkUrl, safeAssistantHttpUrl } from "../../src/components/common/assistant-link-utils";
 import { AI_PROVIDER_TEMPORARY_ERROR } from "../../src/shared/ai-provider-error";
 import { ERP_LLM_MODEL, ERP_LLM_FALLBACK_MODEL, llmSamplingParameters, shouldFallbackLlm } from "../../shared/llm-model";
+import { billAiCall } from "../modules/marketing-suite/shared/service/ai-subscription.service";
 import { withAssistantRequestControl, assertAssistantExecutionActive } from "../assistant/execution-control";
 import { createHash } from 'node:crypto';
 import { fetchOpenRouter,withProviderAttemptTimeout } from './openrouter-transport';
@@ -369,6 +370,11 @@ export interface OpenRouterImageParams {
  * Model chính lỗi thì có thể dùng model dự phòng nếu luồng cho phép.
  */
 export async function openrouterGenerateImage(params: OpenRouterImageParams): Promise<{ url: string }> {
+  const model = params.model || process.env.OPENROUTER_IMAGE_MODEL || DEFAULT_IMAGE_MODEL;
+  return billAiCall("image", model, () => openrouterGenerateImageUnmetered(params), { resolution: params.resolution });
+}
+
+async function openrouterGenerateImageUnmetered(params: OpenRouterImageParams): Promise<{ url: string }> {
   const apiKey = getApiKey();
   if (!apiKey) throw new Error("[OpenRouter] OPENROUTER_API_KEY chưa được cấu hình trong .env");
 
@@ -430,9 +436,10 @@ export async function openrouterGenerateImage(params: OpenRouterImageParams): Pr
         },
       );
     }
-    if (model === META_MUSE_IMAGE_MODEL) {
+    if (model === META_MUSE_IMAGE_MODEL || model === NANO_BANANA_21_MODEL) {
       return await generateImageViaImagesApi(apiKey, model, finalPrompt, undefined, undefined, {
         inputReferences: params.referenceImages,
+        resolution: params.resolution && ["512", "1K", "2K", "4K"].includes(params.resolution) ? params.resolution as "512" | "1K" | "2K" | "4K" : "1K",
       });
     }
     if (!params.referenceImages?.length && model === DEFAULT_IMAGE_MODEL) return await generateImageViaImagesApi(apiKey, model, params.prompt, autoAspectRatio ? undefined : ratioKey, "low");

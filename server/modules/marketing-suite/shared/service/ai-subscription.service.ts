@@ -6,6 +6,8 @@ import { AiUserSubscriptionModel } from "../model/ai-user-subscription.model";
 import { CompanyModel } from "../../../../model/company.model";
 import { MarketingCampaignModel } from "../../campaign/model/marketing-campaign.model";
 import { MarketingCampaignSlotModel } from "../../campaign/model/marketing-campaign-slot.model";
+import { aiCreditService } from "./ai-credit.service";
+import { getAiCreditCost, normalizeAiCreditAmount, type AiCreditPricingOptions } from "./ai-credit-pricing";
 import { readAiSettlementIntents, removeAiSettlementIntent, writeAiSettlementIntent } from "./ai-settlement-journal";
 
 export interface AiUsageContext { companyCode: string; userId?: string; campaignId?: string; slotId?: string; usageIds?: string[] }
@@ -49,18 +51,22 @@ export const aiSubscriptionService = {
   async available(companyCode: string, units = 1, userId?: string) {
     companyCode = companyCode.trim().toUpperCase();
     await this.recoverExpired(companyCode);
+    const paidCredits = (await aiCreditService.balance(companyCode)).credits;
     const targetUserId = userId || getAiUsageContext()?.userId;
     const userPlan = targetUserId && isValidObjectId(targetUserId) ? await AiUserSubscriptionModel.findOne({ userId: targetUserId, companyCode, status: "active", startsAt: { $lte: new Date() }, expiresAt: { $gt: new Date() } }).lean() : null;
     if (userPlan) {
       const remaining = Math.max(0, userPlan.aiLimit - userPlan.used - userPlan.reserved);
-      if (remaining < units) throw quotaError(`Gói AI cá nhân còn ${remaining} lượt, tác vụ cần ${units} lượt.`);
+      if (remaining < units && paidCredits < units) throw quotaError(`Gói AI cá nhân còn ${remaining} lượt và Credit còn ${paidCredits}, tác vụ cần ${units} lượt.`);
+      if (remaining < units) return { ...userPlan, remaining: paidCredits, billingScope: "credit" as const };
       return { ...userPlan, remaining };
     }
     const subscription = await this.summary(companyCode);
     if (!subscription || subscription.status !== "active" || subscription.startsAt > new Date()) {
-      throw quotaError("Doanh nghiệp chưa có gói AI còn hiệu lực. Vui lòng liên hệ Superadmin.");
+      if (paidCredits >= units) return { remaining: paidCredits, billingScope: "credit" as const };
+      throw quotaError(`Doanh nghiệp chưa có gói AI còn hiệu lực và Credit còn ${paidCredits}. Vui lòng nạp Credit để tiếp tục.`);
     }
-    if (subscription.remaining < units) throw quotaError(`Gói AI còn ${subscription.remaining} lượt, tác vụ cần ${units} lượt.`);
+    if (subscription.remaining < units && paidCredits < units) throw quotaError(`Gói AI còn ${subscription.remaining} lượt và Credit còn ${paidCredits}, tác vụ cần ${units} lượt.`);
+    if (subscription.remaining < units) return { ...subscription, remaining: paidCredits, billingScope: "credit" as const };
     return subscription;
   },
   async assign(companyCode: string, planId: string, actorId: string, expectedSubscriptionId: string | null, planUpdatedAt: string | Date, existingSession?: ClientSession) {
@@ -111,8 +117,9 @@ export const aiSubscriptionService = {
     await AiUsageModel.updateMany({ companyCode, status: "reserved", providerOutcome: { $exists: false }, expiresAt: { $lte: new Date() }, reason: { $ne: "provider_outcome_unknown" } },
       { $set: { reason: "provider_outcome_unknown" } });
   },
-  async reserve(context: AiUsageContext, kind: string, model?: string) {
+  async reserve(context: AiUsageContext, kind: string, model?: string, pricingOptions: AiCreditPricingOptions = {}) {
     await this.recoverExpired(context.companyCode);
+    const creditCost = normalizeAiCreditAmount(getAiCreditCost(kind, model || "", pricingOptions));
     return runWithOptionalTransaction(async (session) => {
       const now = new Date();
       const sessionOpt = session ? { session } : {};
@@ -126,13 +133,28 @@ export const aiSubscriptionService = {
       const period = userPlan
         ? await AiUserSubscriptionModel.findOneAndUpdate({ _id: userPlan._id, ...availability }, { $inc: { reserved: 1 } }, { returnDocument: "after", ...sessionOpt })
         : await AiSubscriptionPeriodModel.findOneAndUpdate({ companyCode: context.companyCode, ...availability }, { $inc: { reserved: 1 } }, { returnDocument: "after", ...sessionOpt });
-      if (!period) throw quotaError("Gói AI đã hết lượt hoặc hết hạn. Vui lòng liên hệ Superadmin.");
-      const [usage] = await AiUsageModel.create([{
-        companyCode: context.companyCode, userId: context.userId, billingScope, campaignId: context.campaignId, slotId: context.slotId,
-        subscriptionId: period._id, requestKey: randomUUID(), kind, model, units: 1,
-        expiresAt: new Date(now.getTime() + 60 * 60_000),
-      }], sessionOpt);
-      return usage;
+      if (period) {
+        const [usage] = await AiUsageModel.create([{
+          companyCode: context.companyCode, userId: context.userId, billingScope, campaignId: context.campaignId, slotId: context.slotId,
+          subscriptionId: period._id, requestKey: randomUUID(), kind, model, units: 1,
+          expiresAt: new Date(now.getTime() + 60 * 60_000),
+        }], sessionOpt);
+        return usage;
+      }
+
+      const creditPurchase = await aiCreditService.reserveCredit(context.companyCode, creditCost, session);
+      if (!creditPurchase) throw quotaError(`Gói AI đã hết lượt và Credit trong doanh nghiệp không đủ cho tác vụ (${creditCost} Credit). Vui lòng nạp thêm Credit.`);
+      try {
+        const [usage] = await AiUsageModel.create([{
+          companyCode: context.companyCode, userId: context.userId, billingScope: "credit", creditPurchaseId: creditPurchase._id,
+          campaignId: context.campaignId, slotId: context.slotId, requestKey: randomUUID(), kind, model, units: 1, creditCost,
+          expiresAt: new Date(now.getTime() + 60 * 60_000),
+        }], sessionOpt);
+        return usage;
+      } catch (error) {
+        await aiCreditService.settleCredit(creditPurchase._id, context.companyCode, creditCost, false, session).catch(() => undefined);
+        throw error;
+      }
     });
   },
   async finish(usageId: unknown, success: boolean) {
@@ -145,12 +167,18 @@ export const aiSubscriptionService = {
         if (settled?.status === (success ? "succeeded" : "released")) return;
         throw quotaError("Lượt AI đã hết thời gian giữ lượt hoặc đã được đối soát khác trạng thái.", 409);
       }
-      const counterFilter = { _id: usage.subscriptionId, reserved: { $gte: usage.units } };
-      const counterUpdate = { $inc: { reserved: -usage.units, used: success ? usage.units : 0 } };
-      const changed = usage.billingScope === "user"
-        ? await AiUserSubscriptionModel.updateOne(counterFilter, counterUpdate, sessionOpt)
-        : await AiSubscriptionPeriodModel.updateOne(counterFilter, counterUpdate, sessionOpt);
-      if (!changed.matchedCount) throw new Error("Không thể đối soát hạn mức AI.");
+      if (usage.billingScope === "credit") {
+        if (!usage.creditPurchaseId) throw new Error("Lượt AI thiếu lô Credit đã giữ.");
+        await aiCreditService.settleCredit(usage.creditPurchaseId, usage.companyCode, usage.creditCost ?? usage.units, success, session);
+      } else {
+        if (!usage.subscriptionId) throw new Error("Lượt AI thiếu kỳ hạn mức đã giữ.");
+        const counterFilter = { _id: usage.subscriptionId, reserved: { $gte: usage.units } };
+        const counterUpdate = { $inc: { reserved: -usage.units, used: success ? usage.units : 0 } };
+        const changed = usage.billingScope === "user"
+          ? await AiUserSubscriptionModel.updateOne(counterFilter, counterUpdate, sessionOpt)
+          : await AiSubscriptionPeriodModel.updateOne(counterFilter, counterUpdate, sessionOpt);
+        if (!changed.matchedCount) throw new Error("Không thể đối soát hạn mức AI.");
+      }
       if (success && usage.campaignId) await MarketingCampaignModel.updateOne({ _id: usage.campaignId, companyCode: usage.companyCode }, { $inc: { "statistics.aiCallsUsed": usage.units } }, sessionOpt);
       if (success && usage.slotId) await MarketingCampaignSlotModel.updateOne({ _id: usage.slotId, companyCode: usage.companyCode, campaignId: usage.campaignId }, { $inc: { aiCallsUsed: usage.units } }, sessionOpt);
     });
@@ -199,10 +227,10 @@ export function recoverPendingAiSettlements(): Promise<void> {
 }
 
 /** One successful provider call is one unit; failed retries share the same hold. */
-export async function billAiCall<T>(kind: string, model: string, action: () => Promise<T>): Promise<T> {
+export async function billAiCall<T>(kind: string, model: string, action: () => Promise<T>, pricingOptions: AiCreditPricingOptions = {}): Promise<T> {
   const context = getAiUsageContext();
   if (!context) throw quotaError("Thiếu phạm vi doanh nghiệp cho tác vụ AI.", 403);
-  const usage = await aiSubscriptionService.reserve(context, kind, model);
+  const usage = await aiSubscriptionService.reserve(context, kind, model, pricingOptions);
   let completed = false;
   try {
     const result = await action();

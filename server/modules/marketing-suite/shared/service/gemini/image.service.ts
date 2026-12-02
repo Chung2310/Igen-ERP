@@ -2,7 +2,7 @@
 import sharp from "sharp";
 import { cloudinaryService } from "../cloudinary.service.ts";
 import { openrouterGenerateImage } from "../openrouter.service.ts";
-import { DEFAULT_IMAGE_MODEL, IMAGE_EDIT_MODEL } from "../../../../../service/openrouter-image-api";
+import { DEFAULT_IMAGE_MODEL, NANO_BANANA_21_MODEL, NANO_BANANA_PRO_MODEL } from "../../../../../service/openrouter-image-api";
 import { clampRegion, readImageBuffer } from "./core";
 import type { NormalizedImageRegion } from "./types";
 
@@ -45,9 +45,9 @@ export class GeminiImageService {
   ): Promise<{ url: string; isMock: boolean }> {
     const requestedModel = String(options?.modelName || "").trim();
     const model = requestedModel === "gemini-banana-pro"
-      ? "google/gemini-3-pro-image"
+      ? NANO_BANANA_PRO_MODEL
       : requestedModel === "gemini-banana-flash"
-        ? ((options?.existingImageUris?.length || 0) > 0 ? IMAGE_EDIT_MODEL : DEFAULT_IMAGE_MODEL)
+        ? NANO_BANANA_21_MODEL
         : requestedModel || (process.env.OPENROUTER_IMAGE_MODEL || DEFAULT_IMAGE_MODEL);
     const negativePrompt = String(options?.negativePrompt || "").trim();
     const finalPrompt = negativePrompt
@@ -61,6 +61,7 @@ export class GeminiImageService {
         model,
         aspectRatio: options?.aspectRatio,
         resolution: options?.resolution,
+        useImagesApi: model === NANO_BANANA_21_MODEL || model === NANO_BANANA_PRO_MODEL,
         referenceImages: options?.existingImageUris,
         referenceImageRoles: options?.referenceImageRoles,
       });

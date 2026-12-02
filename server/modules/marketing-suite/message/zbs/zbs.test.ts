@@ -20,6 +20,7 @@ import type { AddressInfo } from "node:net";
 import { zbsRouter } from "./router";
 const nativeFetch = globalThis.fetch;
 import { receiveZbsReceipt } from "./webhook";
+import { processZbsTemplateStatusWebhook } from "./template-status-sync";
 import { getEffectivePermissions } from "../../../../middleware/auth";
 
 vi.mock("../service/zalo-messenger.service", () => ({ zaloMessengerService: { getAccessTokenByOAId: vi.fn(async () => "test-token") } }));
@@ -110,6 +111,24 @@ it("syncs templates from the provider and preserves approved mapping", async () 
   await ZbsTemplateModel.updateOne({ templateId: "123" }, { $set: { mapping } });
   await syncZbsTemplates("ACME", oaId);
   expect((await ZbsTemplateModel.findOne().lean())?.mapping).toEqual(mapping);
+});
+it("polls a reviewed template with backoff and stops after Zalo returns REJECT or ENABLE", async () => {
+  let actualStatus = "PENDING_REVIEW";
+  provider.mockImplementation(async () => Response.json({ error: 0, data: { ...raw, status: actualStatus } }));
+  await ZbsTemplateModel.create({ ...template, companyCode: "ACME", oaId, appId: "456", mapping, syncedAt: new Date() });
+  const event = { companyCode: "ACME", oaId, appId: "456", templateId: "123", newStatus: "PENDING_REVIEW" as const, timestamp: "1000000" };
+  const firstPollAt = 1_000_000;
+  const pending = await processZbsTemplateStatusWebhook(event, firstPollAt);
+  expect(pending).toMatchObject({ rescheduleAt: new Date(firstPollAt + 60_000), payload: { pollCount: 1 } });
+  expect((await ZbsTemplateModel.findOne({ templateId: "123" }).lean())?.mapping).toEqual(mapping);
+
+  actualStatus = "REJECT";
+  expect(await processZbsTemplateStatusWebhook(pending!.payload, firstPollAt + 60_000)).toBeNull();
+  expect((await ZbsTemplateModel.findOne({ templateId: "123" }).lean())?.status).toBe("REJECT");
+
+  actualStatus = "ENABLE";
+  expect(await processZbsTemplateStatusWebhook({ ...event, timestamp: "2000000" }, firstPollAt + 120_000)).toBeNull();
+  expect((await ZbsTemplateModel.findOne({ templateId: "123" }).lean())?.status).toBe("ENABLE");
 });
 it("automatically refreshes multiple templates, caches successful sync and discovers newly approved templates", async () => {
   let added = false;

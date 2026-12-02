@@ -1,6 +1,10 @@
+import { timingSafeEqual } from 'node:crypto';
 import { Router } from 'express';
 import { WebhookController } from '../modules/student-management/controllers/webhook.controller';
 import { retailSePayController } from '../modules/retail/controllers/retail-sepay.controller';
+
+import { sepayPaymentCode } from '../modules/marketing-suite/message/service/company-sepay.service';
+import { aiCreditService } from '../modules/marketing-suite/shared/service/ai-credit.service';
 
 export const webhookRouter = Router();
 
@@ -8,3 +12,29 @@ export const webhookRouter = Router();
 // payment processor as the student-management webhook route.
 webhookRouter.post('/payment', WebhookController.handlePaymentWebhook);
 webhookRouter.post('/sepay/retail-payment', retailSePayController.webhook);
+
+webhookRouter.post('/sepay/ai-credit', async (req, res, next) => {
+  const secret = process.env.AI_CREDIT_SEPAY_API_KEY?.trim();
+  if (!secret) return res.status(503).json({ success: false });
+  const expected = Buffer.from(`Apikey ${secret}`);
+  const received = Buffer.from(req.get('authorization') || '');
+  if (expected.length !== received.length || !timingSafeEqual(expected, received)) {
+    return res.status(401).json({ success: false });
+  }
+  try {
+    const tx = req.body;
+    if (tx?.transferType !== 'in' || String(tx.id) === '0') return res.json({ success: true });
+    const current = sepayPaymentCode(tx, 'IGERP');
+    const paymentCode = /^IGERP[A-F0-9]{12}$/.test(current) ? current : sepayPaymentCode(tx, 'AI');
+    if (!/^(?:IGERP|AI)[A-F0-9]{12}$/.test(paymentCode)) return res.json({ success: true });
+    if (!/^[1-9][0-9]*$/.test(String(tx.id)) || !Number.isSafeInteger(tx.transferAmount) || tx.transferAmount <= 0 || typeof tx.accountNumber !== 'string') {
+      return res.status(400).json({ success: false });
+    }
+    const result = await aiCreditService.processSePayPayment({
+      paymentCode, accountNumber: tx.accountNumber.trim(), transactionId: String(tx.id),
+      transferAmount: tx.transferAmount, transactionDate: tx.transactionDate, referenceCode: tx.referenceCode,
+    });
+    if (!result.matched || result.status !== 'paid') console.warn('[AI Credit] SePay reconciliation', tx.id, result.status || 'unmatched');
+    return res.json({ success: true });
+  } catch (error) { next(error); }
+});

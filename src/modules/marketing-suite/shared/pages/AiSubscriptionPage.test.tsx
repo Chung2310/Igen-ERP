@@ -5,9 +5,11 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { AiSubscriptionPlan, AiSubscriptionSummary } from '../../../../services/aiSubscriptionService';
 const mocks = vi.hoisted(() => ({ current: vi.fn(), plans: vi.fn(), history: vi.fn(), events: new Map<string, (event: { companyCode: string }) => void>() }));
 const media = vi.hoisted(() => ({ desktop: true, listeners: new Set<() => void>() }));
+const creditMocks = vi.hoisted(() => ({ packages: vi.fn(), balance: vi.fn(), createOrder: vi.fn(), getOrder: vi.fn() }));
 vi.mock('../../../../context/AuthContext', () => ({ useAuth: () => ({ userProfile: { uid: 'staff', companyCode: 'QA', companyName: 'Công ty Minh Anh' } }) }));
 vi.mock('../../../../services/aiSubscriptionService', async () => ({ ...await vi.importActual('../../../../../shared/marketing-suite/subscription'), getCurrentAiSubscription: mocks.current, getAvailableAiSubscriptionPlans: mocks.plans, getAiSubscriptionHistory: mocks.history }));
 vi.mock('../../../../services/socketService', () => ({ socketService: { on: (name: string, callback: (event: { companyCode: string }) => void) => { mocks.events.set(name, callback); return () => mocks.events.delete(name); }, onStatusChange: () => () => undefined } }));
+vi.mock('../../../../services/aiCreditService', () => ({ aiCreditService: { getPackages: creditMocks.packages, getBalance: creditMocks.balance, createOrder: creditMocks.createOrder, getOrder: creditMocks.getOrder } }));
 import AiSubscriptionPage from './AiSubscriptionPage';
 
 const subscription: AiSubscriptionSummary = { _id: 'period-1', companyCode: 'QA', planId: 'basic', planName: 'Khởi đầu', priceVnd: 99000, aiLimit: 1000, used: 200, reserved: 100, remaining: 700, startsAt: '2020-01-01T00:00:00Z', expiresAt: '2099-01-01T00:00:00Z', status: 'active' };
@@ -15,6 +17,18 @@ const plans: AiSubscriptionPlan[] = [{ _id: 'basic', code: 'BASIC', name: 'Khở
 beforeEach(() => {
   window.history.replaceState(null, '', '/goi-ai');
   media.desktop = true;
+  creditMocks.packages.mockResolvedValue(Array.from({ length: 50 }, (_, index) => {
+    const monthlyCredits = (index + 1) * 500;
+    return { monthlyCredits, monthCredits: monthlyCredits, yearCredits: monthlyCredits * 12, monthPriceVnd: monthlyCredits * 1000, yearPriceVnd: monthlyCredits * 12 * 1000 };
+  }));
+  creditMocks.balance.mockResolvedValue({ credits: 0, nextExpiryAt: null });
+  creditMocks.createOrder.mockImplementation(async (monthlyCredits: number, billingPeriod: 'month' | 'year') => ({
+    id: 'credit-order-1', monthlyCredits, credits: monthlyCredits * (billingPeriod === 'year' ? 12 : 1), billingPeriod,
+    amountVnd: monthlyCredits * 1000 * (billingPeriod === 'year' ? 12 : 1), paymentCode: 'DHABCDEF123456', status: 'pending',
+    paidAt: null, expiresAt: null, createdAt: new Date().toISOString(), qrUrl: 'https://example.test/qr.png',
+    accountNumber: '123456', accountName: 'Igen', bankId: 'VCB',
+  }));
+  creditMocks.getOrder.mockResolvedValue({ id: 'credit-order-1', status: 'pending' });
   vi.stubGlobal('matchMedia', () => ({ matches: media.desktop, addEventListener: (_event: string, callback: () => void) => media.listeners.add(callback), removeEventListener: (_event: string, callback: () => void) => media.listeners.delete(callback) }));
   mocks.current.mockResolvedValue(subscription); mocks.plans.mockResolvedValue(plans); mocks.history.mockResolvedValue({ items: [], page: 1, totalPages: 1 });
 });
@@ -39,6 +53,30 @@ test('opens the upgrade catalog directly from its URL', async () => {
   window.history.replaceState(null, '', '/goi-ai?sub=goi-nang-cap');
   render(<AiSubscriptionPage />);
   expect(screen.getByRole('button', { name: 'Gói nâng cấp' }).getAttribute('aria-pressed')).toBe('true');
+});
+
+test('opens the credit price list directly and switches between monthly and yearly packages', async () => {
+  window.history.replaceState(null, '', '/goi-ai?sub=nap-credit');
+  const user = userEvent.setup();
+  render(<AiSubscriptionPage />);
+
+  expect(screen.getByRole('button', { name: 'Nạp Credit' }).getAttribute('aria-pressed')).toBe('true');
+  expect(await screen.findByRole('heading', { name: '0.5K Credit' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: '1.5K Credit' }).closest('article')?.textContent).toContain('Khuyên dùng');
+  expect(screen.getByText('500.000', { exact: true })).toBeTruthy();
+
+  await user.click(screen.getByRole('button', { name: 'Theo năm' }));
+  expect(screen.getByRole('button', { name: 'Theo năm' }).getAttribute('aria-pressed')).toBe('true');
+  const annualStarter = screen.getByRole('heading', { name: '6K Credit' }).closest('article');
+  expect(annualStarter?.textContent).toContain('6.000.000');
+  expect(screen.getByText(/Giá năm iGen tính theo đơn giá tham chiếu/)).toBeTruthy();
+
+  await user.click(screen.getByRole('button', { name: 'Nạp gói 6K Credit theo năm' }));
+  expect(creditMocks.createOrder).toHaveBeenCalledWith(500, 'year');
+  expect(await screen.findByRole('heading', { name: 'Quét QR để nạp Credit' })).toBeTruthy();
+
+  await user.click(screen.getByRole('button', { name: 'Xem các gói Credit tiếp theo' }));
+  expect(screen.getByRole('heading', { name: '54K Credit' })).toBeTruthy();
 });
 
 test('highlights the middle tier as popular even when plans arrive out of order', async () => {

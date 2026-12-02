@@ -1,6 +1,8 @@
 import { AI_PROVIDER_TEMPORARY_ERROR } from "../../src/shared/ai-provider-error";
 
 export const DEFAULT_IMAGE_MODEL = "google/gemini-3.1-flash-lite-image";
+export const NANO_BANANA_21_MODEL = "google/gemini-nano-banana-2.1";
+export const NANO_BANANA_PRO_MODEL = "google/gemini-3-pro-image";
 export const META_MUSE_IMAGE_MODEL = "meta/muse-image";
 export const RECRAFT_IMAGE_MODEL = "recraft/recraft-v4.1-flash";
 export const IMAGE_EDIT_MODEL = "google/gemini-3.1-flash-image";
