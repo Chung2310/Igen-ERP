@@ -6,6 +6,7 @@ import type { TabType } from "../types";
 
 const mockLogout = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 const mockModules = vi.hoisted(() => ({ enabled: ["hr", "chat", "social-marketing"] }));
+const mockAiCreditBalance = vi.hoisted(() => vi.fn().mockResolvedValue({ credits: 12650, nextExpiryAt: null }));
 
 vi.mock("../context/AuthContext", () => ({
   useAuth: () => ({ userProfile: { uid: "u1", role: "employee", displayName: "Nhân viên", email: "staff@example.com", companyCode: "MAIN", enabledModules: mockModules.enabled, permissions: ["marketing:read", "chat:read"] }, hasPermission: () => true, logout: mockLogout }),
@@ -18,6 +19,7 @@ vi.mock("../services/notificationService", () => ({
   notificationService: { getNotifications: vi.fn().mockResolvedValue({ data: [], unreadCount: 0 }) },
 }));
 vi.mock("../services/socketService", () => ({ socketService: { on: vi.fn(() => vi.fn()) } }));
+vi.mock("../services/aiCreditService", () => ({ aiCreditService: { getBalance: mockAiCreditBalance } }));
 vi.mock("./Toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("../components/attendance/AttendanceCameraModal", () => ({
   default: () => <div data-testid="header-attendance-camera">camera</div>,
@@ -104,10 +106,11 @@ describe("Header attendance with face checking disabled", () => {
     const navigate = vi.fn();
     render(<Header currentTab="NHÂN SỰ" onSearchSelect={navigate} />);
 
-    await user.click(screen.getByRole("button", { name: "Xem hạn mức AI" }));
+    const creditsButton = await screen.findByRole("button", { name: "Doanh nghiệp còn 12.650 Credit AI. Mở bảng giá nạp" });
+    await user.click(creditsButton);
     await user.click(screen.getByRole("button", { name: "Mở gói nâng cấp AI" }));
     await user.click(screen.getByRole("button", { name: "Mở Trợ lý AI" }));
-    expect(navigate.mock.calls).toEqual([["GÓI AI & LƯỢT SỬ DỤNG", "usage"], ["GÓI AI & LƯỢT SỬ DỤNG", "plans"], ["TRỢ LÝ AI"]]);
+    expect(navigate.mock.calls).toEqual([["GÓI AI & LƯỢT SỬ DỤNG", "credits"], ["GÓI AI & LƯỢT SỬ DỤNG", "plans"], ["TRỢ LÝ AI"]]);
   });
 
   it("opens the compact assistant from the header without navigating to the full page", async () => {

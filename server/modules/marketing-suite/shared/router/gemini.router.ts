@@ -102,7 +102,8 @@ const generateImageSchema = {
       "gemini-banana-flash",
       "gemini-banana-pro",
       "google/gemini-3.1-flash-image",
-      "google/gemini-3-pro-image"
+      "google/gemini-3-pro-image",
+      "google/gemini-nano-banana-2.1"
     ).optional(),
     resolution: Joi.string().optional(),
     negativePrompt: Joi.string().optional().allow(""),
@@ -163,7 +164,8 @@ const editImageSchema = {
       "gemini-banana-flash",
       "gemini-banana-pro",
       "google/gemini-3.1-flash-image",
-      "google/gemini-3-pro-image"
+      "google/gemini-3-pro-image",
+      "google/gemini-nano-banana-2.1"
     ).optional(),
     resolution: Joi.string().optional(),
     preserveOutsideRegion: Joi.boolean().default(true),
