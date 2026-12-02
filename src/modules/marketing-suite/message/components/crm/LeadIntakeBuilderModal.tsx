@@ -1,5 +1,5 @@
-import React, { useEffect, useId, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, ChevronRight, Loader2, Plus, Settings2, Sparkles, Trash2 } from "lucide-react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowDown, ArrowUp, Loader2, Plus, Settings2, Sparkles, Trash2 } from "lucide-react";
 import { ErpModal } from "../../../../../components/common/ErpModal";
 import { StyledSelect } from "../../../../../components/common/StyledSelect";
 import { primaryCreateButtonClass } from "../../../../../components/common/primaryCreateButton";
@@ -33,6 +33,7 @@ const fieldInputClass =
   "h-9 w-full rounded-xl border border-outline-variant bg-surface-container-lowest px-3 text-sm text-on-surface placeholder:text-on-surface-variant/60 outline-none focus:border-primary disabled:opacity-50";
 const secondaryBtnClass =
   "inline-flex min-h-9 items-center justify-center gap-1.5 rounded-xl border border-outline-variant bg-surface-container-lowest px-3 text-xs font-medium text-on-surface hover:bg-surface-container-low focus-visible:outline-1 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50";
+const SHOW_NEED_GROUPS_IN_CRM: boolean = false;
 
 function makeFieldId() {
   return `col_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -111,7 +112,6 @@ function LeadIntakeBuilderModalBody({
   const [busy, setBusy] = useState<"" | "suggest" | "draft" | "save">("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [profileStatus, setProfileStatus] = useState("");
   const [goal, setGoal] = useState("");
   const [completionMessage, setCompletionMessage] = useState("Cảm ơn anh/chị đã cung cấp thông tin, bên em sẽ tư vấn ngay ạ.");
   const [fields, setFields] = useState<EditableField[]>([]);
@@ -119,20 +119,19 @@ function LeadIntakeBuilderModalBody({
   const [hasOwnProfile, setHasOwnProfile] = useState(false);
   const [hasBaseProfile, setHasBaseProfile] = useState(false);
   const [templateId, setTemplateId] = useState("");
-  const templateHintId = useId();
   const selectedTemplate = LEAD_INTAKE_TEMPLATES.find(template => template.id === templateId);
   const [applyToAllAccounts, setApplyToAllAccounts] = useState(false);
   const [inheritsSharedProfile, setInheritsSharedProfile] = useState(false);
-  const sharedProfileHintId = useId();
   const [sourceDocumentIds, setSourceDocumentIds] = useState<string[]>([]);
   const [showAiPanel, setShowAiPanel] = useState(false);
-  const [showAdvanced, setShowAdvanced] = useState(false);
   const [expandedFieldId, setExpandedFieldId] = useState<string>();
 
   const newLabelInputRef = useRef<HTMLInputElement>(null);
   const focusedLabelInputRef = useRef<HTMLInputElement>(null);
+  const expandedSettingsRef = useRef<HTMLDivElement>(null);
   const pendingFocusNewRowRef = useRef(false);
   const pendingFocusTargetRef = useRef(false);
+  const pendingSharedScopeSelectionRef = useRef<boolean | null>(null);
 
   const selectedAccount = useMemo(
     () => (selectedAccountKey === "company" ? null : accounts.find(acc => `${acc.platform}:${acc.accountId}` === selectedAccountKey) || null),
@@ -142,6 +141,7 @@ function LeadIntakeBuilderModalBody({
   const scopeOptions = useMemo(
     () => [
       { value: "company", label: "Bộ trường chung của doanh nghiệp" },
+      { value: "company_all", label: "Dùng bộ trường này cho mọi Page/OA" },
       ...accounts.map(acc => ({
         value: `${acc.platform}:${acc.accountId}`,
         label: `${PLATFORM_LABELS[acc.platform]} · ${acc.displayName}`,
@@ -185,12 +185,13 @@ function LeadIntakeBuilderModalBody({
         setHasOwnProfile(Boolean(active || draft));
         setHasBaseProfile(Boolean(base));
         setTemplateId("");
-        setApplyToAllAccounts(!selectedAccount && base?.applyToAllAccounts === true);
+        setApplyToAllAccounts(!selectedAccount && (pendingSharedScopeSelectionRef.current ?? (base?.applyToAllAccounts === true)));
+        pendingSharedScopeSelectionRef.current = null;
         setInheritsSharedProfile(inheritsShared);
-        setProfileStatus(inheritsShared ? "Dùng bộ trường chung" : draft ? "Bản nháp" : active ? "Đang áp dụng" : fallback ? "Dùng mặc định" : "Chưa thiết lập");
         setExpandedFieldId(undefined);
       } catch (cause) {
         if (!cancelled) {
+          pendingSharedScopeSelectionRef.current = null;
           setLoadFailed(true);
           setError(cause instanceof Error ? cause.message : "Không thể tải cấu hình Lead.");
         }
@@ -212,10 +213,18 @@ function LeadIntakeBuilderModalBody({
     }
   }, [loading, fields.length]);
 
+  useEffect(() => {
+    if (!expandedFieldId) return;
+    const frame = requestAnimationFrame(() => expandedSettingsRef.current?.scrollIntoView?.({ block: "nearest" }));
+    return () => cancelAnimationFrame(frame);
+  }, [expandedFieldId]);
+
   function addField() {
     if (fields.length >= 30) return;
+    const field = emptyField();
     pendingFocusNewRowRef.current = true;
-    setFields(current => [...current, emptyField()]);
+    setFields(current => [...current, field]);
+    setExpandedFieldId(field._localId);
   }
 
   function updateField(localId: string, patch: Partial<EditableField>) {
@@ -369,7 +378,6 @@ function LeadIntakeBuilderModalBody({
       };
       if (draftOnly) {
         await crmService.saveLeadIntakeDraft(input);
-        setProfileStatus("Bản nháp");
         setNotice("Đã lưu bản nháp.");
         return;
       }
@@ -415,53 +423,37 @@ function LeadIntakeBuilderModalBody({
       onClose={onClose}
     >
       <form onSubmit={event => { event.preventDefault(); void handleSave(); }} className="space-y-3">
-        <div className="space-y-1">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-on-surface">Phạm vi áp dụng</span>
-            {!loading && !loadFailed && <span className="text-xs text-on-surface-variant">{profileStatus}</span>}
-          </div>
-          {accounts.length > 0 ? <div className="max-w-sm">
+        <div className="space-y-2">
+          <span className="block text-xs font-medium text-on-surface">Phạm vi áp dụng</span>
+          <div className="max-w-sm">
             <StyledSelect
               ariaLabel="Phạm vi áp dụng"
-              value={selectedAccountKey}
+              value={applyToAllAccounts ? "company_all" : selectedAccountKey}
               disabled={Boolean(busy) || loading}
               options={scopeOptions}
               onChange={next => {
-                if (next === selectedAccountKey) return;
+                const nextAccountKey = next === "company_all" ? selectedAccountKey : next;
+                const nextApplyToAllAccounts = next === "company_all";
+                if (nextAccountKey === selectedAccountKey) {
+                  setApplyToAllAccounts(nextApplyToAllAccounts);
+                  return;
+                }
+                pendingSharedScopeSelectionRef.current = nextApplyToAllAccounts;
+                setApplyToAllAccounts(nextApplyToAllAccounts);
                 setLoading(true);
-                setSelectedAccountKey(next);
+                setSelectedAccountKey(nextAccountKey);
               }}
               className="h-9 rounded-xl text-xs"
             />
-          </div> : <p className="text-sm text-on-surface">Bộ trường chung của doanh nghiệp</p>}
+          </div>
         </div>
-        {!loading && !loadFailed && (
-          inheritsSharedProfile ? (
-            <p className="text-pretty rounded-xl bg-surface-container-low px-3 py-2 text-xs text-on-surface-variant">
-              Chọn “Bộ trường chung của doanh nghiệp” ở trên để chỉnh các cột cho mọi kênh.
-            </p>
-          ) : (
-            <div className="space-y-1 rounded-xl border border-outline-variant bg-surface-container-low px-3 py-2">
-              <label className="flex items-center gap-2 text-sm font-medium text-on-surface">
-                <input type="checkbox" checked={applyToAllAccounts} disabled={cannotEdit}
-                  aria-describedby={sharedProfileHintId} onChange={event => setApplyToAllAccounts(event.target.checked)}
-                  className="size-4 accent-primary focus-visible:outline-1 focus-visible:outline-primary" />
-                Dùng bộ trường này cho mọi Page/OA
-              </label>
-              <p id={sharedProfileHintId} className="pl-6 text-pretty text-xs text-on-surface-variant">
-                Bật và lưu để dùng chung các cột trên bảng Lead và trong Bot thu thập Lead. Khi tắt, các Page/OA có bộ trường riêng sẽ dùng lại bộ đó.
-              </p>
-            </div>
-          )
-        )}
         {!hideOcrSettings && !initialAddColumn && (selectedAccount?.platform === "zalo" || selectedAccount?.platform === "facebook") &&
           <TelecomInvoiceSettingsPanel key={`${selectedAccount.platform}:${selectedAccount.accountId}`} platform={selectedAccount.platform} accountId={selectedAccount.accountId} />}
         {!initialAddColumn && !focusFieldKey && <section aria-label="Mẫu Lead có sẵn" className="space-y-2 rounded-xl border border-outline-variant bg-surface-container-low p-3">
           <h4 className="text-balance text-sm font-medium text-on-surface">Mẫu Lead có sẵn</h4>
-          <p id={templateHintId} className="text-pretty text-xs text-on-surface-variant">Chọn mẫu để bắt đầu nhanh, hoặc tự tạo bằng nút Thêm cột. Các cột đều có thể chỉnh sửa.</p>
           <div className="flex flex-wrap items-center gap-2">
             <div className="w-full min-w-0 sm:w-64">
-              <StyledSelect ariaLabel="Chọn mẫu Lead" value={templateId} disabled={cannotEdit} describedBy={templateHintId} placeholder="Tự tạo / chỉnh sửa"
+              <StyledSelect ariaLabel="Chọn mẫu Lead" value={templateId} disabled={cannotEdit} placeholder="Tự tạo / chỉnh sửa"
                 options={[{ value: "", label: "Tự tạo / chỉnh sửa" }, ...LEAD_INTAKE_TEMPLATES.map(template => ({ value: template.id, label: template.name }))]}
                 onChange={setTemplateId} className="h-9 rounded-xl text-xs" />
             </div>
@@ -478,7 +470,7 @@ function LeadIntakeBuilderModalBody({
         </section>}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h4 className="text-sm font-medium text-on-surface">Thông tin cần thu</h4>
+            <h4 className="text-sm font-medium text-on-surface">Thông tin cần thu thập</h4>
             <p className="text-xs text-on-surface-variant text-pretty">Cần đủ các cột bắt buộc để hoàn tất thu thập. Bot có thể hỏi cột tùy chọn khi phù hợp.</p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -617,7 +609,7 @@ function LeadIntakeBuilderModalBody({
                     )}
 
                     {expandedFieldId === field._localId && (
-                      <div className="grid gap-2 rounded-lg bg-surface-container-low p-2 sm:grid-cols-[minmax(0,1fr)_10rem]">
+                      <div ref={expandedSettingsRef} className="grid gap-2 rounded-lg bg-surface-container-low p-2 sm:grid-cols-[minmax(0,1fr)_10rem]">
                         <div className="space-y-1 text-xs text-on-surface-variant">
                           <span>Kiểu dữ liệu</span>
                           <StyledSelect
@@ -672,7 +664,7 @@ function LeadIntakeBuilderModalBody({
           </div>
         )}
 
-        {!loading && !loadFailed && <section aria-label="Nhóm nhu cầu" className="space-y-3">
+        {SHOW_NEED_GROUPS_IN_CRM && !loading && !loadFailed && <section aria-label="Nhóm nhu cầu" className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h4 className="text-sm font-medium">Nhóm nhu cầu</h4>
             <button type="button" className={secondaryBtnClass} disabled={cannotEdit || needGroups.length >= 20}
@@ -700,34 +692,12 @@ function LeadIntakeBuilderModalBody({
           </fieldset>)}
         </section>}
 
-        <div className="flex items-center gap-2 text-xs">
-          <button
-            type="button"
-            disabled={cannotEdit}
-            aria-expanded={showAdvanced}
-            onClick={() => setShowAdvanced(current => !current)}
-            className="inline-flex items-center gap-1.5 rounded-md text-on-surface-variant hover:text-on-surface focus-visible:outline-1 focus-visible:outline-primary disabled:opacity-50"
-          >
-            <ChevronRight aria-hidden="true" className={`size-3.5 ${showAdvanced ? "rotate-90" : ""}`} />
-            Nâng cao
-          </button>
-        </div>
-
-        {showAdvanced && !loadFailed && (
-          <div>
-            <label className="block space-y-1 text-xs text-on-surface-variant">
-              <span>Mục tiêu thu thập</span>
-              <input value={goal} disabled={cannotEdit} onChange={event => setGoal(event.target.value)} className={fieldInputClass} />
-            </label>
-          </div>
-        )}
-
         {error && <p role="alert" className="rounded-xl border border-error/30 bg-error-container px-3 py-2 text-xs text-on-error-container">{error}</p>}
         {notice && <p role="status" className="rounded-xl border border-primary/20 bg-primary-fixed px-3 py-2 text-xs text-on-primary-fixed">{notice}</p>}
 
         <div className="flex flex-wrap items-center justify-end gap-2 border-t border-outline-variant pt-3">
           <button type="button" disabled={Boolean(busy)} onClick={onClose} className={secondaryBtnClass}>Hủy</button>
-          {showAdvanced && fields.length > 0 && <button type="button" disabled={cannotEdit} onClick={() => void handleSave(true)} className={secondaryBtnClass}>
+          {fields.length > 0 && <button type="button" disabled={cannotEdit} onClick={() => void handleSave(true)} className={secondaryBtnClass}>
             {busy === "draft" ? "Đang lưu…" : "Lưu nháp"}
           </button>}
           <button type="submit" disabled={cannotEdit || (!fields.length && !hasOwnProfile)} className={primaryCreateButtonClass}>

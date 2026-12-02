@@ -71,8 +71,7 @@ export default function BranchSwitcher({ branches, activeBranchId, onChange }: B
         className="flex h-10 max-w-28 min-w-0 items-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container-lowest px-3 text-on-surface shadow-sm transition-colors hover:bg-surface focus-visible:border-primary focus-visible:outline-none sm:max-w-[260px]"
       >
         <Building2 className="h-4 w-4 shrink-0 text-on-surface-variant" strokeWidth={1.8} aria-hidden="true" />
-        <span className="hidden shrink-0 text-xs sm:inline">Chi nhánh</span>
-        <span className="min-w-0 truncate text-xs">{activeBranch ? `${activeBranch.name} (${activeBranch.code})` : "Chọn chi nhánh"}</span>
+        <span className="min-w-0 truncate text-xs">{activeBranch?.name ?? "Chọn chi nhánh"}</span>
         <ChevronDown className={`h-3.5 w-3.5 shrink-0 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden="true" />
       </button>
 

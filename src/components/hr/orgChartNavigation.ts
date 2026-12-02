@@ -22,6 +22,11 @@ const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 1.5;
 const ZOOM_SENSITIVITY = 0.002;
 
+export function calculateOrgChartFitZoom(viewportWidth: number, viewportHeight: number, chartWidth: number, chartHeight: number): number {
+  if ([viewportWidth, viewportHeight, chartWidth, chartHeight].some(value => !Number.isFinite(value) || value <= 0)) return 1;
+  return Math.max(0.01, Math.floor(Math.min(1, viewportWidth / chartWidth, viewportHeight / chartHeight) * 1000) / 1000);
+}
+
 export function normalizeWheelDelta(delta: number, deltaMode: number, pageSize = 800): number {
   if (!Number.isFinite(delta)) return 0;
   if (deltaMode === 1) return delta * LINE_HEIGHT_PX;

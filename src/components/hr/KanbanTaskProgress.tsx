@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import type { HRTask } from "../../types/hr";
 import { apiFetch } from "../../modules/shared/lib/apiFetch";
+import { DateTimeInput24 } from "../common/TimeInput24";
 import {
   TrendingUp,
   LifeBuoy,
@@ -69,6 +70,7 @@ export function KanbanTaskProgress({
 }) {
   const [progress, setProgress] = useState(progressOf(task));
   const [note, setNote] = useState("");
+  const [endTime, setEndTime] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -95,6 +97,10 @@ export function KanbanTaskProgress({
   const closed = task.status === "Archived";
 
   async function saveProgress() {
+    if (progress === 100 && (!endTime || !Number.isFinite(new Date(endTime).getTime()) || (task.startTime && new Date(endTime).getTime() < new Date(task.startTime).getTime()))) {
+      setError(endTime ? "Thời gian kết thúc không hợp lệ hoặc trước thời gian bắt đầu." : "Vui lòng nhập thời gian hoàn thành công việc");
+      return;
+    }
     setBusy(true);
     setError("");
     setMessage("");
@@ -106,6 +112,7 @@ export function KanbanTaskProgress({
           body: JSON.stringify({
             action: "progress",
             progress,
+            ...(progress === 100 ? { endTime } : {}),
             note: note.trim(),
             revision: task.revision || 0,
           }),
@@ -236,6 +243,7 @@ export function KanbanTaskProgress({
               disabled={busy}
               onClick={() => {
                 setProgress(progressOf(task));
+                setEndTime("");
                 setShowProgressModal(true);
               }}
               className="flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-bold text-on-primary shadow-sm hover:bg-primary disabled:opacity-50 transition cursor-pointer"
@@ -388,6 +396,13 @@ export function KanbanTaskProgress({
                   ))}
                 </div>
               </div>
+
+              {progress === 100 && (
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-slate-700">Kết thúc thực tế</label>
+                  <DateTimeInput24 value={endTime} onChange={setEndTime} className="w-full" ariaLabel="Thời gian kết thúc thực tế" />
+                </div>
+              )}
 
               {/* Progress Note */}
               <div>

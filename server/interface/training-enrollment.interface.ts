@@ -14,4 +14,6 @@ export interface ITrainingEnrollment extends Document {
   createdAt: Date;
   completedLessons: string[];
   quizPassed: boolean;
+  quizCorrectCount?: number;
+  quizScorePercent?: number;
 }

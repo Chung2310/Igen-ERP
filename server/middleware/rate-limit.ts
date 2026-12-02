@@ -1,8 +1,10 @@
 import rateLimit from "express-rate-limit";
+import type { Request } from "express";
 import { ddosConfig } from "../config/ddos";
 import { getRateLimitRedisClient, RedisRateLimitStore } from "../infrastructure/rate-limit-redis";
 import { shouldBypassRateLimits } from "./load-test-bypass";
 import { resolveClientRateKey, resolveLoginAccountKey } from "./rate-limit-key";
+import { isStudioVideoReadRequest } from "./rate-limit-video";
 
 const redisClient = getRateLimitRedisClient();
 let lastStoreErrorAt = 0;
@@ -24,9 +26,10 @@ function redisLimiter(options: {
   windowMs: number;
   limit: number;
   message: string;
+  skip?: (req: Request) => boolean;
 }) {
   return rateLimit({
-    skip: shouldBypassRateLimits,
+    skip: req => shouldBypassRateLimits(req) || options.skip?.(req) === true,
     windowMs: options.windowMs,
     limit: options.limit,
     standardHeaders: "draft-8",
@@ -60,6 +63,7 @@ export const expensiveApiRateLimiter = redisLimiter({
   windowMs: ddosConfig.expensiveWindowMs,
   limit: ddosConfig.expensiveLimit,
   message: "Quá nhiều tác vụ tốn tài nguyên. Vui lòng chờ trước khi thử lại.",
+  skip: isStudioVideoReadRequest,
 });
 
 /**

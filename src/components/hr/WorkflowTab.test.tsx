@@ -1,8 +1,16 @@
 // @vitest-environment jsdom
 import React from "react";
 import { cleanup, fireEvent, render, screen, within, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import WorkflowTab, { WorkflowReader } from "./WorkflowTab";
+
+beforeEach(() => {
+  vi.stubGlobal("localStorage", {
+    getItem: vi.fn(() => null),
+    setItem: vi.fn(),
+    removeItem: vi.fn(),
+  });
+});
 
 afterEach(() => {
   cleanup();
@@ -100,6 +108,30 @@ describe("WorkflowReader", () => {
 });
 
 describe("WorkflowTab detail", () => {
+  it("lays out the edit diagram like the detail view with a returning second row", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ data: [{
+        _id: "workflow-1", name: "Quy trình thử", category: "", description: "",
+        steps: Array.from({ length: 6 }, (_, index) => ({ id: `s${index + 1}`, title: `Stage ${index + 1}` })),
+      }] }),
+    })));
+
+    render(<WorkflowTab userProfile={{ uid: "admin", role: "admin" } as any} selectedCompanyCode="MAIN" isManager />);
+    fireEvent.click(await screen.findByRole("button", { name: "Sửa quy trình Quy trình thử" }));
+    fireEvent.click(screen.getByRole("button", { name: /Tiếp tục/ }));
+
+    const rows = [...document.querySelectorAll<HTMLElement>("[data-edit-flow-row]")];
+    expect(rows.map(row => row.dataset.direction)).toEqual(["left-to-right", "right-to-left"]);
+    expect(rows.map(row => [...row.querySelectorAll("h4")].map(title => title.textContent))).toEqual([
+      ["Stage 1", "Stage 2", "Stage 3", "Stage 4"],
+      ["Stage 5", "Stage 6"],
+    ]);
+    expect(rows[1].querySelector(".flex-row-reverse")).toBeTruthy();
+    expect(rows[1].querySelector("path[d^='M46 56H0']")).toBeTruthy();
+    expect(rows[0].querySelector(":scope > svg path[d^='M']")).toBeTruthy();
+  });
+
   it("lets a manager return to the list without offering add, save or delete actions in detail", async () => {
     const fetchMock = vi.fn(async (_url: string, _options?: RequestInit) => {
       return { ok: true, json: async () => ({ data: [{ _id: "507f1f77bcf86cd799439011", name: "Quy trình thử", category: "", description: "", steps: [] }] }) };

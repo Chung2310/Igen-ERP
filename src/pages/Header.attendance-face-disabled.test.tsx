@@ -75,6 +75,15 @@ describe("Header attendance with face checking disabled", () => {
     expect(backLink.getAttribute("href")).toBe("/modules");
     expect(backLink.querySelector("circle")).toBeNull();
   });
+
+  it("places the CRM channel selector before the branch and attendance controls", () => {
+    render(<Header currentTab="OMNI INBOX" onSearchSelect={vi.fn()} />);
+    const slot = document.getElementById("crm_header_channel_slot");
+    const controls = document.getElementById("header_controls");
+    const checkIn = screen.getByRole("button", { name: /Check-In/i });
+    expect(slot?.parentElement).toBe(controls);
+    expect(((slot?.compareDocumentPosition(checkIn) ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0).toBe(true);
+  });
   it("does not poll attendance or offer the assistant when only quotation is enabled", async () => {
     mockModules.enabled = ["quotation"];
     render(<Header currentTab="BÁO GIÁ" onSearchSelect={vi.fn()} />);
@@ -131,7 +140,7 @@ describe("Header attendance with face checking disabled", () => {
 
   it.each([
     ["NHÂN SỰ", "NHÂN SỰ"],
-    ["ĐỐI TÁC", "HỌC VIÊN"],
+    ["ĐỐI TÁC", "ĐỐI TÁC"],
     ["ĐỐI TÁC LAO ĐỘNG", "LAO ĐỘNG"],
     ["ĐỐI TÁC BÁN LẺ", "BÁN LẺ"],
     ["KHO TRI THỨC", "CRM"],

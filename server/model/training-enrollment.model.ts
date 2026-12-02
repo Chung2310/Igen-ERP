@@ -15,6 +15,8 @@ const TrainingEnrollmentSchema = new Schema<ITrainingEnrollment>({
   createdAt: { type: Date, default: Date.now, index: true },
   completedLessons: { type: [String], default: [] },
   quizPassed: { type: Boolean, default: false },
+  quizCorrectCount: { type: Number, min: 0 },
+  quizScorePercent: { type: Number, min: 0, max: 100 },
 });
 
 // Một nhân viên chỉ đăng ký một khóa học duy nhất một lần

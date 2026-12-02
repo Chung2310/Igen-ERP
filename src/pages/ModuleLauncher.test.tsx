@@ -2,6 +2,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import ModuleLauncher from "./ModuleLauncher";
+import { getAvailableMenuItems } from "./Sidebar";
 
 vi.mock("./Header", () => ({ default: ({ variant }: { variant: string }) => <div data-testid="launcher-controls">{variant}</div> }));
 
@@ -21,6 +22,12 @@ vi.mock("../context/AuthContext", () => ({
 afterEach(cleanup);
 
 describe("ModuleLauncher", () => {
+  it("keeps Marketing automation available for tenants without content campaigns", () => {
+    const items = getAvailableMenuItems({ role: "admin", enabledModules: ["marketing"], permissions: ["*"] } as any, () => true);
+    expect(items.some((item) => item.label === "MARKETING")).toBe(true);
+    expect(items.some((item) => item.label === "CHIẾN DỊCH NỘI DUNG")).toBe(false);
+  });
+
   it("shows every enabled business area and omits disabled tenant modules", () => {
     render(<ModuleLauncher />);
     expect(screen.getByTestId("launcher-controls").textContent).toBe("launcher");
@@ -29,11 +36,15 @@ describe("ModuleLauncher", () => {
     expect(screen.queryByRole("link", { name: "Bán lẻ" })).toBeNull();
     expect(screen.getByRole("link", { name: "Tích hợp & cấu hình" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Chiến dịch nội dung" }).getAttribute("href")).toBe("/chien-dich-noi-dung");
-    expect(screen.getByRole("link", { name: "Marketing tự động" }).getAttribute("href")).toBe("/marketing");
+    expect(screen.queryByRole("link", { name: "Marketing tự động" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Gói AI & lượt sử dụng" })).toBeNull();
     expect(screen.getByRole("link", { name: "Nhân sự" }).querySelector('.module-launcher-icon-tile')?.className).not.toContain('bg-');
     for (const name of ["Tài nguyên", "Tài khoản", "Hệ thống", "Trò chuyện"]) {
       expect(screen.getByRole("link", { name }).getAttribute("href")).toBeTruthy();
     }
+    expect(Array.from(screen.getByRole("list", { name: "Danh sách phân hệ" }).querySelectorAll("[data-default] a")).map((link) => link.textContent)).toEqual([
+      "Tài khoản", "Trò chuyện", "Tổng quan", "Hệ thống", "Tài nguyên",
+    ]);
+    expect(screen.getAllByRole("link").length).toBeGreaterThan(5);
   });
 });

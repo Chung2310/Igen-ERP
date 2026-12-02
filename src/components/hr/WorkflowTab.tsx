@@ -1282,9 +1282,22 @@ function NewWorkflowWizard({
   const [steps, setSteps] = useState<WorkflowStep[]>(initialData?.steps || []);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [zoom, setZoom] = useState(1);
+  const diagramRef = React.useRef<HTMLDivElement>(null);
+  const [diagramWidth, setDiagramWidth] = useState(0);
   const [isPanning, setIsPanning] = useState(false);
   const [panStart, setPanStart] = useState({ x: 0, y: 0 });
   const [activeTab, setActiveTab] = useState<"diagram" | "list">("list");
+
+  useEffect(() => {
+    if (step !== 2 || !diagramRef.current) return;
+    const element = diagramRef.current;
+    const updateWidth = () => setDiagramWidth(element.clientWidth);
+    updateWidth();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(updateWidth);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [step]);
 
 
   const handleMouseDown = (e: React.MouseEvent) => {
@@ -1588,6 +1601,7 @@ function NewWorkflowWizard({
           <div className="flex min-h-0 flex-1 flex-col md:flex-row">
             {/* Flowchart workspace (Left Column) */}
             <div
+              ref={diagramRef}
               onDragOver={(e) => {
                 e.preventDefault();
               }}
@@ -1658,7 +1672,7 @@ function NewWorkflowWizard({
                 </div>
               ) : (
                 <div
-                  className="flex w-max min-w-max select-none flex-col gap-y-12 p-16"
+                  className="flex w-max min-w-max select-none flex-col p-16"
                   style={{
                     transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
                     transformOrigin: "center center",
@@ -1666,25 +1680,34 @@ function NewWorkflowWizard({
                   }}
                 >
                   {(() => {
-                    const rows: { step: WorkflowStep; index: number }[][] = [];
-                    const addRows = (start: number, end: number) => {
-                      for (let i = start; i < end; i += 3) {
-                        rows.push(steps.slice(i, Math.min(i + 3, end)).map((step, idx) => ({ step, index: i + idx })));
-                      }
-                    };
+                    const rowWidth = (start: number, end: number) => (end - start) * 192 + Math.max(0, end - start - 1) * 46;
+                    const availableWidth = Math.max(906, (diagramWidth || 1100) - 128);
+                    const rows: { start: number; end: number; width: number; offset: number; reverse: boolean }[] = [];
                     if (showStageBranches) {
-                      rows.push(steps.map((step, index) => ({ step, index })));
+                      rows.push({ start: 0, end: steps.length, width: rowWidth(0, steps.length), offset: 0, reverse: false });
                     } else {
-                      addRows(0, steps.length);
+                      for (let start = 0; start < steps.length;) {
+                        const previousRow = rows[rows.length - 1];
+                        const reverse = rows.length % 2 === 1;
+                        const anchor = previousRow ? previousRow.reverse ? previousRow.offset : previousRow.offset + previousRow.width : 0;
+                        const maxRowWidth = previousRow ? reverse ? anchor : availableWidth - anchor : availableWidth;
+                        let end = start + 1;
+                        while (end < steps.length && rowWidth(start, end + 1) <= maxRowWidth) end++;
+                        const width = rowWidth(start, end);
+                        rows.push({ start, end, width, offset: reverse ? Math.max(0, anchor - width) : anchor, reverse });
+                        start = end;
+                      }
                     }
 
                     return rows.map((row, rowIndex) => (
-                      <div key={rowIndex} className="relative flex w-max min-w-max items-center">
-                        {row.map(({ step: s, index: idx }, cellIndex) => {
+                      <div key={row.start} data-edit-flow-row data-direction={row.reverse ? "right-to-left" : "left-to-right"} className="relative" style={{ width: showStageBranches ? undefined : row.width, minHeight: 112, marginLeft: row.offset, marginBottom: rowIndex < rows.length - 1 ? 64 : 0 }}>
+                        <div className={`relative z-10 flex items-center ${row.reverse ? "flex-row-reverse" : ""}`}>
+                        {steps.slice(row.start, row.end).map((s, cellIndex) => {
+                          const idx = row.start + cellIndex;
                           const isSelected = selectedId === s.id;
                           const isExpanded = showStageBranches;
                           const childStages = s.subTasks || [];
-                          const hasNextInRow = cellIndex < row.length - 1;
+                          const hasNextInRow = idx < row.end - 1;
 
                           return (
                             <React.Fragment key={s.id}>
@@ -1756,7 +1779,7 @@ function NewWorkflowWizard({
                               </div>
                               {isExpanded && childStages.length > 0 ? (
                                 <>
-                                  <WorkflowStageBranch childStages={childStages} stageNumber={idx + 1} isDark={isDark} />
+                                  <WorkflowStageBranch childStages={childStages} stageNumber={idx + 1} isDark={isDark} reverse={row.reverse} />
                                   {!hasNextInRow && (
                                     <div className={`canvas-node flex min-h-28 w-48 shrink-0 items-center justify-center rounded-2xl border text-sm ${isDark ? "border-zinc-700 bg-zinc-900 text-zinc-200" : "border-[#dce7f4] bg-white text-slate-700"}`}>
                                       Kết thúc
@@ -1765,12 +1788,21 @@ function NewWorkflowWizard({
                                 </>
                               ) : hasNextInRow ? (
                                 <svg width="46" height="112" viewBox="0 0 46 112" fill="none" aria-hidden="true" className="shrink-0">
-                                  <path d="M0 56h46m-6-5 6 5-6 5" stroke={isDark ? "#38bdf8" : "#00adfc"} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                                  <path d={row.reverse ? "M46 56H0m6-5-6 5 6 5" : "M0 56h46m-6-5 6 5-6 5"} stroke={isDark ? "#38bdf8" : "#00adfc"} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
                                 </svg>
                               ) : null}
                             </React.Fragment>
                           );
                         })}
+                        </div>
+                        {rowIndex < rows.length - 1 && (() => {
+                          const turnCenterX = row.reverse ? 96 : row.width - 96;
+                          const turnTargetY = 112 + 64 + 56 - 58;
+                          return <svg className="pointer-events-none absolute top-0 overflow-visible" style={{ left: turnCenterX - 6 }} width="12" height="233" viewBox={`${turnCenterX - 6} 0 12 233`} fill="none" aria-hidden="true">
+                            <path d={`M${turnCenterX} 112 V${turnTargetY}`} stroke={isDark ? "#38bdf8" : "#00adfc"} strokeWidth="1.8" strokeLinecap="round" />
+                            <path d={`m${turnCenterX - 5} ${turnTargetY - 6} 5 6 5 -6`} stroke={isDark ? "#38bdf8" : "#00adfc"} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                          </svg>;
+                        })()}
                       </div>
                     ));
                   })()}

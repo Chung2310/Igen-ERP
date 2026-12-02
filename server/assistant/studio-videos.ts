@@ -10,7 +10,10 @@ import {
 import { AssistantError } from "./policy";
 import { STUDIO_IMAGE_SYSTEM_ERROR_MESSAGE, studioImageSystemError } from "./studio-image-errors";
 
+export const STUDIO_VIDEO_BUSY_MESSAGE = "Hệ thống đang bận, vui lòng thử lại sau.";
+
 export const STUDIO_VIDEO_MODEL_ID = GEMINI_OMNI_VIDEO_MODEL;
+export const STUDIO_VIDEO_BACKUP_MODEL_ID = "google/gemini-omni-1.1-flash";
 export const STUDIO_VIDEO_MODEL_LABEL = "iGenAI";
 export const studioVideoAspectRatios = ["16:9", "9:16"] as const;
 export const studioVideoResolutions = ["360p", "720p", "1080p", "4K"] as const;
@@ -26,6 +29,7 @@ export type StudioVideoResolution = (typeof studioVideoResolutions)[number];
 
 export type StudioVideoSubmitInput = {
   prompt: string;
+  modelId?: typeof STUDIO_VIDEO_MODEL_ID | typeof STUDIO_VIDEO_BACKUP_MODEL_ID;
   aspectRatio: StudioVideoAspectRatio;
   resolution: StudioVideoResolution;
   duration: number;
@@ -87,13 +91,13 @@ function mapStudioVideoUpstreamError(error: unknown, scope: string): AssistantEr
       400,
     );
   }
-  return studioImageSystemError(error);
+  return new AssistantError(STUDIO_VIDEO_BUSY_MESSAGE, status === 429 ? 429 : 502);
 }
 
 function requireOpenRouterKey(): string {
   const apiKey = process.env.OPENROUTER_API_KEY?.trim();
   if (!apiKey) {
-    throw new AssistantError(STUDIO_IMAGE_SYSTEM_ERROR_MESSAGE, 503);
+    throw new AssistantError(STUDIO_VIDEO_BUSY_MESSAGE, 503);
   }
   return apiKey;
 }
@@ -192,7 +196,7 @@ export async function submitStudioVideoGeneration(input: StudioVideoSubmitInput)
 
   try {
     const job = await openrouterSubmitVideoGeneration(apiKey, {
-      model: STUDIO_VIDEO_MODEL_ID,
+      model: input.modelId ?? STUDIO_VIDEO_MODEL_ID,
       prompt,
       aspectRatio: input.aspectRatio,
       resolution: input.resolution,
@@ -204,7 +208,7 @@ export async function submitStudioVideoGeneration(input: StudioVideoSubmitInput)
       jobId: job.id,
       status: job.status,
       model: STUDIO_VIDEO_MODEL_LABEL,
-      modelId: STUDIO_VIDEO_MODEL_ID,
+      modelId: input.modelId ?? STUDIO_VIDEO_MODEL_ID,
       aspectRatio: input.aspectRatio,
       resolution: input.resolution,
       duration: input.duration,
@@ -226,8 +230,8 @@ export async function getStudioVideoJobStatus(jobId: string) {
         ? `/api/v1/chatbot/assistant/studio/videos/${encodeURIComponent(result.id)}/content`
         : undefined,
       error: result.error
-        ? (translateStudioVideoFailureReason(result.error) ?? result.error)
-        : undefined,
+        ? (translateStudioVideoFailureReason(result.error) ?? STUDIO_VIDEO_BUSY_MESSAGE)
+        : result.status === "failed" ? STUDIO_VIDEO_BUSY_MESSAGE : undefined,
     };
   } catch (error) {
     if (error instanceof AssistantError) throw error;

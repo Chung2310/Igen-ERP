@@ -3,6 +3,7 @@ import { cn } from '../../modules/student-management/lib/utils';
 import { getSidebarMenuFilledIcon, getSidebarMenuIcon } from './SidebarMenuIcon';
 import { HrFilledSidebarToggleIcon } from './HrFilledSidebarIcon';
 import { GlobalSidebarSearch } from './GlobalSidebarSearch';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import './module-navigation.css';
 
 export function SidebarToggleIcon({ collapsed }: { collapsed: boolean }) {
@@ -30,6 +31,7 @@ interface ModuleNavigationProps {
   id?: string;
   className?: string;
   wheelScroll?: boolean;
+  scrollArrows?: boolean;
   pinToViewport?: boolean;
   layout?: 'sidebar' | 'horizontal';
   toggleIcon?: (collapsed: boolean) => ReactNode;
@@ -46,6 +48,7 @@ export function ModuleNavigation({
   id,
   className,
   wheelScroll = true,
+  scrollArrows = false,
   pinToViewport = false,
   layout = 'sidebar',
   toggleIcon,
@@ -58,6 +61,42 @@ export function ModuleNavigation({
   const railRef = useRef<HTMLDivElement>(null);
   const navRef = useRef<HTMLElement>(null);
   const revealedItemRef = useRef<{ element: HTMLElement; value: string | undefined } | null>(null);
+  const [scrollState, setScrollState] = useState({ overflow: false, left: false, right: false });
+
+  useLayoutEffect(() => {
+    if (layout !== 'horizontal' || !scrollArrows) return;
+    const nav = navRef.current;
+    if (!nav) return;
+    const update = () => {
+      const maxScroll = Math.max(0, nav.scrollWidth - nav.clientWidth);
+      const next = {
+        overflow: maxScroll > 1,
+        left: nav.scrollLeft > 1,
+        right: nav.scrollLeft < maxScroll - 1,
+      };
+      setScrollState((current) => current.overflow === next.overflow && current.left === next.left && current.right === next.right ? current : next);
+    };
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
+    observer?.observe(nav);
+    for (const item of nav.children) observer?.observe(item);
+    nav.addEventListener('scroll', update, { passive: true });
+    window.addEventListener('resize', update);
+    update();
+    return () => {
+      observer?.disconnect();
+      nav.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+    };
+  }, [layout, scrollArrows, children]);
+
+  const scrollHorizontal = (direction: -1 | 1) => {
+    const nav = navRef.current;
+    if (!nav) return;
+    nav.scrollBy({
+      left: direction * Math.max(160, nav.clientWidth - 80),
+      behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+    });
+  };
 
   useLayoutEffect(() => {
     if (layout === 'horizontal') {
@@ -160,6 +199,14 @@ export function ModuleNavigation({
         {headerAction ?? <GlobalSidebarSearch />}
       </div>}
       <div data-module-navigation-items className="flex min-w-0 flex-1 items-center">
+        {scrollArrows && layout === 'horizontal' && scrollState.overflow && <button
+          type="button"
+          aria-label={`Cuộn ${label} sang trái`}
+          aria-controls={navId}
+          disabled={!scrollState.left}
+          onClick={() => scrollHorizontal(-1)}
+          className="-ml-2 flex size-11 shrink-0 items-center justify-center rounded-lg text-on-surface-variant hover:bg-surface hover:text-primary focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40 sm:-ml-4 sm:size-9"
+        ><ChevronLeft className="size-5" aria-hidden="true" /></button>}
         <nav
           id={navId}
           ref={navRef}
@@ -181,6 +228,14 @@ export function ModuleNavigation({
         >
           {children}
         </nav>
+        {scrollArrows && layout === 'horizontal' && scrollState.overflow && <button
+          type="button"
+          aria-label={`Cuộn ${label} sang phải`}
+          aria-controls={navId}
+          disabled={!scrollState.right}
+          onClick={() => scrollHorizontal(1)}
+          className="flex size-11 shrink-0 items-center justify-center rounded-lg text-on-surface-variant hover:bg-surface hover:text-primary focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40 sm:size-9"
+        ><ChevronRight className="size-5" aria-hidden="true" /></button>}
       </div>
       {actions && <div data-module-navigation-actions className="flex min-w-0 shrink-0 flex-wrap items-center gap-3">{actions}</div>}
       {layout === 'sidebar' && footer !== null && <div data-module-navigation-footer className="hidden min-w-0">{footer ?? <SystemSettingsButton />}</div>}

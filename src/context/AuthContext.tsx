@@ -170,7 +170,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const loginWithEmail = async (email: string, password: string, rememberMe: boolean = true): Promise<ErpLoginOutcome> => {
     setLoading(true);
     try {
-      const result = await authService.loginWithEmail(email, password);
+      const result = await authService.loginWithEmail(email, password, rememberMe);
       setInitializationError('');
       const profile: UserProfile = {
         ...result.user,

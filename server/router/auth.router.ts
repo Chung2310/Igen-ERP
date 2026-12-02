@@ -92,6 +92,7 @@ const loginSchema = {
       "any.required": "Trường 'password' là bắt buộc và không thể thiếu.",
       "string.empty": "Trường 'password' không được để trống.",
     }),
+    rememberMe: Joi.boolean().optional(),
   }),
 };
 

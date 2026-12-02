@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as openrouterVideoApi from "../service/openrouter-video-api";
 import {
   getStudioVideoJobStatus,
+  STUDIO_VIDEO_BUSY_MESSAGE,
   STUDIO_VIDEO_MODEL_ID,
+  STUDIO_VIDEO_BACKUP_MODEL_ID,
   submitStudioVideoGeneration,
 } from "./studio-videos";
 
@@ -68,6 +70,18 @@ describe("studio-videos", () => {
     ).rejects.toThrow("Video dài 11–15 giây chỉ hỗ trợ tối đa 1 video tham chiếu.");
   });
 
+  it("submits the requested backup model and reports the model actually used", async () => {
+    const submitSpy = vi.spyOn(openrouterVideoApi, "openrouterSubmitVideoGeneration").mockResolvedValue({
+      id: "vid_backup", status: "pending", pollingUrl: "/api/v1/videos/vid_backup",
+    });
+    const result = await submitStudioVideoGeneration({
+      prompt: "Video giới thiệu sản phẩm", modelId: STUDIO_VIDEO_BACKUP_MODEL_ID,
+      aspectRatio: "16:9", resolution: "720p", duration: 8,
+    });
+    expect(submitSpy).toHaveBeenCalledWith("test-openrouter-key", expect.objectContaining({ model: STUDIO_VIDEO_BACKUP_MODEL_ID }));
+    expect(result.modelId).toBe(STUDIO_VIDEO_BACKUP_MODEL_ID);
+  });
+
   it("returns authenticated contentPath once OpenRouter job completes", async () => {
     vi.spyOn(openrouterVideoApi, "openrouterPollVideoJob").mockResolvedValue({
       id: "vid_001",
@@ -106,5 +120,13 @@ describe("studio-videos", () => {
     const polled = await getStudioVideoJobStatus("vid_002");
     expect(polled.status).toBe("failed");
     expect(polled.error).toContain("bạo lực");
+  });
+
+  it("hides an unclassified English generation failure", async () => {
+    vi.spyOn(openrouterVideoApi, "openrouterPollVideoJob").mockResolvedValue({
+      id: "vid_failed", status: "failed", urls: [], error: "Video generation failed",
+    });
+    const polled = await getStudioVideoJobStatus("vid_failed");
+    expect(polled.error).toBe(STUDIO_VIDEO_BUSY_MESSAGE);
   });
 });

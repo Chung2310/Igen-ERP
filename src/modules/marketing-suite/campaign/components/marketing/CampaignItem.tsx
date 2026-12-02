@@ -44,18 +44,18 @@ export default function CampaignItem({
 
   if (compact) {
     return (
-      <div ref={menuRef} className={`group rounded-xl border p-2 transition ${selected ? 'border-blue-200 bg-blue-50' : 'border-transparent hover:border-slate-200 hover:bg-slate-50'}`}>
+      <div ref={menuRef} className={`campaign-side-item group !block !p-2 ${selected ? 'is-active' : ''}`}>
         <div className="flex items-start gap-1">
-          <button type="button" onClick={() => { setMenuOpen(false); (onOpenChat || onOpenDetail)(campaign._id); }} className="min-w-0 flex-1 text-left">
-            <span className="block truncate text-xs font-semibold text-slate-800" title={campaign.title}>{campaign.title}</span>
-            <span className="mt-1 block text-[10px] text-slate-500">{statusLabel[campaign.status]} · {campaign.statistics.totalSlots} bài</span>
+          <button type="button" onClick={() => { setMenuOpen(false); (onOpenChat || onOpenDetail)(campaign._id); }} className="min-w-0 flex-1 cursor-pointer text-left">
+            <span className="campaign-side-label block truncate text-sm font-medium text-on-surface" title={campaign.title}>{campaign.title}</span>
+            <span className="mt-0.5 block text-xs font-normal text-on-surface-variant">{statusLabel[campaign.status]} · {campaign.statistics.totalSlots} bài</span>
           </button>
-          {campaign.status === 'active' && <button type="button" onClick={() => onLifecycle(campaign, 'pause')} title="Tạm dừng" aria-label="Tạm dừng chiến dịch" className="shrink-0 rounded-md p-1 text-amber-700 hover:bg-white"><Pause size={14} /></button>}
-          {campaign.status === 'paused' && <button type="button" onClick={() => onLifecycle(campaign, 'resume')} title="Tiếp tục" aria-label="Tiếp tục chiến dịch" className="shrink-0 rounded-md p-1 text-green-700 hover:bg-white"><Play size={14} /></button>}
-          <button type="button" onClick={() => setMenuOpen((open) => !open)} aria-label={`Tùy chọn cho chiến dịch ${campaign.title}`} aria-expanded={menuOpen} aria-controls={`campaign-actions-${campaign._id}`} className="shrink-0 rounded-md p-1 text-slate-500 hover:bg-white hover:text-blue-600"><MoreVertical size={16} /></button>
+          {campaign.status === 'active' && <button type="button" onClick={() => onLifecycle(campaign, 'pause')} title="Tạm dừng" aria-label="Tạm dừng chiến dịch" className="shrink-0 rounded-md p-1 text-on-surface-variant hover:bg-surface-container-lowest hover:text-primary"><Pause size={14} /></button>}
+          {campaign.status === 'paused' && <button type="button" onClick={() => onLifecycle(campaign, 'resume')} title="Tiếp tục" aria-label="Tiếp tục chiến dịch" className="shrink-0 rounded-md p-1 text-on-surface-variant hover:bg-surface-container-lowest hover:text-primary"><Play size={14} /></button>}
+          <button type="button" onClick={() => setMenuOpen((open) => !open)} aria-label={`Tùy chọn cho chiến dịch ${campaign.title}`} aria-expanded={menuOpen} aria-controls={`campaign-actions-${campaign._id}`} className="shrink-0 rounded-md p-1 text-on-surface-variant hover:bg-surface-container-lowest hover:text-primary"><MoreVertical size={16} /></button>
         </div>
-        {menuOpen && <div id={`campaign-actions-${campaign._id}`} className="mt-2 space-y-0.5 rounded-lg border border-slate-200 bg-white p-1 shadow-sm">
-          <button type="button" onClick={() => { setMenuOpen(false); onOpenDetail(campaign._id); }} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-50"><Settings2 size={14} />Chi tiết</button>
+        {menuOpen && <div id={`campaign-actions-${campaign._id}`} className="mt-2 space-y-0.5 rounded-lg border border-outline-variant bg-surface-container-lowest p-1 shadow-sm">
+          <button type="button" onClick={() => { setMenuOpen(false); onOpenDetail(campaign._id); }} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-on-surface hover:bg-surface-container-low"><Settings2 size={14} />Chi tiết</button>
           {['active', 'paused', 'failed', 'draft'].includes(campaign.status) && <button type="button" onClick={() => { setMenuOpen(false); onLifecycle(campaign, 'cancel'); }} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-red-600 hover:bg-red-50"><XCircle size={14} />Hủy chiến dịch</button>}
         </div>}
       </div>

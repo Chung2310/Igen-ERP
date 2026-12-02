@@ -9,6 +9,7 @@ const LessonSchema = new Schema(
     content: { type: String },
     fileName: { type: String },
     uploadToken: { type: String },
+    attachments: { type: [{ url: String, fileName: String, uploadToken: String, _id: false }], default: undefined },
   },
   { _id: false }
 );
@@ -18,6 +19,7 @@ const QuizQuestionSchema = new Schema(
     question: { type: String, required: true },
     options: { type: [String], required: true },
     correctOptionIndex: { type: Number, required: true },
+    explanation: { type: String, default: "" },
   },
   { _id: false }
 );
@@ -41,6 +43,7 @@ const TrainingCourseSchema = new Schema<ITrainingCourse>({
   autoAssignOnboarding: { type: Boolean, default: false },
   lessons: { type: [LessonSchema], default: [] },
   quizzes: { type: [QuizQuestionSchema], default: [] },
+  passingScorePercent: { type: Number, min: 1, max: 100, default: 100 },
 });
 
 export const TrainingCourseModel = model<ITrainingCourse>("TrainingCourse", TrainingCourseSchema);

@@ -14,7 +14,7 @@ const hrIcons: Record<string, HrSidebarIconName> = {
   'MXH Doanh nghiệp': 'business', 'MXH Cá nhân': 'people',
   'Ca làm việc': 'calendar', 'Lịch đăng content': 'calendar',
   'Cấp gói doanh nghiệp': 'business',
-  'Bệnh nhân': 'people', 'Lịch hẹn': 'calendar', 'Lead': 'people',
+  'Bệnh nhân': 'people', 'Lịch hẹn': 'calendar', 'Lead': 'people', 'Quản lý Lead': 'people',
 };
 
 const artwork = {
@@ -55,6 +55,8 @@ const artwork = {
   ticket: <><path d="M4 5h16v4.2a2.8 2.8 0 0 0 0 5.6V19H4v-4.2a2.8 2.8 0 0 0 0-5.6V5Z"/><path d="M12 6.5v2m0 3v1m0 3v2"/></>,
   gift: <><rect x="3.5" y="9" width="17" height="12" rx="2"/><path d="M2.5 9h19V6.5H2.5V9ZM12 9v12M12 6.5c-4.5 0-5.7-1-5.7-2.6 0-2.2 3.1-2.4 5.7 2.6 2.6-5 5.7-4.8 5.7-2.6 0 1.6-1.2 2.6-5.7 2.6Z"/></>,
   chat: <><path d="M5.8 3.6h12.4a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H9.8l-4.5 3v-3.2A3 3 0 0 1 2.8 14.6v-8a3 3 0 0 1 3-3Z"/><path d="M7.8 9.2h8.4m-8.4 3.4h5.2"/></>,
+  inbox: <><rect x="3" y="5" width="18" height="14" rx="2.8"/><path d="m3.8 7.4 7 5.4a2 2 0 0 0 2.4 0l7-5.4"/></>,
+  zbs: <><path d="M5.8 3.6h12.4a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H9.8l-4.5 3v-3.2A3 3 0 0 1 2.8 14.6v-8a3 3 0 0 1 3-3Z"/><path d="M8.2 8.5h7.6l-7.6 6.2h7.6"/></>,
   ai: <><path d="M10.4 3.1c.4-.9 1.6-.9 2 0l1.6 3.9c.3.7.9 1.3 1.6 1.6l3.9 1.6c.9.4.9 1.6 0 2l-3.9 1.6c-.7.3-1.3.9-1.6 1.6l-1.6 3.9c-.4.9-1.6.9-2 0l-1.6-3.9c-.3-.7-.9-1.3-1.6-1.6l-3.9-1.6c-.9-.4-.9-1.6 0-2l3.9-1.6c.7-.3 1.3-.9 1.6-1.6l1.6-3.9Z"/><path d="M18.6 15.2c.2-.5.9-.5 1.1 0l.6 1.4c.1.3.4.5.7.7l1.4.6c.5.2.5.9 0 1.1l-1.4.6c-.3.1-.5.4-.7.7l-.6 1.4c-.2.5-.9.5-1.1 0l-.6-1.4c-.1-.3-.4-.5-.7-.7l-1.4-.6c-.5-.2-.5-.9 0-1.1l1.4-.6c.3-.1.5-.4.7-.7l.6-1.4Z"/></>,
   flask: <><path d="M8.5 3.4h7m-5.5 0v5.1l-4.8 7.5A2.7 2.7 0 0 0 7.5 20h9a2.7 2.7 0 0 0 2.3-4L14 8.5V3.4"/><path d="M7.6 14.2h8.8"/></>,
   book: <><path d="M12 5.5C9.5 4 6.5 3.6 3.4 4.4v14c3.1-.8 6.1-.4 8.6 1.1 2.5-1.5 5.5-1.9 8.6-1.1v-14C17.5 3.6 14.5 4 12 5.5Z"/><path d="M12 5.5v13m-6-9.8h3m6 0h3"/></>,
@@ -108,6 +110,8 @@ const filledArtwork: Record<keyof typeof artwork, ReactNode> = {
   ticket: <><path d="M3 4h18v5a3 3 0 0 0 0 6v5H3v-5a3 3 0 0 0 0-6V4Z"/><path d="M12 6v12" fill="none" stroke="var(--color-surface-container-lowest)" strokeWidth="2" strokeDasharray="2 2"/></>,
   gift: <><rect x="3" y="9" width="18" height="13" rx="2"/><path d="M2 6h20v4H2zM11 7h2v15h-2z" fill="var(--color-surface-container-lowest)"/><path d="M12 6C5 6 5 2 8 2c2 0 4 4 4 4Zm0 0c7 0 7-4 4-4-2 0-4 4-4 4Z"/></>,
   chat: <><path d="M5.6 3.2h12.8A3.4 3.4 0 0 1 21.8 6.6v8.2a3.4 3.4 0 0 1-3.4 3.4H10l-4.7 3.1a.9.9 0 0 1-1.4-.75V18a3.3 3.3 0 0 1-1.7-2.9V6.6a3.4 3.4 0 0 1 3.4-3.4Z"/><path d="M7.5 9.2h9m-9 3.6h5.6" fill="none" stroke="var(--color-surface-container-lowest)" strokeWidth="1.9" strokeLinecap="round"/></>,
+  inbox: <><rect x="2.5" y="4.5" width="19" height="15" rx="3"/><path d="m3.5 7.3 7.2 5.6a2.1 2.1 0 0 0 2.6 0l7.2-5.6" fill="none" stroke="var(--color-surface-container-lowest)" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></>,
+  zbs: <><path d="M5.6 3.2h12.8a3.4 3.4 0 0 1 3.4 3.4v8.2a3.4 3.4 0 0 1-3.4 3.4H10l-4.7 3.1a.9.9 0 0 1-1.4-.75V18a3.3 3.3 0 0 1-1.7-2.9V6.6a3.4 3.4 0 0 1 3.4-3.4Z"/><path d="M8.2 8.5h7.6l-7.6 6.2h7.6" fill="none" stroke="var(--color-surface-container-lowest)" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"/></>,
   ai: <><path d="M10.4 3.1c.4-.9 1.6-.9 2 0l1.6 3.9c.3.7.9 1.3 1.6 1.6l3.9 1.6c.9.4.9 1.6 0 2l-3.9 1.6c-.7.3-1.3.9-1.6 1.6l-1.6 3.9c-.4.9-1.6.9-2 0l-1.6-3.9c-.3-.7-.9-1.3-1.6-1.6l-3.9-1.6c-.9-.4-.9-1.6 0-2l3.9-1.6c.7-.3 1.3-.9 1.6-1.6l1.6-3.9Z"/><path d="M18.6 15.2c.2-.5.9-.5 1.1 0l.6 1.4c.1.3.4.5.7.7l1.4.6c.5.2.5.9 0 1.1l-1.4.6c-.3.1-.5.4-.7.7l-.6 1.4c-.2.5-.9.5-1.1 0l-.6-1.4c-.1-.3-.4-.5-.7-.7l-1.4-.6c-.5-.2-.5-.9 0-1.1l1.4-.6c.3-.1.5-.4.7-.7l.6-1.4Z"/><circle cx="11.4" cy="11.2" r="1.35" fill="var(--color-surface-container-lowest)"/></>,
   flask: <><rect x="8.2" y="2.4" width="7.6" height="2.2" rx="1.1"/><path d="M9.5 4.4h5v4.3l5.1 7.8a3 3 0 0 1-2.5 4.6H6.9a3 3 0 0 1-2.5-4.6l5.1-7.8V4.4Z"/><path d="M7.6 14.8c1.5-.9 2.9-.9 4.4 0s2.9.9 4.4 0" fill="none" stroke="var(--color-surface-container-lowest)" strokeWidth="1.8" strokeLinecap="round"/><circle cx="10.4" cy="17.6" r="1" fill="var(--color-surface-container-lowest)"/><circle cx="14.1" cy="17.2" r="1.2" fill="var(--color-surface-container-lowest)"/></>,
   book: <><path d="M12 5C9 3 6 3 2 4v15c4-1 7-.5 10 1 3-1.5 6-2 10-1V4c-4-1-7-1-10 1Z"/><path d="M12 5v15M5 9h4m6 0h4" fill="none" stroke="var(--color-surface-container-lowest)" strokeWidth="1.6"/></>,
@@ -139,7 +143,7 @@ const labelToArtwork: Record<string, keyof typeof artwork> = {
   'Tài sản': 'asset', 'Khấu hao': 'depreciation', 'Kiểm kê': 'check',
   'Cài đặt tự động': 'settings', 'Nhật ký gửi': 'history',
   'Tạo chiến dịch': 'ai',
-  'Phễu khách hàng': 'target', 'Hộp thư hội thoại': 'chat', 'AI phản hồi bình luận': 'ai', 'Thử nghiệm chat': 'flask',
+  'Phễu khách hàng': 'target', 'Hộp thư hội thoại': 'inbox', 'Chatbot': 'inbox', 'Zalo ZBS': 'zbs', 'AI phản hồi bình luận': 'ai', 'Thử nghiệm chat': 'flask',
   'Hạn mức': 'chart', 'Gói nâng cấp': 'gift',
   'Đối tác & hoa hồng': 'handshake', 'Chính sách': 'document', 'Hoa hồng sản phẩm': 'percent',
   'Bảo hành': 'shield', 'Đơn hàng': 'bag', 'Đổi trả': 'return', 'Hóa đơn': 'receipt',

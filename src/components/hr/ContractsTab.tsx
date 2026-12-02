@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
+  ChevronDown,
   Pencil,
   Plus,
   RefreshCw,
@@ -46,7 +47,7 @@ type Contract = {
   electronicSignatureResourceId?: string;
   note?: string;
 };
-type ContractExpiryAlert = { id: string; employeeName: string; endDate: string; daysRemaining: number };
+type ContractExpiryAlert = { id: string; employeeName: string; contractType: string; endDate: string; daysRemaining: number };
 
 type Employee = {
   _id: string;
@@ -193,6 +194,11 @@ export default function ContractsTab({
   const [savingSettings, setSavingSettings] = useState(false);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [withoutContractEmployees, setWithoutContractEmployees] = useState<Array<{ id: string; name: string }>>([]);
+  const [showWithoutContract, setShowWithoutContract] = useState(false);
+  const [showExpiryAlerts, setShowExpiryAlerts] = useState(false);
+  const [allExpiryAlerts, setAllExpiryAlerts] = useState<ContractExpiryAlert[] | null>(null);
+  const [loadingExpiryAlerts, setLoadingExpiryAlerts] = useState(false);
+  const [expiryAlertsError, setExpiryAlertsError] = useState("");
   const [extensions, setExtensions] = useState<Extension[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -212,7 +218,11 @@ export default function ContractsTab({
   const suffix = `?companyCode=${encodeURIComponent(companyCode)}${branchId ? `&branchId=${encodeURIComponent(branchId)}` : ""}`;
 
   const load = useCallback(async (currentPage = page, currentSearch = debouncedSearch) => {
+    if (!companyCode.trim()) return;
     setLoading(true);
+    setShowWithoutContract(false);
+    setShowExpiryAlerts(false);
+    setAllExpiryAlerts(null);
     try {
       const contractSuffix = `${suffix}&page=${currentPage}&limit=${limit}${currentSearch ? `&search=${encodeURIComponent(currentSearch)}` : ""}`;
       const [a, b] = await Promise.all([
@@ -238,7 +248,28 @@ export default function ContractsTab({
     } finally {
       setLoading(false);
     }
-  }, [suffix, page, limit, debouncedSearch]);
+  }, [companyCode, suffix, page, limit, debouncedSearch]);
+
+  const toggleExpiryAlerts = async () => {
+    if (showExpiryAlerts) {
+      setShowExpiryAlerts(false);
+      return;
+    }
+    setShowExpiryAlerts(true);
+    if (allExpiryAlerts || expiryAlertTotal <= expiryAlerts.length) return;
+    setLoadingExpiryAlerts(true);
+    setExpiryAlertsError("");
+    try {
+      const response = await fetch(`/api/v1/hr-contracts${suffix}&includeAllExpiryAlerts=true`, { headers: headers() });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || "Không thể tải danh sách hợp đồng sắp hết hạn.");
+      setAllExpiryAlerts(result.data?.expiryAlerts || []);
+    } catch (error) {
+      setExpiryAlertsError(getApiErrorMessage(error, "Không thể tải danh sách hợp đồng sắp hết hạn."));
+    } finally {
+      setLoadingExpiryAlerts(false);
+    }
+  };
 
   useEffect(() => {
     const handler = setTimeout(() => {
@@ -642,32 +673,34 @@ export default function ContractsTab({
           <>
             {withoutContractEmployees.length > 0 && (
               <section aria-labelledby="without-contract-heading" className="rounded-md border border-outline-variant bg-surface-container-low p-3">
-                <h3 id="without-contract-heading" className="text-balance text-sm font-semibold text-on-surface">Nhân sự chưa có hợp đồng hiệu lực (<span className="tabular-nums">{withoutContractEmployees.length}</span>)</h3>
-                <ul className="mt-2 grid gap-x-4 gap-y-1 text-sm text-on-surface sm:grid-cols-2 lg:grid-cols-3">
-                  {withoutContractEmployees.map((employee) => <li key={employee.id} className="min-w-0 truncate" title={employee.name}>{employee.name}</li>)}
-                </ul>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 id="without-contract-heading" className="text-balance text-sm font-semibold text-on-surface">Nhân sự chưa có hợp đồng hiệu lực (<span className="tabular-nums">{withoutContractEmployees.length}</span>)</h3>
+                  <button type="button" aria-expanded={showWithoutContract} aria-controls="without-contract-list" onClick={() => setShowWithoutContract((value) => !value)} className="flex items-center gap-1 rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-1.5 text-xs font-medium text-primary hover:bg-surface focus-visible:outline-2 focus-visible:outline-primary">
+                    {showWithoutContract ? "Thu gọn" : "Xem danh sách"}<ChevronDown className={`size-4 transition-transform ${showWithoutContract ? "rotate-180" : ""}`} aria-hidden="true" />
+                  </button>
+                </div>
+                {showWithoutContract && <div id="without-contract-list" className="mt-3 max-h-80 overflow-auto rounded-lg border border-outline-variant bg-surface-container-lowest">
+                  <table className="w-full min-w-[560px] text-left text-sm">
+                    <thead className="sticky top-0 bg-surface text-on-surface-variant"><tr><th scope="col" className="px-3 py-2 font-medium">Nhân sự</th><th scope="col" className="px-3 py-2 font-medium">Email</th><th scope="col" className="px-3 py-2 font-medium">Phòng ban</th></tr></thead>
+                    <tbody className="divide-y divide-outline-variant">{withoutContractEmployees.map((employee) => {
+                      const detail = employees.find((item) => item._id === employee.id);
+                      return <tr key={employee.id}><td className="px-3 py-2 text-on-surface">{employee.name}</td><td className="px-3 py-2 text-on-surface-variant">{detail?.email || "—"}</td><td className="px-3 py-2 text-on-surface-variant">{detail?.department || "—"}</td></tr>;
+                    })}</tbody>
+                  </table>
+                </div>}
               </section>
             )}
-            {expiryAlertTotal > 0 && (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/80 p-4 text-amber-800">
-                <div>
+            <section className={`rounded-2xl border p-4 ${expiryAlertTotal > 0 ? "border-amber-200 bg-amber-50/80 text-amber-800" : "border-outline-variant bg-surface-container-low text-on-surface"}`}>
+                <div className="flex flex-wrap items-center justify-between gap-3">
                   <p className="text-xs font-medium">
-                    Có {expiryAlertTotal} hợp đồng sắp hết hạn trong {expiryAlertDays}{" "}
-                    ngày tới
+                    {expiryAlertTotal > 0
+                      ? `Có ${expiryAlertTotal} hợp đồng sắp hết hạn trong ${expiryAlertDays} ngày tới`
+                      : `Không có hợp đồng sắp hết hạn trong ${expiryAlertDays} ngày tới`}
                   </p>
-                  <p className="mt-1 text-[11px] text-amber-700">
-                    {expiryAlerts
-                      .slice(0, 5)
-                      .map(
-                        (contract) =>
-                          `${contract.employeeName} (${contract.daysRemaining} ngày)`,
-                      )
-                      .join(" · ")}
-                    {expiryAlertTotal > 5
-                      ? ` · và ${expiryAlertTotal - 5} hợp đồng khác`
-                      : ""}
-                  </p>
-                </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button type="button" disabled={expiryAlertTotal === 0} aria-expanded={showExpiryAlerts} aria-controls="expiry-contract-list" onClick={() => void toggleExpiryAlerts()} className="flex items-center gap-1 rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-1.5 text-xs font-medium text-on-surface hover:bg-surface focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50">
+                      {showExpiryAlerts ? "Thu gọn" : "Xem danh sách"}<ChevronDown className={`size-4 transition-transform ${showExpiryAlerts ? "rotate-180" : ""}`} aria-hidden="true" />
+                    </button>
                 {canManage && (
                   <button
                     type="button"
@@ -681,8 +714,15 @@ export default function ContractsTab({
                     Cài đặt báo trước ({expiryAlertDays} ngày)
                   </button>
                 )}
-              </div>
-            )}
+                  </div>
+                </div>
+                {showExpiryAlerts && <div id="expiry-contract-list" className="mt-3 max-h-80 overflow-auto rounded-lg border border-amber-200 bg-surface-container-lowest">
+                  {loadingExpiryAlerts ? <p role="status" className="p-3 text-sm text-on-surface-variant">Đang tải danh sách...</p> : expiryAlertsError ? <p role="alert" className="p-3 text-sm text-amber-900">{expiryAlertsError}</p> : <table className="w-full min-w-[620px] text-left text-sm text-on-surface">
+                    <thead className="sticky top-0 bg-surface text-on-surface-variant"><tr><th scope="col" className="px-3 py-2 font-medium">Nhân sự</th><th scope="col" className="px-3 py-2 font-medium">Loại hợp đồng</th><th scope="col" className="px-3 py-2 font-medium">Hết hạn</th><th scope="col" className="px-3 py-2 font-medium">Còn lại</th></tr></thead>
+                    <tbody className="divide-y divide-outline-variant">{(allExpiryAlerts || expiryAlerts).map((contract) => <tr key={contract.id}><td className="px-3 py-2">{contract.employeeName}</td><td className="px-3 py-2">{contract.contractType}</td><td className="px-3 py-2 tabular-nums">{date(contract.endDate)}</td><td className="px-3 py-2 tabular-nums">{contract.daysRemaining} ngày</td></tr>)}</tbody>
+                  </table>}
+                </div>}
+              </section>
             <div className="overflow-x-auto rounded-md border border-outline-variant bg-surface-container-lowest">
               <table className="w-full min-w-[820px] border-collapse text-left text-sm text-on-surface">
                 <thead className="bg-surface text-xs text-on-surface-variant">

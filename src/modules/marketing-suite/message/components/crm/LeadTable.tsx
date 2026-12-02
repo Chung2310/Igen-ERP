@@ -1203,12 +1203,30 @@ export const LeadTable: React.FC<LeadTableProps> = ({
 
   const customColumns = allColumns.filter(col => col.kind === "intake");
   const systemColumns = allColumns.filter(col => col.kind === "system");
-  const intakeColumnCount = visibleColumns.filter(col => col.kind === "intake").length;
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto bg-surface p-3 sm:overflow-hidden sm:p-4">
+    <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto bg-surface-container-lowest p-3 sm:overflow-hidden sm:p-4">
       {/* Page Actions */}
       <div className="flex flex-wrap items-center justify-end gap-3 px-0.5">
+        {accounts.length > 0 && <StyledSelect
+          ariaLabel="Lọc Lead theo Page"
+          value={activeChannel !== "all" && accountId ? `${activeChannel}:${accountId}` : "all"}
+          options={[
+            { value: "all", label: "Tất cả Lead", icon: <Table2 aria-hidden="true" className="size-4 shrink-0 text-primary" /> },
+            ...accounts.map(acc => ({
+              value: `${acc.platform}:${acc.accountId}`,
+              label: acc.displayName,
+              icon: <SocialPlatformIcon platform={acc.platform} className="size-4 shrink-0" />,
+            })),
+          ]}
+          onChange={key => {
+            const selected = accounts.find(acc => `${acc.platform}:${acc.accountId}` === key);
+            onSelectAccountScope?.(selected?.platform ?? "all", selected?.accountId);
+          }}
+          className="w-56 max-w-full"
+          menuLabel="Lọc theo Page"
+          menuMinWidth={288}
+        />}
         <div className="flex flex-wrap items-center gap-2">
           <ErpRefreshButton
             loading={loading}
@@ -1326,7 +1344,6 @@ export const LeadTable: React.FC<LeadTableProps> = ({
               <div className="visible-scrollbar max-h-72 space-y-1 overflow-y-auto pr-1">
                 {customColumns.length > 0 && (
                   <>
-                    <p className="px-2 py-1 text-xs font-medium text-on-surface-variant">Cột bạn đã tạo</p>
                     {customColumns.map(col => {
                       const visible = !layoutPrefs.hiddenKeys.includes(col.key);
                       return (
@@ -1586,7 +1603,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
           className="flex flex-wrap items-center gap-2 rounded-xl border border-outline-variant bg-surface-container-lowest p-2.5">
           <span className="px-1 text-sm font-medium tabular-nums">Đã chọn {selectedCount} Lead</span>
           {canManageLeads && <button type="button" className={secondaryBtnClass} disabled={!canSelectRows} onClick={() => setBulkSyncLeads([...selectedRows])}>
-            <ArrowRightLeft aria-hidden="true" className="size-3.5" /> Đồng bộ module
+            <ArrowRightLeft aria-hidden="true" className="size-3.5" /> Đồng bộ khách hàng
           </button>}
           {canManageLeads && onSendZalo && <button type="button" className={secondaryBtnClass}
             disabled={!canSelectRows} onClick={() => {
@@ -1634,67 +1651,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
       )}
 
       {/* Worksheet Tabs & Spreadsheet Grid */}
-      <div className="flex flex-col overflow-hidden rounded-2xl border border-outline-variant bg-surface-container-lowest shadow-2xs sm:min-h-0 sm:flex-1">
-        {accounts.length > 0 && (
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-outline-variant bg-surface-container-low px-3 pt-2">
-            <div role="tablist" aria-label="Sheet theo tài khoản Chatbot" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto pb-0">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeChannel === "all"}
-                onClick={() => onSelectAccountScope?.("all", undefined)}
-                className={cn(
-                  "inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-t-lg border border-b-0 px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-1 focus-visible:outline-primary",
-                  activeChannel === "all"
-                    ? "border-outline-variant bg-surface-container-lowest text-primary"
-                    : "border-transparent text-on-surface-variant hover:bg-surface-container hover:text-on-surface",
-                )}
-              >
-                <Table2 aria-hidden="true" className="size-3.5" />
-                <span>Tất cả Lead</span>
-              </button>
-
-              {accounts.map(acc => {
-                const selected = activeChannel === acc.platform && accountId === acc.accountId;
-                const hasProfile = companyWideApplied || profiles.some(profile => profile.platform === acc.platform && profile.accountId === acc.accountId);
-                return (
-                  <button
-                    key={`${acc.platform}:${acc.accountId}`}
-                    type="button"
-                    role="tab"
-                    aria-selected={selected}
-                    onClick={() => onSelectAccountScope?.(acc.platform, acc.accountId)}
-                    className={cn(
-                      "inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-t-lg border border-b-0 px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-1 focus-visible:outline-primary",
-                      selected
-                        ? "border-outline-variant bg-surface-container-lowest text-primary"
-                        : "border-transparent text-on-surface-variant hover:bg-surface-container hover:text-on-surface",
-                    )}
-                  >
-                    <SocialPlatformIcon platform={acc.platform} className="size-3.5 shrink-0" />
-                    <span className="max-w-44 truncate">{acc.displayName}</span>
-                    {hasProfile && (
-                      <span className="size-1.5 shrink-0 rounded-full bg-primary" title="Đã bật bộ cột Chatbot" aria-hidden="true" />
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="flex shrink-0 items-center gap-2 pb-1.5 text-xs text-on-surface-variant">
-              <span className="tabular-nums">{intakeColumnCount} cột</span>
-              <button
-                type="button"
-                onClick={() => setBuilderState({ open: true, addColumn: true, accountKey: columnBuilderAccountKey })}
-                className="inline-flex min-h-7 items-center gap-1 rounded-lg border border-primary/35 bg-primary/10 px-2.5 text-xs font-medium text-primary hover:bg-primary/15 focus-visible:outline-1 focus-visible:outline-primary"
-              >
-                <Plus aria-hidden="true" className="size-3.5" />
-                Thêm cột Bot
-              </button>
-            </div>
-          </div>
-        )}
-
+      <div className="flex flex-col rounded-2xl border border-outline-variant bg-surface-container-lowest shadow-2xs sm:min-h-0 sm:flex-1">
         {error && (
           <div role="alert" className="flex shrink-0 items-center justify-between gap-2 border-b border-error/30 bg-error-container px-4 py-2.5 text-xs text-on-error-container">
             <div className="flex items-center gap-2">
@@ -1711,12 +1668,21 @@ export const LeadTable: React.FC<LeadTableProps> = ({
           </div>
         )}
 
-        {(scrollState.canLeft || scrollState.canRight) && (
-          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-outline-variant bg-surface-container-low/50 px-3 py-1.5 text-xs text-on-surface-variant">
-            <span className="min-w-0 truncate tabular-nums">
-              Đang bật <strong className="font-medium text-on-surface">{visibleColumns.length}</strong> cột · Kéo thanh cuộn hoặc bấm mũi tên để xem toàn bộ cột
-            </span>
-            <div className="flex shrink-0 items-center gap-1">
+        {(scrollState.canLeft || scrollState.canRight || accounts.length > 0) && (
+          <div className="flex shrink-0 items-center justify-end border-b border-outline-variant bg-surface-container-low/50 px-3 py-1.5 text-xs text-on-surface-variant">
+            <div className="ml-auto flex min-w-0 items-center justify-end gap-2">
+              {accounts.length > 0 && <button
+                type="button"
+                onClick={() => setBuilderState({ open: true, addColumn: true, accountKey: columnBuilderAccountKey })}
+                className="mr-1 inline-flex min-h-7 items-center gap-1 rounded-lg border border-primary/35 bg-primary/10 px-2.5 text-xs font-medium text-primary hover:bg-primary/15 focus-visible:outline-1 focus-visible:outline-primary"
+              >
+                <Plus aria-hidden="true" className="size-3.5" />
+                Thêm thông tin cần hỏi
+              </button>}
+              {(scrollState.canLeft || scrollState.canRight) && <span className="min-w-0 max-w-[40vw] truncate tabular-nums" title={`Đang bật ${visibleColumns.length} cột · Kéo thanh cuộn hoặc bấm mũi tên để xem toàn bộ cột`}>
+                Đang bật <strong className="font-medium text-on-surface">{visibleColumns.length}</strong> cột · Kéo thanh cuộn hoặc bấm mũi tên để xem toàn bộ cột
+              </span>}
+              {(scrollState.canLeft || scrollState.canRight) && <>
               <button
                 type="button"
                 disabled={!scrollState.canLeft}
@@ -1735,6 +1701,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
               >
                 <ChevronRight aria-hidden="true" className="size-3.5" />
               </button>
+              </>}
             </div>
           </div>
         )}
@@ -2037,17 +2004,24 @@ export const LeadTable: React.FC<LeadTableProps> = ({
                           scrollState.canRight && "sm:border-l-outline sm:shadow-sm",
                         )}
                       >
-                        <div className="flex flex-wrap items-center justify-center gap-2">
+                        <div className="flex items-center justify-center">
+                          <LeadActionMenu label="Thao tác" ariaLabel={`Thao tác cho ${lead.customerName}`} className="min-h-8 px-2.5">{close => <>
                           <button
                             type="button"
-                            aria-label={`Chi tiết ${lead.customerName}`}
-                            title="Chi tiết Lead"
-                            onClick={() => setDetailLead(lead)}
-                            className="inline-flex size-7 items-center justify-center rounded-md text-on-surface-variant hover:bg-primary/10 hover:text-primary focus-visible:outline-1 focus-visible:outline-primary"
+                            onClick={() => { close(); setDetailLead(lead); }}
+                            className={leadActionItemClass}
                           >
-                            <PanelRightOpen aria-hidden="true" className="size-3.5" />
+                            <PanelRightOpen aria-hidden="true" className="size-3.5" /> Xem chi tiết
                           </button>
-                          <LeadActionMenu label="Thêm" ariaLabel={`Thao tác khác cho ${lead.customerName}`} className="min-h-7 px-2">{close => <>
+                          <button
+                            type="button"
+                            disabled={Boolean(syncedModule)}
+                            onClick={() => { close(); setSyncLead(lead); }}
+                            className={leadActionItemClass}
+                          >
+                            <ArrowRightLeft aria-hidden="true" className="size-3.5" />
+                            {syncedModule ? "Đã đồng bộ khách hàng" : "Đồng bộ khách hàng"}
+                          </button>
                           {(lead.sourceConversationId || lead.telecomConversationId) && (
                             <button
                               type="button"
@@ -2069,17 +2043,6 @@ export const LeadTable: React.FC<LeadTableProps> = ({
                             <Trash2 aria-hidden="true" className="size-3.5" /> Xóa Lead
                           </button>
                           </>}</LeadActionMenu>
-                          <button
-                            type="button"
-                            aria-label={syncedModule ? `${lead.customerName} đã đồng bộ module` : `Đồng bộ ${lead.customerName} sang module`}
-                            title={syncedModule ? `Đã chuyển sang ${syncedModule}` : "Đồng bộ sang module khác"}
-                            disabled={Boolean(syncedModule)}
-                            onClick={() => setSyncLead(lead)}
-                            className="inline-flex min-h-7 w-full items-center justify-center gap-1.5 rounded-md border border-outline-variant px-1 text-xs text-on-surface hover:bg-primary/10 hover:text-primary focus-visible:outline-1 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
-                          >
-                            <ArrowRightLeft aria-hidden="true" className="size-3.5" />
-                            {syncedModule ? "Đã đồng bộ module" : "Đồng bộ module"}
-                          </button>
                         </div>
                       </td>
                     </tr>

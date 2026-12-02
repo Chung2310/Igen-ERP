@@ -8,6 +8,8 @@ import {
   Facebook,
   ChevronDown,
   Sparkles,
+  Settings2,
+  History,
 } from "lucide-react";
 import "../../shared/marketing-workspace.css";
 import { MarketingSubTabType, ContentApprovalCard } from "../../shared/types/index";
@@ -18,6 +20,7 @@ import { parseAppError } from "../../shared/utils/errorParser";
 import { socialIntegrationService, SocialIntegration, type TikTokPrivacyLevel } from "../../shared/services/socialIntegrationService";
 import { socketService } from "../../../../services/socketService";
 import { useSubTabRouter } from "../../../../hooks/useSubTabRouter";
+import { isModuleEnabled } from "../../../../config/modules";
 import { ModuleNavigation, ModuleNavigationButton } from "../../../../components/common/ModuleNavigation";
 import CustomTimePicker from "../../shared/components/common/CustomTimePicker";
 import { isRenderableVideoUrl } from "../components/marketing/CardWidgets";
@@ -32,6 +35,8 @@ const CampaignPlannerTab = lazy(() => import("../components/marketing/CampaignPl
 const ApprovalTab = lazy(() => import("../components/marketing/ApprovalTab"));
 const CalendarTab = lazy(() => import("../components/marketing/CalendarTab"));
 const CampaignMediaDialog = lazy(() => import("../components/marketing/CampaignMediaDialog"));
+const MarketingAutomationSettingsPage = lazy(() => import("../../../marketing/pages/MarketingAutomationSettingsPage"));
+const MarketingDeliveriesPage = lazy(() => import("../../../marketing/pages/MarketingDeliveriesPage"));
 
 export default function MarketingTab() {
   const { userProfile } = useAuth();
@@ -45,9 +50,15 @@ export default function MarketingTab() {
     return () => window.removeEventListener(CAMPAIGN_MEDIA_EVENT, open);
   }, []);
   const isUserRole = userProfile?.role === "user" || userProfile?.role === "manager";
+  const canManageAutomation = userProfile?.role === "admin" || userProfile?.role === "superadmin"
+    || Boolean(userProfile?.permissions?.some((permission) => permission === "*" || permission === "marketing:manage"));
   const MARKETING_SUB_TAB_ROUTES = [
     { slug: "tao-chien-dich", value: "TẠO CHIẾN DỊCH" as MarketingSubTabType, label: "Tạo chiến dịch" },
     { slug: "lich-dang", value: "LỊCH ĐĂNG CONTENT" as MarketingSubTabType, label: "Lịch đăng content" },
+    ...(isModuleEnabled(userProfile?.enabledModules, "marketing") ? [
+      { slug: "cai-dat", value: "CÀI ĐẶT TỰ ĐỘNG" as MarketingSubTabType, label: "Cài đặt tự động" },
+      { slug: "nhat-ky", value: "NHẬT KÝ GỬI" as MarketingSubTabType, label: "Nhật ký gửi" },
+    ] : []),
   ] as const;
   const [subTab, setSubTab] = useSubTabRouter<MarketingSubTabType>(MARKETING_SUB_TAB_ROUTES as any, "TẠO CHIẾN DỊCH");
 
@@ -607,7 +618,7 @@ export default function MarketingTab() {
   };
 
   return (
-    <div className="marketing-workspace flex h-full min-h-0 flex-col overflow-hidden bg-white" id="marketing_tab_wrapper">
+    <div className="marketing-workspace flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-surface" id="marketing_tab_wrapper">
       {mediaLaunch && <Suspense fallback={<TabLoader label="Đang mở media chiến dịch..." />}>
         <CampaignMediaDialog key={`${mediaLaunch.kind}:${mediaLaunch.cardId || mediaLaunch.campaignId}`} launch={mediaLaunch} onClose={() => setMediaLaunch(null)} onMediaSaved={(cardId, url, type) => {
           const update = type === "audio" ? { audioUrl: url } : type === "video" ? { videoUrl: url, imageUrl: "", mediaType: "video" as const } : { imageUrl: url, videoUrl: "", mediaType: "image" as const };
@@ -620,15 +631,24 @@ export default function MarketingTab() {
       <h1 className="sr-only">Chiến dịch Marketing - {subTab}</h1>
 
       {/* Sub Tabs control header switcher */}
-      <ModuleNavigation label="Chức năng chiến dịch Marketing" activeValue={subTab} id="marketing_sub_tabs_switch">
+      <ModuleNavigation label="Chức năng chiến dịch Marketing" activeValue={subTab} className="mb-2 lg:mb-0" id="marketing_sub_tabs_switch">
         {MARKETING_SUB_TAB_ROUTES.map(tabRoute => {
           const tab = tabRoute.value;
-          const Icon = tab === "TẠO CHIẾN DỊCH" ? Sparkles : Calendar;
+          const Icon = tab === "TẠO CHIẾN DỊCH" ? Sparkles : tab === "LỊCH ĐĂNG CONTENT" ? Calendar : tab === "CÀI ĐẶT TỰ ĐỘNG" ? Settings2 : History;
           return <ModuleNavigationButton key={tab} active={subTab === tab} icon={<Icon />} aria-pressed={subTab === tab} aria-controls="marketing_tab_content" onClick={() => setSubTab(tab)}>{tabRoute.label}</ModuleNavigationButton>;
         })}
       </ModuleNavigation>
 
-      <div className="flex-1 overflow-y-auto px-3 py-2.5" id="marketing_tab_content">
+      <div
+        className={
+          subTab === "TẠO CHIẾN DỊCH"
+            ? "flex min-h-0 flex-1 flex-col overflow-hidden"
+            : subTab === "CÀI ĐẶT TỰ ĐỘNG" || subTab === "NHẬT KÝ GỬI"
+              ? "min-h-0 flex-1 overflow-y-auto rounded-xl border border-surface-container-lowest bg-surface-container-lowest p-4 sm:p-6"
+              : "min-h-0 flex-1 overflow-y-auto rounded-xl border border-surface-container-lowest bg-surface-container-lowest p-3 sm:p-4"
+        }
+        id="marketing_tab_content"
+      >
         <Suspense fallback={<TabLoader label="Đang tải dữ liệu marketing..." />}>
           {/* LÊN Ý TƯỞNG AI */}
           {subTab === "LÊN Ý TƯỞNG AI" && (
@@ -689,6 +709,9 @@ export default function MarketingTab() {
               approvalCards={approvalCards}
             />
           )}
+
+          {subTab === "CÀI ĐẶT TỰ ĐỘNG" && <MarketingAutomationSettingsPage canManage={canManageAutomation} />}
+          {subTab === "NHẬT KÝ GỬI" && <MarketingDeliveriesPage canManage={canManageAutomation} />}
 
         </Suspense>
       </div>

@@ -76,17 +76,25 @@ const AiCommentReplyManager = lazy(() =>
   }))
 );
 
+// Keep the chat test implementation available for a future Super Admin move.
+const SHOW_CHAT_TEST_IN_CRM: boolean = false;
+
 const CRM_SUB_TAB_ROUTES = [
   { slug: "lead", value: "LEAD" as CRMSubTabType },
   { slug: "omni-chat", value: "OMNI-INBOX CHAT" as CRMSubTabType },
   { slug: "comment-reply", value: "AI COMMENT AUTO-REPLY" as CRMSubTabType },
-  { slug: "chat-test", value: "CHAT TEST" as CRMSubTabType },
+  ...(SHOW_CHAT_TEST_IN_CRM ? [{ slug: "chat-test", value: "CHAT TEST" as CRMSubTabType }] : []),
   { slug: "zalo-zbs", value: "ZALO ZBS" as CRMSubTabType },
 ] as const;
 
 export default function CRMTab() {
   const [subTab, setSubTab] = useSubTabRouter<CRMSubTabType>(CRM_SUB_TAB_ROUTES, "LEAD");
   const [activeChannel, setActiveChannel] = useState<"all" | "facebook" | "zalo" | "tiktok">("all");
+  const [headerChannelSlot, setHeaderChannelSlot] = useState<HTMLElement | null>(null);
+
+  useLayoutEffect(() => {
+    setHeaderChannelSlot(document.getElementById("crm_header_channel_slot"));
+  }, []);
 
   const [leadSheetRefreshToken, setLeadSheetRefreshToken] = useState(0);
   const [inboxLeadSettingsScope, setInboxLeadSettingsScope] = useState<string | null>(null);
@@ -1356,6 +1364,10 @@ export default function CRMTab() {
 
   const handleGoToChat = (customerName: string, conversationId?: string, channel?: string, accountId?: string) => {
     if (conversationId && accountId?.startsWith("chat-test:")) {
+      if (!SHOW_CHAT_TEST_IN_CRM) {
+        toast.info("Cuộc trò chuyện thử nghiệm hiện không hiển thị trong CRM.");
+        return;
+      }
       setDirectConversationId(conversationId);
       setSubTab("CHAT TEST");
       return;
@@ -1371,7 +1383,7 @@ export default function CRMTab() {
       toast.info(`Đã mở cuộc trò chuyện với ${customerName}`);
     } else if (!conversationId && sameName.length > 1) {
       toast.warning("Có nhiều khách trùng tên. Hãy mở hội thoại từ đúng tài khoản trong hộp thư.");
-    } else if (conversationId) {
+    } else if (conversationId && SHOW_CHAT_TEST_IN_CRM) {
       void chatTestService.read(conversationId).then(() => {
         setDirectConversationId(conversationId);
         setSubTab("CHAT TEST");
@@ -1460,18 +1472,9 @@ export default function CRMTab() {
     if (!hasSelectableChannels) setShowUnifiedDropdown(false);
   }, [hasSelectableChannels]);
 
-  return (
-    <div className="marketing-workspace crm-workspace flex h-full min-h-0 flex-col overflow-hidden rounded-md border border-outline-variant bg-surface-container-lowest" id="crm_tab_wrapper">
-      <h1 className="sr-only">Hệ thống Sales CRM - {subTab}</h1>
-
-      {/* Sub tabs selector bar */}
-      <ModuleNavigation label="Mục CRM" activeValue={subTab} id="crm_sub_tabs_switch" actions={(hasSelectableChannels || canConfigureInboxLead) && <div className="relative flex flex-wrap items-center gap-2">
-          {canConfigureInboxLead && <button type="button" aria-haspopup="dialog" onClick={openInboxLeadSettings}
-            className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-xl border border-outline-variant bg-surface-container-lowest px-3 text-xs font-medium text-on-surface hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary">
-            <Settings2 aria-hidden="true" className="size-4 text-primary" />
-            Thu thập Lead
-          </button>}
-          {hasSelectableChannels && <div className="flex items-center gap-1.5" id="inbox_channel_filters">
+  const selectedChannelLabel = activeChannel === "all" ? "Tất cả kênh" : activeChannel === "facebook"
+    ? `FB: ${activeFbPageName}` : activeChannel === "zalo" ? `Zalo: ${activeZaloAccountName}` : `TikTok: ${activeTiktokAccountName}`;
+  const accountSelector = hasSelectableChannels && <div className="flex items-center gap-1.5" id="inbox_channel_filters">
             {/* Unified Account Selector Button */}
             <div className="relative">
               <button
@@ -1483,20 +1486,22 @@ export default function CRMTab() {
                 onClick={() => {
                   setShowUnifiedDropdown(!showUnifiedDropdown);
                 }}
-                className="flex min-h-10 max-w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-2 text-on-surface shadow-sm transition-colors hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                title={selectedChannelLabel}
+                aria-label={selectedChannelLabel}
+                className="flex h-9 min-w-0 max-w-44 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-outline-variant bg-surface-container-lowest px-3 text-on-surface shadow-sm transition-colors hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary max-xl:w-12 max-xl:px-1"
               >
                 <span className="flex items-center -space-x-1">
                   {facebookPages.length > 0 && <SocialPlatformIcon platform="facebook" className="h-4 w-4 rounded-full bg-white ring-1 ring-white" />}
                   {zaloAccounts.length > 0 && <SocialPlatformIcon platform="zalo" className="h-4 w-4 rounded-full ring-1 ring-white" />}
                   {tiktokAccounts.length > 0 && <SocialPlatformIcon platform="tiktok" className="h-4 w-4 rounded-full bg-white ring-1 ring-white" />}
                 </span>
-                <span className="max-w-[180px] truncate text-xs font-semibold text-on-surface">
+                <span className="min-w-0 max-w-[140px] truncate text-xs font-medium text-on-surface max-xl:sr-only">
                   {activeChannel === "all" && "Tất cả kênh"}
                   {activeChannel === "facebook" && `FB: ${activeFbPageName}`}
                   {activeChannel === "zalo" && `Zalo: ${activeZaloAccountName}`}
                   {activeChannel === "tiktok" && `TikTok: ${activeTiktokAccountName}`}
                 </span>
-                <svg className={`h-3.5 w-3.5 text-slate-400 transition-transform duration-200 shrink-0 ${showUnifiedDropdown ? "rotate-180" : ""}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <svg className={`h-3.5 w-3.5 text-slate-400 transition-transform duration-200 shrink-0 max-xl:hidden ${showUnifiedDropdown ? "rotate-180" : ""}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
                 </svg>
               </button>
@@ -1610,15 +1615,31 @@ export default function CRMTab() {
                   document.body,
                 )}
             </div>
-          </div>}
-        </div>}>
+          </div>;
+
+  const crmActions = (canConfigureInboxLead || (hasSelectableChannels && !headerChannelSlot)) && <div className="relative flex flex-wrap items-center gap-2">
+    {canConfigureInboxLead && <button type="button" aria-haspopup="dialog" onClick={openInboxLeadSettings}
+      className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-xl border border-outline-variant bg-surface-container-lowest px-3 text-xs font-medium text-on-surface hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary">
+      <Settings2 aria-hidden="true" className="size-4 text-primary" />
+      Thu thập Lead
+    </button>}
+    {!headerChannelSlot && accountSelector}
+  </div>;
+
+  return (
+    <div className="marketing-workspace crm-workspace flex h-full min-h-0 flex-col bg-surface" id="crm_tab_wrapper">
+      <h1 className="sr-only">Hệ thống Sales CRM - {subTab}</h1>
+      {headerChannelSlot && accountSelector && createPortal(accountSelector, headerChannelSlot)}
+
+      {/* Sub tabs selector bar */}
+      <ModuleNavigation label="Mục CRM" activeValue={subTab} id="crm_sub_tabs_switch" actions={crmActions}>
         {[
-          { key: "LEAD" as CRMSubTabType, label: "Lead", icon: Users },
-          { key: "OMNI-INBOX CHAT" as CRMSubTabType, label: "Hộp thư hội thoại", icon: MessageSquare },
+          { key: "LEAD" as CRMSubTabType, label: "Quản lý Lead", icon: Users },
+          { key: "OMNI-INBOX CHAT" as CRMSubTabType, label: "Chatbot", icon: MessageSquare },
           { key: "ZALO ZBS" as CRMSubTabType, label: "Zalo ZBS", icon: MessageSquare },
           { key: "AI COMMENT AUTO-REPLY" as CRMSubTabType, label: "AI phản hồi bình luận", icon: Zap },
-          ...(hasPermission("omni-inbox:manage") ? [{ key: "CHAT TEST" as CRMSubTabType, label: "Thử nghiệm chat", icon: FlaskConical }] : []),
-        ].map(({ key, label, icon: Icon }) => <ModuleNavigationButton key={key} active={subTab === key} icon={<Icon />} onClick={() => setSubTab(key)}>{label}</ModuleNavigationButton>)}
+          ...(SHOW_CHAT_TEST_IN_CRM && hasPermission("omni-inbox:manage") ? [{ key: "CHAT TEST" as CRMSubTabType, label: "Thử nghiệm chat", icon: FlaskConical }] : []),
+        ].map(({ key, label, icon: Icon }) => <ModuleNavigationButton key={key} active={subTab === key} icon={<Icon />} onClick={() => { setShowUnifiedDropdown(false); setSubTab(key); }}>{label}</ModuleNavigationButton>)}
       </ModuleNavigation>
 
       <div className="min-h-0 flex-grow flex-1 overflow-hidden" id="crm_tab_main_content">
@@ -1632,7 +1653,7 @@ export default function CRMTab() {
             initialOaId={zbsEntry?.oaId}
             historyLeadId={zbsEntry?.history ? zbsEntry.leadIds[0] : undefined}
             onBackToLeads={() => setSubTab("LEAD")} />}
-          {subTab === "CHAT TEST" && (hasPermission("omni-inbox:manage")
+          {SHOW_CHAT_TEST_IN_CRM && subTab === "CHAT TEST" && (hasPermission("omni-inbox:manage")
             ? <ChatTestTab key={`${userProfile?.companyCode}:${userProfile?.uid}`} accounts={leadSheetAccounts}
                 onConfigureLead={setInboxLeadSettingsScope} settingsRevision={leadSheetRefreshToken} initialConversationId={directConversationId} />
             : <p role="alert" className="p-4 text-sm text-error">Bạn cần quyền quản lý hội thoại để thử nghiệm chatbot.</p>)}

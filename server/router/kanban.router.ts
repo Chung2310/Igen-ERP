@@ -286,6 +286,8 @@ kanbanRouter.post("/tasks", requirePermission("work:manage") as any, async (req:
     const requestedCategory = req.body.category || "Onboarding";
     const category = isSalesTaskCategory(requestedCategory) ? SALES_TASK_CATEGORY : requestedCategory;
     if (!VALID_STATUSES.includes(status as any)) throw httpError(400, "Trạng thái công việc không hợp lệ.");
+    if (status === "Done") throw httpError(400, "Hãy tạo công việc trước khi đánh dấu hoàn thành.");
+    if (req.body.endTime) throw httpError(400, "Chỉ nhập thời gian kết thúc khi hoàn thành công việc.");
     if (!VALID_PRIORITIES.includes(req.body.priority || "Medium")) throw httpError(400, "Độ ưu tiên không hợp lệ.");
     await validateRelations(companyCode, req.body.assigneeUid, req.body.projectId);
     validateTimeline(req.body);
@@ -308,8 +310,8 @@ kanbanRouter.post("/tasks", requirePermission("work:manage") as any, async (req:
       projectId: req.body.projectId || "",
       startTime: req.body.startTime || "",
       estTime: Number(req.body.estTime || 0),
-      endTime: req.body.endTime || "",
-      actualTime: Number(req.body.actualTime || 0),
+      endTime: "",
+      actualTime: 0,
       tags: Array.isArray(req.body.tags) ? req.body.tags : [],
       linkNote: String(req.body.linkNote || ""),
       attachments: sanitizeAttachments(req.body.attachments) || [],
@@ -338,6 +340,7 @@ kanbanRouter.patch("/tasks/:id/activity", async (req: AuthenticatedRequest, res:
     if (req.user?.branchId) scope.branchId = req.user.branchId;
     const task = await KanbanTaskModel.findOne(scope).lean();
     if (!task) throw httpError(404, "Không tìm thấy công việc.");
+    if (task.trainingEnrollmentId && req.body.action === "progress") throw httpError(400, "Tiến độ công việc đào tạo được cập nhật từ khóa học.");
     const uid = String(req.user!.id);
     const manager = isManager(req.user?.role);
     const permissions = await getEffectivePermissions(req.user!.id, req.user!.role, req.user!.companyCode);
@@ -411,6 +414,9 @@ kanbanRouter.patch("/tasks/:id", async (req: AuthenticatedRequest, res: Response
     const filter = { _id: req.params.id, ...companyFilter(req) };
     const task: any = await KanbanTaskModel.findOne(filter).lean();
     if (!task) throw httpError(404, "Không tìm thấy công việc.");
+    if (task.trainingEnrollmentId && ["title", "assigneeUid", "status", "category"].some(field => req.body[field] !== undefined && req.body[field] !== task[field])) {
+      throw httpError(400, "Tên, người học và trạng thái công việc đào tạo được đồng bộ từ khóa học.");
+    }
 
     const manager = isManager(req.user?.role);
     const assigned = task.assigneeUid === req.user?.id;
@@ -437,6 +443,7 @@ kanbanRouter.patch("/tasks/:id", async (req: AuthenticatedRequest, res: Response
       if (!manager && update.status === "Archived") throw httpError(403, "Nhân viên không được lưu trữ công việc.");
     }
     if (update.priority !== undefined && !VALID_PRIORITIES.includes(update.priority)) throw httpError(400, "Độ ưu tiên không hợp lệ.");
+    if (update.endTime && (update.status || task.status) !== "Done") throw httpError(400, "Chỉ nhập thời gian kết thúc khi hoàn thành công việc.");
     await validateRelations(task.companyCode, update.assigneeUid, update.projectId);
     validateTimeline(update, task);
 
@@ -458,14 +465,21 @@ kanbanRouter.patch("/tasks/:id", async (req: AuthenticatedRequest, res: Response
       if (!merged.startTime || !Number(merged.estTime)) {
         throw httpError(400, "Hoàn thành công việc yêu cầu thời gian bắt đầu và số giờ dự tính.");
       }
-      if (!merged.endTime) update.endTime = new Date().toISOString();
+      if (!merged.endTime) throw httpError(400, "Vui lòng nhập thời gian hoàn thành công việc");
+      update.completedAt = merged.endTime;
+      update.actualTime = Number(((new Date(merged.endTime).getTime() - new Date(merged.startTime).getTime()) / 3600000).toFixed(1));
+    }
+    else if (update.endTime !== undefined && task.status === "Done") {
+      if (!update.endTime) throw httpError(400, "Vui lòng nhập thời gian hoàn thành công việc");
       update.completedAt = update.endTime;
+      update.actualTime = Number(((new Date(update.endTime).getTime() - new Date(update.startTime || task.startTime).getTime()) / 3600000).toFixed(1));
     }
     if (update.status === "Done") { update.progress = 100; update.helpRequested = false; update.requestedHelperUid = ""; }
     else if (update.status && update.status !== "Archived") {
       update.progress = update.status === "Not Started" ? 0 : Math.max(1, Math.min(99, taskProgress(task)));
       update.completedAt = "";
       update.endTime = "";
+      update.actualTime = 0;
     }
 
     const changes = changesFor(task, update);
@@ -509,6 +523,8 @@ kanbanRouter.patch("/tasks/:id", async (req: AuthenticatedRequest, res: Response
 
 kanbanRouter.delete("/tasks/:id", requirePermission("work:manage") as any, async (req: AuthenticatedRequest, res: Response) => {
   try {
+    const linkedTask = await KanbanTaskModel.findOne({ _id: req.params.id, ...companyFilter(req) }).select("trainingEnrollmentId").lean();
+    if (linkedTask?.trainingEnrollmentId) throw httpError(400, "Hủy gán khóa đào tạo để xóa công việc này.");
     const task: any = await KanbanTaskModel.findOneAndDelete({ _id: req.params.id, ...companyFilter(req) });
     if (!task) throw httpError(404, "Không tìm thấy công việc.");
     await syncProjectLifecycle(task.companyCode, [task.projectId]);

@@ -38,6 +38,12 @@ describe("HR contract expiry alerts", () => {
     expect(mocks.find).toHaveBeenCalledWith({ companyCode: "ACME", branchId: "branch-1", status: "active", endDate: { $gte: startOfVietnamDay(now), $lt: new Date(startOfVietnamDay(now).getTime() + 21 * 86_400_000) } });
   });
 
+  it("loads every expiring contract when the full list is requested", async () => {
+    await hrContractService.listExpiryAlerts({ companyCode: "ACME", branchId: "branch-1", now, includeAll: true });
+    const alertQuery = mocks.find.mock.results[0].value;
+    expect(alertQuery.limit).not.toHaveBeenCalled();
+  });
+
   it("supports configurable alert days (e.g. 30 days)", async () => {
     const result = await hrContractService.listExpiryAlerts({ companyCode: "ACME", branchId: "branch-1", now, days: 30 });
     expect(result.total).toBe(28);

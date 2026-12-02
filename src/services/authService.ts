@@ -37,7 +37,7 @@ export const authService = {
   },
 
   // Đăng nhập bằng Email & Mật khẩu
-  async loginWithEmail(email: string, password: string): Promise<any> {
+  async loginWithEmail(email: string, password: string, rememberMe = true): Promise<any> {
     return withRequestTimeout(async (signal) => {
     const res = await fetch("/api/v1/auth/login", {
       signal,
@@ -46,7 +46,7 @@ export const authService = {
         "Content-Type": "application/json",
         "x-device-id": getSuperAdminDeviceId(),
       },
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ email, password, rememberMe }),
     });
 
     if (!res.ok) {
@@ -58,6 +58,7 @@ export const authService = {
     // Lưu token truy cập vào localStorage
     if (result.accessToken) {
       localStorage.setItem("accessToken", result.accessToken);
+      localStorage.setItem("rememberLogin", String(rememberMe));
     }
     return result;
     }, 20000, 'Đăng nhập quá lâu. Kiểm tra kết nối và thử lại.');
@@ -72,6 +73,7 @@ export const authService = {
   async logout(): Promise<void> {
     const token = localStorage.getItem("accessToken");
     localStorage.removeItem("accessToken");
+    localStorage.removeItem("rememberLogin");
     try {
       await withRequestTimeout((signal) => fetch("/api/v1/auth/logout", {
         signal,
@@ -110,7 +112,10 @@ export const authService = {
   // Lấy thông tin người dùng hiện tại thông qua JWT Token
   async getMe(): Promise<UserProfile | null> {
     return withRequestTimeout(async (signal) => {
-      const token = getAccessToken();
+      let token = getAccessToken();
+      if (!token && localStorage.getItem("rememberLogin") === "true") {
+        token = await refreshAccessToken(window.fetch, true);
+      }
       if (!token) return null;
       const assertCurrentSession = () => {
         const current = getAccessToken();

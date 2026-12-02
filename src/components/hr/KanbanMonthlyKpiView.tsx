@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { HrEmptyIllustration } from "./HrEmptyIllustration";
 import { createPortal } from "react-dom";
-import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, Filter } from "lucide-react";
 import { getAccessToken } from "../../services/authService";
 import { toast } from "../../pages/Toast";
 
@@ -76,7 +76,7 @@ function KpiMonthPicker({ value, max, onChange }: { value: string; max: string; 
   }, [open]);
 
   return <div className="flex items-center gap-2 text-xs text-slate-700">
-    <span>Tháng</span>
+    <Filter className="h-4 w-4 shrink-0 text-[#007EB8]" aria-hidden="true" />
     <button
       ref={triggerRef}
       type="button"
