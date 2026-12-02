@@ -64,7 +64,7 @@ Excel trong chat hỗ trợ tối đa 100 dòng trên một bảng, gồm cả �
 
 ## Hỏi đáp đa lĩnh vực trong tab Trò chuyện
 
-Trò chuyện hỗ trợ kiến thức, toán học, lập trình, viết và sửa nội dung, dịch thuật, lập kế hoạch và các chủ đề đời thường; không giới hạn vào nghiệp vụ ERP. Mặc định dùng tiếng Việt, có thể đổi ngôn ngữ, độ dài hoặc định dạng theo yêu cầu hiện tại. Nếu thiếu dữ liệu riêng của công ty hoặc cần thao tác trên bản ghi, trợ lý hướng dẫn dùng mục Trợ lý ERP; không bịa dữ liệu hoặc tự gọi API nghiệp vụ từ tab Trò chuyện.
+Trò chuyện hỗ trợ kiến thức, toán học, lập trình, viết và sửa nội dung, dịch thuật, lập kế hoạch và các chủ đề đời thường; không giới hạn vào nghiệp vụ ERP. Mặc định dùng tiếng Việt, có thể đổi ngôn ngữ, độ dài hoặc định dạng theo yêu cầu hiện tại. Nếu thiếu dữ liệu riêng của công ty hoặc cần thao tác trên bản ghi, trợ lý hướng dẫn dùng mục Trợ lý iGenAI; không bịa dữ liệu hoặc tự gọi API nghiệp vụ từ tab Trò chuyện.
 
 `general-answer.ts` gửi lịch sử theo đúng vai trò người dùng/trợ lý và câu hỏi hiện tại ở cuối. Hướng dẫn và quy tắc trình bày của tài khoản được áp dụng trong cùng lượt sinh câu trả lời. Nội dung hỏi đáp không đi qua bước biên tập/lọc dành riêng cho kết quả nghiệp vụ; mã nguồn, JSON mẫu, công thức và giải thích về workflow được giữ nguyên cả khi gửi lại yêu cầu hoặc tải lại lịch sử. Không cắt câu trả lời ở 6.000 ký tự. Yêu cầu viết mã và định dạng JSON/Markdown ngay trong chat không tự bị chuyển thành tạo tệp; yêu cầu tải tệp rõ ràng vẫn dùng bộ xuất tài liệu bên dưới.
 

@@ -1,4 +1,4 @@
-# Luồng hoạt động của Trợ lý ERP
+# Luồng hoạt động của Trợ lý iGenAI
 
 Tài liệu này mô tả luồng xử lý của trợ lý hội thoại ERP ở backend, các trạng thái trao đổi với frontend và những hợp đồng cần giữ khi bổ sung nghiệp vụ mới. Đây là tài liệu định hướng theo mã nguồn hiện tại; `service.ts`, catalog, executor và các shared type vẫn là nguồn hành vi chuẩn.
 

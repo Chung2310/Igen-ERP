@@ -92,7 +92,7 @@ const baseMenuItems: MenuItem[] = [
   },
   {
     label: "TRỢ LÝ AI",
-    title: "Trợ lý ERP",
+    title: "Trợ lý iGenAI",
     icon: Sparkles,
     group: "operations",
   },
