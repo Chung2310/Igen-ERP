@@ -26,6 +26,7 @@ import { startDomainEventWorker } from "./server/integrations/shared/domain-even
 import { startHealthcareImportWorker } from "./server/modules/healthcare/import-worker";
 import { startVbplSyncScheduler } from "./server/modules/legal-reference/services/vbpl-sync.service";
 import { startQuotationWorker } from "./server/modules/quotation/jobs";
+import { startZbsWorker } from "./server/modules/marketing-suite/message/zbs/worker";
 import { apiRouter } from "./server/router";
 import { swaggerRouter } from "./server/swagger";
 import { initSocketServer } from "./server/socket";
@@ -237,6 +238,12 @@ async function startServer() {
 
   // Kết nối cơ sở dữ liệu MongoDB
   await connectDB();
+  const zbsWorkerEnabled = process.env.MARKETING_WORKERS_ENABLED === "true"
+    && process.env.MARKETING_WORKER_ROLE === "zbs";
+  if (zbsWorkerEnabled && process.env.ZBS_WORKER_HEARTBEAT_FILE) {
+    await fs.promises.rm(process.env.ZBS_WORKER_HEARTBEAT_FILE, { force: true });
+  }
+  const stopZbsWorker = zbsWorkerEnabled ? startZbsWorker() : undefined;
   const quotationWorker = process.env.QUOTATION_WORKERS_ENABLED === "true"
     ? await startQuotationWorker()
     : undefined;
@@ -427,10 +434,12 @@ async function startServer() {
     shuttingDown = true;
     stopMessengerBackgroundWorkers();
     stopVbplSyncScheduler();
+    const stopZbsWorkerPromise = stopZbsWorker?.() ?? Promise.resolve();
     httpServer.close(async () => {
       await Promise.all([
         flushUserActivityQueue(),
         stopHealthcareImportWorker(),
+        stopZbsWorkerPromise,
         quotationWorker?.close() ?? Promise.resolve(),
       ]);
       process.exit(0);

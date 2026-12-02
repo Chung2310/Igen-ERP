@@ -219,6 +219,19 @@ describe("LeadTable", () => {
     expect(screen.queryByRole("button", { name: `Xóa ${sampleLead.customerName}` })).toBeNull();
   });
 
+  it("hides Zalo send and history controls when no linked account callback is provided", async () => {
+    render(<LeadTable searchQuery="" setSearchQuery={vi.fn()} onCreateLead={vi.fn()} deleteLead={vi.fn()}
+      handleGoToChat={vi.fn()} activeChannel="all" companyCode="SPA01" branchId="main" canManageLeads />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: `Chọn ${sampleLead.customerName}, dòng 1` }));
+    expect(screen.queryByRole("button", { name: "Gửi mẫu Zalo" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: `Thao tác cho ${sampleLead.customerName}` }));
+    fireEvent.click(screen.getByRole("button", { name: "Xem chi tiết" }));
+    const drawer = within(screen.getByRole("dialog", { name: sampleLead.customerName }));
+    expect(drawer.queryByRole("button", { name: "Gửi mẫu Zalo" })).toBeNull();
+    fireEvent.click(drawer.getByRole("button", { name: "Thao tác khác của Lead" }));
+    expect(drawer.queryByRole("button", { name: "Lịch sử gửi Zalo" })).toBeNull();
+  });
+
   it("keeps module sync and Zalo visible in details and groups history and deletion under Thêm", async () => {
     const send = vi.fn();
     render(<LeadTable searchQuery="" setSearchQuery={vi.fn()} onCreateLead={vi.fn()} deleteLead={vi.fn()}

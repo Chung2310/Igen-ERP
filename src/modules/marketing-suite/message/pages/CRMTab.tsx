@@ -108,6 +108,7 @@ export default function CRMTab() {
   const { userProfile, hasPermission, updateAiAutoReplyConfig } = useAuth();
   const branchContext = useBranchOptional();
   const [companySocialIntegrations, setCompanySocialIntegrations] = useState<SocialIntegration[]>([]);
+  const [companyIntegrationsLoaded, setCompanyIntegrationsLoaded] = useState(false);
 
   // Connection status requires a usable personal or company account.
   const isFbConnected = React.useMemo(() => {
@@ -121,6 +122,15 @@ export default function CRMTab() {
     const hasCompany = companySocialIntegrations.some(item => item.platform === "Zalo" && item.isConnected && item.username);
     return hasPersonal || hasCompany;
   }, [userProfile, companySocialIntegrations]);
+  const isZaloConnectionResolved = Boolean(userProfile) && companyIntegrationsLoaded;
+
+  useEffect(() => {
+    if (isZaloConnectionResolved && !isZaloConnected && subTab === "ZALO ZBS") setSubTab("LEAD");
+  }, [isZaloConnected, isZaloConnectionResolved, setSubTab, subTab]);
+
+  useEffect(() => {
+    if (isZaloConnectionResolved && !isZaloConnected && activeChannel === "zalo") setActiveChannel("all");
+  }, [activeChannel, isZaloConnected, isZaloConnectionResolved]);
 
   const isTiktokConnected = React.useMemo(() => {
     const hasPersonal = !!(userProfile?.tiktokIntegration?.isConnected && userProfile.tiktokIntegration.username);
@@ -353,9 +363,11 @@ export default function CRMTab() {
         const data = await socialIntegrationService.getAccounts("omni-inbox");
         if (!cancelled) {
           setCompanySocialIntegrations(data || []);
+          setCompanyIntegrationsLoaded(true);
           console.log("[FE CRMTab] Loaded company social integrations:", data);
         }
       } catch (error) {
+        if (!cancelled) setCompanyIntegrationsLoaded(true);
         console.error("[FE CRMTab] Khong the tai company social integrations:", error);
       }
     };
@@ -1673,7 +1685,7 @@ export default function CRMTab() {
         {[
           { key: "LEAD" as CRMSubTabType, label: "Quản lý Lead", icon: Users },
           { key: "OMNI-INBOX CHAT" as CRMSubTabType, label: "Hộp thư", icon: MessageSquare },
-          { key: "ZALO ZBS" as CRMSubTabType, label: "Zalo ZBS", icon: MessageSquare },
+          ...(isZaloConnected ? [{ key: "ZALO ZBS" as CRMSubTabType, label: "Zalo ZBS", icon: MessageSquare }] : []),
           { key: "AI COMMENT AUTO-REPLY" as CRMSubTabType, label: "Chăm sóc AI", icon: Zap },
         ].map(({ key, label, icon: Icon }) => <ModuleNavigationButton key={key} active={subTab === key} icon={<Icon />} onClick={() => { setShowUnifiedDropdown(false); setSubTab(key); }}>{label}</ModuleNavigationButton>)}
 
@@ -1682,10 +1694,10 @@ export default function CRMTab() {
       <div className="min-h-0 flex-grow flex-1 overflow-hidden" id="crm_tab_main_content">
         <Suspense fallback={<TabLoader label="Đang tải dữ liệu CRM..." />}>
           <Suspense fallback={<p role="status" className="p-3 text-sm text-on-surface-variant">Đang mở popup gửi Zalo…</p>}>
-            {zbsEntry && !zbsEntry.history && hasPermission("omni-inbox:manage") && <ZaloLeadSendDialog key={zbsEntry.nonce}
+            {isZaloConnected && zbsEntry && !zbsEntry.history && hasPermission("omni-inbox:manage") && <ZaloLeadSendDialog key={zbsEntry.nonce}
               leadIds={zbsEntry.leadIds} leads={zbsEntry.leads} oaId={zbsEntry.oaId} onClose={() => setZbsEntry(undefined)} />}
           </Suspense>
-          {subTab === "ZALO ZBS" && <ZaloZbsTab key={`${userProfile?.companyCode}:${zbsEntry?.nonce || 0}`}
+          {subTab === "ZALO ZBS" && isZaloConnected && <ZaloZbsTab key={`${userProfile?.companyCode}:${zbsEntry?.nonce || 0}`}
             canManage={hasPermission("omni-inbox:manage")} initialLeadIds={zbsEntry?.leadIds}
             initialOaId={zbsEntry?.oaId}
             historyLeadId={zbsEntry?.history ? zbsEntry.leadIds[0] : undefined}
@@ -1710,7 +1722,7 @@ export default function CRMTab() {
               onSelectAccountScope={handleSelectLeadAccountScope}
               refreshToken={leadSheetRefreshToken}
               canManageLeads={hasPermission("omni-inbox:manage")}
-              onSendZalo={(leadIds, history, oaId, leads) => { setZbsEntry({ leadIds, leads, history, oaId, nonce: Date.now() }); if (history) setSubTab("ZALO ZBS"); }}
+              onSendZalo={isZaloConnected ? (leadIds, history, oaId, leads) => { setZbsEntry({ leadIds, leads, history, oaId, nonce: Date.now() }); if (history) setSubTab("ZALO ZBS"); } : undefined}
             />
             </div>
           )}

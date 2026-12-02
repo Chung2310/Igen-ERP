@@ -5,7 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { inspectEnv, heartbeatOk } = require('./check-zalo-worker-env.cjs');
 const env = { MONGODB_URI: 'mongodb://db/test', SUPERADMIN_ENCRYPTION_KEY: 'a'.repeat(64), JWT_ACCESS_SECRET: 'test-access', JWT_REFRESH_SECRET: 'test-refresh', MARKETING_WORKERS_ENABLED: 'true', MARKETING_WORKER_ROLE: 'zbs', MARKETING_QUEUE_PREFIX: 'production-test' };
-test('dedicated Zalo worker needs no Redis or global App when OA uses its own App', () => {
+test('Zalo sender needs no Redis or global App when the OA uses its own App', () => {
   assert.deepEqual(inspectEnv(env).filter(row => row.required && !row.ok), []);
   assert.equal(inspectEnv(env, true).filter(row => row.required && !row.ok).length, 2);
 });

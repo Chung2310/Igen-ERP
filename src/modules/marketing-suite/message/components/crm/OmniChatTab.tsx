@@ -736,7 +736,7 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
               {([
                 { key: "all", label: "Tất cả", icon: <Sliders className="h-3 w-3 shrink-0" /> },
                 { key: "facebook", label: "Facebook", icon: <SocialPlatformIcon platform="facebook" className="h-3.5 w-3.5" /> },
-                { key: "zalo", label: "Zalo", icon: <SocialPlatformIcon platform="zalo" className="h-3.5 w-3.5" /> },
+                ...(isZaloConnected ? [{ key: "zalo" as const, label: "Zalo", icon: <SocialPlatformIcon platform="zalo" className="h-3.5 w-3.5" /> }] : []),
                 { key: "tiktok", label: "TikTok", icon: <SocialPlatformIcon platform="tiktok" className="h-3.5 w-3.5" /> },
               ] as const).map((tab) => {
                 const isTabActive = activeChannel === tab.key;
