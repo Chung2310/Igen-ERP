@@ -10,35 +10,25 @@ vi.mock("../components/settings/CompanyIntegrationsTab", () => ({ default: funct
   if (broken) throw new Error("Lỗi dữ liệu tích hợp Facebook");
   return <button type="button" onClick={() => setBroken(true)}>Facebook</button>;
 } }));
-vi.mock("../components/settings/PersonalIntegrationsTab", () => ({ default: () => <p>MXH cá nhân</p> }));
-vi.mock("../components/settings/IntegrationSettingsTab", () => ({ default: () => <p>Nội dung cấu hình tích hợp (Telegram & SePay)</p> }));
-
 afterEach(cleanup);
 
-it("keeps Marketing navigation visible when an integration form fails to render", () => {
+it("keeps the Marketing page available when the company integration form fails to render", () => {
   const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
   try {
     render(<MarketingIntegrationsPage />);
     fireEvent.click(screen.getByRole("button", { name: "Facebook" }));
     expect(screen.getByRole("alert").textContent).toContain("Lỗi dữ liệu tích hợp Facebook");
-    expect(screen.getByText("MXH Doanh nghiệp")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Tích hợp Marketing" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Thử lại" })).toBeTruthy();
   } finally {
     consoleSpy.mockRestore();
   }
 });
 
-it("switches between MXH Doanh nghiệp, MXH Cá nhân and Cấu hình tích hợp tabs", () => {
+it("shows only company social integrations without personal or general settings tabs", () => {
   render(<MarketingIntegrationsPage />);
 
   expect(screen.getByRole("button", { name: "Facebook" })).toBeDefined();
-
-  fireEvent.click(screen.getByRole("button", { name: "MXH Cá nhân" }));
-  expect(screen.getByText("MXH cá nhân")).toBeDefined();
-
-  fireEvent.click(screen.getByRole("button", { name: "Cấu hình tích hợp" }));
-  expect(screen.getByText("Nội dung cấu hình tích hợp (Telegram & SePay)")).toBeDefined();
-
-  fireEvent.click(screen.getByRole("button", { name: "MXH Doanh nghiệp" }));
-  expect(screen.getByRole("button", { name: "Facebook" })).toBeDefined();
+  expect(screen.queryByRole("button", { name: "MXH Cá nhân" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Cấu hình tích hợp" })).toBeNull();
 });

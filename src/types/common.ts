@@ -12,6 +12,7 @@ export type TabType =
   | "MARKETING"
   | "CHIẾN DỊCH NỘI DUNG"
   | "OMNI INBOX"
+  | "ĐỐI SOÁT NHÀ MẠNG"
   | "KHO TRI THỨC"
   | "VĂN BẢN PHÁP LUẬT"
   | "TÍCH HỢP MARKETING"

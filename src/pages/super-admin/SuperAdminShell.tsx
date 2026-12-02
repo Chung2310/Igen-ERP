@@ -6,7 +6,6 @@ import { EnvironmentBanner } from "../../components/super-admin/EnvironmentBanne
 import { superAdminAuthService } from "../../services/superAdminAuthService";
 import { DashboardTab } from "../../components/super-admin/DashboardTab";
 import { ActivityMonitorPage } from "./activity/ActivityMonitorPage";
-import { AuditTab } from "../../components/super-admin/AuditTab";
 import { SessionsTab } from "../../components/super-admin/SessionsTab";
 import { TenantListPage } from "./tenants/TenantListPage";
 import { TenantDetailPage } from "./tenants/TenantDetailPage";
@@ -28,7 +27,7 @@ export default function SuperAdminShell() {
     localStorage.getItem("accessToken") ? "authenticated" : "password"
   );
   
-  const [activeTab, setActiveTab] = React.useState<"overview" | "activity" | "audit" | "sessions" | "tenants" | "users" | "admins" | "subscriptions" | "assistant-feedback">("overview");
+  const [activeTab, setActiveTab] = React.useState<"overview" | "activity" | "sessions" | "tenants" | "users" | "admins" | "subscriptions" | "assistant-feedback">("overview");
   const [selectedTenantCode, setSelectedTenantCode] = React.useState<string | null>(null);
   const [challenge, setChallenge] = React.useState(pendingChallenge?.challengeId || "");
   const [email, setEmail] = React.useState("");
@@ -154,16 +153,15 @@ export default function SuperAdminShell() {
     switch (activeTab) {
       case "activity":
         return <ActivityMonitorPage />;
-      case "audit":
-        return <AuditTab />;
       case "sessions":
         return <SessionsTab />;
       case "tenants":
-        return selectedTenantCode ? (
-          <TenantDetailPage code={selectedTenantCode} onBack={() => setSelectedTenantCode(null)} />
-        ) : (
+        return <>
           <TenantListPage onSelect={setSelectedTenantCode} />
-        );
+          {selectedTenantCode && (
+            <TenantDetailPage code={selectedTenantCode} onBack={() => setSelectedTenantCode(null)} />
+          )}
+        </>;
       case "users":
         return <UserManagementPanel tenantId="SYSTEM" />;
       case "admins":
@@ -182,7 +180,6 @@ export default function SuperAdminShell() {
     { id: "overview" as const, label: "Tổng quan hệ thống", artwork: "overview" },
     { id: "assistant-feedback" as const, label: "Đánh giá trợ lý ERP", artwork: "chart" },
     { id: "activity" as const, label: "Giám sát hoạt động", artwork: "chart" },
-    { id: "audit" as const, label: "Nhật ký kiểm toán", artwork: "document" },
     { id: "users" as const, label: "Quản trị tài khoản", artwork: "user" },
     { id: "admins" as const, label: "Tài khoản Super Admin", artwork: "shield" },
     { id: "tenants" as const, label: "Quản lý doanh nghiệp", artwork: "warehouse" },
@@ -197,8 +194,8 @@ export default function SuperAdminShell() {
   };
 
   const NavContent = () => (
-    <div className="flex flex-col h-full">
-      <div className="space-y-6 flex-1">
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="min-h-0 flex-1 space-y-6 overflow-y-auto">
         <div>
           <h1 className="text-xl font-black text-on-surface tracking-wider">BẢNG ĐIỀU KHIỂN</h1>
           <p className="mt-1 text-[10px] font-bold text-on-surface-variant uppercase tracking-widest">
@@ -229,7 +226,7 @@ export default function SuperAdminShell() {
       </div>
       <button
         onClick={handleLogout}
-        className="w-full flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-semibold text-on-surface-variant hover:text-error hover:bg-surface-container-low transition-all border border-transparent mt-4"
+        className="mt-4 w-full shrink-0 flex items-center gap-3 rounded-xl border border-transparent px-4 py-3 text-sm font-semibold text-on-surface-variant transition-all hover:bg-surface-container-low hover:text-error"
       >
         <LogOut className="size-5 shrink-0" />
         Đăng xuất
@@ -239,7 +236,7 @@ export default function SuperAdminShell() {
 
   if (stage === "authenticated") {
     return (
-      <div className="super-admin-shell min-h-dvh bg-surface-container-lowest text-on-surface flex flex-col font-sans">
+      <div className="super-admin-shell h-dvh min-h-0 overflow-hidden bg-surface-container-lowest text-on-surface flex flex-col font-sans">
         <EnvironmentBanner environment={environment} />
 
         {/* Mobile Top Navigation Bar */}
@@ -292,7 +289,7 @@ export default function SuperAdminShell() {
 
         <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
           {/* Desktop Sidebar */}
-          <aside className="hidden lg:flex lg:w-64 shrink-0 flex-col border-r border-outline-variant bg-surface-container-lowest p-6">
+          <aside className="hidden min-h-0 shrink-0 flex-col border-r border-outline-variant bg-surface-container-lowest p-6 lg:flex lg:w-64">
             <NavContent />
           </aside>
 

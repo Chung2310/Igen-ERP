@@ -294,9 +294,10 @@ it("keeps history concise and distinguishes accepted messages from delivery whil
   const history = within(screen.getByRole("region", { name: "Danh sách đợt gửi" }));
   expect(await history.findByText("Chờ xác nhận giao")).toBeTruthy();
   expect(history.getByText("Thất bại")).toBeTruthy();
-  expect(history.getByText("0/1 đã giao · 1 lỗi")).toBeTruthy();
+  expect(history.getAllByText("0/1 đã gửi")).toHaveLength(2);
+  expect(history.queryByText(/\d+ lỗi/)).toBeNull();
   expect(history.getByText("Chỉ quản trị viên")).toBeTruthy();
-  expect(history.getByText("(-127)")).toBeTruthy();
+  expect(history.queryByText("(-127)")).toBeNull();
   expect(history.queryByText(/Tin thử chỉ gửi được tới số điện thoại quản trị viên/)).toBeNull();
   expect(history.queryByText(/tin Zalo đã tiếp nhận, chờ xác nhận giao/)).toBeNull();
   expect(history.queryByText("Hoàn tất")).toBeNull();
@@ -304,7 +305,22 @@ it("keeps history concise and distinguishes accepted messages from delivery whil
   fireEvent.click(history.getByRole("button", { name: failed.name }));
   const detail = within(await screen.findByRole("dialog", { name: failed.name }));
   expect(detail.getAllByText(/Tin thử chỉ gửi được tới số điện thoại quản trị viên/).length).toBeGreaterThan(0);
-  expect(detail.getByText("1 tin thất bại")).toBeTruthy();
+  expect(detail.queryByText(/\(-127\)/)).toBeNull();
+  expect(detail.queryByText(/\d+ tin thất bại/)).toBeNull();
+});
+it("hides provider codes and error counts in Zalo sending history", async () => {
+  const failed = { ...batch, status: "completed" as const, rows: [{ ...batch.rows[0], status: "failed" as const, reason: "Zalo từ chối yêu cầu (mã -201). Kiểm tra mẫu gửi." }] };
+  vi.mocked(zbsService.batches).mockResolvedValue({ data: [{ ...failed, total: 1, delivered: 0, counts: countZbsRows(failed.rows), issues: [failed.rows[0].reason] }], hasMore: false });
+  vi.mocked(zbsService.batch).mockResolvedValue({ data: failed });
+  render(<ZaloZbsTab canManage onBackToLeads={() => {}} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Lịch sử gửi" }));
+  const history = within(screen.getByRole("region", { name: "Danh sách đợt gửi" }));
+  expect(await history.findByText("0/1 đã gửi")).toBeTruthy();
+  expect(history.getByText("Zalo từ chối yêu cầu")).toBeTruthy();
+  expect(history.queryByText(/-201|\d+ lỗi/)).toBeNull();
+  fireEvent.click(history.getByRole("button", { name: failed.name }));
+  const detail = within(await screen.findByRole("dialog", { name: failed.name }));
+  expect(detail.queryByText(/-201/)).toBeNull();
 });
 it("confirms deletion, preserves the session when cancelled, and refreshes history only after success", async () => {
   const completed = { ...batch, status: "completed" as const, total: 1, delivered: 1, counts: countZbsRows([{ status: "delivered" }]) };
@@ -330,7 +346,7 @@ it("does not offer deletion to readers and disables deletion while a session is 
   view.unmount();
   render(<ZaloZbsTab canManage={false} onBackToLeads={() => {}} />);
   fireEvent.click(await screen.findByRole("button", { name: "Lịch sử gửi" }));
-  await screen.findByText("0/1 đã giao");
+  await screen.findByText("0/1 đã gửi");
   expect(screen.queryByRole("button", { name: "Xóa phiên Đợt gửi" })).toBeNull();
 });
 
@@ -346,10 +362,10 @@ it("summarizes partial and complete delivery truthfully without shortening acces
   render(<ZaloZbsTab canManage onBackToLeads={() => {}} />);
   fireEvent.click(await screen.findByRole("button", { name: "Lịch sử gửi" }));
   const history = within(screen.getByRole("region", { name: "Danh sách đợt gửi" }));
-  expect(await history.findByText("1/2 đã giao")).toBeTruthy();
+  expect(await history.findByText("1/2 đã gửi")).toBeTruthy();
   expect(history.getByText("Chờ xác nhận giao")).toBeTruthy();
-  expect(history.getByText("Đã giao")).toBeTruthy();
-  expect(history.getByText("1/1 đã giao")).toBeTruthy();
+  expect(history.getByText("Đã gửi")).toBeTruthy();
+  expect(history.getByText("1/1 đã gửi")).toBeTruthy();
   fireEvent.click(history.getByRole("button", { name: longName }));
   expect(await screen.findByRole("dialog", { name: longName })).toBeTruthy();
   expect(zbsService.batch).toHaveBeenCalledWith(batch.id);

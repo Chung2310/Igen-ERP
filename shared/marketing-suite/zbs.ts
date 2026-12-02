@@ -29,7 +29,7 @@ export type ZbsDraftInput = {
 export type ZbsBatchSummary = Pick<ZbsBatch, "id" | "name" | "templateName" | "method" | "status" | "createdAt" | "test"> & { total: number; delivered: number; counts?: ZbsRowCounts; issues?: string[]; statusSyncError?: string };
 export const zbsRowLabels: Record<ZbsRowStatus, string> = {
   blocked: "Cần bổ sung", pending: "Chờ gửi", sending: "Đang gửi", accepted: "Zalo đã tiếp nhận",
-  delivered: "Đã giao", read: "Đã đọc", failed: "Thất bại", unknown: "Chờ đối soát", cancelled: "Đã hủy",
+  delivered: "Đã gửi", read: "Đã đọc", failed: "Thất bại", unknown: "Chờ đối soát", cancelled: "Đã hủy",
 };
 export const zbsBatchLabels: Record<ZbsBatch["status"], string> = {
   draft: "Chờ xác nhận", queued: "Chờ gửi", running: "Đang gửi", paused: "Tạm dừng", completed: "Đã xử lý", cancelled: "Đã hủy",
@@ -44,7 +44,7 @@ export function countZbsRows(rows: Pick<ZbsRow, "status">[]): ZbsRowCounts {
 export function zbsResultLabel(status: ZbsBatch["status"], counts?: ZbsRowCounts) {
   if (status !== "completed" || !counts) return zbsBatchLabels[status];
   const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
-  if (total && counts.delivered + counts.read === total) return "Đã giao tất cả";
+  if (total && counts.delivered + counts.read === total) return "Đã gửi tất cả";
   if (counts.failed && counts.failed + counts.blocked + counts.cancelled === total) return "Gửi thất bại";
   if (counts.failed) return "Có tin thất bại";
   if (counts.unknown) return "Cần đối soát";

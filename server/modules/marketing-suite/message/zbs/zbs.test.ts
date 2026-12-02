@@ -306,7 +306,7 @@ it("automatically reconciles completed phone batches, observes cooldown and neve
   await reconcileNextZbsBatch();
   const current = await getZbsBatch("ACME", preview.id);
   expect(current.rows[0]).toMatchObject({ status: "delivered", deliveredAt: new Date(1764471600000).toISOString() });
-  expect(zbsResultLabel(current.status, countZbsRows(current.rows))).toBe("Đã giao tất cả");
+  expect(zbsResultLabel(current.status, countZbsRows(current.rows))).toBe("Đã gửi tất cả");
   expect(provider.mock.calls.every(([url, options]) => String(url).includes("/message/status?") && options?.method === "GET")).toBe(true);
 });
 it("keeps accepted status on reconciliation failure and records why delivery cannot be refreshed", async () => {

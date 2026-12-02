@@ -22,6 +22,7 @@ import {
   Sparkles,
   Ruler,
   Dumbbell,
+  FileCheck2,
 } from "lucide-react";
 import { BookOpenIcon } from "@phosphor-icons/react/dist/csr/BookOpen";
 import { BriefcaseIcon } from "@phosphor-icons/react/dist/csr/Briefcase";
@@ -105,6 +106,12 @@ const baseMenuItems: MenuItem[] = [
     label: "ĐỐI TÁC LAO ĐỘNG",
     title: "Đối tác lao động",
     icon: Handshake,
+    group: "operations",
+  },
+  {
+    label: "ĐỐI SOÁT NHÀ MẠNG",
+    title: "Đối soát nhà mạng",
+    icon: FileCheck2,
     group: "operations",
   },
   {

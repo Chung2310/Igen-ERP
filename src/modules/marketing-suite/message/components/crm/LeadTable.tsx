@@ -14,7 +14,6 @@ import {
   Columns3,
   DollarSign,
   Download,
-  FileCheck2,
   Hash,
   List,
   Loader2,
@@ -60,7 +59,6 @@ import {
 import { LeadActionMenu, leadActionItemClass, leadDangerActionClass } from "./LeadActionMenu";
 import { LeadDetailDrawer } from "./LeadDetailDrawer";
 import { fieldInputClass, secondaryBtnClass } from "./crmFormStyles";
-import { LeadContractReconciliation } from "./LeadContractReconciliation";
 import { LeadIntakeBuilderModal } from "./LeadIntakeBuilderModal";
 import { LeadBulkModuleSyncModal } from "./LeadBulkModuleSyncModal";
 import { LeadModuleSyncModal } from "./LeadModuleSyncModal";
@@ -105,7 +103,6 @@ interface LeadTableProps {
   accounts?: LeadAccountOption[];
   onSelectAccountScope?: (channel: "all" | LeadSocialPlatform, accountId?: string) => void;
   refreshToken?: number;
-  canReconcileContracts?: boolean;
   canManageLeads?: boolean;
   onSendZalo?: (leadIds: string[], history?: boolean, oaId?: string, leads?: ExtendedLeadCard[]) => void;
 }
@@ -211,7 +208,6 @@ export const LeadTable: React.FC<LeadTableProps> = ({
   accounts = [],
   onSelectAccountScope,
   refreshToken = 0,
-  canReconcileContracts = false,
   canManageLeads = false,
   onSendZalo,
 }) => {
@@ -224,7 +220,6 @@ export const LeadTable: React.FC<LeadTableProps> = ({
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [profiles, setProfiles] = useState<ActiveLeadIntakeProfile[]>([]);
   const [columnMenuOpen, setColumnMenuOpen] = useState(false);
-  const [reconciliationOpen, setReconciliationOpen] = useState(false);
 
   const [builderState, setBuilderState] = useState<{
     open: boolean;
@@ -1245,11 +1240,6 @@ export const LeadTable: React.FC<LeadTableProps> = ({
             <Settings2 aria-hidden="true" className="size-3.5 text-primary" />
             Thiết lập thu thập Lead
           </button>
-          {canReconcileContracts && <button type="button" aria-haspopup="dialog" className={leadActionItemClass}
-            onClick={() => { close(); setReconciliationOpen(true); }}>
-            <FileCheck2 aria-hidden="true" className="size-3.5" />
-            Đối soát khách hàng nhà mạng
-          </button>}
           <button
             type="button"
             disabled={exporting}
@@ -1836,11 +1826,8 @@ export const LeadTable: React.FC<LeadTableProps> = ({
 
                 <th
                   scope="col"
-                  style={{ width: 160, minWidth: 160, maxWidth: 160 }}
-                  className={cn(
-                    "sticky right-0 z-30 w-40 border-b border-l border-outline-variant bg-surface-container-low px-2.5 py-2 text-center font-medium",
-                    scrollState.canRight && "sm:border-l-outline sm:shadow-sm",
-                  )}
+                  style={{ width: 96, minWidth: 96, maxWidth: 96 }}
+                  className="sticky right-0 z-30 w-24 whitespace-nowrap border-b border-l border-outline-variant bg-surface-container-low px-2.5 py-2 text-center font-medium"
                 >
                   Thao tác
                 </th>
@@ -1998,14 +1985,11 @@ export const LeadTable: React.FC<LeadTableProps> = ({
                       <td className="border-b border-r border-outline-variant bg-surface-container-low/25 px-2 py-1 align-middle" />
 
                       <td
-                        style={{ width: 160, minWidth: 160, maxWidth: 160 }}
-                        className={cn(
-                          "sticky right-0 z-10 w-40 border-b border-l border-outline-variant bg-surface-container-lowest px-2 py-2 align-middle text-center group-hover/row:bg-surface-container-low",
-                          scrollState.canRight && "sm:border-l-outline sm:shadow-sm",
-                        )}
+                        style={{ width: 96, minWidth: 96, maxWidth: 96 }}
+                        className="sticky right-0 z-10 w-24 border-b border-l border-outline-variant bg-surface-container-lowest px-2 py-2 align-middle text-center group-hover/row:bg-surface-container-low"
                       >
                         <div className="flex items-center justify-center">
-                          <LeadActionMenu label="Thao tác" ariaLabel={`Thao tác cho ${lead.customerName}`} className="min-h-8 px-2.5">{close => <>
+                          <LeadActionMenu label="Thao tác" ariaLabel={`Thao tác cho ${lead.customerName}`} iconOnly>{close => <>
                           <button
                             type="button"
                             onClick={() => { close(); setDetailLead(lead); }}
@@ -2237,10 +2221,6 @@ export const LeadTable: React.FC<LeadTableProps> = ({
       />
 
       {/* Side Drawer for Full Lead Editing */}
-      {reconciliationOpen && <LeadContractReconciliation onClose={() => setReconciliationOpen(false)}
-        onOpenLead={lead => { setReconciliationOpen(false); setDetailLead(lead); }}
-        onOpenSource={photo => { setReconciliationOpen(false); handleGoToChat("", photo.conversationId, photo.platform, photo.pageId); }}
-        onSaved={() => void loadLeads()} />}
       <LeadDetailDrawer
         onSendZalo={canManageLeads && onSendZalo ? lead => { setDetailLead(null); onSendZalo([lead.id], false, lead.zaloIdentity?.oaId || (lead.sourcePlatform === "zalo" ? lead.sourceAccountId : undefined), [lead]); } : undefined}
         onZaloHistory={onSendZalo ? lead => { setDetailLead(null); onSendZalo([lead.id], true, lead.zaloIdentity?.oaId); } : undefined}

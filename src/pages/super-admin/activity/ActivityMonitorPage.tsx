@@ -5,6 +5,7 @@ import { cn } from "../../../modules/student-management/lib/utils";
 import { superAdminTenantService, type Tenant } from "../../../services/superAdminTenantService";
 import { activityMonitorService, type ActivityMonitorFilters, type MonitorAccount, type MonitorEvent } from "../../../services/activityMonitorService";
 import { useDebouncedValue } from "../../../hooks/useDebouncedValue";
+import { CompanyActivityDialog } from "./CompanyActivityDialog";
 import { useActivityMonitor } from "./useActivityMonitor";
 
 const fieldClass = "bg-surface-container-lowest border-outline-variant text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:ring-primary/20";
@@ -58,6 +59,7 @@ export function ActivityMonitorPage() {
   const [optionsError, setOptionsError] = React.useState("");
   const [accountsLoading, setAccountsLoading] = React.useState(false);
   const [optionsRevision, setOptionsRevision] = React.useState(0);
+  const [activeCompany, setActiveCompany] = React.useState<{ code: string; name: string } | null>(null);
   const requestFilters = { ...filters, search: debouncedSearch };
   const { snapshot, companySnapshot, error, loading, paused, togglePaused, pendingCount, refresh } = useActivityMonitor(requestFilters);
   const page = filters.page || 1;
@@ -135,7 +137,6 @@ export function ActivityMonitorPage() {
   return <section aria-label="Giám sát hoạt động" className="mx-auto w-full max-w-7xl space-y-5 rounded-2xl bg-surface p-4 text-on-surface sm:p-6">
     <header className="flex flex-col justify-between gap-4 xl:flex-row xl:items-start">
       <div className="min-w-0"><h2 className="text-balance text-2xl font-semibold">Giám sát hoạt động</h2>
-        <p className="mt-2 max-w-2xl text-pretty text-sm text-on-surface-variant">Theo dõi thao tác đã ghi nhận trên máy chủ theo doanh nghiệp và từng tài khoản. Lịch sử được lưu 90 ngày.</p>
       </div>
       <div className="flex shrink-0 flex-wrap gap-2">
         <ErpPrimaryButton type="button" icon={paused ? Play : Pause} onClick={togglePaused} disabled={!snapshot || page !== 1} aria-pressed={paused} className={secondaryClass}>{paused ? "Tiếp tục theo dõi" : "Tạm dừng luồng"}</ErpPrimaryButton>
@@ -151,7 +152,6 @@ export function ActivityMonitorPage() {
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
           <h3 id="company-monitor-heading" data-typography="section-title" className="text-balance text-lg font-semibold">Giám sát theo doanh nghiệp</h3>
-          <p className="mt-1 text-pretty text-xs text-on-surface-variant">Thẻ doanh nghiệp cập nhật theo luồng hoạt động hiện tại.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs text-on-surface-variant">
           <p role="status">{error ? "Dữ liệu chưa thể cập nhật" : paused && page === 1 ? "Đang tạm dừng cập nhật" : "Cập nhật mỗi 3 giây"}</p>
@@ -160,8 +160,7 @@ export function ActivityMonitorPage() {
       </div>
       {companyCards.length ? <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {companyCards.map((company) => {
-          const isSelected = filters.companyCode === company.code;
-          return <ErpCard key={company.code} className={cn(cardClass, "space-y-4 p-4", isSelected && "border-primary ring-1 ring-primary/20")}>
+          return <ErpCard key={company.code} className={cn(cardClass, "space-y-4 p-4")}>
             <div className="flex min-w-0 items-start justify-between gap-3">
               <div className="min-w-0">
                 <h4 className="truncate text-sm font-semibold" title={company.name}>{company.name}</h4>
@@ -177,11 +176,8 @@ export function ActivityMonitorPage() {
             <p className="text-xs text-on-surface-variant">
               {company.latestActivityAt ? <>Hoạt động gần nhất: <time dateTime={company.latestActivityAt}>{dateLabel(company.latestActivityAt)}</time></> : "Chưa có hoạt động trong khoảng thời gian đã chọn."}
             </p>
-            <ErpPrimaryButton type="button" icon={Activity} aria-pressed={isSelected} onClick={() => {
-              change({ companyCode: isSelected ? "" : company.code, userId: "" });
-              setSelectedAccount(null); setAccountSearch(""); setAccounts([]);
-            }} className={secondaryClass}>
-              {isSelected ? "Bỏ lọc doanh nghiệp" : "Xem hoạt động"}
+            <ErpPrimaryButton type="button" icon={Activity} aria-haspopup="dialog" aria-label={`Xem hoạt động của ${company.name}`} onClick={() => setActiveCompany({ code: company.code, name: company.name })} className={secondaryClass}>
+              Xem hoạt động
             </ErpPrimaryButton>
           </ErpCard>;
         })}
@@ -199,6 +195,8 @@ export function ActivityMonitorPage() {
         <button type="button" className="mt-2 rounded text-sm text-primary underline focus-visible:outline-2 focus-visible:outline-primary" onClick={() => setOptionsRevision((value) => value + 1)}>Tải lại danh sách</button>
       </div>}
     </section>
+
+    {activeCompany && <CompanyActivityDialog company={activeCompany} filters={requestFilters} onClose={() => setActiveCompany(null)} />}
 
     <ErpCard className={cn(cardClass, "space-y-4 p-4")}>
       <h3 className="text-balance text-sm font-semibold">Phạm vi theo dõi</h3>
@@ -229,7 +227,6 @@ export function ActivityMonitorPage() {
         <label className="space-y-1.5 text-xs font-medium">Đến ngày (UTC)<ErpInput type="date" aria-label="Đến ngày (UTC)" className={fieldClass} value={filters.to || ""} min={filters.from || undefined} onChange={(event) => change({ to: event.target.value })} /></label>
         <div className="flex items-end"><ErpPrimaryButton type="button" icon={Search} onClick={reset} className={secondaryClass}>Đặt lại bộ lọc</ErpPrimaryButton></div>
       </div>
-      <p id="account-filter-help" className="text-pretty text-xs text-on-surface-variant">Danh sách hiển thị tối đa 100 tài khoản; dùng ô tìm kiếm để tìm thêm. Số liệu 5 phút qua áp dụng trong phạm vi bộ lọc, không phải số người đang online. Để trống ngày kết thúc để tiếp tục nhận thao tác mới.</p>
       {optionsError && <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-error"><span>{optionsError}</span><button type="button" className="rounded underline focus-visible:outline-2 focus-visible:outline-primary" onClick={() => { setOptionsError(""); setOptionsRevision((value) => value + 1); }}>Thử tải bộ lọc lại</button></div>}
     </ErpCard>
 

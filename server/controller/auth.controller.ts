@@ -147,7 +147,10 @@ export const authController = {
       void recordUserActivity({
         userId: String(user._id), companyCode: user.companyCode || "SYSTEM", actionType: "auth.login",
         category: "authentication", result: "success", method: "POST", route: "/api/v1/auth/login",
-        description: "Đăng nhập thành công", ...getSuperAdminRequestMetadata(req),
+        description: "Đăng nhập thành công",
+        input: { body: { email: "[REDACTED]" } },
+        output: { status: "success", message: "Đăng nhập thành công" },
+        ...getSuperAdminRequestMetadata(req),
       });
 
       return res.status(200).json({
@@ -162,7 +165,10 @@ export const authController = {
         if (attemptedUser) return recordUserActivity({
           userId: String(attemptedUser._id), companyCode: attemptedUser.companyCode || "SYSTEM", actionType: "auth.login",
           category: "authentication", result: "failure", method: "POST", route: "/api/v1/auth/login",
-          description: "Đăng nhập thất bại", ...getSuperAdminRequestMetadata(req),
+          description: "Đăng nhập thất bại",
+          input: { body: { email: "[REDACTED]" } },
+          output: { status: "error", message: "Đăng nhập thất bại" },
+          ...getSuperAdminRequestMetadata(req),
         });
       }).catch(() => undefined);
       console.error("[authController.login] Error:", error);

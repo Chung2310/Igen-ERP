@@ -3,6 +3,7 @@ import React from "react";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import Sidebar, { getAvailableMenuItems } from "./Sidebar";
+import { APP_ROUTES } from "../router/route-config";
 
 vi.mock("../context/AuthContext", () => ({
   useAuth: () => ({
@@ -41,6 +42,23 @@ describe("Sidebar business modules", () => {
     expect(compact.some((item) => item.label === "BÁN LẺ")).toBe(false);
     expect(detailed.find((item) => item.label === "BÁN LẺ")).toMatchObject({ locked: true, lockReason: "module" });
     expect(detailed.find((item) => item.label === "NHÂN SỰ")).toMatchObject({ locked: true, lockReason: "permission" });
+  });
+
+  it("shows social integrations when an enabled marketing module and permission are present", () => {
+    const profile = { role: "admin", enabledModules: ["social-marketing", "omni-inbox"], permissions: ["*"] } as unknown as Parameters<typeof getAvailableMenuItems>[0];
+    const item = (items: ReturnType<typeof getAvailableMenuItems>) => items.find((entry) => entry.label !== "MARKETING" && entry.label.endsWith("MARKETING"));
+    const compactItem = item(getAvailableMenuItems(profile, () => true));
+    const detailedItem = item(getAvailableMenuItems(profile, () => true, true));
+    const route = APP_ROUTES.find((entry) => entry.tab !== "MARKETING" && entry.tab.endsWith("MARKETING"));
+
+    expect(compactItem).toBeTruthy();
+    expect(detailedItem).toBeTruthy();
+    expect(route?.canAccess?.(profile)).toBe(true);
+
+    const disabledProfile = { role: "admin", enabledModules: [], permissions: ["*"] } as unknown as Parameters<typeof getAvailableMenuItems>[0];
+    expect(item(getAvailableMenuItems(disabledProfile, () => true))).toBeUndefined();
+    expect(item(getAvailableMenuItems(disabledProfile, () => true, true))).toMatchObject({ locked: true, lockReason: "module" });
+    expect(route?.canAccess?.(disabledProfile)).toBe(false);
   });
 
   it("allows company admins to open the enabled Legal Reference module", () => {

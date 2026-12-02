@@ -62,10 +62,18 @@ export function createActivityMonitorService(deps: {
         { $facet: {
           data: [
             { $sort: { occurredAt: -1, _id: -1 } }, { $skip: (page - 1) * limit }, { $limit: limit },
-            { $lookup: { from: "users", localField: "userId", foreignField: "_id", as: "actor", pipeline: [{ $project: { displayName: 1, email: 1, role: 1 } }] } },
+            { $lookup: {
+              from: "users",
+              let: { activityUserId: "$userId" },
+              pipeline: [
+                { $match: { $expr: { $eq: ["$_id", "$$activityUserId"] } } },
+                { $project: { displayName: 1, email: 1, role: 1 } },
+              ],
+              as: "actor",
+            } },
             { $project: {
               _id: 0, eventId: 1, userId: 1, companyCode: 1, branchId: 1, actionType: 1, category: 1,
-              result: 1, description: 1, occurredAt: 1, method: 1, route: 1, sourceIp: 1,
+              result: 1, description: 1, input: 1, output: 1, occurredAt: 1, method: 1, route: 1, sourceIp: 1,
               deviceSummary: 1, correlationId: 1, durationMs: 1, statusCode: 1, entityId: 1,
               actorName: { $arrayElemAt: ["$actor.displayName", 0] },
               actorEmail: { $arrayElemAt: ["$actor.email", 0] },

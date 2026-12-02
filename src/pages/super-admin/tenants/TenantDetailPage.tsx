@@ -1,7 +1,10 @@
 import React from "react";
 import { superAdminTenantService, type Tenant, type TenantSummary, type TenantUser } from "../../../services/superAdminTenantService";
-import { TenantLifecycleDialog } from "./TenantLifecycleDialog";
+import { ErpModal } from "../../../components/common/ErpModal";
+import { BUSINESS_TYPE_LABELS } from "../../../config/businessTypes";
 import { MODULE_OPTIONS, normalizeModuleKeys, type ModuleKey } from "../../../config/modules";
+import { TenantIntegrationsTab } from "./TenantIntegrationsTab";
+import { TenantPageChatSimulation } from "./TenantPageChatSimulation";
 
 function ModulesEditor({ code, current, onSaved }: { code: string; current: string[]; onSaved: () => void }) {
   const normalizeModules = React.useCallback((modules: string[]) => normalizeModuleKeys(modules), []);
@@ -35,18 +38,26 @@ function ModulesEditor({ code, current, onSaved }: { code: string; current: stri
     <div className="space-y-3">
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         {MODULE_OPTIONS.map((option) => (
-          <label key={option.key} className="flex items-center gap-2 rounded-lg border border-outline-variant bg-surface-container px-3 py-2 text-xs">
-            <input type="checkbox" checked={option.moduleKeys.every((key) => selected.includes(key))} onChange={() => toggle(option.moduleKeys)} />
+          <label
+            key={option.key}
+            className={`flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border px-3 py-3 text-sm ${option.moduleKeys.every((key) => selected.includes(key)) ? "border-primary/40 bg-primary/10 text-on-surface" : "border-outline-variant bg-surface-container-lowest text-on-surface-variant"}`}
+          >
+            <input type="checkbox" className="size-4 shrink-0 accent-primary" checked={option.moduleKeys.every((key) => selected.includes(key))} onChange={() => toggle(option.moduleKeys)} />
             {option.label}
           </label>
         ))}
       </div>
-      {selected.length === 0 && <p role="status" className="text-sm text-on-surface/70">Chọn ít nhất một module.</p>}
-      <input aria-label="Lý do thay đổi" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Lý do thay đổi" className="w-full rounded-lg border border-outline-variant bg-surface-container px-3 py-2 text-xs outline-none focus:border-primary" />
-      {error && <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 p-2 text-xs text-red-200">{error}</p>}
-      <button disabled={!reason.trim() || selected.length === 0 || saving} onClick={save} className="rounded-lg bg-primary px-4 py-2 text-xs font-bold text-on-primary disabled:opacity-40">
-        {saving ? "Đang lưu..." : "Lưu module"}
-      </button>
+      {selected.length === 0 && <p role="status" className="text-pretty text-sm text-on-surface/70">Chọn ít nhất một module.</p>}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+        <label className="min-w-0 flex-1 space-y-1 text-xs font-medium text-on-surface-variant">
+          <span>Lý do thay đổi</span>
+          <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Nhập lý do" className="w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-2.5 text-sm text-on-surface outline-none focus:border-primary" />
+        </label>
+        <button type="button" disabled={!reason.trim() || selected.length === 0 || saving} onClick={save} className="min-h-10 shrink-0 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-on-primary disabled:opacity-40">
+          {saving ? "Đang lưu..." : "Lưu module"}
+        </button>
+      </div>
+      {error && <p role="alert" className="text-pretty rounded-lg border border-error/30 bg-error-container p-2 text-xs text-on-error-container">{error}</p>}
     </div>
   );
 }
@@ -71,13 +82,16 @@ function StatusToggle({ code, current, onSaved }: { code: string; current?: stri
 
   return (
     <div className="space-y-3">
-      <input aria-label="Lý do thay đổi" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Lý do thay đổi trạng thái" className="w-full rounded-lg border border-outline-variant bg-surface-container px-3 py-2 text-xs outline-none focus:border-primary" />
-      {error && <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 p-2 text-xs text-red-200">{error}</p>}
-      <div className="flex gap-2">
-        <button disabled={isActive || !reason.trim() || saving} onClick={() => setStatus("active")} className="rounded-lg bg-emerald-500 px-4 py-2 text-xs font-bold text-on-primary disabled:opacity-40">
+      <label className="block space-y-1 text-xs font-medium text-on-surface-variant">
+        <span>Lý do thay đổi trạng thái</span>
+        <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Nhập lý do" className="w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-2.5 text-sm text-on-surface outline-none focus:border-primary" />
+      </label>
+      {error && <p role="alert" className="text-pretty rounded-lg border border-error/30 bg-error-container p-2 text-xs text-on-error-container">{error}</p>}
+      <div className="flex flex-wrap gap-2">
+        <button type="button" disabled={isActive || !reason.trim() || saving} onClick={() => setStatus("active")} className="min-h-10 rounded-lg bg-change-up px-4 py-2 text-sm font-semibold text-on-primary disabled:opacity-40">
           Kích hoạt
         </button>
-        <button disabled={!isActive || !reason.trim() || saving} onClick={() => setStatus("suspended")} className="rounded-lg bg-red-500 px-4 py-2 text-xs font-bold text-on-primary disabled:opacity-40">
+        <button type="button" disabled={!isActive || !reason.trim() || saving} onClick={() => setStatus("suspended")} className="min-h-10 rounded-lg bg-error px-4 py-2 text-sm font-semibold text-on-error disabled:opacity-40">
           Vô hiệu hoá
         </button>
       </div>
@@ -85,107 +99,204 @@ function StatusToggle({ code, current, onSaved }: { code: string; current?: stri
   );
 }
 
+const tenantTabs = [
+  { id: "information", label: "Thông tin" },
+  { id: "modules", label: "Module" },
+  { id: "accounts", label: "Tài khoản" },
+  { id: "integrations", label: "Tích hợp" },
+  { id: "page_chat", label: "Mô phỏng chat Page" },
+] as const;
+
+type TenantTab = (typeof tenantTabs)[number]["id"];
+
+function getLifecycleLabel(status?: string) {
+  if (status === "active") return "Đang hoạt động";
+  if (status === "suspended") return "Tạm ngưng";
+  return status || "—";
+}
+
 export function TenantDetailPage({ code, onBack }: { code: string; onBack?: () => void }) {
   const [tenant, setTenant] = React.useState<Tenant>();
   const [summary, setSummary] = React.useState<TenantSummary>();
-  const [audit, setAudit] = React.useState<any[]>([]);
   const [users, setUsers] = React.useState<TenantUser[]>([]);
   const [error, setError] = React.useState("");
+  const [loading, setLoading] = React.useState(true);
+  const [activeTab, setActiveTab] = React.useState<TenantTab>("information");
+  const tabIdPrefix = React.useId();
+  const requestVersion = React.useRef(0);
 
-  const load = React.useCallback(() => {
-    Promise.all([superAdminTenantService.detail(code), superAdminTenantService.listUsers(code)])
-      .then(([d, u]) => { setTenant(d.tenant); setSummary(d.summary); setAudit(d.audit || []); setUsers(u); })
-      .catch((e: any) => setError(`${e.message}${e.correlationId ? ` (${e.correlationId})` : ""}`));
+  const load = React.useCallback(async () => {
+    const version = ++requestVersion.current;
+    setLoading(true);
+    setError("");
+    try {
+      const [details, accountList] = await Promise.all([
+        superAdminTenantService.detail(code),
+        superAdminTenantService.listUsers(code),
+      ]);
+      if (version !== requestVersion.current) return;
+      setTenant(details.tenant);
+      setSummary(details.summary);
+      setUsers(accountList);
+    } catch (cause: any) {
+      if (version === requestVersion.current) {
+        setError(cause.message + (cause.correlationId ? " (" + cause.correlationId + ")" : ""));
+      }
+    } finally {
+      if (version === requestVersion.current) setLoading(false);
+    }
   }, [code]);
 
-  React.useEffect(() => { load(); }, [load]);
+  React.useEffect(() => {
+    setTenant(undefined);
+    setSummary(undefined);
+    setUsers([]);
+    setActiveTab("information");
+    void load();
+    return () => { requestVersion.current += 1; };
+  }, [load]);
 
-  if (error) return (
-    <div className="space-y-3">
-      {onBack && (
-        <button onClick={onBack} className="rounded-lg border border-outline-variant bg-surface px-3 py-1.5 text-xs font-semibold text-on-surface hover:text-cyan-300">
-          ← Quay lại danh sách
-        </button>
-      )}
-      <p role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-200">{error}</p>
-    </div>
-  );
-  if (!tenant) return <p className="text-on-surface/70">Đang tải thông tin doanh nghiệp…</p>;
+  const handleTabKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const currentIndex = tenantTabs.findIndex((tab) => tab.id === activeTab);
+    const nextIndex = event.key === "Home"
+      ? 0
+      : event.key === "End"
+        ? tenantTabs.length - 1
+        : (currentIndex + (event.key === "ArrowRight" ? 1 : tenantTabs.length - 1)) % tenantTabs.length;
+    const nextTab = tenantTabs[nextIndex];
+    setActiveTab(nextTab.id);
+    document.getElementById(tabIdPrefix + "-" + nextTab.id + "-tab")?.focus();
+  };
 
   return (
-    <section className="mx-auto w-full max-w-4xl space-y-6 text-on-surface">
-      <header className="border-b border-outline-variant pb-5">
-        {onBack && (
-          <button
-            onClick={onBack}
-            className="mb-3 flex items-center gap-1 rounded-lg border border-outline-variant bg-surface px-3 py-1.5 text-xs font-semibold text-on-surface transition hover:border-primary/40 hover:text-cyan-300"
-          >
-            ← Quay lại danh sách
-          </button>
-        )}
-        <h2 className="text-2xl font-bold">{tenant.name}</h2>
-        <p className="mt-1 font-mono text-xs text-on-surface/70">{tenant.code} · {tenant.ownerEmail}</p>
-        <span className="mt-2 inline-block rounded-full bg-surface-container px-2 py-1 text-[10px] font-bold uppercase text-on-surface">{tenant.lifecycleStatus}</span>
-      </header>
-
-      <div className="rounded-2xl border border-outline-variant bg-surface-container-low p-5">
-        <h3 className="text-sm font-bold text-on-surface">Số liệu tổng quan</h3>
-        {summary ? (
-          <dl className="mt-3 grid grid-cols-3 gap-4 text-sm">
-            <div><dt className="text-xs text-on-surface/70">Tổng người dùng</dt><dd className="text-lg font-bold">{summary.userCount}</dd></div>
-            <div><dt className="text-xs text-on-surface/70">Module đang bật</dt><dd className="text-lg font-bold">{summary.enabledModulesCount}</dd></div>
-            <div><dt className="text-xs text-on-surface/70">Theo vai trò</dt><dd className="text-xs">{Object.entries(summary.usersByRole).map(([role, count]) => `${role}: ${count}`).join(", ") || "—"}</dd></div>
-          </dl>
-        ) : <p className="mt-2 text-xs text-on-surface/70">Đang tải…</p>}
-      </div>
-
-      <div className="rounded-2xl border border-outline-variant bg-surface-container-low p-5">
-        <h3 className="text-sm font-bold text-on-surface">Trạng thái hoạt động</h3>
-        <div className="mt-3"><StatusToggle code={code} current={tenant.lifecycleStatus} onSaved={load} /></div>
-      </div>
-
-      <div className="rounded-2xl border border-outline-variant bg-surface-container-low p-5">
-        <h3 className="text-sm font-bold text-on-surface">Module được kích hoạt</h3>
-        <div className="mt-3"><ModulesEditor code={code} current={tenant.enabledModules || []} onSaved={load} /></div>
-      </div>
-
-      <div className="rounded-2xl border border-outline-variant bg-surface-container-low p-5">
-        <h3 className="text-sm font-bold text-on-surface">Tài khoản quản trị công ty</h3>
-        <div className="mt-3 overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="text-on-surface/70"><tr><th className="pb-2 pr-4">Tên</th><th className="pb-2 pr-4">Email</th><th className="pb-2 pr-4">Vai trò</th><th className="pb-2 pr-4">Trạng thái</th><th className="pb-2 pr-4">Tài khoản</th></tr></thead>
-            <tbody className="divide-y divide-white/5">
-              {users.map((u) => (
-                <tr key={u._id}>
-                  <td className="py-2 pr-4">{u.displayName}</td>
-                  <td className="py-2 pr-4 font-mono">{u.email}</td>
-                  <td className="py-2 pr-4">{u.role}</td>
-                  <td className="py-2 pr-4">{u.status}</td>
-                  <td className="py-2 pr-4">
-                    {u.disabledAt
-                      ? <span className="rounded-full bg-red-500/20 px-2 py-0.5 text-[10px] font-bold text-red-300">Đã vô hiệu hoá</span>
-                      : <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-300">Active</span>}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {users.length === 0 && <p className="py-4 text-center text-on-surface/70">Chưa có tài khoản nào.</p>}
+    <ErpModal
+      native
+      title="Chi tiết doanh nghiệp"
+      onClose={() => onBack?.()}
+      maxWidth="max-w-5xl"
+    >
+      {tenant && (
+        <div className="flex flex-col gap-3 rounded-xl border border-outline-variant bg-surface-container-low p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <p className="text-xs font-medium text-on-surface-variant">Doanh nghiệp</p>
+            <p className="mt-1 break-words text-base font-semibold text-on-surface">{tenant.name || tenant.code}</p>
+            <p className="mt-1 break-all font-mono text-xs text-pretty text-on-surface-variant">
+              Mã: {tenant.code}{tenant.ownerEmail ? " · " + tenant.ownerEmail : ""}
+            </p>
+          </div>
+          <span className={"inline-flex min-h-8 shrink-0 items-center self-start rounded-full px-3 py-1 text-xs font-semibold sm:self-center " + (tenant.lifecycleStatus === "active" ? "bg-surface-container-lowest text-change-up" : tenant.lifecycleStatus === "suspended" ? "bg-error-container text-on-error-container" : "bg-surface-container text-on-surface-variant")}>
+            {getLifecycleLabel(tenant.lifecycleStatus)}
+          </span>
         </div>
+      )}
+
+      <div className="grid grid-cols-2 gap-1 rounded-xl border border-outline-variant bg-surface-container-low p-1 sm:grid-cols-3 xl:grid-cols-5" role="tablist" aria-label="Chi tiết doanh nghiệp">
+        {tenantTabs.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            id={tabIdPrefix + "-" + tab.id + "-tab"}
+            aria-controls={tabIdPrefix + "-" + tab.id + "-panel"}
+            aria-selected={activeTab === tab.id}
+            tabIndex={activeTab === tab.id ? 0 : -1}
+            onClick={() => setActiveTab(tab.id)}
+            onKeyDown={handleTabKeyDown}
+            className={"min-h-10 rounded-lg border px-2 py-2 text-center text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:px-3 " + (activeTab === tab.id ? "border-primary/20 bg-surface-container-lowest text-primary shadow-xs" : "border-transparent text-on-surface-variant hover:bg-surface-container hover:text-on-surface")}
+          >
+            {tab.label}
+          </button>
+        ))}
       </div>
 
-      <div className="rounded-2xl border border-outline-variant bg-surface-container-low p-5">
-        <h3 className="text-sm font-bold text-on-surface">Nhật ký kiểm toán gần đây</h3>
-        <ul className="mt-3 space-y-1 text-xs text-on-surface/70">
-          {audit.map((a: any) => <li key={a.eventId}>{a.actionType}</li>)}
-          {audit.length === 0 && <li className="text-on-surface/70">Không có sự kiện gần đây.</li>}
-        </ul>
-      </div>
+      {tenantTabs.map((tab) => (
+        <div
+          key={tab.id}
+          id={tabIdPrefix + "-" + tab.id + "-panel"}
+          role="tabpanel"
+          aria-labelledby={tabIdPrefix + "-" + tab.id + "-tab"}
+          tabIndex={0}
+          hidden={activeTab !== tab.id}
+          className="space-y-4 focus-visible:outline-2 focus-visible:outline-primary"
+        >
+          {activeTab === tab.id && (error ? (
+            <p role="alert" className="text-pretty break-words rounded-xl border border-error/30 bg-error-container p-3 text-sm text-on-error-container">{error}</p>
+          ) : loading || !tenant ? (
+            <p role="status" aria-live="polite" className="text-pretty py-10 text-center text-sm text-on-surface-variant">Đang tải thông tin doanh nghiệp…</p>
+          ) : <>
+          {activeTab === "information" && (
+            <div className="grid gap-4 lg:grid-cols-2">
+              <section aria-labelledby={tabIdPrefix + "-tenant-info-heading"} className="rounded-xl border border-outline-variant bg-surface-container-low p-4 sm:p-5">
+                <h3 id={tabIdPrefix + "-tenant-info-heading"} className="text-balance text-sm font-semibold text-on-surface">Thông tin doanh nghiệp</h3>
+                <dl className="mt-4 grid gap-x-5 gap-y-4 sm:grid-cols-2">
+                  <div className="min-w-0"><dt className="text-xs text-on-surface-variant">Mã doanh nghiệp</dt><dd className="mt-1 break-all font-mono text-sm text-on-surface">{tenant.code}</dd></div>
+                  <div className="min-w-0"><dt className="text-xs text-on-surface-variant">Email chủ sở hữu</dt><dd className="mt-1 break-all text-sm text-on-surface">{tenant.ownerEmail || "—"}</dd></div>
+                  <div className="min-w-0"><dt className="text-xs text-on-surface-variant">Loại hình</dt><dd className="mt-1 text-sm text-on-surface">{tenant.businessType ? BUSINESS_TYPE_LABELS[tenant.businessType] : "—"}</dd></div>
+                </dl>
+              </section>
 
-      <div className="rounded-2xl border border-outline-variant bg-surface-container-low p-5">
-        <h3 className="text-sm font-bold text-on-surface">Vòng đời</h3>
-        <div className="mt-3"><TenantLifecycleDialog code={code} onDone={load} /></div>
-      </div>
-    </section>
+              <section aria-labelledby={tabIdPrefix + "-tenant-summary-heading"} className="rounded-xl border border-outline-variant bg-surface-container-low p-4 sm:p-5">
+                <h3 id={tabIdPrefix + "-tenant-summary-heading"} className="text-balance text-sm font-semibold text-on-surface">Tổng quan</h3>
+                {summary ? (
+                  <dl className="mt-4 grid grid-cols-2 gap-3">
+                    <div className="rounded-lg bg-surface-container-lowest p-3"><dt className="text-xs text-on-surface-variant">Tổng tài khoản</dt><dd className="mt-1 text-2xl font-semibold tabular-nums text-on-surface">{summary.userCount}</dd></div>
+                    <div className="rounded-lg bg-surface-container-lowest p-3"><dt className="text-xs text-on-surface-variant">Module đang bật</dt><dd className="mt-1 text-2xl font-semibold tabular-nums text-on-surface">{summary.enabledModulesCount}</dd></div>
+                    <div className="col-span-2"><dt className="text-xs text-on-surface-variant">Tài khoản theo vai trò</dt><dd className="mt-1 break-words text-sm text-on-surface">{Object.entries(summary.usersByRole).map(([role, count]) => role + ": " + count).join(", ") || "—"}</dd></div>
+                  </dl>
+                ) : <p className="mt-2 text-pretty text-sm text-on-surface-variant">Chưa có số liệu tổng quan.</p>}
+              </section>
+
+              <section aria-labelledby={tabIdPrefix + "-tenant-status-heading"} className="rounded-xl border border-outline-variant bg-surface-container-low p-4 lg:col-span-2 sm:p-5">
+                <h3 id={tabIdPrefix + "-tenant-status-heading"} className="text-balance text-sm font-semibold text-on-surface">Trạng thái hoạt động</h3>
+                <div className="mt-3"><StatusToggle code={code} current={tenant.lifecycleStatus} onSaved={load} /></div>
+              </section>
+            </div>
+          )}
+
+          {activeTab === "modules" && (
+            <section aria-labelledby={tabIdPrefix + "-tenant-modules-heading"} className="rounded-xl border border-outline-variant bg-surface-container-low p-4 sm:p-5">
+              <h3 id={tabIdPrefix + "-tenant-modules-heading"} className="text-balance text-sm font-semibold text-on-surface">Module được kích hoạt</h3>
+              <div className="mt-4"><ModulesEditor code={code} current={tenant.enabledModules || []} onSaved={load} /></div>
+            </section>
+          )}
+
+          {activeTab === "accounts" && (
+            <section aria-labelledby={tabIdPrefix + "-tenant-accounts-heading"} className="rounded-xl border border-outline-variant bg-surface-container-low p-4 sm:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h3 id={tabIdPrefix + "-tenant-accounts-heading"} className="text-balance text-sm font-semibold text-on-surface">Tài khoản doanh nghiệp</h3>
+                <span className="rounded-full border border-outline-variant bg-surface-container-lowest px-2.5 py-1 text-xs font-medium tabular-nums text-on-surface-variant">{users.length} tài khoản</span>
+              </div>
+              <div className="mt-4 overflow-x-auto">
+                <table className="w-full min-w-max text-left text-sm">
+                  <thead className="border-b border-outline-variant text-xs text-on-surface-variant"><tr><th scope="col" className="pb-2 pr-4 font-semibold">Tên</th><th scope="col" className="pb-2 pr-4 font-semibold">Email</th><th scope="col" className="pb-2 pr-4 font-semibold">Vai trò</th><th scope="col" className="pb-2 pr-4 font-semibold">Trạng thái</th><th scope="col" className="pb-2 pr-4 font-semibold">Tài khoản</th></tr></thead>
+                  <tbody className="divide-y divide-outline-variant">
+                    {users.map((user) => (
+                      <tr key={user._id}>
+                        <td className="py-2.5 pr-4 text-on-surface">{user.displayName}</td>
+                        <td className="break-all py-2.5 pr-4 text-on-surface">{user.email}</td>
+                        <td className="py-2.5 pr-4 text-on-surface">{user.role}</td>
+                        <td className="py-2.5 pr-4 text-on-surface">{user.status}</td>
+                        <td className="py-2.5 pr-4">
+                          {user.disabledAt
+                            ? <span className="inline-flex rounded-full bg-error-container px-2.5 py-1 text-xs font-medium text-on-error-container">Đã vô hiệu hoá</span>
+                            : <span className="inline-flex rounded-full bg-surface-container-lowest px-2.5 py-1 text-xs font-medium text-change-up">Đang hoạt động</span>}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {users.length === 0 && <p className="text-pretty py-6 text-center text-sm text-on-surface-variant">Chưa có tài khoản nào.</p>}
+              </div>
+            </section>
+          )}
+
+          {activeTab === "integrations" && <TenantIntegrationsTab code={code} />}
+          {activeTab === "page_chat" && <TenantPageChatSimulation code={code} />}
+          </>)}
+        </div>
+      ))}
+    </ErpModal>
   );
 }
