@@ -12,6 +12,21 @@ export type HeyGenLibraryItem = {
   avatarType?: string;
 };
 
+export type HeyGenAvatarSetupOrder = {
+  id: string;
+  amountUsd: number;
+  exchangeRateVndPerUsd: number;
+  amountVnd: number;
+  paymentCode: string;
+  status: "pending" | "paid" | "cancelled";
+  paidAt: string | null;
+  createdAt: string;
+  qrUrl: string;
+  accountNumber: string;
+  accountName: string;
+  bankId: string;
+};
+
 const HEYGEN_LIBRARY_CACHE_TTL = 2 * 60 * 1000;
 let heygenLibraryCache:
   | {
@@ -137,6 +152,24 @@ export const heygenApi = {
       headers: getJwtHeaders(false),
     });
     return parseJsonResponse(response, "Lá»—i xÃ³a lá»‹ch sá»­ video ");
+  },
+
+  async createAvatarSetupOrder(): Promise<HeyGenAvatarSetupOrder> {
+    const response = await fetch("/api/v1/heygen/avatar-setup/orders", {
+      method: "POST",
+      headers: getJwtHeaders(true),
+      body: JSON.stringify({}),
+    });
+    const data = await parseJsonResponse(response, "Không thể tạo đơn setup avatar.");
+    return data.order as HeyGenAvatarSetupOrder;
+  },
+
+  async getAvatarSetupOrder(orderId: string): Promise<HeyGenAvatarSetupOrder> {
+    const response = await fetch(`/api/v1/heygen/avatar-setup/orders/${encodeURIComponent(orderId)}`, {
+      headers: getJwtHeaders(false),
+    });
+    const data = await parseJsonResponse(response, "Không thể lấy trạng thái thanh toán.");
+    return data.order as HeyGenAvatarSetupOrder;
   },
 
   clearLibraryCache() {

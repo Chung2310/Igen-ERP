@@ -102,7 +102,7 @@ export async function runNextAssistantJob(): Promise<boolean> {
     await authenticate(req);
     const owner=scope(req);
     if (owner.userId!==job.userId || owner.companyCode!==job.companyCode || owner.branchId!==job.branchId) throw new AssistantError("Phạm vi truy cập đã thay đổi.",403);
-    let result=await withAiUsage({ companyCode: req.user!.companyCode!, userId: req.user!.id, assistantModel: data.input.chatModel || (await getSettings(req)).chatModel || DEFAULT_ASSISTANT_CHAT_MODEL }, () => processTurn(req,data.input,{background:true,cancelled:async()=>{
+    let result=await withAiUsage({ companyCode: req.user!.companyCode!, userId: req.user!.id, assistantModel: data.input.chatModel || (await getSettings(req)).chatModel || DEFAULT_ASSISTANT_CHAT_MODEL, creditOnly: true }, () => processTurn(req,data.input,{background:true,cancelled:async()=>{
       const current=await AssistantJobModel.findById(job._id).select("cancelRequested status").lean();
       return !current || current.status!=="running" || current.cancelRequested;
     }}));

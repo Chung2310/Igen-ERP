@@ -129,7 +129,7 @@ export async function createStudioMindmap(input: {
   const source = await resolveStudioMindmapSource({ sourceType: input.sourceType, prompt: input.prompt, file: input.file });
   const models = getModels();
   try {
-    const response = await withAiUsage({ companyCode: input.companyCode, userId: input.userId }, () =>
+    const response = await withAiUsage({ companyCode: input.companyCode, userId: input.userId, creditOnly: true }, () =>
       billAiCall("text", models.model, () => openrouterChat({
         ...models,
         temperature: 0.2,

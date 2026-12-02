@@ -144,7 +144,7 @@ async function transcribeWithVbee(input: { buffer: Buffer; fileName: string; com
   if (!hasSupportedAudioSignature(input.buffer)) throw new AssistantError("Tệp không chứa âm thanh hợp lệ hoặc sai định dạng.", 422);
   const wavBuffer = await convertAudioToWav(input.buffer);
   const wavFileName = input.fileName.replace(/\.[^.]+$/, "") + ".wav";
-  return withAiUsage({ companyCode: input.companyCode, userId: input.userId }, () => billAiCall("speech", "vbee-stt", async () => {
+  return withAiUsage({ companyCode: input.companyCode, userId: input.userId, creditOnly: true }, () => billAiCall("speech", "vbee-stt", async () => {
     const form = new FormData();
     form.append("audioContent", new Blob([new Uint8Array(wavBuffer)], { type: "audio/wav" }), wavFileName);
     const submitResponse = await fetch("https://api.vbee.vn/v1/stt", {
@@ -207,7 +207,7 @@ export async function transcribeAudioToText(input: { buffer: Buffer; fileName: s
   }
   if (!key) throw new AssistantError("Chưa cấu hình OPENROUTER_API_KEY trên máy chủ.", 503);
   const { audio, format } = await prepareStudioAudioForProvider(input.buffer, input.fileName);
-  return withAiUsage({ companyCode: input.companyCode, userId: input.userId }, () => billAiCall("speech", modelName, async () => {
+  return withAiUsage({ companyCode: input.companyCode, userId: input.userId, creditOnly: true }, () => billAiCall("speech", modelName, async () => {
     const response = await fetch("https://openrouter.ai/api/v1/audio/transcriptions", {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },

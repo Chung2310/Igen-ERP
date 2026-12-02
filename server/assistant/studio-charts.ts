@@ -373,7 +373,7 @@ function aiModels() {
 async function askModel(input: { companyCode: string; userId: string; system: string; user: unknown; schema: object }) {
   try {
     const models = aiModels();
-    const response = await withAiUsage({ companyCode: input.companyCode, userId: input.userId }, () =>
+    const response = await withAiUsage({ companyCode: input.companyCode, userId: input.userId, creditOnly: true }, () =>
       billAiCall("text", models.model, () => openrouterChat({
           ...models,
           temperature: 0.1,

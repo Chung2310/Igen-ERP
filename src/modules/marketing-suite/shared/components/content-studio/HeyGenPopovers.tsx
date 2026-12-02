@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-unused-vars, react-hooks/exhaustive-deps */
 import React from "react";
-import { AudioLines, Check, ExternalLink, LoaderCircle, Play, UserRound, X } from "lucide-react";
+import { AudioLines, Check, CreditCard, ExternalLink, LoaderCircle, Play, UserRound, X } from "lucide-react";
 import type { HeyGenLibraryItem } from "../../api/heygen";
 import { HEYGEN_THEME } from "./heygenTheme";
 
@@ -76,6 +76,8 @@ export function PickerPopover({
   onClose,
   onSelect,
   emptyLabel,
+  onSetupAvatar,
+  isSettingUpAvatar = false,
 }: {
   title: string;
   items: HeyGenLibraryItem[];
@@ -83,6 +85,8 @@ export function PickerPopover({
   onClose: () => void;
   onSelect: (item: HeyGenLibraryItem) => void;
   emptyLabel: string;
+  onSetupAvatar?: () => void;
+  isSettingUpAvatar?: boolean;
 }) {
   const PAGE_SIZE = 12;
   const isAvatarMode = title.toLowerCase().includes("avatar");
@@ -325,6 +329,28 @@ export function PickerPopover({
             )}
           </div>
         </div>
+        {isAvatarMode && onSetupAvatar && (
+          <div className="flex flex-col gap-3 border-t border-outline-variant bg-surface-container-lowest p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex min-w-0 items-start gap-2">
+              <CreditCard className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-on-surface">Setup avatar riêng · $60</p>
+                <p className="text-xs tabular-nums text-on-surface-variant">1.620.000 ₫ · tỷ giá cố định 27.000 ₫/USD</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              aria-busy={isSettingUpAvatar}
+              disabled={isSettingUpAvatar}
+              onClick={onSetupAvatar}
+              className="inline-flex min-h-10 w-full shrink-0 items-center justify-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-semibold text-on-primary hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-wait disabled:opacity-60 sm:w-auto"
+            >
+              {isSettingUpAvatar ? <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <CreditCard className="size-4" aria-hidden="true" />}
+              {isSettingUpAvatar ? "Đang tạo đơn…" : "Nạp tiền để setup"}
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );
