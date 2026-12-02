@@ -5,6 +5,7 @@ import { retailSePayController } from '../modules/retail/controllers/retail-sepa
 
 import { sepayPaymentCode } from '../modules/marketing-suite/message/service/company-sepay.service';
 import { aiCreditService } from '../modules/marketing-suite/shared/service/ai-credit.service';
+import { heygenAvatarSetupService } from '../modules/marketing-suite/shared/service/heygen-avatar-setup.service';
 
 export const webhookRouter = Router();
 
@@ -24,6 +25,22 @@ webhookRouter.post('/sepay/ai-credit', async (req, res, next) => {
   try {
     const tx = req.body;
     if (tx?.transferType !== 'in' || String(tx.id) === '0') return res.json({ success: true });
+    const avatarSetupCode = sepayPaymentCode(tx, 'AVTR');
+    if (/^AVTR[A-F0-9]{12}$/.test(avatarSetupCode)) {
+      if (!/^[1-9][0-9]*$/.test(String(tx.id)) || !Number.isSafeInteger(tx.transferAmount) || tx.transferAmount <= 0 || typeof tx.accountNumber !== 'string') {
+        return res.status(400).json({ success: false });
+      }
+      const result = await heygenAvatarSetupService.processSePayPayment({
+        paymentCode: avatarSetupCode,
+        accountNumber: tx.accountNumber.trim(),
+        transactionId: String(tx.id),
+        transferAmount: tx.transferAmount,
+        transactionDate: tx.transactionDate,
+        referenceCode: tx.referenceCode,
+      });
+      if (!result.matched || result.status !== 'paid') console.warn('[HeyGen avatar setup] SePay reconciliation', tx.id, result.status || 'unmatched');
+      return res.json({ success: true });
+    }
     const current = sepayPaymentCode(tx, 'IGERP');
     const paymentCode = /^IGERP[A-F0-9]{12}$/.test(current) ? current : sepayPaymentCode(tx, 'AI');
     if (!/^(?:IGERP|AI)[A-F0-9]{12}$/.test(paymentCode)) return res.json({ success: true });

@@ -2,6 +2,7 @@
 import { Request, Response } from "express";
 import { HeyGenApiError, heygenService } from "../service/heygen.service";
 import { billAiCall } from "../service/ai-subscription.service";
+import { heygenAvatarSetupService } from "../service/heygen-avatar-setup.service";
 
 function getErrorStatus(error: any) {
   // A rejected provider credential must not be interpreted as an expired ERP session.
@@ -92,6 +93,30 @@ export const heygenController = {
     } catch (error: any) {
       console.error("[heygenController.deleteVideoHistory] Error:", error);
       return res.status(getErrorStatus(error)).json({ status: "error", message: "Lỗi xóa lịch sử video", details: error.message });
+    }
+  },
+
+  async createAvatarSetupOrder(req: Request, res: Response) {
+    try {
+      const user = (req as any).user;
+      if (!user?.id || !user?.companyCode) return res.status(403).json({ status: "error", message: "Không xác định được tài khoản doanh nghiệp." });
+      const order = await heygenAvatarSetupService.createOrder({ companyCode: user.companyCode, userId: user.id });
+      return res.status(201).json({ status: "success", order });
+    } catch (error: any) {
+      console.error("[heygenController.createAvatarSetupOrder] Error:", error);
+      return res.status(getErrorStatus(error)).json({ status: "error", message: error.message || "Không thể tạo đơn setup avatar." });
+    }
+  },
+
+  async getAvatarSetupOrder(req: Request, res: Response) {
+    try {
+      const user = (req as any).user;
+      if (!user?.id || !user?.companyCode) return res.status(403).json({ status: "error", message: "Không xác định được tài khoản doanh nghiệp." });
+      const order = await heygenAvatarSetupService.getOrder(user.companyCode, user.id, req.params.orderId);
+      return res.status(200).json({ status: "success", order });
+    } catch (error: any) {
+      console.error("[heygenController.getAvatarSetupOrder] Error:", error);
+      return res.status(getErrorStatus(error)).json({ status: "error", message: error.message || "Không thể lấy trạng thái đơn setup avatar." });
     }
   },
 

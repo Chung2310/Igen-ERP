@@ -1,0 +1,109 @@
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+
+const models = vi.hoisted(() => {
+  const query = { sort: vi.fn(), lean: vi.fn() };
+  return {
+    exists: vi.fn(), create: vi.fn(), findOne: vi.fn(), findOneAndUpdate: vi.fn(), findById: vi.fn(), query,
+  };
+});
+
+vi.mock("../model/heygen-avatar-setup.model", () => ({ HeyGenAvatarSetupOrderModel: {
+  exists: models.exists,
+  create: models.create,
+  findOne: models.findOne,
+  findOneAndUpdate: models.findOneAndUpdate,
+  findById: models.findById,
+} }));
+
+import {
+  HEYGEN_AVATAR_SETUP_AMOUNT_VND,
+  HEYGEN_AVATAR_SETUP_EXCHANGE_RATE,
+  HEYGEN_AVATAR_SETUP_USD,
+  heygenAvatarSetupService,
+} from "./heygen-avatar-setup.service";
+
+const order = {
+  _id: "order-1",
+  companyCode: "IGEN",
+  createdBy: "user-1",
+  amountUsd: 60,
+  exchangeRateVndPerUsd: 27_000,
+  amountVnd: 1_620_000,
+  accountNumber: "12345678",
+  accountName: "Igen ERP",
+  bankId: "VCB",
+  paymentCode: "AVTRABCDEF123456",
+  paymentProvider: "sepay",
+  status: "pending",
+  createdAt: new Date("2026-01-01T00:00:00.000Z"),
+};
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  models.query.sort.mockReturnValue(models.query);
+  models.query.lean.mockResolvedValue(null);
+  models.findOne.mockReturnValue(models.query);
+  models.exists.mockResolvedValue(false);
+  models.create.mockResolvedValue(order);
+  models.findOneAndUpdate.mockResolvedValue({ _id: order._id });
+});
+
+afterEach(() => vi.unstubAllEnvs());
+
+test("creates the avatar setup QR at the fixed 27,000 VND per USD rate", async () => {
+  vi.stubEnv("AI_CREDIT_SEPAY_BANK_ID", "VCB");
+  vi.stubEnv("AI_CREDIT_SEPAY_ACCOUNT_NUMBER", "12345678");
+  vi.stubEnv("AI_CREDIT_SEPAY_ACCOUNT_NAME", "Igen ERP");
+  vi.stubEnv("AI_CREDIT_SEPAY_API_KEY", "sepay-secret");
+
+  const created = await heygenAvatarSetupService.createOrder({ companyCode: "igen", userId: "user-1" });
+
+  expect(HEYGEN_AVATAR_SETUP_USD).toBe(60);
+  expect(HEYGEN_AVATAR_SETUP_EXCHANGE_RATE).toBe(27_000);
+  expect(HEYGEN_AVATAR_SETUP_AMOUNT_VND).toBe(1_620_000);
+  expect(models.create).toHaveBeenCalledWith(expect.objectContaining({
+    companyCode: "IGEN", createdBy: "user-1", amountUsd: 60, exchangeRateVndPerUsd: 27_000,
+    amountVnd: 1_620_000, paymentCode: expect.stringMatching(/^AVTR[A-F0-9]{12}$/), status: "pending",
+  }));
+  expect(created).toMatchObject({ amountUsd: 60, exchangeRateVndPerUsd: 27_000, amountVnd: 1_620_000 });
+  expect(created.qrUrl).toContain("amount=1620000");
+  expect(created.qrUrl).toContain("addInfo=AVTR");
+});
+
+test("returns the QR image again while the order is pending", async () => {
+  models.query.lean.mockResolvedValue(order);
+
+  const current = await heygenAvatarSetupService.getOrder("igen", "user-1", "order-1");
+
+  expect(models.findOne).toHaveBeenCalledWith({ _id: "order-1", companyCode: "IGEN", createdBy: "user-1" });
+  expect(current.qrUrl).toContain("amount=1620000");
+  expect(current.qrUrl).toContain("addInfo=AVTRABCDEF123456");
+});
+
+test("marks an exact SePay transfer paid and rejects an amount mismatch", async () => {
+  models.query.lean.mockResolvedValue(order);
+
+  const mismatch = await heygenAvatarSetupService.processSePayPayment({
+    accountNumber: order.accountNumber,
+    paymentCode: order.paymentCode,
+    transactionId: "tx-wrong-amount",
+    transferAmount: 1_620_000 - 1,
+  });
+  expect(mismatch).toMatchObject({ matched: true, status: "amount_mismatch", expectedAmount: 1_620_000 });
+  expect(models.findOneAndUpdate).not.toHaveBeenCalled();
+
+  const paid = await heygenAvatarSetupService.processSePayPayment({
+    accountNumber: order.accountNumber,
+    paymentCode: order.paymentCode,
+    transactionId: "tx-avatar-setup",
+    referenceCode: "ref-1",
+    transferAmount: 1_620_000,
+    transactionDate: "2026-01-03 12:00:00",
+  });
+  expect(paid).toEqual({ matched: true, status: "paid", orderId: "order-1" });
+  expect(models.findOneAndUpdate).toHaveBeenCalledWith(
+    { _id: "order-1", status: "pending", amountVnd: 1_620_000 },
+    { $set: expect.objectContaining({ status: "paid", sepayTransactionId: "tx-avatar-setup", sepayReferenceCode: "ref-1" }) },
+    { returnDocument: "after" },
+  );
+});

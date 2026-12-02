@@ -58,9 +58,15 @@ const deleteHistorySchema = {
   }),
 };
 
+const avatarSetupOrderSchema = {
+  params: Joi.object({ orderId: Joi.string().hex().length(24).required() }),
+};
+
 heygenRouter.get("/library", requireAuth as any, requirePermission("marketing:read") as any, heygenController.getLibrary);
 heygenRouter.post("/webhook", heygenController.receiveWebhook);
 heygenRouter.post("/videos", requireAuth as any, requirePermission("marketing:manage") as any, validateRequest(createAvatarVideoSchema), heygenController.createAvatarVideo);
 heygenRouter.post("/videos/:videoId/status", requireAuth as any, requirePermission("marketing:read") as any, validateRequest(videoIdParamSchema), heygenController.getVideoStatus);
 heygenRouter.get("/history", requireAuth as any, requirePermission("marketing:read") as any, heygenController.getVideoHistory);
 heygenRouter.delete("/history/:id", requireAuth as any, requirePermission("marketing:manage") as any, validateRequest(deleteHistorySchema), heygenController.deleteVideoHistory);
+heygenRouter.post("/avatar-setup/orders", requireAuth as any, requirePermission("marketing:manage") as any, heygenController.createAvatarSetupOrder);
+heygenRouter.get("/avatar-setup/orders/:orderId", requireAuth as any, requirePermission("marketing:read") as any, validateRequest(avatarSetupOrderSchema), heygenController.getAvatarSetupOrder);
