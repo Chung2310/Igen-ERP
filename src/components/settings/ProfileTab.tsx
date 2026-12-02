@@ -25,14 +25,14 @@ export default function ProfileTab() {
   };
 
   return (
-    <section className="rounded-md border border-outline-variant bg-surface-container-lowest p-4 shadow-sm sm:p-5">
+    <section className="flex h-full flex-col rounded-xl border border-outline-variant bg-surface-container-lowest p-4 sm:p-5">
       <h2 className="mb-4 flex items-center gap-2 border-b border-outline-variant pb-3 text-balance text-sm font-semibold text-on-surface">
         <User className="size-4 text-primary" aria-hidden="true" />
         Cập nhật thông tin hồ sơ
       </h2>
 
-      <form onSubmit={handleUpdateProfile} className="space-y-4">
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+      <form onSubmit={handleUpdateProfile} className="flex flex-1 flex-col gap-4">
+        <div className="space-y-4">
           <div className="space-y-1.5 text-left">
             <label htmlFor="settings-display-name" className="block text-xs font-medium text-on-surface-variant">Họ và tên <span aria-hidden="true" className="text-error">*</span></label>
             <div className="relative">
@@ -44,7 +44,7 @@ export default function ProfileTab() {
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
                 placeholder="Họ và tên của bạn"
-                className="h-10 w-full rounded-md border border-outline-variant bg-surface-container-lowest py-0 pl-11 pr-4 text-sm text-on-surface outline-none placeholder:text-on-surface-variant focus:border-primary"
+                className="h-10 w-full rounded-lg border border-outline-variant bg-surface-container-lowest py-0 pl-11 pr-4 text-sm text-on-surface outline-none placeholder:text-on-surface-variant focus:border-primary"
               />
             </div>
           </div>
@@ -58,17 +58,17 @@ export default function ProfileTab() {
                 type="email"
                 disabled
                 value={userProfile?.email || ""}
-                className="h-10 w-full cursor-not-allowed rounded-md border border-outline-variant bg-surface py-0 pl-11 pr-4 text-sm text-on-surface-variant"
+                className="h-10 w-full cursor-not-allowed rounded-lg border border-outline-variant bg-surface py-0 pl-11 pr-4 text-sm text-on-surface-variant"
               />
             </div>
           </div>
         </div>
 
-        <div className="flex justify-end pt-1">
+        <div className="mt-auto flex justify-end pt-2">
           <button
             type="submit"
             disabled={updatingProfile}
-            className="inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-md bg-primary px-4 text-xs font-semibold text-on-primary hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-lg bg-primary px-4 text-xs font-semibold text-on-primary hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
           >
             <Save className="size-4" aria-hidden="true" />
             <span>{updatingProfile ? "Đang lưu..." : "Lưu thay đổi"}</span>

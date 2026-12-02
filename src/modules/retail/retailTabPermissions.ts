@@ -1,8 +1,8 @@
-export type RetailTabSlug = "bao-hanh" | "don-hang" | "doi-tra" | "hoa-don" | "bao-cao" | "ca-pos" | "cai-dat" | "ma-uu-dai" | "tai-chinh";
+export type RetailTabSlug = "bao-hanh" | "don-hang" | "doi-tra" | "hoa-don" | "ca-pos" | "cai-dat" | "ma-uu-dai" | "tai-chinh";
 
-const OPERATIONAL_TABS: RetailTabSlug[] = ["don-hang", "doi-tra", "hoa-don", "bao-cao", "ca-pos"];
+const OPERATIONAL_TABS: RetailTabSlug[] = ["don-hang", "doi-tra", "hoa-don", "ca-pos"];
 // These tabs have no data-changing workflow; the other retail tabs require retail:manage.
-const READ_SAFE_TABS: RetailTabSlug[] = ["bao-hanh", "doi-tra", "hoa-don", "bao-cao"];
+const READ_SAFE_TABS: RetailTabSlug[] = ["bao-hanh", "doi-tra", "hoa-don"];
 
 export function getAllowedRetailTabSlugs(permissions: readonly string[] = []): RetailTabSlug[] {
   const granted = new Set(permissions);

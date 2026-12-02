@@ -1,6 +1,7 @@
-import React, { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Calendar, ChevronDown, ChevronLeft, ChevronRight, RotateCcw, X } from "lucide-react";
+import { DateInput24 } from "./TimeInput24";
 import {
   emptyDatePeriodFilter,
   formatDateVi,
@@ -59,9 +60,6 @@ export function DatePeriodFilter({
     return new Date().getFullYear();
   });
 
-  const fromInputId = useId();
-  const toInputId = useId();
-
   const today = getTodayDateString();
   const currentMonth = getCurrentMonthString();
   const lastMonth = getLastMonthString();
@@ -115,6 +113,9 @@ export function DatePeriodFilter({
     if (!open) return;
     const handlePointerDown = (event: PointerEvent) => {
       const target = event.target as Node;
+      if (target instanceof Element && target.closest('[role="dialog"][aria-label="Lịch chọn ngày"]')) {
+        return;
+      }
       if (!triggerRef.current?.contains(target) && !popoverRef.current?.contains(target)) {
         setOpen(false);
       }
@@ -364,35 +365,27 @@ export function DatePeriodFilter({
                   {/* Date inputs */}
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label
-                        htmlFor={fromInputId}
-                        className="mb-1 block text-[11px] font-medium text-on-surface-variant"
-                      >
+                      <span className="mb-1 block text-[11px] font-medium text-on-surface-variant">
                         Từ ngày
-                      </label>
-                      <input
-                        id={fromInputId}
-                        type="date"
+                      </span>
+                      <DateInput24
                         value={draftFrom}
                         max={draftTo || undefined}
-                        onChange={(e) => setDraftFrom(e.target.value)}
-                        className="w-full rounded-xl border border-outline-variant bg-surface-container-low px-2.5 py-1.5 text-xs text-on-surface outline-none focus:border-primary focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary/20"
+                        onChange={setDraftFrom}
+                        ariaLabel="Từ ngày"
+                        className="min-h-9 rounded-xl border-outline-variant bg-surface-container-low px-2 text-xs hover:border-primary/40 focus-within:border-primary focus-within:bg-surface-container-lowest focus-within:ring-2 focus-within:ring-primary/20"
                       />
                     </div>
                     <div>
-                      <label
-                        htmlFor={toInputId}
-                        className="mb-1 block text-[11px] font-medium text-on-surface-variant"
-                      >
+                      <span className="mb-1 block text-[11px] font-medium text-on-surface-variant">
                         Đến ngày
-                      </label>
-                      <input
-                        id={toInputId}
-                        type="date"
+                      </span>
+                      <DateInput24
                         value={draftTo}
                         min={draftFrom || undefined}
-                        onChange={(e) => setDraftTo(e.target.value)}
-                        className="w-full rounded-xl border border-outline-variant bg-surface-container-low px-2.5 py-1.5 text-xs text-on-surface outline-none focus:border-primary focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary/20"
+                        onChange={setDraftTo}
+                        ariaLabel="Đến ngày"
+                        className="min-h-9 rounded-xl border-outline-variant bg-surface-container-low px-2 text-xs hover:border-primary/40 focus-within:border-primary focus-within:bg-surface-container-lowest focus-within:ring-2 focus-within:ring-primary/20"
                       />
                     </div>
                   </div>

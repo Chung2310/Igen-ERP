@@ -80,7 +80,7 @@ const baseMenuItems: MenuItem[] = [
   { label: "GYM", title: "Gym", icon: Dumbbell, group: "operations" },
   { label: "TRỢ LÝ KIẾN TRÚC", title: "Trợ lý kiến trúc", icon: Ruler, group: "operations" },
   { label: "BÁO GIÁ", title: "Báo giá", icon: FileTextIcon, group: "operations" },
-  { label: "QUẢN LÝ Y TẾ", title: "Quản lý y tế", icon: StethoscopeIcon, group: "operations" },
+  { label: "QUẢN LÝ Y TẾ", title: "Quản lý Hệ thống Y tế", icon: StethoscopeIcon, group: "operations" },
   { label: "VĂN BẢN PHÁP LUẬT", title: "Văn bản pháp luật", icon: Scale, group: "tools" },
   { label: "GÓI AI & LƯỢT SỬ DỤNG", title: "Gói AI & lượt sử dụng", icon: Sparkles, group: "subscription" },
   ...MARKETING_SUITE_MENU.map((item) => ({ ...item, group: "marketing" as const })),
@@ -92,7 +92,7 @@ const baseMenuItems: MenuItem[] = [
   },
   {
     label: "TRỢ LÝ AI",
-    title: "Trợ lý ERP",
+    title: "Trợ lý iGenAI",
     icon: Sparkles,
     group: "operations",
   },
@@ -170,7 +170,7 @@ const baseMenuItems: MenuItem[] = [
   },
   {
     label: "QUẢN LÝ TÀI NGUYÊN",
-    title: "Tài nguyên",
+    title: "iGen Drive",
     icon: FolderOpen,
     group: "tools",
   },

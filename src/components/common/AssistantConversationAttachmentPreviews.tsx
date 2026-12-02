@@ -17,13 +17,17 @@ function formatFileSize(size: number): string {
   return `${(size / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+const MAX_COLLAPSED_IMAGES = 2;
+
 export function AssistantConversationAttachmentPreviews({ references }: { references: AssistantChatAttachmentReference[] }) {
   const [previews, setPreviews] = useState<Record<string, AttachmentPreviewState>>({});
+  const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     const objectUrls: string[] = [];
     setPreviews({});
+    setExpanded(false);
 
     void Promise.all(references.map(async reference => {
       try {
@@ -57,24 +61,71 @@ export function AssistantConversationAttachmentPreviews({ references }: { refere
 
   if (!references.length) return null;
 
-  return <ul aria-label="Tệp đính kèm trong tin nhắn" className={cn("mt-2 grid gap-2", references.length > 1 ? "grid-cols-2" : "grid-cols-1")}>
-    {references.map(reference => {
-      const preview = previews[reference.id];
-      const isImage = isAssistantConversationImageName(reference.fileName);
-      return <li key={reference.id} className="min-w-0 overflow-hidden rounded-lg border border-outline-variant bg-surface-container-lowest">
-        {isImage && preview?.url && <div className="flex max-h-56 items-center justify-center bg-surface-container-low p-1">
-          <img src={preview.url} alt={`Ảnh đính kèm: ${reference.fileName}`} loading="lazy" decoding="async" className="max-h-56 max-w-full rounded-md object-contain" />
-        </div>}
-        <div className="flex min-w-0 items-center gap-2 px-2.5 py-2">
-          <AssistantFileTypeIcon fileName={reference.fileName} className="size-7 shrink-0" />
-          <span className="min-w-0 flex-1">
-            <span className="block break-all text-xs font-medium leading-4 text-on-surface">{reference.fileName}</span>
-            <span className="mt-0.5 block text-xs leading-4 text-on-surface-variant">
-              {preview?.unavailable ? "Tệp gốc không có trên thiết bị này" : preview?.size !== undefined ? formatFileSize(preview.size) : "Tệp đính kèm"}
+  const totalImages = references.filter(reference => isAssistantConversationImageName(reference.fileName)).length;
+  const canCollapseImages = totalImages > MAX_COLLAPSED_IMAGES;
+  const hiddenImageCount = !expanded && canCollapseImages ? totalImages - MAX_COLLAPSED_IMAGES : 0;
+  let seenImages = 0;
+  const visibleReferences = hiddenImageCount > 0
+    ? references.filter(reference => {
+      if (!isAssistantConversationImageName(reference.fileName)) return true;
+      seenImages += 1;
+      return seenImages <= MAX_COLLAPSED_IMAGES;
+    })
+    : references;
+
+  const lastVisibleImageId = hiddenImageCount > 0
+    ? [...visibleReferences].reverse().find(reference => isAssistantConversationImageName(reference.fileName))?.id
+    : undefined;
+
+  return <div className="mt-2 space-y-1.5">
+    <ul aria-label="Tệp đính kèm trong tin nhắn" className={cn("grid gap-2", visibleReferences.length > 1 ? "grid-cols-2" : "grid-cols-1")}>
+      {visibleReferences.map(reference => {
+        const preview = previews[reference.id];
+        const isImage = isAssistantConversationImageName(reference.fileName);
+        if (isImage && preview?.url) {
+          const showMoreOverlay = hiddenImageCount > 0 && reference.id === lastVisibleImageId;
+          return <li key={reference.id} className="min-w-0 overflow-hidden rounded-xl">
+            <div className={cn("relative w-full overflow-hidden rounded-xl", visibleReferences.length > 1 ? "aspect-[4/3]" : "max-h-64")}>
+              <img src={preview.url} alt={`Ảnh đính kèm: ${reference.fileName}`} title={reference.fileName} loading="lazy" decoding="async" className={cn("w-full rounded-xl", visibleReferences.length > 1 ? "h-full object-cover" : "max-h-64 object-cover")} />
+              {showMoreOverlay && (
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setExpanded(true)}
+                  onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setExpanded(true); } }}
+                  className="absolute inset-0 flex cursor-pointer items-center justify-center bg-black/50 text-sm font-medium text-white transition-colors hover:bg-black/60"
+                >
+                  + {hiddenImageCount} ảnh khác
+                </div>
+              )}
+            </div>
+          </li>;
+        }
+        return <li key={reference.id} className="min-w-0 overflow-hidden rounded-lg border border-outline-variant bg-surface-container-lowest">
+          <div className="flex min-w-0 items-center gap-2 px-2.5 py-2">
+            <AssistantFileTypeIcon fileName={reference.fileName} className="size-7 shrink-0" />
+            <span className="min-w-0 flex-1">
+              <span className="block break-all text-xs font-medium leading-4 text-on-surface">{reference.fileName}</span>
+              <span className="mt-0.5 block text-xs leading-4 text-on-surface-variant">
+                {preview?.unavailable ? "Tệp gốc không có trên thiết bị này" : preview?.size !== undefined ? formatFileSize(preview.size) : "Tệp đính kèm"}
+              </span>
             </span>
-          </span>
-        </div>
-      </li>;
-    })}
-  </ul>;
+          </div>
+        </li>;
+      })}
+    </ul>
+    {expanded && canCollapseImages && (
+      <p className="text-right">
+        <span
+          role="button"
+          tabIndex={0}
+          onClick={() => setExpanded(false)}
+          onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setExpanded(false); } }}
+          className="cursor-pointer text-xs font-medium text-primary hover:underline"
+        >
+          Thu gọn
+        </span>
+      </p>
+    )}
+  </div>;
 }

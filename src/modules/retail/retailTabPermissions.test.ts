@@ -4,19 +4,19 @@ import { getAllowedRetailTabSlugs } from "./retailTabPermissions";
 describe("retail subtab permissions", () => {
   it("allows retail managers to use every retail tab", () => {
     expect(getAllowedRetailTabSlugs(["retail:manage"])).toEqual([
-      "don-hang", "doi-tra", "hoa-don", "bao-cao", "ca-pos", "bao-hanh", "ma-uu-dai", "tai-chinh", "cai-dat",
+      "don-hang", "doi-tra", "hoa-don", "ca-pos", "bao-hanh", "ma-uu-dai", "tai-chinh", "cai-dat",
     ]);
   });
 
   it("limits read-only users to read-safe retail tabs", () => {
     expect(getAllowedRetailTabSlugs(["retail:read"])).toEqual([
-      "bao-hanh", "doi-tra", "hoa-don", "bao-cao",
+      "bao-hanh", "doi-tra", "hoa-don",
     ]);
   });
 
   it("treats wildcard permission as manager access", () => {
     expect(getAllowedRetailTabSlugs(["*"])).toEqual([
-      "don-hang", "doi-tra", "hoa-don", "bao-cao", "ca-pos", "bao-hanh", "ma-uu-dai", "tai-chinh", "cai-dat",
+      "don-hang", "doi-tra", "hoa-don", "ca-pos", "bao-hanh", "ma-uu-dai", "tai-chinh", "cai-dat",
     ]);
   });
 

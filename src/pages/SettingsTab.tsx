@@ -1,5 +1,6 @@
 import React, { useState, lazy, Suspense } from "react";
 import { useAuth } from "../context/AuthContext";
+import { getRoleDisplayName } from "../utils/permissionUtils";
 import {
   User,
   Calendar,
@@ -12,7 +13,6 @@ import { ModuleNavigation, ModuleNavigationButton } from "../components/common/M
 import { useSubTabRouter } from "../hooks/useSubTabRouter";
 import { SETTINGS_SUB_TAB_ROUTES, type SettingsSubTabType } from "../router/subTabRoutes";
 import { canManageFaces } from "../services/faceManagementService";
-import { cn } from "../modules/student-management/lib/utils";
 import "./settings-tab.css";
 
 // Lazy-loaded subcomponents
@@ -97,9 +97,9 @@ export default function SettingsTab() {
     }
 
     return date.toLocaleDateString("vi-VN", {
-      year: "numeric",
-      month: "long",
-      day: "numeric"
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric"
     });
   };
 
@@ -116,76 +116,78 @@ export default function SettingsTab() {
       </ModuleNavigation>
 
       <div className="settings-workspace min-h-0 flex-1 overflow-y-auto">
-        <section className="settings-content-card min-h-full rounded-md border border-outline-variant bg-surface-container-lowest p-4 sm:p-6">
-          <div className={cn("grid grid-cols-1 items-start gap-3", activeSubTab === "profile" && "lg:grid-cols-3")}>
+        <section className="settings-content-card min-h-full rounded-md border border-outline-variant bg-surface-container-lowest p-4 sm:p-5">
+          {activeSubTab === "profile" ? (
+            <div className="space-y-4">
+              {/* Top Horizontal Profile Summary Card */}
+              <div className="flex flex-col gap-4 rounded-xl border border-outline-variant bg-surface-container-lowest p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+                <div className="flex items-center gap-4">
+                  <input
+                    type="file"
+                    ref={fileInputRef}
+                    className="sr-only"
+                    tabIndex={-1}
+                    aria-label="Chọn ảnh đại diện"
+                    accept="image/*"
+                    onChange={handleFileChange}
+                  />
+                  <button type="button" className="group relative shrink-0 rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" onClick={handleAvatarClick} aria-label="Thay ảnh đại diện" disabled={uploading}>
+                    {uploading ? (
+                      <div className="flex size-16 items-center justify-center rounded-full border-2 border-outline-variant bg-surface">
+                        <div className="size-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+                      </div>
+                    ) : photoURL ? (
+                      <img
+                        src={photoURL}
+                        alt={displayName}
+                        className="size-16 rounded-full border-2 border-outline-variant object-cover transition-opacity group-hover:opacity-85"
+                      />
+                    ) : (
+                      <div className="flex size-16 select-none items-center justify-center rounded-full bg-primary text-xl font-semibold text-on-primary">
+                        {displayName.slice(0, 2).toUpperCase() || "AD"}
+                      </div>
+                    )}
+                    <div className="absolute -bottom-0.5 -right-0.5 flex size-6 items-center justify-center rounded-full border border-outline-variant bg-surface-container-lowest shadow-xs">
+                      <ImageIcon className="size-3 text-on-surface-variant" />
+                    </div>
+                  </button>
 
-        {/* Left Column: Quick Profile Card */}
-        <div className={`relative flex flex-col items-center gap-3 overflow-hidden rounded-md border border-outline-variant bg-surface-container-lowest p-4 text-center shadow-sm sm:p-5 ${
-          activeSubTab !== "profile" ? "hidden" : "flex"
-        }`}>
-          <div className="absolute inset-x-0 top-0 h-16 bg-primary/10" />
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-base font-semibold text-on-surface">{displayName}</h2>
+                      {userProfile?.role && (
+                        <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary">
+                          {getRoleDisplayName(userProfile.role)}
+                        </span>
+                      )}
+                    </div>
+                    <p className="break-all text-xs text-on-surface-variant">{userProfile?.email}</p>
+                  </div>
+                </div>
 
-          <input
-              type="file"
-              ref={fileInputRef}
-              className="sr-only"
-              tabIndex={-1}
-              aria-label="Chọn ảnh đại diện"
-              accept="image/*"
-              onChange={handleFileChange}
-            />
-          <button type="button" className="group relative mt-6 rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" onClick={handleAvatarClick} aria-label="Thay ảnh đại diện" disabled={uploading}>
-            {uploading ? (
-              <div className="relative z-10 flex size-20 items-center justify-center rounded-full border-4 border-surface-container-lowest bg-surface shadow-sm">
-                <div className="size-6 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+                <div className="flex items-center gap-2 border-t border-outline-variant pt-3 text-xs text-on-surface-variant sm:border-t-0 sm:pt-0">
+                  <Calendar className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                  <span>Ngày tham gia:</span>
+                  <span className="font-medium tabular-nums text-on-surface">{formattedDate}</span>
+                </div>
               </div>
-            ) : photoURL ? (
-              <img
-                src={photoURL}
-                alt={displayName}
-                className="relative z-10 size-20 rounded-full border-4 border-surface-container-lowest object-cover shadow-sm group-hover:opacity-90"
-              />
-            ) : (
-              <div className="relative z-10 flex size-20 select-none items-center justify-center rounded-full border-4 border-surface-container-lowest bg-primary text-2xl font-semibold text-on-primary shadow-sm">
-                {displayName.slice(0, 2).toUpperCase() || "AD"}
+
+              {/* Balanced 50/50 Forms Grid */}
+              <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-2">
+                <Suspense fallback={<TabLoader label="Đang tải cấu hình..." />}>
+                  <ProfileTab />
+                  <SecurityTab />
+                </Suspense>
               </div>
-            )}
-            <div className="absolute bottom-0 right-0 z-20 flex size-7 items-center justify-center rounded-full border border-outline-variant bg-surface-container-lowest shadow-sm">
-              <ImageIcon className="size-3.5 text-on-surface-variant" />
             </div>
-          </button>
-
-          <div className="relative z-10 mt-1 space-y-1">
-            <h2 className="text-balance text-sm font-semibold text-on-surface">{displayName}</h2>
-            <p className="break-all text-xs text-on-surface-variant">{userProfile?.email}</p>
-            <div className="pt-2 flex justify-center">
-              <span className="rounded-md border border-outline-variant bg-surface px-2.5 py-1 text-xs font-medium text-on-surface-variant">
-                Quyền hạn: {userProfile?.role}
-              </span>
+          ) : (
+            <div className="min-w-0 space-y-3">
+              <Suspense fallback={<TabLoader label="Đang tải cấu hình..." />}>
+                {activeSubTab === "erp" && <ErpConfigTab />}
+                {activeSubTab === "face-recognition" && faceManagementAllowed && <FaceRecognitionSettingsTab />}
+              </Suspense>
             </div>
-          </div>
-
-          <div className="mt-1 w-full space-y-3 border-t border-outline-variant pt-3 text-left text-xs text-on-surface-variant">
-            <div className="flex items-center justify-between">
-              <span className="flex items-center gap-1.5 text-on-surface-variant">
-                <Calendar className="h-4 w-4" />
-                Ngày tham gia
-              </span>
-              <span className="font-medium tabular-nums text-on-surface">{formattedDate}</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Right Columns: Settings Forms */}
-        <div className={cn("min-w-0 space-y-3", activeSubTab === "profile" && "lg:col-span-2")}>
-          <Suspense fallback={<TabLoader label="Đang tải cấu hình..." />}>
-            {activeSubTab === "profile" && <><ProfileTab /><SecurityTab /></>}
-            {activeSubTab === "erp" && <ErpConfigTab />}
-            {activeSubTab === "face-recognition" && faceManagementAllowed && <FaceRecognitionSettingsTab />}
-          </Suspense>
-        </div>
-
-          </div>
+          )}
         </section>
       </div>
     </div>

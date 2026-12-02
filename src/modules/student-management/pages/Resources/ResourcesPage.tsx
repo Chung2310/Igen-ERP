@@ -35,7 +35,7 @@ export function ResourcesPage({ canManage = true, forceType, excludeType }: { ca
     return (localStorage.getItem('erp_view_mode_resources') as 'list' | 'grid') || 'grid';
   });
   const [currentPage, setCurrentPage] = useState(1);
-  const pageSize = viewMode === 'grid' ? 6 : 8;
+  const [pageSize, setPageSize] = useState(50);
 
   // Tab lọc = phân loại đang quản lý + các phân loại cũ còn xuất hiện trong dữ liệu
   const typeOptions = useMemo(() => {
@@ -214,6 +214,7 @@ export function ResourcesPage({ canManage = true, forceType, excludeType }: { ca
               onPageChange={setCurrentPage}
               totalItems={filteredResources.length}
               pageSize={pageSize}
+              onPageSizeChange={setPageSize}
               itemName="tài nguyên"
             />
           </ErpCard>
@@ -233,6 +234,7 @@ export function ResourcesPage({ canManage = true, forceType, excludeType }: { ca
               onPageChange={setCurrentPage}
               totalItems={filteredResources.length}
               pageSize={pageSize}
+              onPageSizeChange={setPageSize}
               itemName="tài nguyên"
             />
           }

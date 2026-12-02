@@ -227,7 +227,7 @@ export function CoursesPage({ selectedCenter, canManage = true }: { selectedCent
   const [editForm, setEditForm] = useState<NewCourseFormState>(DEFAULT_NEW_COURSE);
   const [viewingCourse, setViewingCourse] = useState<Course | null>(null);
 
-  const pageSize = viewMode === 'grid' ? 12 : 8;
+  const [pageSize, setPageSize] = useState(50);
 
   useEffect(() => {
     if (categories.length > 0 && !newCourse.category) {
@@ -619,6 +619,7 @@ export function CoursesPage({ selectedCenter, canManage = true }: { selectedCent
               onPageChange={setCurrentPage}
               totalItems={filteredCourses.length}
               pageSize={pageSize}
+            onPageSizeChange={setPageSize}
               itemName={copy.paginationItemName}
             />
           </div>
@@ -702,6 +703,7 @@ export function CoursesPage({ selectedCenter, canManage = true }: { selectedCent
             onPageChange={setCurrentPage}
             totalItems={filteredCourses.length}
             pageSize={pageSize}
+            onPageSizeChange={setPageSize}
             itemName={copy.paginationItemName}
           />
         </div>

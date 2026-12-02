@@ -35,6 +35,7 @@ export default function ReceivablesPage({
   const debounced = useDebouncedValue(query, 250);
   const [status, setStatus] = useState<ReceivableStatus | "">("");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
   const [result, setResult] = useState<{
     items: FinanceReceivable[];
     total: number;
@@ -47,7 +48,7 @@ export default function ReceivablesPage({
       setResult(
         await financeReceivablesApi.list({
           page,
-          limit: 20,
+          limit: pageSize,
           status: status || undefined,
           customerId,
           agingBucket,
@@ -61,7 +62,7 @@ export default function ReceivablesPage({
     } finally {
       setLoading(false);
     }
-  }, [page, status, customerId, agingBucket, debounced]);
+  }, [page, pageSize, status, customerId, agingBucket, debounced]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -158,8 +159,12 @@ export default function ReceivablesPage({
       )}
       <Pagination
         currentPage={page}
-        totalPages={Math.max(1, Math.ceil(result.total / 20))}
+        totalPages={Math.max(1, Math.ceil(result.total / pageSize))}
         onPageChange={setPage}
+        pageSize={pageSize}
+        totalItems={result.total}
+        onPageSizeChange={setPageSize}
+        itemLabel="công nợ"
       />
     </section>
   );

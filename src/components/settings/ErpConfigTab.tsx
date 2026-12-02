@@ -1,10 +1,9 @@
 import React, { useState, useEffect } from "react";
-import { Sliders, Bell, MapPin, GraduationCap } from "lucide-react";
+import { Sliders, MapPin, GraduationCap } from "lucide-react";
 import { ModuleNavigationButton } from "../common/ModuleNavigation";
 import { toast } from "../../pages/Toast";
 import { getApiErrorMessage } from "../../utils/errorMessage";
 import { useAuth } from "../../context/AuthContext";
-import StudentManagementErpSettings from "./StudentManagementErpSettings";
 import CompanySmtpSettingsTab from "./CompanySmtpSettingsTab";
 import CompanyPaymentSettingsTab from "./CompanyPaymentSettingsTab";
 
@@ -164,39 +163,12 @@ export default function ErpConfigTab() {
       {/* Preferences Section */}
       {activeTab === "companyModules" && canManageCompanyModules && (
         <div className="space-y-3">
-          {canViewStudentSettings && <StudentManagementErpSettings />}
           {hasPermission("settings:manage") && <CompanyPaymentSettingsTab />}
           {canManageSmtp && <CompanySmtpSettingsTab />}
         </div>
       )}
       {activeTab === "general" && (
       <>
-      <div>
-        <h2 className="mb-3 flex items-center gap-2 border-b border-outline-variant pb-3 text-balance text-sm font-semibold text-on-surface">
-          <Sliders className="h-4 w-4 text-brand-primary" />
-          Cài đặt hiển thị & Thông báo
-        </h2>
-
-        <div className="space-y-3">
-          {/* Dark Mode toggle has been moved to the global top Header bar */}
-
-          {/* Email notification toggle */}
-          <div className="flex items-center gap-3 rounded-md border border-outline-variant bg-surface p-3">
-            <div className="flex items-center gap-3">
-              <div className="rounded-md bg-primary/10 p-2 text-primary">
-                <Bell className="h-4 w-4" />
-              </div>
-              <div className="text-left">
-                <h3 className="text-balance text-sm font-medium text-on-surface">Nhận thông báo qua Email</h3>
-                <p className="mt-0.5 text-pretty text-xs text-on-surface-variant">Nhận các báo cáo tóm tắt hàng ngày qua email đăng ký.</p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-
-
       {/* Cấu hình Vị trí Chấm công (GPS) — chỉ admin/superadmin */}
       {canManageLocation && (
         <div>
@@ -313,7 +285,7 @@ export default function ErpConfigTab() {
               </div>
 
               <div className="space-y-2 text-left md:col-span-2">
-                <p className="text-xs font-medium text-on-surface-variant">Ngày làm việc để lên lịch quy trình</p>
+                <p className="text-xs font-medium text-on-surface-variant">Thời gian làm việc</p>
                 <div className="flex flex-wrap gap-2">
                   {[{ day: 1, label: "T2" }, { day: 2, label: "T3" }, { day: 3, label: "T4" }, { day: 4, label: "T5" }, { day: 5, label: "T6" }, { day: 6, label: "T7" }, { day: 0, label: "CN" }].map(({ day, label }) => (
                     <label key={day} className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-sky-100 bg-white px-2.5 py-1.5 text-xs text-slate-700 transition hover:bg-sky-50">
@@ -322,7 +294,6 @@ export default function ErpConfigTab() {
                     </label>
                   ))}
                 </div>
-                <p className="text-xs leading-5 text-slate-500">Các bước trong quy trình sẽ tự động bỏ qua các ngày không được chọn. Hãy chọn Thứ Bảy và/hoặc Chủ Nhật nếu công ty của bạn làm việc vào những ngày đó.</p>
               </div>
 
               <div className="flex items-end justify-start">
@@ -333,7 +304,7 @@ export default function ErpConfigTab() {
                   className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-sky-200 bg-white px-3 text-sm font-medium text-brand-primary transition hover:bg-sky-50 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <MapPin className="h-4 w-4" />
-                  {isLocating ? "Đang xác định..." : "Lấy vị trí hiện tại của tôi"}
+                  {isLocating ? "Đang xác định..." : "Lấy vị trí hiện tại"}
                 </button>
               </div>
             </div>

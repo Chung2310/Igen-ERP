@@ -73,6 +73,7 @@ export function ReceivingSection() {
   const [receipts, setReceipts] = useState<GoodsReceipt[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(50);
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -95,7 +96,7 @@ export function ReceivingSection() {
     setLoading(true);
     try {
       const nextReceipts = await inventoryReceivingService.listReceipts({
-        limit: 50,
+        limit: pageSize,
         page,
         from: dateRange.from,
         to: dateRange.to,
@@ -109,7 +110,7 @@ export function ReceivingSection() {
     } finally {
       setLoading(false);
     }
-  }, [dateRange.from, dateRange.to, page, statusFilter, debouncedSearch]);
+  }, [dateRange.from, dateRange.to, page, pageSize, statusFilter, debouncedSearch]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -409,7 +410,15 @@ export function ReceivingSection() {
           </tbody>
         </table>
       </div>
-      <Pagination currentPage={page} totalPages={Math.max(1, Math.ceil(total / 50))} onPageChange={setPage} />
+      <Pagination
+        currentPage={page}
+        totalPages={Math.max(1, Math.ceil(total / pageSize))}
+        onPageChange={setPage}
+        pageSize={pageSize}
+        totalItems={total}
+        onPageSizeChange={setPageSize}
+        itemLabel="phiếu nhập"
+      />
 
       {creatorOpen && <ReceiptCreatorModal initialReceipt={editingReceipt} onClose={() => { setCreatorOpen(false); setEditingReceipt(null); }} onSaved={async () => { setCreatorOpen(false); setEditingReceipt(null); await load(); }} />}
       {viewingReceipt && <ReceiptDetailModal receipt={viewingReceipt} onClose={() => setViewingReceipt(null)} />}

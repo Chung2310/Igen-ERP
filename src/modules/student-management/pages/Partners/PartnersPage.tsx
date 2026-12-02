@@ -40,7 +40,7 @@ export function PartnersPage({ selectedCenter, canManagePartners }: PartnersPage
   
   // Pagination state
   const [currentPage, setCurrentPage] = useState(1);
-  const pageSize = 10;
+  const [pageSize, setPageSize] = useState(50);
   
   // Filters state
   const [searchTerm, setSearchTerm] = useState('');
@@ -541,6 +541,7 @@ export function PartnersPage({ selectedCenter, canManagePartners }: PartnersPage
           onPageChange={setCurrentPage}
           totalItems={partners.length}
           pageSize={pageSize}
+          onPageSizeChange={setPageSize}
           itemName="đối tác"
         />
       </ErpCard>

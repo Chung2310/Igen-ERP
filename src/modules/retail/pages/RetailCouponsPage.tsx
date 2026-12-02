@@ -903,7 +903,6 @@ export default function RetailCouponsPage({ canManagePoints = false }: { canMana
                 </div>
                 <div>
                   <h2 className="text-base font-semibold text-slate-900">{editing ? "Sửa mã ưu đãi" : "Tạo mã ưu đãi"}</h2>
-                  <p className="text-xs text-slate-500">Cấu hình điều kiện và giá trị áp dụng cho khách hàng</p>
                 </div>
               </div>
               <button
@@ -1029,7 +1028,6 @@ export default function RetailCouponsPage({ canManagePoints = false }: { canMana
                       onChange={(event) => setForm({ ...form, name: event.target.value })}
                     />
                   </label>
-                  <p className="mt-1 text-[11px] text-slate-400">Tên hiển thị để nhân viên nhận diện dễ dàng.</p>
                 </div>
 
                 {/* Loại giảm */}
@@ -1103,9 +1101,6 @@ export default function RetailCouponsPage({ canManagePoints = false }: { canMana
                       }
                     />
                   </label>
-                  {editing && editing.usedCount > 0 && (
-                    <p className="mt-1 text-[11px] text-slate-400">Đã sử dụng: {editing.usedCount} lượt.</p>
-                  )}
                 </div>
 
                 {/* Hạng khách hàng áp dụng */}

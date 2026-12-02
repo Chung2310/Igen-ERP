@@ -27,6 +27,8 @@ const zaloOAuthMessages = new Map([
   ["failed", "Chưa thể kết nối Zalo OA. Hãy kiểm tra quyền quản trị OA và thử lại."],
 ]);
 
+const SHOW_ADVANCED_INTEGRATION_SETTINGS = false;
+
 export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrationsTabProps) {
   // Company integrations state
   const [companyIntegrations, setCompanyIntegrations] = useState<SocialIntegration[]>([]);
@@ -683,6 +685,7 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
 
   const resetCompForm = () => {
     setEditingIntegrationId(null);
+    setFbConnectMode("oauth");
     setCompPlatform("TikTok");
     setZaloManual(false);
     setZaloNotice(null);
@@ -812,7 +815,7 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
                       <ZaloAppConnection onBusyChange={setConnectingZalo} />
                     </>
                   )}
-                  <button
+                  {SHOW_ADVANCED_INTEGRATION_SETTINGS && (<button
                     type="button"
                     disabled={connectingZalo}
                     aria-expanded={zaloManual}
@@ -820,7 +823,7 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
                     className="min-h-10 text-sm font-semibold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-60"
                   >
                     {zaloManual ? "Quay lại kết nối bằng Zalo" : "Nhập token thủ công"}
-                  </button>
+                  </button>)}
                 </div>
               )}
 
@@ -853,25 +856,7 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
                       </button>
                     )}
                   </div>
-                  <div className="grid grid-cols-3 gap-1">
-                    {[
-                      { value: "oauth", label: "Facebook Login" },
-                      { value: "token", label: "Nhập Token trực tiếp" },
-                      { value: "credentials", label: "Tài khoản & Mật khẩu" }
-                    ].map((mode) => (
-                      <button
-                        key={mode.value}
-                        type="button"
-                        onClick={() => setFbConnectMode(mode.value as any)}
-                        className={`py-2 text-[10px] font-bold text-center rounded-xl border transition-all cursor-pointer ${fbConnectMode === mode.value
-                          ? "bg-indigo-650 border-indigo-650 text-white shadow-sm"
-                          : "border-gray-250 bg-white text-gray-500 hover:border-gray-300"
-                          }`}
-                      >
-                        {mode.label}
-                      </button>
-                    ))}
-                  </div>
+
                 </div>
               )}
 
@@ -973,12 +958,10 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
                               </div>
                               <div>
                                 <h4 className="text-balance text-sm font-semibold text-on-surface">TikTok OAuth</h4>
-                                <span className="rounded-md border border-outline-variant bg-primary/10 px-1.5 py-0.5 text-xs font-medium text-primary">TikTok Login Kit · Hồ sơ cơ bản</span>
+
                               </div>
                             </div>
-                            <p className="mt-2 text-pretty text-sm leading-relaxed text-on-surface-variant">
-                              Liên kết TikTok Login Kit để lấy thông tin hồ sơ tài khoản. Quyền này chưa cấp quyền truy cập tin nhắn.
-                            </p>
+
                           </div>
 
                           <button
@@ -994,13 +977,11 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
                           </button>
                         </div>
 
-                        <p className="mt-3 border-t border-outline-variant pt-2 text-pretty text-xs leading-relaxed text-on-surface-variant">
-                          * Hệ thống tự động đồng bộ <b>Tên hiển thị</b>, <b>Username</b> và <b>Access Token</b> từ tài khoản sau khi đăng nhập thành công. Không cần nhập thủ công.
-                        </p>
+
                       </div>
 
                       {/* Toggle button for custom client application credentials */}
-                      <div className="text-right">
+                      {SHOW_ADVANCED_INTEGRATION_SETTINGS && (<div className="text-right">
                         <button
                           type="button"
                           onClick={() => setShowAdvancedTikTok(!showAdvancedTikTok)}
@@ -1009,9 +990,9 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
                           <Key className="h-3 w-3" />
                           <span>{showAdvancedTikTok ? "Ẩn cấu hình Client App nâng cao" : "Cấu hình Client App riêng (Tùy chọn)"}</span>
                         </button>
-                      </div>
+                      </div>)}
 
-                      {showAdvancedTikTok && (
+                      {SHOW_ADVANCED_INTEGRATION_SETTINGS && showAdvancedTikTok && (
                         <div className="space-y-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-xs">
                           <div>
                             <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Cấu hình Custom App (Tùy chọn)</p>
@@ -1179,7 +1160,7 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
               )}
 
               {/* Facebook Message configurations: App Secret and Verify Token */}
-              {compPlatform === "Facebook" && (
+              {SHOW_ADVANCED_INTEGRATION_SETTINGS && compPlatform === "Facebook" && (
                 <>
                   <div className="space-y-1.5">
                     <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">App Secret</label>
@@ -1266,7 +1247,7 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
                 <Globe className="h-4 w-4" /> Xem danh sách tài khoản
               </button>
             </div>
-            <div className="rounded-2xl border border-sky-200 bg-sky-50/60 p-4 text-left">
+            {SHOW_ADVANCED_INTEGRATION_SETTINGS && (<div className="rounded-2xl border border-sky-200 bg-sky-50/60 p-4 text-left">
               <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
                 <div>
                   <h4 className="text-xs font-bold uppercase tracking-wider text-sky-900">Zalo Debug</h4>
@@ -1317,9 +1298,9 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
                   </div>
                 </div>
               )}
-            </div>
+            </div>)}
 
-            <div className="rounded-2xl border border-blue-200 bg-blue-50/60 p-4 text-left">
+            {SHOW_ADVANCED_INTEGRATION_SETTINGS && (<div className="rounded-2xl border border-blue-200 bg-blue-50/60 p-4 text-left">
               <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
                 <div>
                   <h4 className="text-xs font-bold uppercase tracking-wider text-blue-900">Facebook Debug</h4>
@@ -1364,7 +1345,7 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
                   </div>
                 </div>
               )}
-            </div>
+            </div>)}
 
             <dialog ref={accountsDialogRef} aria-labelledby="company-accounts-title"
               onCancel={() => setShowAccounts(false)}

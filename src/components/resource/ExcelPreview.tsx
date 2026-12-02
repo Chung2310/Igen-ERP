@@ -76,20 +76,27 @@ export const ExcelPreview: React.FC<ExcelPreviewProps> = ({ downloadHref, fileNa
   const colCount = Math.max(1, ...sheet.rows.map((r) => r.length));
 
   return (
-    <div className="flex h-[80vh] flex-col bg-white">
-      <div className="min-h-0 flex-1 overflow-auto">
+    <div className="flex min-h-0 flex-1 max-h-[calc(92vh-110px)] flex-col bg-white">
+      <div className="visible-scrollbar min-h-0 flex-1 overflow-auto overscroll-contain">
         <table className="w-max min-w-full border-collapse text-xs">
           <tbody>
             {sheet.rows.map((row, ri) => (
               <tr key={ri} className={ri === 0 ? "bg-slate-50 font-semibold text-slate-700" : "text-slate-600"}>
-                <td className="sticky left-0 border border-slate-200 bg-slate-50 px-2 py-1 text-center text-[10px] text-slate-400">
+                <td className="sticky left-0 z-10 border border-slate-200 bg-slate-50 px-2 py-1 text-center text-[10px] text-slate-400">
                   {ri + 1}
                 </td>
-                {Array.from({ length: colCount }, (_, ci) => (
-                  <td key={ci} className="max-w-[280px] truncate border border-slate-200 px-2 py-1">
-                    {String(row[ci] ?? "")}
-                  </td>
-                ))}
+                {Array.from({ length: colCount }, (_, ci) => {
+                  const cellText = String(row[ci] ?? "");
+                  return (
+                    <td
+                      key={ci}
+                      title={cellText || undefined}
+                      className="max-w-[320px] truncate whitespace-nowrap border border-slate-200 px-2.5 py-1.5"
+                    >
+                      {cellText}
+                    </td>
+                  );
+                })}
               </tr>
             ))}
             {sheet.rows.length === 0 && (
@@ -106,7 +113,7 @@ export const ExcelPreview: React.FC<ExcelPreviewProps> = ({ downloadHref, fileNa
         )}
       </div>
       {sheets.length > 1 && (
-        <div className="flex shrink-0 gap-1 overflow-x-auto border-t border-slate-200 bg-slate-50 px-3 py-2">
+        <div className="visible-scrollbar flex shrink-0 gap-1 overflow-x-auto border-t border-slate-200 bg-slate-50 px-3 py-2">
           {sheets.map((s, i) => (
             <button
               key={s.name}

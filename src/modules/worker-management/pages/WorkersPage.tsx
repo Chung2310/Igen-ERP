@@ -216,7 +216,7 @@ export default function WorkersPage({
   const [endDate, setEndDate] = React.useState("");
   const [sortBy, setSortBy] = React.useState<WorkerSortOption>("newest");
   const [currentPage, setCurrentPage] = React.useState(1);
-  const pageSize = 10;
+  const [pageSize, setPageSize] = React.useState(50);
   const [addOpen, setAddOpen] = React.useState(false);
   const [importOpen, setImportOpen] = React.useState(false);
   const [qrOpen, setQrOpen] = React.useState(false);
@@ -623,6 +623,7 @@ export default function WorkersPage({
           onPageChange={setCurrentPage}
           totalItems={filtered.length}
           pageSize={pageSize}
+          onPageSizeChange={setPageSize}
           itemName="lao động"
         />
       </div>
