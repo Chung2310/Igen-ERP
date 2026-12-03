@@ -1,6 +1,7 @@
 import * as XLSX from "xlsx";
 import { describe, expect, it } from "vitest";
 import { parseImportPhones, prepareLeadImport, readLeadWorkbook } from "./lead-excel-parser";
+import { buildZbsRows } from "../zbs/core";
 
 export function workbook(sheets: Record<string, unknown[][]>) {
   const book = XLSX.utils.book_new();
@@ -59,5 +60,17 @@ describe("Lead Excel parsing", () => {
   it("rejects broken workbooks and ambiguous duplicate headers", () => {
     expect(() => readLeadWorkbook(Buffer.from("not excel"))).toThrow(".xlsx");
     expect(() => readLeadWorkbook(workbook({ A: [["Tên khách hàng", "SĐT", "SĐT"], ["An", "0912345678", "0987654321"]] }))).toThrow("trùng nhau");
+  });
+  it("makes imported contacts usable by phone for Zalo templates without inventing a UID", () => {
+    const parsed = readLeadWorkbook(workbook({ A: [headers, [1, "An", "KH1", "0912345678/0987654321"], [2, "Bình", "KH2", "0912345678"]] }));
+    const leads = prepareLeadImport(parsed, {}, "Excel").candidates.map((r, i) => ({ ...r, id: String(i) }));
+    const template = { templateId: "1", name: "Chăm sóc khách hàng", status: "ENABLE", params: [{ name: "ten", required: true, type: "STRING", minLength: 1, maxLength: 100, acceptNull: false }],
+      buttons: [], previewUrl: "", uidSupported: true, phoneSupported: true, priceUid: 0, pricePhone: 0, mapping: {} };
+    const mapping = { ten: { source: "lead" as const, key: "customerName" } };
+    const phoneRows = buildZbsRows(template, "phone", mapping, leads, "OA");
+    expect(phoneRows.map(r => r.status)).toEqual(["pending", "pending", "blocked"]);
+    expect(phoneRows[0]).toMatchObject({ recipient: "84912345678", data: { ten: "An" } });
+    expect(phoneRows[2].reason).toContain("Trùng người nhận");
+    expect(buildZbsRows(template, "uid", mapping, leads, "OA").every(r => r.status === "blocked")).toBe(true);
   });
 });
