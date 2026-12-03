@@ -1103,3 +1103,60 @@ describe("LeadTable", () => {
     expect(indexCell!.className).not.toContain("group-last/row:border-b-0");
   });
 });
+
+it("selects and exports all filtered Leads beyond the first 1,000", async () => {
+  const rows = Array.from({ length: 1001 }, (_, i) => ({ ...sampleLead, id: String(i) }));
+  vi.mocked(crmService.getLeadPage).mockResolvedValue({ data: rows.slice(0, 1), total: rows.length, page: 1, limit: 25, totalPages: 41 });
+  vi.mocked(crmService.getAllLeadRows).mockResolvedValue(rows);
+  render(<LeadTable searchQuery="Khách" setSearchQuery={vi.fn()} onCreateLead={vi.fn()} deleteLead={vi.fn()}
+    handleGoToChat={vi.fn()} activeChannel="facebook" accountId="page_spa_01" companyCode="SPA01" branchId="main" />);
+  await screen.findByRole("checkbox", { name: `Chọn ${sampleLead.customerName}, dòng 1` });
+  fireEvent.click(screen.getByRole("checkbox", { name: "Chọn tất cả Lead trên trang này" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Chọn tất cả 1.001 Lead" }));
+  await screen.findByText("Đã chọn 1001 Lead");
+  expect(crmService.getAllLeadRows).toHaveBeenCalledWith(expect.objectContaining({ search: "Khách", channel: "facebook", accountId: "page_spa_01" }));
+  const actions = within(screen.getByRole("group", { name: "Thao tác hàng loạt Lead" }));
+  fireEvent.click(actions.getByRole("button", { name: "Thao tác khác" }));
+  fireEvent.click(actions.getByRole("button", { name: "Xuất Excel đã chọn" }));
+  expect(downloadLeadsExcel).toHaveBeenCalledWith(rows, expect.any(Array));
+}, 15_000);
+
+it("opens the template list from Cấu hình nhiều cột and applies the selected fields beside existing columns", async () => {
+  render(<LeadTable searchQuery="" setSearchQuery={vi.fn()} onCreateLead={vi.fn()} deleteLead={vi.fn()}
+    handleGoToChat={vi.fn()} activeChannel="all" companyCode="SPA01" branchId="main" />);
+  await screen.findByText(sampleLead.customerName);
+  fireEvent.click(screen.getByRole("button", { name: "Thêm cột" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Cấu hình nhiều cột…" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Thiết lập thu thập Lead" }));
+  await dialog.findByDisplayValue("Dịch vụ quan tâm");
+  fireEvent.click(dialog.getByRole("button", { name: "Chọn mẫu Lead" }));
+  fireEvent.click(await screen.findByRole("option", { name: "Nhà mạng" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Thêm cột từ mẫu" }));
+  expect(dialog.getByDisplayValue("Số hợp đồng")).toBeTruthy();
+  expect(dialog.getByDisplayValue("Mã khách hàng / Account")).toBeTruthy();
+  fireEvent.click(dialog.getByRole("button", { name: "Lưu & áp dụng" }));
+  await waitFor(() => expect(crmService.saveAndActivateLeadIntakeProfile).toHaveBeenCalledOnce());
+  const saved = vi.mocked(crmService.saveAndActivateLeadIntakeProfile).mock.calls[0][0];
+  expect(saved.platform).toBeUndefined();
+  expect(saved.fields.map(f => f.label)).toEqual(expect.arrayContaining(["Dịch vụ quan tâm", "Số hợp đồng", "Mã khách hàng / Account"]));
+});
+
+it("shows saved Excel values alongside fields configured for another source", async () => {
+  vi.mocked(crmService.getActiveLeadIntakeProfiles).mockResolvedValue([{
+    ...activeProfiles[0], fields: [
+      { key: "ho_va_ten", label: "Họ và tên", type: "text", question: "Tên" },
+      { key: "so_dien_thoai", label: "Số điện thoại", type: "phone", question: "SĐT" },
+      { key: "gioi_tinh", label: "Giới tính", type: "text", question: "Giới tính" },
+    ],
+  }]);
+  const imported = { ...sampleLead, sourcePlatform: undefined, sourceAccountId: undefined, excelImportSource: "Excel",
+    intakeFields: [{ key: "excel_gender", label: "Giới tính", question: "Giới tính", type: "text" as const },
+      { key: "excel_visit", label: "Ngày giờ khám", question: "Ngày giờ khám", type: "text" as const }],
+    answers: { excel_gender: "Nữ", excel_visit: "03/12/2026" } };
+  vi.mocked(crmService.getLeadPage).mockResolvedValue({ data: [imported], total: 1, page: 1, limit: 25, totalPages: 1 });
+  render(<LeadTable searchQuery="" setSearchQuery={vi.fn()} onCreateLead={vi.fn()} deleteLead={vi.fn()}
+    handleGoToChat={vi.fn()} activeChannel="all" companyCode="SPA01" branchId="main" />);
+  const row = within((await screen.findByRole("checkbox", { name: `Chọn ${sampleLead.customerName}, dòng 1` })).closest("tr")!);
+  for (const value of [sampleLead.customerName, sampleLead.phone, "Nữ", "03/12/2026"]) expect(row.getByText(value)).toBeTruthy();
+  expect(screen.getByRole("columnheader", { name: /Giới tính \(Excel\)/ })).toBeTruthy();
+});

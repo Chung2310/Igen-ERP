@@ -69,6 +69,9 @@ describe("leadSheetUtils", () => {
     expect(leadHasIntakeField(lead, { key: "intake:nhu_cau", answerKey: "nhu_cau", platform: "facebook", accountId: "page-1" })).toBe(true);
     expect(leadHasIntakeField(lead, { key: "intake:ghi_chu", answerKey: "ghi_chu", platform: "facebook", accountId: "page-1" })).toBe(true);
     expect(leadHasIntakeField(lead, { key: "intake:nhu_cau", answerKey: "nhu_cau", platform: "zalo", accountId: "zalo-1" })).toBe(false);
+    const excel = { ...lead, sourcePlatform: undefined, sourceAccountId: undefined, excelFieldScopes: [{ platform: "zalo", accountId: "oa", keys: ["gioi_tinh"] }] };
+    expect(leadHasIntakeField(excel, { key: "gioi_tinh", platform: "zalo", accountId: "oa" })).toBe(true);
+    expect(leadHasIntakeField(excel, { key: "gioi_tinh", platform: "zalo", accountId: "other" })).toBe(false);
   });
 
   it("builds visible-only filter and sort lists without duplicates across channels", () => {

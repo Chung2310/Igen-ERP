@@ -216,6 +216,9 @@ export const LeadTable: React.FC<LeadTableProps> = ({
   const [leads, setLeads] = useState<ExtendedLeadCard[]>([]);
   const [totalItems, setTotalItems] = useState(0);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
+  const showAll = pageSize === 0;
+  const selectAllQuery = useRef("");
+  const [renderLimit, setRenderLimit] = useState(100);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [sortField, setSortField] = useState<string>("updatedAt");
@@ -430,6 +433,10 @@ export const LeadTable: React.FC<LeadTableProps> = ({
     [profiles],
   );
   const companyWideApplied = companyProfile?.applyToAllAccounts === true;
+  const configuredImportAccounts = accounts.filter(account => profiles.some(profile =>
+    profile.platform === account.platform && (profile.accountId === account.accountId || profile.accountId === "default")));
+  const importScope = activeChannel !== "all" && accountId ? { platform: activeChannel, accountId }
+    : !companyProfile && configuredImportAccounts.length === 1 ? configuredImportAccounts[0] : undefined;
 
   const scopedProfile = useMemo(() => {
     if (companyWideApplied || activeChannel === "all") return companyProfile;
@@ -522,10 +529,15 @@ export const LeadTable: React.FC<LeadTableProps> = ({
           });
         }
       }
-      if (intakeColumns.length === 0) {
+      {
+        const configuredKeys = new Set(intakeColumns.map(col => col.answerKey));
+        const configuredLabels = new Set(intakeColumns.map(col => col.label.trim().toLocaleLowerCase("vi")));
+        const hasProfileColumns = intakeColumns.length > 0;
         const seenFallback = new Map<string, LeadIntakeField>();
         for (const lead of leads) {
           for (const field of lead.intakeFields || []) {
+            if (configuredKeys.has(field.key)) continue;
+            if (hasProfileColumns && !(lead.excelImportSource && field.key.startsWith("excel_"))) continue;
             if (!seenFallback.has(field.key)) seenFallback.set(field.key, field);
           }
         }
@@ -533,7 +545,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
           intakeColumns.push({
             key: `intake:${field.key}`,
             answerKey: field.key,
-            label: field.label,
+            label: configuredLabels.has(field.label.trim().toLocaleLowerCase("vi")) ? `${field.label} (Excel)` : field.label,
             type: field.type || "text",
             required: field.required,
             question: field.question,
@@ -574,13 +586,25 @@ export const LeadTable: React.FC<LeadTableProps> = ({
       { key: "updatedAt", label: "Cập nhật", type: "date", kind: "system", defaultWidth: 136, editable: false, sortable: true, sortKey: "updatedAt" },
     ];
 
-    return [...anchorNameCol, ...intakeColumns, ...optionalSystemColumns];
+    const imported = leads.filter(lead => lead.excelImportSource);
+    const excelContactColumns = optionalSystemColumns.filter(col => {
+      const key = col.key;
+      if (key !== "customerName" && key !== "phone" && key !== "email" && key !== "company") return false;
+      const equivalents = intakeColumns.filter(field => key === "customerName"
+        ? isNameField({ key: field.answerKey || field.key, label: field.label })
+        : field.type === key || field.answerKey === key);
+      return imported.some(lead => lead[key] && !equivalents.some(field =>
+        leadHasIntakeField(lead, field) && lead.answers?.[field.answerKey!] === lead[key]));
+    });
+    return [...anchorNameCol, ...excelContactColumns.map(col => ({ ...col, visibleForExcel: true })),
+      ...intakeColumns, ...optionalSystemColumns.filter(col => !excelContactColumns.includes(col))];
   }, [activeChannel, accountId, scopedProfile, profiles, leads, companyProfile, companyWideApplied]);
 
   const visibleColumns = useMemo(() => {
     const hidden = new Set(layoutPrefs.hiddenKeys);
     const hasCustomNameColumn = allColumns.some(col => col.kind === "intake" && isNameField({ key: col.answerKey || col.key, label: col.label }));
     const filtered = allColumns.filter(col => {
+      if (col.visibleForExcel) return !layoutPrefs.excelHiddenKeys?.includes(col.key);
       if (col.key === "customerName" && hasCustomNameColumn) {
         // Hide duplicate system customerName by default when user already added a name field
         return layoutPrefs.hiddenKeys.includes("showSystemName");
@@ -588,7 +612,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
       return !hidden.has(col.key);
     });
     return filtered.length > 0 ? filtered : allColumns.slice(0, 1);
-  }, [allColumns, layoutPrefs.hiddenKeys]);
+  }, [allColumns, layoutPrefs.hiddenKeys, layoutPrefs.excelHiddenKeys]);
 
   const visibleFilterColumns = useMemo(
     () => buildVisibleFilterColumns(visibleColumns),
@@ -701,18 +725,19 @@ export const LeadTable: React.FC<LeadTableProps> = ({
     setLoading(true);
     setError("");
     try {
-      const result = await crmService.getLeadPage({
+      const filters = {
         channel: activeChannel,
         accountId,
         search,
         ...(fieldFilters.length > 0 ? { fieldFilters } : {}),
         ...(includeZaloUid ? { includeZaloUid: true } : {}),
         sort: effectiveSortParam,
-        page,
-        limit: pageSize,
-      });
+      };
+      const result = showAll
+        ? await crmService.getAllLeadRows(filters).then(data => ({ data, total: data.length }))
+        : await crmService.getLeadPage({ ...filters, page, limit: pageSize });
       if (seq !== requestSeqRef.current) return;
-      const lastPage = Math.max(1, Math.ceil(result.total / pageSize));
+      const lastPage = showAll ? 1 : Math.max(1, Math.ceil(result.total / pageSize));
       if (page > lastPage) {
         setPage(lastPage);
         return;
@@ -720,16 +745,21 @@ export const LeadTable: React.FC<LeadTableProps> = ({
       setLeads(Array.isArray(result.data) ? result.data : []);
       setTotalItems(result.total);
       setLoadedQuery(pageQuery);
+      if (selectAllQuery.current === pageQuery) {
+        setSelection({ query: pageQuery, ids: new Set(result.data.map(row => row.id)) });
+      }
+      selectAllQuery.current = "";
     } catch (cause) {
       if (seq !== requestSeqRef.current) return;
       setError(cause instanceof Error ? cause.message : "Không thể tải bảng Lead Sheet.");
     } finally {
       if (seq === requestSeqRef.current) setLoading(false);
     }
-  }, [activeChannel, accountId, search, fieldFilters, effectiveSortParam, page, pageSize, pageQuery, setPage, includeZaloUid]);
+  }, [activeChannel, accountId, search, fieldFilters, effectiveSortParam, page, pageSize, pageQuery, setPage, includeZaloUid, showAll]);
 
   useEffect(() => {
     setSelection(null);
+    setRenderLimit(100);
     setBulkStatus("");
     setBulkCollectionStatus("");
     setBulkError("");
@@ -790,7 +820,8 @@ export const LeadTable: React.FC<LeadTableProps> = ({
     }
   }
 
-  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  const totalPages = showAll ? 1 : Math.max(1, Math.ceil(totalItems / pageSize));
+  const renderedLeads = showAll ? leads.slice(0, renderLimit) : leads;
   function getColumnWidth(col: LeadSheetColumn): number {
     const saved = layoutPrefs.widths[col.key];
     return typeof saved === "number" && saved >= MIN_COL_WIDTH && saved <= MAX_COL_WIDTH ? saved : col.defaultWidth;
@@ -848,6 +879,11 @@ export const LeadTable: React.FC<LeadTableProps> = ({
     const isCurrentlyVisible = visibleColumns.some(col => col.key === targetColKey);
     if (isCurrentlyVisible && visibleColumns.length <= 1) return;
     setLayoutPrefs(current => {
+      if (allColumns.some(col => col.key === colKey && col.visibleForExcel)) {
+        const hidden = new Set(current.excelHiddenKeys);
+        if (isCurrentlyVisible) hidden.add(colKey); else hidden.delete(colKey);
+        return { ...current, excelHiddenKeys: [...hidden] };
+      }
       const exists = current.hiddenKeys.includes(prefKey);
       if (!exists && visibleColumns.length <= 1) return current;
       return {
@@ -876,12 +912,13 @@ export const LeadTable: React.FC<LeadTableProps> = ({
     else if (direction === "left") nextCol = Math.max(0, colIndex - 1);
     else if (direction === "right") nextCol = Math.min(visibleColumns.length - 1, colIndex + 1);
 
+    if (showAll && nextRow >= renderLimit) setRenderLimit(limit => limit + 100);
     setActiveCell({ row: nextRow, col: nextCol });
     requestAnimationFrame(() => {
       const target = gridContainerRef.current?.querySelector<HTMLElement>(`[data-sheet-cell="${nextRow}:${nextCol}"]`);
       target?.focus();
     });
-  }, [leads.length, visibleColumns.length, setActiveCell]);
+  }, [leads.length, visibleColumns.length, setActiveCell, showAll, renderLimit]);
 
   async function saveCell(lead: ExtendedLeadCard, col: LeadSheetColumn, nextValue: string) {
     try {
@@ -1604,6 +1641,12 @@ export const LeadTable: React.FC<LeadTableProps> = ({
         <div role="group" aria-label="Thao tác hàng loạt Lead" aria-busy={bulkBusy}
           className="flex flex-wrap items-center gap-2 rounded-xl border border-outline-variant bg-surface-container-lowest p-2.5">
           <span className="px-1 text-sm font-medium tabular-nums">Đã chọn {selectedCount} Lead</span>
+          {allRowsSelected && !showAll && totalItems > selectedCount && <button type="button" className={secondaryBtnClass} disabled={!canSelectRows}
+            onClick={() => {
+              selectAllQuery.current = JSON.stringify([companyCode, filterSignature, 1, 0]);
+              setPageSize(0);
+              setPage(1);
+            }}>Chọn tất cả {totalItems.toLocaleString("vi-VN")} Lead</button>}
           {canManageLeads && <button type="button" className={secondaryBtnClass} disabled={!canSelectRows} onClick={() => setBulkSyncLeads([...selectedRows])}>
             <ArrowRightLeft aria-hidden="true" className="size-3.5" /> Đồng bộ khách hàng
           </button>}
@@ -1711,7 +1754,13 @@ export const LeadTable: React.FC<LeadTableProps> = ({
         {/* Spreadsheet Grid */}
         <div
           ref={gridContainerRef}
-          onScroll={syncGridScrollState}
+          onScroll={event => {
+            syncGridScrollState();
+            const grid = event.currentTarget;
+            if (showAll && renderLimit < leads.length && grid.scrollTop + grid.clientHeight >= grid.scrollHeight - 100) {
+              setRenderLimit(limit => limit + 100);
+            }
+          }}
           className={cn(
             "visible-scrollbar relative overflow-auto bg-surface-container-lowest",
             leads.length > 0 ? "max-h-96 sm:max-h-none sm:min-h-0 sm:flex-1" : "shrink-0",
@@ -1778,7 +1827,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
                           </span>
                         )}
 
-                        {col.kind === "intake" && col.answerKey && (
+                        {col.kind === "intake" && col.answerKey && !col.answerKey.startsWith("excel_") && (
                           <div className="flex shrink-0 items-center gap-0.5">
                             <button
                               type="button"
@@ -1848,7 +1897,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
 
             {leads.length > 0 && (
               <tbody className="text-sm font-normal">
-                {leads.map((lead, rowIndex) => {
+                {renderedLeads.map((lead, rowIndex) => {
                   const rowNumber = (page - 1) * pageSize + rowIndex + 1;
                   const syncedModule = lead.moduleSync?.targetModule ?? getCompletedLeadModule(lead.customerTransfer);
                   return (
@@ -2044,6 +2093,9 @@ export const LeadTable: React.FC<LeadTableProps> = ({
                     </tr>
                   );
                 })}
+                {showAll && renderedLeads.length < leads.length && <tr><td colSpan={visibleColumns.length + 3}>
+                  <button type="button" className={secondaryBtnClass} onClick={() => setRenderLimit(limit => limit + 100)}>Hiển thị thêm Lead</button>
+                </td></tr>}
               </tbody>
             )}
           </table>
@@ -2086,13 +2138,14 @@ export const LeadTable: React.FC<LeadTableProps> = ({
             appearance="erp"
             currentPage={page}
             totalPages={totalPages}
-            pageSize={pageSize}
+            pageSize={showAll ? Math.max(1000, totalItems) : pageSize}
             totalItems={totalItems}
             itemLabel="Lead"
             pageSizeOptions={[25, 50, 100]}
             onPageChange={setPage}
             onPageSizeChange={(nextSize) => {
-              setPageSize(nextSize);
+              selectAllQuery.current = "";
+              setPageSize(nextSize >= 1000 ? 0 : nextSize);
               setPage(1);
             }}
           />
@@ -2167,7 +2220,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
               type="button"
               onClick={() => {
                 setQuickColModalOpen(false);
-                setBuilderState({ open: true, addColumn: true, accountKey: columnBuilderAccountKey });
+                setBuilderState({ open: true, addColumn: false, accountKey: columnBuilderAccountKey });
               }}
               className="text-xs text-primary hover:underline focus-visible:outline-1 focus-visible:outline-primary"
             >
@@ -2233,7 +2286,8 @@ export const LeadTable: React.FC<LeadTableProps> = ({
       />
 
       {/* Side Drawer for Full Lead Editing */}
-      {importOpen && canManageLeads && <LeadExcelImportModal companyCode={companyCode} onClose={() => {
+      {importOpen && canManageLeads && <LeadExcelImportModal companyCode={companyCode} accounts={accounts}
+        initialScope={importScope} onClose={() => {
         setImportOpen(false);
         requestAnimationFrame(() => importReturnFocus.current?.focus());
       }}
