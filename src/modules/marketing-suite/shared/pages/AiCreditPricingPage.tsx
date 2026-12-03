@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { BadgeCheck, CheckCircle2, ChevronLeft, ChevronRight, CreditCard, Info } from "lucide-react";
+import { BadgeCheck, CheckCircle2, ChevronLeft, ChevronRight, CreditCard } from "lucide-react";
 import { ErpModal } from "../../../../components/common/ErpModal";
 import { cn } from "../../../student-management/lib/utils";
 import { aiCreditService, type AiCreditBalance, type AiCreditBillingPeriod, type AiCreditPackage, type AiCreditPurchaseOrder } from "../../../../services/aiCreditService";
@@ -97,8 +97,7 @@ export default function AiCreditPricingPage() {
   return (
     <section className="space-y-5" aria-labelledby="ai_credit_pricing_title">
       <header className="space-y-2 text-center">
-        <h2 id="ai_credit_pricing_title" className="text-balance text-2xl font-semibold text-primary">Báo giá gói Credit AI</h2>
-        <p className="text-pretty text-sm text-on-surface-variant">Chọn gói Credit phù hợp với nhu cầu của doanh nghiệp bạn.</p>
+        <h2 id="ai_credit_pricing_title" className="text-balance text-2xl font-semibold text-primary">Gói AI</h2>
       </header>
 
       <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-sm" aria-busy={!balance}>
@@ -232,16 +231,6 @@ export default function AiCreditPricingPage() {
         {paymentOrder.status === "pending" && paymentOrder.qrUrl && <img className="mx-auto size-52 rounded-lg border border-outline-variant object-contain" src={paymentOrder.qrUrl} alt={`Mã QR thanh toán ${formatVnd(paymentOrder.amountVnd)} đồng`} />}
       </div>}
       </ErpModal>
-
-      <div className="flex items-start gap-2 rounded-lg border border-primary/20 bg-primary/5 p-4 text-pretty text-sm text-on-surface-variant">
-        <Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
-        <div className="space-y-1">
-          <p>Credit chưa sử dụng hết sẽ hết hạn vào cuối chu kỳ tháng hoặc năm.</p>
-          {yearlyPricing
-            ? <p>Giá năm iGen tính theo đơn giá tham chiếu 1.000đ/Credit; báo giá năm cần được xác nhận trước khi thanh toán.</p>
-            : <p>Giá tháng tham khảo mức giá MISA OneAI và có thể thay đổi theo báo giá tại thời điểm mua.</p>}
-        </div>
-      </div>
     </section>
   );
 }

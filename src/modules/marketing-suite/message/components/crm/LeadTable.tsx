@@ -28,6 +28,7 @@ import {
   Table2,
   Trash2,
   Type,
+  Upload,
   X,
 } from "lucide-react";
 import { toast } from "../../../../../pages/Toast";
@@ -58,6 +59,7 @@ import {
 } from "../../services/crmService";
 import { LeadActionMenu, leadActionItemClass, leadDangerActionClass } from "./LeadActionMenu";
 import { LeadDetailDrawer } from "./LeadDetailDrawer";
+import { LeadExcelImportModal } from "./LeadExcelImportModal";
 import { fieldInputClass, secondaryBtnClass } from "./crmFormStyles";
 import { LeadIntakeBuilderModal } from "./LeadIntakeBuilderModal";
 import { LeadBulkModuleSyncModal } from "./LeadBulkModuleSyncModal";
@@ -253,6 +255,8 @@ export const LeadTable: React.FC<LeadTableProps> = ({
   const [deleteTarget, setDeleteTarget] = useState<ExtendedLeadCard | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const importReturnFocus = useRef<HTMLButtonElement | null>(null);
   const [selection, setSelection] = useState<{ query: string; ids: Set<string> } | null>(null);
   const [loadedQuery, setLoadedQuery] = useState("");
   const [bulkStatus, setBulkStatus] = useState("");
@@ -1249,6 +1253,14 @@ export const LeadTable: React.FC<LeadTableProps> = ({
             {exporting ? <Loader2 aria-hidden="true" className="size-3.5 animate-spin" /> : <Download aria-hidden="true" className="size-3.5" />}
             Xuất Excel
           </button>
+          {canManageLeads && <button type="button" aria-haspopup="dialog" className={leadActionItemClass}
+            onClick={event => {
+              const menuId = event.currentTarget.closest("[popover]")?.id;
+              importReturnFocus.current = Array.from(document.querySelectorAll<HTMLButtonElement>("button[popovertarget]")).find(button => button.getAttribute("popovertarget") === menuId) || null;
+              close(); setImportOpen(true);
+            }}>
+            <Upload aria-hidden="true" className="size-3.5" />Nhập Excel
+          </button>}
           </>}</LeadActionMenu>
           <button type="button" onClick={() => onCreateLead(visibleColumns)} className={primaryCreateButtonClass}>
             <Plus aria-hidden="true" className="size-4" />
@@ -1883,7 +1895,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
                                   </span>
                                 </div>
                               ) : (
-                                <span className="text-xs text-on-surface-variant">Thủ công</span>
+                                <span className="text-xs text-on-surface-variant">{lead.excelImportSource ? "Excel" : "Thủ công"}</span>
                               )}
                             </td>
                           );
@@ -2221,6 +2233,11 @@ export const LeadTable: React.FC<LeadTableProps> = ({
       />
 
       {/* Side Drawer for Full Lead Editing */}
+      {importOpen && canManageLeads && <LeadExcelImportModal companyCode={companyCode} onClose={() => {
+        setImportOpen(false);
+        requestAnimationFrame(() => importReturnFocus.current?.focus());
+      }}
+        onImported={() => { onSelectAccountScope?.("all"); setPage(1); void loadLeads(); }} />}
       <LeadDetailDrawer
         onSendZalo={canManageLeads && onSendZalo ? lead => { setDetailLead(null); onSendZalo([lead.id], false, lead.zaloIdentity?.oaId || (lead.sourcePlatform === "zalo" ? lead.sourceAccountId : undefined), [lead]); } : undefined}
         onZaloHistory={onSendZalo ? lead => { setDetailLead(null); onSendZalo([lead.id], true, lead.zaloIdentity?.oaId); } : undefined}
