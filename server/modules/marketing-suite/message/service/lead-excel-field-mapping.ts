@@ -3,12 +3,17 @@ import { LeadExcelImportJobModel as Jobs, LeadExcelImportRowModel as Rows } from
 import { CRMTicketModel } from "../model/crm-ticket.model";
 import { columnKey, importError, importHash, normalizeImportLabel } from "./lead-excel-parser";
 import { broadcastEvent } from "../../shared/socket";
-import type { LeadExcelBindings, LeadExcelColumnSource, LeadExcelFieldMapping } from "../../../../../shared/marketing-suite/lead-excel-import";
+import type { LeadExcelBindings, LeadExcelColumnSource, LeadExcelFieldMapping, LeadExcelScope } from "../../../../../shared/marketing-suite/lead-excel-import";
 import type { ILeadIntakeFieldSnapshot } from "../interface/crm-ticket.interface";
 import mongoose from "mongoose";
 
-export async function excelTargetFields(companyCode: string) {
-  const profile = await LeadIntakeProfileModel.findOne({ companyCode, status: "active", platform: { $exists: false } }).sort({ version: -1 }).lean();
+export async function excelTargetFields(companyCode: string, scope?: LeadExcelScope) {
+  const allowedScopes = [{ platform: { $exists: false } }, ...(scope ? [{ platform: scope.platform, accountId: { $in: [scope.accountId, "default"] } }] : [])];
+  const profiles = await LeadIntakeProfileModel.find({ companyCode, status: "active", $or: allowedScopes }).sort({ version: -1 }).lean();
+  const company = profiles.find(p => !p.platform);
+  const profile = !scope || company?.applyToAllAccounts ? company
+    : profiles.find(p => p.platform === scope.platform && p.accountId === scope.accountId)
+      ?? profiles.find(p => p.platform === scope.platform && p.accountId === "default") ?? company;
   return (profile?.fields || []) as ILeadIntakeFieldSnapshot[];
 }
 
@@ -16,8 +21,7 @@ async function context(companyCode: string, id: string) {
   if (!mongoose.isValidObjectId(id)) throw importError("Mã đợt nhập không hợp lệ.");
   const job = await Jobs.findOne({ companyCode, _id: id }).lean();
   if (!job) throw importError("Không tìm thấy đợt nhập.", 404);
-  // Excel Leads belong to the company rather than an individual social account.
-  const fields = await excelTargetFields(companyCode);
+  const fields = await excelTargetFields(companyCode, job.fieldScope);
   const columns: LeadExcelColumnSource[] = job.columns ?? [
     ...job.fields.map(f => ({ key: f.key, label: f.label, path: "answers" })),
     ...[["Số điện thoại", "phone"], ["Tên khách hàng", "customerName"], ["Email", "email"], ["Doanh nghiệp", "company"]]
@@ -31,7 +35,8 @@ async function context(companyCode: string, id: string) {
 
 export async function readExcelFieldMapping(companyCode: string, id: string): Promise<LeadExcelFieldMapping> {
   const { job, fields, columns, template, legacyTemplate } = await context(companyCode, id);
-  const previous = (mappingTemplate: string) => Jobs.findOne({ companyCode, source: job.source, mappingTemplate })
+  const scopeFilter = job.fieldScope ? { "fieldScope.platform": job.fieldScope.platform, "fieldScope.accountId": job.fieldScope.accountId } : { fieldScope: { $exists: false } };
+  const previous = (mappingTemplate: string) => Jobs.findOne({ companyCode, source: job.source, mappingTemplate, ...scopeFilter })
     .sort({ mappingConfirmedAt: -1 }).select("bindings").lean();
   const saved = job.mappingConfirmedAt ? job : await previous(template) ?? (template !== legacyTemplate ? await previous(legacyTemplate) : null);
   const bindings: LeadExcelBindings = {};

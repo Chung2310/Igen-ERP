@@ -35,9 +35,9 @@ it("inspects all sheets without creating anything and uses caller scope when pre
   expect(inspection.status).toBe(200); const data = (await inspection.json()).data; expect(data.sheets).toHaveLength(2); expect(data.targets).toEqual([{ key: "gioi_tinh", label: "Giới tính" }]);
   expect(service.createLeadImport).not.toHaveBeenCalled();
   vi.mocked(service.createLeadImport).mockResolvedValue({ id: "preview" } as never);
-  const preview = await fetch(`${url}/lead-imports?companyCode=OTHER`, { method: "POST", body: upload() });
+  const preview = await fetch(`${url}/lead-imports?companyCode=OTHER&platform=zalo&accountId=oa-1`, { method: "POST", body: upload() });
   expect(preview.status).toBe(200);
-  expect(service.createLeadImport).toHaveBeenCalledWith("CALLER", "staff", "customers.xlsx", expect.any(Buffer), {}, "Phòng khám", undefined);
+  expect(service.createLeadImport).toHaveBeenCalledWith("CALLER", "staff", "customers.xlsx", expect.any(Buffer), {}, "Phòng khám", undefined, { platform: "zalo", accountId: "oa-1" });
   expect(service.processLeadImportBatch).not.toHaveBeenCalled();
 });
 it("requires manage permission for inspection, preview, processing, reports and history of import jobs", async () => {
@@ -57,7 +57,7 @@ it("preserves Vietnamese filenames from multipart uploads", async () => {
   vi.mocked(service.createLeadImport).mockResolvedValue({ id: "preview" } as never);
   const response = await fetch(`${url}/lead-imports`, { method: "POST", body: upload("{}", "KHÁCH_HÀNG.xlsx") });
   expect(response.status).toBe(200);
-  expect(service.createLeadImport).toHaveBeenCalledWith("CALLER", "staff", "KHÁCH_HÀNG.xlsx", expect.any(Buffer), {}, "Phòng khám", undefined);
+  expect(service.createLeadImport).toHaveBeenCalledWith("CALLER", "staff", "KHÁCH_HÀNG.xlsx", expect.any(Buffer), {}, "Phòng khám", undefined, undefined);
 });
 it("scopes processing and downloads to caller and writes issue text as spreadsheet strings", async () => {
   vi.mocked(service.processLeadImportBatch).mockResolvedValue({ id: "job" } as never);

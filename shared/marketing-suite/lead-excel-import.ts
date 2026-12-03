@@ -28,6 +28,7 @@ export type LeadImportHistory = {
 };
 export type LeadExcelColumnSource = { key: string; label: string; path: string };
 export type LeadExcelBindings = Record<string, string>;
+export type LeadExcelScope = { platform: "facebook" | "zalo" | "tiktok"; accountId: string };
 export type LeadExcelFieldMapping = {
   columns: LeadExcelColumnSource[];
   targets: Array<{ key: string; label: string }>;

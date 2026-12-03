@@ -12,6 +12,10 @@ const jobSchema = new Schema({
   targetFields: { type: [Schema.Types.Mixed], default: [] },
   mappingConfirmedAt: Date,
   mappingTemplate: String,
+  fieldScope: { type: new Schema({
+    platform: { type: String, enum: ["facebook", "zalo", "tiktok"], required: true },
+    accountId: { type: String, required: true },
+  }, { _id: false }), default: undefined },
   issues: { type: [Schema.Types.Mixed], default: [] },
   totalRows: Number, skippedRows: Number, invalidPhones: Number, total: Number,
   expectedNew: Number, expectedExisting: Number,

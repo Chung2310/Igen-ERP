@@ -2260,7 +2260,8 @@ export const LeadTable: React.FC<LeadTableProps> = ({
       />
 
       {/* Side Drawer for Full Lead Editing */}
-      {importOpen && canManageLeads && <LeadExcelImportModal companyCode={companyCode} onClose={() => {
+      {importOpen && canManageLeads && <LeadExcelImportModal companyCode={companyCode} accounts={accounts}
+        initialScope={activeChannel !== "all" && accountId ? { platform: activeChannel, accountId } : undefined} onClose={() => {
         setImportOpen(false);
         requestAnimationFrame(() => importReturnFocus.current?.focus());
       }}
