@@ -26,3 +26,11 @@ export type LeadImportHistory = {
   id: string; fileName: string; source: string; sheet: string; row: number; importedAt: string;
   values: Array<{ label: string; value: string }>;
 };
+export type LeadExcelColumnSource = { key: string; label: string; path: string };
+export type LeadExcelBindings = Record<string, string>;
+export type LeadExcelFieldMapping = {
+  columns: LeadExcelColumnSource[];
+  targets: Array<{ key: string; label: string }>;
+  bindings: LeadExcelBindings;
+  confirmed: boolean;
+};

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { LeadExcelImportModal } from "./LeadExcelImportModal";
 import { leadExcelImportService as api } from "../../services/leadExcelImportService";
 import type { LeadImportJob } from "../../../../../../shared/marketing-suite/lead-excel-import";
-vi.mock("../../services/leadExcelImportService", () => ({ leadExcelImportService: { inspect: vi.fn(), preview: vi.fn(), list: vi.fn(), get: vi.fn(), process: vi.fn(), downloadIssues: vi.fn() } }));
+vi.mock("../../services/leadExcelImportService", () => ({ leadExcelImportService: { fieldMapping: vi.fn(), confirmMapping: vi.fn(), inspect: vi.fn(), preview: vi.fn(), list: vi.fn(), get: vi.fn(), process: vi.fn(), downloadIssues: vi.fn() } }));
 const job: LeadImportJob = { id: "job", fileName: "customers.xlsx", source: "Excel", createdAt: "2026-12-03T00:00:00Z", status: "ready",
   sheets: [{ name: "Tháng 9", headerRow: 3, rows: 2 }, { name: "Tháng 10", headerRow: 3, rows: 1 }], totalRows: 3,
   skippedRows: 1, invalidPhones: 1, total: 3, processed: 0, created: 0, existing: 0, failed: 0,
@@ -14,6 +14,7 @@ const job: LeadImportJob = { id: "job", fileName: "customers.xlsx", source: "Exc
 beforeEach(() => {
   vi.resetAllMocks(); localStorage.clear();
   vi.mocked(api.list).mockResolvedValue([]);
+  vi.mocked(api.fieldMapping).mockResolvedValue({ columns: [], targets: [], bindings: {}, confirmed: false });
   vi.mocked(api.inspect).mockResolvedValue({ columns: [{ key: "name", label: "Tên bệnh nhân", sample: "An", target: "name" }, { key: "phone", label: "SĐT", sample: "0912345678", target: "phone" }], sheets: job.sheets, totalRows: 3 });
   vi.mocked(api.preview).mockResolvedValue(job);
   vi.mocked(api.get).mockResolvedValue(job);
@@ -74,4 +75,25 @@ it("does not offer import when every phone was rejected, and permits downloading
   expect(screen.queryByRole("button", { name: "Xác nhận nhập Lead" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Tải danh sách" }));
   await waitFor(() => expect(api.downloadIssues).toHaveBeenCalledWith("job"));
+});
+
+it("applies an explicitly reviewed mapping to a completed job without uploading again", async () => {
+  const complete = { ...job, status: "complete" as const };
+  vi.mocked(api.list).mockResolvedValue([complete]);
+  vi.mocked(api.get).mockResolvedValue(complete);
+  vi.mocked(api.fieldMapping).mockResolvedValue({
+    columns: [{ key: "excel_date", label: "Ngày khám", path: "answers" }],
+    targets: [{ key: "visit_date", label: "Ngày khám" }], bindings: { excel_date: "visit_date" }, confirmed: false,
+  });
+  vi.mocked(api.confirmMapping).mockResolvedValue(true);
+  const refreshed = vi.fn();
+  render(<LeadExcelImportModal companyCode="A" onClose={vi.fn()} onImported={refreshed} />);
+  fireEvent.click(await screen.findByRole("button", { name: /Xem kết quả/ }));
+  expect(await screen.findByLabelText("Trường Lead cho cột Ngày khám")).toBeTruthy();
+  expect(api.confirmMapping).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Áp dụng cho Lead đã nhập" }));
+  await screen.findByText("Đã áp dụng ghép cột cho đợt nhập.");
+  expect(api.confirmMapping).toHaveBeenCalledWith(job.id, { excel_date: "visit_date" });
+  expect(refreshed).toHaveBeenCalledOnce();
+  expect(api.process).not.toHaveBeenCalled();
 });

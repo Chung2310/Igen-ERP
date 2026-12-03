@@ -1,5 +1,5 @@
 import { getAccessToken } from "../../shared/services/authService";
-import type { LeadImportHistory, LeadImportJob, LeadImportMapping, LeadWorkbookInspection } from "../../../../../shared/marketing-suite/lead-excel-import";
+import type { LeadExcelBindings, LeadExcelFieldMapping, LeadImportHistory, LeadImportJob, LeadImportMapping, LeadWorkbookInspection } from "../../../../../shared/marketing-suite/lead-excel-import";
 
 const base = "/api/v1/omni-inbox";
 async function response(path: string, init?: RequestInit) {
@@ -18,6 +18,10 @@ function upload(file: File, mapping?: LeadImportMapping, source?: string) {
   return { method: "POST", body };
 }
 export const leadExcelImportService = {
+  fieldMapping: (id: string) => request<LeadExcelFieldMapping>(`/lead-imports/${encodeURIComponent(id)}/field-mapping`),
+  confirmMapping: (id: string, bindings: LeadExcelBindings) => request<boolean>(`/lead-imports/${encodeURIComponent(id)}/field-mapping`, {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bindings }),
+  }),
   inspect: (file: File) => request<LeadWorkbookInspection>("/lead-imports/inspect", upload(file)),
   preview: (file: File, mapping: LeadImportMapping, source: string) => request<LeadImportJob>("/lead-imports", upload(file, mapping, source)),
   list: () => request<Array<Pick<LeadImportJob, "id" | "fileName" | "source" | "status" | "createdAt">>>("/lead-imports"),

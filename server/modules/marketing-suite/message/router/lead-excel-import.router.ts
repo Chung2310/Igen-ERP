@@ -4,6 +4,7 @@ import * as XLSX from "xlsx";
 import { requirePermission, type AuthenticatedRequest } from "../../../../middleware/auth";
 import type { LeadImportMapping } from "../../../../../shared/marketing-suite/lead-excel-import";
 import { importError, readLeadWorkbook } from "../service/lead-excel-parser";
+import { readExcelFieldMapping, confirmExcelFieldMapping } from "../service/lead-excel-field-mapping";
 import { createLeadImport, getLeadImport, leadImportIssues, listLeadImports, processLeadImportBatch, readLeadExcelHistory } from "../service/lead-excel-import.service";
 
 export const leadExcelImportRouter = Router();
@@ -34,6 +35,12 @@ leadExcelImportRouter.post("/lead-imports", manage, file, run(async (req, res) =
 }));
 leadExcelImportRouter.get("/lead-imports", manage, run(async (req, res) => res.json({ data: await listLeadImports(req.user!.companyCode) })));
 leadExcelImportRouter.get("/lead-imports/:id", manage, run(async (req, res) => res.json({ data: await getLeadImport(req.user!.companyCode, String(req.params.id)) })));
+leadExcelImportRouter.get("/lead-imports/:id/field-mapping", manage, run(async (req, res) =>
+  res.json({ data: await readExcelFieldMapping(req.user!.companyCode, String(req.params.id)) })));
+leadExcelImportRouter.put("/lead-imports/:id/field-mapping", manage, run(async (req, res) => {
+  await confirmExcelFieldMapping(req.user!.companyCode, String(req.params.id), req.body?.bindings);
+  return res.json({ data: true });
+}));
 leadExcelImportRouter.post("/lead-imports/:id/process", manage, run(async (req, res) => res.json({ data: await processLeadImportBatch(req.user!.companyCode, String(req.params.id)) })));
 leadExcelImportRouter.get("/lead-imports/:id/issues", manage, run(async (req, res) => {
   const issues = await leadImportIssues(req.user!.companyCode, String(req.params.id));

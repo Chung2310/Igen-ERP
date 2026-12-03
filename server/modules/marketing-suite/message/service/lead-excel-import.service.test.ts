@@ -71,3 +71,27 @@ it("rejects another worker's lease and safely resumes a row interrupted after cr
   expect(await processLeadImportBatch("A", job.id)).toMatchObject({ created: 1, processed: 1 });
   expect(await CRMTicketModel.countDocuments()).toBe(1);
 });
+
+it("maps a past job and reuses the confirmed keys for the next import without changing identity or staff values", async () => {
+  const { LeadIntakeProfileModel } = await import("../model/lead-intake-profile.model");
+  const { confirmExcelFieldMapping, readExcelFieldMapping } = await import("./lead-excel-field-mapping");
+  await LeadIntakeProfileModel.create({ companyCode: "A", status: "active", version: 1, goal: "Lead", completionMessage: "OK",
+    fields: [{ key: "birth", label: "Ngày sinh", question: "Ngày sinh" }, { key: "patient", label: "Mã bệnh nhân", question: "Mã" }] });
+  const old = await createLeadImport("A", "user", "old.xlsx", file(), {}, "Excel");
+  await Jobs.updateOne({ _id: old.id }, { $unset: { columns: 1 } });
+  await processLeadImportBatch("A", old.id);
+  await CRMTicketModel.updateOne({ customerName: "An", phone: "0912345678" }, { $set: { "answers.birth": "1980" } });
+  const plan = await readExcelFieldMapping("A", old.id);
+  expect(Object.values(plan.bindings).sort()).toEqual(["birth", "patient"]);
+  await expect(confirmExcelFieldMapping("B", old.id, plan.bindings)).rejects.toMatchObject({ statusCode: 404 });
+  await confirmExcelFieldMapping("A", old.id, plan.bindings);
+  await confirmExcelFieldMapping("A", old.id, plan.bindings);
+  expect(await CRMTicketModel.findOne({ phone: "0987654321" }).lean()).toMatchObject({ answers: { birth: "1978", patient: "KH1" } });
+  expect(await CRMTicketModel.findOne({ customerName: "An", phone: "0912345678" }).lean()).toMatchObject({ answers: { birth: "1980" } });
+  const next = await createLeadImport("A", "user", "new.xlsx", file([["Lan", "KH4", "0988888888", "1990", ""]]), {}, "Excel");
+  const nextPlan = await readExcelFieldMapping("A", next.id);
+  expect(nextPlan.bindings).toEqual(plan.bindings);
+  await confirmExcelFieldMapping("A", next.id, nextPlan.bindings);
+  await processLeadImportBatch("A", next.id);
+  expect(await CRMTicketModel.findOne({ customerName: "Lan" }).lean()).toMatchObject({ answers: { birth: "1990", patient: "KH4" } });
+});
