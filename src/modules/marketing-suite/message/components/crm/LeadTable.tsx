@@ -2194,7 +2194,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
               type="button"
               onClick={() => {
                 setQuickColModalOpen(false);
-                setBuilderState({ open: true, addColumn: true, accountKey: columnBuilderAccountKey });
+                setBuilderState({ open: true, addColumn: false, accountKey: columnBuilderAccountKey });
               }}
               className="text-xs text-primary hover:underline focus-visible:outline-1 focus-visible:outline-primary"
             >
