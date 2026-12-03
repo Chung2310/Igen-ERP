@@ -11,7 +11,7 @@ export type LeadImportTarget = typeof LEAD_IMPORT_TARGETS[number]["value"];
 export type LeadImportMapping = Record<string, LeadImportTarget>;
 export type LeadImportColumn = { key: string; label: string; sample: string; target: LeadImportTarget };
 export type LeadImportSheet = { name: string; headerRow: number; rows: number; issue?: string };
-export type LeadWorkbookInspection = { columns: LeadImportColumn[]; sheets: LeadImportSheet[]; totalRows: number };
+export type LeadWorkbookInspection = { columns: LeadImportColumn[]; sheets: LeadImportSheet[]; totalRows: number; targets?: LeadExcelFieldMapping["targets"] };
 export type LeadImportIssue = { sheet: string; row: number; value: string; reason: string };
 export type LeadImportSample = { sheet: string; row: number; customerName: string; phone: string; code: string; exists: boolean };
 export type LeadImportJob = {
@@ -25,4 +25,12 @@ export type LeadImportJob = {
 export type LeadImportHistory = {
   id: string; fileName: string; source: string; sheet: string; row: number; importedAt: string;
   values: Array<{ label: string; value: string }>;
+};
+export type LeadExcelColumnSource = { key: string; label: string; path: string };
+export type LeadExcelBindings = Record<string, string>;
+export type LeadExcelFieldMapping = {
+  columns: LeadExcelColumnSource[];
+  targets: Array<{ key: string; label: string }>;
+  bindings: LeadExcelBindings;
+  confirmed: boolean;
 };

@@ -5,6 +5,7 @@ import { CRMTicketModel } from "../model/crm-ticket.model";
 import { LeadExcelHistoryModel, LeadExcelImportJobModel as Jobs, LeadExcelImportRowModel as Rows } from "../model/lead-excel-import.model";
 import { importError, prepareLeadImport, readLeadWorkbook } from "./lead-excel-parser";
 import { broadcastEvent } from "../../shared/socket";
+import { excelTargetFields, mappedExcelAnswers } from "./lead-excel-field-mapping";
 
 function jobId(id: string) { if (!mongoose.isValidObjectId(id)) throw importError("Mã đợt nhập không hợp lệ."); return id; }
 export async function getLeadImport(companyCode: string, id: string): Promise<LeadImportJob> {
@@ -33,13 +34,26 @@ export async function getLeadImport(companyCode: string, id: string): Promise<Le
   };
 }
 
-export async function createLeadImport(companyCode: string, createdBy: string, fileName: string, bytes: Buffer, mapping: LeadImportMapping, source: string) {
+export async function createLeadImport(companyCode: string, createdBy: string, fileName: string, bytes: Buffer, mapping: LeadImportMapping, source: string, draftBindings?: unknown) {
   const workbook = readLeadWorkbook(bytes);
   const prepared = prepareLeadImport(workbook, mapping, source);
+  const columns = workbook.columns.flatMap(c => {
+    const role = mapping[c.key] ?? c.target;
+    if (role === "ignore") return [];
+    const path = role === "phone" ? "phone" : role === "extra" || role === "code" ? "answers" : "cell";
+    return [{ key: c.key, label: c.label, path }];
+  });
   const keys = [...new Set(prepared.candidates.map(c => c.key))];
+  if (draftBindings !== undefined) {
+    const targets = await excelTargetFields(companyCode);
+    if (!draftBindings || typeof draftBindings !== "object" || Array.isArray(draftBindings) || Object.entries(draftBindings).some(([key, value]) =>
+      !columns.some(c => c.key === key) || (value !== "" && !targets.some(t => t.key === value)))) {
+      throw importError("Trường Lead đã thay đổi hoặc không hợp lệ. Hãy chọn lại file để kiểm tra.");
+    }
+  }
   const existing = await CRMTicketModel.countDocuments({ companyCode, excelImportKey: { $in: keys } });
   const job = await Jobs.create({ companyCode, createdBy, fileName: fileName.slice(0, 255), source: source.trim(),
-    sheets: workbook.sheets, fields: prepared.fields, issues: prepared.issues,
+    sheets: workbook.sheets, fields: prepared.fields, columns, draftBindings, issues: prepared.issues,
     totalRows: workbook.totalRows, skippedRows: prepared.skippedRows, invalidPhones: prepared.invalidPhones,
     total: prepared.candidates.length, expectedNew: keys.length - existing, expectedExisting: existing,
   });
@@ -80,10 +94,11 @@ export async function processLeadImportBatch(companyCode: string, id: string) {
       if (!lease.matchedCount) throw importError("Đợt nhập đã được tiếp tục ở phiên khác.", 409);
       try {
         const identity = { companyCode, excelImportKey: row.key };
-        const answers = row.answers as Record<string, string>;
+        const answers = { ...row.answers, ...mappedExcelAnswers(row, job.columns || [], job.bindings || {}) };
+        const fields = [...job.fields, ...(job.targetFields || [])];
         const snapshot = { customerName: row.customerName!, phone: row.phone!, email: row.email || "", company: row.company || "",
           status: "cold" as const, value: 0, avatar: "", productOfChoice: "", lastInteraction: "Nhập từ Excel",
-          excelImportSource: job.source, excelImportRowId: String(row._id), answers, intakeFields: job.fields,
+          excelImportSource: job.source, excelImportRowId: String(row._id), answers, intakeFields: fields,
           intakeSearchText: Object.values(answers).join(" ").slice(0, 100000) };
         let lead;
         try { lead = await CRMTicketModel.findOneAndUpdate(identity, { $setOnInsert: snapshot }, { upsert: true, returnDocument: "after" }).lean(); }
@@ -93,12 +108,16 @@ export async function processLeadImportBatch(companyCode: string, id: string) {
         }
         if (!lead) throw new Error("Không lưu được Lead");
         // Conditional pipeline updates fill empty fields without overwriting a concurrent staff edit.
-        const fill = (path: string, value: string) => ({ $cond: [{ $in: [{ $ifNull: [`$${path}`, ""] }, [""]] }, { $literal: value }, `$${path}`] });
+        const fill = (path: string, value: string, fieldKey?: string) => {
+          const empty = { $eq: [{ $ifNull: [`$${path}`, ""] }, ""] };
+          const writable = fieldKey ? { $and: [empty, { $not: [{ $in: [fieldKey, { $ifNull: ["$intakeStaffFields", []] }] }] }] } : empty;
+          return { $cond: [writable, { $literal: value }, `$${path}`] };
+        };
         const additions: Record<string, unknown> = {};
-        for (const [key, value] of Object.entries(answers)) if (value) additions[`answers.${key}`] = fill(`answers.${key}`, value);
+        for (const [key, value] of Object.entries(answers)) if (value) additions[`answers.${key}`] = fill(`answers.${key}`, String(value), key);
         for (const key of ["email", "company"] as const) if (row[key]) additions[key] = fill(key, row[key]!);
         const knownFields = new Set((lead.intakeFields || []).map(f => f.key));
-        const newFields = job.fields.filter(f => !knownFields.has(f.key));
+        const newFields = fields.filter(f => !knownFields.has(f.key));
         // Snapshot definitions are additive; medical source values are also retained in history.
         if (newFields.length) await CRMTicketModel.updateOne(identity, { $addToSet: { intakeFields: { $each: newFields } } });
         if (Object.keys(additions).length) await CRMTicketModel.updateOne(identity, [

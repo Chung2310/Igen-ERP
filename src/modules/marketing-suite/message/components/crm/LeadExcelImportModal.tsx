@@ -3,7 +3,7 @@ import { Download, Upload } from "lucide-react";
 import { ErpModal } from "../../../../../components/common/ErpModal";
 import { StyledSelect } from "../../../../../components/common/StyledSelect";
 import { primaryCreateButtonClass } from "../../../../../components/common/primaryCreateButton";
-import { LEAD_IMPORT_TARGETS, type LeadImportJob, type LeadImportMapping, type LeadImportTarget, type LeadWorkbookInspection } from "../../../../../../shared/marketing-suite/lead-excel-import";
+import { LEAD_IMPORT_TARGETS, type LeadExcelFieldMapping, type LeadImportJob, type LeadImportMapping, type LeadImportTarget, type LeadWorkbookInspection } from "../../../../../../shared/marketing-suite/lead-excel-import";
 import { leadExcelImportService as api } from "../../services/leadExcelImportService";
 import { fieldInputClass, secondaryBtnClass } from "./crmFormStyles";
 
@@ -13,8 +13,11 @@ export function LeadExcelImportModal({ companyCode, onClose, onImported }: { com
   const [file, setFile] = useState<File>();
   const [inspection, setInspection] = useState<LeadWorkbookInspection>();
   const [mapping, setMapping] = useState<LeadImportMapping>({});
+  const [chosenFields, setChosenFields] = useState<Record<string, string>>({});
   const [source, setSource] = useState("Excel");
   const [job, setJob] = useState<LeadImportJob>();
+  const [fieldMapping, setFieldMapping] = useState<LeadExcelFieldMapping>();
+  const [applied, setApplied] = useState(false);
   const [recent, setRecent] = useState<RecentJob[]>([]);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -24,7 +27,8 @@ export function LeadExcelImportModal({ companyCode, onClose, onImported }: { com
   const fileInput = useRef<HTMLInputElement>(null);
   const keepRunning = useRef(false);
   const mounted = useRef(true);
-  const mappingKey = `lead-excel-mapping:${companyCode}`;
+  const mappingKey = (columns: LeadWorkbookInspection["columns"]) =>
+    `lead-excel-mapping:${companyCode}:${columns.map(c => c.key).sort().join(",")}`;
 
   useEffect(() => {
     mounted.current = true;
@@ -44,24 +48,29 @@ export function LeadExcelImportModal({ companyCode, onClose, onImported }: { com
   }
   async function selectFile(next?: File) {
     if (!next) return;
-    setJob(undefined); setInspection(undefined); setFile(next);
+    setJob(undefined); setInspection(undefined); setChosenFields({}); setFile(next);
     await perform("Đang đọc toàn bộ sheet…", async () => {
       if (!next.name.toLowerCase().endsWith(".xlsx") || next.size > 10 * 1024 * 1024) throw new Error("Chọn file Excel .xlsx tối đa 10 MB.");
       const result = await api.inspect(next);
       if (!mounted.current) return;
       let saved: LeadImportMapping = {};
-      try { saved = JSON.parse(localStorage.getItem(mappingKey) || "{}"); } catch { /* Use detected columns. */ }
+      try { saved = JSON.parse(localStorage.getItem(mappingKey(result.columns)) || "{}"); } catch { /* Use detected columns. */ }
       setInspection(result);
       setMapping(Object.fromEntries(result.columns.map(c => [c.key, LEAD_IMPORT_TARGETS.some(t => t.value === saved?.[c.key]) ? saved[c.key] : c.target])));
     });
   }
+  async function openJob(next: LeadImportJob) {
+    const config = next.status === "running" ? undefined : await api.fieldMapping(next.id);
+    if (mounted.current) { setFieldMapping(config); setApplied(false); setJob(next); }
+  }
   async function preview() {
     if (!file) return;
     await perform("Đang kiểm tra dữ liệu…", async () => {
-      const next = await api.preview(file, mapping, source.trim());
+      const next = await api.preview(file, mapping, source.trim(), chosenFields);
       if (!mounted.current) return;
-      setJob(next); setRecent(items => [next, ...items.filter(i => i.id !== next.id)].slice(0, 20));
-      try { localStorage.setItem(mappingKey, JSON.stringify(mapping)); } catch { /* Optional preference storage. */ }
+      setRecent(items => [next, ...items.filter(i => i.id !== next.id)].slice(0, 20));
+      await openJob(next);
+      try { if (inspection) localStorage.setItem(mappingKey(inspection.columns), JSON.stringify(mapping)); } catch { /* Optional preference storage. */ }
     });
   }
   async function process() {
@@ -70,6 +79,10 @@ export function LeadExcelImportModal({ companyCode, onClose, onImported }: { com
       keepRunning.current = true;
       let current = job;
       try {
+        if (current.status === "ready" && fieldMapping?.targets.length && !fieldMapping.confirmed) {
+          await api.confirmMapping(current.id, fieldMapping.bindings);
+          setFieldMapping({ ...fieldMapping, confirmed: true });
+        }
         while (keepRunning.current && current.status !== "complete") {
           current = await api.process(current.id);
           if (!mounted.current) break;
@@ -117,8 +130,21 @@ export function LeadExcelImportModal({ companyCode, onClose, onImported }: { com
             <div className="mt-2 space-y-2">
               {inspection.columns.map(c => <div key={c.key} className="grid gap-2 border-b border-outline-variant py-2 sm:grid-cols-2">
                 <div className="min-w-0"><p className="text-pretty font-medium">{c.label}</p><p className="truncate text-pretty text-xs text-on-surface-variant" title={c.sample}>{c.sample || "—"}</p></div>
-                <StyledSelect ariaLabel={`Ghép cột ${c.label}`} value={mapping[c.key]} disabled={Boolean(busy)} options={[...LEAD_IMPORT_TARGETS]}
-                  onChange={target => setMapping(current => ({ ...current, [c.key]: target as LeadImportTarget }))} />
+                <StyledSelect ariaLabel={`Ghép cột ${c.label}`} value={chosenFields[c.key] ? `field:${chosenFields[c.key]}` : mapping[c.key]} disabled={Boolean(busy)}
+                  options={[...LEAD_IMPORT_TARGETS, ...(inspection.targets || []).map(f => ({ value: `field:${f.key}`, label: `${f.label} (${f.key})` }))]}
+                  onChange={value => {
+                    if (value.startsWith("field:")) {
+                      setChosenFields(current => ({ ...current, [c.key]: value.slice(6) }));
+                      setMapping(current => ({ ...current, [c.key]: current[c.key] === "ignore" ? (c.target === "ignore" ? "extra" : c.target) : current[c.key] }));
+                    } else {
+                      setChosenFields(current => {
+                        const next = { ...current, [c.key]: "" };
+                        if (value === "ignore") delete next[c.key];
+                        return next;
+                      });
+                      setMapping(current => ({ ...current, [c.key]: value as LeadImportTarget }));
+                    }
+                  }} />
               </div>)}
             </div>
           </details>
@@ -128,7 +154,7 @@ export function LeadExcelImportModal({ companyCode, onClose, onImported }: { com
         {(loadingHistory || historyError || recent.length > 0) && <section className="space-y-2 border-t border-outline-variant pt-3" aria-label="Lịch sử nhập Excel">
           {loadingHistory && <p role="status" className="text-pretty text-xs text-on-surface-variant">Đang tải lịch sử…</p>}
           {historyError && <p role="alert" className="text-pretty text-xs text-error">{historyError}</p>}
-          {recent.map(r => <button key={r.id} type="button" disabled={Boolean(busy)} onClick={() => void perform("Đang tải đợt nhập…", async () => { const next = await api.get(r.id); if (mounted.current) setJob(next); })}
+          {recent.map(r => <button key={r.id} type="button" disabled={Boolean(busy)} onClick={() => void perform("Đang tải đợt nhập…", async () => { await openJob(await api.get(r.id)); })}
             className="flex w-full flex-wrap items-center justify-between gap-2 rounded-md border border-outline-variant p-3 text-left hover:bg-surface-container-low focus-visible:outline-1 focus-visible:outline-primary disabled:opacity-50">
             <span className="min-w-0 break-words">{r.fileName}<span className="block text-xs tabular-nums text-on-surface-variant">{date(r.createdAt)}</span></span>
             <span className="text-xs text-primary">{r.status === "complete" ? "Xem kết quả" : r.status === "running" ? "Tiếp tục nhập" : "Chờ xác nhận"}</span>
@@ -136,6 +162,26 @@ export function LeadExcelImportModal({ companyCode, onClose, onImported }: { com
         </section>}
       </> : <>
         <h4 className="break-words text-balance font-semibold">{job.fileName}</h4>
+        {fieldMapping && fieldMapping.targets.length > 0 && job.status !== "running" && <details open className="rounded-md border border-outline-variant p-3">
+          <summary className="cursor-pointer font-medium focus-visible:outline-1 focus-visible:outline-primary">Ghép với trường Lead của doanh nghiệp</summary>
+          <p className="mt-2 text-pretty text-xs text-on-surface-variant">Kiểm tra trường đích cho từng cột. Lựa chọn đã xác nhận được dùng lại cho cùng hệ thống nguồn.</p>
+          {fieldMapping.columns.map(c => <div key={c.key} className="mt-2 grid items-center gap-2 sm:grid-cols-2">
+            <span className="break-words">{c.label}</span>
+            <StyledSelect ariaLabel={`Trường Lead cho cột ${c.label}`} placeholder="Giữ dữ liệu Excel riêng" value={fieldMapping.bindings[c.key] || ""} disabled={Boolean(busy) || fieldMapping.confirmed}
+              options={[{ value: "", label: "Giữ dữ liệu Excel riêng" }, ...fieldMapping.targets.map(f => ({ value: f.key, label: `${f.label} (${f.key})` }))]}
+              onChange={key => {
+                const bindings = { ...fieldMapping.bindings };
+                if (key) bindings[c.key] = key; else delete bindings[c.key];
+                setFieldMapping({ ...fieldMapping, bindings });
+              }} />
+          </div>)}
+          {job.status === "complete" && <button type="button" className={secondaryBtnClass} disabled={Boolean(busy) || applied || !Object.keys(fieldMapping.bindings).length}
+            onClick={() => void perform("Đang bổ sung trường Lead…", async () => {
+              await api.confirmMapping(job.id, fieldMapping.bindings);
+              if (mounted.current) { setApplied(true); setFieldMapping({ ...fieldMapping, confirmed: true }); onImported(); }
+            })}>Áp dụng cho Lead đã nhập</button>}
+          {applied && <p role="status" className="mt-2 text-pretty text-xs">Đã áp dụng ghép cột cho đợt nhập.</p>}
+        </details>}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {[["Dòng dữ liệu", job.totalRows], ["Lead mới dự kiến", job.expectedNew], ["Lead đã có", job.expectedExisting], ["Dòng bỏ qua", job.skippedRows]].map(([label, value]) => <div key={label} className="rounded-md border border-outline-variant p-3"><p className="text-pretty text-xs text-on-surface-variant">{label}</p><p className="mt-1 text-pretty font-semibold tabular-nums">{Number(value).toLocaleString("vi-VN")}</p></div>)}
         </div>
