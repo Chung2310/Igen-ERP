@@ -6,15 +6,20 @@ import { primaryCreateButtonClass } from "../../../../../components/common/prima
 import { LEAD_IMPORT_TARGETS, type LeadExcelFieldMapping, type LeadImportJob, type LeadImportMapping, type LeadImportTarget, type LeadWorkbookInspection } from "../../../../../../shared/marketing-suite/lead-excel-import";
 import { leadExcelImportService as api } from "../../services/leadExcelImportService";
 import { fieldInputClass, secondaryBtnClass } from "./crmFormStyles";
+import { PLATFORM_LABELS, type LeadAccountOption } from "./leadSheetUtils";
+import type { LeadExcelScope } from "../../../../../../shared/marketing-suite/lead-excel-import";
 
 type RecentJob = Pick<LeadImportJob, "id" | "fileName" | "source" | "status" | "createdAt">;
-export function LeadExcelImportModal({ companyCode, onClose, onImported }: { companyCode: string; onClose: () => void; onImported: () => void }) {
+export function LeadExcelImportModal({ companyCode, accounts = [], initialScope, onClose, onImported }: {
+  companyCode: string; accounts?: LeadAccountOption[]; initialScope?: LeadExcelScope; onClose: () => void; onImported: () => void;
+}) {
   const id = useId();
   const [file, setFile] = useState<File>();
   const [inspection, setInspection] = useState<LeadWorkbookInspection>();
   const [mapping, setMapping] = useState<LeadImportMapping>({});
   const [chosenFields, setChosenFields] = useState<Record<string, string>>({});
   const [source, setSource] = useState("Excel");
+  const [scope, setScope] = useState(initialScope);
   const [job, setJob] = useState<LeadImportJob>();
   const [fieldMapping, setFieldMapping] = useState<LeadExcelFieldMapping>();
   const [applied, setApplied] = useState(false);
@@ -27,8 +32,8 @@ export function LeadExcelImportModal({ companyCode, onClose, onImported }: { com
   const fileInput = useRef<HTMLInputElement>(null);
   const keepRunning = useRef(false);
   const mounted = useRef(true);
-  const mappingKey = (columns: LeadWorkbookInspection["columns"]) =>
-    `lead-excel-mapping:${companyCode}:${columns.map(c => c.key).sort().join(",")}`;
+  const mappingKey = (columns: LeadWorkbookInspection["columns"], selected?: LeadExcelScope) =>
+    `lead-excel-mapping:${companyCode}:${selected ? JSON.stringify([selected.platform, selected.accountId]) + ":" : ""}${columns.map(c => c.key).sort().join(",")}`;
 
   useEffect(() => {
     mounted.current = true;
@@ -46,15 +51,15 @@ export function LeadExcelImportModal({ companyCode, onClose, onImported }: { com
     catch (cause) { if (mounted.current) setError(cause instanceof Error ? cause.message : "Không thể xử lý file Excel."); }
     finally { locked.current = false; if (mounted.current) setBusy(""); }
   }
-  async function selectFile(next?: File) {
+  async function selectFile(next: File | undefined, selected?: LeadExcelScope) {
     if (!next) return;
     setJob(undefined); setInspection(undefined); setChosenFields({}); setFile(next);
     await perform("Đang đọc toàn bộ sheet…", async () => {
       if (!next.name.toLowerCase().endsWith(".xlsx") || next.size > 10 * 1024 * 1024) throw new Error("Chọn file Excel .xlsx tối đa 10 MB.");
-      const result = await api.inspect(next);
+      const result = await api.inspect(next, selected);
       if (!mounted.current) return;
       let saved: LeadImportMapping = {};
-      try { saved = JSON.parse(localStorage.getItem(mappingKey(result.columns)) || "{}"); } catch { /* Use detected columns. */ }
+      try { saved = JSON.parse(localStorage.getItem(mappingKey(result.columns, selected)) || "{}"); } catch { /* Use detected columns. */ }
       setInspection(result);
       setMapping(Object.fromEntries(result.columns.map(c => [c.key, LEAD_IMPORT_TARGETS.some(t => t.value === saved?.[c.key]) ? saved[c.key] : c.target])));
     });
@@ -66,11 +71,11 @@ export function LeadExcelImportModal({ companyCode, onClose, onImported }: { com
   async function preview() {
     if (!file) return;
     await perform("Đang kiểm tra dữ liệu…", async () => {
-      const next = await api.preview(file, mapping, source.trim(), chosenFields);
+      const next = await api.preview(file, mapping, source.trim(), chosenFields, scope);
       if (!mounted.current) return;
       setRecent(items => [next, ...items.filter(i => i.id !== next.id)].slice(0, 20));
       await openJob(next);
-      try { if (inspection) localStorage.setItem(mappingKey(inspection.columns), JSON.stringify(mapping)); } catch { /* Optional preference storage. */ }
+      try { if (inspection) localStorage.setItem(mappingKey(inspection.columns, scope), JSON.stringify(mapping)); } catch { /* Optional preference storage. */ }
     });
   }
   async function process() {
@@ -105,6 +110,20 @@ export function LeadExcelImportModal({ companyCode, onClose, onImported }: { com
       {error && <p role="alert" className="text-pretty text-error">{error}</p>}
       {busy && <p role="status" className="text-pretty text-on-surface-variant">{busy}</p>}
       {!job ? <>
+        {accounts.length > 0 && <div className="space-y-1">
+          <span className="block text-xs font-medium">Bộ trường thu thập Lead</span>
+          <StyledSelect ariaLabel="Bộ trường thu thập Lead" disabled={Boolean(busy)}
+            value={scope ? `${scope.platform}:${scope.accountId}` : "company"}
+            options={[{ value: "company", label: "Bộ trường chung của doanh nghiệp" }, ...accounts.map(a => ({
+              value: `${a.platform}:${a.accountId}`, label: `${PLATFORM_LABELS[a.platform]} · ${a.displayName}`,
+            }))]}
+            onChange={key => {
+              const account = accounts.find(a => `${a.platform}:${a.accountId}` === key);
+              const next = account && { platform: account.platform, accountId: account.accountId };
+              setScope(next);
+              if (file) void selectFile(file, next);
+            }} />
+        </div>}
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-3">
             <button type="button" disabled={Boolean(busy)} className={secondaryBtnClass} aria-describedby={`${id}-rules`} onClick={() => fileInput.current?.click()}>
@@ -113,7 +132,7 @@ export function LeadExcelImportModal({ companyCode, onClose, onImported }: { com
             <span className="min-w-0 break-words text-xs text-on-surface-variant" aria-live="polite">{file?.name || "Chưa chọn file"}</span>
           </div>
           <input ref={fileInput} id={`${id}-file`} type="file" accept=".xlsx" disabled={Boolean(busy)} aria-label="File Excel" className="hidden"
-            onChange={event => { void selectFile(event.target.files?.[0]); event.target.value = ""; }} />
+            onChange={event => { void selectFile(event.target.files?.[0], scope); event.target.value = ""; }} />
           <p id={`${id}-rules`} className="text-pretty text-xs text-on-surface-variant">Đọc tất cả sheet. Chỉ nhập số điện thoại hợp lệ; mỗi số là một Lead. File .xlsx tối đa 10 MB.</p>
         </div>
         {inspection && <>
@@ -128,9 +147,11 @@ export function LeadExcelImportModal({ companyCode, onClose, onImported }: { com
           <details>
             <summary className="cursor-pointer rounded-md py-2 font-medium focus-visible:outline-1 focus-visible:outline-primary">Kiểm tra ghép cột ({inspection.columns.length})</summary>
             <div className="mt-2 space-y-2">
-              {inspection.columns.map(c => <div key={c.key} className="grid gap-2 border-b border-outline-variant py-2 sm:grid-cols-2">
+              {inspection.columns.map(c => {
+                const field = chosenFields[c.key] ?? (mapping[c.key] === "ignore" ? "" : inspection.suggestions?.[c.key]);
+                return <div key={c.key} className="grid gap-2 border-b border-outline-variant py-2 sm:grid-cols-2">
                 <div className="min-w-0"><p className="text-pretty font-medium">{c.label}</p><p className="truncate text-pretty text-xs text-on-surface-variant" title={c.sample}>{c.sample || "—"}</p></div>
-                <StyledSelect ariaLabel={`Ghép cột ${c.label}`} value={chosenFields[c.key] ? `field:${chosenFields[c.key]}` : mapping[c.key]} disabled={Boolean(busy)}
+                <StyledSelect ariaLabel={`Ghép cột ${c.label}`} value={field ? `field:${field}` : mapping[c.key]} disabled={Boolean(busy)}
                   options={[...LEAD_IMPORT_TARGETS, ...(inspection.targets || []).map(f => ({ value: `field:${f.key}`, label: `${f.label} (${f.key})` }))]}
                   onChange={value => {
                     if (value.startsWith("field:")) {
@@ -145,7 +166,7 @@ export function LeadExcelImportModal({ companyCode, onClose, onImported }: { com
                       setMapping(current => ({ ...current, [c.key]: value as LeadImportTarget }));
                     }
                   }} />
-              </div>)}
+              </div>; })}
             </div>
           </details>
           {!hasPhone && <p role="alert" className="text-pretty text-error">Chọn cột Số điện thoại trước khi xem trước.</p>}
@@ -163,7 +184,7 @@ export function LeadExcelImportModal({ companyCode, onClose, onImported }: { com
       </> : <>
         <h4 className="break-words text-balance font-semibold">{job.fileName}</h4>
         {fieldMapping && fieldMapping.targets.length > 0 && job.status !== "running" && <details open className="rounded-md border border-outline-variant p-3">
-          <summary className="cursor-pointer font-medium focus-visible:outline-1 focus-visible:outline-primary">Ghép với trường Lead của doanh nghiệp</summary>
+          <summary className="cursor-pointer font-medium focus-visible:outline-1 focus-visible:outline-primary">Ghép với trường thu thập Lead</summary>
           <p className="mt-2 text-pretty text-xs text-on-surface-variant">Kiểm tra trường đích cho từng cột. Lựa chọn đã xác nhận được dùng lại cho cùng hệ thống nguồn.</p>
           {fieldMapping.columns.map(c => <div key={c.key} className="mt-2 grid items-center gap-2 sm:grid-cols-2">
             <span className="break-words">{c.label}</span>

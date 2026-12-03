@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import mongoose from "mongoose";
-import type { LeadImportHistory, LeadImportIssue, LeadImportJob, LeadImportMapping, LeadImportSample, LeadImportSheet } from "../../../../../shared/marketing-suite/lead-excel-import";
+import type { LeadExcelScope, LeadImportHistory, LeadImportIssue, LeadImportJob, LeadImportMapping, LeadImportSample, LeadImportSheet } from "../../../../../shared/marketing-suite/lead-excel-import";
 import { CRMTicketModel } from "../model/crm-ticket.model";
 import { LeadExcelHistoryModel, LeadExcelImportJobModel as Jobs, LeadExcelImportRowModel as Rows } from "../model/lead-excel-import.model";
 import { importError, prepareLeadImport, readLeadWorkbook } from "./lead-excel-parser";
@@ -34,7 +34,7 @@ export async function getLeadImport(companyCode: string, id: string): Promise<Le
   };
 }
 
-export async function createLeadImport(companyCode: string, createdBy: string, fileName: string, bytes: Buffer, mapping: LeadImportMapping, source: string, draftBindings?: unknown) {
+export async function createLeadImport(companyCode: string, createdBy: string, fileName: string, bytes: Buffer, mapping: LeadImportMapping, source: string, draftBindings?: unknown, fieldScope?: LeadExcelScope) {
   const workbook = readLeadWorkbook(bytes);
   const prepared = prepareLeadImport(workbook, mapping, source);
   const columns = workbook.columns.flatMap(c => {
@@ -45,7 +45,7 @@ export async function createLeadImport(companyCode: string, createdBy: string, f
   });
   const keys = [...new Set(prepared.candidates.map(c => c.key))];
   if (draftBindings !== undefined) {
-    const targets = await excelTargetFields(companyCode);
+    const targets = await excelTargetFields(companyCode, fieldScope);
     if (!draftBindings || typeof draftBindings !== "object" || Array.isArray(draftBindings) || Object.entries(draftBindings).some(([key, value]) =>
       !columns.some(c => c.key === key) || (value !== "" && !targets.some(t => t.key === value)))) {
       throw importError("Trường Lead đã thay đổi hoặc không hợp lệ. Hãy chọn lại file để kiểm tra.");
@@ -53,7 +53,7 @@ export async function createLeadImport(companyCode: string, createdBy: string, f
   }
   const existing = await CRMTicketModel.countDocuments({ companyCode, excelImportKey: { $in: keys } });
   const job = await Jobs.create({ companyCode, createdBy, fileName: fileName.slice(0, 255), source: source.trim(),
-    sheets: workbook.sheets, fields: prepared.fields, columns, draftBindings, issues: prepared.issues,
+    sheets: workbook.sheets, fields: prepared.fields, columns, draftBindings, fieldScope, issues: prepared.issues,
     totalRows: workbook.totalRows, skippedRows: prepared.skippedRows, invalidPhones: prepared.invalidPhones,
     total: prepared.candidates.length, expectedNew: keys.length - existing, expectedExisting: existing,
   });

@@ -11,7 +11,7 @@ export type LeadImportTarget = typeof LEAD_IMPORT_TARGETS[number]["value"];
 export type LeadImportMapping = Record<string, LeadImportTarget>;
 export type LeadImportColumn = { key: string; label: string; sample: string; target: LeadImportTarget };
 export type LeadImportSheet = { name: string; headerRow: number; rows: number; issue?: string };
-export type LeadWorkbookInspection = { columns: LeadImportColumn[]; sheets: LeadImportSheet[]; totalRows: number; targets?: LeadExcelFieldMapping["targets"] };
+export type LeadWorkbookInspection = { columns: LeadImportColumn[]; sheets: LeadImportSheet[]; totalRows: number; targets?: LeadExcelFieldMapping["targets"]; suggestions?: LeadExcelBindings };
 export type LeadImportIssue = { sheet: string; row: number; value: string; reason: string };
 export type LeadImportSample = { sheet: string; row: number; customerName: string; phone: string; code: string; exists: boolean };
 export type LeadImportJob = {
@@ -28,6 +28,7 @@ export type LeadImportHistory = {
 };
 export type LeadExcelColumnSource = { key: string; label: string; path: string };
 export type LeadExcelBindings = Record<string, string>;
+export type LeadExcelScope = { platform: "facebook" | "zalo" | "tiktok"; accountId: string };
 export type LeadExcelFieldMapping = {
   columns: LeadExcelColumnSource[];
   targets: Array<{ key: string; label: string }>;

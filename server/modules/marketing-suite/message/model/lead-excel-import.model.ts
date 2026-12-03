@@ -12,6 +12,10 @@ const jobSchema = new Schema({
   targetFields: { type: [Schema.Types.Mixed], default: [] },
   mappingConfirmedAt: Date,
   mappingTemplate: String,
+  fieldScope: { type: new Schema({
+    platform: { type: String, enum: ["facebook", "zalo", "tiktok"], required: true },
+    accountId: { type: String, required: true },
+  }, { _id: false }), default: undefined },
   issues: { type: [Schema.Types.Mixed], default: [] },
   totalRows: Number, skippedRows: Number, invalidPhones: Number, total: Number,
   expectedNew: Number, expectedExisting: Number,
@@ -29,6 +33,7 @@ const rowSchema = new Schema({
   issue: String, leadId: String,
 });
 rowSchema.index({ companyCode: 1, jobId: 1, result: 1, _id: 1 });
+rowSchema.index({ companyCode: 1, leadId: 1, jobId: 1 });
 export const LeadExcelImportRowModel = model("LeadExcelImportRow", rowSchema);
 
 const historySchema = new Schema({

@@ -98,3 +98,22 @@ it("maps a past job and reuses the confirmed keys for the next import without ch
   await processLeadImportBatch("A", next.id);
   expect(await CRMTicketModel.findOne({ customerName: "Lan" }).lean()).toMatchObject({ answers: { birth: "1990", patient: "KH4" } });
 });
+
+it("validates, restores and imports the active Page fields, respecting the shared profile override", async () => {
+  const { LeadIntakeProfileModel } = await import("../model/lead-intake-profile.model");
+  const { confirmExcelFieldMapping, excelTargetFields, readExcelFieldMapping } = await import("./lead-excel-field-mapping");
+  const { columnKey } = await import("./lead-excel-parser");
+  const scope = { platform: "zalo" as const, accountId: "oa-1" };
+  const base = { companyCode: "Clinic", status: "active" as const, goal: "Lead", completionMessage: "OK" };
+  await LeadIntakeProfileModel.create({ ...base, version: 1, fields: [{ key: "shared", label: "Chung", question: "Chung" }] });
+  await LeadIntakeProfileModel.create({ ...base, ...scope, version: 2, fields: [{ key: "patient_code", label: "Mã riêng", question: "Mã" }] });
+  const bindings = { [columnKey("Mã bệnh nhân")]: "patient_code" };
+  const job = await createLeadImport("Clinic", "user", "test.xlsx", file(), {}, "Excel", bindings, scope);
+  expect((await readExcelFieldMapping("Clinic", job.id)).targets).toEqual([{ key: "patient_code", label: "Mã riêng" }]);
+  await expect(createLeadImport("Clinic", "user", "test.xlsx", file(), {}, "Excel", bindings, { ...scope, accountId: "oa-2" })).rejects.toMatchObject({ statusCode: 400 });
+  await confirmExcelFieldMapping("Clinic", job.id, bindings);
+  await processLeadImportBatch("Clinic", job.id);
+  expect(await CRMTicketModel.findOne({ companyCode: "Clinic", customerName: "An" }).lean()).toMatchObject({ answers: { patient_code: "KH1" } });
+  await LeadIntakeProfileModel.updateOne({ companyCode: "Clinic", version: 1 }, { applyToAllAccounts: true });
+  expect((await excelTargetFields("Clinic", scope)).map(f => f.key)).toEqual(["shared"]);
+});
