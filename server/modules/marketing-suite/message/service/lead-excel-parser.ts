@@ -7,7 +7,7 @@ const MAX_COLUMNS = 30;
 export const importError = (message: string, statusCode = 400) => Object.assign(new Error(message), { statusCode });
 export const normalizeImportLabel = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 export const importHash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
-const columnKey = (label: string) => `excel_${importHash(normalizeImportLabel(label)).slice(0, 16)}`;
+export const columnKey = (label: string) => `excel_${importHash(normalizeImportLabel(label)).slice(0, 16)}`;
 const aliases: Partial<Record<LeadImportTarget, string[]>> = {
   name: ["ten benh nhan", "ten khach hang", "ho ten", "ho va ten", "customer name", "customername", "name"],
   phone: ["so dien thoai", "dien thoai", "sdt", "phone", "phone number", "mobile"],
@@ -92,6 +92,7 @@ export function parseImportPhones(raw: string) {
 export type ParsedLeadImportRow = {
   sheet: string; row: number; customerName: string; phone: string; code: string; email: string; company: string;
   key: string; eventKey: string; answers: Record<string, string>; values: Array<{ label: string; value: string }>;
+  phoneColumnKeys: string[];
 };
 export function prepareLeadImport(workbook: ReturnType<typeof readLeadWorkbook>, mapping: LeadImportMapping, source: string) {
   if (!source.trim() || source.trim().length > 100) throw importError("Nhập tên hệ thống nguồn, tối đa 100 ký tự.");
@@ -118,7 +119,8 @@ export function prepareLeadImport(workbook: ReturnType<typeof readLeadWorkbook>,
     const values = mapped.filter(c => c.target !== "ignore" && c.target !== "phone" && row.cells[c.key]).map(c => ({ label: c.label, value: row.cells[c.key] }));
     for (const phone of phones.valid) {
       const key = importHash([source.trim().toLowerCase(), code ? ["code", code.trim().toUpperCase()] : ["name", normalizeImportLabel(customerName)], phone]);
-      candidates.push({ ...row, customerName: (customerName || `Khách ${phone}`).slice(0, 200), phone, code, key,
+      const phoneColumnKeys = mapped.filter(c => c.target === "phone" && parseImportPhones(row.cells[c.key] || "").valid.includes(phone)).map(c => c.key);
+      candidates.push({ ...row, customerName: (customerName || `Khách ${phone}`).slice(0, 200), phone, code, key, phoneColumnKeys,
         email: read("email").slice(0, 254), company: read("company").slice(0, 200), answers,
         values: [...values, { label: "Số điện thoại", value: phone }],
         eventKey: importHash([key, values.slice().sort((a, b) => a.label.localeCompare(b.label))]),
