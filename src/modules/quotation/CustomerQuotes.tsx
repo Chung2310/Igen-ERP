@@ -229,7 +229,7 @@ export default function CustomerQuotes({
               <line x1="12" y1="5" x2="12" y2="19" />
               <line x1="5" y1="12" x2="19" y2="12" />
             </svg>
-            <span>Tạo báo giá khách mới</span>
+            <span>Tạo báo giá mới</span>
           </button>
         </div>
 
@@ -253,7 +253,7 @@ export default function CustomerQuotes({
               </p>
               {quotes.length === 0 && (
                 <button type="button" className="cq-create-btn" onClick={() => setCreating(true)} style={{ marginTop: 8 }} disabled={!["quotation:manage", "quotation-ai:manage", "quotation-template:read", "quotation-price-book:read"].every(hasQuotationCapability)}>
-                  + Tạo báo giá khách đầu tiên
+                  + Tạo báo giá đầu tiên
                 </button>
               )}
             </div>
@@ -556,7 +556,7 @@ function CustomerQuoteDialog({
             </svg>
           </div>
           <div>
-            <h2 id="customer-quote-title">Tạo báo giá khách</h2>
+            <h2 id="customer-quote-title">Tạo báo giá</h2>
           </div>
         </div>
         <button type="button" className="cq-dialog-close" aria-label="Đóng" disabled={busy} onClick={onClose}>
@@ -577,8 +577,8 @@ function CustomerQuoteDialog({
           <div className="cq-form-section">
             <div className="cq-section-label">
               <span>1. Thông tin khách hàng</span>
-              <ErpCustomerPicker disabled={busy} onSelect={customer => { setCustomerName(customer.name); setCustomerEmail(customer.email || ""); setCustomerPhone(customer.phone); }} />
             </div>
+            <ErpCustomerPicker disabled={busy} onSelect={customer => { setCustomerName(customer.name); setCustomerEmail(customer.email || ""); setCustomerPhone(customer.phone); }} />
             <div className="cq-field-row">
               <div className="cq-input-group">
                 <label htmlFor="quotation-customer-name">Tên khách hàng *</label>
@@ -634,10 +634,10 @@ function CustomerQuoteDialog({
           <div className="cq-form-section">
             <div className="cq-section-label"><span>Mẫu file báo giá</span></div>
             <div className="cq-input-group">
-              <ThemedSelect label="Mẫu file báo giá khách" value={templateId} onChange={setTemplateId} disabled={busy} options={[{ value: "", label: "Chọn mẫu file" }, ...templates.map((entry) => ({ value: entry.id, label: `${entry.name || entry.originalFilename} (.${entry.extension})` }))]} />
+              <ThemedSelect label="Mẫu file báo giá" value={templateId} onChange={setTemplateId} disabled={busy} options={[{ value: "", label: "Chọn mẫu file" }, ...templates.map((entry) => ({ value: entry.id, label: `${entry.name || entry.originalFilename} (.${entry.extension})` }))]} />
               {!templates.length && <span className="field-hint">Cần tải lên mẫu báo giá Word, Excel hoặc PDF trước khi tạo.</span>}
               <span className="field-hint">AI sẽ dùng thông tin khách hàng, sản phẩm và mô tả yêu cầu để điền mẫu khi tải file.</span>
-              <button type="button" className="text-button" disabled={busy} onClick={onManageTemplate}>Quản lý mẫu báo giá →</button>
+              <button type="button" className="text-button self-start" disabled={busy} onClick={onManageTemplate}>Quản lý mẫu báo giá →</button>
             </div>
           </div>
 

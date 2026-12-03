@@ -436,7 +436,7 @@ if (!user) return <p role="status">Phiên ERP đã thay đổi. Vui lòng mở l
 
   const navigationItems: { label: string; icon: QuotationSidebarIconName; active: boolean; onClick: () => void }[] = [
     { label: "Ngân sách", icon: "budget", active: !quoteId && section === "budgetPlanner", onClick: () => navigateSection("budgetPlanner") },
-    { label: "Báo giá khách", icon: "customerQuote", active: section === "customerQuotes", onClick: () => navigateSection("customerQuotes") },
+    { label: "Báo giá", icon: "customerQuote", active: section === "customerQuotes", onClick: () => navigateSection("customerQuotes") },
     { label: "Dự toán", icon: "estimate", active: section === "quotes", onClick: () => navigateSection("quotes") },
     ...(hasQuotationCapability("quotation-contract:read") ? [{ label: "Hợp đồng", icon: "contract" as const, active: section === "documents" && documentView === "contracts", onClick: () => openWorkflow("contracts") }] : []),
     ...(hasQuotationCapability("quotation-acceptance:read") ? [{ label: "Nghiệm thu", icon: "acceptance" as const, active: section === "documents" && documentView === "acceptances", onClick: () => openWorkflow("acceptances") }] : []),
@@ -734,27 +734,6 @@ function QuoteWorkspace({
         <button type="button" className="quote-top-icon" aria-label="Cài đặt tài khoản" onClick={() => onNavigate("profile")}><Icon name="settings" size={20} /></button>
         <button type="button" className="quote-top-avatar" aria-label="Trang cá nhân" onClick={() => onNavigate("profile")}>{userName.trim().charAt(0).toLocaleUpperCase("vi") || "U"}</button>
       </div>
-      {/* HEADER ROW */}
-      <section className="page-heading-row quote-workspace-header">
-        <div className="page-heading-actions ml-auto">
-          {loadFailed && (
-            <button type="button" className="button button-soft" onClick={() => setReloadKey((key) => key + 1)}>
-              Tải lại
-            </button>
-          )}
-          <button type="button" className="button button-soft" disabled={!canCreate} onClick={() => setCreatingFromQuote(true)}>
-            <Icon name="file" size={17} /> Tạo từ báo giá khách
-          </button>
-          <button
-            className="button button-primary quote-create-button"
-            disabled={!canCreate}
-            onClick={onCreate}
-          >
-            <Icon name="plus" size={17} />
-            <span>Tạo dự toán mới</span>
-          </button>
-        </div>
-      </section>
       {creatingFromQuote && <CreateEstimateFromQuoteDialog onClose={() => setCreatingFromQuote(false)} onAiUsed={onRefreshUsage} onCreated={(id, fileError) => { setCreatingFromQuote(false); onRefreshUsage(); notify(fileError ? `Đã tạo dự toán nhưng chưa lưu được file AI: ${fileError}` : "Đã tạo dự toán. Trạng thái file mẫu hiển thị tại trang chi tiết.", fileError ? "error" : "success"); onOpen(id); }} />}
       <QuoteUsageWidget usage={usage} quoteUsageLabel={quoteUsageLabel} canCreate={canCreate} createBlockedMessage={createBlockedMessage} onRefreshUsage={onRefreshUsage} showUsageError={showUsageError} onNavigate={onNavigate} variant="workspace" />
 
@@ -1750,7 +1729,7 @@ function QuoteDetail({ id, user, onBack, onChanged, onAiUsed, onToast, confirm, 
   const generateEstimateFile = async () => {
     if (!quote || busy || estimateFilePending) return;
     setBusy(true);
-    setTaskProgress({ label: "Đang tạo file dự toán", detail: "Phần trăm là ước tính; file sẽ sẵn sàng khi tác vụ hoàn tất.", estimated: true, status: "running", startedAt: Date.now() });
+    setTaskProgress({ label: "Đang tạo file dự toán", estimated: true, status: "running", startedAt: Date.now() });
     try {
       const mode = quote.status === "approved" ? "excel=1" : "draft=1";
       const file = await createGeneratedExport(`/api/quotes/${quote._id}/export?${mode}&background=1`);
@@ -1777,7 +1756,6 @@ function QuoteDetail({ id, user, onBack, onChanged, onAiUsed, onToast, confirm, 
       {taskProgress && <TaskProgress {...taskProgress} />}
       {!taskProgress && estimateFilePending && estimateExportJob && <TaskProgress
         label="Đang tạo file dự toán"
-        detail="Phần trăm là ước tính; file sẽ sẵn sàng khi tác vụ hoàn tất."
         estimated
         status={estimateExportJob.status}
         startedAt={estimateExportJob.startedAt ?? estimateExportJob.createdAt}
@@ -2016,13 +1994,13 @@ function QuoteDetail({ id, user, onBack, onChanged, onAiUsed, onToast, confirm, 
         </div>
       )}
 
-      {/* Needs Info Banner */}
-      {hasUnresolvedInformation && (
+      {/* Needs Info Banner (chỉ hiện khi có mục bắt buộc chặn duyệt; câu hỏi bổ sung đã có section riêng bên dưới) */}
+      {hasApprovalBlockers && (
         <div className="quote-status-banner banner-needs-info">
           <div className="banner-info-wrap">
             <span className="banner-icon"><Icon name="spark" size={20} /></span>
             <div className="banner-text-box">
-              <h3>{hasApprovalBlockers ? "Cần xác nhận thông tin trước khi duyệt" : `Còn ${unresolvedItemCount} câu hỏi bổ sung`}</h3>
+              <h3>Cần xác nhận thông tin trước khi duyệt</h3>
               <p>{[
                 ...unresolvedOtherInformation,
                 ...missingSetupInformation.map((field) => `${field}: chưa xác nhận`),
@@ -2030,7 +2008,7 @@ function QuoteDetail({ id, user, onBack, onChanged, onAiUsed, onToast, confirm, 
               ].join(" · ") || "Cần hoàn tất các hạng mục bên dưới."}</p>
             </div>
           </div>
-          <p className="field-hint">{missingSetupInformation.length ? `Chưa chốt ${missingSetupInformation.join(" và ")}. Giá trị 0 chưa xác nhận không tự được hiểu là VAT 0% hoặc miễn phí vận chuyển. Hãy chọn rõ trong Chi phí & điều khoản.` : hasApprovalBlockers ? "Các thông tin bắt buộc cần được xác nhận trước khi duyệt. Câu hỏi bổ sung có thể để lại." : "Các câu hỏi bổ sung vẫn được lưu và không chặn duyệt dự toán hoặc tạo hợp đồng theo số liệu hiện tại."}</p>
+          <p className="field-hint">{missingSetupInformation.length ? `Chưa chốt ${missingSetupInformation.join(" và ")}. Giá trị 0 chưa xác nhận không tự được hiểu là VAT 0% hoặc miễn phí vận chuyển. Hãy chọn rõ trong Chi phí & điều khoản.` : "Các thông tin bắt buộc cần được xác nhận trước khi duyệt. Câu hỏi bổ sung có thể để lại."}</p>
           {editable && missingSetupInformation.length > 0 && <div className="banner-actions"><button type="button" className="button button-soft" onClick={() => {
             document.querySelector(".quote-terms-panel")?.scrollIntoView({ behavior: "smooth", block: "center" });
             const target = !taxRateConfirmed || taxRateText.trim() === "" ? "tax" : "shipping";
@@ -2064,7 +2042,14 @@ function QuoteDetail({ id, user, onBack, onChanged, onAiUsed, onToast, confirm, 
       {(editable || supplementalInformation.length > 0 || supplementalProducts.length > 0) && (
         <section className="content-card quote-supplement-card">
           <div className="section-title quote-terms-heading">
-            <div><h2>Thông tin bổ sung</h2></div>
+            <div>
+              <h2 className="quote-supplement-title">
+                <span className="quote-supplement-title-icon" aria-hidden="true">
+                  <Icon name="edit" size={18} />
+                </span>
+                <span>Thông tin cần bổ sung</span>
+              </h2>
+            </div>
           </div>
           {supplementalInformation.length > 0 && <div className="quote-supplement-fields">
             {supplementalInformation.map((field, index) => (
@@ -2086,10 +2071,9 @@ function QuoteDetail({ id, user, onBack, onChanged, onAiUsed, onToast, confirm, 
 
           {(editable || quote.revisionRequirements) && <div className="quote-supplement-field">
             <label htmlFor={`revision-${quote._id}`}>Yêu cầu cập nhật dự toán</label>
-            <textarea id={`revision-${quote._id}`} aria-describedby={`revision-help-${quote._id}`} rows={3} maxLength={10000} value={revisionRequirements} disabled={!editable || busy}
+            <textarea id={`revision-${quote._id}`} rows={3} maxLength={10000} value={revisionRequirements} disabled={!editable || busy}
               placeholder="Ví dụ: Diện tích thực tế là 50 m², chỉ tính số bao tối thiểu; bỏ hạng mục không còn sử dụng…"
               onChange={(event) => setRevisionRequirements(event.target.value)} />
-            <small id={`revision-help-${quote._id}`}>AI dùng yêu cầu ban đầu, các câu trả lời bổ sung và dữ liệu hiện tại để tính lại. Thông tin mới được ưu tiên khi thay đổi yêu cầu cũ.</small>
           </div>}
 
           <div className="quote-supplement-products">
@@ -2167,15 +2151,16 @@ function QuoteDetail({ id, user, onBack, onChanged, onAiUsed, onToast, confirm, 
           {/* Customer Request Card */}
           <section className="quote-request-card">
             <div className="quote-card-header">
-              <span className="quote-card-title">
-                <Icon name="quote" size={16} /> Yêu cầu lập dự toán
-              </span>
+              <h2 className="quote-card-title">
+                <Icon name="quote" size={18} /> Yêu cầu lập dự toán
+              </h2>
               {quote.requestText && (
                 <button
                   type="button"
                   className="quote-mini-icon-btn"
                   onClick={() => copyText(quote.requestText ?? "", "nội dung yêu cầu")}
                   title="Sao chép nội dung yêu cầu"
+                  aria-label="Sao chép nội dung yêu cầu"
                 >
                   <Icon name="copy" size={14} />
                 </button>
@@ -2187,7 +2172,7 @@ function QuoteDetail({ id, user, onBack, onChanged, onAiUsed, onToast, confirm, 
           </section>
 
           <section className="content-card quote-terms-panel">
-            <div className="section-title quote-terms-heading"><div><h2>Chi phí & điều khoản</h2><p>Chưa chốt sẽ chưa vào tổng.</p></div></div>
+            <div className="section-title quote-terms-heading"><div><h2>Chi phí & điều khoản</h2></div></div>
             <div className="quote-terms-grid">
               <div className="quote-fee-control">
                 <label className="quote-fee-label" htmlFor={`shipping-mode-${quote._id}`}>Vận chuyển {!shippingFeeIsConfirmed && <small className="quote-fee-confirmation-needed">Cần xác nhận</small>}</label>

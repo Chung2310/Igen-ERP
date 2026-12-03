@@ -1,51 +1,15 @@
 import { hasQuotationCapability } from "./api";
 import { userMessage } from "./user-message";
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import { ApiError, api, createGeneratedExport, downloadGeneratedFile, getLatestGeneratedFile, formatMoney, type GeneratedExportStatus, type GeneratedFileRef } from "./api";
+import { aiProgress } from "./ai-progress";
+import { budgetPlanQueue, startBudgetPlanJob, type BudgetPlanResult as PlanResult, type SavedBudgetPlan as SavedPlan } from "./budget-plan-queue";
 import MoneyInput from "./MoneyInput";
 import QuotationEmptyIllustration from "./QuotationEmptyIllustration";
 import { TaskProgress } from "./Feedback";
 import type { CatalogItem } from "./types";
 import "./budget-planner.css";
 import { listCustomerQuoteTemplates, type CustomerQuoteTemplate } from "./customer-quote-templates";
-
-interface PlanLine {
-  catalogItemId: string;
-  sku: string;
-  name: string;
-  unit: string;
-  unitPrice: number;
-  currency: string;
-  quantity: number | null;
-  lineTotal: number | null;
-  reason: string;
-  quantityBasis?: "measured" | "estimated";
-  quantityNote?: string;
-}
-
-interface PlanResult {
-  scope: string;
-  budget: number;
-  currency: string;
-  lines: PlanLine[];
-  knownTotal: number | null;
-  total: number | null;
-  difference: number | null;
-  questions: string[];
-  missingProducts: string[];
-  assumptions: string[];
-  scenario?: { area?: number; floors?: number };
-  provisional?: boolean;
-  clarifications?: Array<{ question: string; answer: string }>;
-  assumptionConfirmations?: boolean[];
-}
-
-interface SavedPlan {
-  id: string;
-  input: { description: string; budget: number; area?: number; floors?: number };
-  result: PlanResult;
-  createdAt: string;
-}
 
 const PRESETS = [
   { label: "Lắp PC văn phòng (15 triệu)", desc: "Lắp một bộ PC làm việc văn phòng, có Wi-Fi, RAM 16GB, SSD 500GB; không cần màn hình hoặc phụ kiện.", budget: "15000000" },
@@ -92,7 +56,11 @@ export default function BudgetPlanner({ onAiUsed }: { onAiUsed: () => void }) {
   const [dialogMode, setDialogMode] = useState<"create" | "view" | null>(null);
   const [description, setDescription] = useState("");
   const [budget, setBudget] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [activeCreateJobId, setActiveCreateJobId] = useState<string | null>(null);
+  const activeCreateJobIdRef = useRef<string | null>(null);
+  const pendingJobs = useSyncExternalStore(budgetPlanQueue.subscribe, budgetPlanQueue.getSnapshot, budgetPlanQueue.getSnapshot);
+  const aiMinimized = useSyncExternalStore(aiProgress.subscribe, aiProgress.isMinimized, aiProgress.isMinimized);
+  const busy = Boolean(activeCreateJobId && pendingJobs.some((job) => job.id === activeCreateJobId && job.status === "running"));
   const [exporting, setExporting] = useState(false);
   const [savedExport, setSavedExport] = useState<GeneratedFileRef | null>(null);
   const [exportJob, setExportJob] = useState<GeneratedExportStatus | null>(null);
@@ -168,8 +136,37 @@ export default function BudgetPlanner({ onAiUsed }: { onAiUsed: () => void }) {
     };
   }, [dialogMode]);
 
+  useEffect(() => {
+    const completedPlans = pendingJobs.filter((job): job is typeof job & { plan: SavedPlan } => job.status === "completed" && Boolean(job.plan));
+    if (completedPlans.length === 0) return;
+    setHistory((plans) => {
+      let next = plans;
+      let changed = false;
+      for (const job of completedPlans) {
+        if (!next.some((plan) => plan.id === job.plan.id)) {
+          next = [job.plan, ...next];
+          changed = true;
+        }
+      }
+      return changed ? next.slice(0, 30) : plans;
+    });
+  }, [pendingJobs]);
+
+  useEffect(() => {
+    if (dialogMode === "create" && busy && aiMinimized) {
+      activeCreateJobIdRef.current = null;
+      setActiveCreateJobId(null);
+      setDialogMode(null);
+      window.history.replaceState(null, "", "/bao-gia?sub=ngan-sach");
+    }
+  }, [dialogMode, busy, aiMinimized]);
+
   const closeDialog = () => {
-    if (busy) return;
+    if (busy) {
+      aiProgress.minimize();
+    }
+    activeCreateJobIdRef.current = null;
+    setActiveCreateJobId(null);
     setDialogMode(null);
     window.history.replaceState(null, "", "/bao-gia?sub=ngan-sach");
   };
@@ -186,6 +183,8 @@ export default function BudgetPlanner({ onAiUsed }: { onAiUsed: () => void }) {
 
   const openCreate = () => {
     resetEdits();
+    activeCreateJobIdRef.current = null;
+    setActiveCreateJobId(null);
     setDescription("");
     setBudget("");
     setResult(null);
@@ -246,30 +245,44 @@ export default function BudgetPlanner({ onAiUsed }: { onAiUsed: () => void }) {
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    setBusy(true);
     setError("");
     setResult(null);
-    try {
-      const saved = await api<SavedPlan>("/api/budget-plans/suggest", {
-        method: "POST",
-        body: JSON.stringify({
-          description: description.trim(),
-          budget: Number(budget),
-        }),
-      });
-      onAiUsed();
+    const { jobId, promise } = startBudgetPlanJob({
+      description: description.trim(),
+      budget: Number(budget),
+      onAiUsed,
+    });
+    activeCreateJobIdRef.current = jobId;
+    setActiveCreateJobId(jobId);
+
+    const outcome = await promise;
+    if (activeCreateJobIdRef.current !== jobId) return;
+
+    activeCreateJobIdRef.current = null;
+    setActiveCreateJobId(null);
+
+    if (outcome.status === "completed") {
+      const saved = outcome.plan;
       setResult(saved.result);
       resetEdits();
       setSelectedId(saved.id);
       window.history.replaceState(null, "", `/bao-gia?sub=ngan-sach&plan=${saved.id}`);
       setHistory((plans) => [saved, ...plans.filter((plan) => plan.id !== saved.id)].slice(0, 30));
+      budgetPlanQueue.dismiss(jobId);
       setDialogMode("view");
-    } catch (cause) {
-      if (cause instanceof ApiError && cause.status === 429) onAiUsed();
-      setError(userMessage(cause, "Không thể tạo phương án sơ bộ."));
-    } finally {
-      setBusy(false);
+    } else if (outcome.status === "failed") {
+      setError(outcome.error);
     }
+  };
+
+  const retryPendingJob = (jobId: string, jobDescription: string, jobBudget: number) => {
+    budgetPlanQueue.dismiss(jobId);
+    aiProgress.minimize();
+    void startBudgetPlanJob({
+      description: jobDescription,
+      budget: jobBudget,
+      onAiUsed,
+    });
   };
 
   const exportPlan = async () => {
@@ -397,6 +410,110 @@ export default function BudgetPlanner({ onAiUsed }: { onAiUsed: () => void }) {
         </div>
 
       </section>
+
+      {/* Pending / Waiting List for Background AI Budget Jobs */}
+      {pendingJobs.length > 0 && (
+        <section className="bp-queue-card" aria-label="Danh sách chờ xử lý">
+          <div className="bp-queue-header">
+            <div className="bp-queue-title-group">
+              <h2 className="bp-queue-title">Danh sách chờ xử lý</h2>
+              <span className="bp-queue-count">{pendingJobs.length}</span>
+            </div>
+            {pendingJobs.some((job) => job.status !== "running") && (
+              <button
+                type="button"
+                className="bp-queue-clear-btn"
+                onClick={budgetPlanQueue.clearFinished}
+              >
+                Xóa mục đã xong
+              </button>
+            )}
+          </div>
+
+          <ul className="bp-queue-list">
+            {pendingJobs.map((job) => (
+              <li key={job.id} className={`bp-queue-item is-${job.status}`}>
+                <div className="bp-queue-item-main">
+                  <span className={`bp-queue-status-icon is-${job.status}`} aria-hidden="true">
+                    {job.status === "running" ? (
+                      <span className="spinner" />
+                    ) : job.status === "completed" ? (
+                      <BudgetIcon name="check" size={16} />
+                    ) : (
+                      <BudgetIcon name="alert" size={16} />
+                    )}
+                  </span>
+                  <div className="bp-queue-item-copy">
+                    <p className="bp-queue-item-desc">{job.description}</p>
+                    <div className="bp-queue-item-meta">
+                      <span>Ngân sách: <strong>{formatMoney(job.budget, "VND")}</strong></span>
+                      <span aria-hidden="true">·</span>
+                      <span role={job.status === "failed" ? "alert" : "status"}>
+                        {job.status === "running"
+                          ? "AI đang lập phương án trong nền…"
+                          : job.status === "completed"
+                            ? "Đã hoàn tất phương án"
+                            : job.error || "Không thể tạo phương án"}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="bp-queue-item-actions">
+                  {job.status === "running" && (
+                    <span className="bp-queue-badge is-running">Đang xử lý</span>
+                  )}
+                  {job.status === "completed" && job.plan && (
+                    <>
+                      <button
+                        type="button"
+                        className="button button-primary bp-queue-action-btn"
+                        onClick={() => {
+                          const plan = job.plan!;
+                          budgetPlanQueue.dismiss(job.id);
+                          openSaved(plan);
+                        }}
+                      >
+                        Xem phương án
+                      </button>
+                      <button
+                        type="button"
+                        className="bp-queue-dismiss-btn"
+                        aria-label="Ẩn khỏi danh sách chờ"
+                        title="Ẩn khỏi danh sách chờ"
+                        onClick={() => budgetPlanQueue.dismiss(job.id)}
+                      >
+                        <BudgetIcon name="close" size={14} />
+                      </button>
+                    </>
+                  )}
+                  {job.status === "failed" && (
+                    <>
+                      <button
+                        type="button"
+                        className="button button-secondary bp-queue-action-btn"
+                        disabled={!hasQuotationCapability("quotation:manage") || !hasQuotationCapability("quotation-ai:manage")}
+                        onClick={() => retryPendingJob(job.id, job.description, job.budget)}
+                      >
+                        Thử lại
+                      </button>
+                      <button
+                        type="button"
+                        className="bp-queue-dismiss-btn"
+                        aria-label="Xóa khỏi danh sách chờ"
+                        title="Xóa khỏi danh sách chờ"
+                        onClick={() => budgetPlanQueue.dismiss(job.id)}
+                      >
+                        <BudgetIcon name="close" size={14} />
+                      </button>
+                    </>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {/* Main Content: Plans History */}
       <section className="bp-content-card">
@@ -581,17 +698,14 @@ export default function BudgetPlanner({ onAiUsed }: { onAiUsed: () => void }) {
                 <h2 id="budget-dialog-title">
                   {dialogMode === "create" ? "Tạo Phương Án Tư Vấn Theo Ngân Sách" : "Chi Tiết Phương Án Đề Xuất"}
                 </h2>
-                {dialogMode !== "create" && (
-                  <p>Phương án tính toán sơ bộ đã được AI đề xuất và lưu trữ.</p>
-                )}
               </div>
             </div>
 
             <button
               type="button"
               className="bp-dialog-close"
-              aria-label="Đóng popup tư vấn"
-              disabled={busy}
+              aria-label={busy ? "Thu nhỏ và chạy nền" : "Đóng popup tư vấn"}
+              title={busy ? "Thu nhỏ và chạy nền" : "Đóng"}
               onClick={closeDialog}
             >
               <BudgetIcon name="close" size={18} />
@@ -685,6 +799,15 @@ export default function BudgetPlanner({ onAiUsed }: { onAiUsed: () => void }) {
                 </div>
 
                 <div className="bp-dialog-footer" style={{ padding: "16px 0 0", background: "transparent" }}>
+                  {busy && (
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      onClick={closeDialog}
+                    >
+                      Thoát &amp; đưa vào danh sách chờ
+                    </button>
+                  )}
                   <button
                     className="button button-primary"
                     type="submit"
@@ -769,7 +892,6 @@ export default function BudgetPlanner({ onAiUsed }: { onAiUsed: () => void }) {
                   {savedExport && <p className="bp-export-status">File lưu gần nhất: {savedExport.filename}</p>}
                   {(exporting || exportJob?.status === "queued" || exportJob?.status === "running") && <TaskProgress
                     label="Đang tạo file phương án"
-                    detail="Phần trăm là ước tính; file sẽ sẵn sàng khi tác vụ hoàn tất."
                     estimated
                     status={exporting ? "running" : exportJob!.status}
                     startedAt={exporting ? exportStartedAt ?? undefined : exportJob?.startedAt ?? exportJob?.createdAt}

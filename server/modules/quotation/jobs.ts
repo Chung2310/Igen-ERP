@@ -7,6 +7,7 @@ import { resolveQuotationJobContext } from "./access";
 import { quotationRoutePermissions } from "./permissions";
 import { assertQuotationPermission } from "./context";
 import { connectDatabase, quotationCollectionName } from "./db";
+import { publicErrorMessage } from "./public-errors";
 
 const queueName = "quotation-documents";
 const usesLocalQuotationQueue = () => process.env.NODE_ENV !== "production" && process.env.QUOTATION_QUEUE_MODE === "local";
@@ -157,7 +158,7 @@ export async function processQuotationJob(id: string) {
       }
     });
   } catch (error) {
-    await native.updateOne({ _id: job._id }, { $set: { status: "failed", error: error instanceof Error ? error.message.slice(0, 1000) : "Không tạo được tài liệu.", updatedAt: new Date() } });
+    await native.updateOne({ _id: job._id }, { $set: { status: "failed", error: publicErrorMessage(error, "Chưa thể tạo tài liệu lúc này. Vui lòng thử lại sau ít phút.").slice(0, 1000), updatedAt: new Date() } });
   }
 }
 

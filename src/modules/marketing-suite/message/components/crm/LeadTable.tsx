@@ -720,6 +720,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
     [filterSignature],
   );
 
+  // TablePagination reserves sizes >= 1000 for “Hiển thị hết”.
   const loadLeads = useCallback(async () => {
     const seq = ++requestSeqRef.current;
     setLoading(true);

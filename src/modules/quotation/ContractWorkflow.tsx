@@ -334,7 +334,7 @@ export default function ContractWorkflow({ view, id, navigate, openQuote, notify
         </div>
       </div>
 
-      {showFileProgress && <TaskProgress label="Đang tạo file hợp đồng" detail="Phần trăm là ước tính; file sẽ sẵn sàng khi tác vụ hoàn tất." estimated status={fileProgressStatus} startedAt={fileProgressStartedAt} />}
+      {showFileProgress && <TaskProgress label="Đang tạo file hợp đồng" estimated status={fileProgressStatus} startedAt={fileProgressStartedAt} />}
 
       <article className="workflow-document workflow-contract-document">
         <div className="workflow-document-top">
@@ -442,7 +442,7 @@ export default function ContractWorkflow({ view, id, navigate, openQuote, notify
       </div>
     </div>
 
-    {showFileProgress && <TaskProgress label="Đang tạo file nghiệm thu" detail="Phần trăm là ước tính; file sẽ sẵn sàng khi tác vụ hoàn tất." estimated status={fileProgressStatus} startedAt={fileProgressStartedAt} />}
+    {showFileProgress && <TaskProgress label="Đang tạo file nghiệm thu" estimated status={fileProgressStatus} startedAt={fileProgressStartedAt} />}
 
     <article className="workflow-document workflow-acceptance-document">
       <div className="workflow-document-top">

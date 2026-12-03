@@ -641,6 +641,95 @@
   color: #0e7490;
 }
 
+.quotation-module .erp-source-picker {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+}
+
+.quotation-module .erp-source-picker-trigger {
+  padding: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-primary);
+}
+
+.quotation-module .erp-source-picker-panel {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-outline-variant);
+  border-radius: var(--cq-radius-sm);
+  background: var(--color-surface);
+}
+
+.quotation-module .erp-source-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+
+.quotation-module .erp-source-picker-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.quotation-module .erp-source-picker-field label,
+.quotation-module .erp-source-picker-select-label {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  color: var(--color-on-surface-variant);
+}
+
+.quotation-module .erp-source-picker-field input {
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--color-outline-variant);
+  border-radius: var(--cq-radius-sm);
+  background: var(--color-surface-container-lowest);
+  color: var(--color-on-surface);
+  font-size: 13px;
+  outline: none;
+}
+
+.quotation-module .erp-source-picker-field input::placeholder {
+  color: var(--color-on-surface-variant);
+}
+
+.quotation-module .erp-source-picker-field input:focus {
+  border-color: var(--color-primary);
+}
+
+.quotation-module .erp-source-picker-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-on-surface-variant);
+}
+
+.quotation-module .erp-source-picker-error {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-error, #dc2626);
+}
+
+@media (max-width: 640px) {
+  .quotation-module .erp-source-picker-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .quotation-module .cq-field-row {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

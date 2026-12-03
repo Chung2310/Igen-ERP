@@ -88,4 +88,62 @@ describe("FilePreviewModal unsupported file fallback", () => {
     expect(screen.getByText(/Định dạng tệp này chưa được hỗ trợ xem trực tiếp/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Tải tệp về" })).toBeTruthy();
   });
+
+  it("does not render the raw mimeType and size subtitle row in the modal header", () => {
+    const docxItem: ResourceItem = {
+      ...zipItem,
+      _id: "res-3",
+      name: "Hop_dong_iGen_ERP.docx",
+      mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      size: 27_648,
+    };
+
+    render(<FilePreviewModal item={docxItem} onClose={vi.fn()} />);
+
+    expect(screen.getByText("Hop_dong_iGen_ERP.docx")).toBeTruthy();
+    expect(screen.queryByText(/wordprocessingml/)).toBeNull();
+    expect(screen.queryByText(/27 KB/)).toBeNull();
+  });
+
+  it("supports zooming in, zooming out, resetting, and showing download for images when allowed", () => {
+    const imgItem: ResourceItem = {
+      ...zipItem,
+      _id: "res-4",
+      name: "Screenshot.png",
+      fileUrl: "https://cdn.example.com/files/screenshot.png",
+      mimeType: "image/png",
+      size: 328_000,
+    };
+
+    render(<FilePreviewModal item={imgItem} onClose={vi.fn()} />);
+
+    const resetBtn = screen.getByRole("button", { name: "Đặt lại tỷ lệ 100%" });
+    expect(resetBtn.textContent).toBe("100%");
+    expect(screen.getByRole("button", { name: "Tải ảnh xuống" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Phóng to ảnh" }));
+    expect(resetBtn.textContent).toBe("125%");
+
+    fireEvent.click(screen.getByRole("button", { name: "Thu nhỏ ảnh" }));
+    fireEvent.click(screen.getByRole("button", { name: "Thu nhỏ ảnh" }));
+    expect(resetBtn.textContent).toBe("75%");
+
+    fireEvent.click(resetBtn);
+    expect(resetBtn.textContent).toBe("100%");
+  });
+
+  it("hides the image download button when hideDownload is true", () => {
+    const imgItem: ResourceItem = {
+      ...zipItem,
+      _id: "res-5",
+      name: "Restricted.png",
+      fileUrl: "https://cdn.example.com/files/restricted.png",
+      mimeType: "image/png",
+    };
+
+    render(<FilePreviewModal item={imgItem} onClose={vi.fn()} hideDownload={true} />);
+
+    expect(screen.getByRole("button", { name: "Phóng to ảnh" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Tải ảnh xuống" })).toBeNull();
+  });
 });

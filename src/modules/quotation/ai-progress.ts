@@ -20,9 +20,16 @@ export function createAiProgressStore(options: { now?: () => number; schedule?: 
   const schedule = options.schedule ?? ((callback, delay) => { const timer = globalThis.setTimeout(callback, delay); return () => globalThis.clearTimeout(timer); });
   let nextId = 0;
   let tasks: AiTask[] = [];
+  let minimized = false;
   const listeners = new Set<() => void>();
+  const resetListeners = new Set<() => void>();
   const completions = new Map<number, () => void>();
-  const publish = (next: AiTask[]) => { tasks = next; listeners.forEach((listener) => listener()); };
+  const notify = () => { listeners.forEach((listener) => listener()); };
+  const publish = (next: AiTask[]) => {
+    tasks = next;
+    if (tasks.length === 0) minimized = false;
+    notify();
+  };
   const remove = (id: number) => {
     completions.get(id)?.();
     completions.delete(id);
@@ -32,8 +39,11 @@ export function createAiProgressStore(options: { now?: () => number; schedule?: 
     const existing = description.key ? tasks.find((task) => task.key === description.key && task.status === "running") : undefined;
     const id = existing?.id ?? ++nextId;
     if (!existing) {
-      for (const task of tasks) if (task.status !== "running") { completions.get(task.id)?.(); completions.delete(task.id); }
-      publish([...tasks.filter((task) => task.status === "running"), {
+      if (!minimized) {
+        for (const task of tasks) if (task.status !== "running") { completions.get(task.id)?.(); completions.delete(task.id); }
+      }
+      const baseTasks = minimized ? tasks.slice(-9) : tasks.filter((task) => task.status === "running");
+      publish([...baseTasks, {
         id, ...description, detail: description.detail ?? "Đang xử lý yêu cầu…", progress: 3, stageProgress: 3,
         startedAt: now(), stageStartedAt: now(), status: "running", estimated: true,
       }]);
@@ -51,7 +61,9 @@ export function createAiProgressStore(options: { now?: () => number; schedule?: 
       complete: () => {
         if (!tasks.some((task) => task.id === id && task.status === "running")) return;
         change((task) => ({ ...task, progress: 100, estimated: false, status: "completed", detail: "Đã hoàn tất." }));
-        completions.set(id, schedule(() => remove(id), 800));
+        if (!minimized) {
+          completions.set(id, schedule(() => remove(id), 800));
+        }
       },
       fail: (error) => change((task) => ({ ...task, status: "failed", detail: userMessage(error, "Chưa hoàn tất yêu cầu. Vui lòng thử lại.") })),
     };
@@ -59,6 +71,22 @@ export function createAiProgressStore(options: { now?: () => number; schedule?: 
   return {
     begin,
     getSnapshot: () => tasks,
+    isMinimized: () => minimized,
+    minimize: () => {
+      if (!minimized && tasks.length > 0) {
+        // Cancel pending auto-dismiss timers so completed tasks remain visible in the waiting list
+        completions.forEach((cancel) => cancel());
+        completions.clear();
+        minimized = true;
+        notify();
+      }
+    },
+    expand: () => {
+      if (minimized) {
+        minimized = false;
+        notify();
+      }
+    },
     subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
     tick: () => {
       let changed = false;
@@ -73,7 +101,13 @@ export function createAiProgressStore(options: { now?: () => number; schedule?: 
       if (changed) publish(next);
     },
     dismiss: (id: number) => { if (tasks.find((task) => task.id === id)?.status !== "running") remove(id); },
-    reset: () => { completions.forEach((cancel) => cancel()); completions.clear(); publish([]); },
+    clearFinished: () => {
+      const runningOnly = tasks.filter((task) => task.status === "running");
+      for (const task of tasks) if (task.status !== "running") { completions.get(task.id)?.(); completions.delete(task.id); }
+      publish(runningOnly);
+    },
+    onReset: (listener: () => void) => { resetListeners.add(listener); return () => { resetListeners.delete(listener); }; },
+    reset: () => { completions.forEach((cancel) => cancel()); completions.clear(); minimized = false; publish([]); resetListeners.forEach((listener) => listener()); },
   };
 }
 

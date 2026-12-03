@@ -4,7 +4,7 @@ import type { User } from "./types";
 import { userMessage } from "./user-message";
 import { aiProgress, aiRequestDescription, exportTaskDescription, type AiTaskHandle } from "./ai-progress";
 
-export class ApiError extends Error { constructor(message: string, readonly status: number) { super(userMessage(message)); } }
+export class ApiError extends Error { constructor(message: string, readonly status: number) { super(userMessage({ message, status })); } }
 async function quotationApiError(response: Response) { const error = await parseApiErrorResponse(response); return Object.assign(new ApiError(error.message, error.status), { code: error.code, requestId: error.requestId, details: error.details }); }
 const revisions = new Map<string, string>();
 type Scope = { user: User; companyCode: string; branchId: string; capabilities: string[]; modules?: string[]; controller: AbortController };

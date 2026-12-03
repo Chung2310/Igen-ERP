@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Download, ExternalLink, Loader2, X, Share2 } from "lucide-react";
+import { Download, ExternalLink, Loader2, X, Share2, ZoomIn, ZoomOut } from "lucide-react";
 import type { ResourceItem } from "../../types";
 import { toast } from "../../pages/Toast";
 import { primaryCreateButtonClass } from "../common/primaryCreateButton";
@@ -35,9 +35,21 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
   const [downloading, setDownloading] = useState(false);
   // Preview nâng cao (Excel/Word/Text) lỗi → rơi về fallback thay vì màn hình trống
   const [previewFailed, setPreviewFailed] = useState(false);
+  const [imageZoom, setImageZoom] = useState(1);
+
+  const MIN_IMAGE_ZOOM = 0.5;
+  const MAX_IMAGE_ZOOM = 3;
+  const ZOOM_STEP = 0.25;
+
+  const zoomInImage = () =>
+    setImageZoom((prev) => Math.min(MAX_IMAGE_ZOOM, Math.round((prev + ZOOM_STEP) * 100) / 100));
+  const zoomOutImage = () =>
+    setImageZoom((prev) => Math.max(MIN_IMAGE_ZOOM, Math.round((prev - ZOOM_STEP) * 100) / 100));
+  const resetImageZoom = () => setImageZoom(1);
 
   useEffect(() => {
     setPreviewFailed(false);
+    setImageZoom(1);
   }, [item]);
 
   useEffect(() => {
@@ -154,48 +166,54 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
           onClick={(e) => e.stopPropagation()}
         >
           {/* Header */}
-          <div className="flex shrink-0 items-center gap-3 border-b border-slate-100 px-5 py-4">
-            <Icon className={`w-6 h-6 shrink-0 ${color}`} strokeWidth={1.6} />
+          <div className="flex shrink-0 items-center gap-3 border-b border-outline-variant px-5 py-4">
+            <Icon className={cn("size-6 shrink-0", color)} strokeWidth={1.6} aria-hidden="true" />
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-bold text-slate-800" title={item.name}>
+              <p className="truncate text-sm font-semibold text-on-surface" title={item.name}>
                 {item.name}
               </p>
-              <p className="truncate text-[11px] text-slate-400">
-                {(item.mimeType || "Tệp").replace(/^application\//, "")} · {formatBytes(item.size)}
-              </p>
-              <div className="mt-1.5">
-                <SystemManagedResourceBadge item={item} showSourceLink compact />
-              </div>
+              {isSystemManagedResource(item) && (
+                <div className="mt-1.5">
+                  <SystemManagedResourceBadge item={item} showSourceLink compact />
+                </div>
+              )}
             </div>
             {!hideShare && !isSystemManagedResource(item) && (
               <button
+                type="button"
                 onClick={handleShare}
-                className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-blue-600 transition"
+                aria-label="Chia sẻ"
+                className="rounded-lg p-2 text-on-surface-variant hover:bg-surface-container-high hover:text-primary transition-colors"
                 title="Chia sẻ (sao chép liên kết)"
               >
-                <Share2 className="w-4.5 h-4.5" />
+                <Share2 className="size-4.5" aria-hidden="true" />
               </button>
             )}
             {!hideDownload && (
               <button
+                type="button"
                 onClick={handleDownload}
                 disabled={downloading}
-                className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-blue-600 transition disabled:opacity-50"
+                aria-label="Tải xuống"
+                className="rounded-lg p-2 text-on-surface-variant hover:bg-surface-container-high hover:text-primary transition-colors disabled:opacity-50"
                 title="Tải xuống"
               >
                 {downloading ? (
-                  <Loader2 className="w-4.5 h-4.5 animate-spin" />
+                  <Loader2 className="size-4.5 animate-spin" aria-hidden="true" />
                 ) : (
-                  <Download className="w-4.5 h-4.5" />
+                  <Download className="size-4.5" aria-hidden="true" />
                 )}
               </button>
             )}
             <button
+              type="button"
               onClick={onClose}
-              className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition"
+              aria-label="Đóng"
+              className="rounded-lg p-2 text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors"
               title="Đóng (Esc)"
-             data-erp-modal-close>
-              <X className="w-5 h-5" />
+              data-erp-modal-close
+            >
+              <X className="size-5" aria-hidden="true" />
             </button>
           </div>
 
@@ -209,8 +227,69 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
                 allow="autoplay; encrypted-media; clipboard-write; clipboard-read"
               />
             ) : kind === "image" && (
-              <div className="flex min-h-[50vh] items-center justify-center p-4">
-                <img src={url} alt={item.name} className="max-h-[78vh] max-w-full rounded-xl object-contain shadow-sm" />
+              <div className="relative flex min-h-[54vh] flex-1 flex-col">
+                <div className="flex flex-1 items-center justify-center overflow-auto p-6 pb-20">
+                  <img
+                    src={url}
+                    alt={item.name}
+                    onDoubleClick={() => setImageZoom((prev) => (prev === 1 ? 2 : 1))}
+                    style={{ transform: `scale(${imageZoom})`, transformOrigin: "center center" }}
+                    className="max-h-[72vh] max-w-full cursor-zoom-in rounded-xl object-contain shadow-sm transition-transform duration-150 ease-out"
+                  />
+                </div>
+                <div className="pointer-events-none sticky bottom-4 z-10 flex justify-center px-4 pb-2">
+                  <div className="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-outline-variant bg-surface-container-lowest/95 px-2 py-1 shadow-md backdrop-blur-xs">
+                    <button
+                      type="button"
+                      onClick={zoomOutImage}
+                      disabled={imageZoom <= MIN_IMAGE_ZOOM}
+                      aria-label="Thu nhỏ ảnh"
+                      title="Thu nhỏ"
+                      className="flex size-8 cursor-pointer items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <ZoomOut className="size-4" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={resetImageZoom}
+                      aria-label="Đặt lại tỷ lệ 100%"
+                      title="Đặt lại 100%"
+                      className="min-w-12 cursor-pointer rounded-full px-2 py-1 text-xs font-medium tabular-nums text-on-surface transition-colors hover:bg-surface-container-high"
+                    >
+                      {Math.round(imageZoom * 100)}%
+                    </button>
+                    <button
+                      type="button"
+                      onClick={zoomInImage}
+                      disabled={imageZoom >= MAX_IMAGE_ZOOM}
+                      aria-label="Phóng to ảnh"
+                      title="Phóng to"
+                      className="flex size-8 cursor-pointer items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <ZoomIn className="size-4" aria-hidden="true" />
+                    </button>
+                    {!hideDownload && (
+                      <>
+                        <span className="mx-1 h-4 w-px bg-outline-variant" aria-hidden="true" />
+                        <button
+                          type="button"
+                          onClick={handleDownload}
+                          disabled={downloading}
+                          aria-label="Tải ảnh xuống"
+                          title="Tải xuống"
+                          className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-medium text-on-surface transition-colors hover:bg-surface-container-high hover:text-primary disabled:opacity-50"
+                        >
+                          {downloading ? (
+                            <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <Download className="size-3.5" aria-hidden="true" />
+                          )}
+                          <span>Tải xuống</span>
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
               </div>
             )}
 
