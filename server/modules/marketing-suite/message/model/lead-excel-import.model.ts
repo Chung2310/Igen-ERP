@@ -8,6 +8,7 @@ const jobSchema = new Schema({
   sheets: { type: [Schema.Types.Mixed], default: [] }, fields: { type: [Schema.Types.Mixed], default: [] },
   columns: { type: [Schema.Types.Mixed], default: undefined },
   bindings: Schema.Types.Mixed,
+  draftBindings: Schema.Types.Mixed,
   targetFields: { type: [Schema.Types.Mixed], default: [] },
   mappingConfirmedAt: Date,
   mappingTemplate: String,

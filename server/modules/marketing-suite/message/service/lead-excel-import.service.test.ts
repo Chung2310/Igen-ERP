@@ -91,6 +91,9 @@ it("maps a past job and reuses the confirmed keys for the next import without ch
   const next = await createLeadImport("A", "user", "new.xlsx", file([["Lan", "KH4", "0988888888", "1990", ""]]), {}, "Excel");
   const nextPlan = await readExcelFieldMapping("A", next.id);
   expect(nextPlan.bindings).toEqual(plan.bindings);
+  const birthdayColumn = nextPlan.columns.find(c => c.label === "Ngày sinh")!;
+  const draft = await createLeadImport("A", "user", "draft.xlsx", file(), {}, "Excel", { [birthdayColumn.key]: "" });
+  expect((await readExcelFieldMapping("A", draft.id)).bindings[birthdayColumn.key]).toBeUndefined();
   await confirmExcelFieldMapping("A", next.id, nextPlan.bindings);
   await processLeadImportBatch("A", next.id);
   expect(await CRMTicketModel.findOne({ customerName: "Lan" }).lean()).toMatchObject({ answers: { birth: "1990", patient: "KH4" } });

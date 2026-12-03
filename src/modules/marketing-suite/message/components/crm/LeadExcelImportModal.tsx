@@ -13,6 +13,7 @@ export function LeadExcelImportModal({ companyCode, onClose, onImported }: { com
   const [file, setFile] = useState<File>();
   const [inspection, setInspection] = useState<LeadWorkbookInspection>();
   const [mapping, setMapping] = useState<LeadImportMapping>({});
+  const [chosenFields, setChosenFields] = useState<Record<string, string>>({});
   const [source, setSource] = useState("Excel");
   const [job, setJob] = useState<LeadImportJob>();
   const [fieldMapping, setFieldMapping] = useState<LeadExcelFieldMapping>();
@@ -47,7 +48,7 @@ export function LeadExcelImportModal({ companyCode, onClose, onImported }: { com
   }
   async function selectFile(next?: File) {
     if (!next) return;
-    setJob(undefined); setInspection(undefined); setFile(next);
+    setJob(undefined); setInspection(undefined); setChosenFields({}); setFile(next);
     await perform("Đang đọc toàn bộ sheet…", async () => {
       if (!next.name.toLowerCase().endsWith(".xlsx") || next.size > 10 * 1024 * 1024) throw new Error("Chọn file Excel .xlsx tối đa 10 MB.");
       const result = await api.inspect(next);
@@ -65,7 +66,7 @@ export function LeadExcelImportModal({ companyCode, onClose, onImported }: { com
   async function preview() {
     if (!file) return;
     await perform("Đang kiểm tra dữ liệu…", async () => {
-      const next = await api.preview(file, mapping, source.trim());
+      const next = await api.preview(file, mapping, source.trim(), chosenFields);
       if (!mounted.current) return;
       setRecent(items => [next, ...items.filter(i => i.id !== next.id)].slice(0, 20));
       await openJob(next);
@@ -129,8 +130,21 @@ export function LeadExcelImportModal({ companyCode, onClose, onImported }: { com
             <div className="mt-2 space-y-2">
               {inspection.columns.map(c => <div key={c.key} className="grid gap-2 border-b border-outline-variant py-2 sm:grid-cols-2">
                 <div className="min-w-0"><p className="text-pretty font-medium">{c.label}</p><p className="truncate text-pretty text-xs text-on-surface-variant" title={c.sample}>{c.sample || "—"}</p></div>
-                <StyledSelect ariaLabel={`Ghép cột ${c.label}`} value={mapping[c.key]} disabled={Boolean(busy)} options={[...LEAD_IMPORT_TARGETS]}
-                  onChange={target => setMapping(current => ({ ...current, [c.key]: target as LeadImportTarget }))} />
+                <StyledSelect ariaLabel={`Ghép cột ${c.label}`} value={chosenFields[c.key] ? `field:${chosenFields[c.key]}` : mapping[c.key]} disabled={Boolean(busy)}
+                  options={[...LEAD_IMPORT_TARGETS, ...(inspection.targets || []).map(f => ({ value: `field:${f.key}`, label: `${f.label} (${f.key})` }))]}
+                  onChange={value => {
+                    if (value.startsWith("field:")) {
+                      setChosenFields(current => ({ ...current, [c.key]: value.slice(6) }));
+                      setMapping(current => ({ ...current, [c.key]: current[c.key] === "ignore" ? (c.target === "ignore" ? "extra" : c.target) : current[c.key] }));
+                    } else {
+                      setChosenFields(current => {
+                        const next = { ...current, [c.key]: "" };
+                        if (value === "ignore") delete next[c.key];
+                        return next;
+                      });
+                      setMapping(current => ({ ...current, [c.key]: value as LeadImportTarget }));
+                    }
+                  }} />
               </div>)}
             </div>
           </details>

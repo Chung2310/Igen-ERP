@@ -7,13 +7,17 @@ import type { LeadExcelBindings, LeadExcelColumnSource, LeadExcelFieldMapping } 
 import type { ILeadIntakeFieldSnapshot } from "../interface/crm-ticket.interface";
 import mongoose from "mongoose";
 
+export async function excelTargetFields(companyCode: string) {
+  const profile = await LeadIntakeProfileModel.findOne({ companyCode, status: "active", platform: { $exists: false } }).sort({ version: -1 }).lean();
+  return (profile?.fields || []) as ILeadIntakeFieldSnapshot[];
+}
+
 async function context(companyCode: string, id: string) {
   if (!mongoose.isValidObjectId(id)) throw importError("Mã đợt nhập không hợp lệ.");
   const job = await Jobs.findOne({ companyCode, _id: id }).lean();
   if (!job) throw importError("Không tìm thấy đợt nhập.", 404);
   // Excel Leads belong to the company rather than an individual social account.
-  const profile = await LeadIntakeProfileModel.findOne({ companyCode, status: "active", platform: { $exists: false } }).sort({ version: -1 }).lean();
-  const fields = (profile?.fields || []) as ILeadIntakeFieldSnapshot[];
+  const fields = await excelTargetFields(companyCode);
   const columns: LeadExcelColumnSource[] = job.columns ?? [
     ...job.fields.map(f => ({ key: f.key, label: f.label, path: "answers" })),
     ...[["Số điện thoại", "phone"], ["Tên khách hàng", "customerName"], ["Email", "email"], ["Doanh nghiệp", "company"]]
@@ -32,6 +36,11 @@ export async function readExcelFieldMapping(companyCode: string, id: string): Pr
   const saved = job.mappingConfirmedAt ? job : await previous(template) ?? (template !== legacyTemplate ? await previous(legacyTemplate) : null);
   const bindings: LeadExcelBindings = {};
   for (const col of columns) {
+    if (!job.mappingConfirmedAt && Object.hasOwn(job.draftBindings || {}, col.key)) {
+      const chosen = job.draftBindings[col.key];
+      if (fields.some(f => f.key === chosen)) bindings[col.key] = chosen;
+      continue;
+    }
     const old = saved?.bindings?.[col.key];
     const matches = fields.filter(f => normalizeImportLabel(f.label) === normalizeImportLabel(col.label));
     if (old && fields.some(f => f.key === old)) bindings[col.key] = old;
