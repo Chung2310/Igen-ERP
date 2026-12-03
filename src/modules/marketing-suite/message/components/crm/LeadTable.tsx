@@ -433,6 +433,10 @@ export const LeadTable: React.FC<LeadTableProps> = ({
     [profiles],
   );
   const companyWideApplied = companyProfile?.applyToAllAccounts === true;
+  const configuredImportAccounts = accounts.filter(account => profiles.some(profile =>
+    profile.platform === account.platform && (profile.accountId === account.accountId || profile.accountId === "default")));
+  const importScope = activeChannel !== "all" && accountId ? { platform: activeChannel, accountId }
+    : !companyProfile && configuredImportAccounts.length === 1 ? configuredImportAccounts[0] : undefined;
 
   const scopedProfile = useMemo(() => {
     if (companyWideApplied || activeChannel === "all") return companyProfile;
@@ -2261,7 +2265,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
 
       {/* Side Drawer for Full Lead Editing */}
       {importOpen && canManageLeads && <LeadExcelImportModal companyCode={companyCode} accounts={accounts}
-        initialScope={activeChannel !== "all" && accountId ? { platform: activeChannel, accountId } : undefined} onClose={() => {
+        initialScope={importScope} onClose={() => {
         setImportOpen(false);
         requestAnimationFrame(() => importReturnFocus.current?.focus());
       }}

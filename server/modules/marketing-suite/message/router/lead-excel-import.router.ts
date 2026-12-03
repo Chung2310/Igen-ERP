@@ -3,7 +3,7 @@ import multer from "multer";
 import * as XLSX from "xlsx";
 import { requirePermission, type AuthenticatedRequest } from "../../../../middleware/auth";
 import type { LeadExcelScope, LeadImportMapping } from "../../../../../shared/marketing-suite/lead-excel-import";
-import { importError, readLeadWorkbook } from "../service/lead-excel-parser";
+import { importError, normalizeImportLabel, readLeadWorkbook } from "../service/lead-excel-parser";
 import { readExcelFieldMapping, confirmExcelFieldMapping, excelTargetFields } from "../service/lead-excel-field-mapping";
 import { createLeadImport, getLeadImport, leadImportIssues, listLeadImports, processLeadImportBatch, readLeadExcelHistory } from "../service/lead-excel-import.service";
 
@@ -30,7 +30,12 @@ function fieldScope(req: Request): LeadExcelScope | undefined {
 leadExcelImportRouter.post("/lead-imports/inspect", manage, file, run(async (req, res) => {
   const { rows: _rows, ...inspection } = readLeadWorkbook(req.file!.buffer);
   const fields = await excelTargetFields(req.user!.companyCode, fieldScope(req));
-  return res.json({ data: { ...inspection, targets: fields.map(({ key, label }) => ({ key, label })) } });
+  const suggestions: Record<string, string> = {};
+  for (const column of inspection.columns) {
+    const matches = fields.filter(field => normalizeImportLabel(field.label) === normalizeImportLabel(column.label));
+    if (matches.length === 1) suggestions[column.key] = matches[0].key;
+  }
+  return res.json({ data: { ...inspection, suggestions, targets: fields.map(({ key, label }) => ({ key, label })) } });
 }));
 leadExcelImportRouter.post("/lead-imports", manage, file, run(async (req, res) => {
   let mapping: LeadImportMapping;

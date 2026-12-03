@@ -147,9 +147,11 @@ export function LeadExcelImportModal({ companyCode, accounts = [], initialScope,
           <details>
             <summary className="cursor-pointer rounded-md py-2 font-medium focus-visible:outline-1 focus-visible:outline-primary">Kiểm tra ghép cột ({inspection.columns.length})</summary>
             <div className="mt-2 space-y-2">
-              {inspection.columns.map(c => <div key={c.key} className="grid gap-2 border-b border-outline-variant py-2 sm:grid-cols-2">
+              {inspection.columns.map(c => {
+                const field = chosenFields[c.key] ?? (mapping[c.key] === "ignore" ? "" : inspection.suggestions?.[c.key]);
+                return <div key={c.key} className="grid gap-2 border-b border-outline-variant py-2 sm:grid-cols-2">
                 <div className="min-w-0"><p className="text-pretty font-medium">{c.label}</p><p className="truncate text-pretty text-xs text-on-surface-variant" title={c.sample}>{c.sample || "—"}</p></div>
-                <StyledSelect ariaLabel={`Ghép cột ${c.label}`} value={chosenFields[c.key] ? `field:${chosenFields[c.key]}` : mapping[c.key]} disabled={Boolean(busy)}
+                <StyledSelect ariaLabel={`Ghép cột ${c.label}`} value={field ? `field:${field}` : mapping[c.key]} disabled={Boolean(busy)}
                   options={[...LEAD_IMPORT_TARGETS, ...(inspection.targets || []).map(f => ({ value: `field:${f.key}`, label: `${f.label} (${f.key})` }))]}
                   onChange={value => {
                     if (value.startsWith("field:")) {
@@ -164,7 +166,7 @@ export function LeadExcelImportModal({ companyCode, accounts = [], initialScope,
                       setMapping(current => ({ ...current, [c.key]: value as LeadImportTarget }));
                     }
                   }} />
-              </div>)}
+              </div>; })}
             </div>
           </details>
           {!hasPhone && <p role="alert" className="text-pretty text-error">Chọn cột Số điện thoại trước khi xem trước.</p>}

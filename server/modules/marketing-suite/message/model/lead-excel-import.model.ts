@@ -33,6 +33,7 @@ const rowSchema = new Schema({
   issue: String, leadId: String,
 });
 rowSchema.index({ companyCode: 1, jobId: 1, result: 1, _id: 1 });
+rowSchema.index({ companyCode: 1, leadId: 1, jobId: 1 });
 export const LeadExcelImportRowModel = model("LeadExcelImportRow", rowSchema);
 
 const historySchema = new Schema({

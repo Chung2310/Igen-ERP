@@ -17,6 +17,26 @@ export async function excelTargetFields(companyCode: string, scope?: LeadExcelSc
   return (profile?.fields || []) as ILeadIntakeFieldSnapshot[];
 }
 
+export async function excelFieldScopesForLeads(companyCode: string, leadIds: string[]) {
+  const scopes = new Map<string, Array<LeadExcelScope & { keys: string[] }>>();
+  if (!leadIds.length) return scopes;
+  const pairs = await Rows.aggregate<{ _id: { leadId: string; jobId: string } }>([
+    { $match: { companyCode, leadId: { $in: leadIds }, result: { $in: ["existing", "created"] } } },
+    { $group: { _id: { leadId: "$leadId", jobId: "$jobId" } } },
+  ]);
+  const jobs = await Jobs.find({ companyCode, _id: { $in: [...new Set(pairs.map(p => p._id.jobId))] }, fieldScope: { $exists: true }, mappingConfirmedAt: { $exists: true } })
+    .select("fieldScope targetFields.key").lean();
+  const byJob = new Map(jobs.map(j => [String(j._id), j]));
+  for (const { _id: { leadId, jobId } } of pairs) {
+    const job = byJob.get(jobId);
+    if (!job?.fieldScope || !job.targetFields?.length) continue;
+    const list = scopes.get(leadId) ?? [];
+    list.push({ ...job.fieldScope, keys: job.targetFields.map(f => f.key) });
+    scopes.set(leadId, list);
+  }
+  return scopes;
+}
+
 async function context(companyCode: string, id: string) {
   if (!mongoose.isValidObjectId(id)) throw importError("Mã đợt nhập không hợp lệ.");
   const job = await Jobs.findOne({ companyCode, _id: id }).lean();

@@ -119,10 +119,10 @@ export function parseMultiSelectValue(value: string): string[] {
 }
 
 export function leadHasIntakeField(lead: ExtendedLeadCard, field: Pick<LeadSheetColumn, "key" | "answerKey" | "platform" | "accountId">) {
-  if (field.accountId && (field.accountId !== lead.sourceAccountId || field.platform !== lead.sourcePlatform)) {
-    return false;
-  }
   const targetKey = field.answerKey || field.key;
+  if (field.accountId && (field.accountId !== lead.sourceAccountId || field.platform !== lead.sourcePlatform)) {
+    return Boolean(lead.excelFieldScopes?.some(scope => scope.platform === field.platform && scope.accountId === field.accountId && scope.keys.includes(targetKey)));
+  }
   return Boolean(
     lead.intakeFields?.some(snapshot => snapshot.key === targetKey)
     || (lead.answers && Object.prototype.hasOwnProperty.call(lead.answers, targetKey) && Boolean(lead.answers[targetKey]?.trim()))

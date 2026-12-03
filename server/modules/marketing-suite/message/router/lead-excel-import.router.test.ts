@@ -26,13 +26,13 @@ afterAll(async () => { await new Promise<void>((resolve, reject) => server.close
 beforeEach(() => { vi.clearAllMocks(); auth.allowed = true; auth.permissions = []; });
 function upload(mapping = "{}", filename = "customers.xlsx") {
   const book = XLSX.utils.book_new();
-  for (const sheet of ["Tháng 9", "Tháng 10"]) XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([["Tên khách hàng", "SĐT"], ["An", "0912345678"]]), sheet);
+  for (const sheet of ["Tháng 9", "Tháng 10"]) XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([["Tên khách hàng", "SĐT", "GIOI TINH"], ["An", "0912345678", "Nữ"]]), sheet);
   const form = new FormData(); form.append("file", new Blob([XLSX.write(book, { type: "array", bookType: "xlsx" })]), filename);
   form.append("source", "Phòng khám"); form.append("mapping", mapping); return form;
 }
 it("inspects all sheets without creating anything and uses caller scope when previewing", async () => {
   const inspection = await fetch(`${url}/lead-imports/inspect`, { method: "POST", body: upload() });
-  expect(inspection.status).toBe(200); const data = (await inspection.json()).data; expect(data.sheets).toHaveLength(2); expect(data.targets).toEqual([{ key: "gioi_tinh", label: "Giới tính" }]);
+  expect(inspection.status).toBe(200); const data = (await inspection.json()).data; expect(data.sheets).toHaveLength(2); expect(Object.values(data.suggestions)).toEqual(["gioi_tinh"]); expect(data.targets).toEqual([{ key: "gioi_tinh", label: "Giới tính" }]);
   expect(service.createLeadImport).not.toHaveBeenCalled();
   vi.mocked(service.createLeadImport).mockResolvedValue({ id: "preview" } as never);
   const preview = await fetch(`${url}/lead-imports?companyCode=OTHER&platform=zalo&accountId=oa-1`, { method: "POST", body: upload() });
