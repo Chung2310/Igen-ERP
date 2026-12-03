@@ -278,6 +278,8 @@ const sessionMemoryVersionFilter = (version: number) => version === 0
   : { sessionMemoryVersion: version };
 const friendlyResult = (op: AssistantOperation, value: unknown) => hideInternalAssistantIds(op.module === "quotation" ? formatQuotationResult(op, value) : op.module === "healthcare" ? formatHealthcareResult(op, value) : formatFriendlyAssistantResult(op, value));
 function friendlyFailure(error: unknown, mode: TurnInput["mode"] = "work") {
+  const errorCode = (error as { code?: unknown } | null)?.code;
+  if (mode === "qa" && errorCode === "AI_SUBSCRIPTION_LIMIT" && error instanceof Error) return error.message;
   if (mode === "qa" && error instanceof Error && (error.message === AI_PROVIDER_TEMPORARY_ERROR || isAiProviderBillingError(error.message))) return AI_PROVIDER_TEMPORARY_ERROR;
   if (mode === "qa" && !(error instanceof AssistantError)) return "Mình chưa trả lời được tin nhắn này. Bạn thử gửi lại sau nhé.";
   if (error instanceof AssistantApiRejection && [400, 409, 422].includes(error.status)) {

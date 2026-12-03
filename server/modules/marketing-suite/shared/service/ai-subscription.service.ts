@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isValidObjectId, type ClientSession } from "mongoose";
+import { AppError } from "../../../../errors/app-error";
 import { AiSubscriptionPeriodModel, AiSubscriptionPlanModel, AiUsageModel } from "../model/ai-subscription.model";
 import { AiUserSubscriptionModel } from "../model/ai-user-subscription.model";
 import { CompanyModel } from "../../../../model/company.model";
@@ -20,7 +21,7 @@ export function withAiUsage<T>(context: AiUsageContext, action: () => T): T {
   return contexts.run({ ...context, companyCode, assistantModel: context.assistantModel ?? parent?.assistantModel, creditOnly: context.creditOnly ?? parent?.creditOnly, usageIds: context.usageIds || [] }, action);
 }
 export function quotaError(message: string, statusCode = 402) {
-  return Object.assign(new Error(message), { statusCode, status: statusCode, code: "AI_SUBSCRIPTION_LIMIT" });
+  return Object.assign(new AppError({ code: "AI_SUBSCRIPTION_LIMIT", status: statusCode, message }), { statusCode });
 }
 function subscriptionConflict(message: string) {
   return Object.assign(new Error(message), { statusCode: 409, code: "AI_SUBSCRIPTION_CONFLICT" });
