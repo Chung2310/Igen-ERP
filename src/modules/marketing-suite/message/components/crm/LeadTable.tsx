@@ -216,6 +216,9 @@ export const LeadTable: React.FC<LeadTableProps> = ({
   const [leads, setLeads] = useState<ExtendedLeadCard[]>([]);
   const [totalItems, setTotalItems] = useState(0);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
+  const showAll = pageSize === 0;
+  const selectAllQuery = useRef("");
+  const [renderLimit, setRenderLimit] = useState(100);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [sortField, setSortField] = useState<string>("updatedAt");
@@ -701,18 +704,19 @@ export const LeadTable: React.FC<LeadTableProps> = ({
     setLoading(true);
     setError("");
     try {
-      const result = await crmService.getLeadPage({
+      const filters = {
         channel: activeChannel,
         accountId,
         search,
         ...(fieldFilters.length > 0 ? { fieldFilters } : {}),
         ...(includeZaloUid ? { includeZaloUid: true } : {}),
         sort: effectiveSortParam,
-        page,
-        limit: pageSize,
-      });
+      };
+      const result = showAll
+        ? await crmService.getAllLeadRows(filters).then(data => ({ data, total: data.length }))
+        : await crmService.getLeadPage({ ...filters, page, limit: pageSize });
       if (seq !== requestSeqRef.current) return;
-      const lastPage = Math.max(1, Math.ceil(result.total / pageSize));
+      const lastPage = showAll ? 1 : Math.max(1, Math.ceil(result.total / pageSize));
       if (page > lastPage) {
         setPage(lastPage);
         return;
@@ -720,16 +724,21 @@ export const LeadTable: React.FC<LeadTableProps> = ({
       setLeads(Array.isArray(result.data) ? result.data : []);
       setTotalItems(result.total);
       setLoadedQuery(pageQuery);
+      if (selectAllQuery.current === pageQuery) {
+        setSelection({ query: pageQuery, ids: new Set(result.data.map(row => row.id)) });
+      }
+      selectAllQuery.current = "";
     } catch (cause) {
       if (seq !== requestSeqRef.current) return;
       setError(cause instanceof Error ? cause.message : "Không thể tải bảng Lead Sheet.");
     } finally {
       if (seq === requestSeqRef.current) setLoading(false);
     }
-  }, [activeChannel, accountId, search, fieldFilters, effectiveSortParam, page, pageSize, pageQuery, setPage, includeZaloUid]);
+  }, [activeChannel, accountId, search, fieldFilters, effectiveSortParam, page, pageSize, pageQuery, setPage, includeZaloUid, showAll]);
 
   useEffect(() => {
     setSelection(null);
+    setRenderLimit(100);
     setBulkStatus("");
     setBulkCollectionStatus("");
     setBulkError("");
@@ -790,7 +799,8 @@ export const LeadTable: React.FC<LeadTableProps> = ({
     }
   }
 
-  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  const totalPages = showAll ? 1 : Math.max(1, Math.ceil(totalItems / pageSize));
+  const renderedLeads = showAll ? leads.slice(0, renderLimit) : leads;
   function getColumnWidth(col: LeadSheetColumn): number {
     const saved = layoutPrefs.widths[col.key];
     return typeof saved === "number" && saved >= MIN_COL_WIDTH && saved <= MAX_COL_WIDTH ? saved : col.defaultWidth;
@@ -876,12 +886,13 @@ export const LeadTable: React.FC<LeadTableProps> = ({
     else if (direction === "left") nextCol = Math.max(0, colIndex - 1);
     else if (direction === "right") nextCol = Math.min(visibleColumns.length - 1, colIndex + 1);
 
+    if (showAll && nextRow >= renderLimit) setRenderLimit(limit => limit + 100);
     setActiveCell({ row: nextRow, col: nextCol });
     requestAnimationFrame(() => {
       const target = gridContainerRef.current?.querySelector<HTMLElement>(`[data-sheet-cell="${nextRow}:${nextCol}"]`);
       target?.focus();
     });
-  }, [leads.length, visibleColumns.length, setActiveCell]);
+  }, [leads.length, visibleColumns.length, setActiveCell, showAll, renderLimit]);
 
   async function saveCell(lead: ExtendedLeadCard, col: LeadSheetColumn, nextValue: string) {
     try {
@@ -1604,6 +1615,12 @@ export const LeadTable: React.FC<LeadTableProps> = ({
         <div role="group" aria-label="Thao tác hàng loạt Lead" aria-busy={bulkBusy}
           className="flex flex-wrap items-center gap-2 rounded-xl border border-outline-variant bg-surface-container-lowest p-2.5">
           <span className="px-1 text-sm font-medium tabular-nums">Đã chọn {selectedCount} Lead</span>
+          {allRowsSelected && !showAll && totalItems > selectedCount && <button type="button" className={secondaryBtnClass} disabled={!canSelectRows}
+            onClick={() => {
+              selectAllQuery.current = JSON.stringify([companyCode, filterSignature, 1, 0]);
+              setPageSize(0);
+              setPage(1);
+            }}>Chọn tất cả {totalItems.toLocaleString("vi-VN")} Lead</button>}
           {canManageLeads && <button type="button" className={secondaryBtnClass} disabled={!canSelectRows} onClick={() => setBulkSyncLeads([...selectedRows])}>
             <ArrowRightLeft aria-hidden="true" className="size-3.5" /> Đồng bộ khách hàng
           </button>}
@@ -1711,7 +1728,13 @@ export const LeadTable: React.FC<LeadTableProps> = ({
         {/* Spreadsheet Grid */}
         <div
           ref={gridContainerRef}
-          onScroll={syncGridScrollState}
+          onScroll={event => {
+            syncGridScrollState();
+            const grid = event.currentTarget;
+            if (showAll && renderLimit < leads.length && grid.scrollTop + grid.clientHeight >= grid.scrollHeight - 100) {
+              setRenderLimit(limit => limit + 100);
+            }
+          }}
           className={cn(
             "visible-scrollbar relative overflow-auto bg-surface-container-lowest",
             leads.length > 0 ? "max-h-96 sm:max-h-none sm:min-h-0 sm:flex-1" : "shrink-0",
@@ -1848,7 +1871,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
 
             {leads.length > 0 && (
               <tbody className="text-sm font-normal">
-                {leads.map((lead, rowIndex) => {
+                {renderedLeads.map((lead, rowIndex) => {
                   const rowNumber = (page - 1) * pageSize + rowIndex + 1;
                   const syncedModule = lead.moduleSync?.targetModule ?? getCompletedLeadModule(lead.customerTransfer);
                   return (
@@ -2044,6 +2067,9 @@ export const LeadTable: React.FC<LeadTableProps> = ({
                     </tr>
                   );
                 })}
+                {showAll && renderedLeads.length < leads.length && <tr><td colSpan={visibleColumns.length + 3}>
+                  <button type="button" className={secondaryBtnClass} onClick={() => setRenderLimit(limit => limit + 100)}>Hiển thị thêm Lead</button>
+                </td></tr>}
               </tbody>
             )}
           </table>
@@ -2086,13 +2112,14 @@ export const LeadTable: React.FC<LeadTableProps> = ({
             appearance="erp"
             currentPage={page}
             totalPages={totalPages}
-            pageSize={pageSize}
+            pageSize={showAll ? Math.max(1000, totalItems) : pageSize}
             totalItems={totalItems}
             itemLabel="Lead"
             pageSizeOptions={[25, 50, 100]}
             onPageChange={setPage}
             onPageSizeChange={(nextSize) => {
-              setPageSize(nextSize);
+              selectAllQuery.current = "";
+              setPageSize(nextSize >= 1000 ? 0 : nextSize);
               setPage(1);
             }}
           />

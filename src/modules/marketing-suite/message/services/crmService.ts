@@ -194,11 +194,26 @@ export function subscribeCrmLeadChanges(refresh: () => Promise<void> | void, ini
 
 export const crmService = {
   async applyLeadBulkAction(ids: string[], action: LeadBulkAction) {
-    const { data } = await apiFetch<{ data: { affected: number; skipped: number } }>("/omni-inbox/leads/bulk", {
-      method: "POST", body: JSON.stringify({ ...action, ids }),
-    });
-    notifyLocalLeadChange();
-    return data;
+    const unique = [...new Set(ids)];
+    const result = { affected: 0, skipped: 0 };
+    let processed = 0;
+    try {
+      while (processed < unique.length) {
+        const batch = unique.slice(processed, processed + 100);
+        const { data } = await apiFetch<{ data: typeof result }>("/omni-inbox/leads/bulk", {
+          method: "POST", body: JSON.stringify({ ...action, ids: batch }),
+        });
+        result.affected += data.affected;
+        result.skipped += data.skipped;
+        processed += batch.length;
+      }
+      return result;
+    } catch (error) {
+      if (!processed) throw error;
+      throw new Error(`Đã xử lý ${processed}/${unique.length} Lead. ${error instanceof Error ? error.message : "Không thể xử lý nhóm tiếp theo."}`);
+    } finally {
+      if (processed) notifyLocalLeadChange();
+    }
   },
 
   getLeads(): Promise<ExtendedLeadCard[]> {
@@ -440,16 +455,16 @@ export const crmService = {
   },
 
   async getAllLeadRows(options: Omit<LeadPageQueryOptions, "page" | "limit">): Promise<ExtendedLeadCard[]> {
-    const result: ExtendedLeadCard[] = [];
+    const result = new Map<string, ExtendedLeadCard>();
     let page = 1;
     let totalPages = 1;
     do {
       const response = await crmService.getLeadPage({ ...options, page, limit: 1000 });
-      result.push(...response.data);
+      for (const lead of response.data) result.set(lead.id, lead);
       totalPages = response.totalPages;
       page++;
     } while (page <= totalPages);
-    return result;
+    return [...result.values()];
   },
 
   async exportLeadsToGoogleSheets(ids: string[]): Promise<{ queued: number; skipped: number }> {
