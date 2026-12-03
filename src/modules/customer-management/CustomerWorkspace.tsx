@@ -10,6 +10,7 @@ import CustomerFormDialog from "./components/CustomerFormDialog";
 import CustomerList from "./components/CustomerList";
 import { ModuleNavigation, ModuleNavigationButton } from "../../components/common/ModuleNavigation";
 import { primaryCreateButtonClass } from "../../components/common/primaryCreateButton";
+import { isModuleEnabled } from "../../config/modules";
 import { cn } from "../student-management/lib/utils";
 import type { BillingProfileInput, Customer, CustomerInput, CustomerStatus, CustomerType, PaginatedCustomers } from "./types";
 
@@ -31,6 +32,8 @@ function CustomerWorkspaceContent() {
   const permissions = userProfile?.permissions || [];
   const isAdmin = userProfile?.role === "admin" || userProfile?.role === "superadmin" || permissions.includes("*");
   const canManage = isAdmin || permissions.includes("customer:manage");
+  const retailEnabled = isModuleEnabled(userProfile?.enabledModules, "retail");
+  const repairEnabled = isModuleEnabled(userProfile?.enabledModules, "repair");
   const canRetailRead = isAdmin || permissions.includes("retail:manage");
   const canManagePoints = isAdmin || permissions.includes("retail-points:manage");
   const [activeTab, setActiveTab] = React.useState<"list" | "settings">("list");
@@ -208,6 +211,8 @@ function CustomerWorkspaceContent() {
             canManage={canManage}
             canRetailRead={canRetailRead}
             canManagePoints={canManagePoints}
+            retailEnabled={retailEnabled}
+            repairEnabled={repairEnabled}
             actionError={error}
             onBack={() => { detailRequest.current++; setSelected(null); }}
             onEdit={() => setEditing(selected)}
@@ -229,24 +234,15 @@ function CustomerWorkspaceContent() {
         </>
       ) : (
         <>
-      {canManage && (activeTab === "list" || (activeTab === "settings" && settings && !loadingSettings)) && <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        {canManage && activeTab === "list" && (
-          <button
-            type="button"
-            onClick={() => setEditing("new")}
-            className={cn(primaryCreateButtonClass, "ml-auto")}
-          >
-            <Plus className="h-4 w-4" />Thêm khách hàng
-          </button>
-        )}
-        {canManage && activeTab === "settings" && settings && !loadingSettings && (
+      {canManage && activeTab === "settings" && settings && !loadingSettings && (
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="ml-auto flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={handleAddTier}
               className="inline-flex min-h-9 items-center gap-2 rounded-md border border-outline-variant bg-surface-container-lowest px-3 py-1.5 text-sm font-medium text-on-surface transition hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
             >
-              <Plus className="h-4 w-4" aria-hidden="true" />
+              <Plus className="size-4" aria-hidden="true" />
               Thêm bậc
             </button>
             <button
@@ -255,12 +251,12 @@ function CustomerWorkspaceContent() {
               disabled={savingSettings}
               className={primaryCreateButtonClass}
             >
-              <Save className="h-4 w-4" aria-hidden="true" />
+              <Save className="size-4" aria-hidden="true" />
               {savingSettings ? "Đang lưu..." : "Lưu cài đặt phân hạng"}
             </button>
           </div>
-        )}
-      </div>}
+        </div>
+      )}
 
       {error && (
         <div role="alert" className="flex items-center gap-2 rounded-xl border border-error bg-error-container p-4 text-sm text-on-error-container">
@@ -277,6 +273,15 @@ function CustomerWorkspaceContent() {
             query={query}
             status={status}
             type={type}
+            createAction={canManage ? (
+              <button
+                type="button"
+                onClick={() => setEditing("new")}
+                className={cn(primaryCreateButtonClass, "h-10")}
+              >
+                <Plus className="size-4" aria-hidden="true" />Thêm khách hàng
+              </button>
+            ) : undefined}
             onQueryChange={(value) => { setQuery(value); setPage(1); }}
             onStatusChange={(value) => { setStatus(value); setPage(1); }}
             onTypeChange={(value) => { setType(value); setPage(1); }}
@@ -369,7 +374,7 @@ function CustomerWorkspaceContent() {
           ) : (
             <div className="rounded-md border border-dashed border-outline-variant py-12 text-center text-on-surface-variant">Không tìm thấy dữ liệu cấu hình.</div>
           )}
-          <CustomerRetailPoliciesPanel companyCode={companyCode} branchId={activeBranchId} canRead={canRetailRead} canManagePoints={canManagePoints} />
+          {retailEnabled && <CustomerRetailPoliciesPanel companyCode={companyCode} branchId={activeBranchId} canRead={canRetailRead} canManagePoints={canManagePoints} />}
         </div>
       )}
         </>

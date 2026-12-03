@@ -125,6 +125,17 @@ afterEach(() => {
 });
 
 describe("LeadTable", () => {
+  it("allows only managers to open Excel import and identifies imported Leads", async () => {
+    localStorage.setItem("crm_lead_sheet_v2_layout_all", JSON.stringify({ widths: {}, hiddenKeys: [] }));
+    vi.mocked(crmService.getLeadPage).mockResolvedValue({ data: [{ ...sampleLead, sourcePlatform: undefined, sourceAccountId: undefined, excelImportSource: "Phòng khám" }], total: 1, page: 1, limit: 25, totalPages: 1 });
+    const props = { searchQuery: "", setSearchQuery: vi.fn(), onCreateLead: vi.fn(), deleteLead: vi.fn(), handleGoToChat: vi.fn(), activeChannel: "all" as const, companyCode: "A", branchId: "main" };
+    const view = render(<LeadTable {...props} />);
+    await screen.findByText("Excel");
+    fireEvent.click(screen.getByRole("button", { name: "Quản lý" }));
+    expect(screen.queryByRole("button", { name: "Nhập Excel" })).toBeNull();
+    view.rerender(<LeadTable {...props} canManageLeads />);
+    expect(screen.getByRole("button", { name: "Nhập Excel" })).toBeTruthy();
+  });
   it("shows the read-only creation time in Vietnam time and remembers when the user hides the column", async () => {
     vi.mocked(crmService.getLeadPage).mockResolvedValue({ data: [{ ...sampleLead, createdAt: "2026-11-18T17:00:00Z" }], total: 1, page: 1, limit: 25, totalPages: 1 });
     const worksheet = <LeadTable searchQuery="" setSearchQuery={vi.fn()} onCreateLead={vi.fn()} deleteLead={vi.fn()}

@@ -10,6 +10,7 @@ import { crmService, type ExtendedLeadCard } from "../../services/crmService";
 import { LeadActionMenu, leadActionItemClass, leadDangerActionClass } from "./LeadActionMenu";
 import { LeadTelecomInvoices } from "./LeadTelecomInvoices";
 import { LeadContractPhotos } from "./LeadContractPhotos";
+import { LeadExcelHistory } from "./LeadExcelHistory";
 import { COLLECTION_STATUS_META, LEAD_STATUS_META, parseMultiSelectValue, PLATFORM_LABELS, type LeadSocialPlatform } from "./leadSheetUtils";
 
 interface LeadDetailDrawerProps {
@@ -154,7 +155,7 @@ function LeadDetailDrawerPanel({
                 {lead.customerName}
               </h3>
               <p className="text-xs text-on-surface-variant">
-                {lead.sourcePlatform ? PLATFORM_LABELS[lead.sourcePlatform as LeadSocialPlatform] : "Tạo thủ công"}
+                {lead.excelImportSource ? `Excel · ${lead.excelImportSource}` : lead.sourcePlatform ? PLATFORM_LABELS[lead.sourcePlatform as LeadSocialPlatform] : "Tạo thủ công"}
               </p>
             </div>
           </div>
@@ -211,6 +212,7 @@ function LeadDetailDrawerPanel({
               <LeadContractPhotos leadId={lead.id} onOpenSource={photo =>
                 onOpenChat({ ...lead, sourceConversationId: photo.conversationId, sourceAccountId: photo.pageId, sourcePlatform: photo.platform })} />
             </section>}
+            {lead.excelImportSource && <LeadExcelHistory leadId={lead.id} />}
             {SHOW_RECORDED_NEEDS_IN_CRM && Boolean(lead.needs?.length) && <section aria-label="Nhu cầu đã ghi nhận" className="space-y-2">
               <h4 className="text-sm font-semibold">Nhu cầu đã ghi nhận</h4>
               <ul className="space-y-2">{lead.needs?.map(need => <li key={need.id} className="rounded-md border border-outline-variant p-3 text-sm">

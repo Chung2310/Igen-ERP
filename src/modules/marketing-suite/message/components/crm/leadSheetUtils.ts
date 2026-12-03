@@ -180,7 +180,7 @@ export async function downloadLeadsExcel(leads: ExtendedLeadCard[], fields: Lead
     lead.phone,
     lead.email,
     lead.company,
-    lead.sourcePlatform || "Thủ công",
+    lead.excelImportSource ? "Excel" : lead.sourcePlatform || "Thủ công",
     lead.sourceAccountId || "",
     LEAD_STATUS_META[lead.status]?.label || lead.status,
     Number(lead.value) || 0,

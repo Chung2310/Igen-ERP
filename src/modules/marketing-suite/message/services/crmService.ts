@@ -15,6 +15,7 @@ export interface LeadProductSelection {
 }
 
 export interface ExtendedLeadCard extends LeadCard {
+  excelImportSource?: string;
   lastInteractionTime?: string;
   createdAt?: string | number | Date;
   updatedAt?: string | number | Date;

@@ -1350,8 +1350,7 @@ export default function TrainingTab({
                         </div>
 
                         <div className="space-y-2">
-                          <div className="flex justify-between items-center select-none border-b border-slate-100 pb-1.5">
-                            <span className="text-[9px] font-extrabold text-slate-450 uppercase">Đáp án lựa chọn (Tích chọn đáp án đúng):</span>
+                          <div className="flex justify-end items-center select-none border-b border-slate-100 pb-1.5">
                             <button
                               type="button"
                               onClick={() => handleAddQuizOption(qIdx)}

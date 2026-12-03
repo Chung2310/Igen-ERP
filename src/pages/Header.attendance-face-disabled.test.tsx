@@ -101,16 +101,16 @@ describe("Header attendance with face checking disabled", () => {
     expect(screen.queryByRole("button", { name: /Giao diện (sáng|tối)/ })).toBeNull();
   });
 
-  it("opens AI quota, upgrade plans, and the assistant from their header icons", async () => {
+  it("opens AI credits and the assistant from their header icons while hiding upgrade plans", async () => {
     const user = userEvent.setup();
     const navigate = vi.fn();
     render(<Header currentTab="NHÂN SỰ" onSearchSelect={navigate} />);
 
     const creditsButton = await screen.findByRole("button", { name: "Doanh nghiệp còn 12.650,1 Credit AI. Mở bảng giá nạp" });
+    expect(screen.queryByRole("button", { name: "Mở gói nâng cấp AI" })).toBeNull();
     await user.click(creditsButton);
-    await user.click(screen.getByRole("button", { name: "Mở gói nâng cấp AI" }));
     await user.click(screen.getByRole("button", { name: "Mở Trợ lý AI" }));
-    expect(navigate.mock.calls).toEqual([["GÓI AI & LƯỢT SỬ DỤNG", "credits"], ["GÓI AI & LƯỢT SỬ DỤNG", "plans"], ["TRỢ LÝ AI"]]);
+    expect(navigate.mock.calls).toEqual([["GÓI AI & LƯỢT SỬ DỤNG", "credits"], ["TRỢ LÝ AI"]]);
   });
 
   it("opens the compact assistant from the header without navigating to the full page", async () => {

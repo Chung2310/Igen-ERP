@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { StudentEmptyIllustration } from "../../student-management/components/Erp/StudentEmptyIllustration";
 import { Dropdown } from "../../../components/common/Dropdown";
+import { DateTimeInput24 } from "../../../components/common/TimeInput24";
 import {
   AlertCircle,
   Calendar,
@@ -1319,11 +1320,11 @@ export default function RetailCouponsPage({ canManagePoints = false }: { canMana
                 </div>
 
                 {/* Kích hoạt */}
-                <div className="flex items-center pt-5">
-                  <label className="flex cursor-pointer items-center gap-2.5 text-xs font-semibold text-slate-700 select-none">
+                <div className="sm:col-span-2 flex items-center pt-1">
+                  <label className="flex cursor-pointer items-center gap-2.5 text-xs font-semibold text-on-surface select-none">
                     <input
                       type="checkbox"
-                      className="h-4 w-4 rounded-md border-slate-300 text-cyan-600 focus:ring-cyan-500"
+                      className="size-4 rounded-md border-outline-variant text-primary focus:ring-primary"
                       checked={form.active}
                       onChange={(event) => setForm({ ...form, active: event.target.checked })}
                     />
@@ -1332,76 +1333,83 @@ export default function RetailCouponsPage({ canManagePoints = false }: { canMana
                 </div>
 
                 {/* Bắt đầu */}
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                <div className="min-w-0">
+                  <span className="mb-1 block text-xs font-semibold text-on-surface">
                     Bắt đầu
-                    <input
-                      className={`${inputClass} ${isDateInvalid
-                        ? "border-rose-400 bg-rose-50/20 text-rose-900 focus:border-rose-500 focus:ring-rose-500/20"
-                        : ""
-                        }`}
-                      type="datetime-local"
-                      required
-                      value={form.startsAt ? localDate(form.startsAt) : ""}
-                      onChange={(event) => {
-                        const newStartsAt = event.target.value
-                          ? new Date(event.target.value).toISOString()
-                          : "";
-                        setForm({ ...form, startsAt: newStartsAt });
-                        if (
-                          newStartsAt &&
-                          form.endsAt &&
-                          !isNaN(new Date(newStartsAt).getTime()) &&
-                          !isNaN(new Date(form.endsAt).getTime()) &&
-                          new Date(form.endsAt) <= new Date(newStartsAt)
-                        ) {
-                          setError("Ngày kết thúc phải sau ngày bắt đầu.");
-                          toast.error("Ngày kết thúc phải sau ngày bắt đầu.");
-                        } else if (error === "Ngày kết thúc phải sau ngày bắt đầu.") {
-                          setError("");
-                        }
-                      }}
-                    />
-                  </label>
+                  </span>
+                  <DateTimeInput24
+                    ariaLabel="Bắt đầu"
+                    required
+                    disabled={busy}
+                    className={cn(
+                      "w-full",
+                      isDateInvalid &&
+                        "border-error bg-error-container/20 text-on-error-container focus-within:border-error",
+                    )}
+                    value={form.startsAt ? localDate(form.startsAt) : ""}
+                    onChange={(nextValue) => {
+                      const newStartsAt = nextValue
+                        ? new Date(nextValue).toISOString()
+                        : "";
+                      setForm({ ...form, startsAt: newStartsAt });
+                      if (
+                        newStartsAt &&
+                        form.endsAt &&
+                        !isNaN(new Date(newStartsAt).getTime()) &&
+                        !isNaN(new Date(form.endsAt).getTime()) &&
+                        new Date(form.endsAt) <= new Date(newStartsAt)
+                      ) {
+                        setError("Ngày kết thúc phải sau ngày bắt đầu.");
+                        toast.error("Ngày kết thúc phải sau ngày bắt đầu.");
+                      } else if (error === "Ngày kết thúc phải sau ngày bắt đầu.") {
+                        setError("");
+                      }
+                    }}
+                  />
                 </div>
 
                 {/* Kết thúc */}
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                <div className="min-w-0">
+                  <span className="mb-1 block text-xs font-semibold text-on-surface">
                     Kết thúc
-                    <input
-                      className={`${inputClass} ${isDateInvalid
-                        ? "border-rose-400 bg-rose-50/20 text-rose-900 focus:border-rose-500 focus:ring-rose-500/20"
-                        : ""
-                        }`}
-                      type="datetime-local"
-                      required
-                      value={form.endsAt ? localDate(form.endsAt) : ""}
-                      onChange={(event) => {
-                        const newEndsAt = event.target.value
-                          ? new Date(event.target.value).toISOString()
-                          : "";
-                        setForm({ ...form, endsAt: newEndsAt });
-                        if (
-                          form.startsAt &&
-                          newEndsAt &&
-                          !isNaN(new Date(form.startsAt).getTime()) &&
-                          !isNaN(new Date(newEndsAt).getTime()) &&
-                          new Date(newEndsAt) <= new Date(form.startsAt)
-                        ) {
-                          setError("Ngày kết thúc phải sau ngày bắt đầu.");
-                          toast.error("Ngày kết thúc phải sau ngày bắt đầu.");
-                        } else if (error === "Ngày kết thúc phải sau ngày bắt đầu.") {
-                          setError("");
-                        }
-                      }}
-                    />
-                  </label>
+                  </span>
+                  <DateTimeInput24
+                    ariaLabel="Kết thúc"
+                    required
+                    disabled={busy}
+                    className={cn(
+                      "w-full",
+                      isDateInvalid &&
+                        "border-error bg-error-container/20 text-on-error-container focus-within:border-error",
+                    )}
+                    value={form.endsAt ? localDate(form.endsAt) : ""}
+                    onChange={(nextValue) => {
+                      const newEndsAt = nextValue
+                        ? new Date(nextValue).toISOString()
+                        : "";
+                      setForm({ ...form, endsAt: newEndsAt });
+                      if (
+                        form.startsAt &&
+                        newEndsAt &&
+                        !isNaN(new Date(form.startsAt).getTime()) &&
+                        !isNaN(new Date(newEndsAt).getTime()) &&
+                        new Date(newEndsAt) <= new Date(form.startsAt)
+                      ) {
+                        setError("Ngày kết thúc phải sau ngày bắt đầu.");
+                        toast.error("Ngày kết thúc phải sau ngày bắt đầu.");
+                      } else if (error === "Ngày kết thúc phải sau ngày bắt đầu.") {
+                        setError("");
+                      }
+                    }}
+                  />
                 </div>
 
                 {isDateInvalid && (
-                  <div className="sm:col-span-2 rounded-xl border border-rose-200 bg-rose-50/80 p-3 text-xs text-rose-700 flex items-center gap-2.5 animate-in fade-in">
-                    <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
+                  <div
+                    role="alert"
+                    className="sm:col-span-2 flex items-center gap-2.5 rounded-xl border border-error/30 bg-error-container/50 p-3 text-xs text-on-error-container"
+                  >
+                    <AlertCircle className="size-4 shrink-0 text-error" aria-hidden="true" />
                     <div>
                       <span className="font-semibold">Ngày kết thúc phải sau ngày bắt đầu.</span> Vui lòng điều chỉnh lại thời gian để mã ưu đãi hợp lệ.
                     </div>

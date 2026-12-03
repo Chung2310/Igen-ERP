@@ -13,6 +13,9 @@ const LeadIntakeFieldSnapshotSchema = new Schema({
 
 const CRMTicketSchema = new Schema<ICRMTicket>({
   customerName: { type: String, required: true, index: true },
+  excelImportKey: String,
+  excelImportSource: String,
+  excelImportRowId: String,
   company: { type: String, default: "" },
   value: { type: Number, default: 0 },
   phone: { type: String, default: "" },
@@ -80,6 +83,9 @@ CRMTicketSchema.index({ companyCode: 1, sourcePlatform: 1, sourceAccountId: 1, s
 });
 CRMTicketSchema.index({ companyCode: 1, lastInteractionAt: -1, _id: -1 });
 CRMTicketSchema.index({ companyCode: 1, createdAt: 1 });
+CRMTicketSchema.index({ companyCode: 1, excelImportKey: 1 }, {
+  unique: true, partialFilterExpression: { excelImportKey: { $type: "string" } },
+});
 CRMTicketSchema.index({ companyCode: 1, telecomSubscriberCode: 1 }, {
   unique: true, partialFilterExpression: { telecomSubscriberCode: { $type: "string" } },
 });

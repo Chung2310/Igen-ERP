@@ -1605,7 +1605,7 @@ export const aiKnowledgeService = {
       warnings.push(`Phát hiện ${conflicts.length} mâu thuẫn dữ liệu giữa các tài liệu trong kho tri thức!`);
     }
     if (chunksCount > 120) {
-      warnings.push("Knowledge base khá lớn; nên chia tài liệu theo chủ đề để kiểm soát chất lượng tốt hơn.");
+      warnings.push("Tài liệu quá lớn, nên chia thành các tài liệu nhỏ để hiệu quả hơn.");
     }
 
     return {

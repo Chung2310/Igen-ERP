@@ -22,7 +22,7 @@ const customer = {
 afterEach(cleanup);
 beforeEach(() => {
   vi.clearAllMocks();
-  profile = { companyCode: "IGEN", role: "user", permissions: ["customer:manage"] };
+  profile = { companyCode: "IGEN", role: "user", permissions: ["customer:manage"], enabledModules: ["customer", "retail", "repair"] };
   activeBranchId = "b1";
   vi.mocked(customerApi.list).mockResolvedValue({ items: [customer], total: 1, page: 1, limit: 20 });
   vi.mocked(customerApi.detail).mockResolvedValue(customer);
@@ -113,8 +113,41 @@ describe("CustomerWorkspace", () => {
     expect(screen.queryByRole("button", { name: "Sửa hồ sơ" })).toBeNull();
   });
 
+  it("hides retail and repair detail tabs and summary cards when those modules are disabled", async () => {
+    profile = { companyCode: "IGEN", role: "admin", permissions: ["*"], enabledModules: ["customer"] };
+    render(<CustomerWorkspace />);
+    await screen.findByText("Nguyễn Văn An");
+    fireEvent.click(screen.getByRole("button", { name: "Chi tiết Nguyễn Văn An" }));
+    expect(await screen.findByRole("heading", { name: "Nguyễn Văn An" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Tổng quan/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Hồ sơ VAT/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Lịch sử giao dịch/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Mua hàng & bảo hành/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Dịch vụ & bảo hành/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Công nợ/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Điểm thưởng/ })).toBeNull();
+    expect(screen.queryByText("Tổng đơn tại chi nhánh")).toBeNull();
+    expect(customerApi.purchaseHistory).not.toHaveBeenCalled();
+  });
+
+  it("shows only repair-related detail tabs when repair is enabled without retail", async () => {
+    profile = { companyCode: "IGEN", role: "admin", permissions: ["*"], enabledModules: ["customer", "repair"] };
+    render(<CustomerWorkspace />);
+    await screen.findByText("Nguyễn Văn An");
+    fireEvent.click(screen.getByRole("button", { name: "Chi tiết Nguyễn Văn An" }));
+    expect(await screen.findByRole("heading", { name: "Nguyễn Văn An" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Tổng quan/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Lịch sử giao dịch/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Dịch vụ & bảo hành/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Hồ sơ VAT/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Mua hàng & bảo hành/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Công nợ/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Điểm thưởng/ })).toBeNull();
+    expect(customerApi.purchaseHistory).not.toHaveBeenCalled();
+  });
+
   it("shows POS point redemption policy and reads the retail receivable ledger", async () => {
-    profile = { companyCode: "IGEN", role: "admin", permissions: ["customer:manage", "retail:manage", "retail-points:manage"] };
+    profile = { companyCode: "IGEN", role: "admin", permissions: ["customer:manage", "retail:manage", "retail-points:manage"], enabledModules: ["customer", "retail"] };
     render(<CustomerWorkspace />);
     await screen.findByText("Nguyễn Văn An");
     fireEvent.click(screen.getByRole("button", { name: "Chi tiết Nguyễn Văn An" }));
