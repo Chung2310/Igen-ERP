@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { ChevronLeft, ChevronRight, Search } from "lucide-react";
 import { StyledSelect } from "../../../components/common/StyledSelect";
 import { StudentEmptyIllustration } from "../../student-management/components/Erp/StudentEmptyIllustration";
@@ -6,6 +7,7 @@ import type { Customer, CustomerStatus, CustomerType } from "../types";
 type Props = {
   items: Customer[]; total: number; page: number; limit: number;
   query: string; status: CustomerStatus; type: "" | CustomerType;
+  createAction?: ReactNode;
   onQueryChange: (value: string) => void; onStatusChange: (value: CustomerStatus) => void;
   onTypeChange: (value: "" | CustomerType) => void; onPageChange: (value: number) => void;
   onOpen: (customer: Customer) => void;
@@ -14,13 +16,16 @@ type Props = {
 export default function CustomerList(props: Props) {
   return (
     <div className="flex flex-1 flex-col gap-3">
-      <div className="grid gap-2 lg:grid-cols-[minmax(0,1fr)_190px_190px]">
-        <label className="relative block">
+      <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
+        <label className="relative block w-full lg:max-w-sm lg:flex-1">
           <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-on-surface-variant" aria-hidden="true" />
           <input aria-label="Tìm khách hàng" value={props.query} onChange={(event) => props.onQueryChange(event.target.value)} placeholder="Mã, tên, số điện thoại hoặc email" className="h-10 w-full rounded-md border border-outline-variant bg-surface-container-lowest pl-9 pr-3 text-sm text-on-surface outline-none transition placeholder:text-on-surface-variant/70 focus:border-primary" />
         </label>
-        <StyledSelect ariaLabel="Trạng thái" value={props.status} onChange={(value) => props.onStatusChange(value as CustomerStatus)} options={[{ value: "active", label: "Đang hoạt động" }, { value: "inactive", label: "Ngừng hoạt động" }]} className="rounded-md" menuClassName="rounded-md shadow-sm" />
-        <StyledSelect ariaLabel="Loại khách" value={props.type || "all"} onChange={(value) => props.onTypeChange(value === "all" ? "" : value as CustomerType)} options={[{ value: "all", label: "Tất cả loại khách" }, { value: "regular", label: "Khách thường" }, { value: "vat", label: "Khách xuất VAT" }]} className="rounded-md" menuClassName="rounded-md shadow-sm" />
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:flex lg:items-center">
+          <StyledSelect ariaLabel="Trạng thái" value={props.status} onChange={(value) => props.onStatusChange(value as CustomerStatus)} options={[{ value: "active", label: "Đang hoạt động" }, { value: "inactive", label: "Ngừng hoạt động" }]} className="rounded-md lg:w-44" menuClassName="rounded-md shadow-sm" />
+          <StyledSelect ariaLabel="Loại khách" value={props.type || "all"} onChange={(value) => props.onTypeChange(value === "all" ? "" : value as CustomerType)} options={[{ value: "all", label: "Tất cả loại khách" }, { value: "regular", label: "Khách thường" }, { value: "vat", label: "Khách xuất VAT" }]} className="rounded-md lg:w-44" menuClassName="rounded-md shadow-sm" />
+        </div>
+        {props.createAction && <div className="flex justify-end lg:ml-auto">{props.createAction}</div>}
       </div>
 
       <div className="flex flex-1 flex-col rounded-md border border-outline-variant bg-surface-container-lowest">

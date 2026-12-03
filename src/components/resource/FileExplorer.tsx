@@ -32,10 +32,12 @@ import { internalChatService } from "../../services/internalChatService";
 import { toast } from "../../pages/Toast";
 import { getApiErrorMessage } from "../../utils/errorMessage";
 import { ConfirmDialog } from "../common/ConfirmDialog";
+import { DriveEmptyIllustration, type DriveEmptyKind } from "./DriveEmptyIllustration";
 // Lazy: modal xem trước kéo theo thư viện đọc Excel/Word nặng, chỉ tải khi người dùng mở xem trước
 const FilePreviewModal = React.lazy(() => import("./FilePreviewModal").then((m) => ({ default: m.FilePreviewModal })));
 import { formatBytes, formatDate, getFileIcon } from "./resourceHelpers";
-import UploadProgressPanel, { type UploadQueueItem } from "./UploadProgressPanel";
+import UploadProgressPanel from "./UploadProgressPanel";
+import { useUploadQueue } from "./useUploadQueue";
 import { useAuth } from "../../context/AuthContext";
 import {
   SystemManagedResourceBadge,
@@ -100,6 +102,7 @@ interface FileExplorerProps {
   filterEndDate?: string;
   filterType?: string;
   viewMode?: "grid" | "list";
+  onUploadFiles?: (files: File[]) => void;
 }
 
 export const FileExplorer: React.FC<FileExplorerProps> = ({ 
@@ -118,6 +121,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
   filterEndDate = "",
   filterType = "",
   viewMode = "grid",
+  onUploadFiles,
 }) => {
   const { userProfile } = useAuth();
   const userProfileAny = userProfile as any;
@@ -127,8 +131,13 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
   const isInsideFixedFolder = breadcrumb.some((b) => b.isFixed);
   const [items, setItems] = useState<ResourceItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [uploading, setUploading] = useState(false);
-  const [uploadQueue, setUploadQueue] = useState<UploadQueueItem[]>([]);
+  const { uploadQueue, enqueueFiles, clearUploadQueue } = useUploadQueue({
+    onBatchComplete: ({ succeeded, total }) => {
+      if (succeeded > 0) {
+        toast.success(`Đã tải lên ${succeeded}/${total} tệp.`);
+      }
+    },
+  });
   const [isDragging, setIsDragging] = useState(false);
   const [infoItem, setInfoItem] = useState<ResourceItem | null>(null);
 
@@ -667,12 +676,19 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
     return true;
   });
 
+  const scopedItems = showSharedOnly
+    ? items.filter((i) => i.isShared)
+    : items.filter((i) => !i.isShared);
+  const filteredScopedItems = showSharedOnly
+    ? filteredItems.filter((i) => i.isShared)
+    : filteredItems.filter((i) => !i.isShared);
+
   useEffect(() => {
     if (onItemsCountChange) {
-      onItemsCountChange(filteredItems.length, items.length);
+      onItemsCountChange(filteredScopedItems.length, scopedItems.length);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filteredItems.length, items.length]);
+  }, [filteredScopedItems.length, scopedItems.length]);
 
   const openFolder = (id: string) => {
     setMenuOpenId(null);
@@ -697,7 +713,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
   };
 
   const uploadFiles = useCallback(
-    async (files: FileList | File[]) => {
+    (files: FileList | File[]) => {
       if (showTrash) return;
       if (isInsideFixedFolder) {
         toast.warning("Thư mục này chỉ dành cho tài liệu từ Google Drive, không thể tải lên trực tiếp.");
@@ -705,29 +721,25 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
       }
       const arr = Array.from(files);
       if (arr.length === 0) return;
-      setUploading(true);
-      setUploadQueue(arr.map((f) => ({ name: f.name, status: "pending" as const })));
-      let ok = 0;
-      for (let i = 0; i < arr.length; i++) {
-        const file = arr[i];
-        setUploadQueue((q) => q.map((it, idx) => (idx === i ? { ...it, status: "uploading" } : it)));
-        try {
-          await resourceService.uploadFile(file, currentFolder, ownerId, roomId);
-          ok += 1;
-          setUploadQueue((q) => q.map((it, idx) => (idx === i ? { ...it, status: "done" } : it)));
-        } catch (e) {
-          setUploadQueue((q) =>
-            q.map((it, idx) =>
-              idx === i ? { ...it, status: "error", error: e instanceof Error ? e.message : "Tải lên thất bại." } : it
-            )
-          );
-        }
+
+      if (onUploadFiles) {
+        onUploadFiles(arr);
+        return;
       }
-      if (ok > 0) toast.success(`Đã tải lên ${ok}/${arr.length} tệp.`);
-      setUploading(false);
-      load(currentFolder);
+
+      const targetFolder = currentFolder;
+      const targetOwnerId = ownerId;
+      const targetRoomId = roomId;
+
+      enqueueFiles(arr, {
+        upload: (file) =>
+          resourceService.uploadFile(file, targetFolder, targetOwnerId, targetRoomId).then(() => undefined),
+        onSuccess: () => {
+          void load(targetFolder);
+        },
+      });
     },
-    [currentFolder, load, isInsideFixedFolder, ownerId, roomId, showTrash]
+    [currentFolder, enqueueFiles, isInsideFixedFolder, load, onUploadFiles, ownerId, roomId, showTrash]
   );
 
   const handleFileInput = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -889,20 +901,46 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
             <div className="flex h-full min-h-[200px] items-center justify-center text-on-surface-variant">
               <Loader2 className="w-6 h-6 animate-spin" />
             </div>
-          ) : items.length === 0 ? (
-            <div className="flex h-full min-h-[240px] flex-col items-center justify-center gap-4 text-center">
-              <div className="flex h-16 w-16 items-center justify-center rounded-xl border border-primary/20 bg-primary/10 text-primary">
-                <FolderOpen className="h-8 w-8" strokeWidth={1.5} />
-              </div>
-              <div>
-                <p className="text-base font-semibold text-on-surface">{showTrash ? "Thùng rác trống" : "Thư mục trống"}</p>
-                <p className="mt-1 text-sm text-on-surface-variant">
-                  {showTrash 
-                    ? "Các tài liệu đã xóa sẽ tự động bị xóa vĩnh viễn sau 15 ngày."
-                    : "Tạo thư mục mới hoặc kéo-thả tệp vào đây để bắt đầu."}
-                </p>
-              </div>
-            </div>
+          ) : allListItems.length === 0 ? (
+            (() => {
+              const emptyKind: DriveEmptyKind = showTrash
+                ? "trash"
+                : scopedItems.length > 0
+                  ? "search"
+                  : showSharedOnly
+                    ? "shared"
+                    : "folder";
+              const emptyCopy: Record<DriveEmptyKind, { title: string; description: string }> = {
+                trash: {
+                  title: "Thùng rác trống",
+                  description: "Các tài liệu đã xóa sẽ tự động bị xóa vĩnh viễn sau 15 ngày.",
+                },
+                search: {
+                  title: "Không tìm thấy tài liệu phù hợp",
+                  description: "Thử đổi từ khóa tìm kiếm hoặc xóa bộ lọc đang áp dụng.",
+                },
+                shared: {
+                  title: "Chưa có tài liệu được chia sẻ",
+                  description: "Các tệp và thư mục được đồng nghiệp chia sẻ với bạn sẽ hiển thị tại đây.",
+                },
+                folder: {
+                  title: "Thư mục trống",
+                  description: "Tạo thư mục mới hoặc kéo-thả tệp vào đây để bắt đầu.",
+                },
+              };
+              const { title, description } = emptyCopy[emptyKind];
+              return (
+                <div className="flex h-full min-h-[260px] flex-col items-center justify-center gap-3 px-4 py-8 text-center">
+                  <DriveEmptyIllustration kind={emptyKind} />
+                  <div>
+                    <p className="text-base font-semibold text-on-surface text-balance">{title}</p>
+                    <p className="mt-1 max-w-sm text-sm text-on-surface-variant text-pretty">
+                      {description}
+                    </p>
+                  </div>
+                </div>
+              );
+            })()
           ) : viewMode === "list" ? (
             <div className="flex flex-col gap-3">
               <div className="bg-surface-container-lowest rounded-xl border border-outline-variant/70 flex flex-col">
@@ -1553,7 +1591,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
       )}
 
       {/* Tiến trình tải lên nhiều tệp */}
-      <UploadProgressPanel queue={uploadQueue} onClose={() => setUploadQueue([])} />
+      {!onUploadFiles && <UploadProgressPanel queue={uploadQueue} onClose={clearUploadQueue} />}
 
       {/* Modal gộp 2 tệp vào thư mục mới (kéo tệp thả vào tệp khác) */}
       {mergeDraft && (

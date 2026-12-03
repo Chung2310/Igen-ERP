@@ -17,6 +17,8 @@ type Props = {
   canManage: boolean;
   canRetailRead: boolean;
   canManagePoints: boolean;
+  retailEnabled: boolean;
+  repairEnabled: boolean;
   actionError?: string;
   onBack: () => void;
   onEdit: () => void;
@@ -51,28 +53,32 @@ function SummaryCard({ label, value, hint }: { label: string; value: string; hin
   </div>;
 }
 
-function Overview({ customer, branchId }: { customer: Customer; branchId?: string }) {
+function Overview({ customer, branchId, retailEnabled }: { customer: Customer; branchId?: string; retailEnabled: boolean }) {
   const [history, setHistory] = React.useState<CustomerPurchaseHistory | null>(null);
   const [error, setError] = React.useState("");
   React.useEffect(() => {
-    if (!branchId) { setHistory(null); return; }
+    if (!retailEnabled || !branchId) { setHistory(null); setError(""); return; }
     let active = true;
     void customerApi.purchaseHistory(customer._id, { companyCode: customer.companyCode, branchId })
       .then((value) => { if (active) { setHistory(value); setError(""); } })
       .catch((cause) => { if (active) setError(cause instanceof Error ? cause.message : "Không tải được tổng quan mua hàng."); });
     return () => { active = false; };
-  }, [branchId, customer.companyCode, customer._id]);
+  }, [branchId, customer.companyCode, customer._id, retailEnabled]);
   const typeLabel = customer.type === "vat" ? "Xuất VAT" : "Thông thường";
   const gender = customer.gender === "male" ? "Nam" : customer.gender === "female" ? "Nữ" : customer.gender === "other" ? "Khác" : "—";
   return <div className="space-y-5">
-    <section aria-label="Tóm tắt hoạt động" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      <SummaryCard label="Tổng đơn tại chi nhánh" value={history ? String(history.summary.orderCount) : "—"} hint="Đơn bán lẻ đã ghi nhận" />
-      <SummaryCard label="Tổng giá trị mua" value={history ? currency.format(history.summary.totalPurchased) : "—"} hint="Theo dữ liệu chi nhánh đang chọn" />
-      <SummaryCard label="Công nợ hiện tại" value={history ? currency.format(history.summary.currentDebt) : "—"} hint="Số dư sổ công nợ bán lẻ" />
-      <SummaryCard label="Thiết bị đã mua" value={history ? String(history.devices.length) : "—"} hint="Thiết bị có IMEI / serial" />
-    </section>
-    {!branchId && <p className="rounded-xl border border-outline-variant bg-surface-container-low p-4 text-sm text-on-surface-variant">Chọn chi nhánh để xem số liệu mua hàng và công nợ.</p>}
-    {error && <p role="alert" className="rounded-xl border border-error bg-error-container p-4 text-sm text-on-error-container">{error}</p>}
+    {retailEnabled && (
+      <>
+        <section aria-label="Tóm tắt hoạt động" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <SummaryCard label="Tổng đơn tại chi nhánh" value={history ? String(history.summary.orderCount) : "—"} hint="Đơn bán lẻ đã ghi nhận" />
+          <SummaryCard label="Tổng giá trị mua" value={history ? currency.format(history.summary.totalPurchased) : "—"} hint="Theo dữ liệu chi nhánh đang chọn" />
+          <SummaryCard label="Công nợ hiện tại" value={history ? currency.format(history.summary.currentDebt) : "—"} hint="Số dư sổ công nợ bán lẻ" />
+          <SummaryCard label="Thiết bị đã mua" value={history ? String(history.devices.length) : "—"} hint="Thiết bị có IMEI / serial" />
+        </section>
+        {!branchId && <p className="rounded-xl border border-outline-variant bg-surface-container-low p-4 text-sm text-on-surface-variant">Chọn chi nhánh để xem số liệu mua hàng và công nợ.</p>}
+        {error && <p role="alert" className="rounded-xl border border-error bg-error-container p-4 text-sm text-on-error-container">{error}</p>}
+      </>
+    )}
     <section aria-labelledby="customer-profile-title" className="space-y-4">
       <div><h3 id="customer-profile-title" className="text-base font-semibold text-on-surface">Thông tin hồ sơ</h3><p className="mt-1 text-sm text-on-surface-variant">Thông tin khách hàng dùng chung trong công ty.</p></div>
       <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -191,9 +197,20 @@ function LedgerTable({ title, columns, rows, empty }: { title: string; columns: 
   </section>;
 }
 
-export default function CustomerDetailPage({ customer, branchId, canManage, canRetailRead, canManagePoints, actionError, onBack, onEdit, onToggleStatus, onBillingProfileCreated }: Props) {
+export default function CustomerDetailPage({ customer, branchId, canManage, canRetailRead, canManagePoints, retailEnabled, repairEnabled, actionError, onBack, onEdit, onToggleStatus, onBillingProfileCreated }: Props) {
   const [activeTab, setActiveTab] = React.useState<DetailTab>("overview");
   const [reloadKey, setReloadKey] = React.useState(0);
+  const visibleTabs = React.useMemo(
+    () =>
+      tabs.filter((tab) => {
+        if (tab.id === "overview" || tab.id === "billing") return true;
+        if (tab.id === "transactions") return retailEnabled || repairEnabled;
+        if (tab.id === "repairs") return repairEnabled;
+        return retailEnabled;
+      }),
+    [retailEnabled, repairEnabled],
+  );
+  const currentTab: DetailTab = visibleTabs.some((tab) => tab.id === activeTab) ? activeTab : "overview";
   return <div className="space-y-4 text-on-surface">
     <header className="space-y-3">
       {actionError && <p role="alert" className="rounded-xl border border-error bg-error-container p-3 text-sm text-on-error-container">{actionError}</p>}
@@ -210,8 +227,8 @@ export default function CustomerDetailPage({ customer, branchId, canManage, canR
       </div>
     </header>
     <nav aria-label="Các mục hồ sơ khách hàng" className="no-scrollbar flex items-center gap-1 overflow-x-auto border-b border-outline-variant">
-      {tabs.map(({ id, label, icon: Icon }) => {
-        const isActive = activeTab === id;
+      {visibleTabs.map(({ id, label, icon: Icon }) => {
+        const isActive = currentTab === id;
         return (
           <button
             key={id}
@@ -231,15 +248,15 @@ export default function CustomerDetailPage({ customer, branchId, canManage, canR
         );
       })}
     </nav>
-    <div key={`${activeTab}-${reloadKey}`}>
-      {activeTab === "overview" && <Overview customer={customer} branchId={branchId} />}
-      {activeTab === 'transactions' && <React.Suspense fallback={<p role="status">Đang mở lịch sử giao dịch…</p>}><CustomerTransactionsPanel customerId={customer._id} companyCode={customer.companyCode} branchId={branchId} /></React.Suspense>}
-      {activeTab === "purchases" && <CustomerPurchaseHistoryPanel customerId={customer._id} companyCode={customer.companyCode} branchId={branchId} />}
-      {activeTab === 'repairs' && <CustomerRepairsPanel customerId={customer._id} companyCode={customer.companyCode} branchId={branchId} />}
-      {activeTab === "receivables" && (canRetailRead ? <ReceivablesPanel key={reloadKey} customer={customer} branchId={branchId} /> : <p className="rounded-xl border border-outline-variant bg-surface-container-low p-4 text-sm text-on-surface-variant">Tài khoản chưa có quyền xem dữ liệu bán lẻ.</p>)}
-      {activeTab === "points" && (canRetailRead ? <PointsPanel key={reloadKey} customer={customer} branchId={branchId} canManage={canManagePoints} /> : <p className="rounded-xl border border-outline-variant bg-surface-container-low p-4 text-sm text-on-surface-variant">Tài khoản chưa có quyền xem dữ liệu bán lẻ.</p>)}
-      {activeTab === "billing" && <BillingProfilesPanel customerId={customer._id} companyCode={customer.companyCode} canManage={canManage} onProfileCreated={onBillingProfileCreated} />}
+    <div key={`${currentTab}-${reloadKey}`}>
+      {currentTab === "overview" && <Overview customer={customer} branchId={branchId} retailEnabled={retailEnabled} />}
+      {currentTab === 'transactions' && (retailEnabled || repairEnabled) && <React.Suspense fallback={<p role="status">Đang mở lịch sử giao dịch…</p>}><CustomerTransactionsPanel customerId={customer._id} companyCode={customer.companyCode} branchId={branchId} retailEnabled={retailEnabled} repairEnabled={repairEnabled} /></React.Suspense>}
+      {currentTab === "purchases" && retailEnabled && <CustomerPurchaseHistoryPanel customerId={customer._id} companyCode={customer.companyCode} branchId={branchId} />}
+      {currentTab === 'repairs' && repairEnabled && <CustomerRepairsPanel customerId={customer._id} companyCode={customer.companyCode} branchId={branchId} />}
+      {currentTab === "receivables" && retailEnabled && (canRetailRead ? <ReceivablesPanel key={reloadKey} customer={customer} branchId={branchId} /> : <p className="rounded-xl border border-outline-variant bg-surface-container-low p-4 text-sm text-on-surface-variant">Tài khoản chưa có quyền xem dữ liệu bán lẻ.</p>)}
+      {currentTab === "points" && retailEnabled && (canRetailRead ? <PointsPanel key={reloadKey} customer={customer} branchId={branchId} canManage={canManagePoints} /> : <p className="rounded-xl border border-outline-variant bg-surface-container-low p-4 text-sm text-on-surface-variant">Tài khoản chưa có quyền xem dữ liệu bán lẻ.</p>)}
+      {currentTab === "billing" && <BillingProfilesPanel customerId={customer._id} companyCode={customer.companyCode} canManage={canManage} onProfileCreated={onBillingProfileCreated} />}
     </div>
-    {activeTab !== "overview" && <button hidden type="button" onClick={() => setReloadKey((value) => value + 1)} className="inline-flex min-h-9 items-center gap-2 rounded-md border border-outline-variant bg-surface-container-lowest px-3 text-sm font-medium text-on-surface hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"><History className="size-4" aria-hidden="true" />Tải lại mục này</button>}
+    {currentTab !== "overview" && <button hidden type="button" onClick={() => setReloadKey((value) => value + 1)} className="inline-flex min-h-9 items-center gap-2 rounded-md border border-outline-variant bg-surface-container-lowest px-3 text-sm font-medium text-on-surface hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"><History className="size-4" aria-hidden="true" />Tải lại mục này</button>}
   </div>;
 }

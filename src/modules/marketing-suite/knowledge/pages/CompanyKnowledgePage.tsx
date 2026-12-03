@@ -1,17 +1,16 @@
 import "../../shared/marketing-workspace.css";
 import {
-  AlertCircle,
   AlertTriangle,
   Building2,
   Bot,
   ChevronDown,
   ExternalLink,
   FileText,
-  Link2,
   LoaderCircle,
   MessageSquare,
   MessageSquareText,
   Package,
+  Plus,
   Search,
   Send,
   Settings2,
@@ -19,11 +18,13 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  X,
   type LucideIcon,
 } from "lucide-react";
-import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { cn } from "../../../student-management/lib/utils";
 import { ModuleNavigation, ModuleNavigationButton } from "../../../../components/common/ModuleNavigation";
+import { primaryCreateButtonClass } from "../../../../components/common/primaryCreateButton";
 import { useAuth } from "../../shared/context/AuthContext";
 import { useSubTabRouter } from "../../../../hooks/useSubTabRouter";
 import { FaqLearningSuggestionsPanel } from "../components/knowledge/FaqLearningSuggestionsPanel";
@@ -206,22 +207,6 @@ function toggleScope<T extends string>(current: T[], value: T) {
   return next.length ? next : (["all"] as T[]);
 }
 
-function getShortDriveLink(value: string) {
-  const link = value.trim();
-  if (link.length <= 52) return link;
-
-  try {
-    const url = new URL(link);
-    const folderId = url.pathname.match(/\/folders\/([^/]+)/)?.[1];
-    if (folderId) {
-      return `${url.hostname}/folders/${folderId.slice(0, 12)}…`;
-    }
-    return `${url.hostname}${url.pathname.slice(0, 28)}…`;
-  } catch {
-    return `${link.slice(0, 48)}…`;
-  }
-}
-
 function ScopePicker<T extends string>({
   label,
   options,
@@ -235,7 +220,7 @@ function ScopePicker<T extends string>({
 }) {
   return (
     <fieldset>
-      <legend className="mb-2 text-xs font-semibold text-slate-700">
+      <legend className="mb-2 text-xs font-semibold text-on-surface">
         {label}
       </legend>
       <div className="flex flex-wrap gap-2">
@@ -245,11 +230,14 @@ function ScopePicker<T extends string>({
             <button
               key={option.id}
               type="button"
+              aria-pressed={active}
               onClick={() => onChange(toggleScope(value, option.id))}
-              className={`rounded-lg border px-3 py-1.5 text-[11px] font-semibold transition ${active
-                  ? "border-blue-200 bg-blue-50 text-blue-700"
-                  : "border-slate-200 bg-white text-slate-500 hover:border-blue-200"
-                }`}
+              className={cn(
+                "cursor-pointer rounded-md border px-3 py-1.5 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+                active
+                  ? "border-primary bg-primary/10 text-primary"
+                  : "border-outline-variant bg-surface-container-lowest text-on-surface-variant hover:border-primary/50 hover:text-on-surface",
+              )}
             >
               {option.label}
             </button>
@@ -275,7 +263,7 @@ function PageScopePicker({
 }) {
   return (
     <fieldset className="md:col-span-2">
-      <legend className="mb-2 text-xs font-semibold text-slate-700">
+      <legend className="mb-2 text-xs font-semibold text-on-surface">
         Facebook Page sử dụng tài liệu
       </legend>
       <div className="flex flex-wrap gap-2">
@@ -286,14 +274,17 @@ function PageScopePicker({
           <button
             key={scope}
             type="button"
+            aria-pressed={pageScope === scope}
             onClick={() => {
               onScopeChange(scope);
               if (scope === "all") onPageIdsChange([]);
             }}
-            className={`rounded-lg border px-3 py-1.5 text-[11px] font-semibold ${pageScope === scope
-                ? "border-blue-200 bg-blue-50 text-blue-700"
-                : "border-slate-200 bg-white text-slate-500"
-              }`}
+            className={cn(
+              "cursor-pointer rounded-md border px-3 py-1.5 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+              pageScope === scope
+                ? "border-primary bg-primary/10 text-primary"
+                : "border-outline-variant bg-surface-container-lowest text-on-surface-variant hover:border-primary/50 hover:text-on-surface",
+            )}
           >
             {label}
           </button>
@@ -308,7 +299,7 @@ function PageScopePicker({
           ) : pages.map((page) => {
             const pageId = page.username || "";
             return (
-              <label key={page._id || pageId} className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs">
+              <label key={page._id || pageId} className="flex items-center gap-2 rounded-md border border-outline-variant bg-surface-container-lowest px-3 py-2 text-xs text-on-surface">
                 <input
                   type="checkbox"
                   checked={pageIds.includes(pageId)}
@@ -317,6 +308,7 @@ function PageScopePicker({
                       ? pageIds.filter((id) => id !== pageId)
                       : [...pageIds, pageId]
                   )}
+                  className="size-4 accent-primary"
                 />
                 <span className="truncate">{page.displayName}</span>
               </label>
@@ -328,6 +320,24 @@ function PageScopePicker({
   );
 }
 
+function formatScopeLabels<T extends string>(
+  values: T[],
+  options: Array<{ id: T; label: string }>,
+  fallback: string,
+) {
+  if (!values.length) return fallback;
+  const labels = values
+    .map((val) => options.find((opt) => opt.id === val)?.label || val)
+    .filter(Boolean);
+  return labels.length ? labels.join(", ") : fallback;
+}
+
+function formatFileSize(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
 export default function CompanyKnowledgePage() {
   const { hasPermission } = useAuth();
   const canManage = hasPermission("company-knowledge:manage");
@@ -337,9 +347,6 @@ export default function CompanyKnowledgePage() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState("");
-  const [importMethod, setImportMethod] = useState<"file" | "drive">("file");
-  const [driveLink, setDriveLink] = useState("");
-  const [isDriveLinkFocused, setIsDriveLinkFocused] = useState(false);
   const [purposeScope, setPurposeScope] = useState<KnowledgePurposeScope[]>([
     "all",
   ]);
@@ -349,8 +356,11 @@ export default function CompanyKnowledgePage() {
   const [pageScope, setPageScope] = useState<KnowledgePageScope>("all");
   const [pageIds, setPageIds] = useState<string[]>([]);
   const [documentType, setDocumentType] = useState<KnowledgeDocumentType>("company_profile");
-  const [selectedKnowledgeSection, setSelectedKnowledgeSection] = useState<KnowledgeDocumentType | "all" | "other">("company_profile");
-  const [editingId, setEditingId] = useState("");
+  const [selectedKnowledgeSection, setSelectedKnowledgeSection] = useState<KnowledgeDocumentType>("company_profile");
+  const [uploadModalOpen, setUploadModalOpen] = useState(false);
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
+  const uploadFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [editingDoc, setEditingDoc] = useState<CompanyKnowledgeDocument | null>(null);
   const [editPurposeScope, setEditPurposeScope] = useState<
     KnowledgePurposeScope[]
   >(["all"]);
@@ -420,7 +430,6 @@ export default function CompanyKnowledgePage() {
     const section = KNOWLEDGE_SECTIONS.find((item) => item.id === selectedKnowledgeSection);
     return documents.filter((document) => {
       if (section && !section.types.includes(document.documentType)) return false;
-      if (selectedKnowledgeSection === "other" && KNOWLEDGE_SECTIONS.some((item) => item.types.includes(document.documentType))) return false;
       return !normalized || [document.title, document.sourceType, ...document.purposeScope]
         .join(" ")
         .toLowerCase()
@@ -428,32 +437,50 @@ export default function CompanyKnowledgePage() {
     });
   }, [documents, query, selectedKnowledgeSection]);
 
-  async function syncDrive() {
-    if (!driveLink.trim()) {
-      toast.error("Hãy nhập link Google Drive, Doc hoặc Sheet công khai.");
-      return;
-    }
-    if (pageScope === "selected" && pageIds.length === 0) {
-      toast.error("Hãy chọn ít nhất một Facebook Page.");
-      return;
-    }
-    setBusy(true);
-    try {
-      const result = await companyKnowledgeService.syncDrive(
-        driveLink.trim(),
-        { purposeScope, channelScope, pageScope, pageIds, documentType }
-      );
-      toast.success(
-        `Đã nhập ${result.documentsCount || 1} tài liệu vào kho tri thức.`
-      );
-      setDriveLink("");
-      await loadData();
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Đồng bộ thất bại.");
-    } finally {
-      setBusy(false);
-    }
+  function openUploadModal() {
+    setPendingFile(null);
+    setPurposeScope(["all"]);
+    setChannelScope(["all"]);
+    setPageScope("all");
+    setPageIds([]);
+    setDocumentType(selectedKnowledgeSection);
+    setUploadModalOpen(true);
   }
+
+  function closeUploadModal() {
+    if (busy) return;
+    setUploadModalOpen(false);
+    setPendingFile(null);
+  }
+
+  function openEditModal(document: CompanyKnowledgeDocument) {
+    setEditingDoc(document);
+    setEditPurposeScope(document.purposeScope?.length ? document.purposeScope : ["all"]);
+    setEditChannelScope(document.channelScope?.length ? document.channelScope : ["all"]);
+    setEditPageScope(document.pageScope || "all");
+    setEditPageIds(document.pageIds || []);
+    setEditDocumentType(document.documentType || "general");
+  }
+
+  function closeEditModal() {
+    if (busy) return;
+    setEditingDoc(null);
+  }
+
+  useEffect(() => {
+    if (!uploadModalOpen && !editingDoc) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || busy) return;
+      if (uploadModalOpen) {
+        setUploadModalOpen(false);
+        setPendingFile(null);
+      } else if (editingDoc) {
+        setEditingDoc(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [uploadModalOpen, editingDoc, busy]);
 
   async function uploadFile(file: File) {
     if (file.size > 10 * 1024 * 1024) {
@@ -474,6 +501,8 @@ export default function CompanyKnowledgePage() {
         documentType,
       });
       toast.success(`Đã nhập ${result.title} vào kho tri thức.`);
+      setUploadModalOpen(false);
+      setPendingFile(null);
       await loadData();
     } catch (error) {
       toast.error(
@@ -498,7 +527,7 @@ export default function CompanyKnowledgePage() {
         pageIds: editPageIds,
         documentType: editDocumentType,
       });
-      setEditingId("");
+      setEditingDoc(null);
       toast.success("Đã cập nhật phạm vi sử dụng.");
       await loadData();
     } catch (error) {
@@ -612,83 +641,6 @@ export default function CompanyKnowledgePage() {
       </ModuleNavigation>
 
       <div className="min-h-0 flex-1 overflow-y-auto rounded-md border border-outline-variant bg-surface-container-lowest px-4 pb-8 sm:px-5">
-        {activeSection === "documents" && (
-          <div className="flex flex-wrap items-center justify-end gap-2 border-b border-outline-variant py-2.5">
-            <div className="flex shrink-0 items-center gap-1.5">
-              {([["all", "Tất cả tài liệu"], ["other", "Tài liệu khác"]] as const).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  disabled={busy}
-                  aria-pressed={selectedKnowledgeSection === id}
-                  onClick={() => setSelectedKnowledgeSection(id)}
-                  className={cn(
-                    "h-9 rounded-lg border px-3 text-xs font-medium transition-colors cursor-pointer disabled:opacity-50",
-                    selectedKnowledgeSection === id
-                      ? "border-primary bg-primary/10 text-primary"
-                      : "border-outline-variant bg-surface-container-lowest text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface",
-                  )}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-
-            {canManage && (
-              <>
-                <div className="flex min-w-0 items-center gap-1.5">
-                  <span className="hidden shrink-0 text-xs font-medium text-on-surface-variant 2xl:inline">Mục lưu</span>
-                  <KnowledgeDocumentTypeSelect
-                    value={documentType}
-                    disabled={busy}
-                    className="w-40"
-                    compact
-                    onChange={(type) => {
-                      setDocumentType(type);
-                      setSelectedKnowledgeSection(KNOWLEDGE_SECTIONS.find((section) => section.types.includes(type))?.id || "other");
-                    }}
-                    groups={[
-                      { options: KNOWLEDGE_SECTIONS.map((section) => ({ id: section.id, label: section.label })) },
-                      { label: "Các loại tài liệu khác", options: DOCUMENT_TYPES.filter((type) => !KNOWLEDGE_SECTIONS.some((section) => section.id === type.id)) },
-                    ]}
-                  />
-                </div>
-
-                <div className="grid h-9 w-48 shrink-0 grid-cols-2 gap-1 rounded-lg border border-outline-variant bg-surface-container-low p-1">
-                  <button
-                    type="button"
-                    onClick={() => setImportMethod("file")}
-                    aria-pressed={importMethod === "file"}
-                    className={cn(
-                      "inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-md px-2 text-xs font-medium transition-colors select-none cursor-pointer",
-                      importMethod === "file"
-                        ? "bg-primary text-on-primary shadow-xs"
-                        : "text-on-surface-variant hover:text-on-surface",
-                    )}
-                  >
-                    <Upload className="size-3.5" aria-hidden="true" />
-                    Tải file
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setImportMethod("drive")}
-                    aria-pressed={importMethod === "drive"}
-                    className={cn(
-                      "inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-md px-2 text-xs font-medium transition-colors select-none cursor-pointer",
-                      importMethod === "drive"
-                        ? "bg-primary text-on-primary shadow-xs"
-                        : "text-on-surface-variant hover:text-on-surface",
-                    )}
-                  >
-                    <Link2 className="size-3.5" aria-hidden="true" />
-                    Google Drive
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-        )}
-
         {activeSection === "faq_learning" && (
           <div className="mt-5">
             <FaqLearningSuggestionsPanel onKnowledgeUpdated={() => void loadData()} />
@@ -833,122 +785,19 @@ export default function CompanyKnowledgePage() {
         )}
 
         {activeSection === "documents" && (
-          <>
+          <div className="mt-4 space-y-4">
             {!canManage && (
-              <div className="mt-5 flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-600">
-                <ShieldCheck className="h-4 w-4 text-blue-650" />
-                Bạn đang ở chế độ xem. Manager hoặc Admin có thể nhập và quản lý
-                tài liệu.
+              <div className="flex items-center gap-2 rounded-md border border-outline-variant bg-surface-container-low px-4 py-3 text-xs text-on-surface-variant">
+                <ShieldCheck className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                <span>Bạn đang ở chế độ xem. Manager hoặc Admin có thể nhập và quản lý tài liệu.</span>
               </div>
             )}
 
-            {canManage && (
-              <section className="mt-5">
-                <div>
-                  {importMethod === "file" ? (
-                    <label className="mt-3 flex cursor-pointer items-center justify-center gap-3 rounded-xl border border-dashed border-blue-200 bg-blue-50/40 px-4 py-4 text-center hover:border-blue-400 hover:bg-blue-50">
-                      {busy ? (
-                        <LoaderCircle className="h-5 w-5 animate-spin text-blue-650" />
-                      ) : (
-                        <Upload className="h-5 w-5 text-blue-650" />
-                      )}
-                      <span>
-                        <span className="block text-sm font-semibold text-slate-800">
-                          Chọn file từ máy
-                        </span>
-                        <span className="text-[11px] text-slate-500">
-                          PDF, DOCX, XLSX, TXT, CSV, PNG, JPG, WEBP · tối đa 10 MB
-                        </span>
-                      </span>
-                      <input
-                        type="file"
-                        accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,.csv,.md,.png,.jpg,.jpeg,.webp"
-                        className="hidden"
-                        disabled={busy}
-                        onChange={(event) => {
-                          const file = event.target.files?.[0];
-                          if (file) void uploadFile(file);
-                          event.target.value = "";
-                        }}
-                      />
-                    </label>
-                  ) : (
-                    <div className="mt-3">
-                      <label className="block text-xs font-semibold text-slate-700">
-                        Link Google Drive, Google Doc hoặc Google Sheet
-                        <div className="mt-2 flex gap-2">
-                          <div className="relative min-w-0 flex-1">
-                            <Link2 className="absolute left-3 top-3 h-4 w-4 text-slate-400" />
-                            <input
-                              value={
-                                isDriveLinkFocused
-                                  ? driveLink
-                                  : getShortDriveLink(driveLink)
-                              }
-                              onChange={(event) => setDriveLink(event.target.value)}
-                              onFocus={() => setIsDriveLinkFocused(true)}
-                              onBlur={() => setIsDriveLinkFocused(false)}
-                              onKeyDown={(event) => {
-                                if (event.key === "Enter") void syncDrive();
-                              }}
-                              placeholder="Dán link chia sẻ công khai"
-                              className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-3 text-sm outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
-                            />
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => void syncDrive()}
-                            disabled={busy || !driveLink.trim()}
-                            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-blue-600 px-6 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:border disabled:border-slate-300 disabled:bg-slate-200 disabled:text-slate-500 disabled:shadow-none disabled:opacity-100"
-                          >
-                            {busy && <LoaderCircle className="h-4 w-4 animate-spin" />}
-                            {busy ? "Đang nhập..." : "Nhập"}
-                          </button>
-                        </div>
-                      </label>
-                      <p className="mt-2 text-[11px] leading-4 text-slate-500">
-                        Drive phải bật quyền “Bất kỳ ai có liên kết đều có thể xem”.
-                      </p>
-                    </div>
-                  )}
-                </div>
-
-                <details className="mt-4 border-t border-slate-100 pt-3">
-                  <summary className="flex cursor-pointer list-none items-center gap-2 text-xs font-semibold text-slate-500 hover:text-slate-800">
-                    <ChevronDown className="h-4 w-4" />
-                    Tùy chọn phạm vi sử dụng
-                  </summary>
-                  <div className="mt-4 grid gap-4 md:grid-cols-2">
-                    <ScopePicker
-                      label="Nghiệp vụ"
-                      options={PURPOSES}
-                      value={purposeScope}
-                      onChange={setPurposeScope}
-                    />
-                    <ScopePicker
-                      label="Kênh"
-                      options={CHANNELS}
-                      value={channelScope}
-                      onChange={setChannelScope}
-                    />
-                    <PageScopePicker
-                      pages={facebookPages}
-                      pageScope={pageScope}
-                      pageIds={pageIds}
-                      onScopeChange={setPageScope}
-                      onPageIdsChange={setPageIds}
-                    />
-                  </div>
-                </details>
-
-              </section>
-            )}
-
             {(health?.conflicts || []).length > 0 && (
-              <div className="mt-4 overflow-hidden rounded-2xl border border-rose-200 bg-rose-50/60 p-4 shadow-xs">
+              <div className="overflow-hidden rounded-2xl border border-rose-200 bg-rose-50/60 p-4 shadow-xs">
                 <div className="flex flex-wrap items-center justify-between gap-3 text-rose-800 font-bold text-xs">
                   <div className="flex items-center gap-2">
-                    <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0" />
+                    <AlertTriangle className="size-4 text-rose-600 shrink-0" aria-hidden="true" />
                     <span>Phát hiện {health?.conflicts?.length} mâu thuẫn dữ liệu cần đối soát giữa các tài liệu:</span>
                   </div>
                   {canManage && (health?.conflicts || []).some(c => c.type === "duplicate") && (
@@ -959,7 +808,7 @@ export default function CompanyKnowledgePage() {
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-xs shadow-xs cursor-pointer disabled:opacity-50 transition-all active:scale-95"
                       title="Tự động xóa tất cả bản sao bị trùng lặp 100% nội dung"
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      <Trash2 className="size-3.5" aria-hidden="true" />
                       <span>Xóa tất cả bản sao trùng lặp</span>
                     </button>
                   )}
@@ -972,7 +821,7 @@ export default function CompanyKnowledgePage() {
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-bold text-rose-700">{conflict.title}</span>
-                        <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-semibold text-rose-700 uppercase tracking-wider">
+                        <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-semibold text-rose-700 uppercase">
                           {conflict.type === "pricing"
                             ? "Lệch giá"
                             : conflict.type === "contact"
@@ -982,7 +831,7 @@ export default function CompanyKnowledgePage() {
                                 : "Trùng lặp"}
                         </span>
                       </div>
-                      <p className="text-slate-600 leading-relaxed">
+                      <p className="text-slate-600 leading-relaxed text-pretty">
                         {conflict.description}
                       </p>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[11px] pt-2 border-t border-slate-100">
@@ -1007,7 +856,7 @@ export default function CompanyKnowledgePage() {
                               className="mt-1 self-start inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-[10.5px] transition border border-rose-200 cursor-pointer disabled:opacity-50"
                               title="Xóa tài liệu A này"
                             >
-                              <Trash2 className="h-3 w-3" />
+                              <Trash2 className="size-3" aria-hidden="true" />
                               <span>Xóa tài liệu A</span>
                             </button>
                           )}
@@ -1034,7 +883,7 @@ export default function CompanyKnowledgePage() {
                               className="mt-1 self-start inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-[10.5px] transition shadow-xs cursor-pointer disabled:opacity-50"
                               title="Xóa tài liệu B (bản sao trùng lặp) này"
                             >
-                              <Trash2 className="h-3 w-3" />
+                              <Trash2 className="size-3" aria-hidden="true" />
                               <span>Xóa bản sao B {conflict.type === "duplicate" ? "(Khuyên dùng)" : ""}</span>
                             </button>
                           )}
@@ -1046,181 +895,376 @@ export default function CompanyKnowledgePage() {
               </div>
             )}
 
-            {(health?.warnings || []).length > 0 && !(health?.conflicts || []).length && (
-              <div className="mt-4 flex items-start gap-2 rounded-xl bg-amber-50 px-4 py-3 text-xs text-amber-700">
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                {health?.warnings[0]}
-              </div>
-            )}
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <label className="relative block w-full sm:max-w-sm">
+                <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-on-surface-variant" aria-hidden="true" />
+                <input
+                  aria-label="Tìm tài liệu"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder="Tìm tài liệu..."
+                  className="h-10 w-full rounded-md border border-outline-variant bg-surface-container-lowest pl-9 pr-3 text-sm text-on-surface outline-none transition placeholder:text-on-surface-variant/70 focus:border-primary"
+                />
+              </label>
+              {canManage && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={openUploadModal}
+                  className={cn(primaryCreateButtonClass, "h-10 self-end sm:self-auto")}
+                >
+                  <Plus className="size-4" aria-hidden="true" />
+                  Tải tài liệu
+                </button>
+              )}
+            </div>
 
-            <section className="mt-5">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
-                <div>
-                  <h2 className="text-sm font-bold text-slate-900">
-                    {KNOWLEDGE_SECTIONS.find((section) => section.id === selectedKnowledgeSection)?.label || (selectedKnowledgeSection === "other" ? "Tài liệu khác" : "Tất cả tài liệu")}
-                  </h2>
-                  <p className="mt-0.5 text-xs text-slate-500">
-                    {health?.chunksCount || 0} khối tri thức đang được sử dụng
-                  </p>
-                </div>
-                {documents.length > 5 && (
-                  <div className="relative w-full sm:w-64">
-                    <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-                    <input
-                      value={query}
-                      onChange={(event) => setQuery(event.target.value)}
-                      placeholder="Tìm tài liệu..."
-                      className="w-full rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-xs outline-none focus:border-blue-400"
-                    />
-                  </div>
-                )}
-              </div>
-
-              <div className="divide-y divide-slate-100">
+            <section aria-label="Danh sách tài liệu">
+              <div className="overflow-x-auto rounded-md border border-outline-variant bg-surface-container-lowest">
                 {loading ? (
-                  <div className="flex justify-center p-10">
-                    <LoaderCircle className="h-6 w-6 animate-spin text-blue-650" />
+                  <div role="status" className="flex items-center justify-center gap-2 p-10 text-sm text-on-surface-variant">
+                    <LoaderCircle className="size-5 animate-spin text-primary" aria-hidden="true" />
+                    <span>Đang tải tài liệu...</span>
                   </div>
                 ) : visibleDocuments.length === 0 ? (
                   <div className="p-10 text-center">
-                    <FileText className="mx-auto h-7 w-7 text-slate-300" />
-                    <p className="mt-2 text-sm font-semibold text-slate-600">
-                      Chưa có tài liệu
+                    <FileText className="mx-auto size-7 text-on-surface-variant/40" aria-hidden="true" />
+                    <p className="mt-2 text-sm font-semibold text-on-surface">
+                      {query.trim() ? "Không tìm thấy tài liệu phù hợp" : "Chưa có tài liệu"}
                     </p>
-                    <p className="mt-1 text-xs text-slate-400">
-                      Chọn mục lưu rồi nhập file hoặc liên kết Drive để thêm tài liệu. Tài liệu đã có ở mục khác vẫn được giữ nguyên.
+                    <p className="mt-1 text-xs text-on-surface-variant text-pretty">
+                      {query.trim()
+                        ? "Thử tìm kiếm với từ khóa khác."
+                        : "Nhấn Tải tài liệu để thêm tài liệu mới vào mục này."}
                     </p>
+                    {canManage && !query.trim() && (
+                      <button
+                        type="button"
+                        onClick={openUploadModal}
+                        className={cn(primaryCreateButtonClass, "mt-4 h-9")}
+                      >
+                        <Upload className="size-4" aria-hidden="true" />
+                        Tải tài liệu
+                      </button>
+                    )}
                   </div>
                 ) : (
-                  visibleDocuments.map((document) => (
-                    <article key={document.id}>
-                      <div className="flex items-center justify-between gap-4 px-5 py-4">
-                        <div className="flex min-w-0 items-center gap-3">
-                          <span className="rounded-lg bg-slate-100 p-2 text-slate-500">
-                            <FileText className="h-4 w-4" />
-                          </span>
-                          <div className="min-w-0">
-                            <h3 className="truncate text-sm font-semibold text-slate-800">
-                              {document.title}
-                            </h3>
-                            <p className="mt-0.5 text-[11px] text-slate-500">
-                              {document.sourceType === "google_doc"
-                                ? "Google Drive"
-                                : "Tệp tải lên"}{" "}
-                              · v{document.version} · {document.chunksCount} khối
-                            </p>
-                            <p className="mt-1 text-[11px] font-medium text-blue-650">
-                              {DOCUMENT_TYPES.find((type) => type.id === document.documentType)?.label || "Tài liệu chung"}
-                              {" · "}
-                              {document.pageScope === "selected"
-                                ? `${document.pageIds.length} Facebook Page`
-                                : "Mọi Facebook Page"}
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="flex shrink-0 items-center gap-1">
-                          {document.sourceUrl?.startsWith("http") && (
-                            <a
-                              href={document.sourceUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-blue-650"
-                              title="Mở nguồn"
-                            >
-                              <ExternalLink className="h-4 w-4" />
-                            </a>
-                          )}
-                          {canManage && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditingId(
-                                    editingId === document.id ? "" : document.id
-                                  );
-                                  setEditPurposeScope(document.purposeScope);
-                                  setEditChannelScope(document.channelScope);
-                                  setEditPageScope(document.pageScope || "all");
-                                  setEditPageIds(document.pageIds || []);
-                                  setEditDocumentType(document.documentType || "general");
-                                }}
-                                className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-blue-650"
-                                title="Phạm vi sử dụng"
-                              >
-                                <Settings2 className="h-4 w-4" />
-                              </button>
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() => void deleteDocument(document)}
-                                className="rounded-lg p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
-                                title="Xóa tài liệu"
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      </div>
-
-                      {editingId === document.id && (
-                        <div className="border-t border-slate-100 bg-slate-50 px-5 py-4">
-                          <div className="grid gap-4 md:grid-cols-2">
-                            <div className="text-xs font-medium text-slate-700">
-                              <span>Loại tài liệu</span>
-                              <KnowledgeDocumentTypeSelect
-                                value={editDocumentType}
-                                onChange={setEditDocumentType}
-                                groups={[{ options: DOCUMENT_TYPES }]}
-                                className="mt-2"
-                              />
+                  <table className="w-full min-w-[760px] text-left text-sm">
+                    <thead className="bg-surface-container-low text-xs font-medium text-on-surface-variant">
+                      <tr>
+                        <th scope="col" className="px-4 py-3 font-medium">Tên tài liệu</th>
+                        <th scope="col" className="px-4 py-3 font-medium">Nghiệp vụ</th>
+                        <th scope="col" className="px-4 py-3 font-medium">Kênh</th>
+                        <th scope="col" className="px-4 py-3 font-medium">Facebook Page</th>
+                        <th scope="col" className="px-4 py-3 font-medium">Cập nhật</th>
+                        <th scope="col" className="px-4 py-3 text-right font-medium">Thao tác</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visibleDocuments.map((document) => (
+                        <tr
+                          key={document.id}
+                          className="border-t border-outline-variant text-on-surface transition hover:bg-surface-container-low"
+                        >
+                          <td className="max-w-xs px-4 py-3">
+                            <div className="flex items-center gap-2.5">
+                              <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-surface-container text-on-surface-variant">
+                                <FileText className="size-4" aria-hidden="true" />
+                              </span>
+                              <span className="truncate font-medium text-on-surface" title={document.title}>
+                                {document.title}
+                              </span>
                             </div>
-                            <ScopePicker
-                              label="Nghiệp vụ"
-                              options={PURPOSES}
-                              value={editPurposeScope}
-                              onChange={setEditPurposeScope}
-                            />
-                            <ScopePicker
-                              label="Kênh"
-                              options={CHANNELS}
-                              value={editChannelScope}
-                              onChange={setEditChannelScope}
-                            />
-                            <PageScopePicker
-                              pages={facebookPages}
-                              pageScope={editPageScope}
-                              pageIds={editPageIds}
-                              onScopeChange={setEditPageScope}
-                              onPageIdsChange={setEditPageIds}
-                            />
-                          </div>
-                          <div className="mt-4 flex justify-end gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setEditingId("")}
-                              className="rounded-lg px-3 py-2 text-xs font-semibold text-slate-500"
-                            >
-                              Hủy
-                            </button>
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => void saveScopes(document.id)}
-                              className="rounded-lg bg-blue-650 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-60"
-                            >
-                              Lưu
-                            </button>
-                          </div>
-                        </div>
-                      )}
-                    </article>
-                  ))
+                          </td>
+                          <td className="px-4 py-3 text-xs text-on-surface-variant">
+                            {formatScopeLabels(document.purposeScope || [], PURPOSES, "Toàn hệ thống")}
+                          </td>
+                          <td className="px-4 py-3 text-xs text-on-surface-variant">
+                            {formatScopeLabels(document.channelScope || [], CHANNELS, "Mọi kênh")}
+                          </td>
+                          <td className="px-4 py-3 text-xs text-on-surface-variant">
+                            {document.pageScope === "selected"
+                              ? `${document.pageIds.length} Page được chọn`
+                              : "Mọi Page"}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-xs tabular-nums text-on-surface-variant">
+                            {document.updatedAt ? new Date(document.updatedAt).toLocaleDateString("vi-VN") : "—"}
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            <div className="inline-flex items-center justify-end gap-1">
+                              {document.sourceUrl?.startsWith("http") && (
+                                <a
+                                  href={document.sourceUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  aria-label={`Mở nguồn ${document.title}`}
+                                  title="Mở nguồn"
+                                  className="inline-flex size-8 items-center justify-center rounded-md text-on-surface-variant transition hover:bg-surface-container hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                                >
+                                  <ExternalLink className="size-4" aria-hidden="true" />
+                                </a>
+                              )}
+                              {canManage && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => openEditModal(document)}
+                                    className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-outline-variant bg-surface-container-lowest px-2.5 text-xs font-medium text-on-surface transition hover:border-primary/50 hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                                  >
+                                    <Settings2 className="size-3.5" aria-hidden="true" />
+                                    Phạm vi
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => void deleteDocument(document)}
+                                    aria-label={`Xóa tài liệu ${document.title}`}
+                                    title="Xóa tài liệu"
+                                    className="inline-flex size-8 cursor-pointer items-center justify-center rounded-md text-on-surface-variant transition hover:bg-error-container hover:text-error focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-50"
+                                  >
+                                    <Trash2 className="size-4" aria-hidden="true" />
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 )}
               </div>
             </section>
-          </>
+
+            {uploadModalOpen && (
+              <div
+                className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+                onClick={closeUploadModal}
+              >
+                <div
+                  role="dialog"
+                  aria-modal="true"
+                  aria-labelledby="knowledge-upload-dialog-title"
+                  onClick={(event) => event.stopPropagation()}
+                  className="flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-outline-variant bg-surface-container-lowest text-on-surface shadow-xl"
+                >
+                  <div className="flex items-center justify-between gap-4 border-b border-outline-variant px-5 py-4">
+                    <div>
+                      <h2 id="knowledge-upload-dialog-title" className="text-base font-semibold text-on-surface text-balance">
+                        Tải tài liệu mới
+                      </h2>
+                      <p className="mt-0.5 text-xs text-on-surface-variant">
+                        Mục: {KNOWLEDGE_SECTIONS.find((section) => section.id === selectedKnowledgeSection)?.label}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={closeUploadModal}
+                      disabled={busy}
+                      aria-label="Đóng"
+                      className="inline-flex size-8 cursor-pointer items-center justify-center rounded-md text-on-surface-variant transition hover:bg-surface-container focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-50"
+                    >
+                      <X className="size-4" aria-hidden="true" />
+                    </button>
+                  </div>
+
+                  <div className="space-y-5 overflow-y-auto px-5 py-4">
+                    <div>
+                      <p className="mb-2 text-xs font-semibold text-on-surface">1. Chọn tệp tải lên</p>
+                      <input
+                        ref={uploadFileInputRef}
+                        type="file"
+                        accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,.csv,.md,.png,.jpg,.jpeg,.webp"
+                        className="hidden"
+                        disabled={busy}
+                        onChange={(event) => {
+                          const file = event.target.files?.[0];
+                          if (file) {
+                            if (file.size > 10 * 1024 * 1024) {
+                              toast.error("Tài liệu vượt quá giới hạn 10 MB.");
+                            } else {
+                              setPendingFile(file);
+                            }
+                          }
+                          event.target.value = "";
+                        }}
+                      />
+                      {pendingFile ? (
+                        <div className="flex items-center justify-between gap-3 rounded-md border border-primary/40 bg-primary/5 px-4 py-3">
+                          <div className="flex min-w-0 items-center gap-3">
+                            <FileText className="size-5 shrink-0 text-primary" aria-hidden="true" />
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-medium text-on-surface">{pendingFile.name}</p>
+                              <p className="text-xs tabular-nums text-on-surface-variant">{formatFileSize(pendingFile.size)}</p>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => uploadFileInputRef.current?.click()}
+                            className="shrink-0 cursor-pointer rounded-md border border-outline-variant bg-surface-container-lowest px-3 py-1.5 text-xs font-medium text-on-surface transition hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                          >
+                            Đổi tệp
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => uploadFileInputRef.current?.click()}
+                          className="flex w-full cursor-pointer items-center justify-center gap-3 rounded-md border border-dashed border-primary/50 bg-primary/5 px-4 py-5 text-center transition hover:border-primary hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                        >
+                          <Upload className="size-5 text-primary" aria-hidden="true" />
+                          <span>
+                            <span className="block text-sm font-semibold text-on-surface">
+                              Chọn file từ máy
+                            </span>
+                            <span className="text-xs text-on-surface-variant">
+                              PDF, DOCX, XLSX, TXT, CSV, PNG, JPG, WEBP · tối đa 10 MB
+                            </span>
+                          </span>
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="border-t border-outline-variant pt-4">
+                      <p className="mb-3 text-xs font-semibold text-on-surface">2. Chọn phạm vi sử dụng cho tài liệu này</p>
+                      <div className="grid gap-4 md:grid-cols-2">
+                        <ScopePicker
+                          label="Nghiệp vụ"
+                          options={PURPOSES}
+                          value={purposeScope}
+                          onChange={setPurposeScope}
+                        />
+                        <ScopePicker
+                          label="Kênh"
+                          options={CHANNELS}
+                          value={channelScope}
+                          onChange={setChannelScope}
+                        />
+                        <PageScopePicker
+                          pages={facebookPages}
+                          pageScope={pageScope}
+                          pageIds={pageIds}
+                          onScopeChange={setPageScope}
+                          onPageIdsChange={setPageIds}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-end gap-2 border-t border-outline-variant px-5 py-3">
+                    <button
+                      type="button"
+                      onClick={closeUploadModal}
+                      disabled={busy}
+                      className="inline-flex h-9 cursor-pointer items-center rounded-md border border-outline-variant bg-surface-container-lowest px-3.5 text-xs font-medium text-on-surface transition hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-50"
+                    >
+                      Hủy
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy || !pendingFile}
+                      onClick={() => { if (pendingFile) void uploadFile(pendingFile); }}
+                      className={cn(primaryCreateButtonClass, "h-9")}
+                    >
+                      {busy ? (
+                        <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Upload className="size-4" aria-hidden="true" />
+                      )}
+                      {busy ? "Đang tải lên..." : "Tải lên"}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {editingDoc && (
+              <div
+                className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+                onClick={closeEditModal}
+              >
+                <div
+                  role="dialog"
+                  aria-modal="true"
+                  aria-labelledby="knowledge-edit-dialog-title"
+                  onClick={(event) => event.stopPropagation()}
+                  className="flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-outline-variant bg-surface-container-lowest text-on-surface shadow-xl"
+                >
+                  <div className="flex items-center justify-between gap-4 border-b border-outline-variant px-5 py-4">
+                    <div className="min-w-0">
+                      <h2 id="knowledge-edit-dialog-title" className="text-base font-semibold text-on-surface text-balance">
+                        Cập nhật phạm vi tài liệu
+                      </h2>
+                      <p className="mt-0.5 truncate text-xs text-on-surface-variant" title={editingDoc.title}>
+                        {editingDoc.title}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={closeEditModal}
+                      disabled={busy}
+                      aria-label="Đóng"
+                      className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-on-surface-variant transition hover:bg-surface-container focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-50"
+                    >
+                      <X className="size-4" aria-hidden="true" />
+                    </button>
+                  </div>
+
+                  <div className="grid gap-4 overflow-y-auto px-5 py-4 md:grid-cols-2">
+                    <div className="text-xs font-semibold text-on-surface md:col-span-2">
+                      <span>Loại tài liệu</span>
+                      <KnowledgeDocumentTypeSelect
+                        value={editDocumentType}
+                        onChange={setEditDocumentType}
+                        groups={[{ options: DOCUMENT_TYPES }]}
+                        className="mt-2"
+                      />
+                    </div>
+                    <ScopePicker
+                      label="Nghiệp vụ"
+                      options={PURPOSES}
+                      value={editPurposeScope}
+                      onChange={setEditPurposeScope}
+                    />
+                    <ScopePicker
+                      label="Kênh"
+                      options={CHANNELS}
+                      value={editChannelScope}
+                      onChange={setEditChannelScope}
+                    />
+                    <PageScopePicker
+                      pages={facebookPages}
+                      pageScope={editPageScope}
+                      pageIds={editPageIds}
+                      onScopeChange={setEditPageScope}
+                      onPageIdsChange={setEditPageIds}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-end gap-2 border-t border-outline-variant px-5 py-3">
+                    <button
+                      type="button"
+                      onClick={closeEditModal}
+                      disabled={busy}
+                      className="inline-flex h-9 cursor-pointer items-center rounded-md border border-outline-variant bg-surface-container-lowest px-3.5 text-xs font-medium text-on-surface transition hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-50"
+                    >
+                      Hủy
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void saveScopes(editingDoc.id)}
+                      className={cn(primaryCreateButtonClass, "h-9")}
+                    >
+                      {busy ? "Đang lưu..." : "Lưu thay đổi"}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
         )}
       </div>
     </div>

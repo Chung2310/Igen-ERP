@@ -58,7 +58,6 @@ export default function CouponAutomationEditor({ scope, initial, onClose, onSave
             </div>
             <div>
               <h2 id={titleId} className="text-base font-semibold text-slate-900">{initial._id ? "Sửa chương trình tặng mã" : "Tạo chương trình tặng mã"}</h2>
-              <p className="text-xs text-slate-500">Cấu hình điều kiện và giá trị áp dụng cho khách hàng</p>
             </div>
           </div>
           <button type="button" aria-label="Đóng chương trình tặng mã" disabled={busy} onClick={onClose}

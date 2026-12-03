@@ -23,6 +23,9 @@ export interface ICRMTicket extends Document {
   createdAt?: Date;
   updatedAt?: Date;
   customerName: string;
+  excelImportKey?: string;
+  excelImportSource?: string;
+  excelImportRowId?: string;
   company: string;
   value: number;
   phone: string;

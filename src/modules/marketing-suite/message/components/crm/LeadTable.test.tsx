@@ -7,11 +7,13 @@ import { leadModuleDestinationService } from "../../../shared/services/leadModul
 import { LeadIntakeBuilderModal } from "./LeadIntakeBuilderModal";
 import { CreateLeadModal } from "./CreateLeadModal";
 import { crmService, type ActiveLeadIntakeProfile, type ExtendedLeadCard } from "../../services/crmService";
+import { leadExcelImportService } from "../../services/leadExcelImportService";
 import { DEFAULT_HIDDEN_SYSTEM_COLUMNS, downloadLeadsExcel, saveSheetLayout, type LeadAccountOption } from "./leadSheetUtils";
 
 vi.mock("../../../shared/services/leadModuleDestinationService", () => ({
   leadModuleDestinationService: { resolveForLead: vi.fn() },
 }));
+vi.mock("../../services/leadExcelImportService", () => ({ leadExcelImportService: { list: vi.fn() } }));
 
 vi.mock("./leadSheetUtils", async (importOriginal) => ({
   ...await importOriginal<typeof import("./leadSheetUtils")>(),
@@ -94,6 +96,7 @@ const sampleLead: ExtendedLeadCard = {
 beforeEach(() => {
   vi.resetAllMocks();
   localStorage.clear();
+  vi.mocked(leadExcelImportService.list).mockResolvedValue([]);
   vi.mocked(leadModuleDestinationService.resolveForLead).mockResolvedValue({ targetModule: "healthcare", availableModules: ["healthcare"] });
   vi.mocked(crmService.getActiveLeadIntakeProfiles).mockResolvedValue(activeProfiles);
   vi.mocked(crmService.getLeadPage).mockResolvedValue({
@@ -125,6 +128,21 @@ afterEach(() => {
 });
 
 describe("LeadTable", () => {
+  it("allows only managers to open Excel import and identifies imported Leads", async () => {
+    localStorage.setItem("crm_lead_sheet_v2_layout_all", JSON.stringify({ widths: {}, hiddenKeys: [] }));
+    vi.mocked(crmService.getLeadPage).mockResolvedValue({ data: [{ ...sampleLead, sourcePlatform: undefined, sourceAccountId: undefined, excelImportSource: "Phòng khám" }], total: 1, page: 1, limit: 25, totalPages: 1 });
+    const props = { searchQuery: "", setSearchQuery: vi.fn(), onCreateLead: vi.fn(), deleteLead: vi.fn(), handleGoToChat: vi.fn(), activeChannel: "all" as const, companyCode: "A", branchId: "main" };
+    const view = render(<LeadTable {...props} />);
+    await screen.findByText("Excel");
+    fireEvent.click(screen.getByRole("button", { name: "Quản lý" }));
+    expect(screen.queryByRole("button", { name: "Nhập Excel" })).toBeNull();
+    view.rerender(<LeadTable {...props} canManageLeads />);
+    expect(screen.getByRole("button", { name: "Nhập Excel" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Nhập Excel" }));
+    const dialog = await screen.findByRole("dialog", { name: "Nhập Excel vào Lead" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Đóng" }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Quản lý" })));
+  });
   it("shows the read-only creation time in Vietnam time and remembers when the user hides the column", async () => {
     vi.mocked(crmService.getLeadPage).mockResolvedValue({ data: [{ ...sampleLead, createdAt: "2026-11-18T17:00:00Z" }], total: 1, page: 1, limit: 25, totalPages: 1 });
     const worksheet = <LeadTable searchQuery="" setSearchQuery={vi.fn()} onCreateLead={vi.fn()} deleteLead={vi.fn()}

@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from "react";
-import { Download, ExternalLink, Loader2, X, FileQuestion, Share2 } from "lucide-react";
+import { Download, ExternalLink, Loader2, X, Share2 } from "lucide-react";
 import type { ResourceItem } from "../../types";
 import { toast } from "../../pages/Toast";
+import { primaryCreateButtonClass } from "../common/primaryCreateButton";
+import { cn } from "../../modules/student-management/lib/utils";
 import { getFileIcon, getPreviewKind, formatBytes } from "./resourceHelpers";
 import { TextPreview } from "./TextPreview";
 import { SystemManagedResourceBadge, isSystemManagedResource } from "./SystemManagedResource";
@@ -63,6 +65,9 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
   // docx-preview chỉ hỗ trợ định dạng .docx (không hỗ trợ .doc cũ)
   const isDocx = /\.docx$/.test(lowerName) || lowerMime.includes("wordprocessingml");
   const isCsv = /\.csv$/.test(lowerName) || lowerMime.includes("csv");
+  const ext = lowerName.includes(".") ? lowerName.split(".").pop() || "" : "";
+  const isArchive = ["zip", "rar", "7z", "tar", "gz"].includes(ext) || lowerMime.includes("zip") || lowerMime.includes("rar") || lowerMime.includes("compressed");
+  const fileTypeLabel = ext ? ext.toUpperCase() : (item.mimeType || "Tệp").replace(/^application\//, "");
 
   const handleDownload = async (e: React.MouseEvent) => {
     e.preventDefault();
@@ -328,13 +333,43 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
               )
             )}
 
-            {kind === "unsupported" && (
-              <div className="relative h-[80vh] w-full">
-                <iframe
-                  src={`https://docs.google.com/gview?url=${encodeURIComponent(url)}&embedded=true`}
-                  title={item.name}
-                  className="relative h-full w-full border-0 bg-white"
-                />
+            {!isGoogleDoc && kind === "unsupported" && (
+              <div className="flex min-h-[52vh] flex-1 flex-col items-center justify-center bg-surface px-6 py-10 text-center">
+                <div className="flex w-full max-w-md flex-col items-center rounded-2xl border border-outline-variant bg-surface-container-lowest px-6 py-8 shadow-xs">
+                  <div className={cn("flex size-16 items-center justify-center rounded-2xl border border-outline-variant bg-surface-container-low", color)}>
+                    <Icon className="size-8" strokeWidth={1.6} aria-hidden="true" />
+                  </div>
+                  <h3 className="mt-4 text-base font-semibold text-on-surface text-balance">
+                    Không thể xem trước tệp này
+                  </h3>
+                  <p className="mt-2 text-sm leading-relaxed text-on-surface-variant text-pretty">
+                    {isArchive
+                      ? "Trình duyệt không hỗ trợ xem trực tiếp tệp nén. Vui lòng tải tệp về máy để giải nén và mở bằng phần mềm phù hợp."
+                      : "Định dạng tệp này chưa được hỗ trợ xem trực tiếp trên trình duyệt. Vui lòng tải tệp về máy để mở bằng ứng dụng phù hợp."}
+                  </p>
+                  <div className="mt-4 inline-flex items-center gap-2 rounded-full border border-outline-variant bg-surface-container-low px-3 py-1 text-xs font-medium tabular-nums text-on-surface-variant">
+                    <span>{fileTypeLabel}</span>
+                    {Boolean(item.size) && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span>{formatBytes(item.size)}</span>
+                      </>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleDownload}
+                    disabled={downloading}
+                    className={cn(primaryCreateButtonClass, "mt-6 h-10 px-5 text-sm")}
+                  >
+                    {downloading ? (
+                      <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Download className="size-4" aria-hidden="true" />
+                    )}
+                    {downloading ? "Đang tải xuống..." : "Tải tệp về"}
+                  </button>
+                </div>
               </div>
             )}
           </div>

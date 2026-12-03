@@ -888,9 +888,6 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
                         <Globe className="h-4 w-4" />
                         <span>Đăng nhập bằng Facebook</span>
                       </button>
-                      <p className="text-[9px] text-gray-400 text-center leading-normal">
-                        Bấm để mở popup đăng nhập Facebook. Hệ thống sẽ tự động lấy danh sách Fanpage và Page Token — bạn chỉ cần chọn Fanpage muốn kết nối.
-                      </p>
                     </>
                   )}
                 </div>

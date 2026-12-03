@@ -14,7 +14,8 @@ import { useAuth } from "../context/AuthContext";
 import { toast } from "./Toast";
 import { getAccessToken, authService } from "../services/authService";
 import { FileExplorer } from "../components/resource/FileExplorer";
-import UploadProgressPanel, { type UploadQueueItem } from "../components/resource/UploadProgressPanel";
+import UploadProgressPanel from "../components/resource/UploadProgressPanel";
+import { useUploadQueue } from "../components/resource/useUploadQueue";
 import { internalChatService } from "../services/internalChatService";
 import { resourceService } from "../services/resourceService";
 import { useSubTabRouter } from "../hooks/useSubTabRouter";
@@ -145,8 +146,13 @@ export default function ResourceTab() {
   const [activeTabId, setActiveTabId] = useState<string>("explorer");
   const [resources, setResources] = useState<Resource[]>([]);
   const [loading, setLoading] = useState(false);
-  const [uploading, setUploading] = useState(false);
-  const [uploadQueue, setUploadQueue] = useState<UploadQueueItem[]>([]);
+  const { uploadQueue, enqueueFiles, clearUploadQueue } = useUploadQueue({
+    onBatchComplete: ({ succeeded, total }) => {
+      if (succeeded > 0) {
+        toast.success(`Đã tải lên ${succeeded}/${total} tệp.`);
+      }
+    },
+  });
   const fileInputRef = useRef<HTMLInputElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const addMenuRef = useRef<HTMLDivElement>(null);
@@ -950,7 +956,10 @@ export default function ResourceTab() {
   };
 
   /** Upload 1 tệp lên Google Drive; ném lỗi nếu thất bại. */
-  const uploadDriveFile = async (file: File) => {
+  const uploadDriveFile = async (
+    file: File,
+    target: { space: string; folderId: string }
+  ) => {
     const base64String = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(reader.result as string);
@@ -959,8 +968,8 @@ export default function ResourceTab() {
     });
 
     let url = "/api/v1/integrations/google-drive/upload";
-    if (selectedSpace !== "personal") {
-      url = `/api/v1/integrations/google-drive/upload/group/${selectedSpace}`;
+    if (target.space !== "personal") {
+      url = `/api/v1/integrations/google-drive/upload/group/${target.space}`;
     }
 
     const res = await fetch(url, {
@@ -973,7 +982,7 @@ export default function ResourceTab() {
         file: base64String,
         name: file.name,
         mimeType: file.type,
-        folderId: currentFolderId
+        folderId: target.folderId
       }),
     });
 
@@ -982,43 +991,40 @@ export default function ResourceTab() {
   };
 
   /** Upload 1 tệp vào kho tài liệu nội bộ; ném lỗi nếu thất bại. */
-  const uploadLocalFile = async (file: File) => {
-    const ownerIdParam = selectedSpace === "personal" ? selectedOwnerId : undefined;
-    const roomIdParam = selectedSpace !== "personal" ? selectedSpace : undefined;
-    await resourceService.uploadFile(file, localFolderId, ownerIdParam, roomIdParam);
+  const uploadLocalFile = async (
+    file: File,
+    target: { folderId: string | null; ownerId?: string; roomId?: string }
+  ) => {
+    await resourceService.uploadFile(file, target.folderId, target.ownerId, target.roomId);
   };
 
-  /** Upload nhiều tệp tuần tự, cập nhật tiến trình từng tệp. */
-  const uploadManyFiles = async (files: File[]) => {
+  /** Đưa nhiều tệp vào hàng đợi tải lên (cho phép thêm tệp mới khi đang tải). */
+  const uploadManyFiles = (files: File[]) => {
     if (files.length === 0) return;
     const isLocal = subTab === "TÀI LIỆU KHÁC";
     if (!isLocal && !canUpload()) {
       toast.error("Bạn không có quyền tải lên thư mục này.");
       return;
     }
-    setUploading(true);
-    setUploadQueue(files.map((f) => ({ name: f.name, status: "pending" as const })));
-    let ok = 0;
-    for (let i = 0; i < files.length; i++) {
-      setUploadQueue((q) => q.map((it, idx) => (idx === i ? { ...it, status: "uploading" } : it)));
-      try {
-        if (isLocal) await uploadLocalFile(files[i]);
-        else await uploadDriveFile(files[i]);
-        ok += 1;
-        setUploadQueue((q) => q.map((it, idx) => (idx === i ? { ...it, status: "done" } : it)));
-      } catch (err: any) {
-        console.error(err);
-        setUploadQueue((q) =>
-          q.map((it, idx) => (idx === i ? { ...it, status: "error", error: err?.message || "Tải lên thất bại." } : it))
-        );
-      }
-    }
-    setUploading(false);
-    if (ok > 0) {
-      toast.success(`Đã tải lên ${ok}/${files.length} tệp.`);
-      if (isLocal) setRefreshTrigger(prev => prev + 1);
-      else void fetchResources();
-    }
+
+    const localTarget = {
+      folderId: localFolderId,
+      ownerId: selectedSpace === "personal" ? selectedOwnerId : undefined,
+      roomId: selectedSpace !== "personal" ? selectedSpace : undefined,
+    };
+    const driveTarget = {
+      space: selectedSpace,
+      folderId: currentFolderId,
+    };
+
+    enqueueFiles(files, {
+      upload: (file) =>
+        isLocal ? uploadLocalFile(file, localTarget) : uploadDriveFile(file, driveTarget),
+      onSuccess: () => {
+        if (isLocal) setRefreshTrigger((prev) => prev + 1);
+        else void fetchResources();
+      },
+    });
   };
 
   const onFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -2210,18 +2216,14 @@ export default function ResourceTab() {
                               <>
                                 {/* Tải tệp lên */}
                                 <button
+                                  type="button"
                                   onClick={() => {
                                     fileInputRef.current?.click();
                                     setShowAddMenu(false);
                                   }}
-                                  disabled={uploading}
                                   className="w-full flex items-center gap-3 px-3 py-2.5 hover:bg-slate-50 rounded-xl text-xs font-semibold text-slate-700 transition cursor-pointer"
                                 >
-                                  {uploading ? (
-                                    <Loader2 className="h-4 w-4 animate-spin text-teal-600" />
-                                  ) : (
-                                    <Upload className="h-4.5 w-4.5 text-teal-600" />
-                                  )}
+                                  <Upload aria-hidden="true" className="h-4.5 w-4.5 text-teal-600" />
                                   <span>Tải tệp lên</span>
                                 </button>
 
@@ -2349,18 +2351,14 @@ export default function ResourceTab() {
                                 <div className="border-t border-slate-100 my-1"></div>
 
                                 <button
+                                  type="button"
                                   onClick={() => {
                                     fileInputRef.current?.click();
                                     setShowAddMenu(false);
                                   }}
-                                  disabled={uploading}
                                   className="w-full flex items-center gap-3 px-3 py-2 hover:bg-slate-50 rounded-xl text-xs font-semibold text-slate-700 transition cursor-pointer"
                                 >
-                                  {uploading ? (
-                                    <Loader2 className="h-4 w-4 animate-spin text-slate-500" />
-                                  ) : (
-                                    <Upload className="h-4 w-4 text-slate-500" />
-                                  )}
+                                  <Upload aria-hidden="true" className="h-4 w-4 text-slate-500" />
                                   <span>Tải tệp tin từ máy tính</span>
                                 </button>
                               </>
@@ -2379,7 +2377,7 @@ export default function ResourceTab() {
                     />
 
                     {/* Tiến trình tải lên nhiều tệp */}
-                    <UploadProgressPanel queue={uploadQueue} onClose={() => setUploadQueue([])} />
+                    <UploadProgressPanel queue={uploadQueue} onClose={clearUploadQueue} />
 
                     {/* Reload/sync button */}
                     <ErpRefreshButton onClick={subTab === "TÀI LIỆU KHÁC" ? () => setRefreshTrigger(prev => prev + 1) : fetchResources} loading={loading} />
@@ -2510,6 +2508,7 @@ export default function ResourceTab() {
                         filterEndDate={filterEndDate}
                         filterType={filterType}
                         viewMode={viewMode}
+                        onUploadFiles={uploadManyFiles}
                       />
                     </div>
                   ) : (

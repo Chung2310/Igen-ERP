@@ -19,7 +19,7 @@ import { ATTENDANCE_FACE_CHECK_ENABLED } from "../config/attendanceFaceCheck";
 import BranchSwitcher from "../components/BranchSwitcher";
 import { ConfirmDialog } from "../components/common/ConfirmDialog";
 import { ModuleLauncherLogo } from "../components/common/ModuleLauncherLogo";
-import { AiAssistantIcon, AttendanceCheckInIcon, MorePoliciesIcon, PaidWalletIcon, UpgradeGiftIcon } from "../components/common/HeaderShortcutIcons";
+import { AiAssistantIcon, AttendanceCheckInIcon, MorePoliciesIcon, PaidWalletIcon } from "../components/common/HeaderShortcutIcons";
 import { cn } from "../modules/student-management/lib/utils";
 import { aiCreditService } from "../services/aiCreditService";
 
@@ -464,16 +464,6 @@ export default function Header({ currentTab, onSearchSelect, onAssistantOpen, va
             </button>
             <button
               type="button"
-              onClick={() => onSearchSelect("GÓI AI & LƯỢT SỬ DỤNG", "plans")}
-              disabled={!canOpenPaidPackages}
-              aria-label="Mở gói nâng cấp AI"
-              title={canOpenPaidPackages ? "Mở gói nâng cấp AI" : "Bạn chưa được cấp quyền xem gói nâng cấp AI"}
-              className="hidden size-10 shrink-0 cursor-pointer items-center justify-center rounded-xl text-on-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40 lg:flex"
-            >
-              <UpgradeGiftIcon className="size-6" />
-            </button>
-            <button
-              type="button"
               onClick={openAssistant}
               id="header-assistant-trigger"
               disabled={!canOpenAssistant}
@@ -500,7 +490,6 @@ export default function Header({ currentTab, onSearchSelect, onAssistantOpen, va
                 <p className="px-3 py-2 text-xs font-semibold text-on-surface-variant">Chính sách và quyền</p>
                 <div className="border-b border-outline-variant pb-1 lg:hidden">
                   {canOpenPaidPackages && <button type="button" onClick={() => { setShowPoliciesMenu(false); onSearchSelect("GÓI AI & LƯỢT SỬ DỤNG", "credits"); }} className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left hover:bg-surface focus-visible:outline-2 focus-visible:outline-primary"><PaidWalletIcon className="size-4" />Nạp Credit AI{formattedAiCredits !== null && <span className="ml-auto tabular-nums text-primary">{formattedAiCredits}</span>}</button>}
-                  {canOpenPaidPackages && <button type="button" onClick={() => { setShowPoliciesMenu(false); onSearchSelect("GÓI AI & LƯỢT SỬ DỤNG", "plans"); }} className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left hover:bg-surface focus-visible:outline-2 focus-visible:outline-primary"><UpgradeGiftIcon className="size-4" />Gói nâng cấp</button>}
                   {canOpenAssistant && <button type="button" onClick={() => { setShowPoliciesMenu(false); openAssistant(); }} className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left hover:bg-surface focus-visible:outline-2 focus-visible:outline-primary"><AiAssistantIcon className="size-4" />Trợ lý AI</button>}
                 </div>
                 <a href={PRIVACY_POLICY_URL} target="_blank" rel="noopener noreferrer" onClick={() => setShowPoliciesMenu(false)} className="flex min-h-10 items-center rounded-lg px-3 hover:bg-surface focus-visible:outline-2 focus-visible:outline-primary">Bảo mật</a>
