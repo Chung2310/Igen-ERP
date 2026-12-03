@@ -10,7 +10,7 @@ import { openrouterChat } from "../service/openrouter.service";
 import { AssistantDocumentModel } from "./models";
 import { actorScope } from "./workflows";
 import { AssistantError } from "./policy";
-import { answerAssistantGeneralQuestion, answerAssistantResearchQuestion, assistantConversationContext, isCurrentInformationQuestion, type AssistantGeneralAnswerInput } from "./general-answer";
+import { answerAssistantGeneralQuestion, answerAssistantResearchQuestion, assistantConversationContext, shouldAutoResearchGoldPrices, isCurrentInformationQuestion, type AssistantGeneralAnswerInput } from "./general-answer";
 import { documentFileName, documentMimeTypes, renderAssistantDocument, validateDocumentContent } from "./document-export";
 import { DOCUMENT_RULES_VERSION, documentCreationRules } from "./document-rules";
 import { verifyAssistantExport } from "./document-preflight";
@@ -24,50 +24,6 @@ const formatPattern = /\b(?:xlsx|xls|excel|csv|docx|word|pdf|txt|markdown|md|jso
 const filePattern = /\b(?:file|tep|tai lieu|bang tinh|van ban|ban ke hoach|bao cao)\b/;
 const actionPattern = /\b(?:xuat|tao|lam|viet|soan|lap|luu|tai|gui|chuyen|doi|sua|them|bo sung|cap nhat|rut gon|export|create|generate|download|convert|edit|add|save|write)\b/;
 const revisePattern = /\b(?:sua|them|bo sung|cap nhat|rut gon|dieu chinh|doi|chuyen|xuat lai|edit|update|convert|add|revise)\b/;
-
-function isDirectGoldPriceQuestion(question: string) {
-  const text = normalize(question);
-  const mentionsGold = /\b(?:vang|gold|sjc|9999|24k|24 karat)\b/.test(text);
-  const asksPrice = /\b(?:gia|mua vao|ban ra|price|cost|quote|quotation)\b/.test(text)
-    || (/\b(?:bao nhieu|how much|worth)\b/.test(text) && /\b(?:tien|dong|vnd|usd|luong|chi|money)\b/.test(text))
-    || /\b(?:hom nay|hien nay|bay gio|today|current|latest)\b/.test(text);
-  return mentionsGold && asksPrice;
-}
-
-export function shouldAutoResearchGoldPrices(question: string, messages: AssistantGeneralAnswerInput["messages"] = []) {
-  if (isDirectGoldPriceQuestion(question)) return true;
-  if (!/^(?:ca (?:2|hai)|ca hai loai|tat ca|both|all)(?:\s+(?:loai|types?))?[.!?]*$/.test(normalize(question))) return false;
-  const lastMessage = messages.at(-1);
-  const priorGoldQuestion = [...messages.slice(0, -1)].reverse().find(message => message.role === "user");
-  return lastMessage?.role === "assistant"
-    && /\b(?:ban muon|chon|loai nao|sjc|9999)\b/.test(normalize(lastMessage.content))
-    && Boolean(priorGoldQuestion && isDirectGoldPriceQuestion(priorGoldQuestion.content));
-}
-
-function isTextTransformationOrCreativeRequest(question: string) {
-  const text = normalize(question).trim().replace(/^(?:(?:hay|vui long|please|can you|could you|help me|giup (?:toi|minh))\s+)+/, "");
-  if (/^(?:(?:hay|vui long|please) )?(?:dich|translate|viet lai|rewrite|tom tat|summarize|rut gon|proofread|kiem tra ngu phap|correct|convert)\b/.test(text)) return true;
-  return /^(?:(?:hay|vui long|please) )?(?:viet|soan|tao|sang tac|write|draft|compose|create)\b/.test(text)
-    && /\b(?:bai tho|poem|loi chuc|greeting|tin nhan|email|caption|truyen|story|slogan|bai hat|song|code|ma nguon|script|anh|hinh|image|picture|logo|illustration|infographic)\b/.test(text);
-}
-
-function isInformationalQuestion(question: string) {
-  const text = normalize(question).trim();
-  if (!text || isTextTransformationOrCreativeRequest(text)) return false;
-  if (/^(?:xin chao(?: ban)?|chao(?: ban)?|hi|hello|cam on(?: ban)?|thanks|thank you|ok|oke|duoc|duoc roi|yes|no|khong|tam biet|goodbye)[.!?]*$/.test(text)) return false;
-  return text.includes("?")
-    || /\b(?:la gi|la ai|tai sao|vi sao|nhu the nao|lam the nao|bao nhieu|khi nao|o dau|thong tin|tra cuu|tim hieu|so sanh|cap nhat|hien nay|hom nay|tinh hinh|lich su|tieu su|nguyen nhan|dien bien|dac diem|loi ich|tac hai|nguyen ly|cau tao|thanh phan|quy trinh|huong dan|phan biet|danh sach|thong ke|so lieu|cho toi biet|cho minh biet|ke ve|gioi thieu ve|tac dong|anh huong|co phai|dung khong|what|who|why|how|when|where|which|compare|look up|search for|information|latest|current|explain|tell me about)\b/.test(text)
-    || text.length >= 8;
-}
-
-export function shouldAutoSearchInformation(question: string, messages: AssistantGeneralAnswerInput["messages"] = []) {
-  if (shouldAutoResearchGoldPrices(question, messages) || isInformationalQuestion(question)) return true;
-  const text = normalize(question).trim();
-  const lastMessage = messages.at(-1);
-  const priorQuestion = [...messages.slice(0, -1)].reverse().find(message => message.role === "user");
-  return text.length > 0 && text.length <= 48 && !text.includes("?")
-    && Boolean(lastMessage?.role === "assistant" && lastMessage.content.includes("?") && priorQuestion && isInformationalQuestion(priorQuestion.content));
-}
 
 export function requestedDocumentFormats(question: string): AssistantDocumentFormat[] {
   const text = normalize(question).split(/\b(?:sang|thanh|to|as)\b/).at(-1)!;

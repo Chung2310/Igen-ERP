@@ -107,35 +107,20 @@ it("ranks student referrals within the requested month instead of using the life
   expect(result.reply).not.toContain("lũy kế");
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
-it("routes a labor partner monthly ranking from QA through the authorized read workflow", async () => {
-  const periodField = kpiOperation.fields.find(field => field.apiKey === "periodAnchor")!;
-  state.interpret.mockResolvedValueOnce({
-    actionId: kpiOperation.id,
-    values: { [periodField.key]: "2026-11-01", analysis: { extreme: { field: "actualReferrals", direction: "max" } } },
-    intentType: "workflow",
-  });
-  fetcher.mockImplementationOnce(async (url, init) => {
-    const parsed = new URL(String(url));
-    expect(parsed.pathname).toBe("/api/v1/worker-management/partners/kpi");
-    expect(parsed.searchParams.get("periodAnchor")).toBe("2026-11-01");
-    expect(init?.method).toBe("GET");
-    return json({ success: true, data: {
-      periodStart: "2026-11-01T00:00:00.000Z", periodEnd: "2026-12-01T00:00:00.000Z",
-      items: [
-        { partner: { name: "Công ty An", code: "AN" }, targetReferrals: 4, actualReferrals: 7, remainingReferrals: 0, completionRate: 175, status: "achieved" },
-        { partner: { name: "Công ty Bình", code: "BI" }, targetReferrals: 5, actualReferrals: 3, remainingReferrals: 2, completionRate: 60, status: "incomplete" },
-      ],
-    } });
-  });
+it.each(["xin chafp", "Bạn là ai?", "Tạo cho tôi một Lead", "Ghi nhớ tôi thích màu xanh", "Tạo file Excel", "Hôm nay có bao nhiêu Lead?"])("sends the QA message directly to AI: %s", async text => {
+  state.provider.mockResolvedValueOnce({ text: "Phản hồi từ AI." });
+  const result = await turn({ mode: "qa", text });
+  expect(result).toMatchObject({ status: "completed", reply: "Phản hồi từ AI." });
+  expect(state.provider).toHaveBeenCalledTimes(1);
+  expect(state.provider.mock.calls[0][0].messages.at(-1)).toMatchObject({ role: "user", content: text });
+  expect(state.interpret).not.toHaveBeenCalled();
+  expect(fetcher).not.toHaveBeenCalled();
+});
 
-  const result = await turn({ mode: "qa", text: "Trong quản lý lao động, đối tác nào giới thiệu được nhiều lao động nhất trong tháng 11/2026?" });
-
-  expect(result.status, JSON.stringify(result)).toBe("completed");
-  expect(result.reply).toContain("Công ty An");
-  expect(result.reply).toContain("7");
-  expect(fetcher).toHaveBeenCalledTimes(1);
-  expect(fetcher.mock.calls[0][1]?.method).toBe("GET");
-  expect(state.interpret).toHaveBeenCalledTimes(1);
+it("reports an unexpected QA failure as a chat reply", async () => {
+  state.provider.mockRejectedValueOnce(new Error("chat unavailable"));
+  const result = await turn({ mode: "qa", text: "Giải thích giúp mình khái niệm doanh thu" });
+  expect(result).toMatchObject({ status: "failed", reply: "Mình chưa trả lời được tin nhắn này. Bạn thử gửi lại sau nhé." });
 });
 
 it("ranks all student partner pages, including a winner on the next page, with an explicit cumulative scope", async () => {

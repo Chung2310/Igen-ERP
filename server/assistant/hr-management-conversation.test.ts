@@ -71,7 +71,6 @@ import { conversationState, processTurn } from "./service";
 import { completeAssistantOperation } from "./completion";
 import { parseAssistantResultTable } from "../../src/shared/assistant-result-table";
 import { ASSISTANT_OPERATIONS } from "./catalog";
-import { answerAssistantConversation } from "./documents";
 import { AI_PROVIDER_TEMPORARY_ERROR } from "../../src/shared/ai-provider-error";
 import { AssistantInterpretationError } from './interpretation-error';
 import capturedHRCoverage from './testing/hr-local-regression/coverage-fixtures.json';
@@ -530,7 +529,6 @@ beforeEach(() => {
   state.memoryEnabled = false; state.saveMemory.mockReset();
   vi.mocked(completeAssistantOperation).mockClear();
   state.session = null; state.turns = []; state.interpret.mockReset(); state.provider.mockReset();
-  vi.mocked(answerAssistantConversation).mockReset();
   state.includeStudentCourses = false;
   state.includeRecruitmentReport = true;
   trainingCourses = [{ _id: trainingCourseId, title: "hát", category: "Văn hóa", duration: "2 giờ", instructor: "Mai Anh" }];
@@ -1390,8 +1388,11 @@ it("routes tomorrow's interview schedule question to the recruitment report", as
 });
 
 it("answers active applicant counts by department through the recruitment report", async () => {
-  const { interpretRequest } = await vi.importActual<typeof import("./semantic-interpreter")>("./semantic-interpreter");
-  state.interpret.mockImplementation(interpretRequest);
+  state.interpret.mockResolvedValueOnce({
+    intentType: "workflow",
+    actionId: "recruitment.report",
+    values: { query_reportType: "applicants-by-department" },
+  });
   fetcher.mockImplementation(async (url: URL, init?: RequestInit) => {
     const requestUrl = new URL(String(url));
     if (requestUrl.pathname === "/api/v1/recruitment/reports/assistant") {
@@ -1407,7 +1408,7 @@ it("answers active applicant counts by department through the recruitment report
     throw new Error(`Unexpected API path ${requestUrl.pathname}`);
   });
 
-  const result = await turn({ mode: "qa", text: "Thống kê số ứng viên đang ứng tuyển vào từng phòng ban" });
+  const result = await turn({ mode: "work", text: "Thống kê số ứng viên đang ứng tuyển vào từng phòng ban" });
 
   expect(result.status, JSON.stringify(result)).toBe("completed");
   expect(result.reply).toContain("PhÃ²ng kinh doanh");
@@ -1415,22 +1416,22 @@ it("answers active applicant counts by department through the recruitment report
   expect(result.reply).toContain("3");
   expect(result.reply).toContain("2");
   expect(parseAssistantResultTable(result.reply)?.rows).toHaveLength(2);
-  expect(fetcher).toHaveBeenCalledTimes(1);
-  expect(state.provider).not.toHaveBeenCalled();
+  const reportReads = fetcher.mock.calls.filter(([url]) => new URL(String(url)).pathname === "/api/v1/recruitment/reports/assistant");
+  expect(reportReads).toHaveLength(1);
 });
 
-it("continues in conversation mode when the read-query precheck is unavailable", async () => {
+it("answers in conversation mode without the read-query precheck", async () => {
   state.interpret.mockRejectedValueOnce(Object.assign(new Error("Provider rejected read-query routing"), { status: 402 }));
-  vi.mocked(answerAssistantConversation).mockResolvedValueOnce({
-    status: "completed",
-    reply: "Mình có thể giúp bạn soạn bản nháp hợp đồng lao động.",
+  state.provider.mockResolvedValueOnce({
+    text: "Mình có thể giúp bạn soạn bản nháp hợp đồng lao động.",
   } as any);
 
   const result = await turn({ mode: "qa", text: "tạo hợp đồng lao động cho vị trí marketing" });
 
   expect(result.status, JSON.stringify(result)).toBe("completed");
   expect(result.reply).toContain("soạn bản nháp hợp đồng lao động");
-  expect(answerAssistantConversation).toHaveBeenCalledTimes(1);
+  expect(state.provider).toHaveBeenCalledTimes(1);
+  expect(state.interpret).not.toHaveBeenCalled();
   expect(fetcher).not.toHaveBeenCalled();
 });
 
@@ -1447,7 +1448,7 @@ it.each([400, 401, 402, 403, 429, 503])('keeps provider HTTP %s separate from bu
 
 it("shows a provider limit hint when the conversation response is rejected", async () => {
   state.interpret.mockRejectedValueOnce(Object.assign(new Error(AI_PROVIDER_TEMPORARY_ERROR), { status: 402 }));
-  vi.mocked(answerAssistantConversation).mockRejectedValueOnce(Object.assign(new Error(AI_PROVIDER_TEMPORARY_ERROR), { status: 402 }));
+  state.provider.mockRejectedValueOnce(Object.assign(new Error(AI_PROVIDER_TEMPORARY_ERROR), { status: 402 }));
 
   const result = await turn({ mode: "qa", text: "tạo hợp đồng lao động cho vị trí marketing" });
 
