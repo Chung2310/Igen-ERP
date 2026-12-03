@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Activity, Calculator, Calendar, Database, Flame, Image as ImageIcon, Pencil, Plus, Salad, Sparkles, Trash2, UtensilsCrossed } from "lucide-react";
+import { Activity, Beef, Calculator, Calendar, Droplets, Flame, Image as ImageIcon, Pencil, Plus, Salad, Sparkles, Trash2, UtensilsCrossed, Wheat } from "lucide-react";
 import { ConfirmDialog } from "../../components/common/ConfirmDialog";
 import { Dropdown } from "./GymDropdown";
 import { ErpModal } from "../../components/common/ErpModal";
@@ -9,17 +9,17 @@ import { primaryCreateButtonClass } from "../../components/common/primaryCreateB
 import { TableFilterToolbar } from "../../components/common/TableFilterToolbar";
 import { TablePagination } from "../../components/common/TablePagination";
 import { HrStatusBadge } from "../../components/hr/HrStatusBadge";
+import { toast } from "../../pages/Toast";
 import type { GymList, GymRecord } from "../../../shared/gym/types";
 import { cn } from "../student-management/lib/utils";
 import type { GymApi } from "./api";
 import RecordEditor from "./RecordEditor";
 import NutritionPlanStudio from "./NutritionPlanStudio";
+import { useFoodImageLibrary } from "./useFoodImageLibrary";
 import { dateLabel, Feedback, Field, GymEmptyState, messageOf, secondary, useGymQuery } from "./ui";
 
 type NutritionTab = "calculator" | "plans" | "foods" | "activity" | "logs";
 const ACTIVITY_TONES = ["blue", "green", "red", "violet", "orange"] as const;
-const SCHEDULE_TONES = ["blue", "green", "red", "violet"] as const;
-const HABIT_TONES = ["orange", "teal", "pink", "indigo", "blue"] as const;
 
 const ACTIVITIES = [
   { id: "gym_hiit", name: "Gym / Kháng lực cường độ cao (1h)", category: "STRENGTH", met: 6.5, minutes: 60, distance: 0, note: "Tập tạ nặng, nghỉ ngắn, superset", benchmark: "1h tập tạ ~ 400 - 500 kcal" },
@@ -61,7 +61,22 @@ const FOOD_CATEGORIES = [
   ["CARB", "Tinh bột (Carbs)"],
   ["VEGGIE", "Rau củ (Fiber)"],
   ["FAT", "Chất béo (Fat)"],
+  ["MEAL", "Bữa chính"],
+  ["SNACK", "Bữa phụ"],
+  ["DRINK", "Đồ uống"],
+  ["OTHER", "Khác"],
 ] as const;
+
+const FOOD_CATEGORY_SHORT: Record<string, string> = {
+  PROTEIN: "Protein",
+  CARB: "Carbs",
+  VEGGIE: "Fiber",
+  FAT: "Fat",
+  MEAL: "Meal",
+  SNACK: "Snack",
+  DRINK: "Drink",
+  OTHER: "Other",
+};
 
 const iconActionClass =
   "inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md border border-outline-variant bg-surface-container-lowest text-on-surface-variant transition-colors hover:border-primary/40 hover:bg-surface-container hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary";
@@ -132,6 +147,22 @@ export default function NutritionPage({
   const [formulaReady, setFormulaReady] = useState(false);
   const [quickPreviewReady, setQuickPreviewReady] = useState(false);
   const [foodImageFile, setFoodImageFile] = useState<File | null>(null);
+  const [foodImagePreviewUrl, setFoodImagePreviewUrl] = useState<string>("");
+  const [createFoodImageWithAi, setCreateFoodImageWithAi] = useState(false);
+
+  useEffect(() => {
+    if (!foodImageFile) {
+      setFoodImagePreviewUrl("");
+      return;
+    }
+    const url = URL.createObjectURL(foodImageFile);
+    setFoodImagePreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [foodImageFile]);
+  const [foodImagePrompt, setFoodImagePrompt] = useState("");
+  const [imageActionId, setImageActionId] = useState<string | null>(null);
+  const [imageActionError, setImageActionError] = useState<{ id: string; message: string }>();
+  const [previewFood, setPreviewFood] = useState<GymRecord>();
   const [seedingFoods, setSeedingFoods] = useState(false);
   const autoSeededFoodsRef = useRef(false);
   const [activity, setActivity] = useState(1.55);
@@ -185,6 +216,8 @@ export default function NutritionPage({
     setFoodFat("");
     setCookingNote("");
     setFoodImageFile(null);
+    setCreateFoodImageWithAi(false);
+    setFoodImagePrompt("");
     setFoodFormError("");
     setShowAddFood(false);
   };
@@ -201,9 +234,10 @@ export default function NutritionPage({
     setFoodFat(food.fat != null ? String(food.fat) : "");
     setCookingNote(String(food.cookingNote || food.prompt || ""));
     setFoodImageFile(null);
+    setCreateFoodImageWithAi(false);
+    setFoodImagePrompt(String(food.prompt || ""));
     setFoodFormError("");
     setShowAddFood(true);
-    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const [selectedActivityId, setSelectedActivityId] = useState<string>(ACTIVITIES[0].id);
@@ -221,14 +255,37 @@ export default function NutritionPage({
     setSelectedActivityId(id);
     setActivityMinutes(item.minutes);
     setActivityDistance(item.distance);
+    setActivityError("");
   };
   const saveActivityLog = async () => {
-    if (!customerId) { setActivityError("Vui lòng chọn học viên trước khi lưu nhật ký vận động."); return; }
-    setActivitySaving(true); setActivityError("");
+    if (!customerId) {
+      const msg = "Vui lòng chọn học viên trước khi lưu nhật ký vận động.";
+      setActivityError(msg);
+      toast.error(msg);
+      return;
+    }
+    setActivitySaving(true);
+    setActivityError("");
     try {
-      await api.save("nutrition-logs", { customerId, date: new Date().toISOString(), type: "ACTIVITY", mealType: selectedActivity.name, foods: "", calories: burnedCalories, durationMinutes: activityMinutes, notes: `Tiêu hao ước tính: MET ${selectedActivity.met} | Cân nặng ${weight}kg | Thời gian ${activityMinutes} phút${activityDistance ? ` | Quãng đường ${activityDistance}km` : ""}` });
+      await api.save("nutrition-logs", {
+        customerId,
+        date: new Date().toISOString(),
+        type: "ACTIVITY",
+        mealType: selectedActivity.name,
+        foods: "",
+        calories: burnedCalories,
+        durationMinutes: activityMinutes,
+        notes: `Tiêu hao ước tính: MET ${selectedActivity.met} | Cân nặng ${weight}kg | Thời gian ${activityMinutes} phút${activityDistance ? ` | Quãng đường ${activityDistance}km` : ""}`,
+      });
       refresh();
-    } catch (cause) { setActivityError(messageOf(cause)); } finally { setActivitySaving(false); }
+      toast.success(`Đã ghi nhật ký tiêu hao: ${selectedActivity.name} (${burnedCalories} kcal).`);
+    } catch (cause) {
+      const msg = messageOf(cause);
+      setActivityError(msg);
+      toast.error(msg);
+    } finally {
+      setActivitySaving(false);
+    }
   };
 
   const refresh = () => setRevision(v => v + 1);
@@ -251,11 +308,7 @@ export default function NutritionPage({
     `/nutrition-logs?page=${logPage}&limit=15${customerId ? `&customerId=${customerId}` : ""}`,
     revision,
   );
-  const foodsQuery = useGymQuery<GymList>(
-    api,
-    `/food-images?limit=200`,
-    revision,
-  );
+  const foodsQuery = useFoodImageLibrary(api, revision, activeTab === "foods");
 
   const allFoods = foodsQuery.data?.data || [];
   const seedDefaultFoods = async () => {
@@ -288,6 +341,7 @@ export default function NutritionPage({
   const foodCounts = useMemo(() => ({
     ALL: allFoods.length,
     UPLOAD: allFoods.filter(f => f.source === "UPLOAD").length,
+    AI: allFoods.filter(f => f.source === "AI").length,
     PROTEIN: allFoods.filter(f => f.category === "PROTEIN").length,
     CARB: allFoods.filter(f => f.category === "CARB").length,
     VEGGIE: allFoods.filter(f => f.category === "VEGGIE").length,
@@ -297,8 +351,8 @@ export default function NutritionPage({
   const filteredFoods = useMemo(() => {
     const q = foodSearch.trim().toLowerCase();
     let list = allFoods.filter(f => {
-      if (foodCategory === "UPLOAD" && f.source !== "UPLOAD") return false;
-      if (!["ALL", "UPLOAD"].includes(foodCategory) && f.category !== foodCategory) return false;
+      if (["UPLOAD", "AI"].includes(foodCategory) && f.source !== foodCategory) return false;
+      if (!["ALL", "UPLOAD", "AI"].includes(foodCategory) && f.category !== foodCategory) return false;
       if (q && !String(f.name || "").toLowerCase().includes(q)) return false;
       return true;
     });
@@ -342,7 +396,7 @@ export default function NutritionPage({
           fd.append("carbs", String(Number(foodCarbs) || 0));
           fd.append("fat", String(Number(foodFat) || 0));
           fd.append("cookingNote", cookingNote.trim());
-          fd.append("prompt", cookingNote.trim());
+          fd.append("prompt", foodImagePrompt.trim());
           await api.request(`/food-images/${editingFood._id}/upload`, "POST", fd);
         } else {
           await api.save(
@@ -357,7 +411,7 @@ export default function NutritionPage({
               carbs: Number(foodCarbs) || 0,
               fat: Number(foodFat) || 0,
               cookingNote: cookingNote.trim(),
-              prompt: cookingNote.trim(),
+              prompt: foodImagePrompt.trim(),
               source: editingFood.source || "UPLOAD",
               imageUrl: editingFood.imageUrl || null,
               keywords: editingFood.keywords || [],
@@ -365,6 +419,14 @@ export default function NutritionPage({
             editingFood,
           );
         }
+      } else if (createFoodImageWithAi) {
+        await api.request("/food-images/generate", "POST", {
+          name: foodName.trim(), category: newFoodCategory,
+          servingLabel: servingLabel.trim(), servingGrams: Number(servingGrams) || 0,
+          calories: computedFoodCalories, protein: Number(foodProtein) || 0,
+          carbs: Number(foodCarbs) || 0, fat: Number(foodFat) || 0,
+          cookingNote: cookingNote.trim(), prompt: foodImagePrompt.trim(),
+        });
       } else if (foodImageFile) {
         const fd = new FormData();
         fd.append("file", foodImageFile);
@@ -400,6 +462,22 @@ export default function NutritionPage({
       setFoodFormError(messageOf(err));
     } finally {
       setSavingFood(false);
+    }
+  };
+
+  const regenerateFoodImage = async (food: GymRecord) => {
+    if (imageActionId) return;
+    setImageActionId(String(food._id));
+    setImageActionError(undefined);
+    try {
+      await api.request(`/food-images/${food._id}/regenerate-ai`, "POST", {
+        prompt: String(food.prompt || food.cookingNote || "").trim() || undefined,
+      });
+      refresh();
+    } catch (cause) {
+      setImageActionError({ id: String(food._id), message: messageOf(cause) });
+    } finally {
+      setImageActionId(null);
     }
   };
 
@@ -489,24 +567,6 @@ export default function NutritionPage({
       { consumed: 0, burned: 0, protein: 0, carbs: 0, fat: 0 },
     );
   }, [logsQuery.data]);
-
-  if (editor?.entity === "nutrition-plans") {
-    return (
-      <NutritionPlanStudio
-        key={studioVersion}
-        api={api}
-        record={editor.record}
-        prefill={editor.prefill}
-        fixedCustomerId={editor.customerId || customerId || undefined}
-        initialMode={editor.mode || "manual"}
-        onBack={() => setEditor(undefined)}
-        onSaved={() => {
-          setEditor(undefined);
-          refresh();
-        }}
-      />
-    );
-  }
 
   return (
     <section className="flex min-h-full flex-1 flex-col gap-3" aria-label="Dinh dưỡng">
@@ -603,255 +663,467 @@ export default function NutritionPage({
 
       {/* TAB 1: Interactive BMR & Macro Calculator */}
       {activeTab === "calculator" && (
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-outline-variant bg-surface-container-lowest p-3">
-            <h2 className="text-base font-semibold text-on-surface">Trợ lý dinh dưỡng & thực đơn</h2>
-            <div className="inline-flex gap-1 rounded-md border border-outline-variant bg-surface-container-low p-1" role="tablist" aria-label="Chế độ tính dinh dưỡng">
-              <button type="button" role="tab" aria-selected={calculatorMode === "AI_EXPERT"} onClick={() => setCalculatorMode("AI_EXPERT")} className={cn("rounded px-3 py-1.5 text-xs font-semibold", calculatorMode === "AI_EXPERT" ? "bg-primary text-on-primary" : "text-on-surface-variant")}>Hỏi Chuyên Gia AI</button>
-              <button type="button" role="tab" aria-selected={calculatorMode === "FORMULA"} onClick={() => setCalculatorMode("FORMULA")} className={cn("rounded px-3 py-1.5 text-xs font-semibold", calculatorMode === "FORMULA" ? "bg-primary text-on-primary" : "text-on-surface-variant")}>Công thức</button>
+        <div className="min-w-0 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-outline-variant bg-surface-container-lowest px-4 py-3 shadow-2xs">
+            <div className="flex items-center gap-2.5">
+              <span className="h-4 w-1 shrink-0 rounded-full bg-primary" aria-hidden="true" />
+              <h2 className="text-balance text-base font-semibold text-on-surface">Trợ lý dinh dưỡng &amp; thực đơn</h2>
             </div>
-          </div>
-        <div className="grid gap-3 lg:grid-cols-12">
-          <div className="space-y-4 rounded-md border border-outline-variant bg-surface-container-lowest p-4 lg:col-span-7">
-            <h3 data-typography="section-title" className="text-balance text-sm font-semibold text-on-surface">
-              Chỉ số cơ thể
-            </h3>
-            <div className="grid gap-3 sm:grid-cols-3">
-              <Field
-                label="Giới tính"
-                value={gender}
-                options={[["MALE", "Nam"], ["FEMALE", "Nữ"]]}
-                onChange={v => setGender(v as "MALE" | "FEMALE")}
-              />
-              <Field label="Cân nặng (kg)" type="number" min={25} max={250} value={weight} onChange={v => setWeight(Number(v) || 0)} />
-              <Field label="Chiều cao (cm)" type="number" min={100} max={240} value={height} onChange={v => setHeight(Number(v) || 0)} />
-              <Field label="Tuổi" type="number" min={10} max={100} value={age} onChange={v => setAge(Number(v) || 0)} />
-              <Field label="% Mỡ" placeholder="VD: 18" value={bodyFat} onChange={setBodyFat} />
-              {calculatorMode === "AI_EXPERT" && (
-                <div className="flex items-end">
-                  <button
-                    type="button"
-                    onClick={() => setQuickPreviewReady(true)}
-                    className="inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-md border border-primary/40 bg-primary/5 px-3 text-xs font-semibold text-primary transition-colors hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-primary"
-                  >
-                    <Calculator className="size-3.5" aria-hidden="true" />
-                    Tính Ngay
-                  </button>
-                </div>
-              )}
-              {calculatorMode === "FORMULA" && <Field
-                label="Mức vận động"
-                value={String(activity)}
-                options={[
-                  ["1.2", "Ít vận động"],
-                  ["1.375", "Nhẹ (1–3 buổi/tuần)"],
-                  ["1.55", "Vừa (3–5 buổi/tuần)"],
-                  ["1.725", "Cao (6–7 buổi/tuần)"],
-                ]}
-                onChange={v => setActivity(Number(v))}
-              />}
-            </div>
-
-            {calculatorMode === "FORMULA" && <div className="grid gap-3 sm:grid-cols-3">
-              <Field label="Mục tiêu thể hình" value={formulaGoal} onChange={setFormulaGoal} options={[["FAT_LOSS_FAST", "Giảm mỡ nhanh"], ["FAT_LOSS_MODERATE", "Giảm mỡ bền vững"], ["MAINTENANCE", "Duy trì vóc dáng"], ["LEAN_BULK", "Tăng cơ nạc"]]} />
-              <Field label="Protein ratio (g/kg)" type="number" min={0} value={proteinRatio} onChange={v => setProteinRatio(Number(v) || 0)} />
-              <Field label="Fat ratio (g/kg)" type="number" min={0} value={fatRatio} onChange={v => setFatRatio(Number(v) || 0)} />
-              <button type="button" className={cn(primaryCreateButtonClass, "min-h-9 sm:col-span-3")} onClick={() => setFormulaReady(true)}>Tính theo công thức</button>
-            </div>}
-
-            {calculatorMode === "AI_EXPERT" && <>
-            <div className="space-y-2">
-              <Field
-                label="Dạng thể chất & cơ chế chuyển hóa"
-                multiline
-                value={bodyType}
-                onChange={setBodyType}
-                placeholder="VD: Endomorph (Dễ tích mỡ)..."
-              />
-              <div className="flex flex-wrap gap-1.5">
-                {BODY_TYPES.map((type, index) => (
-                  <button
-                    key={type.label}
-                    type="button"
-                    aria-pressed={bodyType === type.value}
-                    onClick={() => setBodyType(type.value)}
-                    className={`gym-choice-label gym-choice-label--${ACTIVITY_TONES[index]}`}
-                  >
-                    {type.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <Field
-                label="Lịch trình sinh hoạt & giờ tập luyện"
-                multiline
-                value={scheduleNote}
-                onChange={setScheduleNote}
-                placeholder="VD: Văn phòng ngồi nhiều, tập chiều 18h-19h30..."
-              />
-              <div className="flex flex-wrap gap-1.5">
-                {SCHEDULE_PRESETS.map((preset, index) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    onClick={() => setScheduleNote(preset)}
-                    aria-pressed={scheduleNote === preset}
-                    className={`gym-choice-label gym-choice-label--${SCHEDULE_TONES[index]}`}
-                    title={preset}
-                  >
-                    {preset}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <Field
-                label="Thói quen ăn uống, dị ứng & nhu cầu đặc thù"
-                multiline
-                value={eatingHabits}
-                onChange={setEatingHabits}
-                placeholder="VD: Món Việt dễ nấu, không hải sản vỏ, không lactose..."
-              />
-              <div className="flex flex-wrap gap-1.5">
-                {HABIT_PRESETS.map((preset, index) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    onClick={() => setEatingHabits(preset)}
-                    aria-pressed={eatingHabits === preset}
-                    className={`gym-choice-label gym-choice-label--${HABIT_TONES[index]}`}
-                    title={preset}
-                  >
-                    {preset}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <Field
-              label="Mục tiêu cụ thể của học viên"
-              value={specificGoal}
-              onChange={setSpecificGoal}
-              placeholder="VD: Giảm 3-4kg mỡ, săn chắc cơ bụng trong 8 tuần"
-            />
-            <Field label="Lưu ý sức khỏe / bệnh lý" multiline value={medicalNotes} onChange={setMedicalNotes} />
-            <Field label="Yêu cầu bổ sung cho AI" multiline value={customAiRequest} onChange={setCustomAiRequest} />
-
-            <Feedback error={analyzeError} />
-            <button
-              type="button"
-              disabled={analyzing}
-              className={cn(primaryCreateButtonClass, "min-h-10 w-full")}
-              onClick={() => void handleAnalyzeNutrition()}
-            >
-              <Sparkles className="size-4" aria-hidden="true" />
-              {analyzing ? "AI đang phân tích..." : "AI phân tích thể chất & tính toán chuyên sâu"}
-            </button>
-            </>}
-          </div>
-
-          <div className="flex flex-col justify-between space-y-4 rounded-md border border-outline-variant bg-surface-container-lowest p-4 lg:col-span-5">
-            {calculatorMode === "AI_EXPERT" && !aiAnalysis && !quickPreviewReady && !analyzing ? <div className="flex min-h-64 items-center justify-center rounded-md border border-dashed border-outline-variant p-6 text-center text-sm text-on-surface-variant">Điền thể trạng, lịch sinh hoạt và thói quen ăn uống, rồi bấm “Tính Ngay” hoặc “AI phân tích thể chất” để nhận kết quả.</div> : calculatorMode === "FORMULA" && !formulaReady ? <div className="flex min-h-64 items-center justify-center rounded-md border border-dashed border-outline-variant p-6 text-center text-sm text-on-surface-variant">Nhập chỉ số và mục tiêu, rồi bấm “Tính theo công thức”.</div> : analyzing ? <div className="flex min-h-64 flex-col items-center justify-center rounded-md border border-dashed border-primary/40 p-6 text-sm text-primary"><Sparkles className="mb-2 size-6" />AI đang phân tích thể trạng, BMR, TDEE và Macro...</div> : <>
-            <div className="space-y-4">
-              <div className="flex items-center justify-between gap-2">
-                <h3 data-typography="section-title" className="text-balance text-sm font-semibold text-on-surface">
-                  Năng lượng &amp; Macro
-                </h3>
-                <HrStatusBadge tone="info" className="max-w-[180px] truncate normal-case">
-                  {bodyType.split(" (")[0] || "Thể chất"}
-                </HrStatusBadge>
-              </div>
-              <dl className="grid grid-cols-3 gap-2.5">
-                <div className="rounded-md border border-outline-variant bg-surface-container-low/50 p-3">
-                  <dt className="text-xs text-on-surface-variant">BMR</dt>
-                  <dd className="mt-1 text-lg font-semibold tabular-nums text-on-surface">{bmr}</dd>
-                  <span className="text-[11px] text-on-surface-variant">kcal</span>
-                </div>
-                <div className="rounded-md border border-outline-variant bg-surface-container-low/50 p-3">
-                  <dt className="text-xs text-on-surface-variant">TDEE</dt>
-                  <dd className="mt-1 text-lg font-semibold tabular-nums text-on-surface">{tdee}</dd>
-                  <span className="text-[11px] text-on-surface-variant">kcal</span>
-                </div>
-                <div className="rounded-md border border-primary/40 bg-primary/5 p-3">
-                  <dt className="text-xs font-medium text-primary">Mục tiêu</dt>
-                  <dd className="mt-1 text-lg font-semibold tabular-nums text-primary">{targetCalories}</dd>
-                  <span className="text-[11px] text-on-surface-variant">kcal</span>
-                </div>
-              </dl>
-
-              <div className="space-y-2 rounded-md border border-outline-variant p-3">
-                <p className="text-xs font-medium text-on-surface-variant">Macro / ngày</p>
-                <div className="grid grid-cols-3 gap-2 text-center tabular-nums">
-                  <div className="rounded-md bg-surface-container-low p-2">
-                    <span className="block text-xs text-on-surface-variant">Đạm</span>
-                    <strong className="text-base text-on-surface">{proteinG}g</strong>
-                  </div>
-                  <div className="rounded-md bg-surface-container-low p-2">
-                    <span className="block text-xs text-on-surface-variant">Tinh bột</span>
-                    <strong className="text-base text-on-surface">{carbsG}g</strong>
-                  </div>
-                  <div className="rounded-md bg-surface-container-low p-2">
-                    <span className="block text-xs text-on-surface-variant">Chất béo</span>
-                    <strong className="text-base text-on-surface">{fatG}g</strong>
-                  </div>
-                </div>
-              </div>
-
-              {aiAnalysis && (
-                <div className="space-y-2.5 rounded-md border border-primary/30 bg-primary/5 p-3 text-xs">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="font-semibold text-primary">Phân tích AI</p>
-                    <span className="tabular-nums text-on-surface-variant">Nước: ≥ {waterL}L/ngày</span>
-                  </div>
-                  {aiAnalysis.summary && (
-                    <p className="text-pretty leading-relaxed text-on-surface">{aiAnalysis.summary}</p>
-                  )}
-                  {aiAnalysis.mealTiming.length > 0 && (
-                    <ul className="list-disc space-y-0.5 pl-4 text-on-surface-variant">
-                      {aiAnalysis.mealTiming.map((item, i) => <li key={i}>{item}</li>)}
-                    </ul>
-                  )}
-                  {aiAnalysis.recommendations.length > 0 && (
-                    <ul className="list-disc space-y-0.5 pl-4 text-on-surface-variant">
-                      {aiAnalysis.recommendations.map((item, i) => <li key={i}>{item}</li>)}
-                    </ul>
-                  )}
-                  {aiAnalysis.warnings.length > 0 && (
-                    <ul className="list-disc space-y-0.5 pl-4 text-tertiary">
-                      {aiAnalysis.warnings.map((item, i) => <li key={i}>{item}</li>)}
-                    </ul>
-                  )}
-                </div>
-              )}
-            </div>
-
-            {canWrite && (
+            <div className="inline-flex gap-1 rounded-lg border border-outline-variant bg-surface p-1" role="tablist" aria-label="Chế độ tính dinh dưỡng">
               <button
                 type="button"
-                className={cn(primaryCreateButtonClass, "min-h-9 w-full")}
-                onClick={() =>
-                  setEditor({
-                    entity: "nutrition-plans",
-                    prefill: {
-                      bmr,
-                      tdee,
-                      targetCalories,
-                      macros: { protein: proteinG, carbs: carbsG, fat: fatG },
-                      notes: analysisNotes,
-                    },
-                  })
-                }
+                role="tab"
+                aria-selected={calculatorMode === "AI_EXPERT"}
+                onClick={() => setCalculatorMode("AI_EXPERT")}
+                className={cn(
+                  "cursor-pointer rounded-md px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-primary",
+                  calculatorMode === "AI_EXPERT"
+                    ? "bg-primary text-on-primary shadow-2xs"
+                    : "text-on-surface-variant hover:text-on-surface",
+                )}
               >
-                <Plus className="size-4" aria-hidden="true" />
-                Tạo thực đơn từ kết quả
+                Hỏi Chuyên Gia AI
               </button>
-            )}
-            </>}
+              <button
+                type="button"
+                role="tab"
+                aria-selected={calculatorMode === "FORMULA"}
+                onClick={() => setCalculatorMode("FORMULA")}
+                className={cn(
+                  "cursor-pointer rounded-md px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-primary",
+                  calculatorMode === "FORMULA"
+                    ? "bg-primary text-on-primary shadow-2xs"
+                    : "text-on-surface-variant hover:text-on-surface",
+                )}
+              >
+                Công thức
+              </button>
+            </div>
           </div>
-        </div>
+
+          <div className="grid min-w-0 items-start gap-2.5 lg:grid-cols-12">
+            {/* Cột trái: Thông số cơ thể + bối cảnh AI */}
+            <div className="min-w-0 space-y-5 rounded-lg border border-outline-variant bg-surface-container-lowest p-4 shadow-2xs sm:p-5 lg:col-span-7">
+              <div className="space-y-3.5">
+                {calculatorMode === "AI_EXPERT" && (
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => setQuickPreviewReady(true)}
+                      className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-primary/40 bg-primary/10 px-3 text-xs font-semibold text-primary transition-colors hover:bg-primary hover:text-on-primary focus-visible:outline-2 focus-visible:outline-primary"
+                    >
+                      <Calculator className="size-3.5" aria-hidden="true" />
+                      Tính Ngay
+                    </button>
+                  </div>
+                )}
+
+                <div className={cn("grid gap-3", calculatorMode === "FORMULA" ? "grid-cols-2 sm:grid-cols-3" : "grid-cols-2 sm:grid-cols-6")}>
+                  <div className={calculatorMode === "AI_EXPERT" ? "min-w-0 sm:col-span-2" : "min-w-0"}>
+                    <Field
+                      label="Giới tính"
+                      value={gender}
+                      options={[["MALE", "Nam"], ["FEMALE", "Nữ"]]}
+                      onChange={v => setGender(v as "MALE" | "FEMALE")}
+                    />
+                  </div>
+                  <div className={calculatorMode === "AI_EXPERT" ? "min-w-0 sm:col-span-2" : "min-w-0"}>
+                    <Field label="Tuổi" type="number" min={10} max={100} value={age} onChange={v => setAge(Number(v) || 0)} />
+                  </div>
+                  <div className={calculatorMode === "AI_EXPERT" ? "min-w-0 sm:col-span-2" : "min-w-0"}>
+                    <Field label="Cân nặng (kg)" type="number" min={25} max={250} value={weight} onChange={v => setWeight(Number(v) || 0)} />
+                  </div>
+                  <div className={calculatorMode === "AI_EXPERT" ? "min-w-0 sm:col-span-3" : "min-w-0"}>
+                    <Field label="Chiều cao (cm)" type="number" min={100} max={240} value={height} onChange={v => setHeight(Number(v) || 0)} />
+                  </div>
+                  <div className={calculatorMode === "AI_EXPERT" ? "min-w-0 sm:col-span-3" : "min-w-0"}>
+                    <Field label="% Mỡ" placeholder="VD: 18" value={bodyFat} onChange={setBodyFat} />
+                  </div>
+                  {calculatorMode === "FORMULA" && (
+                    <div className="min-w-0">
+                      <Field
+                        label="Mức vận động"
+                        value={String(activity)}
+                        options={[
+                          ["1.2", "Ít vận động"],
+                          ["1.375", "Nhẹ (1–3 buổi/tuần)"],
+                          ["1.55", "Vừa (3–5 buổi/tuần)"],
+                          ["1.725", "Cao (6–7 buổi/tuần)"],
+                        ]}
+                        onChange={v => setActivity(Number(v))}
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {calculatorMode === "FORMULA" && (
+                  <div className="grid gap-3 border-t border-outline-variant/60 pt-4 sm:grid-cols-3">
+                    <Field label="Mục tiêu thể hình" value={formulaGoal} onChange={setFormulaGoal} options={[["FAT_LOSS_FAST", "Giảm mỡ nhanh"], ["FAT_LOSS_MODERATE", "Giảm mỡ bền vững"], ["MAINTENANCE", "Duy trì vóc dáng"], ["LEAN_BULK", "Tăng cơ nạc"]]} />
+                    <Field label="Protein ratio (g/kg)" type="number" min={0} value={proteinRatio} onChange={v => setProteinRatio(Number(v) || 0)} />
+                    <Field label="Fat ratio (g/kg)" type="number" min={0} value={fatRatio} onChange={v => setFatRatio(Number(v) || 0)} />
+                    <button type="button" className={cn(primaryCreateButtonClass, "min-h-10 sm:col-span-3")} onClick={() => setFormulaReady(true)}>
+                      Tính theo công thức
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {calculatorMode === "AI_EXPERT" && (
+                <div className="space-y-4 border-t border-outline-variant/60 pt-4">
+                  <div className="space-y-2">
+                    <Field
+                      label="Dạng thể chất & cơ chế chuyển hóa"
+                      value={bodyType}
+                      onChange={setBodyType}
+                      placeholder="VD: Endomorph (Dễ tích mỡ)..."
+                    />
+                    <div className="flex flex-wrap gap-1.5">
+                      {BODY_TYPES.map((type) => {
+                        const selected = bodyType === type.value;
+                        return (
+                          <button
+                            key={type.label}
+                            type="button"
+                            aria-pressed={selected}
+                            onClick={() => setBodyType(type.value)}
+                            className={cn(
+                              "cursor-pointer rounded-md border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary",
+                              selected
+                                ? "border-primary bg-primary/10 text-primary"
+                                : "border-outline-variant bg-surface text-on-surface-variant hover:border-primary/40 hover:text-on-surface",
+                            )}
+                          >
+                            {type.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Field
+                      label="Lịch trình sinh hoạt & giờ tập luyện"
+                      value={scheduleNote}
+                      onChange={setScheduleNote}
+                      placeholder="VD: Văn phòng ngồi nhiều, tập chiều 18h-19h30..."
+                    />
+                    <div className="flex flex-wrap gap-1.5">
+                      {SCHEDULE_PRESETS.map((preset) => {
+                        const selected = scheduleNote === preset;
+                        return (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => setScheduleNote(preset)}
+                            aria-pressed={selected}
+                            className={cn(
+                              "cursor-pointer rounded-md border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary",
+                              selected
+                                ? "border-primary bg-primary/10 text-primary"
+                                : "border-outline-variant bg-surface text-on-surface-variant hover:border-primary/40 hover:text-on-surface",
+                            )}
+                            title={preset}
+                          >
+                            {preset}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Field
+                      label="Thói quen ăn uống, dị ứng & nhu cầu đặc thù"
+                      value={eatingHabits}
+                      onChange={setEatingHabits}
+                      placeholder="VD: Món Việt dễ nấu, không hải sản vỏ, không lactose..."
+                    />
+                    <div className="flex flex-wrap gap-1.5">
+                      {HABIT_PRESETS.map((preset) => {
+                        const selected = eatingHabits === preset;
+                        return (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => setEatingHabits(preset)}
+                            aria-pressed={selected}
+                            className={cn(
+                              "cursor-pointer rounded-md border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary",
+                              selected
+                                ? "border-primary bg-primary/10 text-primary"
+                                : "border-outline-variant bg-surface text-on-surface-variant hover:border-primary/40 hover:text-on-surface",
+                            )}
+                            title={preset}
+                          >
+                            {preset}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <Field
+                    label="Mục tiêu cụ thể của khách hàng"
+                    value={specificGoal}
+                    onChange={setSpecificGoal}
+                    placeholder="VD: Giảm 3-4kg mỡ, săn chắc cơ bụng trong 8 tuần"
+                  />
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Field label="Lưu ý sức khỏe / bệnh lý" multiline value={medicalNotes} onChange={setMedicalNotes} />
+                    <Field label="Yêu cầu bổ sung cho AI" multiline value={customAiRequest} onChange={setCustomAiRequest} />
+                  </div>
+
+                  <Feedback error={analyzeError} />
+                  <button
+                    type="button"
+                    disabled={analyzing}
+                    className={cn(primaryCreateButtonClass, "min-h-10 w-full")}
+                    onClick={() => void handleAnalyzeNutrition()}
+                  >
+                    <Sparkles className="size-4" aria-hidden="true" />
+                    {analyzing ? "AI đang phân tích..." : "Phân tích với AI"}
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Cột phải: Năng lượng & Macro */}
+            <div className="flex min-w-0 flex-col justify-between space-y-3 rounded-lg border border-outline-variant bg-surface-container-lowest p-4 shadow-2xs sm:p-5 lg:sticky lg:top-4 lg:col-span-5">
+              {calculatorMode === "AI_EXPERT" && !aiAnalysis && !quickPreviewReady && !analyzing ? (
+                <div className="space-y-2.5">
+                  <div className="flex items-center gap-2">
+                    <span className="h-3.5 w-1 shrink-0 rounded-full bg-primary" aria-hidden="true" />
+                    <h3 data-typography="section-title" className="text-balance text-sm font-semibold text-on-surface">
+                      Năng lượng &amp; Macro
+                    </h3>
+                  </div>
+                  <dl className="grid grid-cols-3 gap-2.5">
+                    {["BMR", "TDEE", "Mục tiêu"].map((label, idx) => (
+                      <div
+                        key={label}
+                        className={cn(
+                          "rounded-lg border p-3",
+                          idx === 2 ? "border-primary/30 bg-primary/5" : "border-outline-variant bg-surface",
+                        )}
+                      >
+                        <dt className={cn("text-xs", idx === 2 ? "font-medium text-primary" : "text-on-surface-variant")}>{label}</dt>
+                        <dd className="mt-1 text-xl font-bold tabular-nums text-on-surface-variant/60">—</dd>
+                        <span className="text-xs text-on-surface-variant">kcal</span>
+                      </div>
+                    ))}
+                  </dl>
+                  <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-outline-variant bg-surface/60 px-5 py-7 text-center">
+                    <span className="gym-kpi-icon--primary mb-3 inline-flex size-11 items-center justify-center rounded-xl" aria-hidden="true">
+                      <Calculator className="size-5" />
+                    </span>
+                    <p className="text-balance text-sm font-semibold text-on-surface">
+                      Sẵn sàng tính BMR &amp; Macro
+                    </p>
+                    <p className="mt-1.5 max-w-xs text-pretty text-xs leading-relaxed text-on-surface-variant">
+                      Điền thể trạng, lịch sinh hoạt và thói quen ăn uống, rồi bấm “Tính Ngay” hoặc “Phân tích với AI” để nhận kết quả.
+                    </p>
+                  </div>
+                </div>
+              ) : calculatorMode === "FORMULA" && !formulaReady ? (
+                <div className="space-y-2.5">
+                  <div className="flex items-center gap-2">
+                    <span className="h-3.5 w-1 shrink-0 rounded-full bg-primary" aria-hidden="true" />
+                    <h3 data-typography="section-title" className="text-balance text-sm font-semibold text-on-surface">
+                      Năng lượng &amp; Macro
+                    </h3>
+                  </div>
+                  <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-outline-variant bg-surface/60 px-5 py-8 text-center">
+                    <span className="gym-kpi-icon--primary mb-3 inline-flex size-11 items-center justify-center rounded-xl" aria-hidden="true">
+                      <Calculator className="size-5" />
+                    </span>
+                    <p className="text-balance text-sm font-semibold text-on-surface">
+                      Tính toán theo công thức chuẩn
+                    </p>
+                    <p className="mt-1.5 max-w-xs text-pretty text-xs leading-relaxed text-on-surface-variant">
+                      Nhập chỉ số cơ thể và mục tiêu ở bên trái, rồi bấm “Tính theo công thức”.
+                    </p>
+                  </div>
+                </div>
+              ) : analyzing ? (
+                <div className="flex min-h-64 flex-col items-center justify-center rounded-lg border border-dashed border-primary/40 bg-primary/5 p-6 text-center text-sm text-primary">
+                  <Sparkles className="mb-2 size-6" aria-hidden="true" />
+                  <span>AI đang phân tích thể trạng, BMR, TDEE và Macro...</span>
+                </div>
+              ) : (() => {
+                const pCal = proteinG * 4;
+                const cCal = carbsG * 4;
+                const fCal = fatG * 9;
+                const totalMacroCal = pCal + cCal + fCal;
+                const pPct = totalMacroCal > 0 ? Math.round((pCal / totalMacroCal) * 100) : 0;
+                const cPct = totalMacroCal > 0 ? Math.round((cCal / totalMacroCal) * 100) : 0;
+                const fPct = totalMacroCal > 0 ? Math.max(0, 100 - pPct - cPct) : 0;
+                const calorieDelta = targetCalories - tdee;
+
+                return (
+                  <>
+                    <div className="space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="h-3.5 w-1 shrink-0 rounded-full bg-primary" aria-hidden="true" />
+                          <h3 data-typography="section-title" className="text-balance text-sm font-semibold text-on-surface">
+                            Năng lượng &amp; Macro
+                          </h3>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <HrStatusBadge tone="info" className="max-w-[160px] truncate normal-case">
+                            {bodyType.split(" (")[0] || "Thể chất"}
+                          </HrStatusBadge>
+                          {aiAnalysis && (
+                            <span className="rounded-full border border-outline-variant bg-surface px-2.5 py-0.5 text-xs font-medium tabular-nums text-on-surface-variant">
+                              Nước: ≥ {waterL}L/ngày
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <dl className="grid grid-cols-3 gap-2.5">
+                        <div className="rounded-lg border border-outline-variant bg-surface-container-lowest p-3">
+                          <dt className="text-xs text-on-surface-variant">BMR</dt>
+                          <dd className="mt-1 text-xl font-bold tabular-nums text-on-surface">{bmr}</dd>
+                          <span className="text-xs text-on-surface-variant">kcal</span>
+                        </div>
+                        <div className="rounded-lg border border-outline-variant bg-surface-container-lowest p-3">
+                          <dt className="text-xs text-on-surface-variant">TDEE</dt>
+                          <dd className="mt-1 text-xl font-bold tabular-nums text-on-surface">{tdee}</dd>
+                          <span className="text-xs text-on-surface-variant">kcal</span>
+                        </div>
+                        <div className="rounded-lg border border-primary/40 bg-primary/8 p-3">
+                          <dt className="text-xs font-medium text-primary">Mục tiêu</dt>
+                          <dd className="mt-1 text-xl font-bold tabular-nums text-primary">{targetCalories}</dd>
+                          <span className="text-xs tabular-nums text-on-surface-variant">
+                            {calorieDelta !== 0 ? `${calorieDelta > 0 ? "+" : ""}${calorieDelta} kcal` : "kcal"}
+                          </span>
+                        </div>
+                      </dl>
+
+                      <div className="space-y-3 rounded-lg border border-outline-variant bg-surface-container-lowest p-3.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-xs font-semibold text-on-surface">Macro / ngày</p>
+                          <span className="text-xs tabular-nums text-on-surface-variant">
+                            {pPct}% P · {cPct}% C · {fPct}% F
+                          </span>
+                        </div>
+
+                        {totalMacroCal > 0 && (
+                          <div className="flex h-2.5 w-full gap-0.5 overflow-hidden rounded-full bg-surface-container-high" aria-hidden="true">
+                            <span className="gym-macro-bar--protein h-full rounded-l-full" style={{ width: `${pPct}%` }} />
+                            <span className="gym-macro-bar--carbs h-full" style={{ width: `${cPct}%` }} />
+                            <span className="gym-macro-bar--fat h-full rounded-r-full" style={{ width: `${fPct}%` }} />
+                          </div>
+                        )}
+
+                        <div className="grid grid-cols-3 gap-2 text-center tabular-nums">
+                          <div className="gym-macro-card--protein rounded-md border px-2 py-2.5">
+                            <span className="inline-flex items-center gap-1.5 text-xs text-on-surface-variant">
+                              <span className="gym-macro-bar--protein size-2 rounded-full" aria-hidden="true" />
+                              Đạm
+                            </span>
+                            <strong className="gym-macro-value mt-0.5 block text-base font-bold">{proteinG}g</strong>
+                            <span className="text-xs text-on-surface-variant">{pPct}%</span>
+                          </div>
+                          <div className="gym-macro-card--carbs rounded-md border px-2 py-2.5">
+                            <span className="inline-flex items-center gap-1.5 text-xs text-on-surface-variant">
+                              <span className="gym-macro-bar--carbs size-2 rounded-full" aria-hidden="true" />
+                              Tinh bột
+                            </span>
+                            <strong className="gym-macro-value mt-0.5 block text-base font-bold">{carbsG}g</strong>
+                            <span className="text-xs text-on-surface-variant">{cPct}%</span>
+                          </div>
+                          <div className="gym-macro-card--fat rounded-md border px-2 py-2.5">
+                            <span className="inline-flex items-center gap-1.5 text-xs text-on-surface-variant">
+                              <span className="gym-macro-bar--fat size-2 rounded-full" aria-hidden="true" />
+                              Chất béo
+                            </span>
+                            <strong className="gym-macro-value mt-0.5 block text-base font-bold">{fatG}g</strong>
+                            <span className="text-xs text-on-surface-variant">{fPct}%</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {canWrite && (
+                      <button
+                        type="button"
+                        className={cn(primaryCreateButtonClass, "min-h-10 w-full")}
+                        onClick={() =>
+                          setEditor({
+                            entity: "nutrition-plans",
+                            prefill: {
+                              bmr,
+                              tdee,
+                              targetCalories,
+                              macros: { protein: proteinG, carbs: carbsG, fat: fatG },
+                              notes: analysisNotes,
+                            },
+                          })
+                        }
+                      >
+                        <Plus className="size-4" aria-hidden="true" />
+                        Tạo thực đơn từ kết quả
+                      </button>
+                    )}
+                  </>
+                );
+              })()}
+            </div>
+          </div>
+
+          {/* Khối Phân tích AI trải rộng full-width để đọc thoáng, không bị nén chữ */}
+          {aiAnalysis && !analyzing && (
+            <section
+              aria-label="Phân tích AI"
+              className="space-y-4 rounded-lg border border-primary/30 bg-surface-container-lowest p-4 shadow-2xs sm:p-5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant/60 pb-3">
+                <h3 className="flex items-center gap-2 text-balance text-sm font-semibold text-primary">
+                  <Sparkles className="size-4 shrink-0" aria-hidden="true" />
+                  <span>Phân tích AI</span>
+                </h3>
+                <span className="rounded-full border border-outline-variant bg-surface px-2.5 py-0.5 text-xs font-medium tabular-nums text-on-surface-variant">
+                  Nước khuyến nghị: ≥ {waterL}L/ngày
+                </span>
+              </div>
+
+              {aiAnalysis.summary && (
+                <p className="text-pretty text-sm leading-relaxed text-on-surface">{aiAnalysis.summary}</p>
+              )}
+
+              {(aiAnalysis.mealTiming.length > 0 || aiAnalysis.recommendations.length > 0) && (
+                <div className="grid gap-4 md:grid-cols-2">
+                  {aiAnalysis.mealTiming.length > 0 && (
+                    <div className="space-y-2 rounded-md border border-outline-variant bg-surface p-3.5">
+                      <p className="text-xs font-semibold text-on-surface">Phân bổ bữa ăn</p>
+                      <ul className="list-disc space-y-1.5 pl-4 text-pretty text-xs leading-relaxed text-on-surface-variant">
+                        {aiAnalysis.mealTiming.map((item, i) => <li key={i}>{item}</li>)}
+                      </ul>
+                    </div>
+                  )}
+                  {aiAnalysis.recommendations.length > 0 && (
+                    <div className="space-y-2 rounded-md border border-outline-variant bg-surface p-3.5">
+                      <p className="text-xs font-semibold text-on-surface">Khuyến nghị thực hành</p>
+                      <ul className="list-disc space-y-1.5 pl-4 text-pretty text-xs leading-relaxed text-on-surface-variant">
+                        {aiAnalysis.recommendations.map((item, i) => <li key={i}>{item}</li>)}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {aiAnalysis.warnings.length > 0 && (
+                <div className="rounded-md border border-tertiary/35 bg-tertiary-container/25 px-3.5 py-2.5">
+                  <ul className="list-disc space-y-1 pl-4 text-pretty text-xs leading-relaxed text-tertiary">
+                    {aiAnalysis.warnings.map((item, i) => <li key={i}>{item}</li>)}
+                  </ul>
+                </div>
+              )}
+            </section>
+          )}
         </div>
       )}
 
@@ -886,6 +1158,35 @@ export default function NutritionPage({
                     ? (row.dailyPlans[0]?.meals || [])
                     : (Array.isArray(row.menu) ? row.menu : []);
                 const mealsCount = previewMeals.length;
+                const savedMacros = {
+                  protein: Number(row.macros?.protein || 0),
+                  carbs: Number(row.macros?.carbs || 0),
+                  fat: Number(row.macros?.fat || 0),
+                };
+                const displayMacros = (() => {
+                  if (savedMacros.protein || savedMacros.carbs || savedMacros.fat) return savedMacros;
+                  const allDays: any[][] = isHierarchical
+                    ? row.menu.flatMap((week: any) => (week.days || []).map((day: any) => day.meals || []))
+                    : Array.isArray(row.dailyPlans) && row.dailyPlans.length > 0
+                      ? row.dailyPlans.map((day: any) => day.meals || [])
+                      : [previewMeals];
+                  const dayStats = allDays
+                    .map((dayMeals) => {
+                      const items = dayMeals.flatMap((m: any) => (Array.isArray(m?.items) ? m.items : [m]));
+                      return {
+                        protein: items.reduce((s: number, it: any) => s + Number(it?.protein || 0), 0),
+                        carbs: items.reduce((s: number, it: any) => s + Number(it?.carbs || 0), 0),
+                        fat: items.reduce((s: number, it: any) => s + Number(it?.fat || 0), 0),
+                      };
+                    })
+                    .filter((d) => d.protein || d.carbs || d.fat);
+                  if (!dayStats.length) return savedMacros;
+                  return {
+                    protein: Math.round(dayStats.reduce((s, d) => s + d.protein, 0) / dayStats.length),
+                    carbs: Math.round(dayStats.reduce((s, d) => s + d.carbs, 0) / dayStats.length),
+                    fat: Math.round(dayStats.reduce((s, d) => s + d.fat, 0) / dayStats.length),
+                  };
+                })();
                 const cleanNotes = String(row.notes || "")
                   .replace(/^(?:💡\s*)?(?:Lời khuyên(?:\s+dinh dưỡng)?|Ghi chú|Lưu ý)\s*:\s*/i, "")
                   .trim();
@@ -936,15 +1237,15 @@ export default function NutritionPage({
                         <div className="flex gap-3 text-center">
                           <div>
                             <span className="block text-[10px] font-bold uppercase text-on-surface-variant">ĐẠM (P)</span>
-                            <strong className="text-sm font-bold text-primary">{row.macros?.protein ?? 0}g</strong>
+                            <strong className="text-sm font-bold text-primary">{displayMacros.protein}g</strong>
                           </div>
                           <div>
                             <span className="block text-[10px] font-bold uppercase text-on-surface-variant">CARB (C)</span>
-                            <strong className="text-sm font-bold text-tertiary">{row.macros?.carbs ?? 0}g</strong>
+                            <strong className="text-sm font-bold text-tertiary">{displayMacros.carbs}g</strong>
                           </div>
                           <div>
                             <span className="block text-[10px] font-bold uppercase text-on-surface-variant">FAT (F)</span>
-                            <strong className="text-sm font-bold text-error">{row.macros?.fat ?? 0}g</strong>
+                            <strong className="text-sm font-bold text-error">{displayMacros.fat}g</strong>
                           </div>
                         </div>
                       </div>
@@ -1183,182 +1484,43 @@ export default function NutritionPage({
       {/* TAB 3: Kho món ăn */}
       {activeTab === "foods" && (
         <div className="flex flex-1 flex-col gap-3">
-          <dl className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-6">
+          <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
             {([
-              ["ALL", "Tất cả", foodCounts.ALL, "text-on-surface"],
-              ["UPLOAD", "Tự thêm", foodCounts.UPLOAD, "text-tertiary"],
-              ["PROTEIN", "Đạm", foodCounts.PROTEIN, "text-primary"],
-              ["CARB", "Tinh bột", foodCounts.CARB, "text-tertiary"],
-              ["VEGGIE", "Rau củ", foodCounts.VEGGIE, "text-change-up"],
-              ["FAT", "Chất béo", foodCounts.FAT, "text-error"],
-            ] as const).map(([key, label, count, numClass]) => {
-              const active = foodCategory === key;
+              { key: "ALL", label: "Tất cả", count: foodCounts.ALL, icon: UtensilsCrossed, tone: "blue" },
+              { key: "PROTEIN", label: "Đạm", count: foodCounts.PROTEIN, icon: Beef, tone: "cyan" },
+              { key: "CARB", label: "Tinh bột", count: foodCounts.CARB, icon: Wheat, tone: "orange" },
+              { key: "VEGGIE", label: "Rau củ", count: foodCounts.VEGGIE, icon: Salad, tone: "green" },
+              { key: "FAT", label: "Chất béo", count: foodCounts.FAT, icon: Droplets, tone: "red" },
+            ] as const).map((card) => {
+              const Icon = card.icon;
+              const active = foodCategory === card.key;
               return (
-                <div key={key}>
+                <div key={card.key}>
                   <button
                     type="button"
                     aria-pressed={active}
-                    onClick={() => { setFoodCategory(key); setFoodPage(1); }}
+                    onClick={() => { setFoodCategory(card.key); setFoodPage(1); }}
                     className={cn(
-                      "flex w-full cursor-pointer flex-col rounded-md border bg-surface-container-lowest px-3.5 py-2.5 text-left shadow-2xs transition-colors focus-visible:outline-2 focus-visible:outline-primary",
-                      active ? "border-primary bg-primary/5" : "border-outline-variant hover:border-primary/40",
+                      "gym-stat-card flex w-full min-w-0 cursor-pointer items-center justify-between gap-3 p-3 text-left text-on-primary transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+                      `gym-stat-card--${card.tone}`,
+                      active && "ring-2 ring-primary ring-offset-2 ring-offset-surface-container-lowest",
                     )}
                   >
-                    <dt className="truncate text-xs text-on-surface-variant">{label}</dt>
-                    <dd className={cn("mt-1 text-xl font-semibold tabular-nums", numClass)}>{count}</dd>
+                    <div className="min-w-0">
+                      <dt className="truncate text-xs font-medium" title={card.label}>{card.label}</dt>
+                      <dd className="tabular-nums text-xl font-semibold leading-tight">{card.count}</dd>
+                    </div>
+                    <span
+                      className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-on-primary/15"
+                      aria-hidden="true"
+                    >
+                      <Icon className="size-5" />
+                    </span>
                   </button>
                 </div>
               );
             })}
           </dl>
-
-          {showAddFood && canWrite && (
-            <form
-              onSubmit={handleSaveFood}
-              className="space-y-4 rounded-md border border-primary/40 bg-surface-container-lowest p-4 shadow-2xs"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold text-on-surface">
-                  {editingFood ? "Chỉnh sửa thông tin món ăn" : "Thêm món ăn mới"}
-                </h3>
-                <button
-                  type="button"
-                  onClick={resetFoodForm}
-                  className="cursor-pointer rounded-md px-2 py-1 text-xs text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
-                >
-                  Đóng
-                </button>
-              </div>
-              <div className="grid gap-4 lg:grid-cols-12">
-                <div className="space-y-3 lg:col-span-6">
-                  <Field
-                    label="Tên món ăn"
-                    required
-                    value={foodName}
-                    onChange={setFoodName}
-                    placeholder="VD: Ức gà nướng sốt cam, Bò lúc lắc..."
-                  />
-                  <div className="space-y-1.5">
-                    <span className="block text-xs font-medium text-on-surface-variant">Nhóm dinh dưỡng chính</span>
-                    <div className="flex flex-wrap gap-1.5">
-                      {FOOD_CATEGORIES.map(([key, label]) => (
-                        <button
-                          key={key}
-                          type="button"
-                          aria-pressed={newFoodCategory === key}
-                          onClick={() => setNewFoodCategory(key)}
-                          className={cn(
-                            "cursor-pointer rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary",
-                            newFoodCategory === key
-                              ? "border-primary bg-primary text-on-primary"
-                              : "border-outline-variant bg-surface-container-lowest text-on-surface-variant hover:bg-surface-container",
-                          )}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <Field
-                      label="Định lượng khẩu phần"
-                      value={servingLabel}
-                      onChange={setServingLabel}
-                      placeholder="1 đĩa (150g)"
-                    />
-                    <Field
-                      label="Khối lượng (gram)"
-                      type="number"
-                      min={1}
-                      value={servingGrams}
-                      onChange={v => setServingGrams(Number(v) || 0)}
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-3 rounded-md border border-outline-variant bg-surface-container-low/40 p-3 lg:col-span-6">
-                  <p className="text-xs font-semibold text-on-surface">
-                    Giá trị dinh dưỡng theo khẩu phần ({servingGrams || 0}g)
-                  </p>
-                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                    <Field
-                      label="Calo (kcal)"
-                      type="number"
-                      min={0}
-                      value={foodCalories}
-                      onChange={setFoodCalories}
-                      placeholder={computedFoodCalories ? String(computedFoodCalories) : "Tự tính"}
-                    />
-                    <Field
-                      label="Protein (g)"
-                      type="number"
-                      min={0}
-                      value={foodProtein}
-                      onChange={setFoodProtein}
-                      placeholder="VD: 25"
-                    />
-                    <Field
-                      label="Carbs (g)"
-                      type="number"
-                      min={0}
-                      value={foodCarbs}
-                      onChange={setFoodCarbs}
-                      placeholder="VD: 5"
-                    />
-                    <Field
-                      label="Fat (g)"
-                      type="number"
-                      min={0}
-                      value={foodFat}
-                      onChange={setFoodFat}
-                      placeholder="VD: 4"
-                    />
-                  </div>
-                  <Field
-                    label="Cách chế biến / lưu ý"
-                    value={cookingNote}
-                    onChange={setCookingNote}
-                    placeholder="VD: Áp chảo ít dầu, nướng nồi chiên không dầu 180°C..."
-                  />
-                  <div className="space-y-1">
-                    <span className="block text-xs font-medium text-on-surface-variant">Ảnh món ăn (tùy chọn)</span>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <label className={cn(secondary, "cursor-pointer")}>
-                        <ImageIcon className="size-3.5" aria-hidden="true" />
-                        {foodImageFile ? "Đổi ảnh món" : "Tải ảnh món ăn"}
-                        <input
-                          type="file"
-                          accept="image/jpeg,image/png,image/webp"
-                          className="sr-only"
-                          onChange={(e) => setFoodImageFile(e.target.files?.[0] || null)}
-                        />
-                      </label>
-                      {foodImageFile && (
-                        <span className="truncate text-xs text-on-surface-variant">{foodImageFile.name}</span>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <Feedback error={foodFormError} />
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={resetFoodForm}
-                  className="inline-flex min-h-9 cursor-pointer items-center rounded-md border border-outline-variant bg-surface-container-lowest px-3 text-xs font-medium text-on-surface hover:bg-surface-container"
-                >
-                  Hủy
-                </button>
-                <button type="submit" disabled={savingFood} className={cn(primaryCreateButtonClass, "min-h-9")}>
-                  {savingFood
-                    ? "Đang lưu..."
-                    : editingFood
-                      ? "Lưu thay đổi món ăn"
-                      : "Lưu vào kho món ăn"}
-                </button>
-              </div>
-            </form>
-          )}
 
           <div className="flex flex-1 flex-col gap-3 rounded-md border border-outline-variant bg-surface-container-lowest p-3 sm:p-4">
             <TableFilterToolbar
@@ -1368,28 +1530,14 @@ export default function NutritionPage({
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      disabled={seedingFoods}
-                      aria-label="Khôi phục danh sách món mặc định"
-                      title="Khôi phục danh sách món mặc định"
-                      className={cn(secondary, "size-9 p-0")}
-                      onClick={() => void seedDefaultFoods()}
-                    >
-                      <Database className="size-3.5" aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
                       className={cn(primaryCreateButtonClass, "min-h-9")}
                       onClick={() => {
-                        if (showAddFood && !editingFood) {
-                          resetFoodForm();
-                        } else {
-                          resetFoodForm();
-                          setShowAddFood(true);
-                        }
+                        resetFoodForm();
+                        setShowAddFood(true);
                       }}
                     >
                       <Plus className="size-3.5 stroke-[2.5]" aria-hidden="true" />
-                      {showAddFood && !editingFood ? "Đóng form" : "Thêm món ăn"}
+                      Thêm món ăn
                     </button>
                   </div>
                 ) : undefined
@@ -1418,19 +1566,9 @@ export default function NutritionPage({
                   { value: "protein-desc", label: "Đạm cao nhất" },
                 ]}
               />
-              <Dropdown
-                aria-label="Số món mỗi trang"
-                variant="filter"
-                value={String(foodPageSize)}
-                onChange={v => { setFoodPageSize(Number(v)); setFoodPage(1); }}
-                options={[
-                  { value: "12", label: "12 / trang" },
-                  { value: "24", label: "24 / trang" },
-                ]}
-              />
             </TableFilterToolbar>
 
-            <Feedback error={foodsQuery.error} loading={foodsQuery.loading} />
+            <Feedback error={foodsQuery.error || error} loading={foodsQuery.loading} />
 
             {!foodsQuery.loading && !pagedFoods.length ? (
               <GymEmptyState
@@ -1441,64 +1579,115 @@ export default function NutritionPage({
             ) : (
               <div className="flex-1">
                 <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                {pagedFoods.map(item => (
-                  <article key={item._id} className="flex flex-col justify-between gap-2.5 rounded-md border border-outline-variant bg-surface-container-lowest p-3 shadow-2xs transition-colors hover:border-primary/40">
-                    <div className="flex gap-3">
-                      {item.imageUrl && (
-                        <img src={item.imageUrl} alt={item.name} loading="lazy" className="size-16 shrink-0 rounded-md border border-outline-variant/60 object-cover" />
-                      )}
-                      <div className="min-w-0 flex-1 space-y-1.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <HrStatusBadge
-                            tone={item.category === "PROTEIN" ? "info" : item.category === "VEGGIE" ? "success" : item.category === "FAT" ? "danger" : "warning"}
-                            className="normal-case"
-                          >
-                            {item.category === "PROTEIN" ? "Đạm" : item.category === "CARB" ? "Tinh bột" : item.category === "VEGGIE" ? "Rau củ" : item.category === "FAT" ? "Chất béo" : item.category || "Khác"}
-                          </HrStatusBadge>
-                          {item.calories != null && (
-                            <span className="text-xs font-semibold tabular-nums text-tertiary">{item.calories} kcal</span>
-                          )}
-                        </div>
-                        <h4 className="truncate text-sm font-semibold text-on-surface" title={item.name}>{item.name}</h4>
+                {pagedFoods.map(item => {
+                  const foodTone =
+                    item.category === "PROTEIN"
+                      ? "cyan"
+                      : item.category === "CARB"
+                        ? "orange"
+                        : item.category === "VEGGIE"
+                          ? "green"
+                          : item.category === "FAT"
+                            ? "red"
+                            : "blue";
+                  return (
+                  <article
+                    key={item._id}
+                    className={cn(
+                      "gym-food-card flex flex-col justify-between rounded-md border shadow-2xs transition-colors",
+                      `gym-food-card--${foodTone}`,
+                    )}
+                  >
+                    <div className="flex items-start justify-between gap-3 p-3">
+                      <div className="min-w-0 flex-1 space-y-1.5 text-left">
+                        <h4 className="truncate text-sm font-semibold text-on-surface" title={item.name}>
+                          {item.name}
+                        </h4>
                         {item.servingLabel && (
                           <p className="truncate text-xs text-on-surface-variant">{item.servingLabel}</p>
                         )}
                         {item.cookingNote && (
-                          <p className="line-clamp-1 text-xs text-on-surface-variant">{item.cookingNote}</p>
+                          <p className="line-clamp-2 text-xs text-on-surface-variant">{item.cookingNote}</p>
                         )}
-                        <div className="flex flex-wrap gap-1 text-[11px] font-medium tabular-nums">
+                        <div className="flex flex-wrap gap-1 pt-0.5 text-xs font-medium tabular-nums">
                           <span className="rounded bg-primary/10 px-1.5 py-0.5 text-primary">P {item.protein ?? 0}g</span>
                           <span className="rounded bg-tertiary-container/60 px-1.5 py-0.5 text-on-tertiary-container">C {item.carbs ?? 0}g</span>
                           <span className="rounded bg-error-container/50 px-1.5 py-0.5 text-error">F {item.fat ?? 0}g</span>
                         </div>
                       </div>
+
+                      {item.imageUrl && (
+                        <button
+                          type="button"
+                          aria-label={`Xem ảnh ${item.name}`}
+                          onClick={() => setPreviewFood(item)}
+                          className="shrink-0 cursor-pointer overflow-hidden rounded-lg border border-outline-variant/70 bg-surface-container-low shadow-2xs transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                        >
+                          <img
+                            src={item.imageUrl}
+                            alt={item.name}
+                            loading="lazy"
+                            className="size-24 object-cover sm:size-28"
+                          />
+                        </button>
+                      )}
                     </div>
 
-                    {canWrite && (
-                      <div className="flex items-center justify-end gap-1.5 border-t border-outline-variant/60 pt-2">
-                        <button
-                          type="button"
-                          onClick={() => startEditFood(item)}
-                          className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-primary/30 bg-primary/5 px-2.5 py-1 text-xs font-semibold text-primary hover:bg-primary/15"
-                        >
-                          <Pencil className="size-3" aria-hidden="true" />
-                          Sửa
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setError("");
-                            setDeleting({ entity: "food-images", record: item });
-                          }}
-                          className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-error/30 bg-error-container/20 px-2.5 py-1 text-xs font-semibold text-error hover:bg-error-container/40"
-                        >
-                          <Trash2 className="size-3" aria-hidden="true" />
-                          Xóa
-                        </button>
+                    <div className="px-3 pb-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-outline-variant/60 pt-2">
+                        <div className="flex items-center gap-1.5">
+                          <span className="gym-food-card__badge inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold leading-4">
+                            {FOOD_CATEGORY_SHORT[item.category] || item.category || "Other"}
+                          </span>
+                          {item.calories != null && (
+                            <span className="gym-food-card__kcal text-xs font-semibold tabular-nums">
+                              {item.calories} kcal
+                            </span>
+                          )}
+                        </div>
+
+                        {canWrite && (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => startEditFood(item)}
+                              className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-primary/30 bg-primary/5 px-2 py-1 text-xs font-semibold text-primary hover:bg-primary/15"
+                            >
+                              <Pencil className="size-3" aria-hidden="true" />
+                              Sửa
+                            </button>
+                            <button
+                              type="button"
+                              disabled={Boolean(imageActionId)}
+                              onClick={() => void regenerateFoodImage(item)}
+                              className={cn(secondary, "min-h-7 px-2 py-1 text-xs disabled:opacity-50")}
+                            >
+                              <Sparkles className="size-3" aria-hidden="true" />
+                              {imageActionId === String(item._id) ? "Đang tạo..." : item.imageUrl ? "Tạo lại ảnh" : "Tạo ảnh AI"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setError("");
+                                setDeleting({ entity: "food-images", record: item });
+                              }}
+                              className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-error/30 bg-error-container/20 px-2 py-1 text-xs font-semibold text-error hover:bg-error-container/40"
+                            >
+                              <Trash2 className="size-3" aria-hidden="true" />
+                              Xóa
+                            </button>
+                          </div>
+                        )}
                       </div>
-                    )}
+                      {imageActionError?.id === String(item._id) && (
+                        <div className="mt-2">
+                          <Feedback error={imageActionError.message} />
+                        </div>
+                      )}
+                    </div>
                   </article>
-                ))}
+                  );
+                })}
                 </div>
               </div>
             )}
@@ -1572,7 +1761,7 @@ export default function NutritionPage({
                           {row.calories} kcal
                         </td>
                         <td className="whitespace-nowrap px-3 py-2.5 align-middle text-xs text-on-surface-variant">
-                          {row.protein ?? 0}g / {row.carbs ?? 0}g / {row.fat ?? 0}g
+                          {row.type === "ACTIVITY" ? "—" : `${row.protein ?? 0}g / ${row.carbs ?? 0}g / ${row.fat ?? 0}g`}
                         </td>
                         <td className="whitespace-nowrap px-3 py-2.5 text-right align-middle">
                           {canWrite && (
@@ -1617,6 +1806,22 @@ export default function NutritionPage({
             )}
           </div>
         </div>
+      )}
+
+      {editor?.entity === "nutrition-plans" && (
+        <NutritionPlanStudio
+          key={studioVersion}
+          api={api}
+          record={editor.record}
+          prefill={editor.prefill}
+          fixedCustomerId={editor.customerId || customerId || undefined}
+          initialMode={editor.mode || "manual"}
+          onBack={() => setEditor(undefined)}
+          onSaved={() => {
+            setEditor(undefined);
+            refresh();
+          }}
+        />
       )}
 
       {editor?.entity === "nutrition-logs" && (
@@ -1667,6 +1872,199 @@ export default function NutritionPage({
           </div>
         </ErpModal>
       )}
+
+      {showAddFood && canWrite && (
+        <ErpModal
+          native
+          title={editingFood ? "Chỉnh sửa thông tin món ăn" : "Thêm món ăn mới"}
+          maxWidth="max-w-4xl"
+          onClose={resetFoodForm}
+          closeDisabled={savingFood}
+        >
+          <form onSubmit={handleSaveFood} className="space-y-4">
+            <div className="grid gap-4 lg:grid-cols-12">
+              <div className="space-y-3 lg:col-span-6">
+                <Field
+                  label="Tên món ăn"
+                  required
+                  value={foodName}
+                  onChange={setFoodName}
+                  placeholder="VD: Ức gà nướng sốt cam, Bò lúc lắc..."
+                />
+                <div className="space-y-1.5">
+                  <span className="block text-xs font-medium text-on-surface-variant">Nhóm dinh dưỡng chính</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {FOOD_CATEGORIES.map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        aria-pressed={newFoodCategory === key}
+                        onClick={() => setNewFoodCategory(key)}
+                        className={cn(
+                          "cursor-pointer rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary",
+                          newFoodCategory === key
+                            ? "border-primary bg-primary text-on-primary"
+                            : "border-outline-variant bg-surface-container-lowest text-on-surface-variant hover:bg-surface-container",
+                        )}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <Field
+                    label="Định lượng khẩu phần"
+                    value={servingLabel}
+                    onChange={setServingLabel}
+                    placeholder="1 đĩa (150g)"
+                  />
+                  <Field
+                    label="Khối lượng (gram)"
+                    type="number"
+                    min={1}
+                    value={servingGrams}
+                    onChange={v => setServingGrams(Number(v) || 0)}
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-3 rounded-md border border-outline-variant bg-surface-container-low/40 p-3 lg:col-span-6">
+                <p className="text-xs font-semibold text-on-surface">
+                  Giá trị dinh dưỡng theo khẩu phần ({servingGrams || 0}g)
+                </p>
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                  <Field
+                    label="Calo (kcal)"
+                    type="number"
+                    min={0}
+                    value={foodCalories}
+                    onChange={setFoodCalories}
+                    placeholder={computedFoodCalories ? String(computedFoodCalories) : "Tự tính"}
+                  />
+                  <Field
+                    label="Protein (g)"
+                    type="number"
+                    min={0}
+                    value={foodProtein}
+                    onChange={setFoodProtein}
+                    placeholder="VD: 25"
+                  />
+                  <Field
+                    label="Carbs (g)"
+                    type="number"
+                    min={0}
+                    value={foodCarbs}
+                    onChange={setFoodCarbs}
+                    placeholder="VD: 5"
+                  />
+                  <Field
+                    label="Fat (g)"
+                    type="number"
+                    min={0}
+                    value={foodFat}
+                    onChange={setFoodFat}
+                    placeholder="VD: 4"
+                  />
+                </div>
+                <Field
+                  label="Cách chế biến / lưu ý"
+                  value={cookingNote}
+                  onChange={setCookingNote}
+                  placeholder="VD: Áp chảo ít dầu, nướng nồi chiên không dầu 180°C..."
+                />
+                <div className="space-y-1.5">
+                  <span className="block text-xs font-medium text-on-surface-variant">Ảnh món ăn (tùy chọn)</span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className={cn(secondary, "cursor-pointer focus-within:outline-2 focus-within:outline-primary")}>
+                      <ImageIcon className="size-3.5" aria-hidden="true" />
+                      {foodImageFile || editingFood?.imageUrl ? "Đổi ảnh món" : "Tải ảnh món ăn"}
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        className="sr-only"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0] || null;
+                          e.currentTarget.value = "";
+                          if (file && !["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+                            setFoodFormError("Chỉ hỗ trợ ảnh JPG, PNG hoặc WebP.");
+                            return;
+                          }
+                          if (file && file.size > 10 * 1024 * 1024) {
+                            setFoodFormError("Ảnh không được vượt quá 10 MB.");
+                            return;
+                          }
+                          setFoodFormError("");
+                          setFoodImageFile(file);
+                          setCreateFoodImageWithAi(false);
+                        }}
+                      />
+                    </label>
+                    {!editingFood && (
+                      <button
+                        type="button"
+                        aria-pressed={createFoodImageWithAi}
+                        className={cn(secondary, createFoodImageWithAi && "border-primary bg-primary/10 text-primary")}
+                        onClick={() => {
+                          setCreateFoodImageWithAi(value => !value);
+                          setFoodImageFile(null);
+                        }}
+                      >
+                        <Sparkles className="size-3.5" aria-hidden="true" />
+                        Tạo ảnh món bằng AI
+                      </button>
+                    )}
+                    {foodImageFile && (
+                      <span className="truncate text-xs text-on-surface-variant">{foodImageFile.name}</span>
+                    )}
+                  </div>
+                  {(foodImagePreviewUrl || editingFood?.imageUrl) && (
+                    <img
+                      src={foodImagePreviewUrl || editingFood?.imageUrl}
+                      alt={
+                        foodImageFile
+                          ? `Xem trước ảnh ${foodImageFile.name}`
+                          : `Ảnh hiện tại của ${editingFood?.name || "món ăn"}`
+                      }
+                      className="mt-2 size-20 rounded-md border border-outline-variant object-cover"
+                    />
+                  )}
+                  {(createFoodImageWithAi || editingFood) && (
+                    <Field
+                      label="Gợi ý hình ảnh cho AI (tùy chọn)"
+                      value={foodImagePrompt}
+                      onChange={setFoodImagePrompt}
+                      placeholder="Ví dụ: ảnh món ăn trên bàn gỗ, ánh sáng tự nhiên"
+                    />
+                  )}
+                </div>
+              </div>
+            </div>
+            <Feedback error={foodFormError} />
+            <div className="flex justify-end gap-2 border-t border-outline-variant/60 pt-3">
+              <button
+                type="button"
+                disabled={savingFood}
+                onClick={resetFoodForm}
+                className="inline-flex min-h-9 cursor-pointer items-center rounded-md border border-outline-variant bg-surface-container-lowest px-3 text-xs font-medium text-on-surface hover:bg-surface-container focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50"
+              >
+                Hủy
+              </button>
+              <button type="submit" disabled={savingFood} className={cn(primaryCreateButtonClass, "min-h-9")}>
+                {savingFood
+                  ? "Đang lưu..."
+                  : editingFood
+                    ? "Lưu thay đổi món ăn"
+                    : "Lưu vào kho món ăn"}
+              </button>
+            </div>
+          </form>
+        </ErpModal>
+      )}
+
+      {previewFood && <ErpModal native title={previewFood.name} onClose={() => setPreviewFood(undefined)} maxWidth="max-w-3xl">
+        {previewFood.imageUrl ? <img src={previewFood.imageUrl} alt={previewFood.name} className="max-h-[70dvh] w-full object-contain" /> : <p className="text-on-surface-variant">Món ăn chưa có ảnh.</p>}
+      </ErpModal>}
 
       <ConfirmDialog
         native

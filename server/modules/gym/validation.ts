@@ -162,7 +162,7 @@ const fields: Record<GymEntity, Record<string, Joi.Schema>> = {
       generatedExercises: Joi.array().items(generatedExercise).max(50),
     sessions: Joi.array().items(workoutSession).max(366).default([]),
     schedule: Joi.array().items(day).max(366).default([]),
-    status: Joi.string().valid("DRAFT", "ACTIVE", "ARCHIVED").default("DRAFT"),
+    status: Joi.string().valid("DRAFT", "ACTIVE", "ARCHIVED").default("ACTIVE"),
   },
   "workout-plans": {
     customerId: id().required(),
@@ -262,7 +262,7 @@ const fields: Record<GymEntity, Record<string, Joi.Schema>> = {
     sessionsPerWeek: Joi.number().integer().min(1).max(14).required(),
     cardioNotes: text(),
     evaluationNotes: text(),
-    status: Joi.string().valid("DRAFT", "PUBLISHED").default("DRAFT"),
+    status: Joi.string().valid("DRAFT", "PUBLISHED").default("PUBLISHED"),
   },
   roadmaps: {
     customerId: id().required(),
