@@ -74,6 +74,7 @@ DEFAULT_ROLE_PERMISSIONS.admin.push("inventory-count-approval:manage");
 DEFAULT_ROLE_PERMISSIONS.admin.push("repair:read");
 DEFAULT_ROLE_PERMISSIONS.manager.push("repair:read");
 DEFAULT_ROLE_PERMISSIONS.admin.push("customer:manage");
+DEFAULT_ROLE_PERMISSIONS.admin.push("gym:manage");
 DEFAULT_ROLE_PERMISSIONS.admin.push("marketing:manage");
 DEFAULT_ROLE_PERMISSIONS.admin.push("omni-inbox:manage", "company-knowledge:manage", "social-integration:manage");
 DEFAULT_ROLE_PERMISSIONS.admin.push("legal-reference:manage");

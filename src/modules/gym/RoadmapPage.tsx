@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   AlertCircle,
   AlertTriangle,
@@ -33,7 +33,6 @@ import { ErpModal } from "../../components/common/ErpModal";
 import { ErpRefreshButton } from "../../components/common/ErpRefreshButton";
 import { primaryCreateButtonClass } from "../../components/common/primaryCreateButton";
 import { TablePagination } from "../../components/common/TablePagination";
-import { HrPageTitle } from "../../components/hr/HrPageTitle";
 import { HrStatusBadge } from "../../components/hr/HrStatusBadge";
 import type { GymList, GymRecord } from "../../../shared/gym/types";
 import { cn } from "../student-management/lib/utils";
@@ -118,7 +117,6 @@ export default function RoadmapPage({
   });
   const result = useGymQuery<GymList>(api, `/roadmaps?${query}`, revision);
   const rows = result.data?.data || [];
-  const totalCount = result.data?.meta.total ?? rows.length;
   const hasActiveFilters = Boolean(
     appliedSearch.trim() || status || (!fixedCustomerId && selectedCustomerId),
   );
@@ -132,56 +130,27 @@ export default function RoadmapPage({
   };
 
   return (
-    <section className="flex min-h-full flex-1 flex-col gap-4" aria-label="Quản lý Lộ trình">
-      {/* Header matching 3S RoadmapPage */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <span
-            className="inline-flex size-9 items-center justify-center rounded-lg bg-primary/10 text-primary"
-            aria-hidden="true"
-          >
-            <Sparkles className="size-5" />
-          </span>
-          <HrPageTitle>Quản lý Lộ trình</HrPageTitle>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <ErpRefreshButton loading={result.loading} onClick={refresh} />
-          {canWrite && (
-            <button
-              type="button"
-              className={cn(primaryCreateButtonClass, "min-h-9")}
-              onClick={() => {
-                setEditingItem(null);
-                setShowForm((prev) => !prev);
-              }}
-            >
-              <Plus className="size-3.5 stroke-[2.5]" aria-hidden="true" />
-              Tạo roadmap
-            </button>
-          )}
-        </div>
-      </div>
-
+    <section className="flex min-h-full flex-1 flex-col gap-4" aria-label="Lộ trình">
       {/* Filter & Search Card matching 3S "Bộ lọc & Tìm kiếm lộ trình" */}
       <div className="space-y-3 rounded-md border border-outline-variant bg-surface-container-lowest p-4 shadow-2xs">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-sm font-semibold text-on-surface">
-            <Filter className="size-4 text-primary" aria-hidden="true" />
-            <span>Bộ lọc &amp; Tìm kiếm lộ trình</span>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2 text-sm font-semibold text-on-surface">
+            <Filter className="size-4 shrink-0 text-primary" aria-hidden="true" />
+            <span className="text-balance">Bộ lọc &amp; Tìm kiếm lộ trình</span>
           </div>
-          <div className="flex items-center gap-2 text-xs text-on-surface-variant">
-            <span className="tabular-nums">
-              Hiển thị <strong className="text-on-surface">{rows.length}</strong> /{" "}
-              <strong className="text-on-surface">{totalCount}</strong> lộ trình
-            </span>
-            {hasActiveFilters && (
+          <div className="flex shrink-0 items-center gap-2">
+            <ErpRefreshButton loading={result.loading} onClick={refresh} />
+            {canWrite && (
               <button
                 type="button"
-                onClick={handleResetFilters}
-                className="inline-flex cursor-pointer items-center gap-1 rounded border border-outline-variant bg-surface-container-low px-2 py-0.5 text-xs text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
+                className={cn(primaryCreateButtonClass, "min-h-9")}
+                onClick={() => {
+                  setEditingItem(null);
+                  setShowForm(true);
+                }}
               >
-                <X className="size-3" aria-hidden="true" />
-                Xóa bộ lọc
+                <Plus className="size-3.5 stroke-[2.5]" aria-hidden="true" />
+                Tạo roadmap
               </button>
             )}
           </div>
@@ -265,6 +234,18 @@ export default function RoadmapPage({
             </button>
           </form>
         </div>
+        {hasActiveFilters && (
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={handleResetFilters}
+              className="inline-flex cursor-pointer items-center gap-1 rounded border border-outline-variant bg-surface-container-low px-2 py-0.5 text-xs text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
+            >
+              <X className="size-3" aria-hidden="true" />
+              Xóa bộ lọc
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Inline 3S RoadmapForm panel ("Đề xuất Lộ trình & Mục tiêu Toàn diện") */}
@@ -393,7 +374,6 @@ export default function RoadmapPage({
                           onClick={() => {
                             setEditingItem(row);
                             setShowForm(false);
-                            window.scrollTo({ top: 0, behavior: "smooth" });
                           }}
                           title="Chỉnh sửa roadmap"
                           className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-md border border-outline-variant bg-surface-container-lowest px-2.5 text-xs font-medium text-on-surface hover:bg-surface-container"
@@ -449,7 +429,6 @@ export default function RoadmapPage({
                   setDetail(undefined);
                   setEditingItem(item);
                   setShowForm(false);
-                  window.scrollTo({ top: 0, behavior: "smooth" });
                 }
               : undefined
           }
@@ -742,6 +721,20 @@ function RoadmapInlineForm({
   const [showInfeasibleModal, setShowInfeasibleModal] = useState(false);
   const [expandedPhases, setExpandedPhases] = useState<Record<number, boolean>>({ 0: true });
   const [loadingAi, setLoadingAi] = useState(false);
+  const [quickAnim, setQuickAnim] = useState<{ active: boolean; pulsing: boolean }>({
+    active: false,
+    pulsing: false,
+  });
+  const strategyRef = useRef<HTMLDivElement>(null);
+  const quickPulseTimerRef = useRef<number | null>(null);
+  const quickActiveTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (quickPulseTimerRef.current) window.clearTimeout(quickPulseTimerRef.current);
+      if (quickActiveTimerRef.current) window.clearTimeout(quickActiveTimerRef.current);
+    };
+  }, []);
   const [aiElapsedSeconds, setAiElapsedSeconds] = useState(0);
   const [aiStep, setAiStep] = useState(1);
   const [aiProgress, setAiProgress] = useState(15);
@@ -840,6 +833,7 @@ function RoadmapInlineForm({
   };
 
   const applyInstantSportsScienceRoadmap = () => {
+    setPhaseError("");
     if (!customerId) {
       setPhaseError("Vui lòng chọn học viên trước khi tạo lộ trình.");
       return;
@@ -868,6 +862,18 @@ function RoadmapInlineForm({
     setExpandedPhases(Object.fromEntries(fallbackProposal.phases.map((_, i) => [i, true])));
     setLoadingAi(false);
     setNotice("Đã sinh lộ trình chuẩn Khoa học Thể thao. PT vui lòng kiểm tra trước khi lưu.");
+    if (quickPulseTimerRef.current) window.clearTimeout(quickPulseTimerRef.current);
+    if (quickActiveTimerRef.current) window.clearTimeout(quickActiveTimerRef.current);
+    setQuickAnim({ active: true, pulsing: true });
+    quickPulseTimerRef.current = window.setTimeout(() => {
+      setQuickAnim((prev) => ({ ...prev, pulsing: false }));
+    }, 600);
+    quickActiveTimerRef.current = window.setTimeout(() => {
+      setQuickAnim({ active: false, pulsing: false });
+    }, 1600);
+    requestAnimationFrame(() => {
+      strategyRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
   };
 
   const handleGenerateSmartProposal = async () => {
@@ -1226,21 +1232,18 @@ function RoadmapInlineForm({
 
   return (
     <>
-      <form
-        onSubmit={handleSubmit}
-        className="space-y-5 rounded-md border border-outline-variant bg-surface-container-lowest p-4 sm:p-5 shadow-2xs"
+      <ErpModal
+        native
+        title={
+          initialData
+            ? "Chỉnh sửa Lộ trình Roadmap"
+            : "Đề xuất Lộ trình & Mục tiêu Toàn diện"
+        }
+        maxWidth="max-w-5xl"
+        onClose={onCancel}
+        closeDisabled={saving || loadingAi}
       >
-        {/* Header Banner */}
-        <div className="border-b border-outline-variant pb-3">
-          <h2 className="flex items-center gap-2 text-balance text-base font-bold text-on-surface sm:text-lg">
-            <Sparkles className="size-5 text-primary" aria-hidden="true" />
-            <span>
-              {initialData
-                ? "Chỉnh sửa Lộ trình Roadmap"
-                : "Đề xuất Lộ trình & Mục tiêu Toàn diện"}
-            </span>
-          </h2>
-        </div>
+        <form onSubmit={handleSubmit} className="space-y-5">
 
         {notice && (
           <div
@@ -1550,10 +1553,18 @@ function RoadmapInlineForm({
               type="button"
               onClick={applyInstantSportsScienceRoadmap}
               disabled={loadingAi || saving || !customerId}
-              className={secondary}
+              className={cn(
+                secondary,
+                "transition-transform duration-150 active:scale-95",
+                quickAnim.active && "gym-action-pop border-primary bg-primary/10 text-primary",
+              )}
               title="Sinh ngay lộ trình chuẩn Khoa học Thể thao (0.01s)"
             >
-              <Zap className="size-3.5 text-tertiary" aria-hidden="true" />
+              {quickAnim.active ? (
+                <CheckCircle2 className="size-3.5 text-primary" aria-hidden="true" />
+              ) : (
+                <Zap className="size-3.5 text-tertiary" aria-hidden="true" />
+              )}
               Tạo nhanh chuẩn Khoa học Thể thao
             </button>
             <button
@@ -1572,10 +1583,10 @@ function RoadmapInlineForm({
                 <Sparkles className="size-4" aria-hidden="true" />
               )}
               {loadingAi
-                ? "AI đang suy nghĩ, phân tích..."
+                ? "AI đang tạo lộ trình"
                 : feasibility.status === "INFEASIBLE"
                   ? "Xem cảnh báo mục tiêu bất khả thi"
-                  : "Tạo Lộ trình với AI"}
+                  : "Tạo lộ trình"}
             </button>
           </div>
 
@@ -1593,14 +1604,6 @@ function RoadmapInlineForm({
                     </span>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={applyInstantSportsScienceRoadmap}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-tertiary px-3 py-1.5 text-xs font-bold text-on-tertiary"
-                >
-                  <Zap className="size-3.5" aria-hidden="true" />
-                  Lấy ngay (0.01s)
-                </button>
               </div>
               <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-container">
                 <div
@@ -1611,9 +1614,9 @@ function RoadmapInlineForm({
               <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
                 {[
                   "1. Đọc InBody & Hồ sơ",
-                  "2. Gửi LLM & Suy luận",
+                  "2. AI Phân tích",
                   "3. Tính Calo & Cardio",
-                  "4. Dựng Phase & Tuần",
+                  "4. Hoàn thiện lộ trình",
                 ].map((stepLabel, idx) => (
                   <span
                     key={stepLabel}
@@ -1632,7 +1635,13 @@ function RoadmapInlineForm({
 
         {/* 3. Chiến lược Huấn luyện & Dinh dưỡng (Editable Strategy Overview) */}
         {strategy && (
-          <div className="space-y-4 rounded-md border border-outline-variant bg-surface-container-lowest p-4">
+          <div
+            ref={strategyRef}
+            className={cn(
+              "space-y-4 rounded-md border border-outline-variant bg-surface-container-lowest p-4",
+              quickAnim.pulsing && "gym-sync-pulse",
+            )}
+          >
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant pb-3">
               <h3 className="flex items-center gap-2 text-sm font-bold text-on-surface">
                 <Zap className="size-4 text-tertiary" aria-hidden="true" />
@@ -2089,6 +2098,7 @@ function RoadmapInlineForm({
           </button>
         </div>
       </form>
+      </ErpModal>
 
       {showInfeasibleModal && (
         <InfeasibleGoalDialog

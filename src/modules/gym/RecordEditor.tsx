@@ -249,6 +249,9 @@ export default function RecordEditor({
           payload.menu = menu;
           payload.macros = macros;
         }
+        if (entity === "goals") {
+          payload.status = record?.status || "PUBLISHED";
+        }
         if (entity === "roadmaps") {
           if (!phases.length) throw new Error("Thêm ít nhất một giai đoạn cho lộ trình.");
           if (new Set(phases.map(phase => phase.order)).size !== phases.length) throw new Error("Thứ tự giai đoạn không được trùng.");

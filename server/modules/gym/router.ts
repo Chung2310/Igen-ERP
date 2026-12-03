@@ -69,7 +69,7 @@ gymRouter.use((_req, res, next) => {
 });
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 8 },
+  limits: { fileSize: 10 * 1024 * 1024, files: 10, fields: 30 },
 });
 type Action = (req: AuthenticatedRequest, actor: GymActor) => Promise<unknown>;
 const route =

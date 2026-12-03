@@ -1,5 +1,6 @@
 import mongoose, { type ClientSession } from "mongoose";
 import { ObjectId, type Filter } from "mongodb";
+import { runInTransaction } from "../../config/database";
 import {
   ConflictError,
   NotFoundError,
@@ -171,11 +172,11 @@ export async function assertTrainer(actor: GymActor, id: string) {
 export async function lockCustomer(
   actor: GymActor,
   customerId: string,
-  session: ClientSession,
+  session?: ClientSession,
 ) {
   const customer = await records("customers").findOneAndUpdate(
     { ...customerFilter(actor), _id: recordId(customerId) },
-    { $inc: { accessVersion: 1 } },
+    [{ $set: { accessVersion: { $add: [{ $ifNull: ["$accessVersion", 0] }, 1] } } }],
     { session, returnDocument: "after" },
   );
   if (!customer)
@@ -207,7 +208,7 @@ export async function saveRecord(
       "VALIDATION_FAILED",
       "Sử dụng thao tác điều chuyển khách.",
     );
-  return mongoose.connection.transaction(async (session) => {
+  return runInTransaction(async (session) => {
     if (entity === "sessions" && !id && value.idempotencyKey) {
       const existing = await records("sessions").findOne(
         { ...tenantFilter(actor), createdBy: actor.userId, idempotencyKey: value.idempotencyKey },
@@ -467,7 +468,7 @@ export async function removeRecord(
   id: string,
   revision: number,
 ) {
-  return mongoose.connection.transaction(async (session) => {
+  return runInTransaction(async (session) => {
     const item = await getRecord(actor, entity, id, session);
     assertWrite(actor, entity, item);
     if (entity === "progress-reports" && item.status === "PUBLISHED")

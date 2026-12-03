@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import { ObjectId } from "mongodb";
+import { runInTransaction } from "../../config/database";
 import bcrypt from "bcryptjs";
 import { UserModel } from "../../model/user.model";
 import { ConflictError, NotFoundError, ValidationError } from "../../errors/app-error";
@@ -187,7 +188,7 @@ export async function transfer(actor: GymActor, input: unknown) {
   assertGymAdmin(actor);
   const value = validateInput("transfers", input);
   const receiver = await assertTrainer(actor, value.toPtId);
-  return mongoose.connection.transaction(async (session) => {
+  return runInTransaction(async (session) => {
     const customer = await lockCustomer(actor, value.customerId, session);
     if (customer.revision !== value.revision)
       throw new ConflictError(
@@ -470,7 +471,7 @@ export async function assignPlan(
   customerId: string,
   templateId: string,
 ) {
-  return mongoose.connection.transaction(async (session) => {
+  return runInTransaction(async (session) => {
     await lockCustomer(actor, recordId(customerId), session);
     const template = await getRecord(
       actor,

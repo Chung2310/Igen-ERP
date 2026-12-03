@@ -290,12 +290,6 @@ export default function RecordsPage({
                     <td className="whitespace-nowrap px-3 py-2.5 text-right align-middle">
                       <div className="flex items-center justify-end gap-1.5">
                         {extraActions?.(row, refresh)}
-                        {entity === "goals" && canWrite && <button type="button" className={secondary} disabled={busy} onClick={async () => {
-                          setBusy(true); setError("");
-                          try { await api.request(`/goals/${row._id}/${row.status === "PUBLISHED" ? "unpublish" : "publish"}`, "PATCH", { revision: row.revision }); refresh(); }
-                          catch (cause) { setError(messageOf(cause)); }
-                          finally { setBusy(false); }
-                        }}>{row.status === "PUBLISHED" ? "Thu hồi" : "Công bố"}</button>}
                         {entity === "knowledge" && admin && (
                           <button
                             type="button"
