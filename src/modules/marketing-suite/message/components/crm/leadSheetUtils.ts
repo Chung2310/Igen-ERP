@@ -26,6 +26,7 @@ export interface LeadSheetColumn {
   profileId?: string;
   defaultWidth: number;
   editable: boolean;
+  visibleForExcel?: boolean;
   sortable?: boolean;
   sortKey?: string;
 }
@@ -240,6 +241,7 @@ export function isNameField(field: { key: string; label?: string }): boolean {
 export interface SheetLayoutPrefs {
   widths: Record<string, number>;
   hiddenKeys: string[];
+  excelHiddenKeys?: string[];
 }
 
 export function loadSheetLayout(scopeKey: string): SheetLayoutPrefs {
@@ -256,6 +258,7 @@ export function loadSheetLayout(scopeKey: string): SheetLayoutPrefs {
     return {
       widths: parsed.widths && typeof parsed.widths === "object" ? parsed.widths : {},
       hiddenKeys,
+      ...(Array.isArray(parsed.excelHiddenKeys) ? { excelHiddenKeys: parsed.excelHiddenKeys.filter(k => typeof k === "string") } : {}),
     };
   } catch {
     return { widths: {}, hiddenKeys: [...DEFAULT_HIDDEN_SYSTEM_COLUMNS] };

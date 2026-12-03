@@ -529,10 +529,15 @@ export const LeadTable: React.FC<LeadTableProps> = ({
           });
         }
       }
-      if (intakeColumns.length === 0) {
+      {
+        const configuredKeys = new Set(intakeColumns.map(col => col.answerKey));
+        const configuredLabels = new Set(intakeColumns.map(col => col.label.trim().toLocaleLowerCase("vi")));
+        const hasProfileColumns = intakeColumns.length > 0;
         const seenFallback = new Map<string, LeadIntakeField>();
         for (const lead of leads) {
           for (const field of lead.intakeFields || []) {
+            if (configuredKeys.has(field.key)) continue;
+            if (hasProfileColumns && !(lead.excelImportSource && field.key.startsWith("excel_"))) continue;
             if (!seenFallback.has(field.key)) seenFallback.set(field.key, field);
           }
         }
@@ -540,7 +545,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
           intakeColumns.push({
             key: `intake:${field.key}`,
             answerKey: field.key,
-            label: field.label,
+            label: configuredLabels.has(field.label.trim().toLocaleLowerCase("vi")) ? `${field.label} (Excel)` : field.label,
             type: field.type || "text",
             required: field.required,
             question: field.question,
@@ -581,13 +586,25 @@ export const LeadTable: React.FC<LeadTableProps> = ({
       { key: "updatedAt", label: "Cập nhật", type: "date", kind: "system", defaultWidth: 136, editable: false, sortable: true, sortKey: "updatedAt" },
     ];
 
-    return [...anchorNameCol, ...intakeColumns, ...optionalSystemColumns];
+    const imported = leads.filter(lead => lead.excelImportSource);
+    const excelContactColumns = optionalSystemColumns.filter(col => {
+      const key = col.key;
+      if (key !== "customerName" && key !== "phone" && key !== "email" && key !== "company") return false;
+      const equivalents = intakeColumns.filter(field => key === "customerName"
+        ? isNameField({ key: field.answerKey || field.key, label: field.label })
+        : field.type === key || field.answerKey === key);
+      return imported.some(lead => lead[key] && !equivalents.some(field =>
+        leadHasIntakeField(lead, field) && lead.answers?.[field.answerKey!] === lead[key]));
+    });
+    return [...anchorNameCol, ...excelContactColumns.map(col => ({ ...col, visibleForExcel: true })),
+      ...intakeColumns, ...optionalSystemColumns.filter(col => !excelContactColumns.includes(col))];
   }, [activeChannel, accountId, scopedProfile, profiles, leads, companyProfile, companyWideApplied]);
 
   const visibleColumns = useMemo(() => {
     const hidden = new Set(layoutPrefs.hiddenKeys);
     const hasCustomNameColumn = allColumns.some(col => col.kind === "intake" && isNameField({ key: col.answerKey || col.key, label: col.label }));
     const filtered = allColumns.filter(col => {
+      if (col.visibleForExcel) return !layoutPrefs.excelHiddenKeys?.includes(col.key);
       if (col.key === "customerName" && hasCustomNameColumn) {
         // Hide duplicate system customerName by default when user already added a name field
         return layoutPrefs.hiddenKeys.includes("showSystemName");
@@ -595,7 +612,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
       return !hidden.has(col.key);
     });
     return filtered.length > 0 ? filtered : allColumns.slice(0, 1);
-  }, [allColumns, layoutPrefs.hiddenKeys]);
+  }, [allColumns, layoutPrefs.hiddenKeys, layoutPrefs.excelHiddenKeys]);
 
   const visibleFilterColumns = useMemo(
     () => buildVisibleFilterColumns(visibleColumns),
@@ -862,6 +879,11 @@ export const LeadTable: React.FC<LeadTableProps> = ({
     const isCurrentlyVisible = visibleColumns.some(col => col.key === targetColKey);
     if (isCurrentlyVisible && visibleColumns.length <= 1) return;
     setLayoutPrefs(current => {
+      if (allColumns.some(col => col.key === colKey && col.visibleForExcel)) {
+        const hidden = new Set(current.excelHiddenKeys);
+        if (isCurrentlyVisible) hidden.add(colKey); else hidden.delete(colKey);
+        return { ...current, excelHiddenKeys: [...hidden] };
+      }
       const exists = current.hiddenKeys.includes(prefKey);
       if (!exists && visibleColumns.length <= 1) return current;
       return {
@@ -1805,7 +1827,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
                           </span>
                         )}
 
-                        {col.kind === "intake" && col.answerKey && (
+                        {col.kind === "intake" && col.answerKey && !col.answerKey.startsWith("excel_") && (
                           <div className="flex shrink-0 items-center gap-0.5">
                             <button
                               type="button"
