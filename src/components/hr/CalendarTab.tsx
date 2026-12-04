@@ -8,12 +8,17 @@ import {
   ChevronRight,
   Maximize2,
   Minimize2,
+  MapPin,
+  Plus,
   Users,
   Clock,
   CheckCircle,
   X,
   ChevronDown
 } from "lucide-react";
+import { cn } from "../../modules/student-management/lib/utils";
+import { primaryCreateButtonClass } from "../common/primaryCreateButton";
+import { CreateCalendarEventModal } from "./CreateCalendarEventModal";
 import { UserProfile, EmployeeNode } from "../../types";
 import { getAccessToken } from "../../services/authService";
 import { toast } from "../../pages/Toast";
@@ -57,6 +62,7 @@ interface CalendarItem {
   type: "event" | "leave" | "wfh" | "exception" | "reminder";
   title: string;
   description?: string;
+  location?: string;
   startDate: string;
   endDate: string;
   employeeId?: string;
@@ -282,6 +288,13 @@ export default function CalendarTab({
   // Modals States
   const [isDetailModalOpen, setIsDetailModalOpen] = useState<boolean>(false);
   const [selectedDayDate, setSelectedDayDate] = useState<Date | null>(null);
+  const [isCreateEventOpen, setIsCreateEventOpen] = useState<boolean>(false);
+  const [createEventInitialDate, setCreateEventInitialDate] = useState<Date | null>(null);
+
+  const openCreateEventModal = (date?: Date | null) => {
+    setCreateEventInitialDate(date || currentDate);
+    setIsCreateEventOpen(true);
+  };
 
   // Fetch Items
   const fetchCalendarItems = async () => {
@@ -1491,6 +1504,14 @@ export default function CalendarTab({
               <div className="ml-auto flex max-w-full flex-wrap items-center gap-1.5">
                 <div className="w-36 text-xs [&>button]:min-h-8 [&>button]:rounded-lg [&>button]:px-2 [&>button]:py-1"><HrFormSelect value={filterType} onChange={setFilterType} label="Danh mục lịch" options={[{ value: "all", label: "Tất cả danh mục" }, { value: "event", label: "Sự kiện" }, { value: "leave", label: "Nghỉ phép" }, { value: "wfh", label: "Làm tại nhà" }, { value: "exception", label: "Ngoại lệ" }, { value: "reminder", label: "Nhắc hẹn" }]} /></div>
                 <div className="w-36 text-xs [&>button]:min-h-8 [&>button]:rounded-lg [&>button]:px-2 [&>button]:py-1"><HrFormSelect value={filterEmployee} onChange={setFilterEmployee} label="Nhân sự" options={[{ value: "all", label: "Tất cả nhân sự" }, ...employees.map(emp => ({ value: emp.id, label: emp.name }))]} /></div>
+                <button
+                  type="button"
+                  onClick={() => openCreateEventModal()}
+                  className={cn(primaryCreateButtonClass, "h-8 px-3 py-1 text-xs")}
+                >
+                  <Plus className="size-4" aria-hidden="true" />
+                  Tạo sự kiện
+                </button>
               </div>
               {isMobile && (
                 <div className="flex gap-1 rounded-lg bg-[#F3FAFF] p-1 text-xs">
@@ -1804,6 +1825,12 @@ export default function CalendarTab({
                           {` - `}
                           {new Date(item.endDate).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}
                         </span>
+                        {item.location && (
+                          <span className="flex items-center gap-1.5">
+                            <MapPin className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                            {item.location}
+                          </span>
+                        )}
                         {["leave", "wfh", "exception"].includes(item.type) && item.employeeName && (
                           <span className="flex items-center gap-1.5">
                             <Users className="h-3.5 w-3.5 text-slate-400" />
@@ -1824,9 +1851,33 @@ export default function CalendarTab({
                 })}
             </div>
 
+            <div className="flex justify-end border-t border-outline-variant px-5 py-3">
+              <button
+                type="button"
+                onClick={() => {
+                  const targetDate = selectedDayDate;
+                  setIsDetailModalOpen(false);
+                  openCreateEventModal(targetDate);
+                }}
+                className={cn(primaryCreateButtonClass, "h-9 px-3.5 py-1.5 text-xs")}
+              >
+                <Plus className="size-4" aria-hidden="true" />
+                Tạo sự kiện ngày này
+              </button>
+            </div>
+
           </div>
         </div>
       )}
+
+      <CreateCalendarEventModal
+        isOpen={isCreateEventOpen}
+        onClose={() => setIsCreateEventOpen(false)}
+        onSuccess={fetchCalendarItems}
+        initialDate={createEventInitialDate}
+        selectedCompanyCode={selectedCompanyCode}
+        userProfile={userProfile}
+      />
 
     </div>
   );
