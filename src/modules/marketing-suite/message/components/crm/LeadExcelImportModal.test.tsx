@@ -35,7 +35,7 @@ it("reads all sheets, previews without writes and imports only after confirmatio
   expect(screen.queryByText("Lịch sử nhập gần đây")).toBeNull();
   expect(screen.queryByText("Chưa có đợt nhập. Chọn file Excel để bắt đầu.")).toBeNull();
   const file = await chooseAndPreview();
-  expect(api.preview).toHaveBeenCalledWith(file, { name: "name", phone: "phone" }, "Excel");
+  expect(api.preview).toHaveBeenCalledWith(file, { name: "name", phone: "phone" }, "Excel", {}, undefined);
   expect(api.process).not.toHaveBeenCalled();
   expect(screen.getByText(/Số điện thoại không hợp lệ/)).toBeTruthy();
   let finish!: (result: LeadImportJob) => void;
@@ -96,4 +96,19 @@ it("applies an explicitly reviewed mapping to a completed job without uploading 
   expect(api.confirmMapping).toHaveBeenCalledWith(job.id, { excel_date: "visit_date" });
   expect(refreshed).toHaveBeenCalledOnce();
   expect(api.process).not.toHaveBeenCalled();
+});
+
+it("offers custom Lead fields during the first column check and submits their exact keys", async () => {
+  vi.mocked(api.inspect).mockResolvedValue({
+    columns: [{ key: "number", label: "SĐT", sample: "", target: "phone" }, { key: "sex", label: "GT", sample: "", target: "extra" }],
+    sheets: [], totalRows: 1, targets: [{ key: "gioi_tinh", label: "Giới tính" }],
+  });
+  render(<LeadExcelImportModal companyCode="A" initialScope={{ platform: "zalo", accountId: "oa-1" }} onClose={vi.fn()} onImported={vi.fn()} />);
+  const file = new File(["sample"], "sample.xlsx");
+  fireEvent.change(screen.getByLabelText("File Excel"), { target: { files: [file] } });
+  fireEvent.click(await screen.findByText(/Kiểm tra ghép cột/));
+  fireEvent.click(screen.getByLabelText("Ghép cột GT"));
+  fireEvent.click(await screen.findByRole("option", { name: /Giới tính/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Xem trước" }));
+  await waitFor(() => expect(api.preview).toHaveBeenCalledWith(file, { number: "phone", sex: "extra" }, "Excel", { sex: "gioi_tinh" }, { platform: "zalo", accountId: "oa-1" }));
 });

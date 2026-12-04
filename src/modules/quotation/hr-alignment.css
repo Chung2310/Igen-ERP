@@ -81,6 +81,15 @@
   box-shadow: var(--quotation-panel-shadow) !important;
 }
 
+/* Không bọc thêm card viền lồng bên trong hộp thoại Tạo dự toán mới */
+.quotation-module .app-shell .quote-creation-dialog .form-card {
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
 .quotation-module .quotation-overview-header {
   display: grid;
   gap: 12px;
@@ -768,7 +777,7 @@
 .quotation-module .app-shell > .main-column > .main-content {
   min-height: calc(100dvh - 88px);
   padding: 8px !important;
-  border: 1px solid var(--color-outline-variant);
+  border: 1px solid var(--color-surface-container-lowest);
   border-radius: 8px;
   background: var(--color-surface-container-lowest) !important;
   box-shadow: var(--quotation-panel-shadow);

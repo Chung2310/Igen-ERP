@@ -25,6 +25,7 @@ vi.mock("./image-search", async () => {
 import { AssistantMessageContent } from "../../src/components/common/AssistantMessageContent";
 import {
   answerAssistantGeneralQuestion,
+  answerAssistantChatTurn,
   answerAssistantResearchQuestion,
   assistantImageSearchQuery,
   isCurrentInformationQuestion,
@@ -38,6 +39,19 @@ import {
 } from "./image-search";
 
 describe("deep research image and link accuracy", () => {
+  it.each([
+    ["Hà Nội", [{ role: "user" as const, content: "thời tiết hôm nay" }, { role: "assistant" as const, content: "Bạn muốn xem thời tiết ở thành phố nào?" }], "thời tiết hôm nay — Hà Nội"],
+    ["giá vàng hôm nay", [], "giá vàng hôm nay"],
+    ["messi là ai", [], "messi là ai"],
+  ] as const)("uses AI web search and returns citations for %s", async (question, history, expectedQuery) => {
+    const citation = { title: "Nguồn tham khảo", url: "https://example.org/reference" };
+    state.openrouterChat.mockResolvedValueOnce({ text: "Thông tin đã tra cứu.", citations: [citation] });
+    const result = await answerAssistantChatTurn({ question, messages: [...history] });
+    const request = state.openrouterChat.mock.calls.at(-1)?.[0];
+    expect(request).toMatchObject({ webSearch: true });
+    expect(request.messages.at(-1).content).toBe(expectedQuery);
+    expect(result).toMatchObject({ sources: [citation] });
+  });
   it("anchors live weather search to Vietnam's current date and rejects answers without current sources", async () => {
     state.openrouterChat.mockResolvedValueOnce({
       text: "Dự báo cho hôm nay là trời nắng.",

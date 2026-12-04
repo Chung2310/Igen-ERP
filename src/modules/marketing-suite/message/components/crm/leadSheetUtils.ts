@@ -26,6 +26,7 @@ export interface LeadSheetColumn {
   profileId?: string;
   defaultWidth: number;
   editable: boolean;
+  visibleForExcel?: boolean;
   sortable?: boolean;
   sortKey?: string;
 }
@@ -119,10 +120,10 @@ export function parseMultiSelectValue(value: string): string[] {
 }
 
 export function leadHasIntakeField(lead: ExtendedLeadCard, field: Pick<LeadSheetColumn, "key" | "answerKey" | "platform" | "accountId">) {
-  if (field.accountId && (field.accountId !== lead.sourceAccountId || field.platform !== lead.sourcePlatform)) {
-    return false;
-  }
   const targetKey = field.answerKey || field.key;
+  if (field.accountId && (field.accountId !== lead.sourceAccountId || field.platform !== lead.sourcePlatform)) {
+    return Boolean(lead.excelFieldScopes?.some(scope => scope.platform === field.platform && scope.accountId === field.accountId && scope.keys.includes(targetKey)));
+  }
   return Boolean(
     lead.intakeFields?.some(snapshot => snapshot.key === targetKey)
     || (lead.answers && Object.prototype.hasOwnProperty.call(lead.answers, targetKey) && Boolean(lead.answers[targetKey]?.trim()))
@@ -240,6 +241,7 @@ export function isNameField(field: { key: string; label?: string }): boolean {
 export interface SheetLayoutPrefs {
   widths: Record<string, number>;
   hiddenKeys: string[];
+  excelHiddenKeys?: string[];
 }
 
 export function loadSheetLayout(scopeKey: string): SheetLayoutPrefs {
@@ -256,6 +258,7 @@ export function loadSheetLayout(scopeKey: string): SheetLayoutPrefs {
     return {
       widths: parsed.widths && typeof parsed.widths === "object" ? parsed.widths : {},
       hiddenKeys,
+      ...(Array.isArray(parsed.excelHiddenKeys) ? { excelHiddenKeys: parsed.excelHiddenKeys.filter(k => typeof k === "string") } : {}),
     };
   } catch {
     return { widths: {}, hiddenKeys: [...DEFAULT_HIDDEN_SYSTEM_COLUMNS] };

@@ -3,17 +3,45 @@ import { LeadExcelImportJobModel as Jobs, LeadExcelImportRowModel as Rows } from
 import { CRMTicketModel } from "../model/crm-ticket.model";
 import { columnKey, importError, importHash, normalizeImportLabel } from "./lead-excel-parser";
 import { broadcastEvent } from "../../shared/socket";
-import type { LeadExcelBindings, LeadExcelColumnSource, LeadExcelFieldMapping } from "../../../../../shared/marketing-suite/lead-excel-import";
+import type { LeadExcelBindings, LeadExcelColumnSource, LeadExcelFieldMapping, LeadExcelScope } from "../../../../../shared/marketing-suite/lead-excel-import";
 import type { ILeadIntakeFieldSnapshot } from "../interface/crm-ticket.interface";
 import mongoose from "mongoose";
+
+export async function excelTargetFields(companyCode: string, scope?: LeadExcelScope) {
+  const allowedScopes = [{ platform: { $exists: false } }, ...(scope ? [{ platform: scope.platform, accountId: { $in: [scope.accountId, "default"] } }] : [])];
+  const profiles = await LeadIntakeProfileModel.find({ companyCode, status: "active", $or: allowedScopes }).sort({ version: -1 }).lean();
+  const company = profiles.find(p => !p.platform);
+  const profile = !scope || company?.applyToAllAccounts ? company
+    : profiles.find(p => p.platform === scope.platform && p.accountId === scope.accountId)
+      ?? profiles.find(p => p.platform === scope.platform && p.accountId === "default") ?? company;
+  return (profile?.fields || []) as ILeadIntakeFieldSnapshot[];
+}
+
+export async function excelFieldScopesForLeads(companyCode: string, leadIds: string[]) {
+  const scopes = new Map<string, Array<LeadExcelScope & { keys: string[] }>>();
+  if (!leadIds.length) return scopes;
+  const pairs = await Rows.aggregate<{ _id: { leadId: string; jobId: string } }>([
+    { $match: { companyCode, leadId: { $in: leadIds }, result: { $in: ["existing", "created"] } } },
+    { $group: { _id: { leadId: "$leadId", jobId: "$jobId" } } },
+  ]);
+  const jobs = await Jobs.find({ companyCode, _id: { $in: [...new Set(pairs.map(p => p._id.jobId))] }, fieldScope: { $exists: true }, mappingConfirmedAt: { $exists: true } })
+    .select("fieldScope targetFields.key").lean();
+  const byJob = new Map(jobs.map(j => [String(j._id), j]));
+  for (const { _id: { leadId, jobId } } of pairs) {
+    const job = byJob.get(jobId);
+    if (!job?.fieldScope || !job.targetFields?.length) continue;
+    const list = scopes.get(leadId) ?? [];
+    list.push({ ...job.fieldScope, keys: job.targetFields.map(f => f.key) });
+    scopes.set(leadId, list);
+  }
+  return scopes;
+}
 
 async function context(companyCode: string, id: string) {
   if (!mongoose.isValidObjectId(id)) throw importError("Mã đợt nhập không hợp lệ.");
   const job = await Jobs.findOne({ companyCode, _id: id }).lean();
   if (!job) throw importError("Không tìm thấy đợt nhập.", 404);
-  // Excel Leads belong to the company rather than an individual social account.
-  const profile = await LeadIntakeProfileModel.findOne({ companyCode, status: "active", platform: { $exists: false } }).sort({ version: -1 }).lean();
-  const fields = (profile?.fields || []) as ILeadIntakeFieldSnapshot[];
+  const fields = await excelTargetFields(companyCode, job.fieldScope);
   const columns: LeadExcelColumnSource[] = job.columns ?? [
     ...job.fields.map(f => ({ key: f.key, label: f.label, path: "answers" })),
     ...[["Số điện thoại", "phone"], ["Tên khách hàng", "customerName"], ["Email", "email"], ["Doanh nghiệp", "company"]]
@@ -27,11 +55,17 @@ async function context(companyCode: string, id: string) {
 
 export async function readExcelFieldMapping(companyCode: string, id: string): Promise<LeadExcelFieldMapping> {
   const { job, fields, columns, template, legacyTemplate } = await context(companyCode, id);
-  const previous = (mappingTemplate: string) => Jobs.findOne({ companyCode, source: job.source, mappingTemplate })
+  const scopeFilter = job.fieldScope ? { "fieldScope.platform": job.fieldScope.platform, "fieldScope.accountId": job.fieldScope.accountId } : { fieldScope: { $exists: false } };
+  const previous = (mappingTemplate: string) => Jobs.findOne({ companyCode, source: job.source, mappingTemplate, ...scopeFilter })
     .sort({ mappingConfirmedAt: -1 }).select("bindings").lean();
   const saved = job.mappingConfirmedAt ? job : await previous(template) ?? (template !== legacyTemplate ? await previous(legacyTemplate) : null);
   const bindings: LeadExcelBindings = {};
   for (const col of columns) {
+    if (!job.mappingConfirmedAt && Object.hasOwn(job.draftBindings || {}, col.key)) {
+      const chosen = job.draftBindings[col.key];
+      if (fields.some(f => f.key === chosen)) bindings[col.key] = chosen;
+      continue;
+    }
     const old = saved?.bindings?.[col.key];
     const matches = fields.filter(f => normalizeImportLabel(f.label) === normalizeImportLabel(col.label));
     if (old && fields.some(f => f.key === old)) bindings[col.key] = old;

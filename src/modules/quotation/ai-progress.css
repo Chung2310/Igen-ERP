@@ -17,12 +17,29 @@
   font-family: var(--font-sans);
 }
 .quotation-module.ai-progress-dialog::backdrop { background: color-mix(in srgb, var(--color-on-surface) 40%, transparent); }
-.quotation-module .ai-progress-popup-heading { display: flex; align-items: center; gap: 12px; margin-bottom: 24px; }
-.quotation-module .ai-progress-popup-heading h2 { margin: 0 0 4px; color: var(--color-on-surface); font-size: 14px; font-weight: 500; line-height: 20px; }
+.quotation-module .ai-progress-popup-heading { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 20px; }
+.quotation-module .ai-progress-popup-heading-copy { flex: 1; min-width: 0; }
+.quotation-module .ai-progress-popup-heading h2 { margin: 0 0 4px; color: var(--color-on-surface); font-size: 14px; font-weight: 600; line-height: 20px; }
 .quotation-module .ai-progress-popup-heading p { margin: 0; color: var(--color-on-surface-variant); font-size: 12px; line-height: 16px; }
-.quotation-module .ai-progress-popup-icon { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 50%; background: var(--color-primary-container); color: var(--color-on-primary-container); font-size: 24px; }
-.quotation-module .ai-progress-popup-icon.is-running { width: 28px; height: 28px; margin: 6px; border: 3px solid var(--color-outline-variant); border-top-color: var(--color-primary); animation: ai-progress-popup-spin .8s linear infinite; }
-.quotation-module .ai-progress-popup-tasks { display: grid; gap: 20px; }
+.quotation-module .ai-progress-popup-icon { display: grid; place-items: center; flex: none; width: 38px; height: 38px; border-radius: 50%; background: var(--color-primary-container); color: var(--color-on-primary-container); font-size: 20px; }
+.quotation-module .ai-progress-popup-icon.is-running { width: 28px; height: 28px; margin: 5px; border: 3px solid var(--color-outline-variant); border-top-color: var(--color-primary); animation: ai-progress-popup-spin .8s linear infinite; }
+.quotation-module .ai-progress-popup-icon-close {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--color-outline-variant);
+  border-radius: 8px;
+  background: var(--color-surface-container-lowest);
+  color: var(--color-on-surface-variant);
+  cursor: pointer;
+  transition: color .15s ease-out, border-color .15s ease-out, background-color .15s ease-out;
+}
+.quotation-module .ai-progress-popup-icon-close:hover { color: var(--color-on-surface); border-color: var(--color-outline); }
+.quotation-module .ai-progress-popup-icon-close:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.quotation-module .ai-progress-popup-tasks { display: grid; gap: 18px; }
 .quotation-module .ai-progress-popup-label { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 8px; }
 .quotation-module .ai-progress-popup-label strong { min-width: 0; overflow-wrap: anywhere; color: var(--color-on-surface); font-size: 14px; font-weight: 500; line-height: 20px; }
 .quotation-module .ai-progress-popup-label > span { flex: none; color: var(--color-primary); font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -31,8 +48,211 @@
 .quotation-module .ai-progress-popup-task p { margin: 8px 0 0; font-size: 12px; color: var(--color-on-surface-variant); line-height: 16px; overflow-wrap: anywhere; }
 .quotation-module .ai-progress-popup-task.is-failed p, .quotation-module .ai-progress-popup-task.is-failed .ai-progress-popup-label > span { color: var(--color-error); }
 .quotation-module .ai-progress-popup-task.is-failed .ai-progress-popup-track > span { background: var(--color-error); }
-.quotation-module .ai-progress-popup-hint { display: block; margin-top: 20px; color: var(--color-on-surface-variant); font-size: 12px; line-height: 16px; }
+.quotation-module .ai-progress-popup-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-outline-variant);
+}
+.quotation-module .ai-progress-popup-hint { display: block; margin: 0; color: var(--color-on-surface-variant); font-size: 12px; line-height: 16px; flex: 1; }
+.quotation-module .ai-progress-popup-background {
+  flex: none;
+  padding: 8px 14px;
+  border: 1px solid var(--color-outline-variant);
+  border-radius: 8px;
+  background: var(--color-surface-container-lowest);
+  color: var(--color-on-surface);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color .15s ease-out, background-color .15s ease-out;
+}
+.quotation-module .ai-progress-popup-background:hover { border-color: var(--color-primary); color: var(--color-primary); }
+.quotation-module .ai-progress-popup-background:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 .quotation-module .ai-progress-popup-close { display: block; margin: 20px 0 0 auto; }
+
+/* Floating non-blocking waiting list tray */
+.quotation-module.ai-progress-tray {
+  position: fixed;
+  right: max(20px, env(safe-area-inset-right));
+  bottom: max(20px, env(safe-area-inset-bottom));
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+  max-width: min(360px, calc(100vw - 32px));
+  font-family: var(--font-sans);
+}
+.quotation-module .ai-progress-tray-panel {
+  width: min(360px, calc(100vw - 32px));
+  border: 1px solid var(--color-outline-variant);
+  border-radius: 12px;
+  background: var(--color-surface-container-lowest);
+  color: var(--color-on-surface);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+.quotation-module .ai-progress-tray-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--color-outline-variant);
+}
+.quotation-module .ai-progress-tray-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-on-surface);
+}
+.quotation-module .ai-progress-tray-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-primary) 12%, transparent);
+  color: var(--color-primary);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.quotation-module .ai-progress-tray-actions { display: flex; align-items: center; gap: 6px; }
+.quotation-module .ai-progress-tray-link {
+  border: 0;
+  background: transparent;
+  color: var(--color-primary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  padding: 4px 6px;
+  border-radius: 6px;
+}
+.quotation-module .ai-progress-tray-link:hover { text-decoration: underline; }
+.quotation-module .ai-progress-tray-link:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+.quotation-module .ai-progress-tray-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--color-outline-variant);
+  border-radius: 6px;
+  background: var(--color-surface-container-lowest);
+  color: var(--color-on-surface-variant);
+  cursor: pointer;
+}
+.quotation-module .ai-progress-tray-icon-btn:hover { color: var(--color-on-surface); border-color: var(--color-outline); }
+.quotation-module .ai-progress-tray-icon-btn:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+.quotation-module .ai-progress-tray-list {
+  list-style: none;
+  margin: 0;
+  padding: 10px 14px;
+  display: grid;
+  gap: 12px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+.quotation-module .ai-progress-tray-item { display: grid; gap: 6px; }
+.quotation-module .ai-progress-tray-item-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.quotation-module .ai-progress-tray-item-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-on-surface);
+}
+.quotation-module .ai-progress-tray-item-meta { display: flex; align-items: center; gap: 6px; flex: none; }
+.quotation-module .ai-progress-tray-item-pct {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-primary);
+  font-variant-numeric: tabular-nums;
+}
+.quotation-module .ai-progress-tray-item.is-completed .ai-progress-tray-item-pct { color: #16a34a; }
+.quotation-module .ai-progress-tray-item.is-completed .ai-progress-popup-track > span { background: #16a34a; }
+.quotation-module .ai-progress-tray-item.is-failed .ai-progress-tray-item-pct,
+.quotation-module .ai-progress-tray-item.is-failed .ai-progress-tray-item-detail { color: var(--color-error); }
+.quotation-module .ai-progress-tray-item.is-failed .ai-progress-popup-track > span { background: var(--color-error); }
+.quotation-module .ai-progress-tray-track { height: 6px; }
+.quotation-module .ai-progress-tray-item-detail {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-on-surface-variant);
+  overflow-wrap: anywhere;
+}
+.quotation-module .ai-progress-tray-dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-on-surface-variant);
+  cursor: pointer;
+}
+.quotation-module .ai-progress-tray-dismiss:hover { background: var(--color-surface); color: var(--color-on-surface); }
+.quotation-module .ai-progress-tray-dismiss:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+.quotation-module .ai-progress-tray-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  border: 1px solid var(--color-outline-variant);
+  border-radius: 999px;
+  background: var(--color-surface-container-lowest);
+  color: var(--color-on-surface);
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: var(--shadow-lg);
+  cursor: pointer;
+  transition: border-color .15s ease-out;
+}
+.quotation-module .ai-progress-tray-pill:hover { border-color: var(--color-primary); }
+.quotation-module .ai-progress-tray-pill:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.quotation-module .ai-progress-tray-pill-text { font-variant-numeric: tabular-nums; }
+.quotation-module .ai-progress-tray-dot {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #dcfce7;
+  color: #15803d;
+  font-size: 11px;
+  font-weight: 700;
+  flex: none;
+}
+.quotation-module .ai-progress-tray-pill.is-failed .ai-progress-tray-dot { background: #fee2e2; color: var(--color-error); }
+.quotation-module .ai-progress-tray-dot.is-running {
+  background: transparent;
+  border: 2.5px solid var(--color-outline-variant);
+  border-top-color: var(--color-primary);
+  animation: ai-progress-popup-spin .8s linear infinite;
+}
+
 @keyframes ai-progress-popup-spin { to { transform: rotate(360deg); } }
-@media (max-width: 480px) { .quotation-module.ai-progress-dialog { padding: 20px 16px; } }
-@media (prefers-reduced-motion: reduce) { .quotation-module .ai-progress-popup-icon.is-running { animation: ai-progress-popup-spin 2.4s linear infinite !important; } .quotation-module .ai-progress-popup-track > span { transition: none; } }
+@media (max-width: 480px) {
+  .quotation-module.ai-progress-dialog { padding: 20px 16px; }
+  .quotation-module .ai-progress-popup-footer { flex-direction: column; align-items: stretch; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .quotation-module .ai-progress-popup-icon.is-running,
+  .quotation-module .ai-progress-tray-dot.is-running { animation: ai-progress-popup-spin 2.4s linear infinite !important; }
+  .quotation-module .ai-progress-popup-track > span { transition: none; }
+}

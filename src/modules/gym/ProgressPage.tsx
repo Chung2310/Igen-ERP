@@ -106,21 +106,24 @@ export default function ProgressPage({
         <div className="flex flex-1 flex-col gap-3">
           <dl className="grid grid-cols-2 gap-3 xl:grid-cols-4">
             {[
-              { label: "Khách hàng", value: String(customers.length), icon: Users, tone: "gym-kpi-icon--primary", valueClass: "text-primary" },
-              { label: "Đang hoạt động", value: String(stats.activeCount), icon: Activity, tone: "gym-kpi-icon--success", valueClass: "text-change-up" },
-              { label: "Buổi đã ghi", value: String(sessions.length), icon: Calendar, tone: "gym-kpi-icon--warning", valueClass: "text-tertiary" },
-              { label: "Tỷ lệ tham gia", value: `${stats.avgAttendance}%`, icon: TrendingUp, tone: "gym-kpi-icon--violet", valueClass: "text-on-surface" },
-            ].map(({ label, value, icon: Icon, tone, valueClass }) => (
+              { label: "Khách hàng", value: String(customers.length), icon: Users, tone: "blue" },
+              { label: "Đang hoạt động", value: String(stats.activeCount), icon: Activity, tone: "green" },
+              { label: "Buổi đã ghi", value: String(sessions.length), icon: Calendar, tone: "cyan" },
+              { label: "Tỷ lệ tham gia", value: `${stats.avgAttendance}%`, icon: TrendingUp, tone: "orange" },
+            ].map(({ label, value, icon: Icon, tone }) => (
               <div
                 key={label}
-                className="flex items-center justify-between gap-3 rounded-md border border-outline-variant bg-surface-container-lowest px-4 py-3 shadow-2xs"
+                className={cn(
+                  "gym-stat-card flex min-w-0 items-center justify-between gap-3 p-3 text-on-primary",
+                  `gym-stat-card--${tone}`,
+                )}
               >
-                <div className="min-w-0 space-y-1">
-                  <dt className="truncate text-xs text-on-surface-variant">{label}</dt>
-                  <dd className={cn("text-xl font-semibold tabular-nums", valueClass)}>{value}</dd>
+                <div className="min-w-0">
+                  <dt className="truncate text-xs font-medium" title={label}>{label}</dt>
+                  <dd className="tabular-nums text-xl font-semibold leading-tight">{value}</dd>
                 </div>
-                <span className={cn("inline-flex size-9 shrink-0 items-center justify-center rounded-md", tone)} aria-hidden="true">
-                  <Icon className="size-4" />
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-on-primary/15" aria-hidden="true">
+                  <Icon className="size-5" />
                 </span>
               </div>
             ))}

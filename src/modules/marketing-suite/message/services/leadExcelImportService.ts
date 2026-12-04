@@ -1,5 +1,5 @@
 import { getAccessToken } from "../../shared/services/authService";
-import type { LeadExcelBindings, LeadExcelFieldMapping, LeadImportHistory, LeadImportJob, LeadImportMapping, LeadWorkbookInspection } from "../../../../../shared/marketing-suite/lead-excel-import";
+import type { LeadExcelBindings, LeadExcelFieldMapping, LeadExcelScope, LeadImportHistory, LeadImportJob, LeadImportMapping, LeadWorkbookInspection } from "../../../../../shared/marketing-suite/lead-excel-import";
 
 const base = "/api/v1/omni-inbox";
 async function response(path: string, init?: RequestInit) {
@@ -11,10 +11,11 @@ async function response(path: string, init?: RequestInit) {
   return res;
 }
 async function request<T>(path: string, init?: RequestInit): Promise<T> { return (await (await response(path, init)).json()).data; }
-function upload(file: File, mapping?: LeadImportMapping, source?: string) {
+function upload(file: File, mapping?: LeadImportMapping, source?: string, bindings?: LeadExcelBindings) {
   const body = new FormData(); body.append("file", file);
   if (mapping) body.append("mapping", JSON.stringify(mapping));
   if (source) body.append("source", source);
+  if (bindings && Object.keys(bindings).length) body.append("bindings", JSON.stringify(bindings));
   return { method: "POST", body };
 }
 export const leadExcelImportService = {
@@ -22,8 +23,8 @@ export const leadExcelImportService = {
   confirmMapping: (id: string, bindings: LeadExcelBindings) => request<boolean>(`/lead-imports/${encodeURIComponent(id)}/field-mapping`, {
     method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bindings }),
   }),
-  inspect: (file: File) => request<LeadWorkbookInspection>("/lead-imports/inspect", upload(file)),
-  preview: (file: File, mapping: LeadImportMapping, source: string) => request<LeadImportJob>("/lead-imports", upload(file, mapping, source)),
+  inspect: (file: File, scope?: LeadExcelScope) => request<LeadWorkbookInspection>(`/lead-imports/inspect${scopeQuery(scope)}`, upload(file)),
+  preview: (file: File, mapping: LeadImportMapping, source: string, bindings?: LeadExcelBindings, scope?: LeadExcelScope) => request<LeadImportJob>(`/lead-imports${scopeQuery(scope)}`, upload(file, mapping, source, bindings)),
   list: () => request<Array<Pick<LeadImportJob, "id" | "fileName" | "source" | "status" | "createdAt">>>("/lead-imports"),
   get: (id: string) => request<LeadImportJob>(`/lead-imports/${encodeURIComponent(id)}`),
   process: (id: string) => request<LeadImportJob>(`/lead-imports/${encodeURIComponent(id)}/process`, { method: "POST" }),
@@ -35,3 +36,6 @@ export const leadExcelImportService = {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   },
 };
+function scopeQuery(scope?: LeadExcelScope) {
+  return scope ? `?${new URLSearchParams({ platform: scope.platform, accountId: scope.accountId })}` : "";
+}

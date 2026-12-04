@@ -1,11 +1,29 @@
 .quotation-module .quote-supplement-card {
   display: grid;
-  gap: 12px;
-  padding: 18px 20px;
+  gap: 16px;
+  padding: 20px 22px;
 }
 
 .quotation-module .quote-supplement-card .section-title {
   margin-bottom: 0;
+}
+
+.quotation-module .quote-supplement-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.quotation-module .quote-supplement-title-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--color-primary) 12%, transparent);
+  color: var(--color-primary);
 }
 
 .quotation-module .quote-supplement-card .section-title p {
@@ -15,46 +33,58 @@
 
 .quotation-module .quote-supplement-fields {
   display: grid;
-  gap: 11px;
+  gap: 14px;
 }
 
 .quotation-module .quote-supplement-field {
   display: grid;
-  gap: 6px;
-  color: #56645b;
-  font-size: 10px;
-  font-weight: 650;
+  gap: 8px;
+  color: var(--color-on-surface);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.5;
 }
 
+.quotation-module .quote-supplement-field > label,
 .quotation-module .quote-supplement-fields .quote-supplement-field-heading {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
   gap: 10px;
-  color: #56645b;
-  font-size: 10px;
-  font-weight: 650;
+  color: var(--color-on-surface);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
   cursor: default;
 }
 
 .quotation-module .quote-supplement-field-heading small {
-  color: #52725c;
-  font-size: 9px;
-  font-weight: 650;
+  flex: none;
+  color: var(--color-primary);
+  font-size: 12px;
+  font-weight: 500;
 }
 
-.quotation-module .quote-supplement-fields textarea {
+.quotation-module .quote-supplement-field textarea {
+  box-sizing: border-box;
   width: 100%;
-  min-height: 66px;
+  min-height: 76px;
   resize: vertical;
-  border: 1px solid #e2e8e2;
-  border-radius: 7px;
-  background: #fcfdfb;
-  padding: 9px 11px;
-  color: #34443a;
+  border: 1px solid var(--color-outline-variant);
+  border-radius: 10px;
+  background: var(--color-surface-container-lowest);
+  padding: 10px 12px;
+  color: var(--color-on-surface);
   font: inherit;
+  font-size: 14px;
   font-weight: 400;
   line-height: 1.5;
+  transition: border-color 150ms ease;
+}
+
+.quotation-module .quote-supplement-field textarea::placeholder {
+  color: var(--color-on-surface-variant);
+  opacity: 0.75;
 }
 
 .quotation-module .quote-supplement-fields input[type="number"] {
@@ -62,12 +92,13 @@
   width: 100%;
   min-width: 0;
   height: 38px;
-  border: 1px solid #e2e8e2;
-  border-radius: 7px;
-  background: #fcfdfb;
-  padding: 0 11px;
-  color: #34443a;
+  border: 1px solid var(--color-outline-variant);
+  border-radius: 8px;
+  background: var(--color-surface-container-lowest);
+  padding: 0 12px;
+  color: var(--color-on-surface);
   font: inherit;
+  font-size: 14px;
   font-weight: 400;
 }
 
@@ -82,7 +113,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 10px;
+  font-size: 14px;
   font-weight: 500;
 }
 
@@ -93,40 +124,31 @@
 }
 
 .quotation-module .quote-supplement-fields input:focus,
-.quotation-module .quote-supplement-fields textarea:focus {
+.quotation-module .quote-supplement-field textarea:focus {
   outline: 0;
-  border-color: #8fb49a;
-  box-shadow: 0 0 0 3px #eaf3ed;
+  border-color: var(--color-primary);
+  box-shadow: none;
 }
 
-.quotation-module .quote-supplement-fields input:disabled {
-  background: #f7f8f6;
-  color: #68766d;
-}
-
-.quotation-module .quote-supplement-fields textarea:focus {
-  outline: 0;
-  border-color: #8fb49a;
-  box-shadow: 0 0 0 3px #eaf3ed;
-}
-
-.quotation-module .quote-supplement-fields textarea:disabled {
-  background: #f7f8f6;
-  color: #68766d;
+.quotation-module .quote-supplement-fields input:disabled,
+.quotation-module .quote-supplement-field textarea:disabled {
+  background: var(--color-surface-container-low);
+  color: var(--color-on-surface-variant);
 }
 
 .quotation-module .quote-supplement-field > small {
   justify-self: end;
-  color: #98a39c;
-  font-size: 8px;
+  color: var(--color-on-surface-variant);
+  font-size: 12px;
   font-weight: 400;
+  font-variant-numeric: tabular-nums;
 }
 
 .quotation-module .quote-supplement-products {
   display: grid;
-  gap: 10px;
+  gap: 12px;
   border-top: 1px solid var(--color-outline-variant);
-  padding-top: 12px;
+  padding-top: 16px;
 }
 
 .quotation-module .quote-supplement-products-heading {
@@ -138,33 +160,36 @@
 
 .quotation-module .quote-supplement-products-heading > div {
   display: grid;
-  gap: 3px;
+  gap: 4px;
 }
 
 .quotation-module .quote-supplement-products-heading strong {
-  color: #34443a;
-  font-size: 11px;
+  color: var(--color-on-surface);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
 }
 
 .quotation-module .quote-supplement-products-heading small,
 .quotation-module .quote-supplement-product-table td small {
-  color: #87938a;
-  font-size: 9px;
+  color: var(--color-on-surface-variant);
+  font-size: 13px;
   font-weight: 400;
+  line-height: 1.45;
 }
 
 .quotation-module .quote-supplement-products-heading .button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 34px;
-  font-size: 9px;
+  min-height: 36px;
+  font-size: 13px;
 }
 
 .quotation-module .quote-missing-product-list {
   display: grid;
   flex-basis: 100%;
-  gap: 7px;
+  gap: 8px;
 }
 
 .quotation-module .quote-missing-product {
@@ -172,7 +197,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 9px 11px;
+  padding: 10px 12px;
   border: 1px solid #f0e5ca;
   border-radius: 8px;
   background: #fffdf8;
@@ -185,25 +210,25 @@
 
 .quotation-module .quote-missing-product strong {
   color: #705323;
-  font-size: 10px;
+  font-size: 13px;
 }
 
 .quotation-module .quote-missing-product span {
   color: #8b754e;
-  font-size: 9px;
+  font-size: 12px;
   line-height: 1.45;
 }
 
 .quotation-module .quote-missing-product .button {
   flex: none;
-  min-height: 30px;
-  font-size: 9px;
+  min-height: 32px;
+  font-size: 12px;
 }
 
 .quotation-module .quote-supplement-product-wrap {
   overflow-x: auto;
-  border: 1px solid #e8ede8;
-  border-radius: 8px;
+  border: 1px solid var(--color-outline-variant);
+  border-radius: 10px;
 }
 
 .quotation-module .quote-supplement-product-table {
@@ -216,30 +241,30 @@
 .quotation-module .quote-supplement-product-table th,
 .quotation-module .quote-supplement-product-table td {
   border-bottom: 1px solid var(--color-outline-variant);
-  padding: 9px 8px;
+  padding: 10px 10px;
   text-align: left;
   vertical-align: top;
 }
 
 .quotation-module .quote-supplement-product-table th {
-  background: #f8faf8;
-  color: #6d7a71;
-  font-size: 9px;
-  font-weight: 650;
+  background: var(--color-surface-container-low);
+  color: var(--color-on-surface-variant);
+  font-size: 12px;
+  font-weight: 600;
   white-space: nowrap;
 }
 
 .quotation-module .quote-supplement-product-table td {
-  color: #34443a;
-  font-size: 10px;
+  color: var(--color-on-surface);
+  font-size: 13px;
 }
 
 .quotation-module .quote-supplement-product-table td .quote-supplement-row-missing {
   display: block;
   margin-top: 4px;
   color: #9a6e22;
-  font-size: 9px;
-  font-weight: 650;
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .quotation-module .quote-supplement-product-table td:first-child {
@@ -255,19 +280,20 @@
   box-sizing: border-box;
   width: 100%;
   min-width: 72px;
-  height: 34px;
-  border: 1px solid #e2e8e2;
-  border-radius: 6px;
-  background: #fcfdfb;
-  padding: 0 8px;
-  color: #34443a;
+  height: 36px;
+  border: 1px solid var(--color-outline-variant);
+  border-radius: 8px;
+  background: var(--color-surface-container-lowest);
+  padding: 0 10px;
+  color: var(--color-on-surface);
   font: inherit;
-  font-size: 10px;
+  font-size: 13px;
 }
 
 .quotation-module .quote-supplement-product-table .quote-supplement-unit-select .theme-select-trigger {
-  height: 34px;
-  padding-inline: 8px;
+  height: 36px;
+  padding-inline: 10px;
+  font-size: 13px;
 }
 
 .quotation-module .quote-supplement-card input[type="number"] {
@@ -284,28 +310,45 @@
 .quotation-module .quote-supplement-product-table td input:focus,
 .quotation-module .quote-supplement-product-table td select:focus {
   outline: 0;
-  border-color: #8fb49a;
-  box-shadow: 0 0 0 3px #eaf3ed;
+  border-color: var(--color-primary);
+  box-shadow: none;
 }
 
 .quotation-module .quote-supplement-product-table td input:disabled,
 .quotation-module .quote-supplement-product-table td select:disabled {
-  background: #f7f8f6;
-  color: #68766d;
+  background: var(--color-surface-container-low);
+  color: var(--color-on-surface-variant);
 }
 
 .quotation-module .quote-supplement-product-table td strong {
   display: block;
   min-width: 90px;
-  padding: 9px 2px;
-  color: #34443a;
+  padding: 8px 2px;
+  color: var(--color-on-surface);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 .quotation-module .quote-supplement-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   margin: 0;
-  color: #87938a;
-  font-size: 10px;
+  padding: 24px 16px;
+  border: 1px dashed var(--color-outline-variant);
+  border-radius: 10px;
+  background: var(--color-surface-container-low);
+  color: var(--color-on-surface-variant);
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.quotation-module .quote-supplement-empty p {
+  margin: 0;
+  text-wrap: pretty;
 }
 
 .quotation-module .quote-supplement-actions {
@@ -316,8 +359,8 @@
 }
 
 .quotation-module .quote-supplement-actions .button {
-  min-height: 35px;
-  font-size: 9px;
+  min-height: 38px;
+  font-size: 13px;
 }
 
 @media (max-width: 600px) {

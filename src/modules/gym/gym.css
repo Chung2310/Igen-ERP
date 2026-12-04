@@ -1,4 +1,17 @@
 /* Keep Gym workspace panels and sidebar spacing aligned with HR (hr-tab.css). */
+#gym_main_card {
+  box-shadow: 0 1px 2px rgb(15 23 42 / 6%);
+}
+
+/* Tránh lồng thêm khung viền xám bên trong card trắng chính của Gym */
+#gym_main_card > div[class*="flex-1"][class*="flex-col"][class*="bg-surface-container-lowest"][class*="border-outline-variant"] {
+  border: 0;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
 #gym_tab_wrapper > :not(#gym_sub_tabs_bar) :is(div, section, article)[class*="rounded-xl"][class*="border"],
 #gym_tab_wrapper > :not(#gym_sub_tabs_bar) :is(div, section, article)[class*="rounded-lg"][class*="border"] {
   border-radius: 6px;
@@ -103,6 +116,37 @@
   color: #8b5cf6;
 }
 
+/* Thẻ thống kê đồng bộ hoàn toàn với HrDepartmentManager (Nhân sự) */
+.gym-stat-card {
+  border-radius: 6px;
+  color: #ffffff;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 8%);
+}
+
+.gym-stat-card--blue {
+  background: linear-gradient(90deg, rgb(255 255 255 / 20%) 0%, rgb(255 255 255 / 4%) 42%, transparent 72%), linear-gradient(115deg, #2196f3 0%, #1982e6 100%);
+}
+
+.gym-stat-card--cyan {
+  background: linear-gradient(90deg, rgb(255 255 255 / 20%) 0%, rgb(255 255 255 / 4%) 42%, transparent 72%), linear-gradient(115deg, #00b8f4 0%, #009ee0 100%);
+}
+
+.gym-stat-card--green {
+  background: linear-gradient(90deg, rgb(255 255 255 / 20%) 0%, rgb(255 255 255 / 4%) 42%, transparent 72%), linear-gradient(115deg, #18c93a 0%, #12b332 100%);
+}
+
+.gym-stat-card--orange {
+  background: linear-gradient(90deg, rgb(255 255 255 / 20%) 0%, rgb(255 255 255 / 4%) 42%, transparent 72%), linear-gradient(115deg, #ff9800 0%, #f08400 100%);
+}
+
+.gym-stat-card--red {
+  background: linear-gradient(90deg, rgb(255 255 255 / 20%) 0%, rgb(255 255 255 / 4%) 42%, transparent 72%), linear-gradient(115deg, #ef4444 0%, #dc2626 100%);
+}
+
+.gym-stat-card--purple {
+  background: linear-gradient(90deg, rgb(255 255 255 / 20%) 0%, rgb(255 255 255 / 4%) 42%, transparent 72%), linear-gradient(115deg, #7950e9 0%, #6247e1 100%);
+}
+
 html.dark .gym-kpi-icon--primary {
   background-color: color-mix(in srgb, var(--color-primary) 18%, transparent);
   color: var(--color-primary);
@@ -131,4 +175,184 @@ html.dark .gym-kpi-icon--danger {
 html.dark .gym-kpi-icon--violet {
   background-color: rgb(139 92 246 / 0.18);
   color: #a78bfa;
+}
+
+/* Macro data-viz palette (light & dark) */
+.gym-macro-bar--protein { background-color: #0ea5e9; }
+.gym-macro-bar--carbs { background-color: #f59e0b; }
+.gym-macro-bar--fat { background-color: #8b5cf6; }
+
+.gym-macro-card--protein {
+  border-color: #bae6fd;
+  background-color: #f0f9ff;
+}
+.gym-macro-card--protein .gym-macro-value { color: #0284c7; }
+
+.gym-macro-card--carbs {
+  border-color: #fde68a;
+  background-color: #fffbeb;
+}
+.gym-macro-card--carbs .gym-macro-value { color: #d97706; }
+
+.gym-macro-card--fat {
+  border-color: #ddd6fe;
+  background-color: #f5f3ff;
+}
+.gym-macro-card--fat .gym-macro-value { color: #7c3aed; }
+
+html.dark .gym-macro-bar--protein { background-color: #38bdf8; }
+html.dark .gym-macro-bar--carbs { background-color: #fbbf24; }
+html.dark .gym-macro-bar--fat { background-color: #a78bfa; }
+
+html.dark .gym-macro-card--protein {
+  border-color: rgb(56 189 248 / 0.28);
+  background-color: rgb(14 165 233 / 0.12);
+}
+html.dark .gym-macro-card--protein .gym-macro-value { color: #38bdf8; }
+
+html.dark .gym-macro-card--carbs {
+  border-color: rgb(251 191 36 / 0.28);
+  background-color: rgb(245 158 11 / 0.12);
+}
+html.dark .gym-macro-card--carbs .gym-macro-value { color: #fbbf24; }
+
+html.dark .gym-macro-card--fat {
+  border-color: rgb(167 139 250 / 0.28);
+  background-color: rgb(139 92 246 / 0.12);
+}
+html.dark .gym-macro-card--fat .gym-macro-value { color: #a78bfa; }
+
+/* Nutrition plan quick-action & target-card sync animations */
+@keyframes gym-action-pop {
+  0% { transform: scale(0.95); }
+  55% { transform: scale(1.03); }
+  100% { transform: scale(1); }
+}
+
+@keyframes gym-sync-pulse {
+  0% {
+    transform: scale(0.97);
+    opacity: 0.72;
+  }
+  50% {
+    transform: scale(1.02);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.gym-action-pop {
+  animation: gym-action-pop 200ms ease-out both;
+}
+
+.gym-sync-pulse {
+  animation: gym-sync-pulse 420ms ease-out both;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 45%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gym-action-pop,
+  .gym-sync-pulse {
+    animation: none;
+  }
+}
+
+/* Thẻ món ăn đồng bộ bảng màu với thẻ thống kê Kho món ăn */
+.gym-food-card {
+  --food-accent: #1982e6;
+  --food-accent-text: #1d4ed8;
+  --food-tint: rgb(33 150 243 / 0.08);
+  --food-border: rgb(33 150 243 / 0.24);
+  --food-bar: linear-gradient(90deg, #2196f3 0%, #1982e6 100%);
+  border-color: var(--color-outline-variant);
+  background-color: var(--color-surface-container-lowest);
+  overflow: hidden;
+}
+
+.gym-food-card:hover {
+  border-color: color-mix(in srgb, var(--color-primary) 40%, var(--color-outline-variant));
+}
+
+.gym-food-card__bar {
+  height: 3px;
+  background: var(--food-bar);
+}
+
+.gym-food-card__head {
+  background-color: var(--food-tint);
+  border-bottom: 1px solid var(--food-border);
+}
+
+.gym-food-card__badge {
+  background: var(--food-bar);
+  color: #ffffff;
+}
+
+.gym-food-card__kcal {
+  color: var(--food-accent-text);
+}
+
+.gym-food-card--cyan {
+  --food-accent: #009ee0;
+  --food-accent-text: #0369a1;
+  --food-tint: rgb(0 184 244 / 0.09);
+  --food-border: rgb(0 158 224 / 0.26);
+  --food-bar: linear-gradient(90deg, #00b8f4 0%, #009ee0 100%);
+}
+
+.gym-food-card--orange {
+  --food-accent: #f08400;
+  --food-accent-text: #c2410c;
+  --food-tint: rgb(255 152 0 / 0.1);
+  --food-border: rgb(240 132 0 / 0.26);
+  --food-bar: linear-gradient(90deg, #ff9800 0%, #f08400 100%);
+}
+
+.gym-food-card--green {
+  --food-accent: #12b332;
+  --food-accent-text: #15803d;
+  --food-tint: rgb(24 201 58 / 0.09);
+  --food-border: rgb(18 179 50 / 0.26);
+  --food-bar: linear-gradient(90deg, #18c93a 0%, #12b332 100%);
+}
+
+.gym-food-card--red {
+  --food-accent: #dc2626;
+  --food-accent-text: #b91c1c;
+  --food-tint: rgb(239 68 68 / 0.09);
+  --food-border: rgb(220 38 38 / 0.24);
+  --food-bar: linear-gradient(90deg, #ef4444 0%, #dc2626 100%);
+}
+
+html.dark .gym-food-card {
+  --food-accent-text: #60a5fa;
+  --food-tint: rgb(33 150 243 / 0.14);
+  --food-border: rgb(59 130 246 / 0.3);
+}
+
+html.dark .gym-food-card--cyan {
+  --food-accent-text: #38bdf8;
+  --food-tint: rgb(0 184 244 / 0.14);
+  --food-border: rgb(56 189 248 / 0.3);
+}
+
+html.dark .gym-food-card--orange {
+  --food-accent-text: #fbbf24;
+  --food-tint: rgb(255 152 0 / 0.14);
+  --food-border: rgb(251 191 36 / 0.3);
+}
+
+html.dark .gym-food-card--green {
+  --food-accent-text: #4ade80;
+  --food-tint: rgb(24 201 58 / 0.14);
+  --food-border: rgb(74 222 128 / 0.3);
+}
+
+html.dark .gym-food-card--red {
+  --food-accent-text: #f87171;
+  --food-tint: rgb(239 68 68 / 0.14);
+  --food-border: rgb(248 113 113 / 0.3);
 }

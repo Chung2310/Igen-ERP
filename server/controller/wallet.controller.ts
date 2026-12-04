@@ -4,6 +4,7 @@ import { AuthenticatedRequest } from "../middleware/auth";
 import { TransactionModel } from "../model/transaction.model";
 import { WalletModel } from "../model/wallet.model";
 import { walletService } from "../service/wallet.service";
+import { publicErpPurchaseService } from "../service/public-erp-purchase.service";
 
 export const walletController = {
   async getBalance(req: AuthenticatedRequest, res: Response) {
@@ -255,12 +256,16 @@ export const walletController = {
       // PayOS gửi code "00" khi thanh toán thành công.
       // Các code khác (CANCELLED, EXPIRED...) không cộng tiền.
       const payosCode = String(webhookData.code || "");
+      const { orderCode, amount } = verifiedData;
+      const purchaseOrder = await publicErpPurchaseService.recordVerifiedPayment(Number(orderCode), Number(amount), payosCode);
+      if (purchaseOrder.matched) {
+        if (!purchaseOrder.accepted) return res.status(400).json({ status: "error", message: "Số tiền webhook không khớp đơn mua gói." });
+        return res.status(200).json({ status: "success", message: "Đã ghi nhận trạng thái đơn mua gói." });
+      }
       if (payosCode !== "00") {
         console.log(`[PayOS Webhook] Webhook code=${payosCode}, bo qua khong cap nhat vi.`);
         return res.status(200).json({ status: "success", message: "Webhook received." });
       }
-
-      const { orderCode, amount } = verifiedData;
 
       // PayOS gửi test request khi xác nhận webhook URL, orderCode=0 hoặc không có trong DB.
       const transaction = await TransactionModel.findOne({ orderCode });

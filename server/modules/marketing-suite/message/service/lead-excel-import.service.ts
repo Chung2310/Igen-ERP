@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import mongoose from "mongoose";
-import type { LeadImportHistory, LeadImportIssue, LeadImportJob, LeadImportMapping, LeadImportSample, LeadImportSheet } from "../../../../../shared/marketing-suite/lead-excel-import";
+import type { LeadExcelScope, LeadImportHistory, LeadImportIssue, LeadImportJob, LeadImportMapping, LeadImportSample, LeadImportSheet } from "../../../../../shared/marketing-suite/lead-excel-import";
 import { CRMTicketModel } from "../model/crm-ticket.model";
 import { LeadExcelHistoryModel, LeadExcelImportJobModel as Jobs, LeadExcelImportRowModel as Rows } from "../model/lead-excel-import.model";
 import { importError, prepareLeadImport, readLeadWorkbook } from "./lead-excel-parser";
 import { broadcastEvent } from "../../shared/socket";
-import { mappedExcelAnswers } from "./lead-excel-field-mapping";
+import { excelTargetFields, mappedExcelAnswers } from "./lead-excel-field-mapping";
 
 function jobId(id: string) { if (!mongoose.isValidObjectId(id)) throw importError("Mã đợt nhập không hợp lệ."); return id; }
 export async function getLeadImport(companyCode: string, id: string): Promise<LeadImportJob> {
@@ -34,7 +34,7 @@ export async function getLeadImport(companyCode: string, id: string): Promise<Le
   };
 }
 
-export async function createLeadImport(companyCode: string, createdBy: string, fileName: string, bytes: Buffer, mapping: LeadImportMapping, source: string) {
+export async function createLeadImport(companyCode: string, createdBy: string, fileName: string, bytes: Buffer, mapping: LeadImportMapping, source: string, draftBindings?: unknown, fieldScope?: LeadExcelScope) {
   const workbook = readLeadWorkbook(bytes);
   const prepared = prepareLeadImport(workbook, mapping, source);
   const columns = workbook.columns.flatMap(c => {
@@ -44,9 +44,16 @@ export async function createLeadImport(companyCode: string, createdBy: string, f
     return [{ key: c.key, label: c.label, path }];
   });
   const keys = [...new Set(prepared.candidates.map(c => c.key))];
+  if (draftBindings !== undefined) {
+    const targets = await excelTargetFields(companyCode, fieldScope);
+    if (!draftBindings || typeof draftBindings !== "object" || Array.isArray(draftBindings) || Object.entries(draftBindings).some(([key, value]) =>
+      !columns.some(c => c.key === key) || (value !== "" && !targets.some(t => t.key === value)))) {
+      throw importError("Trường Lead đã thay đổi hoặc không hợp lệ. Hãy chọn lại file để kiểm tra.");
+    }
+  }
   const existing = await CRMTicketModel.countDocuments({ companyCode, excelImportKey: { $in: keys } });
   const job = await Jobs.create({ companyCode, createdBy, fileName: fileName.slice(0, 255), source: source.trim(),
-    sheets: workbook.sheets, fields: prepared.fields, columns, issues: prepared.issues,
+    sheets: workbook.sheets, fields: prepared.fields, columns, draftBindings, fieldScope, issues: prepared.issues,
     totalRows: workbook.totalRows, skippedRows: prepared.skippedRows, invalidPhones: prepared.invalidPhones,
     total: prepared.candidates.length, expectedNew: keys.length - existing, expectedExisting: existing,
   });

@@ -23,6 +23,7 @@ import { PageChatFlowStateModel } from "../message/model/page-chat-flow.model";
 import { mapIntakeStandardFields, parseLeadIntakeAmount } from "../message/service/lead-intake.service";
 import { leadContractRouter } from "../message/router/lead-contract.router";
 import { leadExcelImportRouter } from "../message/router/lead-excel-import.router";
+import { excelFieldScopesForLeads } from "../message/service/lead-excel-field-mapping";
 import { chatTestRouter } from "../message/router/chat-test.router";
 import { resetCompanyChat } from "../message/service/company-chat-reset.service";
 import { readLeadDestinationSettings, resolveLeadDestination, saveLeadDestination } from "../message/service/lead-module-destination.service";
@@ -49,6 +50,16 @@ function payload(value: unknown) {
     if (!["_id", "companyCode", "createdBy", "createdAt", "__v", "facebookUserId"].includes(key)) result[key] = data;
   }
   return result;
+}
+
+async function publicLeadRecords(companyCode: string, items: Array<{ _id: unknown; excelImportKey?: string }>) {
+  const scopes = await excelFieldScopesForLeads(companyCode, items.filter(item => item.excelImportKey).map(item => String(item._id)));
+  return items.map(item => {
+    const record = publicRecord(item, false);
+    const fields = scopes.get(String(item._id));
+    if (fields) record.excelFieldScopes = fields;
+    return record;
+  });
 }
 
 const leadStatusValues = new Set(["cold", "warm", "hot", "won", "upsell"]);
@@ -286,7 +297,8 @@ suiteDataRouter.get("/omni-inbox/leads", run(async (req, res) => {
     CRMTicketModel.countDocuments(filter),
   ]);
   const rows = req.query.includeZaloUid === "true" ? await withLeadZaloIdentities(req.user!.companyCode!, items) : items;
-  return res.json({ status: "success", data: rows.map(item => publicRecord(item, false)), total, page, limit, totalPages: Math.ceil(total / limit) });
+  const data = await publicLeadRecords(req.user!.companyCode!, rows);
+  return res.json({ status: "success", data, total, page, limit, totalPages: Math.ceil(total / limit) });
 }));
 
 suiteDataRouter.get("/omni-inbox/leads/by-conversation", requirePermission(["omni-inbox:read", "omni-inbox:manage"]), run(async (req, res) => {
@@ -344,7 +356,8 @@ suiteDataRouter.get("/omni-inbox/leads/:id", requirePermission(["omni-inbox:read
   if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ status: "error", message: "ID Lead không hợp lệ." });
   const lead = await CRMTicketModel.findOne({ companyCode: req.user!.companyCode, _id: req.params.id }).lean();
   if (!lead) return res.status(404).json({ status: "error", message: "Không tìm thấy Lead." });
-  return res.json({ status: "success", data: publicRecord(lead, false) });
+  const [data] = await publicLeadRecords(req.user!.companyCode!, [lead]);
+  return res.json({ status: "success", data });
 }));
 
 suiteDataRouter.post("/omni-inbox/leads/export-google-sheets", requirePermission("omni-inbox:manage"), run(async (req, res) => {
@@ -571,7 +584,8 @@ suiteDataRouter.patch("/omni-inbox/leads/:id", run(async (req, res) => {
   }
 
   broadcastEvent("crm_leads_changed", { companyCode: req.user!.companyCode });
-  return res.json({ status: "success", data: publicRecord(item, false) });
+  const [record] = await publicLeadRecords(req.user!.companyCode!, [item]);
+  return res.json({ status: "success", data: record });
 }));
 
 suiteDataRouter.get("/omni-inbox/leads/:id/module-destination", run(async (req, res) => {

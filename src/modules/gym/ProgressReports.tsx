@@ -62,12 +62,7 @@ export default function ProgressReports({
 
   return (
     <section className="space-y-4 rounded-md border border-outline-variant bg-surface-container-lowest p-4">
-      <div>
-        <h3 className="font-semibold text-on-surface">Báo cáo tiến độ</h3>
-        <p className="text-xs text-on-surface-variant">
-          Tổng hợp tự động từ buổi tập, khối lượng tạ và số đo InBody trong khoảng ngày đã chọn.
-        </p>
-      </div>
+      <h3 className="text-balance font-semibold text-on-surface">Báo cáo tiến độ</h3>
 
       {canWrite && (
         <div className="space-y-3">

@@ -1,4 +1,5 @@
 import { getAccessToken } from "./authService";
+import { ChatUploadError } from "../utils/chatUploadError";
 
 export interface ChatAttachment {
   url: string;
@@ -293,13 +294,71 @@ export const internalChatService = {
   /**
    * Upload tệp đính kèm lên Cloudinary qua Backend Relay API
    */
-  async uploadAttachment(file: File): Promise<ChatAttachment> {
+  async uploadAttachment(
+    file: File,
+    options?: { signal?: AbortSignal },
+  ): Promise<ChatAttachment> {
+    const signal = options?.signal;
+    try {
+    const createAbortError = () => {
+      try {
+        return new DOMException("Đã hủy tải tệp lên.", "AbortError");
+      } catch {
+        const err = new Error("Đã hủy tải tệp lên.");
+        err.name = "AbortError";
+        return err;
+      }
+    };
+
+    if (signal?.aborted) {
+      throw createAbortError();
+    }
+
+    if (file.size === 0) {
+      throw new ChatUploadError({ code: "CHAT_FILE_EMPTY" }, undefined, file.name);
+    }
+
     const base64Data = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
+      const cleanup = () => {
+        signal?.removeEventListener("abort", handleAbort);
+      };
+      const handleAbort = () => {
+        cleanup();
+        try {
+          reader.abort();
+        } catch {
+          // ignore FileReader abort errors
+        }
+        reject(createAbortError());
+      };
+
+      if (signal) {
+        if (signal.aborted) {
+          handleAbort();
+          return;
+        }
+        signal.addEventListener("abort", handleAbort, { once: true });
+      }
+
+      reader.onload = () => {
+        cleanup();
+        resolve(reader.result as string);
+      };
+      reader.onerror = () => {
+        cleanup();
+        reject(new Error("CHAT_FILE_READ"));
+      };
+      reader.onabort = () => {
+        cleanup();
+        reject(createAbortError());
+      };
       reader.readAsDataURL(file);
-      reader.onload = () => resolve(reader.result as string);
-      reader.onerror = (error) => reject(error);
     });
+
+    if (signal?.aborted) {
+      throw createAbortError();
+    }
 
     const response = await fetch("/api/v1/media/upload", {
       method: "POST",
@@ -307,6 +366,7 @@ export const internalChatService = {
         "Content-Type": "application/json",
         "Authorization": `Bearer ${getAccessToken()}`,
       },
+      signal,
       body: JSON.stringify({
         file: base64Data,
         sourceType: "chat.attachment",
@@ -318,7 +378,7 @@ export const internalChatService = {
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
-      throw new Error(errorData.message || `Lỗi tải tệp: ${response.statusText}`);
+      throw new ChatUploadError(errorData, response.status);
     }
 
     const data = await response.json();
@@ -329,6 +389,10 @@ export const internalChatService = {
       size: file.size,
       uploadToken: data.uploadToken,
     };
+    } catch (error: unknown) {
+      if (signal?.aborted || (error instanceof Error && error.name === "AbortError")) throw error;
+      throw new ChatUploadError(error, undefined, file.name);
+    }
   },
 
   /**

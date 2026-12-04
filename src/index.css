@@ -242,7 +242,7 @@ button[aria-haspopup="listbox"][aria-expanded="true"]:not([aria-invalid="true"])
 
 /* Match the compact employee form across popup forms. */
 :is(dialog, [role="dialog"], [role="alertdialog"], .fixed.inset-0:not(#app_root_layout))
-  :is(input:not([type]), input[type="text"], input[type="email"], input[type="password"], input[type="tel"], input[type="number"], input[type="url"], select, textarea) {
+  :is(input:not([type]), input[type="text"], input[type="email"], input[type="password"], input[type="tel"], input[type="number"], input[type="url"], select, textarea):not([data-erp-inline-input]) {
   border-radius: 0.75rem;
   border-color: var(--color-outline-variant);
   font-size: 0.875rem;

@@ -325,7 +325,15 @@ export async function analyzeRequest(requestText: string, items: CatalogItem[], 
           model: config.openRouterModel,
           contentTypes: [...(fileParts.length ? ["request-file-extracted"] : []), ...templateContent, ...analyzedRequestContent].map((part) => typeof part === "string" ? part : typeof part.type === "string" ? part.type : "unknown"),
         });
-        throw new Error(`Dịch vụ AI tạm thời không khả dụng (HTTP ${safeStatus}).`);
+        const busy = [429, 502, 503, 504].includes(safeStatus);
+        throw Object.assign(
+          new Error(busy
+            ? "Hệ thống AI hiện đang bận hoặc quá tải. Vui lòng thử lại sau ít phút."
+            : safeStatus === 408
+              ? "Hệ thống AI phản hồi quá thời gian chờ. Vui lòng thử lại sau ít phút."
+              : "Hệ thống AI đang tạm gián đoạn. Vui lòng thử lại sau ít phút."),
+          { statusCode: safeStatus === 429 ? 429 : 502 },
+        );
       },
       invalidResponseMessage: "AI trả về dữ liệu không hợp lệ sau khi thử lại. Hãy thử lại hoặc xử lý thủ công.",
     });
@@ -477,7 +485,15 @@ export async function requestTemplatePlan<T = unknown>(content: Record<string, u
     decode: async (response) => validate(parseJsonResponse(responseContent(await response.json()))),
     onHttpError: async (response) => {
       if (response.status === 402) throw new TemplateAiCreditError();
-      throw new Error(`Dịch vụ AI không điền được mẫu (HTTP ${response.status}). Hãy thử lại.`);
+      const busy = [429, 502, 503, 504].includes(response.status);
+      throw Object.assign(
+        new Error(busy
+          ? "Hệ thống AI hiện đang bận nên chưa thể điền mẫu tài liệu. Vui lòng thử lại sau ít phút."
+          : response.status === 408
+            ? "Hệ thống AI xử lý mẫu tài liệu quá thời gian chờ. Vui lòng thử lại sau ít phút."
+            : "Hệ thống AI đang tạm gián đoạn nên chưa thể điền mẫu tài liệu. Vui lòng thử lại sau ít phút."),
+        { statusCode: response.status === 429 ? 429 : 502 },
+      );
     },
     invalidResponseMessage: "AI trả về cách điền mẫu không hợp lệ sau khi thử lại. Hãy kiểm tra file mẫu.",
   }).catch((error: unknown) => {

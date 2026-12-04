@@ -690,13 +690,15 @@
 }
 
 .quotation-module .quote-card-title {
+  margin: 0;
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
-  font-weight: 800;
-  color: var(--color-on-surface-variant);
-  text-transform: uppercase;
+  font-size: 18px;
+  line-height: 28px;
+  font-weight: 600;
+  color: var(--color-on-surface);
+  text-transform: none;
 }
 
 .quotation-module .quote-request-bubble {

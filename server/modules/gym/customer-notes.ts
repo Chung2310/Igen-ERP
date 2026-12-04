@@ -1,6 +1,6 @@
-import mongoose from "mongoose";
 import { ObjectId } from "mongodb";
 import Joi from "joi";
+import { runInTransaction } from "../../config/database";
 import { ConflictError, ValidationError } from "../../errors/app-error";
 import type { GymActor } from "./access";
 import { tenantFilter } from "./access";
@@ -28,7 +28,7 @@ export async function saveConsultation(
       "VALIDATION_FAILED",
       "Vui lòng nhập thể trạng và lời khuyên tư vấn.",
     );
-  return mongoose.connection.transaction(async (session) => {
+  return runInTransaction(async (session) => {
     const customer = await lockCustomer(actor, customerId, session);
     if (customer.revision !== revision)
       throw new ConflictError(

@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowLeft,
   ArrowRightLeft,
   Calendar,
   Check,
   CheckCircle2,
+  ChevronDown,
   Clock,
   Coins,
   Copy,
@@ -24,12 +24,14 @@ import {
   X,
 } from "lucide-react";
 import { ConfirmDialog } from "../../components/common/ConfirmDialog";
+import { ErpModal } from "../../components/common/ErpModal";
 import type { GymList, GymRecord } from "../../../shared/gym/types";
 import { cn } from "../student-management/lib/utils";
 import type { GymApi } from "./api";
 import { MealImagePreviewModal } from "./CustomerTodayNutritionModal";
 import MealSwapperModal from "./MealSwapperModal";
 import { CustomerPicker, Feedback, messageOf, primary, secondary, useGymQuery } from "./ui";
+import { useFoodImageLibrary } from "./useFoodImageLibrary";
 import {
   buildMealsFromTemplate,
   randomizeDayMeals,
@@ -297,6 +299,7 @@ export default function NutritionPlanStudio({
   const [tdee] = useState<number | null>(initial.tdee ?? null);
   const [notes, setNotes] = useState(String(initial.notes || ""));
   const [isEditingAdvice, setIsEditingAdvice] = useState(false);
+  const [adviceExpanded, setAdviceExpanded] = useState(false);
 
   const [days, setDays] = useState<Day[]>(() =>
     normalizeDays(
@@ -308,6 +311,44 @@ export default function NutritionPlanStudio({
     ),
   );
   const [activeDay, setActiveDay] = useState(1);
+  const [recentAction, setRecentAction] = useState<{
+    id: "copyWeek" | "copyDayWeek" | "copyDayAll" | "randomizeDay" | "randomizeWeek";
+    announcement: string;
+    weeks: number[];
+    days: number[];
+    pulsing: boolean;
+  } | null>(null);
+  const pulseTimerRef = useRef<number | null>(null);
+  const actionTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (pulseTimerRef.current) window.clearTimeout(pulseTimerRef.current);
+      if (actionTimerRef.current) window.clearTimeout(actionTimerRef.current);
+    };
+  }, []);
+
+  const triggerActionFeedback = (
+    id: "copyWeek" | "copyDayWeek" | "copyDayAll" | "randomizeDay" | "randomizeWeek",
+    announcement: string,
+    targets: { weeks?: number[]; days?: number[] },
+  ) => {
+    if (pulseTimerRef.current) window.clearTimeout(pulseTimerRef.current);
+    if (actionTimerRef.current) window.clearTimeout(actionTimerRef.current);
+    setRecentAction({
+      id,
+      announcement,
+      weeks: targets.weeks || [],
+      days: targets.days || [],
+      pulsing: true,
+    });
+    pulseTimerRef.current = window.setTimeout(() => {
+      setRecentAction((prev) => (prev ? { ...prev, pulsing: false } : null));
+    }, 600);
+    actionTimerRef.current = window.setTimeout(() => {
+      setRecentAction(null);
+    }, 1600);
+  };
   const [libraryRevision, setLibraryRevision] = useState(0);
   const [swapTarget, setSwapTarget] = useState<{ meal: number; food?: number }>();
   const [swapOpenStandalone, setSwapOpenStandalone] = useState(false);
@@ -343,11 +384,7 @@ export default function NutritionPlanStudio({
   );
   const effectiveCustomerName = selectedCustomer?.fullName || "";
 
-  const library = useGymQuery<GymList>(
-    api,
-    "/food-images?limit=200",
-    libraryRevision,
-  );
+  const library = useFoodImageLibrary(api, libraryRevision);
   const libraryFoods = library.data?.data || [];
 
   useEffect(() => {
@@ -521,6 +558,27 @@ export default function NutritionPlanStudio({
         ),
       ),
     );
+    const affectedDays = days
+      .filter(
+        (day) =>
+          day.dayNumber !== activeDay &&
+          (scope === "all" ||
+            Math.floor((day.dayNumber - 1) / 7) + 1 === activeWeek),
+      )
+      .map((day) => day.dayNumber);
+    const affectedWeeks =
+      scope === "all"
+        ? Array.from({ length: totalWeeks }, (_, i) => i + 1).filter(
+            (w) => w !== activeWeek,
+          )
+        : [];
+    triggerActionFeedback(
+      scope === "week" ? "copyDayWeek" : "copyDayAll",
+      scope === "week"
+        ? `Đã áp dụng thực đơn ngày hiện tại cho cả Tuần ${activeWeek}`
+        : `Đã áp dụng thực đơn ngày hiện tại cho toàn bộ ${durationDays} ngày`,
+      { days: affectedDays, weeks: affectedWeeks },
+    );
   };
 
   const copyWeek = () => {
@@ -539,6 +597,15 @@ export default function NutritionPlanStudio({
               },
         ),
       ),
+    );
+    const affectedWeeks = Array.from(
+      { length: totalWeeks },
+      (_, i) => i + 1,
+    ).filter((w) => w !== activeWeek);
+    triggerActionFeedback(
+      "copyWeek",
+      `Đã sao chép Tuần ${activeWeek} sang các tuần khác`,
+      { weeks: affectedWeeks },
     );
   };
 
@@ -560,6 +627,9 @@ export default function NutritionPlanStudio({
         ),
       ),
     );
+    triggerActionFeedback("randomizeDay", "Đã đổi món cho ngày hiện tại", {
+      days: [activeDay],
+    });
   };
 
   const randomizeWeek = () => {
@@ -586,6 +656,14 @@ export default function NutritionPlanStudio({
         ),
       ),
     );
+    const affectedDays = days
+      .filter((day) => Math.floor((day.dayNumber - 1) / 7) + 1 === currentWeek)
+      .map((day) => day.dayNumber);
+    triggerActionFeedback(
+      "randomizeWeek",
+      `Đã đổi món cho cả Tuần ${currentWeek}`,
+      { days: affectedDays },
+    );
   };
 
   const handleGenerateItemImage = async (
@@ -603,6 +681,14 @@ export default function NutritionPlanStudio({
     const itemKey = `${meal.id}-${itemIdx}`;
 
     if (!force) {
+      if (library.loading) {
+        setError("Kho món ăn đang tải, vui lòng thử lại sau ít phút.");
+        return;
+      }
+      if (library.error) {
+        setError(library.error);
+        return;
+      }
       const q = cleanName.toLowerCase();
       const matched = libraryFoods.find(
         (f) =>
@@ -749,6 +835,19 @@ export default function NutritionPlanStudio({
     setError("");
     try {
       const weeks = buildWeeksPayload();
+      const populatedDays = days.filter((day) =>
+        day.meals.some((meal) => meal.items.length > 0),
+      );
+      const dayTotals = populatedDays.map((day) => ({
+        calories: day.meals.reduce((acc, meal) => acc + sum(meal.items, "calories"), 0),
+        protein: day.meals.reduce((acc, meal) => acc + sum(meal.items, "protein"), 0),
+        carbs: day.meals.reduce((acc, meal) => acc + sum(meal.items, "carbs"), 0),
+        fat: day.meals.reduce((acc, meal) => acc + sum(meal.items, "fat"), 0),
+      }));
+      const avgOf = (key: "calories" | "protein" | "carbs" | "fat") =>
+        dayTotals.length
+          ? Math.round(dayTotals.reduce((acc, d) => acc + d[key], 0) / dayTotals.length)
+          : 0;
       const saved = await api.save(
         "nutrition-plans",
         {
@@ -756,11 +855,11 @@ export default function NutritionPlanStudio({
           title: resolvedTitle,
           bmr,
           tdee,
-          targetCalories: totalKcal || targetCalories,
+          targetCalories: avgOf("calories") || targetCalories,
           macros: {
-            protein: totalProtein,
-            carbs: totalCarbs,
-            fat: totalFat,
+            protein: avgOf("protein"),
+            carbs: avgOf("carbs"),
+            fat: avgOf("fat"),
           },
           startDate,
           endDate: addDays(startDate, durationDays - 1),
@@ -797,53 +896,53 @@ export default function NutritionPlanStudio({
   };
 
   return (
-    <section className="space-y-4" aria-label="Thiết kế thực đơn dinh dưỡng">
-      {/* 1. Top Banner & Quick Controls (3S MealPlannerBuilder Header) */}
-      <header className="rounded-xl border border-outline-variant bg-surface-container-highest px-4 py-3.5 shadow-2xs">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={back}
-              aria-label="Quay lại danh sách"
-              title="Quay lại danh sách"
-              className={cn(secondary, "size-9 p-0")}
-            >
-              <ArrowLeft className="size-4" aria-hidden="true" />
-            </button>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-lg font-bold text-on-surface">
-                  {effectiveCustomerName
-                    ? `Thực Đơn: ${effectiveCustomerName}`
-                    : "Thiết Kế Thực Đơn Dinh Dưỡng"}
-                </h1>
-                {isEditingExistingPlan && (
-                  <span className="rounded bg-tertiary-container px-2 py-0.5 text-[11px] font-bold text-on-tertiary-container">
-                    ĐANG CHỈNH SỬA BẢN CÓ SẴN
-                  </span>
-                )}
-                {meals.length > 0 && (
-                  <span className="rounded bg-change-up/15 px-2 py-0.5 text-[11px] font-bold tabular-nums text-change-up">
-                    {meals.length} Bữa Ăn • {totalKcal} kcal
-                  </span>
-                )}
-              </div>
-              {meals.length > 0 && (
-                <div className="mt-1 flex flex-wrap gap-3 text-xs tabular-nums text-on-surface-variant">
-                  <span>
-                    Đạm (P): <strong className="text-on-surface">{totalProtein}g</strong>
-                  </span>
-                  <span>
-                    Tinh bột (C): <strong className="text-on-surface">{totalCarbs}g</strong>
-                  </span>
-                  <span>
-                    Chất béo (F): <strong className="text-on-surface">{totalFat}g</strong>
-                  </span>
+    <>
+      <ErpModal
+        native
+        title={
+          effectiveCustomerName
+            ? `Thực Đơn: ${effectiveCustomerName}`
+            : "Thiết Kế Thực Đơn Dinh Dưỡng"
+        }
+        maxWidth="max-w-6xl"
+        onClose={back}
+        closeDisabled={busy}
+      >
+        <section className="space-y-4" aria-label="Thiết kế thực đơn dinh dưỡng">
+          {/* 1. Top Banner & Quick Controls (3S MealPlannerBuilder Header) */}
+          <header className="gym-stat-card gym-stat-card--blue px-4 py-3.5 text-on-primary">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div>
+                  {(isEditingExistingPlan || meals.length > 0) && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {isEditingExistingPlan && (
+                        <span className="rounded bg-on-primary/20 px-2 py-0.5 text-[11px] font-bold text-on-primary">
+                          ĐANG CHỈNH SỬA BẢN CÓ SẴN
+                        </span>
+                      )}
+                      {meals.length > 0 && (
+                        <span className="rounded bg-on-primary/20 px-2 py-0.5 text-[11px] font-bold tabular-nums text-on-primary">
+                          {meals.length} Bữa Ăn • {totalKcal} kcal
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  {meals.length > 0 && (
+                    <div className="mt-1 flex flex-wrap gap-3 text-xs tabular-nums text-on-primary/90">
+                      <span>
+                        Đạm (P): <strong className="text-on-primary">{totalProtein}g</strong>
+                      </span>
+                      <span>
+                        Tinh bột (C): <strong className="text-on-primary">{totalCarbs}g</strong>
+                      </span>
+                      <span>
+                        Chất béo (F): <strong className="text-on-primary">{totalFat}g</strong>
+                      </span>
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
-          </div>
+              </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -851,10 +950,10 @@ export default function NutritionPlanStudio({
               aria-expanded={showConfigStudio}
               onClick={() => setShowConfigStudio((v) => !v)}
               className={cn(
-                "inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors",
+                "inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-on-primary",
                 showConfigStudio
-                  ? "border-primary bg-primary/10 text-primary"
-                  : "border-outline-variant bg-surface-container-lowest text-on-surface hover:bg-surface-container",
+                  ? "border-on-primary/40 bg-on-primary/20 text-on-primary hover:bg-on-primary/30"
+                  : "border-transparent bg-surface-container-lowest text-on-surface hover:bg-surface-container-lowest/90",
               )}
             >
               <Sliders className="size-3.5" aria-hidden="true" />
@@ -864,7 +963,7 @@ export default function NutritionPlanStudio({
             {meals.length > 0 && (
               <button
                 type="button"
-                className={cn(secondary, "min-h-9")}
+                className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-transparent bg-surface-container-lowest px-3 text-xs font-semibold text-on-surface transition-colors hover:bg-surface-container-lowest/90 focus-visible:outline-2 focus-visible:outline-on-primary"
                 onClick={() => {
                   setSwapTarget(undefined);
                   setSwapOpenStandalone(true);
@@ -881,7 +980,7 @@ export default function NutritionPlanStudio({
                   type="button"
                   disabled={busy}
                   onClick={() => void save()}
-                  className={cn(primary, "min-h-9")}
+                  className="gym-stat-card gym-stat-card--green inline-flex min-h-9 cursor-pointer items-center gap-1.5 px-3.5 text-xs font-semibold text-on-primary transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-on-primary disabled:opacity-60"
                 >
                   <Save className="size-3.5" aria-hidden="true" />
                   {busy ? "Đang Cập Nhật..." : "Cập Nhật"}
@@ -892,7 +991,7 @@ export default function NutritionPlanStudio({
                     type="button"
                     disabled={busy}
                     onClick={() => void save(false)}
-                    className={cn(secondary, "min-h-9")}
+                    className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-transparent bg-surface-container-lowest px-3 text-xs font-semibold text-on-surface transition-colors hover:bg-surface-container-lowest/90 focus-visible:outline-2 focus-visible:outline-on-primary disabled:opacity-60"
                   >
                     <Save className="size-3.5" aria-hidden="true" />
                     {busy ? "Đang Lưu..." : "Lưu Nháp"}
@@ -901,7 +1000,7 @@ export default function NutritionPlanStudio({
                     type="button"
                     disabled={busy}
                     onClick={() => void save(true)}
-                    className={cn(primary, "min-h-9")}
+                    className="gym-stat-card gym-stat-card--green inline-flex min-h-9 cursor-pointer items-center gap-1.5 px-3.5 text-xs font-semibold text-on-primary transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-on-primary disabled:opacity-60"
                   >
                     <Send className="size-3.5" aria-hidden="true" />
                     {busy ? "Đang Gửi..." : "Lưu & Gửi Học Viên"}
@@ -926,7 +1025,7 @@ export default function NutritionPlanStudio({
             </h2>
           </div>
 
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-change-up/30 bg-change-up/10 px-3 py-1 text-xs font-semibold tabular-nums text-change-up">
+          <span className="gym-kpi-icon--success inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold tabular-nums">
             <Sparkles className="size-3.5" aria-hidden="true" />
             <span>
               Áp dụng <strong>{durationDays} ngày</strong>: Từ{" "}
@@ -1254,7 +1353,7 @@ export default function NutritionPlanStudio({
             ) : (
               <Wand2 className="size-4" aria-hidden="true" />
             )}
-            {aiBusy ? "AI đang thiết kế thực đơn cơm Việt..." : "Sinh Thực Đơn AI"}
+            {aiBusy ? "AI đang thiết kế thực đơn cơm Việt..." : "Tạo thực đơn"}
           </button>
         </section>
       )}
@@ -1385,35 +1484,35 @@ export default function NutritionPlanStudio({
           </div>
 
           <div className="flex flex-wrap gap-2 text-center tabular-nums">
-            <div className="rounded-lg border border-outline-variant bg-surface-container-low/50 px-3.5 py-1.5">
-              <span className="block text-[10px] font-bold uppercase text-on-surface-variant">
+            <div className="gym-stat-card gym-stat-card--blue px-3.5 py-1.5 text-on-primary">
+              <span className="block text-[10px] font-bold uppercase text-on-primary/85">
                 TỔNG CALO
               </span>
-              <strong className="text-base font-bold text-on-surface">
+              <strong className="text-base font-bold text-on-primary">
                 {totalKcal} kcal
               </strong>
             </div>
-            <div className="rounded-lg border border-primary/30 bg-primary/5 px-3.5 py-1.5">
-              <span className="block text-[10px] font-bold uppercase text-primary">
+            <div className="gym-stat-card gym-stat-card--cyan px-3.5 py-1.5 text-on-primary">
+              <span className="block text-[10px] font-bold uppercase text-on-primary/85">
                 PROTEIN
               </span>
-              <strong className="text-base font-bold text-primary">
+              <strong className="text-base font-bold text-on-primary">
                 {totalProtein}g
               </strong>
             </div>
-            <div className="rounded-lg border border-tertiary/30 bg-tertiary-container/30 px-3.5 py-1.5">
-              <span className="block text-[10px] font-bold uppercase text-tertiary">
+            <div className="gym-stat-card gym-stat-card--orange px-3.5 py-1.5 text-on-primary">
+              <span className="block text-[10px] font-bold uppercase text-on-primary/85">
                 CARBS
               </span>
-              <strong className="text-base font-bold text-tertiary">
+              <strong className="text-base font-bold text-on-primary">
                 {totalCarbs}g
               </strong>
             </div>
-            <div className="rounded-lg border border-error/30 bg-error-container/30 px-3.5 py-1.5">
-              <span className="block text-[10px] font-bold uppercase text-error">
+            <div className="gym-stat-card gym-stat-card--red px-3.5 py-1.5 text-on-primary">
+              <span className="block text-[10px] font-bold uppercase text-on-primary/85">
                 FAT
               </span>
-              <strong className="text-base font-bold text-error">
+              <strong className="text-base font-bold text-on-primary">
                 {totalFat}g
               </strong>
             </div>
@@ -1437,15 +1536,57 @@ export default function NutritionPlanStudio({
 
       {/* 5. Advice Note Banner */}
       {(notes || isEditingAdvice) && (
-        <div className="flex items-start justify-between gap-3 rounded-xl border border-change-up/30 bg-change-up/10 p-3.5 text-xs">
-          <div className="flex flex-1 items-start gap-2">
-            <Info className="mt-0.5 size-4 shrink-0 text-change-up" aria-hidden="true" />
-            <div className="flex-1">
-              <p className="font-bold text-on-surface">
+        <div className="rounded-xl border border-change-up/30 bg-change-up/10 p-3.5 text-xs">
+          <div className="flex items-center justify-between gap-3">
+            <button
+              type="button"
+              aria-expanded={adviceExpanded || isEditingAdvice}
+              onClick={() => {
+                if (!isEditingAdvice) setAdviceExpanded((prev) => !prev);
+              }}
+              className="flex min-w-0 flex-1 items-center gap-2 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            >
+              <Info className="size-4 shrink-0 text-change-up" aria-hidden="true" />
+              <span className="font-bold text-on-surface">
                 Lời khuyên dinh dưỡng từ Chuyên Gia / Huấn luyện viên:
-              </p>
+              </span>
+            </button>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {!isEditingAdvice && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdviceExpanded(true);
+                    setIsEditingAdvice(true);
+                  }}
+                  className={cn(secondary, "min-h-7 px-2.5 text-xs")}
+                >
+                  <Pencil className="size-3" aria-hidden="true" />
+                  Sửa
+                </button>
+              )}
+              {!isEditingAdvice && (
+                <button
+                  type="button"
+                  aria-expanded={adviceExpanded}
+                  aria-label={adviceExpanded ? "Thu gọn lời khuyên dinh dưỡng" : "Mở rộng lời khuyên dinh dưỡng"}
+                  title={adviceExpanded ? "Thu gọn" : "Mở rộng"}
+                  onClick={() => setAdviceExpanded((prev) => !prev)}
+                  className={cn(secondary, "size-7 min-h-7 px-0")}
+                >
+                  <ChevronDown
+                    className={cn("size-4 transition-transform duration-150", adviceExpanded && "rotate-180")}
+                    aria-hidden="true"
+                  />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {(adviceExpanded || isEditingAdvice) && (
+            <div className="mt-2 pl-6">
               {isEditingAdvice ? (
-                <div className="mt-1.5 space-y-2">
+                <div className="space-y-2">
                   <textarea
                     rows={3}
                     value={notes}
@@ -1464,21 +1605,11 @@ export default function NutritionPlanStudio({
                   </div>
                 </div>
               ) : (
-                <p className="mt-1 whitespace-pre-line leading-relaxed text-on-surface-variant">
+                <p className="whitespace-pre-line text-pretty leading-relaxed text-on-surface-variant">
                   {notes}
                 </p>
               )}
             </div>
-          </div>
-          {!isEditingAdvice && (
-            <button
-              type="button"
-              onClick={() => setIsEditingAdvice(true)}
-              className={cn(secondary, "min-h-7 px-2.5 text-xs")}
-            >
-              <Pencil className="size-3" aria-hidden="true" />
-              Sửa
-            </button>
           )}
         </div>
       )}
@@ -1486,6 +1617,9 @@ export default function NutritionPlanStudio({
       {/* 6. Hierarchical Level 1 (Weeks) & Level 2 (Days) Card (Image 5) */}
       {hasAnyMeals && (
         <div className="space-y-4 rounded-xl border border-outline-variant bg-surface-container-lowest p-4 shadow-2xs">
+          <span className="sr-only" aria-live="polite">
+            {recentAction?.announcement || ""}
+          </span>
           {/* LEVEL 1: WEEK NAVIGATION */}
           <div>
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -1496,10 +1630,20 @@ export default function NutritionPlanStudio({
                 <button
                   type="button"
                   onClick={copyWeek}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-change-up/30 bg-change-up/10 px-2.5 py-1 text-xs font-semibold text-change-up hover:bg-change-up/15"
+                  className={cn(
+                    "inline-flex cursor-pointer items-center gap-1 rounded-md border border-change-up/30 bg-change-up/10 px-2.5 py-1 text-xs font-semibold text-change-up transition-transform duration-150 hover:bg-change-up/15 active:scale-95 focus-visible:outline-2 focus-visible:outline-primary",
+                    recentAction?.id === "copyWeek" &&
+                      "gym-action-pop border-change-up bg-change-up/20",
+                  )}
                 >
-                  <Copy className="size-3" aria-hidden="true" />
-                  Sao chép Tuần {activeWeek} sang các tuần khác
+                  {recentAction?.id === "copyWeek" ? (
+                    <Check className="size-3" aria-hidden="true" />
+                  ) : (
+                    <Copy className="size-3" aria-hidden="true" />
+                  )}
+                  {recentAction?.id === "copyWeek"
+                    ? `Đã sao chép Tuần ${activeWeek}`
+                    : `Sao chép Tuần ${activeWeek} sang các tuần khác`}
                 </button>
               )}
             </div>
@@ -1508,6 +1652,9 @@ export default function NutritionPlanStudio({
               {Array.from({ length: totalWeeks }, (_, wIdx) => {
                 const weekNum = wIdx + 1;
                 const isSelected = weekNum === activeWeek;
+                const isPulsing = Boolean(
+                  recentAction?.pulsing && recentAction.weeks.includes(weekNum),
+                );
                 const wSlice = days.slice(wIdx * 7, wIdx * 7 + 7);
                 const wStart = wSlice[0]?.date || startDate;
                 const wEnd = wSlice[wSlice.length - 1]?.date || endDate;
@@ -1519,8 +1666,9 @@ export default function NutritionPlanStudio({
                     className={cn(
                       "flex shrink-0 cursor-pointer flex-col items-start gap-0.5 rounded-xl border px-3.5 py-2 text-left transition-colors",
                       isSelected
-                        ? "border-primary bg-primary text-on-primary shadow-2xs"
+                        ? "gym-stat-card gym-stat-card--cyan border-transparent text-on-primary"
                         : "border-outline-variant bg-surface-container-lowest text-on-surface hover:bg-surface-container-low",
+                      isPulsing && "gym-sync-pulse",
                     )}
                   >
                     <div className="flex items-center gap-1.5 text-xs font-bold">
@@ -1557,35 +1705,73 @@ export default function NutritionPlanStudio({
                 <button
                   type="button"
                   onClick={randomizeDay}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-error/30 bg-error-container/30 px-2.5 py-1 text-xs font-semibold text-error hover:bg-error-container/50"
+                  className={cn(
+                    "inline-flex cursor-pointer items-center gap-1 rounded-md border border-error/30 bg-error-container/30 px-2.5 py-1 text-xs font-semibold text-error transition-transform duration-150 hover:bg-error-container/50 active:scale-95 focus-visible:outline-2 focus-visible:outline-primary",
+                    recentAction?.id === "randomizeDay" && "gym-action-pop",
+                  )}
                 >
-                  <Sparkles className="size-3" aria-hidden="true" />
-                  Đổi món ngày này
+                  {recentAction?.id === "randomizeDay" ? (
+                    <Check className="size-3" aria-hidden="true" />
+                  ) : (
+                    <Sparkles className="size-3" aria-hidden="true" />
+                  )}
+                  {recentAction?.id === "randomizeDay"
+                    ? "Đã đổi món ngày này"
+                    : "Đổi món ngày này"}
                 </button>
                 <button
                   type="button"
                   onClick={randomizeWeek}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-tertiary/30 bg-tertiary-container/30 px-2.5 py-1 text-xs font-semibold text-tertiary hover:bg-tertiary-container/50"
+                  className={cn(
+                    "inline-flex cursor-pointer items-center gap-1 rounded-md border border-tertiary/30 bg-tertiary-container/30 px-2.5 py-1 text-xs font-semibold text-tertiary transition-transform duration-150 hover:bg-tertiary-container/50 active:scale-95 focus-visible:outline-2 focus-visible:outline-primary",
+                    recentAction?.id === "randomizeWeek" && "gym-action-pop",
+                  )}
                 >
-                  <Wand2 className="size-3" aria-hidden="true" />
-                  Đổi món cả tuần
+                  {recentAction?.id === "randomizeWeek" ? (
+                    <Check className="size-3" aria-hidden="true" />
+                  ) : (
+                    <Wand2 className="size-3" aria-hidden="true" />
+                  )}
+                  {recentAction?.id === "randomizeWeek"
+                    ? "Đã đổi món cả tuần"
+                    : "Đổi món cả tuần"}
                 </button>
                 <button
                   type="button"
                   onClick={() => copyDay("week")}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary hover:bg-primary/15"
+                  className={cn(
+                    "inline-flex cursor-pointer items-center gap-1 rounded-md border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary transition-transform duration-150 hover:bg-primary/15 active:scale-95 focus-visible:outline-2 focus-visible:outline-primary",
+                    recentAction?.id === "copyDayWeek" &&
+                      "gym-action-pop border-primary bg-primary/20",
+                  )}
                 >
-                  <Copy className="size-3" aria-hidden="true" />
-                  Áp dụng ngày này cho cả Tuần {activeWeek}
+                  {recentAction?.id === "copyDayWeek" ? (
+                    <Check className="size-3" aria-hidden="true" />
+                  ) : (
+                    <Copy className="size-3" aria-hidden="true" />
+                  )}
+                  {recentAction?.id === "copyDayWeek"
+                    ? `Đã áp dụng cho Tuần ${activeWeek}`
+                    : `Áp dụng ngày này cho cả Tuần ${activeWeek}`}
                 </button>
                 {totalWeeks > 1 && (
                   <button
                     type="button"
                     onClick={() => copyDay("all")}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-outline-variant bg-surface-container-low px-2.5 py-1 text-xs font-semibold text-on-surface hover:bg-surface-container"
+                    className={cn(
+                      "inline-flex cursor-pointer items-center gap-1 rounded-md border border-outline-variant bg-surface-container-low px-2.5 py-1 text-xs font-semibold text-on-surface transition-transform duration-150 hover:bg-surface-container active:scale-95 focus-visible:outline-2 focus-visible:outline-primary",
+                      recentAction?.id === "copyDayAll" &&
+                        "gym-action-pop border-primary bg-primary/10 text-primary",
+                    )}
                   >
-                    <Copy className="size-3" aria-hidden="true" />
-                    Áp dụng cho toàn bộ {durationDays} ngày
+                    {recentAction?.id === "copyDayAll" ? (
+                      <Check className="size-3" aria-hidden="true" />
+                    ) : (
+                      <Copy className="size-3" aria-hidden="true" />
+                    )}
+                    {recentAction?.id === "copyDayAll"
+                      ? `Đã áp dụng cho ${durationDays} ngày`
+                      : `Áp dụng cho toàn bộ ${durationDays} ngày`}
                   </button>
                 )}
               </div>
@@ -1594,6 +1780,10 @@ export default function NutritionPlanStudio({
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
               {weekDays.map((d) => {
                 const isSelected = d.dayNumber === activeDay;
+                const isPulsing = Boolean(
+                  recentAction?.pulsing &&
+                    recentAction.days.includes(d.dayNumber),
+                );
                 const dayKcal = d.meals.reduce(
                   (acc, m) => acc + sum(m.items, "calories"),
                   0,
@@ -1608,6 +1798,7 @@ export default function NutritionPlanStudio({
                       isSelected
                         ? "border-2 border-primary bg-primary/5 text-on-surface shadow-2xs"
                         : "border-outline-variant bg-surface-container-low/40 text-on-surface-variant hover:bg-surface-container-low",
+                      isPulsing && "gym-sync-pulse",
                     )}
                   >
                     <span
@@ -1674,6 +1865,7 @@ export default function NutritionPlanStudio({
                   <div className="flex items-center justify-between gap-3 border-b border-outline-variant/60 pb-2.5">
                     <div className="min-w-0 flex-1">
                       <input
+                        data-erp-inline-input
                         aria-label={`Tên bữa ${mealIndex + 1}`}
                         value={meal.name}
                         onChange={(e) =>
@@ -1684,6 +1876,7 @@ export default function NutritionPlanStudio({
                       <div className="mt-0.5 flex items-center gap-1 text-xs text-on-surface-variant">
                         <Clock className="size-3" aria-hidden="true" />
                         <input
+                          data-erp-inline-input
                           aria-label={`Giờ ăn ${meal.name}`}
                           value={meal.timeSlot}
                           onChange={(e) =>
@@ -1816,6 +2009,7 @@ export default function NutritionPlanStudio({
                             {/* Row 1: Dish Name + Calories badge + Delete */}
                             <div className="flex items-center justify-between gap-2">
                               <input
+                                data-erp-inline-input
                                 aria-label="Tên món ăn"
                                 value={item.name}
                                 onChange={(e) =>
@@ -1829,6 +2023,7 @@ export default function NutritionPlanStudio({
                               <div className="flex shrink-0 items-center gap-1.5">
                                 <div className="inline-flex items-center gap-1 rounded-md border border-change-up/30 bg-change-up/10 px-1.5 py-0.5 tabular-nums">
                                   <input
+                                    data-erp-inline-input
                                     type="text"
                                     inputMode="numeric"
                                     aria-label={`Calo ${item.name}`}
@@ -1893,6 +2088,7 @@ export default function NutritionPlanStudio({
                                 <div className="inline-flex items-center gap-1 rounded border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-[11px] font-bold text-primary">
                                   <span>P:</span>
                                   <input
+                                    data-erp-inline-input
                                     type="text"
                                     inputMode="numeric"
                                     aria-label={`Protein ${item.name}`}
@@ -1917,6 +2113,7 @@ export default function NutritionPlanStudio({
                                 <div className="inline-flex items-center gap-1 rounded border border-tertiary/30 bg-tertiary-container/40 px-1.5 py-0.5 text-[11px] font-bold text-tertiary">
                                   <span>C:</span>
                                   <input
+                                    data-erp-inline-input
                                     type="text"
                                     inputMode="numeric"
                                     aria-label={`Carbs ${item.name}`}
@@ -1941,6 +2138,7 @@ export default function NutritionPlanStudio({
                                 <div className="inline-flex items-center gap-1 rounded border border-error/30 bg-error-container/40 px-1.5 py-0.5 text-[11px] font-bold text-error">
                                   <span>F:</span>
                                   <input
+                                    data-erp-inline-input
                                     type="text"
                                     inputMode="numeric"
                                     aria-label={`Fat ${item.name}`}
@@ -2093,6 +2291,9 @@ export default function NutritionPlanStudio({
         </div>
       )}
 
+        </section>
+      </ErpModal>
+
       {/* Swapper Modal */}
       {((swapTarget &&
         swapTarget.food !== undefined &&
@@ -2144,6 +2345,6 @@ export default function NutritionPlanStudio({
           onBack();
         }}
       />
-    </section>
+    </>
   );
 }

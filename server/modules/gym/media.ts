@@ -52,11 +52,12 @@ export async function saveImage(
   const value = validateInput("food-images", input);
   let url: string;
   if (generate) {
+    const imagePrompt = String(value.prompt || "").trim();
     const result = await withAiUsage(
       { companyCode: actor.companyCode, userId: actor.userId },
       () =>
         geminiImageService.generateImage(
-          `Ảnh món ăn Việt Nam chân thực: ${value.name}. Chụp ảnh thực phẩm, ánh sáng tự nhiên, không chữ, không logo.`,
+          `${imagePrompt ? `${imagePrompt}. ` : ""}Ảnh món ăn Việt Nam chân thực: ${value.name}. Chụp ảnh thực phẩm, ánh sáng tự nhiên, không chữ, không logo.`,
           { aspectRatio: "1:1" },
         ),
     );
@@ -119,8 +120,18 @@ export async function updateFoodImageWithUpload(
   file?: Express.Multer.File,
 ) {
   const existing = await getRecord(actor, "food-images", id);
+  const {
+    _id: _existingId,
+    companyCode: _companyCode,
+    branchId: _branchId,
+    createdBy: _createdBy,
+    createdAt: _createdAt,
+    updatedAt: _updatedAt,
+    revision: _revision,
+    ...existingFoodFields
+  } = existing;
   const value = validateInput("food-images", {
-    ...existing,
+    ...existingFoodFields,
     ...(typeof input === "object" && input ? input : {}),
   });
   let url = existing.imageUrl || "";

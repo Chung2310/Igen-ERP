@@ -223,7 +223,6 @@ export default function CustomerProductListDetail({
 
       {(exportIsRunning || generatingFile) && <TaskProgress
         label="AI đang điền mẫu báo giá"
-        detail="Phần trăm là ước tính; file sẽ sẵn sàng khi tác vụ hoàn tất."
         estimated
         status={exportIsRunning ? exportJob!.status : "queued"}
         startedAt={exportJob?.startedAt ?? exportJob?.createdAt ?? exportStartedAt.current ?? undefined}

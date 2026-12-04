@@ -363,22 +363,38 @@
   font-weight: 400;
 }
 .quotation-module .app-shell .quote-template-trigger {
+  min-height: 36px;
+  height: 36px;
+  padding: 0 11px;
+  border-radius: 8px;
   border-color: var(--color-outline-variant);
   background: var(--color-surface-container-lowest);
   color: var(--color-on-surface);
+  font-size: 13px;
   font-weight: 400;
+}
+.quotation-module .app-shell .quote-template-trigger svg {
+  width: 15px;
+  height: 15px;
 }
 .quotation-module .app-shell .quote-template-trigger:focus-visible,
 .quotation-module .app-shell .quote-template-dropdown.is-open .quote-template-trigger {
   outline: none; border-color: var(--color-primary); box-shadow: none;
 }
 .quotation-module .app-shell .quote-template-menu {
+  padding: 4px;
+  border-radius: 8px;
   border-color: var(--color-outline-variant);
   background: var(--color-surface-container-lowest);
   box-shadow: 0 4px 14px rgba(0, 0, 0, .1);
 }
 .quotation-module .app-shell .quote-template-menu [role="option"] {
-  color: var(--color-on-surface); font-weight: 400;
+  min-height: 34px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  color: var(--color-on-surface);
+  font-size: 13px;
+  font-weight: 400;
 }
 .quotation-module .app-shell .quote-template-menu [role="option"]:hover,
 .quotation-module .app-shell .quote-template-menu [role="option"]:focus-visible {
@@ -388,6 +404,34 @@
 .quotation-module .app-shell .quote-template-menu [role="option"][aria-selected="true"] {
   background: color-mix(in srgb, var(--color-primary) 10%, transparent);
   color: var(--color-primary);
+}
+.quotation-module .app-shell .quote-creation-dialog .template-setup {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 12px;
+}
+.quotation-module .app-shell .quote-creation-dialog .quote-template-preview {
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+.quotation-module .app-shell .quote-creation-dialog .request-form input:not([type="file"]) {
+  min-height: 36px;
+  height: 36px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.quotation-module .app-shell .quote-creation-dialog .request-file-control {
+  min-height: 38px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border-color: var(--color-outline-variant);
+  background: transparent;
+}
+.quotation-module .app-shell .quote-creation-dialog .request-file-trigger {
+  padding: 5px 12px;
+  font-size: 12px;
 }
 .quotation-module .app-shell .price-list-review-select-trigger {
   border-color: var(--color-outline-variant);

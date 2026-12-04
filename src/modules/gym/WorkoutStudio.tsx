@@ -18,6 +18,7 @@ import type { GymList, GymRecord } from "../../../shared/gym/types";
 import type { GymApi } from "./api";
 import { Feedback, Field, GymEmptyState, messageOf, primary, secondary, useGymQuery } from "./ui";
 import { Dropdown } from "./GymDropdown";
+import { cn } from "../student-management/lib/utils";
 import { DAY_MINUTES, hasScheduleOverlap, nextAvailableMinute, validSchedule } from "./workoutSchedule";
 import WorkoutLibraryModal from "./WorkoutLibraryModal";
 import { recommendExercises } from "./workoutExerciseRecommendations";
@@ -136,7 +137,9 @@ export default function WorkoutStudio({
   const [title, setTitle] = useState(String(seed.title || ""));
   const [goal, setGoal] = useState(String(seed.goal || ""));
   const [level, setLevel] = useState(String(seed.level || "BEGINNER"));
-  const [templateStatus, setTemplateStatus] = useState(String(seed.status || "ACTIVE"));
+  const [templateStatus, setTemplateStatus] = useState(
+    seed.status === "ARCHIVED" ? "ARCHIVED" : "ACTIVE",
+  );
   const [durationDays, setDurationDays] = useState(
     Number(seed.durationDays || (seed.durationWeeks ? seed.durationWeeks * 7 : 7)),
   );
@@ -342,6 +345,7 @@ export default function WorkoutStudio({
             notes: item.notes || "",
           })),
       }));
+      const nextTemplateStatus = templateStatus === "ARCHIVED" ? "ARCHIVED" : "ACTIVE";
       const saved = await api.save(
         customerId ? "workout-plans" : "workout-templates",
         {
@@ -364,12 +368,13 @@ export default function WorkoutStudio({
           scheduledExercises: ordered.map(clean),
           unscheduledExercises: unscheduled.map(clean),
           schedule,
-          status: customerId ? liveRecord?.status || "ACTIVE" : templateStatus,
+          status: customerId ? liveRecord?.status || "ACTIVE" : nextTemplateStatus,
           description: liveRecord?.description || "",
         },
         liveRecord,
       );
       setLiveRecord(saved);
+      setTemplateStatus(nextTemplateStatus);
       setDirty(false);
       onSaved();
     } catch (cause) {
@@ -411,10 +416,10 @@ export default function WorkoutStudio({
               onClick={navigateBack}
               aria-label="Về danh sách giáo án"
             >
-              <ArrowLeft className="size-4" />
+              <ArrowLeft className="size-4" aria-hidden="true" />
             </button>
             <div>
-              <div className="flex flex-wrap items-center gap-1.5 text-xs text-on-surface-variant">
+              <div className="flex flex-wrap items-center gap-1.5 text-xs text-on-surface-variant tabular-nums">
                 <span className="rounded bg-primary/10 px-1.5 py-0.5 text-primary">
                   {level === "BEGINNER"
                     ? "Cơ bản"
@@ -423,7 +428,6 @@ export default function WorkoutStudio({
                       : "Nâng cao"}
                 </span>
                 <span>{durationDays} NGÀY</span>
-                {liveRecord?.revision && <span>· v{liveRecord.revision}</span>}
                 {readOnly && <HrStatusBadge tone="neutral">Chỉ xem (Đã lưu trữ)</HrStatusBadge>}
                 {customerId && liveRecord && !readOnly && (
                   <HrStatusBadge tone={isPublishedPlan ? "success" : "warning"}>
@@ -431,7 +435,7 @@ export default function WorkoutStudio({
                   </HrStatusBadge>
                 )}
               </div>
-              <h1 className="text-lg font-semibold text-on-surface">
+              <h1 className="text-balance text-lg font-semibold text-on-surface">
                 {title || "Giáo án mới"}
               </h1>
             </div>
@@ -466,7 +470,7 @@ export default function WorkoutStudio({
                 className={secondary}
                 onClick={() => setSettingsOpen(true)}
               >
-                <Settings2 className="size-4" /> Cài đặt
+                <Settings2 className="size-4" aria-hidden="true" /> Cài đặt
               </button>
               <button
                 type="button"
@@ -474,22 +478,20 @@ export default function WorkoutStudio({
                 disabled={saving}
                 onClick={() => void save()}
               >
-                <Save className="size-4" />
+                <Save className="size-4" aria-hidden="true" />
                 {saving ? "Đang lưu..." : "Lưu giáo án"}
               </button>
             </div>
           )}
         </div>
-        <div className="flex flex-wrap gap-4 border-t border-outline-variant pt-2 text-xs text-on-surface-variant">
-          <span>
-            Tuần {week} · Ngày {day} ({dayItems.length} bài)
-          </span>
-          <span>{items.length} bài đã xếp</span>
-          {unscheduled.length > 0 && <span>{unscheduled.length} bài chưa xếp</span>}
-          {metadata.technicalNotes && (
-            <span className="truncate text-on-surface">Lưu ý: {metadata.technicalNotes}</span>
-          )}
-        </div>
+        {(unscheduled.length > 0 || metadata.technicalNotes) && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-outline-variant pt-2 text-xs text-on-surface-variant tabular-nums">
+            {unscheduled.length > 0 && <span>{unscheduled.length} bài chưa xếp</span>}
+            {metadata.technicalNotes && (
+              <span className="truncate text-on-surface">Lưu ý: {metadata.technicalNotes}</span>
+            )}
+          </div>
+        )}
       </header>
 
       <Feedback error={error} />
@@ -502,97 +504,130 @@ export default function WorkoutStudio({
         }
       >
         <div className="space-y-3">
-          {weekCount > 1 && (
-            <div className="flex gap-1.5 overflow-x-auto">
-              {Array.from({ length: weekCount }, (_, i) => (
-                <button
-                  key={i}
-                  type="button"
-                  className={week === i + 1 ? primary : secondary}
-                  onClick={() => {
-                    setWeek(i + 1);
-                    setDay(1);
-                  }}
-                >
-                  Tuần {i + 1}
-                </button>
-              ))}
-            </div>
-          )}
+          <div className="rounded-md border border-outline-variant bg-surface-container-lowest">
+            {weekCount > 1 && (
+              <nav
+                aria-label="Chọn tuần"
+                className="flex gap-1 overflow-x-auto border-b border-outline-variant px-3 pt-1.5"
+              >
+                {Array.from({ length: weekCount }, (_, i) => {
+                  const isActive = week === i + 1;
+                  return (
+                    <button
+                      key={i}
+                      type="button"
+                      aria-pressed={isActive}
+                      className={cn(
+                        "-mb-px shrink-0 cursor-pointer border-b-2 px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary",
+                        isActive
+                          ? "border-primary font-semibold text-primary"
+                          : "border-transparent text-on-surface-variant hover:text-on-surface",
+                      )}
+                      onClick={() => {
+                        setWeek(i + 1);
+                        setDay(1);
+                      }}
+                    >
+                      Tuần {i + 1}
+                    </button>
+                  );
+                })}
+              </nav>
+            )}
 
-          <div className="space-y-2 rounded-md border border-outline-variant bg-surface-container-lowest p-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  className={secondary}
-                  disabled={day === 1}
-                  onClick={() => setDay(day - 1)}
-                  aria-label="Ngày trước"
-                >
-                  <ChevronLeft className="size-4" />
-                </button>
-                <strong className="text-sm">
-                  Tuần {week} · Ngày {day}
-                </strong>
-                <span className="text-xs text-on-surface-variant">
-                  (ngày {(week - 1) * 7 + day}/{durationDays})
-                </span>
-                <button
-                  type="button"
-                  className={secondary}
-                  disabled={day === daysThisWeek.length}
-                  onClick={() => setDay(day + 1)}
-                  aria-label="Ngày sau"
-                >
-                  <ChevronRight className="size-4" />
-                </button>
+            <div className="space-y-3 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    className={secondary}
+                    disabled={day === 1}
+                    onClick={() => setDay(day - 1)}
+                    aria-label="Ngày trước"
+                  >
+                    <ChevronLeft className="size-4" aria-hidden="true" />
+                  </button>
+                  <div className="flex items-baseline gap-1.5">
+                    <h2 className="text-sm font-semibold text-on-surface">
+                      Tuần {week} · Ngày {day}
+                    </h2>
+                    <span className="text-xs text-on-surface-variant tabular-nums">
+                      ({(week - 1) * 7 + day}/{durationDays})
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className={secondary}
+                    disabled={day === daysThisWeek.length}
+                    onClick={() => setDay(day + 1)}
+                    aria-label="Ngày sau"
+                  >
+                    <ChevronRight className="size-4" aria-hidden="true" />
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2.5">
+                  <span className="inline-flex items-center gap-1.5 text-xs text-on-surface-variant tabular-nums">
+                    <Clock3 className="size-3.5" aria-hidden="true" />
+                    <span>
+                      {dayItems.length} bài tập · {totalMinutes} phút
+                    </span>
+                  </span>
+                  {!readOnly && dayItems.length > 0 && (
+                    <button
+                      type="button"
+                      className={secondary}
+                      onClick={() => setLibraryOpen(true)}
+                    >
+                      <Plus className="size-3.5" aria-hidden="true" /> Thêm bài tập
+                    </button>
+                  )}
+                </div>
               </div>
-              <span className="inline-flex items-center gap-1 text-xs tabular-nums text-on-surface-variant">
-                <Clock3 className="size-3.5" />
-                {totalMinutes} phút
-              </span>
-            </div>
-            <div className="flex gap-1.5 overflow-x-auto">
-              {daysThisWeek.map((n) => (
-                <button
-                  key={n}
-                  type="button"
-                  className={day === n ? primary : secondary}
-                  onClick={() => setDay(n)}
-                >
-                  Ngày {n}
-                  {items.filter((item) => item.weekNumber === week && item.dayNumber === n)
-                    .length > 0 &&
-                    ` (${items.filter((item) => item.weekNumber === week && item.dayNumber === n).length})`}
-                </button>
-              ))}
+
+              <div className="flex gap-1.5 overflow-x-auto">
+                {daysThisWeek.map((n) => {
+                  const isActive = day === n;
+                  const count = items.filter(
+                    (item) => item.weekNumber === week && item.dayNumber === n,
+                  ).length;
+                  return (
+                    <button
+                      key={n}
+                      type="button"
+                      aria-pressed={isActive}
+                      className={cn(
+                        "inline-flex min-h-9 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-md border px-3 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-primary",
+                        isActive
+                          ? "border-primary bg-primary/10 font-semibold text-primary"
+                          : "border-outline-variant bg-surface-container-lowest font-medium text-on-surface hover:bg-surface-container",
+                      )}
+                      onClick={() => setDay(n)}
+                    >
+                      <span>Ngày {n}</span>
+                      {count > 0 && (
+                        <span
+                          className={cn(
+                            "rounded-full px-1.5 py-0.5 text-xs leading-none tabular-nums",
+                            isActive
+                              ? "bg-primary/15 text-primary"
+                              : "bg-surface-container text-on-surface-variant",
+                          )}
+                        >
+                          {count}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
-
-          {!readOnly && (
-            <div className="flex items-center justify-between rounded-md border border-outline-variant bg-surface-container-lowest p-3">
-              <div>
-                <strong className="text-sm text-on-surface">Ngày {day}</strong>
-                <p className="text-xs text-on-surface-variant">
-                  {dayItems.length} bài tập · {totalMinutes} phút
-                </p>
-              </div>
-              <button
-                type="button"
-                className={primary}
-                onClick={() =>
-                  document.getElementById("gym-studio-library-search")?.focus()
-                }
-              >
-                <Plus className="size-4" /> Thêm bài tập
-              </button>
-            </div>
-          )}
 
           <WorkoutDayAgenda
             day={day}
             items={dayItems}
+            readOnly={readOnly}
             onAdd={() => {
               if (!readOnly) setLibraryOpen(true);
             }}
@@ -670,11 +705,14 @@ export default function WorkoutStudio({
               </button>
             </div>
             <div className="relative">
-              <Search className="absolute left-2.5 top-2.5 size-4 text-on-surface-variant" />
+              <Search
+                className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-on-surface-variant"
+                aria-hidden="true"
+              />
               <input
                 id="gym-studio-library-search"
                 aria-label="Tìm bài tập"
-                className="w-full rounded-md border border-outline-variant bg-surface-container-low px-8 py-2 text-xs"
+                className="w-full rounded-md border border-outline-variant bg-surface-container-lowest px-8 py-2 text-xs text-on-surface focus:border-primary focus:outline-none"
                 placeholder="Tìm bài tập nhanh..."
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
@@ -717,10 +755,12 @@ export default function WorkoutStudio({
                   </div>
                   <button
                     type="button"
-                    className={primary}
+                    className="inline-flex min-h-8 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-md border border-primary/30 bg-primary/10 px-2.5 text-xs font-medium text-primary transition-colors hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-primary"
                     onClick={() => place(exercise)}
+                    aria-label={`Thêm ${exercise.name} vào Ngày ${day}`}
+                    title={`Thêm vào Tuần ${week} · Ngày ${day}`}
                   >
-                    <Plus className="size-3.5" /> Ngày {day}
+                    <Plus className="size-3.5" aria-hidden="true" /> Thêm
                   </button>
                 </div>
               ))}
@@ -805,7 +845,6 @@ export default function WorkoutStudio({
                 onChange={(value) => mutate(() => setTemplateStatus(value))}
                 options={[
                   ["ACTIVE", "Đang dùng"],
-                  ["DRAFT", "Bản nháp"],
                   ["ARCHIVED", "Đã lưu trữ"],
                 ]}
               />

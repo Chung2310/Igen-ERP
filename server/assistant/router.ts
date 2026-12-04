@@ -409,7 +409,7 @@ const assistantAttachmentReference = Joi.object({ id: Joi.string().guid().requir
 const assistantTurnBody = Joi.object({ conversationId: id, requestId: id, projectId: id.optional(), mode: Joi.string().valid("work", "qa"), chatModel: Joi.string().valid(...ASSISTANT_CHAT_MODELS.map(model => model.id)), research: Joi.boolean(), text: Joi.string().trim().min(1).max(6000), attachment: tableAttachment, conversationUpload: Joi.any(), conversationUploads: Joi.array().min(1).max(maxAssistantConversationImageCount).items(Joi.object({ buffer: Joi.any().required(), fileName: Joi.string().trim().min(1).max(255).required() })), attachmentRefs: Joi.array().max(maxAssistantConversationImageCount).items(assistantAttachmentReference), referenceSelections: Joi.object().pattern(Joi.string().pattern(/^[A-Za-z0-9_.\[\]-]+$/).max(160), Joi.array().items(Joi.string().trim().min(1).max(300)).min(1).max(100)).max(100), skipReferenceKeys: Joi.array().items(Joi.string().pattern(/^[A-Za-z0-9_.\[\]-]+$/).max(160)).max(100), formValues: assistantFormSubmission, workflowSelection: Joi.object({ id, value: id }).unknown(false), trainingContent, acceptanceLines: acceptanceLinesInput, decision: Joi.object({ id, confirmed: Joi.boolean().required(), password: Joi.string().min(6).max(128) }) }).xor("text", "decision", "referenceSelections", "formValues", "workflowSelection", "trainingContent", "acceptanceLines").with("skipReferenceKeys", "referenceSelections").with("attachment", "text").with("conversationUpload", "text").with("conversationUploads", "text").nand("conversationUpload", "conversationUploads").nand("attachment", "conversationUploads");
 const validateAssistantTurn = (req: any, res: any, next: any) => validateRequest({ body: Object.prototype.hasOwnProperty.call(req.body || {}, "schemaVersion") ? assistantReadV2Body : assistantTurnBody })(req, res, next);
 assistantRouter.post("/turns/images", parseConversationImagesUpload, validateAssistantTurn, wrap(async (req, res) => {
-  if (process.env.ASSISTANT_BACKGROUND_ENABLED === "true") await assertNoActiveAssistantJob(req, req.body.conversationId);
+  if (req.body.mode !== "qa" && process.env.ASSISTANT_BACKGROUND_ENABLED === "true") await assertNoActiveAssistantJob(req, req.body.conversationId);
   return withAssistantChatModel(req, req.body, () => withAssistantResponseCancellation(res, signal => processTurn(req, req.body, { signal })));
 }));
 assistantRouter.post("/turns", parseConversationFileUpload, validateAssistantTurn, wrap(async (req, res) => {
@@ -417,13 +417,13 @@ assistantRouter.post("/turns", parseConversationFileUpload, validateAssistantTur
     await assertNoActiveAssistantJob(req, req.body.conversationId);
     return withAssistantChatModel(req, req.body, () => withAssistantResponseCancellation(res, signal => processProductReadV2Turn(req, req.body, { signal })));
   }
-  if (process.env.ASSISTANT_BACKGROUND_ENABLED === "true") {
+  if (req.body.mode !== "qa" && process.env.ASSISTANT_BACKGROUND_ENABLED === "true") {
     const cancellation = String(req.body.text || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi,"d").toLowerCase().trim();
-    if (req.body.mode !== "qa" && /^(?:dung|huy)(?:\s+(?:lai|tac vu|yeu cau))?[.!?]*$/.test(cancellation)) {
+    if (/^(?:dung|huy)(?:\s+(?:lai|tac vu|yeu cau))?[.!?]*$/.test(cancellation)) {
       const stopped=await cancelConversationAssistantJob(req,req.body.conversationId);
       if (stopped) return stopped;
     }
-    if (req.body.text && req.body.mode !== "qa" && !req.body.attachment && !req.body.conversationUpload && !req.body.conversationUploads?.length) return submitAssistantJob(req, req.body);
+    if (req.body.text && !req.body.attachment && !req.body.conversationUpload && !req.body.conversationUploads?.length) return submitAssistantJob(req, req.body);
     await assertNoActiveAssistantJob(req, req.body.conversationId);
   }
   return withAssistantChatModel(req, req.body, () => withAssistantResponseCancellation(res, signal => processTurn(req, req.body, { signal })));

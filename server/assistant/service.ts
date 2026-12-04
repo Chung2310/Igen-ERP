@@ -22,13 +22,11 @@ import { assistantCourseChoiceGuidance } from "./request-guidance";
 import { businessDiscoveryReply } from "./business-discovery";
 import { DEFAULT_ASSISTANT_CHAT_MODEL } from "../../src/shared/assistant-chat-models";
 import { appendAssistantFallback, type FallbackReason } from "./fallback-guidance";
-import { autoSaveAssistantMemories } from "./auto-memory";
 import { assistantMemoryContext, containsSensitiveMemoryContent, forgetAssistantMemoryByContent, parseExplicitMemoryCommand, parseExplicitMemoryForgetCommand, saveAssistantMemory } from "./memory";
 import { SESSION_MEMORY_LIMIT, summarizeAssistantSession } from "./session-memory";
 import { assistantTablePreview, mapAssistantTableAttachment } from "./table-import";
 import { exportBusinessList, isBusinessExcelRequest, saveBusinessWorkbook } from "./business-export";
-import { normalizeAssistantReply } from "./general-answer";
-import { answerAssistantConversation } from "./documents";
+import { answerAssistantChatTurn, normalizeAssistantReply } from "./general-answer";
 import { decorateHealthcareResult, healthcareAttachment } from "./healthcare-executor";
 import { formatHealthcareResult, healthcareValue } from "./healthcare-result";
 import { formatQuotationResult, quotationResultLink, quotationValue } from "./quotation-result";
@@ -279,7 +277,11 @@ const sessionMemoryVersionFilter = (version: number) => version === 0
   ? { $or: [{ sessionMemoryVersion: 0 }, { sessionMemoryVersion: { $exists: false } }] }
   : { sessionMemoryVersion: version };
 const friendlyResult = (op: AssistantOperation, value: unknown) => hideInternalAssistantIds(op.module === "quotation" ? formatQuotationResult(op, value) : op.module === "healthcare" ? formatHealthcareResult(op, value) : formatFriendlyAssistantResult(op, value));
-function friendlyFailure(error: unknown) {
+function friendlyFailure(error: unknown, mode: TurnInput["mode"] = "work") {
+  const errorCode = (error as { code?: unknown } | null)?.code;
+  if (mode === "qa" && errorCode === "AI_SUBSCRIPTION_LIMIT" && error instanceof Error) return error.message;
+  if (mode === "qa" && error instanceof Error && (error.message === AI_PROVIDER_TEMPORARY_ERROR || isAiProviderBillingError(error.message))) return AI_PROVIDER_TEMPORARY_ERROR;
+  if (mode === "qa" && !(error instanceof AssistantError)) return "Mình chưa trả lời được tin nhắn này. Bạn thử gửi lại sau nhé.";
   if (error instanceof AssistantApiRejection && [400, 409, 422].includes(error.status)) {
     return `Dữ liệu chưa được chấp nhận: ${error.message}\nBạn sửa thông tin được nêu rồi gửi lại nhé.`;
   }
@@ -1909,8 +1911,8 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
     await AssistantTurnModel.updateOne({ _id: turn._id }, { $set: { status: "completed", result: reply } });
     return reply;
   }
-  let pending = restorePendingActionId(session.pending as PendingAction | null);
-  let remainingRequests: string[] = Array.isArray(session.remainingRequests) ? session.remainingRequests.filter((item: unknown): item is string => typeof item === "string") : [];
+  let pending = assistantMode === "qa" ? null : restorePendingActionId(session.pending as PendingAction | null);
+  let remainingRequests: string[] = assistantMode === "work" && Array.isArray(session.remainingRequests) ? session.remainingRequests.filter((item: unknown): item is string => typeof item === "string") : [];
   const previousRemainingRequests = [...remainingRequests];
   let replacedGoal = false;
   let pendingMemoryProposal = session.pendingMemoryProposal || "";
@@ -1924,13 +1926,11 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
   let reply: AssistantReply;
   let needsIntentClarification = false;
   let availableWorkflows: AssistantWorkflow[] = [];
-  let qaBusinessInterpretation: Awaited<ReturnType<typeof interpretRequest>> | undefined;
   let manualGuidanceContext: { text: string; module?: string } | null = null;
   let fallbackOperation: AssistantOperation | undefined;
   let fallbackModule: string | undefined;
   let fallbackReason: FallbackReason = "technical";
   let responseRules = "";
-  let autoMemoryEnabled = false;
   const unsupportedReply = (text: string, module?: string): AssistantReply => {
     needsIntentClarification = true;
     fallbackModule = module;
@@ -2793,38 +2793,29 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
     }
     const settings = await getSettings(req);
     responseRules = settings.responseRules || "";
-    autoMemoryEnabled = settings.autoMemoryEnabled ?? false;
-    const memories = input.text && settings.memoryEnabled ? await assistantMemoryContext(req, input.text) : [];
-    if (assistantMode === "qa" && input.text && !input.decision && !input.referenceSelections
-      && !input.skipReferenceKeys?.length && !input.trainingContent && !input.acceptanceLines
-      && !input.attachment && !conversationFile && !pending && !pendingDocumentRequest
-      && !pendingMemoryProposal && memoryCommand === null && forgetMemoryCommand === null
-      && !legalQuestionValues(input.text, session.messages, session.lastReply?.link)) {
-      availableWorkflows = await listWorkflows(req);
-      const workflows = availableWorkflows.filter(workflow => workflow.enabled);
-      const knownModules = [...new Set(availableWorkflows.map(workflow => workflow.module))];
-      budget.plan();
-      const candidate = await interpretRequest(input.text.trim(), workflows, null, session.messages as any,
-        [settings?.instructions || "", projectInstructions].filter(Boolean).join("\n"), memories,
-        sessionMemory, knownModules, false, session.lastReply?.status === "collecting");
-      const candidateOperation = operationById(candidate.actionId || "");
-      const authorizedReadQuery = candidateOperation
-        && workflows.some(workflow => workflow.actionId === candidateOperation.id)
-        && (candidateOperation.method === "GET" || candidateOperation.readOnly)
-        && ["lookup", "report"].includes(candidateOperation.assistantMetadata?.intent || "");
-      const needsReadClarification = candidate.intentType === "ambiguous" && !candidate.actionId
-        && ["lookup", "report"].includes(candidate.actionIntent || "");
-      if (candidate.queryPlan?.length || needsReadClarification || (candidate.intentType === "workflow" && authorizedReadQuery)) {
-        qaBusinessInterpretation = candidate;
-      } else {
-        availableWorkflows = [];
-      }
-    }
-    if (assistantMode === "qa" && (!input.text || input.decision || input.referenceSelections || input.trainingContent || input.acceptanceLines)) {
-      throw new AssistantError("Tab Trò chuyện cần có nội dung tin nhắn. Hãy nhập câu hỏi hoặc yêu cầu kèm tệp.");
-    }
+    const memories = assistantMode === "work" && input.text && settings.memoryEnabled ? await assistantMemoryContext(req, input.text) : [];
     const memoryAnswer = normalizeAssistantText(input.text || "").trim().replace(/[.!?]+$/, "");
-    if (pendingMemoryProposal && !pending && /^(?:co|dong y|ghi nho|luu|vang|ok|khong|bo qua|huy)$/.test(memoryAnswer)) {
+    if (assistantMode === "qa") {
+      if (!input.text || input.decision || input.referenceSelections || input.trainingContent || input.acceptanceLines) {
+        throw new AssistantError("Tab Trò chuyện cần có nội dung tin nhắn.");
+      }
+      const answer = await answerAssistantChatTurn({
+        question: input.text,
+        ...(conversationFile ? {
+          documentContext: conversationFile.documentContext,
+          ...(conversationFile.visualAttachments?.length ? { visualAttachments: conversationFile.visualAttachments } : {}),
+        } : input.attachment ? { documentContext: {
+          title: input.attachment.fileName,
+          version: 1,
+          content: { type: "uploaded-table", headers: input.attachment.headers, rows: input.attachment.rows },
+        } } : {}),
+        messages: session.messages as { role: "user" | "assistant"; content: string }[],
+        instructions: [settings?.instructions || "", projectInstructions].filter(Boolean).join("\n\nChỉ dẫn của dự án:\n"),
+        responseRules,
+        sessionMemory,
+      });
+      reply = { status: "completed", ...answer };
+    } else if (pendingMemoryProposal && !pending && /^(?:co|dong y|ghi nho|luu|vang|ok|khong|bo qua|huy)$/.test(memoryAnswer)) {
       if (/^(?:khong|bo qua|huy)$/.test(memoryAnswer)) {
         reply = { status: "completed", reply: "Mình không lưu cách gọi này." };
       } else if (!settings.memoryEnabled) {
@@ -2848,33 +2839,9 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         const saved = await saveAssistantMemory(req, memoryCommand, "explicit");
         reply = { status: "completed", reply: `${saved.created ? "Mình đã ghi nhớ" : "Mình đã cập nhật ghi nhớ"} cho tài khoản của bạn: ${saved.item.content}. Bạn có thể xem, sửa hoặc xóa trong Cài đặt trợ lý > Ghi nhớ.` };
       }
-    } else if (!pending && !pendingDocumentRequest && !input.decision && !input.attachment && !conversationFile
+    } else if (assistantMode === "work" && !pending && !pendingDocumentRequest && !input.decision && !input.attachment && !conversationFile
       && input.text && legalQuestionValues(input.text, session.messages, session.lastReply?.link)) {
       reply = await prepare("legal.document.answer", legalQuestionValues(input.text, session.messages, session.lastReply?.link)!, false, input.text);
-    } else if (assistantMode === "qa" && pending?.actionId !== "legal.document.answer" && !qaBusinessInterpretation) {
-      const conversationReply = await answerAssistantConversation(req, {
-          conversationId: input.conversationId,
-          requestId: input.requestId,
-          pendingDocumentRequest,
-          question: input.text,
-          ...(conversationFile ? {
-            documentContext: conversationFile.documentContext,
-            ...(conversationFile.visualAttachments?.length ? { visualAttachments: conversationFile.visualAttachments } : {}),
-          } : input.attachment ? { documentContext: {
-            title: input.attachment.fileName,
-            version: 1,
-            content: { type: "uploaded-table", headers: input.attachment.headers, rows: input.attachment.rows },
-          } } : {}),
-          research: true,
-          messages: session.messages as { role: "user" | "assistant"; content: string }[],
-          instructions: [settings?.instructions || "", projectInstructions].filter(Boolean).join("\n\nChỉ dẫn của dự án:\n"),
-          responseRules,
-          memories,
-          sessionMemory,
-      });
-      const { pendingDocumentRequest: nextDocumentRequest, ...publicReply } = conversationReply;
-      if (nextDocumentRequest !== undefined) pendingDocumentRequest = nextDocumentRequest || "";
-      reply = publicReply;
     } else if (input.decision) {
       if (!pending || pending.id !== input.decision.id || !pending.resolved) throw new AssistantError("Bản xem trước đã hết hiệu lực. Hãy gửi lại yêu cầu để kiểm tra.", 409);
       if (!input.decision.confirmed) { pending = null; reply = { status: "cancelled", reply: "Mình đã hủy thao tác theo yêu cầu. Dữ liệu chưa được thay đổi." }; }
@@ -2945,7 +2912,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         : followUp ? await prepare(followUp.actionId, followUp.values, false, "Bổ sung thông tin vừa tạo")
         : { status: "collecting", reply: "Được nhé. Bạn gửi giúp mình mục muốn bổ sung và nội dung cụ thể. Mình sẽ chuẩn bị bản cập nhật để bạn kiểm tra trước khi lưu." };
     } else {
-      if (!qaBusinessInterpretation) availableWorkflows = await listWorkflows(req);
+      availableWorkflows = await listWorkflows(req);
       const workflows = availableWorkflows.filter(w => w.enabled);
       const missingInfoQuestion = isMissingProfileInfoIntent(input.text || "");
       const laborPartnerUpdateRequest = isLaborPartnerProfileUpdateIntent(input.text || "");
@@ -2970,12 +2937,12 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       const pendingScalarValues = pendingWorkflow && input.text
         ? extractPendingScalarAnswer(pendingWorkflow, pending!.provided as Record<string, AssistantValue>, input.text)
         : undefined;
-      let interpreted = qaBusinessInterpretation || (pending && pendingScalarValues ? {
+      let interpreted: Awaited<ReturnType<typeof interpretRequest>> | undefined = pending && pendingScalarValues ? {
         actionId: pending.actionId,
         values: pendingScalarValues,
         intentType: "workflow" as const,
         newRequest: false,
-      } : undefined);
+      } : undefined;
       if (!interpreted) {
         budget.plan();
         interpreted = await interpretRequest(effectiveInputText, workflows, pending ? { actionId: pending.actionId, values: pending.provided, intent: pending.intent } : null, session.messages as any, [settings?.instructions || "", projectInstructions].filter(Boolean).join("\n"), memories, [sessionMemory, remainingRequests.length ? `Các yêu cầu chưa hoàn tất (chỉ ngữ cảnh, không tự xác nhận): ${JSON.stringify(remainingRequests)}` : ""].filter(Boolean).join("\n"), knownModules, false, session.lastReply?.status === "collecting");
@@ -3471,13 +3438,13 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
     } else if (!uncertain && !hasDispatched && error instanceof AssistantError && error.status === 403 && manualGuidanceContext) {
       reply = unsupportedReply(manualGuidanceContext.text, manualGuidanceContext.module);
     } else {
-      reply = uncertain ? { ...uncertainReply(), link: pending ? operationById(pending.actionId)?.link : undefined } : { status: "failed", reply: friendlyFailure(error) };
+      reply = uncertain ? { ...uncertainReply(), link: pending ? operationById(pending.actionId)?.link : undefined } : { status: "failed", reply: friendlyFailure(error, assistantMode) };
     }
     // Keep pending work when a turn fails before dispatch so a transient
     // interpretation or validation error does not discard the user's draft.
     if (uncertain || (reply.status === "failed" && hasDispatched)) pending = null;
   }
-  reply = await completeAssistantOperation(reply, completion, ASSISTANT_OPERATIONS, async operation => {
+  if (assistantMode === "work") reply = await completeAssistantOperation(reply, completion, ASSISTANT_OPERATIONS, async operation => {
     await assertOperation(req, operation.id);
     return (await currentWorkflow(req, operation.id)).enabled;
   });
@@ -3609,9 +3576,6 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
     const finalCompletion = completion as AssistantCompletion | undefined;
     reply = presentAssistantReply(reply, finalCompletion?.workflow.fields.filter(field => finalCompletion.defaultedKeys?.includes(field.key)).map(field => field.label) || []);
     reply = { ...reply, reply: combineAssistantPlanResults([...completedReplies, reply.reply]) };
-  }
-  if (assistantMode === "qa" && autoMemoryEnabled && input.text && !memoryCommand && !forgetMemoryCommand && reply.status !== "failed" && reply.status !== "uncertain") {
-    await autoSaveAssistantMemories(req, input.text);
   }
   const defaultedLabels = completedReplies.length ? [] : completion?.workflow.fields.filter(field => completion?.defaultedKeys?.includes(field.key))
     .flatMap(field => [field.label, localizedAssistantFieldLabel(field.apiKey || field.key, "", completion?.operation.id)]) || [];

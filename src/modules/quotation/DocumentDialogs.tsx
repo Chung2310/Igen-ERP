@@ -1,10 +1,11 @@
 import { userMessage } from "./user-message";
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { api, createGeneratedExport, formatMoney, hasQuotationCapability } from "./api";
 import { formatVndInputValue, parseVndInputValue, updateVndInput } from "./money-input";
 import type { AcceptanceRecord, Contract, Quote } from "./types";
 import { TaskProgress } from "./Feedback";
 import VietnameseDatePicker from "./VietnameseDatePicker";
+import ThemedSelect from "./ThemedSelect";
 import "./document-dialogs.css";
 
 type CompanyPrefill = { name: string; address: string; taxId: string; representativeName: string; phone: string; email: string };
@@ -13,6 +14,36 @@ type ContractTemplateOption = { id: string; name: string; originalFilename: stri
 
 function templateFormat(extension: string) {
   return extension === "docx" ? "Word" : extension === "xlsx" ? "Excel" : "PDF";
+}
+
+function FieldWithHelp({ label, help, children }: { label: string; help: string; children: (id: string) => ReactNode }) {
+  const fieldId = useId();
+  const tooltipId = useId();
+  return (
+    <div className="document-dialog-field">
+      <div className="document-dialog-field-head">
+        <label htmlFor={fieldId}>{label}</label>
+        <span className="document-field-help">
+          <button
+            type="button"
+            className="document-field-help-btn"
+            aria-label={`Hướng dẫn ${label.replace(/\s*\*$/, "")}`}
+            aria-describedby={tooltipId}
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="10" />
+              <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+              <line x1="12" y1="17" x2="12.01" y2="17" />
+            </svg>
+          </button>
+          <span id={tooltipId} role="tooltip" className="document-field-help-tooltip">
+            {help}
+          </span>
+        </span>
+      </div>
+      {children(fieldId)}
+    </div>
+  );
 }
 
 function DocumentDialog({ className = "document-dialog", labelledBy, busy, onClose, children }: {
@@ -65,6 +96,7 @@ export function ApprovedEstimatePickerDialog({ contracts, onClose, onSelect, not
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
   }, [contracts, notify]);
+  const selectId = useId();
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (busy) return;
@@ -77,10 +109,22 @@ export function ApprovedEstimatePickerDialog({ contracts, onClose, onSelect, not
       <div className="document-dialog-head"><div><h2 id="estimate-picker-title">Tạo hợp đồng từ dự toán</h2><p>Chọn một dự toán đã duyệt để bắt đầu.</p></div><div className="document-dialog-head-actions"><button type="button" aria-label="Đóng" onClick={onClose}>×</button></div></div>
       <form onSubmit={submit}>
         <div className="document-dialog-body">
-          {loading ? <p className="document-dialog-note">Đang tải dự toán…</p> : quotes.length ? <label>Dự toán đã duyệt<select required value={selectedId} onChange={(event) => setSelectedId(event.target.value)}>
-            <option value="">Chọn dự toán</option>
-            {quotes.map((quote) => <option key={quote._id} value={quote._id}>{quote.quoteNumber} · {quote.customerName} · {formatMoney(quote.total, quote.currency)}</option>)}
-          </select></label> : <p className="document-dialog-note">Không còn dự toán đã duyệt nào chưa tạo hợp đồng.</p>}
+          {loading ? <p className="document-dialog-note">Đang tải dự toán…</p> : quotes.length ? <div className="document-dialog-field">
+            <label htmlFor={selectId}>Dự toán đã duyệt</label>
+            <ThemedSelect
+              id={selectId}
+              label="Dự toán đã duyệt"
+              value={selectedId}
+              onChange={setSelectedId}
+              options={[
+                { value: "", label: "Chọn dự toán" },
+                ...quotes.map((quote) => ({
+                  value: quote._id,
+                  label: `${quote.quoteNumber} · ${quote.customerName} · ${formatMoney(quote.total, quote.currency)}`,
+                })),
+              ]}
+            />
+          </div> : <p className="document-dialog-note">Không còn dự toán đã duyệt nào chưa tạo hợp đồng.</p>}
         </div>
         <div className="document-dialog-actions"><button type="button" className="button button-soft" onClick={onClose}>Đóng</button><button type="submit" className="button button-primary" disabled={loading || !quotes.length || !selectedId}>Tiếp tục</button></div>
       </form>
@@ -90,6 +134,7 @@ export function ApprovedEstimatePickerDialog({ contracts, onClose, onSelect, not
 export function ContractCreationDialog({ quote, onClose, onCreated, notify }: {
   quote: Quote; onClose: () => void; onCreated: (id: string, fileError?: string) => void; notify: Notify;
 }) {
+  const contractTemplateSelectId = useId();
   const [company, setCompany] = useState<CompanyPrefill>({ name: "", address: "", taxId: "", representativeName: "", phone: "", email: "" });
   const [templates, setTemplates] = useState<ContractTemplateOption[]>([]);
   const [templateId, setTemplateId] = useState("");
@@ -189,11 +234,25 @@ export function ContractCreationDialog({ quote, onClose, onCreated, notify }: {
   };
   return <DocumentDialog labelledBy="contract-create-title" busy={busy} onClose={onClose}>
       <div className="document-dialog-head"><div><h2 id="contract-create-title">Tạo hợp đồng từ dự toán</h2><p>{quote.quoteNumber} · {formatMoney(quote.total, quote.currency)} · {quote.lines.length} hạng mục</p></div><div className="document-dialog-head-actions"><button type="button" aria-label="Đóng" onClick={onClose} disabled={busy}>×</button></div></div>
-      {generatingFile && <TaskProgress label="Đang tạo file hợp đồng" detail="Phần trăm là ước tính; file sẽ sẵn sàng khi tác vụ hoàn tất." estimated status="running" startedAt={fileGenerationStartedAt ?? undefined} />}
+      {generatingFile && <TaskProgress label="Đang tạo file hợp đồng" estimated status="running" startedAt={fileGenerationStartedAt ?? undefined} />}
       <form onSubmit={(event) => void submit(event)}>
         <div className="document-dialog-body">
           <h3>Mẫu hợp đồng</h3>
-          {templatesLoading ? <p className="document-dialog-note">Đang tải mẫu hợp đồng…</p> : templateError ? <p className="document-dialog-note" role="alert">{templateError}</p> : <label>Chọn mẫu hợp đồng<select value={templateId} onChange={(event) => setTemplateId(event.target.value)} disabled={busy || templates.length === 0}>{templates.length ? templates.map((item) => <option key={item.id} value={item.id}>{item.name} ({templateFormat(item.extension)})</option>) : <option value="">Mẫu Word mặc định</option>}</select></label>}
+          {templatesLoading ? <p className="document-dialog-note">Đang tải mẫu hợp đồng…</p> : templateError ? <p className="document-dialog-note" role="alert">{templateError}</p> : <div className="document-dialog-field">
+            <label htmlFor={contractTemplateSelectId}>Chọn mẫu hợp đồng</label>
+            <ThemedSelect
+              id={contractTemplateSelectId}
+              label="Chọn mẫu hợp đồng"
+              value={templateId}
+              onChange={setTemplateId}
+              disabled={busy || templates.length === 0}
+              options={
+                templates.length
+                  ? templates.map((item) => ({ value: item.id, label: `${item.name} (${templateFormat(item.extension)})` }))
+                  : [{ value: "", label: "Mẫu Word mặc định" }]
+              }
+            />
+          </div>}
           {!!templates.length && <p className="document-dialog-note">Sau khi tạo, AI sẽ điền thông tin và hạng mục dự toán vào mẫu, rồi lưu file hợp đồng để tải lại trong hồ sơ.</p>}
           <h3>Bên A · Khách hàng</h3>
           <div className="document-dialog-grid"><label>Tên khách hàng *<input required maxLength={250} value={customerName} onChange={(event) => setCustomerName(event.target.value)} /></label><label>Người đại diện *<input required maxLength={250} value={customerRepresentative} onChange={(event) => setCustomerRepresentative(event.target.value)} /></label><label>Địa chỉ *<input required maxLength={250} value={customerAddress} onChange={(event) => setCustomerAddress(event.target.value)} /></label><label>Mã số thuế<input maxLength={250} value={customerTaxId} onChange={(event) => setCustomerTaxId(event.target.value)} /></label><label>Điện thoại<input maxLength={250} value={customerPhone} onChange={(event) => setCustomerPhone(event.target.value)} /></label><label>Email<input type="email" maxLength={250} value={customerEmail} onChange={(event) => setCustomerEmail(event.target.value)} /></label></div>
@@ -202,13 +261,32 @@ export function ContractCreationDialog({ quote, onClose, onCreated, notify }: {
           <h3>Điều khoản và thời gian</h3>
           <div className="document-dialog-grid"><label>Tên công trình / dự án *<input required maxLength={250} value={projectName} onChange={(event) => setProjectName(event.target.value)} /></label><label>Địa điểm thực hiện *<input required maxLength={250} value={projectAddress} onChange={(event) => setProjectAddress(event.target.value)} /></label></div>
           <div className="document-dialog-grid"><div className="document-dialog-date-field"><span>Ngày ký dự kiến *</span><VietnameseDatePicker label="Ngày ký dự kiến" value={signedDate} onChange={setSignedDate} required clearable={false} /></div><label>Địa điểm ký *<input required maxLength={250} value={signingPlace} onChange={(event) => setSigningPlace(event.target.value)} /></label></div>
-          <label>Phạm vi công việc *<textarea required maxLength={4000} rows={3} value={scope} onChange={(event) => setScope(event.target.value)} /></label>
-          <label>Hồ sơ / sản phẩm bàn giao *<textarea required maxLength={4000} rows={3} value={deliverables} onChange={(event) => setDeliverables(event.target.value)} placeholder="Ví dụ: danh mục bản vẽ, định dạng, số bộ bàn giao" /></label>
+          <FieldWithHelp
+            label="Phạm vi công việc *"
+            help="Mô tả các hạng mục, công việc cần thực hiện và giới hạn trách nhiệm giữa hai bên."
+          >
+            {(id) => <textarea id={id} required maxLength={4000} rows={3} value={scope} onChange={(event) => setScope(event.target.value)} />}
+          </FieldWithHelp>
+          <FieldWithHelp
+            label="Hồ sơ / sản phẩm bàn giao *"
+            help="Liệt kê tài liệu, bản vẽ, thiết bị hoặc sản phẩm cần giao kèm số lượng và định dạng."
+          >
+            {(id) => <textarea id={id} required maxLength={4000} rows={3} value={deliverables} onChange={(event) => setDeliverables(event.target.value)} placeholder="Ví dụ: danh mục bản vẽ, định dạng, số bộ bàn giao" />}
+          </FieldWithHelp>
           <div className="document-dialog-grid"><label>Tiền đặt cọc / tạm ứng (không bắt buộc, {quote.currency}){isVnd ? <span className="document-dialog-money-field"><input ref={depositInputRef} type="text" inputMode="numeric" autoComplete="off" maxLength={22} value={depositAmountText} onChange={changeDepositAmount} placeholder="0" /><span aria-hidden="true">₫</span></span> : <input ref={depositInputRef} type="number" min="0" max={quote.total} step="any" value={otherCurrencyDeposit} onChange={(event) => setOtherCurrencyDeposit(Number(event.target.value))} />}</label><label>Thông tin tài khoản nhận thanh toán<input maxLength={1000} value={bankDetails} onChange={(event) => setBankDetails(event.target.value)} /></label></div>
-          <label>Điều khoản thanh toán *<textarea required maxLength={4000} rows={3} value={paymentTerms} onChange={(event) => setPaymentTerms(event.target.value)} /></label>
-          <label>Tiến độ và bàn giao *<textarea required maxLength={4000} rows={3} value={deliveryTerms} onChange={(event) => setDeliveryTerms(event.target.value)} /></label>
+          <FieldWithHelp
+            label="Điều khoản thanh toán *"
+            help="Nêu rõ các đợt thanh toán, tỷ lệ %, thời hạn và hình thức chuyển khoản hoặc tiền mặt."
+          >
+            {(id) => <textarea id={id} required maxLength={4000} rows={3} value={paymentTerms} onChange={(event) => setPaymentTerms(event.target.value)} />}
+          </FieldWithHelp>
+          <FieldWithHelp
+            label="Tiến độ và bàn giao *"
+            help="Ghi rõ mốc thời gian bắt đầu, hoàn thành, lịch giao hàng và điều kiện nghiệm thu."
+          >
+            {(id) => <textarea id={id} required maxLength={4000} rows={3} value={deliveryTerms} onChange={(event) => setDeliveryTerms(event.target.value)} />}
+          </FieldWithHelp>
           <label>Điều khoản bổ sung<textarea maxLength={10000} rows={4} value={otherTerms} onChange={(event) => setOtherTerms(event.target.value)} placeholder="Quyền và nghĩa vụ, bất khả kháng, giải quyết tranh chấp…" /></label>
-          <p className="document-dialog-note">Hạng mục, đơn giá và tổng tiền được sao chép từ dự toán đã duyệt.</p>
         </div>
         <div className="document-dialog-actions"><button type="button" className="button button-soft" onClick={onClose} disabled={busy}>Hủy</button><button type="submit" className="button button-primary" disabled={busy || loading || templatesLoading || Boolean(templateError)}>{generatingFile ? "AI đang điền và lưu mẫu…" : busy ? "Đang tạo hợp đồng…" : "Tạo hợp đồng"}</button></div>
       </form>
@@ -218,6 +296,7 @@ export function ContractCreationDialog({ quote, onClose, onCreated, notify }: {
 export function AcceptanceCreationDialog({ contract, onClose, onCreated, notify }: {
   contract: Contract; onClose: () => void; onCreated: (id: string, fileError?: string) => void; notify: Notify;
 }) {
+  const acceptanceTemplateSelectId = useId();
   const [templates, setTemplates] = useState<ContractTemplateOption[]>([]);
   const [templateId, setTemplateId] = useState("");
   const [templatesLoading, setTemplatesLoading] = useState(true);
@@ -303,10 +382,24 @@ export function AcceptanceCreationDialog({ contract, onClose, onCreated, notify 
   };
   return <DocumentDialog labelledBy="acceptance-create-title" busy={busy} onClose={onClose}>
       <div className="document-dialog-head"><div><h2 id="acceptance-create-title">Tạo biên bản nghiệm thu</h2><p>Từ hợp đồng {contract.contractNumber}</p></div><div className="document-dialog-head-actions"><button type="button" aria-label="Đóng" onClick={onClose} disabled={busy}>×</button></div></div>
-      {generatingFile && <TaskProgress label="Đang tạo file nghiệm thu" detail="Phần trăm là ước tính; file sẽ sẵn sàng khi tác vụ hoàn tất." estimated status="running" startedAt={fileGenerationStartedAt ?? undefined} />}
+      {generatingFile && <TaskProgress label="Đang tạo file nghiệm thu" estimated status="running" startedAt={fileGenerationStartedAt ?? undefined} />}
       <form onSubmit={(event) => void submit(event)}><div className="document-dialog-body">
         <h3>Mẫu nghiệm thu</h3>
-        {templatesLoading ? <p className="document-dialog-note">Đang tải mẫu nghiệm thu và quyết toán…</p> : templateError ? <p className="document-dialog-note" role="alert">{templateError}</p> : <label>Chọn mẫu nghiệm thu / quyết toán<select value={templateId} onChange={(event) => setTemplateId(event.target.value)} disabled={busy || templates.length === 0}>{templates.length ? templates.map((item) => <option key={item.id} value={item.id}>{item.name} ({templateFormat(item.extension)})</option>) : <option value="">Mẫu Word mặc định</option>}</select></label>}
+        {templatesLoading ? <p className="document-dialog-note">Đang tải mẫu nghiệm thu và quyết toán…</p> : templateError ? <p className="document-dialog-note" role="alert">{templateError}</p> : <div className="document-dialog-field">
+          <label htmlFor={acceptanceTemplateSelectId}>Chọn mẫu nghiệm thu / quyết toán</label>
+          <ThemedSelect
+            id={acceptanceTemplateSelectId}
+            label="Chọn mẫu nghiệm thu / quyết toán"
+            value={templateId}
+            onChange={setTemplateId}
+            disabled={busy || templates.length === 0}
+            options={
+              templates.length
+                ? templates.map((item) => ({ value: item.id, label: `${item.name} (${templateFormat(item.extension)})` }))
+                : [{ value: "", label: "Mẫu Word mặc định" }]
+            }
+          />
+        </div>}
         {!!templates.length && <p className="document-dialog-note">Thông tin ngày nghiệm thu, kết quả, khối lượng và quyết toán được điền vào đúng mẫu đã chọn, giữ định dạng file ban đầu.</p>}
         <h3>Sản phẩm / hạng mục trong hợp đồng {!contractLinesLoading && `(${contractLines.length})`}</h3>
         <p className="document-dialog-note">Chọn từng sản phẩm đã nghiệm thu, nhập khối lượng thực tế và ghi nhận tình trạng sản phẩm.</p>

@@ -553,7 +553,16 @@ export default function PayrollTab({ canManage, canPublishPayslips = canManage, 
           <div className="flex flex-wrap items-center justify-between gap-3">
               <h3 className="text-base font-medium text-on-surface text-balance">Chờ duyệt</h3>
               <div className="flex flex-wrap items-center gap-2">
-              {(run?.status === "draft" || !run) && <button type="button" disabled={!run?.lines?.length && results.length === 0} onClick={() => setAdvanceOpen(true)} className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-outline px-3 text-xs font-medium text-on-surface hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50"><Plus className="size-4" aria-hidden="true" /> Phiếu tạm ứng lương</button>}
+              {(run?.status === "draft" || !run) && (
+                <button
+                  type="button"
+                  disabled={!run?.lines?.length && results.length === 0}
+                  onClick={() => setAdvanceOpen(true)}
+                  className="inline-flex h-8 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-outline bg-surface-container-lowest px-4 text-xs font-medium text-on-surface shadow-xs transition-all hover:bg-surface-container-low active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Plus className="size-4" aria-hidden="true" /> Phiếu tạm ứng lương
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {

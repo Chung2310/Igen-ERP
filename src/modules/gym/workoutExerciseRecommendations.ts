@@ -3,7 +3,7 @@ interface RecommendableExercise {
   name: string;
   muscleGroup: string;
   level: 'BEGINNER' | 'INTERMEDIATE' | 'ADVANCED';
-  equipment?: string[];
+  equipment?: string | string[];
   technique?: string;
 }
 
@@ -30,7 +30,10 @@ export function recommendExercises<T extends RecommendableExercise>(exercises: T
   return exercises
     .map((exercise, index) => {
       const identity = normalize(`${exercise.name} ${exercise.muscleGroup}`);
-      const details = normalize(`${exercise.equipment?.join(' ') || ''} ${exercise.technique || ''}`);
+      const equipment = Array.isArray(exercise.equipment)
+        ? exercise.equipment.join(' ')
+        : exercise.equipment || '';
+      const details = normalize(`${equipment} ${exercise.technique || ''}`);
       const identityMatch = goalTokens.some((token) => identity.includes(token));
       const detailMatch = goalTokens.some((token) => details.includes(token));
       const score = (identityMatch ? 16 : detailMatch ? 10 : 0)

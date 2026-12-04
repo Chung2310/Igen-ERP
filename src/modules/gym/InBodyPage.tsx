@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Calendar, Check, ChevronDown, ChevronUp, Eye, Layers, Pencil, Plus, ScanLine, Trash2, UploadCloud, UserPlus } from "lucide-react";
+import { Calendar, Check, ChevronDown, ChevronUp, ExternalLink, Eye, FileText, Layers, Pencil, Plus, ScanLine, Trash2, UploadCloud, UserPlus, X } from "lucide-react";
+import { formatBytes } from "../../components/resource/resourceHelpers";
 import { ConfirmDialog } from "../../components/common/ConfirmDialog";
 import { Dropdown } from "./GymDropdown";
 import { ErpModal } from "../../components/common/ErpModal";
@@ -505,7 +506,7 @@ const SEGMENTAL_PARTS = [
   { key: "leftLeg", label: "Chân trái" },
 ] as const;
 
-function InBodyScanModal({
+export function InBodyScanModal({
   api,
   customers,
   fixedCustomerId,
@@ -531,6 +532,9 @@ function InBodyScanModal({
   const [showSegmental, setShowSegmental] = useState(false);
   const [measurementDate, setMeasurementDate] = useState("");
   const [files, setFiles] = useState<File[]>([]);
+  const [previewIndex, setPreviewIndex] = useState<number | null>(null);
+  const [showReviewFiles, setShowReviewFiles] = useState(false);
+  const [filePreviews, setFilePreviews] = useState<Array<{ file: File; url: string; isPdf: boolean }>>([]);
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -548,10 +552,40 @@ function InBodyScanModal({
     return [...map.values()];
   }, [customers, extraCustomers]);
 
+  useEffect(() => {
+    const created = files.map((file) => ({
+      file,
+      url: typeof URL.createObjectURL === "function" ? URL.createObjectURL(file) : "",
+      isPdf: file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf"),
+    }));
+    setFilePreviews(created);
+    return () => {
+      if (typeof URL.revokeObjectURL === "function") {
+        for (const item of created) {
+          if (item.url) URL.revokeObjectURL(item.url);
+        }
+      }
+    };
+  }, [files]);
+
+  const removeFileAt = (idx: number) => {
+    setFiles((prev) => {
+      const next = prev.filter((_, i) => i !== idx);
+      setPreviewIndex((current) => {
+        if (next.length === 0) return null;
+        if (current === null) return 0;
+        if (current >= next.length) return next.length - 1;
+        return current > idx ? current - 1 : current;
+      });
+      return next;
+    });
+  };
+
   const addFiles = (incoming: FileList | null) => {
     if (!incoming?.length) return;
     const next = [...files, ...Array.from(incoming)].slice(0, 5);
     setFiles(next);
+    setPreviewIndex(0);
     setError("");
   };
 
@@ -610,6 +644,7 @@ function InBodyScanModal({
     try {
       const payload: Record<string, any> = {
         customerId,
+        source: "OCR",
         measurementDate: reviewForm.measurementDate || new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }),
         weight: weightNum,
       };
@@ -678,44 +713,136 @@ function InBodyScanModal({
 
           <div className="space-y-1.5">
             <span className="block text-sm text-on-surface">Ảnh hoặc File PDF phiếu InBody * (tối đa 5 file)</span>
-            <label
-              onDragOver={e => e.preventDefault()}
-              onDrop={e => {
-                e.preventDefault();
-                addFiles(e.dataTransfer.files);
-              }}
-              className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-md border border-dashed border-primary/40 bg-surface-container-low/40 px-4 py-7 text-center transition-colors hover:border-primary hover:bg-primary/5"
-            >
-              <UploadCloud className="size-8 text-primary" aria-hidden="true" />
-              <span className="text-sm font-medium text-on-surface">
-                {files.length ? `Đã chọn ${files.length} tệp` : "Kéo thả ảnh hoặc PDF phiếu InBody vào đây"}
-              </span>
-              <span className="text-xs text-on-surface-variant">Hỗ trợ JPG, PNG, WebP hoặc PDF (kể cả PDF scan)</span>
-              <input
-                type="file"
-                multiple
-                className="sr-only"
-                accept="image/jpeg,image/png,image/webp,application/pdf"
-                disabled={busy}
-                onChange={e => addFiles(e.target.files)}
-              />
-            </label>
-            {files.length > 0 && (
-              <div className="flex flex-wrap gap-1.5 pt-1">
-                {files.map((f, idx) => (
-                  <span key={`${f.name}-${idx}`} className="inline-flex items-center gap-1.5 rounded-md border border-outline-variant bg-surface-container-low px-2 py-1 text-xs text-on-surface">
-                    <span className="max-w-[200px] truncate">{f.name}</span>
-                    <button
-                      type="button"
-                      aria-label={`Bỏ tệp ${f.name}`}
-                      disabled={busy}
-                      onClick={() => setFiles(prev => prev.filter((_, i) => i !== idx))}
-                      className="cursor-pointer text-error hover:opacity-80"
-                    >
-                      ×
-                    </button>
-                  </span>
-                ))}
+            {filePreviews.length === 0 ? (
+              <label
+                onDragOver={e => e.preventDefault()}
+                onDrop={e => {
+                  e.preventDefault();
+                  addFiles(e.dataTransfer.files);
+                }}
+                className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-md border border-dashed border-primary/40 bg-surface-container-low/40 px-4 py-7 text-center transition-colors hover:border-primary hover:bg-primary/5"
+              >
+                <UploadCloud className="size-8 text-primary" aria-hidden="true" />
+                <span className="text-sm font-medium text-on-surface">
+                  Kéo thả ảnh hoặc PDF phiếu InBody vào đây
+                </span>
+                <span className="text-xs text-on-surface-variant">Hỗ trợ JPG, PNG, WebP hoặc PDF (kể cả PDF scan)</span>
+                <input
+                  type="file"
+                  multiple
+                  className="sr-only"
+                  accept="image/jpeg,image/png,image/webp,application/pdf"
+                  disabled={busy}
+                  onChange={e => {
+                    addFiles(e.target.files);
+                    e.currentTarget.value = "";
+                  }}
+                />
+              </label>
+            ) : (
+              <div
+                role="region"
+                aria-label="Xem trước tệp phiếu InBody đã tải lên"
+                className="overflow-hidden rounded-md border border-outline-variant bg-surface-container-lowest"
+              >
+                {filePreviews.length > 1 && (
+                  <div className="flex flex-wrap items-center gap-1.5 border-b border-outline-variant bg-surface px-3 py-2" role="tablist" aria-label="Danh sách tệp đã tải lên">
+                    {filePreviews.map((item, idx) => {
+                      const selected = (previewIndex ?? 0) === idx;
+                      return (
+                        <button
+                          key={`${item.file.name}-${idx}`}
+                          type="button"
+                          role="tab"
+                          aria-selected={selected}
+                          onClick={() => setPreviewIndex(idx)}
+                          className={cn(
+                            "max-w-[180px] cursor-pointer truncate rounded-md border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary",
+                            selected
+                              ? "border-primary bg-primary text-on-primary"
+                              : "border-outline-variant bg-surface-container-lowest text-on-surface hover:border-primary/40",
+                          )}
+                        >
+                          {item.file.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {(() => {
+                  const currentIdx = previewIndex !== null && filePreviews[previewIndex] ? previewIndex : 0;
+                  const current = filePreviews[currentIdx];
+                  if (!current) return null;
+                  return (
+                    <>
+                      <div className="flex items-center justify-between gap-2.5 border-b border-outline-variant bg-surface-container-low px-3 py-2">
+                        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                          {current.isPdf ? (
+                            <span className="flex size-8 shrink-0 items-center justify-center rounded-md border border-error/25 bg-error/10 text-error" aria-hidden="true">
+                              <FileText className="size-4" />
+                            </span>
+                          ) : (
+                            <img
+                              src={current.url}
+                              alt=""
+                              aria-hidden="true"
+                              className="size-8 shrink-0 rounded-md border border-outline-variant bg-surface object-cover"
+                            />
+                          )}
+                          <div className="min-w-0 flex-1">
+                            {filePreviews.length === 1 && (
+                              <p className="truncate text-sm font-medium text-on-surface">{current.file.name}</p>
+                            )}
+                            <p className="text-xs tabular-nums text-on-surface-variant">
+                              {current.isPdf ? "PDF" : "Ảnh"} · {formatBytes(current.file.size)}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {current.url && (
+                            <a
+                              href={current.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex h-8 items-center gap-1 rounded-md border border-outline-variant bg-surface-container-lowest px-2.5 text-xs font-medium text-on-surface transition-colors hover:border-primary/40 hover:text-primary focus-visible:outline-2 focus-visible:outline-primary"
+                            >
+                              <ExternalLink className="size-3.5" aria-hidden="true" />
+                              <span>Mở tab mới</span>
+                            </a>
+                          )}
+                          <button
+                            type="button"
+                            aria-label={`Bỏ tệp ${current.file.name}`}
+                            title="Đóng và chọn tệp khác"
+                            disabled={busy}
+                            onClick={() => removeFileAt(currentIdx)}
+                            className="inline-flex size-8 cursor-pointer items-center justify-center rounded-md border border-outline-variant bg-surface-container-lowest text-on-surface-variant transition-colors hover:border-error/40 hover:text-error focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            <X className="size-4" aria-hidden="true" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="p-2">
+                        {current.isPdf ? (
+                          <iframe
+                            src={current.url}
+                            title={current.file.name}
+                            className="h-[46dvh] w-full rounded border border-outline-variant bg-white"
+                          />
+                        ) : (
+                          <img
+                            src={current.url}
+                            alt={current.file.name}
+                            className="max-h-[46dvh] w-full rounded bg-surface object-contain"
+                          />
+                        )}
+                      </div>
+                    </>
+                  );
+                })()}
               </div>
             )}
           </div>
@@ -728,54 +855,122 @@ function InBodyScanModal({
             </button>
             <button type="submit" disabled={busy || !files.length} className={cn(primaryCreateButtonClass, "min-h-9")}>
               <ScanLine className="size-3.5" aria-hidden="true" />
-              {busy ? "Đang quét OCR..." : "Quét InBody"}
+              {busy ? "Đang quét..." : "Quét InBody"}
             </button>
           </div>
         </form>
       ) : (
         <form className="space-y-3" onSubmit={handleConfirmSave} aria-busy={saving}>
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs">
-            <span className="text-on-surface">
-              Độ tin cậy OCR: <strong className="text-primary">{Math.round(scanResult.confidence * 100)}%</strong>
+            <div className="flex flex-wrap items-center gap-3">
               {scanResult.detectedCustomerName && (
-                <> · Tên trên phiếu: <strong>{scanResult.detectedCustomerName}</strong></>
+                <span className="text-on-surface">
+                  Tên khách hàng: <strong>{scanResult.detectedCustomerName}</strong>
+                </span>
               )}
-            </span>
-            <button
-              type="button"
-              onClick={() => onOpenFullEditor({ extracted: reviewForm, matchedCustomerId: customerId })}
-              className="cursor-pointer font-medium text-primary hover:underline"
-            >
-              Mở form đầy đủ
-            </button>
+              <button
+                type="button"
+                onClick={() => setQuickAddOpen(true)}
+                className="inline-flex cursor-pointer items-center gap-1 font-semibold text-primary hover:underline"
+              >
+                <UserPlus className="size-3.5" aria-hidden="true" />
+                Thêm nhanh khách hàng
+              </button>
+            </div>
+            <div className="flex items-center gap-3">
+              {filePreviews.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowReviewFiles((open) => {
+                      const next = !open;
+                      if (next && previewIndex === null) setPreviewIndex(0);
+                      return next;
+                    });
+                  }}
+                  aria-expanded={showReviewFiles}
+                  className="inline-flex cursor-pointer items-center gap-1 font-medium text-primary hover:underline"
+                >
+                  <Eye className="size-3.5" aria-hidden="true" />
+                  <span>{showReviewFiles ? "Ẩn tệp gốc" : "Xem lại tệp gốc"}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => onOpenFullEditor({ extracted: reviewForm, matchedCustomerId: customerId })}
+                className="cursor-pointer font-medium text-primary hover:underline"
+              >
+                Mở form đầy đủ
+              </button>
+            </div>
           </div>
 
-          {scanResult.warnings.length > 0 && (
-            <div className="rounded-md border border-tertiary/40 bg-tertiary-container/30 px-3 py-2 text-xs text-on-surface">
-              <p className="font-semibold">Lưu ý kiểm tra từ phiếu đo:</p>
-              <ul className="mt-1 list-disc space-y-0.5 pl-4">
-                {scanResult.warnings.map((w, i) => <li key={i}>{formatInBodyWarning(w)}</li>)}
-              </ul>
+          {showReviewFiles && filePreviews.length > 0 && (
+            <div
+              role="region"
+              aria-label="Xem lại tệp phiếu InBody gốc"
+              className="overflow-hidden rounded-md border border-outline-variant bg-surface-container-lowest"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant bg-surface-container-low px-3 py-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {filePreviews.map((item, idx) => {
+                    const selected = (previewIndex ?? 0) === idx;
+                    return (
+                      <button
+                        key={`${item.file.name}-${idx}`}
+                        type="button"
+                        onClick={() => setPreviewIndex(idx)}
+                        className={cn(
+                          "max-w-[180px] cursor-pointer truncate rounded-md border px-2 py-1 text-xs font-medium transition-colors",
+                          selected
+                            ? "border-primary bg-primary text-on-primary"
+                            : "border-outline-variant bg-surface-container-lowest text-on-surface hover:border-primary/40",
+                        )}
+                      >
+                        {item.file.name}
+                      </button>
+                    );
+                  })}
+                </div>
+                {filePreviews[previewIndex ?? 0]?.url && (
+                  <a
+                    href={filePreviews[previewIndex ?? 0].url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex h-7 items-center gap-1 rounded-md border border-outline-variant bg-surface-container-lowest px-2 text-xs font-medium text-on-surface hover:border-primary/40 hover:text-primary"
+                  >
+                    <ExternalLink className="size-3.5" aria-hidden="true" />
+                    <span>Mở tab mới</span>
+                  </a>
+                )}
+              </div>
+              {filePreviews[previewIndex ?? 0] && (
+                <div className="p-2">
+                  {filePreviews[previewIndex ?? 0].isPdf ? (
+                    <iframe
+                      src={filePreviews[previewIndex ?? 0].url}
+                      title={filePreviews[previewIndex ?? 0].file.name}
+                      className="h-[42dvh] w-full rounded border border-outline-variant bg-white"
+                    />
+                  ) : (
+                    <img
+                      src={filePreviews[previewIndex ?? 0].url}
+                      alt={filePreviews[previewIndex ?? 0].file.name}
+                      className="max-h-[42dvh] w-full rounded bg-surface object-contain"
+                    />
+                  )}
+                </div>
+              )}
             </div>
           )}
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1">
-              <div className="flex items-center justify-between gap-2">
-                <span className="block text-sm text-on-surface">
-                  Học viên <span className="text-error">*</span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setQuickAddOpen(true)}
-                  className="inline-flex cursor-pointer items-center gap-1 text-xs font-semibold text-primary hover:underline"
-                >
-                  <UserPlus className="size-3.5" aria-hidden="true" />
-                  Thêm nhanh học viên
-                </button>
-              </div>
+              <span className="block text-sm text-on-surface">
+                Khách hàng <span className="text-error">*</span>
+              </span>
               <Dropdown
-                aria-label="Chọn học viên"
+                aria-label="Chọn khách hàng"
                 variant="filter"
                 searchable
                 searchPlaceholder="Nhập tên khách hoặc SĐT..."
@@ -784,7 +979,7 @@ function InBodyScanModal({
                 value={customerId}
                 onChange={setCustomerId}
                 options={[
-                  { value: "", label: "Chọn học viên..." },
+                  { value: "", label: "Chọn khách hàng..." },
                   ...allCustomers.map(c => ({
                     value: c._id,
                     label: `${c.fullName}${c.phone ? ` · ${c.phone}` : ""}`,
