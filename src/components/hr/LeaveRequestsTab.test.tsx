@@ -53,6 +53,7 @@ const profile = { uid: "u1", displayName: "Nhân viên A" } as any;
 
 describe("LeaveRequestsTab", () => {
   beforeEach(() => {
+    vi.stubGlobal("localStorage", { getItem: vi.fn(() => "token") });
     vi.stubGlobal("fetch", mockFetch());
     mockViewport(false);
   });
@@ -88,6 +89,11 @@ describe("LeaveRequestsTab", () => {
     expect(screen.getByRole("heading", { name: "Nộp đơn" })).toBeTruthy();
     // Nhân viên thường không chọn được người khác.
     expect(screen.queryByText("Nhân sự")).toBeNull();
+
+    // Không còn gom "Tạo sự kiện" vào loại yêu cầu khi nộp đơn.
+    fireEvent.click(screen.getByRole("button", { name: "Loại yêu cầu" }));
+    expect(screen.queryByRole("option", { name: "Tạo sự kiện" })).toBeNull();
+    expect(screen.getByRole("option", { name: "Nghỉ phép" })).toBeTruthy();
   });
 
   it("mounts the submit modal above the app stacking context", async () => {

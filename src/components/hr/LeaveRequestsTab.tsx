@@ -22,18 +22,19 @@ import { ConfirmDialog } from "../common/ConfirmDialog";
 import { StyledSelect } from "../common/StyledSelect";
 import { DateInput24 } from "../common/TimeInput24";
 
-/** Bốn loại yêu cầu nhân sự có thể xin qua đơn từ. Khớp với enum requestKind ở server. */
+/** Ba loại yêu cầu nhân sự có thể xin qua đơn từ (sự kiện được tạo riêng tại tab Lịch trình). */
 export type RequestKind = "event" | "leave" | "wfh" | "exception";
 
-export const REQUEST_KIND_OPTIONS: { value: RequestKind; label: string }[] = [
-  { value: "event", label: "Tạo sự kiện" },
+export const REQUEST_KIND_OPTIONS: { value: Exclude<RequestKind, "event">; label: string }[] = [
   { value: "leave", label: "Nghỉ phép" },
   { value: "wfh", label: "Làm tại nhà" },
   { value: "exception", label: "Ngoại lệ" },
 ];
 
-const getRequestKindLabel = (kind?: string) =>
-  REQUEST_KIND_OPTIONS.find((o) => o.value === kind)?.label || "Nghỉ phép";
+const getRequestKindLabel = (kind?: string) => {
+  if (kind === "event") return "Sự kiện";
+  return REQUEST_KIND_OPTIONS.find((o) => o.value === kind)?.label || "Nghỉ phép";
+};
 
 interface LeaveRequestsTabProps {
   userProfile: UserProfile | null;
@@ -750,7 +751,7 @@ export default function LeaveRequestsTab({
 
                 <div>
                   <label className="mb-1.5 block text-sm font-normal text-slate-700">Biểu mẫu</label>
-                  <StyledSelect value={appType} onChange={(value) => { setAppType(value); const tpl = templates.find((t) => t.name === value); if (tpl?.requestKind) setAppRequestKind(tpl.requestKind as RequestKind); }} ariaLabel="Chọn biểu mẫu" options={[...templates.map((tpl) => ({ value: tpl.name, label: tpl.name })), { value: "other", label: "Đơn khác" }]} />
+                  <StyledSelect value={appType} onChange={(value) => { setAppType(value); const tpl = templates.find((t) => t.name === value); if (tpl?.requestKind && tpl.requestKind !== "event") setAppRequestKind(tpl.requestKind as RequestKind); }} ariaLabel="Chọn biểu mẫu" options={[...templates.map((tpl) => ({ value: tpl.name, label: tpl.name })), { value: "other", label: "Đơn khác" }]} />
                   {selectedTemplate?.fileUrl && (
                     <a
                       href={getFileDownloadUrl(selectedTemplate.fileUrl, selectedTemplate.fileName)}
