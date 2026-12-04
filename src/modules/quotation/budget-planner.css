@@ -1707,3 +1707,223 @@
   align-items: center;
   gap: 5px;
 }
+
+/* ==========================================================================
+   Pending / Waiting List Queue (Danh sách chờ xử lý)
+   ========================================================================== */
+
+.quotation-module .budget-page .bp-queue-card {
+  background: var(--color-surface-container-lowest);
+  border: 1px solid var(--color-outline-variant);
+  border-radius: var(--bp-radius);
+  padding: 16px 20px;
+  box-shadow: var(--bp-shadow-sm);
+}
+
+.quotation-module .budget-page .bp-queue-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.quotation-module .budget-page .bp-queue-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.quotation-module .budget-page .bp-queue-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--color-on-surface);
+}
+
+.quotation-module .budget-page .bp-queue-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-primary) 12%, transparent);
+  color: var(--color-primary);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.quotation-module .budget-page .bp-queue-clear-btn {
+  border: 0;
+  background: transparent;
+  color: var(--color-primary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+
+.quotation-module .budget-page .bp-queue-clear-btn:hover {
+  text-decoration: underline;
+}
+
+.quotation-module .budget-page .bp-queue-clear-btn:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.quotation-module .budget-page .bp-queue-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.quotation-module .budget-page .bp-queue-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-outline-variant);
+  border-radius: var(--bp-radius-sm);
+  background: var(--color-surface);
+}
+
+.quotation-module .budget-page .bp-queue-item.is-completed {
+  border-color: color-mix(in srgb, var(--bp-success) 35%, var(--color-outline-variant));
+}
+
+.quotation-module .budget-page .bp-queue-item.is-failed {
+  border-color: color-mix(in srgb, var(--bp-danger) 40%, var(--color-outline-variant));
+}
+
+.quotation-module .budget-page .bp-queue-item-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+}
+
+.quotation-module .budget-page .bp-queue-status-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  flex: none;
+  background: color-mix(in srgb, var(--color-primary) 12%, transparent);
+  color: var(--color-primary);
+}
+
+.quotation-module .budget-page .bp-queue-status-icon.is-completed {
+  background: color-mix(in srgb, var(--bp-success) 14%, transparent);
+  color: var(--bp-success);
+}
+
+.quotation-module .budget-page .bp-queue-status-icon.is-failed {
+  background: color-mix(in srgb, var(--bp-danger) 14%, transparent);
+  color: var(--bp-danger);
+}
+
+.quotation-module .budget-page .bp-queue-item-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.quotation-module .budget-page .bp-queue-item-desc {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--color-on-surface);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.quotation-module .budget-page .bp-queue-item-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-on-surface-variant);
+  font-variant-numeric: tabular-nums;
+}
+
+.quotation-module .budget-page .bp-queue-item-meta strong {
+  color: var(--color-on-surface);
+  font-weight: 600;
+}
+
+.quotation-module .budget-page .bp-queue-item.is-failed .bp-queue-item-meta [role="alert"] {
+  color: var(--bp-danger);
+}
+
+.quotation-module .budget-page .bp-queue-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.quotation-module .budget-page .bp-queue-badge.is-running {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-primary) 12%, transparent);
+  color: var(--color-primary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.quotation-module .budget-page .bp-queue-action-btn {
+  height: 32px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+.quotation-module .budget-page .bp-queue-dismiss-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--color-outline-variant);
+  border-radius: 8px;
+  background: var(--color-surface-container-lowest);
+  color: var(--color-on-surface-variant);
+  cursor: pointer;
+}
+
+.quotation-module .budget-page .bp-queue-dismiss-btn:hover {
+  color: var(--color-on-surface);
+  border-color: var(--color-outline);
+}
+
+.quotation-module .budget-page .bp-queue-dismiss-btn:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+@media (max-width: 640px) {
+  .quotation-module .budget-page .bp-queue-item {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .quotation-module .budget-page .bp-queue-item-actions {
+    justify-content: flex-end;
+  }
+}

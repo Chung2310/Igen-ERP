@@ -120,7 +120,10 @@ export function GymWorkspace({
             </ModuleNavigationButton>
           ))}
       </ModuleNavigation>
-      <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto px-3 pb-3 pt-2 lg:pl-0">
+      <main
+        id="gym_main_card"
+        className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto rounded-md border border-surface-container-lowest bg-surface-container-lowest p-3 shadow-xs sm:p-4"
+      >
         {customer ? (
           <CustomerDetail
             api={api}

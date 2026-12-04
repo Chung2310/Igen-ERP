@@ -39,7 +39,13 @@ export async function quotationFetch(input: string | URL | Request, init?: Reque
         const response = await globalThis.fetch(input, init);
         if (!response.ok) {
           rejectedResponse = response;
-          throw Object.assign(new Error(`Dịch vụ AI báo giá tạm thời không khả dụng (HTTP ${response.status}).`), { statusCode: 502 });
+          const busy = [429, 502, 503, 504].includes(response.status);
+          throw Object.assign(
+            new Error(busy
+              ? "Hệ thống AI hiện đang bận hoặc quá tải. Vui lòng thử lại sau ít phút."
+              : "Hệ thống AI đang tạm gián đoạn. Vui lòng thử lại sau ít phút."),
+            { statusCode: response.status === 429 ? 429 : 502 },
+          );
         }
         // Read inside the billable operation, including a possible stream failure.
         const body = await response.arrayBuffer();

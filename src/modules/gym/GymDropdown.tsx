@@ -11,6 +11,7 @@ export function Dropdown({
   searchable,
   searchPlaceholder,
   onSearchChange,
+  variant,
   className,
   triggerClassName,
   "aria-label": ariaLabel,
@@ -36,7 +37,11 @@ export function Dropdown({
         searchable={searchable}
         searchPlaceholder={searchPlaceholder}
         onSearchChange={onSearchChange}
-        className={cn("rounded-md", triggerClassName)}
+        className={cn(
+          "rounded-md",
+          variant === "filter" && "h-9.5 text-xs",
+          triggerClassName,
+        )}
         menuClassName="rounded-md"
       />
     </div>

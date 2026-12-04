@@ -128,6 +128,50 @@ afterEach(() => {
 });
 
 describe("LeadTable", () => {
+  it("loads and selects all 1141 Leads across backend pages, and keeps show-all after totals grow", async () => {
+    const actual = await vi.importActual<typeof import("../../services/crmService")>("../../services/crmService");
+    const rows = Array.from({ length: 1141 }, (_, i) => ({ ...sampleLead, id: `lead-${i}`, customerName: `Khách ${i + 1}` }));
+    const getPage = vi.spyOn(actual.crmService, "getLeadPage").mockImplementation(async options => {
+      const page = options?.page ?? 1;
+      const limit = Math.min(options?.limit ?? 25, 1000);
+      return { data: rows.slice((page - 1) * limit, page * limit), total: rows.length, page, limit, totalPages: Math.ceil(rows.length / limit) };
+    });
+    vi.mocked(crmService.getLeadPage).mockImplementation(getPage);
+    vi.mocked(crmService.getAllLeadRows).mockImplementation(actual.crmService.getAllLeadRows);
+    const props = { searchQuery: "", setSearchQuery: vi.fn(), onCreateLead: vi.fn(), deleteLead: vi.fn(), handleGoToChat: vi.fn(), activeChannel: "all" as const, companyCode: "A", branchId: "main" };
+    try {
+      const view = render(<LeadTable {...props} />);
+      await screen.findByText("Khách 1");
+      fireEvent.click(screen.getByRole("button", { name: "Số dòng mỗi trang" }));
+      fireEvent.click(screen.getByRole("option", { name: "Hiển thị hết" }));
+      await screen.findByText("Khách 1141", {}, { timeout: 15000 });
+      expect(getPage).toHaveBeenCalledWith(expect.objectContaining({ page: 2, limit: 1000, channel: "all" }));
+      fireEvent.click(screen.getByRole("checkbox", { name: "Chọn tất cả Lead trên trang này" }));
+      expect(screen.getByText("Đã chọn 1141 Lead")).toBeTruthy();
+      rows.push({ ...sampleLead, id: "lead-new", customerName: "Khách mới" });
+      view.rerender(<LeadTable {...props} refreshToken={1} />);
+      await screen.findByText("Khách mới", {}, { timeout: 15000 });
+      expect(screen.getByRole("button", { name: "Số dòng mỗi trang" }).textContent).toContain("Hiển thị hết");
+    } finally {
+      getPage.mockRestore();
+    }
+  }, 30000);
+
+  it("disables selection while loading all Leads and after an incomplete load fails", async () => {
+    let reject!: (error: Error) => void;
+    vi.mocked(crmService.getAllLeadRows).mockReturnValue(new Promise((_, fail) => { reject = fail; }));
+    render(<LeadTable searchQuery="" setSearchQuery={vi.fn()} onCreateLead={vi.fn()} deleteLead={vi.fn()} handleGoToChat={vi.fn()} activeChannel="all" companyCode="A" branchId="main" />);
+    await screen.findByText(sampleLead.customerName);
+    fireEvent.click(screen.getByRole("button", { name: "Số dòng mỗi trang" }));
+    fireEvent.click(screen.getByRole("option", { name: "Hiển thị hết" }));
+    await waitFor(() => expect(crmService.getAllLeadRows).toHaveBeenCalled());
+    expect(screen.getByRole("checkbox", { name: "Chọn tất cả Lead trên trang này" })).toHaveProperty("disabled", true);
+    await act(async () => reject(new Error("Không tải được trang tiếp theo")));
+    expect(await screen.findByText("Không tải được trang tiếp theo")).toBeTruthy();
+    expect(screen.getByRole("checkbox", { name: "Chọn tất cả Lead trên trang này" })).toHaveProperty("disabled", true);
+    expect(screen.queryByText("Đã chọn 1 Lead")).toBeNull();
+  });
+
   it("allows only managers to open Excel import and identifies imported Leads", async () => {
     localStorage.setItem("crm_lead_sheet_v2_layout_all", JSON.stringify({ widths: {}, hiddenKeys: [] }));
     vi.mocked(crmService.getLeadPage).mockResolvedValue({ data: [{ ...sampleLead, sourcePlatform: undefined, sourceAccountId: undefined, excelImportSource: "Phòng khám" }], total: 1, page: 1, limit: 25, totalPages: 1 });

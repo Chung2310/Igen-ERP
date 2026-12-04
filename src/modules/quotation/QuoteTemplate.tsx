@@ -711,7 +711,6 @@ function CreateTemplateDialog({
           </div>
           <div>
             <h2 id="create-template-title">Tải lên {categoryLabel} mới</h2>
-            <p>Hỗ trợ Word (.docx), Excel (.xlsx) hoặc PDF với bố cục tùy ý, không cần trường điền sẵn.</p>
           </div>
         </div>
 
@@ -821,14 +820,6 @@ function CreateTemplateDialog({
               />
             </div>
           </div>
-
-          {/* Guidelines box */}
-          {(category === "quote" || category === "estimate") && <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 10, padding: 14, fontSize: 12, color: "#475569", lineHeight: 1.5 }}>
-            <strong style={{ color: "#0f172a", display: "block", marginBottom: 4 }}>
-              Lưu ý về cơ chế điền mẫu tự động:
-            </strong>
-            Hệ thống AI sẽ tự động phân tích bảng và các trường văn bản trong file mẫu của bạn để điền Tên khách hàng, Mã báo giá, Ngày tạo, Bảng danh mục sản phẩm, Đơn giá và Tổng tiền khi người dùng bấm xuất báo giá.
-          </div>}
 
           {taskProgress && <TaskProgress {...taskProgress} />}
         </div>

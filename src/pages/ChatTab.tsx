@@ -1,4 +1,7 @@
-import React, { useState, useEffect, useRef } from "react";
+import { uploadPendingAttachments } from "../components/chat/uploadPendingAttachments";
+import { getChatUploadErrorMessage } from "../utils/chatUploadError";
+import React, { useState, useEffect, useMemo, useRef } from "react";
+
 import {
   Search,
   Plus,
@@ -34,6 +37,7 @@ import {
   Mic,
   StopCircle,
   Video,
+  AlertCircle,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useChatUnread } from "../context/ChatUnreadContext";
@@ -47,7 +51,33 @@ import {
 } from "../services/internalChatService";
 import { UserProfile } from "../types";
 import { LinkPreviewCard } from "../components/chat/LinkPreviewCard";
+import { AppleEmojiImg } from "../components/chat/AppleEmojiImg";
+import { NewConversationModal } from "../components/chat/NewConversationModal";
+import { toPreviewResourceItem } from "../components/chat/chatAttachmentPreview";
+import {
+  ChatAttachIcon,
+  ChatCheckIcon,
+  ChatDoubleCheckIcon,
+  ChatEmojiCategoryIcon,
+  ChatEmojiIcon,
+  ChatForwardIcon,
+  ChatLikeOutlineIcon,
+  ChatMicIcon,
+  ChatMoreIcon,
+  ChatNewRoomIcon,
+  ChatPinIcon,
+  ChatPlayIcon,
+  ChatQuoteIcon,
+  ChatSearchIcon,
+  ChatSendIcon,
+  ChatSidePanelIcon,
+  ChatSoundOffIcon,
+  ChatSoundOnIcon,
+  ChatVideoIcon,
+} from "../components/chat/ChatStyleIcons";
 import { ErpModal } from "../components/common/ErpModal";
+import { FilePreviewModal } from "../components/resource/FilePreviewModal";
+import { formatBytes, getFileIcon } from "../components/resource/resourceHelpers";
 import { ChatBrandMark, ChatCloudArtwork, ChatEmptyIllustration, ChatWelcomeArtwork } from "../components/chat/ChatIllustrations";
 import "./chat-tab.css";
 import { EMOJI_CATEGORIES, QUICK_REACTIONS } from "../components/chat/chatData";
@@ -66,7 +96,15 @@ export default function ChatTab() {
   // State
   const [rooms, setRooms] = useState<ChatRoom[]>([]);
   const [activeRoom, setActiveRoom] = useState<ChatRoom | null>(null);
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [serverMessages, setMessages] = useState<ChatMessage[]>([]);
+  const [outbox, setOutbox] = useState<Record<string, { message: ChatMessage; error?: string }>>({});
+  const localFiles = useRef(new Map<string, File>());
+  const uploadedFiles = useRef(new Map<string, ChatAttachment>());
+  const activeRoomIdRef = useRef(activeRoom?._id);
+  activeRoomIdRef.current = activeRoom?._id;
+  const messages = useMemo(() => [...serverMessages.filter(message => !outbox[message._id]), ...Object.values(outbox)
+    .filter(item => item.message.roomId === activeRoom?._id)
+    .map(item => item.message)].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)), [serverMessages, outbox, activeRoom?._id]);
   const [companyUsers, setCompanyUsers] = useState<UserProfile[]>([]);
   const [loadingRooms, setLoadingRooms] = useState(true);
   const [loadingMessages, setLoadingMessages] = useState(false);
@@ -99,6 +137,12 @@ export default function ChatTab() {
   const [messageInput, setMessageInput] = useState("");
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [uploadingFile, setUploadingFile] = useState(false);
+  const [uploadingFileInfo, setUploadingFileInfo] = useState<{
+    fileName: string;
+    current: number;
+    total: number;
+  } | null>(null);
+
 
   // Sticker Picker
   const [showStickerPicker, setShowStickerPicker] = useState(false);
@@ -128,9 +172,6 @@ export default function ChatTab() {
 
   // Modals / Dropdowns / Sidebars
   const [showCreateGroupModal, setShowCreateGroupModal] = useState(false);
-  const [groupName, setGroupName] = useState("");
-  const [selectedMembers, setSelectedMembers] = useState<string[]>([]);
-  const [groupAvatar, setGroupAvatar] = useState("");
   const [showRoomDetails, setShowRoomDetails] = useState(false);
   const [showAddMemberModal, setShowAddMemberModal] = useState(false);
   const [membersToAdd, setMembersToAdd] = useState<string[]>([]);
@@ -145,6 +186,7 @@ export default function ChatTab() {
   const [replyingMessage, setReplyingMessage] = useState<ChatMessage | null>(null);
   const [sharingMessage, setSharingMessage] = useState<ChatMessage | null>(null);
   const [reactionPickerFor, setReactionPickerFor] = useState<string | null>(null);
+  const [moreMenuFor, setMoreMenuFor] = useState<string | null>(null);
   const [editingMessage, setEditingMessage] = useState<ChatMessage | null>(null);
   const [sharingRoomId, setSharingRoomId] = useState<string | null>(null);
   const [soundMuted, setSoundMuted] = useState<boolean>(() => localStorage.getItem(CHAT_SOUND_MUTED_KEY) === "1");
@@ -372,7 +414,15 @@ export default function ChatTab() {
   // Refs
   const messageEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const fileUploadAbortRef = useRef<AbortController | null>(null);
   const messageInputRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    return () => {
+      fileUploadAbortRef.current?.abort();
+      for (const url of localFiles.current.keys()) URL.revokeObjectURL(url);
+    };
+  }, []);
 
   // Tự động co giãn chiều cao ô nhập theo nội dung (tối đa ~6 dòng)
   useEffect(() => {
@@ -837,66 +887,64 @@ export default function ChatTab() {
     setShowUserResults(value.trim().length > 0);
   };
 
+  const existingDirectUserIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const room of rooms) {
+      if (room.isGroup || room.members.length !== 2) continue;
+      for (const member of room.members) {
+        const uid = member.userId?._id || member.userId?.uid;
+        if (uid && uid !== currentUserId) {
+          ids.add(uid);
+        }
+      }
+    }
+    return ids;
+  }, [rooms, currentUserId]);
+
+  const openOrCreateDirectRoom = async (targetUser: UserProfile) => {
+    const room = await internalChatService.createRoom({
+      isGroup: false,
+      memberIds: [targetUser.uid],
+    });
+
+    // Clear search
+    setSearchQuery("");
+    setShowUserResults(false);
+
+    // Thêm phòng vào list nếu chưa có
+    setRooms((prev) => {
+      if (prev.some((r) => r._id === room._id)) return prev;
+      return sortRoomsList([room, ...prev]);
+    });
+
+    setActiveRoom(room);
+  };
+
   // Start Private Chat 1-1
   const startPrivateChat = async (targetUser: UserProfile) => {
     try {
-      const room = await internalChatService.createRoom({
-        isGroup: false,
-        memberIds: [targetUser.uid],
-      });
-
-      // Clear search
-      setSearchQuery("");
-      setShowUserResults(false);
-
-      // Thêm phòng vào list nếu chưa có
-      setRooms((prev) => {
-        if (prev.some((r) => r._id === room._id)) return prev;
-        return sortRoomsList([room, ...prev]);
-      });
-
-      setActiveRoom(room);
+      await openOrCreateDirectRoom(targetUser);
     } catch (error: any) {
       toast.error(error.message);
     }
   };
 
   // Create Group Chat
-  const handleCreateGroup = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!groupName.trim()) {
-      toast.warning("Vui lòng nhập đầy đủ tên phòng chat để tiếp tục.");
-      return;
-    }
-    if (selectedMembers.length < 1) {
-      toast.warning("Vui lòng chọn ít nhất một thành viên để tạo phòng chat.");
-      return;
-    }
+  const handleCreateGroup = async ({ name, memberIds }: { name: string; memberIds: string[] }) => {
+    const room = await internalChatService.createRoom({
+      isGroup: true,
+      name,
+      memberIds,
+    });
 
-    try {
-      const room = await internalChatService.createRoom({
-        isGroup: true,
-        name: groupName.trim(),
-        memberIds: selectedMembers,
-        avatarURL: groupAvatar,
-      });
-
-      toast.success("Chúc mừng! Phòng chat nhóm đã được khởi tạo thành công.");
-      // Không thêm trực tiếp vào state để tránh bị duplicate với socket event
-      // Socket event 'internal_room_updated' sẽ tự đồng bộ phòng mới cho tất cả thành viên
-      setRooms((prev) => {
-        if (prev.some((r) => r._id === room._id)) return prev;
-        return sortRoomsList([room, ...prev]);
-      });
-      setActiveRoom(room);
-      setShowCreateGroupModal(false);
-      // Clear form
-      setGroupName("");
-      setSelectedMembers([]);
-      setGroupAvatar("");
-    } catch (error: any) {
-      toast.error(error.message);
-    }
+    toast.success("Phòng chat nhóm đã được khởi tạo thành công.");
+    // Không thêm trực tiếp vào state để tránh bị duplicate với socket event
+    // Socket event 'internal_room_updated' sẽ tự đồng bộ phòng mới cho tất cả thành viên
+    setRooms((prev) => {
+      if (prev.some((r) => r._id === room._id)) return prev;
+      return sortRoomsList([room, ...prev]);
+    });
+    setActiveRoom(room);
   };
 
   // Add members to Group Chat
@@ -1265,23 +1313,96 @@ export default function ChatTab() {
     }, 2000);
   };
 
-  // Handle File Upload Attachment
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
+  // Cancel ongoing file attachment upload
+  const handleCancelFileUpload = () => {
+    fileUploadAbortRef.current?.abort();
+  };
 
-    const file = files[0];
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = "";
+    if (files.length === 0 || !activeRoom || uploadingFile) return;
+
+    const previews = files.map(file => {
+      const url = URL.createObjectURL(file);
+      localFiles.current.set(url, file);
+      return { url, name: file.name, type: file.type, size: file.size };
+    });
+
+    const currentReplyTo = replyingMessage;
+    const optimisticMsg: ChatMessage = {
+      _id: `upload-${crypto.randomUUID()}`,
+      roomId: activeRoom._id,
+      senderId: currentUserId,
+      senderName: userProfile?.displayName || "Bạn",
+      senderPhoto: userProfile?.photoURL || "",
+      content: "",
+      attachments: previews,
+      replyTo: currentReplyTo || undefined,
+      readBy: [currentUserId],
+      createdAt: new Date().toISOString(),
+    };
+
+    setReplyingMessage(null);
+    scrollToBottom("smooth");
+    void sendAttachmentMessage(optimisticMsg);
+  };
+
+  const sendAttachmentMessage = async (message: ChatMessage) => {
+    if (fileUploadAbortRef.current) return;
+    const controller = new AbortController();
+    fileUploadAbortRef.current = controller;
+    setUploadingFile(true);
+    setOutbox(prev => ({ ...prev, [message._id]: { message } }));
     try {
-      setUploadingFile(true);
-      const attachment = await internalChatService.uploadAttachment(file);
-      setAttachments((prev) => [...prev, attachment]);
-      toast.success(`Đã tải lên file: ${file.name}`);
-    } catch (error: any) {
-      toast.error(error.message);
+      const uploaded = await uploadPendingAttachments(
+        message.attachments || [], localFiles.current, uploadedFiles.current,
+        (file, signal) => internalChatService.uploadAttachment(file, { signal }),
+        controller.signal,
+        (attachment, index) => setUploadingFileInfo({ fileName: attachment.name, current: index + 1, total: message.attachments!.length }),
+      );
+      const realMessage = await internalChatService.sendMessage(message.roomId, message.content, uploaded, message.replyTo?._id);
+      if (activeRoomIdRef.current === message.roomId) {
+        setMessages(prev => prev.some(item => item._id === realMessage._id) ? prev : [...prev, realMessage]);
+      }
+      setOutbox(prev => { const next = { ...prev }; delete next[message._id]; return next; });
+      setPreviewAttachment(current => message.attachments?.some(item => item.url === current?.url) ? null : current);
+      for (const attachment of message.attachments || []) {
+        if (localFiles.current.has(attachment.url)) URL.revokeObjectURL(attachment.url);
+        localFiles.current.delete(attachment.url);
+        uploadedFiles.current.delete(attachment.url);
+      }
+    } catch (error: unknown) {
+      const isAborted = controller.signal.aborted;
+      const baseDetail = isAborted ? "Bạn đã hủy quá trình gửi tệp này." : getChatUploadErrorMessage(error);
+      const singleName = message.attachments?.length === 1 ? message.attachments[0].name : "";
+      const detail =
+        !isAborted && singleName && !baseDetail.startsWith(`${singleName}: `)
+          ? `${singleName}: ${baseDetail}`
+          : baseDetail;
+      setOutbox(prev => ({ ...prev, [message._id]: { message, error: detail } }));
+      if (isAborted) {
+        toast.info(detail);
+      } else {
+        toast.error(detail);
+      }
     } finally {
+      fileUploadAbortRef.current = null;
       setUploadingFile(false);
-      // Reset input value
-      if (fileInputRef.current) fileInputRef.current.value = "";
+      setUploadingFileInfo(null);
+    }
+  };
+
+  const dismissFailedOutboxMessage = (message: ChatMessage) => {
+    setOutbox((prev) => {
+      const next = { ...prev };
+      delete next[message._id];
+      return next;
+    });
+    for (const attachment of message.attachments || []) {
+      if (localFiles.current.has(attachment.url)) URL.revokeObjectURL(attachment.url);
+      localFiles.current.delete(attachment.url);
+      uploadedFiles.current.delete(attachment.url);
     }
   };
 
@@ -1557,7 +1678,7 @@ export default function ChatTab() {
   // Send Message
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeRoom) return;
+    if (!activeRoom || uploadingFile) return;
 
     // Chế độ sửa tin nhắn
     if (editingMessage) {
@@ -1606,7 +1727,7 @@ export default function ChatTab() {
     const currentReplyTo = replyingMessage;
 
     // Optimistic state update (append message instantly for premium UX)
-    const tempId = `temp-${Date.now()}`;
+    const tempId = `${currentAttachments.length ? "upload" : "temp"}-${crypto.randomUUID()}`;
     const optimisticMsg: ChatMessage = {
       _id: tempId,
       roomId: activeRoom._id,
@@ -1620,13 +1741,18 @@ export default function ChatTab() {
       createdAt: new Date().toISOString(),
     };
 
-    setMessages((prev) => [...prev, optimisticMsg]);
+    if (!currentAttachments.length) setMessages((prev) => [...prev, optimisticMsg]);
     setMessageInput("");
     draftsRef.current[activeRoom._id] = ""; // xóa nháp sau khi gửi
     setMention(null);
     setAttachments([]);
     setReplyingMessage(null);
     scrollToBottom("smooth");
+
+    if (currentAttachments.length) {
+      void sendAttachmentMessage(optimisticMsg);
+      return;
+    }
 
     try {
       const realMessage = await internalChatService.sendMessage(
@@ -1779,7 +1905,7 @@ export default function ChatTab() {
     if (lastMessage.isDeleted) return "Tin nhắn đã bị xóa";
 
     const senderPrefix = lastMessage.senderId === currentUserId ? "Bạn: " : `${lastMessage.senderName}: `;
-    const body = cleanMessagePreviewText(lastMessage.content, 55) || (lastMessage.attachments && lastMessage.attachments.length > 0 ? "📎 Tệp đính kèm" : "");
+    const body = cleanMessagePreviewText(lastMessage.content, 55) || (lastMessage.attachments && lastMessage.attachments.length > 0 ? "[Tệp đính kèm]" : "");
     return `${senderPrefix}${body}`;
   };
 
@@ -1793,82 +1919,77 @@ export default function ChatTab() {
       <div className={`chat-sidebar flex w-80 shrink-0 flex-col border-r border-outline-variant bg-surface-container-lowest ${activeRoom ? "hidden md:flex" : "w-full flex"}`} id="chat_sidebar">
 
         {/* 1. SIDEBAR HEADER BLOCK */}
-        <div className="shrink-0 border-b border-outline-variant bg-surface-container-lowest p-4">
-          <div className="flex items-center justify-between mb-3">
-            <div className="flex items-center gap-2">
-              <ChatBrandMark className="size-10 shrink-0" />
-              <div>
-                <h2 data-typography="page-title" className="text-on-surface">Trò chuyện</h2>
-                <p className="text-xs font-normal text-on-surface-variant">Trò chuyện nội bộ</p>
-              </div>
+        <div className="shrink-0 border-b border-outline-variant bg-surface-container-lowest px-3 py-2.5">
+          <div className="flex items-center gap-1.5">
+            {/* Search bar */}
+            <div className="relative min-w-0 flex-1">
+              <input
+                type="text"
+                placeholder="Tìm kiếm"
+                value={searchQuery}
+                onChange={handleSearchChange}
+                className="w-full rounded-md border border-transparent bg-surface py-1.5 pl-8 pr-7 text-sm font-normal text-on-surface outline-none transition-colors placeholder:text-on-surface-variant focus:border-primary focus:bg-surface-container-lowest"
+                aria-label="Tìm kiếm cuộc trò chuyện, nhân sự"
+              />
+              <ChatSearchIcon className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-on-surface-variant" />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery("");
+                    setShowUserResults(false);
+                  }}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-on-surface-variant hover:text-on-surface"
+                  aria-label="Xóa nội dung tìm kiếm"
+                >
+                  <X className="size-3.5" aria-hidden="true" />
+                </button>
+              )}
             </div>
-            <div className="flex items-center gap-1.5">
-              {/* Sound notification toggle */}
-              <button
-                type="button"
-                onClick={() => {
-                  const next = !soundMuted;
-                  setSoundMuted(next);
-                  localStorage.setItem(CHAT_SOUND_MUTED_KEY, next ? "1" : "0");
-                  toast.info(next ? "Đã tắt âm báo tin nhắn" : "Đã bật âm báo tin nhắn");
-                }}
-                className={`flex h-8 w-8 items-center justify-center rounded-xl border transition active:scale-95 ${
-                  soundMuted ? "bg-slate-100 text-slate-400 border-slate-300" : "border-[#bceaff] bg-[#e8f7ff] text-[#008acb] hover:bg-[#d7f2ff]"
-                }`}
-                title={soundMuted ? "Bật âm báo tin nhắn" : "Tắt âm báo tin nhắn"}
-                aria-label={soundMuted ? "Bật âm báo tin nhắn" : "Tắt âm báo tin nhắn"}
-              >
-                {soundMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-              </button>
 
-              {/* Create group button */}
-              <button
-                onClick={() => setShowCreateGroupModal(true)}
-                className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#00adfc] text-white transition hover:bg-[#0098e0] active:scale-95"
-                title="Tạo nhóm chat mới"
-                aria-label="Tạo nhóm chat mới"
-              >
-                <Plus className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
+            {/* Sound notification toggle */}
+            <button
+              type="button"
+              onClick={() => {
+                const next = !soundMuted;
+                setSoundMuted(next);
+                localStorage.setItem(CHAT_SOUND_MUTED_KEY, next ? "1" : "0");
+                toast.info(next ? "Đã tắt âm báo tin nhắn" : "Đã bật âm báo tin nhắn");
+              }}
+              className={`flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors ${
+                soundMuted
+                  ? "text-on-surface-variant/60 hover:bg-surface-container-high hover:text-on-surface"
+                  : "text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
+              }`}
+              title={soundMuted ? "Bật âm báo tin nhắn" : "Tắt âm báo tin nhắn"}
+              aria-label={soundMuted ? "Bật âm báo tin nhắn" : "Tắt âm báo tin nhắn"}
+            >
+              {soundMuted ? <ChatSoundOffIcon className="size-4.5" /> : <ChatSoundOnIcon className="size-4.5" />}
+            </button>
 
-          {/* Search bar */}
-          <div className="relative">
-            <input
-              type="text"
-              placeholder="Tìm kiếm cuộc trò chuyện, nhân sự..."
-              value={searchQuery}
-              onChange={handleSearchChange}
-              className="w-full rounded-md border border-outline-variant bg-surface py-2 pl-9 pr-8 text-base font-normal text-on-surface outline-none placeholder:text-on-surface-variant focus:border-primary sm:text-sm"
-              aria-label="Tìm kiếm cuộc trò chuyện, nhân sự"
-            />
-            <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
-            {searchQuery && (
-              <button
-                onClick={() => {
-                  setSearchQuery("");
-                  setShowUserResults(false);
-                }}
-                className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600"
-                aria-label="Xóa nội dung tìm kiếm"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            )}
+            {/* New conversation (direct / group) button */}
+            <button
+              type="button"
+              onClick={() => setShowCreateGroupModal(true)}
+              className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface"
+              title="Tạo cuộc trò chuyện mới"
+              aria-label="Tạo cuộc trò chuyện mới"
+            >
+              <ChatNewRoomIcon className="size-4.5" />
+            </button>
           </div>
         </div>
 
         {/* 2. SIDEBAR CONTENT LIST BLOCK */}
-        <div className="flex-1 overflow-y-auto p-2 space-y-1">
+        <div className="flex-1 overflow-y-auto">
           {showUserResults ? (
             /* USER SEARCH RESULTS FOR DIRECT MESSAGING */
-            <div className="space-y-3 p-1">
+            <div className="divide-y divide-outline-variant/60">
               {/* 1. HỘI THOẠI & NHÓM TRÙNG KHỚP */}
               <div>
-                <p className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">Cuộc trò chuyện & Nhóm</p>
+                <p className="px-3.5 py-2 text-[11px] font-semibold text-on-surface-variant">Cuộc trò chuyện & Nhóm</p>
                 {filteredRooms.length === 0 ? (
-                  <div className="flex flex-col items-center px-2 py-3 text-center">
+                  <div className="flex flex-col items-center px-3 py-4 text-center">
                     <ChatEmptyIllustration kind="search" className="h-16 w-28" />
                     <p className="text-pretty text-xs text-on-surface-variant">Không tìm thấy cuộc trò chuyện nào</p>
                   </div>
@@ -1884,39 +2005,37 @@ export default function ChatTab() {
                     return (
                       <button
                         key={room._id}
+                        type="button"
                         aria-current={isSelected ? "true" : undefined}
                         onClick={() => {
                           setActiveRoom(room);
                           setSearchQuery("");
                           setShowUserResults(false);
                         }}
-                        className={`chat-room-row group w-full my-1 flex items-center gap-3 p-2.5 rounded-xl text-left transition-all ${isSelected
-                          ? "bg-indigo-50 border border-indigo-200 shadow-2xs text-indigo-900"
-                          : "bg-white border border-slate-100 hover:border-indigo-100 hover:bg-slate-50 text-slate-700 shadow-2xs"
-                          }`}
+                        className="chat-room-row group flex w-full cursor-pointer items-center gap-3 px-3.5 py-2.5 text-left"
                       >
-                        <div className="relative h-9 w-9 shrink-0 rounded-lg bg-slate-100 overflow-hidden border border-slate-200">
+                        <div className="relative size-10 shrink-0 overflow-hidden rounded-full border border-outline-variant/60 bg-surface">
                           {roomAvatar && roomAvatar !== "cloud-avatar" ? (
-                            <img src={roomAvatar} alt={roomName} className="h-full w-full object-cover" />
+                            <img src={roomAvatar} alt={roomName} className="size-full object-cover" />
                           ) : (
-                            <div className="flex h-full w-full items-center justify-center font-bold text-slate-600 bg-indigo-50">
+                            <div className="flex size-full items-center justify-center bg-primary/10 font-semibold text-primary">
                               {roomAvatar === "cloud-avatar" ? (
-                                <ChatCloudArtwork className="size-8" />
+                                <ChatCloudArtwork className="size-10" />
                               ) : room.isGroup ? (
-                                <Users className="h-4.5 w-4.5 text-slate-500" />
+                                <Users className="size-4.5" aria-hidden="true" />
                               ) : (
                                 roomName.charAt(0).toUpperCase()
                               )}
                             </div>
                           )}
                           {!room.isGroup && room.members.length > 1 && onlineStatus && (
-                            <div className={`absolute bottom-0 right-0 h-2 w-2 rounded-full border-2 border-white ${onlineStatus === "online" ? "bg-emerald-500" : "bg-slate-300"}`} />
+                            <div className={`absolute bottom-0 right-0 size-2.5 rounded-full border-2 border-surface-container-lowest ${onlineStatus === "online" ? "bg-emerald-500" : "bg-slate-300"}`} />
                           )}
                         </div>
 
                         <div className="min-w-0 flex-1">
-                          <p className={`truncate text-xs font-semibold ${hasUnread ? "text-slate-900 font-bold" : "text-slate-700"}`}>{roomName}</p>
-                          <p className="truncate text-[10px] text-slate-400">
+                          <p className={`truncate ${hasUnread ? "font-semibold" : "font-medium"}`}>{roomName}</p>
+                          <p className="truncate">
                             {room.isGroup ? `${room.members.length} thành viên` : "Trò chuyện cá nhân"}
                           </p>
                         </div>
@@ -1926,13 +2045,11 @@ export default function ChatTab() {
                 )}
               </div>
 
-              <div className="border-t border-slate-200/60" />
-
               {/* 2. NHÂN VIÊN (BẮT ĐẦU CHAT MỚI) */}
               <div>
-                <p className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">Tìm nhân viên (Chat mới)</p>
+                <p className="px-3.5 py-2 text-[11px] font-semibold text-on-surface-variant">Tìm nhân viên (Chat mới)</p>
                 {filteredCompanyUsers.length === 0 ? (
-                  <div className="flex flex-col items-center px-2 py-3 text-center">
+                  <div className="flex flex-col items-center px-3 py-4 text-center">
                     <ChatEmptyIllustration kind="people" className="h-16 w-28" />
                     <p className="text-pretty text-xs text-on-surface-variant">Không tìm thấy nhân sự phù hợp</p>
                   </div>
@@ -1940,25 +2057,26 @@ export default function ChatTab() {
                   filteredCompanyUsers.map((user) => (
                     <button
                       key={user.uid}
+                      type="button"
                       onClick={() => startPrivateChat(user)}
-                      className="chat-user-row flex w-full items-center gap-3 rounded-xl p-2.5 text-left bg-white border border-slate-100 hover:border-indigo-200 hover:bg-indigo-50/40 transition shadow-2xs my-1"
+                      className="chat-user-row flex w-full cursor-pointer items-center gap-3 px-3.5 py-2.5 text-left"
                     >
-                      <div className="relative h-9 w-9 shrink-0 rounded-lg bg-indigo-100 overflow-hidden border border-indigo-100">
+                      <div className="relative size-10 shrink-0 overflow-hidden rounded-full border border-outline-variant/60 bg-primary/10">
                         {user.photoURL ? (
-                          <img src={user.photoURL} alt={user.displayName} className="h-full w-full object-cover" />
+                          <img src={user.photoURL} alt={user.displayName} className="size-full object-cover" />
                         ) : (
-                          <div className="flex h-full w-full items-center justify-center font-bold text-xs text-indigo-700">
+                          <div className="flex size-full items-center justify-center text-xs font-semibold text-primary">
                             {user.displayName.charAt(0).toUpperCase()}
                           </div>
                         )}
-                        <div className={`absolute bottom-0 right-0 h-2 w-2 rounded-full border-2 border-white ${user.status === "online" ? "bg-emerald-500" : "bg-slate-300"}`} />
+                        <div className={`absolute bottom-0 right-0 size-2.5 rounded-full border-2 border-surface-container-lowest ${user.status === "online" ? "bg-emerald-500" : "bg-slate-300"}`} />
                       </div>
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-xs font-semibold text-slate-800">{user.displayName}</p>
-                        <p className="truncate text-[10px] text-slate-400">{user.email}</p>
-                        {user.branchName && <p className="truncate text-[10px] text-indigo-500">{user.branchName}</p>}
+                        <p className="truncate">{user.displayName}</p>
+                        <p className="truncate">{user.email}</p>
+                        {user.branchName && <p className="truncate text-primary">{user.branchName}</p>}
                       </div>
-                      <ChevronRight className="h-4 w-4 text-slate-300" />
+                      <ChevronRight className="size-4 shrink-0 text-on-surface-variant/60" aria-hidden="true" />
                     </button>
                   ))
                 )}
@@ -1966,23 +2084,23 @@ export default function ChatTab() {
             </div>
           ) : (
             /* CONVERSATIONS LIST */
-            <div className="space-y-1">
-              <div className="px-2 py-1.5 flex items-center justify-between">
-                <span className="text-[11px] font-semibold text-slate-500">
-                  Tất cả cuộc trò chuyện ({filteredRooms.length})
+            <div>
+              <div className="flex items-center justify-between border-b border-outline-variant/60 px-3.5 py-2">
+                <span className="text-xs font-semibold text-primary">
+                  Tất cả ({filteredRooms.length})
                 </span>
               </div>
 
               {loadingRooms ? (
-                <div className="flex flex-col items-center justify-center py-12 text-slate-400">
-                  <Loader2 className="h-7 w-7 animate-spin mb-2 text-indigo-600" />
-                  <span className="text-xs font-semibold">Đang tải cuộc trò chuyện...</span>
+                <div className="flex flex-col items-center justify-center py-12 text-on-surface-variant">
+                  <Loader2 className="mb-2 size-6 animate-spin text-primary" aria-hidden="true" />
+                  <span className="text-xs font-medium">Đang tải cuộc trò chuyện...</span>
                 </div>
               ) : filteredRooms.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-10 text-center px-4 bg-white/60 rounded-2xl border border-slate-200/60 my-2">
+                <div className="flex flex-col items-center justify-center px-4 py-10 text-center">
                   <ChatEmptyIllustration kind="message" className="mb-2 h-24 w-40" />
-                  <p className="text-xs font-semibold text-slate-600">Chưa có cuộc trò chuyện nào</p>
-                  <p className="text-[11px] text-slate-400 mt-1">Tìm nhân viên ở ô tìm kiếm trên để bắt đầu nhắn tin hoặc tạo nhóm chat</p>
+                  <p className="text-xs font-semibold text-on-surface">Chưa có cuộc trò chuyện nào</p>
+                  <p className="mt-1 text-xs text-on-surface-variant">Tìm nhân viên ở ô tìm kiếm trên để bắt đầu nhắn tin hoặc tạo nhóm chat</p>
                 </div>
               ) : (
                 filteredRooms.map((room) => {
@@ -1997,65 +2115,66 @@ export default function ChatTab() {
                   return (
                     <button
                       key={room._id}
+                      type="button"
                       aria-current={isSelected ? "true" : undefined}
                       onClick={() => setActiveRoom(room)}
-                      className={`chat-room-row group relative w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left transition-all duration-200 border ${isSelected
-                        ? "border-[#00adfc] bg-[#e8f7ff] text-slate-900 shadow-sm"
-                        : "border-[#dce7f4] bg-white text-slate-700 hover:border-[#8edcff] hover:bg-[#f3faff]"
-                        }`}
+                      className="chat-room-row group flex w-full cursor-pointer items-center gap-3 px-3.5 py-2.5 text-left"
                     >
                       {/* Avatar */}
-                      <div className="relative h-10 w-10 shrink-0 rounded-xl bg-slate-100 overflow-hidden border border-slate-200/80">
+                      <div className="relative size-11 shrink-0 overflow-hidden rounded-full border border-outline-variant/60 bg-surface">
                         {roomAvatar && roomAvatar !== "cloud-avatar" ? (
-                          <img src={roomAvatar} alt={roomName} className="h-full w-full object-cover" />
+                          <img src={roomAvatar} alt={roomName} className="size-full object-cover" />
                         ) : (
-                          <div className="flex h-full w-full items-center justify-center font-bold text-slate-600 bg-[#e8f7ff]">
+                          <div className="flex size-full items-center justify-center bg-primary/10 font-semibold text-primary">
                             {roomAvatar === "cloud-avatar" ? (
-                              <ChatCloudArtwork className="size-10" />
+                              <ChatCloudArtwork className="size-11" />
                             ) : room.isGroup ? (
-                              <Users className="h-5 w-5 text-slate-500" />
+                              <Users className="size-5" aria-hidden="true" />
                             ) : (
                               roomName.charAt(0).toUpperCase()
                             )}
                           </div>
                         )}
                         {!room.isGroup && room.members.length > 1 && onlineStatus && (
-                          <div className={`absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full border-2 border-white ${onlineStatus === "online" ? "bg-emerald-500" : "bg-slate-300"}`} />
+                          <div className={`absolute bottom-0 right-0 size-2.5 rounded-full border-2 border-surface-container-lowest ${onlineStatus === "online" ? "bg-emerald-500" : "bg-slate-300"}`} />
                         )}
                       </div>
 
                       {/* Content */}
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between mb-0.5">
-                          <p className={`truncate text-xs ${hasUnread ? "text-slate-900 font-bold" : "text-slate-800 font-semibold"}`}>{roomName}</p>
-                          <div className="flex items-center gap-1 shrink-0 ml-1">
-                            {isRoomPinned(room) && <Pin className="h-3 w-3 text-amber-500 rotate-45 fill-amber-500 shrink-0" />}
-                            {room.lastMessage && (
-                              <span className="text-[10px] text-slate-400 shrink-0">
-                                {formatChatTime(new Date(room.lastMessage.createdAt))}
+                        <div className="flex items-baseline justify-between gap-2">
+                          <p className={`truncate ${hasUnread ? "!font-semibold" : ""}`}>{roomName}</p>
+                          {room.lastMessage && (
+                            <span className="shrink-0 text-[11px] tabular-nums text-on-surface-variant">
+                              {formatChatTime(new Date(room.lastMessage.createdAt))}
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Last message / Typing indicator + pin / unread */}
+                        <div className="mt-0.5 flex items-center justify-between gap-2">
+                          {typingMembers.length > 0 ? (
+                            <p className="truncate !text-primary font-medium">
+                              {typingMembers.join(", ")} đang nhập...
+                            </p>
+                          ) : (
+                            <p className={`truncate ${hasUnread ? "!font-medium !text-on-surface" : ""}`}>
+                              {formatMessagePreview(room.lastMessage)}
+                            </p>
+                          )}
+
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            {isRoomPinned(room) && (
+                              <ChatPinIcon className="size-3.5 text-on-surface-variant/75" filled />
+                            )}
+                            {hasUnread && (
+                              <span className="flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-primary px-1.5 text-[10px] font-semibold tabular-nums text-on-primary">
+                                {unreadCount > 99 ? "99+" : unreadCount}
                               </span>
                             )}
                           </div>
                         </div>
-
-                        {/* Last message / Typing indicator */}
-                        {typingMembers.length > 0 ? (
-                          <p className="truncate text-[11px] font-semibold text-[#00ADFC] animate-pulse">
-                            {typingMembers.join(", ")} đang nhập...
-                          </p>
-                        ) : (
-                          <p className={`truncate text-[11px] ${hasUnread ? "text-slate-900 font-semibold" : "text-slate-400"}`}>
-                            {formatMessagePreview(room.lastMessage)}
-                          </p>
-                        )}
                       </div>
-
-                      {/* Unread count badge */}
-                      {hasUnread && (
-                        <span className="flex h-5 min-w-[20px] shrink-0 items-center justify-center rounded-full bg-[#00adfc] px-1.5 text-[10px] font-extrabold text-white">
-                          {unreadCount > 99 ? "99+" : unreadCount}
-                        </span>
-                      )}
                     </button>
                   );
                 })
@@ -2071,62 +2190,64 @@ export default function ChatTab() {
         {activeRoom ? (
           <>
             {/* CHAT HEADER BLOCK */}
-            <div className="chat-room-header flex h-16 shrink-0 items-center justify-between border-b border-outline-variant bg-surface-container-lowest px-3 sm:h-[72px] sm:px-4 md:px-6">
+            <div className="chat-room-header flex h-16 shrink-0 items-center justify-between border-b border-outline-variant bg-surface-container-lowest px-3 sm:px-4">
               <div className="flex min-w-0 flex-1 items-center gap-3">
                 {/* Back button on mobile */}
                 <button
                   type="button"
                   onClick={() => setActiveRoom(null)}
-                  className="md:hidden p-1.5 rounded-xl hover:bg-slate-100 text-slate-500 active:scale-95 transition mr-1"
+                  className="mr-0.5 rounded-md p-1.5 text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface md:hidden"
                   title="Quay lại"
                   aria-label="Quay lại danh sách trò chuyện"
                 >
-                  <ChevronLeft className="h-5 w-5" />
+                  <ChevronLeft className="size-5" aria-hidden="true" />
                 </button>
 
-                <div className="relative h-11 w-11 rounded-xl bg-slate-100 overflow-hidden border border-slate-300 shadow-2xs shrink-0">
+                <div className="relative size-10 shrink-0 overflow-hidden rounded-full border border-outline-variant/60 bg-surface">
                   {getRoomAvatar(activeRoom) && getRoomAvatar(activeRoom) !== "cloud-avatar" ? (
-                    <img src={getRoomAvatar(activeRoom)} alt={getRoomName(activeRoom)} className="h-full w-full object-cover" />
+                    <img src={getRoomAvatar(activeRoom)} alt={getRoomName(activeRoom)} className="size-full object-cover" />
                   ) : (
-                    <div className="flex h-full w-full items-center justify-center font-bold text-slate-600 bg-[#e8f7ff]">
+                    <div className="flex size-full items-center justify-center bg-primary/10 font-semibold text-primary">
                       {getRoomAvatar(activeRoom) === "cloud-avatar" ? (
-                        <ChatCloudArtwork className="size-11" />
+                        <ChatCloudArtwork className="size-10" />
                       ) : activeRoom.isGroup ? (
-                        <Users className="h-5 w-5 text-slate-500" />
+                        <Users className="size-5" aria-hidden="true" />
                       ) : (
                         getRoomName(activeRoom).charAt(0).toUpperCase()
                       )}
                     </div>
                   )}
                   {!activeRoom.isGroup && activeRoom.members.length > 1 && getOtherUserStatus(activeRoom) === "online" && (
-                    <div className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full border-2 border-white bg-emerald-500" />
+                    <div className="absolute bottom-0 right-0 size-2.5 rounded-full border-2 border-surface-container-lowest bg-emerald-500" />
                   )}
                 </div>
                 <div className="min-w-0">
                   <h3 className="truncate text-base font-semibold text-on-surface" title={getRoomName(activeRoom)}>{getRoomName(activeRoom)}</h3>
-                  <p className="truncate text-[10px] text-slate-500 font-medium">
+                  <p className="truncate text-xs text-on-surface-variant">
                     {activeRoom.isGroup ? `${activeRoom.members.length} thành viên` : getOtherUserStatus(activeRoom) === "online" ? "Đang hoạt động" : "Ngoại tuyến"}
                   </p>
                 </div>
               </div>
 
-              <div className="flex shrink-0 items-center gap-1.5">
+              <div className="flex shrink-0 items-center gap-1">
                 {/* Pin Room Button */}
                 <button
+                  type="button"
                   onClick={() => handleTogglePinRoom(activeRoom._id)}
-                  className={`flex h-9 w-9 items-center justify-center rounded-xl border transition active:scale-95 ${
+                  className={`flex size-9 cursor-pointer items-center justify-center rounded-md transition-colors ${
                     isRoomPinned(activeRoom)
-                      ? "bg-amber-50 border-amber-300 text-amber-600 shadow-2xs font-bold"
-                      : "border-slate-300 text-slate-600 hover:bg-slate-100"
+                      ? "bg-primary/10 text-primary"
+                      : "text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
                   }`}
                   title={isRoomPinned(activeRoom) ? "Bỏ ghim cuộc trò chuyện này" : "Ghim cuộc trò chuyện lên đầu"}
                   aria-label={isRoomPinned(activeRoom) ? "Bỏ ghim cuộc trò chuyện này" : "Ghim cuộc trò chuyện lên đầu"}
                 >
-                  <Pin className={`h-4.5 w-4.5 ${isRoomPinned(activeRoom) ? "fill-amber-500 rotate-45" : ""}`} />
+                  <ChatPinIcon className="size-4.5" filled={isRoomPinned(activeRoom)} />
                 </button>
 
                 {/* Search Button */}
                 <button
+                  type="button"
                   onClick={() => {
                     setShowSearchPanel((prev) => !prev);
                     if (!showSearchPanel) {
@@ -2136,26 +2257,35 @@ export default function ChatTab() {
                       setSearchMessageResults([]);
                     }
                   }}
-                  className={`flex h-9 w-9 items-center justify-center rounded-xl border transition active:scale-95 ${showSearchPanel ? "border-[#8edcff] bg-[#e8f7ff] text-[#008acb]" : "border-[#dce7f4] text-slate-600 hover:bg-[#e8f7ff]"}`}
+                  className={`flex size-9 cursor-pointer items-center justify-center rounded-md transition-colors ${
+                    showSearchPanel
+                      ? "bg-primary/10 text-primary"
+                      : "text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
+                  }`}
                   title="Tìm kiếm tin nhắn, file, link"
                   aria-label="Tìm kiếm tin nhắn, file, link"
                 >
-                  <Search className="h-4.5 w-4.5" />
+                  <ChatSearchIcon className="size-4.5" />
                 </button>
 
                 {/* Info Button */}
                 <button
+                  type="button"
                   onClick={() => {
                     setShowRoomDetails((prev) => !prev);
                     if (!showRoomDetails) {
                       setShowSearchPanel(false);
                     }
                   }}
-                  className={`flex h-9 w-9 items-center justify-center rounded-xl border transition active:scale-95 ${showRoomDetails ? "border-[#8edcff] bg-[#e8f7ff] text-[#008acb]" : "border-[#dce7f4] text-slate-600 hover:bg-[#e8f7ff]"}`}
+                  className={`flex size-9 cursor-pointer items-center justify-center rounded-md transition-colors ${
+                    showRoomDetails
+                      ? "bg-primary/10 text-primary"
+                      : "text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
+                  }`}
                   title="Thông tin cuộc trò chuyện"
                   aria-label="Thông tin cuộc trò chuyện"
                 >
-                  <Info className="h-5 w-5" />
+                  <ChatSidePanelIcon className="size-4.5" />
                 </button>
               </div>
             </div>
@@ -2291,149 +2421,177 @@ export default function ChatTab() {
                         (Math.abs(new Date(nextMsg.createdAt).getTime() - new Date(msg.createdAt).getTime()) < 60 * 1000);
 
                        const showSenderName = !isMe && activeRoom.isGroup && !isPrevSameSender;
-                       const showAvatar = !isMe && activeRoom.isGroup && !isNextSameSender;
+                       const showAvatar = !isMe && !isPrevSameSender;
+                       const hasTextBubble = Boolean(msg.content || msg.replyTo);
 
-
- 
- 
                        return (
-                         <div key={msg._id} className={`flex flex-col ${index === 0 ? "" : isPrevSameSender ? "mt-1" : "mt-3.5"}`}>
+                         <div key={msg._id} className={`flex flex-col ${index === 0 ? "" : isPrevSameSender ? "mt-1" : "mt-3"}`}>
                            {showDateHeader && (
-                             <div className="flex justify-center my-3">
-                               <span className="rounded-full border border-[#dce7f4] bg-white px-3 py-1 text-[10px] font-semibold text-slate-500">
+                             <div className="my-3.5 flex justify-center">
+                               <span className="chat-date-pill rounded-full px-3 py-0.5 text-[11px] font-medium tabular-nums">
                                  {formatChatLongDate(new Date(msg.createdAt))}
                                </span>
                              </div>
                            )}
- 
-                           <div id={`msg-${msg._id}`} className={`flex w-full items-start gap-3 group/msg ${isMe ? "justify-end" : "justify-start"}`}>
-                             {/* Member Avatar in Group Chat */}
-                             {!isMe && activeRoom.isGroup && (
+
+                           <div id={`msg-${msg._id}`} className={`group/msg flex w-full items-start gap-2.5 ${isMe ? "justify-end" : "justify-start"}`}>
+                             {/* Sender Avatar */}
+                             {!isMe && (
                                showAvatar ? (
-                                 <div className="h-8 w-8 rounded-lg bg-slate-200 overflow-hidden border border-gray-100 mt-1 shrink-0 flex items-center justify-center">
+                                 <div className="mt-0.5 flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-outline-variant/60 bg-surface-container-lowest">
                                    {msg.senderPhoto ? (
-                                     <img src={msg.senderPhoto} alt={msg.senderName} className="h-full w-full object-cover" />
+                                     <img src={msg.senderPhoto} alt={msg.senderName} className="size-full object-cover" />
                                    ) : (
-                                     <div className="flex h-full w-full items-center justify-center font-bold text-xs text-slate-500">
+                                     <div className="flex size-full items-center justify-center bg-primary/10 text-xs font-semibold text-primary">
                                        {msg.senderName.charAt(0).toUpperCase()}
                                      </div>
                                    )}
                                  </div>
                                ) : (
-                                 <div className="w-8 shrink-0" /> /* Spacer to keep bubbles aligned */
+                                 <div className="w-9 shrink-0" />
                                )
                              )}
 
-                        <div className={`flex shrink-0 items-center gap-1 self-center rounded-xl border border-outline-variant bg-surface-container-lowest p-0.5 shadow-sm transition-opacity lg:opacity-0 lg:group-hover/msg:opacity-100 lg:group-focus-within/msg:opacity-100 ${isMe ? "order-first" : "order-last"}`}>
-                              {/* Copy Button */}
-                              {msg.content && !msg.isDeleted && (
+                        {!msg.isDeleted && (
+                          <div
+                            inert={Boolean(outbox[msg._id])}
+                            style={outbox[msg._id] ? { display: "none" } : undefined}
+                            className={`relative flex shrink-0 items-center gap-1 self-end mb-2 transition-opacity ${
+                              moreMenuFor === msg._id
+                                ? "opacity-100"
+                                : "lg:opacity-0 lg:group-hover/msg:opacity-100 lg:group-focus-within/msg:opacity-100"
+                            } ${isMe ? "order-first" : "order-last"}`}
+                          >
+                            {/* 1. Trả lời */}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setMoreMenuFor(null);
+                                setReplyingMessage(msg);
+                              }}
+                              aria-label="Trả lời tin nhắn"
+                              className="flex size-7 cursor-pointer items-center justify-center rounded-full border border-outline-variant/80 bg-surface-container-lowest text-on-surface-variant shadow-xs transition-colors hover:bg-surface hover:text-primary focus-visible:outline-2 focus-visible:outline-primary"
+                              title="Trả lời"
+                            >
+                              <ChatQuoteIcon className="size-3.5" />
+                            </button>
+
+                            {/* 2. Chuyển tiếp / Chia sẻ */}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setMoreMenuFor(null);
+                                setSharingMessage(msg);
+                              }}
+                              aria-label="Chia sẻ tin nhắn"
+                              className="flex size-7 cursor-pointer items-center justify-center rounded-full border border-outline-variant/80 bg-surface-container-lowest text-on-surface-variant shadow-xs transition-colors hover:bg-surface hover:text-primary focus-visible:outline-2 focus-visible:outline-primary"
+                              title="Chia sẻ / Chuyển tiếp"
+                            >
+                              <ChatForwardIcon className="size-3.5" />
+                            </button>
+
+                            {/* 3. Thêm tùy chọn (...) */}
+                            {(Boolean(msg.content) || canPin || isMe || isGroupAdmin()) && (
+                              <div className="relative">
                                 <button
                                   type="button"
-                                  onClick={() => void copyMessageContent(msg.content)}
-                                  aria-label="Sao chép tin nhắn"
-                                  className="flex size-8 items-center justify-center rounded-lg text-on-surface-variant transition hover:bg-surface-container hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                                  title="Sao chép"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setMoreMenuFor((prev) => (prev === msg._id ? null : msg._id));
+                                  }}
+                                  aria-label="Thêm tùy chọn"
+                                  aria-expanded={moreMenuFor === msg._id}
+                                  className={`flex size-7 cursor-pointer items-center justify-center rounded-full border border-outline-variant/80 bg-surface-container-lowest shadow-xs transition-colors hover:bg-surface hover:text-primary focus-visible:outline-2 focus-visible:outline-primary ${
+                                    moreMenuFor === msg._id ? "text-primary" : "text-on-surface-variant"
+                                  }`}
+                                  title="Thêm"
                                 >
-                                  <Copy className="size-3.5" aria-hidden="true" />
+                                  <ChatMoreIcon className="size-3.5" />
                                 </button>
-                              )}
 
-                              {/* Reply Button */}
-                              {!msg.isDeleted && (
-                                <button
-                                  type="button"
-                                  onClick={() => setReplyingMessage(msg)}
-                                  aria-label="Trả lời tin nhắn"
-                                  className="hidden size-8 items-center justify-center rounded-lg text-on-surface-variant transition hover:bg-surface-container hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary md:flex"
-                                  title="Trả lời"
-                                >
-                                  <CornerUpLeft className="size-3.5" aria-hidden="true" />
-                                </button>
-                              )}
-
-                              {/* React Button + quick reactions popover */}
-                              {!msg.isDeleted && (
-                                <div className="relative hidden md:block">
-                                  <button
-                                    type="button"
-                                    onClick={() => setReactionPickerFor(reactionPickerFor === msg._id ? null : msg._id)}
-                                    aria-label="Thả cảm xúc"
-                                    aria-expanded={reactionPickerFor === msg._id}
-                                    className="flex size-8 items-center justify-center rounded-lg text-on-surface-variant transition hover:bg-surface-container hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                                    title="Thả cảm xúc"
-                                  >
-                                    <Smile className="size-3.5" aria-hidden="true" />
-                                  </button>
-                                  {reactionPickerFor === msg._id && (
-                                    <div className={`absolute bottom-9 z-30 flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2 py-1 shadow-lg ${isMe ? "right-0" : "left-0"}`}>
-                                      {QUICK_REACTIONS.map((emoji) => (
+                                {moreMenuFor === msg._id && (
+                                  <>
+                                    <div
+                                      className="fixed inset-0 z-20"
+                                      onClick={() => setMoreMenuFor(null)}
+                                      aria-hidden="true"
+                                    />
+                                    <div
+                                      role="menu"
+                                      className={`absolute bottom-9 z-30 min-w-[176px] overflow-hidden rounded-xl border border-outline-variant bg-surface-container-lowest py-1 shadow-lg ${
+                                        isMe ? "right-0" : "left-0"
+                                      }`}
+                                    >
+                                      {msg.content && (
                                         <button
-                                          key={emoji}
                                           type="button"
-                                          onClick={() => handleReact(msg._id, emoji)}
-                                          aria-label={`Thả cảm xúc ${emoji}`}
-                                          className="text-xl leading-none hover:scale-125 transition-transform p-0.5"
+                                          role="menuitem"
+                                          onClick={() => {
+                                            setMoreMenuFor(null);
+                                            void copyMessageContent(msg.content);
+                                          }}
+                                          className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-on-surface transition-colors hover:bg-surface"
                                         >
-                                          {emoji}
+                                          <Copy className="size-4 shrink-0 text-on-surface-variant" aria-hidden="true" />
+                                          <span>Sao chép</span>
                                         </button>
-                                      ))}
+                                      )}
+
+                                      {canPin && (
+                                        <button
+                                          type="button"
+                                          role="menuitem"
+                                          onClick={() => {
+                                            setMoreMenuFor(null);
+                                            if (isPinned) handleUnpinMessage(msg._id);
+                                            else handlePinMessage(msg._id);
+                                          }}
+                                          className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-on-surface transition-colors hover:bg-surface"
+                                        >
+                                          <ChatPinIcon className="size-4 shrink-0 text-on-surface-variant" filled={Boolean(isPinned)} />
+                                          <span>{isPinned ? "Bỏ ghim tin nhắn" : "Ghim tin nhắn"}</span>
+                                        </button>
+                                      )}
+
+                                      {isMe && msg.content && (
+                                        <button
+                                          type="button"
+                                          role="menuitem"
+                                          onClick={() => {
+                                            setMoreMenuFor(null);
+                                            startEditMessage(msg);
+                                          }}
+                                          className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-on-surface transition-colors hover:bg-surface"
+                                        >
+                                          <Edit3 className="size-4 shrink-0 text-on-surface-variant" aria-hidden="true" />
+                                          <span>Sửa tin nhắn</span>
+                                        </button>
+                                      )}
+
+                                      {(isMe || isGroupAdmin()) && (
+                                        <>
+                                          <div className="my-1 border-t border-outline-variant/60" />
+                                          <button
+                                            type="button"
+                                            role="menuitem"
+                                            onClick={() => {
+                                              setMoreMenuFor(null);
+                                              handleDeleteMessage(msg._id);
+                                            }}
+                                            className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-error transition-colors hover:bg-error-container/20"
+                                          >
+                                            <Trash2 className="size-4 shrink-0" aria-hidden="true" />
+                                            <span>Thu hồi tin nhắn</span>
+                                          </button>
+                                        </>
+                                      )}
                                     </div>
-                                  )}
-                                </div>
-                              )}
-
-                              {/* Share Button */}
-                              {!msg.isDeleted && (
-                                <button
-                                  type="button"
-                                  onClick={() => setSharingMessage(msg)}
-                                  aria-label="Chia sẻ tin nhắn"
-                                  className="flex size-8 items-center justify-center rounded-lg text-on-surface-variant transition hover:bg-surface-container hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                                  title="Chia sẻ / Chuyển tiếp"
-                                >
-                                  <Share2 className="size-3.5" aria-hidden="true" />
-                                </button>
-                              )}
-
-                              {/* Pin Button */}
-                              {canPin && !msg.isDeleted && (
-                                <button
-                                  type="button"
-                                  onClick={() => isPinned ? handleUnpinMessage(msg._id) : handlePinMessage(msg._id)}
-                                  aria-label={isPinned ? "Bỏ ghim tin nhắn" : "Ghim tin nhắn"}
-                                  className={`hidden size-8 items-center justify-center rounded-lg transition hover:bg-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary md:flex ${isPinned ? "text-primary" : "text-on-surface-variant hover:text-primary"}`}
-                                  title={isPinned ? "Bỏ ghim" : "Ghim tin nhắn"}
-                                >
-                                  <Pin className={`size-3.5 ${isPinned ? "fill-current" : ""}`} aria-hidden="true" />
-                                </button>
-                              )}
-
-                              {/* Edit Button (Only for own text messages) */}
-                              {isMe && !msg.isDeleted && msg.content && (
-                                <button
-                                  type="button"
-                                  onClick={() => startEditMessage(msg)}
-                                  aria-label="Sửa tin nhắn"
-                                  className="flex size-8 items-center justify-center rounded-lg text-on-surface-variant transition hover:bg-surface-container hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                                  title="Sửa tin nhắn"
-                                >
-                                  <Edit3 className="size-3.5" aria-hidden="true" />
-                                </button>
-                              )}
-
-                              {/* Delete Button (Only for sender or group admin) */}
-                              {(isMe || isGroupAdmin()) && !msg.isDeleted && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteMessage(msg._id)}
-                                  aria-label="Thu hồi tin nhắn"
-                                  className="hidden size-8 items-center justify-center rounded-lg text-on-surface-variant transition hover:bg-error-container hover:text-error focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary md:flex"
-                                  title="Thu hồi tin nhắn"
-                                >
-                                  <Trash2 className="size-3.5" aria-hidden="true" />
-                                </button>
-                              )}
-                        </div>
+                                  </>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        )}
 
                             {/* Message content block */}
                             <div className="min-w-0 max-w-[68%] sm:max-w-[70%]">
@@ -2458,16 +2616,10 @@ export default function ChatTab() {
                               )}
 
                               {/* Bubble */}
+                              {hasTextBubble && (
                               <div
                                 data-own-message={isMe}
-                                className={`chat-message-bubble rounded-2xl px-4 py-2.5 text-sm shadow-sm ${isMe
-                                  ? "bg-[#00adfc] text-white rounded-tr-none shadow-sm"
-                                  : getMsgSenderRole(msg) === "admin"
-                                    ? "bg-white text-slate-800 rounded-tl-none border border-[#dce7f4] shadow-sm"
-                                    : getMsgSenderRole(msg) === "deputy"
-                                      ? "bg-white text-slate-800 rounded-tl-none border border-[#bceaff] shadow-sm"
-                                      : "bg-white text-slate-800 rounded-tl-none border border-[#dce7f4] shadow-sm"
-                                  }`}
+                                className="chat-message-bubble px-3.5 py-2.5 text-sm"
                               >
                                 {/* Quoted / Replied message */}
                                 {msg.replyTo && (
@@ -2476,35 +2628,45 @@ export default function ChatTab() {
                                       const repliedId = typeof msg.replyTo === "object" ? msg.replyTo._id : msg.replyTo;
                                       jumpToMessage(repliedId);
                                     }}
-                                    className={`mb-2 px-2.5 py-1.5 rounded-lg border-l-4 text-xs cursor-pointer transition max-w-full truncate ${isMe
-                                        ? "border-white/50 bg-white/15 text-white hover:bg-white/25"
-                                        : "border-[#00adfc] bg-[#e8f7ff] text-slate-700 hover:bg-[#d7f2ff]"
-                                      }`}
+                                    className="mb-2 max-w-full cursor-pointer truncate rounded-md border-l-2 border-primary bg-primary/10 px-2.5 py-1.5 text-xs text-on-surface transition-colors hover:bg-primary/15"
                                   >
-                                    <p className="font-semibold truncate">
+                                    <p className="truncate font-semibold">
                                       {typeof msg.replyTo === "object" ? msg.replyTo.senderName : "Tin nhắn cũ"}
                                     </p>
-                                    <p className="truncate mt-0.5">
+                                    <p className="mt-0.5 truncate text-on-surface-variant">
                                       {typeof msg.replyTo === "object" ? msg.replyTo.content || "[Tệp đính kèm]" : "Xem tin nhắn gốc"}
                                     </p>
                                   </div>
                                 )}
 
                                 {/* Text */}
-                                {msg.content && <p className="leading-relaxed break-words whitespace-pre-wrap">{formatMessageContent(msg.content, isMe)}</p>}
+                                {msg.content && <p className="whitespace-pre-wrap break-words leading-relaxed">{formatMessageContent(msg.content, isMe)}</p>}
 
                                 {/* Xem trước liên kết (URL đầu tiên) */}
                                 {!msg.isDeleted && msg.content && (() => {
                                   const urlMatch = msg.content.match(/https?:\/\/[^\s]+/);
                                   if (!urlMatch) return null;
                                   const cleanUrl = urlMatch[0].replace(/[.,;:!?)\]}"']+$/, "");
-                                  return <LinkPreviewCard url={cleanUrl} onDark={isMe} />;
+                                  return <LinkPreviewCard url={cleanUrl} onDark={false} />;
                                 })()}
 
+                                {/* Timestamp inside bubble (last bubble in group) */}
+                                {!isNextSameSender && (
+                                  <div className="mt-1.5 flex items-center gap-1.5 text-[11px] tabular-nums text-on-surface-variant">
+                                    <span>{formatChatTime(new Date(msg.createdAt))}</span>
+                                    {msg.editedAt && !msg.isDeleted && (
+                                      <span className="italic">· đã sửa</span>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                              )}
                                 {/* Attachments */}
                                 {msg.attachments && msg.attachments.length > 0 && (
-                                  <div className={`mt-2 space-y-2 ${msg.content ? "border-t border-indigo-400/20 pt-2" : ""}`}>
-                                    {msg.attachments.map((file, idx) => {
+                                  <div className="relative mt-2 space-y-2" aria-busy={Boolean(outbox[msg._id] && !outbox[msg._id].error)}>
+                                    {msg.attachments.map((file, idx) => (
+                                      <div key={idx} className="relative">
+                                      {(() => {
                                       const isImage = file.type.startsWith("image/");
                                       const isVideo = file.type.startsWith("video/");
 
@@ -2517,9 +2679,9 @@ export default function ChatTab() {
                                               e.preventDefault();
                                               setPreviewAttachment(file);
                                             }}
-                                            className="block max-w-full rounded-lg overflow-hidden border border-gray-100 bg-black/5 hover:opacity-90 transition cursor-pointer text-left"
+                                            className="block max-w-[360px] overflow-hidden rounded-xl border border-outline-variant/70 bg-surface-container-lowest shadow-xs transition-opacity hover:opacity-95 cursor-pointer text-left"
                                           >
-                                            <img src={file.url} alt={file.name} className="max-h-48 w-full object-cover" />
+                                            <img src={file.url} alt={file.name} className="max-h-72 w-full object-cover" />
                                           </button>
                                         );
                                       }
@@ -2537,8 +2699,8 @@ export default function ChatTab() {
                                           >
                                             <video src={file.url} className="max-h-48 w-full object-cover pointer-events-none" />
                                             <div className="absolute inset-0 flex items-center justify-center bg-black/30 group-hover:bg-black/45 transition">
-                                              <span className="flex h-10 w-10 items-center justify-center rounded-full bg-white/95 text-slate-800 shadow-md transform group-hover:scale-110 transition">
-                                                ▶
+                                              <span className="flex size-10 items-center justify-center rounded-full bg-white/95 text-slate-800 shadow-md transition-transform group-hover:scale-110">
+                                                <ChatPlayIcon className="size-4 translate-x-0.5" />
                                               </span>
                                             </div>
                                           </button>
@@ -2559,6 +2721,8 @@ export default function ChatTab() {
                                         );
                                       }
 
+                                      const { Icon: AttachmentIcon, color: attachmentIconColor } = getFileIcon(file.type, file.name);
+
                                       return (
                                         <button
                                           key={idx}
@@ -2567,73 +2731,175 @@ export default function ChatTab() {
                                             e.preventDefault();
                                             setPreviewAttachment(file);
                                           }}
-                                          className={`flex items-center gap-2 rounded-xl p-2.5 transition border text-left w-full cursor-pointer ${isMe
-                                            ? "border-white/50 bg-white/15 text-white hover:bg-white/25"
-                                            : "bg-slate-50 border-gray-100 text-slate-700 hover:bg-slate-100"
-                                            }`}
+                                          aria-label={`Xem trước ${file.name}`}
+                                          title={`Xem trước ${file.name}`}
+                                          className="flex w-full items-center gap-2.5 rounded-xl border border-outline-variant bg-surface px-3 py-2.5 text-left text-on-surface transition-colors hover:bg-surface-container-high focus-visible:outline focus-visible:outline-primary"
                                         >
-                                          <FileIcon className="h-5 w-5 shrink-0" />
+                                          <AttachmentIcon
+                                            aria-hidden="true"
+                                            className={`size-5 shrink-0 ${attachmentIconColor}`}
+                                          />
                                           <div className="min-w-0 flex-1">
                                             <p className="truncate text-xs font-semibold">{file.name}</p>
-                                            {file.size && (
-                                              <p className={`text-[10px] ${isMe ? "text-indigo-200" : "text-gray-400"}`}>
-                                                {(file.size / 1024).toFixed(1)} KB
+                                            {Boolean(file.size) && (
+                                              <p className="text-xs tabular-nums text-on-surface-variant">
+                                                {formatBytes(file.size)}
                                               </p>
                                             )}
                                           </div>
                                         </button>
                                       );
-                                    })}
+                                      })()}
+                                    {outbox[msg._id] && !outbox[msg._id].error && (
+                                      <div role="status" aria-label="Đang gửi tệp" className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-xl bg-surface/40">
+                                        <span className="flex size-12 items-center justify-center rounded-full bg-surface-container-lowest text-primary shadow-sm">
+                                          <Loader2 className="size-8 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                                        </span>
+                                      </div>
+                                    )}
+                                      </div>
+                                    ))}
                                   </div>
                                 )}
-                              </div>
+                                {outbox[msg._id]?.error && (
+                                  <div
+                                    role="alert"
+                                    className="mt-2 rounded-lg border border-error/30 bg-error-container/20 px-3 py-2 text-xs text-on-surface"
+                                  >
+                                    <div className="flex items-start gap-2">
+                                      <AlertCircle className="mt-0.5 size-3.5 shrink-0 text-error" aria-hidden="true" />
+                                      <p className="min-w-0 flex-1 break-words leading-relaxed">{outbox[msg._id].error}</p>
+                                    </div>
+                                    <div className="mt-2 flex items-center gap-2 pl-5.5">
+                                      <button
+                                        type="button"
+                                        disabled={uploadingFile}
+                                        onClick={() => void sendAttachmentMessage(msg)}
+                                        className="cursor-pointer rounded-md bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary transition-colors hover:bg-primary/20 focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50"
+                                      >
+                                        Thử lại
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={uploadingFile}
+                                        onClick={() => dismissFailedOutboxMessage(msg)}
+                                        className="cursor-pointer rounded-md px-2 py-1 text-xs font-medium text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50"
+                                      >
+                                        Xóa
+                                      </button>
+                                    </div>
+                                  </div>
+                                )}
 
-                              {/* Reaction chips */}
-                              {msg.reactions && msg.reactions.length > 0 && (() => {
+                              {/* Reaction summary pill (👍 ❤️ 3) + Corner Like button (hover shows 6 Apple-style reactions) */}
+                              {!msg.isDeleted && !outbox[msg._id] && (() => {
                                 const grouped: Record<string, { count: number; mine: boolean }> = {};
+                                let totalCount = 0;
+                                let myReaction: string | null = null;
                                 (msg.reactions || []).forEach((r) => {
                                   const cur = grouped[r.emoji] || { count: 0, mine: false };
                                   cur.count += 1;
-                                  if (r.userId === currentUserId) cur.mine = true;
+                                  totalCount += 1;
+                                  if (r.userId === currentUserId) {
+                                    cur.mine = true;
+                                    myReaction = r.emoji;
+                                  }
                                   grouped[r.emoji] = cur;
                                 });
+                                const topEmojis = Object.entries(grouped)
+                                  .sort((a, b) => b[1].count - a[1].count)
+                                  .slice(0, 3)
+                                  .map(([emoji]) => emoji);
+                                const hasReactions = totalCount > 0;
                                 return (
-                                  <div className={`mt-1 flex flex-wrap gap-1 ${isMe ? "justify-end" : "justify-start"}`}>
-                                    {Object.entries(grouped).map(([emoji, info]) => (
+                                  <div className="relative z-10 -mt-3 flex items-center justify-end gap-1.5 px-1">
+                                    {hasReactions && (
                                       <button
-                                        key={emoji}
                                         type="button"
-                                        onClick={() => handleReact(msg._id, emoji)}
+                                        onClick={() => handleReact(msg._id, myReaction || topEmojis[0])}
                                         title="Nhấn để bật/tắt cảm xúc"
-                                        className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs transition ${info.mine
-                                            ? "border-indigo-300 bg-indigo-50 text-indigo-700"
-                                            : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                                          }`}
+                                        className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-full border border-outline-variant/80 bg-surface-container-lowest px-2 text-xs text-on-surface shadow-xs transition-colors hover:bg-surface"
                                       >
-                                        <span className="leading-none">{emoji}</span>
-                                        <span className="font-semibold">{info.count}</span>
+                                        <span className="flex items-center -space-x-0.5">
+                                          {topEmojis.map((emoji) => (
+                                            <AppleEmojiImg key={emoji} emoji={emoji} className="size-3.5" />
+                                          ))}
+                                        </span>
+                                        <span className="text-[11px] font-medium tabular-nums text-on-surface-variant">{totalCount}</span>
                                       </button>
-                                    ))}
+                                    )}
+
+                                    {/* Corner Like trigger: hover reveals 6 glossy Apple-style reactions, click toggles 👍 */}
+                                    <div
+                                      className="group/react relative"
+                                      onMouseEnter={() => setReactionPickerFor(msg._id)}
+                                      onMouseLeave={() => setReactionPickerFor((prev) => (prev === msg._id ? null : prev))}
+                                    >
+                                      <div
+                                        className={`absolute bottom-full right-0 z-30 hidden pb-2 group-hover/react:flex group-focus-within/react:flex ${
+                                          reactionPickerFor === msg._id ? "!flex" : ""
+                                        }`}
+                                      >
+                                        <div className="flex items-center gap-1.5 rounded-full border border-outline-variant/80 bg-surface-container-lowest px-2.5 py-1.5 shadow-lg">
+                                          {QUICK_REACTIONS.map((emoji) => (
+                                            <button
+                                              key={emoji}
+                                              type="button"
+                                              onClick={(e) => {
+                                                e.stopPropagation();
+                                                handleReact(msg._id, emoji);
+                                              }}
+                                              aria-label={`Thả cảm xúc ${emoji}`}
+                                              className="flex size-7 cursor-pointer items-center justify-center rounded-full transition-transform duration-150 hover:scale-125"
+                                            >
+                                              <AppleEmojiImg emoji={emoji} className="size-6" />
+                                            </button>
+                                          ))}
+                                        </div>
+                                      </div>
+
+                                      <button
+                                        type="button"
+                                        onClick={() => handleReact(msg._id, myReaction || "👍")}
+                                        aria-label="Thả cảm xúc"
+                                        title="Thích / Rê chuột để chọn cảm xúc"
+                                        className={`flex size-6.5 cursor-pointer items-center justify-center rounded-full border border-outline-variant/80 bg-surface-container-lowest text-on-surface-variant shadow-xs transition-all hover:text-primary ${
+                                          hasReactions || reactionPickerFor === msg._id
+                                            ? "opacity-100"
+                                            : "lg:opacity-0 lg:group-hover/msg:opacity-100 lg:group-focus-within/msg:opacity-100"
+                                        }`}
+                                      >
+                                        {myReaction ? (
+                                          <AppleEmojiImg emoji={myReaction} className="size-4" />
+                                        ) : (
+                                          <ChatLikeOutlineIcon className="size-3.5" />
+                                        )}
+                                      </button>
+                                    </div>
                                   </div>
                                 );
                               })()}
 
-                              {/* Time & Read indicators under bubble */}
+                              {/* Time (for attachment-only messages) & Read status pill under bubble */}
                               {!isNextSameSender && (
-                                <div className={`flex items-center gap-1.5 mt-1 text-[9px] text-gray-400 ${isMe ? "justify-end" : "justify-start"}`}>
-                                  <span>
-                                    {formatChatTime(new Date(msg.createdAt))}
-                                  </span>
-                                  {msg.editedAt && !msg.isDeleted && (
-                                    <span className="italic">· đã sửa</span>
+                                <div className={`mt-1.5 flex items-center gap-1.5 ${isMe ? "justify-end" : "justify-start"}`}>
+                                  {!hasTextBubble && (
+                                    <span className="chat-status-pill rounded-full px-2 py-0.5 text-[11px] font-medium tabular-nums">
+                                      {formatChatTime(new Date(msg.createdAt))}
+                                    </span>
                                   )}
-                                  {isMe && (
-                                    <span>
-                                      {/* Nếu mọi người trong phòng đã đọc (số người đọc >= tổng số members) */}
+                                  {isMe && !outbox[msg._id] && (
+                                    <span className="chat-status-pill inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium">
                                       {msg.readBy.length >= activeRoom.members.length ? (
-                                        <CheckCheck className="h-3 w-3 text-indigo-600" />
+                                        <>
+                                          <ChatDoubleCheckIcon className="size-3.5" />
+                                          <span>Đã xem</span>
+                                        </>
                                       ) : (
-                                        <Check className="h-3 w-3 text-gray-300" />
+                                        <>
+                                          <ChatCheckIcon className="size-3" />
+                                          <span>Đã gửi</span>
+                                        </>
                                       )}
                                     </span>
                                   )}
@@ -2677,14 +2943,15 @@ export default function ChatTab() {
                   <button
                     type="button"
                     onClick={handleScrollToBottomClick}
-                    className="absolute bottom-4 right-4 md:right-6 z-10 flex items-center gap-1.5 rounded-full bg-white/95 border border-slate-200 pl-2 pr-3 py-2 shadow-lg backdrop-blur-sm hover:bg-white transition active:scale-95"
+                    className={`absolute bottom-4 right-4 md:right-6 z-10 inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full bg-primary text-on-primary shadow-md transition-colors hover:bg-primary/90 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
+                      newMsgCount > 0 ? "h-9 px-3.5" : "size-9"
+                    }`}
                     title="Cuộn xuống tin mới nhất"
+                    aria-label="Cuộn xuống tin mới nhất"
                   >
-                      <span className="relative flex h-7 w-7 items-center justify-center rounded-full bg-[#00adfc] text-white">
-                      <ChevronDown className="h-4 w-4" />
-                    </span>
+                    <ChevronDown className={newMsgCount > 0 ? "size-4 shrink-0" : "size-5 shrink-0"} aria-hidden="true" />
                     {newMsgCount > 0 && (
-                      <span className="text-xs font-bold text-[#007eb8]">
+                      <span className="text-xs font-semibold tabular-nums">
                         {newMsgCount > 99 ? "99+" : newMsgCount} tin nhắn mới
                       </span>
                     )}
@@ -3100,18 +3367,24 @@ export default function ChatTab() {
                                           className="relative h-12 w-12 rounded-lg overflow-hidden border border-slate-200 cursor-pointer hover:opacity-85 transition shrink-0"
                                         >
                                           <video src={file.url} className="h-full w-full object-cover pointer-events-none" />
-                                          <span className="absolute inset-0 flex items-center justify-center bg-black/30 text-white text-[10px]">▶</span>
+                                          <span className="absolute inset-0 flex items-center justify-center bg-black/30 text-white">
+                                            <ChatPlayIcon className="size-3.5 translate-x-0.5" />
+                                          </span>
                                         </div>
                                       );
                                     }
                                     return (
                                       <div
                                         key={idx}
-                                        onClick={(e) => { e.stopPropagation(); window.open(file.url, "_blank"); }}
-                                        className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 transition cursor-pointer"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setPreviewAttachment(file);
+                                        }}
+                                        title={`Xem trước ${file.name}`}
+                                        className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-surface-container-low hover:bg-surface-container-high border border-outline-variant transition-colors cursor-pointer"
                                       >
-                                        <FileIcon className="h-3 w-3 text-slate-500 shrink-0" />
-                                        <span className="text-[10px] font-semibold text-slate-600 truncate max-w-[90px]">{file.name}</span>
+                                        <FileIcon aria-hidden="true" className="size-3 text-on-surface-variant shrink-0" />
+                                        <span className="text-[11px] font-medium text-on-surface truncate max-w-[110px]">{file.name}</span>
                                       </div>
                                     );
                                   })}
@@ -3128,14 +3401,13 @@ export default function ChatTab() {
             </div>
 
             {/* CHAT INPUT AREA */}
-            <div className="chat-composer border-t border-outline-variant bg-surface-container-lowest p-3 md:p-4">
+            <div className="chat-composer relative border-t border-outline-variant bg-surface-container-lowest">
               {canUserMessage ? (
                 <>
-                  {/* Replying message banner */}
                   {/* Gợi ý @mention thành viên (nhóm) */}
                   {mention && mentionCandidates.length > 0 && (
-                    <div className="mb-2 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-lg">
-                      <div className="border-b border-slate-100 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    <div className="mx-3 mt-2 overflow-hidden rounded-xl border border-outline-variant bg-surface-container-lowest shadow-lg">
+                      <div className="border-b border-outline-variant/60 px-3 py-1.5 text-[11px] font-semibold text-on-surface-variant">
                         Nhắc đến thành viên
                       </div>
                       <div className="max-h-48 overflow-y-auto">
@@ -3144,24 +3416,24 @@ export default function ChatTab() {
                             key={u._id}
                             type="button"
                             onClick={() => insertMention(u.displayName)}
-                            className="flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-indigo-50"
+                            className="flex w-full cursor-pointer items-center gap-2.5 px-3 py-2 text-left transition-colors hover:bg-surface"
                           >
-                            <div className="h-7 w-7 shrink-0 overflow-hidden rounded-lg border border-gray-100 bg-slate-100">
+                            <div className="size-7 shrink-0 overflow-hidden rounded-full border border-outline-variant/60 bg-surface">
                               {u.photoURL ? (
-                                <img src={u.photoURL} alt={u.displayName} className="h-full w-full object-cover" />
+                                <img src={u.photoURL} alt={u.displayName} className="size-full object-cover" />
                               ) : (
-                                <div className="flex h-full w-full items-center justify-center text-[11px] font-bold text-slate-500">
+                                <div className="flex size-full items-center justify-center text-[11px] font-semibold text-primary">
                                   {u.isSpecialAll ? (
-                                    <Users className="h-4 w-4 text-indigo-600" />
+                                    <Users className="size-4" aria-hidden="true" />
                                   ) : (
                                     (u.displayName || "?").charAt(0).toUpperCase()
                                   )}
                                 </div>
                               )}
                             </div>
-                            <span className="truncate text-sm font-medium text-slate-700">
+                            <span className="truncate text-sm font-medium text-on-surface">
                               {u.isSpecialAll ? (
-                                <span className="font-bold text-indigo-600">@all (Nhắc cả nhóm)</span>
+                                <span className="font-semibold text-primary">@all (Nhắc cả nhóm)</span>
                               ) : (
                                 u.displayName
                               )}
@@ -3173,233 +3445,295 @@ export default function ChatTab() {
                   )}
 
                   {editingMessage && (
-                    <div className="flex items-center justify-between bg-amber-50/80 border border-amber-200/60 rounded-xl px-4 py-2 mb-3 text-xs">
-                      <div className="flex items-center gap-2 min-w-0 flex-1">
-                        <Edit3 className="h-3.5 w-3.5 text-amber-600 shrink-0" />
-                        <div className="min-w-0 flex-1 mr-2">
+                    <div className="mx-3 mt-2 flex items-center justify-between rounded-lg border border-amber-200/70 bg-amber-50/80 px-3 py-2 text-xs">
+                      <div className="flex min-w-0 flex-1 items-center gap-2">
+                        <Edit3 className="size-3.5 shrink-0 text-amber-600" aria-hidden="true" />
+                        <div className="mr-2 min-w-0 flex-1">
                           <p className="font-semibold text-amber-700">Đang sửa tin nhắn</p>
-                          <p className="text-slate-500 truncate mt-0.5">{editingMessage.content}</p>
+                          <p className="mt-0.5 truncate text-on-surface-variant">{editingMessage.content}</p>
                         </div>
                       </div>
                       <button
                         type="button"
                         onClick={cancelEdit}
                         aria-label="Hủy sửa tin nhắn"
-                        className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-200/40"
+                        className="rounded-md p-1 text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
                         title="Hủy sửa (Esc)"
                       >
-                        <X className="h-4 w-4" />
+                        <X className="size-4" aria-hidden="true" />
                       </button>
                     </div>
                   )}
 
                   {replyingMessage && (
-                    <div className="mb-3 flex items-center justify-between rounded-xl border border-[#bceaff] bg-[#e8f7ff] px-4 py-2 text-xs">
-                      <div className="flex items-center gap-2 min-w-0 flex-1">
-                        <CornerUpLeft className="h-3.5 w-3.5 shrink-0 text-[#008acb]" />
-                        <div className="min-w-0 flex-1 mr-2">
-                          <p className="font-semibold text-[#007eb8]">
+                    <div className="mx-3 mt-2 flex items-center justify-between rounded-lg border-l-2 border-primary bg-primary/10 px-3 py-2 text-xs">
+                      <div className="flex min-w-0 flex-1 items-center gap-2">
+                        <CornerUpLeft className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                        <div className="mr-2 min-w-0 flex-1">
+                          <p className="font-semibold text-on-surface">
                             Đang trả lời {replyingMessage.senderName}
                           </p>
-                          <p className="text-slate-500 truncate mt-0.5">
-                            {replyingMessage.content || (replyingMessage.attachments && replyingMessage.attachments.length > 0 ? "📎 Tệp đính kèm" : "")}
+                          <p className="mt-0.5 truncate text-on-surface-variant">
+                            {replyingMessage.content || (replyingMessage.attachments && replyingMessage.attachments.length > 0 ? "[Tệp đính kèm]" : "")}
                           </p>
                         </div>
                       </div>
                       <button
                         type="button"
                         onClick={() => setReplyingMessage(null)}
-                        className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-200/40"
+                        aria-label="Hủy trả lời"
+                        className="rounded-md p-1 text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
                       >
-                        <X className="h-4 w-4" />
+                        <X className="size-4" aria-hidden="true" />
                       </button>
                     </div>
                   )}
 
                   {/* Attachments preview list */}
                   {attachments.length > 0 && (
-                    <div className="flex flex-wrap gap-2 mb-3">
+                    <div className="flex flex-wrap gap-2 px-3 pt-2">
                       {attachments.map((file, idx) => (
-                        <div key={idx} className="flex items-center gap-2 rounded-xl border border-[#bceaff] bg-[#e8f7ff] p-2 text-xs text-[#007eb8]">
-                          <FileIcon className="h-3.5 w-3.5" />
-                          <span className="max-w-[120px] truncate font-medium">{file.name}</span>
+                        <div key={idx} className="flex items-center gap-2 rounded-lg border border-outline-variant bg-surface px-2.5 py-1.5 text-xs text-on-surface">
+                          <FileIcon className="size-3.5 text-primary" aria-hidden="true" />
+                          <span className="max-w-[140px] truncate font-medium">{file.name}</span>
                           <button
                             type="button"
-                            onClick={() => setAttachments((prev) => prev.filter((_, i) => i !== idx))}
-                            className="text-[#008acb] hover:text-[#007eb8]"
+                            aria-label={`Bỏ tệp ${file.name}`}
+                            onClick={() => { URL.revokeObjectURL(file.url); localFiles.current.delete(file.url); setAttachments((prev) => prev.filter((_, i) => i !== idx)); }}
+                            className="text-on-surface-variant hover:text-on-surface"
                           >
-                            <X className="h-3.5 w-3.5" />
+                            <X className="size-3.5" aria-hidden="true" />
                           </button>
                         </div>
                       ))}
                     </div>
                   )}
 
-                  {/* Sticker Picker Panel */}
+                  {/* Emoji Picker Popover (Zalo-style: clean header + Apple emoji image grid + custom SVG category bar) */}
                   {showStickerPicker && (
-                    <div className="mb-3 rounded-2xl border border-slate-200/80 bg-white shadow-lg p-3">
-                      {/* Category Tabs */}
-                      <div className="flex gap-1 border-b border-slate-100 pb-2 mb-2">
-                        {EMOJI_CATEGORIES.map((cat, idx) => (
-                          <button
-                            key={idx}
-                            type="button"
-                            onClick={() => setActiveEmojiCategoryTab(idx)}
-                            className={`rounded-lg p-1.5 text-lg transition-colors ${activeEmojiCategoryTab === idx ? "border-b-2 border-[#00adfc] bg-[#e8f7ff]" : "hover:bg-slate-100"}`}
-                            title={cat.title}
-                          >
-                            {cat.icon}
-                          </button>
-                        ))}
+                    <div className="absolute bottom-full right-3 z-30 mb-2 w-[332px] max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-xl border border-outline-variant bg-surface-container-lowest shadow-lg">
+                      <div className="flex items-center border-b border-outline-variant/70 px-3">
+                        <span className="border-b-2 border-primary px-3 py-2.5 text-xs font-semibold tracking-wide text-primary">
+                          EMOJI
+                        </span>
+                      </div>
+                      <div className="px-3 pt-2.5 pb-1 text-xs font-semibold text-on-surface">
+                        {EMOJI_CATEGORIES[activeEmojiCategoryTab].title}
                       </div>
 
-                      {/* Emojis Grid */}
-                      <div className="grid grid-cols-6 sm:grid-cols-8 gap-1.5 sm:gap-2.5 max-h-48 overflow-y-auto pr-1">
+                      {/* Apple-style Emoji Grid */}
+                      <div className="grid max-h-60 grid-cols-8 gap-1 overflow-y-auto px-2.5 pb-2.5 pt-1">
                         {EMOJI_CATEGORIES[activeEmojiCategoryTab].emojis.map((emoji, i) => (
                           <button
                             key={`${emoji}-${i}`}
                             type="button"
                             onClick={() => handleSelectEmoji(emoji)}
-                            className="text-2xl hover:scale-125 transition-transform duration-100 leading-none p-1.5 sm:p-1 rounded-lg hover:bg-slate-50"
+                            className="flex size-9 cursor-pointer items-center justify-center rounded-lg transition-transform duration-100 hover:scale-115 hover:bg-surface"
                           >
-                            {emoji}
+                            <AppleEmojiImg emoji={emoji} className="size-6" />
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* Category Tabs with custom-drawn SVG icons */}
+                      <div className="flex items-center justify-between border-t border-outline-variant/70 bg-surface-container-lowest px-1.5">
+                        {EMOJI_CATEGORIES.map((cat, idx) => (
+                          <button
+                            key={cat.title}
+                            type="button"
+                            onClick={() => setActiveEmojiCategoryTab(idx)}
+                            className={`flex h-9 flex-1 cursor-pointer items-center justify-center border-b-2 transition-colors ${
+                              activeEmojiCategoryTab === idx
+                                ? "border-primary text-primary"
+                                : "border-transparent text-on-surface-variant hover:text-on-surface"
+                            }`}
+                            title={cat.title}
+                            aria-label={cat.title}
+                          >
+                            <ChatEmojiCategoryIcon index={idx} className="size-4.5" />
                           </button>
                         ))}
                       </div>
                     </div>
                   )}
 
-                  <form onSubmit={handleSendMessage} className="flex items-center gap-2">
+                  {uploadingFile && (
+                    <div
+                      role="status"
+                      aria-live="polite"
+                      className="mx-3 mt-2 flex items-center justify-between gap-3 rounded-lg border border-outline-variant bg-surface px-3 py-2 text-xs text-on-surface"
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <Loader2 className="size-4 shrink-0 animate-spin text-primary" aria-hidden="true" />
+                        <span className="truncate tabular-nums">
+                          {uploadingFileInfo
+                            ? uploadingFileInfo.total > 1
+                              ? `Đang tải tệp lên (${uploadingFileInfo.current}/${uploadingFileInfo.total}): ${uploadingFileInfo.fileName}`
+                              : `Đang tải tệp lên: ${uploadingFileInfo.fileName}`
+                            : "Đang tải tệp lên, vui lòng chờ trước khi gửi."}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleCancelFileUpload}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-md border border-outline-variant bg-surface-container-lowest px-2 py-1 text-xs font-medium text-on-surface transition-colors hover:border-error/40 hover:bg-error-container/20 hover:text-error"
+                      >
+                        <X className="size-3.5" aria-hidden="true" />
+                        Hủy tải lên
+                      </button>
+                    </div>
+                  )}
+
+                  <form onSubmit={handleSendMessage} className="flex flex-col">
                     <input
                       type="file"
+                      multiple
+                      aria-label="Chọn các tệp đính kèm"
                       ref={fileInputRef}
                       onChange={handleFileUpload}
                       className="hidden"
                     />
-                    {!isRecording && <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      disabled={uploadingFile}
-                      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#dce7f4] bg-white text-slate-600 transition hover:border-[#8edcff] hover:bg-[#e8f7ff] hover:text-[#008acb] active:scale-95 disabled:opacity-50"
-                      title="Đính kèm tài liệu, ảnh, video"
-                      aria-label="Đính kèm tài liệu, ảnh, video"
-                    >
-                      {uploadingFile ? <Loader2 className="h-5 w-5 animate-spin" /> : <Paperclip className="h-5 w-5" />}
-                    </button>}
 
-                    {/* Sticker button */}
-                    {!isRecording && <button
-                      type="button"
-                      onClick={() => setShowStickerPicker((p) => !p)}
-                      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border transition active:scale-95 disabled:opacity-50 ${showStickerPicker ? "border-[#8edcff] bg-[#e8f7ff] text-[#008acb]" : "border-[#dce7f4] bg-white text-slate-600 hover:border-[#8edcff] hover:bg-[#e8f7ff] hover:text-[#008acb]"}`}
-                      title="Chọn emoji"
-                      aria-label="Chọn emoji"
-                    >
-                      <Smile className="h-5 w-5" />
-                    </button>}
+                    {/* Row 1: Compact flat toolbar (ONLY existing tools) */}
+                    {!isRecording && (
+                      <div className="flex items-center gap-1.5 border-b border-outline-variant/60 px-3 py-1.5">
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          disabled={uploadingFile}
+                          className="flex size-9 cursor-pointer items-center justify-center rounded-md text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface disabled:opacity-50"
+                          title="Đính kèm tài liệu, ảnh, video"
+                          aria-label="Đính kèm tài liệu, ảnh, video"
+                        >
+                          {uploadingFile ? <Loader2 className="size-5.5 animate-spin" aria-hidden="true" /> : <ChatAttachIcon className="size-5.5" />}
+                        </button>
 
-                    {/* Video record button */}
-                    {!isRecording && <button
-                      type="button"
-                      onClick={startVideoRecording}
-                      disabled={uploadingVideo}
-                      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#dce7f4] bg-white text-slate-600 transition hover:border-[#8edcff] hover:bg-[#e8f7ff] hover:text-[#008acb] active:scale-95 disabled:opacity-50"
-                      title="Ghi hình gửi tin nhắn video"
-                      aria-label="Ghi hình gửi tin nhắn video"
-                    >
-                      {uploadingVideo ? <Loader2 className="h-5 w-5 animate-spin" /> : <Video className="h-5 w-5" />}
-                    </button>}
+                        <button
+                          type="button"
+                          onClick={startVideoRecording}
+                          disabled={uploadingVideo}
+                          className="flex size-9 cursor-pointer items-center justify-center rounded-md text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface disabled:opacity-50"
+                          title="Ghi hình gửi tin nhắn video"
+                          aria-label="Ghi hình gửi tin nhắn video"
+                        >
+                          {uploadingVideo ? <Loader2 className="size-5.5 animate-spin" aria-hidden="true" /> : <ChatVideoIcon className="size-5.5" />}
+                        </button>
 
-                    {/* Recording UI or Normal Input */}
-                    {isRecording ? (
-                      <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3 rounded-2xl border border-rose-300 bg-rose-50 px-3 sm:px-4 py-2.5">
-                        {/* Pulse indicator */}
-                        <span className="relative flex h-3 w-3 shrink-0">
-                          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75" />
-                          <span className="relative inline-flex h-3 w-3 rounded-full bg-rose-500" />
-                        </span>
-                        <span className="min-w-0 flex-1 truncate text-sm font-semibold text-rose-600">
-                          <span className="hidden sm:inline">Đang ghi... </span>{Math.floor(recordingSeconds / 60).toString().padStart(2, "0")}:{(recordingSeconds % 60).toString().padStart(2, "0")}
-                        </span>
-                        {/* Cancel button */}
-                        <button type="button" onClick={cancelRecording} className="text-slate-400 hover:text-rose-600 transition" title="Hủy">
-                          <X className="h-5 w-5" />
+                        <button
+                          type="button"
+                          onClick={startRecording}
+                          className="flex size-9 cursor-pointer items-center justify-center rounded-md text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface"
+                          title="Ghi âm tin nhắn thoại"
+                          aria-label="Ghi âm tin nhắn thoại"
+                        >
+                          <ChatMicIcon className="size-5.5" />
                         </button>
                       </div>
-                    ) : (
-                      <textarea
-                        ref={messageInputRef}
-                        rows={1}
-                        placeholder="Nhập tin nhắn..."
-                        value={messageInput}
-                        onChange={handleInputChange}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" && !e.shiftKey) {
-                            // Nếu đang mở gợi ý @mention → chọn người đầu tiên thay vì gửi
-                            if (mention && mentionCandidates.length > 0) {
-                              e.preventDefault();
-                              insertMention(mentionCandidates[0].displayName);
-                              return;
-                            }
-                            e.preventDefault();
-                            handleSendMessage(e as unknown as React.FormEvent);
-                          } else if (e.key === "Tab") {
-                            // Nếu đang mở gợi ý @mention → chọn người đầu tiên khi gõ Tab
-                            if (mention && mentionCandidates.length > 0) {
-                              e.preventDefault();
-                              insertMention(mentionCandidates[0].displayName);
-                            }
-                          } else if (e.key === "Escape") {
-                            if (mention) {
-                              e.preventDefault();
-                              setMention(null);
-                            } else if (editingMessage) {
-                              e.preventDefault();
-                              cancelEdit();
-                            }
-                          }
-                        }}
-                        className="max-h-[140px] min-w-0 flex-1 resize-none rounded-xl border border-[#dce7f4] bg-white px-3 py-3 text-sm leading-relaxed outline-none transition-colors placeholder:text-slate-400 focus:border-[#00adfc] focus:ring-2 focus:ring-[#00adfc]/15 sm:px-5"
-                        aria-label="Nhập tin nhắn"
-                      />
                     )}
 
-                    {/* Mic button or Stop & Send when recording */}
-                    {isRecording ? (
-                      <button
-                        type="button"
-                        onClick={stopRecording}
-                        disabled={uploadingAudio}
-                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-r from-rose-500 to-pink-500 text-white shadow-md hover:shadow-lg hover:scale-105 active:scale-95 transition-all duration-300 disabled:opacity-60"
-                        title="Gửi tin nhắn thoại"
-                      >
-                        {uploadingAudio ? <Loader2 className="h-5 w-5 animate-spin" /> : <Send className="h-4 w-4" />}
-                      </button>
-                    ) : messageInput.trim() || attachments.length > 0 ? (
-                      <button
-                        type="submit"
-                        aria-label="Gửi tin nhắn"
-                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#00adfc] text-white transition hover:bg-[#0098e0] active:scale-95"
-                      >
-                        <Send className="h-4 w-4" />
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={startRecording}
-                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#dce7f4] bg-white text-slate-600 transition hover:border-[#8edcff] hover:bg-[#e8f7ff] hover:text-[#008acb] active:scale-95"
-                        title="Ghi âm tin nhắn thoại"
-                        aria-label="Ghi âm tin nhắn thoại"
-                      >
-                        <Mic className="h-5 w-5" />
-                      </button>
-                    )}
+                    {/* Row 2: Borderless input + Emoji + Send */}
+                    <div className="flex items-center gap-2 px-3 py-2">
+                      {isRecording ? (
+                        <div className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 sm:gap-3">
+                          <span className="relative flex size-3 shrink-0">
+                            <span className="absolute inline-flex size-full animate-ping rounded-full bg-rose-400 opacity-75" />
+                            <span className="relative inline-flex size-3 rounded-full bg-rose-500" />
+                          </span>
+                          <span className="min-w-0 flex-1 truncate text-sm font-semibold tabular-nums text-rose-600">
+                            <span className="hidden sm:inline">Đang ghi... </span>{Math.floor(recordingSeconds / 60).toString().padStart(2, "0")}:{(recordingSeconds % 60).toString().padStart(2, "0")}
+                          </span>
+                          <button type="button" onClick={cancelRecording} aria-label="Hủy ghi âm" className="text-on-surface-variant transition-colors hover:text-rose-600" title="Hủy">
+                            <X className="size-4.5" aria-hidden="true" />
+                          </button>
+                        </div>
+                      ) : (
+                        <textarea
+                          ref={messageInputRef}
+                          rows={1}
+                          placeholder={`Nhập @, tin nhắn tới ${getRoomName(activeRoom)}`}
+                          value={messageInput}
+                          onChange={handleInputChange}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" && !e.shiftKey) {
+                              if (mention && mentionCandidates.length > 0) {
+                                e.preventDefault();
+                                insertMention(mentionCandidates[0].displayName);
+                                return;
+                              }
+                              e.preventDefault();
+                              handleSendMessage(e as unknown as React.FormEvent);
+                            } else if (e.key === "Tab") {
+                              if (mention && mentionCandidates.length > 0) {
+                                e.preventDefault();
+                                insertMention(mentionCandidates[0].displayName);
+                              }
+                            } else if (e.key === "Escape") {
+                              if (mention) {
+                                e.preventDefault();
+                                setMention(null);
+                              } else if (editingMessage) {
+                                e.preventDefault();
+                                cancelEdit();
+                              } else if (showStickerPicker) {
+                                e.preventDefault();
+                                setShowStickerPicker(false);
+                              }
+                            }
+                          }}
+                          className="max-h-[120px] min-w-0 flex-1 resize-none py-1.5 text-sm leading-relaxed text-on-surface outline-none placeholder:text-on-surface-variant"
+                          aria-label="Nhập tin nhắn"
+                        />
+                      )}
+
+                      {!isRecording && (
+                        <button
+                          type="button"
+                          onClick={() => setShowStickerPicker((p) => !p)}
+                          className={`flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors ${
+                            showStickerPicker
+                              ? "bg-primary/10 text-primary"
+                              : "text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
+                          }`}
+                          title="Chọn emoji"
+                          aria-label="Chọn emoji"
+                        >
+                          <ChatEmojiIcon className="size-6" />
+                        </button>
+                      )}
+
+                      {isRecording ? (
+                        <button
+                          type="button"
+                          onClick={stopRecording}
+                          disabled={uploadingAudio}
+                          className="flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-md bg-rose-500 text-white transition-colors hover:bg-rose-600 disabled:opacity-60"
+                          title="Gửi tin nhắn thoại"
+                          aria-label="Gửi tin nhắn thoại"
+                        >
+                          {uploadingAudio ? <Loader2 className="size-5.5 animate-spin" aria-hidden="true" /> : <ChatSendIcon className="size-5.5" />}
+                        </button>
+                      ) : (
+                        <button
+                          type="submit"
+                          disabled={uploadingFile || (!messageInput.trim() && attachments.length === 0)}
+                          aria-label="Gửi tin nhắn"
+                          title="Gửi tin nhắn"
+                          className={`flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+                            messageInput.trim() || attachments.length > 0
+                              ? "text-primary hover:bg-primary/10"
+                              : "text-on-surface-variant"
+                          }`}
+                        >
+                          <ChatSendIcon className="size-6" />
+                        </button>
+                      )}
+                    </div>
                   </form>
                 </>
               ) : (
-                <div className="flex items-center justify-center gap-2 rounded-2xl bg-slate-100/80 px-4 py-3 text-center border border-slate-200/50">
-                  <VolumeX className="h-4.5 w-4.5 text-slate-400 shrink-0" />
-                  <span className="text-xs font-semibold text-slate-500">
+                <div className="flex items-center justify-center gap-2 px-4 py-3 text-center">
+                  <ChatSoundOffIcon className="size-4 shrink-0 text-on-surface-variant" />
+                  <span className="text-xs font-medium text-on-surface-variant">
                     Chỉ Trưởng phòng hoặc Phó phòng mới được phép gửi tin nhắn trong nhóm này.
                   </span>
                 </div>
@@ -3464,101 +3798,17 @@ export default function ChatTab() {
         </div>
       )}
 
-      {/* MODAL: CREATE GROUP CHAT */}
+      {/* MODAL: NEW CONVERSATION (DIRECT 1-1 OR GROUP) */}
       {showCreateGroupModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl bg-white p-6 shadow-[0_20px_60px_rgba(15,49,75,0.18)]">
-            <div className="mb-5 flex items-center justify-between gap-3">
-              <h3 className="flex items-center gap-2 text-lg font-medium text-slate-800">
-                <Users className="h-5 w-5 text-[#0099df]" />
-                Tạo nhóm trò chuyện
-              </h3>
-              <button type="button" onClick={() => setShowCreateGroupModal(false)} aria-label="Đóng" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-rose-50 text-rose-500 transition-colors hover:bg-rose-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-400" data-erp-modal-close>
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateGroup} className="space-y-4">
-              <div>
-                <label className="mb-2 block text-sm text-slate-600">Tên nhóm <span className="text-rose-500">*</span></label>
-                <input
-                  type="text"
-                  placeholder="Nhập tên nhóm..."
-                  value={groupName}
-                  onChange={(e) => setGroupName(e.target.value)}
-                  className="w-full rounded-xl bg-slate-50 p-3 text-sm text-slate-800 outline-none transition focus:bg-white focus:ring-2 focus:ring-[#00adfc]/35"
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="mb-2 block text-sm text-slate-600">Chọn thành viên tham gia <span className="text-rose-500">*</span></label>
-                <div className="max-h-48 space-y-1.5 overflow-y-auto rounded-xl bg-slate-50 p-2">
-                  {companyUsers.length === 0 ? (
-                    <div className="flex flex-col items-center py-4 text-center">
-                      <ChatEmptyIllustration kind="people" className="h-20 w-32 max-w-full" />
-                      <p className="text-pretty text-xs text-on-surface-variant">Không tìm thấy thành viên nào</p>
-                    </div>
-                  ) : (
-                    companyUsers.map((user) => {
-                      const isSelected = selectedMembers.includes(user.uid);
-                      return (
-                        <button
-                          type="button"
-                          key={user.uid}
-                          onClick={() => {
-                            setSelectedMembers((prev) =>
-                              isSelected ? prev.filter((id) => id !== user.uid) : [...prev, user.uid]
-                            );
-                          }}
-                          className={`flex w-full items-center justify-between rounded-xl p-2.5 text-left text-xs transition ${isSelected ? "bg-[#e8f7ff] text-[#007cb9]" : "text-slate-600 hover:bg-white"
-                            }`}
-                        >
-                          <div className="flex items-center gap-2">
-                            <div className="h-7 w-7 rounded-lg bg-slate-100 overflow-hidden shrink-0">
-                              {user.photoURL ? (
-                                <img src={user.photoURL} alt={user.displayName} className="h-full w-full object-cover" />
-                              ) : (
-                                <div className="flex h-full w-full items-center justify-center text-slate-500">
-                                  {user.displayName.charAt(0).toUpperCase()}
-                                </div>
-                              )}
-                            </div>
-                            <div>
-                              <p>{user.displayName}</p>
-                              <p className="text-[9px] text-gray-400 font-normal">{user.email}</p>
-                              {user.branchName && <p className="text-[9px] font-normal text-[#008ecf]">{user.branchName}</p>}
-                            </div>
-                          </div>
-                          <div className={`flex h-4.5 w-4.5 items-center justify-center rounded-md ${isSelected ? "bg-[#00adfc] text-white" : "bg-white ring-1 ring-slate-200"
-                            }`}>
-                            {isSelected && <Check className="h-3 w-3" />}
-                          </div>
-                        </button>
-                      );
-                    })
-                  )}
-                </div>
-              </div>
-
-              <div className="mt-5 flex items-center justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setShowCreateGroupModal(false)}
-                  className="rounded-xl bg-slate-100 px-4 py-2.5 text-sm text-slate-600 transition hover:bg-slate-200"
-                >
-                  Hủy bỏ
-                </button>
-                <button
-                  type="submit"
-                  className="rounded-xl bg-[#0099df] px-4 py-2.5 text-sm text-white transition hover:bg-[#0085c4]"
-                >
-                  Tạo nhóm
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <NewConversationModal
+          isOpen={showCreateGroupModal}
+          onClose={() => setShowCreateGroupModal(false)}
+          companyUsers={companyUsers}
+          currentUserId={currentUserId}
+          existingDirectUserIds={existingDirectUserIds}
+          onStartDirectChat={openOrCreateDirectRoom}
+          onCreateGroup={handleCreateGroup}
+        />
       )}
 
       {/* MODAL: ADD MEMBER TO GROUP */}
@@ -3639,77 +3889,12 @@ export default function ChatTab() {
         </div>
       )}
 
-      {/* LIGHTBOX / ATTACHMENT PREVIEW MODAL */}
-      {previewAttachment && (
-        <div className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-slate-950/95 p-4 backdrop-blur-md animate-fade-in">
-          {/* Header */}
-          <div className="absolute top-0 left-0 right-0 flex items-center justify-between p-4 pt-[max(1rem,env(safe-area-inset-top))] bg-slate-900/40 backdrop-blur-xs text-white">
-            <div className="min-w-0 flex-1 pr-4">
-              <h4 className="text-sm font-bold truncate">{previewAttachment.name}</h4>
-              {previewAttachment.size && (
-                <p className="text-[10px] text-slate-400 font-mono">
-                  {(previewAttachment.size / 1024).toFixed(1)} KB
-                </p>
-              )}
-            </div>
-            <button
-              onClick={() => setPreviewAttachment(null)}
-              className="rounded-xl bg-white/10 p-2 text-white hover:bg-white/20 transition active:scale-95 cursor-pointer"
-            >
-              <X className="h-5 w-5" />
-            </button>
-          </div>
-
-          {/* Body content */}
-          <div className="flex flex-1 items-center justify-center max-w-full max-h-[80vh] mt-16 mb-20 overflow-hidden">
-            {previewAttachment.type.startsWith("image/") ? (
-              <img
-                src={previewAttachment.url}
-                alt={previewAttachment.name}
-                className="max-h-full max-w-full rounded-2xl shadow-2xl object-contain border border-white/10"
-              />
-            ) : previewAttachment.type.startsWith("video/") ? (
-              <video
-                src={previewAttachment.url}
-                controls
-                autoPlay
-                className="max-h-full max-w-full rounded-2xl shadow-2xl border border-white/10"
-              />
-            ) : (
-              /* Non-media files preview card */
-              <div className="rounded-2xl border border-white/10 bg-slate-900/80 p-8 text-center text-white max-w-md w-full shadow-2xl">
-                <FileIcon className="h-16 w-16 text-indigo-400 mx-auto mb-4" />
-                <h4 className="text-base font-bold mb-2 break-all">{previewAttachment.name}</h4>
-                <p className="text-xs text-slate-400 mb-6">
-                  {previewAttachment.size ? `Dung lượng: ${(previewAttachment.size / 1024).toFixed(1)} KB` : "Tệp tài liệu"}
-                </p>
-                <a
-                  href={previewAttachment.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold px-6 py-3 text-sm transition active:scale-95"
-                >
-                  Tải tệp xuống máy
-                </a>
-              </div>
-            )}
-          </div>
-
-          {/* Footer action */}
-          {(previewAttachment.type.startsWith("image/") || previewAttachment.type.startsWith("video/")) && (
-            <div className="absolute bottom-[max(1.5rem,env(safe-area-inset-bottom))] left-0 right-0 flex justify-center">
-              <a
-                href={previewAttachment.url}
-                target="_blank"
-                rel="noreferrer"
-                className="flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold px-6 py-3 text-sm shadow-lg transition active:scale-95 cursor-pointer"
-              >
-                Mở trong tab mới / Tải xuống
-              </a>
-            </div>
-          )}
-        </div>
-      )}
+      {/* ATTACHMENT PREVIEW MODAL */}
+      <FilePreviewModal
+        item={toPreviewResourceItem(previewAttachment)}
+        onClose={() => setPreviewAttachment(null)}
+        hideShare
+      />
       {/* SHARE / FORWARD MESSAGE MODAL */}
       {sharingMessage && (
         <ErpModal

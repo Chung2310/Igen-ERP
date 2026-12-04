@@ -1,7 +1,7 @@
 // Dữ liệu tĩnh cho module Trò chuyện: cảm xúc nhanh + bộ emoji đầy đủ
 
-// Cảm xúc nhanh hiển thị khi hover tin nhắn
-export const QUICK_REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
+// Cảm xúc nhanh hiển thị khi rê vào nút Thích trên tin nhắn (đồng bộ 6 biểu cảm kiểu Zalo)
+export const QUICK_REACTIONS = ["👍", "❤️", "😆", "😮", "😭", "😡"];
 
 export const EMOJI_CATEGORIES = [
   {

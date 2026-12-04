@@ -12,7 +12,7 @@ import type { HealthcareApi } from "./api";
 export const panelClass = "min-w-0 space-y-4 rounded-xl border border-outline-variant bg-surface-container-lowest p-4 sm:p-5";
 export const controlClass = "h-11 w-full rounded-xl border border-outline-variant bg-surface-container-lowest px-3.5 py-2 text-sm text-on-surface transition-colors placeholder:text-on-surface-variant/70 focus-visible:border-primary focus-visible:outline-none disabled:bg-surface-container-low disabled:text-on-surface-variant";
 export const buttonClass = "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-2 text-sm font-medium text-on-surface hover:bg-surface-container focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-50";
-export const primaryClass = "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-primary bg-primary-container px-4 py-2 text-sm font-semibold text-on-primary-container hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-50";
+export const primaryClass = "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-primary bg-primary px-4 py-2 text-sm font-semibold text-on-primary transition-colors hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-50";
 
 export const visitLabels = { registered: "Đã tiếp đón", in_progress: "Đang khám", completed: "Hoàn tất", cancelled: "Đã hủy", imported: "Đã nhập Excel" };
 export const appointmentLabels = { scheduled: "Chờ xác nhận", confirmed: "Đã xác nhận", arrived: "Đã đến", completed: "Hoàn tất", cancelled: "Đã hủy", no_show: "Vắng hẹn" };
@@ -148,7 +148,7 @@ export function Field({ label, name, value, error, options, onSelectChange, acti
   const invalid = error?.fields.includes(name);
   const attrs = { id, name, defaultValue: value, required: props.required, disabled: props.disabled, "aria-invalid": invalid, "aria-describedby": invalid ? `${id}-error` : undefined };
   if (props.type === "date" || props.type === "datetime-local") {
-    const pickerClass = cn("!h-11 !min-h-11 !w-full !rounded-xl !border-outline-variant !bg-surface-container-lowest !px-3 focus-within:!border-primary focus-within:!ring-2 focus-within:!ring-primary/15", invalid && "!border-error");
+    const pickerClass = cn("!h-9 !min-h-9 !w-full !rounded-xl !border-outline-variant !bg-surface-container-lowest !px-3 focus-within:!border-primary", invalid && "!border-error");
     return <div className="min-w-0 space-y-1">
       <label className="block text-sm font-medium text-on-surface">{label}{props.required && <span aria-hidden="true"> *</span>}</label>
       <div aria-invalid={invalid || undefined} aria-describedby={invalid ? `${id}-error` : undefined}>
@@ -164,7 +164,7 @@ export function Field({ label, name, value, error, options, onSelectChange, acti
     <label htmlFor={id} className="block text-sm font-medium">{label}{props.required && <span aria-hidden="true"> *</span>}</label>
     {options ? <Dropdown id={id} aria-label={label} aria-describedby={invalid ? `${id}-error` : undefined} aria-required={props.required}
       name={name} value={optionValue} onChange={next => { setOptionValue(next); onSelectChange?.(next); }} options={options}
-      variant="form" size="md" className="w-full" triggerClassName={cn("!h-11 !min-h-11", invalid && "!border-error")}
+      variant="form" size="md" className="w-full" triggerClassName={cn("!h-9 !min-h-9", invalid && "!border-error")}
       disabled={props.disabled} actionButton={actionButton} />
       : <input {...props} {...attrs} className={cn(controlClass, invalid && "border-error")} />}
     {invalid && <p id={`${id}-error`} className="text-xs text-error">{error?.message}</p>}

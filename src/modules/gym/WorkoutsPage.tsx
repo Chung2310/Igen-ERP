@@ -905,10 +905,16 @@ function AiWorkoutTemplateModal({
     }
   };
 
+  const splitProposalPoints = (value: string) =>
+    value
+      .split(/[;\n]+|(?<=\.)\s+/)
+      .map(item => item.trim().replace(/[.;]+$/, ""))
+      .filter(Boolean);
+
   return (
     <ErpModal
       native
-      title={step === 1 ? "Tạo giáo án bằng AI — Bước 1/2: Chọn học viên & lịch rảnh" : "Tạo giáo án bằng AI — Bước 2/2: Duyệt đề xuất & cấu hình"}
+      title={step === 1 ? "Tạo giáo án bằng AI — Bước 1/2: Chọn học viên & lịch rảnh" : "Tạo giáo án — Bước 2/2: Duyệt đề xuất & cấu hình"}
       onClose={() => { if (!busy) onClose(); }}
       closeDisabled={busy}
       maxWidth="max-w-2xl"
@@ -1037,22 +1043,48 @@ function AiWorkoutTemplateModal({
         </form>
       ) : proposal ? (
         <form className="space-y-3" onSubmit={handleGenerateDraft} aria-busy={busy}>
-          <div className="space-y-2 rounded-md border border-primary/30 bg-primary/5 p-3 text-xs">
+          <div className="max-h-64 space-y-2.5 overflow-y-auto rounded-md border border-primary/30 bg-primary/5 p-3 text-xs">
             <p className="font-semibold text-on-surface">
-              Đề xuất AI cho {selectedCustomer?.fullName}
+              Đề xuất cho {selectedCustomer?.fullName}
             </p>
-            <p className="text-on-surface-variant">
-              Phương pháp: <strong className="text-on-surface">{proposal.trainingMethod}</strong> · Phân chia: <strong className="text-on-surface">{proposal.trainingSplit}</strong>
-            </p>
+
+            {proposal.trainingMethod && (
+              <div className="space-y-1">
+                <p className="font-medium text-on-surface-variant">Phương pháp:</p>
+                <ul className="list-disc space-y-0.5 pl-4 text-on-surface">
+                  {splitProposalPoints(proposal.trainingMethod).map((point, index) => (
+                    <li key={index}>{point}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {proposal.trainingSplit && (
+              <div className="space-y-1">
+                <p className="font-medium text-on-surface-variant">Phân chia:</p>
+                <ul className="list-disc space-y-0.5 pl-4 text-on-surface">
+                  {splitProposalPoints(proposal.trainingSplit).map((point, index) => (
+                    <li key={index}>{point}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
             {proposal.priorityMuscleGroups.length > 0 && (
               <p className="text-on-surface-variant">
                 Nhóm cơ ưu tiên: <strong className="text-on-surface">{proposal.priorityMuscleGroups.join(", ")}</strong>
               </p>
             )}
+
             {proposal.restrictions.length > 0 && (
-              <p className="text-error">
-                Hạn chế / cần tránh: {proposal.restrictions.join(", ")}
-              </p>
+              <div className="space-y-1">
+                <p className="font-medium text-error">Hạn chế / cần tránh:</p>
+                <ul className="list-disc space-y-0.5 pl-4 text-error">
+                  {proposal.restrictions.flatMap(splitProposalPoints).map((point, index) => (
+                    <li key={index}>{point}</li>
+                  ))}
+                </ul>
+              </div>
             )}
           </div>
 

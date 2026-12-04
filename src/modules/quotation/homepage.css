@@ -538,14 +538,14 @@
   background: #f7faf7;
   color: #42564a;
 }
-.quotation-module .task-progress-heading { display: flex; align-items: center; gap: 9px; min-width: 0; }
-.quotation-module .task-progress-heading strong { flex: 1; font-size: 11px; line-height: 1.4; }
-.quotation-module .task-progress-percent { color: #34775a; font-size: 11px; font-weight: 750; font-variant-numeric: tabular-nums; }
-.quotation-module .task-progress-spinner { width: 15px; height: 15px; flex: none; border: 2px solid #d5e4d9; border-top-color: #34775a; border-radius: 50%; animation: quotation-task-progress-spin .75s linear infinite; }
-.quotation-module .task-progress-track { position: relative; height: 6px; overflow: hidden; border-radius: 99px; background: #e6eee8; }
+.quotation-module .task-progress-heading { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.quotation-module .task-progress-heading strong { flex: 1; font-size: 14px; font-weight: 600; line-height: 20px; }
+.quotation-module .task-progress-percent { color: #34775a; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.quotation-module .task-progress-spinner { width: 16px; height: 16px; flex: none; border: 2px solid #d5e4d9; border-top-color: #34775a; border-radius: 50%; animation: quotation-task-progress-spin .75s linear infinite; }
+.quotation-module .task-progress-track { position: relative; height: 8px; overflow: hidden; border-radius: 99px; background: #e6eee8; }
 .quotation-module .task-progress-track > span { display: block; height: 100%; border-radius: inherit; background: #4c936d; transition: width .16s ease-out; }
 .quotation-module .task-progress-track.is-indeterminate > span { position: absolute; width: 34%; animation: quotation-task-progress-slide 1.25s ease-in-out infinite; }
-.quotation-module .task-progress small { color: #75847a; font-size: 10px; line-height: 1.45; }
+.quotation-module .task-progress small { color: #75847a; font-size: 12px; line-height: 16px; }
 @keyframes quotation-task-progress-spin { to { transform: rotate(360deg); } }
 @keyframes quotation-task-progress-slide { from { left: -36%; } to { left: 102%; } }
 @media (prefers-reduced-motion: reduce) { .quotation-module .task-progress-spinner, .quotation-module .task-progress-track.is-indeterminate > span { animation-duration: 3s; } }

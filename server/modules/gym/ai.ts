@@ -5,7 +5,8 @@ import {
   openrouterChat,
   type OpenRouterContentPart,
 } from "../../service/openrouter.service";
-import { ValidationError } from "../../errors/app-error";
+import { AppError, ValidationError } from "../../errors/app-error";
+import { AI_PROVIDER_TEMPORARY_ERROR, isAiProviderBillingError } from "../../../src/shared/ai-provider-error";
 import { customerFilter, tenantFilter, type GymActor } from "./access";
 import { records } from "./store";
 
@@ -422,16 +423,24 @@ export async function scanInBody(
         },
       });
     } else {
-      const normalized = await sharp(file.buffer, { limitInputPixels: 25_000_000 })
-        .rotate()
-        .resize({
-          width: 1800,
-          height: 1800,
-          fit: "inside",
-          withoutEnlargement: true,
-        })
-        .jpeg({ quality: 88 })
-        .toBuffer();
+      let normalized: Buffer;
+      try {
+        normalized = await sharp(file.buffer, { limitInputPixels: 25_000_000 })
+          .rotate()
+          .resize({
+            width: 1800,
+            height: 1800,
+            fit: "inside",
+            withoutEnlargement: true,
+          })
+          .jpeg({ quality: 88 })
+          .toBuffer();
+      } catch {
+        throw new ValidationError(
+          "VALIDATION_FAILED",
+          "Không đọc được tệp ảnh này. Vui lòng chọn ảnh JPG, PNG hoặc WebP hợp lệ.",
+        );
+      }
       fileParts.push({
         type: "image_url",
         image_url: { url: `data:image/jpeg;base64,${normalized.toString("base64")}` },
@@ -461,24 +470,65 @@ Hãy đọc kỹ hình ảnh hoặc tài liệu phiếu đo (nếu có nhiều �
 17. confidence: Số thực 0.0-1.0 đánh giá độ nét và độ tin cậy của ảnh.
 18. warnings: Mảng chuỗi tiếng Việt lưu ý nếu có chỉ số mờ, bị che khuất hoặc là giá trị ước tính.
 
-LƯU Ý: Chỉ số nào không có trên phiếu gán null. Chỉ trả về JSON thuần túy, không kèm giải thích.`;
+LƯU Ý: Nếu phiếu dùng đơn vị lb hoặc ft/in, hãy tự quy đổi sang kg (1 lb = 0.4536 kg) và cm (1 ft = 30.48 cm, 1 in = 2.54 cm). Chỉ số nào không có trên phiếu gán null. Chỉ trả về JSON thuần túy, không kèm giải thích.`;
 
-  const { text } = await withAiUsage(
-    { companyCode: actor.companyCode, userId: actor.userId },
-    () =>
-      openrouterChat({
-        model: gymAiModel(),
-        temperature: 0,
-        jsonMode: true,
-        maxTokens: 4096,
-        messages: [
-          {
-            role: "user",
-            content: [{ type: "text", text: prompt }, ...fileParts],
-          },
-        ],
-      }),
-  );
+  let text: string;
+  try {
+    ({ text } = await withAiUsage(
+      { companyCode: actor.companyCode, userId: actor.userId },
+      () =>
+        openrouterChat({
+          model: gymAiModel(),
+          temperature: 0,
+          jsonMode: true,
+          maxTokens: 4096,
+          messages: [
+            {
+              role: "user",
+              content: [{ type: "text", text: prompt }, ...fileParts],
+            },
+          ],
+        }),
+    ));
+  } catch (err: any) {
+    if (err instanceof AppError) throw err;
+    const rawMsg = err instanceof Error ? err.message : String(err || "");
+    const status = Number(err?.status ?? err?.statusCode ?? 0);
+    if (isAiProviderBillingError(rawMsg) || status === 402) {
+      throw new AppError({
+        code: "EXTERNAL_SERVICE_UNAVAILABLE",
+        status: 503,
+        message: AI_PROVIDER_TEMPORARY_ERROR,
+        expose: true,
+        cause: err,
+      });
+    }
+    if (err?.name === "TimeoutError" || err?.name === "AbortError" || /timeout|timed?\s*out/i.test(rawMsg) || status === 408 || status === 504) {
+      throw new AppError({
+        code: "EXTERNAL_SERVICE_UNAVAILABLE",
+        status: 504,
+        message: "Hệ thống AI phản hồi lâu hơn dự kiến do đang bận. Vui lòng thử quét lại sau ít phút.",
+        expose: true,
+        cause: err,
+      });
+    }
+    if ([429, 502, 503].includes(status) || /rate[\s-]?limit|too many requests|overloaded|busy|service unavailable|bad gateway/i.test(rawMsg)) {
+      throw new AppError({
+        code: "EXTERNAL_SERVICE_UNAVAILABLE",
+        status: 503,
+        message: "Hệ thống AI hiện đang bận hoặc quá tải. Vui lòng thử quét lại sau ít phút.",
+        expose: true,
+        cause: err,
+      });
+    }
+    throw new AppError({
+      code: "EXTERNAL_SERVICE_UNAVAILABLE",
+      status: 502,
+      message: "Hệ thống AI tạm thời chưa đọc được phiếu lúc này. Vui lòng thử lại sau ít phút.",
+      expose: true,
+      cause: err,
+    });
+  }
 
   const parsed = parseJsonObject(text);
   const detectedCustomerName =
@@ -822,7 +872,6 @@ export async function generateNutritionPlan(
   const foods = await records("food-images")
     .find(tenantFilter(actor))
     .project({ _id: 1, name: 1, imageUrl: 1, calories: 1, protein: 1, carbs: 1, fat: 1 })
-    .limit(80)
     .toArray();
   const foodListText = foods.length
     ? `\nƯu tiên dùng các món có sẵn trong kho nếu phù hợp: ${foods

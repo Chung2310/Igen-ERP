@@ -189,8 +189,10 @@ it("keeps package templates separate from customer packages and exposes only act
 it("saves the original goal fields and publishes or withdraws a goal", async () => {
   const customer = await saveRecord(pt, "customers", { fullName: "Học viên mục tiêu", phone: "0912345781" });
   const goal = await saveRecord(pt, "goals", { customerId: customer._id, title: "Giảm mỡ", type: "FAT_LOSS", targetValue: 5, targetUnit: "kg", deadline: "2027-03-01", sessionsPerWeek: 3, cardioNotes: "Chạy 20 phút", evaluationNotes: "Theo dõi mỗi tháng" });
-  expect(goal.status).toBe("DRAFT");
-  const published = await publishGoal(pt, goal._id, goal.revision, true);
+  expect(goal.status).toBe("PUBLISHED");
+  const unpublished = await publishGoal(pt, goal._id, goal.revision, false);
+  expect(unpublished.status).toBe("DRAFT");
+  const published = await publishGoal(pt, unpublished._id, unpublished.revision, true);
   expect(published.status).toBe("PUBLISHED");
   expect(published.publishedAt).toBeTruthy();
   const withdrawn = await publishGoal(pt, goal._id, published.revision, false);
