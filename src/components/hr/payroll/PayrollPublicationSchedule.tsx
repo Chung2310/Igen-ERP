@@ -68,7 +68,7 @@ export function PayrollPublicationSchedule({ canManage }: { canManage: boolean }
       {schedule && (
         <form onSubmit={event => { event.preventDefault(); void save(); }}>
           <fieldset disabled={!canManage || busy} className="flex flex-wrap items-center gap-3 disabled:opacity-60 text-xs">
-            <label className="flex items-center gap-2 rounded-lg border border-outline-variant bg-surface/70 px-3 py-2 font-medium text-on-surface-variant cursor-pointer">
+            <label className="inline-flex h-9 items-center gap-2 rounded-lg border border-outline-variant bg-surface/70 px-3 font-medium text-on-surface-variant cursor-pointer">
               <input
                 type="checkbox"
                 checked={schedule.enabled}
@@ -88,7 +88,7 @@ export function PayrollPublicationSchedule({ canManage }: { canManage: boolean }
                 required
                 value={schedule.day}
                 onChange={event => update({ day: event.target.valueAsNumber })}
-                className="w-16 rounded-lg border border-outline-variant bg-surface-container-lowest px-2.5 py-1.5 text-center text-xs text-on-surface tabular-nums outline-none focus:border-primary"
+                className="h-9 w-16 rounded-lg border border-outline-variant bg-surface-container-lowest px-2.5 text-center text-xs text-on-surface tabular-nums outline-none focus:border-primary"
               />
             </label>
 
@@ -132,7 +132,7 @@ export function PayrollPublicationSchedule({ canManage }: { canManage: boolean }
               <button
                 type="submit"
                 disabled={busy}
-                className="ml-auto inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs font-medium text-on-primary hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50"
+                className="ml-auto inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs font-medium text-on-primary hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50"
               >
                 <Save size={13} />
                 {busy ? "Đang lưu..." : "Lưu lịch phát hành"}
