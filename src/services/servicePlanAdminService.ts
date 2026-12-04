@@ -2,6 +2,25 @@ import { superAdminRequest } from "./superAdminRequest";
 export type ServicePlan = { _id: string; code: string; name: string; description: string; priceVnd: number; durationDays: number; modules: string[]; active: boolean; updatedAt: string };
 export type ServiceSubscription = { planId: string; planName: string; priceVnd: number; modules: string[]; startsAt: string; expiresAt: string; status: "active" | "cancelled" | "expired" };
 export type ServicePlanInput = Pick<ServicePlan, "code" | "name" | "description" | "priceVnd" | "durationDays" | "modules" | "active"> & { reason: string; updatedAt?: string };
+export type PublicErpPurchaseOrder = {
+  orderCode: number;
+  planName: string;
+  payment: "month" | "year" | "two-years" | "three-years";
+  months: number;
+  scale: { employees: number; operators: number; sales: number; branches: number };
+  industryPackage: { name: string; monthlyPrice: number; totalPrice: number };
+  discountRate: number;
+  discountVnd: number;
+  amountVnd: number;
+  customer: { companyName: string; contactName: string; email: string; phone: string; taxCode: string };
+  status: "pending_payment" | "paid_pending_activation" | "activated" | "payment_failed";
+  paidAt: string | null;
+  activatedAt: string | null;
+  activatedBy: string;
+  activatedCompanyCode: string;
+  activationReason: string;
+  createdAt: string;
+};
 const root = "/api/v1/super-admin";
 const pendingMutations = new Map<string, string>();
 async function mutate(path: string, method: string, body: unknown) {
@@ -24,6 +43,9 @@ async function mutate(path: string, method: string, body: unknown) {
 }
 export const servicePlanAdminService = {
   plans: async () => (await superAdminRequest(root + "/service-plans")).plans as ServicePlan[],
+  purchaseOrders: async () => (await superAdminRequest(root + "/purchase-orders")).orders as PublicErpPurchaseOrder[],
+  markPurchaseActivated: (orderCode: number, companyCode: string, reason: string) =>
+    mutate(`/purchase-orders/${orderCode}/activation`, "POST", { companyCode, reason }),
   current: async (code: string) => (await superAdminRequest(root + `/tenants/${encodeURIComponent(code)}/service-plan`)).subscription as ServiceSubscription | null,
   save: (input: ServicePlanInput, id?: string) => mutate(`/service-plans${id ? "/" + encodeURIComponent(id) : ""}`, id ? "PUT" : "POST", input),
   assign: (code: string, planId: string, reason: string, expectedStartsAt: string | null, planUpdatedAt: string) =>

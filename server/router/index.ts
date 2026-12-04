@@ -36,6 +36,8 @@ import { hrContractRouter } from "./hr-contract.router";
 import { hrDepartmentRouter } from "./hr-department.router";
 import { companyEmailRouter } from "./company-email.router";
 import { companyPaymentRouter } from "./company-payment.router";
+import { publicErpPurchaseRouter } from "./public-erp-purchase.router";
+import { walletRouter } from "./wallet.router";
 import { recruitmentRouter } from "./recruitment.router";
 import { webhookRouter } from "./webhook.router";
 import { resourceImportRouter } from "./resource-import.router";
@@ -94,6 +96,9 @@ apiRouter.use("/resource-imports", requireAuth as any, requireModule("inventory"
 // Gắn kết router phụ của Xác thực JWT
 apiRouter.use("/auth", authRouter);
 apiRouter.use("/super-admin", superAdminRouter);
+apiRouter.use("/wallet", walletRouter);
+apiRouter.use("/public/erp-purchase", publicApiRateLimiter);
+apiRouter.use("/public/erp-purchase", publicErpPurchaseRouter);
 
 // Gắn kết router phụ của Quản lý mã quyền hệ thống
 apiRouter.use("/permissions", permissionRouter);

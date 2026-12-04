@@ -1,0 +1,72 @@
+import { Schema, model } from "mongoose";
+import type { IndustryPackage, Payment, PlanCode } from "../../src/shared/erpPricing";
+
+export type PublicErpPurchaseStatus = "pending_payment" | "paid_pending_activation" | "activated" | "payment_failed";
+
+export interface PublicErpPurchaseOrderRecord {
+  orderCode: number;
+  planCode: PlanCode;
+  planName: string;
+  payment: Payment;
+  months: number;
+  scale: { employees: number; operators: number; sales: number; branches: number };
+  industryPackage: { code: IndustryPackage; name: string; monthlyPrice: number; totalPrice: number };
+  listMonthlyVnd: number;
+  discountRate: number;
+  discountVnd: number;
+  amountVnd: number;
+  customer: { companyName: string; contactName: string; email: string; phone: string; taxCode: string };
+  status: PublicErpPurchaseStatus;
+  paymentLinkId: string;
+  checkoutUrl: string;
+  publicTokenHash: string;
+  paidAt: Date | null;
+  activatedAt: Date | null;
+  activatedBy: string;
+  activatedCompanyCode: string;
+  activationReason: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const schema = new Schema<PublicErpPurchaseOrderRecord>({
+  orderCode: { type: Number, required: true, unique: true, index: true },
+  planCode: { type: String, enum: ["basic", "advanced", "complete"], required: true },
+  planName: { type: String, required: true },
+  payment: { type: String, enum: ["month", "year", "two-years", "three-years"], required: true },
+  months: { type: Number, required: true, min: 1, max: 36 },
+  scale: {
+    employees: { type: Number, required: true, min: 5, max: 300 },
+    operators: { type: Number, required: true, min: 1, max: 100 },
+    sales: { type: Number, required: true, min: 0, max: 30 },
+    branches: { type: Number, required: true, min: 1, max: 10 },
+  },
+  industryPackage: {
+    code: { type: String, required: true }, name: { type: String, required: true },
+    monthlyPrice: { type: Number, required: true, min: 0 }, totalPrice: { type: Number, required: true, min: 0 },
+  },
+  listMonthlyVnd: { type: Number, required: true, min: 0 },
+  discountRate: { type: Number, required: true, min: 0, max: 1 },
+  discountVnd: { type: Number, required: true, min: 0 },
+  amountVnd: { type: Number, required: true, min: 2000, validate: Number.isSafeInteger },
+  customer: {
+    companyName: { type: String, required: true, trim: true, maxlength: 160 },
+    contactName: { type: String, required: true, trim: true, maxlength: 120 },
+    email: { type: String, required: true, trim: true, lowercase: true, maxlength: 254 },
+    phone: { type: String, required: true, trim: true, maxlength: 30 },
+    taxCode: { type: String, default: "", trim: true, maxlength: 30 },
+  },
+  status: { type: String, enum: ["pending_payment", "paid_pending_activation", "activated", "payment_failed"], required: true, default: "pending_payment", index: true },
+  paymentLinkId: { type: String, default: "" },
+  checkoutUrl: { type: String, default: "" },
+  publicTokenHash: { type: String, required: true, select: false },
+  paidAt: { type: Date, default: null },
+  activatedAt: { type: Date, default: null },
+  activatedBy: { type: String, default: "" },
+  activatedCompanyCode: { type: String, default: "" },
+  activationReason: { type: String, default: "", maxlength: 500 },
+}, { timestamps: true });
+
+schema.index({ status: 1, createdAt: -1 });
+
+export const PublicErpPurchaseOrderModel = model<PublicErpPurchaseOrderRecord>("PublicErpPurchaseOrder", schema);

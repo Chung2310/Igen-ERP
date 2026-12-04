@@ -1,0 +1,27 @@
+import { expect, it } from "vitest";
+import { quoteErp } from "./erpPricing";
+
+it.each([
+  ["5", "1", "0", "1", [500000, 940000, 1470000]],
+  ["10", "3", "1", "1", [750000, 1280000, 1880000]],
+  ["30", "8", "3", "2", [1560000, 2430000, 3320000]],
+  ["100", "20", "8", "4", [3680000, 5420000, 7060000]],
+  ["300", "50", "20", "10", [9340000, 13440000, 17140000]],
+  ["300", "100", "30", "10", [13140000, 18540000, 23040000]],
+] as const)("giá v5 ở quy mô %s/%s/%s/%s", (employees, operators, sales, branches, expected) => {
+  const { quotes } = quoteErp({ employees, operators, sales, branches }, "year");
+  expect(quotes.map(plan => plan.monthly)).toEqual(expected);
+  expect(quotes.map(plan => plan.due)).toEqual(expected.map(n => n * 12));
+});
+
+const scale = { employees: "10", operators: "3", sales: "1", branches: "1" };
+it("áp dụng phụ phí trả tháng và tính ví credit theo quy mô", () => {
+  expect(quoteErp(scale, "month").quotes[0]).toMatchObject({
+    monthly: 900000, due: 900000, chatCredits: 500, creativeCredits: 58,
+  });
+});
+
+it.each([{ employees: "301" }, { employees: "5.5" }, { operators: "10" },
+  { sales: "" }, { branches: "0" }])("ẩn giá cho cấu hình không hợp lệ %o", change => {
+  expect(quoteErp({ ...scale, ...change }, "year").quotes).toEqual([]);
+});
