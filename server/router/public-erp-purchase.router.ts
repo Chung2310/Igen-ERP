@@ -1,0 +1,61 @@
+import { Router } from "express";
+import Joi from "joi";
+import { payOS, isPayOSConfigured } from "../config/payos";
+import { validateRequest } from "../middleware/validation";
+import {
+  publicErpPurchaseService,
+  serializePublicPurchaseStatus,
+  trustedPublicAppOrigin,
+  type PublicErpPurchaseInput,
+} from "../service/public-erp-purchase.service";
+
+const createSchema = Joi.object({
+  planCode: Joi.string().valid("basic", "advanced", "complete").required(),
+  payment: Joi.string().valid("month", "year", "two-years", "three-years").required(),
+  scale: Joi.object({
+    employees: Joi.number().integer().min(5).max(300).required(),
+    operators: Joi.number().integer().min(1).max(100).required(),
+    sales: Joi.number().integer().min(0).max(30).required(),
+    branches: Joi.number().integer().min(1).max(10).required(),
+  }).required(),
+  industryPackage: Joi.string().valid("none", "retail", "education", "labor", "healthcare", "architecture", "gym", "legal").required(),
+  customer: Joi.object({
+    companyName: Joi.string().trim().min(2).max(160).required(),
+    contactName: Joi.string().trim().min(2).max(120).required(),
+    email: Joi.string().trim().email().max(254).required(),
+    phone: Joi.string().trim().pattern(/^\+?[0-9\s().-]{8,30}$/).required(),
+    taxCode: Joi.string().trim().max(30).allow("").default(""),
+  }).required(),
+  acceptsNoRefund: Joi.boolean().valid(true).required(),
+});
+const statusSchema = {
+  params: Joi.object({ orderCode: Joi.number().integer().min(10_000_000).max(99_999_999).required() }),
+  query: Joi.object({ token: Joi.string().alphanum().min(32).max(64).required() }),
+};
+
+function fail(res: any, error: unknown) {
+  const cause = error as { statusCode?: number; message?: string };
+  return res.status(cause.statusCode || 400).json({ message: cause.message || "Không thể xử lý yêu cầu mua gói." });
+}
+
+export const publicErpPurchaseRouter = Router();
+
+publicErpPurchaseRouter.post("/", validateRequest({ body: createSchema }), async (req, res) => {
+  if (!isPayOSConfigured || !payOS) return res.status(503).json({ message: "Thanh toán PayOS hiện chưa sẵn sàng. Vui lòng chọn tư vấn gói." });
+  try {
+    const origin = trustedPublicAppOrigin(req.get("origin"));
+    const data = await publicErpPurchaseService.create(req.body as PublicErpPurchaseInput, origin, payOS);
+    return res.status(201).json({ data });
+  } catch (error) {
+    return fail(res, error);
+  }
+});
+
+publicErpPurchaseRouter.get("/:orderCode", validateRequest(statusSchema), async (req, res) => {
+  try {
+    const order = await publicErpPurchaseService.publicStatus(Number(req.params.orderCode), String(req.query.token));
+    return res.json({ data: serializePublicPurchaseStatus(order as any) });
+  } catch (error) {
+    return fail(res, error);
+  }
+});

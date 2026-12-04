@@ -33,6 +33,7 @@ import {
 } from "../components/landing/LandingUiIcons";
 import { LandingIcon, type LandingIconName } from "../components/landing/LandingIcon";
 import { TikTokSyncIllustration } from "../components/landing/TikTokSyncIllustration";
+import { LandingPricing } from "../components/landing/LandingPricing";
 import {
   BRAND_NAME,
   PRIVACY_POLICY_URL,
@@ -360,6 +361,7 @@ export default function LandingPage() {
                 <span className="w-2 h-2 rounded-full bg-[#00ADFC] animate-ping" />
               </a>
               <a href="#bao-mat" className="hover:text-[#00ADFC] transition-colors py-2">Bảo mật</a>
+              <a href="#bang-gia" className="py-2 transition-colors hover:text-primary">Bảng giá</a>
               <a href="#faq" className="hover:text-[#00ADFC] transition-colors py-2">Hỏi đáp</a>
               <a href="#phap-ly" className="hover:text-[#00ADFC] transition-colors py-2">Liên hệ</a>
             </nav>
@@ -523,6 +525,7 @@ export default function LandingPage() {
 
               <a href="#tich-hop-tiktok" onClick={() => setMobileMenuOpen(false)} className="block py-2 hover:text-[#00ADFC]">Tích hợp TikTok Shop</a>
               <a href="#bao-mat" onClick={() => setMobileMenuOpen(false)} className="block py-2 hover:text-[#00ADFC]">Bảo mật & Kiểm soát</a>
+              <a href="#bang-gia" onClick={() => setMobileMenuOpen(false)} className="block py-2 transition-colors hover:text-primary">Bảng giá</a>
               <a href="#faq" onClick={() => setMobileMenuOpen(false)} className="block py-2 hover:text-[#00ADFC]">Câu hỏi thường gặp</a>
               <a href="#phap-ly" onClick={() => setMobileMenuOpen(false)} className="block py-2 hover:text-[#00ADFC]">Liên hệ</a>
               <a href="tel:+84353710189" className="flex items-center gap-2 py-2 text-[#007eb8] hover:text-[#00ADFC]">
@@ -944,6 +947,8 @@ export default function LandingPage() {
         {/* ========================================================= */}
         {/* SECTION 6: FAQ ACCORDION                                   */}
         {/* ========================================================= */}
+        <LandingPricing />
+
         <section id="faq" className="border-t border-[#e6f3fb] bg-[#f7fbfe] py-16 sm:py-24">
           <div className="mx-auto max-w-4xl space-y-9 px-4 text-center sm:px-6 lg:px-8">
 

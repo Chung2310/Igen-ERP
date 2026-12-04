@@ -1,15 +1,21 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { MODULE_LABELS, MODULE_OPTIONS, normalizeModuleKeys, type ModuleKey } from "../../../config/modules";
 import { superAdminTenantService, type Tenant } from "../../../services/superAdminTenantService";
-import { servicePlanAdminService as api, type ServicePlan, type ServicePlanInput, type ServiceSubscription } from "../../../services/servicePlanAdminService";
+import { servicePlanAdminService as api, type PublicErpPurchaseOrder, type ServicePlan, type ServicePlanInput, type ServiceSubscription } from "../../../services/servicePlanAdminService";
 
 const empty = { code: "", name: "", description: "", priceVnd: "", durationDays: "30", modules: [] as string[], active: true, reason: "" };
 const errorText = (cause: unknown) => cause instanceof Error ? cause.message : "Không thể thực hiện thao tác.";
 const currency = (value: number) => new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND", maximumFractionDigits: 0 }).format(value);
 const date = (value: string) => new Date(value).toLocaleDateString("vi-VN");
+const paymentLabel: Record<PublicErpPurchaseOrder["payment"], string> = { month: "1 tháng", year: "1 năm", "two-years": "2 năm", "three-years": "3 năm" };
+const orderStatusLabel: Record<PublicErpPurchaseOrder["status"], string> = {
+  pending_payment: "Chờ thanh toán", paid_pending_activation: "Đã thanh toán · chờ kích hoạt",
+  activated: "Đã kích hoạt", payment_failed: "Thanh toán lỗi hoặc đã hủy",
+};
 
 export default function ServicePlansPanel() {
   const [plans, setPlans] = useState<ServicePlan[]>([]);
+  const [purchaseOrders, setPurchaseOrders] = useState<PublicErpPurchaseOrder[]>([]);
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [loading, setLoading] = useState(true);
   const [revision, setRevision] = useState(0);
@@ -24,13 +30,16 @@ export default function ServicePlansPanel() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [activatingOrder, setActivatingOrder] = useState<number | null>(null);
+  const [activationCompany, setActivationCompany] = useState("");
+  const [activationReason, setActivationReason] = useState("");
   const selectedPlan = plans.find(item => item._id === planId && item.active);
 
   useEffect(() => {
     let active = true;
     setLoading(true);
-    void Promise.all([api.plans(), superAdminTenantService.list()])
-      .then(([newPlans, newTenants]) => { if (active) { setPlans(newPlans); setTenants(newTenants); } })
+    void Promise.all([api.plans(), superAdminTenantService.list(), api.purchaseOrders()])
+      .then(([newPlans, newTenants, newOrders]) => { if (active) { setPlans(newPlans); setTenants(newTenants); setPurchaseOrders(newOrders); } })
       .catch(cause => { if (active) setError(errorText(cause)); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
@@ -81,6 +90,18 @@ export default function ServicePlansPanel() {
       setError(errorText(cause));
       setRevision(value => value + 1);
     } finally { setBusy(false); }
+  }
+  async function markPurchaseActivated(event: FormEvent<HTMLFormElement>, orderCode: number) {
+    event.preventDefault();
+    if (busy || !activationCompany || activationReason.trim().length < 3) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await api.markPurchaseActivated(orderCode, activationCompany, activationReason.trim());
+      setNotice(`Đã ghi nhận kích hoạt đơn #${orderCode} cho ${activationCompany}.`);
+      setActivatingOrder(null); setActivationCompany(""); setActivationReason("");
+      setRevision(value => value + 1);
+    } catch (cause) { setError(errorText(cause)); }
+    finally { setBusy(false); }
   }
   return <div className="space-y-5">
     <section className="sa-ai-panel space-y-4 p-5" aria-label="Danh mục gói dịch vụ">
@@ -136,6 +157,42 @@ export default function ServicePlansPanel() {
           {current?.status === "active" && <button type="button" className="sa-ai-button sa-ai-button-danger" disabled={reason.trim().length < 3 || busy || currentLoading} onClick={() => void grant(true)}>Thu hồi gói hiện tại</button>}
         </div>
       </div>}
+    </section>
+    <section className="sa-ai-panel space-y-4 p-5" aria-labelledby="public-erp-purchases-title">
+      <div>
+        <h3 id="public-erp-purchases-title" className="text-balance text-lg font-semibold">Đơn mua gói từ bảng giá</h3>
+        <p className="sa-ai-muted mt-1 text-pretty">Đơn đã thanh toán cần được xác minh, tạo doanh nghiệp và cấp gói thủ công trước khi ghi nhận kích hoạt.</p>
+      </div>
+      {loading ? <p role="status">Đang tải đơn mua gói…</p> : purchaseOrders.length ?
+        <ol className="space-y-3">
+          {purchaseOrders.map(order => <li key={order.orderCode} className="rounded-lg border border-outline p-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h4 className="font-semibold">{order.customer.companyName} · {order.planName}</h4>
+                <p className="sa-ai-muted mt-1 text-sm">#{order.orderCode} · {order.customer.contactName} · {order.customer.phone} · {order.customer.email} · {new Date(order.paidAt || order.createdAt).toLocaleString("vi-VN")}</p>
+                <p className="sa-ai-muted mt-1 text-sm">{paymentLabel[order.payment]} · {order.months} tháng · {order.scale.employees} nhân viên · {order.scale.operators} vận hành · {order.scale.sales} sales · {order.scale.branches} chi nhánh</p>
+                <p className="sa-ai-muted mt-1 text-sm">Gói ngành: {order.industryPackage.name} ({currency(order.industryPackage.monthlyPrice)}/tháng, {currency(order.industryPackage.totalPrice)} cả kỳ) · Giảm {Math.round(order.discountRate * 100)}% · Tiết kiệm {currency(order.discountVnd)} · Tổng {currency(order.amountVnd)} trước VAT</p>
+                {order.customer.taxCode && <p className="sa-ai-muted mt-1 text-sm">Mã số thuế: {order.customer.taxCode}</p>}
+                {order.status === "activated" && <p className="sa-ai-muted mt-1 text-sm">Doanh nghiệp đã gán: {order.activatedCompanyCode}{order.activationReason ? ` · ${order.activationReason}` : ""}</p>}
+              </div>
+              <span className="rounded-full border border-outline px-3 py-1 text-xs font-medium">{orderStatusLabel[order.status]}</span>
+            </div>
+            {order.status === "paid_pending_activation" && <div className="mt-3">
+              {activatingOrder === order.orderCode ? <form className="grid gap-3 rounded-lg bg-surface p-4 sm:grid-cols-2" onSubmit={event => void markPurchaseActivated(event, order.orderCode)} aria-label={`Ghi nhận kích hoạt đơn ${order.orderCode}`}>
+                <label className="sa-ai-label">Doanh nghiệp đã kích hoạt
+                  <select className="sa-ai-input" required value={activationCompany} onChange={event => setActivationCompany(event.target.value)}>
+                    <option value="">Chọn doanh nghiệp</option>{tenants.map(tenant => <option key={tenant.code} value={tenant.code}>{tenant.name} · {tenant.code}</option>)}
+                  </select>
+                </label>
+                <label className="sa-ai-label">Ghi chú xử lý<textarea className="sa-ai-input" rows={2} minLength={3} maxLength={500} required value={activationReason} onChange={event => setActivationReason(event.target.value)} /></label>
+                <div className="flex flex-wrap gap-2 sm:col-span-2">
+                  <button className="sa-ai-button sa-ai-button-primary" disabled={busy || !activationCompany || activationReason.trim().length < 3}>Xác nhận đã kích hoạt</button>
+                  <button type="button" className="sa-ai-button sa-ai-button-secondary" onClick={() => { setActivatingOrder(null); setActivationCompany(""); setActivationReason(""); }}>Đóng</button>
+                </div>
+              </form> : <button type="button" className="sa-ai-button sa-ai-button-secondary" onClick={() => { setActivatingOrder(order.orderCode); setActivationCompany(""); setActivationReason(""); }}>Ghi nhận đã kích hoạt</button>}
+            </div>}
+          </li>)}
+        </ol> : <p className="sa-ai-muted">Chưa có đơn mua gói trên trang công khai.</p>}
     </section>
     {error && <p role="alert" className="sa-ai-feedback sa-ai-feedback-error">{error}</p>}
     {notice && <p role="status" className="sa-ai-feedback sa-ai-feedback-success">{notice}</p>}
