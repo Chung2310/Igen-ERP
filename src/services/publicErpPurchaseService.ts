@@ -18,6 +18,18 @@ export type PublicErpPurchaseStatus = {
   paidAt: string | null;
 };
 
+export type PublicErpPurchasePayment = {
+  orderCode: number;
+  token: string;
+  checkoutUrl: string;
+  amountVnd: number;
+  qrImage: string;
+  accountNumber: string;
+  accountName: string;
+  bankBin: string;
+  transferContent: string;
+};
+
 async function parseResponse<T>(response: Response): Promise<T> {
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(body.message || "Không thể xử lý yêu cầu mua gói.");
@@ -25,13 +37,13 @@ async function parseResponse<T>(response: Response): Promise<T> {
 }
 
 export const publicErpPurchaseService = {
-  create: async (input: PublicErpPurchaseInput) => {
+  create: async (input: PublicErpPurchaseInput): Promise<PublicErpPurchasePayment> => {
     const response = await fetch("/api/v1/public/erp-purchase", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(input),
     });
-    return parseResponse<{ checkoutUrl: string; orderCode: number; token: string; amountVnd: number }>(response);
+    return parseResponse<PublicErpPurchasePayment>(response);
   },
   status: async (orderCode: string, token: string) => {
     const params = new URLSearchParams({ token });
