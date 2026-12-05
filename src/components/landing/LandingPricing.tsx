@@ -334,7 +334,6 @@ export function LandingPricing() {
         </div>
 
         <div
-          data-landing-reveal
           aria-disabled={!isScaleValid}
           className={`grid items-stretch gap-5 pt-6 transition-opacity duration-200 md:grid-cols-3 ${
             isScaleValid ? "" : "opacity-45 grayscale select-none"
