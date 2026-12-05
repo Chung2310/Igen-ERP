@@ -161,7 +161,7 @@ export default function ServicePlansPanel() {
     <section className="sa-ai-panel space-y-4 p-5" aria-labelledby="public-erp-purchases-title">
       <div>
         <h3 id="public-erp-purchases-title" className="text-balance text-lg font-semibold">Đơn mua gói từ bảng giá</h3>
-        <p className="sa-ai-muted mt-1 text-pretty">Đơn đã thanh toán cần được xác minh, tạo doanh nghiệp và cấp gói thủ công trước khi ghi nhận kích hoạt.</p>
+        <p className="sa-ai-muted mt-1 text-pretty">Xác minh thanh toán, tạo doanh nghiệp cùng tài khoản admin bằng đúng email đăng ký, rồi cấp gói trước khi ghi nhận kích hoạt.</p>
       </div>
       {loading ? <p role="status">Đang tải đơn mua gói…</p> : purchaseOrders.length ?
         <ol className="space-y-3">
