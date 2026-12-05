@@ -69,8 +69,8 @@ export function StockLogTable({
 }: StockLogTableProps) {
   return (
     <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs">
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[900px] text-left text-xs">
+      <div className="w-full overflow-x-auto">
+        <table className="w-full min-w-[1160px] text-left text-xs">
           <thead className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
             <tr>
               <th className="px-4 py-3 min-w-[170px]">Mã phiếu / Thời gian</th>
@@ -78,8 +78,8 @@ export function StockLogTable({
               <th className="px-4 py-3 min-w-[280px]">Nội dung & Sản phẩm</th>
               <th className="px-4 py-3 text-right min-w-[120px]">Biến động SL</th>
               <th className="px-4 py-3 min-w-[150px]">Người phụ trách</th>
-              <th className="px-4 py-3 min-w-[130px]">Trạng thái</th>
-              <th className="sticky right-0 bg-slate-50/95 px-4 py-3 text-center min-w-[110px] shadow-[-8px_0_12px_-4px_rgba(0,0,0,0.05)] backdrop-blur-xs">
+              <th className="px-4 py-3 min-w-[140px]">Trạng thái</th>
+              <th className="px-4 py-3 text-center min-w-[110px]">
                 Thao tác
               </th>
             </tr>
@@ -108,7 +108,7 @@ export function StockLogTable({
                   <td className="px-4 py-3.5">
                     <div className="h-6 w-20 rounded-full bg-slate-100" />
                   </td>
-                  <td className="sticky right-0 bg-white px-4 py-3.5 text-center shadow-[-8px_0_12px_-4px_rgba(0,0,0,0.05)]">
+                  <td className="px-4 py-3.5 text-center">
                     <div className="h-7 w-16 rounded bg-slate-200 mx-auto" />
                   </td>
                 </tr>
@@ -283,7 +283,7 @@ export function StockLogTable({
                         </div>
                       ) : (
                         <span
-                          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-bold shadow-2xs ${getStatusTone(
+                          className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-bold shadow-2xs ${getStatusTone(
                             status
                           )}`}
                         >
@@ -301,8 +301,8 @@ export function StockLogTable({
                       )}
                     </td>
 
-                    {/* Cột 7: Thao tác (Sticky Right) */}
-                    <td className="sticky right-0 bg-white/95 px-3 py-3 text-center shadow-[-8px_0_12px_-4px_rgba(0,0,0,0.05)] backdrop-blur-xs group-hover:bg-slate-50/95 align-middle">
+                    {/* Cột 7: Thao tác */}
+                    <td className="px-3 py-3 text-center align-middle">
                       <div className="flex items-center justify-center gap-1.5">
                         {/* Nút Xem chi tiết */}
                         <button
