@@ -36,6 +36,18 @@ export const DEFAULT_SEO: SeoMeta = {
   changeFrequency: "weekly",
 };
 
+export const PRICING_SEO: SeoMeta = {
+  title: "Bảng giá iGen ERP",
+  description: "Xem các gói iGen ERP, tính giá theo quy mô doanh nghiệp và so sánh quyền lợi từng gói.",
+  keywords: "bảng giá iGen ERP, giá phần mềm ERP, gói ERP doanh nghiệp",
+  path: "/bang-gia",
+  image: SEO_DEFAULT_IMAGE,
+  robots: "index, follow",
+  type: "website",
+  priority: "0.8",
+  changeFrequency: "monthly",
+};
+
 export const AUTH_SEO: SeoMeta = {
   title: "Đăng nhập - Quản trị doanh nghiệp thông minh",
   description:
@@ -302,6 +314,7 @@ export const TAB_SEO_MAP: Partial<Record<TabType, SeoMeta>> & Record<string, Seo
 
 export const PUBLIC_SEO_PAGES: SeoMeta[] = [
   DEFAULT_SEO,
+  PRICING_SEO,
   TAB_SEO_MAP["TỔNG QUAN"],
   TAB_SEO_MAP["NHÂN SỰ"],
   TAB_SEO_MAP["KHO & SẢN PHẨM"],
@@ -321,6 +334,9 @@ export function getSeoForTab(tab: TabType): SeoMeta {
 
 export function getSeoForPath(requestPath: string): SeoMeta {
   const normalized = requestPath.startsWith("/") ? requestPath.toLowerCase() : `/${requestPath.toLowerCase()}`;
+  if (normalized === PRICING_SEO.path) {
+    return PRICING_SEO;
+  }
   if (normalized === AUTH_SEO.path.toLowerCase()) {
     return AUTH_SEO;
   }
