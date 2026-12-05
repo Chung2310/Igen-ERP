@@ -99,9 +99,6 @@ export default function CustomerPurchaseHistoryPanel({ customerId, companyCode, 
 
   return (
     <section className="mt-6 space-y-4 border-t border-outline-variant pt-5" aria-label="Lịch sử mua hàng">
-      <div>
-        <h3 className="text-sm font-semibold text-on-surface text-balance">Lịch sử mua hàng</h3>
-      </div>
       <div className="grid gap-2.5 sm:grid-cols-2">
         {cards.map(([label, value]) => <div key={label} className="min-w-0 rounded-md border border-outline-variant bg-surface-container-lowest p-3.5"><p className="text-xs text-on-surface-variant">{label}</p><p className="mt-1 break-words text-sm font-semibold tabular-nums text-on-surface">{value}</p></div>)}
       </div>

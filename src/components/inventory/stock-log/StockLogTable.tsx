@@ -70,16 +70,16 @@ export function StockLogTable({
   return (
     <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs">
       <div className="w-full overflow-x-auto">
-        <table className="w-full min-w-[1160px] text-left text-xs">
+        <table className="w-full min-w-[1040px] text-left text-xs">
           <thead className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
             <tr>
-              <th className="px-4 py-3 min-w-[170px]">Mã phiếu / Thời gian</th>
-              <th className="px-4 py-3 min-w-[140px]">Loại giao dịch</th>
-              <th className="px-4 py-3 min-w-[280px]">Nội dung & Sản phẩm</th>
-              <th className="px-4 py-3 text-right min-w-[120px]">Biến động SL</th>
-              <th className="px-4 py-3 min-w-[150px]">Người phụ trách</th>
-              <th className="px-4 py-3 min-w-[140px]">Trạng thái</th>
-              <th className="px-4 py-3 text-center min-w-[110px]">
+              <th className="px-3 py-3 min-w-[165px] whitespace-nowrap">Mã phiếu / Thời gian</th>
+              <th className="px-3 py-3 min-w-[120px] whitespace-nowrap">Loại giao dịch</th>
+              <th className="px-3 py-3 min-w-[240px]">Nội dung & Sản phẩm</th>
+              <th className="px-3 py-3 text-right min-w-[115px] whitespace-nowrap">Biến động SL</th>
+              <th className="px-3 py-3 min-w-[150px] whitespace-nowrap">Người phụ trách</th>
+              <th className="px-3 py-3 min-w-[120px] whitespace-nowrap">Trạng thái</th>
+              <th className="px-3 py-3 text-center min-w-[90px] whitespace-nowrap">
                 Thao tác
               </th>
             </tr>
@@ -144,7 +144,7 @@ export function StockLogTable({
                 return (
                   <tr key={log.id} className="group transition-colors hover:bg-slate-50/70">
                     {/* Cột 1: Mã phiếu & Thời gian */}
-                    <td className="px-4 py-3 align-middle">
+                    <td className="px-3 py-3 align-middle">
                       <div className="flex items-center gap-1.5">
                         <span className="inline-flex font-mono text-[11px] font-bold text-slate-800 bg-slate-100/90 border border-slate-200/80 px-2 py-0.5 rounded-md shadow-2xs">
                           {log.id}
@@ -157,7 +157,7 @@ export function StockLogTable({
                     </td>
 
                     {/* Cột 2: Loại giao dịch & Nguồn gốc */}
-                    <td className="px-4 py-3 align-middle">
+                    <td className="px-3 py-3 align-middle">
                       {isInbound ? (
                         <span className="inline-flex items-center gap-1 rounded-full bg-[#5CB85C] px-2.5 py-0.5 text-[11px] font-semibold leading-4 text-white">
                           <ArrowDownLeft className="h-3.5 w-3.5 text-white" />
@@ -197,7 +197,7 @@ export function StockLogTable({
                     </td>
 
                     {/* Cột 3: Nội dung & Sản phẩm */}
-                    <td className="px-4 py-3 align-middle">
+                    <td className="px-3 py-3 align-middle">
                       <div className="font-semibold text-slate-900 text-xs line-clamp-1">
                         {getLogTitle(log)}
                       </div>
@@ -224,7 +224,7 @@ export function StockLogTable({
 
                       {/* Đối tác / Ghi chú */}
                       {(log.customerName || log.notes) && (
-                        <div className="mt-0.5 text-[10px] text-slate-400 truncate max-w-xs">
+                        <div className="mt-0.5 text-[10px] text-slate-400 truncate max-w-[260px]">
                           {log.customerName && (
                             <span className="text-slate-600 font-medium">
                               Khách: {log.customerName} ·{" "}
@@ -236,7 +236,7 @@ export function StockLogTable({
                     </td>
 
                     {/* Cột 4: Biến động số lượng */}
-                    <td className="px-4 py-3 text-right align-middle">
+                    <td className="px-3 py-3 text-right align-middle whitespace-nowrap">
                       <div
                         className={`text-sm font-extrabold tabular-nums ${
                           isInbound ? "text-emerald-600" : isPos ? "text-sky-700" : "text-rose-600"
@@ -252,19 +252,19 @@ export function StockLogTable({
                     </td>
 
                     {/* Cột 5: Người phụ trách */}
-                    <td className="px-4 py-3 align-middle">
+                    <td className="px-3 py-3 align-middle">
                       <div className="flex items-center gap-2">
                         <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-100 text-[10px] font-bold text-slate-700 shadow-2xs">
                           {getInitials(log.operatorName)}
                         </div>
-                        <span className="truncate font-medium text-slate-700">
+                        <span className="max-w-[140px] truncate font-medium text-slate-700" title={log.operatorName || "Chưa rõ"}>
                           {log.operatorName || "Chưa rõ"}
                         </span>
                       </div>
                     </td>
 
                     {/* Cột 6: Trạng thái */}
-                    <td className="px-4 py-3 align-middle">
+                    <td className="px-3 py-3 align-middle">
                       {!readOnly && onUpdateStatus ? (
                         <div className="w-28">
                           <Dropdown<TransactionStatus>
