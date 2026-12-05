@@ -43,22 +43,22 @@ export default function ModuleLauncher() {
     window.location.assign(`${destination.pathname}${destination.search}`);
   };
   const renderItems = () => (
-    <ul aria-label="Danh sách phân hệ" className="grid w-full grid-cols-2 justify-items-center gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 lg:gap-4">
+    <ul aria-label="Danh sách phân hệ" className="grid w-full grid-cols-2 justify-items-center gap-x-3 gap-y-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 lg:gap-x-4 lg:gap-y-3">
       {arrangedItems.map((item) => {
         const title = getFeatureDisplayTitle(item);
         const isDefault = defaultLauncherTabs.includes(item.label);
-        return <li key={item.label} data-default={isDefault || undefined} className={`w-36 ${isDefault ? "order-first lg:order-none" : ""}`}>
+        return <li key={item.label} data-default={isDefault || undefined} className={`w-full ${isDefault ? "order-first lg:order-none" : ""}`}>
           {item.locked ? (
-            <div className="flex min-h-28 flex-col items-center p-1 text-center">
+            <div className="flex min-h-24 flex-col items-center p-1 text-center">
               <span className="flex size-18 items-center justify-center p-2 grayscale"><ModuleArtwork module={item.label} className="size-full" /></span>
-              <span className="mt-1.5 flex items-center justify-center gap-1 text-sm font-medium leading-snug text-on-surface-variant" title={title}><span className="min-w-0">{title}</span><span className="sr-only">, chưa được cấp quyền</span><LockKeyhole className="size-3 shrink-0" aria-hidden="true" /></span>
+              <span className="mt-1 flex items-center justify-center gap-1 whitespace-nowrap text-sm font-medium leading-snug text-on-surface-variant" title={title}><span>{title}</span><span className="sr-only">, chưa được cấp quyền</span><LockKeyhole className="size-3 shrink-0" aria-hidden="true" /></span>
             </div>
           ) : (
-            <a href={tabToPath(item.label)} className="module-launcher-card flex min-h-28 flex-col items-center p-1 text-center focus-visible:rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+            <a href={tabToPath(item.label)} className="module-launcher-card flex min-h-24 flex-col items-center p-1 text-center focus-visible:rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
               <span className="module-launcher-icon-tile relative flex size-18 items-center justify-center">
                 <ModuleArtwork module={item.label} className="size-full" />
               </span>
-              <span className="mt-1.5 text-sm font-semibold leading-snug text-on-surface" title={title}>{title}</span>
+              <span className="mt-1 whitespace-nowrap text-sm font-semibold leading-snug text-on-surface" title={title}>{title}</span>
             </a>
           )}
         </li>;
@@ -69,15 +69,15 @@ export default function ModuleLauncher() {
   return (
     <main className="module-launcher flex min-h-dvh flex-col text-on-background">
       <div className="shrink-0 border-b border-outline-variant">
-        <div className="flex items-center justify-between gap-4 px-3 pb-3 pt-3 sm:px-6 sm:pt-4">
+        <div className="flex items-center justify-between gap-4 px-3 py-3 sm:px-6">
           <ModuleLauncherLogo />
           <Header variant="launcher" currentTab="TỔNG QUAN" onSearchSelect={navigateFromHeader} />
         </div>
       </div>
 
-      <div className="mx-auto flex w-full max-w-7xl flex-1 items-center justify-center px-3 py-10 sm:px-6">
+      <div className="mx-auto flex w-full max-w-7xl flex-1 items-center justify-center px-3 py-4 sm:px-6">
         <h1 className="sr-only">Chọn phân hệ</h1>
-        <div className="w-full max-w-240">{renderItems()}</div>
+        <div className="w-full max-w-6xl">{renderItems()}</div>
       </div>
     </main>
   );

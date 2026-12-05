@@ -99,7 +99,6 @@ export default function BranchSwitcher({ branches, activeBranchId, onChange }: B
                 className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-[#00adfc] ${selected ? "bg-[#eaf8ff] text-[#007cb9]" : "text-slate-700 hover:bg-[#f1f9fd]"}`}
               >
                 <span className="min-w-0 flex-1 truncate text-sm font-medium">{branch.name}</span>
-                <span className="shrink-0 text-xs text-slate-500">{branch.code}</span>
                 <Check className={`h-4 w-4 shrink-0 ${selected ? "text-[#00adfc]" : "invisible"}`} aria-hidden="true" />
               </button>
             );

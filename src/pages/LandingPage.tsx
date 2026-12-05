@@ -42,6 +42,7 @@ import {
   USER_DATA_DELETION_URL,
 } from "../config/brand";
 import { SEOHead } from "../seo/SEOHead";
+import { PRICING_SEO } from "../seo/seo-config";
 
 const megaMenuArt: Record<string, LandingIconName> = {
   "Tạo nội dung & Video AI": "content",
@@ -146,7 +147,9 @@ function LandingBrandMark() {
   );
 }
 
-export default function LandingPage() {
+export default function LandingPage({ page = "home" }: { page?: "home" | "pricing" }) {
+  const pricingOnly = page === "pricing";
+  const sectionHref = (href: string) => pricingOnly && href !== "#phap-ly" && href !== "#bang-gia" ? `/${href}` : href;
   const landingRef = useRef<HTMLDivElement>(null);
   const industryImagePreloads = useRef<HTMLImageElement[]>([]);
   const [solutionsOpen, setSolutionsOpen] = useState(false);
@@ -224,7 +227,7 @@ export default function LandingPage() {
     };
   }, []);
 
-  const meta = {
+  const meta = pricingOnly ? PRICING_SEO : {
     title: `${BRAND_NAME} - AI Marketing, Bán lẻ, Tuyển dụng, Học viên, HRM`,
     description: "iGen ERP hỗ trợ AI marketing, bán lẻ, quản lý lao động và giáo dục trên một nền tảng.",
     keywords: "igen erp, ai marketing, ban le pos, tuyen dung hrm, quan ly hoc vien, giao duc",
@@ -337,7 +340,7 @@ export default function LandingPage() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-18 sm:h-20 flex items-center justify-between gap-6">
 
           {/* Logo Brand Name - Nằm riêng bên trái */}
-          <a href="#tong-quan" aria-label={BRAND_NAME} className="flex items-center group shrink-0">
+          <a href={pricingOnly ? "/" : "#tong-quan"} aria-label={BRAND_NAME} className="flex items-center group shrink-0">
             <LandingBrandMark />
           </a>
 
@@ -356,14 +359,14 @@ export default function LandingPage() {
                 </button>
               </div>
 
-              <a href="#tich-hop-tiktok" className="hover:text-[#00ADFC] transition-colors py-2 flex items-center gap-1.5">
+              <a href={sectionHref("#tich-hop-tiktok")} className="hover:text-[#00ADFC] transition-colors py-2 flex items-center gap-1.5">
                 <span>Tích hợp TikTok Shop</span>
                 <span className="w-2 h-2 rounded-full bg-[#00ADFC] animate-ping" />
               </a>
-              <a href="#bao-mat" className="hover:text-[#00ADFC] transition-colors py-2">Bảo mật</a>
-              <a href="#bang-gia" className="py-2 transition-colors hover:text-primary">Bảng giá</a>
-              <a href="#faq" className="hover:text-[#00ADFC] transition-colors py-2">Hỏi đáp</a>
-              <a href="#phap-ly" className="hover:text-[#00ADFC] transition-colors py-2">Liên hệ</a>
+              <a href={sectionHref("#bao-mat")} className="hover:text-[#00ADFC] transition-colors py-2">Bảo mật</a>
+              <a href="/bang-gia" className="py-2 transition-colors hover:text-primary">Bảng giá</a>
+              <a href={sectionHref("#faq")} className="hover:text-[#00ADFC] transition-colors py-2">Hỏi đáp</a>
+              <a href={sectionHref("#phap-ly")} className="hover:text-[#00ADFC] transition-colors py-2">Liên hệ</a>
             </nav>
 
             {/* Right Action: Clean Buttons */}
@@ -429,7 +432,7 @@ export default function LandingPage() {
                       {col.items.map((item, iIdx) => (
                           <a
                             key={iIdx}
-                            href={item.link}
+                            href={sectionHref(item.link)}
                             onClick={() => setSolutionsOpen(false)}
                             className="flex items-start gap-3 p-2 rounded-xl hover:bg-[#f0f9ff] group/item transition-colors"
                           >
@@ -452,7 +455,7 @@ export default function LandingPage() {
               {/* Bottom Bar: 3 Cards for iGen Core Strengths */}
               <div className="bg-slate-50/80 border-t border-slate-100 p-4 px-6 grid grid-cols-1 md:grid-cols-3 gap-4">
                 <a
-                  href="#tich-hop-tiktok"
+                  href={sectionHref("#tich-hop-tiktok")}
                   onClick={() => setSolutionsOpen(false)}
                   className="flex items-center gap-3 p-2.5 rounded-xl bg-white border border-slate-200/80 hover:border-[#00ADFC] hover:shadow-md transition-all group"
                 >
@@ -473,7 +476,7 @@ export default function LandingPage() {
                 </a>
 
                 <a
-                  href="#giai-phap"
+                  href={sectionHref("#giai-phap")}
                   onClick={() => setSolutionsOpen(false)}
                   className="flex items-center gap-3 p-2.5 rounded-xl bg-white border border-slate-200/80 hover:border-[#00ADFC] hover:shadow-md transition-all group"
                 >
@@ -489,7 +492,7 @@ export default function LandingPage() {
                 </a>
 
                 <a
-                  href="#giai-phap"
+                  href={sectionHref("#giai-phap")}
                   onClick={() => setSolutionsOpen(false)}
                   className="flex items-center gap-3 p-2.5 rounded-xl bg-white border border-slate-200/80 hover:border-[#00ADFC] hover:shadow-md transition-all group"
                 >
@@ -516,18 +519,18 @@ export default function LandingPage() {
               <div className="py-2 border-y border-slate-100 my-1">
                 <span className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Phân hệ giải pháp</span>
                 <div className="pl-2 space-y-1.5 text-xs">
-                  <a href="#giai-phap" onClick={() => setMobileMenuOpen(false)} className="block py-1 text-slate-700 hover:text-[#00ADFC] font-medium">AI Marketing & CRM Đa kênh</a>
-                  <a href="#giai-phap" onClick={() => setMobileMenuOpen(false)} className="block py-1 text-slate-700 hover:text-[#00ADFC] font-medium">Bán lẻ & Quầy thu ngân</a>
-                  <a href="#giai-phap" onClick={() => setMobileMenuOpen(false)} className="block py-1 text-slate-700 hover:text-[#00ADFC] font-medium">Tuyển dụng & Quản lý lao động</a>
-                  <a href="#giai-phap" onClick={() => setMobileMenuOpen(false)} className="block py-1 text-slate-700 hover:text-[#00ADFC] font-medium">Quản lý học viên & Đào tạo</a>
+                  <a href={sectionHref("#giai-phap")} onClick={() => setMobileMenuOpen(false)} className="block py-1 text-slate-700 hover:text-[#00ADFC] font-medium">AI Marketing & CRM Đa kênh</a>
+                  <a href={sectionHref("#giai-phap")} onClick={() => setMobileMenuOpen(false)} className="block py-1 text-slate-700 hover:text-[#00ADFC] font-medium">Bán lẻ & Quầy thu ngân</a>
+                  <a href={sectionHref("#giai-phap")} onClick={() => setMobileMenuOpen(false)} className="block py-1 text-slate-700 hover:text-[#00ADFC] font-medium">Tuyển dụng & Quản lý lao động</a>
+                  <a href={sectionHref("#giai-phap")} onClick={() => setMobileMenuOpen(false)} className="block py-1 text-slate-700 hover:text-[#00ADFC] font-medium">Quản lý học viên & Đào tạo</a>
                 </div>
               </div>
 
-              <a href="#tich-hop-tiktok" onClick={() => setMobileMenuOpen(false)} className="block py-2 hover:text-[#00ADFC]">Tích hợp TikTok Shop</a>
-              <a href="#bao-mat" onClick={() => setMobileMenuOpen(false)} className="block py-2 hover:text-[#00ADFC]">Bảo mật & Kiểm soát</a>
-              <a href="#bang-gia" onClick={() => setMobileMenuOpen(false)} className="block py-2 transition-colors hover:text-primary">Bảng giá</a>
-              <a href="#faq" onClick={() => setMobileMenuOpen(false)} className="block py-2 hover:text-[#00ADFC]">Câu hỏi thường gặp</a>
-              <a href="#phap-ly" onClick={() => setMobileMenuOpen(false)} className="block py-2 hover:text-[#00ADFC]">Liên hệ</a>
+              <a href={sectionHref("#tich-hop-tiktok")} onClick={() => setMobileMenuOpen(false)} className="block py-2 hover:text-[#00ADFC]">Tích hợp TikTok Shop</a>
+              <a href={sectionHref("#bao-mat")} onClick={() => setMobileMenuOpen(false)} className="block py-2 hover:text-[#00ADFC]">Bảo mật & Kiểm soát</a>
+              <a href="/bang-gia" onClick={() => setMobileMenuOpen(false)} className="block py-2 transition-colors hover:text-primary">Bảng giá</a>
+              <a href={sectionHref("#faq")} onClick={() => setMobileMenuOpen(false)} className="block py-2 hover:text-[#00ADFC]">Câu hỏi thường gặp</a>
+              <a href={sectionHref("#phap-ly")} onClick={() => setMobileMenuOpen(false)} className="block py-2 hover:text-[#00ADFC]">Liên hệ</a>
               <a href="tel:+84353710189" className="flex items-center gap-2 py-2 text-[#007eb8] hover:text-[#00ADFC]">
                 <Phone className="h-4 w-4" /> 0353.710.189
               </a>
@@ -545,6 +548,8 @@ export default function LandingPage() {
       </header>
 
       <main id="main_content">
+        {pricingOnly ? <LandingPricing /> : (
+          <>
         {/* ========================================================= */}
         {/* HERO SECTION: ORIGINAL IGEN COPY & STATS WITH CLEAN GLOW */}
         {/* ========================================================= */}
@@ -947,8 +952,6 @@ export default function LandingPage() {
         {/* ========================================================= */}
         {/* SECTION 6: FAQ ACCORDION                                   */}
         {/* ========================================================= */}
-        <LandingPricing />
-
         <section id="faq" className="border-t border-[#e6f3fb] bg-[#f7fbfe] py-16 sm:py-24">
           <div className="mx-auto max-w-4xl space-y-9 px-4 text-center sm:px-6 lg:px-8">
 
@@ -1036,6 +1039,8 @@ export default function LandingPage() {
           </div>
         </section>
 
+          </>
+        )}
       </main>
 
       {/* ========================================================= */}
@@ -1075,10 +1080,10 @@ export default function LandingPage() {
             <div className="space-y-4 text-left lg:col-span-2">
               <h4 className="text-xs font-semibold uppercase tracking-wider text-[#087da9]">Phân hệ giải pháp</h4>
               <ul className="space-y-2 text-sm text-slate-500">
-                <li><a href="#giai-phap" className="hover:text-[#00ADFC] transition-colors">AI Marketing & Đa kênh</a></li>
-                <li><a href="#giai-phap" className="hover:text-[#00ADFC] transition-colors">Bán lẻ & Điểm bán POS</a></li>
-                <li><a href="#giai-phap" className="hover:text-[#00ADFC] transition-colors">Tuyển dụng & Lao động</a></li>
-                <li><a href="#giai-phap" className="hover:text-[#00ADFC] transition-colors">Quản lý học viên & Đào tạo</a></li>
+                <li><a href={sectionHref("#giai-phap")} className="hover:text-[#00ADFC] transition-colors">AI Marketing & Đa kênh</a></li>
+                <li><a href={sectionHref("#giai-phap")} className="hover:text-[#00ADFC] transition-colors">Bán lẻ & Điểm bán POS</a></li>
+                <li><a href={sectionHref("#giai-phap")} className="hover:text-[#00ADFC] transition-colors">Tuyển dụng & Lao động</a></li>
+                <li><a href={sectionHref("#giai-phap")} className="hover:text-[#00ADFC] transition-colors">Quản lý học viên & Đào tạo</a></li>
               </ul>
             </div>
 
@@ -1086,10 +1091,10 @@ export default function LandingPage() {
             <div className="space-y-4 text-left lg:col-span-2">
               <h4 className="text-xs font-semibold uppercase tracking-wider text-[#087da9]">Kết nối bán hàng</h4>
               <ul className="space-y-2 text-sm text-slate-500">
-                <li><a href="#tich-hop-tiktok" className="hover:text-[#00ADFC] transition-colors font-medium text-slate-700">Đồng bộ TikTok Shop</a></li>
+                <li><a href={sectionHref("#tich-hop-tiktok")} className="hover:text-[#00ADFC] transition-colors font-medium text-slate-700">Đồng bộ TikTok Shop</a></li>
                 <li><span className="text-slate-400">Facebook Messenger</span></li>
                 <li><span className="text-slate-400">Zalo OA Chat</span></li>
-                <li><a href="#tich-hop-tiktok" className="hover:text-[#00ADFC] transition-colors">Cách kết nối TikTok Shop</a></li>
+                <li><a href={sectionHref("#tich-hop-tiktok")} className="hover:text-[#00ADFC] transition-colors">Cách kết nối TikTok Shop</a></li>
               </ul>
             </div>
 
