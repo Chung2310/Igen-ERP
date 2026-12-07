@@ -22,6 +22,7 @@ import { assistantCourseChoiceGuidance } from "./request-guidance";
 import { businessDiscoveryReply } from "./business-discovery";
 import { DEFAULT_ASSISTANT_CHAT_MODEL } from "../../src/shared/assistant-chat-models";
 import { appendAssistantFallback, type FallbackReason } from "./fallback-guidance";
+import { AssistantInterpretationError } from "./interpretation-error";
 import { assistantMemoryContext, containsSensitiveMemoryContent, forgetAssistantMemoryByContent, parseExplicitMemoryCommand, parseExplicitMemoryForgetCommand, saveAssistantMemory } from "./memory";
 import { SESSION_MEMORY_LIMIT, summarizeAssistantSession } from "./session-memory";
 import { assistantTablePreview, mapAssistantTableAttachment } from "./table-import";
@@ -3000,11 +3001,22 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         ? extractPendingScalarAnswer(pendingWorkflow, pending!.provided as Record<string, AssistantValue>, input.text)
         : undefined;
       const pendingAnswerValues = pendingLabeledValues || pendingScalarValues;
+      const normalizedImageRequest = normalizeAssistantText(input.text || "");
+      const explicitlyDeclinesImageQuote = /\b(?:dung|khong|chua)\s+(?:(?:can|muon)\s+)?(?:tao|lap|them|len|soan)\b/.test(normalizedImageRequest);
+      const imageQuoteActionId = assistantMode === "work" && !pending && conversationFile?.visualAttachments?.length
+        && !explicitlyDeclinesImageQuote && quotationIntent(input.text || "").actionId === "quotation.customer-quote.create"
+        && workflows.some(workflow => workflow.enabled && workflow.actionId === "quotation.customer-quote.create")
+        ? "quotation.customer-quote.create" : undefined;
       let interpreted: Awaited<ReturnType<typeof interpretRequest>> | undefined = pending && pendingAnswerValues ? {
         actionId: pending.actionId,
         values: pendingAnswerValues,
         intentType: "workflow" as const,
         newRequest: false,
+      } : imageQuoteActionId ? {
+        actionId: imageQuoteActionId,
+        values: {},
+        intentType: "workflow" as const,
+        newRequest: true,
       } : undefined;
       if (!interpreted) {
         budget.plan();
@@ -3531,7 +3543,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
     }
   } catch (error) {
     const uncertain = error instanceof UncertainExecutionError || (hasDispatched && !(error instanceof AssistantError));
-    fallbackReason = uncertain ? "uncertain" : error instanceof AssistantError && error.status === 403 ? "permission"
+    fallbackReason = uncertain ? "uncertain" : error instanceof AssistantInterpretationError ? "provider" : error instanceof AssistantError && error.status === 403 ? "permission"
       : error instanceof AssistantApiRejection && [400, 409, 422].includes(error.status) ? "validation" : "technical";
     if (error instanceof PlanStoppedError) {
       reply = { status: error instanceof PlanCancelledError ? "cancelled" : "collecting", reply: error.message };
@@ -3666,7 +3678,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
     } catch (error) {
       const uncertain = error instanceof UncertainExecutionError || (!(error instanceof AssistantApiRejection)
         && steps.at(-1)?.requestId === stepRequestId && steps.at(-1)?.status === "executing");
-      fallbackReason = uncertain ? "uncertain" : error instanceof AssistantError && error.status === 403 ? "permission"
+      fallbackReason = uncertain ? "uncertain" : error instanceof AssistantInterpretationError ? "provider" : error instanceof AssistantError && error.status === 403 ? "permission"
         : error instanceof AssistantApiRejection && [400, 409, 422].includes(error.status) ? "validation" : "technical";
       reply = uncertain ? uncertainReply() : error instanceof PlanStoppedError ? { status: error instanceof PlanCancelledError ? "cancelled" : "collecting", reply: error.message } : { status: "failed", reply: friendlyFailure(error) };
       if (uncertain || error instanceof PlanCancelledError) pending = null;

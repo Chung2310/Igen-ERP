@@ -3,6 +3,7 @@ import { conversationAudit } from "./testing/conversation-audit";
 import { semanticProviderFixture } from './testing/semantic-provider-fixture';
 import { quoteCreatedRange } from "../modules/quotation/created-range";
 import { appendFileSync } from "node:fs";
+import { AssistantInterpretationError } from "./interpretation-error";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import sharp from "sharp";
 const state = vi.hoisted(() => ({ session: null as any, turns: [] as any[], interpret: vi.fn(), documents: vi.fn(), provider: vi.fn() }));
@@ -577,12 +578,12 @@ it.each(["image", "document"])("creates a customer quote from information extrac
   expect(created.reply).toMatch(/Bạn có muốn bổ sung .* không\?/);
 });
 
-it("uses an attached image for an explicit quote request when intent classification mistakes it for chat", async () => {
+it("routes an explicit image quote request without waiting for AI intent classification", async () => {
   const buffer = await sharp({ create: { width: 1, height: 1, channels: 3, background: "white" } }).png().toBuffer();
   const originalLocalPort = req.socket.localPort;
   req.socket.localPort = undefined;
   vi.stubEnv("PORT", "4050");
-  state.interpret.mockResolvedValueOnce({ actionId: null, values: {}, intentType: "general_question" });
+  state.interpret.mockRejectedValueOnce(new AssistantInterpretationError(undefined, true));
   state.provider.mockResolvedValueOnce({ text: JSON.stringify({ fields: {
     customerName: { value: "Toàn", confidence: "high", evidence: "Khách hàng: Toàn" },
     sourceRequirements: { value: "Lắp camera DAHUA", confidence: "high", evidence: "Nội dung: Lắp camera DAHUA" },
@@ -597,6 +598,7 @@ it("uses an attached image for an explicit quote request when intent classificat
     expect(reply.status, JSON.stringify(reply)).toBe("collecting");
     expect(state.session.pending.actionId).toBe("quotation.customer-quote.create");
     expect(state.session.pending.provided).toMatchObject({ customerName: "Toàn", sourceRequirements: "Lắp camera DAHUA" });
+    expect(state.interpret).not.toHaveBeenCalled();
     const content = state.provider.mock.calls[0][0].messages.at(-1).content;
     expect(content.some((part: any) => part.type === "image_url")).toBe(true);
     expect(content[0].text).toContain("Tạo báo giá theo yêu cầu trong ảnh cho anh Toàn");
@@ -605,6 +607,18 @@ it("uses an attached image for an explicit quote request when intent classificat
   } finally {
     req.socket.localPort = originalLocalPort;
   }
+});
+
+it("does not append screen guidance when AI intent analysis times out", async () => {
+  state.interpret.mockRejectedValueOnce(new AssistantInterpretationError(undefined, true));
+
+  const reply = await turn({ text: "Tạo báo giá cho anh Long" });
+
+  expect(reply.status).toBe("failed");
+  expect(reply.reply).toContain("Dịch vụ AI phản hồi quá lâu");
+  expect(reply.reply).not.toContain("tên màn hình đang thao tác");
+  expect(reply.reply).not.toContain("Mở Báo giá");
+  expect(fetcher).not.toHaveBeenCalled();
 });
 
 it("keeps the original quote request when the user resends only the image after being asked for it", async () => {
