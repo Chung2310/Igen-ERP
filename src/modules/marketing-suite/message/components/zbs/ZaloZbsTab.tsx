@@ -348,8 +348,8 @@ export default function ZaloZbsTab({ canManage, initialLeadIds = [], initialOaId
     {notice && <p role="status" className="text-pretty text-sm">{notice}</p>}
     {loading && (!accounts.length || view !== "templates") && <p role="status" className="text-sm text-on-surface-variant">Đang tải Zalo ZBS…</p>}
     {!loading && !error && !accounts.length && view === "templates" && <div className="rounded-xl border border-outline-variant bg-surface-container-lowest p-5 text-pretty">
-      <p>Chưa có OA được kết nối. Kết nối OA tại Tích hợp Marketing để đồng bộ mẫu và gửi tin từ danh sách Lead.</p>
-      <a href="/tich-hop-marketing" className={cn(secondaryBtnClass, "mt-3")}>Mở tích hợp Marketing</a>
+      <p>Chưa có OA được kết nối. Kết nối OA tại Kết nối mạng xã hội để đồng bộ mẫu và gửi tin từ danh sách Lead.</p>
+      <a href="/tich-hop-marketing" className={cn(secondaryBtnClass, "mt-3")}>Mở Kết nối mạng xã hội</a>
     </div>}
     {(accounts.length > 0 || view !== "templates") && <>
       {accounts.length > 0 && view !== "templates" && !historyLeadId && <Field label="OA gửi tin"><StyledSelect ariaLabel="OA gửi tin" value={oaId} options={accounts.map(a => ({ value: a.oaId, label: a.name }))}

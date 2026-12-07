@@ -29,7 +29,7 @@ export default function MarketingIntegrationsPage() {
   const { userProfile } = useAuth();
   return (
     <div className="marketing-workspace flex h-full min-h-0 flex-col bg-surface font-sans" id="marketing_integrations_container">
-      <h1 id="marketing_integrations_heading" className="sr-only text-balance">Tích hợp Marketing</h1>
+      <h1 id="marketing_integrations_heading" className="sr-only text-balance">Kết nối mạng xã hội</h1>
       <section id="marketing_integrations_content" aria-labelledby="marketing_integrations_heading" className="marketing-integrations-content min-h-0 min-w-0 flex-1 overflow-y-auto bg-surface">
         <IntegrationErrorBoundary>
           <CompanyIntegrationsTab userProfile={userProfile} />

@@ -11,6 +11,7 @@ import {
   type ScaleField,
 } from "./erpPricing";
 import { ErpPricingCheckout, ErpPurchaseReturnStatus, type CheckoutSelection } from "./ErpPricingCheckout";
+import { PricingComparisonTable } from "./PricingComparisonTable";
 
 const DEFAULT_SCALE: Scale = { employees: "10", operators: "3", sales: "1", branches: "1" };
 const SCALE_LABELS: Record<ScaleField, string> = {
@@ -441,9 +442,23 @@ export function LandingPricing() {
 
         </div>
 
+        <div data-landing-reveal className="flex justify-center pt-2">
+          <a
+            href="#so-sanh-quyen-loi"
+            className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium text-[#0066ff] transition-colors hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0066ff] dark:text-primary"
+          >
+            <span>So sánh chi tiết các gói</span>
+            <ChevronDown className="size-4" />
+          </a>
+        </div>
+      </div>
+
+      <PricingComparisonTable quotes={quotes} />
+
+      <div className="mx-auto max-w-5xl px-4 pt-10 sm:px-6 sm:pt-12 lg:px-8">
         <ErpPricingCheckout selection={checkoutSelection} onClose={() => setCheckoutSelection(null)} />
 
-        <div data-landing-reveal className="pt-4 text-center">
+        <div data-landing-reveal className="text-center">
           <p className="text-balance text-base font-semibold text-on-surface sm:text-lg">
             Hãy liên hệ với chúng tôi nếu quy mô của bạn khác hoặc lớn hơn!
           </p>
@@ -480,7 +495,7 @@ export function LandingPricing() {
           <div className="mx-auto mt-8 max-w-3xl text-left text-xs leading-relaxed text-on-surface-variant">
             <p className="font-semibold italic text-on-surface">*Lưu ý:</p>
             <ul className="mt-1 list-disc space-y-1 pl-4">
-              <li>Giá chưa bao gồm VAT. Dùng thử miễn phí 7 ngày.</li>
+              <li>Giá chưa bao gồm VAT.</li>
               <li>Gói ngành mua thêm tính riêng, không áp dụng chiết khấu nhiều năm.</li>
             </ul>
           </div>

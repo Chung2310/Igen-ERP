@@ -546,26 +546,20 @@ function renderGlyph(slug: string, accent: string): ReactNode {
     case "marketing-integrations":
       return (
         <>
-          <rect x="13" y="13.5" width="15" height="14" rx="4.2" fill="#FFFFFF" />
-          <circle cx="20.5" cy="20.5" r="2.6" fill={accent} />
-          <rect x="28" y="28.5" width="15" height="14" rx="4.2" fill="#FFFFFF" fillOpacity={0.84} />
-          <circle cx="35.5" cy="35.5" r="2.6" fill={accent} />
           <path
-            d="M31.5 18.5H35.5C37.2 18.5 38.5 19.8 38.5 21.5V25"
+            d="M17.5 28L37.5 16.5M17.5 28L37.5 39.5"
             stroke="#FFFFFF"
             strokeOpacity={0.82}
-            strokeWidth="2.8"
+            strokeWidth="3.2"
             strokeLinecap="round"
             fill="none"
           />
-          <path
-            d="M24.5 37.5H20.5C18.8 37.5 17.5 36.2 17.5 34.5V31"
-            stroke="#FFFFFF"
-            strokeOpacity={0.82}
-            strokeWidth="2.8"
-            strokeLinecap="round"
-            fill="none"
-          />
+          <circle cx="17.5" cy="28" r="6.8" fill="#FFFFFF" />
+          <circle cx="17.5" cy="28" r="2.6" fill={accent} />
+          <circle cx="37.5" cy="16.5" r="5.8" fill="#FFFFFF" />
+          <circle cx="37.5" cy="16.5" r="2.2" fill={accent} fillOpacity={0.85} />
+          <circle cx="37.5" cy="39.5" r="5.8" fill="#FFFFFF" fillOpacity={0.9} />
+          <circle cx="37.5" cy="39.5" r="2.2" fill={accent} fillOpacity={0.85} />
         </>
       );
 
