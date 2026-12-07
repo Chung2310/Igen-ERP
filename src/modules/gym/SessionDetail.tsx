@@ -4,10 +4,10 @@ import { panel } from "./ui";
 
 const attendanceLabels: Record<string, string> = { PRESENT: "Có mặt", ABSENT: "Vắng", LATE: "Đi muộn" };
 const resultLabels: Record<string, string> = {
-  durationMinutes: "Duration (min)", distanceKm: "Distance (km)", paceSecondsPerKm: "Pace (s/km)",
-  averageHeartRate: "Avg HR (bpm)", inclinePercent: "Incline (%)", calories: "Calories", rpe: "RPE",
-  rounds: "Rounds", workSeconds: "Work (s)", restSeconds: "Rest (s)",
-  distanceMetersPerRound: "Distance (m/round)", repsPerRound: "Reps / Round", reps: "Reps", side: "Side", discomfort: "Discomfort",
+  durationMinutes: "Thời lượng (phút)", distanceKm: "Quãng đường (km)", paceSecondsPerKm: "Pace (giây/km)",
+  averageHeartRate: "Nhịp tim trung bình", inclinePercent: "Độ dốc (%)", calories: "Calories", rpe: "RPE",
+  rounds: "Số vòng", workSeconds: "Thời gian làm (giây)", restSeconds: "Thời gian nghỉ (giây)",
+  distanceMetersPerRound: "Quãng đường/vòng (m)", repsPerRound: "REPS/vòng", reps: "REPS", side: "Bên tập", discomfort: "Mức khó chịu",
 };
 const measurementLabels: Record<string, string> = {
   weight: "Cân nặng (kg)", bodyFatPercentage: "Tỷ lệ mỡ (%)", muscleMass: "Khối lượng cơ (kg)", chest: "Vòng ngực (cm)",
@@ -27,9 +27,9 @@ export default function SessionDetail({ session }: { session: GymRecord }) {
     <section className="space-y-3"><h3 className="flex items-center gap-2 text-sm font-semibold"><Dumbbell className="size-4 text-primary" aria-hidden="true" />Kết quả bài tập ({session.exerciseLogs?.length || 0})</h3>
       {(session.exerciseLogs || []).map((exercise: GymRecord, index: number) => <div key={`${exercise.exerciseId}-${index}`} className={panel}>
         <h4 className="font-semibold">{index + 1}. {exercise.name}</h4>
-        {exercise.result?.sets ? <div className="mt-2 space-y-1">{exercise.result.sets.map((set: GymRecord, setIndex: number) => <p key={setIndex} className="text-sm text-on-surface-variant">Set {setIndex + 1}: {set.reps ?? "—"} reps · {set.weight ?? set.addedWeight ?? "—"} kg · RPE {set.rpe ?? "—"} · RIR {set.rir ?? "—"} · {set.completed === false ? "Chưa hoàn thành" : "Hoàn thành"}</p>)}</div>
+        {exercise.result?.sets ? <div className="mt-2 space-y-1">{exercise.result.sets.map((set: GymRecord, setIndex: number) => <p key={setIndex} className="text-sm text-on-surface-variant">Hiệp {setIndex + 1}: {set.reps ?? "—"} reps · {set.weight ?? set.addedWeight ?? "—"} kg · RPE {set.rpe ?? "—"} · RIR {set.rir ?? "—"} · {set.completed === false ? "Chưa hoàn thành" : "Hoàn thành"}</p>)}</div>
           : exercise.result ? <dl className="mt-2 grid gap-2 text-sm sm:grid-cols-2">{Object.entries(exercise.result).map(([key, value]) => <div key={key}><dt className="text-xs text-on-surface-variant">{resultLabels[key] || key}</dt><dd>{String(value)}</dd></div>)}</dl>
-          : <p className="mt-2 text-sm text-on-surface-variant">{exercise.sets ?? "—"} sets · {exercise.reps ?? "—"} reps · {exercise.weight ?? "—"} kg</p>}
+          : <p className="mt-2 text-sm text-on-surface-variant">{exercise.sets ?? "—"} hiệp · {exercise.reps ?? "—"} reps · {exercise.weight ?? "—"} kg</p>}
         {exercise.notes && <p className="mt-2 text-sm">{exercise.notes}</p>}
       </div>)}
     </section>

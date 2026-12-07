@@ -16,11 +16,11 @@ const clock = (minute: number) =>
   `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
 
 const trackingLabel: Record<string, string> = {
-  STRENGTH: "Strength",
+  STRENGTH: "Tạ / Kháng lực",
   BODYWEIGHT: "Bodyweight",
   CARDIO: "Cardio",
   INTERVAL: "Interval",
-  MOBILITY: "Mobility",
+  MOBILITY: "Giãn cơ",
 };
 
 const formatReps = (raw: string | number) => {
@@ -42,15 +42,15 @@ const formatReps = (raw: string | number) => {
 const details = (item: AgendaItem) => {
   const p = item.prescription || {};
   return [
-    p.sets !== undefined && `${p.sets} sets`,
+    p.sets !== undefined && `${p.sets} hiệp`,
     p.reps !== undefined && formatReps(p.reps),
     (p.targetWeight ?? p.addedWeight) !== undefined && `${p.targetWeight ?? p.addedWeight} kg`,
-    p.restSeconds !== undefined && `Rest ${p.restSeconds}s`,
+    p.restSeconds !== undefined && `Nghỉ ${p.restSeconds}s`,
     p.targetRpe !== undefined && `RPE ${p.targetRpe}`,
     p.targetRir !== undefined && `RIR ${p.targetRir}`,
-    p.rounds !== undefined && `${p.rounds} rounds`,
-    p.workSeconds !== undefined && `Work ${p.workSeconds}s`,
-    p.durationMinutes !== undefined && item.trackingType === "CARDIO" && `${p.durationMinutes} min`,
+    p.rounds !== undefined && `${p.rounds} vòng`,
+    p.workSeconds !== undefined && `Tập ${p.workSeconds}s`,
+    p.durationMinutes !== undefined && item.trackingType === "CARDIO" && `${p.durationMinutes} phút`,
   ].filter(Boolean) as string[];
 };
 
@@ -102,7 +102,7 @@ export default function WorkoutDayAgenda({
               <div className="flex min-w-0 flex-1 items-start gap-3">
                 <div className="min-w-14 rounded-md bg-surface-container-low px-2 py-1.5 text-center text-xs tabular-nums">
                   <strong className="block text-on-surface">{clock(start)}</strong>
-                  <span className="text-on-surface-variant">{item.durationMinutes} min</span>
+                  <span className="text-on-surface-variant">{item.durationMinutes}p</span>
                 </div>
                 <div className="min-w-0">
                   <p className="flex flex-wrap gap-1.5 text-xs text-on-surface-variant tabular-nums">
@@ -125,7 +125,7 @@ export default function WorkoutDayAgenda({
                       ))
                     ) : (
                       <span className="text-xs text-on-surface-variant">
-                        Chưa cài đặt Sets / Reps
+                        Chưa cài đặt thông số hiệp/lần
                       </span>
                     )}
                   </div>
