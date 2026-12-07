@@ -8,6 +8,7 @@ import { ErpTableHead } from "../../components/common/ErpTableHead";
 import { primaryCreateButtonClass } from "../../components/common/primaryCreateButton";
 import { TableFilterToolbar } from "../../components/common/TableFilterToolbar";
 import { TablePagination } from "../../components/common/TablePagination";
+import { StickyHorizontalScrollbar } from "../../components/common/StickyHorizontalScrollbar";
 import { HrStatusBadge } from "../../components/hr/HrStatusBadge";
 import type { GymEntity, GymList, GymRecord } from "../../../shared/gym/types";
 import { cn } from "../student-management/lib/utils";
@@ -112,6 +113,7 @@ export default function RecordsPage({
   const [deleting, setDeleting] = useState<GymRecord>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [tableScrollEl, setTableScrollEl] = useState<HTMLDivElement | null>(null);
   const refresh = () => setRevision((v) => v + 1);
   const query = new URLSearchParams({
     search,
@@ -253,7 +255,10 @@ export default function RecordsPage({
 
         <Feedback error={result.error || error} loading={result.loading} />
         {!result.loading && !result.error && (
-          <div className="flex-1 overflow-x-auto rounded-md border border-outline-variant">
+          <div
+            ref={setTableScrollEl}
+            className="flex-1 overflow-x-auto rounded-md border border-outline-variant"
+          >
             <table className="min-w-[740px] w-full border-collapse text-left text-sm tabular-nums">
               <ErpTableHead
                 appearance="healthcare"
@@ -388,6 +393,7 @@ export default function RecordsPage({
             }}
           />
         )}
+        <StickyHorizontalScrollbar target={tableScrollEl} />
       </div>
 
       {editor &&

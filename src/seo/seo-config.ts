@@ -110,7 +110,7 @@ export const TAB_SEO_MAP: Partial<Record<TabType, SeoMeta>> & Record<string, Seo
   "ĐỐI SOÁT NHÀ MẠNG": { title: "Đối soát khách hàng nhà mạng", description: "Đối soát khách hàng nhà mạng từ bảng kê Excel và ảnh hợp đồng.", keywords: "", path: "/doi-soat-nha-mang", robots: "noindex, nofollow" },
   "KHO TRI THỨC": { title: "Kho tri thức doanh nghiệp", description: "Quản lý tri thức doanh nghiệp", keywords: "", path: "/kho-tri-thuc", robots: "noindex, nofollow" },
   "VĂN BẢN PHÁP LUẬT": { title: "Văn bản pháp luật", description: "Tra cứu và quản lý kho văn bản pháp luật", keywords: "", path: "/van-ban-phap-luat", robots: "noindex, nofollow" },
-  "TÍCH HỢP MARKETING": { title: "Tích hợp Marketing", description: "Kết nối tài khoản Marketing", keywords: "", path: "/tich-hop-marketing", robots: "noindex, nofollow" },
+  "TÍCH HỢP MARKETING": { title: "Kết nối mạng xã hội", description: "Kết nối tài khoản mạng xã hội", keywords: "", path: "/tich-hop-marketing", robots: "noindex, nofollow" },
   "TỔNG QUAN": {
     title: "Tổng quan nhân sự - iGen ERP",
     description:

@@ -89,7 +89,7 @@ it("keeps sending actions unavailable to read-only users", async () => {
 it("shows a recoverable no-OA state and inline provider errors", async () => {
   vi.mocked(zbsService.accounts).mockResolvedValue({ data: [] });
   const view = render(<ZaloZbsTab canManage onBackToLeads={() => {}} />);
-  await screen.findByRole("link", { name: "Mở tích hợp Marketing" });
+  await screen.findByRole("link", { name: "Mở Kết nối mạng xã hội" });
   view.unmount();
   vi.mocked(zbsService.accounts).mockRejectedValue(new Error("Không thể kết nối"));
   render(<ZaloZbsTab canManage onBackToLeads={() => {}} />);

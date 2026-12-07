@@ -1,4 +1,4 @@
-import { BookOpen, HeartHandshake, Megaphone, MessageSquare, Settings } from "lucide-react";
+import { BookOpen, HeartHandshake, Megaphone, MessageSquare, Share2 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { TabType } from "../../types";
 
@@ -8,5 +8,5 @@ export const MARKETING_SUITE_MENU = [
   { label: "MARKETING", title: "Marketing tự động", icon: HeartHandshake },
   { label: "OMNI INBOX", title: "CRM", icon: MessageSquare },
   { label: "KHO TRI THỨC", title: "Kho tri thức", icon: BookOpen },
-  { label: "TÍCH HỢP MARKETING", title: "Tích hợp Marketing", icon: Settings },
+  { label: "TÍCH HỢP MARKETING", title: "Kết nối mạng xã hội", icon: Share2 },
 ] as const satisfies ReadonlyArray<{ label: TabType; title: string; icon: LucideIcon }>;

@@ -18,7 +18,7 @@ it("keeps the Marketing page available when the company integration form fails t
     render(<MarketingIntegrationsPage />);
     fireEvent.click(screen.getByRole("button", { name: "Facebook" }));
     expect(screen.getByRole("alert").textContent).toContain("Lỗi dữ liệu tích hợp Facebook");
-    expect(screen.getByRole("heading", { name: "Tích hợp Marketing" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Kết nối mạng xã hội" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Thử lại" })).toBeTruthy();
   } finally {
     consoleSpy.mockRestore();
