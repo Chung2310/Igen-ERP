@@ -226,9 +226,10 @@ export const forms: Partial<Record<GymEntity, FieldSpec[]>> = {
 };
 export function initialForm(entity: GymEntity, record?: Record<string, any>) {
   return Object.fromEntries(
-    (forms[entity] || []).map((field) => [
-      field.key,
-      record?.[field.key] ?? field.default ?? "",
-    ]),
+    (forms[entity] || []).map((field) => {
+      const value = record?.[field.key] ?? field.default ?? "";
+      return [field.key, field.type === "date" && typeof value === "string"
+        && /^\d{4}-\d{2}-\d{2}(?:T|$)/.test(value) ? value.slice(0, 10) : value];
+    }),
   );
 }

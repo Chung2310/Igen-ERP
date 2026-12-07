@@ -9,6 +9,11 @@ import { AppError, ValidationError } from "../../errors/app-error";
 import { AI_PROVIDER_TEMPORARY_ERROR, isAiProviderBillingError } from "../../../src/shared/ai-provider-error";
 import { customerFilter, tenantFilter, type GymActor } from "./access";
 import { records } from "./store";
+import { formatGymAdviceGoal, resolveGymAdviceGoal } from "../../../shared/gym/advice-goal.js";
+import { deriveNutritionCalorieTarget } from "./nutrition-calories.js";
+
+const GYM_AI_TIMEOUT_MS = 90_000;
+const GYM_AI_LONG_TIMEOUT_MS = 120_000;
 
 function gymAiModel() {
   return (
@@ -48,7 +53,11 @@ function repairTruncatedJson(raw: string): string {
     }
   }
   if (inString) text += '"';
-  text = text.replace(/,\s*$/, "");
+  text = text
+    .replace(/,\s*"[^"]*"\s*:\s*$/, "")
+    .replace(/,\s*"[^"]*"\s*$/, "")
+    .replace(/:\s*$/, ": null")
+    .replace(/,\s*$/, "");
   while (stack.length > 0) {
     text += stack.pop();
   }
@@ -146,6 +155,12 @@ export function cleanExerciseName(value: unknown): string {
 /** Ported from 3S-Gym aiExerciseValidator.ts: parse quantity 1-10 from Vietnamese prompt. */
 function parseExerciseQuantity(prompt: string, explicitQty?: unknown): number {
   const nExplicit = Number(explicitQty);
+  if (explicitQty !== undefined && explicitQty !== null && explicitQty !== "" && Number.isFinite(nExplicit) && nExplicit > 10) {
+    throw new ValidationError(
+      "VALIDATION_FAILED",
+      "Mỗi lần AI chỉ tạo tối đa 10 bài tập. Vui lòng nhập số lượng từ 1 đến 10.",
+    );
+  }
   if (Number.isInteger(nExplicit) && nExplicit >= 1 && nExplicit <= 10) {
     return nExplicit;
   }
@@ -219,13 +234,13 @@ async function loadCustomerAiContext(
 
   const [latestMeasurement, activeGoals] = await Promise.all([
     records("measurements")
-      .find({ ...tenantFilter(actor), customerId })
+      .find({ ...tenantFilter(actor), customerId, status: "PUBLISHED" })
       .sort({ measurementDate: -1, createdAt: -1 })
       .limit(1)
       .toArray()
       .then((rows) => rows[0] || null),
     records("goals")
-      .find({ ...tenantFilter(actor), customerId })
+      .find({ ...tenantFilter(actor), customerId, status: "PUBLISHED" })
       .sort({ createdAt: -1, updatedAt: -1, _id: -1 })
       .limit(3)
       .toArray(),
@@ -238,8 +253,9 @@ async function loadCustomerAiContext(
       : customer.gender === "FEMALE"
         ? "Nữ"
         : "";
-  const heightVal = latestMeasurement?.height ?? customer.height;
-  const weightVal = latestMeasurement?.weight ?? customer.initialWeight;
+  const heightVal = latestMeasurement?.height;
+  const weightVal = latestMeasurement?.weight;
+  const defaultGoal = resolveGymAdviceGoal("", activeGoals[0], customer.initialGoal);
 
   const baseline: Record<string, number> = {};
   if (typeof weightVal === "number" && weightVal > 0) baseline.initialWeight = weightVal;
@@ -256,7 +272,7 @@ async function loadCustomerAiContext(
     `- Tuổi (hệ thống tính): ${age != null ? `${age} tuổi` : "(chưa có dữ liệu — để trống)"}`,
     `- Chiều cao: ${typeof heightVal === "number" && heightVal > 0 ? `${heightVal} cm` : "(chưa có dữ liệu — để trống)"}`,
     `- Cân nặng: ${typeof weightVal === "number" && weightVal > 0 ? `${weightVal} kg` : "(chưa có dữ liệu — để trống)"}`,
-    `- Mục tiêu ban đầu: ${String(customer.initialGoal || "").trim() || "(chưa có dữ liệu — để trống)"}`,
+    `- Mục tiêu gần nhất lưu trong hồ sơ: ${defaultGoal || "(chưa có dữ liệu — để trống)"}`,
     `- Tiền sử chấn thương / lưu ý sức khỏe: ${String(customer.medicalNotes || "").trim() || "Không có"}`,
   ];
 
@@ -276,38 +292,8 @@ async function loadCustomerAiContext(
     lines.push("- Chỉ số InBody gần nhất: Chưa có dữ liệu InBody");
   }
 
-  const goalTypeLabels: Record<string, string> = {
-    WEIGHT_LOSS: "Giảm cân",
-    FAT_LOSS: "Giảm mỡ",
-    WEIGHT_GAIN: "Tăng cân",
-    MUSCLE_GAIN: "Tăng cơ",
-    RECOMPOSITION: "Tái cấu trúc cơ thể",
-    FITNESS: "Thể lực",
-  };
   if (activeGoals.length) {
-    const formatGoal = (g: Record<string, any>) => {
-      const deadline = g.deadline || g.targetDate;
-      const targetStr =
-        g.targetValue != null
-          ? `mục tiêu ${g.targetValue}${g.targetUnit ? ` ${String(g.targetUnit).trim()}` : ""}`
-          : null;
-      const parts = [
-        g.title,
-        g.type && `loại: ${goalTypeLabels[String(g.type)] || String(g.type)}`,
-        targetStr,
-        g.targetWeight != null && `cân nặng mục tiêu ${g.targetWeight}kg`,
-        g.targetBodyFat != null && `% mỡ mục tiêu ${g.targetBodyFat}%`,
-        deadline && `hạn ${String(deadline).slice(0, 10)}`,
-        g.sessionsPerWeek != null && `${g.sessionsPerWeek} buổi/tuần`,
-        g.cardioNotes && String(g.cardioNotes).trim() && `cardio: ${String(g.cardioNotes).trim()}`,
-        g.evaluationNotes && String(g.evaluationNotes).trim() && `đánh giá: ${String(g.evaluationNotes).trim()}`,
-      ].filter(Boolean);
-      return parts.join(" — ");
-    };
-    lines.push(`- Mục tiêu mới nhất (ưu tiên bám sát): ${formatGoal(activeGoals[0])}`);
-    if (activeGoals.length > 1) {
-      lines.push(`- Mục tiêu trước đó: ${activeGoals.slice(1).map(formatGoal).join("; ")}`);
-    }
+    lines.push(`- Mục tiêu đã xuất bản gần nhất: ${formatGymAdviceGoal(activeGoals[0])}`);
   }
 
   return {
@@ -315,6 +301,7 @@ async function loadCustomerAiContext(
     customer,
     latestMeasurement,
     activeGoals,
+    defaultGoal,
     age,
     baseline,
     promptBlock: `HỒ SƠ HỌC VIÊN THỰC TẾ:\n${lines.join("\n")}\n\n${AI_FACTUAL_RULE}`,
@@ -482,6 +469,7 @@ LƯU Ý: Nếu phiếu dùng đơn vị lb hoặc ft/in, hãy tự quy đổi sa
           temperature: 0,
           jsonMode: true,
           maxTokens: 4096,
+          timeoutMs: GYM_AI_TIMEOUT_MS,
           messages: [
             {
               role: "user",
@@ -630,19 +618,25 @@ export async function analyzeNutrition(
   });
   const weight =
     toOptionalNumber(input.weight, 600) ??
-    toOptionalNumber(customerCtx?.latestMeasurement?.weight, 600) ??
-    toOptionalNumber(customerCtx?.customer.initialWeight, 600) ??
-    65;
+    toOptionalNumber(customerCtx?.latestMeasurement?.weight, 600);
   const height =
     toOptionalNumber(input.height, 300) ??
-    toOptionalNumber(customerCtx?.latestMeasurement?.height, 300) ??
-    toOptionalNumber(customerCtx?.customer.height, 300) ??
-    170;
-  const age = toOptionalNumber(input.age, 120) ?? customerCtx?.age ?? 26;
-  const gender =
-    input.gender === "FEMALE" || customerCtx?.customer.gender === "FEMALE"
-      ? "Nữ"
-      : "Nam";
+    toOptionalNumber(customerCtx?.latestMeasurement?.height, 300);
+  if (!weight || !height) {
+    throw new ValidationError("VALIDATION_FAILED", "Vui lòng nhập cân nặng và chiều cao hiện tại hoặc bổ sung bản InBody đã xuất bản.");
+  }
+  const suppliedAge = toOptionalNumber(input.age, 120);
+  const age = (suppliedAge && suppliedAge > 0 ? suppliedAge : undefined) ?? customerCtx?.age;
+  if (!age) {
+    throw new ValidationError("VALIDATION_FAILED", "Vui lòng nhập tuổi hoặc cập nhật ngày sinh học viên.");
+  }
+  const genderCode = input.gender === "MALE" || input.gender === "FEMALE"
+    ? input.gender
+    : customerCtx?.customer.gender;
+  if (genderCode !== "MALE" && genderCode !== "FEMALE") {
+    throw new ValidationError("VALIDATION_FAILED", "Vui lòng chọn giới tính hoặc cập nhật hồ sơ học viên.");
+  }
+  const gender = genderCode === "FEMALE" ? "Nữ" : "Nam";
   const activity = Number(input.activity) || 1.55;
   const bodyFat =
     String(input.bodyFat || "").trim() ||
@@ -655,8 +649,7 @@ export async function analyzeNutrition(
   const medicalNotes = String(input.medicalNotes || customerCtx?.customer.medicalNotes || "").trim();
   const customAiRequest = String(input.customAiRequest || "").trim();
   const specificGoal =
-    String(input.specificGoal || "").trim() ||
-    String(customerCtx?.customer.initialGoal || "").trim();
+    resolveGymAdviceGoal(input.specificGoal, customerCtx?.activeGoals[0], customerCtx?.customer.initialGoal);
 
   const prompt = `Bạn là chuyên gia dinh dưỡng thể hình cho phòng gym Việt Nam.
 ${customerCtx ? `${customerCtx.promptBlock}\n\n` : `${AI_FACTUAL_RULE}\n\n`}Phân tích chuyển hóa, NEAT và đề xuất chỉ tiêu dinh dưỡng từ thông số sau, trả về JSON hợp lệ bằng tiếng Việt:
@@ -701,6 +694,7 @@ JSON schema:
           temperature: 0.35,
           jsonMode: true,
           maxTokens: 4096,
+          timeoutMs: GYM_AI_TIMEOUT_MS,
           messages: [{ role: "user", content: prompt }],
         }),
     );
@@ -845,25 +839,41 @@ export async function generateNutritionPlan(
   const customerCtx = await loadCustomerAiContext(actor, input.customerId, {
     required: true,
   });
-  const targetCalories = Math.max(1200, Number(input.targetCalories) || 2000);
+  const requestedCalories = toOptionalNumber(input.targetCalories, 6000);
+  const latestMeasurement = customerCtx?.latestMeasurement;
+  const latestGoal = customerCtx?.activeGoals[0];
+  const goal = resolveGymAdviceGoal(input.goal, latestGoal, customerCtx?.customer.initialGoal);
+  const calculatedCalories = deriveNutritionCalorieTarget({
+    bmr: latestMeasurement?.bmr,
+    weight: latestMeasurement?.weight,
+    height: latestMeasurement?.height,
+    age: customerCtx?.age,
+    gender: customerCtx?.customer.gender,
+    sessionsPerWeek: latestGoal?.sessionsPerWeek,
+    goalType: input.goal ? undefined : latestGoal?.type,
+    goalText: goal,
+  });
+  const targetCalories = requestedCalories ? Math.max(1200, requestedCalories) : calculatedCalories;
+  const calorieEstimateNote = !requestedCalories && targetCalories
+    ? "Mức calo được ước tính từ InBody gần nhất; mức vận động suy từ số buổi tập trong mục tiêu, hoặc dùng mức thấp nếu chưa có lịch tập."
+    : !targetCalories
+      ? "Năng lượng chỉ được ước tính từ các món trong thực đơn vì hồ sơ chưa đủ thông số để tính nhu cầu cá nhân."
+      : "";
   const mealsPerDay = Math.min(6, Math.max(2, Number(input.mealsPerDay) || 4));
-  const durationDays = Math.min(14, Math.max(1, Number(input.durationDays) || 7));
+  const durationDays = Math.min(31, Math.max(1, Number(input.durationDays) || 7));
+  const uniqueAiDays = Math.min(14, durationDays);
   const dietStyle = String(input.dietStyle || "Món Việt dễ nấu").trim();
   const budgetLevel = String(input.budgetLevel || "STANDARD").trim();
   const workoutSchedule = String(input.workoutSchedule || "").trim();
   const allergies = Array.isArray(input.allergies)
     ? input.allergies.map((a) => String(a || "").trim()).filter(Boolean)
     : [];
-  const goal =
-    String(input.goal || "").trim() ||
-    String(customerCtx?.customer.initialGoal || "").trim() ||
-    "Giảm mỡ, giữ cơ";
   const eatingHabits = String(input.eatingHabits || dietStyle).trim();
   const notes = String(input.notes || "").trim();
   const macrosIn = (input.macros || {}) as Record<string, unknown>;
-  const proteinTarget = Number(macrosIn.protein) || Math.round((targetCalories * 0.3) / 4);
-  const carbsTarget = Number(macrosIn.carbs) || Math.round((targetCalories * 0.45) / 4);
-  const fatTarget = Number(macrosIn.fat) || Math.round((targetCalories * 0.25) / 9);
+  const proteinTarget = targetCalories ? Number(macrosIn.protein) || Math.round((targetCalories * 0.3) / 4) : null;
+  const carbsTarget = targetCalories ? Number(macrosIn.carbs) || Math.round((targetCalories * 0.45) / 4) : null;
+  const fatTarget = targetCalories ? Number(macrosIn.fat) || Math.round((targetCalories * 0.25) / 9) : null;
   const startDate =
     typeof input.startDate === "string" && /^\d{4}-\d{2}-\d{2}/.test(input.startDate)
       ? input.startDate.slice(0, 10)
@@ -909,26 +919,23 @@ export async function generateNutritionPlan(
   let generatedTitle = "";
   let generatedNotes = "";
 
-  // Batch up to 7 days per call (matching 3S-Gym contentDraftService.ts)
-  for (let offset = 0; offset < durationDays; offset += 7) {
-    const batchCount = Math.min(7, durationDays - offset);
-    const prompt = `Bạn là chuyên gia dinh dưỡng thể hình Việt Nam. Hãy thiết kế thực đơn cá nhân hóa ${batchCount} ngày (từ Ngày ${offset + 1} đến Ngày ${offset + batchCount}), mỗi ngày gồm ${mealsPerDay} bữa ăn bằng tiếng Việt cho học viên sau:
-${customerCtx!.promptBlock}
+  // Run 2 days per batch in parallel so each LLM call stays ~20-35s (well under
+  // OpenRouter's per-attempt timeout) and never gets truncated; generate up to
+  // 14 unique days, then cycle for 15–31 day plans.
+  const BATCH_DAYS = 2;
+  const batchSpecs: Array<{ offset: number; batchCount: number; batchIndex: number }> = [];
+  for (let offset = 0, batchIndex = 0; offset < uniqueAiDays; offset += BATCH_DAYS, batchIndex++) {
+    batchSpecs.push({
+      offset,
+      batchCount: Math.min(BATCH_DAYS, uniqueAiDays - offset),
+      batchIndex,
+    });
+  }
 
-CẤU HÌNH THỰC ĐƠN:
-- Mục tiêu: ${goal}
-- Tổng calo mục tiêu/ngày: ${targetCalories} kcal (Đạm ~${proteinTarget}g, Carb ~${carbsTarget}g, Fat ~${fatTarget}g)
-- Phong cách ăn: ${dietStyle} | Ngân sách: ${budgetLevel}
-- Thói quen ăn uống: ${eatingHabits}
-${allergies.length ? `- TUYỆT ĐỐI TRÁNH DỊ ỨNG / KIÊNG: ${allergies.join(", ")}` : ""}
-${workoutSchedule ? `- Lịch tập: ${workoutSchedule}` : ""}
-${notes ? `- Ghi chú thêm: ${notes}` : ""}${foodListText}
-
-QUY TẮC BỮA ĂN VIỆT:
-- Bữa chính gồm 3 món (Đạm + Tinh bột + Canh/Rau), bữa sáng 2-3 món, bữa phụ 1-2 món.
-- Luân phiên đổi nguồn đạm giữa các ngày (ức gà, cá, trứng, thịt nạc, đậu hũ, tôm nếu không dị ứng).
-- Trả về JSON hợp lệ:
-{
+  const batchResults = await Promise.all(
+    batchSpecs.map(async ({ offset, batchCount, batchIndex }) => {
+      const schemaBlock = batchIndex === 0
+        ? `{
   "title": string,
   "notes": string,
   "days": [
@@ -939,7 +946,23 @@ QUY TẮC BỮA ĂN VIỆT:
           "name": string,
           "time": "HH:MM",
           "items": [
-            { "name": string, "amount": string, "calories": number, "protein": number, "carbs": number, "fat": number, "prepTip": string }
+            { "name": string, "amount": string, "calories": number, "protein": number, "carbs": number, "fat": number }
+          ]
+        }
+      ]
+    }
+  ]
+}`
+        : `{
+  "days": [
+    {
+      "dayNumber": number,
+      "meals": [
+        {
+          "name": string,
+          "time": "HH:MM",
+          "items": [
+            { "name": string, "amount": string, "calories": number, "protein": number, "carbs": number, "fat": number }
           ]
         }
       ]
@@ -947,19 +970,65 @@ QUY TẮC BỮA ĂN VIỆT:
   ]
 }`;
 
-    const { text } = await withAiUsage(
-      { companyCode: actor.companyCode, userId: actor.userId },
-      () =>
-        openrouterChat({
-          model: gymAiModel(),
-          temperature: 0.5,
-          jsonMode: true,
-          maxTokens: 6000,
-          messages: [{ role: "user", content: prompt }],
-        }),
-    );
+      const prompt = `Bạn là chuyên gia dinh dưỡng thể hình Việt Nam. Hãy thiết kế phần Ngày ${offset + 1} đến Ngày ${offset + batchCount} (${batchCount} ngày) trong kế hoạch thực đơn ${targetCalories ? "cá nhân hóa" : "tham khảo"} tổng ${durationDays} ngày, mỗi ngày gồm ${mealsPerDay} bữa ăn bằng tiếng Việt cho học viên sau:
+${customerCtx!.promptBlock}
 
-    const parsed = parseJsonObject(text);
+CẤU HÌNH THỰC ĐƠN:
+- Mục tiêu: ${goal}
+${targetCalories
+  ? `- Tổng calo ước tính/ngày: ${targetCalories} kcal (Đạm ~${proteinTarget}g, Carb ~${carbsTarget}g, Fat ~${fatTarget}g). ${requestedCalories ? "Mức calo do người dùng chọn." : "Ước tính tự động từ InBody gần nhất và số buổi tập trong mục tiêu."}`
+  : "- Chưa đủ dữ liệu để tính nhu cầu calo cá nhân. Vẫn tạo thực đơn cân bằng, khẩu phần thực tế và ước tính calo từng món; không gán một mục tiêu calo cố định cho học viên."}
+- Phong cách ăn: ${dietStyle} | Ngân sách: ${budgetLevel}
+- Thói quen ăn uống: ${eatingHabits}
+${allergies.length ? `- TUYỆT ĐỐI TRÁNH DỊ ỨNG / KIÊNG: ${allergies.join(", ")}` : ""}
+${workoutSchedule ? `- Lịch tập: ${workoutSchedule}` : ""}
+${notes ? `- Ghi chú thêm: ${notes}` : ""}${foodListText}
+
+QUY TẮC BỮA ĂN VIỆT:
+- Bữa chính gồm 3 món (Đạm + Tinh bột + Canh/Rau), bữa sáng 2-3 món, bữa phụ 1-2 món.
+- Luân phiên đổi nguồn đạm giữa các ngày (ức gà, cá, trứng, thịt nạc, đậu hũ, tôm nếu không dị ứng)${batchIndex > 0 ? `; ưu tiên phối món khác biệt cho cụm Ngày ${offset + 1}-${offset + batchCount}` : ""}.
+- Trả về duy nhất 1 JSON object hợp lệ, súc tích, không kèm văn bản giải thích:
+${schemaBlock}`;
+
+      let parsed: Record<string, any> | null = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        let text = "";
+        try {
+          const res = await withAiUsage(
+            { companyCode: actor.companyCode, userId: actor.userId },
+            () =>
+              openrouterChat({
+                model: gymAiModel(),
+                temperature: attempt === 0 ? 0.5 : 0.3,
+                jsonMode: true,
+                maxTokens: 12000,
+                maxRetries: 2,
+                timeoutMs: GYM_AI_LONG_TIMEOUT_MS,
+                messages: [{ role: "user", content: prompt }],
+              }),
+          );
+          text = res.text;
+          parsed = parseJsonObject(text);
+          break;
+        } catch (err) {
+          console.warn(
+            `[Gym generateNutritionPlan] Batch ${offset + 1}-${offset + batchCount} attempt ${attempt + 1} failed (len=${text.length}):`,
+            err instanceof Error ? err.message : err,
+          );
+          if (attempt === 1) throw err;
+        }
+      }
+      if (!parsed) {
+        throw new ValidationError(
+          "VALIDATION_FAILED",
+          "AI trả về dữ liệu chưa đúng định dạng. Vui lòng thử lại.",
+        );
+      }
+      return { offset, batchCount, parsed };
+    }),
+  );
+
+  for (const { offset, batchCount, parsed } of batchResults) {
     if (!generatedTitle && typeof parsed.title === "string" && parsed.title.trim()) {
       generatedTitle = parsed.title.trim();
     }
@@ -1038,24 +1107,57 @@ QUY TẮC BỮA ĂN VIỆT:
     }
   }
 
+  // Cycle the generated unique days (up to 14) to fill 15–31 day plans
+  const baseCount = dailyPlans.length;
+  if (baseCount > 0 && durationDays > baseCount) {
+    for (let dayIdx = baseCount; dayIdx < durationDays; dayIdx++) {
+      const source = dailyPlans[dayIdx % baseCount];
+      dailyPlans.push({
+        dayNumber: dayIdx + 1,
+        date: addDaysIso(startDate, dayIdx),
+        meals: source.meals.map((m) => ({
+          ...m,
+          items: m.items.map((it) => ({ ...it })),
+        })),
+      });
+    }
+  }
+
   const day1Menu = (dailyPlans[0]?.meals || []).map(({ items: _items, ...m }) => m);
+  const generatedDailyCalories = dailyPlans.map(day => day.meals.reduce((total, meal) => total + meal.calories, 0));
+  const generatedDailyMacros = dailyPlans.map(day => day.meals.reduce((total, meal) => ({
+    protein: total.protein + meal.protein,
+    carbs: total.carbs + meal.carbs,
+    fat: total.fat + meal.fat,
+  }), { protein: 0, carbs: 0, fat: 0 }));
+  const generatedAverageCalories = generatedDailyCalories.length
+    ? Math.round(generatedDailyCalories.reduce((total, calories) => total + calories, 0) / generatedDailyCalories.length)
+    : 0;
+  if (!targetCalories && generatedAverageCalories <= 0) {
+    throw new ValidationError("VALIDATION_FAILED", "AI chưa tạo được thực đơn có năng lượng ước tính. Vui lòng thử lại.");
+  }
+  const effectiveCalories = targetCalories || generatedAverageCalories;
+  const averageMacro = (key: "protein" | "carbs" | "fat") => generatedDailyMacros.length
+    ? Math.round(generatedDailyMacros.reduce((total, macros) => total + macros[key], 0) / generatedDailyMacros.length)
+    : 0;
 
   return {
     customerId: customerCtx!.customerId,
     title:
       generatedTitle ||
-      `Thực đơn ${durationDays} ngày (${targetCalories} kcal) — ${customerCtx!.customer.fullName}`,
-    bmr: toOptionalNumber(input.bmr, 8000) ?? "",
+      `Thực đơn ${durationDays} ngày — ${customerCtx!.customer.fullName}`,
+    bmr: toOptionalNumber(latestMeasurement?.bmr, 8000) ?? "",
     tdee: toOptionalNumber(input.tdee, 10000) ?? "",
-    targetCalories,
+    targetCalories: effectiveCalories,
     macros: {
-      protein: proteinTarget,
-      carbs: carbsTarget,
-      fat: fatTarget,
+      protein: proteinTarget ?? averageMacro("protein"),
+      carbs: carbsTarget ?? averageMacro("carbs"),
+      fat: fatTarget ?? averageMacro("fat"),
     },
     startDate,
     endDate: addDaysIso(startDate, Math.max(durationDays - 1, 0)),
-    notes: generatedNotes || notes,
+    durationDays,
+    notes: [generatedNotes || notes, calorieEstimateNote].filter(Boolean).join("\n"),
     menu: day1Menu,
     dailyPlans,
   };
@@ -1118,6 +1220,7 @@ QUY TẮC BẮT BUỘC VỀ TÊN BÀI TẬP:
         temperature: 0.4,
         jsonMode: true,
         maxTokens: Math.min(8000, 3000 + quantity * 500),
+        timeoutMs: GYM_AI_LONG_TIMEOUT_MS,
         messages: [{ role: "user", content: prompt }],
       }),
   );
@@ -1437,6 +1540,7 @@ Trả về JSON hợp lệ:
           temperature: 0.35,
           jsonMode: true,
           maxTokens: 4096,
+          timeoutMs: GYM_AI_TIMEOUT_MS,
           messages: [{ role: "user", content: prompt }],
         }),
     );
@@ -1478,10 +1582,7 @@ export async function generateWorkoutTemplate(
     ? input.proposal
     : null) as Record<string, any> | null;
 
-  const goal =
-    String(input.goal || "").trim() ||
-    String(customerCtx?.customer.initialGoal || "").trim() ||
-    "Tăng cơ, giảm mỡ";
+  const goal = resolveGymAdviceGoal(input.goal, customerCtx?.activeGoals[0], customerCtx?.customer.initialGoal);
   const levelCode = normalizeWorkoutLevel(proposal?.level ?? input.level);
   const levelLabel =
     levelCode === "BEGINNER"
@@ -1581,6 +1682,7 @@ Mỗi buổi 4–6 bài tập phù hợp thời lượng ${minutesPerSession} ph
         temperature: 0.45,
         jsonMode: true,
         maxTokens: 6000,
+        timeoutMs: GYM_AI_LONG_TIMEOUT_MS,
         messages: [{ role: "user", content: prompt }],
       }),
   );
@@ -1599,6 +1701,25 @@ Mỗi buổi 4–6 bài tập phù hợp thời lượng ${minutesPerSession} ph
   }> = [];
   const generatedMap = new Map<string, string>();
   const schedule = [];
+
+  // Map each generated session onto the user's chosen availability day/time (e.g. Mon/Wed/Fri -> day 1/3/5)
+  const sortedSlots = [...slots].sort(
+    (a, b) => a.dayNumber - b.dayNumber || a.startMinute - b.startMinute,
+  );
+  const uniqueDaySlots: AvailabilitySlot[] = [];
+  const seenSlotDays = new Set<number>();
+  for (const s of sortedSlots) {
+    if (!seenSlotDays.has(s.dayNumber)) {
+      seenSlotDays.add(s.dayNumber);
+      uniqueDaySlots.push(s);
+    }
+  }
+
+  const weeklySessions: Array<{
+    dayOfWeek: number;
+    title: string;
+    exercises: any[];
+  }> = [];
 
   for (let i = 0; i < Math.min(rawSchedule.length, daysPerWeek); i++) {
     const dayObj = rawSchedule[i] || {};
@@ -1638,11 +1759,35 @@ Mỗi buổi 4–6 bài tập phù hợp thời lượng ${minutesPerSession} ph
         notes: String(ex?.notes || "").trim(),
       });
     }
-    schedule.push({
-      day: i + 1,
-      title: String(dayObj.title || `Buổi ${i + 1}`).trim(),
-      exercises,
+    const slot = uniqueDaySlots[i];
+    const dayOfWeek = slot ? slot.dayNumber : i + 1;
+    const totalMinutes = slot
+      ? Math.max(15, slot.endMinute - slot.startMinute)
+      : Math.round(minutesPerSession);
+    const baseMinutes = exercises.length ? Math.floor(totalMinutes / exercises.length) : 0;
+    const extraMinutes = exercises.length ? totalMinutes % exercises.length : 0;
+    let startMinute = slot ? slot.startMinute : 0;
+    const timedExercises = exercises.map((exercise, index) => {
+      const durationMinutes = baseMinutes + (index < extraMinutes ? 1 : 0);
+      const timed = { ...exercise, startMinute, durationMinutes };
+      startMinute += durationMinutes;
+      return timed;
     });
+    weeklySessions.push({
+      dayOfWeek,
+      title: String(dayObj.title || `Buổi ${i + 1}`).trim(),
+      exercises: timedExercises,
+    });
+  }
+
+  for (let weekIdx = 0; weekIdx < durationWeeks; weekIdx++) {
+    for (const session of weeklySessions) {
+      schedule.push({
+        day: weekIdx * 7 + session.dayOfWeek,
+        title: session.title,
+        exercises: session.exercises.map((ex) => ({ ...ex })),
+      });
+    }
   }
 
   return {
@@ -1659,6 +1804,7 @@ Mỗi buổi 4–6 bài tập phù hợp thời lượng ${minutesPerSession} ph
         : goal,
     level: levelLabel,
     durationWeeks,
+    minutesPerSession: Math.round(minutesPerSession),
     description:
       typeof parsed.description === "string" ? parsed.description.trim() : "",
     status: "DRAFT",
@@ -1715,9 +1861,10 @@ export async function generateRoadmap(
   const customerCtx = await loadCustomerAiContext(actor, input.customerId, {
     required: true,
   });
-  const goalType = String(input.goalType || "FAT_LOSS").trim();
-  const targetValue = toOptionalNumber(input.targetValue, 200);
-  const targetUnit = String(input.targetUnit || "kg").trim();
+  const latestGoal = customerCtx?.activeGoals[0];
+  const goalType = String(input.goalType || latestGoal?.type || "FAT_LOSS").trim();
+  const targetValue = toOptionalNumber(input.targetValue ?? latestGoal?.targetValue, 200);
+  const targetUnit = String(input.targetUnit || latestGoal?.targetUnit || "kg").trim();
   const durationWeeks = Math.min(52, Math.max(2, Number(input.durationWeeks) || 12));
   const sessionsPerWeek = Math.min(7, Math.max(2, Number(input.sessionsPerWeek) || 3));
   const sessionDurationMinutes = Math.min(
@@ -1732,8 +1879,7 @@ export async function generateRoadmap(
   const endDate = addDaysIso(startDate, totalDays);
 
   const ptRequest =
-    String(input.prompt || "").trim() ||
-    String(customerCtx!.customer.initialGoal || "").trim() ||
+    resolveGymAdviceGoal(input.prompt, customerCtx?.activeGoals[0], customerCtx?.customer.initialGoal) ||
     `Mục tiêu ${goalType}${targetValue ? ` ${targetValue} ${targetUnit}` : ""} trong ${durationWeeks} tuần`;
 
   const constraints = {
@@ -1808,6 +1954,7 @@ JSON schema:
           temperature: attempt === 0 ? 0.35 : 0.2,
           jsonMode: true,
           maxTokens: 6000,
+          timeoutMs: GYM_AI_LONG_TIMEOUT_MS,
           messages: [{ role: "user", content: nextPrompt }],
         }),
     );
@@ -1883,7 +2030,7 @@ JSON schema:
       ? p.goals.map(String).filter(Boolean)
       : String(p?.goals || "").split(/[;\n]/).map((item: string) => item.trim()).filter(Boolean);
     const weeks = Array.isArray(p?.weeks)
-      ? p.weeks.map((w: any) => ({
+      ? p.weeks.slice(0, durationWeeksForPhase).map((w: any) => ({
           week: weekCounter++,
           focus: String(w?.focus || "").trim(),
           sessionTargets: Math.max(1, Math.min(7, Number(w?.sessionTargets) || sessionsPerWeek)),

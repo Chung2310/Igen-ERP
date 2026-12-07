@@ -23,15 +23,33 @@ const trackingLabel: Record<string, string> = {
   MOBILITY: "Giãn cơ",
 };
 
+const formatReps = (raw: string | number) => {
+  const text = String(raw).trim();
+  if (!text) return "";
+  const normalized = text
+    .replace(/\s*giây\b/gi, "s")
+    .replace(/\s*phút\b/gi, " min")
+    .replace(/\s*lần\s*mỗi\s*(?:bên|hướng)\b/gi, " reps/side")
+    .replace(/\s*lần\b/gi, " reps")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (/(?:reps?|s|sec|min|m|km|cal)\b/i.test(normalized)) {
+    return normalized;
+  }
+  return `${normalized} reps`;
+};
+
 const details = (item: AgendaItem) => {
   const p = item.prescription || {};
   return [
     p.sets !== undefined && `${p.sets} hiệp`,
-    p.reps !== undefined && `${p.reps} reps`,
+    p.reps !== undefined && formatReps(p.reps),
     (p.targetWeight ?? p.addedWeight) !== undefined && `${p.targetWeight ?? p.addedWeight} kg`,
     p.restSeconds !== undefined && `Nghỉ ${p.restSeconds}s`,
     p.targetRpe !== undefined && `RPE ${p.targetRpe}`,
+    p.targetRir !== undefined && `RIR ${p.targetRir}`,
     p.rounds !== undefined && `${p.rounds} vòng`,
+    p.workSeconds !== undefined && `Tập ${p.workSeconds}s`,
     p.durationMinutes !== undefined && item.trackingType === "CARDIO" && `${p.durationMinutes} phút`,
   ].filter(Boolean) as string[];
 };

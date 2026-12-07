@@ -12,6 +12,7 @@ import { StickyHorizontalScrollbar } from "../../components/common/StickyHorizon
 import { HrStatusBadge } from "../../components/hr/HrStatusBadge";
 import type { GymEntity, GymList, GymRecord } from "../../../shared/gym/types";
 import { cn } from "../student-management/lib/utils";
+import { toast } from "../../pages/Toast";
 import type { GymApi } from "./api";
 import { labels, forms } from "./forms";
 import CustomerForm from "./CustomerForm";
@@ -112,7 +113,7 @@ export default function RecordsPage({
   const [detail, setDetail] = useState<GymRecord>();
   const [deleting, setDeleting] = useState<GymRecord>();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [deleteError, setDeleteError] = useState("");
   const [tableScrollEl, setTableScrollEl] = useState<HTMLDivElement | null>(null);
   const refresh = () => setRevision((v) => v + 1);
   const query = new URLSearchParams({
@@ -253,7 +254,7 @@ export default function RecordsPage({
           )}
         </TableFilterToolbar>
 
-        <Feedback error={result.error || error} loading={result.loading} />
+        <Feedback error={result.error} loading={result.loading} />
         {!result.loading && !result.error && (
           <div
             ref={setTableScrollEl}
@@ -302,7 +303,6 @@ export default function RecordsPage({
                             disabled={busy}
                             onClick={async () => {
                               setBusy(true);
-                              setError("");
                               try {
                                 await api.request(
                                   `/knowledge/${row._id}/${row.status === "PUBLISHED" ? "unpublish" : "publish"}`,
@@ -311,7 +311,7 @@ export default function RecordsPage({
                                 );
                                 refresh();
                               } catch (e) {
-                                setError(messageOf(e));
+                                toast.error(messageOf(e));
                               } finally {
                                 setBusy(false);
                               }
@@ -350,7 +350,7 @@ export default function RecordsPage({
                               title="Xóa"
                               className={dangerIconActionClass}
                               onClick={() => {
-                                setError("");
+                                setDeleteError("");
                                 setDeleting(row);
                               }}
                             >
@@ -428,19 +428,24 @@ export default function RecordsPage({
         description="Dữ liệu đã xóa không thể khôi phục."
         confirmLabel="Xóa vĩnh viễn"
         isSubmitting={busy}
-        error={error}
+        error={deleteError}
         onClose={() => {
-          if (!busy) setDeleting(undefined);
+          if (!busy) {
+            setDeleting(undefined);
+            setDeleteError("");
+          }
         }}
         onConfirm={async () => {
           if (!deleting) return;
           setBusy(true);
+          setDeleteError("");
           try {
             await api.remove(entity, deleting);
             setDeleting(undefined);
+            setDeleteError("");
             refresh();
           } catch (e) {
-            setError(messageOf(e));
+            setDeleteError(messageOf(e));
           } finally {
             setBusy(false);
           }
