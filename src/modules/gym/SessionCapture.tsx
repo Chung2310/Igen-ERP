@@ -1083,7 +1083,7 @@ const SessionCapture = forwardRef<SessionCaptureHandle, SessionCaptureProps>(fun
                                 updateSet(index, setIndex, "completed", event.target.checked)
                               }
                             />
-                            Hoàn thành hiệp
+                            Hoàn thành set
                           </label>
                         </div>
                       ))}
@@ -1094,7 +1094,7 @@ const SessionCapture = forwardRef<SessionCaptureHandle, SessionCaptureProps>(fun
                           updateResult(index, "sets", [...log.result!.sets!, { completed: true }])
                         }
                       >
-                        + Thêm hiệp
+                        + Thêm set
                       </button>
                     </div>
                   ) : log.result ? (

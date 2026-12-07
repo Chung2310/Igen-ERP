@@ -52,6 +52,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, string[]> = {
   superadmin: ["*"],
   admin: ["dashboard:manage", "people:manage", "relationship:manage", "hr:manage", "timekeeping:manage", "payroll-period:manage", "payroll-policy:manage", "payroll-payment:manage", "finance-wallet:manage", "finance-receivable:manage", "asset:manage", "labor-partner:manage", "labor-partner-policy:manage", "labor-partner-settlement:manage", "labor-partner-payout:manage", "work:manage", "inventory:manage", "retail:manage", "resource:manage", "chat:manage", "recruitment:manage", "settings:manage", "access:manage"],
   pos_cashier: ["pos:manage"],
+  pt: ["gym:manage"],
   branch_owner: [
     "dashboard:read", "access:manage", "hr:read", "timekeeping:manage", "people:manage", "resource:read", "chat:read", "work:manage"
   ],
@@ -238,6 +239,13 @@ export async function getEffectivePermissions(
   // RolePermission predates the worker module and omits people:manage.
   if (role === "admin" && !rolePermissions.includes("people:manage")) {
     rolePermissions = [...rolePermissions, "people:manage"];
+  }
+
+  // Older company admin policies can predate Gym. Their access:manage grant
+  // identifies the full company administrator policy; narrower custom roles
+  // must continue to require an explicit Gym permission.
+  if (role === "admin" && rolePermissions.includes("access:manage") && !rolePermissions.includes("gym:manage")) {
+    rolePermissions = [...rolePermissions, "gym:manage"];
   }
 
   return expandEffectivePermissions(normalizeStoredPermissions([...customPermissions, ...rolePermissions]));

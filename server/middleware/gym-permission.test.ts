@@ -33,6 +33,19 @@ it("preserves explicitly configured role permissions", async () => {
   expect(hasAnyPermission(permissions, ["gym:read", "gym:manage"])).toBe(false);
 });
 
+it("lets legacy company admins with access management use an enabled Gym", async () => {
+  vi.mocked(RolePermissionModel.findOne).mockReturnValue({ lean: async () => ({ permissions: ["access:manage"] }) } as any);
+  const permissions = await getEffectivePermissions("admin-1", "admin", "GYM");
+  expect(hasAnyPermission(permissions, ["gym:manage"])).toBe(true);
+});
+
+it("gives a PT Gym permissions without access to unrelated modules", async () => {
+  const permissions = await getEffectivePermissions("pt-1", "pt", "GYM");
+  expect(hasAnyPermission(permissions, ["gym:read"])).toBe(true);
+  expect(hasAnyPermission(permissions, ["gym:manage"])).toBe(true);
+  expect(hasAnyPermission(permissions, ["access:manage", "people:manage"])).toBe(false);
+});
+
 it("does not grant ordinary staff access just because Gym is enabled", async () => {
   const permissions = await getEffectivePermissions("user-1", "user", "GYM");
   expect(hasAnyPermission(permissions, ["gym:read", "gym:manage"])).toBe(false);
