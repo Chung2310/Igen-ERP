@@ -1,7 +1,9 @@
 import { createHash, randomBytes, randomInt } from "node:crypto";
 import type { ClientSession } from "mongoose";
+import QRCode from "qrcode";
 import { quoteErp, type IndustryPackage, type Payment, type PlanCode, type Scale } from "../../src/shared/erpPricing";
 import { CompanyModel } from "../model/company.model";
+import { UserModel } from "../model/user.model";
 import { PublicErpPurchaseOrderModel, type PublicErpPurchaseOrderRecord } from "../model/public-erp-purchase-order.model";
 import { TransactionModel } from "../model/transaction.model";
 
@@ -97,12 +99,31 @@ export const publicErpPurchaseService = {
         description: `iGen ${orderCode}`,
         cancelUrl,
         returnUrl,
+        buyerName: order.customer.contactName,
+        buyerCompanyName: order.customer.companyName,
+        buyerTaxCode: order.customer.taxCode || undefined,
+        buyerEmail: order.customer.email,
+        buyerPhone: order.customer.phone,
       });
+      if (!paymentLink.qrCode || !paymentLink.accountNumber || !paymentLink.accountName) {
+        throw new Error("PayOS không trả đủ thông tin chuyển khoản.");
+      }
+      const qrImage = await QRCode.toDataURL(paymentLink.qrCode, { width: 320, margin: 1 });
       order.paymentLinkId = String(paymentLink.paymentLinkId || "");
       order.checkoutUrl = String(paymentLink.checkoutUrl || "");
       await order.save();
       if (!order.checkoutUrl) throw new Error("PayOS không trả liên kết thanh toán.");
-      return { orderCode, token, checkoutUrl: order.checkoutUrl, amountVnd: quote.due };
+      return {
+        orderCode,
+        token,
+        checkoutUrl: order.checkoutUrl,
+        amountVnd: quote.due,
+        qrImage,
+        accountNumber: paymentLink.accountNumber,
+        accountName: paymentLink.accountName,
+        bankBin: paymentLink.bin,
+        transferContent: paymentLink.description,
+      };
     } catch (error) {
       order.status = "payment_failed";
       await order.save().catch(() => undefined);
@@ -163,6 +184,8 @@ export const publicErpPurchaseService = {
     }
     const order = await PublicErpPurchaseOrderModel.findOne({ orderCode }).session(session);
     if (!order || order.status !== "paid_pending_activation") throw httpError("Đơn không còn ở trạng thái chờ kích hoạt.", 409);
+    const admin = await UserModel.exists({ email: order.customer.email, companyCode: code, role: "admin", disabledAt: null, isActive: true }).session(session);
+    if (!admin) throw httpError("Hãy tạo tài khoản admin bằng đúng email người đăng ký trước khi ghi nhận kích hoạt.", 409);
     order.status = "activated";
     order.activatedAt = new Date();
     order.activatedBy = actorId;

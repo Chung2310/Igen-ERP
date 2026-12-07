@@ -811,7 +811,8 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
     const owningProject = turnMode === "qa" ? projectsRef.current.find(project => project.conversations.some(item => item.sourceConversationId === request.conversationId)) : undefined;
     const turnStorageKey = turnMode === "work" ? storageBaseKey : `${storageBaseKey}:qa`;
     const turnRequestKey = `${turnStorageKey}:request`;
-    let turnRequest: AssistantTurnInput = { ...request, mode: turnMode, chatModel: settings.chatModel, ...(owningProject ? { projectId: owningProject.id } : {}) };
+    const moduleContext = window.location.pathname === "/bao-gia" ? "quotation" as const : request.moduleContext;
+    let turnRequest: AssistantTurnInput = { ...request, ...(moduleContext ? { moduleContext } : {}), mode: turnMode, chatModel: settings.chatModel, ...(owningProject ? { projectId: owningProject.id } : {}) };
     const controller = new AbortController();
     requestRef.current = controller;
     retryRef.current = turnRequest;
@@ -1654,8 +1655,8 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
   );
   const quotationFileProgressText = activeQuotationCreate
     ? lastReply?.action?.id.includes("estimate") || /dự toán/i.test(retryRef.current?.text || "")
-      ? "Đang lập dự toán và tạo file theo mẫu…"
-      : "Đang tạo báo giá và điền file theo mẫu…"
+      ? "Đang lập dự toán và tạo file theo mẫu. Khi hoàn tất, file sẽ được đính kèm ngay bên dưới câu trả lời này…"
+      : "Đang tạo báo giá theo mẫu. Khi hoàn tất, file sẽ được đính kèm ngay bên dưới câu trả lời này…"
     : "";
   const historyHasConversations = historyCategory === "qa" || historyCategory === "work";
   const currentConversationProject = projects.find(project => project.conversations.some(item => item.sourceConversationId === conversationId));

@@ -93,7 +93,15 @@ async function createAssistantQuotationFile(req: AuthenticatedRequest, input: Va
       }
       if (job.id) job = { ...job, jobId: job.id };
     } else {
-      job = await request(req, input, `/quotes/${sourceId}/export?draft=1&background=1`, "GET", undefined, {}, false);
+      const exportPath = ({
+        "quotation.estimate.create": `/quotes/${sourceId}/export?draft=1&background=1`,
+        "quotation.estimate.from-customer": `/quotes/${sourceId}/export?draft=1&background=1`,
+        "quotation.budget.create": `/budget-plans/${sourceId}/export?background=1`,
+        "quotation.contract.create": `/contracts/${sourceId}/file?background=1`,
+        "quotation.acceptance.create": `/acceptance-records/${sourceId}/file?background=1`,
+      } as Record<string, string>)[operationId];
+      if (!exportPath) return {};
+      job = await request(req, input, exportPath, "GET", undefined, {}, false);
     }
     const jobId = String(job?.jobId || job?.id || "");
     if (!idPattern.test(jobId)) return { __assistantExportStatus: "running" };
@@ -101,7 +109,7 @@ async function createAssistantQuotationFile(req: AuthenticatedRequest, input: Va
     const deadline = Date.now() + QUOTATION_EXPORT_WAIT_MS;
     while (["queued", "running"].includes(String(current.status)) && Date.now() < deadline) {
       await new Promise(resolve => setTimeout(resolve, 1200));
-      current = await request(req, input, `/export-jobs/${jobId}`);
+      current = quotationRecord(await request(req, input, `/export-jobs/${jobId}`));
     }
     if (current.status === "completed" && idPattern.test(String(current.fileId || ""))) {
       const downloaded = await request(req, input, `/files/${current.fileId}/download`);
@@ -296,7 +304,7 @@ export async function callQuotationOperation(req: AuthenticatedRequest, op: Assi
   if (op.id === "quotation.quote.pdf" && response.__assistantQuotationFile && response.__assistantQuotationFile.format !== "pdf") throw new AssistantError("File đã lưu đang dùng mẫu Word/Excel. Hãy chọn mẫu PDF tại màn hình Báo giá để tải đúng định dạng.");
   // Expose created identity to the shared completion hook; public rendering uses approved fields only.
   const result = quotationRecord(response);
-  if (["quotation.customer-quote.create", "quotation.estimate.create", "quotation.estimate.from-customer"].includes(op.id)) {
+  if (["quotation.customer-quote.create", "quotation.estimate.create", "quotation.estimate.from-customer", "quotation.budget.create", "quotation.contract.create", "quotation.acceptance.create"].includes(op.id)) {
     return { ...result, ...await createAssistantQuotationFile(req, input, op.id, result) };
   }
   return result;

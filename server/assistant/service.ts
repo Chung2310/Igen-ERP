@@ -42,11 +42,12 @@ import { pendingActionIdForImageContinuation } from "./attachment-continuation";
 import { billAiCall, getAiUsageContext } from "../modules/marketing-suite/shared/service/ai-subscription.service";
 import { legalAnswerReply, legalQuestionValues } from "./legal-reference";
 import { compositeQueryRequestText, projectCompositeSourceData, publicCompositeResultFields } from "./composite-query";
+import { collectRelationRows, relationSourceFor, renderReadRelation, validateReadRelations } from "./read-relations";
 import { buildAssistantAnalysisBusinessContext, isAssistantReadOnlyResult, requiresAssistantAnalysis, synthesizeAssistantAnalysis, type CompositeReportConversationTurn } from "./composite-report";
 import { derivePreviousMonthIssueRows, deriveRetailBusinessOverviewRows } from "./retail-business-overview";
 export { missingOptionalCreateFields } from "./completion";
 const ASSISTANT_TURN_RECOVERY_WINDOW_MS = 8 * 60_000;
-export interface TurnInput { conversationId: string; requestId: string; projectId?: string; mode?: "work" | "qa"; chatModel?: import("../../src/shared/assistant-chat-models").AssistantChatModelId; research?: boolean; text?: string; attachment?: AssistantTableAttachment; conversationUpload?: { buffer: Buffer; fileName: string }; conversationUploads?: Array<{ buffer: Buffer; fileName: string }>; attachmentRefs?: Array<{ id: string; fileName: string }>; referenceSelections?: Record<string, string[]>; skipReferenceKeys?: string[]; trainingContent?: AssistantTrainingContentForm; acceptanceLines?: AssistantQuotationAcceptanceLinesInput; decision?: { id: string; confirmed: boolean; password?: string }; }
+export interface TurnInput { conversationId: string; requestId: string; projectId?: string; moduleContext?: "quotation"; mode?: "work" | "qa"; chatModel?: import("../../src/shared/assistant-chat-models").AssistantChatModelId; research?: boolean; text?: string; attachment?: AssistantTableAttachment; conversationUpload?: { buffer: Buffer; fileName: string }; conversationUploads?: Array<{ buffer: Buffer; fileName: string }>; attachmentRefs?: Array<{ id: string; fileName: string }>; referenceSelections?: Record<string, string[]>; skipReferenceKeys?: string[]; trainingContent?: AssistantTrainingContentForm; acceptanceLines?: AssistantQuotationAcceptanceLinesInput; decision?: { id: string; confirmed: boolean; password?: string }; }
 export interface PendingAction { id: string; actionId: string; provided: Record<string, unknown>; intent: string; resolved?: Record<string, AssistantValue>; readV2?: import("./read-v2-contract").PendingReadV2; productReadProof?: import("./product-read-prototype").ProductReadProofV1; selectedProductVariant?: { productId: string; variantId: string }; explicitReferenceKeys?: string[]; workflowVersion: number; preview: NonNullable<AssistantReply["action"]>; attachmentSummary?: { fieldKey: string; fileName: string; rowCount: number }; confirmationDetails?: Record<string, Array<{ label: string; value: string }>>; awaitingReferenceKeys?: string[]; awaitingReferenceLabels?: Record<string, string>; awaitingPathReferenceKeys?: string[]; skippedReferenceKeys?: string[]; referenceSelections?: AssistantReferenceSelection[]; defaultedKeys?: string[]; }
 const legacyWorkerAssistantActionIds: Record<string, string> = {
   "api.get.b070dbb8162243a4": "worker.labor.contract.list",
@@ -398,11 +399,20 @@ export function extractPendingScalarAnswer(workflow: AssistantWorkflow, provided
   if (!normalized || /[?？]/.test(text)
     || /^\s*(?:hay\s+)?(?:xem|tra cuu|thong ke|bao cao|doi chieu|liet ke|tao(?: giup toi)? phieu|lap(?: giup toi)? phieu|huy phieu|chuyen phieu)\b/.test(normalized)) return undefined;
   const missing = collectValues(workflow, provided).missing;
-  if (missing.length !== 1) return undefined;
-  const field = workflow.fields.find(candidate => candidate.label === missing[0]);
-  if (!field || field.type !== "text") return undefined;
-  const escapedLabel = field.label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const labelPrefix = new RegExp(`^\\s*(?:${escapedLabel})\\s*(?:(?:là|la)\\s+|[:：-]\\s*)?`, "iu");
+  const missingFields = workflow.fields.filter(candidate => candidate.type === "text" && missing.includes(candidate.label));
+  const prefixFor = (field: AssistantField) => {
+    const escapedLabel = field.label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (workflow.actionId === "quotation.customer-quote.create" && field.key === "customerName") {
+      return /^\s*(?:tên\s+khách(?:\s+hàng)?|khách(?:\s+hàng)?\s+tên)\s*(?:(?:là|la)\s+|[:：-]\s*)?/iu;
+    }
+    return new RegExp(`^\\s*(?:${escapedLabel})\\s*(?:(?:là|la)\\s+|[:：-]\\s*)?`, "iu");
+  };
+  const explicitlyLabeled = missingFields.map(field => ({ field, prefix: prefixFor(field) })).find(candidate => candidate.prefix.test(text));
+  if (workflow.actionId === "quotation.customer-quote.create" && explicitlyLabeled?.field.key === "customerName"
+    && /\b(?:yeu cau|noi dung|email|so dien thoai|dien thoai)\b/.test(normalized)) return undefined;
+  const field = explicitlyLabeled?.field || (missing.length === 1 ? missingFields[0] : undefined);
+  if (!field) return undefined;
+  const labelPrefix = explicitlyLabeled?.prefix || prefixFor(field);
   const identifierMatch = ["inventory.transfer.create", "inventory.stock-log.internal.issue.create"].includes(workflow.actionId)
     ? text.match(/\b(?:imei|serial)\b.{0,80}?\b(?:là|la)\s*[:\-]?\s*([a-z0-9][a-z0-9-]{5,})/iu)
     : null;
@@ -1881,7 +1891,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
     fileName: file.fileName,
     digest: Buffer.isBuffer(file.buffer) ? createHash("sha256").update(file.buffer).digest("hex") : "invalid",
   }));
-  const digest = createHash("sha256").update(JSON.stringify({ conversationId: input.conversationId, projectId: input.projectId || "", mode: assistantMode, chatModel: input.chatModel || DEFAULT_ASSISTANT_CHAT_MODEL, research: assistantMode === "qa", text: input.text || "", attachment: input.attachment || null, conversationFile: fileDigestInput, ...(conversationImageDigests?.length ? { conversationImages: conversationImageDigests } : {}), referenceSelections: input.referenceSelections || null, skipReferenceKeys: input.skipReferenceKeys || null, trainingContent: input.trainingContent || null, acceptanceLines: input.acceptanceLines || null, decision: input.decision ? { id: input.decision.id, confirmed: input.decision.confirmed } : null })).digest("hex");
+  const digest = createHash("sha256").update(JSON.stringify({ conversationId: input.conversationId, projectId: input.projectId || "", moduleContext: input.moduleContext || null, mode: assistantMode, chatModel: input.chatModel || DEFAULT_ASSISTANT_CHAT_MODEL, research: assistantMode === "qa", text: input.text || "", attachment: input.attachment || null, conversationFile: fileDigestInput, ...(conversationImageDigests?.length ? { conversationImages: conversationImageDigests } : {}), referenceSelections: input.referenceSelections || null, skipReferenceKeys: input.skipReferenceKeys || null, trainingContent: input.trainingContent || null, acceptanceLines: input.acceptanceLines || null, decision: input.decision ? { id: input.decision.id, confirmed: input.decision.confirmed } : null })).digest("hex");
   const requestFilter = { ...scope, requestId: input.requestId };
   let turn: any;
   try { turn = await AssistantTurnModel.create({ ...requestFilter, conversationId: input.conversationId, digest }); }
@@ -1966,7 +1976,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       : userContent;
   const history = [...session.messages, { role: "user", content: historyContent, createdAt: new Date().toISOString(), ...(input.attachmentRefs?.length ? { attachmentRefs: input.attachmentRefs } : {}) }];
 
-  const execute = async (op: AssistantOperation, workflow: AssistantWorkflow, values: Record<string, AssistantValue>, password?: string, reportConstraintText = input.text || pending?.intent || ""): Promise<AssistantReply> => {
+  const execute = async (op: AssistantOperation, workflow: AssistantWorkflow, values: Record<string, AssistantValue>, password?: string, reportConstraintText = input.text || pending?.intent || "", forceRawRead = false): Promise<AssistantReply> => {
     fallbackOperation = op;
     const dispatch = async (resolved: Record<string, AssistantValue>, lookup?: () => Promise<any>) => {
       if (await control.cancelled?.()) throw new PlanCancelledError("Đã dừng theo yêu cầu. Các bước đã hoàn tất được giữ nguyên.");
@@ -2161,7 +2171,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         ? result : await decorateHealthcareResult(req, op, result, checked.values);
       return { status: "completed", reply: friendlyResult(op, rendered), link: op.link };
     }
-    if (op.method === "GET" && op.id === "worker.list") {
+    if (op.method === "GET" && op.id === "worker.list" && !forceRawRead) {
       const search = String(checked.values.query_search || checked.values.search || "");
       const rows = await dispatch(checked.values, () => lookupRecords(req, op.id, search, checked.values));
       pending = null;
@@ -2269,7 +2279,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       pending = null;
       return { status: "completed", reply: friendlyResult(op, result?.data ?? result), link: op.link };
     }
-    if (op.method === "GET") {
+    if (op.method === "GET" && !forceRawRead) {
       const rows = await dispatch(checked.values, () => lookupRecords(req, op.id, String(values.search || ""), values));
       pending = null;
       return { status: "completed", reply: friendlyResult(op, rows), link: op.link };
@@ -2326,7 +2336,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         ? `\n\nĐã xóa tài khoản của ${deletedEmployeeName.trim()}.` : ""), link: op.link };
   };
 
-  const prepare = async (actionId: string, provided: Record<string, unknown>, forceConfirmation = false, intent = input.text || "", selectedReferenceKeys: string[] = []): Promise<AssistantReply> => {
+  const prepare = async (actionId: string, provided: Record<string, unknown>, forceConfirmation = false, intent = input.text || "", selectedReferenceKeys: string[] = [], forceRawRead = false): Promise<AssistantReply> => {
     if (isBusinessExcelRequest(intent) && operationById(actionId)?.method !== "GET") {
       throw new AssistantError("Bạn cho mình biết danh sách và bộ lọc cần xuất Excel nhé. Chưa thực hiện thay đổi dữ liệu nào.", 422);
     }
@@ -2567,8 +2577,11 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         confirmationDetails: {},
       };
     const summarizedValue = (field: AssistantField, value: AssistantValue) => {
-      if (attachmentSummary?.fieldKey === field.key) return `${attachmentSummary.rowCount} dòng từ ${attachmentSummary.fileName}`;
       const resolvedLabel = references.labels[field.key];
+      if (attachmentSummary?.fieldKey === field.key) {
+        const fileSummary = `${attachmentSummary.rowCount} dòng từ ${attachmentSummary.fileName}`;
+        return resolvedLabel ? `${resolvedLabel} · ${fileSummary}` : fileSummary;
+      }
       const optionLabel = field.options?.some(option => String(option) === String(value)) ? assistantOptionLabel(op, field, String(value)) : "";
       const displayValue = resolvedLabel || optionLabel || value;
       return safeAssistantPreviewFieldValue(field, value, assistantPreviewValue(op, field.key, displayValue));
@@ -2754,7 +2767,9 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
     preview.values = workflow.fields.filter(f => references.values[f.key] !== undefined
       && !(op.id === "quotation.acceptance.create" && f.key === "lines")).map(f => {
       const rawValue = references.values[f.key];
-      const resolvedDisplayValue = attachmentSummary?.fieldKey === f.key ? `${attachmentSummary.rowCount} dòng từ ${attachmentSummary.fileName}` : references.labels[f.key] || (f.options?.includes(String(rawValue)) ? assistantOptionLabel(op, f, String(rawValue)) : rawValue);
+      const resolvedDisplayValue = attachmentSummary?.fieldKey === f.key
+        ? [references.labels[f.key], `${attachmentSummary.rowCount} dòng từ ${attachmentSummary.fileName}`].filter(Boolean).join(" · ")
+        : references.labels[f.key] || (f.options?.includes(String(rawValue)) ? assistantOptionLabel(op, f, String(rawValue)) : rawValue);
       const displayValue = assistantPreviewValue(op, f.key, resolvedDisplayValue);
       return { label: f.label, value: safeAssistantPreviewFieldValue(f, rawValue, displayValue), defaulted: collected.defaulted.includes(f.key) };
     });
@@ -2779,7 +2794,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         ? { quotationAcceptanceForm: acceptanceForm }
         : {}),
     };
-    return execute(op, workflow, references.values, undefined, intent);
+    return execute(op, workflow, references.values, undefined, intent, forceRawRead);
   };
 
   try {
@@ -2931,7 +2946,8 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         : "";
       const effectiveInputText = input.text?.trim() || attachmentIntentHint;
       const knownModules = [...new Set(availableWorkflows.map(workflow => workflow.module))];
-      const pendingWorkflow = pending && session.lastReply?.status === "collecting"
+      const canContinuePending = Boolean(pending && ["collecting", "failed"].includes(session.lastReply?.status || ""));
+      const pendingWorkflow = canContinuePending
         ? workflows.find(workflow => workflow.enabled && workflow.actionId === pending!.actionId)
         : undefined;
       const pendingScalarValues = pendingWorkflow && input.text
@@ -2945,13 +2961,13 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       } : undefined;
       if (!interpreted) {
         budget.plan();
-        interpreted = await interpretRequest(effectiveInputText, workflows, pending ? { actionId: pending.actionId, values: pending.provided, intent: pending.intent } : null, session.messages as any, [settings?.instructions || "", projectInstructions].filter(Boolean).join("\n"), memories, [sessionMemory, remainingRequests.length ? `Các yêu cầu chưa hoàn tất (chỉ ngữ cảnh, không tự xác nhận): ${JSON.stringify(remainingRequests)}` : ""].filter(Boolean).join("\n"), knownModules, false, session.lastReply?.status === "collecting");
+        interpreted = await interpretRequest(effectiveInputText, workflows, pending ? { actionId: pending.actionId, values: pending.provided, intent: pending.intent } : null, session.messages as any, [settings?.instructions || "", projectInstructions].filter(Boolean).join("\n"), memories, [sessionMemory, remainingRequests.length ? `Các yêu cầu chưa hoàn tất (chỉ ngữ cảnh, không tự xác nhận): ${JSON.stringify(remainingRequests)}` : ""].filter(Boolean).join("\n"), knownModules, false, canContinuePending, input.moduleContext);
       }
       const normalizedPendingSupplement = normalizeAssistantText(effectiveInputText);
       const looksLikeFieldAnswer = Boolean(effectiveInputText)
         && !/[?]/.test(effectiveInputText)
         && !/\b(?:bao nhieu|o dau|tai sao|vi sao|cai nao|xem|tra cuu|thong ke|liet ke)\b/.test(normalizedPendingSupplement);
-      if (!pendingScalarValues && pending && session.lastReply?.status === "collecting" && looksLikeFieldAnswer
+      if (!pendingScalarValues && canContinuePending && pending && looksLikeFieldAnswer
         && (interpreted.actionId !== pending.actionId || !Object.keys(interpreted.values || {}).length)
         && !interpreted.newRequest && !interpreted.cancel
         && interpreted.intentType !== "general_question" && interpreted.intentType !== "unsupported"
@@ -2970,6 +2986,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
             knownModules,
             false,
             true,
+            input.moduleContext,
           );
           if (focusedContinuation.actionId === pending.actionId && Object.keys(focusedContinuation.values || {}).length) {
             interpreted = { ...focusedContinuation, newRequest: false };
@@ -3181,10 +3198,15 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         }
       }
       else if (interpreted.queryPlan?.length) {
+        if (!validateReadRelations(interpreted.queryPlan, workflows)) {
+          throw new AssistantError("Phép đối chiếu dữ liệu chưa được khai báo hoặc không cùng phạm vi. Mình chưa đọc nguồn nào.", 422);
+        }
+        const relationId = interpreted.queryPlan.find(query => query.relation)?.relation;
         const sources: Array<{ title: string; purpose: string; businessContext: Record<string, unknown>; rows: Array<Record<string, unknown>> }> = [];
         const sourceReplies: string[] = [];
         const sourceRowsByAction = new Map<string, Array<Record<string, unknown>>>();
         const sourceResultsByAction = new Map<string, unknown>();
+        const relationRowsByAction = new Map<string, Array<Record<string, unknown>>>();
         const retailOverviewActionIds = new Set([
           "retail.report.summary", "retail.order.list", "retail.after-sale.list", "api.get.78da159ec226e07e",
           "retail.report.daily.summary", "retail.order.products.list", "inventory.stock-log.list",
@@ -3205,7 +3227,8 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
           stepRequestId = `${input.requestId}:query:${index + 1}`;
           let queryReply: AssistantReply;
           const queryRequestText = compositeQueryRequestText(interpreted.requestCoverage, query, query.purpose);
-          try { queryReply = await prepare(query.actionId, query.values, false, queryRequestText); }
+          const relationSource = relationSourceFor(interpreted.queryPlan, query.actionId);
+          try { queryReply = await prepare(query.actionId, query.values, false, queryRequestText, [], Boolean(relationSource)); }
           catch (error) {
             if (error instanceof AssistantError) throw error;
             throw new AssistantError(`Không đọc được đầy đủ nguồn “${queryWorkflow.title}”. Mình chưa tổng hợp kết quả.`, 502);
@@ -3220,14 +3243,23 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
             throw new AssistantError(`Chưa nhận được kết quả đã xác minh từ “${queryWorkflow.title}”. Mình chưa tổng hợp dữ liệu.`, 502);
           }
           try {
-            const projectedRecords = projectRecords(queryOperation, queryCompletion.result, req, queryCompletion.values);
-            if (projectedRecords.length > 500) throw new AssistantError(`Nguồn “${queryWorkflow.title}” trả quá nhiều dòng để gửi an toàn cho AI tổng hợp. Hãy thu hẹp kỳ hoặc bộ lọc.`, 413);
-            const rows = projectCompositeSourceData(projectedRecords as Array<Record<string, unknown>>, query.resultFields, queryOperation);
+            const rawRecords = relationSource
+              ? await collectRelationRows(relationSource, queryOperation, queryCompletion.result, queryCompletion.values, async nextValues => {
+                const nextReply = await prepare(query.actionId, nextValues, false, queryRequestText, [], true);
+                if (nextReply.status !== "completed" || !completion || completion.operation.id !== query.actionId) {
+                  throw new AssistantError(`Chưa đọc đủ các trang của nguồn “${queryWorkflow.title}”. Mình chưa đối chiếu kết quả.`, 502);
+                }
+                return completion.result;
+              })
+              : projectRecords(queryOperation, queryCompletion.result, req, queryCompletion.values) as Array<Record<string, unknown>>;
+            if (rawRecords.length > 500) throw new AssistantError(`Nguồn “${queryWorkflow.title}” trả quá nhiều dòng để gửi an toàn cho AI tổng hợp. Hãy thu hẹp kỳ hoặc bộ lọc.`, 413);
+            const rows = relationSource ? rawRecords : projectCompositeSourceData(rawRecords, query.resultFields, queryOperation);
             sourceRowsByAction.set(query.actionId, rows);
+            if (relationSource) relationRowsByAction.set(query.actionId, rawRecords);
             sourceResultsByAction.set(query.actionId, queryCompletion.result);
             const replacedByDeterministicDerivation = isRetailBusinessOverviewPlan
               && ["retail.report.daily.summary", "retail.order.products.list", "inventory.stock-log.list"].includes(query.actionId);
-            if (!replacedByDeterministicDerivation) sources.push({
+            if (!replacedByDeterministicDerivation && !relationSource) sources.push({
                 title: queryOperation.title,
                 purpose: query.purpose,
                 businessContext: buildAssistantAnalysisBusinessContext(queryOperation, query.resultFields),
@@ -3239,6 +3271,10 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
           }
         }
         if (blockedReply) reply = blockedReply;
+        else if (relationId) {
+          reply = { status: "completed", reply: renderReadRelation(relationId, relationRowsByAction, input.text || "") };
+          readResultSynthesized = true;
+        }
         else if (isRetailCashierCancellationPlan) {
           const reportData = (value: unknown) => {
             const root = value && typeof value === "object" ? value as Record<string, any> : {};

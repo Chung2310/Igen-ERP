@@ -100,7 +100,9 @@ export async function collectRelationRows(source: RelationSource, operation: Ass
   let response = initial;
   let expectedTotal: number | undefined;
   for (let index = 1; index <= 24; index++) {
-    const batch = response?.[source.array];
+    const envelope = response?.data && typeof response.data === 'object' && !Array.isArray(response.data) ? response.data : response;
+    const batch = Array.isArray(envelope?.[source.array]) ? envelope[source.array]
+      : source.array === 'data' && Array.isArray(response?.data) ? response.data : undefined;
     if (!Array.isArray(batch) || batch.some(item => !item || typeof item !== 'object' || Array.isArray(item))) throw new AssistantError('Nguồn đối chiếu trả dữ liệu không đúng cấu trúc.', 502);
     for (const row of batch) {
       const key = identifier(row[source.identity] ?? row.id);
@@ -109,10 +111,13 @@ export async function collectRelationRows(source: RelationSource, operation: Ass
     }
     if (rows.length > 500) throw new AssistantError('Nguồn đối chiếu vượt 500 bản ghi. Bạn thu hẹp phạm vi để mình đối chiếu đầy đủ nhé.', 413);
     if (source.pagination === 'all') {
-      if (response.total !== undefined && response.total !== rows.length || response.page !== undefined || response.limit !== undefined) throw new AssistantError('Chưa xác nhận được dữ liệu đối chiếu đã đầy đủ.', 502);
+      const allTotal = envelope?.total ?? response?.total;
+      if (allTotal !== undefined && allTotal !== rows.length || envelope?.page !== undefined || response?.page !== undefined || envelope?.limit !== undefined || response?.limit !== undefined) throw new AssistantError('Chưa xác nhận được dữ liệu đối chiếu đã đầy đủ.', 502);
       return rows;
     }
-    const { total, page, limit } = response;
+    const total = envelope?.total ?? response?.total;
+    const page = envelope?.page ?? response?.page;
+    const limit = envelope?.limit ?? response?.limit;
     if (!Number.isSafeInteger(total) || total < 0 || total > 500 || !Number.isSafeInteger(page) || page !== index
       || !Number.isSafeInteger(limit) || limit < 1 || rows.length > total || expectedTotal !== undefined && total !== expectedTotal) throw new AssistantError('Phân trang đối chiếu chưa đầy đủ hoặc đã thay đổi; chưa có kết luận.', 409);
     expectedTotal = total;

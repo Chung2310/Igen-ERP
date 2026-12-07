@@ -146,7 +146,7 @@ describe('partner periods and authorized business reads',()=>{
     const fetchMock=stub(globalThis,'fetch',async()=>new Response(JSON.stringify({success:true,data:{
       _id:'private-partner',name:'QA',totalReferredTuition:3000,referredStudents:[{_id:'private-student',fullName:'QA Học viên',registrationDate:'2026-11-01',fee:'3000',phone:'private-phone'}],
     }}),{status:200,headers:{'Content-Type':'application/json'}}));
-    const result=await callOperation({socket:{localAddress:'127.0.0.1',localPort:3000},user:{id:'u1',role:'admin',companyCode:'QA',branchId:'b1',permissions:['relationship:read']},headers:{authorization:'Bearer fixture'}} as any,operationById('partner.referrals')!,{path_id:'aaaaaaaaaaaaaaaaaaaaaaaa'});
+    const result=await callOperation({socket:{localAddress:'127.0.0.1',localPort:3000},user:{id:'u1',role:'admin',companyCode:'QA',branchId:'b1',permissions:['relationship:read']},headers:{authorization:'Bearer fixture'}} as any,operationById('partner.referrals.list')!,{path_id:'aaaaaaaaaaaaaaaaaaaaaaaa'});
     expect(fetchMock).toHaveBeenCalledOnce();
     expect(JSON.stringify(result)).toContain('QA Học viên');
     expect(JSON.stringify(result)).not.toMatch(/private-student|private-phone|private-partner/);

@@ -2,208 +2,208 @@
   "method": "100 warmup turns;40 interleaved pairs;25 fake-response turns per batch;noop sink;no HTTP/DB/model",
   "samples": [
     {
-      "offMsPerTurn": 0.11022400000000289,
-      "onMsPerTurn": 0.01774399999999787,
-      "deltaMsPerTurn": -0.09248000000000502
+      "offMsPerTurn": 0.026171999999996844,
+      "onMsPerTurn": 0.0394439999999986,
+      "deltaMsPerTurn": 0.013272000000001755
     },
     {
-      "onMsPerTurn": 0.017648000000003775,
-      "offMsPerTurn": 0.011963999999998122,
-      "deltaMsPerTurn": 0.005684000000005653
+      "onMsPerTurn": 0.0354320000000007,
+      "offMsPerTurn": 0.025219999999999344,
+      "deltaMsPerTurn": 0.010212000000001355
     },
     {
-      "offMsPerTurn": 0.012743999999997868,
-      "onMsPerTurn": 0.0165520000000015,
-      "deltaMsPerTurn": 0.0038080000000036314
+      "offMsPerTurn": 0.027867999999998574,
+      "onMsPerTurn": 0.037047999999999776,
+      "deltaMsPerTurn": 0.009180000000001201
     },
     {
-      "onMsPerTurn": 0.015347999999999046,
-      "offMsPerTurn": 0.010487999999995737,
-      "deltaMsPerTurn": 0.00486000000000331
+      "onMsPerTurn": 0.033771999999999025,
+      "offMsPerTurn": 0.02417199999999866,
+      "deltaMsPerTurn": 0.009600000000000365
     },
     {
-      "offMsPerTurn": 0.011219999999998436,
-      "onMsPerTurn": 0.015199999999999818,
-      "deltaMsPerTurn": 0.003980000000001382
+      "offMsPerTurn": 0.02410400000000209,
+      "onMsPerTurn": 0.05218399999999747,
+      "deltaMsPerTurn": 0.02807999999999538
     },
     {
-      "onMsPerTurn": 0.019652000000000953,
-      "offMsPerTurn": 0.010627999999996973,
-      "deltaMsPerTurn": 0.00902400000000398
+      "onMsPerTurn": 0.05606800000000021,
+      "offMsPerTurn": 0.03388799999999719,
+      "deltaMsPerTurn": 0.022180000000003017
     },
     {
-      "offMsPerTurn": 0.009272000000000844,
-      "onMsPerTurn": 0.015255999999999404,
-      "deltaMsPerTurn": 0.00598399999999856
+      "offMsPerTurn": 0.02938000000000102,
+      "onMsPerTurn": 0.0368080000000009,
+      "deltaMsPerTurn": 0.007427999999999883
     },
     {
-      "onMsPerTurn": 0.017952000000000225,
-      "offMsPerTurn": 0.02176800000000185,
-      "deltaMsPerTurn": -0.0038160000000016236
+      "onMsPerTurn": 0.042503999999998994,
+      "offMsPerTurn": 0.023071999999997386,
+      "deltaMsPerTurn": 0.019432000000001608
     },
     {
-      "offMsPerTurn": 0.012183999999997468,
-      "onMsPerTurn": 0.020555999999996858,
-      "deltaMsPerTurn": 0.00837199999999939
+      "offMsPerTurn": 0.03759600000000319,
+      "onMsPerTurn": 0.047460000000000946,
+      "deltaMsPerTurn": 0.009863999999997757
     },
     {
-      "onMsPerTurn": 0.020244000000002416,
-      "offMsPerTurn": 0.014744000000000597,
-      "deltaMsPerTurn": 0.005500000000001819
+      "onMsPerTurn": 0.05009999999999763,
+      "offMsPerTurn": 0.03734000000000379,
+      "deltaMsPerTurn": 0.012759999999993846
     },
     {
-      "offMsPerTurn": 0.011251999999999499,
-      "onMsPerTurn": 0.017220000000002074,
-      "deltaMsPerTurn": 0.005968000000002575
+      "offMsPerTurn": 0.03673200000000179,
+      "onMsPerTurn": 0.031012000000000626,
+      "deltaMsPerTurn": -0.005720000000001165
     },
     {
-      "onMsPerTurn": 0.01737999999999829,
-      "offMsPerTurn": 0.01634399999999914,
-      "deltaMsPerTurn": 0.0010359999999991487
+      "onMsPerTurn": 0.03682400000000143,
+      "offMsPerTurn": 0.023679999999999382,
+      "deltaMsPerTurn": 0.01314400000000205
     },
     {
-      "offMsPerTurn": 0.012332000000001245,
-      "onMsPerTurn": 0.015275999999998931,
-      "deltaMsPerTurn": 0.0029439999999976863
+      "offMsPerTurn": 0.018243999999999688,
+      "onMsPerTurn": 0.028419999999996434,
+      "deltaMsPerTurn": 0.010175999999996747
     },
     {
-      "onMsPerTurn": 0.014428000000002612,
-      "offMsPerTurn": 0.018915999999999256,
-      "deltaMsPerTurn": -0.004487999999996644
+      "onMsPerTurn": 0.032844000000000054,
+      "offMsPerTurn": 0.0198680000000013,
+      "deltaMsPerTurn": 0.012975999999998752
     },
     {
-      "offMsPerTurn": 0.011968000000001667,
-      "onMsPerTurn": 0.01640400000000227,
-      "deltaMsPerTurn": 0.004436000000000604
+      "offMsPerTurn": 0.01819600000000264,
+      "onMsPerTurn": 0.03053200000000288,
+      "deltaMsPerTurn": 0.01233600000000024
     },
     {
-      "onMsPerTurn": 0.015648000000001046,
-      "offMsPerTurn": 0.00882799999999861,
-      "deltaMsPerTurn": 0.006820000000002437
+      "onMsPerTurn": 0.044376000000002025,
+      "offMsPerTurn": 0.018564000000001215,
+      "deltaMsPerTurn": 0.02581200000000081
     },
     {
-      "offMsPerTurn": 0.009799999999995635,
-      "onMsPerTurn": 0.015199999999999818,
-      "deltaMsPerTurn": 0.005400000000004183
+      "offMsPerTurn": 0.02032799999999952,
+      "onMsPerTurn": 0.032596000000003185,
+      "deltaMsPerTurn": 0.012268000000003665
     },
     {
-      "onMsPerTurn": 0.015452000000000226,
-      "offMsPerTurn": 0.01105199999999968,
-      "deltaMsPerTurn": 0.004400000000000546
+      "onMsPerTurn": 0.052519999999999525,
+      "offMsPerTurn": 0.018204000000000633,
+      "deltaMsPerTurn": 0.03431599999999889
     },
     {
-      "offMsPerTurn": 0.00883600000000115,
-      "onMsPerTurn": 0.01515599999999722,
-      "deltaMsPerTurn": 0.00631999999999607
+      "offMsPerTurn": 0.01809600000000046,
+      "onMsPerTurn": 0.06146799999999985,
+      "deltaMsPerTurn": 0.04337199999999939
     },
     {
-      "onMsPerTurn": 0.013859999999999673,
-      "offMsPerTurn": 0.009140000000002146,
-      "deltaMsPerTurn": 0.0047199999999975265
+      "onMsPerTurn": 0.026604000000002088,
+      "offMsPerTurn": 0.018207999999999627,
+      "deltaMsPerTurn": 0.00839600000000246
     },
     {
-      "offMsPerTurn": 0.009267999999997301,
-      "onMsPerTurn": 0.01429200000000037,
-      "deltaMsPerTurn": 0.005024000000003069
+      "offMsPerTurn": 0.018079999999999926,
+      "onMsPerTurn": 0.028463999999999032,
+      "deltaMsPerTurn": 0.010383999999999106
     },
     {
-      "onMsPerTurn": 0.013656000000000858,
-      "offMsPerTurn": 0.009899999999997817,
-      "deltaMsPerTurn": 0.0037560000000030416
+      "onMsPerTurn": 0.026323999999999615,
+      "offMsPerTurn": 0.01797599999999875,
+      "deltaMsPerTurn": 0.008348000000000865
     },
     {
-      "offMsPerTurn": 0.009267999999997301,
-      "onMsPerTurn": 0.01429200000000037,
-      "deltaMsPerTurn": 0.005024000000003069
+      "offMsPerTurn": 0.018104000000002996,
+      "onMsPerTurn": 0.026523999999999433,
+      "deltaMsPerTurn": 0.008419999999996437
     },
     {
-      "onMsPerTurn": 0.015772000000001753,
-      "offMsPerTurn": 0.009515999999998713,
-      "deltaMsPerTurn": 0.00625600000000304
+      "onMsPerTurn": 0.02998399999999947,
+      "offMsPerTurn": 0.0180159999999978,
+      "deltaMsPerTurn": 0.011968000000001668
     },
     {
-      "offMsPerTurn": 0.010943999999999504,
-      "onMsPerTurn": 0.01456000000000131,
-      "deltaMsPerTurn": 0.0036160000000018053
+      "offMsPerTurn": 0.01804399999999987,
+      "onMsPerTurn": 0.031219999999998437,
+      "deltaMsPerTurn": 0.013175999999998567
     },
     {
-      "onMsPerTurn": 0.016536000000000967,
-      "offMsPerTurn": 0.1594479999999976,
-      "deltaMsPerTurn": -0.14291199999999663
+      "onMsPerTurn": 0.026660000000001672,
+      "offMsPerTurn": 0.01810399999999845,
+      "deltaMsPerTurn": 0.00855600000000322
     },
     {
-      "offMsPerTurn": 0.009324000000001434,
-      "onMsPerTurn": 0.014263999999998304,
-      "deltaMsPerTurn": 0.0049399999999968705
+      "offMsPerTurn": 0.018283999999998742,
+      "onMsPerTurn": 0.026599999999998545,
+      "deltaMsPerTurn": 0.008315999999999803
     },
     {
-      "onMsPerTurn": 0.01394800000000032,
-      "offMsPerTurn": 0.009216000000001258,
-      "deltaMsPerTurn": 0.004731999999999062
+      "onMsPerTurn": 0.02642399999999725,
+      "offMsPerTurn": 0.01801600000000235,
+      "deltaMsPerTurn": 0.008407999999994899
     },
     {
-      "offMsPerTurn": 0.00930399999999736,
-      "onMsPerTurn": 0.012575999999999112,
-      "deltaMsPerTurn": 0.0032720000000017527
+      "offMsPerTurn": 0.018107999999997446,
+      "onMsPerTurn": 0.07346000000000004,
+      "deltaMsPerTurn": 0.055352000000002594
     },
     {
-      "onMsPerTurn": 0.012528000000002067,
-      "offMsPerTurn": 0.008856000000000676,
-      "deltaMsPerTurn": 0.003672000000001391
+      "onMsPerTurn": 0.0276319999999987,
+      "offMsPerTurn": 0.018335999999999332,
+      "deltaMsPerTurn": 0.009295999999999367
     },
     {
-      "offMsPerTurn": 0.008867999999997664,
-      "onMsPerTurn": 0.012780000000002473,
-      "deltaMsPerTurn": 0.003912000000004809
+      "offMsPerTurn": 0.01798399999999674,
+      "onMsPerTurn": 0.031192000000000917,
+      "deltaMsPerTurn": 0.013208000000004178
     },
     {
-      "onMsPerTurn": 0.012219999999997526,
-      "offMsPerTurn": 0.008540000000002691,
-      "deltaMsPerTurn": 0.003679999999994835
+      "onMsPerTurn": 0.03087199999999939,
+      "offMsPerTurn": 0.018460000000000035,
+      "deltaMsPerTurn": 0.012411999999999354
     },
     {
-      "offMsPerTurn": 0.008512000000000625,
-      "onMsPerTurn": 0.012256000000002132,
-      "deltaMsPerTurn": 0.0037440000000015065
+      "offMsPerTurn": 0.018335999999999332,
+      "onMsPerTurn": 0.02808799999999792,
+      "deltaMsPerTurn": 0.009751999999998588
     },
     {
-      "onMsPerTurn": 0.012356000000004315,
-      "offMsPerTurn": 0.00850800000000163,
-      "deltaMsPerTurn": 0.0038480000000026843
+      "onMsPerTurn": 0.028227999999999157,
+      "offMsPerTurn": 0.01824000000000069,
+      "deltaMsPerTurn": 0.009987999999998467
     },
     {
-      "offMsPerTurn": 0.00906800000000203,
-      "onMsPerTurn": 0.012287999999998647,
-      "deltaMsPerTurn": 0.003219999999996618
+      "offMsPerTurn": 0.018024000000000342,
+      "onMsPerTurn": 0.02739999999999782,
+      "deltaMsPerTurn": 0.009375999999997477
     },
     {
-      "onMsPerTurn": 0.012636000000002241,
-      "offMsPerTurn": 0.008804000000000088,
-      "deltaMsPerTurn": 0.003832000000002153
+      "onMsPerTurn": 0.02943199999999706,
+      "offMsPerTurn": 0.02070799999999963,
+      "deltaMsPerTurn": 0.008723999999997432
     },
     {
-      "offMsPerTurn": 0.008863999999998668,
-      "onMsPerTurn": 0.012820000000001528,
-      "deltaMsPerTurn": 0.00395600000000286
+      "offMsPerTurn": 0.018564000000001215,
+      "onMsPerTurn": 0.029424000000003617,
+      "deltaMsPerTurn": 0.010860000000002402
     },
     {
-      "onMsPerTurn": 0.012780000000002473,
-      "offMsPerTurn": 0.009459999999999127,
-      "deltaMsPerTurn": 0.0033200000000033463
+      "onMsPerTurn": 0.027300000000000182,
+      "offMsPerTurn": 0.0180600000000004,
+      "deltaMsPerTurn": 0.009239999999999783
     },
     {
-      "offMsPerTurn": 0.00897599999999784,
-      "onMsPerTurn": 0.012816000000002532,
-      "deltaMsPerTurn": 0.003840000000004692
+      "offMsPerTurn": 0.018268000000002758,
+      "onMsPerTurn": 0.029868000000001303,
+      "deltaMsPerTurn": 0.011599999999998546
     },
     {
-      "onMsPerTurn": 0.012683999999999286,
-      "offMsPerTurn": 0.008959999999997309,
-      "deltaMsPerTurn": 0.0037240000000019775
+      "onMsPerTurn": 0.026671999999998662,
+      "offMsPerTurn": 0.018787999999999555,
+      "deltaMsPerTurn": 0.007883999999999107
     }
   ],
-  "medianOffMs": 0.009459999999999127,
-  "medianOnMs": 0.01456000000000131,
-  "medianPairedDeltaMs": 0.003912000000004809,
-  "p95PairedDeltaMs": 0.006820000000002437
+  "medianOffMs": 0.018335999999999332,
+  "medianOnMs": 0.03087199999999939,
+  "medianPairedDeltaMs": 0.010212000000001355,
+  "p95PairedDeltaMs": 0.03431599999999889
 }

@@ -72,12 +72,12 @@ function inferredAction(operation: AssistantOperation): AssistantAction {
   if (/\b(xoa|go bo|delete|remove)\b/.test(title)) return "delete";
   if (/\b(huy|thu hoi|cancel)\b/.test(title)) return "cancel";
   if (/\b(duyet|phe duyet|chap thuan|tu choi|approve|reject)\b/.test(title)) return "approve";
+  if (/\b(bao cao|tong hop|thong ke|dem so|kpi|phan tich)\b/.test(title) || operation.analysis) return "read";
   if (/\b(tao|them moi|them|lap moi|dang ky|ghi nhan)\b/.test(title)) return "create";
   if (/\b(cap nhat|chinh sua|sua|dieu chinh|thay doi|kich hoat|vo hieu)\b/.test(title)) return "update";
   if (/\b(xuat|tai xuong|export|excel)\b/.test(title)) return "export";
   if (/\b(nhap hang loat|tai len|import)\b/.test(title)) return "import";
   if (/\b(gui tin|tra loi|thong bao)\b/.test(title)) return "communicate";
-  if (/\b(bao cao|tong hop|thong ke|dem so|kpi|phan tich)\b/.test(title) || operation.analysis) return "read";
   if (/\b(tra cuu|tim kiem|danh sach|chi tiet|trang thai|lich su|xem)\b/.test(title)) return "read";
   if (operation.method === "GET" || operation.readOnly) return "read";
   if (operation.confirmation || operation.method === "POST") return "create";
