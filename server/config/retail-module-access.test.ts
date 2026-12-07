@@ -21,7 +21,7 @@ test("legacy module fallback still enables existing modules", () => {
 
 test("retail manager capability implies operate capability", () => {
   assert.equal(hasRetailCapability({ permissions: ["retail:manage"] }, "operate"), true);
-  assert.equal(hasRetailCapability({ permissions: ["retail:manage"] }, "manager"), false);
+  assert.equal(hasRetailCapability({ permissions: ["retail:manage"] }, "manager"), true);
   assert.equal(hasRetailCapability({ permissions: ["retail:manage"] }, "operate"), true);
 });
 

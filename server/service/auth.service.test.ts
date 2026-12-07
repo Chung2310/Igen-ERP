@@ -36,7 +36,7 @@ test("login allows a legacy company without lifecycleStatus", async () => {
   }
 });
 
-test("register-company persists labor business type and filters stale student modules", async () => {
+test("register-company persists labor business type and independently enabled modules", async () => {
   const originalCompanyFindOne = CompanyModel.findOne;
   const originalCompanySave = CompanyModel.prototype.save;
   const originalUserFindOne = UserModel.findOne;
@@ -70,7 +70,7 @@ test("register-company persists labor business type and filters stale student mo
       enabledModules: ["student"],
     });
     assert.equal(savedCompany.businessType, "labor");
-    assert.deepEqual(savedCompany.enabledModules, []);
+    assert.deepEqual(savedCompany.enabledModules, ["student"]);
     assert.equal(seededPolicy.companyCode, "LABOR");
     assert.equal(seededPolicy.status, "active");
     assert.equal(seededPolicy.effectiveFrom.toISOString().slice(0, 10), savedCompany.createdAt.toISOString().slice(0, 10));
@@ -84,7 +84,7 @@ test("register-company persists labor business type and filters stale student mo
   }
 });
 
-test("update-company applies a legacy worker preset when filtering modules", async () => {
+test("update-company resolves a legacy worker preset without restricting enabled modules", async () => {
   const originalCompanyFindById = CompanyModel.findById;
   const originalSettingsFindOne = ModuleSettings.findOne;
   const company: any = {
@@ -102,7 +102,7 @@ test("update-company applies a legacy worker preset when filtering modules", asy
   try {
     const updated = await authService.updateCompany("legacy-company-id", { enabledModules: ["student"] });
     assert.equal(updated.businessType, "labor");
-    assert.deepEqual(updated.enabledModules, []);
+    assert.deepEqual(updated.enabledModules, ["student"]);
   } finally {
     CompanyModel.findById = originalCompanyFindById;
     ModuleSettings.findOne = originalSettingsFindOne;

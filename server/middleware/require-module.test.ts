@@ -22,7 +22,7 @@ test("requireModule allows both enabled modules regardless of legacy type", () =
   assert.equal(resolveModuleAccess({ role: "user", companyCode: "LABOR" }, "worker", laborModules, true, "labor"), true);
 });
 
-test("legacy worker tenant route access uses the read-only entity preset fallback", async () => {
+test("legacy worker preset determines business type while enabled modules control access", async () => {
   const originalCompanyFindOne = CompanyModel.findOne;
   const originalSettingsFindOne = ModuleSettings.findOne;
   clearModuleCache("LEGACY");

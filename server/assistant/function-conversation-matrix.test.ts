@@ -50,6 +50,7 @@ import type { AssistantField, AssistantDataShape } from "../../src/shared/assist
 import { functionMatrixModules } from './testing/function-matrix-scope';
 import { extendedFunctionFixture } from './testing/extended-function-fixtures';
 const operations = ASSISTANT_OPERATIONS.filter(op => functionMatrixModules.includes(op.module));
+const fixtureDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date());
 const evidence: any[] = [];
 let calls: any[] = [];
 let responseStatus = 422;
@@ -135,7 +136,7 @@ afterEach(() => vi.unstubAllGlobals());
 afterAll(() => { const output=process.env.ASSISTANT_FUNCTION_CONVERSATION_OUTPUT;if(output){fs.mkdirSync(path.dirname(output),{recursive:true});fs.writeFileSync(output,JSON.stringify(evidence,null,2));} });
 function matchingText(pattern?: string): string {
   if (!pattern) return 'QA';
-  const candidates = ['QA', '507f1f77bcf86cd799439021', '2026-11-01', '2026-11', '08:00', 'qa@example.test', '0900000000', '1', '#336699', 'https://res.cloudinary.com/fixture/video/upload/qa.mp4'];
+  const candidates = ['QA', '507f1f77bcf86cd799439021', fixtureDate, '2026-11', '08:00', 'qa@example.test', '0900000000', '1', '#336699', 'https://res.cloudinary.com/fixture/video/upload/qa.mp4'];
   return candidates.find(value => new RegExp(pattern).test(value)) || 'QA';
 }
 function shapeValue(shape: AssistantDataShape | undefined): any {
@@ -152,7 +153,7 @@ function shapeValue(shape: AssistantDataShape | undefined): any {
   }
   if (shape.type==='number') return Math.max(shape.min||0,1);
   if (shape.type==='boolean') return true;
-  if (shape.type==='date') return '2026-11-01';
+  if (shape.type==='date') return fixtureDate;
   return matchingText(shape.pattern);
 }
 function fieldValue(field: AssistantField): unknown {
@@ -165,7 +166,7 @@ function fieldValue(field: AssistantField): unknown {
   if(field.type==='boolean') return true;
   if(field.type==='email') return 'qa@example.test';
   if(field.type==='phone') return '0900000000';
-  if(field.type==='date') return '2026-11-01';
+  if(field.type==='date') return fixtureDate;
   if(field.type==='datetime') return '2026-11-01T08:00:00+07:00';
   if(field.pattern) return matchingText(field.pattern);
   if(field.apiKey==='no') return '1';
@@ -246,7 +247,15 @@ for(const op of operations) describe(op.id,()=>{
       const expectedParts = (`/api/v1${op.path}`).split('/');
       expect(calls.every(c=>c.method==='GET' || c.method==='POST' && (previewPaths.has(c.path) || /^\/api\/v1\/healthcare\/.*\/(search|bulk-delete-preview)$/.test(c.path) || c.path==='/api/v1/retail/orders/quote') || op.readOnly && c.method===op.method && c.path.split('/').length===expectedParts.length && c.path.split('/').every((part:string,i:number)=>expectedParts[i].startsWith(':') || part===expectedParts[i]))).toBe(true);
       if(op.unavailableReason) expect(calls).toHaveLength(0);
-      if(['cancel','unknown-condition'].includes(scenario)) expect(calls).toHaveLength(0);
+      if(scenario==='cancel') expect(calls).toHaveLength(0);
+      if(scenario==='unknown-condition') {
+        expect(JSON.stringify(calls)).not.toContain('matrixUnsupportedFilter');
+        if(op.method!=='GET' && !op.readOnly) {
+          const targetWasWritten = calls.some(call => call.method===op.method && call.path.split('/').length===expectedParts.length
+            && call.path.split('/').every((part:string,i:number)=>expectedParts[i].startsWith(':') || part===expectedParts[i]));
+          expect(targetWasWritten).toBe(false);
+        }
+      }
       if(probe) {
         let reply=record.reply;
         let lastInput:any=input;

@@ -17,7 +17,7 @@ test("falls compatibility-only business types and legacy presets back to educati
 });
 
 test("preserves independently selected modules for either legacy business type", () => {
-  assert.deepEqual(filterModulesForBusinessType(["student", "worker", "hr", "chat"], "education"), ["student", "worker", "hr", "chat"]);
-  assert.deepEqual(filterModulesForBusinessType(["student", "worker", "hr", "chat"], "labor"), ["student", "worker", "hr", "chat"]);
+  assert.deepEqual(filterModulesForBusinessType(["student", "worker", "hr", "chat"], "education"), ["hr", "chat", "student", "worker"]);
+  assert.deepEqual(filterModulesForBusinessType(["student", "worker", "hr", "chat"], "labor"), ["hr", "chat", "student", "worker"]);
 });
 

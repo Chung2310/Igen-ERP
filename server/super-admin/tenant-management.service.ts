@@ -8,15 +8,33 @@ import { ensureDefaultPayrollPolicy } from "../service/payroll-policy-operations
 export type TenantLifecycleStatus = "active" | "suspended" | "archived" | "scheduled-deletion";
 export interface TenantRecord { code:string; name:string; ownerEmail:string; createdAt:Date; lifecycleStatus:TenantLifecycleStatus; lifecycleChangedAt?:Date; deletionScheduledAt?:Date|null; retentionEndsAt?:Date|null; deletionReason?:string; businessType?:BusinessType; enabledModules?:ModuleKey[]; }
 export interface TenantRepository { create(t:TenantRecord):Promise<TenantRecord>; list():Promise<TenantRecord[]>; get(c:string):Promise<TenantRecord|null>; update(c:string,u:Partial<TenantRecord>):Promise<TenantRecord|null>; }
+interface TenantManagementHooks {
+  createAdminUser: typeof createCompanyAdminUser;
+  ensureDefaultPayrollPolicy: typeof ensureDefaultPayrollPolicy;
+  invalidateCompanySessions: (companyCode: string) => Promise<void>;
+}
 const normalize=(t:any)=>t?{...t,lifecycleStatus:t.lifecycleStatus||"active"}:t;
 const db: TenantRepository = { create: async t => (await CompanyModel.create(t)).toObject() as TenantRecord, list: async () => ((await CompanyModel.find({}).sort({createdAt:-1}).lean()) as any[]).map(normalize), get: async c => normalize(await CompanyModel.findOne({code:c}).lean()), update: async(c,u) => normalize(await CompanyModel.findOneAndUpdate({code:c},{$set:u},{new:true,runValidators:true}).lean()) };
 const next:Record<TenantLifecycleStatus,TenantLifecycleStatus[]>={active:["suspended","archived"],suspended:["active","archived"],archived:["active"],"scheduled-deletion":[]};
 const code=(v:string)=>{const c=String(v||"").trim().toUpperCase();if(!c)throw Error("Tenant code is required");return c}; const needed=(t:TenantRecord|null,c:string)=>{if(!t)throw Error(`Tenant ${c} not found`);return t};
+const defaultHooks: TenantManagementHooks = {
+  createAdminUser: createCompanyAdminUser,
+  ensureDefaultPayrollPolicy,
+  invalidateCompanySessions: async (companyCode) => {
+    await UserModel.updateMany({ companyCode, role: { $ne: "superadmin" } }, { $set: { activeSessionId: "" } });
+    const { disconnectCompanySockets } = await import("../socket");
+    disconnectCompanySockets(companyCode);
+  },
+};
 
 export interface TenantCreateInput { code:string; name:string; ownerEmail:string; ownerName:string; ownerPassword:string; enabledModules?:unknown; businessType?:string; entityPreset?:string; }
 
 export class TenantManagementService {
-  constructor(private readonly tenants:TenantRepository=db) {}
+  private readonly hooks: TenantManagementHooks;
+
+  constructor(private readonly tenants:TenantRepository=db, hooks: Partial<TenantManagementHooks> = {}) {
+    this.hooks = { ...defaultHooks, ...hooks };
+  }
 
   async create(v:TenantCreateInput){
     const c=code(v.code),name=String(v.name||"").trim(),ownerEmail=String(v.ownerEmail||"").trim().toLowerCase();
@@ -31,8 +49,8 @@ export class TenantManagementService {
     const enabledModules = filterModulesForBusinessType(v.enabledModules, businessType);
     const now=new Date();
     const tenant = await this.tenants.create({code:c,name,ownerEmail,createdAt:now,lifecycleStatus:"active",lifecycleChangedAt:now,deletionScheduledAt:null,retentionEndsAt:null,deletionReason:"",businessType,enabledModules});
-    const admin = await createCompanyAdminUser({ companyCode:c, companyName:name, ownerName, ownerEmail, ownerPassword });
-    await ensureDefaultPayrollPolicy(c, "system", now).catch((error) => console.error("[tenant.create] Could not seed payroll policy", error));
+    const admin = await this.hooks.createAdminUser({ companyCode:c, companyName:name, ownerName, ownerEmail, ownerPassword });
+    await this.hooks.ensureDefaultPayrollPolicy(c, "system", now).catch((error) => console.error("[tenant.create] Could not seed payroll policy", error));
 
     return { ...tenant, adminUserId: String(admin._id) };
   }
@@ -62,11 +80,7 @@ export class TenantManagementService {
     if(!next[currentStatus].includes(target))throw Error(`Invalid lifecycle transition from ${currentStatus} to ${target}`);
     const now=new Date();
     const updated=needed(await this.tenants.update(c,{lifecycleStatus:target,lifecycleChangedAt:now}),c);
-    if (target !== "active") {
-      await UserModel.updateMany({ companyCode: c, role: { $ne: "superadmin" } }, { $set: { activeSessionId: "" } });
-      const { disconnectCompanySockets } = await import("../socket");
-      disconnectCompanySockets(c);
-    }
+    if (target !== "active") await this.hooks.invalidateCompanySessions(c);
     return updated;
   }
 

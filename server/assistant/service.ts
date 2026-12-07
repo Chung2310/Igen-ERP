@@ -2347,7 +2347,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         ? `\n\nĐã xóa tài khoản của ${deletedEmployeeName.trim()}.` : ""), link: op.link };
   };
 
-  const prepare = async (actionId: string, provided: Record<string, unknown>, forceConfirmation = false, intent = input.text || "", selectedReferenceKeys: string[] = [], forceRawRead = false): Promise<AssistantReply> => {
+  const prepare = async (actionId: string, provided: Record<string, unknown>, forceConfirmation = false, intent = input.text || "", selectedReferenceKeys: string[] = [], forceRawRead = false, requestReason?: string): Promise<AssistantReply> => {
     if (isBusinessExcelRequest(intent) && operationById(actionId)?.method !== "GET") {
       throw new AssistantError("Bạn cho mình biết danh sách và bộ lọc cần xuất Excel nhé. Chưa thực hiện thay đổi dữ liệu nào.", 422);
     }
@@ -2616,6 +2616,10 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       } catch { /* structured validation will keep malformed values from reaching the route */ }
     }
     const confirmationDetails = references.confirmationDetails || {};
+    const retainedReason = requestReason || previousPending?.confirmationDetails?.requestReason?.[0]?.value;
+    if (typeof retainedReason === "string" && retainedReason.trim()) {
+      confirmationDetails.requestReason = [{ label: "Lý do", value: retainedReason.trim() }];
+    }
     if (attachmentSummary) {
       confirmationDetails.attachmentRows = assistantTablePreview(op, attachmentSummary.fieldKey, references.values[attachmentSummary.fieldKey]);
       const previousIgnored = previousPending?.confirmationDetails?.ignoredAttachmentColumns;
@@ -3490,7 +3494,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
             Object.assign(provided, { ...followUp.values, ...provided });
           }
         }
-        reply = await prepare(interpreted.actionId, provided, false, continuing ? pending!.intent : input.text || "");
+        reply = await prepare(interpreted.actionId, provided, false, continuing ? pending!.intent : input.text || "", [], false, interpreted.requestReason);
       }
     }
   } catch (error) {
