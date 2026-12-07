@@ -250,14 +250,16 @@ export function StockLogFilters({
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={onOpenCreateModal}
-            className="flex h-9 items-center gap-1.5 whitespace-nowrap rounded-xl bg-teal-700 px-3.5 text-xs font-semibold text-white shadow-2xs transition-colors hover:bg-teal-800 active:scale-98 cursor-pointer"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            {outboundOnly ? "Tạo phiếu xuất" : "Tạo phiếu"}
-          </button>
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={onOpenCreateModal}
+              className="flex h-9 items-center gap-1.5 whitespace-nowrap rounded-xl bg-teal-700 px-3.5 text-xs font-semibold text-white shadow-2xs transition-colors hover:bg-teal-800 active:scale-98 cursor-pointer"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              {outboundOnly ? "Tạo phiếu xuất" : "Tạo phiếu"}
+            </button>
+          )}
         </div>
       </div>
     </div>

@@ -20,6 +20,8 @@ describe("BranchSwitcher", () => {
     const trigger = screen.getByRole("button", { name: /Chi nhánh đang chọn: Trụ sở chính/ });
     expect(trigger.textContent).toBe("Trụ sở chính");
     await user.click(trigger);
+    expect(screen.getByRole("listbox").textContent).not.toContain("MAIN");
+    expect(screen.getByRole("listbox").textContent).not.toContain("SOUTH");
     expect(screen.getByRole("option", { name: /Trụ sở chính/ }).getAttribute("aria-selected")).toBe("true");
     await user.click(screen.getByRole("option", { name: /Chi nhánh miền Nam/ }));
 

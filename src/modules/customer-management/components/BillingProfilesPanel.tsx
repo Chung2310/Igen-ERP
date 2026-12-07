@@ -22,9 +22,9 @@ export default function BillingProfilesPanel({ customerId, companyCode, canManag
   }, [load]);
   const labels = { legalName: "Tên pháp nhân", taxId: "Mã số thuế", address: "Địa chỉ hóa đơn", invoiceEmail: "Email nhận hóa đơn", contactName: "Người liên hệ" } as const;
   return (
-    <section className="space-y-4" aria-labelledby="customer-billing-title">
+    <section className="space-y-4" aria-label="Hồ sơ xuất VAT">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div><h3 id="customer-billing-title" className="text-base font-semibold text-on-surface text-balance">Hồ sơ xuất VAT</h3><p className="mt-1 text-sm text-on-surface-variant text-pretty">Thông tin pháp nhân dùng để xuất hóa đơn cho khách hàng.</p></div>
+        <p className="text-sm text-on-surface-variant text-pretty">Thông tin pháp nhân dùng để xuất hóa đơn cho khách hàng.</p>
         {canManage && <button type="button" aria-expanded={adding} aria-controls={adding ? "customer-billing-profile-form" : undefined} onClick={() => { setAdding((value) => !value); setError(""); setMessage(""); }} className={adding ? secondaryButton : primaryCreateButtonClass}><Plus className="size-4" aria-hidden="true" />{adding ? "Đóng biểu mẫu" : "Thêm hồ sơ VAT"}</button>}
       </div>
       {error && <p id="customer-billing-error" role="alert" className="rounded-md border border-error bg-error-container p-3 text-sm text-on-error-container">{error}</p>}

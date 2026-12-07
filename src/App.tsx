@@ -33,6 +33,7 @@ const PrivacyPolicy = lazy(() => import("./pages/PrivacyPolicy"));
 const TermsOfService = lazy(() => import("./pages/TermsOfService"));
 const UserDataDeletion = lazy(() => import("./pages/UserDataDeletion"));
 const LandingPage = lazy(() => import("./pages/LandingPage"));
+const PricingPage = lazy(() => import("./pages/PricingPage"));
 const QRCheckinPage = lazy(() => import("./modules/student-management/pages/QRCheckin/QRCheckinPage"));
 const WorkerQRCheckinPage = lazy(() => import("./modules/worker-management/pages/WorkerQRCheckinPage"));
 const SubmitProofPage = lazy(() => import("./pages/SubmitProofPage"));
@@ -432,6 +433,16 @@ class AppErrorBoundary extends React.Component<React.PropsWithChildren, AppError
 }
 
 export default function App() {
+  if (normalizePublicPath(window.location.pathname) === "/bang-gia") {
+    return (
+      <AppErrorBoundary>
+        <Suspense fallback={<AuthLoader />}>
+          <PricingPage />
+        </Suspense>
+      </AppErrorBoundary>
+    );
+  }
+
   if (normalizePublicPath(window.location.pathname).startsWith("/repair/feedback/")) {
     return (
       <Suspense fallback={<AuthLoader />}>

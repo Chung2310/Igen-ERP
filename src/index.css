@@ -1596,6 +1596,38 @@ code, kbd, samp, pre {
 
 }
 
+@keyframes landing-cta-pointer-tap {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  45% {
+    transform: translate3d(-5px, -5px, 0) scale(0.92);
+  }
+  60% {
+    transform: translate3d(-2px, -2px, 0) scale(0.98);
+  }
+}
+
+@keyframes landing-cta-pointer-spark {
+  0%, 32%, 75%, 100% {
+    opacity: 0.25;
+    transform: scale(0.85);
+  }
+  48% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+.landing-cta-pointer {
+  animation: landing-cta-pointer-tap 1.6s ease-in-out infinite;
+}
+
+.landing-cta-pointer-spark {
+  transform-origin: 7px 7px;
+  animation: landing-cta-pointer-spark 1.6s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .landing-hero-line,
   .landing-hero-features,
@@ -1617,7 +1649,9 @@ code, kbd, samp, pre {
   .landing-tiktok-card--erp,
   .animate-float-gentle,
   .animate-float-delayed,
-  .animate-brand-pulse {
+  .animate-brand-pulse,
+  .landing-cta-pointer,
+  .landing-cta-pointer-spark {
     animation: none !important;
   }
 
