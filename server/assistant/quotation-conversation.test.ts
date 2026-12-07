@@ -156,7 +156,7 @@ it("keeps a multi-field contract answer in the pending contract workflow", async
     ],
     pending: {
       id: "pending-contract", actionId: "quotation.contract.create",
-      provided: { quoteId }, intent: "Tạo hợp đồng từ dự toán BG-2026-00014",
+      provided: { quoteId, templateId }, intent: "Tạo hợp đồng từ dự toán BG-2026-00014",
       explicitReferenceKeys: ["quoteId"], workflowVersion: 1, preview: { id: "pending-contract", title: "Tạo hợp đồng từ dự toán", values: [] }, confirmationDetails: {},
       awaitingReferenceKeys: [], awaitingReferenceLabels: [], awaitingPathReferenceKeys: [],
       skippedReferenceKeys: [], referenceSelections: [], defaultedKeys: [],
@@ -164,23 +164,18 @@ it("keeps a multi-field contract answer in the pending contract workflow", async
     lastReply: { status: "collecting", reply: "Bạn bổ sung giúp mình các thông tin hợp đồng nhé." },
     busy: false, messageCount: 2, mode: "work", remainingRequests: [],
   };
-  state.interpret
-    .mockResolvedValueOnce({ actionId: "quotation.customer-quote.create", values: { customerName: "Anh Toàn", sourceRequirements: "lắp đặt camera và wifi" }, intentType: "workflow", newRequest: true })
-    .mockResolvedValueOnce({
-      actionId: "quotation.contract.create", intentType: "workflow", newRequest: true,
-      values: {
-        customerName: "Anh Toàn", customerAddress: "Hà Nội", customerRepresentative: "Anh Toàn",
-        scope: "Lắp đặt camera và wifi", projectName: "Nhà anh Toàn", projectAddress: "Hà Nội",
-        deliverables: "Không có", paymentTerms: "Không có", deliveryTerms: "Không có",
-        signingPlace: "Hà Nội", signedDate: "2026-12-07", templateId,
-      },
-    });
-
-  const reply = await turn({ text: "Tên khách anh Toàn, địa chỉ khách hàng Hà Nội, đại diện khách hàng anh Toàn, phạm vi công việc: lắp đặt camera và wifi, tên công trình: nhà anh Toàn, địa chỉ công trình: Hà Nội, hồ sơ bàn giao: không có, điều khoản thanh toán: không có, tiến độ bàn giao: không có, địa điểm ký: Hà Nội, ngày ký: 7/12/2026" });
+  const reply = await turn({ text: "tên khách a Toàn, đại chỉ Hà Nội, đại diện anh Toàn, phạm vi công việc: lắp đặt camera và wifi, tên công trình: nhà a Toàn, địa chỉ công trình: Hà Nội, hồ sơ bàn giao: k có, điều khoản thanh toán: k có, tiền độ bàn giao: k có, địa điểm ký: Hà Nội, ngày ký: 7/12/2026" });
 
   expect(reply.status, JSON.stringify(reply)).toBe("confirmation");
   expect(reply.action?.title).toContain("hợp đồng");
   expect(state.session.pending.actionId).toBe("quotation.contract.create");
+  expect(state.session.pending.provided).toMatchObject({
+    customerName: "a Toàn", customerAddress: "Hà Nội", customerRepresentative: "anh Toàn",
+    scope: "lắp đặt camera và wifi", projectName: "nhà a Toàn", projectAddress: "Hà Nội",
+    deliverables: "k có", paymentTerms: "k có", deliveryTerms: "k có",
+    signingPlace: "Hà Nội", signedDate: "2026-12-07", templateId,
+  });
+  expect(state.interpret).not.toHaveBeenCalled();
   expect(fetcher.mock.calls.some(([url]) => String(url).includes("/customer-quotes/suggest"))).toBe(false);
 });
 
