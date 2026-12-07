@@ -423,7 +423,7 @@ assistantRouter.post("/turns", parseConversationFileUpload, validateAssistantTur
       const stopped=await cancelConversationAssistantJob(req,req.body.conversationId);
       if (stopped) return stopped;
     }
-    if (req.body.text && !req.body.attachment && !req.body.conversationUpload && !req.body.conversationUploads?.length) return submitAssistantJob(req, req.body);
+    if ((req.body.text || req.body.decision) && !req.body.attachment && !req.body.conversationUpload && !req.body.conversationUploads?.length) return submitAssistantJob(req, req.body);
     await assertNoActiveAssistantJob(req, req.body.conversationId);
   }
   return withAssistantChatModel(req, req.body, () => withAssistantResponseCancellation(res, signal => processTurn(req, req.body, { signal })));
