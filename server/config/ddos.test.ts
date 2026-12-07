@@ -7,7 +7,7 @@ test("uses approved DDoS protection defaults", () => {
   assert.equal(config.globalWindowMs, 15 * 60 * 1000);
   assert.equal(config.globalLimit, 1000);
   assert.equal(config.publicLimit, 150);
-  assert.equal(config.expensiveLimit, 60);
+  assert.equal(config.expensiveLimit, 120);
   assert.equal(config.generalBodyLimit, "2mb");
   assert.equal(config.largeBodyLimit, "300mb");
   assert.equal(config.authIpLimit, 300);
@@ -46,5 +46,5 @@ test("falls back for invalid, zero, and negative numeric values", () => {
   });
   assert.equal(config.globalLimit, 1000);
   assert.equal(config.publicLimit, 150);
-  assert.equal(config.expensiveLimit, 60);
+  assert.equal(config.expensiveLimit, 120);
 });

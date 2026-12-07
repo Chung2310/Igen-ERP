@@ -17,7 +17,7 @@ export function getDdosConfig(env: EnvLike = process.env) {
     publicWindowMs: positiveInt(env.DDOS_PUBLIC_WINDOW_MS, 15 * 60 * 1000),
     publicLimit: positiveInt(env.DDOS_PUBLIC_LIMIT, 150),
     expensiveWindowMs: positiveInt(env.DDOS_EXPENSIVE_WINDOW_MS, 15 * 60 * 1000),
-    expensiveLimit: positiveInt(env.DDOS_EXPENSIVE_LIMIT, 60),
+    expensiveLimit: positiveInt(env.DDOS_EXPENSIVE_LIMIT, 120),
     // Backstop per-IP lỏng cho endpoint xác thực: chỉ để chặn spray từ một IP, không khoá oan văn
     // phòng NAT (nhiều người đăng nhập tài khoản khác nhau qua cùng IP).
     authIpWindowMs: positiveInt(env.DDOS_AUTH_IP_WINDOW_MS, 15 * 60 * 1000),
