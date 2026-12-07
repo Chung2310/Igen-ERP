@@ -982,7 +982,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                 { step: 2, label: 'Chọn nền tảng' },
                 { step: 3, label: 'Chọn nguồn tài liệu' },
                 { step: 4, label: 'Lên lịch đăng bài' },
-              ].map((s) => {
+              ].map((s, index) => {
                 const isActive = wizardStep === s.step;
                 const isCompleted = wizardStep > s.step;
                 return (
@@ -1004,14 +1004,14 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                       }`}
                   >
                     <div
-                      className={`flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-medium ${isActive
+                      className={`flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-medium tabular-nums ${isActive
                         ? 'bg-primary text-white'
                         : isCompleted
                           ? 'bg-primary/10 text-primary'
                           : 'bg-surface-container-low text-on-surface-variant'
                         }`}
                     >
-                      {isCompleted ? <Check size={14} /> : s.step}
+                      {isCompleted ? <Check size={14} /> : index + 1}
                     </div>
                     <span className={`truncate text-sm font-medium ${isActive || isCompleted ? 'text-on-surface' : 'text-on-surface-variant'}`}>
                       {s.label}
@@ -1668,7 +1668,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
               }}
               className="ml-auto flex cursor-pointer items-center gap-1.5 rounded-xl bg-primary px-6 py-2.5 text-sm font-medium text-white transition-colors hover:bg-primary/90"
             >
-              <span className="inline-flex items-center gap-1">Tiếp tục (Bước {wizardStep + 1}/4) <ArrowRight size={14} /></span>
+              <span className="inline-flex items-center gap-1 tabular-nums">Tiếp tục (Bước {Math.max(1, wizardStep)}/3) <ArrowRight size={14} /></span>
             </button>
           ) : (
             <button
