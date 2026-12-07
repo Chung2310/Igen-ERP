@@ -8,6 +8,7 @@ import { ErpTableHead } from "../../components/common/ErpTableHead";
 import { primaryCreateButtonClass } from "../../components/common/primaryCreateButton";
 import { TableFilterToolbar } from "../../components/common/TableFilterToolbar";
 import { TablePagination } from "../../components/common/TablePagination";
+import { StickyHorizontalScrollbar } from "../../components/common/StickyHorizontalScrollbar";
 import { HrStatusBadge } from "../../components/hr/HrStatusBadge";
 import { toast } from "../../pages/Toast";
 import type { GymList, GymRecord } from "../../../shared/gym/types";
@@ -246,6 +247,7 @@ export default function NutritionPage({
   const [activityDistance, setActivityDistance] = useState<number>(0);
   const [activitySaving, setActivitySaving] = useState(false);
   const [activityError, setActivityError] = useState("");
+  const [logsTableScrollEl, setLogsTableScrollEl] = useState<HTMLDivElement | null>(null);
   const selectedActivity = ACTIVITIES.find(a => a.id === selectedActivityId) || ACTIVITIES[0];
   const burnedCalories = Math.round(((selectedActivity.met * 3.5 * Math.max(weight, 30)) / 200) * Math.max(activityMinutes, 1));
   const filteredActivities = ACTIVITIES.filter(a => activityCategory === "ALL" || a.category === activityCategory);
@@ -1730,7 +1732,10 @@ export default function NutritionPage({
           <div className="flex flex-1 flex-col gap-3 rounded-md border border-outline-variant bg-surface-container-lowest p-3 sm:p-4">
             <Feedback error={logsQuery.error || error} loading={logsQuery.loading} />
             {!logsQuery.loading && !logsQuery.error && (
-              <div className="flex-1 overflow-x-auto rounded-md border border-outline-variant">
+              <div
+                ref={setLogsTableScrollEl}
+                className="flex-1 overflow-x-auto rounded-md border border-outline-variant"
+              >
                 <table className="min-w-[740px] w-full border-collapse text-left text-sm tabular-nums">
                   <ErpTableHead
                     appearance="healthcare"
@@ -1804,6 +1809,7 @@ export default function NutritionPage({
                 onPageSizeChange={() => {}}
               />
             )}
+            <StickyHorizontalScrollbar target={logsTableScrollEl} />
           </div>
         </div>
       )}

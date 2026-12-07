@@ -9,6 +9,7 @@ import { ErpTableHead } from "../../components/common/ErpTableHead";
 import { primaryCreateButtonClass } from "../../components/common/primaryCreateButton";
 import { TableFilterToolbar } from "../../components/common/TableFilterToolbar";
 import { TablePagination } from "../../components/common/TablePagination";
+import { StickyHorizontalScrollbar } from "../../components/common/StickyHorizontalScrollbar";
 import type { GymList, GymRecord } from "../../../shared/gym/types";
 import { cn } from "../student-management/lib/utils";
 import type { GymApi } from "./api";
@@ -71,6 +72,7 @@ export default function InBodyPage({
   const [deleting, setDeleting] = useState<GymRecord>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [tableScrollEl, setTableScrollEl] = useState<HTMLDivElement | null>(null);
 
   const refresh = () => setRevision(v => v + 1);
   const togglePublish = async (row: GymRecord) => {
@@ -208,7 +210,10 @@ export default function InBodyPage({
         {activeCustomerId && !historyLoading && fullHistory.length > 0 && <InBodyEvolution records={fullHistory} />}
 
         {!result.loading && !result.error && (
-          <div className="flex-1 overflow-x-auto rounded-md border border-outline-variant bg-surface-container-lowest">
+          <div
+            ref={setTableScrollEl}
+            className="flex-1 overflow-x-auto rounded-md border border-outline-variant bg-surface-container-lowest"
+          >
             <table className="min-w-[920px] w-full border-collapse text-left text-sm tabular-nums">
               <ErpTableHead
                 appearance="healthcare"
@@ -393,6 +398,7 @@ export default function InBodyPage({
             onPageSizeChange={size => { setLimit(size); setPage(1); }}
           />
         )}
+        <StickyHorizontalScrollbar target={tableScrollEl} />
       </div>
 
       {editor && (
