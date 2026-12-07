@@ -4,6 +4,7 @@ import { Dropdown } from "./GymDropdown";
 import { ErpRefreshButton } from "../../components/common/ErpRefreshButton";
 import { ErpTableHead } from "../../components/common/ErpTableHead";
 import { TablePagination } from "../../components/common/TablePagination";
+import { StickyHorizontalScrollbar } from "../../components/common/StickyHorizontalScrollbar";
 import { HrStatusBadge } from "../../components/hr/HrStatusBadge";
 import type { GymList, GymRecord, GymTrainer } from "../../../shared/gym/types";
 import { cn } from "../student-management/lib/utils";
@@ -50,6 +51,7 @@ export default function TransfersPage({
 }) {
   const [tab, setTab] = useState<"create" | "history">("create");
   const [mode, setMode] = useState<"single" | "batch">("single");
+  const [tableScrollEl, setTableScrollEl] = useState<HTMLDivElement | null>(null);
   const [customerId, setCustomerId] = useState("");
   const [batchIds, setBatchIds] = useState<Set<string>>(new Set());
   const [batchSearch, setBatchSearch] = useState("");
@@ -222,7 +224,10 @@ export default function TransfersPage({
 
       <Feedback error={transfersQuery.error || submitError} loading={transfersQuery.loading} />
       {!transfersQuery.loading && !transfersQuery.error && (
-        <div className="overflow-x-auto rounded-md border border-outline-variant">
+        <div
+          ref={setTableScrollEl}
+          className="overflow-x-auto rounded-md border border-outline-variant"
+        >
           <table className="min-w-[780px] w-full border-collapse text-left text-sm tabular-nums">
             <ErpTableHead
               appearance="healthcare"
@@ -311,6 +316,7 @@ export default function TransfersPage({
         </div>
       )}
       {transfersQuery.data && <TablePagination appearance="erp" currentPage={historyPage} totalPages={transfersQuery.data.meta.totalPages} pageSize={historyLimit} totalItems={transfersQuery.data.meta.total} pageSizeOptions={[15, 25, 50]} onPageChange={setHistoryPage} onPageSizeChange={value => { setHistoryLimit(value); setHistoryPage(1); }} />}
+      <StickyHorizontalScrollbar target={tableScrollEl} />
     </div>
   );
 

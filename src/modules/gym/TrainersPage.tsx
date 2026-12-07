@@ -6,6 +6,7 @@ import { ErpModal } from "../../components/common/ErpModal";
 import { ErpRefreshButton } from "../../components/common/ErpRefreshButton";
 import { ErpTableHead } from "../../components/common/ErpTableHead";
 import { TablePagination } from "../../components/common/TablePagination";
+import { StickyHorizontalScrollbar } from "../../components/common/StickyHorizontalScrollbar";
 import { primaryCreateButtonClass } from "../../components/common/primaryCreateButton";
 import { HrStatusBadge } from "../../components/hr/HrStatusBadge";
 import type { GymTrainer } from "../../../shared/gym/types";
@@ -23,6 +24,7 @@ export default function TrainersPage({
 }) {
   const [tab, setTab] = useState<"trainers" | "packages">("trainers");
   const [search, setSearch] = useState("");
+  const [tableScrollEl, setTableScrollEl] = useState<HTMLDivElement | null>(null);
   const [roleFilter, setRoleFilter] = useState("");
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const [revision, setRevision] = useState(0);
@@ -234,7 +236,10 @@ export default function TrainersPage({
             )}
 
             {!query.loading && !query.error && filtered.length > 0 && viewMode === "list" && (
-              <div className="overflow-x-auto rounded-lg border border-outline-variant">
+              <div
+                ref={setTableScrollEl}
+                className="overflow-x-auto rounded-lg border border-outline-variant"
+              >
                 <table className="min-w-[640px] w-full border-collapse text-left text-sm tabular-nums">
                   <ErpTableHead
                     appearance="healthcare"
@@ -265,6 +270,7 @@ export default function TrainersPage({
               </div>
             )}
             {query.data && <TablePagination appearance="erp" currentPage={page} totalPages={query.data.meta.totalPages} totalItems={query.data.meta.total} pageSize={limit} pageSizeOptions={[18, 36, 72]} itemLabel="PT" onPageChange={setPage} onPageSizeChange={value => { setLimit(value); setPage(1); }} />}
+            <StickyHorizontalScrollbar target={tableScrollEl} />
           </div>
         </div>
       )}

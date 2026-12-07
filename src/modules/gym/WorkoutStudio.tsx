@@ -86,31 +86,56 @@ const fields: Record<string, Array<[string, string, ("text" | "number")?]>> = {
   ],
 };
 
+const DAY_OF_WEEK_LABELS: Record<number, string> = {
+  1: "Thứ 2",
+  2: "Thứ 3",
+  3: "Thứ 4",
+  4: "Thứ 5",
+  5: "Thứ 6",
+  6: "Thứ 7",
+  7: "Chủ nhật",
+};
+
 const key = () => globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;
 
-const fromRecord = (record?: GymRecord, initialSchedule?: any[]): Item[] => {
+export const fromRecord = (record?: GymRecord, initialSchedule?: any[], fallbackSessionMinutes = 0): Item[] => {
   if (record?.scheduledExercises?.length)
     return record.scheduledExercises.map((item: any) => ({ ...item, key: key() }));
-  return (record?.schedule || initialSchedule || []).flatMap((day: any) =>
-    (day.exercises || []).map((exercise: any, index: number) => ({
-      key: key(),
-      exerciseId: exercise.exerciseId,
-      name: exercise.name,
-      muscleGroup: exercise.muscleGroup,
-      trackingType: exercise.trackingType || "STRENGTH",
-      prescription: exercise.prescription || {
-        sets: exercise.sets || 3,
-        reps: exercise.reps || "12",
-        targetWeight: exercise.weight || 0,
-        restSeconds: exercise.restSeconds || 60,
-      },
-      weekNumber: Math.floor((Number(day.day || 1) - 1) / 7) + 1,
-      dayNumber: ((Number(day.day || 1) - 1) % 7) + 1,
-      startMinute: index * 60,
-      durationMinutes: 60,
-      notes: exercise.notes,
-    })),
-  );
+  return (record?.schedule || initialSchedule || []).flatMap((day: any) => {
+    const exercises = day.exercises || [];
+    const sessionMinutes = Number(day.durationMinutes || record?.minutesPerSession || fallbackSessionMinutes);
+    const fallbackMinutes = sessionMinutes > 0
+      ? Math.max(1, Math.floor(sessionMinutes / Math.max(1, exercises.length)))
+      : 60;
+    let nextMinute = 0;
+    return exercises.map((exercise: any) => {
+      const durationMinutes = Number(exercise.durationMinutes) > 0
+        ? Number(exercise.durationMinutes)
+        : fallbackMinutes;
+      const startMinute = Number.isFinite(Number(exercise.startMinute)) && exercise.startMinute != null
+        ? Number(exercise.startMinute)
+        : nextMinute;
+      nextMinute = startMinute + durationMinutes;
+      return {
+        key: key(),
+        exerciseId: exercise.exerciseId,
+        name: exercise.name,
+        muscleGroup: exercise.muscleGroup,
+        trackingType: exercise.trackingType || "STRENGTH",
+        prescription: exercise.prescription || {
+          sets: exercise.sets || 3,
+          reps: exercise.reps || "12",
+          targetWeight: exercise.weight || 0,
+          restSeconds: exercise.restSeconds || 60,
+        },
+        weekNumber: Math.floor((Number(day.day || 1) - 1) / 7) + 1,
+        dayNumber: ((Number(day.day || 1) - 1) % 7) + 1,
+        startMinute,
+        durationMinutes,
+        notes: exercise.notes,
+      };
+    });
+  });
 };
 
 export default function WorkoutStudio({
@@ -151,18 +176,24 @@ export default function WorkoutStudio({
     defaultTempo: String(seed.defaultTempo || ""),
     technicalNotes: String(seed.technicalNotes || ""),
   });
-  const [items, setItems] = useState<Item[]>(() => fromRecord(record, initialSchedule));
+  const [items, setItems] = useState<Item[]>(() => fromRecord(record, initialSchedule, Number(seed.minutesPerSession || 0)));
   const [unscheduled, setUnscheduled] = useState<Item[]>(() =>
     (record?.unscheduledExercises || []).map((item: any) => ({ ...item, key: key() })),
   );
   const [week, setWeek] = useState(1);
-  const [day, setDay] = useState(1);
+  const [day, setDay] = useState(() => {
+    const week1Days = items
+      .filter((item) => item.weekNumber === 1 && typeof item.dayNumber === "number")
+      .map((item) => item.dayNumber as number)
+      .sort((a, b) => a - b);
+    return week1Days[0] || 1;
+  });
   const [search, setSearch] = useState("");
   const [muscle, setMuscle] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [editKey, setEditKey] = useState<string>();
-  const [dirty, setDirty] = useState(false);
+  const [dirty, setDirty] = useState(!record);
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [error, setError] = useState("");
@@ -549,7 +580,7 @@ export default function WorkoutStudio({
                   </button>
                   <div className="flex items-baseline gap-1.5">
                     <h2 className="text-sm font-semibold text-on-surface">
-                      Tuần {week} · Ngày {day}
+                      Tuần {week} · {DAY_OF_WEEK_LABELS[day] || `Ngày ${day}`}
                     </h2>
                     <span className="text-xs text-on-surface-variant tabular-nums">
                       ({(week - 1) * 7 + day}/{durationDays})
@@ -604,7 +635,7 @@ export default function WorkoutStudio({
                       )}
                       onClick={() => setDay(n)}
                     >
-                      <span>Ngày {n}</span>
+                      <span>{DAY_OF_WEEK_LABELS[n] || `Ngày ${n}`}</span>
                       {count > 0 && (
                         <span
                           className={cn(

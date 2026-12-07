@@ -8,9 +8,11 @@ import { ErpTableHead } from "../../components/common/ErpTableHead";
 import { primaryCreateButtonClass } from "../../components/common/primaryCreateButton";
 import { TableFilterToolbar } from "../../components/common/TableFilterToolbar";
 import { TablePagination } from "../../components/common/TablePagination";
+import { StickyHorizontalScrollbar } from "../../components/common/StickyHorizontalScrollbar";
 import { HrStatusBadge } from "../../components/hr/HrStatusBadge";
 import { toast } from "../../pages/Toast";
 import type { GymList, GymRecord } from "../../../shared/gym/types";
+import { resolveGymAdviceGoal } from "../../../shared/gym/advice-goal";
 import { cn } from "../student-management/lib/utils";
 import type { GymApi } from "./api";
 import RecordEditor from "./RecordEditor";
@@ -138,7 +140,7 @@ export default function NutritionPage({
   const [error, setError] = useState("");
 
   // Interactive BMR & Macro calculator state (matching 3S-Gym Tab 1)
-  const [gender, setGender] = useState<"MALE" | "FEMALE">("MALE");
+  const [gender, setGender] = useState<"" | "MALE" | "FEMALE">("MALE");
   const [weight, setWeight] = useState(70);
   const [height, setHeight] = useState(172);
   const [age, setAge] = useState(26);
@@ -173,7 +175,11 @@ export default function NutritionPage({
   const [scheduleNote, setScheduleNote] = useState("Văn phòng ngồi nhiều, tập chiều 18h-19h30");
   const [eatingHabits, setEatingHabits] = useState("Món Việt dễ nấu, không hải sản vỏ, không lactose");
   const [medicalNotes, setMedicalNotes] = useState("");
-  const [specificGoal, setSpecificGoal] = useState("Giảm 3-4kg mỡ, săn chắc cơ bụng trong 8 tuần");
+  const [specificGoal, setSpecificGoal] = useState("");
+  const [specificGoalEdited, setSpecificGoalEdited] = useState(false);
+  const [measurementEdited, setMeasurementEdited] = useState({ weight: false, height: false, bodyFat: false });
+  const [profileEdited, setProfileEdited] = useState({ age: false, gender: false });
+  const [loadingCustomerContext, setLoadingCustomerContext] = useState(false);
   const [customAiRequest, setCustomAiRequest] = useState("");
   const [analyzing, setAnalyzing] = useState(false);
   const [analyzeError, setAnalyzeError] = useState("");
@@ -246,6 +252,7 @@ export default function NutritionPage({
   const [activityDistance, setActivityDistance] = useState<number>(0);
   const [activitySaving, setActivitySaving] = useState(false);
   const [activityError, setActivityError] = useState("");
+  const [logsTableScrollEl, setLogsTableScrollEl] = useState<HTMLDivElement | null>(null);
   const selectedActivity = ACTIVITIES.find(a => a.id === selectedActivityId) || ACTIVITIES[0];
   const burnedCalories = Math.round(((selectedActivity.met * 3.5 * Math.max(weight, 30)) / 200) * Math.max(activityMinutes, 1));
   const filteredActivities = ACTIVITIES.filter(a => activityCategory === "ALL" || a.category === activityCategory);
@@ -297,6 +304,49 @@ export default function NutritionPage({
     for (const c of customersQuery.data?.data || []) map.set(c._id, c);
     return map;
   }, [customersQuery.data]);
+
+  useEffect(() => {
+    if (!customerId) return;
+    let active = true;
+    setLoadingCustomerContext(true);
+    setWeight(0);
+    setHeight(0);
+    setAge(0);
+    setGender("");
+    setBodyFat("");
+    setSpecificGoal("");
+    setSpecificGoalEdited(false);
+    setMeasurementEdited({ weight: false, height: false, bodyFat: false });
+    setProfileEdited({ age: false, gender: false });
+    setAiAnalysis(null);
+    setAnalyzeError("");
+    Promise.all([
+      api.request<GymRecord>(`/customers/${customerId}`, "GET"),
+      api.request<GymList>(`/measurements?customerId=${customerId}&status=PUBLISHED&limit=1`, "GET"),
+      api.request<GymList>(`/goals?customerId=${customerId}&status=PUBLISHED&limit=1`, "GET"),
+    ]).then(([customer, measurements, goals]) => {
+      if (!active) return;
+      const latestMeasurement = measurements.data[0];
+      setWeight(typeof latestMeasurement?.weight === "number" ? latestMeasurement.weight : 0);
+      setHeight(typeof latestMeasurement?.height === "number" ? latestMeasurement.height : 0);
+      setBodyFat(latestMeasurement?.bodyFatPercentage != null ? String(latestMeasurement.bodyFatPercentage) : "");
+      setSpecificGoal(resolveGymAdviceGoal("", goals.data[0], customer.initialGoal));
+      if (customer.gender === "MALE" || customer.gender === "FEMALE") setGender(customer.gender);
+      if (customer.dateOfBirth) {
+        const dob = Date.parse(String(customer.dateOfBirth));
+        if (Number.isFinite(dob)) {
+          const calcAge = Math.floor((Date.now() - dob) / (365.25 * 24 * 3600 * 1000));
+          if (calcAge > 10 && calcAge < 100) setAge(calcAge);
+        }
+      }
+      setMedicalNotes(String(customer.medicalNotes || ""));
+    }).catch((cause) => {
+      if (active) setAnalyzeError(messageOf(cause));
+    }).finally(() => {
+      if (active) setLoadingCustomerContext(false);
+    });
+    return () => { active = false; };
+  }, [api, customerId]);
 
   const plansQuery = useGymQuery<GymList>(
     api,
@@ -503,22 +553,22 @@ export default function NutritionPage({
   ].filter(Boolean).join("\n");
 
   const handleAnalyzeNutrition = async () => {
-    if (analyzing) return;
+    if (analyzing || loadingCustomerContext) return;
     setAnalyzing(true);
     setAnalyzeError("");
     try {
       const res = await api.request<NonNullable<typeof aiAnalysis>>("/nutrition/analyze", "POST", {
         customerId: customerId || undefined,
-        gender,
-        weight,
-        height,
-        age,
-        bodyFat,
+        gender: !customerId || profileEdited.gender ? gender : undefined,
+        weight: !customerId || measurementEdited.weight ? weight : undefined,
+        height: !customerId || measurementEdited.height ? height : undefined,
+        age: !customerId || profileEdited.age ? age : undefined,
+        bodyFat: !customerId || measurementEdited.bodyFat ? bodyFat : undefined,
         bodyType,
         scheduleNote,
         eatingHabits,
         medicalNotes,
-        specificGoal,
+        specificGoal: !customerId || specificGoalEdited ? specificGoal : undefined,
         customAiRequest,
       });
       setAiAnalysis(res);
@@ -533,21 +583,6 @@ export default function NutritionPage({
     setSelectedCustomerId(nextId);
     setPlanPage(1);
     setLogPage(1);
-    const found = customerMap.get(nextId);
-    if (found) {
-      if (typeof found.initialWeight === "number" && found.initialWeight > 0) setWeight(found.initialWeight);
-      if (typeof found.height === "number" && found.height > 0) setHeight(found.height);
-      if (found.gender === "MALE" || found.gender === "FEMALE") setGender(found.gender);
-      if (found.dateOfBirth) {
-        const dob = Date.parse(String(found.dateOfBirth));
-        if (Number.isFinite(dob)) {
-          const calcAge = Math.floor((Date.now() - dob) / (365.25 * 24 * 3600 * 1000));
-          if (calcAge > 10 && calcAge < 100) setAge(calcAge);
-        }
-      }
-      if (found.initialGoal) setSpecificGoal(String(found.initialGoal));
-      if (found.medicalNotes) setMedicalNotes(String(found.medicalNotes));
-    }
   };
 
   const logTotals = useMemo(() => {
@@ -629,12 +664,12 @@ export default function NutritionPage({
                 setEditor({
                   entity: "nutrition-plans",
                   mode: "ai",
-                  prefill: {
+                  prefill: aiAnalysis ? {
                     bmr,
                     tdee,
                     targetCalories,
                     macros: { protein: proteinG, carbs: carbsG, fat: fatG },
-                  },
+                  } : undefined,
                 });
               }}
             >
@@ -723,21 +758,22 @@ export default function NutritionPage({
                     <Field
                       label="Giới tính"
                       value={gender}
-                      options={[["MALE", "Nam"], ["FEMALE", "Nữ"]]}
-                      onChange={v => setGender(v as "MALE" | "FEMALE")}
+                      disabled={loadingCustomerContext}
+                      options={[["", "Chọn giới tính"], ["MALE", "Nam"], ["FEMALE", "Nữ"]]}
+                      onChange={v => { setGender(v as "" | "MALE" | "FEMALE"); setProfileEdited(current => ({ ...current, gender: true })); }}
                     />
                   </div>
                   <div className={calculatorMode === "AI_EXPERT" ? "min-w-0 sm:col-span-2" : "min-w-0"}>
-                    <Field label="Tuổi" type="number" min={10} max={100} value={age} onChange={v => setAge(Number(v) || 0)} />
+                    <Field label="Tuổi" type="number" min={10} max={100} value={age || ""} disabled={loadingCustomerContext} onChange={v => { setAge(Number(v) || 0); setProfileEdited(current => ({ ...current, age: true })); }} />
                   </div>
                   <div className={calculatorMode === "AI_EXPERT" ? "min-w-0 sm:col-span-2" : "min-w-0"}>
-                    <Field label="Cân nặng (kg)" type="number" min={25} max={250} value={weight} onChange={v => setWeight(Number(v) || 0)} />
+                    <Field label="Cân nặng (kg)" type="number" min={25} max={250} value={weight || ""} disabled={loadingCustomerContext} onChange={v => { setWeight(Number(v) || 0); setMeasurementEdited(current => ({ ...current, weight: true })); }} />
                   </div>
                   <div className={calculatorMode === "AI_EXPERT" ? "min-w-0 sm:col-span-3" : "min-w-0"}>
-                    <Field label="Chiều cao (cm)" type="number" min={100} max={240} value={height} onChange={v => setHeight(Number(v) || 0)} />
+                    <Field label="Chiều cao (cm)" type="number" min={100} max={240} value={height || ""} disabled={loadingCustomerContext} onChange={v => { setHeight(Number(v) || 0); setMeasurementEdited(current => ({ ...current, height: true })); }} />
                   </div>
                   <div className={calculatorMode === "AI_EXPERT" ? "min-w-0 sm:col-span-3" : "min-w-0"}>
-                    <Field label="% Mỡ" placeholder="VD: 18" value={bodyFat} onChange={setBodyFat} />
+                    <Field label="% Mỡ" placeholder="VD: 18" value={bodyFat} disabled={loadingCustomerContext} onChange={v => { setBodyFat(v); setMeasurementEdited(current => ({ ...current, bodyFat: true })); }} />
                   </div>
                   {calculatorMode === "FORMULA" && (
                     <div className="min-w-0">
@@ -865,7 +901,8 @@ export default function NutritionPage({
                   <Field
                     label="Mục tiêu cụ thể của khách hàng"
                     value={specificGoal}
-                    onChange={setSpecificGoal}
+                    disabled={loadingCustomerContext}
+                    onChange={v => { setSpecificGoal(v); setSpecificGoalEdited(true); }}
                     placeholder="VD: Giảm 3-4kg mỡ, săn chắc cơ bụng trong 8 tuần"
                   />
 
@@ -877,12 +914,12 @@ export default function NutritionPage({
                   <Feedback error={analyzeError} />
                   <button
                     type="button"
-                    disabled={analyzing}
+                    disabled={analyzing || loadingCustomerContext}
                     className={cn(primaryCreateButtonClass, "min-h-10 w-full")}
                     onClick={() => void handleAnalyzeNutrition()}
                   >
                     <Sparkles className="size-4" aria-hidden="true" />
-                    {analyzing ? "AI đang phân tích..." : "Phân tích với AI"}
+                    {analyzing ? "AI đang phân tích..." : loadingCustomerContext ? "Đang tải thông số gần nhất..." : "Phân tích với AI"}
                   </button>
                 </div>
               )}
@@ -1730,7 +1767,10 @@ export default function NutritionPage({
           <div className="flex flex-1 flex-col gap-3 rounded-md border border-outline-variant bg-surface-container-lowest p-3 sm:p-4">
             <Feedback error={logsQuery.error || error} loading={logsQuery.loading} />
             {!logsQuery.loading && !logsQuery.error && (
-              <div className="flex-1 overflow-x-auto rounded-md border border-outline-variant">
+              <div
+                ref={setLogsTableScrollEl}
+                className="flex-1 overflow-x-auto rounded-md border border-outline-variant"
+              >
                 <table className="min-w-[740px] w-full border-collapse text-left text-sm tabular-nums">
                   <ErpTableHead
                     appearance="healthcare"
@@ -1804,6 +1844,7 @@ export default function NutritionPage({
                 onPageSizeChange={() => {}}
               />
             )}
+            <StickyHorizontalScrollbar target={logsTableScrollEl} />
           </div>
         </div>
       )}
