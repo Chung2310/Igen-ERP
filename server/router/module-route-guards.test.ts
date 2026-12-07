@@ -28,9 +28,9 @@ test("shared workflow resolves an independent guard from its mount path", () => 
   assert.equal(resolveBusinessModuleKey("/api/v1/worker-management/attendance/worker"), "worker");
 });
 
-test("labor tenants can access Worker but not Student", () => {
+test("enabled modules stay independent from the legacy business type", () => {
   const user = { role: "admin", companyCode: "ACME" };
-  assert.equal(resolveModuleAccess(user, "student", ["student", "worker"], true, "labor"), false);
+  assert.equal(resolveModuleAccess(user, "student", ["student", "worker"], true, "labor"), true);
   assert.equal(resolveModuleAccess(user, "worker", ["student", "worker"], true, "labor"), true);
 });
 
@@ -59,5 +59,3 @@ test("customer router is mounted behind authentication and the customer module g
   const source = fs.readFileSync(new URL("./index.ts", import.meta.url), "utf8");
   assert.match(source, /apiRouter\.use\("\/customers", requireAuth as any, requireModule\("customer"\), customerRouter\)/);
 });
-
-

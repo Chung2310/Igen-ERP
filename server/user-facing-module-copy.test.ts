@@ -7,6 +7,7 @@ const forbiddenCopy: Record<string, string[]> = {
   "src/pages/UserAdminTab.tsx": ["Vui lòng chọn ít nhất 1 module!"],
   "src/components/user-admin/CompanyModal.tsx": ["Module sử dụng *"],
   "src/pages/super-admin/tenants/TenantDetailPage.tsx": ["Lưu module", "Module đang bật", ">Module<"],
+  "src/components/settings/StudentManagementErpSettings.tsx": ["Module được kích hoạt", "Mỗi module"],
   "src/modules/student-management/components/Student/StudentDetailModal.tsx": ["cập nhật module"],
   "server/middleware/require-module.ts": ["Module chưa được kích hoạt"],
   "server/socket.ts": ["Module chưa được kích hoạt"],

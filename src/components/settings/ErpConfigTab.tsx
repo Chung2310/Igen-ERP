@@ -6,6 +6,7 @@ import { getApiErrorMessage } from "../../utils/errorMessage";
 import { useAuth } from "../../context/AuthContext";
 import CompanySmtpSettingsTab from "./CompanySmtpSettingsTab";
 import CompanyPaymentSettingsTab from "./CompanyPaymentSettingsTab";
+import StudentManagementErpSettings from "./StudentManagementErpSettings";
 
 export default function ErpConfigTab() {
   const { userProfile, hasPermission } = useAuth();
@@ -36,7 +37,7 @@ export default function ErpConfigTab() {
   const canViewStudentSettings =
     userProfile?.role === "superadmin" || userProfile?.role === "admin";
   const canManageSmtp = hasPermission("settings:manage");
-  const canManageCompanyModules = canViewStudentSettings || canManageSmtp || hasPermission("settings:manage");
+  const canManageCompanyModules = canViewStudentSettings || canManageSmtp;
 
   useEffect(() => {
     if (canManageLocation) {
@@ -163,6 +164,7 @@ export default function ErpConfigTab() {
       {/* Preferences Section */}
       {activeTab === "companyModules" && canManageCompanyModules && (
         <div className="space-y-3">
+          {canViewStudentSettings && <StudentManagementErpSettings />}
           {hasPermission("settings:manage") && <CompanyPaymentSettingsTab />}
           {canManageSmtp && <CompanySmtpSettingsTab />}
         </div>

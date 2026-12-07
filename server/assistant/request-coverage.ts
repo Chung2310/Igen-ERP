@@ -1,6 +1,7 @@
 import type { AssistantDataShape, AssistantWorkflow } from "../../src/shared/assistant-workflow";
 import type { AssistantOperation } from "./catalog";
 import { isKnownModuleContextClause, isModuleContextClause, mentionsCompatibleModule } from "./module-context";
+import { assistantRequestReason, isFieldClearEvidence } from "./request-framing";
 
 export interface RequestCoverageItem {
   evidence: string;
@@ -177,8 +178,10 @@ function unsupportedKnownConstraint(text: string, rawCoverage: unknown, workflow
   const hasDescriptor = (pattern: RegExp) => descriptors.some(value => pattern.test(value));
   const coverage = Array.isArray(rawCoverage) ? rawCoverage.filter(plain) : [];
 
-  const asksForCity = /\b(?:ha noi|hanoi|ho chi minh|sai gon|da nang|hai phong|can tho|binh duong|dong nai)\b/.test(request)
-    || /\b(?:tinh|thanh pho|quan|huyen)\b(?!\s+(?:ly|li|hinh)\b)/.test(request);
+  const locationRequest = request.replace(/\btong quan\b/g, "");
+  const asksForCity = /\b(?:ha noi|hanoi|ho chi minh|sai gon|da nang|hai phong|can tho|binh duong|dong nai)\b/.test(locationRequest)
+    || /\b(?:theo|o|tai|thuoc|loc|chon|khu vuc)\s+(?:tinh|thanh pho|quan|huyen)\b/.test(locationRequest)
+    || /\b(?:thanh pho|quan|huyen)\b(?!\s+(?:ly|li|hinh|tri)\b)/.test(locationRequest);
   if (asksForCity && !hasDescriptor(/\b(?:city|province|district|address|location|tinh|thanh pho|quan|huyen)\b/)
     && !coverage.some(item => Array.isArray(item.mappedTo) && item.mappedTo.some((target: unknown) =>
       typeof target === "string" && target.startsWith("values.") && /targetBranch|branch/i.test(target)
@@ -200,15 +203,43 @@ function unsupportedKnownConstraint(text: string, rawCoverage: unknown, workflow
   if (asksForAmountConstraint && (asksOnlyForUnspecifiedAmount
     || !hasDescriptor(/\b(?:amount|price|cost|budget|salary|wage|fee|tuition|commission|money|tien|gia|luong|phi|ngan sach|hoc phi)\b/))) return "amount";
 
+  const asksForUnpaidStatus = /\b(?:chua thanh toan|chua tra|con no|con phai tra|chua thu du tien)\b/.test(request);
+  if (asksForUnpaidStatus && !hasDescriptor(/\b(?:payment|paid|unpaid|balance|due amount|thanh toan|da tra|chua tra|con no|con phai tra|con thieu)\b/)) return "status";
+
+  const asksForIncompleteTraining = /\b(?:chua hoan thanh|chua hoan tat|chua xong|dang hoc|chua bat dau)\b/.test(request)
+    && /\b(?:dao tao|bai hoc|khoa hoc|training)\b/.test(request);
+  const normalizedOperation = normalize(`${operation.title} ${operation.description}`);
+  if (asksForIncompleteTraining && operation.id !== "hr.training.incomplete.list"
+    && (operation.id === "hr.training.progress" || /\b(?:tien do dao tao|training progress)\b/.test(normalizedOperation))) return "status";
+
   const asksForExplicitPeriod = /\b(?:hom nay|hom qua|ngay mai|thang truoc|thang nay|tuan truoc|tuan nay|tu ngay|den ngay|ngay \d{1,2}|thang \d{1,2}|quy [1-4])\b/.test(request);
   const isReadOperation = operation.method === "GET" || operation.readOnly
     || operation.assistantMetadata?.intent === "lookup" || operation.assistantMetadata?.intent === "report";
   if (asksForExplicitPeriod && isReadOperation) {
     const timeFields = workflow.fields.filter(field => /date|time|period|from|to|start|end|month|year/i.test(`${field.key} ${field.apiKey || ""}`));
+    const requestsToday = /\b(?:hom nay|ngay hom nay)\b/.test(request);
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
+    if (requestsToday && timeFields.some(field => populated(values[field.key])
+      && /^\d{4}-\d{2}-\d{2}$/.test(String(values[field.key])) && values[field.key] !== today)) return "period";
+    const operationDescription = normalize(`${operation.title} ${operation.description}`);
+    const periodMatchesFixedEndpoint = [
+      { request: /\b(?:hom nay|ngay hom nay)\b/, operation: /\b(?:hom nay|ngay hom nay)\b/ },
+      { request: /\bhom qua\b/, operation: /\bhom qua\b/ },
+      { request: /\bngay mai\b/, operation: /\bngay mai\b/ },
+      { request: /\bthang nay\b/, operation: /\bthang nay\b/ },
+      { request: /\bthang truoc\b/, operation: /\bthang truoc\b/ },
+      { request: /\btuan nay\b/, operation: /\btuan nay\b/ },
+      { request: /\btuan truoc\b/, operation: /\btuan truoc\b/ },
+    ].some(period => period.request.test(request) && period.operation.test(operationDescription));
     const hasTimeValue = timeFields.some(field => populated(values[field.key]));
     const analysis = parsedAnalysis(values.analysis);
     const analysisTimeFilter = Boolean(analysis && Array.isArray(analysis.filters)
       && analysis.filters.some((filter: any) => /date|time|period|month|year|created|referral/i.test(String(filter?.field || ""))));
+    if (periodMatchesFixedEndpoint) {
+      if (!timeFields.length) return undefined;
+      const defaultsToToday = requestsToday && timeFields.some(field => operation.currentDateDefaults?.includes(field.key));
+      if (!hasTimeValue && defaultsToToday) return undefined;
+    }
     if (!timeFields.length && !hasDescriptor(/\b(?:date|time|period|month|year|ngay|thang|nam)\b/)) return "period";
     if (!hasTimeValue && !analysisTimeFilter) return "period";
   }
@@ -265,6 +296,16 @@ export function validateRequestCoverage(
           ? "Thao tác này chưa hỗ trợ điều kiện lọc theo số tiền bạn nêu. Mình chưa thực hiện một phần yêu cầu."
           : "Báo cáo hiện tại chưa đối chiếu được tình trạng hợp đồng bạn nêu. Mình chưa trả kết quả gần đúng.",
   };
+  const normalizedRequest = normalize(text);
+  const explicitPeriod = /\b(?:hom nay|hom qua|ngay mai|thang truoc|thang nay|tuan truoc|tuan nay|tu ngay|den ngay|ngay \d{1,2}|thang \d{1,2}|quy [1-4])\b/.exec(normalizedRequest)?.[0];
+  if (explicitPeriod && (operation.method === "GET" || operation.readOnly
+    || operation.assistantMetadata?.intent === "lookup" || operation.assistantMetadata?.intent === "report")) {
+    const hasPeriodEvidence = Array.isArray(raw) && raw.some(item => plain(item) && typeof item.evidence === "string"
+      && normalize(item.evidence).includes(explicitPeriod) && Array.isArray(item.mappedTo)
+      && item.mappedTo.some(target => typeof target === "string" && (target === "action" || target.startsWith("values.")
+        || target.startsWith("analysis.") || target.startsWith("values.analysis.") || target.startsWith("query:"))));
+    if (!hasPeriodEvidence) return { ok: false, clarification: "Báo cáo hiện tại chưa đối chiếu được khoảng thời gian bạn nêu. Mình chưa trả kết quả gần đúng." };
+  }
   const requests = evidenceSources.map(normalize);
   const workerDataRequest = workflow.module === "worker" && isExplicitWorkerDataRequest(text);
   const knownFields = new Set(workflow.fields.flatMap(field => [field.key, field.apiKey, field.source && field.apiKey ? `${field.source}_${field.apiKey}` : undefined].filter((value): value is string => Boolean(value))));
@@ -281,10 +322,12 @@ export function validateRequestCoverage(
     // Module names describe routing context. Resolve them from the user's words
     // even when the model omitted a mapping or attached the phrase to a field.
     if (isKnownModuleContextClause(rawItem.evidence)) {
-      if (mentionsCompatibleModule(rawItem.evidence, workflow.module)) continue;
+      if (mentionsCompatibleModule(rawItem.evidence, workflow.module) || mentionsCompatibleModule(text, workflow.module)) continue;
       return { ok: false, clarification: `Cụm “${rawItem.evidence.trim().slice(0, 120)}” đang chỉ một phân hệ khác với thao tác “${workflow.title}”. Bạn muốn tra cứu ở phân hệ này hay phân hệ được nêu trong câu?` };
     }
     if (rawItem.unresolved === true || rawItem.mappedTo.length === 0) {
+      if (rawItem.unresolved !== true && rawItem.mappedTo.length === 0
+        && assistantRequestReason(text, operation, values)?.evidence === rawItem.evidence) continue;
       const noOpRequirement = normalize(rawItem.requirement);
       if (rawItem.unresolved !== true && rawItem.mappedTo.length === 0
         && /khong ap dung bo loc chi nhanh vi chua neu ten chi nhanh/.test(noOpRequirement)
@@ -299,20 +342,27 @@ export function validateRequestCoverage(
         // “Lao động” can name the records being reported about, rather than the
         // ERP module. The request's worker subject + domain data action resolve
         // the scope even when the planner incorrectly maps that noun as context.
-        if (mentionsCompatibleModule(rawItem.evidence, workflow.module) || workerDataRequest) continue;
+        if (mentionsCompatibleModule(rawItem.evidence, workflow.module) || mentionsCompatibleModule(text, workflow.module) || workerDataRequest) continue;
         return { ok: false, clarification: `Mình chưa xác định được bạn muốn làm việc trong phân hệ nào. Thao tác phù hợp hiện nằm ở ${workflow.title.toLocaleLowerCase("vi")}. Bạn muốn tra cứu ở phân hệ này hay phân hệ khác?` };
       }
       if (/^(?:values\.)?(?:module|moduleName|moduleKey|workspace|area)$/i.test(target)
         && isModuleContextClause(rawItem.evidence, workflow.module)) continue;
       if (target === "action") continue;
-      const queryTarget = /^query:([^:]+):(source|result\.(.+))$/.exec(target);
+      const queryTarget = /^query:([^:]+):(source|result\.(.+)|values\.(.+))$/.exec(target);
       if (queryTarget) {
-        const [, actionId, kind, resultPath] = queryTarget;
+        const [, actionId, kind, resultPath, valuePath] = queryTarget;
         if (actionId !== operation.id || (operation.method !== "GET" && !operation.readOnly)) {
           return { ok: false, clarification: `Mình chưa xác nhận được nguồn đọc “${actionId}” cho yêu cầu này.` };
         }
-        if (kind !== "source" && !hasDeclaredResultPath(operation, resultPath)) {
+        if (kind?.startsWith("result.") && !hasDeclaredResultPath(operation, resultPath)) {
           return { ok: false, clarification: `Mình chưa ánh xạ được trường kết quả “${resultPath}” được phép hiển thị.` };
+        }
+        if (kind?.startsWith("values.")) {
+          const field = workflow.fields.find(candidate => candidate.key === valuePath || candidate.apiKey === valuePath);
+          if (!field || (!populated(values[field.key]) && !(operation.currentDateDefaults?.includes(field.key)
+            && /\b(?:hom nay|ngay hom nay)\b/.test(normalize(text))))) {
+            return { ok: false, clarification: `MÃ¬nh chÆ°a Ã¡p dá»¥ng Ä‘Æ°á»£c trÆ°á»ng lá»c â€œ${valuePath}â€ cho yÃªu cáº§u nÃ y.` };
+          }
         }
         continue;
       }
@@ -337,10 +387,39 @@ export function validateRequestCoverage(
       const represented = nestedTarget
         ? Boolean(field?.structure && supportsStructuredPath(field.structure, parsedPath!.segments)
           && structuredPathIsPopulated(values[field.key], field.structure, parsedPath!.segments))
-        : Boolean(field && populated(values[field.key]));
+        : Boolean(field && (populated(values[field.key]) || isFieldClearEvidence(rawItem.evidence, operation, field.key, values[field.key])));
       if ((!knownFields.has(target) && !knownFields.has(fieldKey) && !field) || !field || !represented) {
         return { ok: false, clarification: `Mình chưa ánh xạ được yêu cầu “${rawItem.requirement.trim().slice(0, 160)}” vào thông tin cần dùng. Bạn làm rõ ý này giúp mình nhé.` };
       }
+    }
+  }
+  const referenceValues = new Map<string, string>();
+  for (const item of raw) {
+    if (!plain(item) || !Array.isArray(item.mappedTo)) continue;
+    for (const target of item.mappedTo) {
+      if (typeof target !== "string") continue;
+      const key = target.startsWith("values.") ? target.slice("values.".length) : target;
+      const field = workflow.fields.find(candidate => candidate.key === key || candidate.apiKey === key);
+      if (field?.reference && typeof values[field.key] === "string" && values[field.key]) referenceValues.set(field.key, values[field.key] as string);
+    }
+  }
+  for (const [key, value] of referenceValues) {
+    const nameCoverageItem = raw.find(item => plain(item) && Array.isArray(item.mappedTo)
+      && item.mappedTo.some(target => target === `values.${key}` || target === key));
+    if (plain(nameCoverageItem) && Array.isArray(nameCoverageItem.mappedTo)
+      && nameCoverageItem.mappedTo.some(target => typeof target === "string"
+        && target !== "action" && target !== "context.module" && target !== `values.${key}` && target !== key)) continue;
+    const textLower = text.toLocaleLowerCase("vi");
+    const valueIndex = textLower.indexOf(value.toLocaleLowerCase("vi"));
+    if (valueIndex < 0) continue;
+    const valueEnd = valueIndex + value.length;
+    const nextEvidenceStart = raw.flatMap(item => plain(item) && typeof item.evidence === "string"
+      && Array.isArray(item.mappedTo) && !item.mappedTo.some(target => target === `values.${key}` || target === key)
+      ? [textLower.indexOf(item.evidence.toLocaleLowerCase("vi"))]
+      : []).filter(index => index >= valueEnd).sort((a, b) => a - b)[0];
+    const trailingValue = text.slice(valueEnd, nextEvidenceStart ?? text.length);
+    if (/[\p{Lu}][\p{L}\p{M}'’-]*/u.test(trailingValue)) {
+      return { ok: false, clarification: `MÃ¬nh chÆ°a xÃ¡c nháº­n Ä‘áº§y Ä‘á»§ tÃªn trong yÃªu cáº§u â€œ${value}â€. Báº¡n xÃ¡c nháº­n láº¡i tÃªn Ä‘áº§y Ä‘á»§ giÃºp mÃ¬nh nhÃ©.` };
     }
   }
   const createCount = /\b(?:tao|them|lap|khoi tao)\s+(?:moi\s+)?([2-9]\d*)\s+(?:ho so|nhan su|lao dong|hoc vien|danh muc|san pham|hop dong|doi tac|cong viec|du an)\b/.exec(normalize(text));
