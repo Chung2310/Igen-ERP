@@ -50,6 +50,13 @@ describe("pending inventory action answers", () => {
     expect(extractPendingScalarAnswer(defaultWorkflow(operation), provided, "Xem báo cáo kho hôm nay")).toBeUndefined();
   });
 
+  it("maps an explicitly labeled customer name while other quotation fields are still missing", () => {
+    const workflow = defaultWorkflow(operationById("quotation.customer-quote.create")!);
+    const provided = { targetBranch: "branch-id", sourceRequirements: "Xây dựng hệ thống camera, wifi cho nhà 3 tầng" };
+
+    expect(extractPendingScalarAnswer(workflow, provided, "tên khách là a Mo")).toEqual({ customerName: "a Mo" });
+  });
+
   it("keeps a transfer reason and serial supplied in the same pending answer", () => {
     const operation = operationById("inventory.transfer.create")!;
     const reasonField = operation.fields.find(field => field.key === "reason")!;

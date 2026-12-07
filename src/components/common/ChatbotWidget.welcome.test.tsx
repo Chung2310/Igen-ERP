@@ -46,6 +46,7 @@ const originalRevokeObjectURL = Object.getOwnPropertyDescriptor(URL, "revokeObje
 
 afterEach(() => {
   cleanup(); localStorage.clear();
+  window.history.replaceState({}, "", "/");
   if (originalCreateObjectURL) Object.defineProperty(URL, "createObjectURL", originalCreateObjectURL);
   else Reflect.deleteProperty(URL, "createObjectURL");
   if (originalRevokeObjectURL) Object.defineProperty(URL, "revokeObjectURL", originalRevokeObjectURL);
@@ -58,6 +59,21 @@ afterEach(() => {
 });
 
 describe("ChatbotWidget welcome", () => {
+  it("sends quotation page context with work chat turns", async () => {
+    localStorage.setItem("igen_erp_chatbot_mode:quotation-context-test:company", "work");
+    window.history.replaceState({}, "", "/bao-gia?sub=bao-gia-khach");
+    vi.mocked(assistantService.state).mockResolvedValue({ messages: [], lastReply: null, busy: false, mode: "work" });
+    vi.mocked(assistantService.turn).mockResolvedValue({ status: "collecting", reply: "Bạn cho mình tên khách hàng nhé." });
+
+    const { container } = render(<ChatbotWidget storageScope="quotation-context-test" mode="standalone" />);
+    await waitFor(() => expect((screen.getByRole("button", { name: "Đính kèm tệp" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.change(container.querySelector<HTMLTextAreaElement>("#erp-chatbot-input")!, { target: { value: "xây dựng 1 hệ thống camera, wifi cho 1 căn nhà 3 tầng" } });
+    fireEvent.click(container.querySelector<HTMLButtonElement>('button[type="submit"]')!);
+
+    await waitFor(() => expect(assistantService.turn).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(assistantService.turn).mock.calls[0]?.[0]).toMatchObject({ moduleContext: "quotation", text: "xây dựng 1 hệ thống camera, wifi cho 1 căn nhà 3 tầng" });
+  });
+
   it("restores an uploaded file when editing and resending its request", async () => {
     const scope = "edit-attachment-message-test";
     const file = new File(["image bytes"], "student.png", { type: "image/png" });

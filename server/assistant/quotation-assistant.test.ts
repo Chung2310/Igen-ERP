@@ -34,7 +34,7 @@ describe("quotation assistant routing and contracts", () => {
     ["Tạo phương án dự toán ngân sách 100 triệu", "budget.create"], ["Tạo hợp đồng từ dự toán BG-03", "contract.create"],
     ["Xác nhận đã ký hợp đồng trong Báo giá", "contract.sign"], ["Lập biên bản nghiệm thu", "acceptance.create"], ["Hoàn tất nghiệm thu", "acceptance.complete"],
     ["Xuất file quyết toán nghiệm thu", "acceptance.settlement"], ["Xuất báo giá theo mẫu", "quote.export"], ["Xuất PDF báo giá", "quote.pdf"],
-    ["Xem mẫu dự toán", "template.list"], ["Xem tiến độ file báo giá", "export.latest"],
+    ["Xem mẫu dự toán", "template.list"], ["Xem tiến độ file báo giá", "export.latest"], ["Xem danh sách tệp bảng giá đã nhập", "price-list.list"],
     ["Xem danh sách file báo giá", "file.list"], ["Tải file báo giá BG-01", "file.download"],
   ])("routes the business request without repair/POS confusion: %s", async (text, action) => {
     provider.mockResolvedValueOnce({ text: JSON.stringify({ actionId: null, values: {} }) });
@@ -224,6 +224,35 @@ describe("quotation assistant execution, completion and output", () => {
     await callOperation(req, op("quote.export"), { targetBranch: branchId, path_id: id, draft: true, excel: true, __assistantQuotationRecord: JSON.stringify(estimate), __assistantQuotationSnapshot: "private" });
     const request = new URL(String(fetcher.mock.calls.at(-1)![0]));
     expect(Object.fromEntries(request.searchParams)).toMatchObject({ draft: "1", excel: "1", templateId: "none", background: "1" });
+  });
+  it.each([
+    ["budget.create", "/budget-plans/suggest", "/budget-plans", "xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
+    ["contract.create", "/contracts", "/contracts", "docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
+    ["acceptance.create", "/acceptance-records", "/acceptance-records", "docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
+  ] as const)("attaches the completed export after creating a %s", async (createOperation, createPath, exportPrefix, format, mimeType) => {
+    const fetcher = vi.fn(async (url: URL, init?: RequestInit) => {
+      const parsed = new URL(String(url));
+      const path = parsed.pathname.replace("/api/v1/quotation", "");
+      if (path === createPath && init?.method === "POST") {
+        const record = { _id: id, ...(createOperation === "contract.create" ? { contractNumber: "HD-01" } : {}), ...(createOperation === "acceptance.create" ? { acceptanceNumber: "NT-01" } : {}) };
+        return json(createOperation === "budget.create" ? { id, description: "Phương án", budget: 100000 } : createOperation === "contract.create" ? { contract: record } : { record });
+      }
+      if (path.startsWith(`${exportPrefix}/${id}/`) && parsed.searchParams.get("background") === "1") {
+        return json({ jobId: templateId, status: "completed", fileId: templateId }, 202);
+      }
+      if (path === `/files/${templateId}/download`) {
+        return new Response(new Uint8Array([1, 2, 3]), { headers: { "Content-Type": mimeType, "Content-Disposition": `attachment; filename*=UTF-8''created.${format}` } });
+      }
+      throw new Error(`Unexpected API: ${init?.method || "GET"} ${path}`);
+    });
+    vi.stubGlobal("fetch", fetcher);
+
+    const result = await callOperation(req, op(createOperation), { targetBranch: branchId, description: "Phương án", budget: 100000, projectName: "Công trình A" });
+
+    expect(result.__assistantExportStatus).toBe("completed");
+    expect(result.__assistantQuotationFile).toMatchObject({ fileName: `created.${format}`, format, mimeType });
+    expect(result.__assistantQuotationFile.bytes).toEqual(Buffer.from([1, 2, 3]));
+    expect(fetcher.mock.calls.some(([url]) => new URL(String(url)).searchParams.get("background") === "1")).toBe(true);
   });
   it("follows only scoped document redirects and returns the actual PDF format", async () => {
     const fetcher = vi.fn(async (url: URL, _init?: RequestInit) => String(url).endsWith("/pdf")

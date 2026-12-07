@@ -3,7 +3,7 @@ import { conversationAudit } from "./testing/conversation-audit";
 import { semanticProviderFixture } from './testing/semantic-provider-fixture';
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const state = vi.hoisted(() => ({ session: null as any, turns: [] as any[], interpret: vi.fn(), provider: vi.fn(), saveMemory: vi.fn(), memoryEnabled: false, includeStudentCourses: false, includeRecruitmentReport: true }));
+const state = vi.hoisted(() => ({ session: null as any, turns: [] as any[], interpret: vi.fn(), provider: vi.fn(), saveMemory: vi.fn(), memoryEnabled: false, includeStudentCourses: false, includeWorkerRelations: false, includeRecruitmentReport: true }));
 vi.mock("./memory", async () => ({ ...await vi.importActual<typeof import("./memory")>("./memory"), assistantMemoryContext: async () => [], saveAssistantMemory: state.saveMemory }));
 vi.mock("../service/openrouter.service", () => ({ openrouterChat: async (...args: any[]) => {
   const response = await state.provider(...args);
@@ -41,7 +41,7 @@ vi.mock("./workflows", async () => {
     actorScope: () => ({ userId: "actor", companyCode: "TEST" }),
     assertOperation: vi.fn(async (_req, id) => operationById(id)),
     currentWorkflow: vi.fn(async (_req, id) => defaultWorkflow(operationById(id)!)),
-    listWorkflows: vi.fn(async () => ASSISTANT_OPERATIONS.filter(operation => (["hr", "architect-assistant", "legal-reference"].includes(operation.module) || state.includeStudentCourses && operation.id === "course.create")
+    listWorkflows: vi.fn(async () => ASSISTANT_OPERATIONS.filter(operation => (["hr", "architect-assistant", "legal-reference"].includes(operation.module) || state.includeStudentCourses && operation.id === "course.create" || state.includeWorkerRelations && ["worker.list", "worker.labor.contract.list"].includes(operation.id))
       && (state.includeRecruitmentReport || operation.id !== "recruitment.report")).map(defaultWorkflow)),
   };
 });
@@ -152,6 +152,44 @@ it("executes an authorized multi-API read plan and synthesizes only projected pu
   expect(summaryRequest).not.toContain(employeeId);
   expect(completeAssistantOperation).toHaveBeenCalledWith(expect.objectContaining({ status: "completed" }),
     expect.objectContaining({ operation: expect.objectContaining({ id: "timekeeping.records.monthly.overview" }) }), expect.anything(), expect.anything());
+});
+
+it("executes a declared absence relation with complete source reads and returns only approved worker fields", async () => {
+  state.includeWorkerRelations = true;
+  state.interpret.mockResolvedValue({
+    actionId: null,
+    values: {},
+    intentType: "workflow",
+    requestCoverage: [{ evidence: "lao động chưa có hợp đồng", requirement: "Lao động chưa có hợp đồng", mappedTo: ["query:worker.list:relation"] }],
+    queryPlan: [
+      { actionId: "worker.list", purpose: "Lao động", values: {}, resultFields: ["fullName"], relation: "workers-without-contracts" },
+      { actionId: "worker.labor.contract.list", purpose: "Hợp đồng", values: {}, resultFields: ["workerName"] },
+    ],
+  });
+  state.provider.mockRejectedValue(new Error("Relation results must be derived without model synthesis"));
+  fetcher.mockImplementation(async (url: URL) => {
+    const path = new URL(String(url)).pathname;
+    if (path === "/api/v1/worker-management/workers") return json({ total: 2, workers: [
+      { _id: "private-worker-1", fullName: "QA Có Hợp đồng", laborType: "official", phone: "PRIVATE-PHONE" },
+      { _id: "private-worker-2", fullName: "QA Chưa Hợp đồng", laborType: "seasonal", phone: "PRIVATE-PHONE" },
+    ] });
+    if (path === "/api/v1/worker-management/labor-contracts") return json({ total: 1, page: 1, limit: 10, data: [
+      { _id: "private-contract-1", workerId: "private-worker-1", workerName: "QA Có Hợp đồng" },
+    ] });
+    return json({ data: [] });
+  });
+
+  const reply = await turn({ text: "Danh sách lao động chưa có hợp đồng" });
+
+  expect(reply.status, reply.reply).toBe("completed");
+  expect(parseAssistantResultTable(reply.reply)?.rows).toHaveLength(1);
+  expect(reply.reply).toContain("QA Chưa Hợp đồng");
+  expect(reply.reply).not.toContain("QA Có Hợp đồng");
+  expect(reply.reply).not.toMatch(/private-worker|private-contract|PRIVATE-PHONE/);
+  expect(fetcher.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([
+    "/api/v1/worker-management/workers", "/api/v1/worker-management/labor-contracts",
+  ]);
+  expect(fetcher.mock.calls.every(([, init]) => !init?.method || init.method === "GET")).toBe(true);
 });
 
 it("preserves completed results from every source when multi-source analysis is unavailable", async () => {
@@ -526,10 +564,12 @@ let fetcher: ReturnType<typeof vi.fn>;
 let trainingCourses: Array<Record<string, unknown>>;
 beforeEach(() => {
   audit.reset();
+  vi.stubEnv("ASSISTANT_PLANNER_PROVIDER", "openrouter");
   state.memoryEnabled = false; state.saveMemory.mockReset();
   vi.mocked(completeAssistantOperation).mockClear();
   state.session = null; state.turns = []; state.interpret.mockReset(); state.provider.mockReset();
   state.includeStudentCourses = false;
+  state.includeWorkerRelations = false;
   state.includeRecruitmentReport = true;
   trainingCourses = [{ _id: trainingCourseId, title: "hát", category: "Văn hóa", duration: "2 giờ", instructor: "Mai Anh" }];
   fetcher = vi.fn(async (url: URL, init?: RequestInit) => {
@@ -719,7 +759,7 @@ beforeEach(() => {
   });
   vi.stubGlobal("fetch", fetcher);
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 afterEach(context => audit.write(context, state, { persistedMockTurns: state.turns, pending: state.session?.pending }));
 
 it.each([true, false])("creates an architecture project and handles optional data without duplicate creation: supplement=%s", async supplement => {

@@ -11,6 +11,9 @@ import type { CatalogItem } from "./types";
 import "./budget-planner.css";
 import { listCustomerQuoteTemplates, type CustomerQuoteTemplate } from "./customer-quote-templates";
 
+function normalizeProductSearch(value: string) {
+  return value.toLocaleLowerCase("vi").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d");
+}
 const PRESETS = [
   { label: "Lắp PC văn phòng (15 triệu)", desc: "Lắp một bộ PC làm việc văn phòng, có Wi-Fi, RAM 16GB, SSD 500GB; không cần màn hình hoặc phụ kiện.", budget: "15000000" },
   { label: "Lắp PC chơi game (25 triệu)", desc: "Lắp một bộ PC chơi game 1080p, RAM 32GB, SSD 1TB; không cần màn hình hoặc phụ kiện.", budget: "25000000" },
@@ -53,6 +56,7 @@ function BudgetIcon({ name, size = 16 }: { name: BudgetIconName; size?: number }
 
 export default function BudgetPlanner({ onAiUsed }: { onAiUsed: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const productPickerDialog = useRef<HTMLDialogElement>(null);
   const [dialogMode, setDialogMode] = useState<"create" | "view" | null>(null);
   const [description, setDescription] = useState("");
   const [budget, setBudget] = useState("");
@@ -75,6 +79,10 @@ export default function BudgetPlanner({ onAiUsed }: { onAiUsed: () => void }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [historyError, setHistoryError] = useState("");
   const [catalog, setCatalog] = useState<CatalogItem[]>([]);
+  const [catalogLoading, setCatalogLoading] = useState(false);
+  const [catalogError, setCatalogError] = useState("");
+  const [missingSearchName, setMissingSearchName] = useState<string | null>(null);
+  const [missingSearchQuery, setMissingSearchQuery] = useState("");
   const [saving, setSaving] = useState("");
   const [quantities, setQuantities] = useState<Record<string, string>>({});
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -171,6 +179,19 @@ export default function BudgetPlanner({ onAiUsed }: { onAiUsed: () => void }) {
     window.history.replaceState(null, "", "/bao-gia?sub=ngan-sach");
   };
 
+  const openMissingProductSearch = (name: string) => {
+    setMissingSearchQuery(name);
+    setMissingSearchName(name);
+  };
+
+  const closeMissingProductSearch = () => setMissingSearchName(null);
+
+  const chooseMissingCatalogItem = (item: CatalogItem) => {
+    if (!missingSearchName) return;
+    setMissingSelections((current) => ({ ...current, [missingSearchName]: item._id }));
+    closeMissingProductSearch();
+  };
+
   const resetEdits = () => {
     setUpdateNotice("");
     setQuantities({});
@@ -226,11 +247,26 @@ export default function BudgetPlanner({ onAiUsed }: { onAiUsed: () => void }) {
   useEffect(() => {
     if (dialogMode !== "view" || !hasQuotationCapability("quotation-price-book:read")) return;
     let live = true;
+    setCatalogLoading(true);
+    setCatalogError("");
     api<{ items: CatalogItem[] }>("/api/catalog")
       .then(({ items }) => { if (live) setCatalog(items.filter((item) => item.active)); })
-      .catch(() => { if (live) setCatalog([]); });
+      .catch((cause) => { if (live) { setCatalog([]); setCatalogError(userMessage(cause, "Không tải được bảng giá.")); } })
+      .finally(() => { if (live) setCatalogLoading(false); });
     return () => { live = false; };
   }, [dialogMode]);
+
+  useEffect(() => {
+    if (missingSearchName === null) return;
+    const element = productPickerDialog.current;
+    if (!element) return;
+    const previousFocus = document.activeElement as HTMLElement | null;
+    element.showModal();
+    return () => {
+      element.close();
+      previousFocus?.focus();
+    };
+  }, [missingSearchName]);
 
   const openSaved = (plan: SavedPlan) => {
     resetEdits();
@@ -311,12 +347,13 @@ export default function BudgetPlanner({ onAiUsed }: { onAiUsed: () => void }) {
     setUpdateNotice("");
     try {
       const saved = await api<SavedPlan>(`/api/budget-plans/${selectedId}`, { method: "PATCH", body: JSON.stringify(change) });
-      if (change.action === "answer" || change.action === "recalculate") onAiUsed();
+      if (change.action === "answer" || change.action === "answers" || change.action === "recalculate") onAiUsed();
       setResult(saved.result);
       setHistory((plans) => plans.map((plan) => plan.id === saved.id ? saved : plan));
-      if (change.action === "answer" || change.action === "recalculate") setUpdateNotice(saved.result.difference === null
+      if (change.action === "answer" || change.action === "answers" || change.action === "recalculate") setUpdateNotice(saved.result.difference === null
         ? "Đã tính lại phương án. Hãy xử lý các mục còn thiếu để chốt chênh lệch ngân sách."
         : "Đã cập nhật sản phẩm, số lượng và chênh lệch ngân sách.");
+      if (change.action === "answer" || change.action === "answers" || change.action === "recalculate") setAnswers({});
       if (change.action === "missing" && change.newProduct) {
         api<{ items: CatalogItem[] }>("/api/catalog")
           .then(({ items }) => setCatalog(items.filter((item) => item.active)))
@@ -355,6 +392,31 @@ export default function BudgetPlanner({ onAiUsed }: { onAiUsed: () => void }) {
       return matchScope || matchDesc || matchId || matchBudget;
     });
   }, [history, filterType, search]);
+
+  const allQuestionsAnswered = Boolean(result?.questions.length && result.questions.every((question) => Boolean(answers[question]?.trim())));
+  const canRecalculate = Boolean(result && (!result.questions.length || allQuestionsAnswered));
+  const missingSearchResults = useMemo(() => {
+    if (!missingSearchName) return [];
+    const terms = normalizeProductSearch(missingSearchQuery.trim()).split(/\s+/).filter(Boolean);
+    return catalog.map((item) => {
+      const searchable = normalizeProductSearch(`${item.sku} ${item.name} ${item.description ?? ""}`);
+      const matches = terms.filter((term) => searchable.includes(term)).length;
+      return { item, matches };
+    }).filter(({ matches }) => !terms.length || matches > 0)
+      .sort((left, right) => right.matches - left.matches)
+      .slice(0, 100)
+      .map(({ item }) => item);
+  }, [catalog, missingSearchName, missingSearchQuery]);
+
+  const recalculatePlan = () => {
+    if (!result || !canRecalculate) return;
+    if (result.questions.length) {
+      const completeAnswers = Object.fromEntries(result.questions.map((question) => [question, answers[question].trim()]));
+      void saveEdit("answers", { action: "answers", answers: completeAnswers });
+      return;
+    }
+    void saveEdit("recalculate", { action: "recalculate" });
+  };
 
   return (
     <div className="budget-page">
@@ -856,10 +918,11 @@ export default function BudgetPlanner({ onAiUsed }: { onAiUsed: () => void }) {
                         type="button"
                         className="button button-primary button-compact"
                         title="Tính lại phương án bằng AI"
-                        disabled={!hasQuotationCapability("quotation:manage") || !hasQuotationCapability("quotation-ai:manage") || (!selectedId || Boolean(saving) || exporting)}
-                        onClick={() => void saveEdit("recalculate", { action: "recalculate" })}
+                        aria-describedby={result.questions.length ? "budget-recalculate-hint" : undefined}
+                        disabled={!hasQuotationCapability("quotation:manage") || !hasQuotationCapability("quotation-ai:manage") || (!selectedId || Boolean(saving) || exporting || !canRecalculate)}
+                        onClick={recalculatePlan}
                       >
-                        {saving === "recalculate" ? "Đang tính lại…" : "Tính lại phương án"}
+                        {saving === "recalculate" || saving === "answers" ? "Đang tính lại…" : "Tính lại phương án"}
                       </button>
 
                       <button
@@ -1066,16 +1129,22 @@ export default function BudgetPlanner({ onAiUsed }: { onAiUsed: () => void }) {
                       <h4>
                         <BudgetIcon name="help" size={16} /> Thông tin cần làm rõ thêm:
                       </h4>
+                      {result.questions.length > 0 && <p id="budget-recalculate-hint" className="bp-questions-hint">Trả lời đầy đủ tất cả câu hỏi để tính lại phương án.</p>}
                       {result.questions.map((question) => (
                         <div className="bp-followup-item" key={question}>
                           <strong>{question}</strong>
                           <textarea rows={2} maxLength={500} placeholder="Nhập câu trả lời"
+                            aria-label={`Câu trả lời: ${question}`}
+                            aria-describedby="budget-recalculate-hint"
+                            aria-required="true"
                             value={answers[question] ?? ""}
                             onChange={(event) => setAnswers((current) => ({ ...current, [question]: event.target.value }))} />
-                          <button type="button" className="button button-soft button-compact" title="Lưu câu trả lời và tính lại bằng AI" disabled={!hasQuotationCapability("quotation:manage") || !hasQuotationCapability("quotation-ai:manage") || (Boolean(saving) || !answers[question]?.trim())}
-                            onClick={() => void saveEdit(`answer-${question}`, { action: "answer", question, answer: answers[question].trim() })}>{saving === `answer-${question}` ? "AI đang tính lại…" : "Lưu và tính lại"}</button>
                         </div>
                       ))}
+                      {result.questions.length > 0 && <button type="button" className="button button-soft button-compact bp-answers-submit"
+                        aria-describedby="budget-recalculate-hint"
+                        disabled={!hasQuotationCapability("quotation:manage") || !hasQuotationCapability("quotation-ai:manage") || Boolean(saving) || !allQuestionsAnswered}
+                        onClick={recalculatePlan}>{saving === "answers" ? "Đang tính lại…" : "Lưu đầy đủ câu trả lời và tính lại"}</button>}
                       {result.clarifications?.map((entry) => (
                         <div className="bp-followup-item" key={entry.question}>
                           <strong><BudgetIcon name="check" size={14} /> {entry.question}</strong><span>{entry.answer}</span>
@@ -1092,16 +1161,24 @@ export default function BudgetPlanner({ onAiUsed }: { onAiUsed: () => void }) {
                       {result.missingProducts.map((name) => {
                         const selection = missingSelections[name] ?? "";
                         const product = newProducts[name] ?? { sku: "", name, unit: "", price: "" };
+                        const selectedCatalogItem = catalog.find((item) => item._id === selection);
                         const quantity = missingQuantities[name]?.trim() ? Number(missingQuantities[name]) : null;
                         const validQuantity = quantity === null || (Number.isFinite(quantity) && quantity > 0);
                         return <div className="bp-followup-item" key={name}>
                           <strong>{name}</strong>
-                          <select aria-label={`Sản phẩm thay thế cho ${name}`} value={selection}
-                            onChange={(event) => setMissingSelections((current) => ({ ...current, [name]: event.target.value }))}>
-                            <option value="">Chọn sản phẩm trong bảng giá</option>
-                            {catalog.map((item) => <option key={item._id} value={item._id}>{item.sku} · {item.name} · {formatMoney(item.price, item.currency)}</option>)}
-                            {hasQuotationCapability("quotation-price-book:manage") && <option value="__new__">+ Thêm sản phẩm mới</option>}
-                          </select>
+                          <div className="bp-missing-product-actions">
+                            <button type="button" className="bp-product-search-trigger" aria-haspopup="dialog"
+                              aria-label={`${selectedCatalogItem ? "Đổi" : "Tìm"} sản phẩm thay thế cho ${name}`}
+                              disabled={!hasQuotationCapability("quotation-price-book:read") || catalogLoading}
+                              onClick={() => openMissingProductSearch(name)}>
+                              {catalogLoading ? "Đang tải bảng giá…" : selectedCatalogItem
+                                ? `${selectedCatalogItem.sku} · ${selectedCatalogItem.name} · ${formatMoney(selectedCatalogItem.price, selectedCatalogItem.currency)}`
+                                : "Tìm sản phẩm trong bảng giá"}
+                            </button>
+                            {hasQuotationCapability("quotation-price-book:manage") && <button type="button" className="bp-product-create-trigger"
+                              onClick={() => setMissingSelections((current) => ({ ...current, [name]: "__new__" }))}>+ Thêm sản phẩm mới</button>}
+                          </div>
+                          {catalogError && <p className="bp-catalog-error" role="alert">{catalogError}</p>}
                           {selection === "__new__" && <div className="bp-new-product-fields">
                             <input aria-label="Mã SKU mới" placeholder="Mã SKU" maxLength={80} value={product.sku} onChange={(event) => setNewProducts((current) => ({ ...current, [name]: { ...product, sku: event.target.value } }))} />
                             <input aria-label="Tên sản phẩm mới" placeholder="Tên sản phẩm" maxLength={250} value={product.name} onChange={(event) => setNewProducts((current) => ({ ...current, [name]: { ...product, name: event.target.value } }))} />
@@ -1151,6 +1228,44 @@ export default function BudgetPlanner({ onAiUsed }: { onAiUsed: () => void }) {
               </div>
             )}
           </div>
+        </dialog>
+      )}
+      {missingSearchName !== null && (
+        <dialog ref={productPickerDialog} className="bp-product-picker-dialog" aria-labelledby="bp-product-picker-title"
+          onCancel={(event) => { event.preventDefault(); closeMissingProductSearch(); }}>
+          <header className="bp-product-picker-header">
+            <div>
+              <h2 id="bp-product-picker-title">Tìm sản phẩm trong bảng giá</h2>
+              <p>Từ khóa ban đầu: {missingSearchName}</p>
+            </div>
+            <button type="button" className="bp-product-picker-close" aria-label="Đóng tìm sản phẩm" onClick={closeMissingProductSearch}>
+              <BudgetIcon name="close" size={18} />
+            </button>
+          </header>
+          <div className="bp-product-picker-search">
+            <label htmlFor="bp-missing-product-search">Tìm theo tên hoặc mã sản phẩm</label>
+            <input id="bp-missing-product-search" type="search" autoFocus value={missingSearchQuery}
+              onChange={(event) => setMissingSearchQuery(event.target.value)} placeholder="Ví dụ: bóng đèn, camera" />
+          </div>
+          <div className="bp-product-picker-results" aria-live="polite" aria-busy={catalogLoading}>
+            {catalogLoading ? <p className="bp-product-picker-empty">Đang tải sản phẩm…</p> : catalogError ? <p className="bp-product-picker-empty" role="alert">{catalogError}</p>
+              : missingSearchResults.length ? missingSearchResults.map((item) => (
+                <button key={item._id} type="button" className="bp-product-picker-result" onClick={() => chooseMissingCatalogItem(item)}>
+                  <span className="bp-product-picker-copy">
+                    <strong>{item.name}</strong>
+                    <small>{item.sku} · {item.unit}</small>
+                  </span>
+                  <span className="bp-product-picker-price">{formatMoney(item.price, item.currency)}</span>
+                </button>
+              )) : <p className="bp-product-picker-empty">Không tìm thấy sản phẩm phù hợp. Thử tìm bằng từ khóa ngắn hơn.</p>}
+          </div>
+          <footer className="bp-product-picker-footer">
+            {hasQuotationCapability("quotation-price-book:manage") && <button type="button" className="button button-soft button-compact"
+              onClick={() => { if (missingSearchName) setMissingSelections((current) => ({ ...current, [missingSearchName]: "__new__" })); closeMissingProductSearch(); }}>
+              + Thêm sản phẩm mới
+            </button>}
+            <button type="button" className="button button-primary button-compact" onClick={closeMissingProductSearch}>Đóng</button>
+          </footer>
         </dialog>
       )}
     </div>

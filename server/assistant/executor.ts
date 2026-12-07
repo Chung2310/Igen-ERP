@@ -2267,6 +2267,10 @@ export async function callOperation(req: AuthenticatedRequest, op: AssistantOper
     } };
   }
   const result = await response.json().catch(() => null) as any;
+  if (response.ok && op.id === "partner.referrals.list") {
+    const referralRecord = result?.data && typeof result.data === "object" && !Array.isArray(result.data) ? result.data : {};
+    return { status: result?.status || "success", data: projectApprovedReportRecord(referralRecord, op) };
+  }
   if (response.ok && result?.success !== false && result?.status !== "error"
     && op.path === "/retail/finance/commission/balances" && op.analysis) {
     const rows = Array.isArray(result?.data) ? result.data : [];

@@ -34,10 +34,11 @@ it('preserves authorized module choices when coverage requires namespace clarifi
 });
 it('keeps mutation schemas out of an explicit report request', async () => {
   const training=defaultWorkflow(operationById('hr.training.progress')!);
-  provider.mockResolvedValueOnce({text:JSON.stringify({actionId:training.actionId,values:{courseName:'QA'},intentType:'workflow',actionIntent:'report',requestCoverage:[{evidence:'Báo cáo tiến độ QA',requirement:'Tiến độ khóa học',mappedTo:['action','values.courseName']}]})});
+  provider.mockResolvedValueOnce({text:JSON.stringify({featureKeys:['hr:training'],ambiguous:false,clarification:''})})
+    .mockResolvedValueOnce({text:JSON.stringify({actionId:training.actionId,values:{courseName:'QA'},intentType:'workflow',actionIntent:'report',requestCoverage:[{evidence:'Báo cáo tiến độ QA',requirement:'Tiến độ khóa học',mappedTo:['action','values.courseName']}]})});
   const result=await interpretRequest('Báo cáo tiến độ QA',[training,defaultWorkflow(operationById('task.activity.update')!)],null,[]);
   expect(result,JSON.stringify(result)).toMatchObject({actionId:training.actionId});
-  expect(provider.mock.calls[0][0].responseSchema.properties.actionId.enum).not.toContain('task.activity.update');
+  expect(provider.mock.calls[1][0].responseSchema.properties.actionId.enum).not.toContain('task.activity.update');
 });
 afterEach(() => provider.mockReset());
 afterAll(() => { if (process.env.ASSISTANT_ROUTING_BUDGET_OUTPUT) writeFileSync(process.env.ASSISTANT_ROUTING_BUDGET_OUTPUT, JSON.stringify(measurements, null, 2)); });
@@ -52,45 +53,44 @@ it('accepts a declared two-source anti-join through the production interpreter',
   provider.mockResolvedValueOnce({ text: JSON.stringify({ featureKeys: sources.map(workflow => assistantFunctionKey(workflow)), ambiguous: false, clarification: '' }) });
   provider.mockResolvedValueOnce({ text: JSON.stringify({ intentType: 'workflow', actionId: null, actionIntent: 'report', values: {}, queryPlan,
     requestCoverage: [{ evidence: request, requirement: 'Đối chiếu thiếu hợp đồng', mappedTo: ['query:worker.list:relation'] }] }) });
-  expect(await interpretRequest(request, sources, null, [])).toMatchObject({ actionId: null, queryPlan, requestCoverage: [{ mappedTo: ['query:worker.list:relation'] }] });
+  const result = await interpretRequest(request, sources, null, []);
+  expect(result).toMatchObject({ actionId: null, queryPlan, requestCoverage: [{ mappedTo: ['query:worker.list:relation'] }] });
   expect(provider).toHaveBeenCalledTimes(2);
   expect(provider.mock.calls[1][0].responseSchema.properties.queryPlan.items.properties.relation.enum).toEqual(['workers-without-contracts']);
   expect(JSON.stringify(provider.mock.calls[1][0])).not.toContain('foreignKey');
 });
 
 it("replays the observed worker module evidence against the full ERP catalog without expanding it", async () => {
-  provider.mockResolvedValueOnce({ text: JSON.stringify({ modules: ["worker"] }) })
-    .mockResolvedValueOnce({ text: JSON.stringify({ featureKeys: ["worker:reports"], ambiguous: false, clarification: "" }) })
+  provider.mockResolvedValueOnce({ text: JSON.stringify({ featureKeys: ["worker:reports"], ambiguous: false, clarification: "" }) })
     .mockResolvedValueOnce(response());
   expect(await interpretRequest(text, all, null, [])).toMatchObject({ actionId: "worker.report", values });
-  expect(provider).toHaveBeenCalledTimes(3);
+  expect(provider).toHaveBeenCalledTimes(2);
   const sizes = provider.mock.calls.map(([input]) => interpretationPromptBytes(input));
   expect(Math.max(...sizes)).toBeLessThanOrEqual(INTERPRETATION_LIMITS.promptBytes);
   expect(sizes.reduce((sum, bytes) => sum + bytes, 0)).toBeLessThanOrEqual(INTERPRETATION_LIMITS.totalPromptBytes);
-  expect(provider.mock.calls[2][0].responseSchema.properties.actionId.enum).not.toContain('quotation.budget.create');
-  const context = JSON.parse(provider.mock.calls[2][0].messages[0].content.match(/DANH MỤC PHÂN HỆ: ([^\n]+)/)[1]);
-  expect(context.map((module: any) => module.key)).toEqual(['worker']);
-  expect(context[0]).not.toHaveProperty('resources');
+  expect(provider.mock.calls[1][0].responseSchema.properties.actionId.enum).not.toContain("quotation.budget.create");
+  const context = JSON.parse(provider.mock.calls[1][0].messages[0].content.match(/DANH MỤC PHÂN HỆ: ([^\n]+)/)[1]);
+  expect(context.map((module: any) => module.key)).toEqual(["worker"]);
+  expect(context[0]).not.toHaveProperty("resources");
   expect(interpretationPromptBytes(provider.mock.calls[0][0])).toBeLessThan(32000);
   measurements.push({ case: "observed-worker-report", authorizedActions: all.length, calls: sizes.length, promptBytes: sizes });
 });
 
 it("repairs omitted evidence once on the selected action, without duplicating instructions", async () => {
-  provider.mockResolvedValueOnce({ text: JSON.stringify({ modules: ["worker"] }) })
-    .mockResolvedValueOnce({ text: JSON.stringify({ featureKeys: ["worker:reports"], ambiguous: false, clarification: "" }) })
-    .mockResolvedValueOnce(response({ requestCoverage: coverage.slice(0, 2) }))
+  provider.mockResolvedValueOnce({ text: JSON.stringify({ featureKeys: ["worker:reports"], ambiguous: false, clarification: "" }) })
+    .mockResolvedValueOnce(response({ values: { mode: "all" }, requestCoverage: coverage }))
     .mockResolvedValueOnce(response());
   expect(await interpretRequest(text, all, null, [])).toMatchObject({ actionId: report.actionId });
-  expect(provider).toHaveBeenCalledTimes(4);
-  const repair = provider.mock.calls[3][0];
+  expect(provider).toHaveBeenCalledTimes(3);
+  const repair = provider.mock.calls[2][0];
   expect(repair.responseSchema.properties.actionId.enum).toEqual([report.actionId, null]);
   expect(repair.messages[0].content.split("Bằng chứng trong requestCoverage phải cộng lại")).toHaveLength(2);
   expect(interpretationPromptBytes(repair)).toBeLessThan(INTERPRETATION_LIMITS.promptBytes);
-  measurements.push({ case: "bounded-coverage-repair", calls: 4, repairBytes: interpretationPromptBytes(repair) });
+  measurements.push({ case: "bounded-coverage-repair", calls: 3, repairBytes: interpretationPromptBytes(repair) });
 });
 
 it("stops a failed coverage repair without returning partial values or broadening the catalog", async () => {
-  provider.mockResolvedValue(response({ requestCoverage: coverage.slice(0, 2) }));
+  provider.mockResolvedValue(response({ values: { mode: "all" }, requestCoverage: coverage }));
   const result = await interpretRequest(text, [report], null, []);
   expect(result).toMatchObject({ actionId: null, values: {}, intentType: "ambiguous" });
   expect(provider).toHaveBeenCalledTimes(2);
@@ -137,10 +137,9 @@ it('reports a provider timeout without asking for another module or calling agai
 
 it("honors explicit ambiguity without a catalog-wide retry", async () => {
   provider.mockResolvedValueOnce({ text: JSON.stringify({ modules: ["worker"] }) })
-    .mockResolvedValueOnce({ text: JSON.stringify({ featureKeys: ["worker:reports"], ambiguous: false, clarification: "" }) })
-    .mockResolvedValueOnce(response({ intentType: "ambiguous", actionId: null, values: {}, requestCoverage: [], clarification: "Bạn muốn ngày nào?" }));
-  expect(await interpretRequest(text, all, null, [])).toMatchObject({ actionId: null, intentType: "ambiguous" });
-  expect(provider).toHaveBeenCalledTimes(3);
+    .mockResolvedValueOnce({ text: JSON.stringify({ featureKeys: [], ambiguous: true, clarification: "Bạn muốn xử lý nhóm chức năng nào?" }) });
+  expect(await interpretRequest("Xử lý giúp tôi", all, null, [])).toMatchObject({ actionId: null, intentType: "ambiguous" });
+  expect(provider).toHaveBeenCalledTimes(2);
 });
 
 it("shortlists compact descriptors of a large routed function before loading its schemas", async () => {

@@ -26,7 +26,7 @@
       ]
     },
     "after": {
-      "calls": 2,
+      "calls": 3,
       "charged": 1,
       "statuses": [
         "failed"
@@ -60,7 +60,7 @@
       ]
     },
     "after": {
-      "calls": 2,
+      "calls": 3,
       "charged": 1,
       "statuses": [
         "completed"
@@ -70,57 +70,53 @@
   {
     "scenario": "P1 O02 selects P2 by its public product code without variant retargeting",
     "before": {
-      "calls": 7,
-      "charged": 1,
+      "calls": 3,
+      "charged": 0,
       "statuses": [
-        "collecting",
-        "completed"
+        "collecting"
       ]
     },
     "after": {
-      "calls": 6,
-      "charged": 1,
+      "calls": 3,
+      "charged": 0,
       "statuses": [
-        "collecting",
-        "completed"
+        "collecting"
       ]
     }
   },
   {
     "scenario": "P1 O02 selects P3 by its public product code without variant retargeting",
     "before": {
-      "calls": 7,
-      "charged": 1,
+      "calls": 3,
+      "charged": 0,
       "statuses": [
-        "collecting",
-        "completed"
+        "collecting"
       ]
     },
     "after": {
-      "calls": 6,
-      "charged": 1,
+      "calls": 3,
+      "charged": 0,
       "statuses": [
-        "collecting",
-        "completed"
+        "collecting"
       ]
     }
   },
   {
     "scenario": "P1 retains free-text product code recovery from same-name choices",
     "before": {
-      "calls": 6,
-      "charged": 1,
+      "calls": 8,
+      "charged": 0,
       "statuses": [
         "collecting",
-        "completed"
+        "collecting"
       ]
     },
     "after": {
-      "calls": 5,
-      "charged": 1,
+      "calls": 8,
+      "charged": 0,
       "statuses": [
         "collecting",
-        "completed"
+        "collecting"
       ]
     }
   },
@@ -175,7 +171,7 @@
       ]
     },
     "after": {
-      "calls": 14,
+      "calls": 15,
       "charged": 1,
       "statuses": [
         "collecting",
@@ -235,7 +231,7 @@
       ]
     },
     "after": {
-      "calls": 6,
+      "calls": 7,
       "charged": 1,
       "statuses": [
         "collecting",
@@ -254,7 +250,7 @@
       ]
     },
     "after": {
-      "calls": 2,
+      "calls": 3,
       "charged": 1,
       "statuses": [
         "completed"
@@ -271,10 +267,10 @@
       ]
     },
     "after": {
-      "calls": 2,
-      "charged": 1,
+      "calls": 3,
+      "charged": 0,
       "statuses": [
-        "completed"
+        "failed"
       ]
     }
   },
@@ -288,7 +284,7 @@
       ]
     },
     "after": {
-      "calls": 3,
+      "calls": 4,
       "charged": 1,
       "statuses": [
         "completed"
@@ -331,7 +327,7 @@
       ]
     },
     "after": {
-      "calls": 3,
+      "calls": 4,
       "charged": 2,
       "statuses": [
         "completed"
@@ -361,7 +357,7 @@
       ]
     },
     "after": {
-      "calls": 18,
+      "calls": 27,
       "charged": 9,
       "statuses": [
         "completed"
@@ -391,7 +387,7 @@
       ]
     },
     "after": {
-      "calls": 2,
+      "calls": 3,
       "charged": 1,
       "statuses": [
         "completed"

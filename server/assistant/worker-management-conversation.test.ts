@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { semanticProviderFixture } from "./testing/semantic-provider-fixture";
 
 const state = vi.hoisted(() => ({ session: null as any, turns: [] as any[], interpret: vi.fn(), provider: vi.fn() }));
 vi.mock("../service/openrouter.service", () => ({ openrouterChat: async (...args: any[]) => {
@@ -80,7 +81,7 @@ let savedPartners: Record<string, unknown>[];
 async function useSemanticModel(actionId: string, values: Record<string, unknown>) {
   const actual = await vi.importActual<typeof import("./semantic-interpreter")>("./semantic-interpreter");
   state.interpret.mockImplementation(actual.interpretRequest);
-  state.provider.mockResolvedValue({ text: JSON.stringify({ actionId, values, intentType: "workflow" }) });
+  state.provider.mockImplementation(semanticProviderFixture({ actionId, values, intentType: "workflow" }));
 }
 const kpiOperation = ASSISTANT_OPERATIONS.find(op => op.path === "/worker-management/partners/kpi")!;
 it("does not write a legacy student commission value that cannot change the calculated commission", async () => {
@@ -275,14 +276,20 @@ it.each([
   ["Các đối tác nào đã đạt đủ KPI", { filters: [{ field: "status", operator: "eq", value: "achieved" }] }, ["An", "Bình"]],
   ["Đối tác chưa đạt KPI nhưng đã giới thiệu ít nhất 3 lao động, xếp giảm dần", { filters: [{ field: "status", operator: "eq", value: "incomplete" }, { field: "actualReferrals", operator: "gte", value: 3 }], sort: { field: "actualReferrals", direction: "desc" } }, ["Chi"]],
 ])("executes declared analysis through the shared conversation: %s", async (question, analysis, names) => {
-  await useSemanticModel(kpiOperation.id, { query_periodAnchor: "2026-11-01", analysis });
+  await useSemanticModel(kpiOperation.id, { analysis });
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit" }).formatToParts(new Date());
+  const year = Number(parts.find(part => part.type === "year")!.value);
+  const month = Number(parts.find(part => part.type === "month")!.value);
+  const periodAnchor = `${year}-${String(month).padStart(2, "0")}-01`;
+  const nextMonthAnchor = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10);
+  const periodLabel = `${String(month).padStart(2, "0")}/${year}`;
   fetcher.mockImplementation(async (url, init) => {
     expect(init?.method).toBe("GET");
     const parsed = new URL(String(url));
     expect(parsed.pathname).toBe("/api/v1/worker-management/partners/kpi");
-    expect(parsed.searchParams.get("periodAnchor")).toBe("2026-11-01");
+    expect(parsed.searchParams.get("periodAnchor")).toBe(periodAnchor);
     expect(parsed.searchParams.has("analysis")).toBe(false);
-    return json({ success: true, data: { periodStart: "2026-11-01", periodEnd: "2026-12-01", items: [
+    return json({ success: true, data: { periodStart: periodAnchor, periodEnd: nextMonthAnchor, items: [
       { partner: { name: "An", code: "A" }, actualReferrals: 10, targetReferrals: 5, remainingReferrals: 0, completionRate: 200, status: "achieved" },
       { partner: { name: "Bình", code: "B" }, actualReferrals: 10, targetReferrals: 10, remainingReferrals: 0, completionRate: 100, status: "achieved" },
       { partner: { name: "Chi", code: "C" }, actualReferrals: 3, targetReferrals: 5, remainingReferrals: 2, completionRate: 60, status: "incomplete" },
@@ -293,7 +300,7 @@ it.each([
   expect(result.status, JSON.stringify(result)).toBe("completed");
   const table = parseAssistantResultTable(result.reply)!;
   expect(table.rows.map(row => row.values["Đối tác"])).toEqual(names);
-  expect(result.reply).toContain("11/2026");
+  expect(result.reply).toContain(periodLabel);
   expect(state.turns.at(-1).steps.at(-1).status).toBe("completed");
 });
 

@@ -37,7 +37,7 @@ import { analyzeRequest, suggestUnmatchedExplicitRequestLines } from "./ai.js";
 
 import { parseCustomerQuotePrompt, suggestCustomerQuote } from "./customer-quote-ai.js";
 
-import { mergeBudgetPlanAfterClarification, recalculationInput, recomputeBudgetPlanTotals, suggestBudgetPlan, type SavedBudgetPlan } from "./budget-planner.js";
+import { dedupeBudgetQuestions, mergeBudgetPlanAfterClarification, recalculationInput, recomputeBudgetPlanTotals, suggestBudgetPlan, type SavedBudgetPlan } from "./budget-planner.js";
 
 import { extractPriceListRows, type PriceList, type PriceListAnalysisRow } from "./price-list.js";
 
@@ -1369,7 +1369,11 @@ app.post("/customer-quotes/suggest", async (request, response) => {
 app.get("/budget-plans", async (request, response) => {
   const plans = await (await connectDatabase()).collection<SavedBudgetPlan>("budgetPlans")
     .find({ companyId: userOf(request).companyId }).sort({ createdAt: -1, _id: -1 }).limit(30).toArray();
-  response.json({ plans: plans.map(({ _id, input, result, createdAt, updatedAt }) => ({ id: String(_id), input, result: recomputeBudgetPlanTotals(result), createdAt, updatedAt: updatedAt || createdAt })) });
+  response.json({ plans: plans.map(({ _id, input, result, createdAt, updatedAt }) => ({
+    id: String(_id), input,
+    result: recomputeBudgetPlanTotals({ ...result, questions: dedupeBudgetQuestions(result.questions ?? []) }),
+    createdAt, updatedAt: updatedAt || createdAt,
+  })) });
 });
 
 
@@ -1383,6 +1387,7 @@ app.patch("/budget-plans/:id", async (request, response) => {
   if (!plan) return fail(response, "Không tìm thấy phương án.", 404);
   const body = request.body ?? {};
   let result = structuredClone(plan.result);
+  result.questions = dedupeBudgetQuestions(result.questions ?? []);
   const validQuantity = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value > 0 && value <= 1_000_000;
   if (body.action === "quantity") {
     const line = result.lines.find((entry) => entry.catalogItemId === body.catalogItemId);
@@ -1391,15 +1396,31 @@ app.patch("/budget-plans/:id", async (request, response) => {
     line.lineTotal = Math.round((line.unitPrice * body.quantity + Number.EPSILON) * 100) / 100;
     line.quantityBasis = "measured";
     line.quantityNote = "Số lượng do người dùng xác nhận";
-  } else if (body.action === "answer" || body.action === "recalculate") {
-    if (body.action === "answer" && (!validText(body.question, 500) || !result.questions.includes(body.question) || !validText(body.answer, 500))) return fail(response, "Câu hỏi hoặc câu trả lời không hợp lệ.", 422);
-    const clarification = body.action === "answer" ? { question: String(body.question), answer: String(body.answer).trim() } : undefined;
+  } else if (body.action === "answer" || body.action === "answers" || body.action === "recalculate") {
+    let clarifications: Array<{ question: string; answer: string }> = [];
+    if (body.action === "answer") {
+      if (result.questions.length !== 1 || !validText(body.question, 500) || !result.questions.includes(body.question) || !validText(body.answer, 500)) {
+        return fail(response, "Hãy trả lời đầy đủ tất cả câu hỏi trước khi tính lại.", 422);
+      }
+      clarifications = [{ question: String(body.question), answer: String(body.answer).trim() }];
+    } else if (body.action === "answers") {
+      const rawAnswers = body.answers;
+      if (!isRecord(rawAnswers) || result.questions.length === 0 || Object.keys(rawAnswers).length !== result.questions.length
+        || !result.questions.every((question) => validText(rawAnswers[question], 500))
+        || Object.keys(rawAnswers).some((question) => !result.questions.includes(question))) {
+        return fail(response, "Hãy trả lời đầy đủ tất cả câu hỏi trước khi tính lại.", 422);
+      }
+      clarifications = result.questions.map((question) => ({ question, answer: String(rawAnswers[question]).trim() }));
+    } else if (result.questions.length > 0) {
+      return fail(response, "Hãy trả lời đầy đủ tất cả câu hỏi trước khi tính lại.", 422);
+    }
     const catalog = await db.collection<CatalogItem>("catalogItems").find(currentCatalogFilter(user.companyId)).sort({ sku: 1 }).limit(1000).toArray();
     if (!catalog.length) return fail(response, "Bảng giá chưa có sản phẩm đang áp dụng.", 422);
     try {
-      const updatedResult = await withAiUsage(db, user, body.action === "answer" ? "budget_plan_answer" : "budget_plan_recalculate", async () => {
-        const proposed = await suggestBudgetPlan(recalculationInput(plan.input, result, clarification), catalog);
-        const merged = mergeBudgetPlanAfterClarification(result, proposed, clarification);
+      const updatedResult = await withAiUsage(db, user, body.action === "answer" || body.action === "answers" ? "budget_plan_answer" : "budget_plan_recalculate", async () => {
+        const nextClarifications = clarifications.length ? clarifications : undefined;
+        const proposed = await suggestBudgetPlan(recalculationInput(plan.input, result, nextClarifications), catalog);
+        const merged = mergeBudgetPlanAfterClarification(result, proposed, nextClarifications);
         await plans.updateOne({ _id: id, companyId: user.companyId }, { $set: { result: merged, updatedAt: new Date() } });
         await writeAudit(db, user, "budget_plan_updated", "budgetPlan", id.toHexString(), { action: body.action });
         return merged;

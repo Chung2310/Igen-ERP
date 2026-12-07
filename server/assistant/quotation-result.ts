@@ -68,7 +68,7 @@ export function formatQuotationResult(op: AssistantOperation, value: any): strin
     : exportStatus === "failed"
       ? [`Hồ sơ đã được lưu nhưng chưa tạo được file theo mẫu: ${String(value.__assistantExportError || "Hãy thử tạo lại file trong phân hệ Báo giá.").slice(0, 500)}`]
       : exportStatus === "running"
-        ? ["Hồ sơ đã được lưu. File đang được tạo theo mẫu; hãy mở lại hồ sơ để tải file khi hoàn tất."]
+        ? ["Hồ sơ đã được lưu. File vẫn đang được tạo theo mẫu nên chưa có tệp đính kèm. Bạn có thể yêu cầu kiểm tra tiến độ để lấy file khi tác vụ hoàn tất."]
         : [];
   const notes = exportNote.length ? exportNote : queued ? ["File đang được xử lý. Bạn có thể yêu cầu xem tiến độ hoặc tải file khi hoàn tất."] : rows.length > 15 ? ["Đang hiển thị 15 kết quả. Hãy lọc theo mã hoặc tên để xem cụ thể hơn."] : [];
   return formatAssistantResultTable("Kết quả", records, notes);

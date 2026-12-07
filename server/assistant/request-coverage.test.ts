@@ -158,7 +158,8 @@ describe("validateRequestCoverage", () => {
 
     expect(validateRequestCoverage(request, [
       { evidence: "các lao động", requirement: "Đối tượng được báo cáo là lao động", mappedTo: ["context.module"] },
-    ], workerWorkflow, operation, {})).toEqual({ ok: true });
+      { evidence: "hôm nay", requirement: "Ngày báo cáo hiện tại", mappedTo: ["values.date"] },
+    ], workerWorkflow, operation, { date: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date()) })).toEqual({ ok: true });
   });
 
   it("rejects an explicit unresolved requirement", () => {

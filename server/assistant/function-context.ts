@@ -9,6 +9,8 @@ export interface AssistantFunctionContext {
   examples: string[];
   purpose: string;
   capabilities: string[];
+  inputKeys: string[];
+  reportKeys: string[];
 }
 
 export function assistantFunctionKey(workflow: AssistantWorkflow, operations = ASSISTANT_OPERATIONS) {
@@ -51,6 +53,8 @@ export function assistantFunctionContextCatalog(
       examples: [],
       purpose: "",
       capabilities: [],
+      inputKeys: [],
+      reportKeys: [],
     };
     if (!existing.examples.includes(workflow.title) && existing.examples.length < 10) existing.examples.push(workflow.title);
     const purpose = operation?.description.trim().slice(0, 180) || "";
@@ -60,6 +64,17 @@ export function assistantFunctionContextCatalog(
     if (purpose && purposePriority > currentPriority) existing.purpose = `[${purposePriority}] ${purpose}`;
     for (const capability of metadata?.capabilities || []) {
       if (!existing.capabilities.includes(capability)) existing.capabilities.push(capability);
+    }
+    for (const field of workflow.fields) {
+      if (existing.inputKeys.length < 18 && !existing.inputKeys.includes(field.key)) existing.inputKeys.push(field.key);
+      for (const option of field.options || []) {
+        if (existing.inputKeys.length >= 18) break;
+        if (!existing.inputKeys.includes(option)) existing.inputKeys.push(option);
+      }
+    }
+    for (const field of [...operation?.resultFields || [], ...Object.keys(operation?.analysis?.fields || {})]) {
+      if (existing.reportKeys.length >= 18) break;
+      if (!existing.reportKeys.includes(field)) existing.reportKeys.push(field);
     }
     groups.set(key, existing);
   }
