@@ -579,23 +579,32 @@ it.each(["image", "document"])("creates a customer quote from information extrac
 
 it("uses an attached image for an explicit quote request when intent classification mistakes it for chat", async () => {
   const buffer = await sharp({ create: { width: 1, height: 1, channels: 3, background: "white" } }).png().toBuffer();
+  const originalLocalPort = req.socket.localPort;
+  req.socket.localPort = undefined;
+  vi.stubEnv("PORT", "4050");
   state.interpret.mockResolvedValueOnce({ actionId: null, values: {}, intentType: "general_question" });
   state.provider.mockResolvedValueOnce({ text: JSON.stringify({ fields: {
     customerName: { value: "Toàn", confidence: "high", evidence: "Khách hàng: Toàn" },
     sourceRequirements: { value: "Lắp camera DAHUA", confidence: "high", evidence: "Nội dung: Lắp camera DAHUA" },
   } }) });
 
-  const reply = await turn({
-    text: "Tạo báo giá theo yêu cầu trong ảnh cho anh Toàn",
-    conversationUpload: { buffer, fileName: "nhucau.PNG" },
-  });
+  try {
+    const reply = await turn({
+      text: "Tạo báo giá theo yêu cầu trong ảnh cho anh Toàn",
+      conversationUpload: { buffer, fileName: "nhucau.PNG" },
+    });
 
-  expect(reply.status, JSON.stringify(reply)).toBe("collecting");
-  expect(state.session.pending.actionId).toBe("quotation.customer-quote.create");
-  expect(state.session.pending.provided).toMatchObject({ customerName: "Toàn", sourceRequirements: "Lắp camera DAHUA" });
-  const content = state.provider.mock.calls[0][0].messages.at(-1).content;
-  expect(content.some((part: any) => part.type === "image_url")).toBe(true);
-  expect(content[0].text).toContain("Tạo báo giá theo yêu cầu trong ảnh cho anh Toàn");
+    expect(reply.status, JSON.stringify(reply)).toBe("collecting");
+    expect(state.session.pending.actionId).toBe("quotation.customer-quote.create");
+    expect(state.session.pending.provided).toMatchObject({ customerName: "Toàn", sourceRequirements: "Lắp camera DAHUA" });
+    const content = state.provider.mock.calls[0][0].messages.at(-1).content;
+    expect(content.some((part: any) => part.type === "image_url")).toBe(true);
+    expect(content[0].text).toContain("Tạo báo giá theo yêu cầu trong ảnh cho anh Toàn");
+    expect(fetcher.mock.calls.length).toBeGreaterThan(0);
+    expect(fetcher.mock.calls.every(([url]) => new URL(String(url)).port === "4050")).toBe(true);
+  } finally {
+    req.socket.localPort = originalLocalPort;
+  }
 });
 
 it("keeps the original quote request when the user resends only the image after being asked for it", async () => {
