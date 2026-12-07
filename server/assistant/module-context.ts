@@ -11,7 +11,7 @@ const MODULE_LABEL_ALIASES: Partial<Record<ModuleKey, string[]>> = {
   quotation: ["Hồ sơ báo giá", "Lập dự toán báo giá"],
   healthcare: ["Hồ sơ bệnh nhân", "Lượt khám", "Lịch khám y tế"],
   "architect-assistant": ["Thiết kế kiến trúc", "Dựng phối cảnh kiến trúc"],
-  hr: ["Nhân sự", "Nhân sự công ty", "Hồ sơ nhân sự", "Dự án nhân sự"],
+  hr: ["Nhân sự", "Nhân sự công ty", "Hồ sơ nhân sự", "Dự án nhân sự", "Đào tạo nội bộ"],
   inventory: ["Kho hàng", "Quản lý tồn kho", "Quản lí tồn kho"],
   resource: ["Quản lý tài nguyên", "Quản lí tài nguyên"],
   chat: ["Trợ lý trò chuyện"],

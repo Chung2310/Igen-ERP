@@ -63,8 +63,8 @@ describe("TenantDetailPage", () => {
     expect(screen.queryByText("Nhật ký gần đây")).toBeNull();
     expect(screen.queryByText("Vòng đời doanh nghiệp")).toBeNull();
 
-    fireEvent.click(screen.getByRole("tab", { name: "Module" }));
-    expect(screen.getByRole("tabpanel", { name: "Module" }).textContent).toContain("Module được kích hoạt");
+    fireEvent.click(screen.getByRole("tab", { name: "Phân hệ" }));
+    expect(screen.getByRole("tabpanel", { name: "Phân hệ" }).textContent).toContain("Phân hệ được kích hoạt");
     expect(screen.getByRole("checkbox", { name: "Nhân sự" })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("tab", { name: "Tài khoản" }));
@@ -78,8 +78,8 @@ describe("TenantDetailPage", () => {
 
     fireEvent.keyDown(informationTab, { key: "ArrowRight" });
 
-    expect(screen.getByRole("tab", { name: "Module" }).getAttribute("aria-selected")).toBe("true");
-    expect(screen.getByRole("tabpanel", { name: "Module" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Phân hệ" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("tabpanel", { name: "Phân hệ" })).toBeTruthy();
   });
 
   it("loads enterprise integration settings in the dedicated tab", async () => {

@@ -335,6 +335,7 @@ employeeCreate.confirmation = true;
 employeeCreate.description = "Tạo hồ sơ và tài khoản nhân viên. Mật khẩu phải nhập riêng ở bản xem trước, không cung cấp trong tin nhắn.";
 const employeeUpdate = operations.find(op => op.id === "employee.update");
 if (employeeUpdate) {
+  employeeUpdate.clearableFields = ["jobTitle"];
   employeeUpdate.fields = employeeUpdate.fields.filter(field => field.key !== "email");
   if (!employeeUpdate.fields.some(field => field.key === "parentId")) {
     employeeUpdate.fields.push({ ...ref("parentId", "Quản lý trực tiếp", "employee.list", false), referenceValueKey: "id" });
@@ -2100,6 +2101,7 @@ if (hrContractLookup) operations.push({
 
 const attendanceRecordsLookup = operations.find(op => op.id === "timekeeping.records.list");
 if (attendanceRecordsLookup) {
+  attendanceRecordsLookup.currentDateDefaults = ["query_date"];
   operations.push(
     {
       ...attendanceRecordsLookup,
@@ -2359,6 +2361,7 @@ if (hrContractExtend) operations.push({
   id: "hr.contract.extend",
   title: "Gia hạn hợp đồng nhân sự",
   description: "Gia hạn hợp đồng của đúng nhân sự đã chọn tới ngày kết thúc mới. Ngày ghi nhận gia hạn mặc định là hôm nay; luôn xem trước và xác nhận trước khi lưu.",
+  currentDateDefaults: ["extensionDate"],
   fields: hrContractExtend.fields.map(field => field.key === "path_id"
     ? { ...field, label: "Hợp đồng của nhân sự", reference: "hr.contract.list" }
     : field),

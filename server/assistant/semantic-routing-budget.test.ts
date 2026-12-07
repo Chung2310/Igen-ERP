@@ -15,7 +15,7 @@ const all = ASSISTANT_OPERATIONS.filter(operation => !operation.unavailableReaso
 const reportOperation = operationById("worker.report")!;
 const report = defaultWorkflow(reportOperation);
 const text = "Báo cáo tình hình chấm công các lao động hôm nay";
-const values = { mode: "all", date: "2026-11-23" };
+const values = { mode: "all", date: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date()) };
 const coverage = [
   { evidence: "Báo cáo tình hình chấm công", requirement: "Tổng quan chấm công", mappedTo: ["action", "values.mode"] },
   { evidence: "các lao động", requirement: "Phân hệ lao động", mappedTo: ["context.module"] },
@@ -78,9 +78,10 @@ it("replays the observed worker module evidence against the full ERP catalog wit
 
 it("repairs omitted evidence once on the selected action, without duplicating instructions", async () => {
   provider.mockResolvedValueOnce({ text: JSON.stringify({ featureKeys: ["worker:reports"], ambiguous: false, clarification: "" }) })
-    .mockResolvedValueOnce(response({ values: { mode: "all" }, requestCoverage: coverage }))
+    .mockResolvedValueOnce(response({ values, requestCoverage: coverage.slice(0, 2) }))
     .mockResolvedValueOnce(response());
-  expect(await interpretRequest(text, all, null, [])).toMatchObject({ actionId: report.actionId });
+  const repaired = await interpretRequest(text, all, null, [], "", [], "", [], false, false, undefined, true);
+  expect(repaired).toMatchObject({ actionId: report.actionId });
   expect(provider).toHaveBeenCalledTimes(3);
   const repair = provider.mock.calls[2][0];
   expect(repair.responseSchema.properties.actionId.enum).toEqual([report.actionId, null]);
@@ -98,13 +99,13 @@ it("stops a failed coverage repair without returning partial values or broadenin
 
 it("reports failed discovery as an AI connection failure without sending a thousand schemas", async () => {
   provider.mockRejectedValueOnce(new Error("fixture discovery failure"));
-  await expect(interpretRequest("Xử lý dữ liệu giúp tôi", all, null, [])).rejects.toBeInstanceOf(AssistantInterpretationError);
+  await expect(interpretRequest("Trong phân hệ nhân sự, báo cáo tình hình nhân sự", all.filter(workflow => workflow.module === "hr"), null, [], "", [], "", [], false, false, undefined, true)).rejects.toBeInstanceOf(AssistantInterpretationError);
   expect(provider).toHaveBeenCalledTimes(1);
 });
 
 it.each([400, 401, 402, 403, 429, 503])('does not turn provider HTTP %s into module ambiguity or catalog overflow', async status => {
   provider.mockRejectedValueOnce(Object.assign(new Error('private provider response sk-secret'), { status }));
-  const failure = await interpretRequest('Báo cáo tình hình nhân sự hôm nay.', all, null, []).catch(error => error);
+  const failure = await interpretRequest(text, [report], null, []).catch(error => error);
   expect(failure).toBeInstanceOf(AssistantInterpretationError);
   expect(failure.providerStatus).toBe(status);
   expect(failure.message).not.toMatch(/sk-secret|phạm vi.*rộng|cho biết phân hệ/i);
@@ -127,7 +128,7 @@ it('preserves user cancellation during discovery without a fallback call', async
 
 it('reports a provider timeout without asking for another module or calling again', async () => {
   provider.mockRejectedValueOnce(Object.assign(new Error('private timeout detail'), { name: 'TimeoutError' }));
-  const failure = await interpretRequest('Xử lý dữ liệu', all, null, []).catch(error => error);
+  const failure = await interpretRequest(text, [report], null, []).catch(error => error);
   expect(failure).toBeInstanceOf(AssistantInterpretationError);
   expect(failure.timedOut).toBe(true);
   expect(failure.status).toBe(504);

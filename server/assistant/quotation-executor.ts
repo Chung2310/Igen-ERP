@@ -21,6 +21,16 @@ const version = (row: Row) => row.updatedAt || row.createdAt;
 const snapshot = (row: Row) => createHash("sha256").update(JSON.stringify(row)).digest("hex");
 export class QuotationUncertainExecutionError extends Error {}
 
+function quotationApiPort(req: AuthenticatedRequest) {
+  const socketPort = Number(req.socket?.localPort);
+  if (Number.isInteger(socketPort) && socketPort > 0 && socketPort <= 65_535) return socketPort;
+  // The assistant can be reached through a proxy or an adapter that omits
+  // the Node socket's localPort. Match the port used by server.ts in that case.
+  const configuredPort = process.env.PORT?.trim() ? Number(process.env.PORT) : 3000;
+  if (Number.isInteger(configuredPort) && configuredPort > 0 && configuredPort <= 65_535) return configuredPort;
+  throw new AssistantError("Không xác định được máy chủ nghiệp vụ.", 503);
+}
+
 function branch(req: AuthenticatedRequest, values: Values) {
   if (!req.user?.id || !req.user.companyCode || req.user.companyCode === "SYSTEM") throw new AssistantError("Cần tài khoản doanh nghiệp để sử dụng Báo giá.", 403);
   const selected = String(values.targetBranch || req.user.branchId || "");
@@ -31,9 +41,9 @@ function branch(req: AuthenticatedRequest, values: Values) {
 
 async function request(req: AuthenticatedRequest, values: Values, path: string, method = "GET", body?: Row, extraHeaders: Record<string, string> = {}, mutating = method !== "GET", redirects = 0): Promise<any> {
   const selected = branch(req, values);
-  if (!req.socket.localPort) throw new AssistantError("Không xác định được máy chủ nghiệp vụ.", 503);
+  const port = quotationApiPort(req);
   const host = req.socket.localAddress === "::1" ? "[::1]" : "127.0.0.1";
-  const url = new URL(`/api/v1/quotation${path}`, `http://${host}:${req.socket.localPort}`);
+  const url = new URL(`/api/v1/quotation${path}`, `http://${host}:${port}`);
   let response: Response;
   try {
     response = await fetch(url, { method, headers: { Authorization: req.headers.authorization || "", "Content-Type": "application/json", "x-branch-id": selected, ...extraHeaders },

@@ -36,9 +36,9 @@ test("SMTP settings do not hard-code admin role", () => {
 test("entity preset section is read-only for companies", () => {
   const tab = fs.readFileSync("src/components/settings/ErpConfigTab.tsx", "utf8");
   assert.match(tab, /canViewStudentSettings/);
-  assert.doesNotMatch(tab, /settings:manage/);
+  assert.match(tab, /canViewStudentSettings && <StudentManagementErpSettings \/>/);
 
   const section = fs.readFileSync("src/components/settings/StudentManagementErpSettings.tsx", "utf8");
   assert.doesNotMatch(section, /updateModuleSettings/);
-  assert.match(section, /Chỉ SuperAdmin/);
+  assert.match(section, /quản trị hệ thống/i);
 });

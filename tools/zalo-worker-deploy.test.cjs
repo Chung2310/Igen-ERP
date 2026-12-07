@@ -5,6 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const cp = require('node:child_process');
 const root = path.resolve(__dirname, '..');
+const dockerAvailable = cp.spawnSync('docker', ['--version'], { encoding: 'utf8' }).status === 0;
 
 test('the runtime diagnostic is included in the Docker build context and runner image', () => {
   const ignored = fs.readFileSync(path.join(root, '.dockerignore'), 'utf8');
@@ -14,7 +15,7 @@ test('the runtime diagnostic is included in the Docker build context and runner 
   assert.ok(fs.existsSync(path.join(root, 'tools/check-zalo-worker-env.cjs')));
 });
 
-test('resolved Compose runs the Zalo sender in the API container and preserves its queue namespace', () => {
+test('resolved Compose runs the Zalo sender in the API container and preserves its queue namespace', { skip: !dockerAvailable && 'Docker is unavailable' }, () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zbs-compose-test-'));
   try {
     fs.writeFileSync(path.join(dir, '.env'), 'MARKETING_WORKER_ROLE=campaign\nMONGODB_URI=mongodb://host.docker.internal/test\n');
