@@ -43,7 +43,7 @@ vi.mock("./workflows", async () => {
     listWorkflows: vi.fn(async () => ASSISTANT_OPERATIONS.filter(op => op.module === "quotation").map(defaultWorkflow)) };
 });
 vi.mock("./settings", async () => { const { defaultAssistantSettings } = await import("../../src/shared/assistant-workflow"); return { getSettings: vi.fn(async () => ({ ...defaultAssistantSettings, memoryEnabled: false, autoMemoryEnabled: false, responseRules: "" })) }; });
-vi.mock("./interpreter", () => ({ interpretRequest: state.interpret, isEmployeeDetailsIntent: () => false }));
+vi.mock("./interpreter", () => ({ interpretRequest: state.interpret, isEmployeeDetailsIntent: () => false, directStudentRecordActionId: () => null, directWorkerRecordActionId: () => null }));
 vi.mock("./semantic-interpreter", () => ({ interpretRequest: state.interpret }));
 vi.mock("./reply-rules", () => ({ applyAssistantResponseRules: async reply => reply }));
 vi.mock("./documents", () => ({ answerAssistantConversation: vi.fn() }));
@@ -141,6 +141,47 @@ it("creates an estimate request after correcting the model's budget choice", asy
   expect(saved).toHaveLength(1);
   expect(saved[0].requestText).toBe(text);
   expect(fetcher.mock.calls.some(([url]) => String(url).includes("/budget"))).toBe(false);
+});
+
+it("keeps a multi-field contract answer in the pending contract workflow", async () => {
+  const original = fetcher.getMockImplementation()! as (url: URL, init?: RequestInit) => Promise<Response>;
+  fetcher.mockImplementation(async (url, init) => new URL(String(url)).pathname.endsWith("/quote-templates")
+    ? json({ templates: [{ id: templateId, name: "Mẫu hợp đồng", category: "contract" }] })
+    : original(url, init));
+  quotes.push({ _id: quoteId, quoteNumber: "BG-2026-00014", kind: "estimate", status: "approved", customerName: "Anh Toàn", total: 1500000, currency: "VND", lines: [] });
+  state.session = {
+    messages: [
+      { role: "user", content: "Tạo hợp đồng từ dự toán BG-2026-00014" },
+      { role: "assistant", content: "Bạn bổ sung giúp mình tên khách hàng, phạm vi công việc, tên công trình và ngày ký nhé." },
+    ],
+    pending: {
+      id: "pending-contract", actionId: "quotation.contract.create",
+      provided: { quoteId }, intent: "Tạo hợp đồng từ dự toán BG-2026-00014",
+      explicitReferenceKeys: ["quoteId"], workflowVersion: 1, preview: { id: "pending-contract", title: "Tạo hợp đồng từ dự toán", values: [] }, confirmationDetails: {},
+      awaitingReferenceKeys: [], awaitingReferenceLabels: [], awaitingPathReferenceKeys: [],
+      skippedReferenceKeys: [], referenceSelections: [], defaultedKeys: [],
+    },
+    lastReply: { status: "collecting", reply: "Bạn bổ sung giúp mình các thông tin hợp đồng nhé." },
+    busy: false, messageCount: 2, mode: "work", remainingRequests: [],
+  };
+  state.interpret
+    .mockResolvedValueOnce({ actionId: "quotation.customer-quote.create", values: { customerName: "Anh Toàn", sourceRequirements: "lắp đặt camera và wifi" }, intentType: "workflow", newRequest: true })
+    .mockResolvedValueOnce({
+      actionId: "quotation.contract.create", intentType: "workflow", newRequest: true,
+      values: {
+        customerName: "Anh Toàn", customerAddress: "Hà Nội", customerRepresentative: "Anh Toàn",
+        scope: "Lắp đặt camera và wifi", projectName: "Nhà anh Toàn", projectAddress: "Hà Nội",
+        deliverables: "Không có", paymentTerms: "Không có", deliveryTerms: "Không có",
+        signingPlace: "Hà Nội", signedDate: "2026-12-07", templateId,
+      },
+    });
+
+  const reply = await turn({ text: "Tên khách anh Toàn, địa chỉ khách hàng Hà Nội, đại diện khách hàng anh Toàn, phạm vi công việc: lắp đặt camera và wifi, tên công trình: nhà anh Toàn, địa chỉ công trình: Hà Nội, hồ sơ bàn giao: không có, điều khoản thanh toán: không có, tiến độ bàn giao: không có, địa điểm ký: Hà Nội, ngày ký: 7/12/2026" });
+
+  expect(reply.status, JSON.stringify(reply)).toBe("confirmation");
+  expect(reply.action?.title).toContain("hợp đồng");
+  expect(state.session.pending.actionId).toBe("quotation.contract.create");
+  expect(fetcher.mock.calls.some(([url]) => String(url).includes("/customer-quotes/suggest"))).toBe(false);
 });
 
 it("keeps the quotation export job flow when the user explicitly requests Excel", async () => {
@@ -539,6 +580,58 @@ it.each(["image", "document"])("creates a customer quote from information extrac
   expect(parseAssistantResultTable(created.reply)?.rows[0].values).toMatchObject({ "Khách hàng": "Nguyễn An", "Điện thoại khách hàng": "0901234567" });
   expect(created.reply).toContain("File đã được tạo theo mẫu và đính kèm bên dưới.");
   expect(created.reply).toMatch(/Bạn có muốn bổ sung .* không\?/);
+});
+
+it("uses an attached image for an explicit quote request when intent classification mistakes it for chat", async () => {
+  const buffer = await sharp({ create: { width: 1, height: 1, channels: 3, background: "white" } }).png().toBuffer();
+  state.interpret.mockResolvedValueOnce({ actionId: null, values: {}, intentType: "general_question" });
+  state.provider.mockResolvedValueOnce({ text: JSON.stringify({ fields: {
+    customerName: { value: "Toàn", confidence: "high", evidence: "Khách hàng: Toàn" },
+    sourceRequirements: { value: "Lắp camera DAHUA", confidence: "high", evidence: "Nội dung: Lắp camera DAHUA" },
+  } }) });
+
+  const reply = await turn({
+    text: "Tạo báo giá theo yêu cầu trong ảnh cho anh Toàn",
+    conversationUpload: { buffer, fileName: "nhucau.PNG" },
+  });
+
+  expect(reply.status, JSON.stringify(reply)).toBe("collecting");
+  expect(state.session.pending.actionId).toBe("quotation.customer-quote.create");
+  expect(state.session.pending.provided).toMatchObject({ customerName: "Toàn", sourceRequirements: "Lắp camera DAHUA" });
+  const content = state.provider.mock.calls[0][0].messages.at(-1).content;
+  expect(content.some((part: any) => part.type === "image_url")).toBe(true);
+  expect(content[0].text).toContain("Tạo báo giá theo yêu cầu trong ảnh cho anh Toàn");
+});
+
+it("keeps the original quote request when the user resends only the image after being asked for it", async () => {
+  const buffer = await sharp({ create: { width: 1, height: 1, channels: 3, background: "white" } }).png().toBuffer();
+  state.interpret.mockResolvedValueOnce({
+    actionId: null,
+    values: {},
+    intentType: "ambiguous",
+    clarification: "Bạn gửi ảnh yêu cầu báo giá giúp mình nhé.",
+  });
+  const first = await turn({ text: "Tạo báo giá theo yêu cầu trong ảnh cho anh Toàn" });
+  expect(first.status).toBe("collecting");
+
+  state.interpret.mockResolvedValueOnce({ actionId: null, values: {}, intentType: "general_question" });
+  state.provider.mockResolvedValueOnce({ text: JSON.stringify({ fields: {
+    customerName: { value: "Toàn", confidence: "high", evidence: "Khách hàng: Toàn" },
+    sourceRequirements: { value: "Lắp camera DAHUA", confidence: "high", evidence: "Nội dung: Lắp camera DAHUA" },
+  } }) });
+  const reply = await turn({
+    text: "Đính kèm yeu-cau.png",
+    conversationUpload: { buffer, fileName: "yeu-cau.png" },
+  });
+
+  expect(state.interpret).toHaveBeenCalledTimes(2);
+  expect(state.provider).toHaveBeenCalledTimes(1);
+  expect(reply.status, JSON.stringify(reply)).toBe("collecting");
+  expect(state.session.pending.actionId).toBe("quotation.customer-quote.create");
+  expect(state.session.pending.provided).toMatchObject({ customerName: "Toàn", sourceRequirements: "Lắp camera DAHUA" });
+  const content = state.provider.mock.calls[0][0].messages.at(-1).content;
+  expect(content[0].text).toContain("Tạo báo giá theo yêu cầu trong ảnh cho anh Toàn");
+  expect(content.some((part: any) => part.type === "image_url")).toBe(true);
 });
 
 it("creates a customer quote from product rows in an attached CSV table", async () => {

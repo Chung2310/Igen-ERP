@@ -268,12 +268,12 @@ Interpreter có thể trả `remainingRequests`. Service chạy từng bước t
 
 ### Xử lý nền
 
-Khi `ASSISTANT_BACKGROUND_ENABLED=true`, `/turns` có thể chuyển yêu cầu văn bản trong tab Thao tác sang `submitAssistantJob()`. Q&A, attachment, confirmation, reference selections và một số payload biểu mẫu không thuộc loại job văn bản này. Worker:
+Khi `ASSISTANT_BACKGROUND_ENABLED=true`, `/turns` chuyển yêu cầu văn bản và quyết định xác nhận trong tab Thao tác sang `submitAssistantJob()`. Q&A, attachment, reference selections và một số payload biểu mẫu vẫn chạy trực tiếp sau khi kiểm tra session không có job nền khác. Gửi lại cùng requestId/digest trả trạng thái đang xử lý hoặc kết quả đã lưu, không gọi lại thao tác. Worker:
 
 1. Claim job queued bằng cập nhật atomic và lease.
 2. Xác thực lại token/quyền khi chạy.
 3. Gọi lại `processTurn()` với cancellation callback.
-4. Cập nhật trạng thái và kết quả để frontend poll `/jobs/:requestId`.
+4. Cập nhật trạng thái và kết quả để frontend lấy lại qua cùng request trên `/turns`; `/jobs/:requestId` cung cấp trạng thái chi tiết.
 
 Job hết lease sau khi đã bắt đầu không được chạy lại mù quáng. Nếu không có kết quả turn để xác minh, job kết thúc ở trạng thái uncertain. Trạng thái “đã nhận job” không đồng nghĩa nghiệp vụ đã ghi xong.
 

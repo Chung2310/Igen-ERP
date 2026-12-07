@@ -3,6 +3,7 @@ import { animate, useReducedMotion } from "motion/react";
 import { Brain, ChartNoAxesCombined, ChevronDown, ChevronRight, FileAudio, FileImage, FileText, History, Image, Maximize2, MessageSquare, MessageSquarePlus, Mic, MicOff, Minimize2, Network, NotebookPen, Paperclip, Plus, Presentation, RefreshCw, Search, SendHorizontal, Settings2, Square, SquarePen, Star, Trash2, UserRound, Video, Volume2, VolumeX, WandSparkles, X, type LucideIcon } from "lucide-react";
 import { GlobalSidebarSearch, type SidebarSearchItem } from "./GlobalSidebarSearch";
 import { assistantService, AssistantServiceError, type AssistantConversationCursor, type AssistantConversationSummary, type AssistantTurnInput } from "../../services/assistantService";
+import { runAssistantTurnWithRecovery } from "../../shared/assistant-turn-recovery";
 import { readAssistantConversationAttachment, storeAssistantConversationAttachments } from "../../services/assistantConversationAttachments";
 import { playAssistantSpeech, unlockAssistantSpeechPlayback, type AssistantSpeechPlayback } from "../../shared/assistant-speech-playback";
 import { isAssistantConversationImageName, maxAssistantConversationImageBatchBytes, maxAssistantConversationImageCount, maxAssistantConversationImageFileBytes } from "../../shared/assistant-conversation-upload";
@@ -842,7 +843,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
       }
       let result: AssistantReply;
       try {
-        result = await assistantService.turn(turnRequest, controller.signal, branchId, deviceId);
+        result = await runAssistantTurnWithRecovery(() => assistantService.turn(turnRequest, controller.signal, branchId, deviceId), controller.signal);
       } catch (cause) {
         const status = cause instanceof Error ? (cause as Error & { status?: number }).status : undefined;
         if (status !== 409 || !(cause instanceof Error) || cause.message !== ASSISTANT_REQUEST_ID_CONFLICT) throw cause;
@@ -857,12 +858,12 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
             decision: turnRequest.decision ? { id: turnRequest.decision.id, confirmed: turnRequest.decision.confirmed } : undefined,
           }));
         } catch { /* Keep the current request usable in memory. */ }
-        result = await assistantService.turn(turnRequest, controller.signal, branchId, deviceId);
+        result = await runAssistantTurnWithRecovery(() => assistantService.turn(turnRequest, controller.signal, branchId, deviceId), controller.signal);
       }
       for (let attempt = 0; result.status === "processing" && attempt < ASSISTANT_PROCESSING_POLL_ATTEMPTS && !controller.signal.aborted; attempt++) {
         await new Promise(resolve => setTimeout(resolve, 1500));
         if (controller.signal.aborted) return;
-        result = await assistantService.turn(turnRequest, controller.signal, branchId, deviceId);
+        result = await runAssistantTurnWithRecovery(() => assistantService.turn(turnRequest, controller.signal, branchId, deviceId), controller.signal);
       }
       if (result.status === "processing") throw new Error("Yêu cầu vẫn đang xử lý. Bấm kiểm tra lại để lấy kết quả của cùng yêu cầu, tránh tạo trùng.");
       if (controller.signal.aborted) return;

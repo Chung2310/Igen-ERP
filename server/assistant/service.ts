@@ -30,6 +30,7 @@ import { answerAssistantChatTurn, normalizeAssistantReply } from "./general-answ
 import { decorateHealthcareResult, healthcareAttachment } from "./healthcare-executor";
 import { formatHealthcareResult, healthcareValue } from "./healthcare-result";
 import { formatQuotationResult, quotationResultLink, quotationValue } from "./quotation-result";
+import { quotationIntent } from "./quotation-intent";
 import { formatAssistantTemporalValue } from "../../src/shared/assistant-date";
 import { completeAssistantOperation, hasAssistantUpdatePayload as hasUpdatePayload, type AssistantCompletion } from "./completion";
 import { collectAnalysisPages, renderListAnalysis, validateListAnalysis } from "./list-analysis";
@@ -430,6 +431,16 @@ export function extractPendingScalarAnswer(workflow: AssistantWorkflow, provided
     } catch { /* leave malformed structured values for the workflow validator */ }
   }
   return result;
+}
+function isLabeledPendingFieldAnswer(workflow: AssistantWorkflow, provided: Record<string, AssistantValue>, text: string): boolean {
+  const missing = new Set(collectValues(workflow, provided).missing);
+  const normalized = ` ${normalizeAssistantText(text).replace(/[^a-z0-9]+/g, " ")} `;
+  const matched = workflow.fields.filter(field => {
+    if (!missing.has(field.label) || !["text", "date"].includes(field.type)) return false;
+    const label = normalizeAssistantText(field.label).replace(/[^a-z0-9]+/g, " ").trim();
+    return label.length > 0 && normalized.includes(` ${label} `);
+  });
+  return matched.length >= 2;
 }
 function taskTimestamp(value: unknown): number | null {
   if (typeof value !== "string" || !value.trim()) return null;
@@ -2967,12 +2978,13 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       const looksLikeFieldAnswer = Boolean(effectiveInputText)
         && !/[?]/.test(effectiveInputText)
         && !/\b(?:bao nhieu|o dau|tai sao|vi sao|cai nao|xem|tra cuu|thong ke|liet ke)\b/.test(normalizedPendingSupplement);
+      const labeledPendingFieldAnswer = Boolean(pendingWorkflow && pending && input.text
+        && isLabeledPendingFieldAnswer(pendingWorkflow, pending.provided as Record<string, AssistantValue>, input.text));
       if (!pendingScalarValues && canContinuePending && pending && looksLikeFieldAnswer
-        && (interpreted.actionId !== pending.actionId || !Object.keys(interpreted.values || {}).length)
-        && !interpreted.newRequest && !interpreted.cancel
+        && (interpreted.actionId !== pending.actionId || !Object.keys(interpreted.values || {}).length || (labeledPendingFieldAnswer && interpreted.newRequest))
+        && (!interpreted.newRequest || labeledPendingFieldAnswer) && !interpreted.cancel
         && interpreted.intentType !== "general_question" && interpreted.intentType !== "unsupported"
         && !interpreted.businessDiscovery) {
-        const pendingWorkflow = workflows.find(workflow => workflow.enabled && workflow.actionId === pending!.actionId);
         if (pendingWorkflow) {
           budget.plan();
           const focusedContinuation = await interpretRequest(
@@ -2990,6 +3002,8 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
           );
           if (focusedContinuation.actionId === pending.actionId && Object.keys(focusedContinuation.values || {}).length) {
             interpreted = { ...focusedContinuation, newRequest: false };
+          } else if (labeledPendingFieldAnswer) {
+            interpreted = { actionId: pending.actionId, values: {}, intentType: "workflow", newRequest: false };
           }
         }
       }
@@ -3025,15 +3039,26 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       const previousAssistantAskedForImage = /\b(?:gui|gui lai|dinh kem|tai len|chon)\b.{0,60}\b(?:anh|hinh|photo|image)\b/.test(previousAssistantText);
       const currentTurnOnlyResendsImage = Boolean(conversationFile?.visualAttachments?.length)
         && normalizeAssistantText(input.text || "") === normalizeAssistantText(`Đính kèm ${conversationFile.fileName}`);
+      const quotationAttachmentAction = (text: string) => {
+        const actionId = quotationIntent(text).actionId;
+        return actionId
+          && workflows.some(workflow => workflow.enabled && workflow.actionId === actionId)
+          && operationById(actionId)?.assistantMetadata?.intent === "create"
+          ? actionId
+          : null;
+      };
       const previousAttachmentActionCandidate = assistantMode === "work" && !pending && currentTurnOnlyResendsImage && previousAssistantAskedForImage
-        ? directStudentRecordActionId(previousUserText, workflows) || directWorkerRecordActionId(previousUserText, workflows)
+        ? directStudentRecordActionId(previousUserText, workflows) || directWorkerRecordActionId(previousUserText, workflows) || quotationAttachmentAction(previousUserText)
         : null;
       const previousRequestedAttachmentAction = operationById(previousAttachmentActionCandidate || "")?.assistantMetadata?.intent === "create"
         ? previousAttachmentActionCandidate
         : null;
+      const currentRequestedAttachmentAction = assistantMode === "work" && Boolean(conversationFile?.visualAttachments?.length)
+        ? quotationAttachmentAction(input.text || "")
+        : null;
       const visualUploadCanResolveExplicitWrite = assistantMode === "work"
         && Boolean(conversationFile?.visualAttachments?.length)
-        && (!interpreted.intentType || interpreted.intentType === "ambiguous" || Boolean(previousRequestedAttachmentAction));
+        && (!interpreted.intentType || interpreted.intentType === "ambiguous" || Boolean(previousRequestedAttachmentAction) || Boolean(currentRequestedAttachmentAction));
       const explicitFileImportActionId = assistantMode === "work"
         && Boolean(input.attachment || conversationFile)
         && (!interpreted.intentType || interpreted.intentType === "ambiguous")
@@ -3046,6 +3071,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         // The filename is data, not an instruction to create or update a record.
         const combinedText = input.text || "";
         const fallbackActionId = previousRequestedAttachmentAction
+          || currentRequestedAttachmentAction
           || explicitFileImportActionId
           || directStudentRecordActionId(combinedText, workflows)
           || directWorkerRecordActionId(combinedText, workflows);
@@ -3057,8 +3083,11 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       if (conversationFile && interpreted.actionId) {
         const selectedOperation = await assertOperation(req, interpreted.actionId);
         if (selectedOperation) {
+          const attachmentRequestText = previousRequestedAttachmentAction
+            ? [previousUserText, input.text || effectiveInputText].filter(Boolean).join("\n")
+            : input.text || effectiveInputText;
           const imageValues = await extractAssistantAttachmentValues({
-            requestText: input.text || effectiveInputText,
+            requestText: attachmentRequestText,
             operation: selectedOperation,
             attachments: conversationFile.visualAttachments || [],
             ...(!conversationFile.visualAttachments?.length ? { documentContext: conversationFile.documentContext } : {}),

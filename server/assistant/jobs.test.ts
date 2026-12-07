@@ -35,6 +35,16 @@ it("deduplicates submissions and executes a claimed job once",async()=>{
   expect(state.execute).toHaveBeenCalledTimes(1);expect(state.rows[0].envelope).toBeUndefined();
   expect(await submitAssistantJob(req,input)).toEqual({status:"completed",reply:"Xong"});
 });
+it("queues confirmed decisions and lets the same request retrieve its result",async()=>{
+  const confirmation={requestId:"confirm",conversationId:"v",mode:"work" as const,chatModel:"openai/gpt-6-luna" as const,decision:{id:"pending",confirmed:true}};
+  expect(await submitAssistantJob(req,confirmation)).toMatchObject({status:"processing"});
+  expect(await submitAssistantJob(req,confirmation)).toMatchObject({status:"processing"});
+  state.execute.mockResolvedValue({status:"completed",reply:"Đã thực hiện"});
+  expect(await runNextAssistantJob()).toBe(true);
+  expect(state.execute).toHaveBeenCalledTimes(1);
+  expect(state.execute.mock.calls[0][1]).toMatchObject({decision:{id:"pending",confirmed:true}});
+  expect(await submitAssistantJob(req,confirmation)).toEqual({status:"completed",reply:"Đã thực hiện"});
+});
 it("checks current authentication before execution",async()=>{
   await submitAssistantJob(req,input);state.auth=false;await runNextAssistantJob();
   expect(state.execute).not.toHaveBeenCalled();expect(state.rows[0].status).toBe("failed");
