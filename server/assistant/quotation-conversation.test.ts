@@ -971,19 +971,54 @@ it("asks again when a natural language choice matches multiple options", async (
   expect(state.interpret).toHaveBeenCalledTimes(1);
 });
 
-it.each(["general_question", "ambiguous", "unsupported"] as const)("keeps a pending choice after a %s reply about an option", async intentType => {
+it.each(["general_question", "ambiguous", "unsupported"] as const)("keeps a pending choice after an unclear %s reply", async intentType => {
   interpreted("customer-quote.create", {});
   const startStep = await turn({ text: "tạo báo giá mới" });
   state.interpret.mockResolvedValueOnce({ actionId: null, values: {}, intentType,
     ...(intentType === "ambiguous" ? { clarification: "Mình chưa hiểu phần bạn đang hỏi." } : {}) });
 
-  const question = await turn({ text: "Tự chọn sản phẩm nghĩa là sao" });
+  const question = await turn({ text: "Mình chưa rõ phải chọn cái nào?" });
 
   expect(question.status, JSON.stringify(question)).toBe("collecting");
   expect(state.session.pending.provided.__assistantQuotationMode).toBeUndefined();
   expect(question.referenceSelections).toEqual(startStep.referenceSelections);
   expect(state.interpret).toHaveBeenCalledTimes(2);
   expect(startStep.referenceSelections?.map((group: any) => group.key)).toContain("customerQuoteMode");
+});
+
+it.each([
+  "Giải thích cái này giúp tôi",
+  "Là sao",
+  "Giải tích cái này giúp tôi",
+  "Tôi chưa hiểu các lựa chọn này",
+  "Tự chọn sản phẩm là gì?",
+])("explains pending quotation choices from their visible labels: %s", async questionText => {
+  interpreted("customer-quote.create", {});
+  const startStep = await turn({ text: "tạo báo giá mới" });
+  state.provider.mockResolvedValueOnce({ text: "Tự chọn: bạn tự chọn sản phẩm trong bảng giá. AI gợi ý: bạn mô tả nhu cầu để nhận gợi ý." });
+
+  const explanation = await turn({ text: questionText });
+
+  expect(explanation.status).toBe("collecting");
+  expect(explanation.reply).toContain("bạn tự chọn sản phẩm");
+  expect(explanation.reply).toContain("chọn phương án bên dưới khi sẵn sàng");
+  expect(explanation.referenceSelections).toEqual(startStep.referenceSelections);
+  expect(state.session.pending.provided.__assistantQuotationMode).toBeUndefined();
+  expect(state.interpret).toHaveBeenCalledTimes(1);
+  const request = state.provider.mock.calls.at(-1)?.[0];
+  expect(request.messages[0].content).toContain("Không chọn thay người dùng");
+  const context = JSON.parse(request.messages[1].content);
+  expect(context.pendingChoiceContext).toContainEqual(expect.objectContaining({
+    label: "Cách chọn sản phẩm báo giá",
+    options: ["Tự chọn sản phẩm từ bảng giá", "Để AI gợi ý sản phẩm theo yêu cầu"],
+  }));
+  expect(JSON.stringify(context.pendingChoiceContext)).not.toContain("manual");
+  expect(quotes).toHaveLength(0);
+
+  const selected = await turn({ text: "để tôi tự chọn sản phẩm" });
+  expect(selected.status).toBe("collecting");
+  expect(state.session.pending.provided.__assistantQuotationMode).toBe("manual");
+  expect(quotes).toHaveLength(0);
 });
 
 it("combines natural language choices with explicitly labeled information in the same reply", async () => {

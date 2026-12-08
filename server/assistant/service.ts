@@ -27,7 +27,7 @@ import { assistantMemoryContext, containsSensitiveMemoryContent, forgetAssistant
 import { SESSION_MEMORY_LIMIT, summarizeAssistantSession } from "./session-memory";
 import { assistantTablePreview, mapAssistantTableAttachment } from "./table-import";
 import { exportBusinessList, isBusinessExcelRequest, saveBusinessWorkbook } from "./business-export";
-import { answerAssistantChatTurn, normalizeAssistantReply } from "./general-answer";
+import { answerAssistantChatMessage, answerAssistantChatTurn, normalizeAssistantReply } from "./general-answer";
 import { decorateHealthcareResult, healthcareAttachment } from "./healthcare-executor";
 import { formatHealthcareResult, healthcareValue } from "./healthcare-result";
 import { formatQuotationResult, quotationResultLink, quotationValue } from "./quotation-result";
@@ -402,8 +402,38 @@ const isQuestionLikeAssistantReply = (text: string) => {
   const normalized = normalizeSelectionPhrase(text);
   return !normalized || /[?？]/u.test(text)
     || /^(?:co the|lam sao|tai sao|vi sao|cai nao|phuong an nao|chon cai nao|cho (?:toi|minh|em) hoi)\b/u.test(normalized)
-    || /\b(?:la gi|la sao|nghia la gi|nghia la sao|the nao|nhu the nao|ra sao|khac gi|co nghia gi)\b/u.test(normalized);
+    || /\b(?:la gi|la sao|nghia la gi|nghia la sao|y ban la gi|the nao|nhu the nao|ra sao|khac gi|co nghia gi|giai thich|giai tich|noi ro|y nghia|chua hieu|khong hieu|phan biet|nen chon|tot hon|phu hop hon)\b/u.test(normalized);
 };
+function isAssistantReplyExplanationRequest(text: string) {
+  const normalized = normalizeSelectionPhrase(text);
+  const explanationCue = /\b(?:la gi|la sao|nghia la gi|nghia la sao|y ban la gi|tai sao|vi sao|giai thich|giai tich|noi ro|y nghia|chua hieu|khong hieu|chua ro|khong ro)\b/u.test(normalized);
+  if (!explanationCue) return false;
+  const refersToPreviousReply = /\b(?:cai nay|cai do|dieu nay|dieu do|y nay|y do|phan nay|phan do|cau nay|cau tren|cau tra loi|ket qua nay|thong tin nay|lua chon nay|cac lua chon nay|phuong an nay|cac phuong an nay|ban vua noi|vua tra loi|o tren)\b/u.test(normalized);
+  const shortFollowUp = /^(?:(?:toi|minh|em)[ ]+)?(?:la gi|la sao|nghia la gi|nghia la sao|y ban la gi|y ban la sao|tai sao|vi sao|giai thich|giai thich giup toi|giai thich giup minh|giai tich cai nay giup toi|noi ro|noi ro hon|chua hieu|toi chua hieu|minh chua hieu|khong hieu|toi khong hieu|minh khong hieu|chua ro|toi chua ro|khong ro)(?:[ ]+(?:giup toi|giup minh|nhe|nha))?$/u.test(normalized);
+  return refersToPreviousReply || shortFollowUp;
+}
+function isPendingChoiceExplanationRequest(text: string, groups: AssistantReferenceSelection[]) {
+  if (!groups.length) return false;
+  const normalized = normalizeSelectionPhrase(text);
+  const explanationCue = /\b(?:giai thich|giai tich|noi ro|la gi|la sao|nghia la gi|nghia la sao|tai sao|vi sao|y nghia|chua hieu|khong hieu|phan biet|khac nhau|nen chon|tot hon|phu hop hon)\b/u.test(normalized);
+  if (!explanationCue) return false;
+  const mentionsVisibleChoice = groups.some(group => [group.label, ...group.options.map(option => option.label)].some(rawLabel => {
+    const label = normalizeSelectionPhrase(rawLabel);
+    if (!label) return false;
+    const normalizedText = ` ${normalized} `;
+    if (normalizedText.includes(` ${label} `)) return true;
+    const words = label.split(/\s+/u);
+    return [4, 3, 2].some(size => words.some((_word, index) => {
+      if (words.length - index < size) return false;
+      const phrase = words.slice(index, index + size).join(" ");
+      return normalizedText.includes(` ${phrase} `);
+    }));
+  }));
+  const pointsToChoice = /\b(?:lua chon|phuong an|cach chon|cai nay|cai do|cac cach|ben duoi|ben tren|nhom nay|muc nay)\b/u.test(normalized)
+    || mentionsVisibleChoice;
+  const shortFollowUp = /^(?:la sao|nghia la gi|nghia la sao|y nghia|giai thich|giai thich giup toi|giai tich cai nay giup toi|toi chua hieu|chua hieu|noi ro|nen chon cai nao)$/u.test(normalized);
+  return pointsToChoice || shortFollowUp;
+}
 function selectionOrdinalIndex(value: string, optionCount: number) {
   const normalized = normalizeSelectionPhrase(value)
     .replace(/^(?:(?:phuong an|lua chon|chon|cai|muc|so|thu|option|choice|number|choose|select|the)\s+)+/u, "")
@@ -2156,6 +2186,14 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
   const submittedWorkflowOption = input.workflowSelection && session.lastReply?.workflowSelection?.id === input.workflowSelection.id
     ? session.lastReply.workflowSelection.options.find(option => option.value === input.workflowSelection!.value)
     : undefined;
+  const pendingChoiceGroups = pending?.referenceSelections?.length
+    ? pending.referenceSelections
+    : activeWorkflowSelection ? [workflowSelectionReferenceGroup(activeWorkflowSelection)] : [];
+  const pendingChoiceExplanationRequested = Boolean(input.text)
+    && isPendingChoiceExplanationRequest(input.text!, pendingChoiceGroups);
+  const pendingChoiceQuestion = pendingChoiceExplanationRequested && isQuestionLikeAssistantReply(input.text || "");
+  const previousReplyExplanationRequested = Boolean(input.text && typeof session.lastReply?.reply === "string")
+    && isAssistantReplyExplanationRequest(input.text!);
   const goalScope = JSON.stringify([scope.userId, scope.companyCode, scope.branchId]);
   const goalOrchestrationEnabled = assistantMode === "work" && assistantGoalOrchestrationEnabled();
   let goalContext = goalOrchestrationEnabled ? restoreAssistantGoalContext((session as any).goalContext, goalScope) : undefined;
@@ -3104,6 +3142,45 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         sessionMemory,
       });
       reply = { status: "completed", ...answer };
+    } else if ((pendingChoiceExplanationRequested || previousReplyExplanationRequested) && !input.decision && !input.referenceSelections
+      && !input.workflowSelection && !input.skipReferenceKeys?.length && !input.trainingContent && !input.acceptanceLines
+      && (pendingChoiceQuestion || !Object.keys(pendingOptionAnswer?.selections || {}).length)
+      && (pendingChoiceQuestion || !naturalWorkflowSelectionValue)) {
+      const pendingChoiceContext = (pendingChoiceExplanationRequested ? pendingChoiceGroups : []).map(group => ({
+        label: group.label,
+        required: group.required,
+        multiple: group.multiple,
+        options: group.options.map(option => option.label),
+      }));
+      let explanation: string;
+      try {
+        explanation = await answerAssistantChatMessage({
+          question: input.text || "",
+          messages: session.messages as { role: "user" | "assistant"; content: string }[],
+          instructions: [settings?.instructions || "", projectInstructions].filter(Boolean).join("\n"),
+          responseRules,
+          memories,
+          sessionMemory,
+          pendingChoiceContext,
+          explainPreviousAssistantReply: previousReplyExplanationRequested,
+        });
+      } catch {
+        explanation = pendingChoiceExplanationRequested
+          ? "Mình chưa giải thích được rõ các phương án lúc này. Bạn nói rõ muốn hỏi phương án nào nhé."
+          : "Mình chưa giải thích được câu trả lời trước lúc này. Bạn cho biết phần nào cần làm rõ nhé.";
+      }
+      needsIntentClarification = true;
+      const interactionStillPending = Boolean(pending || activeWorkflowSelection);
+      reply = {
+        status: "collecting",
+        reply: `${explanation}${interactionStillPending
+          ? "\n\nYêu cầu trước vẫn được giữ. Bạn có thể tiếp tục bổ sung thông tin hoặc chọn phương án bên dưới khi sẵn sàng."
+          : ""}`,
+        ...(pending?.preview ? { action: pending.preview } : {}),
+        ...(pending?.referenceSelections?.length ? { referenceSelections: pending.referenceSelections } : {}),
+        ...(activeWorkflowSelection ? { workflowSelection: activeWorkflowSelection } : {}),
+      };
+      if (!interactionStillPending) reply.status = "completed";
     } else if (pendingMemoryProposal && !pending && /^(?:co|dong y|ghi nho|luu|vang|ok|khong|bo qua|huy)$/.test(memoryAnswer)) {
       if (/^(?:khong|bo qua|huy)$/.test(memoryAnswer)) {
         reply = { status: "completed", reply: "Mình không lưu cách gọi này." };

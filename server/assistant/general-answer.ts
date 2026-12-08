@@ -29,6 +29,8 @@ export interface AssistantGeneralAnswerInput {
   documentContext?: { title: string; version: number; content: unknown };
   gymKnowledgeHits?: GymKnowledgeHit[];
   visualAttachments?: Array<{ fileName: string; dataUrl: string }>;
+  pendingChoiceContext?: Array<{ label: string; required: boolean; multiple: boolean; options: string[] }>;
+  explainPreviousAssistantReply?: boolean;
   research?: boolean;
 }
 
@@ -449,6 +451,12 @@ export async function answerAssistantChatMessage(input: AssistantGeneralAnswerIn
   const gymRagRule = input.gymKnowledgeHits?.length
     ? "\n\nKho tri thức Gym nội bộ (gymKnowledgeBase) được cung cấp trong ngữ cảnh JSON bên dưới gồm các đoạn tài liệu đã công bố của chi nhánh. Hãy ưu tiên sử dụng kiến thức và số liệu từ gymKnowledgeBase để trả lời câu hỏi chuyên môn Gym/InBody/Dinh dưỡng/Giáo án, nêu rõ tên tài liệu nguồn khi trích dẫn và không bịa đặt ngoài nội dung có thật."
     : "";
+  const pendingChoiceRule = input.pendingChoiceContext?.length
+    ? "\n\nNgười dùng đang hỏi để hiểu các lựa chọn đang chờ trong một thao tác. Dữ liệu pendingChoiceContext trong JSON ngữ cảnh chỉ gồm nhãn hiển thị do ứng dụng cung cấp. Hãy giải thích ngắn gọn dựa trên nhãn đó và lịch sử hội thoại. Không chọn thay người dùng, không coi câu hỏi là lựa chọn, không thực hiện thao tác và không suy đoán tác động nghiệp vụ vượt quá thông tin hiển thị. Nếu nhãn chưa đủ để giải thích, hãy nói rõ điều chưa biết và hỏi người dùng muốn giải thích phương án nào. Sau phần giải thích, nhắc rằng họ vẫn có thể chọn phương án khi sẵn sàng."
+    : "";
+  const previousReplyRule = input.explainPreviousAssistantReply
+    ? "\n\nNgười dùng đang yêu cầu giải thích câu trả lời gần nhất của trợ lý. Hãy dùng câu trả lời đó và hội thoại ngay trước làm căn cứ, giải thích bằng lời đơn giản, tách thuật ngữ nếu cần. Không diễn giải thành yêu cầu nghiệp vụ mới, không thực hiện thao tác, không bịa thông tin ngoài hội thoại. Nếu câu trả lời trước chưa đủ dữ kiện, hãy nói rõ phần chưa biết và hỏi người dùng muốn làm rõ chi tiết nào."
+    : "";
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const result = await Promise.race([
@@ -457,7 +465,7 @@ export async function answerAssistantChatMessage(input: AssistantGeneralAnswerIn
         temperature: 0.4,
         maxRetries: 3,
         messages: [
-          { role: "system", content: `${systemPrompt}\n\n${timeRule}\n\n${machineFormatRule}${gymRagRule}` },
+          { role: "system", content: `${systemPrompt}\n\n${timeRule}\n\n${machineFormatRule}${gymRagRule}${pendingChoiceRule}${previousReplyRule}` },
           {
             role: "user",
             content: JSON.stringify({
@@ -466,6 +474,8 @@ export async function answerAssistantChatMessage(input: AssistantGeneralAnswerIn
               accountMemories: input.memories || [],
               currentSessionContext: input.sessionMemory || "",
               sourceDocument: input.documentContext || null,
+              pendingChoiceContext: input.pendingChoiceContext || [],
+              explainPreviousAssistantReply: Boolean(input.explainPreviousAssistantReply),
               ...(input.gymKnowledgeHits?.length
                 ? {
                     gymKnowledgeBase: input.gymKnowledgeHits.map((hit) => ({
