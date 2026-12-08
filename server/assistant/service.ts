@@ -3001,10 +3001,10 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         ? extractPendingScalarAnswer(pendingWorkflow, pending!.provided as Record<string, AssistantValue>, input.text)
         : undefined;
       const pendingAnswerValues = pendingLabeledValues || pendingScalarValues;
-      const normalizedImageRequest = normalizeAssistantText(input.text || "");
-      const explicitlyDeclinesImageQuote = /\b(?:dung|khong|chua)\s+(?:(?:can|muon)\s+)?(?:tao|lap|them|len|soan)\b/.test(normalizedImageRequest);
-      const imageQuoteActionId = assistantMode === "work" && !pending && conversationFile?.visualAttachments?.length
-        && !explicitlyDeclinesImageQuote && quotationIntent(input.text || "").actionId === "quotation.customer-quote.create"
+      const normalizedAttachmentRequest = normalizeAssistantText(input.text || "");
+      const explicitlyDeclinesAttachmentQuote = /\b(?:dung|khong|chua)\s+(?:(?:can|muon)\s+)?(?:tao|lap|them|len|soan)\b/.test(normalizedAttachmentRequest);
+      const attachmentQuoteActionId = assistantMode === "work" && !pending && conversationFile
+        && !explicitlyDeclinesAttachmentQuote && quotationIntent(input.text || "").actionId === "quotation.customer-quote.create"
         && workflows.some(workflow => workflow.enabled && workflow.actionId === "quotation.customer-quote.create")
         ? "quotation.customer-quote.create" : undefined;
       let interpreted: Awaited<ReturnType<typeof interpretRequest>> | undefined = pending && pendingAnswerValues ? {
@@ -3012,8 +3012,8 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         values: pendingAnswerValues,
         intentType: "workflow" as const,
         newRequest: false,
-      } : imageQuoteActionId ? {
-        actionId: imageQuoteActionId,
+      } : attachmentQuoteActionId ? {
+        actionId: attachmentQuoteActionId,
         values: {},
         intentType: "workflow" as const,
         newRequest: true,

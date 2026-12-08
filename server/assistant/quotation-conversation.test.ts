@@ -6,6 +6,7 @@ import { appendFileSync } from "node:fs";
 import { AssistantInterpretationError } from "./interpretation-error";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import sharp from "sharp";
+import * as XLSX from "xlsx";
 const state = vi.hoisted(() => ({ session: null as any, turns: [] as any[], interpret: vi.fn(), documents: vi.fn(), provider: vi.fn() }));
 vi.mock("../service/openrouter.service", () => ({ openrouterChat: async (...args: any[]) => {
   const response = await state.provider(...args);
@@ -607,6 +608,40 @@ it("routes an explicit image quote request without waiting for AI intent classif
   } finally {
     req.socket.localPort = originalLocalPort;
   }
+});
+
+it("routes an explicit spreadsheet quote request to extraction when intent classification is unavailable", async () => {
+  const worksheet = XLSX.utils.aoa_to_sheet([
+    ["Yêu cầu báo giá"],
+    ["Khách hàng: Anh Toàn"],
+    ["Điện thoại: 0901234567"],
+    ["Nội dung: Lắp đặt camera và wifi"],
+  ]);
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, worksheet, "Yêu cầu");
+  const buffer = XLSX.write(workbook, { bookType: "xlsx", type: "buffer" }) as Buffer;
+  state.interpret.mockRejectedValueOnce(new AssistantInterpretationError(undefined, true));
+  state.provider.mockResolvedValueOnce({ text: JSON.stringify({ fields: {
+    customerName: { value: "Anh Toàn", confidence: "high", evidence: "Khách hàng: Anh Toàn" },
+    customerPhone: { value: "0901234567", confidence: "high", evidence: "Điện thoại: 0901234567" },
+    sourceRequirements: { value: "Lắp đặt camera và wifi", confidence: "high", evidence: "Nội dung: Lắp đặt camera và wifi" },
+  } }) });
+
+  const reply = await turn({
+    text: "Tạo báo giá theo file đính kèm",
+    moduleContext: "quotation",
+    conversationUpload: { buffer, fileName: "Yeu_cau_bao_gia_camera_wifi_Toan_v2.xlsx" },
+  });
+
+  expect(reply.status, JSON.stringify(reply)).toBe("collecting");
+  expect(state.session.pending.actionId).toBe("quotation.customer-quote.create");
+  expect(state.session.pending.provided).toMatchObject({
+    customerName: "Anh Toàn",
+    customerPhone: "0901234567",
+    sourceRequirements: "Lắp đặt camera và wifi",
+  });
+  expect(state.interpret).not.toHaveBeenCalled();
+  expect(state.provider).toHaveBeenCalledTimes(1);
 });
 
 it("does not append screen guidance when AI intent analysis times out", async () => {
