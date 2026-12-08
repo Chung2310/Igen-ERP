@@ -47,10 +47,11 @@ import { compositeQueryRequestText, projectCompositeSourceData, publicCompositeR
 import { collectRelationRows, relationSourceFor, renderReadRelation, validateReadRelations } from "./read-relations";
 import { buildAssistantAnalysisBusinessContext, isAssistantReadOnlyResult, requiresAssistantAnalysis, synthesizeAssistantAnalysis, type CompositeReportConversationTurn } from "./composite-report";
 import { derivePreviousMonthIssueRows, deriveRetailBusinessOverviewRows } from "./retail-business-overview";
+import { assistantGoalInterpretationInstructions, assistantGoalModelContext, assistantGoalOrchestrationEnabled, observeAssistantGoal, restoreAssistantGoalContext, startAssistantGoalContext } from "./goal-context";
 export { missingOptionalCreateFields } from "./completion";
 const ASSISTANT_TURN_RECOVERY_WINDOW_MS = 8 * 60_000;
-export interface TurnInput { conversationId: string; requestId: string; projectId?: string; moduleContext?: "quotation"; mode?: "work" | "qa"; chatModel?: import("../../src/shared/assistant-chat-models").AssistantChatModelId; research?: boolean; text?: string; attachment?: AssistantTableAttachment; conversationUpload?: { buffer: Buffer; fileName: string }; conversationUploads?: Array<{ buffer: Buffer; fileName: string }>; attachmentRefs?: Array<{ id: string; fileName: string }>; referenceSelections?: Record<string, string[]>; skipReferenceKeys?: string[]; trainingContent?: AssistantTrainingContentForm; acceptanceLines?: AssistantQuotationAcceptanceLinesInput; decision?: { id: string; confirmed: boolean; password?: string }; }
-export interface PendingAction { id: string; actionId: string; provided: Record<string, unknown>; intent: string; resolved?: Record<string, AssistantValue>; readV2?: import("./read-v2-contract").PendingReadV2; productReadProof?: import("./product-read-prototype").ProductReadProofV1; selectedProductVariant?: { productId: string; variantId: string }; explicitReferenceKeys?: string[]; workflowVersion: number; preview: NonNullable<AssistantReply["action"]>; attachmentSummary?: { fieldKey: string; fileName: string; rowCount: number }; confirmationDetails?: Record<string, Array<{ label: string; value: string }>>; awaitingReferenceKeys?: string[]; awaitingReferenceLabels?: Record<string, string>; awaitingPathReferenceKeys?: string[]; skippedReferenceKeys?: string[]; referenceSelections?: AssistantReferenceSelection[]; defaultedKeys?: string[]; }
+export interface TurnInput { conversationId: string; requestId: string; projectId?: string; moduleContext?: "quotation"; mode?: "work" | "qa"; chatModel?: import("../../src/shared/assistant-chat-models").AssistantChatModelId; research?: boolean; text?: string; attachment?: AssistantTableAttachment; conversationUpload?: { buffer: Buffer; fileName: string }; conversationUploads?: Array<{ buffer: Buffer; fileName: string }>; attachmentRefs?: Array<{ id: string; fileName: string }>; referenceSelections?: Record<string, string[]>; skipReferenceKeys?: string[]; workflowSelection?: { id: string; value: string }; trainingContent?: AssistantTrainingContentForm; acceptanceLines?: AssistantQuotationAcceptanceLinesInput; decision?: { id: string; confirmed: boolean; password?: string }; }
+export interface PendingAction { id: string; actionId: string; provided: Record<string, unknown>; intent: string; resolved?: Record<string, AssistantValue>; readV2?: import("./read-v2-contract").PendingReadV2; productReadProof?: import("./product-read-prototype").ProductReadProofV1; selectedProductVariant?: { productId: string; variantId: string }; explicitReferenceKeys?: string[]; workflowVersion: number; preview: NonNullable<AssistantReply["action"]>; attachmentSummary?: { fieldKey: string; fileName: string; rowCount: number }; confirmationDetails?: Record<string, Array<{ label: string; value: string }>>; awaitingReferenceKeys?: string[]; awaitingReferenceLabels?: Record<string, string>; awaitingPathReferenceKeys?: string[]; skippedReferenceKeys?: string[]; referenceSelections?: AssistantReferenceSelection[]; defaultedKeys?: string[]; goalConfirmation?: boolean; }
 const legacyWorkerAssistantActionIds: Record<string, string> = {
   "api.get.b070dbb8162243a4": "worker.labor.contract.list",
   "api.get.b4d5322ba79783f1": "worker.labor.contract.detail",
@@ -397,6 +398,14 @@ const isBatchTitleRenameRequest = (value: string) => {
 const normalizeAssistantText = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[đĐ]/g, "d").toLowerCase().replace(/\s+/g, " ").trim();
 
 const normalizeSelectionPhrase = (value: string) => normalizeAssistantText(value).replace(/[^a-z0-9]+/g, " ").trim();
+function selectionOrdinalIndex(value: string, optionCount: number) {
+  const normalized = normalizeSelectionPhrase(value)
+    .replace(/^(?:(?:phuong an|lua chon|chon|so|thu|option|choice|number|choose|select)\s+)+/u, "")
+    .replace(/\s+(?:nhe|nha)$/u, "");
+  const words: Record<string, number> = { mot: 1, nhat: 1, first: 1, one: 1, hai: 2, nhi: 2, second: 2, two: 2, ba: 3, third: 3, three: 3, bon: 4, tu: 4, fourth: 4, four: 4, nam: 5, fifth: 5, five: 5, sau: 6, bay: 7, tam: 8, chin: 9, muoi: 10 };
+  const number = /^\d{1,2}$/u.test(normalized) ? Number(normalized) : words[normalized];
+  return Number.isInteger(number) && number! >= 1 && number! <= optionCount ? number! - 1 : -1;
+}
 export function resolvePendingReferenceSelectionAnswer(text: string, groups: AssistantReferenceSelection[]) {
   const normalizedText = normalizeSelectionPhrase(text);
   if (!normalizedText || /[?？]/u.test(text)
@@ -413,9 +422,12 @@ export function resolvePendingReferenceSelectionAnswer(text: string, groups: Ass
 
   const cleanSegment = (value: string) => {
     let normalized = normalizeSelectionPhrase(value);
-    normalized = normalized.replace(/^(?:(?:de|cho)\s+)?(?:toi|minh|em|anh|chi|ban)\s+/u, "");
-    normalized = normalized.replace(/^(?:muon|chon|lua chon|lay|dung)\s+/u, "");
-    normalized = normalized.replace(/^(?:chon|lua chon|lay|dung)\s+/u, "");
+    for (let index = 0; index < 4; index += 1) {
+      const previous = normalized;
+      normalized = normalized.replace(/^(?:(?:de|cho|hay|xin)\s+)?(?:toi|minh|em|anh|chi|ban)\s+/u, "");
+      normalized = normalized.replace(/^(?:(?:muon|can|hay|xin|chon|lua chon|phuong an|lua chon so|lay|dung|option|choice|choose|select)\s+)+/u, "");
+      if (normalized === previous) break;
+    }
     normalized = normalized.replace(/\s+(?:nhe|nha|giup minh|giup toi|giup|voi)$/u, "");
     return normalized.trim();
   };
@@ -455,10 +467,22 @@ export function resolvePendingReferenceSelectionAnswer(text: string, groups: Ass
     for (const variant of variants) {
       const optionScores = group.options.map(option => {
         const candidates = [normalizeSelectionPhrase(option.label), normalizeSelectionPhrase(option.value)];
-        const scored = candidates.map(candidate => ({ candidate, score: score(variant.value, candidate) }));
+        const aliases = (option.aliases || []).map(normalizeSelectionPhrase).filter(Boolean);
+        const scored = [
+          ...candidates.map(candidate => ({ candidate, score: score(variant.value, candidate) })),
+          ...aliases.map(candidate => ({ candidate, score: variant.value === candidate || ` ${variant.value} `.includes(` ${candidate} `) ? 4 : score(variant.value, candidate) })),
+        ];
         const best = scored.reduce((current, candidate) => candidate.score > current.score ? candidate : current, { candidate: "", score: 0 });
         return { value: option.value, score: best.score, candidate: best.candidate };
       }).filter(option => option.score > 0);
+      const ordinalIndex = selectionOrdinalIndex(variant.value, group.options.length);
+      if (ordinalIndex >= 0) {
+        const ordinalOption = group.options[ordinalIndex];
+        const current = optionScores.find(option => option.value === ordinalOption.value);
+        if (current) current.score = Math.max(current.score, 4);
+        else optionScores.push({ value: ordinalOption.value, score: 4, candidate: normalizeSelectionPhrase(ordinalOption.label) });
+        completeChoiceSegments.add(variant.index);
+      }
       if (!optionScores.length) continue;
       const bestScore = Math.max(...optionScores.map(option => option.score));
       const bestOptions = [...new Map(optionScores.filter(option => option.score === bestScore).map(option => [option.value, option])).values()];
@@ -519,6 +543,36 @@ export function resolvePendingReferenceSelectionAnswer(text: string, groups: Ass
     skipKeys,
     choiceOnly: skipKeys.length > 0 || segmentVariants.every((_segment, index) => completeChoiceSegments.has(index)),
   };
+}
+
+function assistantWorkflowActionAliases(actionId: string) {
+  const type = actionId.split(".").at(-1)?.toLowerCase();
+  if (["detail", "show", "read", "get"].includes(type || "")) return ["xem", "tra cuu", "chi tiet", "xem ho so", "tra cuu ho so", "xem chi tiet"];
+  if (["update", "edit", "patch"].includes(type || "")) return ["sua", "chinh sua", "cap nhat", "dieu chinh", "sua ho so", "chinh sua ho so", "cap nhat ho so"];
+  if (["create", "add", "post"].includes(type || "")) return ["tao", "them", "lap", "tao moi", "them moi", "tao ho so", "them ho so"];
+  if (["delete", "remove", "destroy"].includes(type || "")) return ["xoa", "huy", "xoa ho so", "huy ho so"];
+  if (["list", "search", "find"].includes(type || "")) return ["danh sach", "liet ke", "xem danh sach", "tra cuu danh sach"];
+  if (["report", "count", "summary", "overview"].includes(type || "")) return ["bao cao", "thong ke", "tong hop", "so lieu"];
+  return [];
+}
+
+function workflowSelectionReferenceGroup(selection: NonNullable<AssistantReply["workflowSelection"]>): AssistantReferenceSelection {
+  return {
+    key: "workflowAction",
+    label: "Thao tác",
+    required: true,
+    multiple: false,
+    options: selection.options.map(option => ({ ...option, aliases: option.aliases || assistantWorkflowActionAliases(option.value) })),
+  };
+}
+
+function assistantWorkflowActionSelection(workflows: AssistantWorkflow[], suggestedActionIds: string[] | undefined) {
+  const ids = [...new Set((suggestedActionIds || []).filter((id): id is string => typeof id === "string"))];
+  const options = ids.flatMap(id => {
+    const workflow = workflows.find(candidate => candidate.enabled && candidate.actionId === id);
+    return workflow ? [{ value: workflow.actionId, label: workflow.title, aliases: assistantWorkflowActionAliases(workflow.actionId) }] : [];
+  });
+  return options.length > 1 ? { id: randomUUID(), kind: "action" as const, options } : undefined;
 }
 
 export function extractPendingScalarAnswer(workflow: AssistantWorkflow, provided: Record<string, AssistantValue>, text: string) {
@@ -1516,8 +1570,8 @@ export async function missingReferencePrompts(
         required: true,
         multiple: false,
         options: [
-          { value: "manual", label: "Tự chọn sản phẩm từ bảng giá" },
-          { value: "ai", label: "Để AI gợi ý sản phẩm theo yêu cầu" },
+          { value: "manual", label: "Tự chọn sản phẩm từ bảng giá", aliases: ["tự chọn", "tự chọn sản phẩm", "chọn sản phẩm từ bảng giá", "sản phẩm từ bảng giá"] },
+          { value: "ai", label: "Để AI gợi ý sản phẩm theo yêu cầu", aliases: ["AI gợi ý", "AI gợi ý sản phẩm", "để AI gợi ý", "gợi ý sản phẩm theo yêu cầu"] },
         ],
       });
       prompts.push("Chọn cách lập danh sách sản phẩm báo giá: tự chọn sản phẩm từ bảng giá hoặc để AI gợi ý sản phẩm theo yêu cầu.");
@@ -2058,7 +2112,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
     fileName: file.fileName,
     digest: Buffer.isBuffer(file.buffer) ? createHash("sha256").update(file.buffer).digest("hex") : "invalid",
   }));
-  const digest = createHash("sha256").update(JSON.stringify({ conversationId: input.conversationId, projectId: input.projectId || "", moduleContext: input.moduleContext || null, mode: assistantMode, chatModel: input.chatModel || DEFAULT_ASSISTANT_CHAT_MODEL, research: assistantMode === "qa", text: input.text || "", attachment: input.attachment || null, conversationFile: fileDigestInput, ...(conversationImageDigests?.length ? { conversationImages: conversationImageDigests } : {}), referenceSelections: input.referenceSelections || null, skipReferenceKeys: input.skipReferenceKeys || null, trainingContent: input.trainingContent || null, acceptanceLines: input.acceptanceLines || null, decision: input.decision ? { id: input.decision.id, confirmed: input.decision.confirmed } : null })).digest("hex");
+  const digest = createHash("sha256").update(JSON.stringify({ conversationId: input.conversationId, projectId: input.projectId || "", moduleContext: input.moduleContext || null, mode: assistantMode, chatModel: input.chatModel || DEFAULT_ASSISTANT_CHAT_MODEL, research: assistantMode === "qa", text: input.text || "", attachment: input.attachment || null, conversationFile: fileDigestInput, ...(conversationImageDigests?.length ? { conversationImages: conversationImageDigests } : {}), referenceSelections: input.referenceSelections || null, skipReferenceKeys: input.skipReferenceKeys || null, workflowSelection: input.workflowSelection || null, trainingContent: input.trainingContent || null, acceptanceLines: input.acceptanceLines || null, decision: input.decision ? { id: input.decision.id, confirmed: input.decision.confirmed } : null })).digest("hex");
   const requestFilter = { ...scope, requestId: input.requestId };
   let turn: any;
   try { turn = await AssistantTurnModel.create({ ...requestFilter, conversationId: input.conversationId, digest }); }
@@ -2090,6 +2144,16 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
   }
   let pending = assistantMode === "qa" ? null : restorePendingActionId(session.pending as PendingAction | null);
   let remainingRequests: string[] = assistantMode === "work" && Array.isArray(session.remainingRequests) ? session.remainingRequests.filter((item: unknown): item is string => typeof item === "string") : [];
+  const activeWorkflowSelection = assistantMode === "work" && !pending && remainingRequests.length
+    && session.lastReply?.workflowSelection?.kind === "action" ? session.lastReply.workflowSelection : undefined;
+  const submittedWorkflowOption = input.workflowSelection && session.lastReply?.workflowSelection?.id === input.workflowSelection.id
+    ? session.lastReply.workflowSelection.options.find(option => option.value === input.workflowSelection!.value)
+    : undefined;
+  const goalScope = JSON.stringify([scope.userId, scope.companyCode, scope.branchId]);
+  const goalOrchestrationEnabled = assistantMode === "work" && assistantGoalOrchestrationEnabled();
+  let goalContext = goalOrchestrationEnabled ? restoreAssistantGoalContext((session as any).goalContext, goalScope) : undefined;
+  if (goalOrchestrationEnabled && !goalContext && input.text && remainingRequests.length) goalContext = startAssistantGoalContext(goalScope, input.text);
+  let forceGoalConfirmation = Boolean(pending?.goalConfirmation || activeWorkflowSelection);
   const previousRemainingRequests = [...remainingRequests];
   let replacedGoal = false;
   let pendingMemoryProposal = session.pendingMemoryProposal || "";
@@ -2108,6 +2172,17 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
   let fallbackModule: string | undefined;
   let fallbackReason: FallbackReason = "technical";
   let responseRules = "";
+  const observeCompletedGoalStep = () => {
+    if (!goalOrchestrationEnabled || !goalContext || !completion || reply.status !== "completed") return;
+    const operation = completion.operation;
+    goalContext = observeAssistantGoal(goalContext, {
+      id: operation.id,
+      title: operation.title,
+      readOnly: operation.method === "GET" || Boolean(operation.readOnly),
+    }, reply);
+  };
+  const shouldUseGoalContext = () => goalOrchestrationEnabled && Boolean(goalContext)
+    && Boolean(remainingRequests.length || pending?.goalConfirmation || activeWorkflowSelection);
   const unsupportedReply = (text: string, module?: string): AssistantReply => {
     needsIntentClarification = true;
     fallbackModule = module;
@@ -2133,7 +2208,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
     ? `Đã đính kèm ${input.conversationUploads.length} ảnh: ${input.conversationUploads.map(file => file.fileName).join(", ")}.`
     : input.conversationUpload ? `Đã đính kèm tệp ${input.conversationUpload.fileName}.` : "";
   let conversationFile: AssistantConversationFileContext | undefined;
-  const userContent = [input.text || referenceSelectionSummary(pending, input.referenceSelections, input.skipReferenceKeys) || trainingContentSummary || acceptanceLinesSummary || (input.decision?.confirmed ? "Xác nhận thực hiện thao tác đã xem trước." : "Hủy thao tác đã xem trước."), input.attachment ? `Đã đính kèm ${input.attachment.fileName} (${input.attachment.rows.length} dòng).` : "", uploadedFileSummary].filter(Boolean).join("\n");
+  const userContent = [input.text || referenceSelectionSummary(pending, input.referenceSelections, input.skipReferenceKeys) || (submittedWorkflowOption ? `M\u00ecnh ch\u1ecdn: ${submittedWorkflowOption.label}.` : input.workflowSelection ? "M\u00ecnh g\u1eedi l\u1ef1a ch\u1ecdn thao t\u00e1c." : "") || trainingContentSummary || acceptanceLinesSummary || (input.decision?.confirmed ? "Xác nhận thực hiện thao tác đã xem trước." : "Hủy thao tác đã xem trước."), input.attachment ? `Đã đính kèm ${input.attachment.fileName} (${input.attachment.rows.length} dòng).` : "", uploadedFileSummary].filter(Boolean).join("\n");
   const memoryCommand = input.text ? parseExplicitMemoryCommand(input.text) : null;
   const forgetMemoryCommand = input.text ? parseExplicitMemoryForgetCommand(input.text) : null;
   const historyContent = forgetMemoryCommand
@@ -2899,6 +2974,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       skippedReferenceKeys: [...skippedReferenceKeys],
       referenceSelections: relationshipPrompts.referenceSelections,
       defaultedKeys: [...collected.defaulted],
+      ...(forceGoalConfirmation && op.method !== "GET" && !op.readOnly ? { goalConfirmation: true } : {}),
     };
     if (collected.missing.length || collected.errors.length || references.errors.length || relationshipPrompts.prompts.length) {
       const lines = [
@@ -2958,7 +3034,8 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       if (!hasSku) preview.values.push({ label: "SKU đầu tiên", value: "Mã tự sinh. Tên và đơn vị theo sản phẩm. Chế độ kho theo thể loại. Thông số tùy chọn để trống", defaulted: true });
     }
     if (op.optionalPathFields?.includes("id") && references.labels.path_id) preview.values.push({ label: "Ca POS", value: references.labels.path_id, defaulted: false });
-    if (((await getSettings(req)).alwaysConfirm && op.method !== "GET" && !op.readOnly) || workflow.requireConfirmation || forceConfirmation || op.id === "employee.create") return { status: "confirmation", reply: op.id === "employee.create"
+    if (((await getSettings(req)).alwaysConfirm && op.method !== "GET" && !op.readOnly) || workflow.requireConfirmation || forceConfirmation
+      || forceGoalConfirmation && op.method !== "GET" && !op.readOnly || op.id === "employee.create") return { status: "confirmation", reply: op.id === "employee.create"
       ? "Thông tin nhân sự đã đủ rồi. Bạn nhập mật khẩu khởi tạo vào ô bảo mật trong bản xem trước nhé. Đừng gửi mật khẩu trong tin nhắn."
       : op.id === "access.role-permissions.save"
         ? "Thao tác này sẽ thay toàn bộ quyền của vai trò và áp dụng cho mọi tài khoản đang dùng vai trò đó. Bạn kiểm tra lại danh sách quyền trong bản xem trước rồi xác nhận giúp mình nhé."
@@ -2973,6 +3050,10 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
   };
 
   try {
+    if (input.workflowSelection && (!activeWorkflowSelection || !submittedWorkflowOption
+      || input.workflowSelection.id !== activeWorkflowSelection.id)) {
+      throw new AssistantError("Lựa chọn thao tác đã hết hiệu lực. Bạn gửi lại yêu cầu để mình hiển thị các lựa chọn mới nhé.", 409);
+    }
     if (input.conversationUploads?.length) {
       if (assistantMode !== "qa" || input.attachment || input.conversationUpload) {
         throw new AssistantError("Chỉ có thể gửi nhiều ảnh trong chế độ Trò chuyện.", 400);
@@ -2985,6 +3066,13 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
     responseRules = settings.responseRules || "";
     const memories = assistantMode === "work" && input.text && settings.memoryEnabled ? await assistantMemoryContext(req, input.text) : [];
     const memoryAnswer = normalizeAssistantText(input.text || "").trim().replace(/[.!?]+$/, "");
+    const naturalWorkflowSelectionAnswer = activeWorkflowSelection && input.text && !input.workflowSelection
+      ? resolvePendingReferenceSelectionAnswer(input.text, [workflowSelectionReferenceGroup(activeWorkflowSelection)])
+      : null;
+    const naturalWorkflowSelectionValue = naturalWorkflowSelectionAnswer?.ambiguousKeys.includes("workflowAction")
+      ? undefined : naturalWorkflowSelectionAnswer?.selections.workflowAction?.length === 1
+        ? naturalWorkflowSelectionAnswer.selections.workflowAction[0] : undefined;
+    const selectedWorkflowActionId = submittedWorkflowOption?.value || naturalWorkflowSelectionValue;
     const pendingOptionAnswer = assistantMode === "work" && !input.referenceSelections && !input.skipReferenceKeys?.length
       && input.text && pending?.referenceSelections?.length
       && ["collecting", "failed"].includes(session.lastReply?.status || "")
@@ -3132,9 +3220,26 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       reply = declined ? { status: "completed", reply: "Được nhé, mình giữ nguyên thông tin vừa tạo." }
         : followUp ? await prepare(followUp.actionId, followUp.values, false, "Bổ sung thông tin vừa tạo")
         : { status: "collecting", reply: "Được nhé. Bạn gửi giúp mình mục muốn bổ sung và nội dung cụ thể. Mình sẽ chuẩn bị bản cập nhật để bạn kiểm tra trước khi lưu." };
+    } else if (activeWorkflowSelection && naturalWorkflowSelectionAnswer?.ambiguousKeys.includes("workflowAction")) {
+      needsIntentClarification = true;
+      reply = {
+        status: "collecting",
+        reply: "Mình chưa xác định được bạn muốn chọn thao tác nào. Bạn chọn một phương án bên dưới nhé.",
+        workflowSelection: activeWorkflowSelection,
+      };
     } else {
       availableWorkflows = await listWorkflows(req);
-      const workflows = availableWorkflows.filter(w => w.enabled);
+      let workflows = availableWorkflows.filter(w => w.enabled);
+      const allowedWorkflowIds = activeWorkflowSelection?.options.map(option => option.value) || [];
+      if (activeWorkflowSelection) {
+        workflows = workflows.filter(workflow => allowedWorkflowIds.includes(workflow.actionId));
+        if (selectedWorkflowActionId) {
+          if (!workflows.some(workflow => workflow.actionId === selectedWorkflowActionId)) {
+            throw new AssistantError("Thao tác đã chọn hiện không còn khả dụng. Bạn chọn một phương án khác bên dưới nhé.", 409);
+          }
+          workflows = workflows.filter(workflow => workflow.actionId === selectedWorkflowActionId);
+        }
+      }
       const missingInfoQuestion = isMissingProfileInfoIntent(input.text || "");
       const laborPartnerUpdateRequest = isLaborPartnerProfileUpdateIntent(input.text || "");
       const previousAction = missingInfoQuestion || laborPartnerUpdateRequest ? await latestCompletedAction(req, input.conversationId) : null;
@@ -3150,7 +3255,9 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       const attachmentIntentHint = input.attachment
         ? `Tệp bảng đính kèm: ${input.attachment.fileName.replace(/\.[a-z0-9]+$/i, "").replace(/[_-]+/g, " ")}`
         : "";
-      const effectiveInputText = input.text?.trim() || attachmentIntentHint;
+      const effectiveInputText = activeWorkflowSelection
+        ? [remainingRequests[0], input.text?.trim()].filter(Boolean).join("\n")
+        : input.text?.trim() || attachmentIntentHint;
       const knownModules = [...new Set(availableWorkflows.map(workflow => workflow.module))];
       const canContinuePending = Boolean(pending && ["collecting", "failed"].includes(session.lastReply?.status || ""));
       const pendingWorkflow = canContinuePending
@@ -3188,7 +3295,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       } : undefined;
       if (!interpreted) {
         budget.plan();
-        interpreted = await interpretRequest(effectiveInputText, workflows, pending ? { actionId: pending.actionId, values: pending.provided, intent: pending.intent } : null, session.messages as any, [settings?.instructions || "", projectInstructions].filter(Boolean).join("\n"), memories, [sessionMemory, remainingRequests.length ? `Các yêu cầu chưa hoàn tất (chỉ ngữ cảnh, không tự xác nhận): ${JSON.stringify(remainingRequests)}` : ""].filter(Boolean).join("\n"), knownModules, false, canContinuePending, input.moduleContext);
+        interpreted = await interpretRequest(effectiveInputText, workflows, pending ? { actionId: pending.actionId, values: pending.provided, intent: pending.intent } : null, session.messages as any, [settings?.instructions || "", projectInstructions, ...(shouldUseGoalContext() ? [assistantGoalInterpretationInstructions] : [])].filter(Boolean).join("\n"), memories, [sessionMemory, shouldUseGoalContext() ? assistantGoalModelContext(goalContext, remainingRequests, workflows) : "", remainingRequests.length ? `Các yêu cầu chưa hoàn tất (chỉ ngữ cảnh, không tự xác nhận): ${JSON.stringify(remainingRequests)}` : ""].filter(Boolean).join("\n"), knownModules, false, canContinuePending, input.moduleContext);
       }
       const normalizedPendingSupplement = normalizeAssistantText(effectiveInputText);
       const looksLikeFieldAnswer = Boolean(effectiveInputText)
@@ -3208,7 +3315,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
             [pendingWorkflow],
             { actionId: pending.actionId, values: pending.provided, intent: pending.intent },
             session.messages as any,
-            [settings?.instructions || "", projectInstructions].filter(Boolean).join("\n"),
+            [settings?.instructions || "", projectInstructions, ...(shouldUseGoalContext() ? [assistantGoalInterpretationInstructions] : [])].filter(Boolean).join("\n"),
             memories,
             sessionMemory,
             knownModules,
@@ -3238,6 +3345,19 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       if (imageContinuationActionId) {
         interpreted = { ...interpreted, actionId: imageContinuationActionId, intentType: "workflow", newRequest: false };
       }
+      if (activeWorkflowSelection && !interpreted.cancel) {
+        if (selectedWorkflowActionId) {
+          interpreted = { ...interpreted, actionId: selectedWorkflowActionId, intentType: "workflow", newRequest: false, remainingRequests: undefined };
+        } else {
+          if (interpreted.actionId && !allowedWorkflowIds.includes(interpreted.actionId)) {
+            interpreted = { ...interpreted, actionId: null, intentType: "ambiguous", suggestedActionIds: allowedWorkflowIds };
+          }
+          interpreted = { ...interpreted, newRequest: false, remainingRequests: undefined };
+        }
+      }
+      if (goalOrchestrationEnabled && interpreted.newRequest && !pending) {
+        goalContext = startAssistantGoalContext(goalScope, input.text || effectiveInputText);
+      }
       const correctsPendingReference = pending?.actionId === interpreted.actionId
         && Boolean(pending?.awaitingPathReferenceKeys?.length) && isReferenceCorrectionReply(input.text || "");
       replacedGoal = interpreted.newRequest === true && !correctsPendingReference;
@@ -3246,10 +3366,16 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         // A failure in the new goal must never make the old confirmation valid again.
         pending = null;
         remainingRequests = [];
+        forceGoalConfirmation = false;
+        if (goalOrchestrationEnabled) goalContext = startAssistantGoalContext(goalScope, input.text || effectiveInputText);
       }
       if (interpreted.cancel) remainingRequests = [];
       if (interpreted.actionId || interpreted.newRequest) pendingMemoryProposal = "";
       if (interpreted.actionId && interpreted.remainingRequests && (!pending || interpreted.newRequest)) remainingRequests = interpreted.remainingRequests;
+      if (remainingRequests.length && !pending) {
+        forceGoalConfirmation = true;
+        if (goalOrchestrationEnabled && !goalContext) goalContext = startAssistantGoalContext(goalScope, input.text || effectiveInputText);
+      }
       const previousUserText = [...session.messages].reverse().find((message: any) => message?.role === "user" && typeof message.content === "string")?.content || "";
       const previousAssistantText = normalizeAssistantText(session.lastReply?.reply || "");
       const previousAssistantAskedForImage = /\b(?:gui|gui lai|dinh kem|tai len|chon)\b.{0,60}\b(?:anh|hinh|photo|image)\b/.test(previousAssistantText);
@@ -3654,7 +3780,14 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
           && interpreted.suggestedActionIds?.includes("payroll.policy.update");
         const courseChoice = interpreted.intentType === "ambiguous"
           ? assistantCourseChoiceGuidance(workflows, interpreted.suggestedActionIds) : "";
-        if (interpreted.businessDiscovery) {
+        if (activeWorkflowSelection) {
+          needsIntentClarification = true;
+          reply = {
+            status: "collecting",
+            reply: interpreted.clarification || "Bạn chọn thao tác cần làm cho yêu cầu đang chờ nhé.",
+            workflowSelection: activeWorkflowSelection,
+          };
+        } else if (interpreted.businessDiscovery) {
           needsIntentClarification = true;
           reply = { status: "collecting", reply: businessDiscoveryReply(interpreted.businessDiscovery, workflows, interpreted.clarification)
             + (pending ? "\n\nYêu cầu trước vẫn được giữ." : "") };
@@ -3716,13 +3849,22 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
           }
         }
         reply = await prepare(interpreted.actionId, provided, false, continuing ? pending!.intent : input.text || "", continuing ? pendingOptionSelectionKeys : [], false, interpreted.requestReason);
+        if (activeWorkflowSelection && (reply.status === "completed"
+          || pending?.actionId === interpreted.actionId && ["collecting", "confirmation"].includes(reply.status))) {
+          remainingRequests.shift();
+        }
       }
     }
   } catch (error) {
     const uncertain = error instanceof UncertainExecutionError || (hasDispatched && !(error instanceof AssistantError));
     fallbackReason = uncertain ? "uncertain" : error instanceof AssistantInterpretationError ? "provider" : error instanceof AssistantError && error.status === 403 ? "permission"
       : error instanceof AssistantApiRejection && [400, 409, 422].includes(error.status) ? "validation" : "technical";
-    if (error instanceof PlanStoppedError) {
+    if (input.workflowSelection && activeWorkflowSelection
+      && (input.workflowSelection.id !== activeWorkflowSelection.id || !submittedWorkflowOption)
+      && error instanceof AssistantError && error.status === 409) {
+      needsIntentClarification = true;
+      reply = { status: "collecting", reply: error.message, workflowSelection: activeWorkflowSelection };
+    } else if (error instanceof PlanStoppedError) {
       reply = { status: error instanceof PlanCancelledError ? "cancelled" : "collecting", reply: error.message };
       if (error instanceof PlanCancelledError) pending = null;
     } else if (!uncertain && !hasDispatched && error instanceof AssistantError && error.status === 403 && manualGuidanceContext) {
@@ -3738,6 +3880,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
     await assertOperation(req, operation.id);
     return (await currentWorkflow(req, operation.id)).enabled;
   });
+  observeCompletedGoalStep();
   if (completion && [
     "inventory.serial.stock-ranking",
     "inventory.export.capability",
@@ -3824,11 +3967,15 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       const settings = await getSettings(req);
       const workflows = (await listWorkflows(req)).filter(workflow => workflow.enabled);
       const next = await interpretRequest(nextRequest, workflows, null, stepMessages as any,
-        [settings.instructions || "", projectInstructions].filter(Boolean).join("\n"),
-        settings.memoryEnabled ? await assistantMemoryContext(req, nextRequest) : [], sessionMemory);
+        [settings.instructions || "", projectInstructions, ...(shouldUseGoalContext() ? [assistantGoalInterpretationInstructions] : [])].filter(Boolean).join("\n"),
+        settings.memoryEnabled ? await assistantMemoryContext(req, nextRequest) : [],
+        [sessionMemory, shouldUseGoalContext() ? assistantGoalModelContext(goalContext, remainingRequests, workflows) : ""].filter(Boolean).join("\n"));
       if (!next.actionId || next.cancel || next.memoryProposal) {
         needsIntentClarification = true;
-        reply = { status: "collecting", reply: next.clarification || "Bạn cho mình làm rõ phần việc tiếp theo nhé." };
+        const workflowSelection = !next.actionId && !next.cancel && !next.memoryProposal && next.intentType === "ambiguous"
+          ? assistantWorkflowActionSelection(workflows.filter(workflow => workflow.enabled), next.suggestedActionIds)
+          : undefined;
+        reply = { status: "collecting", reply: next.clarification || "Bạn cho mình làm rõ phần việc tiếp theo nhé.", ...(workflowSelection ? { workflowSelection } : {}) };
         break;
       }
       fallbackOperation = operationById(next.actionId);
@@ -3842,14 +3989,16 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       }
       const replayProtected = operation.contextBody?.includes("idempotencyKey")
         || operation.contextHeaders?.includes("idempotency-key");
-      // APIs without replay protection require a fresh preview for writes.
+      // Every queued write gets a fresh preview; unprotected writes need one even outside a plan.
       const forceConfirmation = operation.method !== "GET" && !operation.readOnly && !replayProtected;
+      forceGoalConfirmation = true;
       reply = await prepare(next.actionId, values, forceConfirmation, nextRequest);
       if (["completed", "collecting", "confirmation"].includes(reply.status) && (pending || reply.status === "completed")) remainingRequests.shift();
       reply = await completeAssistantOperation(reply, completion, ASSISTANT_OPERATIONS, async op => {
         await assertOperation(req, op.id);
         return (await currentWorkflow(req, op.id)).enabled;
       });
+      observeCompletedGoalStep();
       await AssistantSessionModel.updateOne(sessionFilter, { $set: { pending, remainingRequests } });
       await AssistantTurnModel.updateOne({ _id: turn._id }, { $set: { steps } });
     } catch (error) {
@@ -3920,6 +4069,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       pending,
       pendingDocumentRequest,
       remainingRequests,
+      goalContext: goalOrchestrationEnabled ? goalContext || null : null,
       pendingMemoryProposal,
       lastReply: reply,
       messages: nextMessages.slice(-40),

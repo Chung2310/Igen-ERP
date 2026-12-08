@@ -74,22 +74,67 @@ const interpreted = (action: string, values: Record<string, unknown>) => state.i
 const confirm = (reply: any) => turn({ decision: { id: reply.action.id, confirmed: true } });
 const optionGroup = (key: string, label: string, options: AssistantReferenceSelection["options"], multiple = false, required = true): AssistantReferenceSelection => ({ key, label, required, multiple, options });
 const quoteModeOptions = [
-  { value: "manual", label: "Tự chọn sản phẩm từ bảng giá" },
-  { value: "ai", label: "Để AI gợi ý sản phẩm theo yêu cầu" },
+  { value: "manual", label: "Tự chọn sản phẩm từ bảng giá", aliases: ["tự chọn", "tự chọn sản phẩm", "chọn sản phẩm từ bảng giá", "sản phẩm từ bảng giá"] },
+  { value: "ai", label: "Để AI gợi ý sản phẩm theo yêu cầu", aliases: ["AI gợi ý", "AI gợi ý sản phẩm", "để AI gợi ý", "gợi ý sản phẩm theo yêu cầu"] },
 ];
 
 it.each([
   ["exact option label", "Tự chọn sản phẩm từ bảng giá", "manual"],
   ["natural alternative", "để tôi tự chọn sản phẩm", "manual"],
+  ["natural alternative with repeated framing", "Mình muốn để tôi tự chọn sản phẩm", "manual"],
   ["unaccented phrase", "de toi tu chon san pham", "manual"],
   ["polite request", "Tôi muốn chọn sản phẩm từ bảng giá", "manual"],
   ["AI suggestion", "Để AI gợi ý sản phẩm theo yêu cầu", "ai"],
+  ["AI suggestion with extra context", "Mình muốn AI gợi ý sản phẩm giúp mình nhé", "ai"],
   ["short option value", "ai", "ai"],
   ["proposal phrasing", "Tôi chọn phương án AI gợi ý", "ai"],
 ])("resolves %s against the pending quotation mode options", (_caseName, text, value) => {
   const result = resolvePendingReferenceSelectionAnswer(String(text), [optionGroup("customerQuoteMode", "Cách chọn sản phẩm báo giá", quoteModeOptions)]);
   expect(result?.selections).toEqual({ customerQuoteMode: [value] });
   expect(result?.choiceOnly).toBe(true);
+});
+
+it.each([["2", "ai"], ["phuong an 1", "manual"], ["so 2", "ai"], ["thu hai", "ai"]])("resolves numbered option reply %s", (text, value) => {
+  const result = resolvePendingReferenceSelectionAnswer(text, [optionGroup("customerQuoteMode", "Cach chon san pham", quoteModeOptions)]);
+  expect(result?.selections).toEqual({ customerQuoteMode: [value] });
+  expect(result?.choiceOnly).toBe(true);
+});
+
+it.each([
+  ["em muốn chọn phương án số 2", "ai"],
+  ["mình chọn phương án thứ hai", "ai"],
+  ["chọn phương án số hai", "ai"],
+  ["mình muốn chọn phương án thứ nhất", "manual"],
+])("resolves a numbered choice inside natural wording: %s", (text, value) => {
+  const result = resolvePendingReferenceSelectionAnswer(text, [optionGroup("customerQuoteMode", "Cách chọn sản phẩm", quoteModeOptions)]);
+  expect(result?.selections).toEqual({ customerQuoteMode: [value] });
+  expect(result?.choiceOnly).toBe(true);
+});
+
+it("resolves a natural action synonym when an option provides aliases", () => {
+  const actions = optionGroup("action", "Thao tac", [
+    { value: "employee.detail", label: "Xem ho so nhan vien", aliases: ["xem ho so", "tra cuu ho so"] },
+    { value: "employee.update", label: "Cap nhat thong tin nhan vien", aliases: ["sua ho so", "chinh sua ho so"] },
+  ]);
+  expect(resolvePendingReferenceSelectionAnswer("Minh muon sua ho so", [actions])?.selections).toEqual({ action: ["employee.update"] });
+});
+
+it("does not guess when an ordinal could apply to multiple pending groups", () => {
+  const branch = optionGroup("branchId", "Chi nhanh", [{ value: "branch-1", label: "Ha Noi" }, { value: "branch-2", label: "Da Nang" }]);
+  const warehouse = optionGroup("warehouseId", "Kho", [{ value: "warehouse-1", label: "Kho A" }, { value: "warehouse-2", label: "Kho B" }]);
+  const result = resolvePendingReferenceSelectionAnswer("2", [branch, warehouse]);
+  expect(result?.selections).toEqual({});
+  expect(result?.ambiguousKeys).toEqual(["branchId", "warehouseId"]);
+});
+
+it("asks again when the same natural action alias matches multiple choices", () => {
+  const actions = optionGroup("action", "Thao tac", [
+    { value: "employee.update", label: "Cap nhat nhan vien", aliases: ["sua ho so"] },
+    { value: "project.update", label: "Cap nhat du an", aliases: ["sua ho so"] },
+  ]);
+  const result = resolvePendingReferenceSelectionAnswer("sua ho so", [actions]);
+  expect(result?.selections).toEqual({});
+  expect(result?.ambiguousKeys).toEqual(["action"]);
 });
 
 it("resolves dynamic names and static enum labels to their canonical values", () => {
@@ -556,8 +601,8 @@ it("lets the user choose between manual product selection and AI product suggest
       required: true,
       multiple: false,
       options: [
-        { value: "manual", label: "Tự chọn sản phẩm từ bảng giá" },
-        { value: "ai", label: "Để AI gợi ý sản phẩm theo yêu cầu" },
+        { value: "manual", label: "Tự chọn sản phẩm từ bảng giá", aliases: ["tự chọn", "tự chọn sản phẩm", "chọn sản phẩm từ bảng giá", "sản phẩm từ bảng giá"] },
+        { value: "ai", label: "Để AI gợi ý sản phẩm theo yêu cầu", aliases: ["AI gợi ý", "AI gợi ý sản phẩm", "để AI gợi ý", "gợi ý sản phẩm theo yêu cầu"] },
       ],
     },
   ]);
@@ -601,6 +646,25 @@ it("lets the user choose between manual product selection and AI product suggest
     items: [{ catalogItemId: productId, unit: "cái", quantity: 1 }],
     missingProducts: ["Vòi inox phụ"],
   });
+});
+
+it.each([
+  ["để tôi tự chọn sản phẩm", "manual"],
+  ["Mình muốn để tôi tự chọn sản phẩm", "manual"],
+  ["mình chọn phương án thứ nhất", "manual"],
+  ["AI gợi ý sản phẩm giúp mình nhé", "ai"],
+])("accepts a natural quotation-mode answer in the conversation: %s", async (answer, expectedMode) => {
+  products.push({ _id: productId, sku: "ML01", name: "Máy lọc", unit: "cái", price: 250000, currency: "VND", active: true, updatedAt: "2026-11-11T01:00:00.000Z" });
+  interpreted("customer-quote.create", { customerName: "Bình", templateId: "Mẫu chuẩn" });
+  const modePrompt = await turn({ text: "Lập báo giá khách hàng cho Bình, dùng Mẫu chuẩn" });
+  expect(modePrompt.referenceSelections?.map((group: any) => group.key)).toEqual(["customerQuoteMode"]);
+
+  const answerReply = await turn({ text: answer });
+  expect(answerReply.status).toBe("collecting");
+  expect(state.session.pending.provided.__assistantQuotationMode).toBe(expectedMode);
+  if (expectedMode === "manual") expect(answerReply.referenceSelections?.some((group: any) => group.key === "items")).toBe(true);
+  else expect(answerReply.reply).toContain("nhập mô tả yêu cầu của khách hàng");
+  expect(state.interpret).toHaveBeenCalledTimes(1);
 });
 
 it.each(["image", "document"])("creates a customer quote from information extracted from an attached %s", async kind => {

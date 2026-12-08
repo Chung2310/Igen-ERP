@@ -957,6 +957,63 @@ it('offers action options for a later step and consumes that step only after an 
   expect(fetcher.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false);
 });
 
+it.each(["2", "Minh muon sua ho so", "chinh sua ho so", "Mình muốn chỉnh sửa hồ sơ", "mình chọn phương án thứ hai"])('accepts a natural reply to a queued action choice: %s', async answer => {
+  const nextRequest = 'Xu ly ho so La Van Sen';
+  state.interpret.mockResolvedValueOnce({ actionId: 'employee.count', values: {}, intentType: 'workflow', remainingRequests: [nextRequest] });
+  state.interpret.mockResolvedValueOnce({ actionId: null, values: {}, intentType: 'ambiguous', suggestedActionIds: ['employee.detail', 'employee.update'], clarification: 'Ban muon xem hay sua ho so?' });
+  const options = await turn({ text: 'Dem nhan vien roi xu ly ho so La Van Sen' });
+  expect(options.workflowSelection?.options).toHaveLength(2);
+
+  state.interpret.mockResolvedValueOnce({ actionId: 'employee.update', values: { id: 'La Van Sen', phone: '0900090010' }, intentType: 'workflow' });
+  const preview = await turn({ text: answer });
+  expect(preview.status, preview.reply).toBe('confirmation');
+  expect(preview.action?.id).toBeDefined();
+  expect(state.session.remainingRequests).toEqual([]);
+  expect(fetcher.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false);
+});
+
+it('honors the selected queued action when interpretation cannot identify it again', async () => {
+  const nextRequest = 'Xu ly ho so La Van Sen';
+  state.interpret.mockResolvedValueOnce({ actionId: 'employee.count', values: {}, intentType: 'workflow', remainingRequests: [nextRequest] });
+  state.interpret.mockResolvedValueOnce({ actionId: null, values: {}, intentType: 'ambiguous', suggestedActionIds: ['employee.detail', 'employee.update'] });
+  const options = await turn({ text: 'Dem nhan vien roi xu ly ho so La Van Sen' });
+
+  state.interpret.mockResolvedValueOnce({ actionId: null, values: { id: 'La Van Sen', phone: '0900090010' }, intentType: 'ambiguous' });
+  const selected = await turn({ workflowSelection: { id: options.workflowSelection!.id, value: 'employee.update' } });
+
+  expect(selected.status, selected.reply).toBe('confirmation');
+  expect(state.session.pending.actionId).toBe('employee.update');
+  expect(state.session.remainingRequests).toEqual([]);
+  expect(fetcher.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false);
+});
+
+it.each(["stale id", "unknown value"])('keeps the queued choice available after an invalid or stale button value: %s', async invalidCase => {
+  const nextRequest = 'Xu ly ho so La Van Sen';
+  state.interpret.mockResolvedValueOnce({ actionId: 'employee.count', values: {}, intentType: 'workflow', remainingRequests: [nextRequest] });
+  state.interpret.mockResolvedValueOnce({ actionId: null, values: {}, intentType: 'ambiguous', suggestedActionIds: ['employee.detail', 'employee.update'], clarification: 'Ban muon xem hay sua ho so?' });
+  const options = await turn({ text: 'Dem nhan vien roi xu ly ho so La Van Sen' });
+  const stale = await turn({ workflowSelection: invalidCase === "stale id"
+    ? { id: 'stale-choice', value: 'employee.update' }
+    : { id: options.workflowSelection!.id, value: 'employee.delete' } });
+  expect(stale.status).toBe('collecting');
+  expect(stale.workflowSelection).toEqual(options.workflowSelection);
+  expect(state.session.remainingRequests).toEqual([nextRequest]);
+});
+
+it('shows the queued choices again when a natural reply does not identify one', async () => {
+  const nextRequest = 'Xu ly ho so La Van Sen';
+  state.interpret.mockResolvedValueOnce({ actionId: 'employee.count', values: {}, intentType: 'workflow', remainingRequests: [nextRequest] });
+  state.interpret.mockResolvedValueOnce({ actionId: null, values: {}, intentType: 'ambiguous', suggestedActionIds: ['employee.detail', 'employee.update'], clarification: 'Ban muon xem hay sua ho so?' });
+  const options = await turn({ text: 'Dem nhan vien roi xu ly ho so La Van Sen' });
+  state.interpret.mockResolvedValueOnce({ actionId: null, values: {}, intentType: 'ambiguous', suggestedActionIds: ['employee.detail', 'employee.update'], clarification: 'Ban chon xem hay sua ho so?' });
+
+  const reply = await turn({ text: 'khong ro' });
+  expect(reply.status).toBe('collecting');
+  expect(reply.workflowSelection).toEqual(options.workflowSelection);
+  expect(state.session.remainingRequests).toEqual([nextRequest]);
+  expect(fetcher.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false);
+});
+
 it('clears prior observed facts when the user starts an independent goal', async () => {
   state.interpret.mockResolvedValueOnce({ actionId: 'employee.count', values: {}, intentType: 'workflow' });
   await turn({ text: 'Đếm nhân viên' });

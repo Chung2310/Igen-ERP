@@ -83,7 +83,7 @@ export interface AssistantReferenceSelection {
   label: string;
   required: boolean;
   multiple: boolean;
-  options: { label: string; value: string }[];
+  options: { label: string; value: string; aliases?: string[] }[];
 }
 export interface AssistantInputField {
   key: string;
@@ -104,7 +104,7 @@ export interface AssistantFormSubmission {
   referenceSelections?: Record<string, string[]>;
   skipReferenceKeys?: string[];
 }
-export interface AssistantWorkflowSelection { id: string; kind?: "module"; options: { value: string; label: string }[]; }
+export interface AssistantWorkflowSelection { id: string; kind?: "module" | "action"; options: { value: string; label: string; aliases?: string[] }[]; }
 export type AssistantTrainingLessonType = "youtube" | "document" | "other" | "text" | "video";
 export interface AssistantTrainingLessonAnswer {
   title: string;
