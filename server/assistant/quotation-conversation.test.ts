@@ -111,6 +111,18 @@ it.each([
   expect(result?.choiceOnly).toBe(true);
 });
 
+it.each([
+  ["cái thứ 2", "ai"],
+  ["mình chọn cái thứ hai", "ai"],
+  ["lựa chọn cuối", "ai"],
+  ["phương án đầu tiên", "manual"],
+  ["the last option", "ai"],
+])("resolves common ordinal wrappers and first/last wording: %s", (text, value) => {
+  const result = resolvePendingReferenceSelectionAnswer(text, [optionGroup("customerQuoteMode", "Cách chọn sản phẩm", quoteModeOptions)]);
+  expect(result?.selections).toEqual({ customerQuoteMode: [value] });
+  expect(result?.choiceOnly).toBe(true);
+});
+
 it("resolves a natural action synonym when an option provides aliases", () => {
   const actions = optionGroup("action", "Thao tac", [
     { value: "employee.detail", label: "Xem ho so nhan vien", aliases: ["xem ho so", "tra cuu ho so"] },
@@ -182,6 +194,8 @@ it("skips optional groups only and never treats a question as a selection", () =
   expect(resolvePendingReferenceSelectionAnswer("bỏ qua", [required, optional])?.skipKeys).toEqual(["warehouseId"]);
   expect(resolvePendingReferenceSelectionAnswer("bỏ qua cách chọn sản phẩm", [required])?.ambiguousKeys).toContain("customerQuoteMode");
   expect(resolvePendingReferenceSelectionAnswer("Có thể tự chọn sản phẩm không?", [required])).toBeNull();
+  expect(resolvePendingReferenceSelectionAnswer("Tự chọn sản phẩm nghĩa là sao", [required])).toBeNull();
+  expect(resolvePendingReferenceSelectionAnswer("Cho mình hỏi AI gợi ý hoạt động thế nào", [required])).toBeNull();
 });
 
 it("returns a clarification instead of guessing when an answer matches multiple options", () => {
@@ -955,6 +969,21 @@ it("asks again when a natural language choice matches multiple options", async (
   expect(clarify.referenceSelections).toEqual(startStep.referenceSelections);
   expect(state.session.pending.provided.__assistantQuotationMode).toBeUndefined();
   expect(state.interpret).toHaveBeenCalledTimes(1);
+});
+
+it.each(["general_question", "ambiguous", "unsupported"] as const)("keeps a pending choice after a %s reply about an option", async intentType => {
+  interpreted("customer-quote.create", {});
+  const startStep = await turn({ text: "tạo báo giá mới" });
+  state.interpret.mockResolvedValueOnce({ actionId: null, values: {}, intentType,
+    ...(intentType === "ambiguous" ? { clarification: "Mình chưa hiểu phần bạn đang hỏi." } : {}) });
+
+  const question = await turn({ text: "Tự chọn sản phẩm nghĩa là sao" });
+
+  expect(question.status, JSON.stringify(question)).toBe("collecting");
+  expect(state.session.pending.provided.__assistantQuotationMode).toBeUndefined();
+  expect(question.referenceSelections).toEqual(startStep.referenceSelections);
+  expect(state.interpret).toHaveBeenCalledTimes(2);
+  expect(startStep.referenceSelections?.map((group: any) => group.key)).toContain("customerQuoteMode");
 });
 
 it("combines natural language choices with explicitly labeled information in the same reply", async () => {

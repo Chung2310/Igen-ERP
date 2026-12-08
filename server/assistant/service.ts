@@ -398,18 +398,25 @@ const isBatchTitleRenameRequest = (value: string) => {
 const normalizeAssistantText = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[đĐ]/g, "d").toLowerCase().replace(/\s+/g, " ").trim();
 
 const normalizeSelectionPhrase = (value: string) => normalizeAssistantText(value).replace(/[^a-z0-9]+/g, " ").trim();
+const isQuestionLikeAssistantReply = (text: string) => {
+  const normalized = normalizeSelectionPhrase(text);
+  return !normalized || /[?？]/u.test(text)
+    || /^(?:co the|lam sao|tai sao|vi sao|cai nao|phuong an nao|chon cai nao|cho (?:toi|minh|em) hoi)\b/u.test(normalized)
+    || /\b(?:la gi|la sao|nghia la gi|nghia la sao|the nao|nhu the nao|ra sao|khac gi|co nghia gi)\b/u.test(normalized);
+};
 function selectionOrdinalIndex(value: string, optionCount: number) {
   const normalized = normalizeSelectionPhrase(value)
-    .replace(/^(?:(?:phuong an|lua chon|chon|so|thu|option|choice|number|choose|select)\s+)+/u, "")
+    .replace(/^(?:(?:phuong an|lua chon|chon|cai|muc|so|thu|option|choice|number|choose|select|the)\s+)+/u, "")
+    .replace(/\s+(?:option|choice|phuong an|lua chon)$/u, "")
     .replace(/\s+(?:nhe|nha)$/u, "");
-  const words: Record<string, number> = { mot: 1, nhat: 1, first: 1, one: 1, hai: 2, nhi: 2, second: 2, two: 2, ba: 3, third: 3, three: 3, bon: 4, tu: 4, fourth: 4, four: 4, nam: 5, fifth: 5, five: 5, sau: 6, bay: 7, tam: 8, chin: 9, muoi: 10 };
-  const number = /^\d{1,2}$/u.test(normalized) ? Number(normalized) : words[normalized];
+  const words: Record<string, number> = { mot: 1, nhat: 1, dau: 1, "dau tien": 1, first: 1, one: 1, hai: 2, nhi: 2, second: 2, two: 2, ba: 3, third: 3, three: 3, bon: 4, tu: 4, fourth: 4, four: 4, nam: 5, fifth: 5, five: 5, sau: 6, bay: 7, tam: 8, chin: 9, muoi: 10 };
+  const number = /^(?:cuoi|cuoi cung|last)$/u.test(normalized) ? optionCount
+    : /^\d{1,2}$/u.test(normalized) ? Number(normalized) : words[normalized];
   return Number.isInteger(number) && number! >= 1 && number! <= optionCount ? number! - 1 : -1;
 }
 export function resolvePendingReferenceSelectionAnswer(text: string, groups: AssistantReferenceSelection[]) {
   const normalizedText = normalizeSelectionPhrase(text);
-  if (!normalizedText || /[?？]/u.test(text)
-    || /^(?:co the|lam sao|tai sao|vi sao|cai nao|phuong an nao|chon cai nao)\b/u.test(normalizedText)) return null;
+  if (isQuestionLikeAssistantReply(text)) return null;
   const skipCommand = /^(?:thoi\s+)?(?:bo qua|khong can|de trong|khong gan|khong lien ket|khong chon)(?:\s|$)/u.test(normalizedText);
   const skipTarget = skipCommand
     ? normalizedText.replace(/^(?:thoi\s+)?(?:bo qua|khong can|de trong|khong gan|khong lien ket|khong chon)\s*/u, "").trim()
@@ -3311,7 +3318,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       }
       const normalizedPendingSupplement = normalizeAssistantText(effectiveInputText);
       const looksLikeFieldAnswer = Boolean(effectiveInputText)
-        && !/[?]/.test(effectiveInputText)
+        && !isQuestionLikeAssistantReply(effectiveInputText)
         && !/\b(?:bao nhieu|o dau|tai sao|vi sao|cai nao|xem|tra cuu|thong ke|liet ke)\b/.test(normalizedPendingSupplement);
       const labeledPendingFieldAnswer = Boolean(pendingWorkflow && pending && input.text
         && isLabeledPendingFieldAnswer(pendingWorkflow, pending.provided as Record<string, AssistantValue>, input.text));
@@ -3818,9 +3825,27 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
           needsIntentClarification = true;
           reply = { status: "collecting", reply: `${courseChoice}${pending ? "\n\nYêu cầu trước vẫn được giữ." : ""}` };
         } else if (interpreted.intentType === "unsupported") {
-          reply = unsupportedReply(input.text || "", interpreted.unsupportedModule);
+          const guidance = unsupportedReply(input.text || "", interpreted.unsupportedModule);
+          if (pending?.referenceSelections?.length && !interpreted.newRequest) {
+            needsIntentClarification = true;
+            reply = {
+              status: "collecting",
+              reply: `${guidance.reply}\n\nYêu cầu trước vẫn được giữ. Bạn chọn một phương án bên dưới để tiếp tục nhé.`,
+              action: pending.preview,
+              referenceSelections: pending.referenceSelections,
+            };
+          } else reply = guidance;
         } else if (!pending && !input.attachment && interpreted.intentType === "general_question") {
           reply = { status: "unsupported", reply: "Câu hỏi này phù hợp với tab Hỏi đáp. Bạn chuyển sang Hỏi đáp để tiếp tục nhé. Tab Thao tác dành cho tra cứu và cập nhật dữ liệu." };
+        } else if (pending?.referenceSelections?.length && !interpreted.cancel && !interpreted.newRequest
+          && ["general_question", "ambiguous"].includes(interpreted.intentType || "ambiguous")) {
+          needsIntentClarification = true;
+          reply = {
+            status: "collecting",
+            reply: `${interpreted.clarification || "Mình chưa xác định được câu trả lời cho lựa chọn đang chờ."}\n\nYêu cầu trước vẫn được giữ. Bạn chọn một phương án bên dưới để tiếp tục${interpreted.intentType === "general_question" ? ", hoặc chuyển sang tab Hỏi đáp để hỏi thêm" : ""}.`,
+            action: pending.preview,
+            referenceSelections: pending.referenceSelections,
+          };
         } else {
           needsIntentClarification = true;
           const clarification = input.attachment
