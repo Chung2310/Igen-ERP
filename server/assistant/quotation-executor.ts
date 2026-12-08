@@ -39,7 +39,27 @@ function branch(req: AuthenticatedRequest, values: Values) {
   return selected;
 }
 
-async function request(req: AuthenticatedRequest, values: Values, path: string, method = "GET", body?: Row, extraHeaders: Record<string, string> = {}, mutating = method !== "GET", redirects = 0): Promise<any> {
+async function refreshQuotationAccessToken(req: AuthenticatedRequest, url: URL) {
+  const cookie = req.headers.cookie;
+  if (!cookie) return false;
+  try {
+    const response = await fetch(new URL("/api/v1/auth/refresh-token", url.origin), {
+      method: "POST",
+      headers: { Cookie: cookie },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) return false;
+    const payload = await response.json() as { accessToken?: unknown; data?: { accessToken?: unknown } };
+    const accessToken = payload.accessToken ?? payload.data?.accessToken;
+    if (typeof accessToken !== "string" || !accessToken) return false;
+    req.headers.authorization = `Bearer ${accessToken}`;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function request(req: AuthenticatedRequest, values: Values, path: string, method = "GET", body?: Row, extraHeaders: Record<string, string> = {}, mutating = method !== "GET", redirects = 0, authRetried = false): Promise<any> {
   const selected = branch(req, values);
   const port = quotationApiPort(req);
   const host = req.socket.localAddress === "::1" ? "[::1]" : "127.0.0.1";
@@ -57,11 +77,14 @@ async function request(req: AuthenticatedRequest, values: Values, path: string, 
     const nextPath = next.pathname.replace(/^\/api\/v1\/quotation(?=\/)/, "");
     if (redirects >= 2 || next.origin !== url.origin || !/^\/(?:files\/[a-f\d]{24}\/download|quotes\/[a-f\d]{24}\/export)$/i.test(nextPath)) throw new AssistantError("Đường dẫn tải tài liệu Báo giá không hợp lệ.", 502);
     if (nextPath.endsWith("/export")) next.searchParams.set("background", "1");
-    return request(req, values, nextPath + next.search, "GET", undefined, extraHeaders, mutating, redirects + 1);
+    return request(req, values, nextPath + next.search, "GET", undefined, extraHeaders, mutating, redirects + 1, authRetried);
   }
   if (!response.ok) {
     let failure: unknown = { message: "Không thực hiện được thao tác Báo giá." };
     try { failure = await response.json(); } catch { /* Use a public fallback. */ }
+    if (response.status === 401 && !authRetried && await refreshQuotationAccessToken(req, url)) {
+      return request(req, values, path, method, body, extraHeaders, mutating, redirects, true);
+    }
     if (mutating && response.status >= 500) throw new QuotationUncertainExecutionError("Máy chủ chưa xác nhận kết quả Báo giá. Kiểm tra hồ sơ trước khi thử lại.");
     throw new AssistantApiRejection(failure, response.status);
   }
