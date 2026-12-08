@@ -408,7 +408,7 @@ function isAssistantReplyExplanationRequest(text: string) {
   const normalized = normalizeSelectionPhrase(text);
   const explanationCue = /\b(?:la gi|la sao|nghia la gi|nghia la sao|y ban la gi|tai sao|vi sao|giai thich|giai tich|noi ro|y nghia|chua hieu|khong hieu|chua ro|khong ro)\b/u.test(normalized);
   if (!explanationCue) return false;
-  const refersToPreviousReply = /\b(?:cai nay|cai do|dieu nay|dieu do|y nay|y do|phan nay|phan do|cau nay|cau tren|cau tra loi|ket qua nay|thong tin nay|lua chon nay|cac lua chon nay|phuong an nay|cac phuong an nay|ban vua noi|vua tra loi|o tren)\b/u.test(normalized);
+  const refersToPreviousReply = /\b(?:cai nay|cai do|dieu nay|dieu do|y nay|y do|phan nay|phan do|cau nay|cau tren|cau tra loi|ket qua nay|thong tin nay|loi nay|thong bao nay|dong nay|chi tiet nay|lua chon nay|cac lua chon nay|phuong an nay|cac phuong an nay|ban vua noi|vua tra loi|o tren)\b/u.test(normalized);
   const shortFollowUp = /^(?:(?:toi|minh|em)[ ]+)?(?:la gi|la sao|nghia la gi|nghia la sao|y ban la gi|y ban la sao|tai sao|vi sao|giai thich|giai thich giup toi|giai thich giup minh|giai tich cai nay giup toi|noi ro|noi ro hon|chua hieu|toi chua hieu|minh chua hieu|khong hieu|toi khong hieu|minh khong hieu|chua ro|toi chua ro|khong ro)(?:[ ]+(?:giup toi|giup minh|nhe|nha))?$/u.test(normalized);
   return refersToPreviousReply || shortFollowUp;
 }
@@ -3140,6 +3140,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         instructions: [settings?.instructions || "", projectInstructions].filter(Boolean).join("\n\nChỉ dẫn của dự án:\n"),
         responseRules,
         sessionMemory,
+        explainPreviousAssistantReply: Boolean(session.lastReply?.reply && isAssistantReplyExplanationRequest(input.text)),
       });
       reply = { status: "completed", ...answer };
     } else if ((pendingChoiceExplanationRequested || previousReplyExplanationRequested) && !input.decision && !input.referenceSelections

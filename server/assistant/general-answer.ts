@@ -580,6 +580,7 @@ export async function answerAssistantResearchQuestion(input: AssistantGeneralAns
 
 export async function answerAssistantChatTurn(input: AssistantGeneralAnswerInput) {
   const { question, messages } = input;
+  if (input.explainPreviousAssistantReply) return { reply: await answerAssistantChatMessage(input) };
   const text = normalizeSearchText(question);
   const weatherOnly = /^(?:thoi tiet|du bao thoi tiet|weather)(?: (?:hom nay|ngay mai|today|tomorrow))?[?!. ]*$/.test(text);
   if (weatherOnly) {

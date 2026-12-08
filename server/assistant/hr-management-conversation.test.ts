@@ -1006,6 +1006,7 @@ it.each([
   'Giải thích câu trả lời này giúp tôi',
   'Ý bạn là gì?',
   'Tại sao kết quả này lại như vậy?',
+  'Lỗi này là sao?',
 ])('explains the previous business result without interpreting it as a new operation: %s', async question => {
   state.interpret.mockResolvedValueOnce({ actionId: 'employee.count', values: {}, intentType: 'workflow' });
   const result = await turn({ text: 'Đếm nhân viên' });
@@ -1023,6 +1024,25 @@ it.each([
   expect(request.messages[0].content).toContain('câu trả lời gần nhất của trợ lý');
   expect(request.messages.at(-2).content).toContain(result.reply);
   expect(JSON.parse(request.messages[1].content)).toMatchObject({ explainPreviousAssistantReply: true });
+});
+
+it('explains the previous answer in chat mode without starting a new lookup', async () => {
+  state.provider.mockResolvedValueOnce({ text: 'Chỉ số công nợ thể hiện khoản khách hàng còn cần thanh toán.' });
+  const first = await turn({ mode: 'qa', text: 'Giải thích chỉ số công nợ' });
+  expect(first.status).toBe('completed');
+  state.provider.mockResolvedValueOnce({ text: 'Ý câu trước là số tiền khách hàng còn nợ doanh nghiệp.' });
+
+  const explanation = await turn({ mode: 'qa', text: 'Là sao' });
+
+  expect(explanation.status).toBe('completed');
+  expect(explanation.reply).toContain('số tiền khách hàng còn nợ');
+  expect(state.interpret).not.toHaveBeenCalled();
+  expect(fetcher).not.toHaveBeenCalled();
+  const request = state.provider.mock.calls.at(-1)?.[0];
+  expect(request.messages[0].content).toContain('câu trả lời gần nhất của trợ lý');
+  expect(request.messages.at(-2).content).toContain(first.reply);
+  expect(JSON.parse(request.messages[1].content)).toMatchObject({ explainPreviousAssistantReply: true });
+  expect(request).not.toHaveProperty('webSearch', true);
 });
 
 it('honors the selected queued action when interpretation cannot identify it again', async () => {
