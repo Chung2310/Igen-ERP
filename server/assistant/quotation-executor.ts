@@ -279,13 +279,13 @@ export async function callQuotationOperation(req: AuthenticatedRequest, op: Assi
   const existing = privateRecord(input);
   if (op.id === "quotation.quote.export" && existing?.kind === "customer") {
     if (input.templateId && input.templateId !== existing.template?.id) throw new AssistantError("Báo giá khách dùng mẫu đã chọn lúc tạo. Hãy tải file đã lưu hoặc chỉnh mẫu tại màn hình Báo giá.");
-    const latest = await request(req, input, `/generated-export-files/latest?kind=customer_quote&sourceId=${input.path_id}`);
-    if (latest.file?.id && latest.job?.status === "completed") {
-      if (input.excel === true && !String(latest.file.filename).toLowerCase().endsWith(".xlsx")) throw new AssistantError("File báo giá khách đang dùng mẫu Word/PDF. Hãy chọn mẫu Excel tại màn hình Báo giá để tạo đúng định dạng.");
-      return request(req, input, `/files/${latest.file.id}/download`);
+    const exportResult = await createAssistantQuotationFile(req, input, "quotation.customer-quote.create", existing);
+    if (exportResult.__assistantQuotationFile) {
+      if (input.excel === true && exportResult.__assistantQuotationFile.format !== "xlsx") throw new AssistantError("File báo giá khách đang dùng mẫu Word/PDF. Hãy chọn mẫu Excel tại màn hình Báo giá để tạo đúng định dạng.");
+      return exportResult;
     }
-    if (latest.job) return quotationRecord(latest);
-    throw new AssistantError("Chưa có file báo giá khách đã lưu. Hãy yêu cầu thử tạo lại file báo giá.");
+    if (exportResult.__assistantExportStatus === "running") return exportResult;
+    throw new AssistantError(String(exportResult.__assistantExportError || "Chưa tạo được file báo giá khách."));
   }
   if (op.id === "quotation.quote.pdf" && existing?.kind !== "customer" && !String(existing?.template?.originalFilename || "").toLowerCase().endsWith(".pdf")) throw new AssistantError("Dự toán cần dùng mẫu PDF để xuất PDF. Hãy chọn mẫu PDF tại màn hình Báo giá, hoặc xuất file theo mẫu hiện tại.");
   const headers: Record<string, string> = {};
