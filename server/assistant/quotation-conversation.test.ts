@@ -786,6 +786,56 @@ it("shows the price-book product selector after the user chooses manual product 
   expect(quotes[0]).toMatchObject({ customerName: "Chi", items: [{ catalogItemId: productId, unit: "cái", quantity: 1 }] });
 });
 
+it("accepts natural language answers for pending choices and keeps unanswered choices pending", async () => {
+  products.push({ _id: productId, sku: "ML01", name: "Máy lọc", unit: "cái", price: 250000, currency: "VND", active: true, updatedAt: "2026-11-11T01:00:00.000Z" });
+  interpreted("customer-quote.create", {});
+  const startStep = await turn({ text: "tạo báo giá mới" });
+  expect(startStep.referenceSelections?.map((group: any) => group.key)).toEqual(["templateId", "customerQuoteMode"]);
+
+  const modeStep = await turn({ text: "Tôi muốn chọn sản phẩm từ bảng giá" });
+  expect(modeStep.status).toBe("collecting");
+  expect(state.session.pending.provided.__assistantQuotationMode).toBe("manual");
+  expect(modeStep.referenceSelections?.map((group: any) => group.key)).toContain("templateId");
+  expect(state.interpret).toHaveBeenCalledTimes(1);
+
+  const productStep = await turn({ text: "Mẫu chuẩn" });
+  expect(productStep.status).toBe("collecting");
+  expect(productStep.referenceSelections?.some((group: any) => group.key === "items")).toBe(true);
+
+  const afterProduct = await turn({ text: "Máy lọc" });
+  expect(afterProduct.status).toBe("collecting");
+  expect(JSON.parse(state.session.pending.provided.items)).toHaveLength(1);
+  expect(state.interpret).toHaveBeenCalledTimes(1);
+});
+
+it("asks again when a natural language choice matches multiple options", async () => {
+  interpreted("customer-quote.create", {});
+  const startStep = await turn({ text: "tạo báo giá mới" });
+  const clarify = await turn({ text: "chọn sản phẩm" });
+
+  expect(clarify.status).toBe("collecting");
+  expect(clarify.reply).toContain("chưa xác định được lựa chọn");
+  expect(clarify.referenceSelections).toEqual(startStep.referenceSelections);
+  expect(state.session.pending.provided.__assistantQuotationMode).toBeUndefined();
+  expect(state.interpret).toHaveBeenCalledTimes(1);
+});
+
+it("combines natural language choices with explicitly labeled information in the same reply", async () => {
+  products.push({ _id: productId, sku: "ML01", name: "Máy lọc", unit: "cái", price: 250000, currency: "VND", active: true, updatedAt: "2026-11-11T01:00:00.000Z" });
+  interpreted("customer-quote.create", {});
+  await turn({ text: "tạo báo giá mới" });
+  const reply = await turn({ text: "Mẫu chuẩn, tên khách hàng: Chi, để tôi tự chọn sản phẩm" });
+
+  expect(reply.status).toBe("collecting");
+  expect(state.session.pending.provided).toMatchObject({
+    customerName: "Chi",
+    templateId: "Mẫu chuẩn",
+    __assistantQuotationMode: "manual",
+  });
+  expect(reply.referenceSelections?.some((group: any) => group.key === "items")).toBe(true);
+  expect(state.interpret).toHaveBeenCalledTimes(1);
+});
+
 it("handles a bare 'tạo báo giá mới' flow when the user selects template + AI mode and then replies with customer name and requirement together or separately", async () => {
   products.push({ _id: productId, sku: "CAM01", name: "Camera DAHUA 2MP", unit: "cái", price: 650000, currency: "VND", active: true, updatedAt: "2026-11-11T01:00:00.000Z" });
   interpreted("customer-quote.create", {});
