@@ -3134,14 +3134,23 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
           const attachmentRequestText = previousRequestedAttachmentAction
             ? [previousUserText, input.text || effectiveInputText].filter(Boolean).join("\n")
             : input.text || effectiveInputText;
-          const imageValues = await extractAssistantAttachmentValues({
+          const attachmentValues = await extractAssistantAttachmentValues({
             requestText: attachmentRequestText,
             operation: selectedOperation,
             attachments: conversationFile.visualAttachments || [],
             ...(!conversationFile.visualAttachments?.length ? { documentContext: conversationFile.documentContext } : {}),
           });
-          for (const [key, value] of Object.entries(imageValues)) {
-            if (isBlank(interpreted.values[key])) interpreted.values[key] = value;
+          if (selectedOperation.id === "quotation.customer-quote.create" && conversationFile.spreadsheetQuoteItems?.length) {
+            if (conversationFile.spreadsheetQuoteItems.length > 100) throw new AssistantError("Một báo giá hỗ trợ tối đa 100 sản phẩm trong một lần.", 422);
+            attachmentValues.items = JSON.stringify(conversationFile.spreadsheetQuoteItems.map(item => ({
+              catalogItemId: item.catalogItemId,
+              ...(item.unit ? { unit: item.unit } : {}),
+            })));
+          }
+          for (const [key, value] of Object.entries(attachmentValues)) {
+            if (key === "items" && selectedOperation.id === "quotation.customer-quote.create" && conversationFile.spreadsheetQuoteItems?.length) {
+              interpreted.values[key] = value;
+            } else if (isBlank(interpreted.values[key])) interpreted.values[key] = value;
           }
         }
       }

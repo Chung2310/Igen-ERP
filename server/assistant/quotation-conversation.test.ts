@@ -57,7 +57,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { AssistantActionProductTable, AssistantMessageContent } from "../../src/components/common/AssistantMessageContent";
 import { AssistantQuotationAcceptanceForm } from "../../src/components/common/AssistantQuotationAcceptanceForm";
 import { formatActionPreviewValues } from "../../src/components/common/assistant-message-format";
-const branchId = "507f1f77bcf86cd799439012", productId = "507f1f77bcf86cd799439021", templateId = "507f1f77bcf86cd799439022", quoteId = "507f1f77bcf86cd799439023", contractId = "507f1f77bcf86cd799439024", acceptanceId = "507f1f77bcf86cd799439025";
+const branchId = "507f1f77bcf86cd799439012", productId = "507f1f77bcf86cd799439021", secondProductId = "507f1f77bcf86cd799439026", templateId = "507f1f77bcf86cd799439022", quoteId = "507f1f77bcf86cd799439023", contractId = "507f1f77bcf86cd799439024", acceptanceId = "507f1f77bcf86cd799439025";
 const req = { user: { id: "actor", companyCode: "TEST", branchId, role: "admin" }, headers: { authorization: "Bearer scoped" }, socket: { localPort: 4050, localAddress: "127.0.0.1" } } as any;
 const json = (data: unknown) => new Response(JSON.stringify(data), { headers: { "Content-Type": "application/json" } });
 let products: any[], quotes: any[], contracts: any[], acceptances: any[];
@@ -611,11 +611,23 @@ it("routes an explicit image quote request without waiting for AI intent classif
 });
 
 it("routes an explicit spreadsheet quote request to extraction when intent classification is unavailable", async () => {
+  const cameraSku = "WEB-44558355-205456284";
+  const wifiSku = "WEB-90025761-224598614";
+  products.push(
+    { _id: productId, sku: cameraSku, name: "Bộ KIT Camera HiLook Hikvision IK-4042TH-MH/P", unit: "sản phẩm", price: 6500000, currency: "VND", active: true, updatedAt: "2026-11-11T01:00:00.000Z" },
+    { _id: secondProductId, sku: wifiSku, name: "Bộ phát Wifi TP-LINK Archer AX53", unit: "sản phẩm", price: 1500000, currency: "VND", active: true, updatedAt: "2026-11-11T01:00:00.000Z" },
+  );
   const worksheet = XLSX.utils.aoa_to_sheet([
-    ["Yêu cầu báo giá"],
-    ["Khách hàng: Anh Toàn"],
-    ["Điện thoại: 0901234567"],
-    ["Nội dung: Lắp đặt camera và wifi"],
+    ["YÊU CẦU BÁO GIÁ"],
+    ["Khách hàng", "Anh Toàn"],
+    ["Công trình", "Nhà anh Toàn"],
+    ["Địa chỉ", "Hà Nội"],
+    ["Nhu cầu", "Hệ thống camera và Wi-Fi cho nhà 3 tầng"],
+    ["Yêu cầu lập báo giá", "Dùng đúng SKU trong danh sách; không thêm sản phẩm ngoài danh sách."],
+    [],
+    ["STT", "Mã SKU", "Tên sản phẩm", "Quy cách đối chiếu", "Đơn vị", "Số lượng"],
+    ["1", cameraSku, "Bộ KIT Camera HiLook Hikvision IK-4042TH-MH/P", "NVR 4 cổng PoE và 4 camera IP Dome 2MP", "sản phẩm", "1"],
+    ["2", wifiSku, "Bộ phát Wifi TP-LINK Archer AX53", "Wi-Fi 6 AX3000; hỗ trợ OneMesh", "sản phẩm", "3"],
   ]);
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, "Yêu cầu");
@@ -623,8 +635,7 @@ it("routes an explicit spreadsheet quote request to extraction when intent class
   state.interpret.mockRejectedValueOnce(new AssistantInterpretationError(undefined, true));
   state.provider.mockResolvedValueOnce({ text: JSON.stringify({ fields: {
     customerName: { value: "Anh Toàn", confidence: "high", evidence: "Khách hàng: Anh Toàn" },
-    customerPhone: { value: "0901234567", confidence: "high", evidence: "Điện thoại: 0901234567" },
-    sourceRequirements: { value: "Lắp đặt camera và wifi", confidence: "high", evidence: "Nội dung: Lắp đặt camera và wifi" },
+    items: { value: [{ catalogItemId: cameraSku, unit: "sản phẩm", quantity: 1 }], confidence: "high", evidence: `1 ${cameraSku} Bộ KIT Camera HiLook Hikvision IK-4042TH-MH/P sản phẩm` },
   } }) });
 
   const reply = await turn({
@@ -634,14 +645,17 @@ it("routes an explicit spreadsheet quote request to extraction when intent class
   });
 
   expect(reply.status, JSON.stringify(reply)).toBe("collecting");
+  expect(reply.referenceSelections?.map((group: any) => group.key)).toContain("templateId");
   expect(state.session.pending.actionId).toBe("quotation.customer-quote.create");
-  expect(state.session.pending.provided).toMatchObject({
-    customerName: "Anh Toàn",
-    customerPhone: "0901234567",
-    sourceRequirements: "Lắp đặt camera và wifi",
-  });
   expect(state.interpret).not.toHaveBeenCalled();
   expect(state.provider).toHaveBeenCalledTimes(1);
+
+  const preview = await turn({ referenceSelections: { templateId: ["Mẫu chuẩn"] } });
+  expect(preview.status, JSON.stringify(preview)).toBe("confirmation");
+  const previewValues = JSON.stringify(preview.action?.values);
+  expect(previewValues, previewValues).toContain("Bộ KIT Camera HiLook Hikvision IK-4042TH-MH/P");
+  expect(previewValues, previewValues).toContain("Bộ phát Wifi TP-LINK Archer AX53");
+  expect(fetcher.mock.calls.some(([url]) => String(url).includes("/customer-quotes/suggest"))).toBe(false);
 });
 
 it("does not append screen guidance when AI intent analysis times out", async () => {

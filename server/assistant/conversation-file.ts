@@ -32,6 +32,7 @@ export interface AssistantConversationFileContext {
   documentContext: { title: string; version: number; content: unknown };
   visualAttachments?: Array<{ fileName: string; dataUrl: string }>;
   fileSummary: string;
+  spreadsheetQuoteItems?: Array<{ catalogItemId: string; unit?: string; quantity?: number; name?: string }>;
 }
 
 export function isAssistantConversationFileName(fileName: string): boolean {
@@ -55,7 +56,37 @@ function extensionOf(fileName: string): string {
   return fileName.split(".").pop()?.toLowerCase() || "";
 }
 
-function readSpreadsheetText(buffer: Buffer): { text: string; sheetCount: number; rowCount: number } {
+function normalizedSpreadsheetHeader(value: unknown): string {
+  return String(value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[đĐ]/g, "d")
+    .toLocaleLowerCase("vi").replace(/[^a-z0-9]+/g, "");
+}
+
+function spreadsheetQuoteItems(rows: unknown[][]): Array<{ catalogItemId: string; unit?: string; quantity?: number; name?: string }> {
+  for (let headerIndex = 0; headerIndex < rows.length; headerIndex++) {
+    const headers = (rows[headerIndex] || []).map(normalizedSpreadsheetHeader);
+    const skuColumn = headers.findIndex(header => ["sku", "masku", "masp", "masanpham", "mahang", "productcode", "itemcode"].includes(header));
+    const nameColumn = headers.findIndex(header => ["sanpham", "tensanpham", "tenhang", "product", "productname", "itemname"].includes(header));
+    const quantityColumn = headers.findIndex(header => ["soluong", "quantity", "qty"].includes(header));
+    const unitColumn = headers.findIndex(header => ["donvi", "dvt", "unit"].includes(header));
+    if ((skuColumn < 0 && nameColumn < 0) || (quantityColumn < 0 && unitColumn < 0)) continue;
+
+    const items: Array<{ catalogItemId: string; unit?: string; quantity?: number; name?: string }> = [];
+    for (const row of rows.slice(headerIndex + 1)) {
+      const cell = (column: number) => column < 0 ? "" : String(row[column] ?? "").trim();
+      const sku = cell(skuColumn);
+      const name = cell(nameColumn);
+      const quantityText = cell(quantityColumn).replace(/\s/g, "");
+      const quantity = quantityText ? Number(quantityText.replace(",", ".")) : undefined;
+      const catalogItemId = sku || name;
+      if (!catalogItemId || (quantityColumn >= 0 && (!Number.isFinite(quantity) || Number(quantity) <= 0))) continue;
+      items.push({ catalogItemId, ...(cell(unitColumn) ? { unit: cell(unitColumn) } : {}), ...(quantity !== undefined ? { quantity } : {}), ...(name ? { name } : {}) });
+    }
+    if (items.length) return items;
+  }
+  return [];
+}
+
+function readSpreadsheetText(buffer: Buffer): { text: string; sheetCount: number; rowCount: number; quoteItems: Array<{ catalogItemId: string; unit?: string; quantity?: number; name?: string }> } {
   let workbook: XLSX.WorkBook;
   try {
     workbook = XLSX.read(buffer, { type: "buffer", cellDates: true, sheetRows: MAX_SPREADSHEET_ROWS_PER_SHEET + 1 });
@@ -66,6 +97,7 @@ function readSpreadsheetText(buffer: Buffer): { text: string; sheetCount: number
   if (workbook.SheetNames.length > MAX_SPREADSHEET_SHEETS) throw new AssistantError(`File có quá ${MAX_SPREADSHEET_SHEETS} trang tính để đọc trong một lượt.`, 422);
 
   let rowCount = 0;
+  const quoteItems: Array<{ catalogItemId: string; unit?: string; quantity?: number; name?: string }> = [];
   const sections = workbook.SheetNames.map(sheetName => {
     const sheet = workbook.Sheets[sheetName];
     if (!sheet) return "";
@@ -81,6 +113,7 @@ function readSpreadsheetText(buffer: Buffer): { text: string; sheetCount: number
     if (rows.length > MAX_SPREADSHEET_ROWS_PER_SHEET) throw new AssistantError(`Trang tính ${sheetName} có quá ${MAX_SPREADSHEET_ROWS_PER_SHEET} dòng. Hãy chia nhỏ file rồi gửi lại.`, 422);
     if (rows.some(row => row.length > MAX_SPREADSHEET_COLUMNS_PER_SHEET)) throw new AssistantError(`Trang tính ${sheetName} có quá ${MAX_SPREADSHEET_COLUMNS_PER_SHEET} cột. Hãy chia nhỏ file rồi gửi lại.`, 422);
     rowCount += rows.length;
+    quoteItems.push(...spreadsheetQuoteItems(rows));
     const content = rows.map(row => row.map(value => String(value ?? "").trim().replace(/\s+/g, " ").slice(0, 2_000)).join(" | "))
       .filter(row => row.replace(/[|\s]/g, ""))
       .join("\n");
@@ -89,7 +122,7 @@ function readSpreadsheetText(buffer: Buffer): { text: string; sheetCount: number
   const text = sections.join("\n\n");
   if (!text) throw new AssistantError("File bảng tính không có nội dung để đọc.", 422);
   if (text.length > MAX_SPREADSHEET_TEXT_CHARACTERS) throw new AssistantError("Bảng tính quá dài để AI đọc chính xác trong một lượt. Hãy chia nhỏ file rồi gửi lại.", 422);
-  return { text, sheetCount: sections.length, rowCount };
+  return { text, sheetCount: sections.length, rowCount, quoteItems };
 }
 
 function safeFileName(fileName: string): string {
@@ -248,6 +281,7 @@ export async function readAssistantConversationFile(input: { buffer: Buffer; fil
       fileName,
       fileSummary: `Bảng tính ${fileName} đã được đọc (${spreadsheet.sheetCount} trang tính, ${spreadsheet.rowCount} dòng).`,
       documentContext: { title: fileName, version: 1, content: { type: "uploaded-spreadsheet", text: spreadsheet.text } },
+      ...(spreadsheet.quoteItems.length ? { spreadsheetQuoteItems: spreadsheet.quoteItems } : {}),
     };
   }
   if (["pdf", "docx", "txt"].includes(extension)) {
