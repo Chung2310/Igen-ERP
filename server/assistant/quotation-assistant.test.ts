@@ -225,6 +225,29 @@ describe("quotation assistant execution, completion and output", () => {
     const request = new URL(String(fetcher.mock.calls.at(-1)![0]));
     expect(Object.fromEntries(request.searchParams)).toMatchObject({ draft: "1", excel: "1", templateId: "none", background: "1" });
   });
+  it("recreates a missing customer quotation file from the saved quote when requested", async () => {
+    const quote = { _id: id, quoteNumber: "BG-01", kind: "customer", template: { id: templateId } };
+    const fetcher = vi.fn(async (url: URL, init?: RequestInit) => {
+      const parsed = new URL(String(url));
+      const path = parsed.pathname.replace("/api/v1/quotation", "");
+      if (path === "/generated-export-files/latest") return json({ job: null, file: null });
+      if (path === `/quotes/${id}/export/retry` && init?.method === "POST") return json({ jobId: templateId, status: "completed", fileId: templateId }, 202);
+      if (path === `/files/${templateId}/download`) return new Response(new Uint8Array([1, 2]), { headers: { "Content-Type": "application/pdf", "Content-Disposition": "attachment; filename=BG-01.pdf" } });
+      throw new Error(`Unexpected API: ${init?.method || "GET"} ${path}`);
+    });
+    vi.stubGlobal("fetch", fetcher);
+
+    const result = await callOperation(req, op("quote.export"), {
+      targetBranch: branchId,
+      path_id: id,
+      __assistantQuotationRecord: JSON.stringify(quote),
+      __assistantQuotationSnapshot: "private",
+    });
+
+    expect(result.__assistantExportStatus).toBe("completed");
+    expect(result.__assistantQuotationFile).toMatchObject({ fileName: "BG-01.pdf", format: "pdf" });
+    expect(fetcher.mock.calls.some(([url]) => String(url).includes(`/quotes/${id}/export/retry`))).toBe(true);
+  });
   it.each([
     ["budget.create", "/budget-plans/suggest", "/budget-plans", "xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
     ["contract.create", "/contracts", "/contracts", "docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
@@ -283,6 +306,46 @@ describe("quotation assistant execution, completion and output", () => {
     expect(result.__assistantQuotationFile).toMatchObject({ fileName: "created.docx", format: "docx" });
     expect(createCount).toBe(1);
     expect(exportAttempts).toBe(2);
+  });
+  it("refreshes an expired access token and retries the export request without recreating the record", async () => {
+    let createCount = 0;
+    let exportAttempts = 0;
+    let refreshAttempts = 0;
+    const requestWithRefresh = { ...req, headers: { ...req.headers, cookie: "refreshToken=refresh-secret" } } as any;
+    const fetcher = vi.fn(async (url: URL, init?: RequestInit) => {
+      const parsed = new URL(String(url));
+      const path = parsed.pathname.replace("/api/v1/quotation", "");
+      const headers = new Headers(init?.headers);
+      if (parsed.pathname === "/api/v1/auth/refresh-token") {
+        refreshAttempts++;
+        expect(headers.get("cookie")).toBe("refreshToken=refresh-secret");
+        return json({ accessToken: "fresh-access-token" });
+      }
+      if (path === "/contracts" && init?.method === "POST") {
+        createCount++;
+        return json({ contract: { _id: id, contractNumber: "HD-02" } });
+      }
+      if (path === `/contracts/${id}/file` && parsed.searchParams.get("background") === "1") {
+        exportAttempts++;
+        if (headers.get("authorization") !== "Bearer fresh-access-token") {
+          return json({ message: "Mã xác thực không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại." }, 401);
+        }
+        return json({ jobId: templateId, status: "completed", fileId: templateId }, 202);
+      }
+      if (path === `/files/${templateId}/download`) {
+        return new Response(new Uint8Array([1, 2, 3]), { headers: { "Content-Type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "Content-Disposition": "attachment; filename*=UTF-8''created.docx" } });
+      }
+      throw new Error(`Unexpected API: ${init?.method || "GET"} ${path}`);
+    });
+    vi.stubGlobal("fetch", fetcher);
+
+    const result = await callOperation(requestWithRefresh, op("contract.create"), { targetBranch: branchId, description: "Lắp camera", projectName: "Công trình A" });
+
+    expect(result.__assistantExportStatus).toBe("completed");
+    expect(result.__assistantQuotationFile).toMatchObject({ fileName: "created.docx", format: "docx" });
+    expect(createCount).toBe(1);
+    expect(exportAttempts).toBe(2);
+    expect(refreshAttempts).toBe(1);
   });
   it("follows only scoped document redirects and returns the actual PDF format", async () => {
     const fetcher = vi.fn(async (url: URL, _init?: RequestInit) => String(url).endsWith("/pdf")
