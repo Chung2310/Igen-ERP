@@ -90,44 +90,56 @@ async function createAssistantQuotationFile(req: AuthenticatedRequest, input: Va
   const sourceId = String(record?._id || record?.id || "");
   if (!idPattern.test(sourceId)) return { __assistantExportStatus: "failed", __assistantExportError: "Không xác định được hồ sơ vừa tạo để xuất file." };
   try {
-    let job: Row;
-    if (operationId === "quotation.customer-quote.create") {
-      let latest = await request(req, input, `/generated-export-files/latest?kind=customer_quote&sourceId=${sourceId}`);
-      if (latest.file?.id && latest.job?.status === "completed") {
-        const downloaded = await request(req, input, `/files/${latest.file.id}/download`);
+    const customerQuote = operationId === "quotation.customer-quote.create";
+    const exportPath = ({
+      "quotation.estimate.create": `/quotes/${sourceId}/export?draft=1&background=1`,
+      "quotation.estimate.from-customer": `/quotes/${sourceId}/export?draft=1&background=1`,
+      "quotation.budget.create": `/budget-plans/${sourceId}/export?background=1`,
+      "quotation.contract.create": `/contracts/${sourceId}/file?background=1`,
+      "quotation.acceptance.create": `/acceptance-records/${sourceId}/file?background=1`,
+    } as Record<string, string>)[operationId];
+    if (!customerQuote && !exportPath) return {};
+
+    const requestJob = async (isRetry: boolean) => {
+      if (customerQuote) {
+        if (isRetry) return request(req, input, `/quotes/${sourceId}/export/retry`, "POST", {}, {}, false);
+        const latest = await request(req, input, `/generated-export-files/latest?kind=customer_quote&sourceId=${sourceId}`);
+        if (latest.file?.id && latest.job?.status === "completed") {
+          const downloaded = await request(req, input, `/files/${latest.file.id}/download`);
+          if (downloaded.__assistantQuotationFile) return { ...latest.job, fileId: latest.file.id, __assistantCachedFile: downloaded.__assistantQuotationFile };
+        }
+        if (!latest.job || latest.job.status === "failed") return request(req, input, `/quotes/${sourceId}/export/retry`, "POST", {}, {}, false);
+        return latest.job;
+      }
+      return request(req, input, exportPath!, "GET", undefined, {}, false);
+    };
+
+    // A failed background export is safe to retry: it requeues the same document
+    // job and never repeats the business record creation.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const job = await requestJob(attempt > 0);
+      if (job.__assistantCachedFile) return { __assistantExportStatus: "completed", __assistantQuotationFile: job.__assistantCachedFile };
+      const jobId = String(job?.jobId || job?.id || "");
+      if (!idPattern.test(jobId)) return { __assistantExportStatus: "running" };
+      let current = job;
+      const deadline = Date.now() + QUOTATION_EXPORT_WAIT_MS;
+      while (["queued", "running"].includes(String(current.status)) && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 1200));
+        current = quotationRecord(await request(req, input, `/export-jobs/${jobId}`));
+      }
+      if (current.status === "completed" && idPattern.test(String(current.fileId || ""))) {
+        const downloaded = await request(req, input, `/files/${current.fileId}/download`);
         if (downloaded.__assistantQuotationFile) return { __assistantExportStatus: "completed", __assistantQuotationFile: downloaded.__assistantQuotationFile };
+        return { __assistantExportStatus: "failed", __assistantExportError: "File đã tạo nhưng không thể tải vào cuộc trò chuyện." };
       }
-      job = latest.job;
-      if (!job || job.status === "failed") {
-        job = await request(req, input, `/quotes/${sourceId}/export/retry`, "POST", {}, {}, false);
+      if (current.status === "failed" && attempt === 0) {
+        await new Promise(resolve => setTimeout(resolve, 500));
+        continue;
       }
-      if (job.id) job = { ...job, jobId: job.id };
-    } else {
-      const exportPath = ({
-        "quotation.estimate.create": `/quotes/${sourceId}/export?draft=1&background=1`,
-        "quotation.estimate.from-customer": `/quotes/${sourceId}/export?draft=1&background=1`,
-        "quotation.budget.create": `/budget-plans/${sourceId}/export?background=1`,
-        "quotation.contract.create": `/contracts/${sourceId}/file?background=1`,
-        "quotation.acceptance.create": `/acceptance-records/${sourceId}/file?background=1`,
-      } as Record<string, string>)[operationId];
-      if (!exportPath) return {};
-      job = await request(req, input, exportPath, "GET", undefined, {}, false);
+      if (current.status === "failed") return { __assistantExportStatus: "failed", __assistantExportError: String(current.error || "Không tạo được file theo mẫu sau hai lần thử.").slice(0, 500) };
+      return { __assistantExportStatus: "running" };
     }
-    const jobId = String(job?.jobId || job?.id || "");
-    if (!idPattern.test(jobId)) return { __assistantExportStatus: "running" };
-    let current = job;
-    const deadline = Date.now() + QUOTATION_EXPORT_WAIT_MS;
-    while (["queued", "running"].includes(String(current.status)) && Date.now() < deadline) {
-      await new Promise(resolve => setTimeout(resolve, 1200));
-      current = quotationRecord(await request(req, input, `/export-jobs/${jobId}`));
-    }
-    if (current.status === "completed" && idPattern.test(String(current.fileId || ""))) {
-      const downloaded = await request(req, input, `/files/${current.fileId}/download`);
-      if (downloaded.__assistantQuotationFile) return { __assistantExportStatus: "completed", __assistantQuotationFile: downloaded.__assistantQuotationFile };
-      return { __assistantExportStatus: "failed", __assistantExportError: "File đã tạo nhưng không thể tải vào cuộc trò chuyện." };
-    }
-    if (current.status === "failed") return { __assistantExportStatus: "failed", __assistantExportError: String(current.error || "Không tạo được file theo mẫu.").slice(0, 500) };
-    return { __assistantExportStatus: "running" };
+    return { __assistantExportStatus: "failed", __assistantExportError: "Không tạo được file theo mẫu sau hai lần thử." };
   } catch (error) {
     return { __assistantExportStatus: "failed", __assistantExportError: error instanceof Error ? error.message : "Không tạo được file theo mẫu." };
   }

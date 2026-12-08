@@ -1682,14 +1682,29 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
   const displayMessages = messages.filter((message, index) => !(index === 0 && message.role === "assistant" && message.content === activeWelcomeMessage.content));
   const showReplyDetails = !revealingReply;
   const isGeneratingImageRequest = Boolean(retryRef.current?.text && getAssistantImageGenerationRequest(retryRef.current.text));
+  const quotationCreateAction = [
+    "quotation.customer-quote.create",
+    "quotation.estimate.create",
+    "quotation.estimate.from-customer",
+    "quotation.budget.create",
+    "quotation.contract.create",
+    "quotation.acceptance.create",
+  ].includes(lastReply?.action?.id || "");
   const activeQuotationCreate = retryRef.current?.mode === "work" && (
-    ["quotation.customer-quote.create", "quotation.estimate.create", "quotation.estimate.from-customer"].includes(lastReply?.action?.id || "")
-    || /\b(?:tạo|lập)\b.{0,24}\b(?:báo giá|dự toán)\b|\b(?:báo giá|dự toán)\b.{0,24}\b(?:tạo|lập)\b/i.test(retryRef.current.text || "")
+    quotationCreateAction
+    || /\b(?:tạo|lập)\b.{0,32}\b(?:báo giá|dự toán|hợp đồng|biên bản nghiệm thu|phương án)\b|\b(?:báo giá|dự toán|hợp đồng|biên bản nghiệm thu|phương án)\b.{0,32}\b(?:tạo|lập)\b/i.test(retryRef.current.text || "")
   );
+  const quotationOutputLabel = lastReply?.action?.id.includes("estimate") || /dự toán/i.test(retryRef.current?.text || "")
+    ? "dự toán"
+    : lastReply?.action?.id.includes("contract") || /hợp đồng/i.test(retryRef.current?.text || "")
+      ? "hợp đồng"
+      : lastReply?.action?.id.includes("acceptance") || /biên bản nghiệm thu/i.test(retryRef.current?.text || "")
+        ? "biên bản nghiệm thu"
+        : lastReply?.action?.id.includes("budget") || /phương án/i.test(retryRef.current?.text || "")
+          ? "phương án"
+          : "báo giá";
   const quotationFileProgressText = activeQuotationCreate
-    ? lastReply?.action?.id.includes("estimate") || /dự toán/i.test(retryRef.current?.text || "")
-      ? "Đang lập dự toán và tạo file theo mẫu. Khi hoàn tất, file sẽ được đính kèm ngay bên dưới câu trả lời này…"
-      : "Đang tạo báo giá theo mẫu. Khi hoàn tất, file sẽ được đính kèm ngay bên dưới câu trả lời này…"
+    ? `Đang hoàn tất ${quotationOutputLabel} và tạo file. Nếu xuất file gặp lỗi, trợ lý sẽ tự thử lại một lần. File hoàn thiện sẽ hiện xem trước ngay bên dưới câu trả lời.`
     : "";
   const historyHasConversations = historyCategory === "qa" || historyCategory === "work";
   const currentConversationProject = projects.find(project => project.conversations.some(item => item.sourceConversationId === conversationId));

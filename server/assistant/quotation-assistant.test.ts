@@ -254,6 +254,36 @@ describe("quotation assistant execution, completion and output", () => {
     expect(result.__assistantQuotationFile.bytes).toEqual(Buffer.from([1, 2, 3]));
     expect(fetcher.mock.calls.some(([url]) => new URL(String(url)).searchParams.get("background") === "1")).toBe(true);
   });
+  it("retries a failed file export once without creating the contract again", async () => {
+    let createCount = 0;
+    let exportAttempts = 0;
+    const fetcher = vi.fn(async (url: URL, init?: RequestInit) => {
+      const parsed = new URL(String(url));
+      const path = parsed.pathname.replace("/api/v1/quotation", "");
+      if (path === "/contracts" && init?.method === "POST") {
+        createCount++;
+        return json({ contract: { _id: id, contractNumber: "HD-01" } });
+      }
+      if (path === `/contracts/${id}/file` && parsed.searchParams.get("background") === "1") {
+        exportAttempts++;
+        return json(exportAttempts === 1
+          ? { jobId: templateId, status: "failed", error: "Tạm thời chưa tạo được file." }
+          : { jobId: templateId, status: "completed", fileId: templateId }, 202);
+      }
+      if (path === `/files/${templateId}/download`) {
+        return new Response(new Uint8Array([1, 2, 3]), { headers: { "Content-Type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "Content-Disposition": "attachment; filename*=UTF-8''created.docx" } });
+      }
+      throw new Error(`Unexpected API: ${init?.method || "GET"} ${path}`);
+    });
+    vi.stubGlobal("fetch", fetcher);
+
+    const result = await callOperation(req, op("contract.create"), { targetBranch: branchId, description: "Lắp camera", projectName: "Công trình A" });
+
+    expect(result.__assistantExportStatus).toBe("completed");
+    expect(result.__assistantQuotationFile).toMatchObject({ fileName: "created.docx", format: "docx" });
+    expect(createCount).toBe(1);
+    expect(exportAttempts).toBe(2);
+  });
   it("follows only scoped document redirects and returns the actual PDF format", async () => {
     const fetcher = vi.fn(async (url: URL, _init?: RequestInit) => String(url).endsWith("/pdf")
       ? new Response(null, { status: 307, headers: { location: `/files/${templateId}/download` } })
