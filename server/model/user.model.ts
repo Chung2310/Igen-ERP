@@ -133,6 +133,8 @@ const UserSchema = new Schema<IUser>({
   canvaIntegration: { type: new Schema({ connected: { type: Boolean, default: false }, accessToken: { type: String, select: false }, refreshToken: { type: String, select: false }, tokenExpiresAt: Date, connectedAt: Date, oauthState: { type: String, select: false }, oauthStateExpiresAt: { type: Date, select: false }, oauthCodeVerifier: { type: String, select: false } }, { _id: false }), default: null },
   email: { type: String, required: true, unique: true, index: true, lowercase: true },
   password: { type: String },
+  accountSetupTokenHash: { type: String, index: true, select: false },
+  accountSetupTokenExpiresAt: { type: Date, select: false },
   displayName: { type: String, required: true },
   gymProfile: { type: new Schema({
     gender: { type: String, enum: ["MALE", "FEMALE", "OTHER"], default: "OTHER" },

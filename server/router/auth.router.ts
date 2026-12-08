@@ -184,6 +184,15 @@ const changePasswordSchema = {
   }),
 };
 
+const completeAccountSetupSchema = {
+  body: Joi.object({
+    token: Joi.string().hex().length(64).required(),
+    password: Joi.string().min(8).max(72).required(),
+  }),
+};
+
+authRouter.post("/complete-account-setup", loginAccountRateLimiter, authRateLimiter, validateRequest(completeAccountSetupSchema), authController.completeAccountSetup as any);
+
 // Thay đổi mật khẩu người dùng hiện tại (yêu cầu Access Token)
 authRouter.post("/change-password", authRateLimiter, requireAuth as any, validateRequest(changePasswordSchema), authController.changePassword as any);
 

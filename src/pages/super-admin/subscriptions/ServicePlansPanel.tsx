@@ -12,6 +12,12 @@ const orderStatusLabel: Record<PublicErpPurchaseOrder["status"], string> = {
   pending_payment: "Chờ thanh toán", paid_pending_activation: "Đã thanh toán · chờ kích hoạt",
   activated: "Đã kích hoạt", payment_failed: "Thanh toán lỗi hoặc đã hủy",
 };
+const setupEmailStatusLabel: Record<PublicErpPurchaseOrder["accountSetupEmailStatus"], string> = {
+  not_required: "không cần gửi",
+  pending: "đang gửi",
+  sent: "đã gửi liên kết đặt mật khẩu",
+  failed: "gửi email thất bại",
+};
 
 export default function ServicePlansPanel() {
   const [plans, setPlans] = useState<ServicePlan[]>([]);
@@ -161,7 +167,7 @@ export default function ServicePlansPanel() {
     <section className="sa-ai-panel space-y-4 p-5" aria-labelledby="public-erp-purchases-title">
       <div>
         <h3 id="public-erp-purchases-title" className="text-balance text-lg font-semibold">Đơn mua gói từ bảng giá</h3>
-        <p className="sa-ai-muted mt-1 text-pretty">Xác minh thanh toán, tạo doanh nghiệp cùng tài khoản admin bằng đúng email đăng ký, rồi cấp gói trước khi ghi nhận kích hoạt.</p>
+        <p className="sa-ai-muted mt-1 text-pretty">Đơn thanh toán thành công sẽ tự tạo doanh nghiệp, tài khoản admin và cấp phân hệ theo gói. Đơn chưa thể tạo tự động sẽ hiện tại đây để quản trị viên xử lý.</p>
       </div>
       {loading ? <p role="status">Đang tải đơn mua gói…</p> : purchaseOrders.length ?
         <ol className="space-y-3">
@@ -172,8 +178,11 @@ export default function ServicePlansPanel() {
                 <p className="sa-ai-muted mt-1 text-sm">#{order.orderCode} · {order.customer.contactName} · {order.customer.phone} · {order.customer.email} · {new Date(order.paidAt || order.createdAt).toLocaleString("vi-VN")}</p>
                 <p className="sa-ai-muted mt-1 text-sm">{paymentLabel[order.payment]} · {order.months} tháng · {order.scale.employees} nhân viên · {order.scale.operators} vận hành · {order.scale.sales} sales · {order.scale.branches} chi nhánh</p>
                 <p className="sa-ai-muted mt-1 text-sm">Gói ngành: {order.industryPackage.name} ({currency(order.industryPackage.monthlyPrice)}/tháng, {currency(order.industryPackage.totalPrice)} cả kỳ) · Giảm {Math.round(order.discountRate * 100)}% · Tiết kiệm {currency(order.discountVnd)} · Tổng {currency(order.amountVnd)} trước VAT</p>
+                <p className="sa-ai-muted mt-1 text-sm">Phân hệ sẽ bật: {normalizeModuleKeys(order.entitledModules || []).map(key => MODULE_LABELS[key] || key).join(", ")}</p>
                 {order.customer.taxCode && <p className="sa-ai-muted mt-1 text-sm">Mã số thuế: {order.customer.taxCode}</p>}
+                {order.provisioningIssue && <p className="mt-1 text-sm text-error">{order.provisioningIssue}</p>}
                 {order.status === "activated" && <p className="sa-ai-muted mt-1 text-sm">Doanh nghiệp đã gán: {order.activatedCompanyCode}{order.activationReason ? ` · ${order.activationReason}` : ""}</p>}
+                {order.status === "activated" && <p className="sa-ai-muted mt-1 text-sm">Email đặt mật khẩu: {setupEmailStatusLabel[order.accountSetupEmailStatus]}</p>}
               </div>
               <span className="rounded-full border border-outline px-3 py-1 text-xs font-medium">{orderStatusLabel[order.status]}</span>
             </div>
@@ -186,7 +195,7 @@ export default function ServicePlansPanel() {
                 </label>
                 <label className="sa-ai-label">Ghi chú xử lý<textarea className="sa-ai-input" rows={2} minLength={3} maxLength={500} required value={activationReason} onChange={event => setActivationReason(event.target.value)} /></label>
                 <div className="flex flex-wrap gap-2 sm:col-span-2">
-                  <button className="sa-ai-button sa-ai-button-primary" disabled={busy || !activationCompany || activationReason.trim().length < 3}>Xác nhận đã kích hoạt</button>
+                  <button className="sa-ai-button sa-ai-button-primary" disabled={busy || !activationCompany || activationReason.trim().length < 3}>Xác nhận, cấp gói và kích hoạt</button>
                   <button type="button" className="sa-ai-button sa-ai-button-secondary" onClick={() => { setActivatingOrder(null); setActivationCompany(""); setActivationReason(""); }}>Đóng</button>
                 </div>
               </form> : <button type="button" className="sa-ai-button sa-ai-button-secondary" onClick={() => { setActivatingOrder(order.orderCode); setActivationCompany(""); setActivationReason(""); }}>Ghi nhận đã kích hoạt</button>}

@@ -1038,32 +1038,16 @@ export function AssistantStudioVideo({
         let completed = false;
         let tryBackup = false;
         let fallbackErrorMessage = studioVideoBusyMessage;
-        for (let attempt = 0; attempt < maxPollAttempts; attempt += 1) {
-          if (controller.signal.aborted) return;
-          if (attempt > 0) {
-            await new Promise<void>((resolve, reject) => {
-              const timeout = window.setTimeout(resolve, pollIntervalMs);
-              controller.signal.addEventListener("abort", () => {
-                window.clearTimeout(timeout);
-                reject(new DOMException("Aborted", "AbortError"));
-              }, { once: true });
-            });
-          }
-          const poll = await pollStudioVideoStatus(submitted.jobId, controller.signal);
-          if (poll.status === "completed") {
-            completed = true;
-            break;
-          }
-          if (poll.status === "failed") {
-            if (!modelId) {
-              tryBackup = true;
-              fallbackErrorMessage = videoErrorMessage(poll.error);
-              break;
-            }
-            throw new StudioVideoJobError(videoErrorMessage(poll.error), "failed");
-          }
-          if (poll.status === "cancelled" || poll.status === "expired") {
-            throw new StudioVideoJobError(videoErrorMessage(poll.error), poll.status);
+        try {
+          await waitForStudioVideoCompletion(submitted.jobId, controller.signal);
+          completed = true;
+        } catch (pollError) {
+          if ((pollError as Error)?.name === "AbortError") throw pollError;
+          if (!modelId && pollError instanceof StudioVideoJobError && pollError.jobStatus === "failed") {
+            tryBackup = true;
+            fallbackErrorMessage = videoErrorMessage(pollError);
+          } else {
+            throw pollError;
           }
         }
 
@@ -1156,7 +1140,14 @@ export function AssistantStudioVideo({
             });
           } catch { /* Keep the accepted job visible even when history storage is full. */ }
         }
-        setError(`${message} Hãy mở lại lịch sử để tiếp tục kiểm tra. Không cần gửi lại yêu cầu này.`);
+        const statusNotice = jobError?.jobStatus
+          ? `Tác vụ đã được lưu trong Lịch sử tạo video với trạng thái ${jobError.jobStatus === "failed" ? "thất bại" : jobError.jobStatus === "cancelled" ? "đã hủy" : "hết hạn"}. Hãy kiểm tra lịch sử trước khi gửi yêu cầu mới vì OpenRouter có thể đã ghi nhận phí cho tác vụ.`
+          : generationVideoCompleted
+            ? "OpenRouter đã hoàn tất tác vụ nhưng ứng dụng chưa tải được video. Tác vụ vẫn có trong Lịch sử tạo video để thử tải lại."
+            : acceptedVideoPayload.status === "failed"
+              ? "Tác vụ OpenRouter đã thất bại và đã được lưu trong Lịch sử tạo video. Hãy kiểm tra lịch sử trước khi thử lại vì nhà cung cấp có thể đã ghi nhận phí."
+              : "OpenRouter đã nhận tác vụ nhưng ứng dụng chưa kiểm tra được trạng thái. Tác vụ đã lưu trong Lịch sử tạo video; mở lịch sử để tiếp tục, không cần tạo lại yêu cầu này.";
+        setError(`${message} ${statusNotice}`);
       } else {
         setError(message);
       }

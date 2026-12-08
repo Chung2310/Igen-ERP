@@ -1578,7 +1578,8 @@ it("asks for the number of roadmap stages, then offers a course choice for each 
   expect(namedPrompt.status).toBe("collecting");
   expect(namedPrompt.referenceSelections?.some(group => group.key === "roadmapStepCount")).toBe(true);
 
-  const countSelection = await turn({ referenceSelections: { roadmapStepCount: ["2"] } });
+  const countSelection = await turn({ text: "2 chặng" });
+  expect(state.interpret).toHaveBeenCalledTimes(2);
   const firstStage = countSelection.referenceSelections?.find(group => group.key === "steps[1].courseId");
   const secondStage = countSelection.referenceSelections?.find(group => group.key === "steps[2].courseId");
   expect(countSelection.status).toBe("collecting");

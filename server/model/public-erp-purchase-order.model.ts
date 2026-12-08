@@ -1,7 +1,9 @@
 import { Schema, model } from "mongoose";
 import type { IndustryPackage, Payment, PlanCode } from "../../src/shared/erpPricing";
+import { MODULE_KEYS, type ModuleKey } from "../config/module-keys";
 
 export type PublicErpPurchaseStatus = "pending_payment" | "paid_pending_activation" | "activated" | "payment_failed";
+export type AccountSetupEmailStatus = "not_required" | "pending" | "sent" | "failed";
 
 export interface PublicErpPurchaseOrderRecord {
   orderCode: number;
@@ -11,12 +13,17 @@ export interface PublicErpPurchaseOrderRecord {
   months: number;
   scale: { employees: number; operators: number; sales: number; branches: number };
   industryPackage: { code: IndustryPackage; name: string; monthlyPrice: number; totalPrice: number };
+  entitledModules: ModuleKey[];
+  publicAppOrigin: string;
   listMonthlyVnd: number;
   discountRate: number;
   discountVnd: number;
   amountVnd: number;
   customer: { companyName: string; contactName: string; email: string; phone: string; taxCode: string };
   status: PublicErpPurchaseStatus;
+  accountSetupEmailStatus: AccountSetupEmailStatus;
+  accountSetupEmailAttemptedAt: Date | null;
+  provisioningIssue: string;
   paymentLinkId: string;
   checkoutUrl: string;
   publicTokenHash: string;
@@ -45,6 +52,8 @@ const schema = new Schema<PublicErpPurchaseOrderRecord>({
     code: { type: String, required: true }, name: { type: String, required: true },
     monthlyPrice: { type: Number, required: true, min: 0 }, totalPrice: { type: Number, required: true, min: 0 },
   },
+  entitledModules: { type: [String], enum: MODULE_KEYS, default: () => [] },
+  publicAppOrigin: { type: String, default: "" },
   listMonthlyVnd: { type: Number, required: true, min: 0 },
   discountRate: { type: Number, required: true, min: 0, max: 1 },
   discountVnd: { type: Number, required: true, min: 0 },
@@ -57,6 +66,9 @@ const schema = new Schema<PublicErpPurchaseOrderRecord>({
     taxCode: { type: String, default: "", trim: true, maxlength: 30 },
   },
   status: { type: String, enum: ["pending_payment", "paid_pending_activation", "activated", "payment_failed"], required: true, default: "pending_payment", index: true },
+  accountSetupEmailStatus: { type: String, enum: ["not_required", "pending", "sent", "failed"], default: "not_required" },
+  accountSetupEmailAttemptedAt: { type: Date, default: null },
+  provisioningIssue: { type: String, default: "", maxlength: 500 },
   paymentLinkId: { type: String, default: "" },
   checkoutUrl: { type: String, default: "" },
   publicTokenHash: { type: String, required: true, select: false },

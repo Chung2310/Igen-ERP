@@ -16,6 +16,11 @@ export type PublicErpPurchaseStatus = {
   amountVnd: number;
   status: "pending_payment" | "paid_pending_activation" | "activated" | "payment_failed";
   paidAt: string | null;
+  activatedCompanyCode: string;
+  accountSetupEmailStatus: "not_required" | "pending" | "sent" | "failed";
+  accountSetupEmailAttemptedAt: string | null;
+  provisioningIssue: string;
+  accountPasswordSet: boolean;
 };
 
 export type PublicErpPurchasePayment = {
@@ -28,6 +33,7 @@ export type PublicErpPurchasePayment = {
   accountName: string;
   bankBin: string;
   transferContent: string;
+  customer: { companyName: string; contactName: string; email: string; phone: string; taxCode: string };
 };
 
 async function parseResponse<T>(response: Response): Promise<T> {
@@ -49,5 +55,13 @@ export const publicErpPurchaseService = {
     const params = new URLSearchParams({ token });
     const response = await fetch(`/api/v1/public/erp-purchase/${encodeURIComponent(orderCode)}?${params}`);
     return parseResponse<PublicErpPurchaseStatus>(response);
+  },
+  resendAccountSetupEmail: async (orderCode: string, token: string) => {
+    const response = await fetch(`/api/v1/public/erp-purchase/${encodeURIComponent(orderCode)}/account-setup-email`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token }),
+    });
+    return parseResponse<{ sent: boolean; accountPasswordSet: boolean }>(response);
   },
 };
