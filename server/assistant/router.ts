@@ -317,14 +317,14 @@ const parseConversationFileUpload = (req: any, res: any, next: any) => {
   return expensiveApiRateLimiter(req, res, () => conversationFileUpload.single("file")(req, res, async (error: any) => {
     if (error) {
       const tooLarge = error.code === "LIMIT_FILE_SIZE" || error.code === "LIMIT_FIELD_VALUE";
-      return res.status(tooLarge ? 413 : 415).json({ success: false, message: tooLarge ? "Tệp đính kèm không được vượt quá 50 MB." : "Định dạng chưa hỗ trợ. Hỗ trợ PDF, DOCX, TXT, ảnh JPG/PNG/WebP và video MP4/MOV/WebM." });
+      return res.status(tooLarge ? 413 : 415).json({ success: false, message: tooLarge ? "Tệp đính kèm không được vượt quá 50 MB." : "Định dạng chưa hỗ trợ. Hỗ trợ Excel, CSV, PDF, DOCX, TXT, ảnh JPG/PNG/WebP và video MP4/MOV/WebM." });
     }
     try {
       const payloadText = req.body?.payload;
       const payload = typeof payloadText === "string" ? JSON.parse(payloadText) : null;
       if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new AssistantError("Nội dung lượt chat không hợp lệ.", 400);
       if (!req.file) throw new AssistantError("Chưa nhận được tệp đính kèm. Hãy chọn lại tệp rồi gửi.", 400);
-      if (!isAssistantConversationFileAllowedForMode(req.file.originalname, payload.mode) || payload.attachment) throw new AssistantError("Thao tác hỗ trợ PDF, DOCX, TXT và ảnh. Video dùng trong Trò chuyện. Mỗi lần chỉ gửi một tệp.", 400);
+      if (!isAssistantConversationFileAllowedForMode(req.file.originalname, payload.mode) || payload.attachment) throw new AssistantError("Thao tác hỗ trợ Excel, CSV, PDF, DOCX, TXT và ảnh. Video dùng trong Trò chuyện. Mỗi lần chỉ gửi một tệp.", 400);
       payload.conversationUpload = { buffer: req.file.buffer, fileName: req.file.originalname };
       req.body = payload;
       return next();

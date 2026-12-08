@@ -3,11 +3,11 @@ import { describe, expect, it, vi } from "vitest";
 import { assistantConversationFileFilter, isAssistantConversationFileAllowedForMode, isAssistantConversationFileName, readAssistantConversationFile, readAssistantConversationImages } from "./conversation-file";
 
 describe("assistant conversation file readers", () => {
-  it("recognizes supported document, image, and video file extensions", () => {
+  it("recognizes supported document, spreadsheet, image, and video file extensions", () => {
     expect(isAssistantConversationFileName("tai-lieu.PDF")).toBe(true);
     expect(isAssistantConversationFileName("anh.webp")).toBe(true);
     expect(isAssistantConversationFileName("hop.mp4")).toBe(true);
-    expect(isAssistantConversationFileName("bang.xlsx")).toBe(false);
+    expect(isAssistantConversationFileName("bang.xlsx")).toBe(true);
     expect(isAssistantConversationFileName("ma-doc.exe")).toBe(false);
   });
 
@@ -15,6 +15,7 @@ describe("assistant conversation file readers", () => {
     expect(isAssistantConversationFileAllowedForMode("cccd.jpg", "work")).toBe(true);
     expect(isAssistantConversationFileAllowedForMode("ho-so.webp", "work")).toBe(true);
     expect(isAssistantConversationFileAllowedForMode("hop-dong.pdf", "work")).toBe(true);
+    expect(isAssistantConversationFileAllowedForMode("yeu-cau.xlsx", "work")).toBe(true);
     expect(isAssistantConversationFileAllowedForMode("hop.mp4", "work")).toBe(false);
     expect(isAssistantConversationFileAllowedForMode("hop-dong.pdf", "qa")).toBe(true);
     expect(isAssistantConversationFileAllowedForMode("hop.mp4", "qa")).toBe(true);
