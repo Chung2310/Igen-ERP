@@ -47,7 +47,7 @@ import { compositeQueryRequestText, projectCompositeSourceData, publicCompositeR
 import { collectRelationRows, relationSourceFor, renderReadRelation, validateReadRelations } from "./read-relations";
 import { buildAssistantAnalysisBusinessContext, isAssistantReadOnlyResult, requiresAssistantAnalysis, synthesizeAssistantAnalysis, type CompositeReportConversationTurn } from "./composite-report";
 import { derivePreviousMonthIssueRows, deriveRetailBusinessOverviewRows } from "./retail-business-overview";
-import { assistantGoalInterpretationInstructions, assistantGoalModelContext, assistantGoalOrchestrationEnabled, observeAssistantGoal, restoreAssistantGoalContext, startAssistantGoalContext } from "./goal-context";
+import { assistantGoalInterpretationInstructions, assistantGoalModelContext, assistantGoalOrchestrationEnabled, isAssistantGoalContinuation, observeAssistantGoal, restoreAssistantGoalContext, startAssistantGoalContext } from "./goal-context";
 export { missingOptionalCreateFields } from "./completion";
 const ASSISTANT_TURN_RECOVERY_WINDOW_MS = 8 * 60_000;
 export interface TurnInput { conversationId: string; requestId: string; projectId?: string; moduleContext?: "quotation"; mode?: "work" | "qa"; chatModel?: import("../../src/shared/assistant-chat-models").AssistantChatModelId; research?: boolean; text?: string; attachment?: AssistantTableAttachment; conversationUpload?: { buffer: Buffer; fileName: string }; conversationUploads?: Array<{ buffer: Buffer; fileName: string }>; attachmentRefs?: Array<{ id: string; fileName: string }>; referenceSelections?: Record<string, string[]>; skipReferenceKeys?: string[]; workflowSelection?: { id: string; value: string }; trainingContent?: AssistantTrainingContentForm; acceptanceLines?: AssistantQuotationAcceptanceLinesInput; decision?: { id: string; confirmed: boolean; password?: string }; }
@@ -2154,7 +2154,6 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
   let goalContext = goalOrchestrationEnabled ? restoreAssistantGoalContext((session as any).goalContext, goalScope) : undefined;
   if (goalOrchestrationEnabled && !goalContext && input.text && remainingRequests.length) goalContext = startAssistantGoalContext(goalScope, input.text);
   let forceGoalConfirmation = Boolean(pending?.goalConfirmation || activeWorkflowSelection);
-  const previousRemainingRequests = [...remainingRequests];
   let replacedGoal = false;
   let pendingMemoryProposal = session.pendingMemoryProposal || "";
   let stepRequestId = input.requestId;
@@ -3255,8 +3254,11 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       const attachmentIntentHint = input.attachment
         ? `Tệp bảng đính kèm: ${input.attachment.fileName.replace(/\.[a-z0-9]+$/i, "").replace(/[_-]+/g, " ")}`
         : "";
+      const resumesQueuedGoal = goalOrchestrationEnabled && !activeWorkflowSelection && !pending && remainingRequests.length > 0
+        && Boolean(input.text && isAssistantGoalContinuation(input.text));
       const effectiveInputText = activeWorkflowSelection
         ? [remainingRequests[0], input.text?.trim()].filter(Boolean).join("\n")
+        : resumesQueuedGoal ? remainingRequests[0]
         : input.text?.trim() || attachmentIntentHint;
       const knownModules = [...new Set(availableWorkflows.map(workflow => workflow.module))];
       const canContinuePending = Boolean(pending && ["collecting", "failed"].includes(session.lastReply?.status || ""));
@@ -3296,6 +3298,16 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       if (!interpreted) {
         budget.plan();
         interpreted = await interpretRequest(effectiveInputText, workflows, pending ? { actionId: pending.actionId, values: pending.provided, intent: pending.intent } : null, session.messages as any, [settings?.instructions || "", projectInstructions, ...(shouldUseGoalContext() ? [assistantGoalInterpretationInstructions] : [])].filter(Boolean).join("\n"), memories, [sessionMemory, shouldUseGoalContext() ? assistantGoalModelContext(goalContext, remainingRequests, workflows) : "", remainingRequests.length ? `Các yêu cầu chưa hoàn tất (chỉ ngữ cảnh, không tự xác nhận): ${JSON.stringify(remainingRequests)}` : ""].filter(Boolean).join("\n"), knownModules, false, canContinuePending, input.moduleContext);
+      }
+      if (interpreted.resumeGoal && !pending && remainingRequests.length) {
+        budget.plan();
+        interpreted = await interpretRequest(remainingRequests[0], workflows, null, session.messages as any,
+          [settings?.instructions || "", projectInstructions, ...(shouldUseGoalContext() ? [assistantGoalInterpretationInstructions] : [])].filter(Boolean).join("\n"),
+          memories, [sessionMemory, shouldUseGoalContext() ? assistantGoalModelContext(goalContext, remainingRequests, workflows) : ""].filter(Boolean).join("\n"),
+          knownModules, false, false, input.moduleContext);
+        interpreted = { ...interpreted, newRequest: false };
+      } else if (resumesQueuedGoal) {
+        interpreted = { ...interpreted, newRequest: false };
       }
       const normalizedPendingSupplement = normalizeAssistantText(effectiveInputText);
       const looksLikeFieldAnswer = Boolean(effectiveInputText)
@@ -3787,6 +3799,14 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
             reply: interpreted.clarification || "Bạn chọn thao tác cần làm cho yêu cầu đang chờ nhé.",
             workflowSelection: activeWorkflowSelection,
           };
+        } else if (remainingRequests.length && interpreted.intentType === "ambiguous") {
+          needsIntentClarification = true;
+          const workflowSelection = assistantWorkflowActionSelection(workflows, interpreted.suggestedActionIds);
+          reply = {
+            status: "collecting",
+            reply: interpreted.clarification || "Mình chưa xác định được thao tác cho phần việc đang chờ. Bạn chọn một phương án bên dưới nhé.",
+            ...(workflowSelection ? { workflowSelection } : {}),
+          };
         } else if (interpreted.businessDiscovery) {
           needsIntentClarification = true;
           reply = { status: "collecting", reply: businessDiscoveryReply(interpreted.businessDiscovery, workflows, interpreted.clarification)
@@ -3848,7 +3868,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
             Object.assign(provided, { ...followUp.values, ...provided });
           }
         }
-        reply = await prepare(interpreted.actionId, provided, false, continuing ? pending!.intent : input.text || "", continuing ? pendingOptionSelectionKeys : [], false, interpreted.requestReason);
+        reply = await prepare(interpreted.actionId, provided, false, continuing ? pending!.intent : interpreted.currentRequest || effectiveInputText || "", continuing ? pendingOptionSelectionKeys : [], false, interpreted.requestReason);
         if (activeWorkflowSelection && (reply.status === "completed"
           || pending?.actionId === interpreted.actionId && ["collecting", "confirmation"].includes(reply.status))) {
           remainingRequests.shift();
@@ -3992,8 +4012,10 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       // Every queued write gets a fresh preview; unprotected writes need one even outside a plan.
       const forceConfirmation = operation.method !== "GET" && !operation.readOnly && !replayProtected;
       forceGoalConfirmation = true;
-      reply = await prepare(next.actionId, values, forceConfirmation, nextRequest);
-      if (["completed", "collecting", "confirmation"].includes(reply.status) && (pending || reply.status === "completed")) remainingRequests.shift();
+      reply = await prepare(next.actionId, values, forceConfirmation, next.currentRequest || nextRequest);
+      if (["completed", "collecting", "confirmation"].includes(reply.status) && (pending || reply.status === "completed")) {
+        remainingRequests.splice(0, remainingRequests.length, ...(next.remainingRequests || []), ...remainingRequests.slice(1));
+      }
       reply = await completeAssistantOperation(reply, completion, ASSISTANT_OPERATIONS, async op => {
         await assertOperation(req, op.id);
         return (await currentWorkflow(req, op.id)).enabled;
@@ -4021,7 +4043,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
   // General conversation already applies account preferences in its own prompt.
   // ERP presentation would strip explanations about workflows and alter code examples.
   if (reply.status === "cancelled" || reply.status === "uncertain") remainingRequests = [];
-  if (reply.status === "failed" && !completedReplies.length) remainingRequests = replacedGoal ? [] : previousRemainingRequests;
+  if (reply.status === "failed" && !completedReplies.length && replacedGoal) remainingRequests = [];
   if (reply.status === "completed" && remainingRequests.length) {
     reply = { ...reply, reply: `${reply.reply}\n\nCòn ${remainingRequests.length} yêu cầu trong mục tiêu này. Bạn có thể nói “tiếp tục” để xử lý phần còn lại.` };
   }
