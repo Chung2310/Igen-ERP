@@ -38,6 +38,7 @@ const QRCheckinPage = lazy(() => import("./modules/student-management/pages/QRCh
 const WorkerQRCheckinPage = lazy(() => import("./modules/worker-management/pages/WorkerQRCheckinPage"));
 const SubmitProofPage = lazy(() => import("./pages/SubmitProofPage"));
 const PublicRegisterPage = lazy(() => import("./pages/PublicRegisterPage"));
+const AccountSetupPage = lazy(() => import("./pages/AccountSetupPage"));
 const PublicRepairFeedbackPage = lazy(() => import("./modules/repair/pages/PublicRepairFeedbackPage"));
 const PublicSlotApproval = lazy(() => import("./modules/marketing-suite/campaign/pages/PublicSlotApproval"));
 const PublicDailySlotsApproval = lazy(() => import("./modules/marketing-suite/campaign/pages/PublicDailySlotsApproval"));
@@ -60,10 +61,11 @@ function AppContent() {
   const isDeletionPage = currentPath === "/user-data-deletion" || currentPath === "/user-data-deletion.html";
   const isSubmitProofPage = currentPath.startsWith("/public/submit-proof");
   const isPublicRegisterPage = currentPath.startsWith("/public/dang-ky");
+  const isAccountSetupPage = currentPath === "/dat-mat-khau";
   const isLegalPublicPage = isPrivacyPage || isTermsPage || isDeletionPage;
   const approvalPath = currentPath.replace(/\.html$/, "");
   const isCampaignApprovalPage = ["/approve-post", "/approve-posts-day", "/approve-posts-month"].includes(approvalPath);
-  const isPublicPage = isLandingGuestPage || isLegalPublicPage || isSubmitProofPage || isPublicRegisterPage || isCampaignApprovalPage;
+  const isPublicPage = isLandingGuestPage || isLegalPublicPage || isSubmitProofPage || isPublicRegisterPage || isAccountSetupPage || isCampaignApprovalPage;
   const isPosRoute = currentPath === "/pos" || isPosOnly;
 
   const { activeTab, setActiveTab } = useTabRouter({
@@ -189,6 +191,10 @@ function AppContent() {
         <PublicRegisterPage />
       </Suspense>
     );
+  }
+
+  if (isAccountSetupPage) {
+    return <Suspense fallback={<AuthLoader />}><AccountSetupPage /></Suspense>;
   }
 
 
