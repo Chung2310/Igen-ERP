@@ -64,6 +64,17 @@ type AssistantMode = "work" | "qa";
 type AssistantConversationPreference = { favorite?: boolean; title?: string };
 type AssistantConversationPreferences = Record<string, AssistantConversationPreference>;
 
+function isSpreadsheetFileName(fileName: string) {
+  return /\.(?:csv|xlsx|xls)$/i.test(fileName);
+}
+
+function isQuotationRequestText(value: string) {
+  const normalized = value.toLocaleLowerCase("vi").normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "").replace(/[đĐ]/g, "d")
+    .replace(/[^a-z0-9]+/g, " ").trim();
+  return /\b(?:bao gia|du toan)\b/.test(normalized);
+}
+
 function readAssistantConversationPreferences(key: string): AssistantConversationPreferences {
   try {
     const value: unknown = JSON.parse(localStorage.getItem(key) || "{}");
@@ -1119,8 +1130,14 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
         const file = files[0];
         const extension = file.name.split(".").pop()?.toLocaleLowerCase("en-US") || "";
         if (["csv", "xlsx", "xls"].includes(extension)) {
-          setAttachment(await readAssistantTableFile(file));
-          setTableOriginalFile(file);
+          try {
+            setAttachment(await readAssistantTableFile(file));
+            setTableOriginalFile(file);
+          } catch {
+            setAttachment(null);
+            setTableOriginalFile(null);
+            setFileAttachment(file);
+          }
         } else {
           setFileAttachment(file);
         }
@@ -1135,11 +1152,15 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
   };
 
   const handleSend = async (textToSend = input) => {
-    const pendingAttachment = attachment && (assistantMode === "qa" || !attachmentSubmitted) ? attachment : undefined;
-    const pendingFile = fileAttachment || undefined;
+    const rawText = textToSend.trim();
+    const quoteWorkflowActive = lastReply?.action?.id === "quotation.customer-quote.create"
+      || lastReply?.workflowSelection?.id === "quotation.customer-quote.create";
+    const readSpreadsheetForQuotation = assistantMode === "work" && tableOriginalFile
+      && isSpreadsheetFileName(tableOriginalFile.name) && (isQuotationRequestText(rawText) || quoteWorkflowActive);
+    const pendingAttachment = !readSpreadsheetForQuotation && attachment && (assistantMode === "qa" || !attachmentSubmitted) ? attachment : undefined;
+    const pendingFile = fileAttachment || (readSpreadsheetForQuotation ? tableOriginalFile : undefined);
     const pendingImages = assistantMode === "qa" && imageAttachments.length ? imageAttachments : undefined;
     const pendingFileName = pendingAttachment?.fileName || pendingFile?.name || (pendingImages ? `${pendingImages.length} ảnh` : "");
-    const rawText = textToSend.trim();
     const text = rawText || (pendingFileName ? `Đính kèm ${pendingFileName}` : "");
     if (isViewingHistory || !text || isLoading || !synced || isListening || isReadingAttachment || retryRef.current || attachmentPreparationRef.current) return;
     stopReplySpeech();
@@ -1165,8 +1186,12 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
     const text = recognizedText.trim();
     if (isViewingHistory || !text || isLoading || !synced || isReadingAttachment || retryRef.current || attachmentPreparationRef.current) return;
     stopReplySpeech();
-    const pendingAttachment = attachment && (assistantMode === "qa" || !attachmentSubmitted) ? attachment : undefined;
-    const pendingFile = fileAttachment || undefined;
+    const quoteWorkflowActive = lastReply?.action?.id === "quotation.customer-quote.create"
+      || lastReply?.workflowSelection?.id === "quotation.customer-quote.create";
+    const readSpreadsheetForQuotation = assistantMode === "work" && tableOriginalFile
+      && isSpreadsheetFileName(tableOriginalFile.name) && (isQuotationRequestText(text) || quoteWorkflowActive);
+    const pendingAttachment = !readSpreadsheetForQuotation && attachment && (assistantMode === "qa" || !attachmentSubmitted) ? attachment : undefined;
+    const pendingFile = fileAttachment || (readSpreadsheetForQuotation ? tableOriginalFile : undefined);
     const pendingImages = assistantMode === "qa" && imageAttachments.length ? imageAttachments : undefined;
     const pendingFileName = pendingAttachment?.fileName || pendingFile?.name || (pendingImages ? `${pendingImages.length} ảnh` : "");
     if (view === "projects" && selectedProjectId) {
@@ -1299,11 +1324,18 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
       const file = files[0];
       const extension = file.name.split(".").pop()?.toLocaleLowerCase("en-US") || "";
       if (["csv", "xlsx", "xls"].includes(extension)) {
+        if (file.size > 20 * 1024 * 1024) throw new Error("File Excel hoặc CSV không được vượt quá 20 MB.");
         setFileAttachment(null);
         setImageAttachments([]);
         setAttachmentSubmitted(false);
-        setAttachment(await readAssistantTableFile(file));
-        setTableOriginalFile(file);
+        try {
+          setAttachment(await readAssistantTableFile(file));
+          setTableOriginalFile(file);
+        } catch {
+          setAttachment(null);
+          setTableOriginalFile(null);
+          setFileAttachment(file);
+        }
       } else {
         if (assistantMode !== "qa" && !["pdf", "docx", "txt", "png", "jpg", "jpeg", "webp"].includes(extension)) throw new Error("Thao tác hỗ trợ Excel, CSV, PDF, DOCX, TXT và ảnh JPG/PNG/WebP. Video dùng trong Trò chuyện.");
         if (!["pdf", "docx", "txt", "png", "jpg", "jpeg", "webp", "mp4", "mov", "webm", "m4v"].includes(extension)) throw new Error("Định dạng chưa hỗ trợ. Chọn PDF, DOCX, TXT, ảnh JPG/PNG/WebP hoặc video MP4/MOV/WebM.");
