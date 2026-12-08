@@ -50,7 +50,8 @@ vi.mock("./semantic-interpreter", () => ({ interpretRequest: state.interpret }))
 vi.mock("./reply-rules", () => ({ applyAssistantResponseRules: async reply => reply }));
 vi.mock("./documents", () => ({ answerAssistantConversation: vi.fn() }));
 vi.mock("./session-memory", () => ({ SESSION_MEMORY_LIMIT: 2400, summarizeAssistantSession: async () => null }));
-import { processTurn } from "./service";
+import { processTurn, resolvePendingReferenceSelectionAnswer } from "./service";
+import type { AssistantReferenceSelection } from "../../src/shared/assistant-workflow";
 import { parseAssistantResultTable } from "../../src/shared/assistant-result-table";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -71,6 +72,78 @@ const turn = async (input: any) => {
 };
 const interpreted = (action: string, values: Record<string, unknown>) => state.interpret.mockResolvedValueOnce({ actionId: `quotation.${action}`, values, intentType: "workflow", newRequest: false });
 const confirm = (reply: any) => turn({ decision: { id: reply.action.id, confirmed: true } });
+const optionGroup = (key: string, label: string, options: AssistantReferenceSelection["options"], multiple = false, required = true): AssistantReferenceSelection => ({ key, label, required, multiple, options });
+const quoteModeOptions = [
+  { value: "manual", label: "Tự chọn sản phẩm từ bảng giá" },
+  { value: "ai", label: "Để AI gợi ý sản phẩm theo yêu cầu" },
+];
+
+it.each([
+  ["exact option label", "Tự chọn sản phẩm từ bảng giá", "manual"],
+  ["natural alternative", "để tôi tự chọn sản phẩm", "manual"],
+  ["unaccented phrase", "de toi tu chon san pham", "manual"],
+  ["polite request", "Tôi muốn chọn sản phẩm từ bảng giá", "manual"],
+  ["AI suggestion", "Để AI gợi ý sản phẩm theo yêu cầu", "ai"],
+  ["short option value", "ai", "ai"],
+  ["proposal phrasing", "Tôi chọn phương án AI gợi ý", "ai"],
+])("resolves %s against the pending quotation mode options", (_caseName, text, value) => {
+  const result = resolvePendingReferenceSelectionAnswer(String(text), [optionGroup("customerQuoteMode", "Cách chọn sản phẩm báo giá", quoteModeOptions)]);
+  expect(result?.selections).toEqual({ customerQuoteMode: [value] });
+  expect(result?.choiceOnly).toBe(true);
+});
+
+it("resolves dynamic names and static enum labels to their canonical values", () => {
+  const customers = optionGroup("customerId", "Khách hàng", [
+    { value: "customer-1", label: "KH-001 · Nguyễn Văn An" },
+    { value: "customer-2", label: "KH-002 · Nguyễn Văn Bình" },
+  ]);
+  const status = optionGroup("status", "Trạng thái", [
+    { value: "active", label: "Đang hoạt động" },
+    { value: "inactive", label: "Ngừng hoạt động" },
+  ]);
+
+  expect(resolvePendingReferenceSelectionAnswer("Nguyễn Văn An", [customers])?.selections).toEqual({ customerId: ["customer-1"] });
+  expect(resolvePendingReferenceSelectionAnswer("KH-002", [customers])?.selections).toEqual({ customerId: ["customer-2"] });
+  expect(resolvePendingReferenceSelectionAnswer("dang hoat dong", [status])?.selections).toEqual({ status: ["active"] });
+  expect(resolvePendingReferenceSelectionAnswer("hoat dong", [status])?.ambiguousKeys).toContain("status");
+});
+
+it.each(["Camera DAHUA, Router WiFi", "Camera DAHUA và Router WiFi", "Camera DAHUA and Router WiFi"])("resolves multiple choices in %s", text => {
+  const productsGroup = optionGroup("items", "Sản phẩm", [
+    { value: "camera-1", label: "Camera DAHUA" },
+    { value: "router-1", label: "Router WiFi" },
+  ], true);
+  expect(resolvePendingReferenceSelectionAnswer(text, [productsGroup])?.selections).toEqual({ items: ["camera-1", "router-1"] });
+});
+
+it("uses the named group to resolve duplicate option labels and keeps unnamed duplicates ambiguous", () => {
+  const branch = optionGroup("branchId", "Chi nhánh", [{ value: "branch-hn", label: "Hà Nội" }]);
+  const warehouse = optionGroup("warehouseId", "Kho", [{ value: "warehouse-hn", label: "Hà Nội" }]);
+
+  const named = resolvePendingReferenceSelectionAnswer("Chi nhánh: Hà Nội", [branch, warehouse]);
+  expect(named?.selections).toEqual({ branchId: ["branch-hn"] });
+  expect(named?.ambiguousKeys).toContain("warehouseId");
+
+  const unnamed = resolvePendingReferenceSelectionAnswer("Hà Nội", [branch, warehouse]);
+  expect(unnamed?.selections).toEqual({});
+  expect(unnamed?.ambiguousKeys).toEqual(["branchId", "warehouseId"]);
+});
+
+it("skips optional groups only and never treats a question as a selection", () => {
+  const required = optionGroup("customerQuoteMode", "Cách chọn sản phẩm báo giá", quoteModeOptions);
+  const optional = optionGroup("warehouseId", "Kho", [{ value: "warehouse-1", label: "Kho Hà Nội" }], false, false);
+
+  expect(resolvePendingReferenceSelectionAnswer("bỏ qua kho", [optional])?.skipKeys).toEqual(["warehouseId"]);
+  expect(resolvePendingReferenceSelectionAnswer("bỏ qua", [required, optional])?.skipKeys).toEqual(["warehouseId"]);
+  expect(resolvePendingReferenceSelectionAnswer("bỏ qua cách chọn sản phẩm", [required])?.ambiguousKeys).toContain("customerQuoteMode");
+  expect(resolvePendingReferenceSelectionAnswer("Có thể tự chọn sản phẩm không?", [required])).toBeNull();
+});
+
+it("returns a clarification instead of guessing when an answer matches multiple options", () => {
+  const result = resolvePendingReferenceSelectionAnswer("chọn sản phẩm", [optionGroup("customerQuoteMode", "Cách chọn sản phẩm báo giá", quoteModeOptions)]);
+  expect(result?.selections).toEqual({});
+  expect(result?.ambiguousKeys).toEqual(["customerQuoteMode"]);
+});
 
 it.each(["Cho xem dự toán đã duyệt của An", "Tìm các dự toán khách An đã được duyệt"])("simulated AI quotation report: %s", async text => {
   const { interpretRequest } = await vi.importActual<typeof import("./semantic-interpreter")>("./semantic-interpreter");

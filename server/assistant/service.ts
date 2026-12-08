@@ -397,7 +397,7 @@ const isBatchTitleRenameRequest = (value: string) => {
 const normalizeAssistantText = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[đĐ]/g, "d").toLowerCase().replace(/\s+/g, " ").trim();
 
 const normalizeSelectionPhrase = (value: string) => normalizeAssistantText(value).replace(/[^a-z0-9]+/g, " ").trim();
-function pendingReferenceSelectionAnswer(text: string, groups: AssistantReferenceSelection[]) {
+export function resolvePendingReferenceSelectionAnswer(text: string, groups: AssistantReferenceSelection[]) {
   const normalizedText = normalizeSelectionPhrase(text);
   if (!normalizedText || /[?？]/u.test(text)
     || /^(?:co the|lam sao|tai sao|vi sao|cai nao|phuong an nao|chon cai nao)\b/u.test(normalizedText)) return null;
@@ -419,7 +419,7 @@ function pendingReferenceSelectionAnswer(text: string, groups: AssistantReferenc
     normalized = normalized.replace(/\s+(?:nhe|nha|giup minh|giup toi|giup|voi)$/u, "");
     return normalized.trim();
   };
-  const segments = text.split(/[,;|.!?\n]+|\s+va\s+/u).map(segment => segment.trim()).filter(Boolean);
+  const segments = text.split(/[,;|.!?\n]+|\s+(?:v(?:a|à)|and)\s+/iu).map(segment => segment.trim()).filter(Boolean);
   const segmentVariants = segments.length ? segments : [text];
   const hasSelectionIntent = /\b(?:chon|lua chon|phuong an|option|tu chon)\b/u.test(normalizedText);
   const results: Array<{ group: AssistantReferenceSelection; values: string[]; ambiguous: boolean; evidence: number[]; explicitLabel: boolean }> = [];
@@ -428,14 +428,14 @@ function pendingReferenceSelectionAnswer(text: string, groups: AssistantReferenc
   for (const group of groups) {
     const label = normalizeSelectionPhrase(group.label);
     const explicitLabel = Boolean(label && normalizedText.includes(label));
-    const variants = segmentVariants.map((segment, index) => ({ index, value: cleanSegment(segment) })).filter(item => item.value);
-    if (label) {
-      const labelIndex = normalizedText.indexOf(label);
-      if (labelIndex >= 0) {
-        const afterLabel = cleanSegment(normalizedText.slice(labelIndex + label.length));
-        if (afterLabel) variants.push({ index: variants.length, value: afterLabel });
-      }
-    }
+    const labeledVariants = label ? segmentVariants.map((segment, index) => {
+      const normalizedSegment = normalizeSelectionPhrase(segment);
+      const labelIndex = normalizedSegment.indexOf(label);
+      return labelIndex < 0 ? null : { index, value: cleanSegment(normalizedSegment.slice(labelIndex + label.length)) };
+    }).filter((variant): variant is { index: number; value: string } => Boolean(variant?.value)) : [];
+    const variants = explicitLabel && labeledVariants.length
+      ? labeledVariants
+      : segmentVariants.map((segment, index) => ({ index, value: cleanSegment(segment) })).filter(item => item.value);
     const score = (variant: string, candidate: string) => {
       if (!variant || !candidate) return 0;
       if (variant === candidate) return 5;
@@ -484,7 +484,7 @@ function pendingReferenceSelectionAnswer(text: string, groups: AssistantReferenc
   // pending groups. Require the user to name the field before applying it twice.
   const evidenceOwners = new Map<number, typeof results>();
   for (const result of results) {
-    if (!result.values.length || result.explicitLabel) continue;
+    if (!result.values.length) continue;
     for (const evidenceIndex of result.evidence) {
       const owners = evidenceOwners.get(evidenceIndex) || [];
       owners.push(result);
@@ -492,9 +492,19 @@ function pendingReferenceSelectionAnswer(text: string, groups: AssistantReferenc
     }
   }
   for (const owners of evidenceOwners.values()) {
-    if (owners.length > 1) for (const owner of owners) {
-      owner.values = [];
-      owner.ambiguous = true;
+    if (owners.length > 1) {
+      const explicitlyLabeled = owners.filter(owner => owner.explicitLabel);
+      if (explicitlyLabeled.length === 1) {
+        for (const owner of owners.filter(candidate => candidate !== explicitlyLabeled[0])) {
+          owner.values = [];
+          owner.ambiguous = true;
+        }
+      } else {
+        for (const owner of owners) {
+          owner.values = [];
+          owner.ambiguous = true;
+        }
+      }
     }
   }
 
@@ -2978,7 +2988,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
     const pendingOptionAnswer = assistantMode === "work" && !input.referenceSelections && !input.skipReferenceKeys?.length
       && input.text && pending?.referenceSelections?.length
       && ["collecting", "failed"].includes(session.lastReply?.status || "")
-      ? pendingReferenceSelectionAnswer(input.text, pending.referenceSelections)
+      ? resolvePendingReferenceSelectionAnswer(input.text, pending.referenceSelections)
       : null;
     if (assistantMode === "qa") {
       if (!input.text || input.decision || input.referenceSelections || input.trainingContent || input.acceptanceLines) {
