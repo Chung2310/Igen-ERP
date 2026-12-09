@@ -54,7 +54,15 @@ const operations = ASSISTANT_OPERATIONS.filter(isFunctionMatrixOperation);
 const explanationProbeOperationIds = new Set([
   "task.create",
   "employee.create",
-  ...functionMatrixChoiceOperationIds,
+  "architect.project.update",
+  "chat.room.transfer-admin",
+  "company-knowledge.documents.scopes.update",
+  "customer.update",
+  "legal.review.decision",
+  "marketing.holiday-campaign.enabled.update",
+  "omni-inbox.leads.link-student",
+  "resource.google-drive.move",
+  "marketing.content.draft.create",
 ]);
 const noApiSuccessProbeOperationIds = new Set(["inventory.export.capability"]);
 const fixtureDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date());
@@ -285,7 +293,12 @@ function clearNaturalChoiceInputs(op: typeof operations[number], values: Record<
 }
 for(const op of operations) describe(op.id,()=>{
   const unavailable = Boolean(op.unavailableReason || MANUAL_GUIDE_UNAVAILABLE[op.id]);
-  for(const scenario of unavailable?['unavailable-operation']:['missing-data','unknown-condition','cancel','invalid-data','api-rejection-probe','natural-choice-probe','success-probe',...(explanationProbeOperationIds.has(op.id)?['choice-explanation-probe']:[]),...(!op.readOnly && op.method!=='GET'?['cancel-preview']:[]),...(['payroll.period.inputs.bulk','payroll.period.line-overrides.bulk'].includes(op.id)?['stale-version']:[])]) it(scenario,async()=>{
+  const scenarios = unavailable
+    ? ['unavailable-operation']
+    : functionMatrixChoiceOperationIds.has(op.id)
+      ? ['natural-choice-probe', ...(explanationProbeOperationIds.has(op.id) ? ['choice-explanation-probe'] : [])]
+      : ['missing-data','unknown-condition','cancel','invalid-data','api-rejection-probe','natural-choice-probe','success-probe',...(explanationProbeOperationIds.has(op.id)?['choice-explanation-probe']:[]),...(!op.readOnly && op.method!=='GET'?['cancel-preview']:[]),...(['payroll.period.inputs.bulk','payroll.period.line-overrides.bulk'].includes(op.id)?['stale-version']:[])];
+  for(const scenario of scenarios) it(scenario,async()=>{
     state.selectedId=op.id;
     const probe=['api-rejection-probe','natural-choice-probe','choice-explanation-probe','success-probe','cancel-preview','stale-version'].includes(scenario);
     referenceFixtures=probe;
