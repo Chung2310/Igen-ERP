@@ -23,7 +23,29 @@ describe("getVietnamHolidayBaseline", () => {
     expect(holidays.filter((holiday) => holiday.sourceKey.startsWith("tet-2026-"))).toHaveLength(5);
   });
 
+  it("returns the reviewed 2027 holiday baseline with statutory holidays and substitute days", () => {
+    const holidays = getVietnamHolidayBaseline(2027);
+
+    expect(new Set(holidays.map((holiday) => holiday.sourceKey)).size).toBe(holidays.length);
+    expect(holidays).toEqual(expect.arrayContaining([
+      expect.objectContaining({ sourceKey: "new-year-2027", date: "2027-01-01", dayType: "holiday" }),
+      expect.objectContaining({ sourceKey: "tet-2027-1", date: "2027-02-04" }),
+      expect.objectContaining({ sourceKey: "tet-2027-5", date: "2027-02-08" }),
+      expect.objectContaining({ sourceKey: "tet-2027-substitute-1", date: "2027-02-09", dayType: "substitute_holiday" }),
+      expect.objectContaining({ sourceKey: "tet-2027-substitute-2", date: "2027-02-10", dayType: "substitute_holiday" }),
+      expect.objectContaining({ sourceKey: "hung-kings-2027", date: "2027-04-16" }),
+      expect.objectContaining({ sourceKey: "reunification-2027", date: "2027-04-30" }),
+      expect.objectContaining({ sourceKey: "labour-day-2027", date: "2027-05-01" }),
+      expect.objectContaining({ sourceKey: "labour-day-substitute-2027", date: "2027-05-03", dayType: "substitute_holiday" }),
+      expect.objectContaining({ sourceKey: "gratitude-day-2027", date: "2027-07-27" }),
+      expect.objectContaining({ sourceKey: "national-day-2027-1", date: "2027-09-02" }),
+      expect.objectContaining({ sourceKey: "national-day-2027-2", date: "2027-09-03" }),
+      expect.objectContaining({ sourceKey: "vietnam-culture-day-2027", date: "2027-11-24" }),
+    ]));
+    expect(holidays.filter((holiday) => holiday.sourceKey.startsWith("tet-2027-") && !holiday.sourceKey.includes("substitute"))).toHaveLength(5);
+  });
+
   it("rejects years without a reviewed official baseline", () => {
-    expect(() => getVietnamHolidayBaseline(2027)).toThrow(UnsupportedHolidayYearError);
+    expect(() => getVietnamHolidayBaseline(2028)).toThrow(UnsupportedHolidayYearError);
   });
 });

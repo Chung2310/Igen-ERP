@@ -30,6 +30,24 @@ export const VIETNAM_HOLIDAYS_BY_YEAR: Readonly<Record<number, readonly HolidayB
     holiday("national-day-2026-1", "2026-09-01", "Nghỉ lễ Quốc khánh"),
     holiday("national-day-2026-2", "2026-09-02", "Ngày Quốc khánh"),
   ],
+  2027: [
+    holiday("new-year-2027", "2027-01-01", "Tết Dương lịch"),
+    holiday("tet-2027-1", "2027-02-04", "Tết Nguyên đán - ngày 1"),
+    holiday("tet-2027-2", "2027-02-05", "Tết Nguyên đán - ngày 2"),
+    holiday("tet-2027-3", "2027-02-06", "Tết Nguyên đán - ngày 3"),
+    holiday("tet-2027-4", "2027-02-07", "Tết Nguyên đán - ngày 4"),
+    holiday("tet-2027-5", "2027-02-08", "Tết Nguyên đán - ngày 5"),
+    holiday("tet-2027-substitute-1", "2027-02-09", "Nghỉ bù Tết Nguyên đán", "substitute_holiday"),
+    holiday("tet-2027-substitute-2", "2027-02-10", "Nghỉ bù Tết Nguyên đán", "substitute_holiday"),
+    holiday("hung-kings-2027", "2027-04-16", "Giỗ Tổ Hùng Vương"),
+    holiday("reunification-2027", "2027-04-30", "Ngày Chiến thắng"),
+    holiday("labour-day-2027", "2027-05-01", "Ngày Quốc tế Lao động"),
+    holiday("labour-day-substitute-2027", "2027-05-03", "Nghỉ bù Ngày Quốc tế Lao động", "substitute_holiday"),
+    holiday("gratitude-day-2027", "2027-07-27", "Ngày Tổ quốc tri ân - Ngày Thương binh, liệt sĩ"),
+    holiday("national-day-2027-1", "2027-09-02", "Ngày Quốc khánh"),
+    holiday("national-day-2027-2", "2027-09-03", "Nghỉ lễ Quốc khánh"),
+    holiday("vietnam-culture-day-2027", "2027-11-24", "Ngày Văn hóa Việt Nam"),
+  ],
 };
 
 export function getVietnamHolidayBaseline(year: number): HolidayBaselineDay[] {
