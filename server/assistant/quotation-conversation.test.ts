@@ -594,6 +594,50 @@ it("keeps a created quotation privately for an email supplement and preserves it
   expect(rendered).toContain("<table"); expect(rendered).toContain("an@example.com");
 });
 
+it("retries a customer quote export on the saved quote after the user signs in again", async () => {
+  products.push({ _id: productId, sku: "ML01", name: "Máy lọc", unit: "cái", price: 250000, currency: "VND", active: true, updatedAt: "2026-11-11T01:00:00.000Z" });
+  const original = fetcher.getMockImplementation()! as (url: URL, init?: RequestInit) => Promise<Response>;
+  fetcher.mockImplementation(async (url, init) => {
+    const parsed = new URL(String(url));
+    const path = parsed.pathname.replace("/api/v1/quotation", "");
+    if (path === "/generated-export-files/latest") return new Response(JSON.stringify({ message: "Mã xác thực không hợp lệ hoặc đã hết hạn." }), { status: 401, headers: { "Content-Type": "application/json" } });
+    if (path === `/quotes/${quoteId}/export/retry` && init?.method === "POST") return new Response(JSON.stringify({ jobId: templateId, status: "queued" }), { status: 202, headers: { "Content-Type": "application/json" } });
+    return original(url, init);
+  });
+  interpreted("customer-quote.create", {
+    customerName: "An",
+    templateId: "Mẫu chuẩn",
+    items: JSON.stringify([{ catalogItemId: "ML01", quantity: 1 }]),
+  });
+
+  const preview = await turn({ text: "Lập báo giá khách hàng An, máy lọc ML01, mẫu Mẫu chuẩn" });
+  expect(preview.status).toBe("confirmation");
+  const created = await confirm(preview);
+
+  expect(created.status).toBe("completed");
+  expect(created.reply).toContain("Phiên đăng nhập đã hết hạn");
+  expect(created.reply).toContain("thử tạo lại file báo giá này");
+  expect(quotes).toHaveLength(1);
+  expect(JSON.stringify({ reply: created.reply, action: created.action })).not.toContain(quoteId);
+  expect(state.turns.at(-1)?.payload.__assistantQuotationFileRetryFollowUp).toEqual({
+    actionId: "quotation.quote.export-retry",
+    values: { path_id: quoteId, targetBranch: branchId },
+  });
+
+  interpreted("quote.export-retry", {});
+  const retryPreview = await turn({ text: "Thử tạo lại file báo giá này" });
+  expect(retryPreview.status, JSON.stringify(retryPreview)).toBe("confirmation");
+  expect(JSON.stringify(retryPreview)).not.toContain(quoteId);
+  const retried = await confirm(retryPreview);
+
+  expect(retried.status).toBe("completed");
+  expect(quotes).toHaveLength(1);
+  expect(fetcher.mock.calls.filter(([url, init]) => new URL(String(url)).pathname.endsWith("/customer-quotes") && init?.method === "POST")).toHaveLength(1);
+  expect(fetcher.mock.calls.filter(([url, init]) => new URL(String(url)).pathname === `/api/v1/quotation/quotes/${quoteId}/export/retry` && init?.method === "POST")).toHaveLength(1);
+  expect(parseAssistantResultTable(retried.reply)?.rows[0].values["Trạng thái"]).toBe("Đang chờ xử lý");
+  expect(JSON.stringify(retried)).not.toContain(quoteId);
+});
+
 it("waits for a created budget plan file and attaches it to the assistant chat message", async () => {
   interpreted("budget.create", { description: "Cải tạo văn phòng", budget: 100000000 });
   const original = fetcher.getMockImplementation()! as (url: URL, init?: RequestInit) => Promise<Response>;

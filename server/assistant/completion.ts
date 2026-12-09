@@ -10,6 +10,7 @@ export interface AssistantCompletion {
   result: unknown;
   defaultedKeys?: string[];
   followUp?: { actionId: string; values: Record<string, AssistantValue> };
+  retryFollowUp?: { actionId: string; values: Record<string, AssistantValue> };
 }
 
 /** Scope, selected targets and private snapshots never count as requested edits. */
