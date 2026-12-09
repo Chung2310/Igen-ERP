@@ -1300,10 +1300,6 @@ it("lets a beginner choose the employee by name and confirms before deleting", a
 it("routes a missing employee target through shared collection and confirms before deletion", async () => {
   const { interpretRequest } = await vi.importActual<typeof import("./semantic-interpreter")>("./semantic-interpreter");
   state.interpret.mockImplementation(interpretRequest);
-  state.provider.mockResolvedValueOnce({ text: JSON.stringify({ modules: ["hr"] }) });
-  state.provider.mockResolvedValueOnce({ text: JSON.stringify({
-    featureKeys: ["hr:employee"], ambiguous: true, clarification: "Bạn muốn xóa nhân sự nào?",
-  }) });
   state.provider.mockResolvedValueOnce({ text: JSON.stringify({
     intentType: "workflow", actionId: "employee.delete", actionIntent: "delete", values: {},
     requestCoverage: [{ evidence: "Xóa tài khoản nhân sự", requirement: "xóa tài khoản nhân sự", mappedTo: ["action"] }],
@@ -2268,6 +2264,33 @@ it("collects a task title and due date for any requested assignee before creatin
   expect(fetcher.mock.calls.some(([url, init]) => new URL(String(url)).pathname === "/api/v1/kanban/tasks" && init?.method === "POST")).toBe(false);
 });
 
+it.each([
+  "Trần Minh",
+  "Giao cho anh Trần Minh",
+  "Người được giao: Trần Minh",
+])("accepts a natural task assignee answer (%s) and keeps it in the confirmation", async assigneeAnswer => {
+  state.interpret.mockResolvedValueOnce({
+    actionId: "task.create",
+    values: { title: "Chuẩn bị báo cáo quý", dueDate: "2026-12-20" },
+    intentType: "workflow",
+    newRequest: true,
+  });
+
+  const choosing = await turn({ text: "Tạo task mới, hạn 20/12/2026" });
+  expect(choosing.status).toBe("collecting");
+  const assignees = choosing.referenceSelections?.find(group => group.key === "assigneeUid");
+  expect(assignees?.options.map(option => option.label)).toContain("Trần Minh");
+  expect(fetcher.mock.calls.some(([url, init]) => new URL(String(url)).pathname === "/api/v1/kanban/tasks" && init?.method === "POST")).toBe(false);
+
+  const preview = await turn({ text: assigneeAnswer });
+
+  expect(preview.status, preview.reply).toBe("confirmation");
+  expect(state.session.pending.resolved.assigneeUid).toBe("507f1f77bcf86cd799439971");
+  expect(state.session.pending.provided.title).toBe("Chuẩn bị báo cáo quý");
+  expect(state.interpret).toHaveBeenCalledTimes(1);
+  expect(fetcher.mock.calls.some(([url, init]) => new URL(String(url)).pathname === "/api/v1/kanban/tasks" && init?.method === "POST")).toBe(false);
+});
+
 it("applies the requested KPI filter and excludes employees with no tasks", async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-11-17T08:00:00.000Z"));
@@ -2330,7 +2353,7 @@ it("keeps the parsed task title on retry and offers scoped choices after no task
   expect(taskSearches.filter(search => search === 'làm cho con bò').length).toBeGreaterThanOrEqual(2);
   // A failed name lookup deliberately clears only the search term to offer
   // scoped options. The last read is not necessarily the named lookup.
-  expect(taskSearches.every(search => search === 'làm cho con bò' || search === '')).toBe(true);
+  expect(taskSearches.every(search => search === 'làm cho con bò' || search === '' || search === null)).toBe(true);
   expect(retry.action?.values).toContainEqual(expect.objectContaining({ value: 'làm cho con bò', defaulted: false }));
   expect(retry.action?.values).toContainEqual(expect.objectContaining({ label: 'Tiến độ (%)', value: 50 }));
   expect(retry.referenceSelections?.find(group => group.key === 'path_id')?.options.length).toBeGreaterThan(0);

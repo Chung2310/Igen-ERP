@@ -45,7 +45,7 @@ vi.mock("./documents", () => ({ answerAssistantConversation: vi.fn() }));
 vi.mock("./session-memory", () => ({ SESSION_MEMORY_LIMIT: 2400, summarizeAssistantSession: async () => null }));
 
 import { processTurn } from "./service";
-import { ASSISTANT_OPERATIONS } from "./catalog";
+import { ASSISTANT_OPERATIONS, defaultWorkflow } from "./catalog";
 import type { AssistantField, AssistantDataShape } from "../../src/shared/assistant-workflow";
 import { functionMatrixModules } from './testing/function-matrix-scope';
 import { extendedFunctionFixture } from './testing/extended-function-fixtures';
@@ -105,6 +105,7 @@ beforeEach(() => {
       if(selected.id==='api.patch.cbf8c2b9d544f837' && !parsed.pathname.endsWith('/branches')) envelope.data={latitude:21.03,longitude:105.85,allowedRadius:100,addressName:'QA',checkInLimit:'08:00',checkOutLimit:'17:00',lunchBreakStart:'12:00',lunchBreakEnd:'13:00',workingDays:[1,2,3,4,5],annualLeaveDays:12};
       if(!['hr','student','quotation'].includes(selected.module)) extendedFunctionFixture(selected,parsed,row,envelope);
       if(selected.id==='inventory.count.approve') Object.assign(row,{countCode:'QA',status:'pending_approval',items:[],unexpectedScans:[],version:fixtureVersion});
+      if(selected.id==='inventory.count.recreate') Object.assign(row,{countCode:'QA',status:'conflict',items:[],unexpectedScans:[],version:fixtureVersion});
       if(isTarget && responseStatus===200 && !selected.readOnly && selected.method!=='GET') {
         Object.assign(row,call.body||{});
         envelope.data=row;envelope.user=row;envelope.project=row;envelope.request=row;envelope.notification=row;envelope.student=row;
@@ -174,12 +175,51 @@ function fieldValue(field: AssistantField): unknown {
   if(field.reference || field.source==='path') return '507f1f77bcf86cd799439021';
   return matchingText(field.pattern);
 }
+function conditionApplies(condition: AssistantDataShape["requiredWhen"], values: Record<string, unknown>) {
+  if (!condition) return false;
+  const candidate = values[condition.field];
+  if (condition.present) return candidate !== undefined && candidate !== null && String(candidate).trim() !== "";
+  return condition.equals !== undefined && (Array.isArray(condition.equals) ? condition.equals : [condition.equals]).some(value => value === candidate);
+}
+function clearShapeSelections(shape: AssistantDataShape, value: any, parent?: Record<string, unknown>, requiredByField = false): any {
+  const conditionRequired = conditionApplies(shape.requiredWhen, parent || {});
+  if (shape.reference) return shape.required || conditionRequired || requiredByField ? "" : value;
+  if (shape.options?.length && (shape.required || conditionRequired || requiredByField)) return "";
+  if (shape.type === "array") {
+    if (shape.items?.reference && (shape.required || conditionRequired || requiredByField)) return [];
+    if (!Array.isArray(value)) return value;
+    return value.map(item => clearShapeSelections(shape.items || { type: "unknown" }, item));
+  }
+  if (shape.type !== "object" || !value || typeof value !== "object" || Array.isArray(value)) return value;
+  const result = { ...value };
+  for (const [key, child] of Object.entries(shape.keys || {})) {
+    if (child.reference && (child.required || conditionApplies(child.requiredWhen, result))) result[key] = "";
+    else if (result[key] !== undefined) result[key] = clearShapeSelections(child, result[key], result);
+  }
+  return result;
+}
+function clearNaturalChoiceInputs(op: typeof operations[number], values: Record<string, unknown>) {
+  const requiredKeys = new Set(defaultWorkflow(op).fields.filter(field => field.required || field.systemRequired).map(field => field.key));
+  for (const field of op.fields) {
+    const configuredRequired = requiredKeys.has(field.key) || Boolean(field.required || field.systemRequired)
+      || conditionApplies(field.requiredWhen, values);
+    const selectable = Boolean(field.reference || field.options?.length);
+    // Quote references use operation-specific snapshots. Keep path identities so detail workflows
+    // can resolve through their normal lookup; natural probing focuses on body and query choices.
+    if (op.module !== "quotation" && selectable && configuredRequired && field.source !== "path") delete values[field.key];
+    if (field.type !== "json" || !field.structure || typeof values[field.key] !== "string") continue;
+    try {
+      const parsed = JSON.parse(String(values[field.key]));
+      values[field.key] = JSON.stringify(clearShapeSelections(field.structure, parsed, undefined, configuredRequired));
+    } catch { /* Keep malformed fixture input for the invalid-data scenarios. */ }
+  }
+}
 for(const op of operations) describe(op.id,()=>{
-  for(const scenario of op.unavailableReason?['unavailable-operation']:['missing-data','unknown-condition','cancel','invalid-data','api-rejection-probe','success-probe',...(!op.readOnly && op.method!=='GET'?['cancel-preview']:[]),...(['payroll.period.inputs.bulk','payroll.period.line-overrides.bulk'].includes(op.id)?['stale-version']:[])]) it(scenario,async()=>{
+  for(const scenario of op.unavailableReason?['unavailable-operation']:['missing-data','unknown-condition','cancel','invalid-data','api-rejection-probe','natural-choice-probe','success-probe',...(!op.readOnly && op.method!=='GET'?['cancel-preview']:[]),...(['payroll.period.inputs.bulk','payroll.period.line-overrides.bulk'].includes(op.id)?['stale-version']:[])]) it(scenario,async()=>{
     state.selectedId=op.id;
-    const probe=['api-rejection-probe','success-probe','cancel-preview','stale-version'].includes(scenario);
+    const probe=['api-rejection-probe','natural-choice-probe','success-probe','cancel-preview','stale-version'].includes(scenario);
     referenceFixtures=probe;
-    responseStatus=scenario==='success-probe'?200:422;
+    responseStatus=['success-probe','natural-choice-probe'].includes(scenario)?200:422;
     let values:Record<string,unknown>={};
     if(scenario==='unknown-condition') values={matrixUnsupportedFilter:'must-preserve'};
     if(scenario==='invalid-data') values=Object.fromEntries(op.fields.map(f=>[f.key,{invalid:true}]));
@@ -214,6 +254,7 @@ for(const op of operations) describe(op.id,()=>{
       }
       if(['api.post.5905a76c5b33f482','api.post.435334a57fb9c949'].includes(op.id)) for(const v of values.variants as any[]) v.mediaIds=[];
       for(const f of op.fields) if(f.requiredWhen && values[f.requiredWhen.field]!==undefined && (f.requiredWhen.present || f.requiredWhen.equals===values[f.requiredWhen.field])) values[f.key]??=fieldValue(f);
+      if(scenario==='natural-choice-probe') clearNaturalChoiceInputs(op, values);
     }
     const input={conversationId:'matrix-'+op.id,requestId:randomUUID(),text:scenario==='cancel'?'Hủy yêu cầu này':op.title+(probe && op.fields.some(f=>f.type==='datetime')?' bắt đầu 8h ngày 20/11/2026, kết thúc 9h cùng ngày':'')};
     if(probe && op.id==='student.batch.update') { values.location='QA Room'; input.text+=' location QA Room'; }
@@ -242,7 +283,7 @@ for(const op of operations) describe(op.id,()=>{
       record.reply=await processTurn(req,input);
       record.calls=structuredClone(calls);record.pending=structuredClone(state.session?.pending);
       record.reachedApi=calls.length>0;
-      if(scenario!=='success-probe') expect(record.reply.status).not.toBe('completed');
+      if(!['success-probe','natural-choice-probe'].includes(scenario)) expect(record.reply.status).not.toBe('completed');
       const previewPaths = new Set(['/api/v1/students/bulk-delete-preview', '/api/v1/quotation/catalog/bulk/preview', '/api/v1/quotation/catalog/import/preview']);
       const expectedParts = (`/api/v1${op.path}`).split('/');
       expect(calls.every(c=>c.method==='GET' || c.method==='POST' && (previewPaths.has(c.path) || /^\/api\/v1\/healthcare\/.*\/(search|bulk-delete-preview)$/.test(c.path) || c.path==='/api/v1/retail/orders/quote') || op.readOnly && c.method===op.method && c.path.split('/').length===expectedParts.length && c.path.split('/').every((part:string,i:number)=>expectedParts[i].startsWith(':') || part===expectedParts[i]))).toBe(true);
@@ -260,14 +301,49 @@ for(const op of operations) describe(op.id,()=>{
         let reply=record.reply;
         let lastInput:any=input;
         record.followups=[];
-        for(let i=0;i<8 && reply.status==='collecting' && reply.referenceSelections?.length;i++) {
+        for(let i=0;i<16 && reply.status==='collecting' && reply.referenceSelections?.length;i++) {
           const groups=reply.referenceSelections;
-          const selections=Object.fromEntries(groups.filter((g:any)=>g.required && g.options.length).map((g:any)=>[g.key,[g.options[0].value]]));
-          const skipReferenceKeys=groups.filter((g:any)=>!g.required).map((g:any)=>g.key);
-          if(!Object.keys(selections).length && !skipReferenceKeys.length) break;
-          const next={conversationId:input.conversationId,requestId:randomUUID(),referenceSelections:selections,skipReferenceKeys};
-          reply=await processTurn(req,next);lastInput=next;
-          record.followups.push({input:next,reply});
+          if (scenario === 'natural-choice-probe') {
+            const group=groups.find((candidate:any)=>candidate.required && candidate.options.length);
+            if (!group) break;
+            const option=group.options[0];
+            const sameLabelGroups=groups.filter((candidate:any)=>candidate.required && candidate.label===group.label
+              && JSON.stringify(candidate.options.map((item:any)=>item.label))===JSON.stringify(group.options.map((item:any)=>item.label)));
+            const naturalAnswer=`Mình chọn ${group.label}: ${option.label}.`;
+            const next={conversationId:input.conversationId,requestId:randomUUID(),text:naturalAnswer};
+            const providerCalls=state.provider.mock.calls.length;
+            reply=await processTurn(req,next);lastInput=next;
+            record.followups.push({input:next,selected:{key:group.key,label:group.label,option:option.label},providerCalls:state.provider.mock.calls.length-providerCalls,reply});
+            expect(reply.status,JSON.stringify({group,reply})).not.toBe('failed');
+            if (sameLabelGroups.length>1) {
+              expect(reply.status).toBe('collecting');
+              expect(reply.reply.toLocaleLowerCase('vi')).toContain('chưa xác định');
+              expect(sameLabelGroups.every((candidate:any)=>reply.referenceSelections?.some((remaining:any)=>remaining.key===candidate.key))).toBe(true);
+              record.followups.at(-1).selected.ambiguous=true;
+              break;
+            }
+            expect(reply.referenceSelections?.some((candidate:any)=>candidate.key===group.key),JSON.stringify({group,reply})).not.toBe(true);
+            if (record.reply.action?.title && reply.action?.title) expect(reply.action.title).toBe(record.reply.action.title);
+          } else {
+            const selections=Object.fromEntries(groups.filter((g:any)=>g.required && g.options.length).map((g:any)=>[g.key,[g.options[0].value]]));
+            const skipReferenceKeys=groups.filter((g:any)=>!g.required).map((g:any)=>g.key);
+            if(!Object.keys(selections).length && !skipReferenceKeys.length) break;
+            const next={conversationId:input.conversationId,requestId:randomUUID(),referenceSelections:selections,skipReferenceKeys};
+            reply=await processTurn(req,next);lastInput=next;
+            record.followups.push({input:next,reply});
+          }
+        }
+        if (scenario === 'natural-choice-probe') {
+          const parts=(`/api/v1${op.path}`).split('/');
+          const prematureTargetWrites=calls.filter(call=>call.method===op.method && call.path.split('/').length===parts.length
+            && call.path.split('/').every((part:string,index:number)=>parts[index].startsWith(':') || part===parts[index]));
+          if (!op.readOnly && op.method !== 'GET') expect(prematureTargetWrites,JSON.stringify(record.followups)).toHaveLength(0);
+          record.naturalChoiceGroups=record.followups.map((followup:any)=>followup.selected);
+          record.naturalChoiceCoverage=record.followups.some((followup:any)=>followup.selected?.ambiguous)
+            ? 'ambiguous-choice-preserved'
+            : record.naturalChoiceGroups.length ? 'natural-answer-accepted' : 'no-required-choice-prompt-surfaced';
+          record.status='passed';
+          return;
         }
         if(op.id==='student.batch.update' && reply.status==='collecting' && !reply.referenceSelections?.length) {
           const followupText='Update location to QA Room';
@@ -299,6 +375,7 @@ for(const op of operations) describe(op.id,()=>{
         } else expect(targetCalls.length,JSON.stringify(record.lastReply)).toBeGreaterThan(0);
         if(scenario==='success-probe') {
           expect(record.lastReply.status,JSON.stringify(record.lastReply)).toBe('completed');
+          if(op.id==='worker.partner.settlements.list') expect(JSON.stringify(record.lastReply)).not.toContain('507f1f77bcf86cd799439021');
           if(op.id==='inventory.count.approve') expect(targetCalls[0].body.expectedVersion).toBe(1);
           if(!op.readOnly && op.method!=='GET') {
             expect(savedRecords).toHaveLength(1);
