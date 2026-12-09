@@ -164,7 +164,14 @@ async function createAssistantQuotationFile(req: AuthenticatedRequest, input: Va
     }
     return { __assistantExportStatus: "failed", __assistantExportError: "Không tạo được file theo mẫu sau hai lần thử." };
   } catch (error) {
-    return { __assistantExportStatus: "failed", __assistantExportError: error instanceof Error ? error.message : "Không tạo được file theo mẫu." };
+    const needsLogin = error instanceof AssistantApiRejection && error.status === 401;
+    return {
+      __assistantExportStatus: "failed",
+      ...(needsLogin ? { __assistantExportNeedsLogin: true } : {}),
+      __assistantExportError: needsLogin
+        ? "Phiên đăng nhập đã hết hạn. Đăng nhập lại rồi yêu cầu thử tạo lại file báo giá đã lưu."
+        : error instanceof Error ? error.message : "Không tạo được file theo mẫu.",
+    };
   }
 }
 
@@ -285,7 +292,8 @@ export async function callQuotationOperation(req: AuthenticatedRequest, op: Assi
       return exportResult;
     }
     if (exportResult.__assistantExportStatus === "running") return exportResult;
-    throw new AssistantError(String(exportResult.__assistantExportError || "Chưa tạo được file báo giá khách."));
+    const exportError = "__assistantExportError" in exportResult ? exportResult.__assistantExportError : undefined;
+    throw new AssistantError(String(exportError || "Chưa tạo được file báo giá khách."));
   }
   if (op.id === "quotation.quote.pdf" && existing?.kind !== "customer" && !String(existing?.template?.originalFilename || "").toLowerCase().endsWith(".pdf")) throw new AssistantError("Dự toán cần dùng mẫu PDF để xuất PDF. Hãy chọn mẫu PDF tại màn hình Báo giá, hoặc xuất file theo mẫu hiện tại.");
   const headers: Record<string, string> = {};

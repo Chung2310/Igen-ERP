@@ -35,6 +35,7 @@ describe("quotation assistant routing and contracts", () => {
     ["Xác nhận đã ký hợp đồng trong Báo giá", "contract.sign"], ["Lập biên bản nghiệm thu", "acceptance.create"], ["Hoàn tất nghiệm thu", "acceptance.complete"],
     ["Xuất file quyết toán nghiệm thu", "acceptance.settlement"], ["Xuất báo giá theo mẫu", "quote.export"], ["Xuất PDF báo giá", "quote.pdf"],
     ["Xem mẫu dự toán", "template.list"], ["Xem tiến độ file báo giá", "export.latest"], ["Xem danh sách tệp bảng giá đã nhập", "price-list.list"],
+    ["Thử tạo lại file báo giá này", "quote.export-retry"],
     ["Xem danh sách file báo giá", "file.list"], ["Tải file báo giá BG-01", "file.download"],
   ])("routes the business request without repair/POS confusion: %s", async (text, action) => {
     provider.mockResolvedValueOnce({ text: JSON.stringify({ actionId: null, values: {} }) });

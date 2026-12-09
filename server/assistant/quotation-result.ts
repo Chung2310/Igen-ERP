@@ -63,10 +63,15 @@ export function formatQuotationResult(op: AssistantOperation, value: any): strin
   });
   const queued = rows.some(row => ["queued", "running"].includes(String(row.status)));
   const exportStatus = value && typeof value === "object" ? String(value.__assistantExportStatus || "") : "";
+  const exportNeedsLogin = value && typeof value === "object" && value.__assistantExportNeedsLogin === true;
   const exportNote = exportStatus === "completed"
     ? ["File đã được tạo theo mẫu và đính kèm bên dưới."]
     : exportStatus === "failed"
-      ? [`Hồ sơ đã được lưu nhưng chưa tạo được file theo mẫu: ${String(value.__assistantExportError || "Hãy thử tạo lại file trong phân hệ Báo giá.").slice(0, 500)}`]
+      ? [exportNeedsLogin && op.id === "quotation.customer-quote.create"
+        ? "Hồ sơ đã được lưu. Phiên đăng nhập đã hết hạn nên chưa lấy được file. Đăng nhập lại rồi nói “thử tạo lại file báo giá này”; mình sẽ dùng hồ sơ đã lưu."
+        : op.id === "quotation.customer-quote.create"
+          ? `Hồ sơ đã được lưu nhưng chưa tạo được file theo mẫu: ${String(value.__assistantExportError || "Bạn có thể yêu cầu thử tạo lại file báo giá đã lưu.").slice(0, 500)} Bạn có thể yêu cầu mình thử tạo lại file trên hồ sơ này.`
+          : `Hồ sơ đã được lưu nhưng chưa tạo được file theo mẫu: ${String(value.__assistantExportError || "Hãy thử tạo lại file trong phân hệ Báo giá.").slice(0, 500)}`]
       : exportStatus === "running"
         ? ["Hồ sơ đã được lưu. File vẫn đang được tạo theo mẫu nên chưa có tệp đính kèm. Bạn có thể yêu cầu kiểm tra tiến độ để lấy file khi tác vụ hoàn tất."]
         : [];

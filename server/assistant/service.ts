@@ -959,6 +959,27 @@ async function createdRecordFollowUp(req: AuthenticatedRequest, conversationId: 
   return { actionId: update.id, values: Object.fromEntries(Object.entries(followUp.values).filter(([key, value]) =>
     update.fields.some(field => field.key === key) && ["string", "number", "boolean"].includes(typeof value))) as Record<string, AssistantValue> };
 }
+function quotationFileRetryFollowUp(quoteId: unknown, targetBranch: unknown) {
+  const retry = operationById("quotation.quote.export-retry");
+  const target = retry?.fields.find(field => field.source === "path" && field.key === "path_id");
+  const branch = retry?.fields.find(field => field.source === "query" && field.apiKey === "branchId");
+  const id = String(quoteId || "");
+  const branchId = String(targetBranch || "");
+  if (!retry || !target || !/^[a-f\d]{24}$/i.test(id) || !/^[a-f\d]{24}$/i.test(branchId)) return null;
+  return { actionId: retry.id, values: { [target.key]: id, ...(branch ? { [branch.key]: branchId } : {}) } as Record<string, AssistantValue> };
+}
+async function createdQuotationFileRetryFollowUp(req: AuthenticatedRequest, conversationId: string) {
+  const previous = await latestCompletedAction(req, conversationId);
+  const retryFollowUp = previous?.payload?.__assistantQuotationFileRetryFollowUp;
+  const retry = operationById("quotation.quote.export-retry");
+  if (!retry || retryFollowUp?.actionId !== retry.id || !retryFollowUp.values || typeof retryFollowUp.values !== "object") return null;
+  const target = retry.fields.find(field => field.source === "path");
+  const branch = retry.fields.find(field => field.source === "query" && field.apiKey === "branchId");
+  const id = String(retryFollowUp.values[target?.key || ""] || "");
+  const branchId = String(retryFollowUp.values[branch?.key || ""] || "");
+  if (!target || !branch || !/^[a-f\d]{24}$/i.test(id) || !/^[a-f\d]{24}$/i.test(branchId)) return null;
+  return quotationFileRetryFollowUp(id, branchId);
+}
 const workerProfileFields = [
   ["phone", "Số điện thoại"],
   ["email", "Email"],
@@ -2309,6 +2330,16 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         }
       }
       completion = { operation: op, workflow, values: resolved, result, defaultedKeys };
+      let retryFollowUp = op.id === "quotation.customer-quote.create" && result?.__assistantExportStatus === "failed"
+        ? quotationFileRetryFollowUp(result?._id || result?.id, resolved.targetBranch)
+        : op.id === "quotation.quote.export-retry"
+          ? quotationFileRetryFollowUp(resolved.path_id, resolved.targetBranch)
+          : null;
+      if (!retryFollowUp && op.id === "quotation.quote.update") {
+        const retainedRetryFollowUp = await createdQuotationFileRetryFollowUp(req, input.conversationId);
+        if (retainedRetryFollowUp && String(retainedRetryFollowUp.values.path_id) === String(resolved.path_id)) retryFollowUp = retainedRetryFollowUp;
+      }
+      if (retryFollowUp) completion.retryFollowUp = retryFollowUp;
       steps[steps.length - 1].status = "completed";
       await AssistantTurnModel.updateOne({ _id: turn._id }, { $set: { steps } });
       return result;
@@ -3992,6 +4023,17 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
             Object.assign(provided, { ...followUp.values, ...provided });
           }
         }
+        if (!pending && requestedOperation?.id === "quotation.quote.export-retry") {
+          const artifactRetry = await createdQuotationFileRetryFollowUp(req, input.conversationId);
+          const targetField = requestedOperation.fields.find(field => field.source === "path");
+          const branchField = requestedOperation.fields.find(field => field.source === "query" && field.apiKey === "branchId");
+          const explicitTarget = targetField && provided[targetField.key] !== undefined;
+          const explicitBranch = branchField && provided[branchField.key] !== undefined
+            && provided[branchField.key] !== artifactRetry?.values[branchField.key];
+          if (artifactRetry?.actionId === requestedOperation.id && !explicitTarget && !explicitBranch) {
+            Object.assign(provided, { ...artifactRetry.values, ...provided });
+          }
+        }
         reply = await prepare(interpreted.actionId, provided, false, continuing ? pending!.intent : interpreted.currentRequest || effectiveInputText || "", continuing ? pendingOptionSelectionKeys : [], false, interpreted.requestReason);
         if (activeWorkflowSelection && (reply.status === "completed"
           || pending?.actionId === interpreted.actionId && ["collecting", "confirmation"].includes(reply.status))) {
@@ -4198,6 +4240,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
     await AssistantTurnModel.updateOne({ _id: turn._id }, { $set: {
       status: reply.status === "uncertain" ? "uncertain" : "completed", result: reply,
       ...(completion?.followUp ? { "payload.__assistantFollowUp": completion.followUp } : {}),
+      ...(completion?.retryFollowUp ? { "payload.__assistantQuotationFileRetryFollowUp": completion.retryFollowUp } : {}),
     } });
     const messagesWithReply = [...history, { role: "assistant", content: reply.reply, createdAt: new Date().toISOString(), ...(reply.files?.length ? { files: reply.files } : {}), ...(reply.sources?.length ? { sources: reply.sources } : {}), ...(reply.illustrations?.length ? { illustrations: reply.illustrations } : {}) }].slice(-40);
     let retainedIllustrations = 0;
