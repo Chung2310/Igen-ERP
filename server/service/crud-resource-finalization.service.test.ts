@@ -47,6 +47,49 @@ describe("CrudResourceFinalizationService", () => {
     ]);
   });
 
+  it("skips already-saved upload tokens when updating a training course without new files", async () => {
+    const finalize = vi.fn(async () => []);
+    const service = createCrudResourceFinalizationService({ finalize });
+    const previousCourse = {
+      _id: "course-1",
+      title: "Onboarding",
+      lessons: [{ attachments: [{ uploadToken: "expired-token-1" }] }],
+    };
+    const updatedCourse = {
+      _id: "course-1",
+      title: "Onboarding",
+      lessons: [{ attachments: [{ uploadToken: "expired-token-1" }] }],
+      quizzes: [{ question: "Q1", options: ["a", "b"], correctOptionIndex: 1, explanation: "Test lần 3" }],
+    };
+
+    await service.finalize("training-courses", updatedCourse, { companyCode: "ACME", actorId: "actor-2" }, previousCourse);
+
+    expect(finalize).not.toHaveBeenCalled();
+  });
+
+  it("only finalizes newly added upload tokens when updating a training course", async () => {
+    const finalize = vi.fn(async () => []);
+    const service = createCrudResourceFinalizationService({ finalize });
+    const previousCourse = {
+      _id: "course-1",
+      title: "Onboarding",
+      lessons: [{ attachments: [{ uploadToken: "old-token" }] }],
+    };
+    const updatedCourse = {
+      _id: "course-1",
+      title: "Onboarding",
+      lessons: [{ attachments: [{ uploadToken: "old-token" }, { uploadToken: "new-token" }] }],
+    };
+
+    await service.finalize("training-courses", updatedCourse, { companyCode: "ACME", actorId: "actor-2" }, previousCourse);
+
+    expect(finalize).toHaveBeenCalledTimes(1);
+    const call = finalize.mock.calls[0] as unknown as [unknown, { uploads: unknown[] }];
+    expect(call[1].uploads).toEqual([
+      { uploadToken: "new-token", sourceField: "lessons.0.attachments.1" },
+    ]);
+  });
+
   it.each([
     ["hr-leave-templates", "hr.leave"],
     ["hr-leave-applications", "hr.leave"],

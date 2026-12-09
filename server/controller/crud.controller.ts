@@ -450,8 +450,10 @@ export const crudController = {
         }
       }
 
+      let previousManagedItem: any = null;
       if (modelName === "training-courses") {
         const course = await TrainingCourseModel.findOne({ _id: id, companyCode }).lean();
+        previousManagedItem = course;
         if (course && course.creatorUid !== req.user?.id && userRole !== "superadmin" && userRole !== "admin") {
           return res.status(403).json({
             status: "error",
@@ -598,14 +600,26 @@ export const crudController = {
           return updated;
         });
       } else {
+        if (
+          !previousManagedItem &&
+          ["hr-leave-templates", "hr-leave-applications", "products"].includes(modelName) &&
+          typeof crudService.getById === "function"
+        ) {
+          previousManagedItem = await crudService.getById(modelName as SupportedModelName, id, companyCode, userRole, req.user?.branchId).catch(() => null);
+        }
         item = await crudService.update(modelName as SupportedModelName, id, req.body, companyCode, userRole, req.user?.branchId, { actor: { id: req.user!.id, name: req.user?.displayName || req.user!.email } });
       }
-      await crudResourceFinalizationService.finalize(modelName, { ...req.body, ...item, _id: (item as any)?._id || id }, {
-        companyCode,
-        branchId: req.user?.branchId,
-        actorId: req.user?.id || "",
-        actorName: req.user?.email,
-      });
+      await crudResourceFinalizationService.finalize(
+        modelName,
+        { ...req.body, ...item, _id: (item as any)?._id || id },
+        {
+          companyCode,
+          branchId: req.user?.branchId,
+          actorId: req.user?.id || "",
+          actorName: req.user?.email,
+        },
+        previousManagedItem,
+      );
       if (modelName === "training-enrollments" && item) await syncTrainingAssignmentTask(item as any);
 
       // Tự động đồng bộ sang hr-calendar-events khi đơn được duyệt — mỗi loại yêu cầu
