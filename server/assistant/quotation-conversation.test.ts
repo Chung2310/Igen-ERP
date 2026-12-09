@@ -94,6 +94,15 @@ it.each([
   expect(result?.choiceOnly).toBe(true);
 });
 
+it.each([
+  "sản phẩm thì tôi sẽ tự chọn",
+  "tên khách là a Mai, sản phẩm thì tôi sẽ tự chọn",
+])("recognizes manual product selection in a mixed customer reply: %s", text => {
+  const result = resolvePendingReferenceSelectionAnswer(text, [optionGroup("customerQuoteMode", "Cách chọn sản phẩm báo giá", quoteModeOptions)]);
+  expect(result?.selections).toEqual({ customerQuoteMode: ["manual"] });
+  expect(result?.choiceOnly).toBe(text === "sản phẩm thì tôi sẽ tự chọn");
+});
+
 it.each([["2", "ai"], ["phuong an 1", "manual"], ["so 2", "ai"], ["thu hai", "ai"]])("resolves numbered option reply %s", (text, value) => {
   const result = resolvePendingReferenceSelectionAnswer(text, [optionGroup("customerQuoteMode", "Cach chon san pham", quoteModeOptions)]);
   expect(result?.selections).toEqual({ customerQuoteMode: [value] });
@@ -1019,6 +1028,24 @@ it.each([
   expect(selected.status).toBe("collecting");
   expect(state.session.pending.provided.__assistantQuotationMode).toBe("manual");
   expect(quotes).toHaveLength(0);
+});
+
+it("captures the customer name and manual choice from the user's mixed quotation reply", async () => {
+  products.push({ _id: productId, sku: "CAM01", name: "Camera DAHUA 2MP", unit: "cái", price: 650000, currency: "VND", active: true, updatedAt: "2026-11-11T01:00:00.000Z" });
+  interpreted("customer-quote.create", {});
+  const start = await turn({ text: "tạo báo giá" });
+  expect(start.referenceSelections?.map((group: any) => group.key)).toEqual(["templateId", "customerQuoteMode"]);
+
+  const reply = await turn({ text: "tên khách là a Mai, sản phẩm thì tôi sẽ tự chọn" });
+
+  expect(reply.status).toBe("collecting");
+  expect(state.session.pending.provided.customerName).toBe("a Mai");
+  expect(state.session.pending.provided.__assistantQuotationMode).toBe("manual");
+  expect(state.session.pending.provided.sourceRequirements).toBeUndefined();
+  expect(state.session.pending.provided.__assistantQuotationSuggested).toBeUndefined();
+  expect(reply.referenceSelections?.some((group: any) => group.key === "items")).toBe(true);
+  expect(reply.reply).not.toContain("AI chưa tìm thấy sản phẩm phù hợp");
+  expect(state.interpret).toHaveBeenCalledTimes(1);
 });
 
 it("combines natural language choices with explicitly labeled information in the same reply", async () => {

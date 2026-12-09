@@ -668,7 +668,8 @@ const pendingAnswerFieldAliases: Record<string, string[]> = {
 function extractPendingLabeledAnswers(workflow: AssistantWorkflow, provided: Record<string, AssistantValue>, text: string, allowSingle = false) {
   const missing = new Set(collectValues(workflow, provided).missing);
   const fields = workflow.fields.filter(field => missing.has(field.label) && ["text", "date", "email"].includes(field.type));
-  const aliases = workflow.actionId === "quotation.contract.create" ? pendingAnswerFieldAliases : {};
+  const aliases = ["quotation.contract.create", "quotation.customer-quote.create"].includes(workflow.actionId)
+    ? pendingAnswerFieldAliases : {};
   const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const candidates = fields.flatMap(field => [field.label, ...(aliases[field.key] || [])].map(label => ({ field, label })))
     .sort((left, right) => right.label.length - left.label.length);
@@ -781,7 +782,8 @@ export function inferCustomerQuoteMode(
       next.sourceRequirements = extractedRequirement;
     }
   }
-  const explicitManual = /^(?:minh\s+chon\s+|chon\s+|phuong\s+thuc\s+|cach\s+chon\s+san\s+pham(?:\s+bao\s+gia)?\s*[:,-]?\s*)?(?:tu\s+chon(?:\s+san\s+pham(?:\s+tu\s+bang\s+gia)?)?|chon\s+truc\s+tiep(?:\s+san\s+pham)?|chon\s+san\s+pham(?:\s+tu\s+bang\s+gia)?)[.!? ]*$/.test(text);
+  const explicitManual = /^(?:minh\s+chon\s+|chon\s+|phuong\s+thuc\s+|cach\s+chon\s+san\s+pham(?:\s+bao\s+gia)?\s*[:,-]?\s*)?(?:tu\s+chon(?:\s+san\s+pham(?:\s+tu\s+bang\s+gia)?)?|chon\s+truc\s+tiep(?:\s+san\s+pham)?|chon\s+san\s+pham(?:\s+tu\s+bang\s+gia)?)[.!? ]*$/.test(text)
+    || /\b(?:san\s+pham(?:\s+thi)?\s+(?:toi|minh)\s+(?:se\s+)?tu\s+chon|(?:de\s+)?(?:toi|minh)\s+(?:se\s+)?tu\s+chon\s+san\s+pham)\b/.test(text);
   const explicitAi = /^(?:minh\s+chon\s+|chon\s+|phuong\s+thuc\s+|cach\s+chon\s+san\s+pham(?:\s+bao\s+gia)?\s*[:,-]?\s*)?(?:de\s+ai\s+goi\s+y(?:\s+san\s+pham(?:\s+theo\s+yeu\s+cau)?)?|ai\s+goi\s+y(?:\s+san\s+pham)?|goi\s+y\s+san\s+pham(?:\s+theo\s+yeu\s+cau)?|theo\s+prompt)[.!? ]*$/.test(text);
   if (explicitManual) {
     delete next.sourceRequirements;
