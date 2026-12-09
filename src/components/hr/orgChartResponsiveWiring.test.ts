@@ -20,4 +20,10 @@ describe("Org chart responsive header wiring", () => {
     expect(source).toContain("grid w-full grid-cols-1");
     expect(source).toContain("min-[420px]:grid-cols-2");
   });
+
+  it("does not rerun auto-fit synchronously when its own zoom state changes", () => {
+    expect(source).toContain("const currentZoom = zoomLevelRef.current;");
+    expect(source).toContain("}, [employees, collapsedNodes, viewMode, isChartFullscreen, isSafari]);");
+    expect(source).not.toContain("}, [employees, collapsedNodes, viewMode, isChartFullscreen, isSafari, zoomLevel]);");
+  });
 });
