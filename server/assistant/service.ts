@@ -2191,6 +2191,28 @@ export async function listConversations(req: AuthenticatedRequest, options: { li
   };
 }
 
+/** Read the persisted outcome for one request without replaying the turn. */
+export async function assistantTurnStatus(req: AuthenticatedRequest, requestId: string): Promise<AssistantReply> {
+  const scope = scopeOf(req);
+  const turn = await AssistantTurnModel.findOne({ ...scope, requestId }).lean();
+  if (!turn) throw new AssistantError("KhÃ´ng tÃ¬m tháº¥y yÃªu cáº§u.", 404);
+
+  if (turn.result) {
+    const result = turn.result as AssistantReply;
+    let operation = operationById(turn.actionId || "");
+    const session = await AssistantSessionModel.findOne({ ...scope, conversationId: turn.conversationId }).select("pending mode").lean();
+    if (!operation && result.action) {
+      const pending = session?.pending as PendingAction | undefined;
+      if (pending?.id === result.action.id) operation = operationById(pending.actionId);
+    }
+    return sanitizeReplyPreview(result, operation, session?.mode === "qa" ? "qa" : "work") || result;
+  }
+
+  return Date.now() - new Date(turn.updatedAt).getTime() > ASSISTANT_TURN_RECOVERY_WINDOW_MS
+    ? uncertainReply()
+    : processingReply();
+}
+
 export interface TurnExecutionControl { background?: boolean; cancelled?: () => Promise<boolean>; signal?: AbortSignal; readV2?: import("./read-v2-contract").ClientReadTurnV2; }
 export async function processTurn(req: AuthenticatedRequest, input: TurnInput, control: TurnExecutionControl = {}): Promise<AssistantReply> {
   input = { ...input };
