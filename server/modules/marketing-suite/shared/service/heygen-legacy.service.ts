@@ -90,6 +90,7 @@ export const heygenLegacyService = {
             type: "avatar",
             avatar_id: avatarId,
             avatar_style: avatarLayout === "circle" ? "circle" : "normal",
+            ...(avatarBackground === "remove" || avatarBackground === "color" ? { matting: true } : {}),
           },
           voice: {
             type: "text",

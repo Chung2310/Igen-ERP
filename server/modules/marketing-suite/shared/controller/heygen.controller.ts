@@ -7,7 +7,7 @@ import { heygenAvatarSetupService } from "../service/heygen-avatar-setup.service
 function getErrorStatus(error: any) {
   // A rejected provider credential must not be interpreted as an expired ERP session.
   if (error instanceof HeyGenApiError && error.statusCode === 401) return 502;
-  const statusCode = Number(error?.statusCode);
+  const statusCode = Number(error?.statusCode ?? error?.status);
   if (statusCode >= 400 && statusCode < 500) {
     return statusCode;
   }
@@ -33,6 +33,87 @@ export const heygenController = {
     } catch (error: any) {
       console.error("[heygenController.getLibrary] Error:", error);
       return res.status(getErrorStatus(error)).json({ status: "error", message: getLibraryErrorMessage(error), details: error.message });
+    }
+  },
+
+  async removeAvatarBackgroundPreview(req: Request, res: Response) {
+    try {
+      const userId = (req as any).user?.id;
+      if (!userId) {
+        return res.status(401).json({ status: "error", message: "Yêu cầu đăng nhập" });
+      }
+      const { avatarId, imageUrl } = req.body as { avatarId: string; imageUrl: string };
+      const result = await heygenService.removeAvatarBackgroundPreview(avatarId, imageUrl);
+      return res.status(200).json({ status: "success", ...result });
+    } catch (error: any) {
+      console.error("[heygenController.removeAvatarBackgroundPreview] Error:", error);
+      return res.status(getErrorStatus(error)).json({
+        status: "error",
+        message: error.message || "Không thể xóa nền ảnh xem trước avatar.",
+      });
+    }
+  },
+
+  async speechToSpeech(req: Request, res: Response) {
+    try {
+      const userId = (req as any).user?.id;
+      if (!userId) {
+        return res.status(401).json({ status: "error", message: "Yêu cầu đăng nhập" });
+      }
+      const file = (req as any).file as { buffer: Buffer; mimetype: string; originalname: string } | undefined;
+      const voiceId = String(req.body?.voiceId || "").trim();
+      if (!file?.buffer?.length) {
+        return res.status(400).json({ status: "error", message: "Vui lòng ghi âm hoặc tải lên tệp âm thanh." });
+      }
+      if (!voiceId) {
+        return res.status(400).json({ status: "error", message: "Vui lòng chọn giọng đọc trước khi phản chiếu giọng nói." });
+      }
+      const result = await heygenService.speechToSpeech(userId, {
+        voiceId,
+        fileBuffer: file.buffer,
+        mimeType: file.mimetype || "audio/mpeg",
+        originalName: file.originalname || "voice-mirror.mp3",
+        removeBackgroundNoise: req.body?.removeBackgroundNoise !== "false",
+      });
+      return res.status(200).json({ status: "success", ...result });
+    } catch (error: any) {
+      console.error("[heygenController.speechToSpeech] Error:", error);
+      return res.status(getErrorStatus(error)).json({
+        status: "error",
+        message: error.message || "Không thể chuyển đổi phản chiếu giọng nói.",
+      });
+    }
+  },
+
+  async previewVoiceTts(req: Request, res: Response) {
+    try {
+      const userId = (req as any).user?.id;
+      if (!userId) {
+        return res.status(401).json({ status: "error", message: "Yêu cầu đăng nhập" });
+      }
+      const { voiceId, text, engine, model, language, speed } = req.body as {
+        voiceId: string;
+        text?: string;
+        engine?: "heygen" | "elevenlabs";
+        model?: string;
+        language?: string;
+        speed?: number;
+      };
+      const result = await heygenService.generateVoiceTtsPreview(userId, {
+        voiceId,
+        text: text || "",
+        engine,
+        model,
+        language,
+        speed,
+      });
+      return res.status(200).json({ status: "success", ...result });
+    } catch (error: any) {
+      console.error("[heygenController.previewVoiceTts] Error:", error);
+      return res.status(getErrorStatus(error)).json({
+        status: "error",
+        message: error.message || "Không thể tạo âm thanh nghe thử giọng nói.",
+      });
     }
   },
 

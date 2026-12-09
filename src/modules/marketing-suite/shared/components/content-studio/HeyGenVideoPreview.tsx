@@ -1,9 +1,10 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { CSSProperties, DragEvent, PointerEvent } from "react";
-import { Pause, Play, Plus, Volume2 } from "lucide-react";
-import { HEYGEN_THEME } from "./heygenTheme";
+import { ChevronDown, ChevronUp, LoaderCircle, Maximize2, Minus, Pause, Play, Plus, Volume2, VolumeX } from "lucide-react";
+import { cn } from "../../../../student-management/lib/utils";
+import { HEYGEN_THEME, isHeyGenLipSyncModel, type HeyGenVoiceSettings } from "./heygenTheme";
 import { HeyGenLegacyScriptInput } from "./HeyGenLegacyScriptInput";
 
 interface HeyGenVideoPreviewProps {
@@ -25,8 +26,13 @@ interface HeyGenVideoPreviewProps {
   avatarLayout: "original" | "circle";
   avatarBackground: "customize" | "remove" | "color";
   backgroundColor: string;
+  cutoutAvatarImage?: string;
+  isRemovingAvatarBg?: boolean;
   previewVideoUrl?: string;
   aspectRatio?: "16:9" | "9:16" | "1:1";
+  voiceSettings?: HeyGenVoiceSettings;
+  onOpenVoiceDelivery?: () => void;
+  onPrependScriptKeyword?: (tag: string) => void;
 }
 
 const MOCK_DURATION = 15;
@@ -62,28 +68,41 @@ export function HeyGenVideoPreview({
   avatarLayout,
   avatarBackground,
   backgroundColor,
+  cutoutAvatarImage,
+  isRemovingAvatarBg = false,
   previewVideoUrl,
   aspectRatio = "16:9",
+  voiceSettings,
+  onOpenVoiceDelivery,
+  onPrependScriptKeyword,
 }: HeyGenVideoPreviewProps) {
   const [isPlaying, setIsPlaying] = useState(false);
   const renderablePreviewVideoUrl = isRenderableVideoUrl(previewVideoUrl) ? previewVideoUrl : "";
   const [currentTime, setCurrentTime] = useState(0);
   const [playbackSpeed, setPlaybackSpeed] = useState(1);
   const [volume, setVolume] = useState(80);
+  const [isMuted, setIsMuted] = useState(false);
+  const [zoomPercent, setZoomPercent] = useState(100);
+  const [isTimelineCollapsed, setIsTimelineCollapsed] = useState(false);
+  const timelineStripId = useId();
   const videoRef = useRef<HTMLVideoElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const dragStateRef = useRef<{ pointerId: number; startX: number; startY: number; startOffsetX: number; startOffsetY: number } | null>(null);
 
-  const avatarImage = selectedAvatar?.previewImage;
+  const rawAvatarImage = selectedAvatar?.previewImage;
+  const avatarImage =
+    (avatarBackground === "remove" || avatarBackground === "color") && cutoutAvatarImage
+      ? cutoutAvatarImage
+      : rawAvatarImage;
   const avatarName = selectedAvatar?.name || "Avatar preview";
   const mediaFitClass = avatarLayout === "circle" ? "object-cover" : "object-contain";
 
   useEffect(() => {
     const video = videoRef.current;
     if (!video || !previewVideoUrl) return;
-    video.volume = volume / 100;
+    video.volume = isMuted ? 0 : volume / 100;
     video.playbackRate = playbackSpeed;
-  }, [previewVideoUrl, volume, playbackSpeed]);
+  }, [previewVideoUrl, volume, isMuted, playbackSpeed]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -132,7 +151,7 @@ export function HeyGenVideoPreview({
     return sentences[activeIndex];
   }, [currentTime, enableCaption, sentences]);
 
-  const backgroundClass = avatarBackground === "remove" ? "bg-surface-container" : avatarBackground === "color" ? "" : "bg-surface-container-lowest";
+  const backgroundClass = avatarBackground === "color" ? "" : "bg-surface-container-lowest";
   function togglePlayback() {
     setIsPlaying((prev) => !prev);
     const video = videoRef.current;
@@ -224,22 +243,23 @@ export function HeyGenVideoPreview({
 
   const stageSizeClass =
     aspectRatio === "9:16"
-      ? "aspect-[9/16] h-full max-w-full border-x border-outline-variant"
+      ? "aspect-[9/16] h-full max-w-full"
       : aspectRatio === "1:1"
-        ? "aspect-square h-full max-w-full border-x border-outline-variant"
-        : "size-full";
+        ? "aspect-square h-full max-w-full"
+        : "aspect-video max-h-full w-full max-w-full";
 
-  const showScriptPanel = selectedAvatarModel === "Avatar III" || usePersonalVoiceMode;
+  const showScriptPanel = isHeyGenLipSyncModel(selectedAvatarModel) || usePersonalVoiceMode;
 
-  const scriptInputTitle = selectedAvatarModel === "Avatar III"
-    ? "Kịch bản (Avatar III)"
-    : usePersonalVoiceMode
-      ? `Kịch bản (${selectedAvatarModel || "Giọng cá nhân"})`
-      : "Kịch bản";
+  const scriptInputTitle = "Kịch bản";
 
   const scriptInputPlaceholder = usePersonalVoiceMode
     ? "Nhập nội dung văn bản để người dẫn đọc trực tiếp..."
     : "Nhập nội dung văn bản để người dẫn phát biểu...";
+
+  const zoomScale = zoomPercent / 100;
+  const adjustZoom = (delta: number) => {
+    setZoomPercent((prev) => Math.max(40, Math.min(150, prev + delta)));
+  };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row">
@@ -251,37 +271,71 @@ export function HeyGenVideoPreview({
           placeholder={scriptInputPlaceholder}
           avatarImage={avatarImage}
           avatarName={avatarName}
+          voiceSettings={voiceSettings}
+          onOpenDelivery={onOpenVoiceDelivery}
+          onPrependKeyword={onPrependScriptKeyword}
         />
       ) : null}
 
       <div className="order-1 flex min-h-0 min-w-0 flex-1 flex-col gap-3 lg:order-2">
-        <div
-          className={`relative flex min-h-[280px] flex-1 items-center justify-center overflow-hidden ${HEYGEN_THEME.card}`}
-        >
+        <div className="relative flex min-h-72 flex-1 items-center justify-center overflow-hidden rounded-2xl bg-surface-container-lowest p-3 sm:p-5">
           <div
             ref={stageRef}
             onDragOver={handlePreviewDragOver}
             onDrop={handlePreviewDrop}
-            className={`relative ${stageSizeClass} overflow-hidden ${renderablePreviewVideoUrl ? "bg-black" : "bg-surface-container-lowest"} transition-colors duration-150`}
+            style={{ transform: zoomScale !== 1 ? `scale(${zoomScale})` : undefined }}
+            className={cn(
+              "relative overflow-hidden rounded-lg border border-outline-variant shadow-xs transition-transform duration-150 motion-reduce:transition-none",
+              stageSizeClass,
+              renderablePreviewVideoUrl ? "bg-black" : "bg-surface-container-lowest",
+            )}
           >
             {renderablePreviewVideoUrl ? (
               <video
                 ref={videoRef}
                 src={renderablePreviewVideoUrl}
-                className={`size-full ${mediaFitClass} bg-transparent`}
+                className={cn("size-full bg-transparent", mediaFitClass)}
                 style={{ objectPosition: "center top" }}
                 onClick={togglePlayback}
                 playsInline
                 crossOrigin="anonymous"
               />
             ) : (
-              <div className={`absolute inset-0 flex items-center justify-center transition-colors duration-150 ${backgroundClass}`} style={{ backgroundColor: avatarBackground === "color" ? backgroundColor : undefined }}>
+              <div
+                className={cn("absolute inset-0 flex items-center justify-center transition-colors duration-150", backgroundClass)}
+                style={{ backgroundColor: avatarBackground === "color" ? backgroundColor : undefined }}
+              >
                 {avatarImage ? (
-                  <div className={`relative overflow-hidden transition-all duration-150 ${avatarLayout === "circle" ? "size-40 rounded-full border-2 border-primary/60 shadow-sm" : "size-full"}`}>
-                    <img src={avatarImage} alt={avatarName} loading="eager" decoding="async" className={`size-full ${mediaFitClass} bg-transparent`} style={{ objectPosition: "center top" }} />
+                  <div
+                    className={cn(
+                      "relative overflow-hidden",
+                      avatarLayout === "circle" ? "size-40 rounded-full border-2 border-primary/60 shadow-sm" : "size-full",
+                    )}
+                  >
+                    <img
+                      src={avatarImage}
+                      alt={avatarName}
+                      loading="eager"
+                      decoding="async"
+                      className={cn(
+                        "size-full bg-transparent transition-opacity duration-150",
+                        mediaFitClass,
+                        isRemovingAvatarBg && "opacity-45",
+                      )}
+                      style={{ objectPosition: "center top" }}
+                    />
+                    {isRemovingAvatarBg ? (
+                      <div
+                        role="status"
+                        aria-label="Đang xóa nền avatar"
+                        className="absolute inset-0 flex items-center justify-center bg-surface-container-lowest/40"
+                      >
+                        <LoaderCircle className="size-6 animate-spin text-primary motion-reduce:animate-none" aria-hidden="true" />
+                      </div>
+                    ) : null}
                   </div>
                 ) : (
-                  <div className="rounded-lg border border-outline-variant bg-surface-container-low/90 px-3 py-1.5 text-sm font-medium text-on-surface-variant shadow-xs">
+                  <div className="rounded-lg border border-outline-variant/70 bg-surface-container-low/90 px-3 py-1.5 text-sm font-medium text-on-surface-variant shadow-xs">
                     Chọn avatar để xem trước
                   </div>
                 )}
@@ -306,82 +360,180 @@ export function HeyGenVideoPreview({
                 </div>
               </div>
             ) : null}
-            {!previewVideoUrl ? (
-              <div className="absolute left-3 top-3 rounded-full border border-outline-variant bg-surface-container-lowest/90 px-2.5 py-0.5 text-[11px] font-medium text-on-surface-variant shadow-xs">
-                Xem trước
-              </div>
-            ) : null}
+          </div>
+
+          <div
+            role="group"
+            aria-label="Thu phóng khung xem trước"
+            className="absolute right-3 bottom-3 z-10 flex items-center gap-1 rounded-full border border-outline-variant/70 bg-surface-container-lowest/95 px-2 py-1 shadow-xs"
+          >
+            <button
+              type="button"
+              aria-label="Thu nhỏ khung xem trước"
+              onClick={() => adjustZoom(-10)}
+              disabled={zoomPercent <= 40}
+              className="flex size-6 cursor-pointer items-center justify-center rounded-full text-on-surface-variant transition-colors duration-150 hover:bg-surface-container-low hover:text-on-surface disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              <Minus className="size-3.5" aria-hidden="true" />
+            </button>
+            <span className="min-w-9 text-center text-xs font-medium tabular-nums text-on-surface">
+              {zoomPercent}%
+            </span>
+            <button
+              type="button"
+              aria-label="Phóng to khung xem trước"
+              onClick={() => adjustZoom(10)}
+              disabled={zoomPercent >= 150}
+              className="flex size-6 cursor-pointer items-center justify-center rounded-full text-on-surface-variant transition-colors duration-150 hover:bg-surface-container-low hover:text-on-surface disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              <Plus className="size-3.5" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              aria-label="Đặt lại tỷ lệ xem trước 100%"
+              onClick={() => setZoomPercent(100)}
+              disabled={zoomPercent === 100}
+              className="flex size-6 cursor-pointer items-center justify-center rounded-full text-on-surface-variant transition-colors duration-150 hover:bg-surface-container-low hover:text-on-surface disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              <Maximize2 className="size-3" aria-hidden="true" />
+            </button>
           </div>
         </div>
 
-        <div className={`shrink-0 overflow-hidden ${HEYGEN_THEME.card}`}>
+        <div className={cn("shrink-0 overflow-hidden", HEYGEN_THEME.card)}>
           <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               <button
                 type="button"
                 aria-label={isPlaying ? "Tạm dừng" : "Phát xem trước"}
                 onClick={togglePlayback}
-                className="flex size-8 items-center justify-center rounded-full bg-primary text-on-primary transition-colors duration-150 hover:bg-primary/90 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+                className="flex size-8 cursor-pointer items-center justify-center rounded-full text-on-surface transition-colors duration-150 hover:bg-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
               >
-                {isPlaying ? <Pause className="size-3.5 fill-current" aria-hidden="true" /> : <Play className="ml-0.5 size-3.5 fill-current" aria-hidden="true" />}
+                {isPlaying ? (
+                  <Pause className="size-4 fill-current" aria-hidden="true" />
+                ) : (
+                  <Play className="ml-0.5 size-4 fill-current" aria-hidden="true" />
+                )}
               </button>
-              <span className="font-sans text-xs font-medium tabular-nums text-on-surface-variant">{formatTime(currentTime)} / {formatTime(MOCK_DURATION)}</span>
-            </div>
 
-            <div className="flex items-center gap-3">
+              <span className="font-sans text-xs tabular-nums">
+                <span className="font-semibold text-on-surface">{formatTime(currentTime)}</span>
+                <span className="text-on-surface-variant"> / {formatTime(MOCK_DURATION)}</span>
+              </span>
+
+              <select
+                id="heygen-playback-speed"
+                aria-label="Tốc độ phát"
+                value={playbackSpeed}
+                onChange={(e) => setPlaybackSpeed(parseFloat(e.target.value))}
+                className={cn(
+                  "h-7 rounded-full border bg-surface-container-lowest px-2.5 text-xs font-medium text-on-surface focus:border-primary focus:outline-none",
+                  HEYGEN_THEME.border,
+                )}
+              >
+                <option value="1">1x</option>
+                <option value="1.25">1.25x</option>
+                <option value="1.5">1.5x</option>
+                <option value="2">2x</option>
+              </select>
+
               <div className="flex items-center gap-1.5">
-                <label htmlFor="heygen-playback-speed" className="text-xs font-medium text-on-surface-variant">Tốc độ</label>
-                <select
-                  id="heygen-playback-speed"
-                  value={playbackSpeed}
-                  onChange={(e) => setPlaybackSpeed(parseFloat(e.target.value))}
-                  className={`h-7 rounded-lg border ${HEYGEN_THEME.border} bg-surface-container-lowest px-2 text-xs font-medium text-on-surface focus:border-primary focus:outline-none`}
+                <button
+                  type="button"
+                  aria-label={isMuted || volume === 0 ? "Bật âm thanh" : "Tắt âm thanh"}
+                  onClick={() => setIsMuted((prev) => !prev)}
+                  className="flex size-7 cursor-pointer items-center justify-center rounded-full border border-outline-variant/70 text-on-surface-variant transition-colors duration-150 hover:bg-surface-container-low hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
-                  <option value="1">1x</option>
-                  <option value="1.25">1.25x</option>
-                  <option value="1.5">1.5x</option>
-                  <option value="2">2x</option>
-                </select>
-              </div>
-              <div className="flex items-center gap-2">
-                <Volume2 className="size-4 text-on-surface-variant" aria-hidden="true" />
+                  {isMuted || volume === 0 ? (
+                    <VolumeX className="size-3.5" aria-hidden="true" />
+                  ) : (
+                    <Volume2 className="size-3.5" aria-hidden="true" />
+                  )}
+                </button>
                 <input
                   type="range"
                   aria-label="Âm lượng xem trước"
                   min="0"
                   max="100"
-                  value={volume}
-                  onChange={(e) => setVolume(parseInt(e.target.value, 10))}
-                  className="h-1 w-16 cursor-pointer appearance-none rounded-lg bg-outline-variant accent-primary"
+                  value={isMuted ? 0 : volume}
+                  onChange={(e) => {
+                    const next = parseInt(e.target.value, 10);
+                    setVolume(next);
+                    if (next > 0 && isMuted) setIsMuted(false);
+                  }}
+                  className="h-1 w-14 cursor-pointer appearance-none rounded-lg bg-outline-variant accent-primary"
                 />
               </div>
             </div>
+
+            <button
+              type="button"
+              aria-label={isTimelineCollapsed ? "Mở rộng thanh phân cảnh" : "Thu gọn thanh phân cảnh"}
+              aria-expanded={!isTimelineCollapsed}
+              aria-controls={timelineStripId}
+              onClick={() => setIsTimelineCollapsed((prev) => !prev)}
+              className="flex size-7 cursor-pointer items-center justify-center rounded-full text-on-surface-variant transition-colors duration-150 hover:bg-surface-container-low hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              {isTimelineCollapsed ? (
+                <ChevronUp className="size-4" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="size-4" aria-hidden="true" />
+              )}
+            </button>
           </div>
 
-          <div className={`space-y-2 border-t ${HEYGEN_THEME.border} px-4 py-3`}>
-            <h4 className="text-xs font-medium text-on-surface-variant">Các phân cảnh</h4>
-            <div className="flex items-center gap-2.5 overflow-x-auto py-0.5">
-              <div className={`relative flex h-20 w-36 shrink-0 flex-col overflow-hidden rounded-xl border-2 border-primary ${HEYGEN_THEME.surface} shadow-2xs`}>
-                {avatarImage ? (
-                  <img src={avatarImage} alt="Ảnh phân cảnh" loading="lazy" decoding="async" className="h-13 w-full bg-surface-container-lowest object-contain" style={{ objectPosition: "center top" }} />
-                ) : (
-                  <div className="flex h-13 w-full items-center justify-center bg-surface-container-lowest text-xs text-on-surface-variant">Chưa chọn avatar</div>
-                )}
-                <div className={`flex flex-1 items-center justify-between border-t ${HEYGEN_THEME.border} px-2.5 text-[11px] font-medium tabular-nums text-on-surface-variant ${HEYGEN_THEME.surface}`}>
-                  <span>Phân cảnh 1</span>
-                  <span>{MOCK_DURATION}s</span>
+          {!isTimelineCollapsed ? (
+            <div id={timelineStripId} className={cn("border-t px-4 py-3", HEYGEN_THEME.border)}>
+              <div className="flex items-center gap-2.5 overflow-x-auto py-0.5">
+                <div className="relative flex items-center pl-2">
+                  <div className="pointer-events-none absolute top-0 bottom-0 left-0 flex flex-col items-center" aria-hidden="true">
+                    <span className="size-2 rounded-full bg-on-surface" />
+                    <span className="w-0.5 flex-1 bg-on-surface" />
+                  </div>
+
+                  <div
+                    className={cn(
+                      "relative flex h-18 w-32 shrink-0 overflow-hidden rounded-xl border-2 border-on-surface shadow-2xs",
+                      HEYGEN_THEME.surface,
+                    )}
+                  >
+                    {avatarImage ? (
+                      <img
+                        src={avatarImage}
+                        alt="Ảnh phân cảnh 1"
+                        loading="lazy"
+                        decoding="async"
+                        className="size-full bg-surface-container-lowest object-contain"
+                        style={{ objectPosition: "center top" }}
+                      />
+                    ) : (
+                      <div className="flex size-full items-center justify-center bg-surface-container-lowest px-2 text-center text-[11px] text-on-surface-variant">
+                        Chưa chọn avatar
+                      </div>
+                    )}
+                    <span className="absolute bottom-1.5 left-1.5 rounded bg-surface-container-lowest/90 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-on-surface shadow-2xs">
+                      1
+                    </span>
+                    <span className="absolute right-1.5 bottom-1.5 rounded bg-surface-container-lowest/90 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-on-surface shadow-2xs">
+                      {MOCK_DURATION}.0s
+                    </span>
+                  </div>
                 </div>
-              </div>
 
-              <button
-                type="button"
-                className={`flex h-20 w-24 shrink-0 flex-col items-center justify-center gap-1 rounded-xl border border-dashed ${HEYGEN_THEME.border} ${HEYGEN_THEME.surface} text-on-surface-variant transition-colors duration-150 hover:border-primary hover:bg-primary/5 hover:text-primary cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface`}
-              >
-                <Plus className="size-4" aria-hidden="true" />
-                <span className="text-xs font-medium">Thêm cảnh</span>
-              </button>
+                <button
+                  type="button"
+                  disabled
+                  aria-label="Thêm cảnh"
+                  className={cn(
+                    "flex h-18 w-14 shrink-0 cursor-not-allowed items-center justify-center rounded-xl border bg-surface-container-low/80 text-on-surface-variant opacity-45",
+                    HEYGEN_THEME.border,
+                  )}
+                >
+                  <Plus className="size-5" aria-hidden="true" />
+                </button>
+              </div>
             </div>
-          </div>
+          ) : null}
         </div>
       </div>
     </div>
