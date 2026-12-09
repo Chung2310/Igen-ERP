@@ -195,6 +195,24 @@ it("uses the named group to resolve duplicate option labels and keeps unnamed du
   expect(unnamed?.ambiguousKeys).toEqual(["branchId", "warehouseId"]);
 });
 
+it("does not mistake a field name inside another option label for an explicit field choice", () => {
+  const patientLabel = "QA · QA · 0900000000 · Dịch vụ · 01/11/2026 · Chưa thực hiện";
+  const patient = optionGroup("patientId", "Bệnh nhân (tên hoặc mã)", [{ value: patientLabel, label: patientLabel }]);
+  const service = optionGroup("serviceId", "Dịch vụ", [{ value: patientLabel, label: patientLabel }]);
+
+  const result = resolvePendingReferenceSelectionAnswer(`Mình chọn ${patient.label}: ${patientLabel}.`, [patient, service]);
+
+  expect(result?.selections).toEqual({ patientId: [patientLabel] });
+  expect(result?.ambiguousKeys).toContain("serviceId");
+});
+
+it("accepts a natural selection when the displayed label contains nested field names and punctuation", () => {
+  const group = optionGroup("input.customerId", "Thông tin và sản phẩm trong đơn · Tên hoặc số điện thoại khách hàng", [{ value: "QA", label: "QA" }], false, false);
+  const result = resolvePendingReferenceSelectionAnswer(`Mình chọn ${group.label}: QA.`, [group]);
+
+  expect(result?.selections).toEqual({ "input.customerId": ["QA"] });
+});
+
 it("skips optional groups only and never treats a question as a selection", () => {
   const required = optionGroup("customerQuoteMode", "Cách chọn sản phẩm báo giá", quoteModeOptions);
   const optional = optionGroup("warehouseId", "Kho", [{ value: "warehouse-1", label: "Kho Hà Nội" }], false, false);

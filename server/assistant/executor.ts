@@ -2400,6 +2400,9 @@ export async function callOperation(req: AuthenticatedRequest, op: AssistantOper
     const rows = result.data.map((row: any) => {
       const partner = row?.partnerId && typeof row.partnerId === "object" ? row.partnerId : {};
       return {
+        // Keep the record key for internal reference resolution. Public result
+        // projection excludes it because `id` is not in this operation's resultFields.
+        id: String(row?._id || row?.id || ""),
         partnerName: typeof partner.name === "string" ? partner.name : "",
         partnerCode: typeof partner.code === "string" ? partner.code : "",
         periodStart: typeof row.periodStart === "string" ? row.periodStart : "",

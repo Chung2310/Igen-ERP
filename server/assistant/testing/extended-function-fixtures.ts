@@ -35,10 +35,11 @@ export function extendedFunctionFixture(op: any, url: URL, row: any, envelope: a
   if(p.includes('/worker-management/')) {
     envelope.workers=[row];
     row.workerIds=[id];
+    if(p.endsWith('/settlements')) Object.assign(row,{partnerId:{_id:id,name:'QA',code:'QA'},partnerName:'QA',partnerCode:'QA',periodStart:'2026-11-01',periodEnd:'2026-11-30',status:'approved',totalAmount:1000,paidAmount:1000,balanceAmount:0});
     if(p.includes('/workers')) row.status='active';
     if(p.includes('/referrals')) row.status='pending';
     if(p.includes('/payouts')) Object.assign(row,{status:'paid',paidAt:'2026-11-01T00:00:00Z',method:'cash'});
-    if(p.includes('/settlements/')) row.payouts=[{_id:id,amount:1000,method:'cash',paidAt:'2026-11-01T00:00:00Z'}];
+    if(p.includes('/settlements/')) { row.partnerId={_id:id,name:'QA',code:'QA'};row.payouts=[{_id:id,amount:1000,method:'cash',paidAt:'2026-11-01T00:00:00Z'}]; }
     if(p.includes('/kpi')) envelope.data={items:[{partner:{name:'QA',code:'QA'},status:'achieved',targetReferrals:1,actualReferrals:1,remainingReferrals:0,completionRate:100}],total:1};
     if(p.includes('/standard-fields')) envelope.data=[{...row,key:'fullName',label:'Họ tên',isRequired:true,isVisible:true,isArchived:false}];
   }

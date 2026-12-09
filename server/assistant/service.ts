@@ -444,6 +444,21 @@ function selectionOrdinalIndex(value: string, optionCount: number) {
     : /^\d{1,2}$/u.test(normalized) ? Number(normalized) : words[normalized];
   return Number.isInteger(number) && number! >= 1 && number! <= optionCount ? number! - 1 : -1;
 }
+function explicitSelectionLabelIndex(text: string, label: string) {
+  const source = normalizeAssistantText(text);
+  const normalizedLabel = normalizeAssistantText(label);
+  if (!normalizedLabel) return -1;
+  let index = source.indexOf(normalizedLabel);
+  while (index >= 0) {
+    const before = source.slice(0, index).trimEnd();
+    const after = source.slice(index + normalizedLabel.length);
+    const hasFieldCue = !before || /(?:^|\s)(?:chon|lua chon|phuong an|truong|muc|dung|lay|su dung|chon giup minh|chon giup toi)$/u.test(before);
+    const hasValueDelimiter = /^\s*(?::|=|[-–—])\s*/u.test(after) || /^\s+(?:la|bang)\s+/u.test(after);
+    if (hasFieldCue && hasValueDelimiter) return index;
+    index = source.indexOf(normalizedLabel, index + 1);
+  }
+  return -1;
+}
 export function resolvePendingReferenceSelectionAnswer(text: string, groups: AssistantReferenceSelection[]) {
   const normalizedText = normalizeSelectionPhrase(text);
   if (isQuestionLikeAssistantReply(text)) return null;
@@ -476,11 +491,15 @@ export function resolvePendingReferenceSelectionAnswer(text: string, groups: Ass
 
   for (const group of groups) {
     const label = normalizeSelectionPhrase(group.label);
-    const explicitLabel = Boolean(label && normalizedText.includes(label));
+    const explicitLabelIndex = explicitSelectionLabelIndex(text, group.label);
+    const explicitLabel = explicitLabelIndex >= 0;
     const labeledVariants = label ? segmentVariants.map((segment, index) => {
-      const normalizedSegment = normalizeSelectionPhrase(segment);
-      const labelIndex = normalizedSegment.indexOf(label);
-      return labelIndex < 0 ? null : { index, value: cleanSegment(normalizedSegment.slice(labelIndex + label.length)) };
+      const normalizedSegment = normalizeAssistantText(segment);
+      const labelIndex = explicitLabelIndex >= 0 ? explicitSelectionLabelIndex(segment, group.label) : -1;
+      if (labelIndex < 0) return null;
+      const remainder = normalizedSegment.slice(labelIndex + normalizeAssistantText(group.label).length)
+        .replace(/^\s*(?::|=|[-–—])\s*/u, "").replace(/^\s+(?:la|bang)\s+/u, "");
+      return { index, value: cleanSegment(remainder) };
     }).filter((variant): variant is { index: number; value: string } => Boolean(variant?.value)) : [];
     const variants = explicitLabel && labeledVariants.length
       ? labeledVariants
