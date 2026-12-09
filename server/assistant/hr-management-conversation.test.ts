@@ -2268,6 +2268,33 @@ it("collects a task title and due date for any requested assignee before creatin
   expect(fetcher.mock.calls.some(([url, init]) => new URL(String(url)).pathname === "/api/v1/kanban/tasks" && init?.method === "POST")).toBe(false);
 });
 
+it.each([
+  "Trần Minh",
+  "Giao cho anh Trần Minh",
+  "Người được giao: Trần Minh",
+])("accepts a natural task assignee answer (%s) and keeps it in the confirmation", async assigneeAnswer => {
+  state.interpret.mockResolvedValueOnce({
+    actionId: "task.create",
+    values: { title: "Chuẩn bị báo cáo quý", dueDate: "2026-12-20" },
+    intentType: "workflow",
+    newRequest: true,
+  });
+
+  const choosing = await turn({ text: "Tạo task mới, hạn 20/12/2026" });
+  expect(choosing.status).toBe("collecting");
+  const assignees = choosing.referenceSelections?.find(group => group.key === "assigneeUid");
+  expect(assignees?.options.map(option => option.label)).toContain("Trần Minh");
+  expect(fetcher.mock.calls.some(([url, init]) => new URL(String(url)).pathname === "/api/v1/kanban/tasks" && init?.method === "POST")).toBe(false);
+
+  const preview = await turn({ text: assigneeAnswer });
+
+  expect(preview.status, preview.reply).toBe("confirmation");
+  expect(state.session.pending.resolved.assigneeUid).toBe("507f1f77bcf86cd799439971");
+  expect(state.session.pending.provided.title).toBe("Chuẩn bị báo cáo quý");
+  expect(state.interpret).toHaveBeenCalledTimes(1);
+  expect(fetcher.mock.calls.some(([url, init]) => new URL(String(url)).pathname === "/api/v1/kanban/tasks" && init?.method === "POST")).toBe(false);
+});
+
 it("applies the requested KPI filter and excludes employees with no tasks", async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-11-17T08:00:00.000Z"));
