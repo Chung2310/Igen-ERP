@@ -1,6 +1,7 @@
 [
   { "method": "POST", "path": "/auth/register-user", "operationId": "employee.create" },
   { "method": "GET", "path": "/auth/users", "operationId": "employee.list" },
+  { "method": "GET", "path": "/auth/users/count", "operationId": "employee.count", "file": "server/router/auth.router.ts", "line": 305 },
   { "method": "GET", "path": "/auth/branches", "operationId": "branch.list" },
   { "method": "PATCH", "path": "/auth/users/:id", "operationId": "employee.update" },
   { "method": "PATCH", "path": "/kanban/tasks/:id", "operationId": "task.update" },

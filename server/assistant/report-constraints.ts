@@ -41,13 +41,18 @@ export function missingReportConstraint(text: string, operation: Pick<AssistantO
     const to = dateFields.some(field => /to|end/i.test(field.apiKey || field.key) && calendarDate(fieldValue(field)) === expectedTo);
     if (!from || !to) return "Khoảng ngày trong báo cáo chưa khớp với yêu cầu của bạn. Mình chưa chạy để tránh lấy dữ liệu ngoài kỳ. Bạn xác nhận lại ngày bắt đầu và kết thúc nhé.";
   }
-  const month = request.match(/\bthang\s+(\d{1,2})(?:\s*\/\s*|\s+(?:nam\s+)?)(\d{4})\b/);
-  if (month && Number(month[1]) >= 1 && Number(month[1]) <= 12) {
-    const expected = `${month[2]}-${month[1].padStart(2, "0")}`;
+  const months = [...request.matchAll(/\bthang\s+(\d{1,2})(?:\s*\/\s*|\s+(?:nam\s+)?)(\d{4})\b/g)]
+    .filter(month => Number(month[1]) >= 1 && Number(month[1]) <= 12)
+    .map(month => `${month[2]}-${month[1].padStart(2, "0")}`);
+  if (months.length) {
     const fields = operation.fields.filter(field => populated(fieldValue(field)));
     const monthField = fields.find(field => /^(?:query_)?month$/i.test(field.key));
     const yearField = fields.find(field => /^(?:query_)?year$/i.test(field.key));
-    const explicitMonth = Number(monthField && fieldValue(monthField)) === Number(month[1]) && Number(yearField && fieldValue(yearField)) === Number(month[2]);
+    const explicitMonth = months.some(expected => {
+      const [year, month] = expected.split("-");
+      return Number(monthField && fieldValue(monthField)) === Number(month)
+        && Number(yearField && fieldValue(yearField)) === Number(year);
+    });
     const dates = fields.filter(field => ["date", "datetime"].includes(field.type) || /period|anchor/i.test(field.apiKey || field.key));
     const rangeFields = operation.fields.filter(field => ["date", "datetime"].includes(field.type) && /(?:from|to|startDate|endDate|createdFrom|createdTo)$/i.test(field.apiKey || field.key));
     const completeRange = rangeFields.filter(field => populated(fieldValue(field))).every(field => {
@@ -57,7 +62,11 @@ export function missingReportConstraint(text: string, operation: Pick<AssistantO
       const paired=rangeFields.find(other=>(other.apiKey || other.key).toLowerCase()===counterpart);
       return !paired || populated(fieldValue(paired));
     });
-    const explicitDates = dates.length > 0 && completeRange && dates.every(field => String(fieldValue(field)).startsWith(expected));
-    if (!explicitMonth && !explicitDates) return `${operation.analysis?.scopeLabel ? `Nguồn này chỉ hỗ trợ ${operation.analysis.scopeLabel}. ` : ""}Báo cáo chưa được giới hạn đúng tháng ${Number(month[1])}/${month[2]} bạn yêu cầu. Mình chưa chạy để tránh lấy dữ liệu ngoài kỳ. Bạn xác nhận lại khoảng ngày hoặc chọn báo cáo có hỗ trợ lọc theo kỳ nhé.`;
+    const explicitDates = dates.length > 0 && completeRange && dates.every(field =>
+      months.some(expected => String(fieldValue(field)).startsWith(expected)));
+    if (!explicitMonth && !explicitDates) {
+      const month = months[0].split("-");
+      return `${operation.analysis?.scopeLabel ? `Nguồn này chỉ hỗ trợ ${operation.analysis.scopeLabel}. ` : ""}Báo cáo chưa được giới hạn đúng tháng ${Number(month[1])}/${month[0]} bạn yêu cầu. Mình chưa chạy để tránh lấy dữ liệu ngoài kỳ. Bạn xác nhận lại khoảng ngày hoặc chọn báo cáo có hỗ trợ lọc theo kỳ nhé.`;
+    }
   }
 }

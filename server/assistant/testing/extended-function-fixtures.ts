@@ -54,10 +54,22 @@ export function extendedFunctionFixture(op: any, url: URL, row: any, envelope: a
     if(p.includes('/points/policy')) envelope.data={...row,version:1};
     if(p.includes('/invoices')) row.status='issued';
     if(p.includes('/finance/commission')) envelope.data={items:[row],levels:[],total:1};
+    if(op.id==='api.patch.2776df6160261ce4' && p.endsWith('/commission-policies')) {
+      const item={...row,partnerName:'QA',scope:'partner',kind:'phone',sku:'QA-SKU',status:'active',effectiveAt:'2026-11-01',config:{phoneAmount:150000,accessoryBps:1000,repairBps:1000}};
+      envelope.data={items:[item],legacy:[],assistantItems:[{...item,_policyId:id}]};
+    }
   }
   if(p.includes('/finance/')) {
     if(p.includes('/breakeven')) envelope.data={plan:{version:1,revenue:1000,cost:100}};
-    if(p.endsWith('/treasury')) {row.kind='bank';envelope.data={accounts:[row],vouchers:[row],bankLines:[row],periods:[{...row,month:'2026-11',status:'open'}],version:1};}
+    if(p.endsWith('/treasury') && op.id==='finance.treasury.bank-lines.match') {
+      envelope.data={
+        accounts:[{...row,accountName:'QA',accountNo:'QA-ACCOUNT',status:'active'}],
+        vouchers:[{...row,description:'QA',kind:'income',amount:1000,status:'approved',reference:'QA'}],
+        bankLines:[{...row,description:'QA',bankKey:'QA',amount:1000,occurredOn:'2026-11-01',voucherId:null}],
+        periods:[{...row,month:'2026-11',status:'open'}],
+        version:1,
+      };
+    } else if(p.endsWith('/treasury')) {row.kind='bank';envelope.data={accounts:[row],vouchers:[row],bankLines:[row],periods:[{...row,month:'2026-11',status:'open'}],version:1};}
     if(p.includes('/receivables/')) envelope.data={receivable:{...row,status:'open',balance:1000},entries:[{...row,type:'payment'}]};
     if(p.includes('/management/debts')) envelope.data={receivables:[{...row,receivableCode:'QA',customerName:'QA',originalAmount:1000,balance:1000}],payables:[],unregisteredReceipts:[{...row,receiptCode:'QA',supplierName:'QA',subtotal:1000}]};
   }

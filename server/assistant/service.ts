@@ -452,7 +452,7 @@ function explicitSelectionLabelIndex(text: string, label: string) {
   while (index >= 0) {
     const before = source.slice(0, index).trimEnd();
     const after = source.slice(index + normalizedLabel.length);
-    const hasFieldCue = !before || /(?:^|\s)(?:chon|lua chon|phuong an|truong|muc|dung|lay|su dung|chon giup minh|chon giup toi)$/u.test(before);
+    const hasFieldCue = !before || /(?:^|\s)(?:(?:toi|minh|em|anh|chi|ban)\s+)?(?:chon|lua chon|phuong an|truong|muc|dung|lay|su dung|chon giup minh|chon giup toi)$/u.test(before);
     const hasValueDelimiter = /^\s*(?::|=|[-–—])\s*/u.test(after) || /^\s+(?:la|bang)\s+/u.test(after);
     if (hasFieldCue && hasValueDelimiter) return index;
     index = source.indexOf(normalizedLabel, index + 1);
@@ -483,7 +483,23 @@ export function resolvePendingReferenceSelectionAnswer(text: string, groups: Ass
     normalized = normalized.replace(/\s+(?:nhe|nha|giup minh|giup toi|giup|voi)$/u, "");
     return normalized.trim();
   };
-  const segments = text.split(/[,;|.!?\n]+|\s+(?:v(?:a|à)|and)\s+/iu).map(segment => segment.trim()).filter(Boolean);
+  // A visible field label can itself contain “và” (for example, “Danh sách
+  // sản phẩm và SKU”). Protect conjunctions inside exact labels before
+  // splitting a sentence into separate selections.
+  const protectedConjunctions: string[] = [];
+  let segmentedText = text;
+  for (const group of groups) {
+    if (!/\s+(?:v(?:a|\u00e0)|and)\s+/iu.test(group.label)) continue;
+    const escapedLabel = group.label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const exactLabel = new RegExp(escapedLabel, "giu");
+    segmentedText = segmentedText.replace(exactLabel, label => label.replace(/\s+(?:v(?:a|\u00e0)|and)\s+/giu, conjunction => {
+      const index = protectedConjunctions.push(conjunction) - 1;
+      return `\uE000${index}\uE001`;
+    }));
+  }
+  const segments = segmentedText.split(/[,;|.!?\n]+|\s+(?:v(?:a|\u00e0)|and)\s+/iu)
+    .map(segment => segment.replace(/\uE000(\d+)\uE001/gu, (_marker, index: string) => protectedConjunctions[Number(index)] || " và ").trim())
+    .filter(Boolean);
   const segmentVariants = segments.length ? segments : [text];
   const hasSelectionIntent = /\b(?:chon|lua chon|phuong an|option|tu chon)\b/u.test(normalizedText);
   const results: Array<{ group: AssistantReferenceSelection; values: string[]; ambiguous: boolean; evidence: number[]; explicitLabel: boolean }> = [];
@@ -2721,7 +2737,9 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       const searchKey = referenceSearchKey("path_id");
       const classSearch = String(contextualValues.path_id ?? contextualValues[searchKey] ?? "").trim();
       if (!explicitReferenceKeys.has("path_id")) {
-        for (const field of op.fields) delete contextualValues[field.key];
+        // Keep requested edits while asking the user to select the target class.
+        // The path label is only a search term until an explicit reference is chosen.
+        delete contextualValues.path_id;
         if (classSearch) contextualValues[searchKey] = classSearch;
       } else {
         delete contextualValues[searchKey];

@@ -25,6 +25,60 @@
     "adapter": "contract"
   },
   {
+    "id": "api.get.2e0aea32e8611673",
+    "title": "Xem đa kênh hộp thư khách hàng tiềm năng hợp đồng khách hàng tiềm năng",
+    "description": "Xem đa kênh hộp thư khách hàng tiềm năng hợp đồng khách hàng tiềm năng. Đọc dữ liệu trong quyền và phạm vi tài khoản.",
+    "module": "omni-inbox",
+    "permissions": [
+      "omni-inbox:read",
+      "omni-inbox:manage"
+    ],
+    "permissionGroups": [
+      [
+        "omni-inbox:read",
+        "omni-inbox:manage"
+      ]
+    ],
+    "method": "GET",
+    "path": "/omni-inbox/lead-contracts/leads/:id",
+    "fields": [
+      {
+        "key": "path_id",
+        "label": "Mã bản ghi",
+        "type": "text",
+        "systemRequired": true,
+        "required": true,
+        "source": "path",
+        "apiKey": "id"
+      }
+    ],
+    "link": "/omni-inbox",
+    "confirmation": false,
+    "resultFields": [],
+    "adapter": "contract"
+  },
+  {
+    "id": "api.get.76f5a0c710533ecb",
+    "title": "Tra cứu đa kênh hộp thư khách hàng tiềm năng hợp đồng phạm vi truy cập",
+    "description": "Tra cứu đa kênh hộp thư khách hàng tiềm năng hợp đồng phạm vi truy cập. Đọc dữ liệu trong quyền và phạm vi tài khoản.",
+    "module": "omni-inbox",
+    "permissions": [
+      "omni-inbox:manage"
+    ],
+    "permissionGroups": [
+      [
+        "omni-inbox:manage"
+      ]
+    ],
+    "method": "GET",
+    "path": "/omni-inbox/lead-contracts/scope",
+    "fields": [],
+    "link": "/omni-inbox",
+    "confirmation": false,
+    "resultFields": [],
+    "adapter": "contract"
+  },
+  {
     "id": "api.get.ec14b8bc333c1211",
     "title": "Tra cứu ảnh hợp đồng cần rà soát",
     "description": "Tra cứu ảnh hợp đồng cần rà soát. Đọc dữ liệu trong quyền và phạm vi tài khoản.",
@@ -89,6 +143,307 @@
       "contractCode",
       "issue"
     ],
+    "adapter": "contract"
+  },
+  {
+    "id": "api.get.18f3a22667347aa8",
+    "title": "Tra cứu đa kênh hộp thư khách hàng tiềm năng nhập dữ liệu",
+    "description": "Tra cứu đa kênh hộp thư khách hàng tiềm năng nhập dữ liệu. Đọc dữ liệu trong quyền và phạm vi tài khoản.",
+    "module": "omni-inbox",
+    "permissions": [
+      "omni-inbox:manage"
+    ],
+    "permissionGroups": [
+      [
+        "omni-inbox:manage"
+      ]
+    ],
+    "method": "GET",
+    "path": "/omni-inbox/lead-imports",
+    "fields": [],
+    "link": "/omni-inbox",
+    "confirmation": false,
+    "resultFields": [],
+    "adapter": "contract"
+  },
+  {
+    "id": "api.get.f7d8c03be9f5dab5",
+    "title": "Xem đa kênh hộp thư khách hàng tiềm năng nhập dữ liệu",
+    "description": "Xem đa kênh hộp thư khách hàng tiềm năng nhập dữ liệu. Đọc dữ liệu trong quyền và phạm vi tài khoản.",
+    "module": "omni-inbox",
+    "permissions": [
+      "omni-inbox:manage"
+    ],
+    "permissionGroups": [
+      [
+        "omni-inbox:manage"
+      ]
+    ],
+    "method": "GET",
+    "path": "/omni-inbox/lead-imports/:id",
+    "fields": [
+      {
+        "key": "path_id",
+        "label": "Mã bản ghi",
+        "type": "text",
+        "systemRequired": true,
+        "required": true,
+        "source": "path",
+        "apiKey": "id"
+      }
+    ],
+    "link": "/omni-inbox",
+    "confirmation": false,
+    "resultFields": [],
+    "adapter": "contract"
+  },
+  {
+    "id": "api.get.fed258f63c4bc5d1",
+    "title": "Xem đa kênh hộp thư khách hàng tiềm năng nhập dữ liệu field mapping",
+    "description": "Xem đa kênh hộp thư khách hàng tiềm năng nhập dữ liệu field mapping. Đọc dữ liệu trong quyền và phạm vi tài khoản.",
+    "module": "omni-inbox",
+    "permissions": [
+      "omni-inbox:manage"
+    ],
+    "permissionGroups": [
+      [
+        "omni-inbox:manage"
+      ]
+    ],
+    "method": "GET",
+    "path": "/omni-inbox/lead-imports/:id/field-mapping",
+    "fields": [
+      {
+        "key": "path_id",
+        "label": "Mã bản ghi",
+        "type": "text",
+        "systemRequired": true,
+        "required": true,
+        "source": "path",
+        "apiKey": "id"
+      }
+    ],
+    "link": "/omni-inbox",
+    "confirmation": false,
+    "resultFields": [],
+    "adapter": "contract"
+  },
+  {
+    "id": "api.get.d93d6542de8fd5bf",
+    "title": "Xem đa kênh hộp thư khách hàng tiềm năng nhập dữ liệu issues",
+    "description": "Xem đa kênh hộp thư khách hàng tiềm năng nhập dữ liệu issues. Đọc dữ liệu trong quyền và phạm vi tài khoản.",
+    "module": "omni-inbox",
+    "permissions": [
+      "omni-inbox:manage"
+    ],
+    "permissionGroups": [
+      [
+        "omni-inbox:manage"
+      ]
+    ],
+    "method": "GET",
+    "path": "/omni-inbox/lead-imports/:id/issues",
+    "fields": [
+      {
+        "key": "path_id",
+        "label": "Mã bản ghi",
+        "type": "text",
+        "systemRequired": true,
+        "required": true,
+        "source": "path",
+        "apiKey": "id"
+      }
+    ],
+    "link": "/omni-inbox",
+    "confirmation": false,
+    "resultFields": [],
+    "adapter": "contract"
+  },
+  {
+    "id": "api.get.a0ef4e6edf68fa77",
+    "title": "Xem đa kênh hộp thư khách hàng tiềm năng excel lịch sử",
+    "description": "Xem đa kênh hộp thư khách hàng tiềm năng excel lịch sử. Đọc dữ liệu trong quyền và phạm vi tài khoản.",
+    "module": "omni-inbox",
+    "permissions": [
+      "omni-inbox:read",
+      "omni-inbox:manage"
+    ],
+    "permissionGroups": [
+      [
+        "omni-inbox:read",
+        "omni-inbox:manage"
+      ]
+    ],
+    "method": "GET",
+    "path": "/omni-inbox/leads/:id/excel-history",
+    "fields": [
+      {
+        "key": "path_id",
+        "label": "Mã bản ghi",
+        "type": "text",
+        "systemRequired": true,
+        "required": true,
+        "source": "path",
+        "apiKey": "id"
+      }
+    ],
+    "link": "/omni-inbox",
+    "confirmation": false,
+    "resultFields": [],
+    "adapter": "contract"
+  },
+  {
+    "id": "api.get.0ca5f1a6591b5073",
+    "title": "Tra cứu đa kênh hộp thư trò chuyện kiểm tra thử",
+    "description": "Tra cứu đa kênh hộp thư trò chuyện kiểm tra thử. Đọc dữ liệu trong quyền và phạm vi tài khoản.",
+    "module": "omni-inbox",
+    "permissions": [
+      "omni-inbox:manage"
+    ],
+    "permissionGroups": [
+      [
+        "omni-inbox:manage"
+      ]
+    ],
+    "method": "GET",
+    "path": "/omni-inbox/chat-test",
+    "fields": [],
+    "link": "/omni-inbox",
+    "confirmation": false,
+    "resultFields": [],
+    "adapter": "contract"
+  },
+  {
+    "id": "api.get.ca52010e6bec5d31",
+    "title": "Xem đa kênh hộp thư trò chuyện kiểm tra thử",
+    "description": "Xem đa kênh hộp thư trò chuyện kiểm tra thử. Đọc dữ liệu trong quyền và phạm vi tài khoản.",
+    "module": "omni-inbox",
+    "permissions": [
+      "omni-inbox:manage"
+    ],
+    "permissionGroups": [
+      [
+        "omni-inbox:manage"
+      ]
+    ],
+    "method": "GET",
+    "path": "/omni-inbox/chat-test/:id",
+    "fields": [
+      {
+        "key": "path_id",
+        "label": "Mã bản ghi",
+        "type": "text",
+        "systemRequired": true,
+        "required": true,
+        "source": "path",
+        "apiKey": "id"
+      }
+    ],
+    "link": "/omni-inbox",
+    "confirmation": false,
+    "resultFields": [],
+    "adapter": "contract"
+  },
+  {
+    "id": "api.get.25c66026369a8849",
+    "title": "Xem đa kênh hộp thư trò chuyện kiểm tra thử ocr cấu hình",
+    "description": "Xem đa kênh hộp thư trò chuyện kiểm tra thử ocr cấu hình. Đọc dữ liệu trong quyền và phạm vi tài khoản.",
+    "module": "omni-inbox",
+    "permissions": [
+      "omni-inbox:manage"
+    ],
+    "permissionGroups": [
+      [
+        "omni-inbox:manage"
+      ]
+    ],
+    "method": "GET",
+    "path": "/omni-inbox/chat-test/:id/ocr-config",
+    "fields": [
+      {
+        "key": "path_id",
+        "label": "Mã bản ghi",
+        "type": "text",
+        "systemRequired": true,
+        "required": true,
+        "source": "path",
+        "apiKey": "id"
+      }
+    ],
+    "link": "/omni-inbox",
+    "confirmation": false,
+    "resultFields": [],
+    "adapter": "contract"
+  },
+  {
+    "id": "api.get.63141c816eb1fe98",
+    "title": "Xem đa kênh hộp thư trò chuyện kiểm tra thử tin nhắn hình ảnh",
+    "description": "Xem đa kênh hộp thư trò chuyện kiểm tra thử tin nhắn hình ảnh. Đọc dữ liệu trong quyền và phạm vi tài khoản.",
+    "module": "omni-inbox",
+    "permissions": [
+      "omni-inbox:manage"
+    ],
+    "permissionGroups": [
+      [
+        "omni-inbox:manage"
+      ]
+    ],
+    "method": "GET",
+    "path": "/omni-inbox/chat-test/:id/messages/:messageId/image",
+    "fields": [
+      {
+        "key": "path_id",
+        "label": "Mã bản ghi",
+        "type": "text",
+        "systemRequired": true,
+        "required": true,
+        "source": "path",
+        "apiKey": "id"
+      },
+      {
+        "key": "path_messageId",
+        "label": "Mã tin nhắn",
+        "type": "text",
+        "systemRequired": true,
+        "required": true,
+        "source": "path",
+        "apiKey": "messageId"
+      }
+    ],
+    "link": "/omni-inbox",
+    "confirmation": false,
+    "resultFields": [],
+    "adapter": "contract"
+  },
+  {
+    "id": "api.delete.8a05a4d9b5656d2b",
+    "title": "Xóa đa kênh hộp thư trò chuyện kiểm tra thử",
+    "description": "Xóa đa kênh hộp thư trò chuyện kiểm tra thử. Kiểm tra dữ liệu và xác nhận trước khi ghi.",
+    "module": "omni-inbox",
+    "permissions": [
+      "omni-inbox:manage"
+    ],
+    "permissionGroups": [
+      [
+        "omni-inbox:manage"
+      ]
+    ],
+    "method": "DELETE",
+    "path": "/omni-inbox/chat-test/:id",
+    "fields": [
+      {
+        "key": "path_id",
+        "label": "Mã bản ghi",
+        "type": "text",
+        "systemRequired": true,
+        "required": true,
+        "source": "path",
+        "apiKey": "id"
+      }
+    ],
+    "link": "/omni-inbox",
+    "confirmation": true,
+    "resultFields": [],
     "adapter": "contract"
   },
   {
@@ -2460,6 +2815,136 @@
     "adapter": "contract"
   },
   {
+    "id": "api.post.c5f1c3b350542ddc",
+    "title": "Tạo Gemini tạo tự động video",
+    "description": "Tạo Gemini tạo tự động video. Kiểm tra dữ liệu và xác nhận trước khi ghi.",
+    "module": "social-marketing",
+    "permissions": [
+      "marketing:manage"
+    ],
+    "permissionGroups": [
+      [
+        "marketing:manage"
+      ]
+    ],
+    "method": "POST",
+    "path": "/gemini/generate-video",
+    "fields": [
+      {
+        "key": "prompt",
+        "label": "prompt",
+        "type": "text",
+        "systemRequired": true,
+        "required": true,
+        "source": "body",
+        "apiKey": "prompt"
+      },
+      {
+        "key": "durationSeconds",
+        "label": "durationSeconds",
+        "type": "number",
+        "systemRequired": false,
+        "required": false,
+        "min": 1,
+        "max": 30,
+        "source": "body",
+        "apiKey": "durationSeconds"
+      },
+      {
+        "key": "aspectRatio",
+        "label": "aspectRatio",
+        "type": "text",
+        "systemRequired": false,
+        "required": false,
+        "options": [
+          "16:9",
+          "9:16",
+          "1:1"
+        ],
+        "source": "body",
+        "apiKey": "aspectRatio"
+      },
+      {
+        "key": "modelName",
+        "label": "modelName",
+        "type": "text",
+        "systemRequired": false,
+        "required": false,
+        "options": [
+          "google/veo-3.1-fast",
+          "bytedance/seedance-2.0",
+          "google/veo-3.1-lite"
+        ],
+        "source": "body",
+        "apiKey": "modelName"
+      },
+      {
+        "key": "resolution",
+        "label": "resolution",
+        "type": "text",
+        "systemRequired": false,
+        "required": false,
+        "options": [
+          "720p",
+          "1080p"
+        ],
+        "source": "body",
+        "apiKey": "resolution"
+      },
+      {
+        "key": "referenceVideoUri",
+        "label": "referenceVideoUri",
+        "type": "text",
+        "systemRequired": false,
+        "required": false,
+        "source": "body",
+        "apiKey": "referenceVideoUri"
+      },
+      {
+        "key": "referenceImageUris",
+        "label": "referenceImageUris",
+        "type": "json",
+        "systemRequired": false,
+        "required": false,
+        "structure": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "required": false
+        },
+        "source": "body",
+        "apiKey": "referenceImageUris"
+      },
+      {
+        "key": "frameMode",
+        "label": "frameMode",
+        "type": "text",
+        "systemRequired": false,
+        "required": false,
+        "options": [
+          "standard",
+          "first_last"
+        ],
+        "source": "body",
+        "apiKey": "frameMode"
+      },
+      {
+        "key": "activeCardId",
+        "label": "activeCardId",
+        "type": "text",
+        "systemRequired": false,
+        "required": false,
+        "source": "body",
+        "apiKey": "activeCardId"
+      }
+    ],
+    "link": "/chien-dich-noi-dung",
+    "confirmation": true,
+    "resultFields": [],
+    "adapter": "contract"
+  },
+  {
     "id": "marketing.ai.image.edit",
     "title": "Chỉnh sửa ảnh bằng AI",
     "description": "Chọn ảnh do chính tài khoản tạo từ thư viện media theo tiêu đề và thời điểm, rồi nêu thay đổi cần thực hiện. Trợ lý tự lấy URL ảnh Cloudinary từ bản ghi thuộc tài khoản; không nhận URL hoặc ảnh bên ngoài. Lưu phiên bản ảnh mới và trừ một lượt AI cho mỗi lần sửa mới; mã yêu cầu được giữ để tránh tạo trùng khi gửi lại. Luôn cần xác nhận.",
@@ -2647,6 +3132,53 @@
       "negativePrompt",
       "generatedByAi"
     ],
+    "adapter": "contract"
+  },
+  {
+    "id": "api.post.adf2274a638955f7",
+    "title": "Tạo Gemini optimize video prompt",
+    "description": "Tạo Gemini optimize video prompt. Kiểm tra dữ liệu và xác nhận trước khi ghi.",
+    "module": "social-marketing",
+    "permissions": [
+      "marketing:manage"
+    ],
+    "permissionGroups": [
+      [
+        "marketing:manage"
+      ]
+    ],
+    "method": "POST",
+    "path": "/gemini/optimize-video-prompt",
+    "fields": [
+      {
+        "key": "description",
+        "label": "Mô tả",
+        "type": "text",
+        "systemRequired": true,
+        "required": true,
+        "source": "body",
+        "apiKey": "description"
+      },
+      {
+        "key": "imageUris",
+        "label": "imageUris",
+        "type": "json",
+        "systemRequired": false,
+        "required": false,
+        "structure": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "required": false
+        },
+        "source": "body",
+        "apiKey": "imageUris"
+      }
+    ],
+    "link": "/chien-dich-noi-dung",
+    "confirmation": true,
+    "resultFields": [],
     "adapter": "contract"
   },
   {
@@ -3126,6 +3658,425 @@
     "resultFields": [
       "deleted"
     ],
+    "adapter": "contract"
+  },
+  {
+    "id": "api.get.62ffb0c4921eaddb",
+    "title": "Tra cứu heygen library",
+    "description": "Tra cứu heygen library. Đọc dữ liệu trong quyền và phạm vi tài khoản.",
+    "module": "social-marketing",
+    "permissions": [
+      "marketing:read"
+    ],
+    "permissionGroups": [
+      [
+        "marketing:read"
+      ]
+    ],
+    "method": "GET",
+    "path": "/heygen/library",
+    "fields": [],
+    "link": "/chien-dich-noi-dung",
+    "confirmation": false,
+    "resultFields": [],
+    "adapter": "contract"
+  },
+  {
+    "id": "api.get.8cc0de51e16f5f05",
+    "title": "Tra cứu heygen lịch sử",
+    "description": "Tra cứu heygen lịch sử. Đọc dữ liệu trong quyền và phạm vi tài khoản.",
+    "module": "social-marketing",
+    "permissions": [
+      "marketing:read"
+    ],
+    "permissionGroups": [
+      [
+        "marketing:read"
+      ]
+    ],
+    "method": "GET",
+    "path": "/heygen/history",
+    "fields": [],
+    "link": "/chien-dich-noi-dung",
+    "confirmation": false,
+    "resultFields": [],
+    "adapter": "contract"
+  },
+  {
+    "id": "api.delete.0e5dc547c13df135",
+    "title": "Xóa heygen lịch sử",
+    "description": "Xóa heygen lịch sử. Kiểm tra dữ liệu và xác nhận trước khi ghi.",
+    "module": "social-marketing",
+    "permissions": [
+      "marketing:manage"
+    ],
+    "permissionGroups": [
+      [
+        "marketing:manage"
+      ]
+    ],
+    "method": "DELETE",
+    "path": "/heygen/history/:id",
+    "fields": [
+      {
+        "key": "path_id",
+        "label": "Mã bản ghi",
+        "type": "text",
+        "systemRequired": true,
+        "required": true,
+        "source": "path",
+        "apiKey": "id"
+      }
+    ],
+    "link": "/chien-dich-noi-dung",
+    "confirmation": true,
+    "resultFields": [],
+    "adapter": "contract"
+  },
+  {
+    "id": "api.post.cf7f8033ace8861f",
+    "title": "Tạo heygen avatar setup đơn hàng",
+    "description": "Tạo heygen avatar setup đơn hàng. Kiểm tra dữ liệu và xác nhận trước khi ghi.",
+    "module": "social-marketing",
+    "permissions": [
+      "marketing:manage"
+    ],
+    "permissionGroups": [
+      [
+        "marketing:manage"
+      ]
+    ],
+    "method": "POST",
+    "path": "/heygen/avatar-setup/orders",
+    "fields": [],
+    "link": "/chien-dich-noi-dung",
+    "confirmation": true,
+    "resultFields": [],
+    "adapter": "contract"
+  },
+  {
+    "id": "api.get.49420c5b068c149e",
+    "title": "Xem heygen avatar setup đơn hàng",
+    "description": "Xem heygen avatar setup đơn hàng. Đọc dữ liệu trong quyền và phạm vi tài khoản.",
+    "module": "social-marketing",
+    "permissions": [
+      "marketing:read"
+    ],
+    "permissionGroups": [
+      [
+        "marketing:read"
+      ]
+    ],
+    "method": "GET",
+    "path": "/heygen/avatar-setup/orders/:orderId",
+    "fields": [
+      {
+        "key": "path_orderId",
+        "label": "Mã orderId",
+        "type": "text",
+        "systemRequired": true,
+        "required": true,
+        "source": "path",
+        "apiKey": "orderId"
+      }
+    ],
+    "link": "/chien-dich-noi-dung",
+    "confirmation": false,
+    "resultFields": [],
+    "adapter": "contract"
+  },
+  {
+    "id": "api.post.3a4aba1500727d78",
+    "title": "Tạo kling motion control",
+    "description": "Tạo kling motion control. Kiểm tra dữ liệu và xác nhận trước khi ghi.",
+    "module": "social-marketing",
+    "permissions": [
+      "marketing:manage"
+    ],
+    "permissionGroups": [
+      [
+        "marketing:manage"
+      ]
+    ],
+    "method": "POST",
+    "path": "/kling/motion-control",
+    "fields": [
+      {
+        "key": "imageUrl",
+        "label": "Liên kết ảnh",
+        "type": "text",
+        "systemRequired": true,
+        "required": true,
+        "source": "body",
+        "apiKey": "imageUrl"
+      },
+      {
+        "key": "videoUrl",
+        "label": "Liên kết video",
+        "type": "text",
+        "systemRequired": true,
+        "required": true,
+        "source": "body",
+        "apiKey": "videoUrl"
+      },
+      {
+        "key": "modelName",
+        "label": "modelName",
+        "type": "text",
+        "systemRequired": false,
+        "required": false,
+        "options": [
+          "kling-v2-6",
+          "kling-v3"
+        ],
+        "source": "body",
+        "apiKey": "modelName"
+      },
+      {
+        "key": "mode",
+        "label": "Chế độ",
+        "type": "text",
+        "systemRequired": false,
+        "required": false,
+        "options": [
+          "std",
+          "pro"
+        ],
+        "source": "body",
+        "apiKey": "mode"
+      },
+      {
+        "key": "prompt",
+        "label": "prompt",
+        "type": "text",
+        "systemRequired": false,
+        "required": false,
+        "source": "body",
+        "apiKey": "prompt"
+      },
+      {
+        "key": "characterOrientation",
+        "label": "characterOrientation",
+        "type": "text",
+        "systemRequired": false,
+        "required": false,
+        "options": [
+          "video",
+          "image"
+        ],
+        "source": "body",
+        "apiKey": "characterOrientation"
+      },
+      {
+        "key": "keepOriginalSound",
+        "label": "keepOriginalSound",
+        "type": "boolean",
+        "systemRequired": false,
+        "required": false,
+        "source": "body",
+        "apiKey": "keepOriginalSound"
+      },
+      {
+        "key": "videoDuration",
+        "label": "videoDuration",
+        "type": "number",
+        "systemRequired": false,
+        "required": false,
+        "min": 1,
+        "max": 300,
+        "source": "body",
+        "apiKey": "videoDuration"
+      }
+    ],
+    "link": "/chien-dich-noi-dung",
+    "confirmation": true,
+    "resultFields": [],
+    "adapter": "contract"
+  },
+  {
+    "id": "api.post.ab9e7a7523219ea8",
+    "title": "Tạo opusclip dự án",
+    "description": "Tạo opusclip dự án. Kiểm tra dữ liệu và xác nhận trước khi ghi.",
+    "module": "social-marketing",
+    "permissions": [
+      "marketing:manage"
+    ],
+    "permissionGroups": [
+      [
+        "marketing:manage"
+      ]
+    ],
+    "method": "POST",
+    "path": "/opusclip/projects",
+    "fields": [
+      {
+        "key": "videoUrl",
+        "label": "Liên kết video",
+        "type": "text",
+        "systemRequired": true,
+        "required": true,
+        "source": "body",
+        "apiKey": "videoUrl"
+      },
+      {
+        "key": "name",
+        "label": "Tên",
+        "type": "text",
+        "systemRequired": false,
+        "required": false,
+        "source": "body",
+        "apiKey": "name"
+      },
+      {
+        "key": "lengthOption",
+        "label": "lengthOption",
+        "type": "text",
+        "systemRequired": false,
+        "required": false,
+        "options": [
+          "auto",
+          "<30s",
+          "30s-60s",
+          "60s-90s",
+          "90s-3m"
+        ],
+        "defaultValue": "auto",
+        "source": "body",
+        "apiKey": "lengthOption"
+      },
+      {
+        "key": "sourceLang",
+        "label": "sourceLang",
+        "type": "text",
+        "systemRequired": false,
+        "required": false,
+        "defaultValue": "auto",
+        "source": "body",
+        "apiKey": "sourceLang"
+      },
+      {
+        "key": "brandTemplateId",
+        "label": "brandTemplateId",
+        "type": "text",
+        "systemRequired": false,
+        "required": false,
+        "source": "body",
+        "apiKey": "brandTemplateId"
+      }
+    ],
+    "link": "/chien-dich-noi-dung",
+    "confirmation": true,
+    "resultFields": [],
+    "adapter": "contract"
+  },
+  {
+    "id": "api.get.d0929e0761667983",
+    "title": "Tra cứu opusclip dự án",
+    "description": "Tra cứu opusclip dự án. Đọc dữ liệu trong quyền và phạm vi tài khoản.",
+    "module": "social-marketing",
+    "permissions": [
+      "marketing:read"
+    ],
+    "permissionGroups": [
+      [
+        "marketing:read"
+      ]
+    ],
+    "method": "GET",
+    "path": "/opusclip/projects",
+    "fields": [
+      {
+        "key": "query_page",
+        "label": "Trang",
+        "type": "number",
+        "systemRequired": false,
+        "required": false,
+        "min": 1,
+        "source": "query",
+        "apiKey": "page"
+      },
+      {
+        "key": "query_limit",
+        "label": "Số kết quả",
+        "type": "number",
+        "systemRequired": false,
+        "required": false,
+        "min": 1,
+        "max": 100,
+        "source": "query",
+        "apiKey": "limit"
+      },
+      {
+        "key": "query_pageNum",
+        "label": "pageNum",
+        "type": "number",
+        "systemRequired": false,
+        "required": false,
+        "min": 1,
+        "source": "query",
+        "apiKey": "pageNum"
+      },
+      {
+        "key": "query_pageSize",
+        "label": "Số mục mỗi trang",
+        "type": "number",
+        "systemRequired": false,
+        "required": false,
+        "min": 1,
+        "max": 100,
+        "source": "query",
+        "apiKey": "pageSize"
+      },
+      {
+        "key": "query_status",
+        "label": "Trạng thái",
+        "type": "text",
+        "systemRequired": false,
+        "required": false,
+        "options": [
+          "pending",
+          "processing",
+          "completed",
+          "failed"
+        ],
+        "source": "query",
+        "apiKey": "status"
+      }
+    ],
+    "link": "/chien-dich-noi-dung",
+    "confirmation": false,
+    "resultFields": [],
+    "adapter": "contract"
+  },
+  {
+    "id": "api.get.f9612b60d5627cf8",
+    "title": "Xem opusclip dự án",
+    "description": "Xem opusclip dự án. Đọc dữ liệu trong quyền và phạm vi tài khoản.",
+    "module": "social-marketing",
+    "permissions": [
+      "marketing:read"
+    ],
+    "permissionGroups": [
+      [
+        "marketing:read"
+      ]
+    ],
+    "method": "GET",
+    "path": "/opusclip/projects/:projectId",
+    "fields": [
+      {
+        "key": "path_projectId",
+        "label": "Mã dự án",
+        "type": "text",
+        "systemRequired": true,
+        "required": true,
+        "source": "path",
+        "apiKey": "projectId"
+      }
+    ],
+    "link": "/chien-dich-noi-dung",
+    "confirmation": false,
+    "resultFields": [],
     "adapter": "contract"
   },
   {
@@ -4026,6 +4977,72 @@
     "adapter": "contract"
   },
   {
+    "id": "marketing.campaign.list",
+    "title": "Tra cứu chiến dịch marketing",
+    "description": "Tra cứu tối đa 100 chiến dịch gần nhất theo tên. Endpoint này chỉ đọc trường tóm tắt và không đồng bộ trạng thái, thống kê, nội dung bài, dữ liệu tích hợp, chi phí hay người tạo.",
+    "module": "social-marketing",
+    "permissions": [
+      "marketing:post"
+    ],
+    "permissionGroups": [
+      [
+        "marketing:post"
+      ]
+    ],
+    "method": "GET",
+    "path": "/marketing-campaigns/assistant/summaries",
+    "fields": [
+      {
+        "key": "query_search",
+        "label": "Tên chiến dịch",
+        "type": "text",
+        "systemRequired": false,
+        "required": false,
+        "max": 100,
+        "source": "query",
+        "apiKey": "search"
+      },
+      {
+        "key": "query_page",
+        "label": "Trang",
+        "type": "number",
+        "systemRequired": false,
+        "required": false,
+        "min": 1,
+        "max": 100,
+        "integer": true,
+        "defaultValue": 1,
+        "source": "query",
+        "apiKey": "page"
+      },
+      {
+        "key": "query_limit",
+        "label": "Số kết quả",
+        "type": "number",
+        "systemRequired": false,
+        "required": false,
+        "min": 1,
+        "max": 100,
+        "integer": true,
+        "defaultValue": 10,
+        "source": "query",
+        "apiKey": "limit"
+      }
+    ],
+    "link": "/chien-dich-noi-dung",
+    "confirmation": false,
+    "resultFields": [
+      "title",
+      "campaignType",
+      "status",
+      "startDate",
+      "endDate",
+      "postsPerDay",
+      "createdAt"
+    ],
+    "adapter": "contract"
+  },
+  {
     "id": "marketing.campaign.analytics.summary",
     "title": "Xem thống kê chiến dịch marketing",
     "description": "Xem số liệu tổng hợp cho một chiến dịch đã chọn theo tên, trong khoảng ngày tối đa 31 ngày; có thể lọc Facebook hoặc TikTok. Chỉ hiển thị trạng thái/số lượng bài, tương tác theo kênh và ngày, cùng điểm chất lượng. Không trả nội dung bài, URL, lỗi kỹ thuật, mã chiến dịch hoặc danh sách chiến dịch khác.",
@@ -4146,72 +5163,6 @@
       "status",
       "mediaType",
       "topicBrief"
-    ],
-    "adapter": "contract"
-  },
-  {
-    "id": "marketing.campaign.list",
-    "title": "Tra cứu chiến dịch marketing",
-    "description": "Tra cứu tối đa 100 chiến dịch gần nhất theo tên. Endpoint này chỉ đọc trường tóm tắt và không đồng bộ trạng thái, thống kê, nội dung bài, dữ liệu tích hợp, chi phí hay người tạo.",
-    "module": "social-marketing",
-    "permissions": [
-      "marketing:post"
-    ],
-    "permissionGroups": [
-      [
-        "marketing:post"
-      ]
-    ],
-    "method": "GET",
-    "path": "/marketing-campaigns/assistant/summaries",
-    "fields": [
-      {
-        "key": "query_search",
-        "label": "Tên chiến dịch",
-        "type": "text",
-        "systemRequired": false,
-        "required": false,
-        "max": 100,
-        "source": "query",
-        "apiKey": "search"
-      },
-      {
-        "key": "query_page",
-        "label": "Trang",
-        "type": "number",
-        "systemRequired": false,
-        "required": false,
-        "min": 1,
-        "max": 100,
-        "integer": true,
-        "defaultValue": 1,
-        "source": "query",
-        "apiKey": "page"
-      },
-      {
-        "key": "query_limit",
-        "label": "Số kết quả",
-        "type": "number",
-        "systemRequired": false,
-        "required": false,
-        "min": 1,
-        "max": 100,
-        "integer": true,
-        "defaultValue": 10,
-        "source": "query",
-        "apiKey": "limit"
-      }
-    ],
-    "link": "/chien-dich-noi-dung",
-    "confirmation": false,
-    "resultFields": [
-      "title",
-      "campaignType",
-      "status",
-      "startDate",
-      "endDate",
-      "postsPerDay",
-      "createdAt"
     ],
     "adapter": "contract"
   },
@@ -23423,48 +24374,6 @@
     "adapter": "contract"
   },
   {
-    "id": "task.list",
-    "title": "Tra cứu công việc",
-    "description": "Xem công việc trong phạm vi được cấp quyền. Có thể chọn chi nhánh theo tên; quản trị viên không gắn chi nhánh có thể xem danh sách toàn công ty nếu không lọc chi nhánh.",
-    "module": "hr",
-    "permissions": [
-      "work:read"
-    ],
-    "permissionGroups": [
-      [
-        "work:read"
-      ]
-    ],
-    "method": "GET",
-    "path": "/kanban/tasks",
-    "fields": [
-      {
-        "key": "targetBranch",
-        "label": "Chi nhánh công việc",
-        "type": "text",
-        "systemRequired": false,
-        "required": false,
-        "reference": "branch.list",
-        "referenceValueKey": "id",
-        "source": "query",
-        "apiKey": "branchId"
-      }
-    ],
-    "link": "/nhan-su",
-    "confirmation": false,
-    "resultFields": [
-      "title",
-      "assignee",
-      "dueDate",
-      "priority",
-      "status",
-      "category",
-      "salesKpiTarget",
-      "projectId"
-    ],
-    "adapter": "contract"
-  },
-  {
     "id": "api.post.f2b2178c81901b8e",
     "title": "Tạo công việc",
     "description": "Tạo công việc và giao cho nhân sự đã chọn theo tên. Nếu chọn danh mục “Bán hàng”, cần nhập chỉ tiêu doanh số lớn hơn 0 đồng; với danh mục khác, chỉ tiêu mặc định bằng 0. Cần xác nhận trước khi tạo.",
@@ -25790,6 +26699,27 @@
     "readOnly": true
   },
   {
+    "id": "api.get.4d69e861ecc069e2",
+    "title": "Tra cứu học viên công nợ tổng hợp",
+    "description": "Tra cứu học viên công nợ tổng hợp. Đọc dữ liệu trong quyền và phạm vi tài khoản.",
+    "module": "student",
+    "permissions": [
+      "people:read"
+    ],
+    "permissionGroups": [
+      [
+        "people:read"
+      ]
+    ],
+    "method": "GET",
+    "path": "/students/debt-summary",
+    "fields": [],
+    "link": "/quan-ly-hoc-vien",
+    "confirmation": false,
+    "resultFields": [],
+    "adapter": "contract"
+  },
+  {
     "id": "student.list",
     "title": "Tra cứu học viên",
     "description": "Tra cứu học viên theo tên hoặc số điện thoại trong phạm vi công ty và chi nhánh hiện tại; có thể lọc trạng thái, hạng, trang và số dòng tối đa 100.",
@@ -27340,6 +28270,94 @@
     "adapter": "contract"
   },
   {
+    "id": "api.get.ee9de7e8c3a08347",
+    "title": "Tra cứu thanh toán tồn kho",
+    "description": "Tra cứu thanh toán tồn kho. Đọc dữ liệu trong quyền và phạm vi tài khoản.",
+    "module": "student",
+    "permissions": [
+      "people:read"
+    ],
+    "permissionGroups": [
+      [
+        "people:read"
+      ],
+      [
+        "people:read",
+        "people:manage"
+      ]
+    ],
+    "method": "GET",
+    "path": "/payments/balances",
+    "fields": [],
+    "link": "/quan-ly-hoc-vien",
+    "confirmation": false,
+    "resultFields": [],
+    "adapter": "contract"
+  },
+  {
+    "id": "api.get.23213a4dc2eb1074",
+    "title": "Tra cứu thanh toán tuition nhắc thanh toán xem trước",
+    "description": "Tra cứu thanh toán tuition nhắc thanh toán xem trước. Đọc dữ liệu trong quyền và phạm vi tài khoản.",
+    "module": "student",
+    "permissions": [
+      "people:read"
+    ],
+    "permissionGroups": [
+      [
+        "people:read"
+      ],
+      [
+        "people:read",
+        "people:manage"
+      ],
+      [
+        "settings:manage"
+      ]
+    ],
+    "method": "GET",
+    "path": "/payments/tuition-reminders/preview",
+    "fields": [],
+    "link": "/quan-ly-hoc-vien",
+    "confirmation": false,
+    "resultFields": [],
+    "adapter": "contract"
+  },
+  {
+    "id": "api.get.c17368970cb22203",
+    "title": "Xem thanh toán đối soát",
+    "description": "Xem thanh toán đối soát. Đọc dữ liệu trong quyền và phạm vi tài khoản.",
+    "module": "student",
+    "permissions": [
+      "people:read"
+    ],
+    "permissionGroups": [
+      [
+        "people:read"
+      ],
+      [
+        "people:read",
+        "people:manage"
+      ]
+    ],
+    "method": "GET",
+    "path": "/payments/reconciliation/:id",
+    "fields": [
+      {
+        "key": "path_id",
+        "label": "Mã bản ghi",
+        "type": "text",
+        "systemRequired": true,
+        "required": true,
+        "source": "path",
+        "apiKey": "id"
+      }
+    ],
+    "link": "/quan-ly-hoc-vien",
+    "confirmation": false,
+    "resultFields": [],
+    "adapter": "contract"
+  },
+  {
     "id": "student.payment.update",
     "title": "Sửa thông tin giao dịch học phí",
     "description": "Sửa phương thức, ngày thu hoặc ghi chú của giao dịch đã chọn. Số tiền và học viên được giữ nguyên để không làm lệch sổ học phí; cần xác nhận trước khi lưu.",
@@ -27448,6 +28466,27 @@
       "method",
       "date"
     ],
+    "adapter": "contract"
+  },
+  {
+    "id": "api.get.04336159fe38a665",
+    "title": "Tra cứu học viên thông báo audience kiểm kê",
+    "description": "Tra cứu học viên thông báo audience kiểm kê. Đọc dữ liệu trong quyền và phạm vi tài khoản.",
+    "module": "student",
+    "permissions": [
+      "people:read"
+    ],
+    "permissionGroups": [
+      [
+        "people:read"
+      ]
+    ],
+    "method": "GET",
+    "path": "/student-notifications/audience-counts",
+    "fields": [],
+    "link": "/quan-ly-hoc-vien",
+    "confirmation": false,
+    "resultFields": [],
     "adapter": "contract"
   },
   {
@@ -29007,6 +30046,27 @@
     "adapter": "contract"
   },
   {
+    "id": "api.get.93880bdce4459879",
+    "title": "Tra cứu lớp học ghi danh suspensions",
+    "description": "Tra cứu lớp học ghi danh suspensions. Đọc dữ liệu trong quyền và phạm vi tài khoản.",
+    "module": "student",
+    "permissions": [
+      "people:read"
+    ],
+    "permissionGroups": [
+      [
+        "people:read"
+      ]
+    ],
+    "method": "GET",
+    "path": "/batches/enrollment-suspensions",
+    "fields": [],
+    "link": "/quan-ly-hoc-vien",
+    "confirmation": false,
+    "resultFields": [],
+    "adapter": "contract"
+  },
+  {
     "id": "student.batch.create",
     "title": "Tạo lớp học",
     "description": "Tạo lớp với khóa học, giảng viên và lộ trình/chặng được chọn theo tên. Khi chọn lộ trình phải chọn chặng thuộc đúng khóa học; ngày, giờ và lịch học phải hợp lệ. Không tự chọn quan hệ còn thiếu. Xem lại thông tin rồi xác nhận trước khi tạo.",
@@ -30467,6 +31527,27 @@
     "adapter": "contract"
   },
   {
+    "id": "api.get.7945f9af8dcacb27",
+    "title": "Tra cứu đối tác chi trả báo cáo",
+    "description": "Tra cứu đối tác chi trả báo cáo. Đọc dữ liệu trong quyền và phạm vi tài khoản.",
+    "module": "student-partner",
+    "permissions": [
+      "relationship:read"
+    ],
+    "permissionGroups": [
+      [
+        "relationship:read"
+      ]
+    ],
+    "method": "GET",
+    "path": "/partners/payout-report",
+    "fields": [],
+    "link": "/doi-tac",
+    "confirmation": false,
+    "resultFields": [],
+    "adapter": "contract"
+  },
+  {
     "id": "api.get.0e9aa259d51e3632",
     "title": "Tra cứu đối tác giới thiệu",
     "description": "Tra cứu đối tác giới thiệu. Đọc dữ liệu trong quyền và phạm vi tài khoản.",
@@ -30540,6 +31621,27 @@
       "isActive",
       "hasBankAccount"
     ],
+    "adapter": "contract"
+  },
+  {
+    "id": "api.get.8356036acf4abe01",
+    "title": "Tra cứu đối tác chi trả lịch sử",
+    "description": "Tra cứu đối tác chi trả lịch sử. Đọc dữ liệu trong quyền và phạm vi tài khoản.",
+    "module": "student-partner",
+    "permissions": [
+      "relationship:read"
+    ],
+    "permissionGroups": [
+      [
+        "relationship:read"
+      ]
+    ],
+    "method": "GET",
+    "path": "/partners/payout-history",
+    "fields": [],
+    "link": "/doi-tac",
+    "confirmation": false,
+    "resultFields": [],
     "adapter": "contract"
   },
   {
@@ -31733,6 +32835,27 @@
       "maxScore",
       "createdAt"
     ],
+    "adapter": "contract"
+  },
+  {
+    "id": "api.get.d63e33f90509c1ae",
+    "title": "Tra cứu bài tập missing submissions",
+    "description": "Tra cứu bài tập missing submissions. Đọc dữ liệu trong quyền và phạm vi tài khoản.",
+    "module": "student",
+    "permissions": [
+      "people:read"
+    ],
+    "permissionGroups": [
+      [
+        "people:read"
+      ]
+    ],
+    "method": "GET",
+    "path": "/assignments/missing-submissions",
+    "fields": [],
+    "link": "/quan-ly-hoc-vien",
+    "confirmation": false,
+    "resultFields": [],
     "adapter": "contract"
   },
   {
@@ -37805,6 +38928,27 @@
     "adapter": "contract"
   },
   {
+    "id": "api.get.1dea42d3ae637327",
+    "title": "Tra cứu kho hàng kho ledger",
+    "description": "Tra cứu kho hàng kho ledger. Đọc dữ liệu trong quyền và phạm vi tài khoản.",
+    "module": "inventory",
+    "permissions": [
+      "inventory:read"
+    ],
+    "permissionGroups": [
+      [
+        "inventory:read"
+      ]
+    ],
+    "method": "GET",
+    "path": "/inventory/warehouses/ledger",
+    "fields": [],
+    "link": "/kho-san-pham",
+    "confirmation": false,
+    "resultFields": [],
+    "adapter": "contract"
+  },
+  {
     "id": "inventory.count.list",
     "title": "Tra cứu phiếu kiểm kê kho",
     "description": "Tra cứu phiếu kiểm kê trong chi nhánh hiện tại theo kho hoặc trạng thái.",
@@ -41287,6 +42431,48 @@
     ],
     "method": "GET",
     "path": "/customers",
+    "fields": [],
+    "link": "/quan-ly-khach-hang",
+    "confirmation": false,
+    "resultFields": [],
+    "adapter": "contract"
+  },
+  {
+    "id": "api.get.ceda08e8be0a04ea",
+    "title": "Tra cứu khách hàng trợ lý báo cáo tier kiểm kê",
+    "description": "Tra cứu khách hàng trợ lý báo cáo tier kiểm kê. Đọc dữ liệu trong quyền và phạm vi tài khoản.",
+    "module": "customer",
+    "permissions": [
+      "customer:read"
+    ],
+    "permissionGroups": [
+      [
+        "customer:read"
+      ]
+    ],
+    "method": "GET",
+    "path": "/customers/assistant/reports/tier-counts",
+    "fields": [],
+    "link": "/quan-ly-khach-hang",
+    "confirmation": false,
+    "resultFields": [],
+    "adapter": "contract"
+  },
+  {
+    "id": "api.get.4e5f0e2e2f484b52",
+    "title": "Tra cứu khách hàng trợ lý báo cáo upcoming birthdays",
+    "description": "Tra cứu khách hàng trợ lý báo cáo upcoming birthdays. Đọc dữ liệu trong quyền và phạm vi tài khoản.",
+    "module": "customer",
+    "permissions": [
+      "customer:read"
+    ],
+    "permissionGroups": [
+      [
+        "customer:read"
+      ]
+    ],
+    "method": "GET",
+    "path": "/customers/assistant/reports/upcoming-birthdays",
     "fields": [],
     "link": "/quan-ly-khach-hang",
     "confirmation": false,
@@ -44860,6 +46046,29 @@
     "adapter": "contract"
   },
   {
+    "id": "api.get.a355a9367f7c8e34",
+    "title": "Tra cứu bán lẻ báo cáo trả hàng",
+    "description": "Tra cứu bán lẻ báo cáo trả hàng. Đọc dữ liệu trong quyền và phạm vi tài khoản.",
+    "module": "retail",
+    "permissions": [
+      "retail:read",
+      "retail:manage"
+    ],
+    "permissionGroups": [
+      [
+        "retail:read",
+        "retail:manage"
+      ]
+    ],
+    "method": "GET",
+    "path": "/retail/reports/returns",
+    "fields": [],
+    "link": "/ban-le",
+    "confirmation": false,
+    "resultFields": [],
+    "adapter": "contract"
+  },
+  {
     "id": "retail.receivable.customer.history",
     "title": "Tra cứu lịch sử công nợ bán lẻ của khách hàng",
     "description": "Xem các khoản thu, phát sinh và điều chỉnh công nợ của khách hàng trong chi nhánh đã chọn. Tra khách hàng theo tên hoặc mã; kết quả không hiển thị ID nội bộ.",
@@ -46370,6 +47579,31 @@
     "adapter": "contract"
   },
   {
+    "id": "api.get.45017df7a6207f30",
+    "title": "Tra cứu bán lẻ đối tác tổng hợp",
+    "description": "Tra cứu bán lẻ đối tác tổng hợp. Đọc dữ liệu trong quyền và phạm vi tài khoản.",
+    "module": "retail-partner",
+    "permissions": [
+      "retail-partner:read",
+      "retail-partner:manage",
+      "retail-partner-policy:manage"
+    ],
+    "permissionGroups": [
+      [
+        "retail-partner:read",
+        "retail-partner:manage",
+        "retail-partner-policy:manage"
+      ]
+    ],
+    "method": "GET",
+    "path": "/retail/partners/summary",
+    "fields": [],
+    "link": "/doi-tac-ban-le",
+    "confirmation": false,
+    "resultFields": [],
+    "adapter": "contract"
+  },
+  {
     "id": "api.get.bd1d008523a7bfb5",
     "title": "Tra cứu đối tác bán lẻ",
     "description": "Tra cứu đối tác theo tên hoặc mã trong công ty hiện tại; có thể lọc theo cộng tác viên, đại lý hoặc nhà cung cấp.",
@@ -47044,6 +48278,27 @@
       "summary",
       "shiftsReconciliation"
     ],
+    "adapter": "contract"
+  },
+  {
+    "id": "api.get.53951d696e6f0ada",
+    "title": "Tra cứu bán lẻ tài chính sổ quỹ gần đây chốt",
+    "description": "Tra cứu bán lẻ tài chính sổ quỹ gần đây chốt. Đọc dữ liệu trong quyền và phạm vi tài khoản.",
+    "module": "retail",
+    "permissions": [
+      "retail:manage"
+    ],
+    "permissionGroups": [
+      [
+        "retail:manage"
+      ]
+    ],
+    "method": "GET",
+    "path": "/retail/finance/cashbook/latest-close",
+    "fields": [],
+    "link": "/ban-le",
+    "confirmation": false,
+    "resultFields": [],
     "adapter": "contract"
   },
   {
@@ -54950,6 +56205,52 @@
     "adapter": "contract"
   },
   {
+    "id": "api.get.8b12c0a2f580e56a",
+    "title": "Tra cứu lao động quản lý báo cáo trợ lý",
+    "description": "Tra cứu lao động quản lý báo cáo trợ lý. Đọc dữ liệu trong quyền và phạm vi tài khoản.",
+    "module": "worker",
+    "permissions": [
+      "people:read",
+      "people:manage"
+    ],
+    "permissionGroups": [
+      [
+        "people:read",
+        "people:manage"
+      ]
+    ],
+    "method": "GET",
+    "path": "/worker-management/reports/assistant",
+    "fields": [],
+    "link": "/quan-ly-lao-dong",
+    "confirmation": false,
+    "resultFields": [],
+    "adapter": "contract"
+  },
+  {
+    "id": "api.get.4d9d80fa1683343b",
+    "title": "Tra cứu lao động quản lý báo cáo trợ lý tổng quan",
+    "description": "Tra cứu lao động quản lý báo cáo trợ lý tổng quan. Đọc dữ liệu trong quyền và phạm vi tài khoản.",
+    "module": "worker",
+    "permissions": [
+      "people:read",
+      "people:manage"
+    ],
+    "permissionGroups": [
+      [
+        "people:read",
+        "people:manage"
+      ]
+    ],
+    "method": "GET",
+    "path": "/worker-management/reports/assistant/overview",
+    "fields": [],
+    "link": "/quan-ly-lao-dong",
+    "confirmation": false,
+    "resultFields": [],
+    "adapter": "contract"
+  },
+  {
     "id": "worker.list",
     "title": "Tra cứu hồ sơ lao động",
     "description": "Tra cứu hồ sơ lao động trong doanh nghiệp/chi nhánh được cấp quyền theo tên. Chỉ hiển thị tên, trạng thái, loại lao động và ngày đăng ký; mã hồ sơ và thông tin liên hệ không hiển thị.",
@@ -55530,6 +56831,39 @@
     ],
     "link": "/quan-ly-lao-dong",
     "confirmation": true,
+    "resultFields": [],
+    "adapter": "contract"
+  },
+  {
+    "id": "api.get.a35fb99a907e705c",
+    "title": "Xem lao động quản lý dự án lao động",
+    "description": "Xem lao động quản lý dự án lao động. Đọc dữ liệu trong quyền và phạm vi tài khoản.",
+    "module": "worker",
+    "permissions": [
+      "people:read",
+      "people:manage"
+    ],
+    "permissionGroups": [
+      [
+        "people:read",
+        "people:manage"
+      ]
+    ],
+    "method": "GET",
+    "path": "/worker-management/projects/:id/workers",
+    "fields": [
+      {
+        "key": "path_id",
+        "label": "Mã bản ghi",
+        "type": "text",
+        "systemRequired": true,
+        "required": true,
+        "source": "path",
+        "apiKey": "id"
+      }
+    ],
+    "link": "/quan-ly-lao-dong",
+    "confirmation": false,
     "resultFields": [],
     "adapter": "contract"
   },
@@ -56793,12 +58127,10 @@
     "description": "Tạo lao động quản lý chấm công đánh dấu. Kiểm tra dữ liệu và xác nhận trước khi ghi.",
     "module": "worker",
     "permissions": [
-      "people:read",
       "people:manage"
     ],
     "permissionGroups": [
       [
-        "people:read",
         "people:manage"
       ]
     ],
@@ -56875,44 +58207,7 @@
     ],
     "method": "GET",
     "path": "/worker-management/attendance",
-    "fields": [
-      {
-        "key": "query_projectId",
-        "label": "Mã dự án",
-        "type": "text",
-        "systemRequired": true,
-        "required": true,
-        "source": "query",
-        "apiKey": "projectId"
-      },
-      {
-        "key": "query_from",
-        "label": "Từ ngày",
-        "type": "text",
-        "systemRequired": false,
-        "required": false,
-        "source": "query",
-        "apiKey": "from"
-      },
-      {
-        "key": "query_to",
-        "label": "Đến ngày",
-        "type": "text",
-        "systemRequired": false,
-        "required": false,
-        "source": "query",
-        "apiKey": "to"
-      },
-      {
-        "key": "query_date",
-        "label": "Ngày",
-        "type": "text",
-        "systemRequired": false,
-        "required": false,
-        "source": "query",
-        "apiKey": "date"
-      }
-    ],
+    "fields": [],
     "link": "/quan-ly-lao-dong",
     "confirmation": false,
     "resultFields": [],

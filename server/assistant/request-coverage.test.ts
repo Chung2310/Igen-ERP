@@ -192,6 +192,24 @@ describe("validateRequestCoverage", () => {
     ], reportWorkflow, reportOperation, {})).toEqual({ ok: true });
   });
 
+  it("does not treat the product term 'thuộc tính' as a province filter", () => {
+    const request = "Tra cứu danh mục, thương hiệu, đơn vị tính hoặc thuộc tính sản phẩm";
+
+    expect(validateRequestCoverage(request, [
+      { evidence: request, requirement: "Tra cứu dữ liệu danh mục sản phẩm", mappedTo: ["action"] },
+    ], workflow, operation, {})).toEqual({ ok: true });
+  });
+
+  it("accepts contract absence when the selected report directly covers that status", () => {
+    const reportOperation = ASSISTANT_OPERATIONS.find(item => item.id === "hr.contract.missing.list")!;
+    const reportWorkflow = defaultWorkflow(reportOperation);
+    const request = reportOperation.title;
+
+    expect(validateRequestCoverage(request, [
+      { evidence: request, requirement: request, mappedTo: ["action"] },
+    ], reportWorkflow, reportOperation, {})).toEqual({ ok: true });
+  });
+
   it("accepts a period fixed by the selected endpoint when no date input exists", () => {
     const todayOperation = ASSISTANT_OPERATIONS.find(item => item.id === "timekeeping.today.me")!;
     const todayWorkflow = defaultWorkflow(todayOperation);
