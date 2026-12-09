@@ -1,12 +1,31 @@
 import { createHash, randomBytes, randomInt } from "node:crypto";
 import type { ClientSession } from "mongoose";
+import { Types } from "mongoose";
+import QRCode from "qrcode";
 import { quoteErp, type IndustryPackage, type Payment, type PlanCode, type Scale } from "../../src/shared/erpPricing";
 import { CompanyModel } from "../model/company.model";
+import { UserModel } from "../model/user.model";
 import { PublicErpPurchaseOrderModel, type PublicErpPurchaseOrderRecord } from "../model/public-erp-purchase-order.model";
 import { TransactionModel } from "../model/transaction.model";
+import { sanitizeModuleKeys } from "../config/module-keys";
+import { clearModuleCache } from "../middleware/require-module";
+import { ensureDefaultPayrollPolicy } from "./payroll-policy-operations.service";
+import { createCompanyAdminUser } from "../utils/company-admin-user";
+import { createAccountSetupCredential, sendAccountSetupEmail } from "./account-setup.service";
+import { resolvePublicErpPurchaseModules } from "./public-erp-purchase-entitlements";
 
 const httpError = (message: string, statusCode = 400) => Object.assign(new Error(message), { statusCode });
 const tokenHash = (token: string) => createHash("sha256").update(token).digest("hex");
+
+function addCalendarMonths(start: Date, months: number) {
+  const expiresAt = new Date(start);
+  const day = expiresAt.getUTCDate();
+  expiresAt.setUTCDate(1);
+  expiresAt.setUTCMonth(expiresAt.getUTCMonth() + months);
+  const lastDay = new Date(Date.UTC(expiresAt.getUTCFullYear(), expiresAt.getUTCMonth() + 1, 0)).getUTCDate();
+  expiresAt.setUTCDate(Math.min(day, lastDay));
+  return expiresAt;
+}
 
 export type PublicErpPurchaseInput = {
   planCode: PlanCode;
@@ -14,6 +33,14 @@ export type PublicErpPurchaseInput = {
   scale: { employees: number; operators: number; sales: number; branches: number };
   industryPackage: IndustryPackage;
   customer: { companyName: string; contactName: string; email: string; phone: string; taxCode?: string };
+};
+
+type VerifiedPaymentOutcome = {
+  matched: boolean;
+  accepted: boolean;
+  setupEmail?: { token: string; email: string; displayName: string; companyName: string; companyCode: string; appOrigin: string };
+  createdCompanyCode?: string;
+  payrollSeededAt?: Date;
 };
 
 function serializeQuote(input: PublicErpPurchaseInput) {
@@ -40,6 +67,21 @@ async function nextOrderCode() {
   throw httpError("Không thể tạo mã đơn hàng lúc này. Vui lòng thử lại.", 503);
 }
 
+async function nextCompanyCode(orderCode: number, session: ClientSession) {
+  const base = `IGEN${orderCode}`;
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const candidate = attempt === 0 ? base : `${base}-${attempt}`;
+    if (!await CompanyModel.exists({ code: candidate }).session(session)) return candidate;
+  }
+  throw httpError("Không thể tạo mã doanh nghiệp tự động. Vui lòng liên hệ hỗ trợ.", 503);
+}
+
+function orderModules(order: PublicErpPurchaseOrderRecord) {
+  return order.entitledModules?.length
+    ? sanitizeModuleKeys(order.entitledModules)
+    : resolvePublicErpPurchaseModules(order.planCode, order.industryPackage.code);
+}
+
 function safeCustomer(input: PublicErpPurchaseInput["customer"]) {
   return {
     companyName: input.companyName.trim().slice(0, 160),
@@ -63,6 +105,7 @@ function appOrigin(value: string) {
 export const publicErpPurchaseService = {
   async create(input: PublicErpPurchaseInput, origin: string, payOS: any) {
     const { quote, scale } = serializeQuote(input);
+    const webOrigin = appOrigin(origin);
     const orderCode = await nextOrderCode();
     const token = randomBytes(32).toString("hex");
     const order = await PublicErpPurchaseOrderModel.create({
@@ -78,6 +121,8 @@ export const publicErpPurchaseService = {
         monthlyPrice: quote.industryPackageMonthly,
         totalPrice: quote.industryPackageDue,
       },
+      entitledModules: resolvePublicErpPurchaseModules(quote.code, input.industryPackage),
+      publicAppOrigin: webOrigin,
       listMonthlyVnd: quote.listMonthly,
       discountRate: quote.discountRate,
       discountVnd: quote.discountAmount,
@@ -87,7 +132,6 @@ export const publicErpPurchaseService = {
       publicTokenHash: tokenHash(token),
     });
 
-    const webOrigin = appOrigin(origin);
     const returnUrl = `${webOrigin}/?serviceOrder=${orderCode}&token=${encodeURIComponent(token)}`;
     const cancelUrl = `${webOrigin}/?serviceOrder=${orderCode}&token=${encodeURIComponent(token)}&paymentCancelled=1`;
     try {
@@ -97,12 +141,32 @@ export const publicErpPurchaseService = {
         description: `iGen ${orderCode}`,
         cancelUrl,
         returnUrl,
+        buyerName: order.customer.contactName,
+        buyerCompanyName: order.customer.companyName,
+        buyerTaxCode: order.customer.taxCode || undefined,
+        buyerEmail: order.customer.email,
+        buyerPhone: order.customer.phone,
       });
+      if (!paymentLink.qrCode || !paymentLink.accountNumber || !paymentLink.accountName) {
+        throw new Error("PayOS không trả đủ thông tin chuyển khoản.");
+      }
+      const qrImage = await QRCode.toDataURL(paymentLink.qrCode, { width: 320, margin: 1 });
       order.paymentLinkId = String(paymentLink.paymentLinkId || "");
       order.checkoutUrl = String(paymentLink.checkoutUrl || "");
       await order.save();
       if (!order.checkoutUrl) throw new Error("PayOS không trả liên kết thanh toán.");
-      return { orderCode, token, checkoutUrl: order.checkoutUrl, amountVnd: quote.due };
+      return {
+        orderCode,
+        token,
+        checkoutUrl: order.checkoutUrl,
+        amountVnd: quote.due,
+        qrImage,
+        accountNumber: paymentLink.accountNumber,
+        accountName: paymentLink.accountName,
+        bankBin: paymentLink.bin,
+        transferContent: paymentLink.description,
+        customer: order.customer,
+      };
     } catch (error) {
       order.status = "payment_failed";
       await order.save().catch(() => undefined);
@@ -113,38 +177,172 @@ export const publicErpPurchaseService = {
 
   async publicStatus(orderCode: number, token: string) {
     const order = await PublicErpPurchaseOrderModel.findOne({ orderCode, publicTokenHash: tokenHash(token) })
-      .select("orderCode planName months amountVnd status paidAt")
+      .select("orderCode planName months amountVnd status paidAt activatedCompanyCode accountSetupEmailStatus accountSetupEmailAttemptedAt provisioningIssue customer.email")
       .lean();
     if (!order) throw httpError("Không tìm thấy đơn hàng.", 404);
-    return order;
+    const admin = order.activatedCompanyCode
+      ? await UserModel.findOne({ email: order.customer.email, companyCode: order.activatedCompanyCode, role: "admin" }).select("password").lean()
+      : null;
+    const { customer: _customer, ...publicOrder } = order;
+    return { ...publicOrder, accountPasswordSet: Boolean(admin?.password) };
   },
 
   async recordVerifiedPayment(orderCode: number, amount: number, code: string) {
-    const order = await PublicErpPurchaseOrderModel.findOne({ orderCode });
-    if (!order) return { matched: false, accepted: true };
-    if (code !== "00") {
-      if (order.status === "pending_payment") {
-        order.status = "payment_failed";
-        await order.save();
+    const outcome: VerifiedPaymentOutcome = await PublicErpPurchaseOrderModel.db.transaction(async (session): Promise<VerifiedPaymentOutcome> => {
+      const order = await PublicErpPurchaseOrderModel.findOne({ orderCode }).session(session);
+      if (!order) return { matched: false, accepted: true };
+      if (code !== "00") {
+        if (order.status === "pending_payment") {
+          order.status = "payment_failed";
+          await order.save({ session });
+        }
+        return { matched: true, accepted: true };
       }
-      return { matched: true, accepted: true };
+      if (Number(amount) !== order.amountVnd) {
+        console.error("[publicErpPurchaseService.recordVerifiedPayment] PayOS amount mismatch", { orderCode });
+        return { matched: true, accepted: false };
+      }
+      if (order.status === "activated") return { matched: true, accepted: true };
+
+      const now = new Date();
+      order.status = "paid_pending_activation";
+      order.paidAt ||= now;
+      const startsAt = order.paidAt || now;
+      const existingUser = await UserModel.findOne({ email: order.customer.email }).session(session);
+      if (existingUser) {
+        order.provisioningIssue = "Email đã được sử dụng cho một tài khoản khác. Cần quản trị viên hỗ trợ ghép đơn với doanh nghiệp phù hợp.";
+        await order.save({ session });
+        return { matched: true, accepted: true };
+      }
+
+      const companyCode = await nextCompanyCode(order.orderCode, session);
+      const setupCredential = createAccountSetupCredential(now);
+      const modules = orderModules(order);
+      const company = new CompanyModel({
+        code: companyCode,
+        name: order.customer.companyName,
+        ownerEmail: order.customer.email,
+        businessType: order.industryPackage.code === "education" ? "education" : order.industryPackage.code === "labor" ? "labor" : "general",
+        enabledModules: modules,
+        lifecycleStatus: "active",
+        createdAt: now,
+        serviceSubscription: {
+          planId: new Types.ObjectId(),
+          planName: order.planName,
+          priceVnd: order.amountVnd,
+          modules,
+          startsAt,
+          expiresAt: addCalendarMonths(startsAt, order.months),
+          status: "active",
+          assignedBy: "system:payos",
+        },
+      });
+      await company.save({ session });
+      await createCompanyAdminUser({
+        companyCode,
+        companyName: order.customer.companyName,
+        ownerName: order.customer.contactName,
+        ownerEmail: order.customer.email,
+        phone: order.customer.phone,
+        accountSetupTokenHash: setupCredential.tokenHash,
+        accountSetupTokenExpiresAt: setupCredential.expiresAt,
+      }, session);
+
+      order.status = "activated";
+      order.activatedAt = now;
+      order.activatedBy = "system:payos";
+      order.activatedCompanyCode = companyCode;
+      order.activationReason = "Tự động tạo doanh nghiệp, admin và cấp gói sau khi xác nhận thanh toán.";
+      order.accountSetupEmailStatus = "pending";
+      order.accountSetupEmailAttemptedAt = now;
+      order.provisioningIssue = "";
+      await order.save({ session });
+      return {
+        matched: true,
+        accepted: true,
+        setupEmail: {
+          token: setupCredential.token,
+          email: order.customer.email,
+          displayName: order.customer.contactName,
+          companyName: order.customer.companyName,
+          companyCode,
+          appOrigin: order.publicAppOrigin || process.env.VITE_APP_URL || process.env.APP_URL || "",
+        },
+        createdCompanyCode: companyCode,
+        payrollSeededAt: startsAt,
+      };
+    });
+
+    if (outcome.setupEmail) {
+      let emailSent = false;
+      try {
+        await sendAccountSetupEmail(outcome.setupEmail);
+        emailSent = true;
+      } catch (error) {
+        console.error("[publicErpPurchaseService] Account setup email failed", { orderCode, error });
+      }
+      await PublicErpPurchaseOrderModel.updateOne({ orderCode, status: "activated" }, {
+        $set: { accountSetupEmailStatus: emailSent ? "sent" : "failed" },
+      });
+      clearModuleCache(outcome.createdCompanyCode!);
+      await ensureDefaultPayrollPolicy(outcome.createdCompanyCode!, "system", outcome.payrollSeededAt!)
+        .catch((error) => console.error("[publicErpPurchaseService] Default payroll policy seed failed", { orderCode, error }));
     }
-    if (Number(amount) !== order.amountVnd) {
-      console.error("[publicErpPurchaseService.recordVerifiedPayment] PayOS amount mismatch", { orderCode });
-      return { matched: true, accepted: false };
+    return { matched: outcome.matched, accepted: outcome.accepted };
+  },
+
+  async resendAccountSetupEmail(orderCode: number, token: string) {
+    const stalePendingBefore = new Date(Date.now() - 2 * 60 * 1000);
+    const order = await PublicErpPurchaseOrderModel.findOneAndUpdate({
+      orderCode,
+      publicTokenHash: tokenHash(token),
+      status: "activated",
+      $or: [
+        { accountSetupEmailStatus: { $ne: "pending" } },
+        { accountSetupEmailStatus: "pending", accountSetupEmailAttemptedAt: { $lt: stalePendingBefore } },
+        { accountSetupEmailStatus: "pending", accountSetupEmailAttemptedAt: null },
+      ],
+    }, { $set: { accountSetupEmailStatus: "pending", accountSetupEmailAttemptedAt: new Date() } }, { returnDocument: "after" });
+    if (!order) throw httpError("Đơn chưa sẵn sàng gửi liên kết hoặc yêu cầu đang được xử lý.", 409);
+    const admin = await UserModel.findOne({ email: order.customer.email, companyCode: order.activatedCompanyCode, role: "admin" });
+    if (!admin) {
+      order.accountSetupEmailStatus = "failed";
+      await order.save();
+      throw httpError("Không tìm thấy tài khoản admin của đơn hàng.", 404);
     }
-    if (order.status === "paid_pending_activation" || order.status === "activated") {
-      return { matched: true, accepted: true };
+    if (admin.password) {
+      order.accountSetupEmailStatus = "not_required";
+      await order.save();
+      return { sent: false, accountPasswordSet: true };
     }
-    order.status = "paid_pending_activation";
-    order.paidAt = new Date();
-    await order.save();
-    return { matched: true, accepted: true };
+
+    const setupCredential = createAccountSetupCredential();
+    admin.accountSetupTokenHash = setupCredential.tokenHash;
+    admin.accountSetupTokenExpiresAt = setupCredential.expiresAt;
+    await admin.save();
+    try {
+      await sendAccountSetupEmail({
+        token: setupCredential.token,
+        email: order.customer.email,
+        displayName: order.customer.contactName,
+        companyName: order.customer.companyName,
+        companyCode: order.activatedCompanyCode,
+        appOrigin: order.publicAppOrigin || process.env.VITE_APP_URL || process.env.APP_URL || "",
+      });
+      order.accountSetupEmailStatus = "sent";
+      await order.save();
+      return { sent: true, accountPasswordSet: false };
+    } catch (error) {
+      order.accountSetupEmailStatus = "failed";
+      await order.save();
+      console.error("[publicErpPurchaseService] Account setup email retry failed", { orderCode, error });
+      throw httpError("Chưa gửi được email đặt mật khẩu. Vui lòng thử lại sau.", 502);
+    }
   },
 
   async listForAdmin(limit = 100) {
     return PublicErpPurchaseOrderModel.find().sort({ createdAt: -1 }).limit(Math.min(Math.max(limit, 1), 200))
-      .select("-publicTokenHash -checkoutUrl")
+      .select("-publicTokenHash -checkoutUrl -publicAppOrigin")
       .lean();
   },
 
@@ -158,17 +356,35 @@ export const publicErpPurchaseService = {
     const code = companyCode.trim().toUpperCase();
     const company = await CompanyModel.findOne({ code }).session(session);
     if (!company) throw httpError("Không tìm thấy doanh nghiệp đã tạo.", 404);
-    if (company.serviceSubscription?.status !== "active" || company.serviceSubscription.expiresAt <= new Date()) {
-      throw httpError("Hãy tạo và kích hoạt gói dịch vụ cho doanh nghiệp trước.", 409);
-    }
     const order = await PublicErpPurchaseOrderModel.findOne({ orderCode }).session(session);
     if (!order || order.status !== "paid_pending_activation") throw httpError("Đơn không còn ở trạng thái chờ kích hoạt.", 409);
+    const admin = await UserModel.exists({ email: order.customer.email, companyCode: code, role: "admin", disabledAt: null, isActive: true }).session(session);
+    if (!admin) throw httpError("Hãy tạo tài khoản admin bằng đúng email người đăng ký trước khi ghi nhận kích hoạt.", 409);
+
+    const modules = orderModules(order);
+    const startsAt = new Date();
+    company.enabledModules = modules;
+    company.serviceSubscription = {
+      planId: new Types.ObjectId(),
+      planName: order.planName,
+      priceVnd: order.amountVnd,
+      modules,
+      startsAt,
+      expiresAt: addCalendarMonths(startsAt, order.months),
+      status: "active",
+      assignedBy: actorId,
+    };
+    await company.save({ session });
+
     order.status = "activated";
     order.activatedAt = new Date();
     order.activatedBy = actorId;
     order.activatedCompanyCode = code;
     order.activationReason = reason.trim().slice(0, 500);
+    order.accountSetupEmailStatus = "not_required";
+    order.provisioningIssue = "";
     await order.save({ session });
+    clearModuleCache(code);
     return order;
   },
 };
@@ -182,7 +398,19 @@ export function trustedPublicAppOrigin(requestOrigin: string | undefined) {
   throw httpError("Máy chủ chưa cấu hình địa chỉ website để trả kết quả thanh toán.", 503);
 }
 
-export function serializePublicPurchaseStatus(order: Pick<PublicErpPurchaseOrderRecord, "orderCode" | "planName" | "months" | "amountVnd" | "status" | "paidAt">) {
+export function serializePublicPurchaseStatus(order: {
+  orderCode: number;
+  planName: string;
+  months: number;
+  amountVnd: number;
+  status: PublicErpPurchaseOrderRecord["status"];
+  paidAt: Date | null;
+  activatedCompanyCode?: string;
+  accountSetupEmailStatus?: PublicErpPurchaseOrderRecord["accountSetupEmailStatus"];
+  accountSetupEmailAttemptedAt?: Date | null;
+  provisioningIssue?: string;
+  accountPasswordSet?: boolean;
+}) {
   return {
     orderCode: order.orderCode,
     planName: order.planName,
@@ -190,5 +418,10 @@ export function serializePublicPurchaseStatus(order: Pick<PublicErpPurchaseOrder
     amountVnd: order.amountVnd,
     status: order.status,
     paidAt: order.paidAt,
+    activatedCompanyCode: order.activatedCompanyCode || "",
+    accountSetupEmailStatus: order.accountSetupEmailStatus || "not_required",
+    accountSetupEmailAttemptedAt: order.accountSetupEmailAttemptedAt || null,
+    provisioningIssue: order.provisioningIssue || "",
+    accountPasswordSet: Boolean(order.accountPasswordSet),
   };
 }

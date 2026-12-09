@@ -28,6 +28,7 @@ export default defineConfig(({ mode }) => {
       },
     },
     test: {
+      setupFiles: ['./server/assistant/testing/root-vitest-setup.ts'],
       exclude: [
         ...configDefaults.exclude,
         '**/.worktrees/**',

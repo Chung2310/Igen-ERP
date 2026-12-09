@@ -13,7 +13,12 @@ const check = (text: string, actionId: string, values: Record<string, unknown>, 
 
 describe('captured real-model HR coverage regressions', () => {
   it.each(fixtures.filter(f => f.id !== 'HR11-2'))('$id accepts the supported request without a model repair', fixture => {
-    expect(check(fixture.text, fixture.actionId, fixture.values, fixture.coverage)).toEqual({ ok: true });
+    const values = { ...fixture.values };
+    if (/\b(?:hôm nay|ngày hôm nay)\b/i.test(fixture.text)) {
+      const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date());
+      for (const key of Object.keys(values)) if (/date|ngay|range|from|to|start|end/i.test(key)) values[key] = today;
+    }
+    expect(check(fixture.text, fixture.actionId, values, fixture.coverage)).toEqual({ ok: true });
   });
   it('rejects the captured repair that truncated the employee name', () => {
     const fixture = fixtures.find(f => f.id === 'HR11-2')!;
@@ -61,6 +66,10 @@ describe('explicit clears and runtime date defaults', () => {
     expect(collectValues(defaultWorkflow(op), {}).values.query_date).toBe('2026-11-25');
     expect(check('Ngày mai có ai nghỉ phép không', op.id, {}, [
       { evidence: 'Ngày mai', requirement: 'Ngày cần xem', mappedTo: ['values.query_date'] },
+      { evidence: 'có ai nghỉ phép không', requirement: 'Nghỉ phép', mappedTo: ['action'] },
+    ])).toMatchObject({ ok: false });
+    expect(check('Hôm nay có ai nghỉ phép không', op.id, { query_date: '2026-11-24' }, [
+      { evidence: 'Hôm nay', requirement: 'Ngày cần xem', mappedTo: ['values.query_date'] },
       { evidence: 'có ai nghỉ phép không', requirement: 'Nghỉ phép', mappedTo: ['action'] },
     ])).toMatchObject({ ok: false });
   });

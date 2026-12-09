@@ -2,6 +2,7 @@ import type { AssistantWorkflow } from "../../src/shared/assistant-workflow";
 import { ASSISTANT_OPERATIONS, type AssistantOperation } from "./catalog";
 import { isKnownModuleContextClause, mentionsCompatibleModule } from "./module-context";
 import { AssistantError } from "./policy";
+import { availableReadRelations, normalizeReadRelationAnnotations, selectedRelationForQuery, validateReadRelations, relationEvidenceSupported } from "./read-relations";
 
 export interface AssistantCompositeQuery {
   actionId: string;
@@ -103,9 +104,15 @@ export function validateCompositeQueryPlan(
     if (resultFields.some(field => !publicFields.has(field))) {
       return { ok: false, clarification: `Kế hoạch yêu cầu trường kết quả chưa được phép gửi cho AI trong “${workflow.title}”. Mình chưa gọi API nào.` };
     }
-    queries.push({ actionId: item.actionId, purpose: item.purpose.trim(), values, resultFields });
+    queries.push({ actionId: item.actionId, purpose: item.purpose.trim(), values, resultFields,
+      ...(typeof item.relation === "string" ? { relation: item.relation } : {}) });
   }
-  return { ok: true, queries };
+  const normalizedQueries = normalizeReadRelationAnnotations(queries);
+  if (!validateReadRelations(normalizedQueries, workflows)) return {
+    ok: false,
+    clarification: "Phép đối chiếu giữa các nguồn chưa được khai báo hoặc còn bộ lọc khác nhau. Mình chưa gọi API nào.",
+  };
+  return { ok: true, queries: normalizedQueries };
 }
 
 function queryByActionId(queries: AssistantCompositeQuery[], actionId: string) {
@@ -206,7 +213,17 @@ export function validateCompositeRequestCoverage(
         if (!query.resultFields.includes(fieldKey)) return { ok: false, clarification: `Chưa lấy trường cần tổng hợp từ “${workflow.title}”.` };
       } else if (mapping.startsWith("analysis.")) {
         if (!analysisTargetIsRepresented(mapping, query, operation)) return { ok: false, clarification: `Điều kiện “${requirementText.trim().slice(0, 120)}” chưa được áp dụng vào phép phân tích của “${workflow.title}”.` };
-      } else if (mapping !== "source") return { ok: false, clarification: "Kế hoạch tổng hợp có vị trí ánh xạ không hợp lệ." };
+      } else if (mapping === "relation") {
+        const relation = selectedRelationForQuery(queries, actionId);
+        if (!relation || query.relation !== relation.id || !relationEvidenceSupported(evidenceText, relation.id)) {
+          return { ok: false, clarification: "Phép đối chiếu chưa khớp với tiêu chí người dùng nêu." };
+        }
+      } else if (mapping === "source") {
+        const relation = selectedRelationForQuery(queries, actionId);
+        if (relation && relationEvidenceSupported(evidenceText, relation.id)) {
+          return { ok: false, clarification: "Tiêu chí đối chiếu cần được ánh xạ rõ vào phép đối chiếu đã khai báo." };
+        }
+      } else return { ok: false, clarification: "Kế hoạch tổng hợp có vị trí ánh xạ không hợp lệ." };
     }
   }
   return { ok: true };

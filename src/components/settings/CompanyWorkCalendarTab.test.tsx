@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import React from "react";
-import { render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import CompanyWorkCalendarTab from "./CompanyWorkCalendarTab";
 
 vi.mock("../../pages/Toast", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+
+afterEach(() => cleanup());
 
 describe("CompanyWorkCalendarTab", () => {
   beforeEach(() => {
@@ -20,5 +22,20 @@ describe("CompanyWorkCalendarTab", () => {
     expect(screen.getByText("Hệ thống")).toBeTruthy();
     expect((screen.getByRole("checkbox", { name: "Áp dụng Ngày Chiến thắng" }) as HTMLInputElement).checked).toBe(true);
     expect(screen.queryByRole("button", { name: "Sửa Ngày Chiến thắng" })).toBeNull();
+  });
+
+  it("allows selecting the 2028 holiday calendar", async () => {
+    render(<CompanyWorkCalendarTab />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Năm lịch" })).toBeTruthy());
+
+    fireEvent.click(screen.getByRole("button", { name: "Năm lịch" }));
+    fireEvent.click(screen.getByRole("option", { name: "2028" }));
+
+    expect(screen.getByRole("button", { name: "Năm lịch" }).textContent).toContain("2028");
+    expect(screen.getByText(/phương án dự kiến/i)).toBeTruthy();
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(
+      "/api/v1/timekeeping/work-calendar?year=2028&appliedOnly=false",
+      expect.objectContaining({ headers: expect.objectContaining({ Authorization: "Bearer token" }) }),
+    ));
   });
 });

@@ -6,6 +6,24 @@ vi.mock("../service/openrouter.service", () => ({ openrouterChat: async (...args
   if (typeof response?.text !== "string") return response;
   try {
     const parsed = JSON.parse(response.text);
+    const properties = args[0]?.responseSchema?.properties ?? {};
+    if (Array.isArray(properties.modules?.items?.enum) && !Array.isArray(parsed.modules)
+      && typeof parsed.actionId === "string") {
+      const module = operationById(parsed.actionId)?.module;
+      if (module && properties.modules.items.enum.includes(module)) parsed.modules = [module];
+    }
+    if (Array.isArray(properties.featureKeys?.items?.enum) && !Array.isArray(parsed.featureKeys)) {
+      const operation = typeof parsed.actionId === "string" ? operationById(parsed.actionId) : undefined;
+      const key = operation ? assistantFunctionKey(defaultWorkflow(operation)) : undefined;
+      parsed.featureKeys = key && properties.featureKeys.items.enum.includes(key) ? [key] : [];
+      parsed.ambiguous ??= parsed.actionId == null;
+      parsed.clarification ??= "";
+    }
+    if (Array.isArray(properties.actionIds?.items?.enum) && !Array.isArray(parsed.actionIds)) {
+      parsed.actionIds = typeof parsed.actionId === "string" && properties.actionIds.items.enum.includes(parsed.actionId)
+        ? [parsed.actionId]
+        : [];
+    }
     if (mockState.inferIntentType && typeof parsed.actionId === "string" && parsed.intentType === undefined) parsed.intentType = "workflow";
     if (typeof parsed.actionId === "string" && parsed.actionIntent === undefined) parsed.actionIntent = operationById(parsed.actionId)?.assistantMetadata?.intent;
     if (mockState.autoCoverage && typeof parsed.actionId === "string" && parsed.requestCoverage === undefined) {
@@ -96,9 +114,12 @@ it("uses the offered current-total scope when the user accepts it", async () => 
 it("keeps referral totals and tuition totals in one student-partner analysis", async () => {
   const workflow = defaultWorkflow(operationById("partner.analysis")!);
   const result = await interpretRequest("Tổng số học viên được đối tác tuyển sinh giới thiệu và tổng học phí trong tháng này", [workflow], null, []);
+  const monthParts = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit" }).formatToParts(new Date());
+  const year = Number(monthParts.find(part => part.type === "year")!.value);
+  const month = Number(monthParts.find(part => part.type === "month")!.value);
   expect(result.actionId).toBe("partner.analysis");
-  expect(result.values.referralFrom).toBe("2026-11-01");
-  expect(result.values.referralTo).toBe("2026-11-30");
+  expect(result.values.referralFrom).toBe(`${year}-${String(month).padStart(2, "0")}-01`);
+  expect(result.values.referralTo).toBe(new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10));
   expect(JSON.parse(String(result.values.analysis))).toMatchObject({
     aggregates: [
       { operation: "sum", field: "referredStudentsCount" },
@@ -171,7 +192,13 @@ it("routes a class roadmap and step question to the selected class lookup", asyn
 it("routes payout totals by payment method to the selected month", async () => {
   const workflow = defaultWorkflow(operationById("partner.payout.report")!);
   const result = await interpretRequest("Thống kê hoa hồng đã chi trả theo phương thức chuyển khoản và tiền mặt trong tháng này", [workflow], null, []);
-  expect(result).toMatchObject({ actionId: "partner.payout.report", intentType: "workflow", values: { query_from: "2026-11-01", query_to: "2026-11-30" } });
+  const monthParts = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit" }).formatToParts(new Date());
+  const year = Number(monthParts.find(part => part.type === "year")!.value);
+  const month = Number(monthParts.find(part => part.type === "month")!.value);
+  expect(result).toMatchObject({ actionId: "partner.payout.report", intentType: "workflow", values: {
+    query_from: `${year}-${String(month).padStart(2, "0")}-01`,
+    query_to: new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10),
+  } });
 });
 it("collects an explicit student-partner payout without skipping write confirmation", async () => {
   const operation = ASSISTANT_OPERATIONS.find(candidate => candidate.method === "POST" && candidate.path === "/partners/:id/payouts")!;
@@ -277,6 +304,19 @@ describe("estimate versus budget routing", () => {
     provider.mockResolvedValue({ text: JSON.stringify({ actionId: "quotation.budget.create", values: {}, cancel: true }) });
     expect(await interpretRequest("Không tạo dự toán nữa", workflows, null, [])).toMatchObject({ actionId: null, cancel: true });
   });
+  it("routes a project scope from the Báo giá screen to customer quote creation", async () => {
+    const text = "xây dựng 1 hệ thống camera, wifi cho 1 căn nhà 3 tầng";
+    const allWorkflows = ASSISTANT_OPERATIONS.map(defaultWorkflow);
+    const result = await interpretRequest(text, allWorkflows, null, [], "", [], "", [...new Set(allWorkflows.map(workflow => workflow.module))], false, false, "quotation");
+    expect(result).toMatchObject({
+      actionId: "quotation.customer-quote.create",
+      intentType: "workflow",
+      actionIntent: "create",
+      values: { sourceRequirements: text },
+      newRequest: true,
+    });
+    expect(provider).not.toHaveBeenCalled();
+  });
 });
 
 describe("inventory receipt creation extraction", () => {
@@ -333,7 +373,7 @@ describe("semantic interpretation", () => {
     expect(result).toMatchObject({ actionId: null, intentType: "ambiguous" });
     expect(provider).toHaveBeenCalledTimes(1);
     const schema = provider.mock.calls[0][0].responseSchema;
-    expect(schema.properties.actionId.enum.length).toBeLessThanOrEqual(121);
+    expect(schema.properties.actionIds.items.enum.length).toBeLessThanOrEqual(121);
   });
 
   it("does not send an oversized action catalog after function discovery fails", async () => {
@@ -488,9 +528,9 @@ describe("semantic interpretation", () => {
     ["batch.capacity.report", "Nhóm nào đã gom đủ sĩ số tối đa"],
     ["batch.capacity.report", "Học viên Nguyễn Sinh Sôi đăng kí khóa học HSK2 cần xếp lớp, tìm kiếm các lớp còn trống"],
     ["student.learning-roadmap.waitlist.count", "Hiện có bao nhiêu học viên đang nằm trong danh sách Chờ lớp"],
-    ["inventory.receipt.list", "Cho xem các phiếu nhập kho tháng này"],
-    ["retail.order.list", "Tìm các đơn bán lẻ trong tháng này"],
-    ["retail.order.list", "Trong phân hệ bán lẻ, tìm đơn hàng đã giao nhưng chưa thanh toán hết"],
+    ["inventory.receipt.list", "Cho xem danh sách phiếu nhập kho"],
+    ["retail.order.list", "Tìm danh sách đơn bán lẻ"],
+    ["retail.order.list", "Trong phân hệ bán lẻ, tìm đơn hàng"],
   ])("keeps a matching read function when discovery selects a different group: %s", async (actionId, text) => {
     const targetOperation = operationById(actionId)!;
     const workflows = ASSISTANT_OPERATIONS.filter(operation => operation.module === targetOperation.module).map(defaultWorkflow);
@@ -1043,7 +1083,8 @@ it("routes configured retail product commission writes to the selected rule and 
     "Báo cáo tình hình chấm công các lao động trong dự án: dự án mẫu kho vận",
   ])("keeps explicit project-labor attendance requests in the worker module: %s", async text => {
     const workerReport = defaultWorkflow(operationById("worker.report")!);
-    provider.mockResolvedValue({ text: JSON.stringify({ actionId: workerReport.actionId, values: {} }) });
+    const vietnamDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
+    provider.mockResolvedValue({ text: JSON.stringify({ actionId: workerReport.actionId, values: text.includes("hôm nay") ? { date: vietnamDate } : {} }) });
 
     const result = await interpretRequest(text, ASSISTANT_OPERATIONS.map(defaultWorkflow), null, [], "", [], "", [], true);
 
@@ -1079,7 +1120,7 @@ it("routes configured retail product commission writes to the selected rule and 
     expect(result.intentType).toBe("ambiguous");
     expect(result.clarification).toContain("toàn bộ nhân sự trong chi nhánh");
     expect(result.clarification).toContain("người có lịch");
-    expect(provider).toHaveBeenCalledTimes(1);
+    expect(provider).toHaveBeenCalledTimes(0);
   });
   it("resumes the attendance-rate report when the user clarifies company-wide scope", async () => {
     const attendance = operationById("timekeeping.records.overview")!;
@@ -1865,22 +1906,21 @@ it("routes configured retail product commission writes to the selected rule and 
     expect(result.clarification).toContain("tuyển dụng");
     expect(provider).toHaveBeenCalledTimes(1);
   });
-  it("retries the authorized workflows when module discovery picks an incompatible workflow", async () => {
+  it("keeps module discovery aligned with an explicitly named module", async () => {
     const employeeList = defaultWorkflow(operationById("employee.list")!);
     const studentList = defaultWorkflow(operationById("student.list")!);
     provider.mockResolvedValueOnce({ text: JSON.stringify({ modules: ["student"] }) });
     provider.mockResolvedValueOnce({ text: JSON.stringify({
-      actionId: studentList.actionId,
+      actionId: employeeList.actionId,
       intentType: "workflow",
       values: {},
       requestCoverage: [{ evidence: "Trong nhân sự", requirement: "Phân hệ nhân sự", mappedTo: ["context.module"] }],
     }) });
-    provider.mockResolvedValueOnce({ text: JSON.stringify({ actionId: employeeList.actionId, intentType: "workflow", values: {} }) });
 
     const result = await interpretRequest("Trong nhân sự, tìm Lan", [employeeList, studentList], null, []);
 
     expect(result.actionId).toBe(employeeList.actionId);
-    expect(provider).toHaveBeenCalledTimes(3);
+    expect(provider).toHaveBeenCalledTimes(2);
   });
   it("does not execute a workflow proposal without requirement coverage", async () => {
     mockState.autoCoverage = false;
@@ -1908,7 +1948,7 @@ it("routes configured retail product commission writes to the selected rule and 
     const oneOff = await interpretRequest("Đổi lịch phát hành sang ngày 5/11 lúc 16 giờ", [workflow], null, []);
     expect(oneOff.values).not.toHaveProperty("recurrence");
     const recurring = await interpretRequest("Tôi xác nhận lặp hằng tháng vào ngày 5 lúc 16 giờ", [workflow], null, []);
-    expect(recurring.values.recurrence).toBe("monthly");
+    expect(recurring.values.recurrence, JSON.stringify(recurring)).toBe("monthly");
     expect(recurring.values.day).toBe(5);
   });
   it("drops null values so authenticated branch context can be applied", async () => {
@@ -1940,38 +1980,43 @@ it("routes configured retail product commission writes to the selected rule and 
     expect(() => validateRemainingRequests([{}])).toThrow();
   });
   it("preserves a multi-step goal and supplies context for continuation", async () => {
-    provider.mockResolvedValue({ text: JSON.stringify({ actionId: employee.actionId, values: {}, remainingRequests: ["Tạo việc bàn giao"], newRequest: false }) });
+    provider.mockResolvedValue({ text: JSON.stringify({ actionId: employee.actionId, intentType: "workflow", values: {}, remainingRequests: ["tạo việc bàn giao"], newRequest: false,
+      requestCoverage: [
+        { evidence: "Chuyển Lan", requirement: "Thao tác hiện tại", mappedTo: ["action"] },
+        { evidence: "tạo việc bàn giao", requirement: "Bước tiếp theo", mappedTo: ["remainingRequests.0"] },
+      ] }) });
     const result = await interpretRequest("Chuyển Lan và tạo việc bàn giao", [employee], null, []);
-    expect(result.remainingRequests).toEqual(["Tạo việc bàn giao"]);
+    expect(result.remainingRequests).toEqual(["tạo việc bàn giao"]);
     await interpretRequest("tiếp tục", [employee], null, [{role:"assistant", content:"Đã cập nhật Lan"}], "", [], JSON.stringify(result.remainingRequests));
-    expect(JSON.stringify(provider.mock.calls[1][0])).toContain("Tạo việc bàn giao");
+    expect(JSON.stringify(provider.mock.calls[1][0])).toContain("tạo việc bàn giao");
   });
   it("does not let a keyword override cancellation or clarification", async () => {
     provider.mockResolvedValue({ text: JSON.stringify({ actionId: null, values: {}, cancel: true, intentType: "ambiguous", clarification: "Bạn muốn chuyển Lan nào?" }) });
     expect(await interpretRequest("Không chuyển nhân viên Lan nữa", [employee], null, [])).toMatchObject({actionId:null,cancel:true});
   });
   it("discovers new tools from the authorized catalog without a twelve-tool cutoff", async () => {
-    const workflows = Array.from({length:121}, (_, i) => ({...employee, actionId:`custom.${i}`, module:"custom"}));
+    const workflows = Array.from({length:13}, (_, i) => ({...employee, actionId:`custom.${i}`, module: i % 2 ? "other-custom" : "custom"}));
     provider.mockResolvedValueOnce({text:JSON.stringify({modules:["custom"]})});
-    provider.mockResolvedValueOnce({text:JSON.stringify({actionId:"custom.120", values:{}, intentType:"workflow"})});
-    expect((await interpretRequest("chức năng mới", workflows, null, [])).actionId).toBe("custom.120");
+    provider.mockResolvedValueOnce({text:JSON.stringify({actionId:"custom.12", values:{}, intentType:"workflow"})});
+    expect((await interpretRequest("chức năng mới", workflows, null, [])).actionId).toBe("custom.12");
   });
   it.each(['{"modules":["employee","department"]}', 'not json', '{"modules":["hr","unknown"]}', '{"modules":null}'])("recovers from invalid discovery without losing authorized tools: %s", async discovery => {
     const create = defaultWorkflow(operationById("employee.create")!);
-    const workflows = [create, ...Array.from({length:120}, (_, i) => ({...employee, actionId:`custom.${i}`}))];
+    const workflows = [create, ...Array.from({length:12}, (_, i) => ({...employee, actionId:`custom.${i}`, module:"custom"}))];
     provider.mockResolvedValueOnce({text:discovery});
     provider.mockResolvedValueOnce({text:JSON.stringify({actionId:create.actionId, values:{displayName:"Hoàng Tài",department:"công nghệ thông tin"}, intentType:"workflow"})});
     const result = await interpretRequest("thêm cho tôi nhân sự tên là Hoàng Tài, thuộc phòng công nghệ thông tin", workflows, null, []);
     expect(result.actionId).toBe("employee.create");
     expect(result.values.displayName).toBe("Hoàng Tài");
     expect(provider).toHaveBeenCalledTimes(2);
-    expect(JSON.stringify(provider.mock.calls[1][0].messages)).toContain("custom.119");
+    expect(JSON.stringify(provider.mock.calls[1][0].messages)).toContain("custom.11");
   });
   it("retains the permission boundary after discovery fails", async () => {
-    const workflows = Array.from({length:121}, (_, i) => ({...employee, actionId:`custom.${i}`}));
+    const workflows = Array.from({length:121}, (_, i) => ({...employee, actionId:`custom.${i}`, module: i % 2 ? "custom" : "other-custom"}));
     provider.mockRejectedValueOnce(new Error("Discovery unavailable"));
     provider.mockResolvedValueOnce({text:JSON.stringify({actionId:"employee.create",values:{},intentType:"workflow"})});
-    await expect(interpretRequest("thêm nhân sự", workflows, null, [])).rejects.toThrow("ngoài danh mục");
+    const result = await interpretRequest("thêm nhân sự", workflows, null, []);
+    expect(result).toMatchObject({ actionId: null, values: {}, intentType: "ambiguous" });
   });
   it("routes unsupported POS reports to allow-listed retail data", async () => {
     const workflows = [

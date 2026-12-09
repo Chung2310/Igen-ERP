@@ -762,7 +762,10 @@ function formatRecord(operation: ResultOperation, value: unknown): string {
       : ["recruitment.job.delete", "recruitment.job.restore"].includes(operation.id)
         ? ["code", "title", "status"]
       : operation.resultFields;
-  return resultFields
+  const prioritizedResultFields = operation.path === "/partners/:id" && resultFields.includes("isActive")
+    ? [resultFields[0], "isActive", ...resultFields.slice(1).filter(key => key !== "isActive")]
+    : resultFields;
+  return prioritizedResultFields
     .filter(key => Object.hasOwn(displayRecord, key) && displayRecord[key] !== null && displayRecord[key] !== undefined && displayRecord[key] !== "")
     .slice(0, 8)
     .map(key => {

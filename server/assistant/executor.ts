@@ -2267,6 +2267,10 @@ export async function callOperation(req: AuthenticatedRequest, op: AssistantOper
     } };
   }
   const result = await response.json().catch(() => null) as any;
+  if (response.ok && op.id === "partner.referrals.list") {
+    const referralRecord = result?.data && typeof result.data === "object" && !Array.isArray(result.data) ? result.data : {};
+    return { status: result?.status || "success", data: projectApprovedReportRecord(referralRecord, op) };
+  }
   if (response.ok && result?.success !== false && result?.status !== "error"
     && op.path === "/retail/finance/commission/balances" && op.analysis) {
     const rows = Array.isArray(result?.data) ? result.data : [];
@@ -2396,6 +2400,9 @@ export async function callOperation(req: AuthenticatedRequest, op: AssistantOper
     const rows = result.data.map((row: any) => {
       const partner = row?.partnerId && typeof row.partnerId === "object" ? row.partnerId : {};
       return {
+        // Keep the record key for internal reference resolution. Public result
+        // projection excludes it because `id` is not in this operation's resultFields.
+        id: String(row?._id || row?.id || ""),
         partnerName: typeof partner.name === "string" ? partner.name : "",
         partnerCode: typeof partner.code === "string" ? partner.code : "",
         periodStart: typeof row.periodStart === "string" ? row.periodStart : "",
@@ -6065,6 +6072,9 @@ export async function suggestReferenceOptions(
     : isReceiptProductSelector
       ? await lookupReceiptProductCandidates(req, referenceSearch, context)
       : await lookupReferenceCandidates(req, op, field, referenceSearch, context);
+  if (!candidates.length && referenceSearch && op.id === "task.activity.update" && field.key === "path_id") {
+    candidates = await lookupReferenceCandidates(req, op, field, "", context);
+  }
   if (isBatchWorkflow && field.apiKey === "roadmapId") candidates = candidates.filter(candidate => candidate.status === "active");
   candidates = filterRelationshipCandidates(op, field, candidates, values);
   if (["inventory.receipt.create", "inventory.receipt.update"].includes(op.id)

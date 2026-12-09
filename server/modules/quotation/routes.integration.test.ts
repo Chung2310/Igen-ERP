@@ -185,9 +185,9 @@ describe("quotation routes use ERP scope and capability checks", () => {
     expect((await request(`/budget-plans?companyCode=${encodeURIComponent(unicodeCode)}`, "unicode")).status).toBe(200);
     expect((await request(`/budget-plans?companyCode=${encodeURIComponent(unicodeCode)}`, "manager")).status).toBe(403);
   });
-  const seedBudget = async (missingProducts: string[] = []) => {
+  const seedBudget = async (missingProducts: string[] = [], questions: string[] = []) => {
     const id = new ObjectId();
-    await mongoose.connection.db!.collection(quotationCollectionName("budgetPlans")).insertOne({ _id: id, companyCode, branchId: branch, companyId: quotationScopeId(companyCode, branch), input: { description: "QA", budget: 1000 }, result: { scope: "QA", budget: 1000, currency: "VND", lines: [{ catalogItemId: "budget-product", sku: "QA", name: "QA", unit: "cái", unitPrice: 100, quantity: 1, lineTotal: 100, currency: "VND", reason: "QA" }], questions: [], assumptions: [], missingProducts }, createdAt: new Date(1000) });
+    await mongoose.connection.db!.collection(quotationCollectionName("budgetPlans")).insertOne({ _id: id, companyCode, branchId: branch, companyId: quotationScopeId(companyCode, branch), input: { description: "QA", budget: 1000 }, result: { scope: "QA", budget: 1000, currency: "VND", lines: [{ catalogItemId: "budget-product", sku: "QA", name: "QA", unit: "cái", unitPrice: 100, quantity: 1, lineTotal: 100, currency: "VND", reason: "QA" }], questions, assumptions: [], missingProducts }, createdAt: new Date(1000) });
     return id;
   };
   it("upgrades a legacy budget revision on save and rejects the other tab's stale edit", async () => {
@@ -199,6 +199,31 @@ describe("quotation routes use ERP scope and capability checks", () => {
     const saved = await patch(2); expect(saved.status).toBe(200); expect((await saved.json()).updatedAt).not.toBe(revision);
     expect((await patch(3)).status).toBe(409);
     expect((await mongoose.connection.db!.collection(quotationCollectionName("budgetPlans")).findOne({ _id: id }))?.result.lines[0].quantity).toBe(2);
+  });
+  it("requires every budget clarification before recalculation", async () => {
+    const questions = ["Cần bao nhiêu bóng đèn?", "Camera lắp ở khu vực nào?"];
+    const id = await seedBudget([], questions);
+    const recalculate = await request(`/budget-plans/${id}`, "editor", { method: "PATCH", body: JSON.stringify({ action: "recalculate" }) });
+    expect(recalculate.status).toBe(422);
+    const partial = await request(`/budget-plans/${id}`, "editor", { method: "PATCH", body: JSON.stringify({ action: "answers", answers: { [questions[0]!]: "12" } }) });
+    expect(partial.status).toBe(422);
+    const saved = await collection("budgetPlans").findOne({ _id: id });
+    expect(saved?.result.questions).toEqual(questions);
+  });
+  it("hides repeated questions on existing budget plans and saves the deduplicated list", async () => {
+    const questions = [
+      "Wi-Fi hiện có modem/router và đường mạng ở các tầng chưa? Nhà có sẵn dây mạng không?",
+      "Nhà đã có modem/router, đường mạng hoặc dây mạng giữa các tầng chưa?",
+      "Cần camera ở những vị trí nào, trong nhà hay ngoài trời; có cần ghi hình liên tục và lưu trữ trong bao lâu không?",
+      "Dự kiến lắp camera ở những vị trí nào, trong nhà hay ngoài trời, và cần lưu hình trong bao lâu?",
+    ];
+    const id = await seedBudget([], questions);
+    const listing = await (await request("/budget-plans", "editor")).json();
+    const savedPlan = listing.plans.find((plan: { id: string }) => plan.id === String(id));
+    expect(savedPlan.result.questions).toHaveLength(2);
+    const patch = await request(`/budget-plans/${id}`, "editor", { method: "PATCH", body: JSON.stringify({ action: "quantity", catalogItemId: "budget-product", quantity: 2 }) });
+    expect((await patch.json()).result.questions).toHaveLength(2);
+    expect((await collection("budgetPlans").findOne({ _id: id }))?.result.questions).toHaveLength(2);
   });
   it("does not allow a quote editor to create price-book products through a budget", async () => {
     const id = await seedBudget(["Mục thiếu"]);

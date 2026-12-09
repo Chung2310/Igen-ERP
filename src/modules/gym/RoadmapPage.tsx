@@ -702,6 +702,7 @@ function RoadmapInlineForm({
     (initialData?.baseline as Record<string, number>) || {},
   );
   const [phaseError, setPhaseError] = useState("");
+  const [aiError, setAiError] = useState("");
   const [saving, setSaving] = useState(false);
 
   // Customer Context & Latest InBody
@@ -711,6 +712,7 @@ function RoadmapInlineForm({
 
   // Smart Proposal Generator Controls
   const [goalType, setGoalType] = useState<RoadmapGoalType>("FAT_LOSS");
+  const [goalEdited, setGoalEdited] = useState({ type: false, value: false, unit: false });
   const [targetValue, setTargetValue] = useState<number>(5);
   const [targetUnit, setTargetUnit] = useState<string>("kg");
   const [durationWeeks, setDurationWeeks] = useState<number>(12);
@@ -778,10 +780,12 @@ function RoadmapInlineForm({
     }
     let active = true;
     setLoadingContext(true);
+    setCustomerMeta(null);
+    setLatestInbody(null);
     Promise.all([
       api.request<GymRecord>(`/customers/${customerId}`, "GET").catch(() => null),
-      api.request<GymList>(`/measurements?customerId=${customerId}&limit=1`, "GET").catch(() => null),
-      api.request<GymList>(`/goals?customerId=${customerId}&limit=1`, "GET").catch(() => null),
+      api.request<GymList>(`/measurements?customerId=${customerId}&status=PUBLISHED&limit=1`, "GET").catch(() => null),
+      api.request<GymList>(`/goals?customerId=${customerId}&status=PUBLISHED&limit=1`, "GET").catch(() => null),
     ])
       .then(([cust, inbodyList, goalList]) => {
         if (!active) return;
@@ -813,7 +817,7 @@ function RoadmapInlineForm({
         targetUnit,
         durationWeeks,
         sessionsPerWeek,
-        currentWeight: latestInbody?.weight ?? customerMeta?.initialWeight,
+        currentWeight: latestInbody?.weight,
         gender: customerMeta?.gender,
       }),
     [goalType, targetValue, targetUnit, durationWeeks, sessionsPerWeek, latestInbody, customerMeta],
@@ -822,6 +826,10 @@ function RoadmapInlineForm({
   const changeCustomer = (id: string) => {
     if (id === customerId) return;
     setCustomerId(id);
+    setGoalEdited({ type: false, value: false, unit: false });
+    setGoalType("FAT_LOSS");
+    setTargetValue(5);
+    setTargetUnit("kg");
     if (!initialData) {
       setTitle("");
       setStrategy(null);
@@ -834,6 +842,7 @@ function RoadmapInlineForm({
 
   const applyInstantSportsScienceRoadmap = () => {
     setPhaseError("");
+    setAiError("");
     if (!customerId) {
       setPhaseError("Vui lòng chọn học viên trước khi tạo lộ trình.");
       return;
@@ -879,6 +888,7 @@ function RoadmapInlineForm({
   const handleGenerateSmartProposal = async () => {
     setPhaseError("");
     setNotice("");
+    setAiError("");
     if (
       !Number.isInteger(sessionDurationMinutes) ||
       sessionDurationMinutes < 20 ||
@@ -903,9 +913,9 @@ function RoadmapInlineForm({
       });
       const res = await api.request<Record<string, any>>("/roadmaps/generate", "POST", {
         customerId,
-        goalType,
-        targetValue,
-        targetUnit,
+        goalType: goalEdited.type ? goalType : undefined,
+        targetValue: goalEdited.value ? targetValue : undefined,
+        targetUnit: goalEdited.unit ? targetUnit : undefined,
         durationWeeks,
         sessionsPerWeek,
         sessionDurationMinutes,
@@ -980,10 +990,10 @@ function RoadmapInlineForm({
         setExpandedPhases(Object.fromEntries(mappedPhases.map((_, i) => [i, true])));
         setNotice("AI đã tạo bản nháp lộ trình. PT cần kiểm tra trước khi lưu.");
       } else {
-        applyInstantSportsScienceRoadmap();
+        setAiError("AI chưa tạo được lộ trình hợp lệ. Vui lòng thử lại hoặc dùng nút tạo nhanh.");
       }
-    } catch {
-      applyInstantSportsScienceRoadmap();
+    } catch (error) {
+      setAiError(`AI không thể tạo lộ trình: ${messageOf(error)}`);
     } finally {
       setLoadingAi(false);
     }
@@ -1306,7 +1316,7 @@ function RoadmapInlineForm({
                 <div className="rounded bg-surface-container-low p-2.5">
                   <dt className="text-[11px] text-on-surface-variant">Cân nặng</dt>
                   <dd className="mt-0.5 text-sm font-bold text-on-surface">
-                    {latestInbody?.weight || customerMeta?.initialWeight || "Chưa đo"} kg
+                    {latestInbody?.weight ? `${latestInbody.weight} kg` : "Chưa đo"}
                   </dd>
                 </div>
                 <div className="rounded bg-surface-container-low p-2.5">
@@ -1340,7 +1350,7 @@ function RoadmapInlineForm({
                 <div className="rounded bg-surface-container-low p-2.5">
                   <dt className="text-[11px] text-on-surface-variant">BMR / TDEE cơ bản</dt>
                   <dd className="mt-0.5 text-sm font-bold text-on-surface">
-                    {latestInbody?.bmr || 1600} kcal
+                    {latestInbody?.bmr ? `${latestInbody.bmr} kcal` : "Chưa đo"}
                   </dd>
                 </div>
               </dl>
@@ -1376,7 +1386,7 @@ function RoadmapInlineForm({
                 ["FITNESS", "Cải thiện Thể lực & Sức bền (Fitness)"],
                 ["STRENGTH", "Tăng Sức mạnh nền tảng (Strength)"],
               ]}
-              onChange={(val) => setGoalType(val as RoadmapGoalType)}
+              onChange={(val) => { setGoalType(val as RoadmapGoalType); setGoalEdited(current => ({ ...current, type: true })); }}
             />
 
             <div className="grid grid-cols-[minmax(0,1fr)_96px] gap-2">
@@ -1386,7 +1396,7 @@ function RoadmapInlineForm({
                 min={0.5}
                 max={50}
                 value={targetValue}
-                onChange={(val) => setTargetValue(Number(val) || 0)}
+                onChange={(val) => { setTargetValue(Number(val) || 0); setGoalEdited(current => ({ ...current, value: true })); }}
                 required
               />
               <Field
@@ -1397,7 +1407,7 @@ function RoadmapInlineForm({
                   ["% mỡ", "% mỡ"],
                   ["cm eo", "cm eo"],
                 ]}
-                onChange={setTargetUnit}
+                onChange={val => { setTargetUnit(val); setGoalEdited(current => ({ ...current, unit: true })); }}
               />
             </div>
 
@@ -1518,7 +1528,7 @@ function RoadmapInlineForm({
                   {feasibility.recommendedTarget && (
                     <button
                       type="button"
-                      onClick={() => setTargetValue(feasibility.recommendedTarget!)}
+                      onClick={() => { setTargetValue(feasibility.recommendedTarget!); setGoalEdited(current => ({ ...current, value: true })); }}
                       className="inline-flex cursor-pointer items-center gap-1 rounded border border-change-up/40 bg-surface-container-lowest px-2.5 py-1 text-xs font-semibold text-change-up hover:bg-change-up/10"
                     >
                       <Target className="size-3" aria-hidden="true" />
@@ -1552,7 +1562,7 @@ function RoadmapInlineForm({
             <button
               type="button"
               onClick={applyInstantSportsScienceRoadmap}
-              disabled={loadingAi || saving || !customerId}
+              disabled={loadingAi || loadingContext || saving || !customerId}
               className={cn(
                 secondary,
                 "transition-transform duration-150 active:scale-95",
@@ -1570,7 +1580,7 @@ function RoadmapInlineForm({
             <button
               type="button"
               onClick={() => void handleGenerateSmartProposal()}
-              disabled={loadingAi || saving || !customerId}
+              disabled={loadingAi || loadingContext || saving || !customerId}
               className={cn(
                 primaryCreateButtonClass,
                 "min-h-10 px-4",
@@ -1589,6 +1599,8 @@ function RoadmapInlineForm({
                   : "Tạo lộ trình"}
             </button>
           </div>
+
+          <Feedback error={aiError} />
 
           {loadingAi && (
             <div className="space-y-3 rounded-md border border-outline-variant bg-surface-container-lowest p-4">
@@ -2113,6 +2125,7 @@ function RoadmapInlineForm({
           }}
           onApplyRecommendedTarget={(target) => {
             setTargetValue(target);
+            setGoalEdited(current => ({ ...current, value: true }));
             setShowInfeasibleModal(false);
           }}
         />

@@ -11,7 +11,7 @@ import { AssistantError } from "./policy";
 import { withAiUsage } from "../modules/marketing-suite/shared/service/ai-subscription.service";
 import { assistantPromptTemplateCreateSchema, assistantPromptTemplateFavoriteSchema, createAssistantPromptTemplate, listAssistantPromptTemplates, setAssistantPromptTemplateFavorite } from "./prompt-library";
 import { listWorkflows, saveWorkflow } from "./workflows";
-import { clearConversationMemory, conversationMemory, conversationState, deleteConversation, listConversations, processTurn, saveConversationMemory } from "./service";
+import { assistantTurnStatus, clearConversationMemory, conversationMemory, conversationState, deleteConversation, listConversations, processTurn, saveConversationMemory } from "./service";
 import { submitAssistantJob, assistantJobStatus, cancelAssistantJob, assertNoActiveAssistantJob, cancelConversationAssistantJob } from "./jobs";
 
 import { interpretWorkflowText } from "./workflow-text";
@@ -317,14 +317,14 @@ const parseConversationFileUpload = (req: any, res: any, next: any) => {
   return expensiveApiRateLimiter(req, res, () => conversationFileUpload.single("file")(req, res, async (error: any) => {
     if (error) {
       const tooLarge = error.code === "LIMIT_FILE_SIZE" || error.code === "LIMIT_FIELD_VALUE";
-      return res.status(tooLarge ? 413 : 415).json({ success: false, message: tooLarge ? "Tệp đính kèm không được vượt quá 50 MB." : "Định dạng chưa hỗ trợ. Hỗ trợ PDF, DOCX, TXT, ảnh JPG/PNG/WebP và video MP4/MOV/WebM." });
+      return res.status(tooLarge ? 413 : 415).json({ success: false, message: tooLarge ? "Tệp đính kèm không được vượt quá 50 MB." : "Định dạng chưa hỗ trợ. Hỗ trợ Excel, CSV, PDF, DOCX, TXT, ảnh JPG/PNG/WebP và video MP4/MOV/WebM." });
     }
     try {
       const payloadText = req.body?.payload;
       const payload = typeof payloadText === "string" ? JSON.parse(payloadText) : null;
       if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new AssistantError("Nội dung lượt chat không hợp lệ.", 400);
       if (!req.file) throw new AssistantError("Chưa nhận được tệp đính kèm. Hãy chọn lại tệp rồi gửi.", 400);
-      if (!isAssistantConversationFileAllowedForMode(req.file.originalname, payload.mode) || payload.attachment) throw new AssistantError("Thao tác hỗ trợ PDF, DOCX, TXT và ảnh. Video dùng trong Trò chuyện. Mỗi lần chỉ gửi một tệp.", 400);
+      if (!isAssistantConversationFileAllowedForMode(req.file.originalname, payload.mode) || payload.attachment) throw new AssistantError("Thao tác hỗ trợ Excel, CSV, PDF, DOCX, TXT và ảnh. Video dùng trong Trò chuyện. Mỗi lần chỉ gửi một tệp.", 400);
       payload.conversationUpload = { buffer: req.file.buffer, fileName: req.file.originalname };
       req.body = payload;
       return next();
@@ -406,8 +406,9 @@ const assistantFormSubmission = Joi.object({
   skipReferenceKeys: Joi.array().items(Joi.string().pattern(/^[A-Za-z0-9_.\[\]-]+$/).max(160)).max(100),
 }).unknown(false);
 const assistantAttachmentReference = Joi.object({ id: Joi.string().guid().required(), fileName: Joi.string().trim().min(1).max(255).required() }).unknown(false);
-const assistantTurnBody = Joi.object({ conversationId: id, requestId: id, projectId: id.optional(), mode: Joi.string().valid("work", "qa"), chatModel: Joi.string().valid(...ASSISTANT_CHAT_MODELS.map(model => model.id)), research: Joi.boolean(), text: Joi.string().trim().min(1).max(6000), attachment: tableAttachment, conversationUpload: Joi.any(), conversationUploads: Joi.array().min(1).max(maxAssistantConversationImageCount).items(Joi.object({ buffer: Joi.any().required(), fileName: Joi.string().trim().min(1).max(255).required() })), attachmentRefs: Joi.array().max(maxAssistantConversationImageCount).items(assistantAttachmentReference), referenceSelections: Joi.object().pattern(Joi.string().pattern(/^[A-Za-z0-9_.\[\]-]+$/).max(160), Joi.array().items(Joi.string().trim().min(1).max(300)).min(1).max(100)).max(100), skipReferenceKeys: Joi.array().items(Joi.string().pattern(/^[A-Za-z0-9_.\[\]-]+$/).max(160)).max(100), formValues: assistantFormSubmission, workflowSelection: Joi.object({ id, value: id }).unknown(false), trainingContent, acceptanceLines: acceptanceLinesInput, decision: Joi.object({ id, confirmed: Joi.boolean().required(), password: Joi.string().min(6).max(128) }) }).xor("text", "decision", "referenceSelections", "formValues", "workflowSelection", "trainingContent", "acceptanceLines").with("skipReferenceKeys", "referenceSelections").with("attachment", "text").with("conversationUpload", "text").with("conversationUploads", "text").nand("conversationUpload", "conversationUploads").nand("attachment", "conversationUploads");
+const assistantTurnBody = Joi.object({ conversationId: id, requestId: id, projectId: id.optional(), moduleContext: Joi.string().valid("quotation"), mode: Joi.string().valid("work", "qa"), chatModel: Joi.string().valid(...ASSISTANT_CHAT_MODELS.map(model => model.id)), research: Joi.boolean(), text: Joi.string().trim().min(1).max(6000), attachment: tableAttachment, conversationUpload: Joi.any(), conversationUploads: Joi.array().min(1).max(maxAssistantConversationImageCount).items(Joi.object({ buffer: Joi.any().required(), fileName: Joi.string().trim().min(1).max(255).required() })), attachmentRefs: Joi.array().max(maxAssistantConversationImageCount).items(assistantAttachmentReference), referenceSelections: Joi.object().pattern(Joi.string().pattern(/^[A-Za-z0-9_.\[\]-]+$/).max(160), Joi.array().items(Joi.string().trim().min(1).max(300)).min(1).max(100)).max(100), skipReferenceKeys: Joi.array().items(Joi.string().pattern(/^[A-Za-z0-9_.\[\]-]+$/).max(160)).max(100), formValues: assistantFormSubmission, workflowSelection: Joi.object({ id, value: id }).unknown(false), trainingContent, acceptanceLines: acceptanceLinesInput, decision: Joi.object({ id, confirmed: Joi.boolean().required(), password: Joi.string().min(6).max(128) }) }).xor("text", "decision", "referenceSelections", "formValues", "workflowSelection", "trainingContent", "acceptanceLines").with("skipReferenceKeys", "referenceSelections").with("attachment", "text").with("conversationUpload", "text").with("conversationUploads", "text").nand("conversationUpload", "conversationUploads").nand("attachment", "conversationUploads");
 const validateAssistantTurn = (req: any, res: any, next: any) => validateRequest({ body: Object.prototype.hasOwnProperty.call(req.body || {}, "schemaVersion") ? assistantReadV2Body : assistantTurnBody })(req, res, next);
+assistantRouter.get("/turns/:requestId/status", validateRequest({ params: Joi.object({ requestId: id }) }), (req, res, next) => { res.setHeader("Cache-Control", "private, no-store"); next(); }, wrap(req => assistantTurnStatus(req, req.params.requestId)));
 assistantRouter.post("/turns/images", parseConversationImagesUpload, validateAssistantTurn, wrap(async (req, res) => {
   if (req.body.mode !== "qa" && process.env.ASSISTANT_BACKGROUND_ENABLED === "true") await assertNoActiveAssistantJob(req, req.body.conversationId);
   return withAssistantChatModel(req, req.body, () => withAssistantResponseCancellation(res, signal => processTurn(req, req.body, { signal })));
@@ -423,7 +424,7 @@ assistantRouter.post("/turns", parseConversationFileUpload, validateAssistantTur
       const stopped=await cancelConversationAssistantJob(req,req.body.conversationId);
       if (stopped) return stopped;
     }
-    if (req.body.text && !req.body.attachment && !req.body.conversationUpload && !req.body.conversationUploads?.length) return submitAssistantJob(req, req.body);
+    if ((req.body.text || req.body.decision) && !req.body.attachment && !req.body.conversationUpload && !req.body.conversationUploads?.length) return submitAssistantJob(req, req.body);
     await assertNoActiveAssistantJob(req, req.body.conversationId);
   }
   return withAssistantChatModel(req, req.body, () => withAssistantResponseCancellation(res, signal => processTurn(req, req.body, { signal })));

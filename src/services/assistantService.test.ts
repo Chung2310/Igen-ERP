@@ -1,0 +1,48 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { assistantService } from "./assistantService";
+
+const jsonResponse = (data: unknown, status = 200) => new Response(JSON.stringify({ success: status < 400, data, message: status === 404 ? "Not found" : undefined }), {
+  status,
+  headers: { "Content-Type": "application/json" },
+});
+
+beforeEach(() => {
+  localStorage.setItem("accessToken", "test-token");
+});
+
+afterEach(() => {
+  localStorage.clear();
+  vi.unstubAllGlobals();
+});
+
+it("reads a background job result directly", async () => {
+  const result = { status: "completed", reply: "Đã xong." } as const;
+  const fetcher = vi.fn().mockResolvedValue(jsonResponse({ result }));
+  vi.stubGlobal("fetch", fetcher);
+
+  await expect(assistantService.turnStatus("request-id", undefined, "branch-id")).resolves.toEqual(result);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(fetcher.mock.calls[0]?.[0]).toContain("/jobs/request-id");
+  expect(fetcher.mock.calls[0]?.[1]?.headers).toMatchObject({ "x-branch-id": "branch-id" });
+});
+
+it("falls back to the persisted turn status when no background job exists", async () => {
+  const result = { status: "completed", reply: "Đã lưu kết quả." } as const;
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(jsonResponse({}, 404))
+    .mockResolvedValueOnce(jsonResponse(result));
+  vi.stubGlobal("fetch", fetcher);
+
+  await expect(assistantService.turnStatus("request-id")).resolves.toEqual(result);
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(fetcher.mock.calls[1]?.[0]).toContain("/turns/request-id/status");
+});
+
+it("reports when neither a job nor a persisted turn exists", async () => {
+  const fetcher = vi.fn().mockResolvedValue(jsonResponse({}, 404));
+  vi.stubGlobal("fetch", fetcher);
+
+  await expect(assistantService.turnStatus("request-id")).resolves.toBeNull();
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});

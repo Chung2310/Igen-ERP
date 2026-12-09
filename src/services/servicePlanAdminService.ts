@@ -9,11 +9,14 @@ export type PublicErpPurchaseOrder = {
   months: number;
   scale: { employees: number; operators: number; sales: number; branches: number };
   industryPackage: { name: string; monthlyPrice: number; totalPrice: number };
+  entitledModules: string[];
   discountRate: number;
   discountVnd: number;
   amountVnd: number;
   customer: { companyName: string; contactName: string; email: string; phone: string; taxCode: string };
   status: "pending_payment" | "paid_pending_activation" | "activated" | "payment_failed";
+  accountSetupEmailStatus: "not_required" | "pending" | "sent" | "failed";
+  provisioningIssue: string;
   paidAt: string | null;
   activatedAt: string | null;
   activatedBy: string;

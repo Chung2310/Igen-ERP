@@ -8,7 +8,7 @@ import type { AssistantMindmapLocale, AssistantMindmapResult, AssistantMindmapSo
 import type { AssistantPromptTemplate } from "../components/common/assistant-prompt-library-data";
 import type { AssistantProject, AssistantProjectFile } from "../components/common/assistant-project-data";
 import { AI_PROVIDER_TEMPORARY_ERROR, isAiProviderBillingError } from "../shared/ai-provider-error";
-export interface AssistantTurnInput { conversationId: string; requestId: string; projectId?: string; mode?: "work" | "qa"; chatModel?: AssistantSettings["chatModel"]; research?: boolean; text?: string; attachment?: AssistantTableAttachment; file?: File; files?: File[]; attachmentRefs?: AssistantChatAttachmentReference[]; referenceSelections?: Record<string, string[]>; skipReferenceKeys?: string[]; formValues?: AssistantFormSubmission; workflowSelection?: { id: string; value: string }; trainingContent?: AssistantTrainingContentForm; acceptanceLines?: AssistantQuotationAcceptanceLinesInput; decision?: { id: string; confirmed: boolean; password?: string }; }
+export interface AssistantTurnInput { conversationId: string; requestId: string; projectId?: string; moduleContext?: "quotation"; mode?: "work" | "qa"; chatModel?: AssistantSettings["chatModel"]; research?: boolean; text?: string; attachment?: AssistantTableAttachment; file?: File; files?: File[]; attachmentRefs?: AssistantChatAttachmentReference[]; referenceSelections?: Record<string, string[]>; skipReferenceKeys?: string[]; formValues?: AssistantFormSubmission; workflowSelection?: { id: string; value: string }; trainingContent?: AssistantTrainingContentForm; acceptanceLines?: AssistantQuotationAcceptanceLinesInput; decision?: { id: string; confirmed: boolean; password?: string }; }
 export interface AssistantConversationSummary { conversationId: string; mode?: "work" | "qa"; title: string; preview: string; messageCount: number; updatedAt: string; }
 export interface AssistantConversationCursor { before: string; beforeId: string; }
 export interface AssistantConversationPage { items: AssistantConversationSummary[]; nextCursor: AssistantConversationCursor | null; }
@@ -167,6 +167,20 @@ export const assistantService = {
     if (files?.length === 1) form.append("file", files[0]);
     if (files && files.length > 1) for (const image of files) form.append("images", image);
     return request<AssistantReply>(files && files.length > 1 ? "/turns/images" : "/turns", { method: "POST", body: form, signal }, branchId, deviceId);
+  },
+  turnStatus: async (requestId: string, signal?: AbortSignal, branchId?: string): Promise<AssistantReply | null> => {
+    try {
+      const job = await request<{ result?: AssistantReply | null }>(`/jobs/${encodeURIComponent(requestId)}`, { signal, cache: "no-store" }, branchId);
+      return job.result || { status: "processing", reply: "YÃªu cáº§u Ä‘ang Ä‘Æ°á»£c xá»­ lÃ½." };
+    } catch (error) {
+      if (!(error instanceof AssistantServiceError) || error.status !== 404) throw error;
+    }
+    try {
+      return await request<AssistantReply>(`/turns/${encodeURIComponent(requestId)}/status`, { signal, cache: "no-store" }, branchId);
+    } catch (error) {
+      if (error instanceof AssistantServiceError && error.status === 404) return null;
+      throw error;
+    }
   },
   downloadFile: async (file: AssistantGeneratedFile, branchId?: string, signal?: AbortSignal): Promise<Blob> => {
     const token = localStorage.getItem("accessToken");

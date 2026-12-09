@@ -16,6 +16,7 @@ import { getEffectivePermissions, hasAnyPermission } from "../middleware/auth";
 import { profileResourceService } from "../service/profile-resource.service";
 import { employeeDocumentResourceService } from "../service/employee-document-resource.service";
 import { resourceIndexingService } from "../service/resource-indexing.service";
+import { completeAccountSetup as completeAccountSetupService } from "../service/account-setup.service";
 import { buildBranchRosterFilter } from "../utils/branch-roster-filter";
 import { toAttendanceRosterProfile } from "../utils/attendance-roster";
 import { matchesDepartmentName } from "../utils/department-name";
@@ -439,6 +440,16 @@ export const authController = {
         message: "Không thể thay đổi mật khẩu",
         details: error.message,
       });
+    }
+  },
+
+  /** POST /api/v1/auth/complete-account-setup */
+  async completeAccountSetup(req: Request, res: Response) {
+    try {
+      await completeAccountSetupService(req.body.token, req.body.password);
+      return res.status(200).json({ status: "success", message: "Đã thiết lập mật khẩu. Bạn có thể đăng nhập." });
+    } catch (error: any) {
+      return res.status(error.statusCode || 400).json({ status: "error", message: error.message || "Không thể thiết lập mật khẩu." });
     }
   },
 

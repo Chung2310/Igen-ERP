@@ -109,6 +109,8 @@ export interface IUser extends Document {
   monthlySalary?: number;
   email: string;
   password?: string; // Hashed password
+  accountSetupTokenHash?: string;
+  accountSetupTokenExpiresAt?: Date;
   displayName: string;
   photoURL?: string;
   role: string;

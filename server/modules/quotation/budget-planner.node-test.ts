@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ObjectId } from "mongodb";
-import { buildBudgetPlan, clarificationInput, mergeBudgetPlanAfterClarification, recalculationInput, recomputeBudgetPlanTotals, validMissingProducts } from "./budget-planner.js";
+import { buildBudgetPlan, clarificationInput, dedupeBudgetQuestions, mergeBudgetPlanAfterClarification, recalculationInput, recomputeBudgetPlanTotals, validMissingProducts } from "./budget-planner.js";
 import type { CatalogItem } from "./types.js";
 
 const tile: CatalogItem = {
@@ -111,6 +111,8 @@ test("reanalyzes clarified input while retaining manually confirmed products and
   const answer = { question: "Diện tích lát nền?", answer: "30 m²" };
   const expanded = clarificationInput(input, [answer]);
   assert.match(expanded.description, /Diện tích 30 m²/);
+  assert.match(expanded.description, /Câu hỏi đã được xác nhận: Diện tích lát nền\?/);
+  assert.match(expanded.description, /Câu trả lời: 30 m²/);
   assert.equal(expanded.area, 30);
   assert.equal(input.description, "Lát nền phòng");
   const proposed = buildBudgetPlan({ ...input, description: "Lát nền phòng diện tích 30 m²" }, [tile],
@@ -127,6 +129,95 @@ test("reanalyzes clarified input while retaining manually confirmed products and
   const recalculated = mergeBudgetPlanAfterClarification(previous, proposed);
   assert.equal(recalculated.lines.find((line) => line.sku === "KEO-01")?.quantity, 2);
   assert.deepEqual(recalculated.clarifications, []);
+});
+
+test("applies every completed clarification in one recalculation", () => {
+  const input = { description: "Lắp đèn và camera", budget: 10_000_000 };
+  const questions = ["Cần bao nhiêu bóng đèn?", "Camera lắp ở khu vực nào?"];
+  const previous = buildBudgetPlan(input, [tile], { items: [{ sku: tile.sku, basis: "estimated", quantity: 1, quantityNote: "Một hạng mục" }] }, []);
+  previous.questions = questions;
+  const answers = [
+    { question: questions[0]!, answer: "12 bóng đèn" },
+    { question: questions[1]!, answer: "Cổng chính và bãi xe" },
+  ];
+  const adjustedInput = recalculationInput(input, previous, answers);
+  assert.match(adjustedInput.description, /12 bóng đèn/);
+  assert.match(adjustedInput.description, /Cổng chính và bãi xe/);
+  const proposed = buildBudgetPlan({ ...input, description: adjustedInput.description }, [tile], { items: [{ sku: tile.sku, basis: "estimated", quantity: 12, quantityNote: "12 bóng đèn" }] }, []);
+  const merged = mergeBudgetPlanAfterClarification(previous, proposed, answers);
+  assert.deepEqual(merged.questions, []);
+  assert.deepEqual(merged.clarifications, answers);
+});
+
+test("removes repeated budget questions even when the wording changes", () => {
+  const questions = [
+    "Diện tích từng tầng, số phòng và sơ đồ mặt bằng hoặc vị trí dự kiến lắp đèn, Wi-Fi và camera?",
+    "Cần đèn ở những khu vực nào, trong nhà hay ngoài trời, và có yêu cầu về loại đèn hoặc ánh sáng không?",
+    "Wi-Fi hiện có modem/router và đường mạng ở các tầng chưa? Nhà có sẵn dây mạng không?",
+    "Cần camera ở những vị trí nào, trong nhà hay ngoài trời; có cần ghi hình liên tục và lưu trữ trong bao lâu không?",
+    "Nhà có diện tích từng tầng, bao nhiêu phòng và sơ đồ mặt bằng hoặc vị trí dự kiến lắp thiết bị không?",
+    "Cần đèn ở khu vực nào, trong nhà hay ngoài trời, và có yêu cầu loại đèn hoặc màu ánh sáng không?",
+    "Nhà đã có modem/router, đường mạng hoặc dây mạng giữa các tầng chưa?",
+    "Dự kiến lắp camera ở những vị trí nào, trong nhà hay ngoài trời, và cần lưu hình trong bao lâu?",
+  ];
+  assert.equal(dedupeBudgetQuestions(questions).length, 4);
+  const followupQuestions = [
+    "Diện tích từng phòng, chiều cao trần và kiểu trần/lắp đèn (ốp trần hay âm trần) là bao nhiêu? Có yêu cầu màu ánh sáng hoặc độ sáng không?",
+    "Nhà có modem và đường truyền Internet chưa? Vui lòng cho biết diện tích/sơ đồ các tầng và vị trí modem để chọn hệ Wi-Fi phù hợp.",
+    "Camera muốn kết nối có dây hay Wi-Fi, và cần lưu video trong bao lâu?",
+    "Diện tích và sơ đồ từng tầng, vị trí modem Internet hiện có là gì để chọn số lượng và vị trí điểm phát Wi-Fi?",
+    "Camera cần lưu video trong bao lâu? Vui lòng xác nhận có thể đi dây mạng/PoE và cho phép dùng đầu ghi Hikvision với camera Dahua sau khi kiểm tra tương thích.",
+    "Sân có diện tích khoảng bao nhiêu và có vị trí lắp đặt nhận đủ ánh nắng cho đèn năng lượng mặt trời không?",
+  ];
+  const dedupedFollowups = dedupeBudgetQuestions(followupQuestions);
+  assert.equal(dedupedFollowups.length, 4, dedupedFollowups.join("\n---\n"));
+  assert.equal(dedupeBudgetQuestions(["Khu vực nào cần phủ Wi-Fi?", "Modem/router đang đặt ở vị trí nào?"]).length, 2);
+});
+
+test("drops an answered question and keeps a distinct unanswered clarification", () => {
+  const sourceQuestion = "Wi-Fi hiện có modem/router và đường mạng ở các tầng chưa? Nhà có sẵn dây mạng không?";
+  const previous = buildBudgetPlan({ description: "Lắp Wi-Fi", budget: 1_000_000 }, [tile], { items: [{ sku: tile.sku, basis: "estimated", quantity: 1, quantityNote: "Một thiết bị" }] }, []);
+  previous.questions = [sourceQuestion];
+  const unanswered = "Diện tích và sơ đồ từng tầng, vị trí modem Internet hiện có là gì để chọn số lượng điểm phát Wi-Fi?";
+  const proposed = { ...previous, questions: ["Nhà có modem và đường truyền Internet chưa?", unanswered] };
+  const merged = mergeBudgetPlanAfterClarification(previous, proposed, { question: sourceQuestion, answer: "Nhà mới chưa có gì." });
+  assert.deepEqual(merged.questions, [unanswered]);
+});
+
+test("derives a provisional light and camera estimate from confirmed room and placement details", () => {
+  const lamp = { ...tile, sku: "LAMP-01", name: "Bóng đèn LED trong nhà", unit: "cái", price: 100_000 };
+  const camera = { ...tile, sku: "CAM-01", name: "Camera IP", unit: "cái", price: 1_000_000 };
+  const input = { description: "Lắp đèn, Wi-Fi và camera cho nhà 3 tầng", budget: 10_000_000 };
+  const clarifications = [
+    { question: "Diện tích từng tầng, số phòng và sơ đồ mặt bằng?", answer: "Tầng 1 có 1 phòng khách, 1 phòng ăn, 1 nhà vệ sinh. Tầng 2 có 3 phòng ngủ, 1 nhà vệ sinh. Tầng 3 có 1 phòng đọc sách, 1 phòng kho, 1 phòng giặt." },
+    { question: "Cần đèn ở khu vực nào?", answer: "Mỗi phòng trong nhà cần ít nhất 2 đèn. Phòng khách cần 5 đèn. Sân nhà cần 4 đèn." },
+    { question: "Cần camera ở những vị trí nào?", answer: "Sân, phòng khách, nhà ăn, hành lang tầng 2." },
+  ];
+  const clarified = clarificationInput(input, clarifications);
+  const result = buildBudgetPlan(clarified, [lamp, camera], {
+    items: [
+      { sku: lamp.sku, basis: "unknown", quantity: null, reason: "Chiếu sáng trong nhà và sân" },
+      { sku: camera.sku, basis: "unknown", quantity: null, reason: "Giám sát các vị trí khách nêu" },
+    ],
+  }, []);
+
+  assert.equal(result.lines.find((line) => line.sku === lamp.sku)?.quantity, 27);
+  assert.equal(result.lines.find((line) => line.sku === lamp.sku)?.quantityBasis, "estimated");
+  assert.equal(result.lines.find((line) => line.sku === camera.sku)?.quantity, 4);
+  assert.equal(result.lines.find((line) => line.sku === camera.sku)?.quantityBasis, "estimated");
+  assert.equal(result.total, 6_700_000);
+  assert.equal(result.difference, null);
+  assert.equal(result.provisional, true);
+  assert.ok(result.assumptions.some((assumption) => assumption.includes("23 đèn trong nhà") && assumption.includes("cộng 4 đèn sân")));
+  assert.ok(result.assumptions.some((assumption) => assumption.includes("1 camera mỗi vị trí")));
+  assert.deepEqual(result.questions, []);
+
+  const yardLamp = { ...lamp, sku: "YARD-01", name: "Đèn năng lượng mặt trời sân vườn" };
+  const separated = buildBudgetPlan(clarified, [lamp, yardLamp], {
+    items: [{ sku: lamp.sku, basis: "unknown" }, { sku: yardLamp.sku, basis: "unknown" }],
+  }, []);
+  assert.equal(separated.lines.find((line) => line.sku === lamp.sku)?.quantity, 23);
+  assert.equal(separated.lines.find((line) => line.sku === yardLamp.sku)?.quantity, 4);
 });
 
 test("supports PC products without construction fields or floor-area assumptions", () => {

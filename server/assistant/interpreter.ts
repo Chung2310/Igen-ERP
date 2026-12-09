@@ -6,7 +6,7 @@ import { ASSISTANT_OPERATIONS, type AssistantOperation } from "./catalog";
 import { additionalCustomerNotes, appendCustomerNotes, hasCustomerExecutionConditions } from "../modules/customer-management/customer-notes";
 import { quotationIntent } from "./quotation-intent";
 import { directPayrollRequest } from "./payroll-intent";
-export interface AssistantInterpretation { actionId: string | null; values: Record<string, unknown>; intentType?: "general_question" | "workflow" | "ambiguous" | "unsupported"; cancel?: boolean; newRequest?: boolean; suggestedActionIds?: string[]; unsupportedModule?: string; }
+export interface AssistantInterpretation { actionId: string | null; values: Record<string, unknown>; intentType?: "general_question" | "workflow" | "ambiguous" | "unsupported"; cancel?: boolean; newRequest?: boolean; resumeGoal?: boolean; currentRequest?: string; clarificationReason?: "missing_input" | "ambiguous_goal" | "unavailable_capability" | "unapplied_condition"; suggestedActionIds?: string[]; unsupportedModule?: string; requestReason?: string; }
 function contextualPartnerActionIds(text: string, pending: unknown, workflows: AssistantWorkflow[], messages: { role: string; content: string }[]) {
   const intent = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[\u0111\u0110]/g, "d").toLowerCase();
   const mentionsPartner = /\bdoi tac\b/.test(intent);

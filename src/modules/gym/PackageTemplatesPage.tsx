@@ -5,6 +5,7 @@ import { ErpRefreshButton } from "../../components/common/ErpRefreshButton";
 import { ErpTableHead } from "../../components/common/ErpTableHead";
 import { TableFilterToolbar } from "../../components/common/TableFilterToolbar";
 import { TablePagination } from "../../components/common/TablePagination";
+import { StickyHorizontalScrollbar } from "../../components/common/StickyHorizontalScrollbar";
 import { HrStatusBadge } from "../../components/hr/HrStatusBadge";
 import { Dropdown } from "./GymDropdown";
 import type { GymList, GymRecord } from "../../../shared/gym/types";
@@ -49,6 +50,7 @@ export default function PackageTemplatesPage({ api, canWrite }: { api: GymApi; c
   const [deleting, setDeleting] = useState<GymRecord>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [tableScrollEl, setTableScrollEl] = useState<HTMLDivElement | null>(null);
   const params = new URLSearchParams({ page: String(page), limit: String(limit), search, status });
   const query = useGymQuery<GymList>(api, `/package-templates?${params}`, refreshKey);
   const refresh = () => setRefreshKey((key) => key + 1);
@@ -70,7 +72,7 @@ export default function PackageTemplatesPage({ api, canWrite }: { api: GymApi; c
         <Dropdown aria-label="Lọc trạng thái" value={status} onChange={(value) => { setStatus(value); setPage(1); }} options={[["", "Tất cả trạng thái"], ["ACTIVE", "Đang kích hoạt"], ["INACTIVE", "Tạm ngưng"]].map(([value, label]) => ({ value, label }))} />
       </TableFilterToolbar>
       <Feedback loading={query.loading} error={query.error || error} />
-      {!query.loading && !query.error && <div className="flex-1 overflow-x-auto rounded-md border border-outline-variant"><table className="min-w-[760px] w-full border-collapse text-left text-sm">
+      {!query.loading && !query.error && <div ref={setTableScrollEl} className="flex-1 overflow-x-auto rounded-md border border-outline-variant"><table className="min-w-[760px] w-full border-collapse text-left text-sm">
         <ErpTableHead appearance="healthcare" columns={["Tên gói tập mẫu", "Số buổi", "Thời hạn", "Giá niêm yết", "Trạng thái", "Thao tác"]} />
         <tbody className="divide-y divide-outline-variant">
           {(query.data?.data || []).map((item) => <tr key={item._id}>
@@ -85,6 +87,7 @@ export default function PackageTemplatesPage({ api, canWrite }: { api: GymApi; c
         </tbody>
       </table></div>}
       {query.data && <TablePagination appearance="erp" currentPage={page} totalPages={query.data.meta.totalPages} pageSize={limit} totalItems={query.data.meta.total} pageSizeOptions={[12, 20, 50]} onPageChange={setPage} onPageSizeChange={value => { setLimit(value); setPage(1); }} />}
+      <StickyHorizontalScrollbar target={tableScrollEl} />
     </div>
     {editing && <TemplateEditor api={api} record={editing === "new" ? undefined : editing} onClose={() => setEditing(undefined)} onSaved={() => { setEditing(undefined); refresh(); }} />}
     <ConfirmDialog native appearance="erp" isOpen={Boolean(deleting)} title="Xóa gói tập mẫu?" description={`Gói PT đã cấp cho khách hàng sẽ không bị ảnh hưởng. ${deleting?.name || ""}`} confirmLabel="Xóa gói mẫu" isSubmitting={busy} error={error} onClose={() => setDeleting(undefined)} onConfirm={async () => { if (!deleting) return; setBusy(true); setError(""); try { await api.remove("package-templates", deleting); setDeleting(undefined); refresh(); } catch (err) { setError(messageOf(err)); } finally { setBusy(false); } }} />

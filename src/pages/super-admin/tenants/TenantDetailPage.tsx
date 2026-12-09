@@ -47,14 +47,14 @@ function ModulesEditor({ code, current, onSaved }: { code: string; current: stri
           </label>
         ))}
       </div>
-      {selected.length === 0 && <p role="status" className="text-pretty text-sm text-on-surface/70">Chọn ít nhất một module.</p>}
+      {selected.length === 0 && <p role="status" className="text-pretty text-sm text-on-surface/70">Chọn ít nhất một phân hệ.</p>}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
         <label className="min-w-0 flex-1 space-y-1 text-xs font-medium text-on-surface-variant">
           <span>Lý do thay đổi</span>
           <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Nhập lý do" className="w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-2.5 text-sm text-on-surface outline-none focus:border-primary" />
         </label>
         <button type="button" disabled={!reason.trim() || selected.length === 0 || saving} onClick={save} className="min-h-10 shrink-0 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-on-primary disabled:opacity-40">
-          {saving ? "Đang lưu..." : "Lưu module"}
+          {saving ? "Đang lưu..." : "Lưu phân hệ"}
         </button>
       </div>
       {error && <p role="alert" className="text-pretty rounded-lg border border-error/30 bg-error-container p-2 text-xs text-on-error-container">{error}</p>}
@@ -101,7 +101,7 @@ function StatusToggle({ code, current, onSaved }: { code: string; current?: stri
 
 const tenantTabs = [
   { id: "information", label: "Thông tin" },
-  { id: "modules", label: "Module" },
+  { id: "modules", label: "Phân hệ" },
   { id: "accounts", label: "Tài khoản" },
   { id: "integrations", label: "Tích hợp" },
   { id: "page_chat", label: "Mô phỏng chat Page" },
@@ -242,7 +242,7 @@ export function TenantDetailPage({ code, onBack }: { code: string; onBack?: () =
                 {summary ? (
                   <dl className="mt-4 grid grid-cols-2 gap-3">
                     <div className="rounded-lg bg-surface-container-lowest p-3"><dt className="text-xs text-on-surface-variant">Tổng tài khoản</dt><dd className="mt-1 text-2xl font-semibold tabular-nums text-on-surface">{summary.userCount}</dd></div>
-                    <div className="rounded-lg bg-surface-container-lowest p-3"><dt className="text-xs text-on-surface-variant">Module đang bật</dt><dd className="mt-1 text-2xl font-semibold tabular-nums text-on-surface">{summary.enabledModulesCount}</dd></div>
+                    <div className="rounded-lg bg-surface-container-lowest p-3"><dt className="text-xs text-on-surface-variant">Phân hệ đang bật</dt><dd className="mt-1 text-2xl font-semibold tabular-nums text-on-surface">{summary.enabledModulesCount}</dd></div>
                     <div className="col-span-2"><dt className="text-xs text-on-surface-variant">Tài khoản theo vai trò</dt><dd className="mt-1 break-words text-sm text-on-surface">{Object.entries(summary.usersByRole).map(([role, count]) => role + ": " + count).join(", ") || "—"}</dd></div>
                   </dl>
                 ) : <p className="mt-2 text-pretty text-sm text-on-surface-variant">Chưa có số liệu tổng quan.</p>}
@@ -257,7 +257,7 @@ export function TenantDetailPage({ code, onBack }: { code: string; onBack?: () =
 
           {activeTab === "modules" && (
             <section aria-labelledby={tabIdPrefix + "-tenant-modules-heading"} className="rounded-xl border border-outline-variant bg-surface-container-low p-4 sm:p-5">
-              <h3 id={tabIdPrefix + "-tenant-modules-heading"} className="text-balance text-sm font-semibold text-on-surface">Module được kích hoạt</h3>
+              <h3 id={tabIdPrefix + "-tenant-modules-heading"} className="text-balance text-sm font-semibold text-on-surface">Phân hệ được kích hoạt</h3>
               <div className="mt-4"><ModulesEditor code={code} current={tenant.enabledModules || []} onSaved={load} /></div>
             </section>
           )}

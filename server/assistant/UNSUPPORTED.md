@@ -1,70 +1,211 @@
 # Route chưa nối với trợ lý
 
-Tự sinh từ `coverage.generated.json`: 24 route đang chờ rà soát hợp đồng và 402 route đã được đánh giá nhưng chủ ý chưa nối. Lý do dưới đây mô tả điều kiện còn thiếu hoặc rủi ro; route vẫn hoạt động theo quyền của ứng dụng. Chạy lại `node server/assistant/scripts/inventory.mjs` và `node server/assistant/scripts/build-catalog.mjs` sau khi thay đổi route hoặc hợp đồng.
+Tự sinh từ `coverage.generated.json`: 151 route đang chờ rà soát hợp đồng và 426 route đã được đánh giá nhưng chủ ý chưa nối. Lý do dưới đây mô tả điều kiện còn thiếu hoặc rủi ro; route vẫn hoạt động theo quyền của ứng dụng. Chạy lại `node server/assistant/scripts/inventory.mjs` và `node server/assistant/scripts/build-catalog.mjs` sau khi thay đổi route hoặc hợp đồng.
 
 ## Route đang chờ rà soát
 
-### Cần hợp đồng dữ liệu ghi trước khi kết nối (10)
+### API trùng đường dẫn cần đối chiếu thứ tự middleware (2)
 
-- `POST /omni-inbox/lead-contracts/reconcile` — `server/modules/marketing-suite/message/router/lead-contract.router.ts:41`
-- `POST /omni-inbox/lead-contracts/review/:id` — `server/modules/marketing-suite/message/router/lead-contract.router.ts:63`
-- `PUT /marketing-settings/telecom-invoices/:platform/:pageId` — `server/modules/marketing-suite/shared/settings.router.ts:113`
-- `PUT /marketing-settings/telecom-invoices/:pageId` — `server/modules/marketing-suite/shared/settings.router.ts:113`
-- `POST /architect-assistant/projects/:projectId/render` — `server/modules/architect-assistant/router.ts:377`
-- `POST /architect-assistant/projects/:projectId/generate-image` — `server/modules/architect-assistant/router.ts:406`
-- `POST /architect-assistant/projects/:projectId/analyze-sync` — `server/modules/architect-assistant/router.ts:435`
-- `POST /architect-assistant/projects/:projectId/videos` — `server/modules/architect-assistant/router.ts:498`
-- `POST /legal-reference/documents` — `server/modules/legal-reference/router.ts:153`
-- `POST /legal-reference/documents/:id/revisions` — `server/modules/legal-reference/router.ts:168`
+- `POST /heygen/webhook` — `server/router/index.ts:62`
+- `POST /opusclip/webhook` — `server/router/index.ts:63`
 
-### Hạ tầng, xác thực hoặc chưa xác định phân hệ (14)
+### Cần hợp đồng dữ liệu ghi trước khi kết nối (18)
 
-- `GET /auth/users/count` — `server/router/auth.router.ts:286`
-- `POST /chatbot/assistant/projects/:projectId/files` — `server/assistant/router.ts:73`
-- `GET /chatbot/assistant/projects/:projectId/files/:fileId` — `server/assistant/router.ts:78`
-- `POST /chatbot/assistant/jobs` — `server/assistant/router.ts:270`
-- `GET /chatbot/assistant/jobs/:requestId` — `server/assistant/router.ts:271`
-- `POST /chatbot/assistant/jobs/:requestId/cancel` — `server/assistant/router.ts:272`
-- `GET /chatbot/agents` — `server/router/agent.router.ts:33`
-- `POST /chatbot/agents` — `server/router/agent.router.ts:34`
-- `PUT /chatbot/agents/:agentId` — `server/router/agent.router.ts:38`
-- `PATCH /chatbot/agents/:agentId/favorite` — `server/router/agent.router.ts:39`
-- `DELETE /chatbot/agents/:agentId` — `server/router/agent.router.ts:40`
-- `POST /chatbot/agents/extract` — `server/router/agent.router.ts:42`
-- `POST /chatbot/agents/extract-link` — `server/router/agent.router.ts:70`
-- `POST /chatbot/agents/chat` — `server/router/agent.router.ts:79`
+- `POST /omni-inbox/lead-imports/inspect` — `server/modules/marketing-suite/message/router/lead-excel-import.router.ts:30`
+- `POST /omni-inbox/lead-imports` — `server/modules/marketing-suite/message/router/lead-excel-import.router.ts:40`
+- `PUT /omni-inbox/lead-imports/:id/field-mapping` — `server/modules/marketing-suite/message/router/lead-excel-import.router.ts:58`
+- `POST /omni-inbox/lead-imports/:id/process` — `server/modules/marketing-suite/message/router/lead-excel-import.router.ts:62`
+- `POST /omni-inbox/chat-test` — `server/modules/marketing-suite/message/router/chat-test.router.ts:34`
+- `PATCH /omni-inbox/chat-test/:id/config` — `server/modules/marketing-suite/message/router/chat-test.router.ts:42`
+- `PATCH /omni-inbox/chat-test/:id/domain` — `server/modules/marketing-suite/message/router/chat-test.router.ts:44`
+- `POST /omni-inbox/chat-test/:id/lead` — `server/modules/marketing-suite/message/router/chat-test.router.ts:46`
+- `PUT /omni-inbox/chat-test/:id/ocr-config` — `server/modules/marketing-suite/message/router/chat-test.router.ts:50`
+- `POST /omni-inbox/chat-test/:id/preview` — `server/modules/marketing-suite/message/router/chat-test.router.ts:52`
+- `POST /omni-inbox/chat-test/:id/messages` — `server/modules/marketing-suite/message/router/chat-test.router.ts:59`
+- `POST /omni-inbox/chat-test/:id/messages/:messageId/retry` — `server/modules/marketing-suite/message/router/chat-test.router.ts:80`
+- `POST /omni-inbox/leads/bulk` — `server/modules/marketing-suite/shared/data.router.ts:382`
+- `PUT /social-integrations/lead-destinations` — `server/modules/marketing-suite/shared/data.router.ts:670`
+- `POST /heygen/videos` — `server/modules/marketing-suite/shared/router/heygen.router.ts:67`
+- `POST /heygen/videos/:videoId/status` — `server/modules/marketing-suite/shared/router/heygen.router.ts:68`
+- `POST /payments/tuition-reminders` — `server/modules/student-management/routes/payment.routes.ts:19`
+- `POST /inventory/receiving/suppliers/partner` — `server/modules/inventory/receiving/router.ts:8`
+
+### Chưa có hợp đồng quyền tường minh (21)
+
+- `GET /omni-inbox/leads/:id/module-destination` — `server/modules/marketing-suite/shared/data.router.ts:591`
+- `GET /social-integrations/lead-destinations` — `server/modules/marketing-suite/shared/data.router.ts:665`
+- `GET /marketing-subscription/credits/packages` — `server/modules/marketing-suite/shared/subscription.router.ts:11`
+- `GET /marketing-subscription/credits` — `server/modules/marketing-suite/shared/subscription.router.ts:14`
+- `POST /marketing-subscription/credits/orders` — `server/modules/marketing-suite/shared/subscription.router.ts:22`
+- `GET /marketing-subscription/credits/orders/:orderId` — `server/modules/marketing-suite/shared/subscription.router.ts:36`
+- `GET /marketing-subscription/usage` — `server/modules/marketing-suite/shared/subscription.router.ts:56`
+- `GET /zalo/zbs/accounts` — `server/modules/marketing-suite/message/zbs/router.ts:20`
+- `GET /zalo/zbs/templates` — `server/modules/marketing-suite/message/zbs/router.ts:29`
+- `PUT /zalo/zbs/templates/:templateId/mapping` — `server/modules/marketing-suite/message/zbs/router.ts:37`
+- `POST /zalo/zbs/drafts` — `server/modules/marketing-suite/message/zbs/router.ts:44`
+- `GET /zalo/zbs/batches` — `server/modules/marketing-suite/message/zbs/router.ts:45`
+- `GET /zalo/zbs/batches/:id` — `server/modules/marketing-suite/message/zbs/router.ts:58`
+- `POST /zalo/zbs/batches/:id/confirm` — `server/modules/marketing-suite/message/zbs/router.ts:62`
+- `POST /zalo/zbs/batches/:id/control` — `server/modules/marketing-suite/message/zbs/router.ts:66`
+- `POST /zalo/zbs/batches/:id/reconcile` — `server/modules/marketing-suite/message/zbs/router.ts:78`
+- `DELETE /zalo/zbs/batches/:id` — `server/modules/marketing-suite/message/zbs/router.ts:83`
+- `GET /company-heygen` — `server/modules/marketing-suite/shared/router/company-heygen.router.ts:16`
+- `PUT /company-heygen` — `server/modules/marketing-suite/shared/router/company-heygen.router.ts:17`
+- `DELETE /company-heygen` — `server/modules/marketing-suite/shared/router/company-heygen.router.ts:24`
+- `GET /kanban/tasks` — `server/router/kanban.router.ts:231`
+
+### Cần tệp, xác thực hoặc luồng tích hợp riêng (2)
+
+- `POST /zalo/zbs/templates/sync` — `server/modules/marketing-suite/message/zbs/router.ts:33`
+- `POST /students/public-register-link` — `server/modules/student-management/routes/student.routes.ts:27`
+
+### Hạ tầng, xác thực hoặc chưa xác định phân hệ (108)
+
+- `POST /gym/customers/:id/consultations` — `server/modules/gym/router.ts:97`
+- `PATCH /gym/customers/:id/consultations/:noteId` — `server/modules/gym/router.ts:110`
+- `DELETE /gym/customers/:id/consultations/:noteId` — `server/modules/gym/router.ts:124`
+- `GET /gym/dashboard` — `server/modules/gym/router.ts:138`
+- `POST /gym/food-images/seed-defaults` — `server/modules/gym/router.ts:142`
+- `POST /gym/exercises/seed-defaults` — `server/modules/gym/router.ts:147`
+- `GET /gym/trainers` — `server/modules/gym/router.ts:152`
+- `GET /gym/trainers/page` — `server/modules/gym/router.ts:156`
+- `POST /gym/trainers` — `server/modules/gym/router.ts:157`
+- `POST /gym/trainers/avatar/upload` — `server/modules/gym/router.ts:162`
+- `PATCH /gym/trainers/:id` — `server/modules/gym/router.ts:163`
+- `DELETE /gym/trainers/:id` — `server/modules/gym/router.ts:164`
+- `POST /gym/transfers` — `server/modules/gym/router.ts:165`
+- `POST /gym/transfers/batch` — `server/modules/gym/router.ts:170`
+- `POST /gym/transfers/request` — `server/modules/gym/router.ts:175`
+- `PATCH /gym/transfers/:id/:action` — `server/modules/gym/router.ts:180`
+- `PATCH /gym/roadmaps/:id/:action` — `server/modules/gym/router.ts:195`
+- `POST /gym/assign-plan` — `server/modules/gym/router.ts:210`
+- `POST /gym/progress-reports/generate` — `server/modules/gym/router.ts:221`
+- `PATCH /gym/progress-reports/:id/:action` — `server/modules/gym/router.ts:226`
+- `POST /gym/sessions/photos/upload` — `server/modules/gym/router.ts:235`
+- `POST /gym/measurements/scan` — `server/modules/gym/router.ts:241`
+- `POST /gym/nutrition/analyze` — `server/modules/gym/router.ts:253`
+- `POST /gym/nutrition/generate-plan` — `server/modules/gym/router.ts:258`
+- `POST /gym/workouts/generate-exercise` — `server/modules/gym/router.ts:263`
+- `POST /gym/exercises/bulk` — `server/modules/gym/router.ts:268`
+- `POST /gym/workouts/proposal` — `server/modules/gym/router.ts:273`
+- `POST /gym/workouts/generate-template` — `server/modules/gym/router.ts:278`
+- `POST /gym/roadmaps/generate` — `server/modules/gym/router.ts:283`
+- `POST /gym/food-images/upload` — `server/modules/gym/router.ts:288`
+- `POST /gym/food-images/generate` — `server/modules/gym/router.ts:294`
+- `POST /gym/food-images/:id/upload` — `server/modules/gym/router.ts:299`
+- `POST /gym/food-images/:id/regenerate-ai` — `server/modules/gym/router.ts:307`
+- `POST /gym/knowledge/upload` — `server/modules/gym/router.ts:314`
+- `POST /gym/knowledge/seed-standard` — `server/modules/gym/router.ts:330`
+- `GET /gym/knowledge/search` — `server/modules/gym/router.ts:335`
+- `PATCH /gym/workout-plans/:id/:action` — `server/modules/gym/router.ts:340`
+- `PATCH /gym/nutrition-plans/:id/:action` — `server/modules/gym/router.ts:349`
+- `PATCH /gym/measurements/:id/:action` — `server/modules/gym/router.ts:358`
+- `PATCH /gym/goals/:id/:action` — `server/modules/gym/router.ts:367`
+- `PATCH /gym/knowledge/:id/:action` — `server/modules/gym/router.ts:376`
+- `GET /gym/muscle-groups` — `server/modules/gym/router.ts:390`
+- `POST /gym/muscle-groups` — `server/modules/gym/router.ts:391`
+- `DELETE /gym/muscle-groups/:id` — `server/modules/gym/router.ts:392`
+- `GET /gym/:entity` — `server/modules/gym/router.ts:393`
+- `GET /gym/:entity/:id` — `server/modules/gym/router.ts:399`
+- `POST /gym/:entity` — `server/modules/gym/router.ts:411`
+- `PATCH /gym/:entity/:id` — `server/modules/gym/router.ts:419`
+- `DELETE /gym/:entity/:id` — `server/modules/gym/router.ts:431`
+- `GET /healthcare/logistics/equipment` — `server/modules/healthcare/logistics/router.ts:60`
+- `GET /healthcare/logistics/requests` — `server/modules/healthcare/logistics/router.ts:60`
+- `GET /healthcare/logistics/inspections` — `server/modules/healthcare/logistics/router.ts:60`
+- `GET /healthcare/logistics/supplies` — `server/modules/healthcare/logistics/router.ts:60`
+- `GET /healthcare/logistics/documents` — `server/modules/healthcare/logistics/router.ts:60`
+- `GET /healthcare/logistics/balances` — `server/modules/healthcare/logistics/router.ts:60`
+- `GET /healthcare/logistics/ledger` — `server/modules/healthcare/logistics/router.ts:60`
+- `GET /healthcare/logistics/equipment/:id` — `server/modules/healthcare/logistics/router.ts:134`
+- `GET /healthcare/logistics/requests/:id` — `server/modules/healthcare/logistics/router.ts:134`
+- `GET /healthcare/logistics/inspections/:id` — `server/modules/healthcare/logistics/router.ts:134`
+- `GET /healthcare/logistics/supplies/:id` — `server/modules/healthcare/logistics/router.ts:134`
+- `GET /healthcare/logistics/documents/:id` — `server/modules/healthcare/logistics/router.ts:134`
+- `GET /healthcare/logistics/balances/:id` — `server/modules/healthcare/logistics/router.ts:134`
+- `GET /healthcare/logistics/ledger/:id` — `server/modules/healthcare/logistics/router.ts:134`
+- `GET /healthcare/logistics/equipment-references` — `server/modules/healthcare/logistics/router.ts:141`
+- `GET /healthcare/logistics/supplies-references` — `server/modules/healthcare/logistics/router.ts:141`
+- `POST /healthcare/logistics/equipment` — `server/modules/healthcare/logistics/router.ts:148`
+- `POST /healthcare/logistics/supplies` — `server/modules/healthcare/logistics/router.ts:148`
+- `PATCH /healthcare/logistics/equipment/:id` — `server/modules/healthcare/logistics/router.ts:155`
+- `PATCH /healthcare/logistics/supplies/:id` — `server/modules/healthcare/logistics/router.ts:155`
+- `POST /healthcare/logistics/equipment/:id/requests` — `server/modules/healthcare/logistics/router.ts:164`
+- `POST /healthcare/logistics/requests/:id/action` — `server/modules/healthcare/logistics/router.ts:171`
+- `POST /healthcare/logistics/equipment/:id/inspections` — `server/modules/healthcare/logistics/router.ts:179`
+- `POST /healthcare/logistics/documents` — `server/modules/healthcare/logistics/router.ts:188`
+- `PATCH /healthcare/logistics/documents/:id` — `server/modules/healthcare/logistics/router.ts:195`
+- `POST /healthcare/logistics/documents/:id/action` — `server/modules/healthcare/logistics/router.ts:207`
+- `POST /healthcare/logistics/supplies/:id/active` — `server/modules/healthcare/logistics/router.ts:227`
+- `GET /healthcare/logistics/overview/supplies` — `server/modules/healthcare/logistics/router.ts:251`
+- `PUT /healthcare/logistics/profiles/:id` — `server/modules/healthcare/logistics/router.ts:256`
+- `POST /healthcare/logistics/batch-stock` — `server/modules/healthcare/logistics/router.ts:288`
+- `POST /webhook/sepay/ai-credit` — `server/router/webhook.router.ts:17`
+- `POST /auth/complete-account-setup` — `server/router/auth.router.ts:194`
+- `GET /auth/users/attendance-roster` — `server/router/auth.router.ts:299`
+- `GET /super-admin/purchase-orders` — `server/router/super-admin-service-plan.router.ts:52`
+- `POST /super-admin/purchase-orders/:orderCode/activation` — `server/router/super-admin-service-plan.router.ts:55`
+- `GET /wallet/balance` — `server/router/wallet.router.ts:7`
+- `GET /wallet/admin/balances` — `server/router/wallet.router.ts:8`
+- `GET /wallet/admin/transactions/:userId` — `server/router/wallet.router.ts:9`
+- `POST /wallet/admin/balance` — `server/router/wallet.router.ts:10`
+- `GET /wallet/transactions` — `server/router/wallet.router.ts:11`
+- `POST /wallet/deposit` — `server/router/wallet.router.ts:12`
+- `POST /wallet/webhook` — `server/router/wallet.router.ts:13`
+- `POST /wallet/webhook-mock` — `server/router/wallet.router.ts:14`
+- `GET /wallet/check/:orderCode` — `server/router/wallet.router.ts:15`
+- `POST /public/erp-purchase` — `server/router/public-erp-purchase.router.ts:48`
+- `POST /public/erp-purchase/:orderCode/account-setup-email` — `server/router/public-erp-purchase.router.ts:59`
+- `GET /public/erp-purchase/:orderCode` — `server/router/public-erp-purchase.router.ts:68`
+- `POST /media/sign-workflow-attachment-upload` — `server/router/media.router.ts:120`
+- `POST /chatbot/assistant/studio/videos/optimize-prompt` — `server/assistant/router.ts:224`
+- `POST /chatbot/assistant/studio/videos` — `server/assistant/router.ts:227`
+- `POST /chatbot/assistant/studio/videos/merge` — `server/assistant/router.ts:241`
+- `GET /chatbot/assistant/studio/videos/:jobId` — `server/assistant/router.ts:261`
+- `GET /chatbot/assistant/studio/videos/:jobId/content` — `server/assistant/router.ts:262`
+- `POST /chatbot/assistant/conversations/:conversationId/feedback` — `server/assistant/router.ts:292`
+- `POST /chatbot/assistant/turns/images` — `server/assistant/router.ts:411`
+- `GET /chatbot/assistant/speech/voices` — `server/assistant/router.ts:436`
+- `POST /chatbot/agents/notebook/extract` — `server/router/agent.router.ts:113`
+- `POST /chatbot/agents/notebook/extract-link` — `server/router/agent.router.ts:123`
+- `POST /chatbot/agents/notebook/chat` — `server/router/agent.router.ts:132`
 
 ## Route đã đánh giá và chủ ý chưa nối
 
 Mỗi route có lý do riêng ngay bên cạnh đường dẫn; các endpoint tiếp tục hoạt động trong ứng dụng theo quyền hiện có.
 
-- `DELETE /omni-inbox/leads/:id` — API xóa khách tiềm năng là xóa cứng; chưa có khôi phục hoặc kiểm tra liên kết nên trợ lý chưa được phép gọi. — `server/modules/marketing-suite/shared/data.router.ts:555`
-- `GET /omni-inbox/accounts/:id` — API chi tiết tài khoản trả thêm metadata nội bộ; trợ lý chỉ dùng danh sách tài khoản đã duyệt với trường đầu ra giới hạn. — `server/modules/marketing-suite/shared/data.router.ts:572`
-- `GET /marketing-campaigns/accounts/:id` — API chi tiết tài khoản trả thêm metadata nội bộ; trợ lý chỉ dùng danh sách tài khoản đã duyệt với trường đầu ra giới hạn. — `server/modules/marketing-suite/shared/data.router.ts:572`
-- `GET /company-knowledge/accounts/:id` — API chi tiết tài khoản trả thêm metadata nội bộ; trợ lý chỉ dùng danh sách tài khoản đã duyệt với trường đầu ra giới hạn. — `server/modules/marketing-suite/shared/data.router.ts:572`
-- `PATCH /omni-inbox/ai-reply-logs/:id` — Trùng cập nhật feedback với PATCH /gemini/ai-reply-logs/:id/feedback đã có quyền quản lý, nhãn kết quả an toàn và hỗ trợ ghi chú; giữ một workflow. — `server/modules/marketing-suite/shared/data.router.ts:591`
-- `POST /social-integrations/:id/reveal-secret` — API ghi tích hợp có thể thay đổi thông tin xác thực và kết nối mạng xã hội; cần luồng quản lý bí mật, xác minh tài khoản và quyền riêng. — `server/modules/marketing-suite/shared/data.router.ts:600`
-- `GET /social-integrations` — Danh sách tích hợp trả hồ sơ rộng; chỉ có thao tác tra cứu tài khoản đã duyệt với trường đầu ra giới hạn. — `server/modules/marketing-suite/shared/data.router.ts:614`
-- `GET /social-integrations/:id` — Chi tiết tích hợp có thể chứa thông tin xác thực và cấu hình rộng; chat chỉ dùng danh sách tài khoản đã lọc trường và có quyền đọc tường minh. — `server/modules/marketing-suite/shared/data.router.ts:629`
-- `POST /marketing-contents` — API ghi nội dung marketing nhận payload tổng quát và có thể đổi lịch đăng hoặc liên kết chiến dịch; dùng các route bản nháp trợ lý có giới hạn theo trường và trạng thái. — `server/modules/marketing-suite/shared/data.router.ts:634`
-- `POST /social-integrations` — API ghi tích hợp có thể thay đổi thông tin xác thực và kết nối mạng xã hội; cần luồng quản lý bí mật, xác minh tài khoản và quyền riêng. — `server/modules/marketing-suite/shared/data.router.ts:634`
-- `PATCH /marketing-contents/:id` — API ghi nội dung marketing nhận payload tổng quát và có thể đổi lịch đăng hoặc liên kết chiến dịch; dùng các route bản nháp trợ lý có giới hạn theo trường và trạng thái. — `server/modules/marketing-suite/shared/data.router.ts:643`
-- `PATCH /social-integrations/:id` — API ghi tích hợp có thể thay đổi thông tin xác thực và kết nối mạng xã hội; cần luồng quản lý bí mật, xác minh tài khoản và quyền riêng. — `server/modules/marketing-suite/shared/data.router.ts:643`
-- `DELETE /marketing-contents/:id` — API ghi nội dung marketing nhận payload tổng quát và có thể đổi lịch đăng hoặc liên kết chiến dịch; dùng các route bản nháp trợ lý có giới hạn theo trường và trạng thái. — `server/modules/marketing-suite/shared/data.router.ts:677`
-- `DELETE /social-integrations/:id` — API ghi tích hợp có thể thay đổi thông tin xác thực và kết nối mạng xã hội; cần luồng quản lý bí mật, xác minh tài khoản và quyền riêng. — `server/modules/marketing-suite/shared/data.router.ts:677`
+- `POST /omni-inbox/lead-contracts/reconcile` — Đối soát hợp đồng cần tệp XLSX gốc, nhà cung cấp, năm/quý và có thể xử lý nhiều khách tiềm năng cùng lúc; hiện chỉ dùng màn hình đối soát có tải tệp và xem kết quả theo lô. — `server/modules/marketing-suite/message/router/lead-contract.router.ts:56`
+- `POST /omni-inbox/lead-contracts/review/:id` — Rà soát ảnh hợp đồng ghi nhiều trường đã trích xuất vào khách tiềm năng và đổi trạng thái ảnh; cần màn hình kiểm tra từng ảnh, trường OCR và liên kết khách hàng trước khi lưu. — `server/modules/marketing-suite/message/router/lead-contract.router.ts:79`
+- `DELETE /omni-inbox/leads/:id` — API xóa khách tiềm năng là xóa cứng; chưa có khôi phục hoặc kiểm tra liên kết nên trợ lý chưa được phép gọi. — `server/modules/marketing-suite/shared/data.router.ts:624`
+- `GET /omni-inbox/accounts/:id` — API chi tiết tài khoản trả thêm metadata nội bộ; trợ lý chỉ dùng danh sách tài khoản đã duyệt với trường đầu ra giới hạn. — `server/modules/marketing-suite/shared/data.router.ts:641`
+- `GET /marketing-campaigns/accounts/:id` — API chi tiết tài khoản trả thêm metadata nội bộ; trợ lý chỉ dùng danh sách tài khoản đã duyệt với trường đầu ra giới hạn. — `server/modules/marketing-suite/shared/data.router.ts:641`
+- `GET /company-knowledge/accounts/:id` — API chi tiết tài khoản trả thêm metadata nội bộ; trợ lý chỉ dùng danh sách tài khoản đã duyệt với trường đầu ra giới hạn. — `server/modules/marketing-suite/shared/data.router.ts:641`
+- `PATCH /omni-inbox/ai-reply-logs/:id` — Trùng cập nhật feedback với PATCH /gemini/ai-reply-logs/:id/feedback đã có quyền quản lý, nhãn kết quả an toàn và hỗ trợ ghi chú; giữ một workflow. — `server/modules/marketing-suite/shared/data.router.ts:660`
+- `POST /social-integrations/reset-chat` — API ghi tích hợp có thể thay đổi thông tin xác thực và kết nối mạng xã hội; cần luồng quản lý bí mật, xác minh tài khoản và quyền riêng. — `server/modules/marketing-suite/shared/data.router.ts:679`
+- `POST /social-integrations/:id/reveal-secret` — API ghi tích hợp có thể thay đổi thông tin xác thực và kết nối mạng xã hội; cần luồng quản lý bí mật, xác minh tài khoản và quyền riêng. — `server/modules/marketing-suite/shared/data.router.ts:690`
+- `GET /social-integrations` — Danh sách tích hợp trả hồ sơ rộng; chỉ có thao tác tra cứu tài khoản đã duyệt với trường đầu ra giới hạn. — `server/modules/marketing-suite/shared/data.router.ts:704`
+- `GET /social-integrations/:id` — Chi tiết tích hợp có thể chứa thông tin xác thực và cấu hình rộng; chat chỉ dùng danh sách tài khoản đã lọc trường và có quyền đọc tường minh. — `server/modules/marketing-suite/shared/data.router.ts:719`
+- `POST /marketing-contents` — API ghi nội dung marketing nhận payload tổng quát và có thể đổi lịch đăng hoặc liên kết chiến dịch; dùng các route bản nháp trợ lý có giới hạn theo trường và trạng thái. — `server/modules/marketing-suite/shared/data.router.ts:724`
+- `POST /social-integrations` — API ghi tích hợp có thể thay đổi thông tin xác thực và kết nối mạng xã hội; cần luồng quản lý bí mật, xác minh tài khoản và quyền riêng. — `server/modules/marketing-suite/shared/data.router.ts:724`
+- `PATCH /marketing-contents/:id` — API ghi nội dung marketing nhận payload tổng quát và có thể đổi lịch đăng hoặc liên kết chiến dịch; dùng các route bản nháp trợ lý có giới hạn theo trường và trạng thái. — `server/modules/marketing-suite/shared/data.router.ts:737`
+- `PATCH /social-integrations/:id` — API ghi tích hợp có thể thay đổi thông tin xác thực và kết nối mạng xã hội; cần luồng quản lý bí mật, xác minh tài khoản và quyền riêng. — `server/modules/marketing-suite/shared/data.router.ts:737`
+- `DELETE /marketing-contents/:id` — API ghi nội dung marketing nhận payload tổng quát và có thể đổi lịch đăng hoặc liên kết chiến dịch; dùng các route bản nháp trợ lý có giới hạn theo trường và trạng thái. — `server/modules/marketing-suite/shared/data.router.ts:783`
+- `DELETE /social-integrations/:id` — API ghi tích hợp có thể thay đổi thông tin xác thực và kết nối mạng xã hội; cần luồng quản lý bí mật, xác minh tài khoản và quyền riêng. — `server/modules/marketing-suite/shared/data.router.ts:783`
 - `POST /facebook/oauth-session` — Tạo phiên OAuth Facebook để mở luồng chuyển hướng trên trình duyệt; chat không thể giữ state/CSRF hoặc hoàn tất bước chấp thuận của Facebook. — `server/modules/marketing-suite/shared/facebook-oauth.router.ts:20`
 - `GET /facebook/oauth-callback` — Callback OAuth nhận state/cookie một lần và tạo hoặc cập nhật thông tin xác thực tích hợp; route còn được đăng ký ở nhiều router. Chỉ chạy qua luồng kết nối Facebook trong giao diện. — `server/modules/marketing-suite/shared/facebook-oauth.router.ts:34`
-- `POST /zalo/oauth-session` — Kết nối Zalo cần chuyển người dùng sang trang Zalo, giữ state chống giả mạo và xử lý callback OAuth dùng một lần trong trình duyệt; chat không thể hoàn tất hoặc xác minh an toàn luồng đó. — `server/modules/marketing-suite/shared/zalo-oauth.router.ts:43`
-- `GET /zalo/oauth-callback` — Callback OAuth /zalo/oauth-callback nhận code/state dùng một lần sau khi người dùng duyệt trên nhà cung cấp; chỉ trình duyệt hoàn tất được luồng này. — `server/modules/marketing-suite/shared/zalo-oauth.router.ts:86`
-- `GET /marketing-settings/telecom-invoices/:pageId` — Alias cấu hình Facebook; dùng thao tác cấu hình hóa đơn có tham số nền tảng để tránh chọn nhầm tài khoản. — `server/modules/marketing-suite/shared/settings.router.ts:112`
-- `GET /marketing-subscription/history` — Lịch sử gói AI có dữ liệu giao dịch và gia hạn cấp công ty nhưng route không khai báo quyền nghiệp vụ rõ ràng; chưa nối với trợ lý cho đến khi API giới hạn trường trả về và khai báo quyền đọc phù hợp. — `server/modules/marketing-suite/shared/subscription.router.ts:9`
-- `GET /webhooks/tiktok` — Webhook xác minh /webhooks/tiktok nhận challenge của nhà cung cấp; đây là callback máy chủ, không phải truy vấn dữ liệu tài khoản. — `server/modules/marketing-suite/router.ts:47`
-- `POST /webhooks/tiktok` — Webhook /webhooks/tiktok nhận sự kiện bên ngoài cần chữ ký/định dạng từ nhà cung cấp; chat không giả lập nguồn gửi webhook. — `server/modules/marketing-suite/router.ts:48`
-- `POST /gemini/chat` — API nhận lịch sử hội thoại và cấu hình AI tùy ý, trừ phí cho mỗi lượt; trùng mục đích với giao diện trợ lý đã có các workflow công việc và không có giới hạn an toàn cho payload chat tổng quát. — `server/modules/marketing-suite/shared/router/gemini.router.ts:268`
-- `POST /gemini/marketing-pillars/swap` — Cần gửi toàn bộ danh sách trụ cột có cấu trúc động, mã trụ cột và có thể cả ảnh; chưa có cách đọc/chọn trụ cột theo tên để bảo toàn các mục còn lại. — `server/modules/marketing-suite/shared/router/gemini.router.ts:271`
-- `POST /gemini/sync-drive` — Đồng bộ hàng loạt tài liệu từ Google Drive, có thể tạo/cập nhật nhiều mục; cần chọn nguồn và xem trước kết quả đồng bộ trong giao diện tích hợp. — `server/modules/marketing-suite/shared/router/gemini.router.ts:283`
-- `POST /gemini/upload-document` — Thao tác tải tài liệu vào kho tri thức cần tệp base64, phạm vi sử dụng và lựa chọn loại tài liệu; chat hiện chưa có luồng đính kèm tệp an toàn. — `server/modules/marketing-suite/shared/router/gemini.router.ts:284`
-- `POST /gemini/extract-scenario` — Thao tác cần tệp tài liệu base64; chat hiện chưa có luồng đính kèm tệp an toàn. Bản nghe thử/đọc scenario dạng văn bản không thay thế cho upload tệp gốc. — `server/modules/marketing-suite/shared/router/gemini.router.ts:285`
+- `POST /zalo/oauth-session` — Kết nối Zalo cần chuyển người dùng sang trang Zalo, giữ state chống giả mạo và xử lý callback OAuth dùng một lần trong trình duyệt; chat không thể hoàn tất hoặc xác minh an toàn luồng đó. — `server/modules/marketing-suite/shared/zalo-oauth.router.ts:76`
+- `GET /zalo/oauth-callback` — Callback OAuth /zalo/oauth-callback nhận code/state dùng một lần sau khi người dùng duyệt trên nhà cung cấp; chỉ trình duyệt hoàn tất được luồng này. — `server/modules/marketing-suite/shared/zalo-oauth.router.ts:121`
+- `GET /marketing-settings/telecom-invoices/:pageId` — Alias cấu hình Facebook; dùng thao tác cấu hình hóa đơn có tham số nền tảng để tránh chọn nhầm tài khoản. — `server/modules/marketing-suite/shared/settings.router.ts:113`
+- `PUT /marketing-settings/telecom-invoices/:platform/:pageId` — Cập nhật cấu hình đọc hóa đơn gắn với tài khoản mạng xã hội; cần chọn nền tảng/tài khoản trong giao diện cấu hình và xem lại thiết lập tích hợp trước khi lưu. — `server/modules/marketing-suite/shared/settings.router.ts:114`
+- `PUT /marketing-settings/telecom-invoices/:pageId` — Alias cập nhật cấu hình hóa đơn không có tham số nền tảng, dễ chọn nhầm tài khoản; dùng màn hình cấu hình có nền tảng và tài khoản tường minh. — `server/modules/marketing-suite/shared/settings.router.ts:114`
+- `GET /marketing-subscription/history` — Lịch sử gói AI có dữ liệu giao dịch và gia hạn cấp công ty nhưng route không khai báo quyền nghiệp vụ rõ ràng; chưa nối với trợ lý cho đến khi API giới hạn trường trả về và khai báo quyền đọc phù hợp. — `server/modules/marketing-suite/shared/subscription.router.ts:46`
+- `GET /webhooks/tiktok` — Webhook xác minh /webhooks/tiktok nhận challenge của nhà cung cấp; đây là callback máy chủ, không phải truy vấn dữ liệu tài khoản. — `server/modules/marketing-suite/router.ts:52`
+- `POST /webhooks/tiktok` — Webhook /webhooks/tiktok nhận sự kiện bên ngoài cần chữ ký/định dạng từ nhà cung cấp; chat không giả lập nguồn gửi webhook. — `server/modules/marketing-suite/router.ts:53`
+- `POST /gemini/chat` — API nhận lịch sử hội thoại và cấu hình AI tùy ý, trừ phí cho mỗi lượt; trùng mục đích với giao diện trợ lý đã có các workflow công việc và không có giới hạn an toàn cho payload chat tổng quát. — `server/modules/marketing-suite/shared/router/gemini.router.ts:295`
+- `POST /gemini/marketing-pillars/swap` — Cần gửi toàn bộ danh sách trụ cột có cấu trúc động, mã trụ cột và có thể cả ảnh; chưa có cách đọc/chọn trụ cột theo tên để bảo toàn các mục còn lại. — `server/modules/marketing-suite/shared/router/gemini.router.ts:298`
+- `POST /gemini/sync-drive` — Đồng bộ hàng loạt tài liệu từ Google Drive, có thể tạo/cập nhật nhiều mục; cần chọn nguồn và xem trước kết quả đồng bộ trong giao diện tích hợp. — `server/modules/marketing-suite/shared/router/gemini.router.ts:310`
+- `POST /gemini/upload-document` — Thao tác tải tài liệu vào kho tri thức cần tệp base64, phạm vi sử dụng và lựa chọn loại tài liệu; chat hiện chưa có luồng đính kèm tệp an toàn. — `server/modules/marketing-suite/shared/router/gemini.router.ts:311`
+- `POST /gemini/extract-scenario` — Thao tác cần tệp tài liệu base64; chat hiện chưa có luồng đính kèm tệp an toàn. Bản nghe thử/đọc scenario dạng văn bản không thay thế cho upload tệp gốc. — `server/modules/marketing-suite/shared/router/gemini.router.ts:312`
 - `GET /elevenlabs/history` — API lịch sử ElevenLabs trùng chức năng với GET /gemini/media-history?type=voice đã có hợp đồng có lọc kết quả; giữ một luồng tra cứu duy nhất. — `server/modules/marketing-suite/shared/router/elevenlabs.router.ts:81`
 - `DELETE /elevenlabs/history/:id` — API xóa lịch sử ElevenLabs trùng chức năng với DELETE /gemini/media-history/:id đã có hợp đồng xác nhận và phân giải bản ghi theo tên/thời điểm. — `server/modules/marketing-suite/shared/router/elevenlabs.router.ts:82`
 - `POST /elevenlabs/create-voice` — Endpoint chỉ nhận generatedVoiceId từ bước nghe thử trước đó; mã này hiện không được lưu thành bản ghi chọn được theo tên trong tài khoản hoặc phiên trợ lý. Chưa có cách nối an toàn hai bước mà không yêu cầu người dùng/provider ID nội bộ. — `server/modules/marketing-suite/shared/router/elevenlabs.router.ts:89`
@@ -103,41 +244,41 @@ Mỗi route có lý do riêng ngay bên cạnh đường dẫn; các endpoint ti
 - `GET /tiktok-business/oauth/start` — Khởi tạo OAuth /tiktok-business/oauth/start cần chuyển người dùng sang trang nhà cung cấp và xác nhận quyền trên trình duyệt; chat không thể hoàn tất redirect an toàn. — `server/modules/marketing-suite/shared/router/tiktok.router.ts:31`
 - `POST /tiktok-business/validate-token` — Xác thực token TikTok Business nhận bí mật truy cập trong request; không thu thập token qua hội thoại vì nội dung chat được lưu. — `server/modules/marketing-suite/shared/router/tiktok.router.ts:38`
 - `POST /scheduler/check-and-publish` — Tác vụ scheduler có thể phát hành nhiều nội dung đã đến lịch; không nhận lựa chọn slot theo tên hoặc bản xem trước từng nền tảng. Dùng workflow thao tác từng slot đã chọn. — `server/modules/marketing-suite/campaign/router/scheduler.router.ts:43`
-- `POST /marketing-campaigns/internal/prepare` — Endpoint nội bộ chuẩn bị campaign được worker gọi trong pipeline; không phải thao tác nghiệp vụ có lựa chọn và xác nhận cho người dùng. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:294`
-- `POST /marketing-campaigns/internal/media` — Endpoint nội bộ xử lý media của pipeline campaign, có thể thay đổi tài sản/URL; thao tác theo slot được chọn đã có workflow riêng. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:295`
-- `POST /marketing-campaigns/internal/verify` — Endpoint kiểm tra nội bộ của pipeline campaign không có contract quyền người dùng hoặc bản xem trước để chat xác định đối tượng. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:296`
-- `POST /marketing-campaigns/internal/publish` — Endpoint worker có thể phát hành nội dung ra mạng xã hội và không có xác nhận slot/nền tảng theo tên; dùng workflow publish một slot đã chọn. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:297`
-- `POST /marketing-campaigns/internal/tiktok-status` — Endpoint đồng bộ trạng thái TikTok từ tích hợp ngoài; đây là callback/pipeline nội bộ, không phải thao tác người dùng. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:298`
-- `POST /marketing-campaigns/internal/sync-metrics` — Đồng bộ chỉ số nội bộ theo lịch hệ thống; không phải thao tác do người dùng khởi tạo và có thể cập nhật hàng loạt thống kê. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:299`
-- `GET /marketing-campaigns/public/slots/:token` — Route GET /marketing-campaigns/public/slots/:token dùng token công khai của lịch duyệt bài; quyền của tài khoản chat không chứng minh người gọi đang giữ token đó. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:302`
-- `POST /marketing-campaigns/public/slots/:token/:action` — Route POST /marketing-campaigns/public/slots/:token/:action dùng token công khai của lịch duyệt bài; quyền của tài khoản chat không chứng minh người gọi đang giữ token đó. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:303`
-- `GET /marketing-campaigns/public/dates/:token` — Route GET /marketing-campaigns/public/dates/:token dùng token công khai của lịch duyệt bài; quyền của tài khoản chat không chứng minh người gọi đang giữ token đó. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:304`
-- `POST /marketing-campaigns/public/dates/:token/slots/:slotId/:action` — Route POST /marketing-campaigns/public/dates/:token/slots/:slotId/:action dùng token công khai của lịch duyệt bài; quyền của tài khoản chat không chứng minh người gọi đang giữ token đó. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:305`
-- `PATCH /marketing-campaigns/public/dates/:token/slots/:slotId/content` — Route PATCH /marketing-campaigns/public/dates/:token/slots/:slotId/content dùng token công khai của lịch duyệt bài; quyền của tài khoản chat không chứng minh người gọi đang giữ token đó. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:306`
-- `GET /marketing-campaigns/public/monthly/:token` — Route GET /marketing-campaigns/public/monthly/:token dùng token công khai của lịch duyệt bài; quyền của tài khoản chat không chứng minh người gọi đang giữ token đó. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:307`
-- `POST /marketing-campaigns/public/monthly/:token/slots/:slotId/:action` — Route POST /marketing-campaigns/public/monthly/:token/slots/:slotId/:action dùng token công khai của lịch duyệt bài; quyền của tài khoản chat không chứng minh người gọi đang giữ token đó. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:308`
-- `POST /marketing-campaigns/public/monthly/:token/bulk-action` — Route POST /marketing-campaigns/public/monthly/:token/bulk-action dùng token công khai của lịch duyệt bài; quyền của tài khoản chat không chứng minh người gọi đang giữ token đó. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:309`
-- `POST /marketing-campaigns/preview-drive` — Luồng này cần mở tệp trong Google Drive theo URL và quyền tích hợp; chat chưa có bộ chọn tệp Drive theo tên cùng bộ lọc nội dung an toàn. Dùng giao diện chiến dịch/Drive để xem trước nguồn. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:312`
-- `GET /marketing-campaigns/analytics` — Route báo cáo cũ chạy nhiều phép tổng hợp nếu thiếu bộ lọc ngày, không giới hạn khoảng ngày và trả danh sách bài/URL cùng lỗi tự do. Trợ lý dùng GET /marketing-campaigns/assistant/analytics, giới hạn một chiến dịch do người dùng chọn theo tên và tối đa 31 ngày, chỉ trả số liệu tổng hợp. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:314`
-- `POST /marketing-campaigns/estimate-ai` — Endpoint dự toán gọi aiSubscriptionService.available, API này tự rà soát và cập nhật các lượt AI đã hết hạn; đồng thời dùng nguyên schema tạo chiến dịch với lịch động, tài khoản tích hợp và liên kết media. Chưa có endpoint dự toán chỉ đọc với payload tối thiểu và giới hạn riêng. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:315`
-- `POST /marketing-campaigns` — Tạo chiến dịch chạy nghiên cứu web và nhiều lượt AI có tính phí, tạo số slot phụ thuộc khoảng ngày chưa giới hạn và còn cho phép kích hoạt/đăng ngay. Chưa có bước dự toán và xác nhận riêng theo tổng chi phí, số slot cùng chế độ xuất bản; không tạo qua chat. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:318`
-- `GET /marketing-campaigns` — API này gọi syncCampaignStatusAndStats khi đọc, có thể ghi lại thống kê và chuyển trạng thái chiến dịch dựa trên các slot. Trợ lý dùng GET /marketing-campaigns/assistant/summaries để chọn chiến dịch qua tên mà không tạo side effect. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:319`
-- `GET /marketing-campaigns/:id/sheet` — Content Sheet có cột và giá trị do từng doanh nghiệp tự cấu hình; chưa có bộ lọc an toàn cho nội dung hàng/ô động. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:320`
-- `GET /marketing-campaigns/:id/asset-orders` — Danh sách order có nội dung sản xuất và URL tài sản; chưa có projection loại bỏ liên kết tệp và dữ liệu tùy chỉnh. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:328`
-- `GET /marketing-campaigns/:id/asset-orders/bulk-import` — API này tải xuống tệp mẫu/dữ liệu nhập thay vì trả kết quả có thể đọc trong chat. Hãy tải tệp từ màn hình chiến dịch rồi yêu cầu trợ lý kiểm tra dữ liệu trước khi nhập. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:348`
-- `POST /marketing-campaigns/:id/asset-orders/bulk-import/sync` — Nhập/đồng bộ nhiều Asset Order từ nguồn ngoài vào chiến dịch; cần xem trước từng dòng và xử lý xung đột trước khi ghi. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:356`
-- `GET /marketing-campaigns/:id/asset-orders/ai/jobs/:jobId` — Chi tiết AI job Order có hướng dẫn nội bộ, danh sách target, chi phí và kết quả từng Order; hãy dùng danh sách tóm tắt đã giới hạn để xem tiến độ và chọn lượt theo tên. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:384`
-- `POST /marketing-campaigns/:id/asset-orders/:orderId/bulk/sync` — Đồng bộ dữ liệu hàng loạt cho một Asset Order từ nguồn ngoài; mapping có thể cập nhật nhiều trường và cần preview trước khi ghi. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:433`
-- `GET /marketing-campaigns/:id/sheet/ai/jobs/:jobId` — Chi tiết AI job trả proposals và lỗi có nội dung động, đồng thời yêu cầu mã job nội bộ; dùng danh sách tóm tắt đã duyệt để chọn theo tên, không mở payload chi tiết trong chat. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:464`
-- `GET /marketing-campaigns/:id` — Endpoint chi tiết lấy cả cấu hình, nội dung và slot lồng nhau; trước khi trả kết quả, service còn tính lại và lưu statistics/trạng thái campaign. Chưa có API detail thuần đọc với các trường được phép. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:481`
-- `POST /marketing-campaigns/:id/retry-all` — Reset và enqueue tất cả slot có thể thử lại trong campaign; có thể tiếp tục quy trình publish. Dùng workflow thử lại từng slot theo tên thay vì thao tác hàng loạt. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:482`
-- `POST /marketing-campaigns/:id/tiktok/batch-approve` — Route duyệt nhiều slot cần danh sách slotIds và videoDurations được ghép bằng ID nội bộ; chat chưa có preview theo tên để xác nhận đúng thời lượng và lựa chọn TikTok cho từng slot. Dùng workflow duyệt từng slot theo tên, ngày và chủ đề. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:484`
-- `GET /marketing-campaigns/:id/slots/:slotId/share-link` — Đường dẫn này tạo hoặc trả liên kết chia sẻ có thể mở nội dung chiến dịch cho người ngoài công ty. Chat chưa có bước xác nhận người nhận và thời hạn chia sẻ; hãy tạo liên kết trên màn hình chiến dịch. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:488`
-- `GET /marketing-campaigns/:id/dates/:date/share-link` — Đường dẫn này tạo hoặc trả liên kết chia sẻ có thể mở lịch nội dung cho người ngoài công ty. Chat chưa có bước xác nhận người nhận và thời hạn chia sẻ; hãy tạo liên kết trên màn hình chiến dịch. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:489`
-- `GET /marketing-campaigns/:id/monthly/:startDate/:endDate/share-link` — Đường dẫn này tạo hoặc trả liên kết chia sẻ có thể mở lịch nội dung cho người ngoài công ty. Chat chưa có bước xác nhận người nhận và thời hạn chia sẻ; hãy tạo liên kết trên màn hình chiến dịch. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:490`
-- `POST /marketing-campaigns/:id/batch-prepare` — Thao tác reset và enqueue nhiều slot trong khoảng ngày, tối đa 100 job chuẩn bị. Chưa có preview các slot và trạng thái trước khi ghi hàng loạt. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:491`
-- `POST /marketing-campaigns/:id/slots/:slotId/replace-image` — Endpoint yêu cầu dữ liệu ảnh tải lên trong body rồi mới chuyển cho dịch vụ lưu trữ. Trợ lý hiện chỉ tra được tên tệp, không đọc byte ảnh an toàn để gửi; chưa có workflow chọn và tải ảnh từ thư viện. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:493`
-- `POST /marketing-campaigns/:id/activate` — Kích hoạt campaign nháp chuyển trạng thái sang active và enqueue các slot; lịch có thể dẫn tới publish ra Facebook/TikTok. Chưa có bản preview hiển thị nền tảng, giờ và danh sách slot trước xác nhận. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:494`
+- `POST /marketing-campaigns/internal/prepare` — Endpoint nội bộ chuẩn bị campaign được worker gọi trong pipeline; không phải thao tác nghiệp vụ có lựa chọn và xác nhận cho người dùng. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:295`
+- `POST /marketing-campaigns/internal/media` — Endpoint nội bộ xử lý media của pipeline campaign, có thể thay đổi tài sản/URL; thao tác theo slot được chọn đã có workflow riêng. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:296`
+- `POST /marketing-campaigns/internal/verify` — Endpoint kiểm tra nội bộ của pipeline campaign không có contract quyền người dùng hoặc bản xem trước để chat xác định đối tượng. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:297`
+- `POST /marketing-campaigns/internal/publish` — Endpoint worker có thể phát hành nội dung ra mạng xã hội và không có xác nhận slot/nền tảng theo tên; dùng workflow publish một slot đã chọn. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:298`
+- `POST /marketing-campaigns/internal/tiktok-status` — Endpoint đồng bộ trạng thái TikTok từ tích hợp ngoài; đây là callback/pipeline nội bộ, không phải thao tác người dùng. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:299`
+- `POST /marketing-campaigns/internal/sync-metrics` — Đồng bộ chỉ số nội bộ theo lịch hệ thống; không phải thao tác do người dùng khởi tạo và có thể cập nhật hàng loạt thống kê. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:300`
+- `GET /marketing-campaigns/public/slots/:token` — Route GET /marketing-campaigns/public/slots/:token dùng token công khai của lịch duyệt bài; quyền của tài khoản chat không chứng minh người gọi đang giữ token đó. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:303`
+- `POST /marketing-campaigns/public/slots/:token/:action` — Route POST /marketing-campaigns/public/slots/:token/:action dùng token công khai của lịch duyệt bài; quyền của tài khoản chat không chứng minh người gọi đang giữ token đó. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:304`
+- `GET /marketing-campaigns/public/dates/:token` — Route GET /marketing-campaigns/public/dates/:token dùng token công khai của lịch duyệt bài; quyền của tài khoản chat không chứng minh người gọi đang giữ token đó. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:305`
+- `POST /marketing-campaigns/public/dates/:token/slots/:slotId/:action` — Route POST /marketing-campaigns/public/dates/:token/slots/:slotId/:action dùng token công khai của lịch duyệt bài; quyền của tài khoản chat không chứng minh người gọi đang giữ token đó. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:306`
+- `PATCH /marketing-campaigns/public/dates/:token/slots/:slotId/content` — Route PATCH /marketing-campaigns/public/dates/:token/slots/:slotId/content dùng token công khai của lịch duyệt bài; quyền của tài khoản chat không chứng minh người gọi đang giữ token đó. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:307`
+- `GET /marketing-campaigns/public/monthly/:token` — Route GET /marketing-campaigns/public/monthly/:token dùng token công khai của lịch duyệt bài; quyền của tài khoản chat không chứng minh người gọi đang giữ token đó. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:308`
+- `POST /marketing-campaigns/public/monthly/:token/slots/:slotId/:action` — Route POST /marketing-campaigns/public/monthly/:token/slots/:slotId/:action dùng token công khai của lịch duyệt bài; quyền của tài khoản chat không chứng minh người gọi đang giữ token đó. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:309`
+- `POST /marketing-campaigns/public/monthly/:token/bulk-action` — Route POST /marketing-campaigns/public/monthly/:token/bulk-action dùng token công khai của lịch duyệt bài; quyền của tài khoản chat không chứng minh người gọi đang giữ token đó. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:310`
+- `POST /marketing-campaigns/preview-drive` — Luồng này cần mở tệp trong Google Drive theo URL và quyền tích hợp; chat chưa có bộ chọn tệp Drive theo tên cùng bộ lọc nội dung an toàn. Dùng giao diện chiến dịch/Drive để xem trước nguồn. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:314`
+- `GET /marketing-campaigns/analytics` — Route báo cáo cũ chạy nhiều phép tổng hợp nếu thiếu bộ lọc ngày, không giới hạn khoảng ngày và trả danh sách bài/URL cùng lỗi tự do. Trợ lý dùng GET /marketing-campaigns/assistant/analytics, giới hạn một chiến dịch do người dùng chọn theo tên và tối đa 31 ngày, chỉ trả số liệu tổng hợp. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:316`
+- `POST /marketing-campaigns/estimate-ai` — Endpoint dự toán gọi aiSubscriptionService.available, API này tự rà soát và cập nhật các lượt AI đã hết hạn; đồng thời dùng nguyên schema tạo chiến dịch với lịch động, tài khoản tích hợp và liên kết media. Chưa có endpoint dự toán chỉ đọc với payload tối thiểu và giới hạn riêng. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:317`
+- `POST /marketing-campaigns` — Tạo chiến dịch chạy nghiên cứu web và nhiều lượt AI có tính phí, tạo số slot phụ thuộc khoảng ngày chưa giới hạn và còn cho phép kích hoạt/đăng ngay. Chưa có bước dự toán và xác nhận riêng theo tổng chi phí, số slot cùng chế độ xuất bản; không tạo qua chat. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:319`
+- `GET /marketing-campaigns` — API này gọi syncCampaignStatusAndStats khi đọc, có thể ghi lại thống kê và chuyển trạng thái chiến dịch dựa trên các slot. Trợ lý dùng GET /marketing-campaigns/assistant/summaries để chọn chiến dịch qua tên mà không tạo side effect. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:320`
+- `GET /marketing-campaigns/:id/sheet` — Content Sheet có cột và giá trị do từng doanh nghiệp tự cấu hình; chưa có bộ lọc an toàn cho nội dung hàng/ô động. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:321`
+- `GET /marketing-campaigns/:id/asset-orders` — Danh sách order có nội dung sản xuất và URL tài sản; chưa có projection loại bỏ liên kết tệp và dữ liệu tùy chỉnh. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:329`
+- `GET /marketing-campaigns/:id/asset-orders/bulk-import` — API này tải xuống tệp mẫu/dữ liệu nhập thay vì trả kết quả có thể đọc trong chat. Hãy tải tệp từ màn hình chiến dịch rồi yêu cầu trợ lý kiểm tra dữ liệu trước khi nhập. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:349`
+- `POST /marketing-campaigns/:id/asset-orders/bulk-import/sync` — Nhập/đồng bộ nhiều Asset Order từ nguồn ngoài vào chiến dịch; cần xem trước từng dòng và xử lý xung đột trước khi ghi. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:357`
+- `GET /marketing-campaigns/:id/asset-orders/ai/jobs/:jobId` — Chi tiết AI job Order có hướng dẫn nội bộ, danh sách target, chi phí và kết quả từng Order; hãy dùng danh sách tóm tắt đã giới hạn để xem tiến độ và chọn lượt theo tên. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:385`
+- `POST /marketing-campaigns/:id/asset-orders/:orderId/bulk/sync` — Đồng bộ dữ liệu hàng loạt cho một Asset Order từ nguồn ngoài; mapping có thể cập nhật nhiều trường và cần preview trước khi ghi. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:434`
+- `GET /marketing-campaigns/:id/sheet/ai/jobs/:jobId` — Chi tiết AI job trả proposals và lỗi có nội dung động, đồng thời yêu cầu mã job nội bộ; dùng danh sách tóm tắt đã duyệt để chọn theo tên, không mở payload chi tiết trong chat. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:465`
+- `GET /marketing-campaigns/:id` — Endpoint chi tiết lấy cả cấu hình, nội dung và slot lồng nhau; trước khi trả kết quả, service còn tính lại và lưu statistics/trạng thái campaign. Chưa có API detail thuần đọc với các trường được phép. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:482`
+- `POST /marketing-campaigns/:id/retry-all` — Reset và enqueue tất cả slot có thể thử lại trong campaign; có thể tiếp tục quy trình publish. Dùng workflow thử lại từng slot theo tên thay vì thao tác hàng loạt. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:483`
+- `POST /marketing-campaigns/:id/tiktok/batch-approve` — Route duyệt nhiều slot cần danh sách slotIds và videoDurations được ghép bằng ID nội bộ; chat chưa có preview theo tên để xác nhận đúng thời lượng và lựa chọn TikTok cho từng slot. Dùng workflow duyệt từng slot theo tên, ngày và chủ đề. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:485`
+- `GET /marketing-campaigns/:id/slots/:slotId/share-link` — Đường dẫn này tạo hoặc trả liên kết chia sẻ có thể mở nội dung chiến dịch cho người ngoài công ty. Chat chưa có bước xác nhận người nhận và thời hạn chia sẻ; hãy tạo liên kết trên màn hình chiến dịch. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:489`
+- `GET /marketing-campaigns/:id/dates/:date/share-link` — Đường dẫn này tạo hoặc trả liên kết chia sẻ có thể mở lịch nội dung cho người ngoài công ty. Chat chưa có bước xác nhận người nhận và thời hạn chia sẻ; hãy tạo liên kết trên màn hình chiến dịch. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:490`
+- `GET /marketing-campaigns/:id/monthly/:startDate/:endDate/share-link` — Đường dẫn này tạo hoặc trả liên kết chia sẻ có thể mở lịch nội dung cho người ngoài công ty. Chat chưa có bước xác nhận người nhận và thời hạn chia sẻ; hãy tạo liên kết trên màn hình chiến dịch. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:491`
+- `POST /marketing-campaigns/:id/batch-prepare` — Thao tác reset và enqueue nhiều slot trong khoảng ngày, tối đa 100 job chuẩn bị. Chưa có preview các slot và trạng thái trước khi ghi hàng loạt. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:492`
+- `POST /marketing-campaigns/:id/slots/:slotId/replace-image` — Endpoint yêu cầu dữ liệu ảnh tải lên trong body rồi mới chuyển cho dịch vụ lưu trữ. Trợ lý hiện chỉ tra được tên tệp, không đọc byte ảnh an toàn để gửi; chưa có workflow chọn và tải ảnh từ thư viện. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:494`
+- `POST /marketing-campaigns/:id/activate` — Kích hoạt campaign nháp chuyển trạng thái sang active và enqueue các slot; lịch có thể dẫn tới publish ra Facebook/TikTok. Chưa có bản preview hiển thị nền tảng, giờ và danh sách slot trước xác nhận. — `server/modules/marketing-suite/campaign/router/marketing-campaign.router.ts:495`
 - `POST /bulk-create/ai/scene` — Endpoint nhận toàn bộ canvas, layer, giá trị, lịch sử và tệp đính kèm rồi gọi AI để sửa thiết kế; chat chưa có bộ chọn cảnh/tài sản và xem trước chi phí an toàn. Dùng trình biên tập thiết kế hàng loạt. — `server/modules/marketing-suite/shared/router/bulk-create.router.ts:140`
 - `POST /bulk-create/templates` — Tạo mẫu cần toàn bộ cấu trúc canvas, nền, layer, binding và tài sản; cập nhật thiếu một phần có thể làm hỏng thiết kế. Chat chưa có trình dựng/xem trước cấu trúc này; dùng trình biên tập mẫu. — `server/modules/marketing-suite/shared/router/bulk-create.router.ts:146`
 - `POST /bulk-create/preview` — API nhận template động và map giá trị hàng loạt rồi trả dữ liệu render; chat chưa có luồng chọn mẫu/tài sản và chiếu kết quả ảnh an toàn. Dùng trình biên tập để xem trước. — `server/modules/marketing-suite/shared/router/bulk-create.router.ts:156`
@@ -165,32 +306,38 @@ Mỗi route có lý do riêng ngay bên cạnh đường dẫn; các endpoint ti
 - `POST /order-sheets/orders/:orderId/retry` — Gửi lại đồng bộ đơn sang Google Sheets có thể tạo bản ghi trùng ở hệ thống ngoài; chưa có workflow idempotent chọn theo mã đơn và tài liệu đích. — `server/modules/marketing-suite/message/router/order-sheet.router.ts:18`
 - `POST /company-telegram-order/test` — Gửi thử qua Telegram phát nội dung ra kênh bên ngoài; chat chưa có người nhận/channel đích được chọn và preview an toàn. — `server/modules/marketing-suite/message/router/company-telegram-order.router.ts:22`
 - `POST /webhooks/sepay/:webhookId` — Webhook /webhooks/sepay/:webhookId nhận sự kiện bên ngoài cần chữ ký/định dạng từ nhà cung cấp; chat không giả lập nguồn gửi webhook. — `server/modules/marketing-suite/message/router/company-sepay.router.ts:24`
-- `GET /quotation/quote-template` — API phụ của giao diện được thay bằng workflow đã duyệt: tổng quan, danh sách mẫu theo loại, hồ sơ bên bán và tải tệp; không gọi API này trực tiếp từ chat. — `server/modules/quotation/router.ts:579`
-- `POST /quotation/quote-template` — Chat Thao tác nhận bảng Excel/CSV đã trích xuất tối đa 100 dòng qua catalog/import; tải mẫu Word/PDF/Excel, tệp gốc hoặc tệp yêu cầu nhị phân tại màn hình Báo giá. — `server/modules/quotation/router.ts:585`
-- `GET /quotation/price-list/:id/file` — API phụ của giao diện được thay bằng workflow đã duyệt: tổng quan, danh sách mẫu theo loại, hồ sơ bên bán và tải tệp; không gọi API này trực tiếp từ chat. — `server/modules/quotation/router.ts:685`
-- `GET /quotation/export-jobs/:id` — Trợ lý tra tiến độ qua chứng từ nguồn bằng quotation.export.latest, không yêu cầu người dùng nhập ID tác vụ nội bộ. — `server/modules/quotation/router.ts:708`
-- `GET /quotation/files/:id/preview` — API xem trước tệp gốc hoặc HTML dành cho giao diện Báo giá; trợ lý dùng dữ liệu nghiệp vụ đã lọc và tải tệp qua workflow riêng. — `server/modules/quotation/router.ts:838`
-- `POST /quotation/files` — Chat Thao tác nhận bảng Excel/CSV đã trích xuất tối đa 100 dòng qua catalog/import; tải mẫu Word/PDF/Excel, tệp gốc hoặc tệp yêu cầu nhị phân tại màn hình Báo giá. — `server/modules/quotation/router.ts:851`
-- `GET /quotation/dashboard` — API phụ của giao diện được thay bằng workflow đã duyệt: tổng quan, danh sách mẫu theo loại, hồ sơ bên bán và tải tệp; không gọi API này trực tiếp từ chat. — `server/modules/quotation/router.ts:908`
-- `POST /quotation/price-list/preview` — Chat Thao tác nhận bảng Excel/CSV đã trích xuất tối đa 100 dòng qua catalog/import; tải mẫu Word/PDF/Excel, tệp gốc hoặc tệp yêu cầu nhị phân tại màn hình Báo giá. — `server/modules/quotation/router.ts:929`
-- `POST /quotation/price-list` — Chat Thao tác nhận bảng Excel/CSV đã trích xuất tối đa 100 dòng qua catalog/import; tải mẫu Word/PDF/Excel, tệp gốc hoặc tệp yêu cầu nhị phân tại màn hình Báo giá. — `server/modules/quotation/router.ts:946`
-- `POST /quotation/request-files` — Chat Thao tác nhận bảng Excel/CSV đã trích xuất tối đa 100 dòng qua catalog/import; tải mẫu Word/PDF/Excel, tệp gốc hoặc tệp yêu cầu nhị phân tại màn hình Báo giá. — `server/modules/quotation/router.ts:1072`
-- `GET /quotation/request-files/:id/preview` — API xem trước tệp gốc hoặc HTML dành cho giao diện Báo giá; trợ lý dùng dữ liệu nghiệp vụ đã lọc và tải tệp qua workflow riêng. — `server/modules/quotation/router.ts:1087`
-- `GET /quotation/quotes/:id/request-file/preview` — API xem trước tệp gốc hoặc HTML dành cho giao diện Báo giá; trợ lý dùng dữ liệu nghiệp vụ đã lọc và tải tệp qua workflow riêng. — `server/modules/quotation/router.ts:1832`
-- `GET /quotation/document-templates/:kind` — API phụ của giao diện được thay bằng workflow đã duyệt: tổng quan, danh sách mẫu theo loại, hồ sơ bên bán và tải tệp; không gọi API này trực tiếp từ chat. — `server/modules/quotation/router.ts:2176`
-- `GET /quotation/contract-templates` — API phụ của giao diện được thay bằng workflow đã duyệt: tổng quan, danh sách mẫu theo loại, hồ sơ bên bán và tải tệp; không gọi API này trực tiếp từ chat. — `server/modules/quotation/router.ts:2197`
-- `GET /quotation/acceptance-templates` — API phụ của giao diện được thay bằng workflow đã duyệt: tổng quan, danh sách mẫu theo loại, hồ sơ bên bán và tải tệp; không gọi API này trực tiếp từ chat. — `server/modules/quotation/router.ts:2203`
-- `GET /quotation/settlement-templates` — API phụ của giao diện được thay bằng workflow đã duyệt: tổng quan, danh sách mẫu theo loại, hồ sơ bên bán và tải tệp; không gọi API này trực tiếp từ chat. — `server/modules/quotation/router.ts:2209`
-- `GET /quotation/contracts/prefill` — API phụ của giao diện được thay bằng workflow đã duyệt: tổng quan, danh sách mẫu theo loại, hồ sơ bên bán và tải tệp; không gọi API này trực tiếp từ chat. — `server/modules/quotation/router.ts:2225`
-- `GET /healthcare/visits` — Trợ lý dùng POST /healthcare/visits/search với cùng phân quyền và bộ lọc để giữ tên bệnh nhân trong body; không đăng ký thêm workflow trùng chức năng. — `server/modules/healthcare/router.ts:106`
-- `GET /healthcare/appointments` — Trợ lý dùng POST /healthcare/appointments/search với cùng phân quyền và bộ lọc để giữ tên bệnh nhân trong body; không đăng ký thêm workflow trùng chức năng. — `server/modules/healthcare/router.ts:136`
-- `GET /healthcare/care` — Trợ lý dùng POST /healthcare/care/search với cùng phân quyền và bộ lọc để giữ tên bệnh nhân trong body; không đăng ký thêm workflow trùng chức năng. — `server/modules/healthcare/router.ts:156`
-- `GET /architect-assistant/projects/:projectId/videos/:jobId` — Đọc tiến độ video có thể gọi nhà cung cấp, tải tài sản và cập nhật dự án; cần adapter tác vụ có đối soát, không đăng ký như công cụ chỉ đọc. — `server/modules/architect-assistant/router.ts:522`
-- `GET /architect-assistant/projects/:projectId/assets/:assetId` — Endpoint truyền byte tài sản; cần nối vào đầu ra tệp của thao tác tạo ảnh/video, không phân tích như JSON. — `server/modules/architect-assistant/router.ts:553`
-- `GET /legal-reference/documents/:id/original` — Endpoint truyền byte văn bản gốc; cần adapter tải tệp có kiểm soát kiểu và kích thước, không phân tích như JSON. — `server/modules/legal-reference/router.ts:178`
-- `POST /webhook/payment` — Webhook thanh toán là callback máy chủ từ nhà cung cấp và bị đăng ký ở nhiều router; không phải thao tác người dùng, không gọi từ hội thoại. — `server/router/webhook.router.ts:9`
-- `POST /webhook/sepay/retail-payment` — Webhook /webhook/sepay/retail-payment nhận sự kiện bên ngoài cần chữ ký/định dạng từ nhà cung cấp; chat không giả lập nguồn gửi webhook. — `server/router/webhook.router.ts:10`
-- `GET /health` — Health check hạ tầng chỉ phục vụ giám sát dịch vụ, không phải thao tác dữ liệu tài khoản. — `server/router/index.ts:69`
+- `GET /quotation/quote-template` — API phụ của giao diện được thay bằng workflow đã duyệt: tổng quan, danh sách mẫu theo loại, hồ sơ bên bán và tải tệp; không gọi API này trực tiếp từ chat. — `server/modules/quotation/router.ts:580`
+- `POST /quotation/quote-template` — Chat Thao tác nhận bảng Excel/CSV đã trích xuất tối đa 100 dòng qua catalog/import; tải mẫu Word/PDF/Excel, tệp gốc hoặc tệp yêu cầu nhị phân tại màn hình Báo giá. — `server/modules/quotation/router.ts:586`
+- `GET /quotation/price-list/:id/file` — API phụ của giao diện được thay bằng workflow đã duyệt: tổng quan, danh sách mẫu theo loại, hồ sơ bên bán và tải tệp; không gọi API này trực tiếp từ chat. — `server/modules/quotation/router.ts:686`
+- `GET /quotation/export-jobs/:id` — Trợ lý tra tiến độ qua chứng từ nguồn bằng quotation.export.latest, không yêu cầu người dùng nhập ID tác vụ nội bộ. — `server/modules/quotation/router.ts:709`
+- `GET /quotation/files/:id/preview` — API xem trước tệp gốc hoặc HTML dành cho giao diện Báo giá; trợ lý dùng dữ liệu nghiệp vụ đã lọc và tải tệp qua workflow riêng. — `server/modules/quotation/router.ts:840`
+- `POST /quotation/files` — Chat Thao tác nhận bảng Excel/CSV đã trích xuất tối đa 100 dòng qua catalog/import; tải mẫu Word/PDF/Excel, tệp gốc hoặc tệp yêu cầu nhị phân tại màn hình Báo giá. — `server/modules/quotation/router.ts:853`
+- `GET /quotation/dashboard` — API phụ của giao diện được thay bằng workflow đã duyệt: tổng quan, danh sách mẫu theo loại, hồ sơ bên bán và tải tệp; không gọi API này trực tiếp từ chat. — `server/modules/quotation/router.ts:910`
+- `POST /quotation/price-list/preview` — Chat Thao tác nhận bảng Excel/CSV đã trích xuất tối đa 100 dòng qua catalog/import; tải mẫu Word/PDF/Excel, tệp gốc hoặc tệp yêu cầu nhị phân tại màn hình Báo giá. — `server/modules/quotation/router.ts:931`
+- `POST /quotation/price-list` — Chat Thao tác nhận bảng Excel/CSV đã trích xuất tối đa 100 dòng qua catalog/import; tải mẫu Word/PDF/Excel, tệp gốc hoặc tệp yêu cầu nhị phân tại màn hình Báo giá. — `server/modules/quotation/router.ts:948`
+- `POST /quotation/request-files` — Chat Thao tác nhận bảng Excel/CSV đã trích xuất tối đa 100 dòng qua catalog/import; tải mẫu Word/PDF/Excel, tệp gốc hoặc tệp yêu cầu nhị phân tại màn hình Báo giá. — `server/modules/quotation/router.ts:1074`
+- `GET /quotation/request-files/:id/preview` — API xem trước tệp gốc hoặc HTML dành cho giao diện Báo giá; trợ lý dùng dữ liệu nghiệp vụ đã lọc và tải tệp qua workflow riêng. — `server/modules/quotation/router.ts:1089`
+- `GET /quotation/quotes/:id/request-file/preview` — API xem trước tệp gốc hoặc HTML dành cho giao diện Báo giá; trợ lý dùng dữ liệu nghiệp vụ đã lọc và tải tệp qua workflow riêng. — `server/modules/quotation/router.ts:1859`
+- `GET /quotation/document-templates/:kind` — API phụ của giao diện được thay bằng workflow đã duyệt: tổng quan, danh sách mẫu theo loại, hồ sơ bên bán và tải tệp; không gọi API này trực tiếp từ chat. — `server/modules/quotation/router.ts:2203`
+- `GET /quotation/contract-templates` — API phụ của giao diện được thay bằng workflow đã duyệt: tổng quan, danh sách mẫu theo loại, hồ sơ bên bán và tải tệp; không gọi API này trực tiếp từ chat. — `server/modules/quotation/router.ts:2224`
+- `GET /quotation/acceptance-templates` — API phụ của giao diện được thay bằng workflow đã duyệt: tổng quan, danh sách mẫu theo loại, hồ sơ bên bán và tải tệp; không gọi API này trực tiếp từ chat. — `server/modules/quotation/router.ts:2230`
+- `GET /quotation/settlement-templates` — API phụ của giao diện được thay bằng workflow đã duyệt: tổng quan, danh sách mẫu theo loại, hồ sơ bên bán và tải tệp; không gọi API này trực tiếp từ chat. — `server/modules/quotation/router.ts:2236`
+- `GET /quotation/contracts/prefill` — API phụ của giao diện được thay bằng workflow đã duyệt: tổng quan, danh sách mẫu theo loại, hồ sơ bên bán và tải tệp; không gọi API này trực tiếp từ chat. — `server/modules/quotation/router.ts:2252`
+- `GET /healthcare/visits` — Trợ lý dùng POST /healthcare/visits/search với cùng phân quyền và bộ lọc để giữ tên bệnh nhân trong body; không đăng ký thêm workflow trùng chức năng. — `server/modules/healthcare/router.ts:145`
+- `GET /healthcare/appointments` — Trợ lý dùng POST /healthcare/appointments/search với cùng phân quyền và bộ lọc để giữ tên bệnh nhân trong body; không đăng ký thêm workflow trùng chức năng. — `server/modules/healthcare/router.ts:175`
+- `GET /healthcare/care` — Trợ lý dùng POST /healthcare/care/search với cùng phân quyền và bộ lọc để giữ tên bệnh nhân trong body; không đăng ký thêm workflow trùng chức năng. — `server/modules/healthcare/router.ts:195`
+- `POST /architect-assistant/projects/:projectId/render` — Tạo phối cảnh gọi dịch vụ AI tính phí, cần ảnh mặt bằng và cập nhật tài sản vào dự án; dùng workflow kiến trúc có chọn ảnh, hiển thị chi phí và theo dõi kết quả riêng. — `server/modules/architect-assistant/router.ts:379`
+- `POST /architect-assistant/projects/:projectId/generate-image` — Tạo ảnh kiến trúc gọi dịch vụ AI tính phí, có thể nhận nhiều ảnh tham chiếu và lưu tài sản vào dự án; cần workflow riêng có quản lý ảnh, chi phí và trạng thái. — `server/modules/architect-assistant/router.ts:408`
+- `POST /architect-assistant/projects/:projectId/analyze-sync` — Phân tích đồng bộ cần ảnh đầu vào và gọi dịch vụ AI; hiện chưa có contract đính kèm ảnh, giới hạn chi phí và lưu kết quả vào dự án cho chat nghiệp vụ. — `server/modules/architect-assistant/router.ts:437`
+- `POST /architect-assistant/projects/:projectId/videos` — Tạo video gọi dịch vụ bên ngoài có tính phí và chạy nền, đồng thời ghi job/tài sản vào dự án; dùng workflow video kiến trúc có preview, xác nhận chi phí và theo dõi job. — `server/modules/architect-assistant/router.ts:510`
+- `GET /architect-assistant/projects/:projectId/videos/:jobId` — Đọc tiến độ video có thể gọi nhà cung cấp, tải tài sản và cập nhật dự án; cần adapter tác vụ có đối soát, không đăng ký như công cụ chỉ đọc. — `server/modules/architect-assistant/router.ts:534`
+- `GET /architect-assistant/projects/:projectId/assets/:assetId` — Endpoint truyền byte tài sản; cần nối vào đầu ra tệp của thao tác tạo ảnh/video, không phân tích như JSON. — `server/modules/architect-assistant/router.ts:565`
+- `POST /legal-reference/documents` — Tạo văn bản pháp lý cần tải bản gốc dạng PDF/Word/TXT rồi trích xuất và lập chỉ mục; dùng màn hình kho pháp lý để đính kèm tệp và rà trạng thái xử lý. — `server/modules/legal-reference/router.ts:154`
+- `POST /legal-reference/documents/:id/revisions` — Tạo phiên bản pháp lý cần tải bản gốc mới và lưu phiên bản/hash, sau đó chờ rà soát; dùng màn hình kho pháp lý có luồng tệp và kiểm tra phiên bản. — `server/modules/legal-reference/router.ts:169`
+- `GET /legal-reference/documents/:id/original` — Endpoint truyền byte văn bản gốc; cần adapter tải tệp có kiểm soát kiểu và kích thước, không phân tích như JSON. — `server/modules/legal-reference/router.ts:179`
+- `POST /webhook/payment` — Webhook thanh toán là callback máy chủ từ nhà cung cấp và bị đăng ký ở nhiều router; không phải thao tác người dùng, không gọi từ hội thoại. — `server/router/webhook.router.ts:14`
+- `POST /webhook/sepay/retail-payment` — Webhook /webhook/sepay/retail-payment nhận sự kiện bên ngoài cần chữ ký/định dạng từ nhà cung cấp; chat không giả lập nguồn gửi webhook. — `server/router/webhook.router.ts:15`
+- `GET /health` — Health check hạ tầng chỉ phục vụ giám sát dịch vụ, không phải thao tác dữ liệu tài khoản. — `server/router/index.ts:77`
 - `GET /integrations/google-drive/auth-url` — Tạo URL OAuth để người dùng chuyển sang Google và cấp quyền Drive trên trình duyệt; chat không thể nhận callback/hoàn tất xác thực. — `server/router/google-drive.router.ts:10`
 - `GET /integrations/google-drive/callback` — Callback Google Drive nhận code/state dùng một lần để lưu kết nối Drive; chỉ trình duyệt đã khởi tạo OAuth hoàn tất được luồng. — `server/router/google-drive.router.ts:13`
 - `POST /integrations/google-drive/disconnect` — Ngắt kết nối Drive của tài khoản hiện tại, làm dừng các workflow tệp đang dùng kết nối đó; cần xác nhận trong màn hình tích hợp. — `server/router/google-drive.router.ts:16`
@@ -204,32 +351,32 @@ Mỗi route có lý do riêng ngay bên cạnh đường dẫn; các endpoint ti
 - `PUT /resources/:id/shares` — PUT thay toàn bộ danh sách chia sẻ bằng ID user/room nội bộ; thiếu một phần sẽ thu hồi quyền hiện có và chat chưa có bộ chọn người/nhóm cùng preview tác động. Dùng giao diện chia sẻ tài liệu. — `server/router/resource.router.ts:107`
 - `GET /resources/:id/download-zip` — Route GET /resources/:id/download-zip cần truyền/nhận byte tệp; chat không thể chọn tệp cục bộ hoặc trả nội dung tải xuống an toàn. — `server/router/resource.router.ts:112`
 - `POST /resource-imports/complete` — Hoàn tất job nhập dữ liệu có thể ghi nhiều bản ghi; cần xem trước từng dòng và kết quả lỗi trước khi commit. — `server/router/resource-import.router.ts:7`
-- `POST /auth/register` — Đăng ký tài khoản công khai nhận mật khẩu và có thể tạo công ty; route bị trùng ở nhiều router. Tạo hồ sơ nhân sự có quyền dùng workflow tạo nhân sự gắn tài khoản trong chat. — `server/router/auth.router.ts:155`
-- `POST /auth/login` — Đăng nhập nhận mật khẩu và phát hành phiên/token; route bị trùng ở nhiều router. Xác thực tài khoản qua màn hình đăng nhập, không lưu bí mật trong chat. — `server/router/auth.router.ts:158`
-- `POST /auth/refresh-token` — Làm mới phiên yêu cầu token bảo mật và route bị trùng ở nhiều router; chỉ middleware xác thực của ứng dụng được thực hiện luồng này. — `server/router/auth.router.ts:161`
-- `POST /auth/logout` — Đăng xuất thay đổi phiên xác thực và route bị trùng ở nhiều router; dùng chức năng đăng xuất của giao diện ứng dụng. — `server/router/auth.router.ts:164`
-- `POST /auth/telegram-link` — Liên kết/gỡ liên kết Telegram cần xác nhận challenge trên ứng dụng Telegram để tránh gắn nhầm tài khoản. — `server/router/auth.router.ts:170`
-- `DELETE /auth/telegram-link` — Liên kết/gỡ liên kết Telegram cần xác nhận challenge trên ứng dụng Telegram để tránh gắn nhầm tài khoản. — `server/router/auth.router.ts:171`
-- `POST /auth/change-password` — Đổi mật khẩu cần mật khẩu hiện tại/kiểm tra xác thực; không thu thập bí mật đăng nhập trong chat. — `server/router/auth.router.ts:187`
-- `POST /auth/register-company` — Đăng ký tenant doanh nghiệp mới; đây là luồng onboarding công khai có xác thực và chống lạm dụng riêng. — `server/router/auth.router.ts:220`
-- `GET /auth/users/:id/activity` — Đọc nhật ký hoạt động cá nhân theo ID người dùng; đây là dữ liệu kiểm toán cần quyền quản trị và lọc phạm vi rõ ràng. — `server/router/auth.router.ts:287`
-- `GET /auth/companies` — Liệt kê tenant toàn hệ thống; dữ liệu chỉ dành cho superadmin, ngoài phạm vi doanh nghiệp hiện tại. — `server/router/auth.router.ts:307`
-- `GET /auth/current-ip` — Trả thông tin IP kết nối để phục vụ chẩn đoán bảo mật; không phải dữ liệu nghiệp vụ cần trợ lý thao tác. — `server/router/auth.router.ts:308`
-- `POST /auth/branches/:id/owner` — Gán chủ sở hữu chi nhánh làm thay đổi quyền quản trị và người chịu trách nhiệm; cần luồng bàn giao chi nhánh chuyên biệt. — `server/router/auth.router.ts:311`
-- `PATCH /auth/companies/:id` — Đọc hoặc sửa cấu hình tenant/Google Drive bằng mã công ty; có thể vượt phạm vi công ty đang đăng nhập. — `server/router/auth.router.ts:335`
-- `GET /auth/companies/drive/oauth-callback` — Callback OAuth /auth/companies/drive/oauth-callback nhận code/state dùng một lần sau khi người dùng duyệt trên nhà cung cấp; chỉ trình duyệt hoàn tất được luồng này. — `server/router/auth.router.ts:348`
-- `GET /auth/companies/:code/drive` — Đọc thông tin Drive theo mã tenant; route có thể truy cập kết nối công ty khác và không giới hạn trong tenant đang đăng nhập. — `server/router/auth.router.ts:353`
-- `GET /auth/companies/:code/drive/oauth-url` — Khởi tạo OAuth /auth/companies/:code/drive/oauth-url cần chuyển người dùng sang trang nhà cung cấp và xác nhận quyền trên trình duyệt; chat không thể hoàn tất redirect an toàn. — `server/router/auth.router.ts:360`
-- `POST /auth/companies/:code/drive/disconnect` — Ngắt kết nối Drive theo mã tenant, có thể làm gián đoạn tệp của công ty khác; chỉ quản trị tenant trong giao diện cấu hình được phép. — `server/router/auth.router.ts:368`
-- `PATCH /auth/users/bulk` — Cập nhật nhiều tài khoản/role trong một lần; chưa có preview ảnh hưởng và có thể làm thay đổi quyền truy cập hàng loạt. — `server/router/auth.router.ts:439`
-- `DELETE /auth/users/:id` — Route xóa tài khoản bị đăng ký ở nhiều router, nhận ID cơ sở dữ liệu và chưa có danh sách nhân sự cùng preview tác động để chọn theo tên. Không gọi từ chat. — `server/router/auth.router.ts:445`
-- `POST /super-admin/auth/enrollment/start` — Thiết lập/đổi trạng thái xác thực superadmin (TOTP, recovery, phiên hoặc logout); có thể khóa tài khoản quản trị toàn hệ thống. — `server/router/super-admin.router.ts:29`
-- `POST /super-admin/auth/enrollment/confirm` — Thiết lập/đổi trạng thái xác thực superadmin (TOTP, recovery, phiên hoặc logout); có thể khóa tài khoản quản trị toàn hệ thống. — `server/router/super-admin.router.ts:41`
-- `POST /super-admin/auth/totp/verify` — Thiết lập/đổi trạng thái xác thực superadmin (TOTP, recovery, phiên hoặc logout); có thể khóa tài khoản quản trị toàn hệ thống. — `server/router/super-admin.router.ts:55`
-- `POST /super-admin/auth/recovery/verify` — Thiết lập/đổi trạng thái xác thực superadmin (TOTP, recovery, phiên hoặc logout); có thể khóa tài khoản quản trị toàn hệ thống. — `server/router/super-admin.router.ts:69`
-- `GET /super-admin/environment` — Route quản trị superadmin áp dụng toàn hệ thống, không thuộc quyền doanh nghiệp hoặc phạm vi tenant hiện tại. — `server/router/super-admin.router.ts:84`
-- `GET /super-admin/admins` — Tạo/xem tài khoản quản trị toàn hệ thống; có thể cấp quyền vượt tenant. — `server/router/super-admin.router.ts:85`
-- `POST /super-admin/admins` — Tạo/xem tài khoản quản trị toàn hệ thống; có thể cấp quyền vượt tenant. — `server/router/super-admin.router.ts:86`
+- `POST /auth/register` — Đăng ký tài khoản công khai nhận mật khẩu và có thể tạo công ty; route bị trùng ở nhiều router. Tạo hồ sơ nhân sự có quyền dùng workflow tạo nhân sự gắn tài khoản trong chat. — `server/router/auth.router.ts:156`
+- `POST /auth/login` — Đăng nhập nhận mật khẩu và phát hành phiên/token; route bị trùng ở nhiều router. Xác thực tài khoản qua màn hình đăng nhập, không lưu bí mật trong chat. — `server/router/auth.router.ts:159`
+- `POST /auth/refresh-token` — Làm mới phiên yêu cầu token bảo mật và route bị trùng ở nhiều router; chỉ middleware xác thực của ứng dụng được thực hiện luồng này. — `server/router/auth.router.ts:162`
+- `POST /auth/logout` — Đăng xuất thay đổi phiên xác thực và route bị trùng ở nhiều router; dùng chức năng đăng xuất của giao diện ứng dụng. — `server/router/auth.router.ts:165`
+- `POST /auth/telegram-link` — Liên kết/gỡ liên kết Telegram cần xác nhận challenge trên ứng dụng Telegram để tránh gắn nhầm tài khoản. — `server/router/auth.router.ts:171`
+- `DELETE /auth/telegram-link` — Liên kết/gỡ liên kết Telegram cần xác nhận challenge trên ứng dụng Telegram để tránh gắn nhầm tài khoản. — `server/router/auth.router.ts:172`
+- `POST /auth/change-password` — Đổi mật khẩu cần mật khẩu hiện tại/kiểm tra xác thực; không thu thập bí mật đăng nhập trong chat. — `server/router/auth.router.ts:197`
+- `POST /auth/register-company` — Đăng ký tenant doanh nghiệp mới; đây là luồng onboarding công khai có xác thực và chống lạm dụng riêng. — `server/router/auth.router.ts:230`
+- `GET /auth/users/:id/activity` — Đọc nhật ký hoạt động cá nhân theo ID người dùng; đây là dữ liệu kiểm toán cần quyền quản trị và lọc phạm vi rõ ràng. — `server/router/auth.router.ts:306`
+- `GET /auth/companies` — Liệt kê tenant toàn hệ thống; dữ liệu chỉ dành cho superadmin, ngoài phạm vi doanh nghiệp hiện tại. — `server/router/auth.router.ts:326`
+- `GET /auth/current-ip` — Trả thông tin IP kết nối để phục vụ chẩn đoán bảo mật; không phải dữ liệu nghiệp vụ cần trợ lý thao tác. — `server/router/auth.router.ts:327`
+- `POST /auth/branches/:id/owner` — Gán chủ sở hữu chi nhánh làm thay đổi quyền quản trị và người chịu trách nhiệm; cần luồng bàn giao chi nhánh chuyên biệt. — `server/router/auth.router.ts:330`
+- `PATCH /auth/companies/:id` — Đọc hoặc sửa cấu hình tenant/Google Drive bằng mã công ty; có thể vượt phạm vi công ty đang đăng nhập. — `server/router/auth.router.ts:354`
+- `GET /auth/companies/drive/oauth-callback` — Callback OAuth /auth/companies/drive/oauth-callback nhận code/state dùng một lần sau khi người dùng duyệt trên nhà cung cấp; chỉ trình duyệt hoàn tất được luồng này. — `server/router/auth.router.ts:367`
+- `GET /auth/companies/:code/drive` — Đọc thông tin Drive theo mã tenant; route có thể truy cập kết nối công ty khác và không giới hạn trong tenant đang đăng nhập. — `server/router/auth.router.ts:372`
+- `GET /auth/companies/:code/drive/oauth-url` — Khởi tạo OAuth /auth/companies/:code/drive/oauth-url cần chuyển người dùng sang trang nhà cung cấp và xác nhận quyền trên trình duyệt; chat không thể hoàn tất redirect an toàn. — `server/router/auth.router.ts:379`
+- `POST /auth/companies/:code/drive/disconnect` — Ngắt kết nối Drive theo mã tenant, có thể làm gián đoạn tệp của công ty khác; chỉ quản trị tenant trong giao diện cấu hình được phép. — `server/router/auth.router.ts:387`
+- `PATCH /auth/users/bulk` — Cập nhật nhiều tài khoản/role trong một lần; chưa có preview ảnh hưởng và có thể làm thay đổi quyền truy cập hàng loạt. — `server/router/auth.router.ts:458`
+- `DELETE /auth/users/:id` — Route xóa tài khoản bị đăng ký ở nhiều router, nhận ID cơ sở dữ liệu và chưa có danh sách nhân sự cùng preview tác động để chọn theo tên. Không gọi từ chat. — `server/router/auth.router.ts:464`
+- `POST /super-admin/auth/enrollment/start` — Thiết lập/đổi trạng thái xác thực superadmin (TOTP, recovery, phiên hoặc logout); có thể khóa tài khoản quản trị toàn hệ thống. — `server/router/super-admin.router.ts:30`
+- `POST /super-admin/auth/enrollment/confirm` — Thiết lập/đổi trạng thái xác thực superadmin (TOTP, recovery, phiên hoặc logout); có thể khóa tài khoản quản trị toàn hệ thống. — `server/router/super-admin.router.ts:42`
+- `POST /super-admin/auth/totp/verify` — Thiết lập/đổi trạng thái xác thực superadmin (TOTP, recovery, phiên hoặc logout); có thể khóa tài khoản quản trị toàn hệ thống. — `server/router/super-admin.router.ts:56`
+- `POST /super-admin/auth/recovery/verify` — Thiết lập/đổi trạng thái xác thực superadmin (TOTP, recovery, phiên hoặc logout); có thể khóa tài khoản quản trị toàn hệ thống. — `server/router/super-admin.router.ts:70`
+- `GET /super-admin/environment` — Route quản trị superadmin áp dụng toàn hệ thống, không thuộc quyền doanh nghiệp hoặc phạm vi tenant hiện tại. — `server/router/super-admin.router.ts:85`
+- `GET /super-admin/admins` — Tạo/xem tài khoản quản trị toàn hệ thống; có thể cấp quyền vượt tenant. — `server/router/super-admin.router.ts:86`
+- `POST /super-admin/admins` — Tạo/xem tài khoản quản trị toàn hệ thống; có thể cấp quyền vượt tenant. — `server/router/super-admin.router.ts:87`
 - `GET /super-admin/ai-subscription/plans` — Quản lý gói/thuê bao toàn tenant; thay đổi ảnh hưởng thanh toán và quyền sử dụng trên các công ty, không thuộc quyền trợ lý doanh nghiệp. — `server/router/super-admin-ai-subscription.router.ts:41`
 - `GET /super-admin/tenants/:companyCode/ai-subscription` — Quản lý gói/thuê bao toàn tenant; thay đổi ảnh hưởng thanh toán và quyền sử dụng trên các công ty, không thuộc quyền trợ lý doanh nghiệp. — `server/router/super-admin-ai-subscription.router.ts:44`
 - `POST /super-admin/ai-subscription/plans` — Quản lý gói/thuê bao toàn tenant; thay đổi ảnh hưởng thanh toán và quyền sử dụng trên các công ty, không thuộc quyền trợ lý doanh nghiệp. — `server/router/super-admin-ai-subscription.router.ts:48`
@@ -239,12 +386,12 @@ Mỗi route có lý do riêng ngay bên cạnh đường dẫn; các endpoint ti
 - `GET /super-admin/users/:userId/ai-subscription` — Quản lý gói/thuê bao toàn tenant; thay đổi ảnh hưởng thanh toán và quyền sử dụng trên các công ty, không thuộc quyền trợ lý doanh nghiệp. — `server/router/super-admin-ai-subscription.router.ts:93`
 - `POST /super-admin/users/:userId/ai-subscription` — Quản lý gói/thuê bao toàn tenant; thay đổi ảnh hưởng thanh toán và quyền sử dụng trên các công ty, không thuộc quyền trợ lý doanh nghiệp. — `server/router/super-admin-ai-subscription.router.ts:96`
 - `DELETE /super-admin/users/:userId/ai-subscription` — Quản lý gói/thuê bao toàn tenant; thay đổi ảnh hưởng thanh toán và quyền sử dụng trên các công ty, không thuộc quyền trợ lý doanh nghiệp. — `server/router/super-admin-ai-subscription.router.ts:108`
-- `GET /super-admin/service-plans` — Quản lý gói/thuê bao toàn tenant; thay đổi ảnh hưởng thanh toán và quyền sử dụng trên các công ty, không thuộc quyền trợ lý doanh nghiệp. — `server/router/super-admin-service-plan.router.ts:45`
-- `GET /super-admin/tenants/:companyCode/service-plan` — Quản lý gói/thuê bao toàn tenant; thay đổi ảnh hưởng thanh toán và quyền sử dụng trên các công ty, không thuộc quyền trợ lý doanh nghiệp. — `server/router/super-admin-service-plan.router.ts:48`
-- `POST /super-admin/service-plans` — Quản lý gói/thuê bao toàn tenant; thay đổi ảnh hưởng thanh toán và quyền sử dụng trên các công ty, không thuộc quyền trợ lý doanh nghiệp. — `server/router/super-admin-service-plan.router.ts:51`
-- `PUT /super-admin/service-plans/:id` — Quản lý gói/thuê bao toàn tenant; thay đổi ảnh hưởng thanh toán và quyền sử dụng trên các công ty, không thuộc quyền trợ lý doanh nghiệp. — `server/router/super-admin-service-plan.router.ts:60`
-- `POST /super-admin/tenants/:companyCode/service-plan` — Quản lý gói/thuê bao toàn tenant; thay đổi ảnh hưởng thanh toán và quyền sử dụng trên các công ty, không thuộc quyền trợ lý doanh nghiệp. — `server/router/super-admin-service-plan.router.ts:73`
-- `DELETE /super-admin/tenants/:companyCode/service-plan` — Quản lý gói/thuê bao toàn tenant; thay đổi ảnh hưởng thanh toán và quyền sử dụng trên các công ty, không thuộc quyền trợ lý doanh nghiệp. — `server/router/super-admin-service-plan.router.ts:85`
+- `GET /super-admin/service-plans` — Quản lý gói/thuê bao toàn tenant; thay đổi ảnh hưởng thanh toán và quyền sử dụng trên các công ty, không thuộc quyền trợ lý doanh nghiệp. — `server/router/super-admin-service-plan.router.ts:49`
+- `GET /super-admin/tenants/:companyCode/service-plan` — Quản lý gói/thuê bao toàn tenant; thay đổi ảnh hưởng thanh toán và quyền sử dụng trên các công ty, không thuộc quyền trợ lý doanh nghiệp. — `server/router/super-admin-service-plan.router.ts:73`
+- `POST /super-admin/service-plans` — Quản lý gói/thuê bao toàn tenant; thay đổi ảnh hưởng thanh toán và quyền sử dụng trên các công ty, không thuộc quyền trợ lý doanh nghiệp. — `server/router/super-admin-service-plan.router.ts:76`
+- `PUT /super-admin/service-plans/:id` — Quản lý gói/thuê bao toàn tenant; thay đổi ảnh hưởng thanh toán và quyền sử dụng trên các công ty, không thuộc quyền trợ lý doanh nghiệp. — `server/router/super-admin-service-plan.router.ts:85`
+- `POST /super-admin/tenants/:companyCode/service-plan` — Quản lý gói/thuê bao toàn tenant; thay đổi ảnh hưởng thanh toán và quyền sử dụng trên các công ty, không thuộc quyền trợ lý doanh nghiệp. — `server/router/super-admin-service-plan.router.ts:98`
+- `DELETE /super-admin/tenants/:companyCode/service-plan` — Quản lý gói/thuê bao toàn tenant; thay đổi ảnh hưởng thanh toán và quyền sử dụng trên các công ty, không thuộc quyền trợ lý doanh nghiệp. — `server/router/super-admin-service-plan.router.ts:110`
 - `POST /super-admin/users/:userId/lock` — API quản trị xuyên doanh nghiệp yêu cầu phiên Super Admin đặc quyền, công ty đích và kiểm tra bảo mật riêng; trợ lý nghiệp vụ của tài khoản doanh nghiệp không được gọi. — `server/router/super-admin-user-access.router.ts:11`
 - `POST /super-admin/users/:userId/unlock` — API quản trị xuyên doanh nghiệp yêu cầu phiên Super Admin đặc quyền, công ty đích và kiểm tra bảo mật riêng; trợ lý nghiệp vụ của tài khoản doanh nghiệp không được gọi. — `server/router/super-admin-user-access.router.ts:11`
 - `POST /super-admin/users/:userId/sessions/revoke` — API quản trị xuyên doanh nghiệp yêu cầu phiên Super Admin đặc quyền, công ty đích và kiểm tra bảo mật riêng; trợ lý nghiệp vụ của tài khoản doanh nghiệp không được gọi. — `server/router/super-admin-user-access.router.ts:11`
@@ -257,11 +404,11 @@ Mỗi route có lý do riêng ngay bên cạnh đường dẫn; các endpoint ti
 - `GET /super-admin/users/:userId` — API quản trị xuyên doanh nghiệp yêu cầu phiên Super Admin đặc quyền, công ty đích và kiểm tra bảo mật riêng; trợ lý nghiệp vụ của tài khoản doanh nghiệp không được gọi. — `server/router/super-admin-user-access.router.ts:14`
 - `GET /super-admin/users/:userId/impersonation` — API quản trị xuyên doanh nghiệp yêu cầu phiên Super Admin đặc quyền, công ty đích và kiểm tra bảo mật riêng; trợ lý nghiệp vụ của tài khoản doanh nghiệp không được gọi. — `server/router/super-admin-user-access.router.ts:15`
 - `GET /super-admin/users/:userId/activity` — API quản trị xuyên doanh nghiệp yêu cầu phiên Super Admin đặc quyền, công ty đích và kiểm tra bảo mật riêng; trợ lý nghiệp vụ của tài khoản doanh nghiệp không được gọi. — `server/router/super-admin-user-access.router.ts:16`
-- `GET /super-admin/auth/sessions` — Thiết lập/đổi trạng thái xác thực superadmin (TOTP, recovery, phiên hoặc logout); có thể khóa tài khoản quản trị toàn hệ thống. — `server/router/super-admin.router.ts:99`
-- `DELETE /super-admin/auth/sessions/:sessionId` — Thiết lập/đổi trạng thái xác thực superadmin (TOTP, recovery, phiên hoặc logout); có thể khóa tài khoản quản trị toàn hệ thống. — `server/router/super-admin.router.ts:101`
-- `POST /super-admin/auth/logout` — Thiết lập/đổi trạng thái xác thực superadmin (TOTP, recovery, phiên hoặc logout); có thể khóa tài khoản quản trị toàn hệ thống. — `server/router/super-admin.router.ts:107`
-- `GET /super-admin/dashboard/summary` — Đọc số liệu tổng hợp toàn hệ thống; không giới hạn trong công ty của người dùng. — `server/router/super-admin.router.ts:114`
-- `GET /super-admin/audit/events` — Đọc nhật ký kiểm toán toàn hệ thống; cần quyền superadmin và bộ lọc/che dữ liệu quản trị. — `server/router/super-admin.router.ts:120`
+- `GET /super-admin/auth/sessions` — Thiết lập/đổi trạng thái xác thực superadmin (TOTP, recovery, phiên hoặc logout); có thể khóa tài khoản quản trị toàn hệ thống. — `server/router/super-admin.router.ts:101`
+- `DELETE /super-admin/auth/sessions/:sessionId` — Thiết lập/đổi trạng thái xác thực superadmin (TOTP, recovery, phiên hoặc logout); có thể khóa tài khoản quản trị toàn hệ thống. — `server/router/super-admin.router.ts:103`
+- `POST /super-admin/auth/logout` — Thiết lập/đổi trạng thái xác thực superadmin (TOTP, recovery, phiên hoặc logout); có thể khóa tài khoản quản trị toàn hệ thống. — `server/router/super-admin.router.ts:109`
+- `GET /super-admin/dashboard/summary` — Đọc số liệu tổng hợp toàn hệ thống; không giới hạn trong công ty của người dùng. — `server/router/super-admin.router.ts:116`
+- `GET /super-admin/audit/events` — Đọc nhật ký kiểm toán toàn hệ thống; cần quyền superadmin và bộ lọc/che dữ liệu quản trị. — `server/router/super-admin.router.ts:122`
 - `POST /permissions` — Thêm quyền vào danh mục toàn hệ thống chỉ dành cho superadmin; thay đổi có thể cấp thêm khả năng truy cập trên mọi công ty. Giữ thao tác này trong trang quản trị hệ thống. — `server/router/permission.router.ts:62`
 - `PATCH /permissions/:code` — Sửa quyền trong danh mục toàn hệ thống chỉ dành cho superadmin; thay đổi có thể ảnh hưởng kiểm tra truy cập trên mọi công ty. Giữ thao tác này trong trang quản trị hệ thống. — `server/router/permission.router.ts:88`
 - `DELETE /permissions/:code` — Xóa quyền khỏi danh mục toàn hệ thống chỉ dành cho superadmin; thao tác ảnh hưởng cấu hình truy cập trên mọi công ty. Giữ thao tác này trong trang quản trị hệ thống. — `server/router/permission.router.ts:98`
@@ -269,13 +416,13 @@ Mỗi route có lý do riêng ngay bên cạnh đường dẫn; các endpoint ti
 - `GET /face-management/users/:id` — Đọc/ghi/xóa dữ liệu khuôn mặt sinh trắc học qua GET /face-management/users/:id; cần ảnh hoặc đặc trưng sinh trắc học và kiểm soát truy cập riêng. — `server/router/face-management.router.ts:29`
 - `POST /face-management/users/:id` — Đọc/ghi/xóa dữ liệu khuôn mặt sinh trắc học qua POST /face-management/users/:id; cần ảnh hoặc đặc trưng sinh trắc học và kiểm soát truy cập riêng. — `server/router/face-management.router.ts:30`
 - `DELETE /face-management/users/:id` — Đọc/ghi/xóa dữ liệu khuôn mặt sinh trắc học qua DELETE /face-management/users/:id; cần ảnh hoặc đặc trưng sinh trắc học và kiểm soát truy cập riêng. — `server/router/face-management.router.ts:36`
-- `GET /crud/:modelName` — CRUD tổng quát GET /crud/:modelName nhận tên model động, không có schema/quyền/selector cố định để kiểm tra và phân giải bản ghi theo tên. — `server/router/crud.router.ts:173`
-- `GET /crud/:modelName/:id` — CRUD tổng quát GET /crud/:modelName/:id nhận tên model động, không có schema/quyền/selector cố định để kiểm tra và phân giải bản ghi theo tên. — `server/router/crud.router.ts:182`
-- `POST /crud/:modelName` — CRUD tổng quát POST /crud/:modelName nhận tên model động, không có schema/quyền/selector cố định để kiểm tra và phân giải bản ghi theo tên. — `server/router/crud.router.ts:191`
-- `PATCH /crud/:modelName/:id` — CRUD tổng quát PATCH /crud/:modelName/:id nhận tên model động, không có schema/quyền/selector cố định để kiểm tra và phân giải bản ghi theo tên. — `server/router/crud.router.ts:200`
-- `DELETE /crud/:modelName/:id` — CRUD tổng quát DELETE /crud/:modelName/:id nhận tên model động, không có schema/quyền/selector cố định để kiểm tra và phân giải bản ghi theo tên. — `server/router/crud.router.ts:209`
-- `POST /timekeeping/check-in` — Chấm công vào ca yêu cầu tệp ảnh, xác minh khuôn mặt và cổng vị trí/chi nhánh; chat không thu thập bằng chứng camera an toàn. — `server/router/timekeeping.router.ts:158`
-- `POST /timekeeping/check-out` — Chấm công ra ca yêu cầu tệp ảnh, xác minh khuôn mặt và cổng vị trí/chi nhánh; chat không thu thập bằng chứng camera an toàn. — `server/router/timekeeping.router.ts:169`
+- `GET /crud/:modelName` — CRUD tổng quát GET /crud/:modelName nhận tên model động, không có schema/quyền/selector cố định để kiểm tra và phân giải bản ghi theo tên. — `server/router/crud.router.ts:176`
+- `GET /crud/:modelName/:id` — CRUD tổng quát GET /crud/:modelName/:id nhận tên model động, không có schema/quyền/selector cố định để kiểm tra và phân giải bản ghi theo tên. — `server/router/crud.router.ts:185`
+- `POST /crud/:modelName` — CRUD tổng quát POST /crud/:modelName nhận tên model động, không có schema/quyền/selector cố định để kiểm tra và phân giải bản ghi theo tên. — `server/router/crud.router.ts:194`
+- `PATCH /crud/:modelName/:id` — CRUD tổng quát PATCH /crud/:modelName/:id nhận tên model động, không có schema/quyền/selector cố định để kiểm tra và phân giải bản ghi theo tên. — `server/router/crud.router.ts:203`
+- `DELETE /crud/:modelName/:id` — CRUD tổng quát DELETE /crud/:modelName/:id nhận tên model động, không có schema/quyền/selector cố định để kiểm tra và phân giải bản ghi theo tên. — `server/router/crud.router.ts:212`
+- `POST /timekeeping/check-in` — Chấm công vào ca yêu cầu tệp ảnh, xác minh khuôn mặt và cổng vị trí/chi nhánh; chat không thu thập bằng chứng camera an toàn. — `server/router/timekeeping.router.ts:159`
+- `POST /timekeeping/check-out` — Chấm công ra ca yêu cầu tệp ảnh, xác minh khuôn mặt và cổng vị trí/chi nhánh; chat không thu thập bằng chứng camera an toàn. — `server/router/timekeeping.router.ts:170`
 - `GET /payroll/periods/:periodKey/kpi` — Báo cáo trả mã nhân viên nội bộ thay cho tên và chỉ dùng chi nhánh đang gắn với tài khoản; chưa thể trình bày đúng người, đúng phạm vi theo tên trong chat. — `server/router/payroll.router.ts:12`
 - `GET /payroll/runs/:id/payslips/:employeeId/print` — Endpoint trả HTML phiếu lương có thông tin thu nhập nhạy cảm và gọi chức năng in; dùng trang phiếu lương đã xác thực, không hiển thị HTML trong chat. — `server/router/payroll.router.ts:82`
 - `POST /payroll/runs/:id/exports` — API trả tệp bảng lương XLSX có dữ liệu lương nhạy cảm; chat chưa có kênh tải tệp và kiểm soát người nhận. Dùng giao diện bảng lương có quyền xuất tệp. — `server/router/payroll.router.ts:92`
@@ -286,9 +433,9 @@ Mỗi route có lý do riêng ngay bên cạnh đường dẫn; các endpoint ti
 - `GET /payroll/periods/:periodKey/run` — API đọc này có thể tự sửa snapshot bảng lương khi phát hiện lệch checksum và trả cả dòng lương chi tiết; chưa an toàn để gọi từ chat. — `server/router/payroll.router.ts:104`
 - `POST /payroll/periods/:periodKey/approve` — Phê duyệt ở cấp kỳ không nêu rõ lượt lương và trạng thái đích trong payload; dùng workflow duyệt lượt lương đã chọn theo tên/kỳ/chi nhánh. — `server/router/payroll.router.ts:108`
 - `POST /payroll/periods/:periodKey/close` — Đóng kỳ là chuyển trạng thái tài chính quan trọng; dùng workflow chốt lượt lương đã chọn, kiểm tra phiên bản, khoản thanh toán và xác nhận. — `server/router/payroll.router.ts:109`
-- `POST /hr-contracts/upload` — Route POST /hr-contracts/upload cần truyền/nhận byte tệp; chat không thể chọn tệp cục bộ hoặc trả nội dung tải xuống an toàn. — `server/router/hr-contract.router.ts:102`
-- `PUT /company-email/smtp` — Cấu hình SMTP cần mật khẩu ứng dụng. Không thu thập bí mật qua hội thoại vì lịch sử chat được lưu; hãy cập nhật trong giao diện SMTP có trường mật khẩu được che. — `server/router/company-email.router.ts:57`
-- `PUT /company-email/celebration` — Thay toàn bộ cấu hình và nhận uploadTokens; workflow không thể bảo toàn các mục bị lược và hoàn tất tệp. Dùng PATCH chỉnh sửa từng trường an toàn qua trợ lý. — `server/router/company-email.router.ts:63`
+- `POST /hr-contracts/upload` — Route POST /hr-contracts/upload cần truyền/nhận byte tệp; chat không thể chọn tệp cục bộ hoặc trả nội dung tải xuống an toàn. — `server/router/hr-contract.router.ts:103`
+- `PUT /company-email/smtp` — Cấu hình SMTP cần mật khẩu ứng dụng. Không thu thập bí mật qua hội thoại vì lịch sử chat được lưu; hãy cập nhật trong giao diện SMTP có trường mật khẩu được che. — `server/router/company-email.router.ts:58`
+- `PUT /company-email/celebration` — Thay toàn bộ cấu hình và nhận uploadTokens; workflow không thể bảo toàn các mục bị lược và hoàn tất tệp. Dùng PATCH chỉnh sửa từng trường an toàn qua trợ lý. — `server/router/company-email.router.ts:64`
 - `PUT /company-payment/vietqr` — Cấu hình VietQR chứa thông tin tài khoản nhận tiền và route PUT bị đăng ký lặp trong cùng router; chỉ cập nhật trên màn hình cấu hình thanh toán có trường bảo vệ. — `server/router/company-payment.router.ts:20`
 - `GET /company-payment/vietqr` — Route VietQR trùng đường dẫn với cấu hình thanh toán doanh nghiệp; không thể xác định handler đọc nào được router gọi và dữ liệu ngân hàng cần che. — `server/router/company-payment.router.ts:22`
 - `GET /recruitment/jobs/:jobId/attachment` — Tải lên/tải xuống tệp đính kèm tuyển dụng qua GET /recruitment/jobs/:jobId/attachment; cần dữ liệu nhị phân và kiểm tra tệp trong giao diện. — `server/router/recruitment.router.ts:58`
@@ -300,53 +447,66 @@ Mỗi route có lý do riêng ngay bên cạnh đường dẫn; các endpoint ti
 - `POST /recruitment/files/public` — Quản lý tệp tuyển dụng qua token công khai; cần kiểm tra quyền của người giữ token và liên kết tệp cụ thể trong giao diện. — `server/router/recruitment.router.ts:64`
 - `DELETE /recruitment/files/public` — Quản lý tệp tuyển dụng qua token công khai; cần kiểm tra quyền của người giữ token và liên kết tệp cụ thể trong giao diện. — `server/router/recruitment.router.ts:65`
 - `GET /analytics/export` — Xuất báo cáo phân tích thành tệp tải xuống; chat không có luồng chọn bộ lọc/xuất và phân phối tệp. — `server/router/analytics.router.ts:102`
-- `POST /media/upload` — Route POST /media/upload cần truyền/nhận byte tệp; chat không thể chọn tệp cục bộ hoặc trả nội dung tải xuống an toàn. — `server/router/media.router.ts:78`
-- `POST /media/sign-upload` — Route POST /media/sign-upload cần truyền/nhận byte tệp; chat không thể chọn tệp cục bộ hoặc trả nội dung tải xuống an toàn. — `server/router/media.router.ts:87`
-- `GET /media/download` — Route GET /media/download cần truyền/nhận byte tệp; chat không thể chọn tệp cục bộ hoặc trả nội dung tải xuống an toàn. — `server/router/media.router.ts:119`
-- `GET /media/preview` — Proxy/stream nội dung media tại /media/preview; cần URL/byte và luồng phát tệp, không trả được kết quả nghiệp vụ dạng văn bản an toàn. — `server/router/media.router.ts:222`
-- `GET /media/audio-proxy` — Proxy/stream nội dung media tại /media/audio-proxy; cần URL/byte và luồng phát tệp, không trả được kết quả nghiệp vụ dạng văn bản an toàn. — `server/router/media.router.ts:291`
-- `GET /media/video-proxy` — Proxy/stream nội dung media tại /media/video-proxy; cần URL/byte và luồng phát tệp, không trả được kết quả nghiệp vụ dạng văn bản an toàn. — `server/router/media.router.ts:372`
+- `POST /media/upload` — Route POST /media/upload cần truyền/nhận byte tệp; chat không thể chọn tệp cục bộ hoặc trả nội dung tải xuống an toàn. — `server/router/media.router.ts:79`
+- `POST /media/sign-upload` — Route POST /media/sign-upload cần truyền/nhận byte tệp; chat không thể chọn tệp cục bộ hoặc trả nội dung tải xuống an toàn. — `server/router/media.router.ts:88`
+- `GET /media/download` — Route GET /media/download cần truyền/nhận byte tệp; chat không thể chọn tệp cục bộ hoặc trả nội dung tải xuống an toàn. — `server/router/media.router.ts:163`
+- `GET /media/preview` — Proxy/stream nội dung media tại /media/preview; cần URL/byte và luồng phát tệp, không trả được kết quả nghiệp vụ dạng văn bản an toàn. — `server/router/media.router.ts:266`
+- `GET /media/audio-proxy` — Proxy/stream nội dung media tại /media/audio-proxy; cần URL/byte và luồng phát tệp, không trả được kết quả nghiệp vụ dạng văn bản an toàn. — `server/router/media.router.ts:335`
+- `GET /media/video-proxy` — Proxy/stream nội dung media tại /media/video-proxy; cần URL/byte và luồng phát tệp, không trả được kết quả nghiệp vụ dạng văn bản an toàn. — `server/router/media.router.ts:416`
 - `GET /push/public-key` — Đăng ký thông báo đẩy cần quyền notification và subscription của trình duyệt/thiết bị hiện tại. — `server/router/push.router.ts:40`
 - `POST /push/subscribe` — Đăng ký thông báo đẩy cần quyền notification và subscription của trình duyệt/thiết bị hiện tại. — `server/router/push.router.ts:43`
 - `POST /push/unsubscribe` — Đăng ký thông báo đẩy cần quyền notification và subscription của trình duyệt/thiết bị hiện tại. — `server/router/push.router.ts:52`
-- `GET /chatbot/assistant/conversations/:id/files/:fileId` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:38`
-- `GET /chatbot/assistant/projects` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:64`
-- `PUT /chatbot/assistant/projects` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:65`
-- `GET /chatbot/assistant/prompt-templates` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:92`
-- `POST /chatbot/assistant/prompt-templates` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:96`
-- `PATCH /chatbot/assistant/prompt-templates/:templateId/favorite` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:100`
-- `GET /chatbot/assistant/studio/slides` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:112`
-- `GET /chatbot/assistant/studio/slides/:deckId` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:116`
-- `PATCH /chatbot/assistant/studio/slides/:deckId` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:120`
-- `POST /chatbot/assistant/studio/slides` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:124`
-- `POST /chatbot/assistant/studio/mindmaps` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:128`
-- `POST /chatbot/assistant/speech/document` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:132`
-- `POST /chatbot/assistant/studio/transcriptions` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:136`
-- `GET /chatbot/assistant/studio/transcriptions` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:141`
-- `POST /chatbot/assistant/studio/images/optimize-prompt` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:145`
-- `GET /chatbot/assistant/studio/charts` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:146`
-- `POST /chatbot/assistant/studio/charts` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:150`
-- `GET /chatbot/assistant/studio/charts/:chartId` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:155`
-- `POST /chatbot/assistant/studio/charts/:chartId/edit` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:159`
-- `DELETE /chatbot/assistant/studio/charts/:chartId` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:163`
-- `POST /chatbot/assistant/studio/images/edit` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:167`
-- `POST /chatbot/assistant/studio/images` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:176`
-- `GET /chatbot/assistant/memory` — Bản ghi nhớ cá nhân của trợ lý được quản lý qua phần cài đặt riêng; không phải dữ liệu nghiệp vụ để tra cứu trong cuộc trò chuyện. — `server/assistant/router.ts:183`
-- `POST /chatbot/assistant/memory` — Việc lưu ghi nhớ do trợ lý và phần cài đặt quản lý; không cho phép tạo trực tiếp bản ghi nhớ qua workflow nghiệp vụ trong chat. — `server/assistant/router.ts:184`
-- `PATCH /chatbot/assistant/memory/:memoryId` — Bản ghi nhớ cá nhân được chỉnh trong phần cài đặt riêng; không mở endpoint nội bộ này thành workflow nghiệp vụ. — `server/assistant/router.ts:185`
-- `DELETE /chatbot/assistant/memory/:memoryId` — Bản ghi nhớ cá nhân được quản lý trong phần cài đặt riêng; không mở endpoint nội bộ này thành workflow nghiệp vụ. — `server/assistant/router.ts:186`
-- `GET /chatbot/assistant/workflows` — API cấp dữ liệu cấu hình workflow cho màn hình biên tập; không phải thao tác nghiệp vụ chạy trên dữ liệu công ty. — `server/assistant/router.ts:187`
-- `POST /chatbot/assistant/workflows/:actionId/interpret` — API tạo bản diễn giải workflow cho trình biên tập theo văn bản tùy ý; chỉ dùng trong luồng chỉnh workflow, không thực thi dữ liệu nghiệp vụ. — `server/assistant/router.ts:188`
-- `PATCH /chatbot/assistant/workflows/:actionId` — API lưu toàn bộ workflow cá nhân theo phiên bản và cấu trúc trường tùy chỉnh; chưa có bộ cập nhật từng trường được kiểm soát cho lời gọi chat. — `server/assistant/router.ts:189`
-- `POST /chatbot/assistant/workflows/:actionId/reset` — API khôi phục cấu hình workflow cá nhân về mặc định trong màn hình quản lý; không phải thao tác dữ liệu nghiệp vụ. — `server/assistant/router.ts:190`
-- `GET /chatbot/assistant/conversations` — API phân trang lịch sử phiên chat của giao diện; nội dung hội thoại cần xem trong màn hình lịch sử, không dùng làm danh sách hồ sơ nghiệp vụ. — `server/assistant/router.ts:191`
-- `GET /chatbot/assistant/conversations/:conversationId/memory` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:192`
-- `PATCH /chatbot/assistant/conversations/:conversationId/memory` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:193`
-- `DELETE /chatbot/assistant/conversations/:conversationId/memory` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:194`
-- `DELETE /chatbot/assistant/conversations/:conversationId` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:195`
-- `GET /chatbot/assistant/conversations/:conversationId` — API tải trạng thái và nội dung của một phiên chat bằng UUID nội bộ; dùng riêng cho giao diện xem lại hội thoại. — `server/assistant/router.ts:196`
-- `POST /chatbot/assistant/turns` — API điều phối chính của trợ lý AI; không gọi lồng từ một workflow để tránh đệ quy và gửi lại nội dung hội thoại. — `server/assistant/router.ts:258`
-- `POST /chatbot/assistant/speech` — Endpoint nội bộ tạo âm thanh tiếng Việt cho giao diện trợ lý; chỉ được gọi theo tùy chọn đọc câu trả lời, không phải thao tác nghiệp vụ cho AI thực hiện. — `server/assistant/router.ts:273`
+- `GET /chatbot/assistant/conversations/:id/files/:fileId` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:78`
+- `GET /chatbot/assistant/projects` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:104`
+- `PUT /chatbot/assistant/projects` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:105`
+- `POST /chatbot/assistant/projects/:projectId/files` — Tệp dự án trợ lý được quản lý theo project trong giao diện Studio; endpoint nhận luồng tệp và cần quyền sở hữu dự án cùng kiểm tra loại/kích thước riêng, không phải thao tác hồ sơ ERP trong chat nghiệp vụ. — `server/assistant/router.ts:113`
+- `GET /chatbot/assistant/projects/:projectId/files/:fileId` — Tải tệp dự án trợ lý trả nội dung nhị phân theo quyền project; dùng giao diện Studio để xem/tải tệp, không đưa byte tệp vào workflow nghiệp vụ. — `server/assistant/router.ts:118`
+- `GET /chatbot/assistant/prompt-templates` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:132`
+- `POST /chatbot/assistant/prompt-templates` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:136`
+- `PATCH /chatbot/assistant/prompt-templates/:templateId/favorite` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:140`
+- `GET /chatbot/assistant/studio/slides` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:152`
+- `GET /chatbot/assistant/studio/slides/:deckId` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:156`
+- `PATCH /chatbot/assistant/studio/slides/:deckId` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:160`
+- `POST /chatbot/assistant/studio/slides` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:164`
+- `POST /chatbot/assistant/studio/mindmaps` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:168`
+- `POST /chatbot/assistant/speech/document` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:172`
+- `POST /chatbot/assistant/studio/transcriptions` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:176`
+- `GET /chatbot/assistant/studio/transcriptions` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:181`
+- `POST /chatbot/assistant/studio/images/optimize-prompt` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:185`
+- `GET /chatbot/assistant/studio/charts` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:186`
+- `POST /chatbot/assistant/studio/charts` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:190`
+- `GET /chatbot/assistant/studio/charts/:chartId` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:195`
+- `POST /chatbot/assistant/studio/charts/:chartId/edit` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:199`
+- `DELETE /chatbot/assistant/studio/charts/:chartId` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:203`
+- `POST /chatbot/assistant/studio/images/edit` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:207`
+- `POST /chatbot/assistant/studio/images` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:216`
+- `GET /chatbot/assistant/memory` — Bản ghi nhớ cá nhân của trợ lý được quản lý qua phần cài đặt riêng; không phải dữ liệu nghiệp vụ để tra cứu trong cuộc trò chuyện. — `server/assistant/router.ts:280`
+- `POST /chatbot/assistant/memory` — Việc lưu ghi nhớ do trợ lý và phần cài đặt quản lý; không cho phép tạo trực tiếp bản ghi nhớ qua workflow nghiệp vụ trong chat. — `server/assistant/router.ts:281`
+- `PATCH /chatbot/assistant/memory/:memoryId` — Bản ghi nhớ cá nhân được chỉnh trong phần cài đặt riêng; không mở endpoint nội bộ này thành workflow nghiệp vụ. — `server/assistant/router.ts:282`
+- `DELETE /chatbot/assistant/memory/:memoryId` — Bản ghi nhớ cá nhân được quản lý trong phần cài đặt riêng; không mở endpoint nội bộ này thành workflow nghiệp vụ. — `server/assistant/router.ts:283`
+- `GET /chatbot/assistant/workflows` — API cấp dữ liệu cấu hình workflow cho màn hình biên tập; không phải thao tác nghiệp vụ chạy trên dữ liệu công ty. — `server/assistant/router.ts:284`
+- `POST /chatbot/assistant/workflows/:actionId/interpret` — API tạo bản diễn giải workflow cho trình biên tập theo văn bản tùy ý; chỉ dùng trong luồng chỉnh workflow, không thực thi dữ liệu nghiệp vụ. — `server/assistant/router.ts:285`
+- `PATCH /chatbot/assistant/workflows/:actionId` — API lưu toàn bộ workflow cá nhân theo phiên bản và cấu trúc trường tùy chỉnh; chưa có bộ cập nhật từng trường được kiểm soát cho lời gọi chat. — `server/assistant/router.ts:286`
+- `POST /chatbot/assistant/workflows/:actionId/reset` — API khôi phục cấu hình workflow cá nhân về mặc định trong màn hình quản lý; không phải thao tác dữ liệu nghiệp vụ. — `server/assistant/router.ts:287`
+- `GET /chatbot/assistant/conversations` — API phân trang lịch sử phiên chat của giao diện; nội dung hội thoại cần xem trong màn hình lịch sử, không dùng làm danh sách hồ sơ nghiệp vụ. — `server/assistant/router.ts:288`
+- `GET /chatbot/assistant/conversations/:conversationId/memory` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:289`
+- `PATCH /chatbot/assistant/conversations/:conversationId/memory` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:290`
+- `DELETE /chatbot/assistant/conversations/:conversationId/memory` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:291`
+- `DELETE /chatbot/assistant/conversations/:conversationId` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:300`
+- `GET /chatbot/assistant/conversations/:conversationId` — API tải trạng thái và nội dung của một phiên chat bằng UUID nội bộ; dùng riêng cho giao diện xem lại hội thoại. — `server/assistant/router.ts:301`
+- `POST /chatbot/assistant/turns` — API điều phối chính của trợ lý AI; không gọi lồng từ một workflow để tránh đệ quy và gửi lại nội dung hội thoại. — `server/assistant/router.ts:415`
+- `POST /chatbot/assistant/jobs` — Endpoint tạo job là giao thức nền của giao diện trợ lý; job gắn với request, trạng thái và chống tạo trùng do ứng dụng quản lý, không phải thao tác nghiệp vụ độc lập. — `server/assistant/router.ts:431`
+- `GET /chatbot/assistant/jobs/:requestId` — Endpoint đọc trạng thái job là giao thức nền theo request của giao diện trợ lý; không có hợp đồng kết quả nghiệp vụ riêng để đưa vào catalog. — `server/assistant/router.ts:434`
+- `POST /chatbot/assistant/jobs/:requestId/cancel` — Hủy job nền tác động lên tiến trình và vòng đời request của trợ lý; giao diện trợ lý quản lý thao tác này theo request đang chạy. — `server/assistant/router.ts:435`
+- `POST /chatbot/assistant/speech` — Endpoint nội bộ tạo âm thanh tiếng Việt cho giao diện trợ lý; chỉ được gọi theo tùy chọn đọc câu trả lời, không phải thao tác nghiệp vụ cho AI thực hiện. — `server/assistant/router.ts:437`
+- `GET /chatbot/agents` — Danh sách trợ lý cá nhân thuộc phần quản lý cấu hình chat của người dùng; không phải dữ liệu nghiệp vụ của doanh nghiệp. — `server/router/agent.router.ts:35`
+- `POST /chatbot/agents` — Tạo trợ lý cá nhân lưu chỉ dẫn và tri thức do người dùng cấu hình; thao tác này thuộc màn hình quản lý trợ lý, không chạy như workflow ERP. — `server/router/agent.router.ts:36`
+- `PUT /chatbot/agents/:agentId` — Cập nhật cấu hình và chỉ dẫn của trợ lý cá nhân; dùng màn hình quản lý trợ lý để xem đầy đủ nội dung trước khi lưu. — `server/router/agent.router.ts:40`
+- `PATCH /chatbot/agents/:agentId/favorite` — Đổi trạng thái yêu thích chỉ phục vụ danh sách trợ lý cá nhân trong giao diện chat; không phải thao tác nghiệp vụ. — `server/router/agent.router.ts:41`
+- `DELETE /chatbot/agents/:agentId` — Xóa trợ lý cá nhân ảnh hưởng cấu hình chat riêng của người dùng; dùng màn hình quản lý trợ lý để chọn đúng cấu hình và xác nhận. — `server/router/agent.router.ts:42`
+- `POST /chatbot/agents/extract` — Trích xuất văn bản từ tệp dùng multipart và được gọi trong màn hình quản lý tri thức của trợ lý cá nhân; chat nghiệp vụ dùng luồng đính kèm hội thoại có kiểm soát riêng. — `server/router/agent.router.ts:44`
+- `POST /chatbot/agents/extract-link` — Trích xuất website có thể truy cập máy chủ bên ngoài; đây là công cụ nhập tri thức của trợ lý cá nhân, cần giao diện và kiểm soát nguồn riêng. — `server/router/agent.router.ts:72`
+- `POST /chatbot/agents/chat` — Endpoint chat trợ lý cá nhân nhận chỉ dẫn tùy biến, tri thức và lịch sử riêng; hội thoại nghiệp vụ phải đi qua workflow, quyền và completion hook dùng chung. — `server/router/agent.router.ts:81`
 - `POST /chatbot/chat` — Endpoint nhận payload hội thoại tổng quát có thể chứa vai trò system; route bị đăng ký ở nhiều router. Chat nghiệp vụ dùng POST /chatbot/assistant/turns với workflow và quyền đã kiểm soát. — `server/router/chatbot.router.ts:27`
 - `GET /auth/teacher/:id` — Đọc hồ sơ giáo viên theo ID qua route công khai, không có quyền nghiệp vụ hoặc bộ lọc phạm vi tài khoản. — `server/modules/student-management/routes/auth.routes.ts:15`
 - `GET /auth/users/:id/bank-settings` — Route tra theo ID người dùng, không có quyền nghiệp vụ tường minh và trả thông tin tài khoản ngân hàng của người khác; không mở cho hội thoại. — `server/modules/student-management/routes/auth.routes.ts:17`
@@ -357,13 +517,13 @@ Mỗi route có lý do riêng ngay bên cạnh đường dẫn; các endpoint ti
 - `GET /students/public-register-config` — Đọc cấu hình biểu mẫu đăng ký công khai; dữ liệu phục vụ người chưa đăng nhập, không thuộc phạm vi hồ sơ tài khoản chat. — `server/modules/student-management/routes/student.routes.ts:17`
 - `POST /students/public-register-upload` — Route POST /students/public-register-upload cần truyền/nhận byte tệp; chat không thể chọn tệp cục bộ hoặc trả nội dung tải xuống an toàn. — `server/modules/student-management/routes/student.routes.ts:19`
 - `GET /students/public-lookup` — Tra cứu công khai có thể dò thông tin học viên; route không xác thực và không giới hạn bởi quyền của tài khoản chat. — `server/modules/student-management/routes/student.routes.ts:20`
-- `DELETE /students/:id` — Xóa một học viên trực tiếp bỏ qua bước xem trước dữ liệu liên quan. Dùng workflow xóa học viên theo tên có xem trước ảnh hưởng và chỉ xóa bản ghi đủ điều kiện. — `server/modules/student-management/routes/student.routes.ts:39`
+- `DELETE /students/:id` — Xóa một học viên trực tiếp bỏ qua bước xem trước dữ liệu liên quan. Dùng workflow xóa học viên theo tên có xem trước ảnh hưởng và chỉ xóa bản ghi đủ điều kiện. — `server/modules/student-management/routes/student.routes.ts:41`
 - `GET /students/:studentId/face` — Đọc/ghi/xóa dữ liệu khuôn mặt sinh trắc học qua GET /students/:studentId/face; cần ảnh hoặc đặc trưng sinh trắc học và kiểm soát truy cập riêng. — `server/modules/student-management/routes/student-face.routes.ts:18`
 - `POST /students/:studentId/face` — Đọc/ghi/xóa dữ liệu khuôn mặt sinh trắc học qua POST /students/:studentId/face; cần ảnh hoặc đặc trưng sinh trắc học và kiểm soát truy cập riêng. — `server/modules/student-management/routes/student-face.routes.ts:19`
 - `DELETE /students/:studentId/face` — Đọc/ghi/xóa dữ liệu khuôn mặt sinh trắc học qua DELETE /students/:studentId/face; cần ảnh hoặc đặc trưng sinh trắc học và kiểm soát truy cập riêng. — `server/modules/student-management/routes/student-face.routes.ts:20`
 - `POST /exams/:id/import-results` — Luồng nhập Excel tìm học viên theo số điện thoại, có thể tự gán người chưa thuộc roster kỳ thi và ghi từng dòng riêng lẻ trước khi hoàn tất cả lượt, nên có thể để lại dữ liệu cập nhật một phần. Trợ lý dùng workflow chấm điểm theo roster kỳ thi đã chọn; không nhập tệp hoặc tự gán học viên qua endpoint này. — `server/modules/student-management/routes/exam.routes.ts:35`
 - `POST /upload` — Route POST /upload cần truyền/nhận byte tệp; chat không thể chọn tệp cục bộ hoặc trả nội dung tải xuống an toàn. — `server/modules/student-management/routes/upload.routes.ts:12`
-- `PUT /batches/:id/attendance` — API ghi toàn bộ attendance của lớp nhưng không khai báo schema body tường minh; gửi thiếu bản ghi có thể thay đổi nhiều học viên. Dùng workflow cập nhật điểm danh từng học viên theo tên trong đúng lớp và ngày. — `server/modules/student-management/routes/batch.routes.ts:29`
+- `PUT /batches/:id/attendance` — API ghi toàn bộ attendance của lớp nhưng không khai báo schema body tường minh; gửi thiếu bản ghi có thể thay đổi nhiều học viên. Dùng workflow cập nhật điểm danh từng học viên theo tên trong đúng lớp và ngày. — `server/modules/student-management/routes/batch.routes.ts:30`
 - `POST /student-management/custom-fields/:moduleKey/:id/upload` — Route POST /student-management/custom-fields/:moduleKey/:id/upload cần truyền/nhận byte tệp; chat không thể chọn tệp cục bộ hoặc trả nội dung tải xuống an toàn. — `server/modules/student-management/routes/custom-field.routes.ts:31`
 - `PATCH /student-management/settings` — Cập nhật entityPreset chỉ dành cho superadmin vì thay đổi nhãn và loại hình thực thể toàn hệ thống; giữ trong trang quản trị có kiểm soát đặc quyền. — `server/modules/student-management/routes/module-settings.routes.ts:17`
 - `GET /assignments/public/detail` — Route GET /assignments/public/detail phục vụ học viên nộp/hủy bài qua liên kết công khai; cần đúng mã truy cập và tệp/nội dung do học viên gửi. — `server/modules/student-management/routes/assignment.routes.ts:23`
@@ -381,7 +541,7 @@ Mỗi route có lý do riêng ngay bên cạnh đường dẫn; các endpoint ti
 - `POST /log-client-error` — Endpoint telemetry ghi log lỗi nội bộ từ client, không phải dữ liệu nghiệp vụ và có thể nhận nội dung kỹ thuật không phù hợp để trả trong chat. — `server/modules/student-management/router.ts:135`
 - `POST /inventory/catalog/products` — Luồng trợ lý tạo sản phẩm cần tạo SKU đầu tiên kèm giá bán theo chi nhánh để có thể bán ngay; dùng route tạo sản phẩm và SKU có giá bán. — `server/modules/inventory/product-catalog/router.ts:21`
 - `POST /inventory/catalog/products/:id/variants` — Luồng trợ lý cần tạo SKU kèm tên hiển thị và giá bán theo chi nhánh; dùng route tạo SKU có giá bán để không tạo SKU chưa thể bán. — `server/modules/inventory/product-catalog/router.ts:29`
-- `PATCH /inventory/warehouses/balances/:id/thresholds` — Route cần mã dòng tồn nội bộ và mức tồn tối đa có thể bị xóa nếu gửi rỗng. Chưa có bộ chọn SKU/kho theo tên và bước đọc lại hai ngưỡng an toàn; cập nhật tại màn hình Kho. — `server/modules/inventory/warehouse/router.ts:8`
+- `PATCH /inventory/warehouses/balances/:id/thresholds` — Route cần mã dòng tồn nội bộ và mức tồn tối đa có thể bị xóa nếu gửi rỗng. Chưa có bộ chọn SKU/kho theo tên và bước đọc lại hai ngưỡng an toàn; cập nhật tại màn hình Kho. — `server/modules/inventory/warehouse/router.ts:9`
 - `POST /inventory/counts/:id/items/:itemId/reconcile` — Route chỉ dùng để khôi phục trạng thái sau khi yêu cầu cập nhật kiểm kê có kết quả chưa rõ. Cần requestId, expectedVersion, actor và bằng chứng nội bộ; không thể tạo các giá trị này an toàn từ hội thoại. Hãy đối soát trong giao diện kiểm kê. — `server/modules/inventory/counting/router.ts:16`
 - `POST /inventory/counts/:id/items/:itemId/revoke-request` — Route chỉ dùng để thu hồi yêu cầu cập nhật kiểm kê bị treo, cần mã yêu cầu và bằng chứng phiên bản nội bộ; không thể xác định an toàn từ tên bản ghi. Hãy xử lý trong giao diện kiểm kê. — `server/modules/inventory/counting/router.ts:18`
 - `POST /inventory/serials/barcodes/allocate` — Route cấp trước một dải mã vạch toàn cục; gọi riêng trong chat có thể tiêu hao dải mã mà chưa gắn vào sản phẩm hoặc serial. Dùng workflow đăng ký IMEI/serial để hệ thống tự tạo mã khi ghi nhận dữ liệu. — `server/modules/inventory/serials/router.ts:6`
@@ -420,8 +580,8 @@ Mỗi route có lý do riêng ngay bên cạnh đường dẫn; các endpoint ti
 - `POST /retail/invoices/:id/payment-print` — Endpoint in biên nhận thanh toán qua thiết bị POS đang gắn với ca; chat không thể xác minh máy in và quầy đích. Dùng màn hình thu ngân. — `server/modules/retail/routes/retail-invoice.routes.ts:11`
 - `POST /retail/invoices/:id/reprint` — In lại hóa đơn cần thiết bị/quầy đích và kiểm tra bản in đã phát hành; chat chưa có xác nhận thiết bị. Dùng giao diện hóa đơn/POS. — `server/modules/retail/routes/retail-invoice.routes.ts:12`
 - `GET /retail/invoices/:id/pdf` — Endpoint trả tệp PDF thay vì dữ liệu hội thoại; trợ lý đã có workflow xem chi tiết hóa đơn theo số hóa đơn. Dùng màn hình hóa đơn để tải tệp PDF. — `server/modules/retail/routes/retail-invoice.routes.ts:13`
-- `GET /retail/reports/export` — Xuất báo cáo bán lẻ thành tệp; xem báo cáo tổng hợp đã tích hợp trong chat thay vì tạo file tải xuống. — `server/modules/retail/routes/retail-report.routes.ts:10`
-- `POST /retail/reports/debt-reminders/run` — Alias cũ gọi cùng RetailDebtReminderService.run nhưng không có contract riêng. Dùng POST /retail/debt-reminders/run; workflow chuẩn đã yêu cầu chọn chi nhánh và xác nhận trước khi tạo nhắc nợ. — `server/modules/retail/routes/retail-report.routes.ts:11`
+- `GET /retail/reports/export` — Xuất báo cáo bán lẻ thành tệp; xem báo cáo tổng hợp đã tích hợp trong chat thay vì tạo file tải xuống. — `server/modules/retail/routes/retail-report.routes.ts:13`
+- `POST /retail/reports/debt-reminders/run` — Alias cũ gọi cùng RetailDebtReminderService.run nhưng không có contract riêng. Dùng POST /retail/debt-reminders/run; workflow chuẩn đã yêu cầu chọn chi nhánh và xác nhận trước khi tạo nhắc nợ. — `server/modules/retail/routes/retail-report.routes.ts:14`
 - `POST /retail/receivables/adjustments` — FinanceRetailCompatibilityAdapter đổi schema giữa customerId và receivableId tùy cờ finance cutover. Dùng POST /finance/receivables/:id/adjustments để chọn khoản phải thu theo mã hiển thị, chi nhánh và xác nhận với một schema ổn định. — `server/modules/retail/routes/retail-receivable.routes.ts:10`
 - `POST /retail/receivables/:entryId/reversal` — Route tương thích nhận mã entry bán lẻ cũ và chuyển đổi khác nhau sau finance cutover. Dùng POST /finance/receivables/:id/entries/:entryId/reversal để chọn khoản phải thu và bút toán theo tên/mã, kiểm tra trạng thái và xác nhận. — `server/modules/retail/routes/retail-receivable.routes.ts:13`
 - `PATCH /retail/warranty/serial/:id` — Trùng thao tác cập nhật bảo hành qua PATCH /retail/warranty/serial/by-code/:code đã có kiểm tra mã thiết bị hiển thị, chi nhánh và xác nhận; không yêu cầu người dùng cung cấp ID cơ sở dữ liệu. — `server/modules/retail/routes/retail-warranty.routes.ts:12`

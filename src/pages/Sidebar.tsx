@@ -34,6 +34,7 @@ import { FolderIcon } from "@phosphor-icons/react/dist/csr/Folder";
 import { GearIcon } from "@phosphor-icons/react/dist/csr/Gear";
 import { HeadsetIcon } from "@phosphor-icons/react/dist/csr/Headset";
 import { MegaphoneIcon } from "@phosphor-icons/react/dist/csr/Megaphone";
+import { ShareNetworkIcon } from "@phosphor-icons/react/dist/csr/ShareNetwork";
 import { ShieldIcon } from "@phosphor-icons/react/dist/csr/Shield";
 import { ShoppingCartIcon } from "@phosphor-icons/react/dist/csr/ShoppingCart";
 import { SparkleIcon } from "@phosphor-icons/react/dist/csr/Sparkle";
@@ -210,7 +211,7 @@ const menuIcons: Partial<Record<TabType, PhosphorIcon>> = {
   "OMNI INBOX": ChatCircleIcon,
   "MARKETING": UsersThreeIcon,
   "KHO TRI THỨC": BookOpenIcon,
-  "TÍCH HỢP MARKETING": GearIcon,
+  "TÍCH HỢP MARKETING": ShareNetworkIcon,
   "GÓI AI & LƯỢT SỬ DỤNG": SparkleIcon,
   "QUẢN LÝ TÀI NGUYÊN": FolderIcon,
   "TRÒ CHUYỆN": ChatCircleIcon,

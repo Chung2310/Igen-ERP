@@ -8,9 +8,9 @@ import { crmService, type ExtendedLeadCard } from "../../services/crmService";
 import { LeadContractPhotos } from "./LeadContractPhotos";
 import { cn } from "../../../../student-management/lib/utils";
 
-const fieldClass = "min-h-9 w-full rounded-md border border-outline-variant bg-surface-container-lowest px-3 text-sm outline-none focus:border-primary";
-const linkClass = "rounded text-left text-sm font-medium text-primary underline focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50";
-const secondaryClass = "inline-flex min-h-9 items-center justify-center gap-2 rounded-md border border-outline-variant bg-surface-container-lowest px-3 text-sm font-medium text-on-surface hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50";
+const fieldClass = "min-h-9 w-full rounded-md border border-outline-variant bg-surface-container-lowest px-3 text-sm text-on-surface outline-none focus:border-primary disabled:cursor-not-allowed disabled:opacity-60";
+const linkClass = "rounded text-left text-sm font-medium text-primary underline focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50";
+const secondaryClass = "inline-flex min-h-9 items-center justify-center gap-2 rounded-md border border-outline-variant bg-surface-container-lowest px-3 text-sm font-medium text-on-surface hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50";
 const statuses: Record<LeadContractStatus, string> = {
   matched: "Đầy đủ, khớp thông tin",
   different: "Khác thông tin",
@@ -18,7 +18,16 @@ const statuses: Record<LeadContractStatus, string> = {
   excel_only: "Chỉ có trong Excel",
   lead_only: "Chỉ có trên ERP",
   needs_review: "Cần kiểm tra",
-  out_of_scope: "Ngoài phạm vi ngày tạo Lead",
+  out_of_scope: "Ngoài phạm vi ngày tạo hồ sơ ERP",
+};
+const statusClass: Record<LeadContractStatus, string> = {
+  matched: "bg-primary-container text-on-primary-container",
+  different: "bg-error-container text-on-error-container",
+  incomplete: "bg-tertiary-container text-on-tertiary-container",
+  excel_only: "bg-surface-container text-on-surface-variant",
+  lead_only: "bg-surface-container text-on-surface-variant",
+  needs_review: "bg-error-container text-on-error-container",
+  out_of_scope: "bg-surface-container-low text-on-surface-variant",
 };
 
 function vietnamToday() {
@@ -39,7 +48,7 @@ export function LeadContractReconciliation({
   const [view, setView] = useState<"excel" | "review">("excel");
   const content = <>
     <div className="flex flex-wrap gap-2" role="group" aria-label="Nội dung đối soát">
-      {([["excel", "Đối soát Excel"], ["review", "Ảnh chờ kiểm tra"]] as const).map(([value, label]) =>
+      {([["excel", "Bảng kê Excel"], ["review", "Ảnh chờ kiểm tra"]] as const).map(([value, label]) =>
         <button type="button" key={value} aria-pressed={view === value} onClick={() => setView(value)}
           className="min-h-9 rounded-md border border-outline-variant px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-primary aria-pressed:border-primary aria-pressed:bg-primary/10 aria-pressed:text-primary">
           {label}
@@ -50,12 +59,12 @@ export function LeadContractReconciliation({
   </>;
   if (presentation === "page") return <section aria-labelledby="telecom-reconciliation-title" className="mx-auto w-full max-w-7xl space-y-4">
     <header className="space-y-1">
-      <h1 id="telecom-reconciliation-title" data-typography="page-title" className="text-balance text-lg font-semibold text-on-surface">Đối soát khách hàng nhà mạng</h1>
-      <p className="text-pretty text-sm text-on-surface-variant">Đối chiếu bảng kê Excel với hồ sơ khách hàng và xử lý ảnh hợp đồng đang chờ kiểm tra.</p>
+      <h1 id="telecom-reconciliation-title" data-typography="page-title" className="text-balance text-lg font-semibold text-on-surface">Đối soát nhà mạng</h1>
+      <p className="text-pretty text-sm text-on-surface-variant">Đối chiếu bảng kê với hồ sơ khách hàng trên ERP hoặc kiểm tra ảnh hợp đồng đang chờ xử lý.</p>
     </header>
     {content}
   </section>;
-  return <ErpModal native maxWidth="max-w-6xl" title="Đối soát khách hàng nhà mạng" onClose={onClose}>
+  return <ErpModal native maxWidth="max-w-6xl" title="Đối soát nhà mạng" onClose={onClose}>
     {content}
   </ErpModal>;
 }
@@ -113,7 +122,7 @@ function ExcelComparison({ onOpenLead }: { onOpenLead: (lead: ExtendedLeadCard) 
       const data = await crmService.getLeadReconciliationScope(provider, from, to, controller.signal);
       if (!controller.signal.aborted) setScopeResult({ key: scopeKey, data });
     } catch (cause) {
-      if (!controller.signal.aborted) setScopeError(cause instanceof Error ? cause.message : "Không đếm được Lead. Thử lại bằng nút Xem số Lead.");
+      if (!controller.signal.aborted) setScopeError(cause instanceof Error ? cause.message : "Không đếm được hồ sơ khách hàng. Thử lại.");
     } finally { if (!controller.signal.aborted) setCounting(false); }
   }
 
@@ -153,7 +162,7 @@ function ExcelComparison({ onOpenLead }: { onOpenLead: (lead: ExtendedLeadCard) 
     try {
       onOpenLead(await crmService.getLeadContractLead(id));
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Không mở được Lead.");
+      setError(cause instanceof Error ? cause.message : "Không mở được hồ sơ ERP.");
     } finally {
       setOpening("");
     }
@@ -170,39 +179,40 @@ function ExcelComparison({ onOpenLead }: { onOpenLead: (lead: ExtendedLeadCard) 
   return <div className="space-y-3">
     <form onSubmit={submit} className="space-y-4" aria-busy={working}>
       <div className="grid gap-4 lg:grid-cols-2">
-        <section aria-label="Phạm vi Lead" className="space-y-4 rounded-xl border border-outline-variant bg-surface-container-low p-4">
-          <h3 className="text-balance text-sm font-medium">Phạm vi Lead</h3>
+        <section aria-label="Phạm vi khách hàng trên ERP" className="space-y-4 rounded-xl border border-outline-variant bg-surface-container-low p-4">
+          <h3 className="text-balance text-sm font-semibold leading-5">Hồ sơ khách hàng trên ERP</h3>
           <label className="block space-y-1.5 text-sm"><span>Nhà mạng</span>
             <select className={fieldClass} value={provider} disabled={working || counting} onChange={event => { setProvider(event.target.value); setReport(undefined); }}>
               {providers.map(item => <option key={item}>{item}</option>)}
             </select>
           </label>
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="space-y-1.5 text-sm"><span>Từ ngày tạo Lead</span>
+            <label className="space-y-1.5 text-sm"><span>Từ ngày tạo hồ sơ</span>
               <input type="date" required disabled={working || counting} min="2000-01-01" max={to || "2100-12-31"} value={from} className={fieldClass}
                 aria-invalid={Boolean(scopeError)} aria-describedby={`${rangeHintId}${scopeError ? ` ${scopeErrorId}` : ""}`}
                 onChange={event => { setFrom(event.target.value); setScopeError(""); setReport(undefined); }} />
             </label>
-            <label className="space-y-1.5 text-sm"><span>Đến ngày tạo Lead</span>
+            <label className="space-y-1.5 text-sm"><span>Đến ngày tạo hồ sơ</span>
               <input type="date" required disabled={working || counting} min={from || "2000-01-01"} max="2100-12-31" value={to} className={fieldClass}
                 aria-invalid={Boolean(scopeError)} aria-describedby={`${rangeHintId}${scopeError ? ` ${scopeErrorId}` : ""}`}
                 onChange={event => { setTo(event.target.value); setScopeError(""); setReport(undefined); }} />
             </label>
           </div>
-          <p id={rangeHintId} className="text-pretty text-xs text-on-surface-variant">Theo ngày tạo Lead, tính đủ hai đầu ngày theo giờ Việt Nam.</p>
+          <p id={rangeHintId} className="text-pretty text-xs text-on-surface-variant">Phạm vi dùng ngày tạo hồ sơ, tính đủ hai đầu ngày theo giờ Việt Nam.</p>
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" disabled={working || counting} className={secondaryClass} onClick={() => void previewScope()}>{counting ? "Đang đếm Lead…" : "Xem số Lead"}</button>
+            <button type="button" disabled={working || counting} className={secondaryClass} onClick={() => void previewScope()}>{counting ? "Đang đếm hồ sơ…" : "Đếm hồ sơ ERP"}</button>
             <span className="text-xs text-on-surface-variant">Xem trước, không bắt buộc</span>
           </div>
           {scopeError && <p id={scopeErrorId} role="alert" className="text-pretty text-sm text-error">{scopeError}</p>}
           {scope && <div role="status" className="space-y-1 rounded-md border border-outline-variant bg-surface-container-lowest p-3 text-sm tabular-nums">
-            <p className="text-pretty">{scope.leadCount} Lead trong phạm vi {displayDay(scope.from)} – {displayDay(scope.to)}.</p>
-            {scope.invalidCodeCount > 0 && <p className="text-pretty text-error">{scope.invalidCodeCount} Lead thiếu hoặc sai mã, cần kiểm tra trước khi ghép.</p>}
-            {scope.missingDateCount > 0 && <p className="text-pretty text-error">{scope.missingDateCount} Lead thiếu ngày tạo, chưa thể xác định phạm vi.</p>}
+            <p className="text-pretty">{scope.leadCount} hồ sơ khách hàng trong phạm vi {displayDay(scope.from)} – {displayDay(scope.to)}.</p>
+            {scope.invalidCodeCount > 0 && <p className="text-pretty text-error">{scope.invalidCodeCount} hồ sơ thiếu hoặc sai mã nhà mạng, cần kiểm tra trước khi ghép.</p>}
+            {scope.missingDateCount > 0 && <p className="text-pretty text-error">{scope.missingDateCount} hồ sơ thiếu ngày tạo, chưa thể xác định phạm vi.</p>}
           </div>}
         </section>
-        <section aria-label="File Excel đối soát" className="space-y-4 rounded-xl border border-outline-variant p-4">
-          <h3 className="text-balance text-sm font-medium">File Excel đối soát</h3>
+        <section aria-label="Bảng kê nhà mạng" className="space-y-4 rounded-xl border border-outline-variant bg-surface-container-low p-4">
+          <h3 className="text-balance text-sm font-semibold leading-5">Bảng kê nhà mạng</h3>
+          <p className="text-pretty text-xs text-on-surface-variant">Chọn kỳ trên bảng kê rồi tải tệp để so với hồ sơ ERP.</p>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="space-y-1.5 text-sm"><span>Quý</span>
               <select className={fieldClass} value={quarter} disabled={working} onChange={event => { setQuarter(event.target.value); setReport(undefined); }}>
@@ -226,13 +236,13 @@ function ExcelComparison({ onOpenLead }: { onOpenLead: (lead: ExtendedLeadCard) 
               aria-invalid={Boolean(fileError)} aria-describedby={`${fileHintId}${fileError ? ` ${fileErrorId}` : ""}`}
               onChange={event => { selectFile(Array.from(event.target.files || [])); event.target.value = ""; }} />
           </div>
-          <p id={fileHintId} className="text-pretty text-xs text-on-surface-variant">Một file .xlsx, tối đa 10 MB. Quý/năm là kỳ trong Excel, độc lập với ngày tạo Lead.</p>
+          <p id={fileHintId} className="text-pretty text-xs text-on-surface-variant">Một file .xlsx, tối đa 10 MB. Quý/năm là kỳ trên bảng kê, độc lập với khoảng ngày tạo hồ sơ ERP bên trái.</p>
           {fileError && <p id={fileErrorId} role="alert" className="text-pretty text-sm text-error">{fileError}</p>}
         </section>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-outline-variant pt-4">
         <p className="max-w-xl text-pretty text-xs text-on-surface-variant">So tên, địa chỉ, dịch vụ và mốc thời gian. Giữ nguyên các dòng Excel lặp, không đối chiếu tiền.</p>
-        <button type="submit" className={primaryCreateButtonClass} disabled={working || !file}>{working ? "Đang đối soát…" : "Đối soát thông tin khách hàng"}</button>
+        <button type="submit" className={primaryCreateButtonClass} disabled={working || !file}>{working ? "Đang đối soát…" : "Đối soát bảng kê"}</button>
       </div>
     </form>
     {error && <p id={errorId} role="alert" className="text-pretty text-sm text-error">{error}</p>}
@@ -240,7 +250,7 @@ function ExcelComparison({ onOpenLead }: { onOpenLead: (lead: ExtendedLeadCard) 
       <p role="status" className="text-pretty text-sm tabular-nums">
         {report.excelCount} mã trong Excel · {report.sourceRowCount ?? report.excelCount} dòng · {report.duplicates} dòng có thông tin lặp (vẫn giữ đủ)
       </p>
-      {report.scope && <p className="text-pretty text-sm tabular-nums">Đã xét {report.scope.leadCount} Lead tạo từ {displayDay(report.scope.from)} đến {displayDay(report.scope.to)}. Hồ sơ ngoài phạm vi chưa được so thông tin.</p>}
+      {report.scope && <p className="text-pretty text-sm tabular-nums">Đã xét {report.scope.leadCount} hồ sơ ERP tạo từ {displayDay(report.scope.from)} đến {displayDay(report.scope.to)}. Hồ sơ ngoài phạm vi chưa được so thông tin.</p>}
       {report.sheetName && <p className="text-pretty text-xs text-on-surface-variant">Bảng: {report.sheetName} · {report.period}. Mốc hòa mạng được so riêng, kể cả khách hòa mạng từ các năm trước.</p>}
       {report.invalidRows.length > 0 && <p className="text-pretty text-sm text-error">
         {report.invalidRows.length} dòng thiếu mã hoặc mã sai định dạng (dòng {report.invalidRows.slice(0, 12).join(", ")}{report.invalidRows.length > 12 ? "…" : ""}).
@@ -254,11 +264,12 @@ function ExcelComparison({ onOpenLead }: { onOpenLead: (lead: ExtendedLeadCard) 
           </option>)}
         </select>
       </label>
-      {visible.length ? <div className="overflow-hidden rounded-md border border-outline-variant">
-        <div className="overflow-x-auto">
+      {visible.length ? <div className="overflow-hidden rounded-md border border-outline-variant bg-surface-container-lowest">
+        <div role="region" aria-label="Bảng kết quả đối soát, có thể cuộn ngang" tabIndex={0}
+          className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
           <table aria-label="Đối soát theo từng dòng Excel" className="min-w-5xl w-full text-left text-sm">
             <thead className="bg-surface-container">
-              <tr>{["STT / dòng Excel", report.identityLabel || "Mã đối soát", "Tên khách hàng", "Địa chỉ", "Dịch vụ", "Thời gian", "Kết quả / Lead"].map(label =>
+              <tr>{["STT / dòng Excel", report.identityLabel || "Mã đối soát", "Tên khách hàng", "Địa chỉ", "Dịch vụ", "Thời gian", "Kết quả / hồ sơ ERP"].map(label =>
                 <th key={label} scope="col" className="px-3 py-2 font-medium">{label}</th>)}</tr>
             </thead>
             <tbody>{visible.slice((page - 1) * pageSize, page * pageSize).map(row =>
@@ -276,14 +287,14 @@ function ExcelComparison({ onOpenLead }: { onOpenLead: (lead: ExtendedLeadCard) 
                   {(row.excel || row.lead)?.activatedAt && <p className="mt-1 text-pretty text-xs text-on-surface-variant">Hòa mạng: {customerValue(row.excel || row.lead, "activatedAt")}</p>}
                 </td>
                 <td className="px-3 py-2 align-top">
-                  <p className="text-pretty">{statuses[row.status]}</p>
-                  {row.leadCreatedAt && <p className="mt-1 text-pretty text-xs text-on-surface-variant">Tạo Lead: {new Intl.DateTimeFormat("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(row.leadCreatedAt))}</p>}
+                  <span className={cn("inline-flex max-w-full items-center rounded-full px-2 py-1 text-xs font-medium", statusClass[row.status])}>{statuses[row.status]}</span>
+                  {row.leadCreatedAt && <p className="mt-1 text-pretty text-xs text-on-surface-variant">Tạo hồ sơ: {new Intl.DateTimeFormat("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(row.leadCreatedAt))}</p>}
                   {row.issue && <p className="mt-1 text-pretty text-xs text-on-surface-variant">{row.issue}</p>}
                   {row.differences?.length ? <ul className="mt-2 list-inside list-disc space-y-1 text-xs">{row.differences.map(item => <li key={item.field}>
-                    {item.label}: {item.reason === "different" ? `Excel “${item.excel}” · Lead “${item.lead}”` : item.reason === "missing_both" ? "cả Excel và Lead đều thiếu dữ liệu" : item.reason === "missing_lead" ? "Lead chưa có dữ liệu" : "Excel chưa có dữ liệu"}.
+                    {item.label}: {item.reason === "different" ? `Bảng kê “${item.excel}” · ERP “${item.lead}”` : item.reason === "missing_both" ? "cả bảng kê và hồ sơ ERP đều thiếu dữ liệu" : item.reason === "missing_lead" ? "hồ sơ ERP chưa có dữ liệu" : "bảng kê chưa có dữ liệu"}.
                   </li>)}</ul> : null}
                   {row.leadId ? <button type="button" className={linkClass} disabled={Boolean(opening)}
-                    onClick={() => void openLead(row.leadId!)}>{opening === row.leadId ? "Đang mở…" : row.customerName || "Mở Lead"}</button> : "—"}
+                    onClick={() => void openLead(row.leadId!)}>{opening === row.leadId ? "Đang mở…" : row.customerName || "Mở hồ sơ ERP"}</button> : "—"}
                   {(row.excel || row.lead) && <details className="mt-2">
                     <summary className="cursor-pointer rounded text-primary focus-visible:outline-1 focus-visible:outline-primary">So sánh {row.sourceRows?.length ? `dòng ${row.sourceRows.join(", ")}` : "hồ sơ"} · {row.code}</summary>
                     <CustomerComparison excel={row.excel} lead={row.lead} />
@@ -311,7 +322,7 @@ function customerValue(info: TelecomCustomerInfo | undefined, key: keyof Telecom
 function CustomerComparison({ excel, lead }: { excel?: TelecomCustomerInfo; lead?: TelecomCustomerInfo }) {
   const fields = [["customerName", "Tên khách hàng"], ["address", "Địa chỉ"], ["services", "Dịch vụ"], ["activatedAt", "Mốc hòa mạng / kích hoạt"], ["periods", "Kỳ đối soát"]] as const;
   return <table className="mt-2 w-full text-left text-xs">
-    <thead><tr>{["Thông tin", "Excel", "Lead"].map(label => <th key={label} scope="col" className="border-b border-outline-variant px-2 py-1 font-medium">{label}</th>)}</tr></thead>
+    <thead><tr>{["Thông tin", "Bảng kê", "Hồ sơ ERP"].map(label => <th key={label} scope="col" className="border-b border-outline-variant px-2 py-1 font-medium">{label}</th>)}</tr></thead>
     <tbody>{fields.map(([key, label]) => <tr key={key} className="border-b border-outline-variant">
       <th scope="row" className="px-2 py-1 align-top font-medium">{label}</th>
       <td className="wrap-anywhere px-2 py-1 align-top">{customerValue(excel, key)}</td>

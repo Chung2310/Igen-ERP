@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AssistantQuickPromptSuggestions, ChatbotWidget } from "./ChatbotWidget";
 import { assistantService } from "../../services/assistantService";
@@ -16,6 +16,7 @@ vi.mock("../../services/assistantService", () => ({ assistantService: {
   settings: () => new Promise(() => undefined),
   state: vi.fn(() => new Promise(() => undefined)),
   turn: vi.fn(),
+  turnStatus: vi.fn(),
   conversations: () => Promise.resolve({ items: [], nextCursor: null }),
   promptTemplates: () => Promise.resolve({
     templates: [
@@ -45,7 +46,9 @@ const originalCreateObjectURL = Object.getOwnPropertyDescriptor(URL, "createObje
 const originalRevokeObjectURL = Object.getOwnPropertyDescriptor(URL, "revokeObjectURL");
 
 afterEach(() => {
+  vi.useRealTimers();
   cleanup(); localStorage.clear();
+  window.history.replaceState({}, "", "/");
   if (originalCreateObjectURL) Object.defineProperty(URL, "createObjectURL", originalCreateObjectURL);
   else Reflect.deleteProperty(URL, "createObjectURL");
   if (originalRevokeObjectURL) Object.defineProperty(URL, "revokeObjectURL", originalRevokeObjectURL);
@@ -53,11 +56,78 @@ afterEach(() => {
   vi.clearAllMocks();
   vi.mocked(assistantService.state).mockImplementation(() => new Promise(() => undefined));
   vi.mocked(assistantService.turn).mockReset();
+  vi.mocked(assistantService.turnStatus).mockReset();
   vi.mocked(readAssistantConversationAttachment).mockReset();
   vi.mocked(storeAssistantConversationAttachments).mockReset().mockResolvedValue(undefined);
 });
 
 describe("ChatbotWidget welcome", () => {
+  it("reconciles a processing response through status reads without posting the turn again", async () => {
+    const scope = "turn-status-reconciliation-test";
+    const finalReply = "Yêu cầu đã hoàn tất.";
+    localStorage.setItem(`igen_erp_chatbot_mode:${scope}:company`, "work");
+    vi.mocked(assistantService.state).mockResolvedValue({ messages: [], lastReply: null, busy: false, mode: "work" });
+    vi.mocked(assistantService.turn).mockResolvedValue({ status: "processing", reply: "Đang xử lý." });
+    vi.mocked(assistantService.turnStatus).mockResolvedValue({ status: "completed", reply: finalReply });
+
+    const { container } = render(<ChatbotWidget storageScope={scope} mode="standalone" />);
+    await waitFor(() => expect((screen.getByRole("button", { name: "Đính kèm tệp" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.change(container.querySelector<HTMLTextAreaElement>("#erp-chatbot-input")!, { target: { value: "Tạo bản ghi test" } });
+    fireEvent.click(container.querySelector<HTMLButtonElement>('button[type="submit"]')!);
+
+    expect(await screen.findByText(finalReply)).toBeTruthy();
+    expect(assistantService.turn).toHaveBeenCalledTimes(1);
+    expect(assistantService.turnStatus).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(assistantService.turnStatus).mock.calls[0]?.[0]).toBe(vi.mocked(assistantService.turn).mock.calls[0]?.[0].requestId);
+  });
+
+  it("keeps a slow turn pending and displays its later result after a manual status check", async () => {
+    const scope = "slow-turn-status-test";
+    const finalReply = "Tác vụ vừa hoàn tất.";
+    let completeStatus = false;
+    localStorage.setItem(`igen_erp_chatbot_mode:${scope}:company`, "work");
+    vi.mocked(assistantService.state).mockResolvedValue({ messages: [], lastReply: null, busy: false, mode: "work" });
+    vi.mocked(assistantService.turn).mockResolvedValue({ status: "processing", reply: "Đang xử lý." });
+    vi.mocked(assistantService.turnStatus).mockImplementation(async () => completeStatus
+      ? { status: "completed", reply: finalReply }
+      : { status: "processing", reply: "Đang xử lý." });
+
+    const { container } = render(<ChatbotWidget storageScope={scope} mode="standalone" />);
+    await waitFor(() => expect((screen.getByRole("button", { name: "Đính kèm tệp" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.change(container.querySelector<HTMLTextAreaElement>("#erp-chatbot-input")!, { target: { value: "Tạo bản ghi test" } });
+    vi.useFakeTimers();
+    await act(async () => {
+      fireEvent.click(container.querySelector<HTMLButtonElement>('button[type="submit"]')!);
+      await vi.runAllTimersAsync();
+    });
+    expect(screen.getByText("Yêu cầu vẫn đang được xử lý. Bạn chưa cần gửi lại.")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    completeStatus = true;
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Kiểm tra trạng thái" }));
+      await vi.runAllTimersAsync();
+    });
+    expect(screen.getByText(finalReply)).toBeTruthy();
+    expect(assistantService.turn).toHaveBeenCalledTimes(1);
+    expect(assistantService.turnStatus).toHaveBeenCalledTimes(7);
+  });
+
+  it("sends quotation page context with work chat turns", async () => {
+    localStorage.setItem("igen_erp_chatbot_mode:quotation-context-test:company", "work");
+    window.history.replaceState({}, "", "/bao-gia?sub=bao-gia-khach");
+    vi.mocked(assistantService.state).mockResolvedValue({ messages: [], lastReply: null, busy: false, mode: "work" });
+    vi.mocked(assistantService.turn).mockResolvedValue({ status: "collecting", reply: "Bạn cho mình tên khách hàng nhé." });
+
+    const { container } = render(<ChatbotWidget storageScope="quotation-context-test" mode="standalone" />);
+    await waitFor(() => expect((screen.getByRole("button", { name: "Đính kèm tệp" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.change(container.querySelector<HTMLTextAreaElement>("#erp-chatbot-input")!, { target: { value: "xây dựng 1 hệ thống camera, wifi cho 1 căn nhà 3 tầng" } });
+    fireEvent.click(container.querySelector<HTMLButtonElement>('button[type="submit"]')!);
+
+    await waitFor(() => expect(assistantService.turn).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(assistantService.turn).mock.calls[0]?.[0]).toMatchObject({ moduleContext: "quotation", text: "xây dựng 1 hệ thống camera, wifi cho 1 căn nhà 3 tầng" });
+  });
+
   it("restores an uploaded file when editing and resending its request", async () => {
     const scope = "edit-attachment-message-test";
     const file = new File(["image bytes"], "student.png", { type: "image/png" });

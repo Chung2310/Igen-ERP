@@ -418,7 +418,7 @@
       "actionId": "partner.analysis",
       "actionIntent": "report",
       "values": {
-        "analysis": "{\"filters\":[{\"field\":\"bankConfigured\",\"operator\":\"eq\",\"value\":0}],\"select\":[\"name\"]}"
+        "analysis": "{\"filters\":[{\"field\":\"hasBankAccount\",\"operator\":\"eq\",\"value\":\"missing\"}],\"select\":[\"name\"]}"
       },
       "requestCoverage": [
         {
@@ -433,7 +433,7 @@
           "evidence": "chưa cập nhật tài khoản ngân hàng",
           "requirement": "Chỉ lấy đối tác chưa có tài khoản ngân hàng được cập nhật.",
           "mappedTo": [
-            "values.analysis.filters"
+            "values.analysis.filters.hasBankAccount"
           ]
         }
       ],
@@ -452,7 +452,7 @@
       "actionId": "partner.analysis",
       "actionIntent": "report",
       "values": {
-        "analysis": "{\"filters\":[{\"field\":\"unpaidBalance\",\"operator\":\"gt\",\"value\":0},{\"field\":\"bankConfigured\",\"operator\":\"eq\",\"value\":0}],\"select\":[\"name\"]}"
+        "analysis": "{\"filters\":[{\"field\":\"unpaidBalance\",\"operator\":\"gt\",\"value\":0},{\"field\":\"hasBankAccount\",\"operator\":\"eq\",\"value\":\"missing\"}],\"select\":[\"name\"]}"
       },
       "requestCoverage": [
         {
@@ -466,7 +466,7 @@
           "evidence": "chưa có số tài khoản ngân hàng",
           "requirement": "Chỉ lấy đối tác chưa có số tài khoản ngân hàng.",
           "mappedTo": [
-            "values.analysis.filters.bankConfigured"
+            "values.analysis.filters.hasBankAccount"
           ]
         },
         {
@@ -734,7 +734,7 @@
     "text": "Đối tác QA Thu Ngân đã giới thiệu những học viên nào và tổng học phí bao nhiêu",
     "output": {
       "intentType": "workflow",
-      "actionId": "partner.referrals",
+      "actionId": "partner.referrals.list",
       "actionIntent": "lookup",
       "values": {
         "path_id": "QA Thu Ngân"
@@ -796,7 +796,7 @@
       "resumeGoal": false,
       "cancel": false
     },
-    "rejected": true
+    "rejected": false
   },
   {
     "id": "P11-fix-2-replay",
@@ -947,7 +947,7 @@
     "text": "Đối tác QA Thu Ngân đã giới thiệu những học viên nào và tổng học phí bao nhiêu",
     "output": {
       "intentType": "workflow",
-      "actionId": "partner.referrals",
+      "actionId": "partner.referrals.list",
       "actionIntent": "lookup",
       "values": {
         "path_id": "QA Thu Ngân"

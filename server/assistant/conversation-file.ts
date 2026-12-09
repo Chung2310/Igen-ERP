@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import sharp from "sharp";
+import * as XLSX from "xlsx";
 import type { AuthenticatedRequest } from "../middleware/auth";
 import { resolveMediaBinary } from "../modules/marketing-suite/shared/service/media-binary.service";
 import { AssistantError } from "./policy";
@@ -17,6 +18,10 @@ import {
 } from "../../src/shared/assistant-conversation-upload";
 
 const MAX_TEXT_FILE_BYTES = 20 * 1024 * 1024;
+const MAX_SPREADSHEET_TEXT_CHARACTERS = 30_000;
+const MAX_SPREADSHEET_ROWS_PER_SHEET = 200;
+const MAX_SPREADSHEET_COLUMNS_PER_SHEET = 60;
+const MAX_SPREADSHEET_SHEETS = 10;
 const MAX_IMAGE_FILE_BYTES = 20 * 1024 * 1024;
 const MAX_VIDEO_FILE_BYTES = 50 * 1024 * 1024;
 const MAX_VIDEO_SECONDS = 60;
@@ -27,15 +32,16 @@ export interface AssistantConversationFileContext {
   documentContext: { title: string; version: number; content: unknown };
   visualAttachments?: Array<{ fileName: string; dataUrl: string }>;
   fileSummary: string;
+  spreadsheetQuoteItems?: Array<{ catalogItemId: string; unit?: string; quantity?: number; name?: string }>;
 }
 
 export function isAssistantConversationFileName(fileName: string): boolean {
-  return /\.(?:pdf|docx|txt|png|jpe?g|webp|mp4|mov|webm|m4v)$/i.test(fileName);
+  return /\.(?:pdf|docx|txt|csv|xlsx|xls|png|jpe?g|webp|mp4|mov|webm|m4v)$/i.test(fileName);
 }
 
 export function isAssistantConversationFileAllowedForMode(fileName: string, mode: "work" | "qa" | undefined): boolean {
   if (mode === "qa") return isAssistantConversationFileName(fileName);
-  return mode === "work" && /\.(?:pdf|docx|txt|png|jpe?g|webp)$/i.test(fileName);
+  return mode === "work" && /\.(?:pdf|docx|txt|csv|xlsx|xls|png|jpe?g|webp)$/i.test(fileName);
 }
 
 export function assistantConversationFileFilter(fileName: string, callback: (error: Error | null, acceptFile?: boolean) => void): void {
@@ -48,6 +54,75 @@ export function assistantConversationFileFilter(fileName: string, callback: (err
 
 function extensionOf(fileName: string): string {
   return fileName.split(".").pop()?.toLowerCase() || "";
+}
+
+function normalizedSpreadsheetHeader(value: unknown): string {
+  return String(value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[đĐ]/g, "d")
+    .toLocaleLowerCase("vi").replace(/[^a-z0-9]+/g, "");
+}
+
+function spreadsheetQuoteItems(rows: unknown[][]): Array<{ catalogItemId: string; unit?: string; quantity?: number; name?: string }> {
+  for (let headerIndex = 0; headerIndex < rows.length; headerIndex++) {
+    const headers = (rows[headerIndex] || []).map(normalizedSpreadsheetHeader);
+    const skuColumn = headers.findIndex(header => ["sku", "masku", "masp", "masanpham", "mahang", "productcode", "itemcode"].includes(header));
+    const nameColumn = headers.findIndex(header => ["sanpham", "tensanpham", "tenhang", "product", "productname", "itemname"].includes(header));
+    const quantityColumn = headers.findIndex(header => ["soluong", "quantity", "qty"].includes(header));
+    const unitColumn = headers.findIndex(header => ["donvi", "dvt", "unit"].includes(header));
+    if ((skuColumn < 0 && nameColumn < 0) || (quantityColumn < 0 && unitColumn < 0)) continue;
+
+    const items: Array<{ catalogItemId: string; unit?: string; quantity?: number; name?: string }> = [];
+    for (const row of rows.slice(headerIndex + 1)) {
+      const cell = (column: number) => column < 0 ? "" : String(row[column] ?? "").trim();
+      const sku = cell(skuColumn);
+      const name = cell(nameColumn);
+      const quantityText = cell(quantityColumn).replace(/\s/g, "");
+      const quantity = quantityText ? Number(quantityText.replace(",", ".")) : undefined;
+      const catalogItemId = sku || name;
+      if (!catalogItemId || (quantityColumn >= 0 && (!Number.isFinite(quantity) || Number(quantity) <= 0))) continue;
+      items.push({ catalogItemId, ...(cell(unitColumn) ? { unit: cell(unitColumn) } : {}), ...(quantity !== undefined ? { quantity } : {}), ...(name ? { name } : {}) });
+    }
+    if (items.length) return items;
+  }
+  return [];
+}
+
+function readSpreadsheetText(buffer: Buffer): { text: string; sheetCount: number; rowCount: number; quoteItems: Array<{ catalogItemId: string; unit?: string; quantity?: number; name?: string }> } {
+  let workbook: XLSX.WorkBook;
+  try {
+    workbook = XLSX.read(buffer, { type: "buffer", cellDates: true, sheetRows: MAX_SPREADSHEET_ROWS_PER_SHEET + 1 });
+  } catch {
+    throw new AssistantError("Không đọc được nội dung bảng tính. Hãy gửi lại file Excel hoặc CSV không bị hỏng.", 422);
+  }
+  if (!workbook.SheetNames.length) throw new AssistantError("File bảng tính không có trang tính có dữ liệu.", 422);
+  if (workbook.SheetNames.length > MAX_SPREADSHEET_SHEETS) throw new AssistantError(`File có quá ${MAX_SPREADSHEET_SHEETS} trang tính để đọc trong một lượt.`, 422);
+
+  let rowCount = 0;
+  const quoteItems: Array<{ catalogItemId: string; unit?: string; quantity?: number; name?: string }> = [];
+  const sections = workbook.SheetNames.map(sheetName => {
+    const sheet = workbook.Sheets[sheetName];
+    if (!sheet) return "";
+    const fullRef = String((sheet as XLSX.WorkSheet & { "!fullref"?: string })["!fullref"] || sheet["!ref"] || "");
+    if (fullRef) {
+      const range = XLSX.utils.decode_range(fullRef);
+      const rows = range.e.r - range.s.r + 1;
+      const columns = range.e.c - range.s.c + 1;
+      if (rows > MAX_SPREADSHEET_ROWS_PER_SHEET) throw new AssistantError(`Trang tính ${sheetName} có quá ${MAX_SPREADSHEET_ROWS_PER_SHEET} dòng. Hãy chia nhỏ file rồi gửi lại.`, 422);
+      if (columns > MAX_SPREADSHEET_COLUMNS_PER_SHEET) throw new AssistantError(`Trang tính ${sheetName} có quá ${MAX_SPREADSHEET_COLUMNS_PER_SHEET} cột. Hãy chia nhỏ file rồi gửi lại.`, 422);
+    }
+    const rows = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: "", blankrows: false, raw: false });
+    if (rows.length > MAX_SPREADSHEET_ROWS_PER_SHEET) throw new AssistantError(`Trang tính ${sheetName} có quá ${MAX_SPREADSHEET_ROWS_PER_SHEET} dòng. Hãy chia nhỏ file rồi gửi lại.`, 422);
+    if (rows.some(row => row.length > MAX_SPREADSHEET_COLUMNS_PER_SHEET)) throw new AssistantError(`Trang tính ${sheetName} có quá ${MAX_SPREADSHEET_COLUMNS_PER_SHEET} cột. Hãy chia nhỏ file rồi gửi lại.`, 422);
+    rowCount += rows.length;
+    quoteItems.push(...spreadsheetQuoteItems(rows));
+    const content = rows.map(row => row.map(value => String(value ?? "").trim().replace(/\s+/g, " ").slice(0, 2_000)).join(" | "))
+      .filter(row => row.replace(/[|\s]/g, ""))
+      .join("\n");
+    return content ? `Trang tính ${sheetName}:\n${content}` : "";
+  }).filter(Boolean);
+  const text = sections.join("\n\n");
+  if (!text) throw new AssistantError("File bảng tính không có nội dung để đọc.", 422);
+  if (text.length > MAX_SPREADSHEET_TEXT_CHARACTERS) throw new AssistantError("Bảng tính quá dài để AI đọc chính xác trong một lượt. Hãy chia nhỏ file rồi gửi lại.", 422);
+  return { text, sheetCount: sections.length, rowCount, quoteItems };
 }
 
 function safeFileName(fileName: string): string {
@@ -199,6 +274,16 @@ export async function readAssistantConversationFile(input: { buffer: Buffer; fil
   const fileName = safeFileName(input.fileName);
   if (!input.buffer.length) throw new AssistantError("Tệp đính kèm đang trống.", 400);
   const extension = extensionOf(fileName);
+  if (["csv", "xlsx", "xls"].includes(extension)) {
+    if (input.buffer.length > MAX_TEXT_FILE_BYTES) throw new AssistantError("File Excel hoặc CSV không được vượt quá 20 MB.", 413);
+    const spreadsheet = readSpreadsheetText(input.buffer);
+    return {
+      fileName,
+      fileSummary: `Bảng tính ${fileName} đã được đọc (${spreadsheet.sheetCount} trang tính, ${spreadsheet.rowCount} dòng).`,
+      documentContext: { title: fileName, version: 1, content: { type: "uploaded-spreadsheet", text: spreadsheet.text } },
+      ...(spreadsheet.quoteItems.length ? { spreadsheetQuoteItems: spreadsheet.quoteItems } : {}),
+    };
+  }
   if (["pdf", "docx", "txt"].includes(extension)) {
     if (input.buffer.length > MAX_TEXT_FILE_BYTES) throw new AssistantError("Tệp PDF, DOCX hoặc TXT không được vượt quá 20 MB.", 413);
     const extracted = await extractSpeechDocument({ buffer: input.buffer, fileName });

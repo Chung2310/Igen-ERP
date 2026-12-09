@@ -35,10 +35,11 @@ export function extendedFunctionFixture(op: any, url: URL, row: any, envelope: a
   if(p.includes('/worker-management/')) {
     envelope.workers=[row];
     row.workerIds=[id];
+    if(p.endsWith('/settlements')) Object.assign(row,{partnerId:{_id:id,name:'QA',code:'QA'},partnerName:'QA',partnerCode:'QA',periodStart:'2026-11-01',periodEnd:'2026-11-30',status:'approved',totalAmount:1000,paidAmount:1000,balanceAmount:0});
     if(p.includes('/workers')) row.status='active';
     if(p.includes('/referrals')) row.status='pending';
     if(p.includes('/payouts')) Object.assign(row,{status:'paid',paidAt:'2026-11-01T00:00:00Z',method:'cash'});
-    if(p.includes('/settlements/')) row.payouts=[{_id:id,amount:1000,method:'cash',paidAt:'2026-11-01T00:00:00Z'}];
+    if(p.includes('/settlements/')) { row.partnerId={_id:id,name:'QA',code:'QA'};row.payouts=[{_id:id,amount:1000,method:'cash',paidAt:'2026-11-01T00:00:00Z'}]; }
     if(p.includes('/kpi')) envelope.data={items:[{partner:{name:'QA',code:'QA'},status:'achieved',targetReferrals:1,actualReferrals:1,remainingReferrals:0,completionRate:100}],total:1};
     if(p.includes('/standard-fields')) envelope.data=[{...row,key:'fullName',label:'Họ tên',isRequired:true,isVisible:true,isArchived:false}];
   }
@@ -53,10 +54,22 @@ export function extendedFunctionFixture(op: any, url: URL, row: any, envelope: a
     if(p.includes('/points/policy')) envelope.data={...row,version:1};
     if(p.includes('/invoices')) row.status='issued';
     if(p.includes('/finance/commission')) envelope.data={items:[row],levels:[],total:1};
+    if(op.id==='api.patch.2776df6160261ce4' && p.endsWith('/commission-policies')) {
+      const item={...row,partnerName:'QA',scope:'partner',kind:'phone',sku:'QA-SKU',status:'active',effectiveAt:'2026-11-01',config:{phoneAmount:150000,accessoryBps:1000,repairBps:1000}};
+      envelope.data={items:[item],legacy:[],assistantItems:[{...item,_policyId:id}]};
+    }
   }
   if(p.includes('/finance/')) {
     if(p.includes('/breakeven')) envelope.data={plan:{version:1,revenue:1000,cost:100}};
-    if(p.endsWith('/treasury')) {row.kind='bank';envelope.data={accounts:[row],vouchers:[row],bankLines:[row],periods:[{...row,month:'2026-11',status:'open'}],version:1};}
+    if(p.endsWith('/treasury') && op.id==='finance.treasury.bank-lines.match') {
+      envelope.data={
+        accounts:[{...row,accountName:'QA',accountNo:'QA-ACCOUNT',status:'active'}],
+        vouchers:[{...row,description:'QA',kind:'income',amount:1000,status:'approved',reference:'QA'}],
+        bankLines:[{...row,description:'QA',bankKey:'QA',amount:1000,occurredOn:'2026-11-01',voucherId:null}],
+        periods:[{...row,month:'2026-11',status:'open'}],
+        version:1,
+      };
+    } else if(p.endsWith('/treasury')) {row.kind='bank';envelope.data={accounts:[row],vouchers:[row],bankLines:[row],periods:[{...row,month:'2026-11',status:'open'}],version:1};}
     if(p.includes('/receivables/')) envelope.data={receivable:{...row,status:'open',balance:1000},entries:[{...row,type:'payment'}]};
     if(p.includes('/management/debts')) envelope.data={receivables:[{...row,receivableCode:'QA',customerName:'QA',originalAmount:1000,balance:1000}],payables:[],unregisteredReceipts:[{...row,receiptCode:'QA',supplierName:'QA',subtotal:1000}]};
   }

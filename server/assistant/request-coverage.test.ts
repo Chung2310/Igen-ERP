@@ -158,7 +158,79 @@ describe("validateRequestCoverage", () => {
 
     expect(validateRequestCoverage(request, [
       { evidence: "các lao động", requirement: "Đối tượng được báo cáo là lao động", mappedTo: ["context.module"] },
-    ], workerWorkflow, operation, {})).toEqual({ ok: true });
+      { evidence: "hôm nay", requirement: "Ngày báo cáo hiện tại", mappedTo: ["values.date"] },
+    ], workerWorkflow, operation, { date: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date()) })).toEqual({ ok: true });
+  });
+
+  it("does not treat a financial management report as a district filter", () => {
+    const reportOperation = ASSISTANT_OPERATIONS.find(item => item.path === "/finance/management/report")!;
+    const reportWorkflow = defaultWorkflow(reportOperation);
+    const request = reportOperation.title;
+
+    expect(validateRequestCoverage(request, [
+      { evidence: request, requirement: "Xem báo cáo tài chính quản trị", mappedTo: ["action"] },
+    ], reportWorkflow, reportOperation, {})).toEqual({ ok: true });
+  });
+
+  it("does not treat a general overview as a district filter", () => {
+    const operation = ASSISTANT_OPERATIONS.find(item => item.id === "dashboard.business-overview")!;
+    const workflow = defaultWorkflow(operation);
+    const request = operation.title;
+
+    expect(validateRequestCoverage(request, [
+      { evidence: request, requirement: "Xem báo cáo tổng quan", mappedTo: ["action"] },
+    ], workflow, operation, {})).toEqual({ ok: true });
+  });
+
+  it("does not treat payroll calculation as a province filter", () => {
+    const reportOperation = ASSISTANT_OPERATIONS.find(item => item.id === "payroll.formula.list")!;
+    const reportWorkflow = defaultWorkflow(reportOperation);
+    const request = "Tra cứu công thức tính lương";
+
+    expect(validateRequestCoverage(request, [
+      { evidence: request, requirement: "Tra cứu công thức tính lương", mappedTo: ["action"] },
+    ], reportWorkflow, reportOperation, {})).toEqual({ ok: true });
+  });
+
+  it("does not treat the product term 'thuộc tính' as a province filter", () => {
+    const request = "Tra cứu danh mục, thương hiệu, đơn vị tính hoặc thuộc tính sản phẩm";
+
+    expect(validateRequestCoverage(request, [
+      { evidence: request, requirement: "Tra cứu dữ liệu danh mục sản phẩm", mappedTo: ["action"] },
+    ], workflow, operation, {})).toEqual({ ok: true });
+  });
+
+  it("accepts contract absence when the selected report directly covers that status", () => {
+    const reportOperation = ASSISTANT_OPERATIONS.find(item => item.id === "hr.contract.missing.list")!;
+    const reportWorkflow = defaultWorkflow(reportOperation);
+    const request = reportOperation.title;
+
+    expect(validateRequestCoverage(request, [
+      { evidence: request, requirement: request, mappedTo: ["action"] },
+    ], reportWorkflow, reportOperation, {})).toEqual({ ok: true });
+  });
+
+  it("accepts a period fixed by the selected endpoint when no date input exists", () => {
+    const todayOperation = ASSISTANT_OPERATIONS.find(item => item.id === "timekeeping.today.me")!;
+    const todayWorkflow = defaultWorkflow(todayOperation);
+    const request = todayOperation.title;
+
+    expect(validateRequestCoverage(request, [
+      { evidence: request, requirement: "Tra cứu chấm công hôm nay", mappedTo: ["action"] },
+    ], todayWorkflow, todayOperation, {})).toEqual({ ok: true });
+  });
+
+  it("rejects a period that differs from the selected fixed-period endpoint", () => {
+    const todayOperation = ASSISTANT_OPERATIONS.find(item => item.id === "timekeeping.today.me")!;
+    const todayWorkflow = defaultWorkflow(todayOperation);
+    const request = "Tra cứu chấm công hôm qua của tôi";
+
+    expect(validateRequestCoverage(request, [
+      { evidence: request, requirement: "Tra cứu chấm công hôm qua", mappedTo: ["action"] },
+    ], todayWorkflow, todayOperation, {})).toMatchObject({
+      ok: false,
+      clarification: expect.stringContaining("khoảng thời gian"),
+    });
   });
 
   it("rejects an explicit unresolved requirement", () => {

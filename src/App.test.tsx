@@ -7,6 +7,7 @@ vi.mock("./context/AuthContext", () => ({
   useAuth: vi.fn(),
 }));
 vi.mock("./modules/repair/pages/PublicRepairFeedbackPage", () => ({ default: () => <div>Public repair feedback form</div> }));
+vi.mock("./pages/PricingPage", () => ({ default: () => <div>Public pricing page</div> }));
 
 import App from "./App";
 
@@ -20,4 +21,12 @@ test("renders repair feedback links without initializing the login flow", async 
   render(<App />);
 
   expect(await screen.findByText("Public repair feedback form")).not.toBeNull();
+});
+
+test("renders the pricing page without initializing the login flow", async () => {
+  window.history.replaceState(null, "", "/bang-gia");
+
+  render(<App />);
+
+  expect(await screen.findByText("Public pricing page")).not.toBeNull();
 });

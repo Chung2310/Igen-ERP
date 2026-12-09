@@ -66,6 +66,7 @@ superAdminServicePlanRouter.post("/purchase-orders/:orderCode/activation", valid
     }, (_input, session) => publicErpPurchaseService.markActivated(
       orderCode, req.body.companyCode, req.user!.id, req.body.reason, session,
     ));
+    await notify(req.body.companyCode, result.result.entitledModules);
     res.json(result);
   } catch (error) { failure(res, error); }
 });

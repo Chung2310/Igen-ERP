@@ -108,7 +108,9 @@ export async function listRecords(
   const [data, total] = await Promise.all([
     records(entity)
       .find(filter)
-      .sort({ createdAt: -1, _id: -1 })
+      .sort(entity === "measurements"
+        ? { measurementDate: -1, createdAt: -1, _id: -1 }
+        : { createdAt: -1, _id: -1 })
       .skip((page - 1) * limit)
       .limit(limit)
       .toArray(),
@@ -287,6 +289,88 @@ export async function saveRecord(
       }));
     }
     if (entity === "workout-templates") delete value.generatedExercises;
+    if (entity === "nutrition-plans") {
+      const allItems: GymRecord[] = [
+        ...(value.dailyPlans || []).flatMap((day: GymRecord) =>
+          (day.meals || []).flatMap((meal: GymRecord) => meal.items || []),
+        ),
+        ...(value.menu || []).flatMap((meal: GymRecord) => meal.items || []),
+      ];
+      const seenFoodNames = new Set<string>();
+      for (const item of allItems) {
+        const rawName = String(item?.name || "").trim();
+        const cleanName = rawName.replace(/\([^)]*\)/g, "").trim() || rawName;
+        if (!cleanName || cleanName.toLowerCase() === "món ăn dinh dưỡng") continue;
+        const normKey = cleanName.toLocaleLowerCase("vi");
+        if (seenFoodNames.has(normKey)) continue;
+        seenFoodNames.add(normKey);
+
+        const escaped = cleanName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const existingFood = await records("food-images").findOne(
+          { ...tenantFilter(actor), name: { $regex: `^${escaped}$`, $options: "i" } },
+          { session },
+        );
+        const itemImageUrl =
+          typeof item?.imageUrl === "string" && /^https:\/\//i.test(item.imageUrl.trim())
+            ? item.imageUrl.trim()
+            : "";
+
+        if (existingFood) {
+          if (itemImageUrl && !existingFood.imageUrl) {
+            await records("food-images").updateOne(
+              { ...tenantFilter(actor), _id: existingFood._id },
+              {
+                $set: { imageUrl: itemImageUrl, source: "AI", updatedAt: new Date().toISOString() },
+                $inc: { revision: 1 },
+              },
+              { session },
+            );
+          }
+          continue;
+        }
+
+        const p = Number(item?.protein) || 0;
+        const c = Number(item?.carbs) || 0;
+        const f = Number(item?.fat) || 0;
+        const lowerName = normKey;
+        const category = /(rau|cải|salad|canh|bí|dưa|bông cải|măng tây|cà chua|cà rốt|nấm|đậu bắp|trái cây|hoa quả|táo|ổi|bưởi|chuối|cam)/i.test(lowerName)
+          ? "FIBER"
+          : f >= p && f >= c && f > 0
+            ? "FAT"
+            : p >= c
+              ? "PROTEIN"
+              : "CARBS";
+        const amountStr = String(item?.amount || "").trim();
+        const gramsMatch = amountStr.match(/(\d+(?:\.\d+)?)\s*(?:g|gr|gram)\b/i);
+        const servingGrams = gramsMatch ? Math.round(Number(gramsMatch[1])) : undefined;
+        const nowIso = new Date().toISOString();
+        const createdFood = validateInput("food-images", {
+          name: cleanName.slice(0, 160),
+          category,
+          servingLabel: amountStr.slice(0, 120) || "1 khẩu phần",
+          ...(servingGrams && servingGrams > 0 ? { servingGrams } : {}),
+          calories: Math.max(0, Math.round(Number(item?.calories) || 0)),
+          protein: Math.max(0, Math.round(p * 10) / 10),
+          carbs: Math.max(0, Math.round(c * 10) / 10),
+          fat: Math.max(0, Math.round(f * 10) / 10),
+          cookingNote: String(item?.prepTip || "").trim().slice(0, 300),
+          imageUrl: itemImageUrl,
+          source: itemImageUrl ? "AI" : "SYSTEM",
+        });
+        await records("food-images").insertOne(
+          {
+            ...createdFood,
+            _id: new ObjectId().toHexString(),
+            ...tenantFilter(actor),
+            revision: 1,
+            createdBy: actor.userId,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          },
+          { session },
+        );
+      }
+    }
     if (entity === "workout-plans" && value.sessions?.length) {
       const unclassified = value.sessions.flatMap((item: GymRecord) => item.exercises || []).find((item: GymRecord) => !item.trackingType || item.trackingType === "UNCLASSIFIED");
       if (unclassified) throw new ValidationError("VALIDATION_FAILED", `Bài tập ${unclassified.name || "chưa đặt tên"} chưa có cách ghi nhận.`);

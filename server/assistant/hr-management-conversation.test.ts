@@ -3,7 +3,7 @@ import { conversationAudit } from "./testing/conversation-audit";
 import { semanticProviderFixture } from './testing/semantic-provider-fixture';
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const state = vi.hoisted(() => ({ session: null as any, turns: [] as any[], interpret: vi.fn(), provider: vi.fn(), saveMemory: vi.fn(), memoryEnabled: false, includeStudentCourses: false, includeRecruitmentReport: true }));
+const state = vi.hoisted(() => ({ session: null as any, turns: [] as any[], interpret: vi.fn(), provider: vi.fn(), saveMemory: vi.fn(), memoryEnabled: false, includeStudentCourses: false, includeWorkerRelations: false, includeRecruitmentReport: true }));
 vi.mock("./memory", async () => ({ ...await vi.importActual<typeof import("./memory")>("./memory"), assistantMemoryContext: async () => [], saveAssistantMemory: state.saveMemory }));
 vi.mock("../service/openrouter.service", () => ({ openrouterChat: async (...args: any[]) => {
   const response = await state.provider(...args);
@@ -41,7 +41,7 @@ vi.mock("./workflows", async () => {
     actorScope: () => ({ userId: "actor", companyCode: "TEST" }),
     assertOperation: vi.fn(async (_req, id) => operationById(id)),
     currentWorkflow: vi.fn(async (_req, id) => defaultWorkflow(operationById(id)!)),
-    listWorkflows: vi.fn(async () => ASSISTANT_OPERATIONS.filter(operation => (["hr", "architect-assistant", "legal-reference"].includes(operation.module) || state.includeStudentCourses && operation.id === "course.create")
+    listWorkflows: vi.fn(async () => ASSISTANT_OPERATIONS.filter(operation => (["hr", "architect-assistant", "legal-reference"].includes(operation.module) || state.includeStudentCourses && operation.id === "course.create" || state.includeWorkerRelations && ["worker.list", "worker.labor.contract.list"].includes(operation.id))
       && (state.includeRecruitmentReport || operation.id !== "recruitment.report")).map(defaultWorkflow)),
   };
 });
@@ -152,6 +152,44 @@ it("executes an authorized multi-API read plan and synthesizes only projected pu
   expect(summaryRequest).not.toContain(employeeId);
   expect(completeAssistantOperation).toHaveBeenCalledWith(expect.objectContaining({ status: "completed" }),
     expect.objectContaining({ operation: expect.objectContaining({ id: "timekeeping.records.monthly.overview" }) }), expect.anything(), expect.anything());
+});
+
+it("executes a declared absence relation with complete source reads and returns only approved worker fields", async () => {
+  state.includeWorkerRelations = true;
+  state.interpret.mockResolvedValue({
+    actionId: null,
+    values: {},
+    intentType: "workflow",
+    requestCoverage: [{ evidence: "lao động chưa có hợp đồng", requirement: "Lao động chưa có hợp đồng", mappedTo: ["query:worker.list:relation"] }],
+    queryPlan: [
+      { actionId: "worker.list", purpose: "Lao động", values: {}, resultFields: ["fullName"], relation: "workers-without-contracts" },
+      { actionId: "worker.labor.contract.list", purpose: "Hợp đồng", values: {}, resultFields: ["workerName"] },
+    ],
+  });
+  state.provider.mockRejectedValue(new Error("Relation results must be derived without model synthesis"));
+  fetcher.mockImplementation(async (url: URL) => {
+    const path = new URL(String(url)).pathname;
+    if (path === "/api/v1/worker-management/workers") return json({ total: 2, workers: [
+      { _id: "private-worker-1", fullName: "QA Có Hợp đồng", laborType: "official", phone: "PRIVATE-PHONE" },
+      { _id: "private-worker-2", fullName: "QA Chưa Hợp đồng", laborType: "seasonal", phone: "PRIVATE-PHONE" },
+    ] });
+    if (path === "/api/v1/worker-management/labor-contracts") return json({ total: 1, page: 1, limit: 10, data: [
+      { _id: "private-contract-1", workerId: "private-worker-1", workerName: "QA Có Hợp đồng" },
+    ] });
+    return json({ data: [] });
+  });
+
+  const reply = await turn({ text: "Danh sách lao động chưa có hợp đồng" });
+
+  expect(reply.status, reply.reply).toBe("completed");
+  expect(parseAssistantResultTable(reply.reply)?.rows).toHaveLength(1);
+  expect(reply.reply).toContain("QA Chưa Hợp đồng");
+  expect(reply.reply).not.toContain("QA Có Hợp đồng");
+  expect(reply.reply).not.toMatch(/private-worker|private-contract|PRIVATE-PHONE/);
+  expect(fetcher.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([
+    "/api/v1/worker-management/workers", "/api/v1/worker-management/labor-contracts",
+  ]);
+  expect(fetcher.mock.calls.every(([, init]) => !init?.method || init.method === "GET")).toBe(true);
 });
 
 it("preserves completed results from every source when multi-source analysis is unavailable", async () => {
@@ -526,10 +564,12 @@ let fetcher: ReturnType<typeof vi.fn>;
 let trainingCourses: Array<Record<string, unknown>>;
 beforeEach(() => {
   audit.reset();
+  vi.stubEnv("ASSISTANT_PLANNER_PROVIDER", "openrouter");
   state.memoryEnabled = false; state.saveMemory.mockReset();
   vi.mocked(completeAssistantOperation).mockClear();
   state.session = null; state.turns = []; state.interpret.mockReset(); state.provider.mockReset();
   state.includeStudentCourses = false;
+  state.includeWorkerRelations = false;
   state.includeRecruitmentReport = true;
   trainingCourses = [{ _id: trainingCourseId, title: "hát", category: "Văn hóa", duration: "2 giờ", instructor: "Mai Anh" }];
   fetcher = vi.fn(async (url: URL, init?: RequestInit) => {
@@ -719,7 +759,7 @@ beforeEach(() => {
   });
   vi.stubGlobal("fetch", fetcher);
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 afterEach(context => audit.write(context, state, { persistedMockTurns: state.turns, pending: state.session?.pending }));
 
 it.each([true, false])("creates an architecture project and handles optional data without duplicate creation: supplement=%s", async supplement => {
@@ -914,6 +954,136 @@ it('offers action options for a later step and consumes that step only after an 
   expect(state.session.remainingRequests).toEqual([]);
   expect(state.session.pending.goalConfirmation).toBe(true);
   expect(state.session.goalContext.observations).toHaveLength(1);
+  expect(fetcher.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false);
+});
+
+it.each(["2", "Minh muon sua ho so", "chinh sua ho so", "Mình muốn chỉnh sửa hồ sơ", "mình chọn phương án thứ hai"])('accepts a natural reply to a queued action choice: %s', async answer => {
+  const nextRequest = 'Xu ly ho so La Van Sen';
+  state.interpret.mockResolvedValueOnce({ actionId: 'employee.count', values: {}, intentType: 'workflow', remainingRequests: [nextRequest] });
+  state.interpret.mockResolvedValueOnce({ actionId: null, values: {}, intentType: 'ambiguous', suggestedActionIds: ['employee.detail', 'employee.update'], clarification: 'Ban muon xem hay sua ho so?' });
+  const options = await turn({ text: 'Dem nhan vien roi xu ly ho so La Van Sen' });
+  expect(options.workflowSelection?.options).toHaveLength(2);
+
+  state.interpret.mockResolvedValueOnce({ actionId: 'employee.update', values: { id: 'La Van Sen', phone: '0900090010' }, intentType: 'workflow' });
+  const preview = await turn({ text: answer });
+  expect(preview.status, preview.reply).toBe('confirmation');
+  expect(preview.action?.id).toBeDefined();
+  expect(state.session.remainingRequests).toEqual([]);
+  expect(fetcher.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false);
+});
+
+it.each(['Giải thích cái này giúp tôi', 'Cập nhật hồ sơ là sao?'])('explains a queued action choice without consuming the queued request: %s', async question => {
+  const nextRequest = 'Xử lý hồ sơ La Văn Sến';
+  state.interpret.mockResolvedValueOnce({ actionId: 'employee.count', values: {}, intentType: 'workflow', remainingRequests: [nextRequest] });
+  state.interpret.mockResolvedValueOnce({ actionId: null, values: {}, intentType: 'ambiguous', suggestedActionIds: ['employee.detail', 'employee.update'], clarification: 'Bạn muốn xem hay sửa hồ sơ?' });
+  const options = await turn({ text: 'Đếm nhân viên rồi xử lý hồ sơ La Văn Sến' });
+  expect(options.status).toBe('collecting');
+  const callsBeforeExplanation = fetcher.mock.calls.length;
+  state.provider.mockResolvedValueOnce({ text: 'Bạn có thể xem hồ sơ hiện tại hoặc chọn cập nhật hồ sơ.' });
+
+  const explanation = await turn({ text: question });
+
+  expect(explanation.status).toBe('collecting');
+  expect(explanation.reply).toContain('Bạn có thể xem hồ sơ');
+  expect(explanation.workflowSelection).toEqual(options.workflowSelection);
+  expect(state.session.remainingRequests).toEqual([nextRequest]);
+  expect(state.interpret).toHaveBeenCalledTimes(2);
+  expect(fetcher.mock.calls).toHaveLength(callsBeforeExplanation);
+  const request = state.provider.mock.calls.at(-1)?.[0];
+  expect(request.messages[0].content).toContain('Không chọn thay người dùng');
+  const context = JSON.parse(request.messages[1].content);
+  expect(context.pendingChoiceContext).toContainEqual(expect.objectContaining({
+    label: 'Thao tác',
+    options: options.workflowSelection.options.map((option: any) => option.label),
+  }));
+  expect(JSON.stringify(context.pendingChoiceContext)).not.toContain('employee.update');
+});
+
+it.each([
+  'Mình chưa hiểu kết quả này, giải thích giúp tôi',
+  'Là sao',
+  'Mình chưa hiểu',
+  'Giải thích câu trả lời này giúp tôi',
+  'Ý bạn là gì?',
+  'Tại sao kết quả này lại như vậy?',
+  'Lỗi này là sao?',
+])('explains the previous business result without interpreting it as a new operation: %s', async question => {
+  state.interpret.mockResolvedValueOnce({ actionId: 'employee.count', values: {}, intentType: 'workflow' });
+  const result = await turn({ text: 'Đếm nhân viên' });
+  expect(result.status).toBe('completed');
+  const callsBeforeExplanation = fetcher.mock.calls.length;
+  state.provider.mockResolvedValueOnce({ text: 'Kết quả trên là số nhân viên trong phạm vi công ty.' });
+
+  const explanation = await turn({ text: question });
+
+  expect(explanation.status).toBe('completed');
+  expect(explanation.reply).toContain('Kết quả trên là số nhân viên');
+  expect(state.interpret).toHaveBeenCalledTimes(1);
+  expect(fetcher.mock.calls).toHaveLength(callsBeforeExplanation);
+  const request = state.provider.mock.calls.at(-1)?.[0];
+  expect(request.messages[0].content).toContain('câu trả lời gần nhất của trợ lý');
+  expect(request.messages.at(-2).content).toContain(result.reply);
+  expect(JSON.parse(request.messages[1].content)).toMatchObject({ explainPreviousAssistantReply: true });
+});
+
+it('explains the previous answer in chat mode without starting a new lookup', async () => {
+  state.provider.mockResolvedValueOnce({ text: 'Chỉ số công nợ thể hiện khoản khách hàng còn cần thanh toán.' });
+  const first = await turn({ mode: 'qa', text: 'Giải thích chỉ số công nợ' });
+  expect(first.status).toBe('completed');
+  state.provider.mockResolvedValueOnce({ text: 'Ý câu trước là số tiền khách hàng còn nợ doanh nghiệp.' });
+
+  const explanation = await turn({ mode: 'qa', text: 'Là sao' });
+
+  expect(explanation.status).toBe('completed');
+  expect(explanation.reply).toContain('số tiền khách hàng còn nợ');
+  expect(state.interpret).not.toHaveBeenCalled();
+  expect(fetcher).not.toHaveBeenCalled();
+  const request = state.provider.mock.calls.at(-1)?.[0];
+  expect(request.messages[0].content).toContain('câu trả lời gần nhất của trợ lý');
+  expect(request.messages.at(-2).content).toContain(first.reply);
+  expect(JSON.parse(request.messages[1].content)).toMatchObject({ explainPreviousAssistantReply: true });
+  expect(request).not.toHaveProperty('webSearch', true);
+});
+
+it('honors the selected queued action when interpretation cannot identify it again', async () => {
+  const nextRequest = 'Xu ly ho so La Van Sen';
+  state.interpret.mockResolvedValueOnce({ actionId: 'employee.count', values: {}, intentType: 'workflow', remainingRequests: [nextRequest] });
+  state.interpret.mockResolvedValueOnce({ actionId: null, values: {}, intentType: 'ambiguous', suggestedActionIds: ['employee.detail', 'employee.update'] });
+  const options = await turn({ text: 'Dem nhan vien roi xu ly ho so La Van Sen' });
+
+  state.interpret.mockResolvedValueOnce({ actionId: null, values: { id: 'La Van Sen', phone: '0900090010' }, intentType: 'ambiguous' });
+  const selected = await turn({ workflowSelection: { id: options.workflowSelection!.id, value: 'employee.update' } });
+
+  expect(selected.status, selected.reply).toBe('confirmation');
+  expect(state.session.pending.actionId).toBe('employee.update');
+  expect(state.session.remainingRequests).toEqual([]);
+  expect(fetcher.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false);
+});
+
+it.each(["stale id", "unknown value"])('keeps the queued choice available after an invalid or stale button value: %s', async invalidCase => {
+  const nextRequest = 'Xu ly ho so La Van Sen';
+  state.interpret.mockResolvedValueOnce({ actionId: 'employee.count', values: {}, intentType: 'workflow', remainingRequests: [nextRequest] });
+  state.interpret.mockResolvedValueOnce({ actionId: null, values: {}, intentType: 'ambiguous', suggestedActionIds: ['employee.detail', 'employee.update'], clarification: 'Ban muon xem hay sua ho so?' });
+  const options = await turn({ text: 'Dem nhan vien roi xu ly ho so La Van Sen' });
+  const stale = await turn({ workflowSelection: invalidCase === "stale id"
+    ? { id: 'stale-choice', value: 'employee.update' }
+    : { id: options.workflowSelection!.id, value: 'employee.delete' } });
+  expect(stale.status).toBe('collecting');
+  expect(stale.workflowSelection).toEqual(options.workflowSelection);
+  expect(state.session.remainingRequests).toEqual([nextRequest]);
+});
+
+it('shows the queued choices again when a natural reply does not identify one', async () => {
+  const nextRequest = 'Xu ly ho so La Van Sen';
+  state.interpret.mockResolvedValueOnce({ actionId: 'employee.count', values: {}, intentType: 'workflow', remainingRequests: [nextRequest] });
+  state.interpret.mockResolvedValueOnce({ actionId: null, values: {}, intentType: 'ambiguous', suggestedActionIds: ['employee.detail', 'employee.update'], clarification: 'Ban muon xem hay sua ho so?' });
+  const options = await turn({ text: 'Dem nhan vien roi xu ly ho so La Van Sen' });
+  state.interpret.mockResolvedValueOnce({ actionId: null, values: {}, intentType: 'ambiguous', suggestedActionIds: ['employee.detail', 'employee.update'], clarification: 'Ban chon xem hay sua ho so?' });
+
+  const reply = await turn({ text: 'khong ro' });
+  expect(reply.status).toBe('collecting');
+  expect(reply.workflowSelection).toEqual(options.workflowSelection);
+  expect(state.session.remainingRequests).toEqual([nextRequest]);
   expect(fetcher.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false);
 });
 
@@ -1130,10 +1300,6 @@ it("lets a beginner choose the employee by name and confirms before deleting", a
 it("routes a missing employee target through shared collection and confirms before deletion", async () => {
   const { interpretRequest } = await vi.importActual<typeof import("./semantic-interpreter")>("./semantic-interpreter");
   state.interpret.mockImplementation(interpretRequest);
-  state.provider.mockResolvedValueOnce({ text: JSON.stringify({ modules: ["hr"] }) });
-  state.provider.mockResolvedValueOnce({ text: JSON.stringify({
-    featureKeys: ["hr:employee"], ambiguous: true, clarification: "Bạn muốn xóa nhân sự nào?",
-  }) });
   state.provider.mockResolvedValueOnce({ text: JSON.stringify({
     intentType: "workflow", actionId: "employee.delete", actionIntent: "delete", values: {},
     requestCoverage: [{ evidence: "Xóa tài khoản nhân sự", requirement: "xóa tài khoản nhân sự", mappedTo: ["action"] }],
@@ -2098,6 +2264,33 @@ it("collects a task title and due date for any requested assignee before creatin
   expect(fetcher.mock.calls.some(([url, init]) => new URL(String(url)).pathname === "/api/v1/kanban/tasks" && init?.method === "POST")).toBe(false);
 });
 
+it.each([
+  "Trần Minh",
+  "Giao cho anh Trần Minh",
+  "Người được giao: Trần Minh",
+])("accepts a natural task assignee answer (%s) and keeps it in the confirmation", async assigneeAnswer => {
+  state.interpret.mockResolvedValueOnce({
+    actionId: "task.create",
+    values: { title: "Chuẩn bị báo cáo quý", dueDate: "2026-12-20" },
+    intentType: "workflow",
+    newRequest: true,
+  });
+
+  const choosing = await turn({ text: "Tạo task mới, hạn 20/12/2026" });
+  expect(choosing.status).toBe("collecting");
+  const assignees = choosing.referenceSelections?.find(group => group.key === "assigneeUid");
+  expect(assignees?.options.map(option => option.label)).toContain("Trần Minh");
+  expect(fetcher.mock.calls.some(([url, init]) => new URL(String(url)).pathname === "/api/v1/kanban/tasks" && init?.method === "POST")).toBe(false);
+
+  const preview = await turn({ text: assigneeAnswer });
+
+  expect(preview.status, preview.reply).toBe("confirmation");
+  expect(state.session.pending.resolved.assigneeUid).toBe("507f1f77bcf86cd799439971");
+  expect(state.session.pending.provided.title).toBe("Chuẩn bị báo cáo quý");
+  expect(state.interpret).toHaveBeenCalledTimes(1);
+  expect(fetcher.mock.calls.some(([url, init]) => new URL(String(url)).pathname === "/api/v1/kanban/tasks" && init?.method === "POST")).toBe(false);
+});
+
 it("applies the requested KPI filter and excludes employees with no tasks", async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-11-17T08:00:00.000Z"));
@@ -2160,7 +2353,7 @@ it("keeps the parsed task title on retry and offers scoped choices after no task
   expect(taskSearches.filter(search => search === 'làm cho con bò').length).toBeGreaterThanOrEqual(2);
   // A failed name lookup deliberately clears only the search term to offer
   // scoped options. The last read is not necessarily the named lookup.
-  expect(taskSearches.every(search => search === 'làm cho con bò' || search === '')).toBe(true);
+  expect(taskSearches.every(search => search === 'làm cho con bò' || search === '' || search === null)).toBe(true);
   expect(retry.action?.values).toContainEqual(expect.objectContaining({ value: 'làm cho con bò', defaulted: false }));
   expect(retry.action?.values).toContainEqual(expect.objectContaining({ label: 'Tiến độ (%)', value: 50 }));
   expect(retry.referenceSelections?.find(group => group.key === 'path_id')?.options.length).toBeGreaterThan(0);

@@ -98,6 +98,30 @@ export async function saveImage(
     );
   }
   const now = new Date().toISOString();
+  if (generate) {
+    const escaped = String(value.name || "").trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const existing = escaped
+      ? await records("food-images").findOne({
+          ...tenantFilter(actor),
+          name: { $regex: `^${escaped}$`, $options: "i" },
+        })
+      : null;
+    if (existing) {
+      const updated = await records("food-images").findOneAndUpdate(
+        { ...tenantFilter(actor), _id: existing._id },
+        {
+          $set: {
+            imageUrl: url,
+            source: "AI",
+            updatedAt: now,
+          },
+          $inc: { revision: 1 },
+        },
+        { returnDocument: "after" },
+      );
+      if (updated) return publicRecord(updated);
+    }
+  }
   const item = {
     ...value,
     _id: new ObjectId().toHexString(),

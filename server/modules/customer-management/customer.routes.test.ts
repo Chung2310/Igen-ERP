@@ -14,7 +14,8 @@ test("customer routes expose reads before the parameterized detail route", () =>
   const entries = routeEntries();
   assert.deepEqual(entries.map(({ method, path }) => `${method} ${path}`), [
     "get /settings", "patch /settings",
-    "get /", "get /search", "post /", "post /quick", "get /:id/purchase-history", "get /:id", "patch /:id",
+    "get /", "get /assistant/reports/tier-counts", "get /assistant/reports/upcoming-birthdays",
+    "get /search", "post /", "post /quick", "get /:id/purchase-history", "get /:id", "patch /:id",
     "post /:id/activate", "post /:id/deactivate",
     "get /:id/billing-profiles", "post /:id/billing-profiles",
   ]);

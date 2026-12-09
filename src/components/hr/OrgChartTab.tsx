@@ -185,6 +185,10 @@ export default function OrgChartTab({
 }: OrgChartTabProps) {
   const isMobile = useIsMobile();
   const [zoomLevel, setZoomLevel] = useState<number>(1);
+  const zoomLevelRef = useRef(zoomLevel);
+  useLayoutEffect(() => {
+    zoomLevelRef.current = zoomLevel;
+  }, [zoomLevel]);
   const autoFitRef = useRef(true);
   const [isChartFullscreen, setIsChartFullscreen] = useState(false);
   const [isSafari, setIsSafari] = useState<boolean>(false);
@@ -335,7 +339,8 @@ export default function OrgChartTab({
       const availableWidth = viewport.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
       const availableHeight = viewport.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
       const bounds = tree.getBoundingClientRect();
-      const next = calculateOrgChartFitZoom(availableWidth, availableHeight, bounds.width / zoomLevel, bounds.height / zoomLevel);
+      const currentZoom = zoomLevelRef.current;
+      const next = calculateOrgChartFitZoom(availableWidth, availableHeight, bounds.width / currentZoom, bounds.height / currentZoom);
       setZoomLevel(previous => previous === next ? previous : next);
     };
     fit();
@@ -343,7 +348,7 @@ export default function OrgChartTab({
     observer?.observe(viewport);
     observer?.observe(tree);
     return () => observer?.disconnect();
-  }, [employees, collapsedNodes, viewMode, isChartFullscreen, isSafari, zoomLevel]);
+  }, [employees, collapsedNodes, viewMode, isChartFullscreen, isSafari]);
   const [listPage, setListPage] = useState<number>(1);
   const listLimit = 10;
 

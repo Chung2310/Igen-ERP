@@ -9,10 +9,11 @@ interface DocxPreviewProps {
   /** Gọi khi không tải/render được file — cha sẽ hiển thị fallback tải xuống */
   onError: () => void;
   className?: string;
+  renderAltChunks?: boolean;
 }
 
 /** Xem trước file Word (.docx): tải qua proxy rồi render bằng docx-preview. */
-export const DocxPreview: React.FC<DocxPreviewProps> = ({ downloadHref, fileName, onError, className = "min-h-0 flex-1 max-h-[calc(92vh-110px)]" }) => {
+export const DocxPreview: React.FC<DocxPreviewProps> = ({ downloadHref, fileName, onError, className = "min-h-0 flex-1 max-h-[calc(92vh-110px)]", renderAltChunks = true }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const [loading, setLoading] = useState(true);
 
@@ -31,6 +32,7 @@ export const DocxPreview: React.FC<DocxPreviewProps> = ({ downloadHref, fileName
         containerRef.current.innerHTML = "";
         await renderAsync(buffer, containerRef.current, undefined, {
           inWrapper: true,
+          renderAltChunks,
           ignoreLastRenderedPageBreak: true,
         });
         if (!cancelled) setLoading(false);
@@ -46,7 +48,7 @@ export const DocxPreview: React.FC<DocxPreviewProps> = ({ downloadHref, fileName
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [downloadHref]);
+  }, [downloadHref, renderAltChunks]);
 
   return (
     <div className={`visible-scrollbar relative overflow-auto overscroll-contain bg-surface-container-low ${className}`}>

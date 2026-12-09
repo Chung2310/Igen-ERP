@@ -21,7 +21,8 @@ export function quotationIntent(text: string): { domain: boolean; actionId?: str
   if (/\b(?:mau|template)\b/.test(t) && !create && !/\b(?:duyet|lap|tinh lai|theo mau|dung mau)\b/.test(t)) {
     id = remove ? "template.delete" : update && /\b(?:loai|chuyen)\b/.test(t) ? "template.update" : exportFile ? "template.download" : !update ? "template.list" : undefined;
   } else if (/\bbang gia\b/.test(t) && !/\b(?:lap|tao) (?:bao gia|du toan)\b/.test(t)) {
-    id = /\b(?:nhap|import)\b/.test(t) && /\b(?:excel|csv|tep|file)\b/.test(t) ? "catalog.import"
+    id = /\b(?:file|tep)\b/.test(t) && /\b(?:danh sach|liet ke|tra cuu|tim|xem)\b/.test(t) ? "price-list.list"
+      : /\b(?:nhap|import)\b/.test(t) && /\b(?:excel|csv|tep|file)\b/.test(t) ? "catalog.import"
       : /\b(?:hang loat|tang gia|giam gia)\b/.test(t) ? "catalog.bulk"
       : /\bkhoi phuc\b/.test(t) ? "catalog.restore" : /\b(?:nhan ban|sao chep)\b/.test(t) ? "catalog.duplicate" : remove ? "catalog.delete" : update ? "catalog.update" : create ? "catalog.create" : "catalog.list";
   } else if (/\b(?:ben ban|thong tin doanh nghiep)\b/.test(t)) id = update ? "settings.update" : "settings.list";

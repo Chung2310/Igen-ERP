@@ -18,8 +18,8 @@ test("an empty explicit selection resolves to default modules of the business ty
 });
 
 test("legacy business type does not restrict enabled modules", () => {
-  assert.deepEqual(resolveCompanyModuleUpdate({ enabledModules: ["student", "worker", "resource"], businessType: "labor" }), ["student", "worker", "resource"]);
-  assert.deepEqual(resolveCompanyModuleUpdate({ enabledModules: ["student", "worker", "resource"], businessType: "education" }), ["student", "worker", "resource"]);
+  assert.deepEqual(resolveCompanyModuleUpdate({ enabledModules: ["student", "worker", "resource"], businessType: "labor" }), ["resource", "student", "worker"]);
+  assert.deepEqual(resolveCompanyModuleUpdate({ enabledModules: ["student", "worker", "resource"], businessType: "education" }), ["resource", "student", "worker"]);
 });
 
 test("legacy worker preset is treated as a labor company", () => {

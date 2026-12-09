@@ -138,6 +138,17 @@ it("keeps InBody drafts private until published and supports withdrawal", async 
   expect(withdrawn.publishedAt).toBeNull();
   expect((await listRecords(pt, "measurements", { customerId: customer._id, status: "DRAFT" })).data.some(row => row._id === draft._id)).toBe(true);
 });
+it("lists the latest published InBody by measurement date instead of entry date", async () => {
+  const customer = await saveRecord(pt, "customers", { fullName: "Khách đo lại", phone: "0911222444" });
+  const newerMeasurement = await saveRecord(pt, "measurements", { customerId: customer._id, measurementDate: "2026-11-30", weight: 68 });
+  await publishMeasurement(pt, newerMeasurement._id, newerMeasurement.revision, true);
+  const olderMeasurement = await saveRecord(pt, "measurements", { customerId: customer._id, measurementDate: "2026-11-20", weight: 72 });
+  await publishMeasurement(pt, olderMeasurement._id, olderMeasurement.revision, true);
+  await saveRecord(pt, "measurements", { customerId: customer._id, measurementDate: "2026-12-01", weight: 66 });
+
+  const latest = await listRecords(pt, "measurements", { customerId: customer._id, status: "PUBLISHED", limit: 1 });
+  expect(latest.data[0]?._id).toBe(newerMeasurement._id);
+});
 it("indexes knowledge chunks and searches only published documents within the branch", async () => {
   const doc = await saveRecord(admin, "knowledge", { title: "Kỹ thuật squat", topic: "WORKOUT", content: "Squat giữ lưng trung lập và đầu gối theo hướng mũi chân. Tập có kiểm soát để bảo vệ khớp gối." });
   expect(doc.ragChunkCount).toBeGreaterThan(0);

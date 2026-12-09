@@ -22,14 +22,16 @@ import { assistantCourseChoiceGuidance } from "./request-guidance";
 import { businessDiscoveryReply } from "./business-discovery";
 import { DEFAULT_ASSISTANT_CHAT_MODEL } from "../../src/shared/assistant-chat-models";
 import { appendAssistantFallback, type FallbackReason } from "./fallback-guidance";
+import { AssistantInterpretationError } from "./interpretation-error";
 import { assistantMemoryContext, containsSensitiveMemoryContent, forgetAssistantMemoryByContent, parseExplicitMemoryCommand, parseExplicitMemoryForgetCommand, saveAssistantMemory } from "./memory";
 import { SESSION_MEMORY_LIMIT, summarizeAssistantSession } from "./session-memory";
 import { assistantTablePreview, mapAssistantTableAttachment } from "./table-import";
 import { exportBusinessList, isBusinessExcelRequest, saveBusinessWorkbook } from "./business-export";
-import { answerAssistantChatTurn, normalizeAssistantReply } from "./general-answer";
+import { answerAssistantChatMessage, answerAssistantChatTurn, normalizeAssistantReply } from "./general-answer";
 import { decorateHealthcareResult, healthcareAttachment } from "./healthcare-executor";
 import { formatHealthcareResult, healthcareValue } from "./healthcare-result";
 import { formatQuotationResult, quotationResultLink, quotationValue } from "./quotation-result";
+import { quotationIntent } from "./quotation-intent";
 import { formatAssistantTemporalValue } from "../../src/shared/assistant-date";
 import { completeAssistantOperation, hasAssistantUpdatePayload as hasUpdatePayload, type AssistantCompletion } from "./completion";
 import { collectAnalysisPages, renderListAnalysis, validateListAnalysis } from "./list-analysis";
@@ -42,12 +44,14 @@ import { pendingActionIdForImageContinuation } from "./attachment-continuation";
 import { billAiCall, getAiUsageContext } from "../modules/marketing-suite/shared/service/ai-subscription.service";
 import { legalAnswerReply, legalQuestionValues } from "./legal-reference";
 import { compositeQueryRequestText, projectCompositeSourceData, publicCompositeResultFields } from "./composite-query";
+import { collectRelationRows, relationSourceFor, renderReadRelation, validateReadRelations } from "./read-relations";
 import { buildAssistantAnalysisBusinessContext, isAssistantReadOnlyResult, requiresAssistantAnalysis, synthesizeAssistantAnalysis, type CompositeReportConversationTurn } from "./composite-report";
 import { derivePreviousMonthIssueRows, deriveRetailBusinessOverviewRows } from "./retail-business-overview";
+import { assistantGoalInterpretationInstructions, assistantGoalModelContext, assistantGoalOrchestrationEnabled, isAssistantGoalContinuation, observeAssistantGoal, restoreAssistantGoalContext, startAssistantGoalContext } from "./goal-context";
 export { missingOptionalCreateFields } from "./completion";
 const ASSISTANT_TURN_RECOVERY_WINDOW_MS = 8 * 60_000;
-export interface TurnInput { conversationId: string; requestId: string; projectId?: string; mode?: "work" | "qa"; chatModel?: import("../../src/shared/assistant-chat-models").AssistantChatModelId; research?: boolean; text?: string; attachment?: AssistantTableAttachment; conversationUpload?: { buffer: Buffer; fileName: string }; conversationUploads?: Array<{ buffer: Buffer; fileName: string }>; attachmentRefs?: Array<{ id: string; fileName: string }>; referenceSelections?: Record<string, string[]>; skipReferenceKeys?: string[]; trainingContent?: AssistantTrainingContentForm; acceptanceLines?: AssistantQuotationAcceptanceLinesInput; decision?: { id: string; confirmed: boolean; password?: string }; }
-export interface PendingAction { id: string; actionId: string; provided: Record<string, unknown>; intent: string; resolved?: Record<string, AssistantValue>; readV2?: import("./read-v2-contract").PendingReadV2; productReadProof?: import("./product-read-prototype").ProductReadProofV1; selectedProductVariant?: { productId: string; variantId: string }; explicitReferenceKeys?: string[]; workflowVersion: number; preview: NonNullable<AssistantReply["action"]>; attachmentSummary?: { fieldKey: string; fileName: string; rowCount: number }; confirmationDetails?: Record<string, Array<{ label: string; value: string }>>; awaitingReferenceKeys?: string[]; awaitingReferenceLabels?: Record<string, string>; awaitingPathReferenceKeys?: string[]; skippedReferenceKeys?: string[]; referenceSelections?: AssistantReferenceSelection[]; defaultedKeys?: string[]; }
+export interface TurnInput { conversationId: string; requestId: string; projectId?: string; moduleContext?: "quotation"; mode?: "work" | "qa"; chatModel?: import("../../src/shared/assistant-chat-models").AssistantChatModelId; research?: boolean; text?: string; attachment?: AssistantTableAttachment; conversationUpload?: { buffer: Buffer; fileName: string }; conversationUploads?: Array<{ buffer: Buffer; fileName: string }>; attachmentRefs?: Array<{ id: string; fileName: string }>; referenceSelections?: Record<string, string[]>; skipReferenceKeys?: string[]; workflowSelection?: { id: string; value: string }; trainingContent?: AssistantTrainingContentForm; acceptanceLines?: AssistantQuotationAcceptanceLinesInput; decision?: { id: string; confirmed: boolean; password?: string }; }
+export interface PendingAction { id: string; actionId: string; provided: Record<string, unknown>; intent: string; resolved?: Record<string, AssistantValue>; readV2?: import("./read-v2-contract").PendingReadV2; productReadProof?: import("./product-read-prototype").ProductReadProofV1; selectedProductVariant?: { productId: string; variantId: string }; explicitReferenceKeys?: string[]; workflowVersion: number; preview: NonNullable<AssistantReply["action"]>; attachmentSummary?: { fieldKey: string; fileName: string; rowCount: number }; confirmationDetails?: Record<string, Array<{ label: string; value: string }>>; awaitingReferenceKeys?: string[]; awaitingReferenceLabels?: Record<string, string>; awaitingPathReferenceKeys?: string[]; skippedReferenceKeys?: string[]; referenceSelections?: AssistantReferenceSelection[]; defaultedKeys?: string[]; goalConfirmation?: boolean; }
 const legacyWorkerAssistantActionIds: Record<string, string> = {
   "api.get.b070dbb8162243a4": "worker.labor.contract.list",
   "api.get.b4d5322ba79783f1": "worker.labor.contract.detail",
@@ -393,16 +397,275 @@ const isBatchTitleRenameRequest = (value: string) => {
 };
 const normalizeAssistantText = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[đĐ]/g, "d").toLowerCase().replace(/\s+/g, " ").trim();
 
+const normalizeSelectionPhrase = (value: string) => normalizeAssistantText(value).replace(/[^a-z0-9]+/g, " ").trim();
+const isQuestionLikeAssistantReply = (text: string) => {
+  const normalized = normalizeSelectionPhrase(text);
+  return !normalized || /[?？]/u.test(text)
+    || /^(?:co the|lam sao|tai sao|vi sao|cai nao|phuong an nao|chon cai nao|cho (?:toi|minh|em) hoi)\b/u.test(normalized)
+    || /\b(?:la gi|la sao|nghia la gi|nghia la sao|y ban la gi|the nao|nhu the nao|ra sao|khac gi|co nghia gi|giai thich|giai tich|noi ro|y nghia|chua hieu|khong hieu|phan biet|nen chon|tot hon|phu hop hon)\b/u.test(normalized);
+};
+function isAssistantReplyExplanationRequest(text: string) {
+  const normalized = normalizeSelectionPhrase(text);
+  const explanationCue = /\b(?:la gi|la sao|nghia la gi|nghia la sao|y ban la gi|tai sao|vi sao|giai thich|giai tich|noi ro|y nghia|chua hieu|khong hieu|chua ro|khong ro)\b/u.test(normalized);
+  if (!explanationCue) return false;
+  const refersToPreviousReply = /\b(?:cai nay|cai do|dieu nay|dieu do|y nay|y do|phan nay|phan do|cau nay|cau tren|cau tra loi|ket qua nay|thong tin nay|loi nay|thong bao nay|dong nay|chi tiet nay|lua chon nay|cac lua chon nay|phuong an nay|cac phuong an nay|ban vua noi|vua tra loi|o tren)\b/u.test(normalized);
+  const shortFollowUp = /^(?:(?:toi|minh|em)[ ]+)?(?:la gi|la sao|nghia la gi|nghia la sao|y ban la gi|y ban la sao|tai sao|vi sao|giai thich|giai thich giup toi|giai thich giup minh|giai tich cai nay giup toi|noi ro|noi ro hon|chua hieu|toi chua hieu|minh chua hieu|khong hieu|toi khong hieu|minh khong hieu|chua ro|toi chua ro|khong ro)(?:[ ]+(?:giup toi|giup minh|nhe|nha))?$/u.test(normalized);
+  return refersToPreviousReply || shortFollowUp;
+}
+function isPendingChoiceExplanationRequest(text: string, groups: AssistantReferenceSelection[]) {
+  if (!groups.length) return false;
+  const normalized = normalizeSelectionPhrase(text);
+  const explanationCue = /\b(?:giai thich|giai tich|noi ro|la gi|la sao|nghia la gi|nghia la sao|tai sao|vi sao|y nghia|chua hieu|khong hieu|phan biet|khac nhau|nen chon|tot hon|phu hop hon)\b/u.test(normalized);
+  if (!explanationCue) return false;
+  const mentionsVisibleChoice = groups.some(group => [group.label, ...group.options.map(option => option.label)].some(rawLabel => {
+    const label = normalizeSelectionPhrase(rawLabel);
+    if (!label) return false;
+    const normalizedText = ` ${normalized} `;
+    if (normalizedText.includes(` ${label} `)) return true;
+    const words = label.split(/\s+/u);
+    return [4, 3, 2].some(size => words.some((_word, index) => {
+      if (words.length - index < size) return false;
+      const phrase = words.slice(index, index + size).join(" ");
+      return normalizedText.includes(` ${phrase} `);
+    }));
+  }));
+  const pointsToChoice = /\b(?:lua chon|phuong an|cach chon|cai nay|cai do|cac cach|ben duoi|ben tren|nhom nay|muc nay)\b/u.test(normalized)
+    || mentionsVisibleChoice;
+  const shortFollowUp = /^(?:la sao|nghia la gi|nghia la sao|y nghia|giai thich|giai thich giup toi|giai tich cai nay giup toi|toi chua hieu|chua hieu|noi ro|nen chon cai nao)$/u.test(normalized);
+  return pointsToChoice || shortFollowUp;
+}
+function selectionOrdinalIndex(value: string, optionCount: number) {
+  const normalized = normalizeSelectionPhrase(value)
+    .replace(/^(?:(?:phuong an|lua chon|chon|cai|muc|so|thu|option|choice|number|choose|select|the)\s+)+/u, "")
+    .replace(/\s+(?:option|choice|phuong an|lua chon)$/u, "")
+    .replace(/\s+(?:nhe|nha)$/u, "");
+  const words: Record<string, number> = { mot: 1, nhat: 1, dau: 1, "dau tien": 1, first: 1, one: 1, hai: 2, nhi: 2, second: 2, two: 2, ba: 3, third: 3, three: 3, bon: 4, tu: 4, fourth: 4, four: 4, nam: 5, fifth: 5, five: 5, sau: 6, bay: 7, tam: 8, chin: 9, muoi: 10 };
+  const number = /^(?:cuoi|cuoi cung|last)$/u.test(normalized) ? optionCount
+    : /^\d{1,2}$/u.test(normalized) ? Number(normalized) : words[normalized];
+  return Number.isInteger(number) && number! >= 1 && number! <= optionCount ? number! - 1 : -1;
+}
+function explicitSelectionLabelIndex(text: string, label: string) {
+  const source = normalizeAssistantText(text);
+  const normalizedLabel = normalizeAssistantText(label);
+  if (!normalizedLabel) return -1;
+  let index = source.indexOf(normalizedLabel);
+  while (index >= 0) {
+    const before = source.slice(0, index).trimEnd();
+    const after = source.slice(index + normalizedLabel.length);
+    const hasFieldCue = !before || /(?:^|\s)(?:(?:toi|minh|em|anh|chi|ban)\s+)?(?:chon|lua chon|phuong an|truong|muc|dung|lay|su dung|chon giup minh|chon giup toi)$/u.test(before);
+    const hasValueDelimiter = /^\s*(?::|=|[-–—])\s*/u.test(after) || /^\s+(?:la|bang)\s+/u.test(after);
+    if (hasFieldCue && hasValueDelimiter) return index;
+    index = source.indexOf(normalizedLabel, index + 1);
+  }
+  return -1;
+}
+export function resolvePendingReferenceSelectionAnswer(text: string, groups: AssistantReferenceSelection[]) {
+  const normalizedText = normalizeSelectionPhrase(text);
+  if (isQuestionLikeAssistantReply(text)) return null;
+  const skipCommand = /^(?:thoi\s+)?(?:bo qua|khong can|de trong|khong gan|khong lien ket|khong chon)(?:\s|$)/u.test(normalizedText);
+  const skipTarget = skipCommand
+    ? normalizedText.replace(/^(?:thoi\s+)?(?:bo qua|khong can|de trong|khong gan|khong lien ket|khong chon)\s*/u, "").trim()
+    : "";
+  const skipKeys = skipCommand ? groups.filter(group => !group.required && (!skipTarget
+    || [group.label, group.key].some(value => {
+      const candidate = normalizeSelectionPhrase(value);
+      return candidate && (skipTarget.includes(candidate) || candidate.includes(skipTarget));
+    }))).map(group => group.key) : [];
+
+  const cleanSegment = (value: string) => {
+    let normalized = normalizeSelectionPhrase(value);
+    for (let index = 0; index < 4; index += 1) {
+      const previous = normalized;
+      normalized = normalized.replace(/^(?:(?:de|cho|hay|xin)\s+)?(?:toi|minh|em|anh|chi|ban)\s+/u, "");
+      normalized = normalized.replace(/^(?:(?:muon|can|hay|xin|chon|lua chon|phuong an|lua chon so|lay|dung|option|choice|choose|select)\s+)+/u, "");
+      if (normalized === previous) break;
+    }
+    normalized = normalized.replace(/\s+(?:nhe|nha|giup minh|giup toi|giup|voi)$/u, "");
+    return normalized.trim();
+  };
+  // A visible field label can itself contain “và” (for example, “Danh sách
+  // sản phẩm và SKU”). Protect conjunctions inside exact labels before
+  // splitting a sentence into separate selections.
+  const protectedConjunctions: string[] = [];
+  let segmentedText = text;
+  for (const group of groups) {
+    if (!/\s+(?:v(?:a|\u00e0)|and)\s+/iu.test(group.label)) continue;
+    const escapedLabel = group.label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const exactLabel = new RegExp(escapedLabel, "giu");
+    segmentedText = segmentedText.replace(exactLabel, label => label.replace(/\s+(?:v(?:a|\u00e0)|and)\s+/giu, conjunction => {
+      const index = protectedConjunctions.push(conjunction) - 1;
+      return `\uE000${index}\uE001`;
+    }));
+  }
+  const segments = segmentedText.split(/[,;|.!?\n]+|\s+(?:v(?:a|\u00e0)|and)\s+/iu)
+    .map(segment => segment.replace(/\uE000(\d+)\uE001/gu, (_marker, index: string) => protectedConjunctions[Number(index)] || " và ").trim())
+    .filter(Boolean);
+  const segmentVariants = segments.length ? segments : [text];
+  const hasSelectionIntent = /\b(?:chon|lua chon|phuong an|option|tu chon)\b/u.test(normalizedText);
+  const results: Array<{ group: AssistantReferenceSelection; values: string[]; ambiguous: boolean; evidence: number[]; explicitLabel: boolean }> = [];
+  const completeChoiceSegments = new Set<number>();
+
+  for (const group of groups) {
+    const label = normalizeSelectionPhrase(group.label);
+    const explicitLabelIndex = explicitSelectionLabelIndex(text, group.label);
+    const explicitLabel = explicitLabelIndex >= 0;
+    const labeledVariants = label ? segmentVariants.map((segment, index) => {
+      const normalizedSegment = normalizeAssistantText(segment);
+      const labelIndex = explicitLabelIndex >= 0 ? explicitSelectionLabelIndex(segment, group.label) : -1;
+      if (labelIndex < 0) return null;
+      const remainder = normalizedSegment.slice(labelIndex + normalizeAssistantText(group.label).length)
+        .replace(/^\s*(?::|=|[-–—])\s*/u, "").replace(/^\s+(?:la|bang)\s+/u, "");
+      return { index, value: cleanSegment(remainder) };
+    }).filter((variant): variant is { index: number; value: string } => Boolean(variant?.value)) : [];
+    const variants = explicitLabel && labeledVariants.length
+      ? labeledVariants
+      : segmentVariants.map((segment, index) => ({ index, value: cleanSegment(segment) })).filter(item => item.value);
+    const score = (variant: string, candidate: string) => {
+      if (!variant || !candidate) return 0;
+      if (variant === candidate) return 5;
+      const paddedVariant = ` ${variant} `;
+      const paddedCandidate = ` ${candidate} `;
+      if (paddedVariant.includes(paddedCandidate)) return 4;
+      if (paddedCandidate.includes(paddedVariant)) return 2;
+      const candidateTokens = [...new Set(candidate.split(" ").filter(token => token.length > 1))];
+      const variantTokens = new Set(variant.split(" "));
+      const coveredTokens = candidateTokens.filter(token => variantTokens.has(token)).length;
+      if (candidateTokens.length >= 2 && coveredTokens >= 2 && coveredTokens / candidateTokens.length >= 0.65) return 3;
+      return 0;
+    };
+    const selected = new Set<string>();
+    const evidence: number[] = [];
+    let ambiguous = false;
+    for (const variant of variants) {
+      const optionScores = group.options.map(option => {
+        const candidates = [normalizeSelectionPhrase(option.label), normalizeSelectionPhrase(option.value)];
+        const aliases = (option.aliases || []).map(normalizeSelectionPhrase).filter(Boolean);
+        const scored = [
+          ...candidates.map(candidate => ({ candidate, score: score(variant.value, candidate) })),
+          ...aliases.map(candidate => ({ candidate, score: variant.value === candidate || ` ${variant.value} `.includes(` ${candidate} `) ? 4 : score(variant.value, candidate) })),
+        ];
+        const best = scored.reduce((current, candidate) => candidate.score > current.score ? candidate : current, { candidate: "", score: 0 });
+        return { value: option.value, score: best.score, candidate: best.candidate };
+      }).filter(option => option.score > 0);
+      const ordinalIndex = selectionOrdinalIndex(variant.value, group.options.length);
+      if (ordinalIndex >= 0) {
+        const ordinalOption = group.options[ordinalIndex];
+        const current = optionScores.find(option => option.value === ordinalOption.value);
+        if (current) current.score = Math.max(current.score, 4);
+        else optionScores.push({ value: ordinalOption.value, score: 4, candidate: normalizeSelectionPhrase(ordinalOption.label) });
+        completeChoiceSegments.add(variant.index);
+      }
+      if (!optionScores.length) continue;
+      const bestScore = Math.max(...optionScores.map(option => option.score));
+      const bestOptions = [...new Map(optionScores.filter(option => option.score === bestScore).map(option => [option.value, option])).values()];
+      if (bestOptions.length !== 1) {
+        ambiguous = true;
+        continue;
+      }
+      selected.add(bestOptions[0].value);
+      evidence.push(variant.index);
+      if (bestScore >= 4 || bestScore === 2) completeChoiceSegments.add(variant.index);
+      if (bestScore === 3) {
+        const candidateTokens = new Set(bestOptions[0].candidate.split(" ").filter(token => token.length > 1));
+        const variantTokens = new Set(variant.value.split(" ").filter(token => token.length > 1));
+        const extraTokens = [...variantTokens].filter(token => !candidateTokens.has(token));
+        if (extraTokens.length <= 1) completeChoiceSegments.add(variant.index);
+      }
+    }
+    if (!group.multiple && selected.size > 1) ambiguous = true;
+    results.push({ group, values: ambiguous ? [] : [...selected], ambiguous, evidence, explicitLabel });
+  }
+
+  // The same short answer (for example a branch name) can appear in multiple
+  // pending groups. Require the user to name the field before applying it twice.
+  const evidenceOwners = new Map<number, typeof results>();
+  for (const result of results) {
+    if (!result.values.length) continue;
+    for (const evidenceIndex of result.evidence) {
+      const owners = evidenceOwners.get(evidenceIndex) || [];
+      owners.push(result);
+      evidenceOwners.set(evidenceIndex, owners);
+    }
+  }
+  for (const owners of evidenceOwners.values()) {
+    if (owners.length > 1) {
+      const explicitlyLabeled = owners.filter(owner => owner.explicitLabel);
+      if (explicitlyLabeled.length === 1) {
+        for (const owner of owners.filter(candidate => candidate !== explicitlyLabeled[0])) {
+          owner.values = [];
+          owner.ambiguous = true;
+        }
+      } else {
+        for (const owner of owners) {
+          owner.values = [];
+          owner.ambiguous = true;
+        }
+      }
+    }
+  }
+
+  const selections = Object.fromEntries(results.filter(result => result.values.length)
+    .map(result => [result.group.key, result.values]));
+  const ambiguousKeys = results.filter(result => result.ambiguous).map(result => result.group.key);
+  if (skipCommand && !skipKeys.length) ambiguousKeys.push(...groups.filter(group => group.required).map(group => group.key));
+  if (!Object.keys(selections).length && !ambiguousKeys.length && !skipKeys.length && !hasSelectionIntent) return null;
+  return {
+    selections,
+    ambiguousKeys,
+    skipKeys,
+    choiceOnly: skipKeys.length > 0 || segmentVariants.every((_segment, index) => completeChoiceSegments.has(index)),
+  };
+}
+
+function assistantWorkflowActionAliases(actionId: string) {
+  const type = actionId.split(".").at(-1)?.toLowerCase();
+  if (["detail", "show", "read", "get"].includes(type || "")) return ["xem", "tra cuu", "chi tiet", "xem ho so", "tra cuu ho so", "xem chi tiet"];
+  if (["update", "edit", "patch"].includes(type || "")) return ["sua", "chinh sua", "cap nhat", "dieu chinh", "sua ho so", "chinh sua ho so", "cap nhat ho so"];
+  if (["create", "add", "post"].includes(type || "")) return ["tao", "them", "lap", "tao moi", "them moi", "tao ho so", "them ho so"];
+  if (["delete", "remove", "destroy"].includes(type || "")) return ["xoa", "huy", "xoa ho so", "huy ho so"];
+  if (["list", "search", "find"].includes(type || "")) return ["danh sach", "liet ke", "xem danh sach", "tra cuu danh sach"];
+  if (["report", "count", "summary", "overview"].includes(type || "")) return ["bao cao", "thong ke", "tong hop", "so lieu"];
+  return [];
+}
+
+function workflowSelectionReferenceGroup(selection: NonNullable<AssistantReply["workflowSelection"]>): AssistantReferenceSelection {
+  return {
+    key: "workflowAction",
+    label: "Thao tác",
+    required: true,
+    multiple: false,
+    options: selection.options.map(option => ({ ...option, aliases: option.aliases || assistantWorkflowActionAliases(option.value) })),
+  };
+}
+
+function assistantWorkflowActionSelection(workflows: AssistantWorkflow[], suggestedActionIds: string[] | undefined) {
+  const ids = [...new Set((suggestedActionIds || []).filter((id): id is string => typeof id === "string"))];
+  const options = ids.flatMap(id => {
+    const workflow = workflows.find(candidate => candidate.enabled && candidate.actionId === id);
+    return workflow ? [{ value: workflow.actionId, label: workflow.title, aliases: assistantWorkflowActionAliases(workflow.actionId) }] : [];
+  });
+  return options.length > 1 ? { id: randomUUID(), kind: "action" as const, options } : undefined;
+}
+
 export function extractPendingScalarAnswer(workflow: AssistantWorkflow, provided: Record<string, AssistantValue>, text: string) {
   const normalized = normalizeAssistantText(text);
   if (!normalized || /[?？]/.test(text)
     || /^\s*(?:hay\s+)?(?:xem|tra cuu|thong ke|bao cao|doi chieu|liet ke|tao(?: giup toi)? phieu|lap(?: giup toi)? phieu|huy phieu|chuyen phieu)\b/.test(normalized)) return undefined;
   const missing = collectValues(workflow, provided).missing;
-  if (missing.length !== 1) return undefined;
-  const field = workflow.fields.find(candidate => candidate.label === missing[0]);
-  if (!field || field.type !== "text") return undefined;
-  const escapedLabel = field.label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const labelPrefix = new RegExp(`^\\s*(?:${escapedLabel})\\s*(?:(?:là|la)\\s+|[:：-]\\s*)?`, "iu");
+  const missingFields = workflow.fields.filter(candidate => candidate.type === "text" && !candidate.reference && missing.includes(candidate.label));
+  const prefixFor = (field: AssistantField) => {
+    const escapedLabel = field.label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (workflow.actionId === "quotation.customer-quote.create" && field.key === "customerName") {
+      return /^\s*(?:tên\s+khách(?:\s+hàng)?|khách(?:\s+hàng)?\s+tên)\s*(?:(?:là|la)\s+|[:：-]\s*)?/iu;
+    }
+    return new RegExp(`^\\s*(?:${escapedLabel})\\s*(?:(?:là|la)\\s+|[:：-]\\s*)?`, "iu");
+  };
+  const explicitlyLabeled = missingFields.map(field => ({ field, prefix: prefixFor(field) })).find(candidate => candidate.prefix.test(text));
+  if (workflow.actionId === "quotation.customer-quote.create" && explicitlyLabeled?.field.key === "customerName"
+    && /\b(?:yeu cau|noi dung|email|so dien thoai|dien thoai)\b/.test(normalized)) return undefined;
+  const field = explicitlyLabeled?.field || (missing.length === 1 ? missingFields[0] : undefined);
+  if (!field) return undefined;
+  const labelPrefix = explicitlyLabeled?.prefix || prefixFor(field);
   const identifierMatch = ["inventory.transfer.create", "inventory.stock-log.internal.issue.create"].includes(workflow.actionId)
     ? text.match(/\b(?:imei|serial)\b.{0,80}?\b(?:là|la)\s*[:\-]?\s*([a-z0-9][a-z0-9-]{5,})/iu)
     : null;
@@ -420,6 +683,45 @@ export function extractPendingScalarAnswer(workflow: AssistantWorkflow, provided
     } catch { /* leave malformed structured values for the workflow validator */ }
   }
   return result;
+}
+function isLabeledPendingFieldAnswer(workflow: AssistantWorkflow, provided: Record<string, AssistantValue>, text: string): boolean {
+  const missing = new Set(collectValues(workflow, provided).missing);
+  const normalized = ` ${normalizeAssistantText(text).replace(/[^a-z0-9]+/g, " ")} `;
+  const matched = workflow.fields.filter(field => {
+    if (!missing.has(field.label) || !["text", "date"].includes(field.type)) return false;
+    const label = normalizeAssistantText(field.label).replace(/[^a-z0-9]+/g, " ").trim();
+    return label.length > 0 && normalized.includes(` ${label} `);
+  });
+  return matched.length >= 2;
+}
+const pendingAnswerFieldAliases: Record<string, string[]> = {
+  customerName: ["Tên khách"],
+  customerAddress: ["Địa chỉ", "Đại chỉ", "Địa chỉ khách", "Đại chỉ khách"],
+  customerRepresentative: ["Đại diện"],
+  deliveryTerms: ["Tiền độ bàn giao"],
+};
+function extractPendingLabeledAnswers(workflow: AssistantWorkflow, provided: Record<string, AssistantValue>, text: string, allowSingle = false) {
+  const missing = new Set(collectValues(workflow, provided).missing);
+  const fields = workflow.fields.filter(field => missing.has(field.label) && ["text", "date", "email"].includes(field.type));
+  const aliases = ["quotation.contract.create", "quotation.customer-quote.create"].includes(workflow.actionId)
+    ? pendingAnswerFieldAliases : {};
+  const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const candidates = fields.flatMap(field => [field.label, ...(aliases[field.key] || [])].map(label => ({ field, label })))
+    .sort((left, right) => right.label.length - left.label.length);
+  const values: Record<string, AssistantValue> = {};
+  for (const segment of text.split(/[,，;；\n|]+/u)) {
+    const match = candidates.map(candidate => ({ ...candidate,
+      prefix: new RegExp(`^\\s*${escapeRegExp(candidate.label)}\\s*(?:(?:là|la)\\s+|[:：-]\\s*)?`, "iu"),
+    })).find(candidate => values[candidate.field.key] === undefined && candidate.prefix.test(segment));
+    if (!match) continue;
+    const rawValue = segment.replace(match.prefix, "").replace(/[.!?;]+$/u, "").trim();
+    if (!rawValue) continue;
+    const dateParts = match.field.type === "date" ? rawValue.match(/^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})$/u) : null;
+    values[match.field.key] = dateParts
+      ? `${dateParts[3]}-${dateParts[2].padStart(2, "0")}-${dateParts[1].padStart(2, "0")}`
+      : rawValue;
+  }
+  return Object.keys(values).length >= (allowSingle ? 1 : 2) ? values : undefined;
 }
 function taskTimestamp(value: unknown): number | null {
   if (typeof value !== "string" || !value.trim()) return null;
@@ -515,7 +817,8 @@ export function inferCustomerQuoteMode(
       next.sourceRequirements = extractedRequirement;
     }
   }
-  const explicitManual = /^(?:minh\s+chon\s+|chon\s+|phuong\s+thuc\s+|cach\s+chon\s+san\s+pham(?:\s+bao\s+gia)?\s*[:,-]?\s*)?(?:tu\s+chon(?:\s+san\s+pham(?:\s+tu\s+bang\s+gia)?)?|chon\s+truc\s+tiep(?:\s+san\s+pham)?|chon\s+san\s+pham(?:\s+tu\s+bang\s+gia)?)[.!? ]*$/.test(text);
+  const explicitManual = /^(?:minh\s+chon\s+|chon\s+|phuong\s+thuc\s+|cach\s+chon\s+san\s+pham(?:\s+bao\s+gia)?\s*[:,-]?\s*)?(?:tu\s+chon(?:\s+san\s+pham(?:\s+tu\s+bang\s+gia)?)?|chon\s+truc\s+tiep(?:\s+san\s+pham)?|chon\s+san\s+pham(?:\s+tu\s+bang\s+gia)?)[.!? ]*$/.test(text)
+    || /\b(?:san\s+pham(?:\s+thi)?\s+(?:toi|minh)\s+(?:se\s+)?tu\s+chon|(?:de\s+)?(?:toi|minh)\s+(?:se\s+)?tu\s+chon\s+san\s+pham)\b/.test(text);
   const explicitAi = /^(?:minh\s+chon\s+|chon\s+|phuong\s+thuc\s+|cach\s+chon\s+san\s+pham(?:\s+bao\s+gia)?\s*[:,-]?\s*)?(?:de\s+ai\s+goi\s+y(?:\s+san\s+pham(?:\s+theo\s+yeu\s+cau)?)?|ai\s+goi\s+y(?:\s+san\s+pham)?|goi\s+y\s+san\s+pham(?:\s+theo\s+yeu\s+cau)?|theo\s+prompt)[.!? ]*$/.test(text);
   if (explicitManual) {
     delete next.sourceRequirements;
@@ -671,6 +974,27 @@ async function createdRecordFollowUp(req: AuthenticatedRequest, conversationId: 
   if (!update || !["PATCH", "PUT"].includes(update.method) || !followUp.values || typeof followUp.values !== "object") return null;
   return { actionId: update.id, values: Object.fromEntries(Object.entries(followUp.values).filter(([key, value]) =>
     update.fields.some(field => field.key === key) && ["string", "number", "boolean"].includes(typeof value))) as Record<string, AssistantValue> };
+}
+function quotationFileRetryFollowUp(quoteId: unknown, targetBranch: unknown) {
+  const retry = operationById("quotation.quote.export-retry");
+  const target = retry?.fields.find(field => field.source === "path" && field.key === "path_id");
+  const branch = retry?.fields.find(field => field.source === "query" && field.apiKey === "branchId");
+  const id = String(quoteId || "");
+  const branchId = String(targetBranch || "");
+  if (!retry || !target || !/^[a-f\d]{24}$/i.test(id) || !/^[a-f\d]{24}$/i.test(branchId)) return null;
+  return { actionId: retry.id, values: { [target.key]: id, ...(branch ? { [branch.key]: branchId } : {}) } as Record<string, AssistantValue> };
+}
+async function createdQuotationFileRetryFollowUp(req: AuthenticatedRequest, conversationId: string) {
+  const previous = await latestCompletedAction(req, conversationId);
+  const retryFollowUp = previous?.payload?.__assistantQuotationFileRetryFollowUp;
+  const retry = operationById("quotation.quote.export-retry");
+  if (!retry || retryFollowUp?.actionId !== retry.id || !retryFollowUp.values || typeof retryFollowUp.values !== "object") return null;
+  const target = retry.fields.find(field => field.source === "path");
+  const branch = retry.fields.find(field => field.source === "query" && field.apiKey === "branchId");
+  const id = String(retryFollowUp.values[target?.key || ""] || "");
+  const branchId = String(retryFollowUp.values[branch?.key || ""] || "");
+  if (!target || !branch || !/^[a-f\d]{24}$/i.test(id) || !/^[a-f\d]{24}$/i.test(branchId)) return null;
+  return quotationFileRetryFollowUp(id, branchId);
 }
 const workerProfileFields = [
   ["phone", "Số điện thoại"],
@@ -1341,8 +1665,8 @@ export async function missingReferencePrompts(
         required: true,
         multiple: false,
         options: [
-          { value: "manual", label: "Tự chọn sản phẩm từ bảng giá" },
-          { value: "ai", label: "Để AI gợi ý sản phẩm theo yêu cầu" },
+          { value: "manual", label: "Tự chọn sản phẩm từ bảng giá", aliases: ["tự chọn", "tự chọn sản phẩm", "chọn sản phẩm từ bảng giá", "sản phẩm từ bảng giá"] },
+          { value: "ai", label: "Để AI gợi ý sản phẩm theo yêu cầu", aliases: ["AI gợi ý", "AI gợi ý sản phẩm", "để AI gợi ý", "gợi ý sản phẩm theo yêu cầu"] },
         ],
       });
       prompts.push("Chọn cách lập danh sách sản phẩm báo giá: tự chọn sản phẩm từ bảng giá hoặc để AI gợi ý sản phẩm theo yêu cầu.");
@@ -1665,6 +1989,7 @@ function applyReferenceSelections(
   operation: AssistantOperation,
   selections: Record<string, string[]>,
   skipKeys: string[],
+  allowPartial = false,
 ) {
   const groups = new Map((pending.referenceSelections || []).map(group => [group.key, group]));
   const selectedKeys = Object.keys(selections);
@@ -1677,6 +2002,7 @@ function applyReferenceSelections(
     const values = selections[group.key] || [];
     const skipped = skipSet.has(group.key);
     if (values.length && skipped) throw new AssistantError(`Bạn chỉ cần chọn hoặc bỏ qua ${group.label}, không chọn cả hai.`);
+    if (allowPartial && !values.length && !skipped) continue;
     if (group.required && !values.length) throw new AssistantError(`Bạn chọn giúp mình ${group.label} để tiếp tục.`);
     if (!group.required && !values.length && !skipped) throw new AssistantError(`Bạn chọn một mục hoặc bỏ qua ${group.label} giúp mình nhé.`);
     if (!group.multiple && values.length > 1) throw new AssistantError(`Bạn chỉ chọn một mục cho ${group.label} nhé.`);
@@ -1865,6 +2191,28 @@ export async function listConversations(req: AuthenticatedRequest, options: { li
   };
 }
 
+/** Read the persisted outcome for one request without replaying the turn. */
+export async function assistantTurnStatus(req: AuthenticatedRequest, requestId: string): Promise<AssistantReply> {
+  const scope = scopeOf(req);
+  const turn = await AssistantTurnModel.findOne({ ...scope, requestId }).lean();
+  if (!turn) throw new AssistantError("KhÃ´ng tÃ¬m tháº¥y yÃªu cáº§u.", 404);
+
+  if (turn.result) {
+    const result = turn.result as AssistantReply;
+    let operation = operationById(turn.actionId || "");
+    const session = await AssistantSessionModel.findOne({ ...scope, conversationId: turn.conversationId }).select("pending mode").lean();
+    if (!operation && result.action) {
+      const pending = session?.pending as PendingAction | undefined;
+      if (pending?.id === result.action.id) operation = operationById(pending.actionId);
+    }
+    return sanitizeReplyPreview(result, operation, session?.mode === "qa" ? "qa" : "work") || result;
+  }
+
+  return Date.now() - new Date(turn.updatedAt).getTime() > ASSISTANT_TURN_RECOVERY_WINDOW_MS
+    ? uncertainReply()
+    : processingReply();
+}
+
 export interface TurnExecutionControl { background?: boolean; cancelled?: () => Promise<boolean>; signal?: AbortSignal; readV2?: import("./read-v2-contract").ClientReadTurnV2; }
 export async function processTurn(req: AuthenticatedRequest, input: TurnInput, control: TurnExecutionControl = {}): Promise<AssistantReply> {
   input = { ...input };
@@ -1881,7 +2229,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
     fileName: file.fileName,
     digest: Buffer.isBuffer(file.buffer) ? createHash("sha256").update(file.buffer).digest("hex") : "invalid",
   }));
-  const digest = createHash("sha256").update(JSON.stringify({ conversationId: input.conversationId, projectId: input.projectId || "", mode: assistantMode, chatModel: input.chatModel || DEFAULT_ASSISTANT_CHAT_MODEL, research: assistantMode === "qa", text: input.text || "", attachment: input.attachment || null, conversationFile: fileDigestInput, ...(conversationImageDigests?.length ? { conversationImages: conversationImageDigests } : {}), referenceSelections: input.referenceSelections || null, skipReferenceKeys: input.skipReferenceKeys || null, trainingContent: input.trainingContent || null, acceptanceLines: input.acceptanceLines || null, decision: input.decision ? { id: input.decision.id, confirmed: input.decision.confirmed } : null })).digest("hex");
+  const digest = createHash("sha256").update(JSON.stringify({ conversationId: input.conversationId, projectId: input.projectId || "", moduleContext: input.moduleContext || null, mode: assistantMode, chatModel: input.chatModel || DEFAULT_ASSISTANT_CHAT_MODEL, research: assistantMode === "qa", text: input.text || "", attachment: input.attachment || null, conversationFile: fileDigestInput, ...(conversationImageDigests?.length ? { conversationImages: conversationImageDigests } : {}), referenceSelections: input.referenceSelections || null, skipReferenceKeys: input.skipReferenceKeys || null, workflowSelection: input.workflowSelection || null, trainingContent: input.trainingContent || null, acceptanceLines: input.acceptanceLines || null, decision: input.decision ? { id: input.decision.id, confirmed: input.decision.confirmed } : null })).digest("hex");
   const requestFilter = { ...scope, requestId: input.requestId };
   let turn: any;
   try { turn = await AssistantTurnModel.create({ ...requestFilter, conversationId: input.conversationId, digest }); }
@@ -1913,7 +2261,24 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
   }
   let pending = assistantMode === "qa" ? null : restorePendingActionId(session.pending as PendingAction | null);
   let remainingRequests: string[] = assistantMode === "work" && Array.isArray(session.remainingRequests) ? session.remainingRequests.filter((item: unknown): item is string => typeof item === "string") : [];
-  const previousRemainingRequests = [...remainingRequests];
+  const activeWorkflowSelection = assistantMode === "work" && !pending && remainingRequests.length
+    && session.lastReply?.workflowSelection?.kind === "action" ? session.lastReply.workflowSelection : undefined;
+  const submittedWorkflowOption = input.workflowSelection && session.lastReply?.workflowSelection?.id === input.workflowSelection.id
+    ? session.lastReply.workflowSelection.options.find(option => option.value === input.workflowSelection!.value)
+    : undefined;
+  const pendingChoiceGroups = pending?.referenceSelections?.length
+    ? pending.referenceSelections
+    : activeWorkflowSelection ? [workflowSelectionReferenceGroup(activeWorkflowSelection)] : [];
+  const pendingChoiceExplanationRequested = Boolean(input.text)
+    && isPendingChoiceExplanationRequest(input.text!, pendingChoiceGroups);
+  const pendingChoiceQuestion = pendingChoiceExplanationRequested && isQuestionLikeAssistantReply(input.text || "");
+  const previousReplyExplanationRequested = Boolean(input.text && typeof session.lastReply?.reply === "string")
+    && isAssistantReplyExplanationRequest(input.text!);
+  const goalScope = JSON.stringify([scope.userId, scope.companyCode, scope.branchId]);
+  const goalOrchestrationEnabled = assistantMode === "work" && assistantGoalOrchestrationEnabled();
+  let goalContext = goalOrchestrationEnabled ? restoreAssistantGoalContext((session as any).goalContext, goalScope) : undefined;
+  if (goalOrchestrationEnabled && !goalContext && input.text && remainingRequests.length) goalContext = startAssistantGoalContext(goalScope, input.text);
+  let forceGoalConfirmation = Boolean(pending?.goalConfirmation || activeWorkflowSelection);
   let replacedGoal = false;
   let pendingMemoryProposal = session.pendingMemoryProposal || "";
   let stepRequestId = input.requestId;
@@ -1931,6 +2296,17 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
   let fallbackModule: string | undefined;
   let fallbackReason: FallbackReason = "technical";
   let responseRules = "";
+  const observeCompletedGoalStep = () => {
+    if (!goalOrchestrationEnabled || !goalContext || !completion || reply.status !== "completed") return;
+    const operation = completion.operation;
+    goalContext = observeAssistantGoal(goalContext, {
+      id: operation.id,
+      title: operation.title,
+      readOnly: operation.method === "GET" || Boolean(operation.readOnly),
+    }, reply);
+  };
+  const shouldUseGoalContext = () => goalOrchestrationEnabled && Boolean(goalContext)
+    && Boolean(remainingRequests.length || pending?.goalConfirmation || activeWorkflowSelection);
   const unsupportedReply = (text: string, module?: string): AssistantReply => {
     needsIntentClarification = true;
     fallbackModule = module;
@@ -1956,7 +2332,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
     ? `Đã đính kèm ${input.conversationUploads.length} ảnh: ${input.conversationUploads.map(file => file.fileName).join(", ")}.`
     : input.conversationUpload ? `Đã đính kèm tệp ${input.conversationUpload.fileName}.` : "";
   let conversationFile: AssistantConversationFileContext | undefined;
-  const userContent = [input.text || referenceSelectionSummary(pending, input.referenceSelections, input.skipReferenceKeys) || trainingContentSummary || acceptanceLinesSummary || (input.decision?.confirmed ? "Xác nhận thực hiện thao tác đã xem trước." : "Hủy thao tác đã xem trước."), input.attachment ? `Đã đính kèm ${input.attachment.fileName} (${input.attachment.rows.length} dòng).` : "", uploadedFileSummary].filter(Boolean).join("\n");
+  const userContent = [input.text || referenceSelectionSummary(pending, input.referenceSelections, input.skipReferenceKeys) || (submittedWorkflowOption ? `M\u00ecnh ch\u1ecdn: ${submittedWorkflowOption.label}.` : input.workflowSelection ? "M\u00ecnh g\u1eedi l\u1ef1a ch\u1ecdn thao t\u00e1c." : "") || trainingContentSummary || acceptanceLinesSummary || (input.decision?.confirmed ? "Xác nhận thực hiện thao tác đã xem trước." : "Hủy thao tác đã xem trước."), input.attachment ? `Đã đính kèm ${input.attachment.fileName} (${input.attachment.rows.length} dòng).` : "", uploadedFileSummary].filter(Boolean).join("\n");
   const memoryCommand = input.text ? parseExplicitMemoryCommand(input.text) : null;
   const forgetMemoryCommand = input.text ? parseExplicitMemoryForgetCommand(input.text) : null;
   const historyContent = forgetMemoryCommand
@@ -1966,7 +2342,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       : userContent;
   const history = [...session.messages, { role: "user", content: historyContent, createdAt: new Date().toISOString(), ...(input.attachmentRefs?.length ? { attachmentRefs: input.attachmentRefs } : {}) }];
 
-  const execute = async (op: AssistantOperation, workflow: AssistantWorkflow, values: Record<string, AssistantValue>, password?: string, reportConstraintText = input.text || pending?.intent || ""): Promise<AssistantReply> => {
+  const execute = async (op: AssistantOperation, workflow: AssistantWorkflow, values: Record<string, AssistantValue>, password?: string, reportConstraintText = input.text || pending?.intent || "", forceRawRead = false): Promise<AssistantReply> => {
     fallbackOperation = op;
     const dispatch = async (resolved: Record<string, AssistantValue>, lookup?: () => Promise<any>) => {
       if (await control.cancelled?.()) throw new PlanCancelledError("Đã dừng theo yêu cầu. Các bước đã hoàn tất được giữ nguyên.");
@@ -1992,6 +2368,16 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         }
       }
       completion = { operation: op, workflow, values: resolved, result, defaultedKeys };
+      let retryFollowUp = op.id === "quotation.customer-quote.create" && result?.__assistantExportStatus === "failed"
+        ? quotationFileRetryFollowUp(result?._id || result?.id, resolved.targetBranch)
+        : op.id === "quotation.quote.export-retry"
+          ? quotationFileRetryFollowUp(resolved.path_id, resolved.targetBranch)
+          : null;
+      if (!retryFollowUp && op.id === "quotation.quote.update") {
+        const retainedRetryFollowUp = await createdQuotationFileRetryFollowUp(req, input.conversationId);
+        if (retainedRetryFollowUp && String(retainedRetryFollowUp.values.path_id) === String(resolved.path_id)) retryFollowUp = retainedRetryFollowUp;
+      }
+      if (retryFollowUp) completion.retryFollowUp = retryFollowUp;
       steps[steps.length - 1].status = "completed";
       await AssistantTurnModel.updateOne({ _id: turn._id }, { $set: { steps } });
       return result;
@@ -2161,7 +2547,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         ? result : await decorateHealthcareResult(req, op, result, checked.values);
       return { status: "completed", reply: friendlyResult(op, rendered), link: op.link };
     }
-    if (op.method === "GET" && op.id === "worker.list") {
+    if (op.method === "GET" && op.id === "worker.list" && !forceRawRead) {
       const search = String(checked.values.query_search || checked.values.search || "");
       const rows = await dispatch(checked.values, () => lookupRecords(req, op.id, search, checked.values));
       pending = null;
@@ -2269,7 +2655,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       pending = null;
       return { status: "completed", reply: friendlyResult(op, result?.data ?? result), link: op.link };
     }
-    if (op.method === "GET") {
+    if (op.method === "GET" && !forceRawRead) {
       const rows = await dispatch(checked.values, () => lookupRecords(req, op.id, String(values.search || ""), values));
       pending = null;
       return { status: "completed", reply: friendlyResult(op, rows), link: op.link };
@@ -2326,7 +2712,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         ? `\n\nĐã xóa tài khoản của ${deletedEmployeeName.trim()}.` : ""), link: op.link };
   };
 
-  const prepare = async (actionId: string, provided: Record<string, unknown>, forceConfirmation = false, intent = input.text || "", selectedReferenceKeys: string[] = []): Promise<AssistantReply> => {
+  const prepare = async (actionId: string, provided: Record<string, unknown>, forceConfirmation = false, intent = input.text || "", selectedReferenceKeys: string[] = [], forceRawRead = false, requestReason?: string, skippedSelectionKeys: string[] = []): Promise<AssistantReply> => {
     if (isBusinessExcelRequest(intent) && operationById(actionId)?.method !== "GET") {
       throw new AssistantError("Bạn cho mình biết danh sách và bộ lọc cần xuất Excel nhé. Chưa thực hiện thay đổi dữ liệu nào.", 422);
     }
@@ -2373,7 +2759,9 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       const searchKey = referenceSearchKey("path_id");
       const classSearch = String(contextualValues.path_id ?? contextualValues[searchKey] ?? "").trim();
       if (!explicitReferenceKeys.has("path_id")) {
-        for (const field of op.fields) delete contextualValues[field.key];
+        // Keep requested edits while asking the user to select the target class.
+        // The path label is only a search term until an explicit reference is chosen.
+        delete contextualValues.path_id;
         if (classSearch) contextualValues[searchKey] = classSearch;
       } else {
         delete contextualValues[searchKey];
@@ -2390,7 +2778,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
     const trainingInstructorIsDefault = op.id === "training.create"
       && isBlank(contextualValues.instructor);
     if (trainingInstructorIsDefault) contextualValues.instructor = creatorName;
-    if (previousPending?.awaitingPathReferenceKeys?.length === 1 && input.text?.trim()) {
+    if (previousPending?.awaitingPathReferenceKeys?.length === 1 && input.text?.trim() && !selectedReferenceKeys.length) {
       const key = previousPending.awaitingPathReferenceKeys[0];
       if (isBlank(contextualValues[key])) contextualValues[key] = input.text.trim();
     }
@@ -2409,6 +2797,10 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       }
     }
     const skippedReferenceKeys = new Set(previousPending?.skippedReferenceKeys || []);
+    for (const key of skippedSelectionKeys) {
+      skippedReferenceKeys.add(key);
+      if (op.fields.some(field => field.key === key)) delete contextualValues[key];
+    }
     if (input.skipReferenceKeys?.length) {
       const groups = new Map((previousPending?.referenceSelections || []).map(group => [group.key, group]));
       for (const key of input.skipReferenceKeys) {
@@ -2567,8 +2959,11 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         confirmationDetails: {},
       };
     const summarizedValue = (field: AssistantField, value: AssistantValue) => {
-      if (attachmentSummary?.fieldKey === field.key) return `${attachmentSummary.rowCount} dòng từ ${attachmentSummary.fileName}`;
       const resolvedLabel = references.labels[field.key];
+      if (attachmentSummary?.fieldKey === field.key) {
+        const fileSummary = `${attachmentSummary.rowCount} dòng từ ${attachmentSummary.fileName}`;
+        return resolvedLabel ? `${resolvedLabel} · ${fileSummary}` : fileSummary;
+      }
       const optionLabel = field.options?.some(option => String(option) === String(value)) ? assistantOptionLabel(op, field, String(value)) : "";
       const displayValue = resolvedLabel || optionLabel || value;
       return safeAssistantPreviewFieldValue(field, value, assistantPreviewValue(op, field.key, displayValue));
@@ -2592,6 +2987,10 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       } catch { /* structured validation will keep malformed values from reaching the route */ }
     }
     const confirmationDetails = references.confirmationDetails || {};
+    const retainedReason = requestReason || previousPending?.confirmationDetails?.requestReason?.[0]?.value;
+    if (typeof retainedReason === "string" && retainedReason.trim()) {
+      confirmationDetails.requestReason = [{ label: "Lý do", value: retainedReason.trim() }];
+    }
     if (attachmentSummary) {
       confirmationDetails.attachmentRows = assistantTablePreview(op, attachmentSummary.fieldKey, references.values[attachmentSummary.fieldKey]);
       const previousIgnored = previousPending?.confirmationDetails?.ignoredAttachmentColumns;
@@ -2711,6 +3110,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       skippedReferenceKeys: [...skippedReferenceKeys],
       referenceSelections: relationshipPrompts.referenceSelections,
       defaultedKeys: [...collected.defaulted],
+      ...(forceGoalConfirmation && op.method !== "GET" && !op.readOnly ? { goalConfirmation: true } : {}),
     };
     if (collected.missing.length || collected.errors.length || references.errors.length || relationshipPrompts.prompts.length) {
       const lines = [
@@ -2754,7 +3154,9 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
     preview.values = workflow.fields.filter(f => references.values[f.key] !== undefined
       && !(op.id === "quotation.acceptance.create" && f.key === "lines")).map(f => {
       const rawValue = references.values[f.key];
-      const resolvedDisplayValue = attachmentSummary?.fieldKey === f.key ? `${attachmentSummary.rowCount} dòng từ ${attachmentSummary.fileName}` : references.labels[f.key] || (f.options?.includes(String(rawValue)) ? assistantOptionLabel(op, f, String(rawValue)) : rawValue);
+      const resolvedDisplayValue = attachmentSummary?.fieldKey === f.key
+        ? [references.labels[f.key], `${attachmentSummary.rowCount} dòng từ ${attachmentSummary.fileName}`].filter(Boolean).join(" · ")
+        : references.labels[f.key] || (f.options?.includes(String(rawValue)) ? assistantOptionLabel(op, f, String(rawValue)) : rawValue);
       const displayValue = assistantPreviewValue(op, f.key, resolvedDisplayValue);
       return { label: f.label, value: safeAssistantPreviewFieldValue(f, rawValue, displayValue), defaulted: collected.defaulted.includes(f.key) };
     });
@@ -2768,7 +3170,8 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       if (!hasSku) preview.values.push({ label: "SKU đầu tiên", value: "Mã tự sinh. Tên và đơn vị theo sản phẩm. Chế độ kho theo thể loại. Thông số tùy chọn để trống", defaulted: true });
     }
     if (op.optionalPathFields?.includes("id") && references.labels.path_id) preview.values.push({ label: "Ca POS", value: references.labels.path_id, defaulted: false });
-    if (((await getSettings(req)).alwaysConfirm && op.method !== "GET" && !op.readOnly) || workflow.requireConfirmation || forceConfirmation || op.id === "employee.create") return { status: "confirmation", reply: op.id === "employee.create"
+    if (((await getSettings(req)).alwaysConfirm && op.method !== "GET" && !op.readOnly) || workflow.requireConfirmation || forceConfirmation
+      || forceGoalConfirmation && op.method !== "GET" && !op.readOnly || op.id === "employee.create") return { status: "confirmation", reply: op.id === "employee.create"
       ? "Thông tin nhân sự đã đủ rồi. Bạn nhập mật khẩu khởi tạo vào ô bảo mật trong bản xem trước nhé. Đừng gửi mật khẩu trong tin nhắn."
       : op.id === "access.role-permissions.save"
         ? "Thao tác này sẽ thay toàn bộ quyền của vai trò và áp dụng cho mọi tài khoản đang dùng vai trò đó. Bạn kiểm tra lại danh sách quyền trong bản xem trước rồi xác nhận giúp mình nhé."
@@ -2779,10 +3182,14 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         ? { quotationAcceptanceForm: acceptanceForm }
         : {}),
     };
-    return execute(op, workflow, references.values, undefined, intent);
+    return execute(op, workflow, references.values, undefined, intent, forceRawRead);
   };
 
   try {
+    if (input.workflowSelection && (!activeWorkflowSelection || !submittedWorkflowOption
+      || input.workflowSelection.id !== activeWorkflowSelection.id)) {
+      throw new AssistantError("Lựa chọn thao tác đã hết hiệu lực. Bạn gửi lại yêu cầu để mình hiển thị các lựa chọn mới nhé.", 409);
+    }
     if (input.conversationUploads?.length) {
       if (assistantMode !== "qa" || input.attachment || input.conversationUpload) {
         throw new AssistantError("Chỉ có thể gửi nhiều ảnh trong chế độ Trò chuyện.", 400);
@@ -2795,6 +3202,18 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
     responseRules = settings.responseRules || "";
     const memories = assistantMode === "work" && input.text && settings.memoryEnabled ? await assistantMemoryContext(req, input.text) : [];
     const memoryAnswer = normalizeAssistantText(input.text || "").trim().replace(/[.!?]+$/, "");
+    const naturalWorkflowSelectionAnswer = activeWorkflowSelection && input.text && !input.workflowSelection
+      ? resolvePendingReferenceSelectionAnswer(input.text, [workflowSelectionReferenceGroup(activeWorkflowSelection)])
+      : null;
+    const naturalWorkflowSelectionValue = naturalWorkflowSelectionAnswer?.ambiguousKeys.includes("workflowAction")
+      ? undefined : naturalWorkflowSelectionAnswer?.selections.workflowAction?.length === 1
+        ? naturalWorkflowSelectionAnswer.selections.workflowAction[0] : undefined;
+    const selectedWorkflowActionId = submittedWorkflowOption?.value || naturalWorkflowSelectionValue;
+    const pendingOptionAnswer = assistantMode === "work" && !input.referenceSelections && !input.skipReferenceKeys?.length
+      && input.text && pending?.referenceSelections?.length
+      && ["collecting", "failed"].includes(session.lastReply?.status || "")
+      ? resolvePendingReferenceSelectionAnswer(input.text, pending.referenceSelections)
+      : null;
     if (assistantMode === "qa") {
       if (!input.text || input.decision || input.referenceSelections || input.trainingContent || input.acceptanceLines) {
         throw new AssistantError("Tab Trò chuyện cần có nội dung tin nhắn.");
@@ -2813,8 +3232,48 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         instructions: [settings?.instructions || "", projectInstructions].filter(Boolean).join("\n\nChỉ dẫn của dự án:\n"),
         responseRules,
         sessionMemory,
+        explainPreviousAssistantReply: Boolean(session.lastReply?.reply && isAssistantReplyExplanationRequest(input.text)),
       });
       reply = { status: "completed", ...answer };
+    } else if ((pendingChoiceExplanationRequested || previousReplyExplanationRequested) && !input.decision && !input.referenceSelections
+      && !input.workflowSelection && !input.skipReferenceKeys?.length && !input.trainingContent && !input.acceptanceLines
+      && (pendingChoiceQuestion || !Object.keys(pendingOptionAnswer?.selections || {}).length)
+      && (pendingChoiceQuestion || !naturalWorkflowSelectionValue)) {
+      const pendingChoiceContext = (pendingChoiceExplanationRequested ? pendingChoiceGroups : []).map(group => ({
+        label: group.label,
+        required: group.required,
+        multiple: group.multiple,
+        options: group.options.map(option => option.label),
+      }));
+      let explanation: string;
+      try {
+        explanation = await answerAssistantChatMessage({
+          question: input.text || "",
+          messages: session.messages as { role: "user" | "assistant"; content: string }[],
+          instructions: [settings?.instructions || "", projectInstructions].filter(Boolean).join("\n"),
+          responseRules,
+          memories,
+          sessionMemory,
+          pendingChoiceContext,
+          explainPreviousAssistantReply: previousReplyExplanationRequested,
+        });
+      } catch {
+        explanation = pendingChoiceExplanationRequested
+          ? "Mình chưa giải thích được rõ các phương án lúc này. Bạn nói rõ muốn hỏi phương án nào nhé."
+          : "Mình chưa giải thích được câu trả lời trước lúc này. Bạn cho biết phần nào cần làm rõ nhé.";
+      }
+      needsIntentClarification = true;
+      const interactionStillPending = Boolean(pending || activeWorkflowSelection);
+      reply = {
+        status: "collecting",
+        reply: `${explanation}${interactionStillPending
+          ? "\n\nYêu cầu trước vẫn được giữ. Bạn có thể tiếp tục bổ sung thông tin hoặc chọn phương án bên dưới khi sẵn sàng."
+          : ""}`,
+        ...(pending?.preview ? { action: pending.preview } : {}),
+        ...(pending?.referenceSelections?.length ? { referenceSelections: pending.referenceSelections } : {}),
+        ...(activeWorkflowSelection ? { workflowSelection: activeWorkflowSelection } : {}),
+      };
+      if (!interactionStillPending) reply.status = "completed";
     } else if (pendingMemoryProposal && !pending && /^(?:co|dong y|ghi nho|luu|vang|ok|khong|bo qua|huy)$/.test(memoryAnswer)) {
       if (/^(?:khong|bo qua|huy)$/.test(memoryAnswer)) {
         reply = { status: "completed", reply: "Mình không lưu cách gọi này." };
@@ -2883,7 +3342,33 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         const selections = input.referenceSelections || {};
         const applied = applyReferenceSelections(pending, operation, selections, input.skipReferenceKeys || []);
         for (const key of applied.skipped) if (operation.fields.some(field => field.key === key)) delete applied.provided[key];
-        reply = await prepare(pending.actionId, applied.provided, false, pending.intent, Object.keys(selections));
+        reply = await prepare(pending.actionId, applied.provided, false, pending.intent, Object.keys(selections), false, undefined, applied.skipped);
+      }
+    } else if (pendingOptionAnswer && pending
+      && (!Object.keys(pendingOptionAnswer.selections).length || pendingOptionAnswer.choiceOnly)) {
+      const operation = await assertOperation(req, pending.actionId);
+      const workflow = await currentWorkflow(req, pending.actionId);
+      if (workflow.version !== pending.workflowVersion) {
+        reply = await prepare(pending.actionId, pending.provided, false, pending.intent);
+      } else if (pendingOptionAnswer.skipKeys.length) {
+        const applied = applyReferenceSelections(pending, operation, pendingOptionAnswer.selections, pendingOptionAnswer.skipKeys, true);
+        for (const key of applied.skipped) if (operation.fields.some(field => field.key === key)) delete applied.provided[key];
+        reply = await prepare(pending.actionId, applied.provided, false, pending.intent,
+          Object.keys(pendingOptionAnswer.selections), false, undefined, applied.skipped);
+      } else if (!Object.keys(pendingOptionAnswer.selections).length) {
+        const unclearGroups = pending.referenceSelections.filter(group => pendingOptionAnswer.ambiguousKeys.includes(group.key));
+        const labels = (unclearGroups.length ? unclearGroups : pending.referenceSelections).map(group => group.label);
+        reply = {
+          status: "collecting",
+          reply: `Mình chưa xác định được lựa chọn cho ${labels.join(", ")}. Bạn chọn trong danh sách bên dưới hoặc gửi tên phương án cụ thể giúp mình nhé.`,
+          action: pending.preview,
+          referenceSelections: pending.referenceSelections,
+        };
+      } else {
+        const applied = applyReferenceSelections(pending, operation, pendingOptionAnswer.selections, [], true);
+        const labeledValues = extractPendingLabeledAnswers(workflow, pending.provided as Record<string, AssistantValue>, input.text || "", true);
+        const provided = { ...applied.provided, ...(labeledValues || {}) };
+        reply = await prepare(pending.actionId, provided, false, pending.intent, Object.keys(pendingOptionAnswer.selections));
       }
     } else if (input.acceptanceLines) {
       if (!pending || pending.actionId !== "quotation.acceptance.create") throw new AssistantError("Biểu mẫu khối lượng nghiệm thu đã hết hiệu lực. Gửi lại yêu cầu lập biên bản nghiệm thu giúp mình nhé.", 409);
@@ -2911,9 +3396,26 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       reply = declined ? { status: "completed", reply: "Được nhé, mình giữ nguyên thông tin vừa tạo." }
         : followUp ? await prepare(followUp.actionId, followUp.values, false, "Bổ sung thông tin vừa tạo")
         : { status: "collecting", reply: "Được nhé. Bạn gửi giúp mình mục muốn bổ sung và nội dung cụ thể. Mình sẽ chuẩn bị bản cập nhật để bạn kiểm tra trước khi lưu." };
+    } else if (activeWorkflowSelection && naturalWorkflowSelectionAnswer?.ambiguousKeys.includes("workflowAction")) {
+      needsIntentClarification = true;
+      reply = {
+        status: "collecting",
+        reply: "Mình chưa xác định được bạn muốn chọn thao tác nào. Bạn chọn một phương án bên dưới nhé.",
+        workflowSelection: activeWorkflowSelection,
+      };
     } else {
       availableWorkflows = await listWorkflows(req);
-      const workflows = availableWorkflows.filter(w => w.enabled);
+      let workflows = availableWorkflows.filter(w => w.enabled);
+      const allowedWorkflowIds = activeWorkflowSelection?.options.map(option => option.value) || [];
+      if (activeWorkflowSelection) {
+        workflows = workflows.filter(workflow => allowedWorkflowIds.includes(workflow.actionId));
+        if (selectedWorkflowActionId) {
+          if (!workflows.some(workflow => workflow.actionId === selectedWorkflowActionId)) {
+            throw new AssistantError("Thao tác đã chọn hiện không còn khả dụng. Bạn chọn một phương án khác bên dưới nhé.", 409);
+          }
+          workflows = workflows.filter(workflow => workflow.actionId === selectedWorkflowActionId);
+        }
+      }
       const missingInfoQuestion = isMissingProfileInfoIntent(input.text || "");
       const laborPartnerUpdateRequest = isLaborPartnerProfileUpdateIntent(input.text || "");
       const previousAction = missingInfoQuestion || laborPartnerUpdateRequest ? await latestCompletedAction(req, input.conversationId) : null;
@@ -2929,34 +3431,72 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       const attachmentIntentHint = input.attachment
         ? `Tệp bảng đính kèm: ${input.attachment.fileName.replace(/\.[a-z0-9]+$/i, "").replace(/[_-]+/g, " ")}`
         : "";
-      const effectiveInputText = input.text?.trim() || attachmentIntentHint;
+      const resumesQueuedGoal = goalOrchestrationEnabled && !activeWorkflowSelection && !pending && remainingRequests.length > 0
+        && Boolean(input.text && isAssistantGoalContinuation(input.text));
+      const effectiveInputText = activeWorkflowSelection
+        ? [remainingRequests[0], input.text?.trim()].filter(Boolean).join("\n")
+        : resumesQueuedGoal ? remainingRequests[0]
+        : input.text?.trim() || attachmentIntentHint;
       const knownModules = [...new Set(availableWorkflows.map(workflow => workflow.module))];
-      const pendingWorkflow = pending && session.lastReply?.status === "collecting"
+      const canContinuePending = Boolean(pending && ["collecting", "failed"].includes(session.lastReply?.status || ""));
+      const pendingWorkflow = canContinuePending
         ? workflows.find(workflow => workflow.enabled && workflow.actionId === pending!.actionId)
         : undefined;
-      const pendingScalarValues = pendingWorkflow && input.text
+      const pendingOptionSelectionKeys = pending && pendingWorkflow && pendingOptionAnswer && !pendingOptionAnswer.choiceOnly
+        ? Object.keys(pendingOptionAnswer.selections)
+        : [];
+      const pendingOptionProvided = pending && pendingWorkflow && pendingOptionSelectionKeys.length
+        ? applyReferenceSelections(pending, await assertOperation(req, pending.actionId), pendingOptionAnswer!.selections, [], true).provided
+        : undefined;
+      const pendingLabeledValues = pendingWorkflow && input.text
+        ? extractPendingLabeledAnswers(pendingWorkflow, pending!.provided as Record<string, AssistantValue>, input.text, Boolean(pendingOptionSelectionKeys.length))
+        : undefined;
+      const pendingScalarValues = !pendingLabeledValues && pendingWorkflow && input.text
         ? extractPendingScalarAnswer(pendingWorkflow, pending!.provided as Record<string, AssistantValue>, input.text)
         : undefined;
-      let interpreted: Awaited<ReturnType<typeof interpretRequest>> | undefined = pending && pendingScalarValues ? {
+      const pendingAnswerValues = pendingLabeledValues || pendingScalarValues;
+      const normalizedAttachmentRequest = normalizeAssistantText(input.text || "");
+      const explicitlyDeclinesAttachmentQuote = /\b(?:dung|khong|chua)\s+(?:(?:can|muon)\s+)?(?:tao|lap|them|len|soan)\b/.test(normalizedAttachmentRequest);
+      const attachmentQuoteActionId = assistantMode === "work" && !pending && conversationFile
+        && !explicitlyDeclinesAttachmentQuote && quotationIntent(input.text || "").actionId === "quotation.customer-quote.create"
+        && workflows.some(workflow => workflow.enabled && workflow.actionId === "quotation.customer-quote.create")
+        ? "quotation.customer-quote.create" : undefined;
+      let interpreted: Awaited<ReturnType<typeof interpretRequest>> | undefined = pending && pendingAnswerValues ? {
         actionId: pending.actionId,
-        values: pendingScalarValues,
+        values: pendingAnswerValues,
         intentType: "workflow" as const,
         newRequest: false,
+      } : attachmentQuoteActionId ? {
+        actionId: attachmentQuoteActionId,
+        values: {},
+        intentType: "workflow" as const,
+        newRequest: true,
       } : undefined;
       if (!interpreted) {
         budget.plan();
-        interpreted = await interpretRequest(effectiveInputText, workflows, pending ? { actionId: pending.actionId, values: pending.provided, intent: pending.intent } : null, session.messages as any, [settings?.instructions || "", projectInstructions].filter(Boolean).join("\n"), memories, [sessionMemory, remainingRequests.length ? `Các yêu cầu chưa hoàn tất (chỉ ngữ cảnh, không tự xác nhận): ${JSON.stringify(remainingRequests)}` : ""].filter(Boolean).join("\n"), knownModules, false, session.lastReply?.status === "collecting");
+        interpreted = await interpretRequest(effectiveInputText, workflows, pending ? { actionId: pending.actionId, values: pending.provided, intent: pending.intent } : null, session.messages as any, [settings?.instructions || "", projectInstructions, ...(shouldUseGoalContext() ? [assistantGoalInterpretationInstructions] : [])].filter(Boolean).join("\n"), memories, [sessionMemory, shouldUseGoalContext() ? assistantGoalModelContext(goalContext, remainingRequests, workflows) : "", remainingRequests.length ? `Các yêu cầu chưa hoàn tất (chỉ ngữ cảnh, không tự xác nhận): ${JSON.stringify(remainingRequests)}` : ""].filter(Boolean).join("\n"), knownModules, false, canContinuePending, input.moduleContext);
+      }
+      if (interpreted.resumeGoal && !pending && remainingRequests.length) {
+        budget.plan();
+        interpreted = await interpretRequest(remainingRequests[0], workflows, null, session.messages as any,
+          [settings?.instructions || "", projectInstructions, ...(shouldUseGoalContext() ? [assistantGoalInterpretationInstructions] : [])].filter(Boolean).join("\n"),
+          memories, [sessionMemory, shouldUseGoalContext() ? assistantGoalModelContext(goalContext, remainingRequests, workflows) : ""].filter(Boolean).join("\n"),
+          knownModules, false, false, input.moduleContext);
+        interpreted = { ...interpreted, newRequest: false };
+      } else if (resumesQueuedGoal) {
+        interpreted = { ...interpreted, newRequest: false };
       }
       const normalizedPendingSupplement = normalizeAssistantText(effectiveInputText);
       const looksLikeFieldAnswer = Boolean(effectiveInputText)
-        && !/[?]/.test(effectiveInputText)
+        && !isQuestionLikeAssistantReply(effectiveInputText)
         && !/\b(?:bao nhieu|o dau|tai sao|vi sao|cai nao|xem|tra cuu|thong ke|liet ke)\b/.test(normalizedPendingSupplement);
-      if (!pendingScalarValues && pending && session.lastReply?.status === "collecting" && looksLikeFieldAnswer
-        && (interpreted.actionId !== pending.actionId || !Object.keys(interpreted.values || {}).length)
-        && !interpreted.newRequest && !interpreted.cancel
+      const labeledPendingFieldAnswer = Boolean(pendingWorkflow && pending && input.text
+        && isLabeledPendingFieldAnswer(pendingWorkflow, pending.provided as Record<string, AssistantValue>, input.text));
+      if (!pendingScalarValues && canContinuePending && pending && looksLikeFieldAnswer
+        && (interpreted.actionId !== pending.actionId || !Object.keys(interpreted.values || {}).length || (labeledPendingFieldAnswer && interpreted.newRequest))
+        && (!interpreted.newRequest || labeledPendingFieldAnswer) && !interpreted.cancel
         && interpreted.intentType !== "general_question" && interpreted.intentType !== "unsupported"
         && !interpreted.businessDiscovery) {
-        const pendingWorkflow = workflows.find(workflow => workflow.enabled && workflow.actionId === pending!.actionId);
         if (pendingWorkflow) {
           budget.plan();
           const focusedContinuation = await interpretRequest(
@@ -2964,15 +3504,18 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
             [pendingWorkflow],
             { actionId: pending.actionId, values: pending.provided, intent: pending.intent },
             session.messages as any,
-            [settings?.instructions || "", projectInstructions].filter(Boolean).join("\n"),
+            [settings?.instructions || "", projectInstructions, ...(shouldUseGoalContext() ? [assistantGoalInterpretationInstructions] : [])].filter(Boolean).join("\n"),
             memories,
             sessionMemory,
             knownModules,
             false,
             true,
+            input.moduleContext,
           );
           if (focusedContinuation.actionId === pending.actionId && Object.keys(focusedContinuation.values || {}).length) {
             interpreted = { ...focusedContinuation, newRequest: false };
+          } else if (labeledPendingFieldAnswer) {
+            interpreted = { actionId: pending.actionId, values: {}, intentType: "workflow", newRequest: false };
           }
         }
       }
@@ -2991,6 +3534,19 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       if (imageContinuationActionId) {
         interpreted = { ...interpreted, actionId: imageContinuationActionId, intentType: "workflow", newRequest: false };
       }
+      if (activeWorkflowSelection && !interpreted.cancel) {
+        if (selectedWorkflowActionId) {
+          interpreted = { ...interpreted, actionId: selectedWorkflowActionId, intentType: "workflow", newRequest: false, remainingRequests: undefined };
+        } else {
+          if (interpreted.actionId && !allowedWorkflowIds.includes(interpreted.actionId)) {
+            interpreted = { ...interpreted, actionId: null, intentType: "ambiguous", suggestedActionIds: allowedWorkflowIds };
+          }
+          interpreted = { ...interpreted, newRequest: false, remainingRequests: undefined };
+        }
+      }
+      if (goalOrchestrationEnabled && interpreted.newRequest && !pending) {
+        goalContext = startAssistantGoalContext(goalScope, input.text || effectiveInputText);
+      }
       const correctsPendingReference = pending?.actionId === interpreted.actionId
         && Boolean(pending?.awaitingPathReferenceKeys?.length) && isReferenceCorrectionReply(input.text || "");
       replacedGoal = interpreted.newRequest === true && !correctsPendingReference;
@@ -2999,24 +3555,41 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         // A failure in the new goal must never make the old confirmation valid again.
         pending = null;
         remainingRequests = [];
+        forceGoalConfirmation = false;
+        if (goalOrchestrationEnabled) goalContext = startAssistantGoalContext(goalScope, input.text || effectiveInputText);
       }
       if (interpreted.cancel) remainingRequests = [];
       if (interpreted.actionId || interpreted.newRequest) pendingMemoryProposal = "";
       if (interpreted.actionId && interpreted.remainingRequests && (!pending || interpreted.newRequest)) remainingRequests = interpreted.remainingRequests;
+      if (remainingRequests.length && !pending) {
+        forceGoalConfirmation = true;
+        if (goalOrchestrationEnabled && !goalContext) goalContext = startAssistantGoalContext(goalScope, input.text || effectiveInputText);
+      }
       const previousUserText = [...session.messages].reverse().find((message: any) => message?.role === "user" && typeof message.content === "string")?.content || "";
       const previousAssistantText = normalizeAssistantText(session.lastReply?.reply || "");
       const previousAssistantAskedForImage = /\b(?:gui|gui lai|dinh kem|tai len|chon)\b.{0,60}\b(?:anh|hinh|photo|image)\b/.test(previousAssistantText);
       const currentTurnOnlyResendsImage = Boolean(conversationFile?.visualAttachments?.length)
         && normalizeAssistantText(input.text || "") === normalizeAssistantText(`Đính kèm ${conversationFile.fileName}`);
+      const quotationAttachmentAction = (text: string) => {
+        const actionId = quotationIntent(text).actionId;
+        return actionId
+          && workflows.some(workflow => workflow.enabled && workflow.actionId === actionId)
+          && operationById(actionId)?.assistantMetadata?.intent === "create"
+          ? actionId
+          : null;
+      };
       const previousAttachmentActionCandidate = assistantMode === "work" && !pending && currentTurnOnlyResendsImage && previousAssistantAskedForImage
-        ? directStudentRecordActionId(previousUserText, workflows) || directWorkerRecordActionId(previousUserText, workflows)
+        ? directStudentRecordActionId(previousUserText, workflows) || directWorkerRecordActionId(previousUserText, workflows) || quotationAttachmentAction(previousUserText)
         : null;
       const previousRequestedAttachmentAction = operationById(previousAttachmentActionCandidate || "")?.assistantMetadata?.intent === "create"
         ? previousAttachmentActionCandidate
         : null;
+      const currentRequestedAttachmentAction = assistantMode === "work" && Boolean(conversationFile?.visualAttachments?.length)
+        ? quotationAttachmentAction(input.text || "")
+        : null;
       const visualUploadCanResolveExplicitWrite = assistantMode === "work"
         && Boolean(conversationFile?.visualAttachments?.length)
-        && (!interpreted.intentType || interpreted.intentType === "ambiguous" || Boolean(previousRequestedAttachmentAction));
+        && (!interpreted.intentType || interpreted.intentType === "ambiguous" || Boolean(previousRequestedAttachmentAction) || Boolean(currentRequestedAttachmentAction));
       const explicitFileImportActionId = assistantMode === "work"
         && Boolean(input.attachment || conversationFile)
         && (!interpreted.intentType || interpreted.intentType === "ambiguous")
@@ -3029,6 +3602,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         // The filename is data, not an instruction to create or update a record.
         const combinedText = input.text || "";
         const fallbackActionId = previousRequestedAttachmentAction
+          || currentRequestedAttachmentAction
           || explicitFileImportActionId
           || directStudentRecordActionId(combinedText, workflows)
           || directWorkerRecordActionId(combinedText, workflows);
@@ -3040,14 +3614,26 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       if (conversationFile && interpreted.actionId) {
         const selectedOperation = await assertOperation(req, interpreted.actionId);
         if (selectedOperation) {
-          const imageValues = await extractAssistantAttachmentValues({
-            requestText: input.text || effectiveInputText,
+          const attachmentRequestText = previousRequestedAttachmentAction
+            ? [previousUserText, input.text || effectiveInputText].filter(Boolean).join("\n")
+            : input.text || effectiveInputText;
+          const attachmentValues = await extractAssistantAttachmentValues({
+            requestText: attachmentRequestText,
             operation: selectedOperation,
             attachments: conversationFile.visualAttachments || [],
             ...(!conversationFile.visualAttachments?.length ? { documentContext: conversationFile.documentContext } : {}),
           });
-          for (const [key, value] of Object.entries(imageValues)) {
-            if (isBlank(interpreted.values[key])) interpreted.values[key] = value;
+          if (selectedOperation.id === "quotation.customer-quote.create" && conversationFile.spreadsheetQuoteItems?.length) {
+            if (conversationFile.spreadsheetQuoteItems.length > 100) throw new AssistantError("Một báo giá hỗ trợ tối đa 100 sản phẩm trong một lần.", 422);
+            attachmentValues.items = JSON.stringify(conversationFile.spreadsheetQuoteItems.map(item => ({
+              catalogItemId: item.catalogItemId,
+              ...(item.unit ? { unit: item.unit } : {}),
+            })));
+          }
+          for (const [key, value] of Object.entries(attachmentValues)) {
+            if (key === "items" && selectedOperation.id === "quotation.customer-quote.create" && conversationFile.spreadsheetQuoteItems?.length) {
+              interpreted.values[key] = value;
+            } else if (isBlank(interpreted.values[key])) interpreted.values[key] = value;
           }
         }
       }
@@ -3181,10 +3767,15 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         }
       }
       else if (interpreted.queryPlan?.length) {
+        if (!validateReadRelations(interpreted.queryPlan, workflows)) {
+          throw new AssistantError("Phép đối chiếu dữ liệu chưa được khai báo hoặc không cùng phạm vi. Mình chưa đọc nguồn nào.", 422);
+        }
+        const relationId = interpreted.queryPlan.find(query => query.relation)?.relation;
         const sources: Array<{ title: string; purpose: string; businessContext: Record<string, unknown>; rows: Array<Record<string, unknown>> }> = [];
         const sourceReplies: string[] = [];
         const sourceRowsByAction = new Map<string, Array<Record<string, unknown>>>();
         const sourceResultsByAction = new Map<string, unknown>();
+        const relationRowsByAction = new Map<string, Array<Record<string, unknown>>>();
         const retailOverviewActionIds = new Set([
           "retail.report.summary", "retail.order.list", "retail.after-sale.list", "api.get.78da159ec226e07e",
           "retail.report.daily.summary", "retail.order.products.list", "inventory.stock-log.list",
@@ -3205,7 +3796,8 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
           stepRequestId = `${input.requestId}:query:${index + 1}`;
           let queryReply: AssistantReply;
           const queryRequestText = compositeQueryRequestText(interpreted.requestCoverage, query, query.purpose);
-          try { queryReply = await prepare(query.actionId, query.values, false, queryRequestText); }
+          const relationSource = relationSourceFor(interpreted.queryPlan, query.actionId);
+          try { queryReply = await prepare(query.actionId, query.values, false, queryRequestText, [], Boolean(relationSource)); }
           catch (error) {
             if (error instanceof AssistantError) throw error;
             throw new AssistantError(`Không đọc được đầy đủ nguồn “${queryWorkflow.title}”. Mình chưa tổng hợp kết quả.`, 502);
@@ -3220,14 +3812,23 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
             throw new AssistantError(`Chưa nhận được kết quả đã xác minh từ “${queryWorkflow.title}”. Mình chưa tổng hợp dữ liệu.`, 502);
           }
           try {
-            const projectedRecords = projectRecords(queryOperation, queryCompletion.result, req, queryCompletion.values);
-            if (projectedRecords.length > 500) throw new AssistantError(`Nguồn “${queryWorkflow.title}” trả quá nhiều dòng để gửi an toàn cho AI tổng hợp. Hãy thu hẹp kỳ hoặc bộ lọc.`, 413);
-            const rows = projectCompositeSourceData(projectedRecords as Array<Record<string, unknown>>, query.resultFields, queryOperation);
+            const rawRecords = relationSource
+              ? await collectRelationRows(relationSource, queryOperation, queryCompletion.result, queryCompletion.values, async nextValues => {
+                const nextReply = await prepare(query.actionId, nextValues, false, queryRequestText, [], true);
+                if (nextReply.status !== "completed" || !completion || completion.operation.id !== query.actionId) {
+                  throw new AssistantError(`Chưa đọc đủ các trang của nguồn “${queryWorkflow.title}”. Mình chưa đối chiếu kết quả.`, 502);
+                }
+                return completion.result;
+              })
+              : projectRecords(queryOperation, queryCompletion.result, req, queryCompletion.values) as Array<Record<string, unknown>>;
+            if (rawRecords.length > 500) throw new AssistantError(`Nguồn “${queryWorkflow.title}” trả quá nhiều dòng để gửi an toàn cho AI tổng hợp. Hãy thu hẹp kỳ hoặc bộ lọc.`, 413);
+            const rows = relationSource ? rawRecords : projectCompositeSourceData(rawRecords, query.resultFields, queryOperation);
             sourceRowsByAction.set(query.actionId, rows);
+            if (relationSource) relationRowsByAction.set(query.actionId, rawRecords);
             sourceResultsByAction.set(query.actionId, queryCompletion.result);
             const replacedByDeterministicDerivation = isRetailBusinessOverviewPlan
               && ["retail.report.daily.summary", "retail.order.products.list", "inventory.stock-log.list"].includes(query.actionId);
-            if (!replacedByDeterministicDerivation) sources.push({
+            if (!replacedByDeterministicDerivation && !relationSource) sources.push({
                 title: queryOperation.title,
                 purpose: query.purpose,
                 businessContext: buildAssistantAnalysisBusinessContext(queryOperation, query.resultFields),
@@ -3239,6 +3840,10 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
           }
         }
         if (blockedReply) reply = blockedReply;
+        else if (relationId) {
+          reply = { status: "completed", reply: renderReadRelation(relationId, relationRowsByAction, input.text || "") };
+          readResultSynthesized = true;
+        }
         else if (isRetailCashierCancellationPlan) {
           const reportData = (value: unknown) => {
             const root = value && typeof value === "object" ? value as Record<string, any> : {};
@@ -3364,7 +3969,22 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
           && interpreted.suggestedActionIds?.includes("payroll.policy.update");
         const courseChoice = interpreted.intentType === "ambiguous"
           ? assistantCourseChoiceGuidance(workflows, interpreted.suggestedActionIds) : "";
-        if (interpreted.businessDiscovery) {
+        if (activeWorkflowSelection) {
+          needsIntentClarification = true;
+          reply = {
+            status: "collecting",
+            reply: interpreted.clarification || "Bạn chọn thao tác cần làm cho yêu cầu đang chờ nhé.",
+            workflowSelection: activeWorkflowSelection,
+          };
+        } else if (remainingRequests.length && interpreted.intentType === "ambiguous") {
+          needsIntentClarification = true;
+          const workflowSelection = assistantWorkflowActionSelection(workflows, interpreted.suggestedActionIds);
+          reply = {
+            status: "collecting",
+            reply: interpreted.clarification || "Mình chưa xác định được thao tác cho phần việc đang chờ. Bạn chọn một phương án bên dưới nhé.",
+            ...(workflowSelection ? { workflowSelection } : {}),
+          };
+        } else if (interpreted.businessDiscovery) {
           needsIntentClarification = true;
           reply = { status: "collecting", reply: businessDiscoveryReply(interpreted.businessDiscovery, workflows, interpreted.clarification)
             + (pending ? "\n\nYêu cầu trước vẫn được giữ." : "") };
@@ -3375,9 +3995,27 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
           needsIntentClarification = true;
           reply = { status: "collecting", reply: `${courseChoice}${pending ? "\n\nYêu cầu trước vẫn được giữ." : ""}` };
         } else if (interpreted.intentType === "unsupported") {
-          reply = unsupportedReply(input.text || "", interpreted.unsupportedModule);
+          const guidance = unsupportedReply(input.text || "", interpreted.unsupportedModule);
+          if (pending?.referenceSelections?.length && !interpreted.newRequest) {
+            needsIntentClarification = true;
+            reply = {
+              status: "collecting",
+              reply: `${guidance.reply}\n\nYêu cầu trước vẫn được giữ. Bạn chọn một phương án bên dưới để tiếp tục nhé.`,
+              action: pending.preview,
+              referenceSelections: pending.referenceSelections,
+            };
+          } else reply = guidance;
         } else if (!pending && !input.attachment && interpreted.intentType === "general_question") {
           reply = { status: "unsupported", reply: "Câu hỏi này phù hợp với tab Hỏi đáp. Bạn chuyển sang Hỏi đáp để tiếp tục nhé. Tab Thao tác dành cho tra cứu và cập nhật dữ liệu." };
+        } else if (pending?.referenceSelections?.length && !interpreted.cancel && !interpreted.newRequest
+          && ["general_question", "ambiguous"].includes(interpreted.intentType || "ambiguous")) {
+          needsIntentClarification = true;
+          reply = {
+            status: "collecting",
+            reply: `${interpreted.clarification || "Mình chưa xác định được câu trả lời cho lựa chọn đang chờ."}\n\nYêu cầu trước vẫn được giữ. Bạn chọn một phương án bên dưới để tiếp tục${interpreted.intentType === "general_question" ? ", hoặc chuyển sang tab Hỏi đáp để hỏi thêm" : ""}.`,
+            action: pending.preview,
+            referenceSelections: pending.referenceSelections,
+          };
         } else {
           needsIntentClarification = true;
           const clarification = input.attachment
@@ -3408,7 +4046,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
           && requestedOperation?.path === "/inventory/catalog/prices/:variantId"
           && selectedProductVariant;
         const provided: Record<string, unknown> = {
-          ...(continuing ? pending!.provided : {}),
+          ...(continuing ? pendingOptionProvided || pending!.provided : {}),
           ...interpreted.values,
           ...(continuingSelectedSkuPriceUpdate ? {
             path_variantId: continuingSelectedSkuPriceUpdate.variantId,
@@ -3425,14 +4063,34 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
             Object.assign(provided, { ...followUp.values, ...provided });
           }
         }
-        reply = await prepare(interpreted.actionId, provided, false, continuing ? pending!.intent : input.text || "");
+        if (!pending && requestedOperation?.id === "quotation.quote.export-retry") {
+          const artifactRetry = await createdQuotationFileRetryFollowUp(req, input.conversationId);
+          const targetField = requestedOperation.fields.find(field => field.source === "path");
+          const branchField = requestedOperation.fields.find(field => field.source === "query" && field.apiKey === "branchId");
+          const explicitTarget = targetField && provided[targetField.key] !== undefined;
+          const explicitBranch = branchField && provided[branchField.key] !== undefined
+            && provided[branchField.key] !== artifactRetry?.values[branchField.key];
+          if (artifactRetry?.actionId === requestedOperation.id && !explicitTarget && !explicitBranch) {
+            Object.assign(provided, { ...artifactRetry.values, ...provided });
+          }
+        }
+        reply = await prepare(interpreted.actionId, provided, false, continuing ? pending!.intent : interpreted.currentRequest || effectiveInputText || "", continuing ? pendingOptionSelectionKeys : [], false, interpreted.requestReason);
+        if (activeWorkflowSelection && (reply.status === "completed"
+          || pending?.actionId === interpreted.actionId && ["collecting", "confirmation"].includes(reply.status))) {
+          remainingRequests.shift();
+        }
       }
     }
   } catch (error) {
     const uncertain = error instanceof UncertainExecutionError || (hasDispatched && !(error instanceof AssistantError));
-    fallbackReason = uncertain ? "uncertain" : error instanceof AssistantError && error.status === 403 ? "permission"
+    fallbackReason = uncertain ? "uncertain" : error instanceof AssistantInterpretationError ? "provider" : error instanceof AssistantError && error.status === 403 ? "permission"
       : error instanceof AssistantApiRejection && [400, 409, 422].includes(error.status) ? "validation" : "technical";
-    if (error instanceof PlanStoppedError) {
+    if (input.workflowSelection && activeWorkflowSelection
+      && (input.workflowSelection.id !== activeWorkflowSelection.id || !submittedWorkflowOption)
+      && error instanceof AssistantError && error.status === 409) {
+      needsIntentClarification = true;
+      reply = { status: "collecting", reply: error.message, workflowSelection: activeWorkflowSelection };
+    } else if (error instanceof PlanStoppedError) {
       reply = { status: error instanceof PlanCancelledError ? "cancelled" : "collecting", reply: error.message };
       if (error instanceof PlanCancelledError) pending = null;
     } else if (!uncertain && !hasDispatched && error instanceof AssistantError && error.status === 403 && manualGuidanceContext) {
@@ -3448,6 +4106,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
     await assertOperation(req, operation.id);
     return (await currentWorkflow(req, operation.id)).enabled;
   });
+  observeCompletedGoalStep();
   if (completion && [
     "inventory.serial.stock-ranking",
     "inventory.export.capability",
@@ -3534,11 +4193,15 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       const settings = await getSettings(req);
       const workflows = (await listWorkflows(req)).filter(workflow => workflow.enabled);
       const next = await interpretRequest(nextRequest, workflows, null, stepMessages as any,
-        [settings.instructions || "", projectInstructions].filter(Boolean).join("\n"),
-        settings.memoryEnabled ? await assistantMemoryContext(req, nextRequest) : [], sessionMemory);
+        [settings.instructions || "", projectInstructions, ...(shouldUseGoalContext() ? [assistantGoalInterpretationInstructions] : [])].filter(Boolean).join("\n"),
+        settings.memoryEnabled ? await assistantMemoryContext(req, nextRequest) : [],
+        [sessionMemory, shouldUseGoalContext() ? assistantGoalModelContext(goalContext, remainingRequests, workflows) : ""].filter(Boolean).join("\n"));
       if (!next.actionId || next.cancel || next.memoryProposal) {
         needsIntentClarification = true;
-        reply = { status: "collecting", reply: next.clarification || "Bạn cho mình làm rõ phần việc tiếp theo nhé." };
+        const workflowSelection = !next.actionId && !next.cancel && !next.memoryProposal && next.intentType === "ambiguous"
+          ? assistantWorkflowActionSelection(workflows.filter(workflow => workflow.enabled), next.suggestedActionIds)
+          : undefined;
+        reply = { status: "collecting", reply: next.clarification || "Bạn cho mình làm rõ phần việc tiếp theo nhé.", ...(workflowSelection ? { workflowSelection } : {}) };
         break;
       }
       fallbackOperation = operationById(next.actionId);
@@ -3552,20 +4215,24 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       }
       const replayProtected = operation.contextBody?.includes("idempotencyKey")
         || operation.contextHeaders?.includes("idempotency-key");
-      // APIs without replay protection require a fresh preview for writes.
+      // Every queued write gets a fresh preview; unprotected writes need one even outside a plan.
       const forceConfirmation = operation.method !== "GET" && !operation.readOnly && !replayProtected;
-      reply = await prepare(next.actionId, values, forceConfirmation, nextRequest);
-      if (["completed", "collecting", "confirmation"].includes(reply.status) && (pending || reply.status === "completed")) remainingRequests.shift();
+      forceGoalConfirmation = true;
+      reply = await prepare(next.actionId, values, forceConfirmation, next.currentRequest || nextRequest);
+      if (["completed", "collecting", "confirmation"].includes(reply.status) && (pending || reply.status === "completed")) {
+        remainingRequests.splice(0, remainingRequests.length, ...(next.remainingRequests || []), ...remainingRequests.slice(1));
+      }
       reply = await completeAssistantOperation(reply, completion, ASSISTANT_OPERATIONS, async op => {
         await assertOperation(req, op.id);
         return (await currentWorkflow(req, op.id)).enabled;
       });
+      observeCompletedGoalStep();
       await AssistantSessionModel.updateOne(sessionFilter, { $set: { pending, remainingRequests } });
       await AssistantTurnModel.updateOne({ _id: turn._id }, { $set: { steps } });
     } catch (error) {
       const uncertain = error instanceof UncertainExecutionError || (!(error instanceof AssistantApiRejection)
         && steps.at(-1)?.requestId === stepRequestId && steps.at(-1)?.status === "executing");
-      fallbackReason = uncertain ? "uncertain" : error instanceof AssistantError && error.status === 403 ? "permission"
+      fallbackReason = uncertain ? "uncertain" : error instanceof AssistantInterpretationError ? "provider" : error instanceof AssistantError && error.status === 403 ? "permission"
         : error instanceof AssistantApiRejection && [400, 409, 422].includes(error.status) ? "validation" : "technical";
       reply = uncertain ? uncertainReply() : error instanceof PlanStoppedError ? { status: error instanceof PlanCancelledError ? "cancelled" : "collecting", reply: error.message } : { status: "failed", reply: friendlyFailure(error) };
       if (uncertain || error instanceof PlanCancelledError) pending = null;
@@ -3582,7 +4249,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
   // General conversation already applies account preferences in its own prompt.
   // ERP presentation would strip explanations about workflows and alter code examples.
   if (reply.status === "cancelled" || reply.status === "uncertain") remainingRequests = [];
-  if (reply.status === "failed" && !completedReplies.length) remainingRequests = replacedGoal ? [] : previousRemainingRequests;
+  if (reply.status === "failed" && !completedReplies.length && replacedGoal) remainingRequests = [];
   if (reply.status === "completed" && remainingRequests.length) {
     reply = { ...reply, reply: `${reply.reply}\n\nCòn ${remainingRequests.length} yêu cầu trong mục tiêu này. Bạn có thể nói “tiếp tục” để xử lý phần còn lại.` };
   }
@@ -3613,6 +4280,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
     await AssistantTurnModel.updateOne({ _id: turn._id }, { $set: {
       status: reply.status === "uncertain" ? "uncertain" : "completed", result: reply,
       ...(completion?.followUp ? { "payload.__assistantFollowUp": completion.followUp } : {}),
+      ...(completion?.retryFollowUp ? { "payload.__assistantQuotationFileRetryFollowUp": completion.retryFollowUp } : {}),
     } });
     const messagesWithReply = [...history, { role: "assistant", content: reply.reply, createdAt: new Date().toISOString(), ...(reply.files?.length ? { files: reply.files } : {}), ...(reply.sources?.length ? { sources: reply.sources } : {}), ...(reply.illustrations?.length ? { illustrations: reply.illustrations } : {}) }].slice(-40);
     let retainedIllustrations = 0;
@@ -3630,6 +4298,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       pending,
       pendingDocumentRequest,
       remainingRequests,
+      goalContext: goalOrchestrationEnabled ? goalContext || null : null,
       pendingMemoryProposal,
       lastReply: reply,
       messages: nextMessages.slice(-40),

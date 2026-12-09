@@ -2,6 +2,7 @@ import { Router } from "express";
 import Joi from "joi";
 import { payOS, isPayOSConfigured } from "../config/payos";
 import { validateRequest } from "../middleware/validation";
+import { authRateLimiter } from "../middleware/rate-limit";
 import {
   publicErpPurchaseService,
   serializePublicPurchaseStatus,
@@ -32,6 +33,10 @@ const statusSchema = {
   params: Joi.object({ orderCode: Joi.number().integer().min(10_000_000).max(99_999_999).required() }),
   query: Joi.object({ token: Joi.string().alphanum().min(32).max(64).required() }),
 };
+const resendAccountSetupSchema = {
+  params: statusSchema.params,
+  body: Joi.object({ token: Joi.string().hex().length(64).required() }),
+};
 
 function fail(res: any, error: unknown) {
   const cause = error as { statusCode?: number; message?: string };
@@ -46,6 +51,15 @@ publicErpPurchaseRouter.post("/", validateRequest({ body: createSchema }), async
     const origin = trustedPublicAppOrigin(req.get("origin"));
     const data = await publicErpPurchaseService.create(req.body as PublicErpPurchaseInput, origin, payOS);
     return res.status(201).json({ data });
+  } catch (error) {
+    return fail(res, error);
+  }
+});
+
+publicErpPurchaseRouter.post("/:orderCode/account-setup-email", authRateLimiter, validateRequest(resendAccountSetupSchema), async (req, res) => {
+  try {
+    const result = await publicErpPurchaseService.resendAccountSetupEmail(Number(req.params.orderCode), req.body.token);
+    return res.json({ data: result });
   } catch (error) {
     return fail(res, error);
   }

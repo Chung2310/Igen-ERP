@@ -120,6 +120,10 @@ export const authService = {
       throw new Error("Tài khoản hoặc mật khẩu không chính xác.");
     }
 
+    if (!user.password) {
+      throw new Error("Tài khoản chưa thiết lập mật khẩu. Hãy mở liên kết đặt mật khẩu đã gửi qua email.");
+    }
+
     if (user.password && password) {
       const isMatch = await bcrypt.compare(password, user.password);
       if (!isMatch) {
