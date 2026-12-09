@@ -47,13 +47,14 @@ vi.mock("./session-memory", () => ({ SESSION_MEMORY_LIMIT: 2400, summarizeAssist
 import { processTurn } from "./service";
 import { ASSISTANT_OPERATIONS, defaultWorkflow } from "./catalog";
 import type { AssistantField, AssistantDataShape } from "../../src/shared/assistant-workflow";
-import { functionMatrixModules } from './testing/function-matrix-scope';
+import { isFunctionMatrixOperation, functionMatrixChoiceOperationIds } from './testing/function-matrix-scope';
 import { extendedFunctionFixture } from './testing/extended-function-fixtures';
 import { MANUAL_GUIDE_UNAVAILABLE } from './manual-guide-unavailable';
-const operations = ASSISTANT_OPERATIONS.filter(op => functionMatrixModules.includes(op.module));
+const operations = ASSISTANT_OPERATIONS.filter(isFunctionMatrixOperation);
 const explanationProbeOperationIds = new Set([
   "task.create",
   "employee.create",
+  ...functionMatrixChoiceOperationIds,
 ]);
 const noApiSuccessProbeOperationIds = new Set(["inventory.export.capability"]);
 const fixtureDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date());
@@ -85,7 +86,26 @@ beforeEach(() => {
       const branch = parsed.pathname.endsWith('/branches');
       const id=branch?req.user.branchId:parsed.pathname.includes('/healthcare/')?'11111111-1111-4111-8111-111111111111':'507f1f77bcf86cd799439021';
       const row:any={...Object.fromEntries(selected.fields.filter(f=>f.source==='body').map(f=>[f.apiKey||f.key,fieldValue(f)])),id,_id:id,uid:id,name:'QA',title:'QA',fullName:'QA',displayName:'QA',code:'QA',role:'user',periodKey:'2026-11',source:'manual',status:'draft',active:true,isActive:true,version:1,revision:1,updatedAt:'2026-11-01T00:00:00.000Z',phone:'0900000000',companyCode:'TEST',branchId:req.user.branchId};
+      if (referenceFixtures && functionMatrixChoiceOperationIds.has(selected.id) && !branch) {
+        Object.assign(row, { name: 'Record Alpha', title: 'Record Alpha', fullName: 'Record Alpha', displayName: 'Record Alpha', code: 'REC-001', sku: 'REC-001' });
+      }
       const items=[row];
+      if (referenceFixtures && functionMatrixChoiceOperationIds.has(selected.id)) {
+        const secondId = '507f1f77bcf86cd799439022';
+        items.push({
+          ...row,
+          id: secondId,
+          _id: secondId,
+          uid: secondId,
+          name: 'Record Beta',
+          title: 'Record Beta',
+          fullName: 'Record Beta',
+          displayName: 'Record Beta',
+          code: 'REC-002',
+          sku: 'REC-002',
+          phone: '0900000001',
+        });
+      }
       row.version=fixtureVersion;
       const detail=actualParts.at(-1)===id;
       Object.assign(row,{employeeId:id,runId:id,studentId:id,source:'admin',calendarSource:'admin',jobId:id,scheduledStart:'2026-11-20T01:00:00.000Z',scheduledEnd:'2026-11-20T02:00:00.000Z',lines:[],template:{id,originalFilename:'QA.pdf'},kind:'estimate',category:parsed.searchParams.get('category')||'estimate',contractNumber:'HD-QA',quoteNumber:'DT-QA',analyzedAt:'2026-11-01T00:00:00Z',analysis:{items:[]},no:1,key:'fullName',fieldKey:'fullName',installmentNo:1});
@@ -247,15 +267,15 @@ function clearShapeSelections(shape: AssistantDataShape, value: any, parent?: Re
   }
   return result;
 }
-function clearNaturalChoiceInputs(op: typeof operations[number], values: Record<string, unknown>) {
+function clearNaturalChoiceInputs(op: typeof operations[number], values: Record<string, unknown>, includePathReferences = false) {
   const requiredKeys = new Set(defaultWorkflow(op).fields.filter(field => field.required || field.systemRequired).map(field => field.key));
   for (const field of op.fields) {
     const configuredRequired = requiredKeys.has(field.key) || Boolean(field.required || field.systemRequired)
       || conditionApplies(field.requiredWhen, values);
     const selectable = Boolean(field.reference || field.options?.length);
-    // Quote references use operation-specific snapshots. Keep path identities so detail workflows
-    // can resolve through their normal lookup; natural probing focuses on body and query choices.
-    if (op.module !== "quotation" && selectable && configuredRequired && field.source !== "path") delete values[field.key];
+    // Existing matrix probes keep path identities; focused samples also exercise choosing a record.
+    if (op.module !== "quotation" && selectable && configuredRequired
+      && (includePathReferences || field.source !== "path")) delete values[field.key];
     if (field.type !== "json" || !field.structure || typeof values[field.key] !== "string") continue;
     try {
       const parsed = JSON.parse(String(values[field.key]));
@@ -316,7 +336,9 @@ for(const op of operations) describe(op.id,()=>{
       }
       if(['api.post.5905a76c5b33f482','api.post.435334a57fb9c949'].includes(op.id)) for(const v of values.variants as any[]) v.mediaIds=[];
       for(const f of op.fields) if(f.requiredWhen && values[f.requiredWhen.field]!==undefined && (f.requiredWhen.present || f.requiredWhen.equals===values[f.requiredWhen.field])) values[f.key]??=fieldValue(f);
-      if(['natural-choice-probe','choice-explanation-probe'].includes(scenario)) clearNaturalChoiceInputs(op, values);
+      if(['natural-choice-probe','choice-explanation-probe'].includes(scenario)) {
+        clearNaturalChoiceInputs(op, values, functionMatrixChoiceOperationIds.has(op.id));
+      }
     }
     const dateRangeOperations=new Set(['retail.report.daily-extremes','retail.report.export','retail.report.compare','retail.order.cancelled.report','retail.order.completed-unpaid.report','retail.report.business-overview','retail.report.employee-cancelled-cash-variance','retail.after-sale.return-product-analysis','hr.calendar.events.list']);
     if(probe && dateRangeOperations.has(op.id)) {
@@ -438,7 +460,18 @@ for(const op of operations) describe(op.id,()=>{
             const option=group.options[0];
             const sameLabelGroups=groups.filter((candidate:any)=>candidate.required && candidate.label===group.label
               && JSON.stringify(candidate.options.map((item:any)=>item.label))===JSON.stringify(group.options.map((item:any)=>item.label)));
-            const naturalAnswer=`Mình chọn ${group.label}: ${option.label}.`;
+            const answerStyle = [...op.id].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 3;
+            const naturalAnswer = groups.length === 1
+              ? [
+                  `Tôi chọn ${option.label}.`,
+                  `Mình lấy ${option.label}.`,
+                  "Phương án đầu tiên",
+                ][answerStyle]
+              : [
+                  `Mình chọn ${group.label}: ${option.label}.`,
+                  `${group.label} là ${option.label}.`,
+                  `Chọn ${group.label}: ${option.label}.`,
+                ][answerStyle];
             const next={conversationId:input.conversationId,requestId:randomUUID(),text:naturalAnswer};
             const providerCalls=state.provider.mock.calls.length;
             reply=await processTurn(req,next);lastInput=next;
