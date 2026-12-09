@@ -48,6 +48,27 @@ export const VIETNAM_HOLIDAYS_BY_YEAR: Readonly<Record<number, readonly HolidayB
     holiday("national-day-2027-2", "2027-09-03", "Nghỉ lễ Quốc khánh"),
     holiday("vietnam-culture-day-2027", "2027-11-24", "Ngày Văn hóa Việt Nam"),
   ],
+  // Lịch tham khảo cho doanh nghiệp làm việc từ thứ Hai đến thứ Sáu.
+  // Tết chọn phương án 2 ngày trước, 3 ngày sau; Quốc khánh chọn ngày 01/9.
+  // Cần rà soát lại khi có thông báo lịch nghỉ chính thức năm 2028.
+  2028: [
+    holiday("new-year-2028", "2028-01-01", "Tết Dương lịch"),
+    holiday("new-year-substitute-2028", "2028-01-03", "Nghỉ bù Tết Dương lịch", "substitute_holiday"),
+    holiday("tet-2028-1", "2028-01-24", "Tết Nguyên đán - ngày 1"),
+    holiday("tet-2028-2", "2028-01-25", "Tết Nguyên đán - ngày 2"),
+    holiday("tet-2028-3", "2028-01-26", "Tết Nguyên đán - ngày 3"),
+    holiday("tet-2028-4", "2028-01-27", "Tết Nguyên đán - ngày 4"),
+    holiday("tet-2028-5", "2028-01-28", "Tết Nguyên đán - ngày 5"),
+    holiday("hung-kings-2028", "2028-04-04", "Giỗ Tổ Hùng Vương"),
+    holiday("reunification-2028", "2028-04-30", "Ngày Chiến thắng"),
+    holiday("labour-day-2028", "2028-05-01", "Ngày Quốc tế Lao động"),
+    holiday("reunification-substitute-2028", "2028-05-02", "Nghỉ bù Ngày Chiến thắng", "substitute_holiday"),
+    holiday("gratitude-day-2028", "2028-07-27", "Ngày Tổ quốc tri ân - Ngày Thương binh, liệt sĩ"),
+    holiday("national-day-2028-1", "2028-09-01", "Nghỉ lễ Quốc khánh"),
+    holiday("national-day-2028-2", "2028-09-02", "Ngày Quốc khánh"),
+    holiday("national-day-substitute-2028", "2028-09-04", "Nghỉ bù Quốc khánh", "substitute_holiday"),
+    holiday("vietnam-culture-day-2028", "2028-11-24", "Ngày Văn hóa Việt Nam"),
+  ],
 };
 
 export function getVietnamHolidayBaseline(year: number): HolidayBaselineDay[] {

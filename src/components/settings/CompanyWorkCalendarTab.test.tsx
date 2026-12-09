@@ -24,16 +24,17 @@ describe("CompanyWorkCalendarTab", () => {
     expect(screen.queryByRole("button", { name: "Sửa Ngày Chiến thắng" })).toBeNull();
   });
 
-  it("allows selecting the 2027 holiday calendar", async () => {
+  it("allows selecting the 2028 holiday calendar", async () => {
     render(<CompanyWorkCalendarTab />);
     await waitFor(() => expect(screen.getByRole("button", { name: "Năm lịch" })).toBeTruthy());
 
     fireEvent.click(screen.getByRole("button", { name: "Năm lịch" }));
-    fireEvent.click(screen.getByRole("option", { name: "2027" }));
+    fireEvent.click(screen.getByRole("option", { name: "2028" }));
 
-    expect(screen.getByRole("button", { name: "Năm lịch" }).textContent).toContain("2027");
+    expect(screen.getByRole("button", { name: "Năm lịch" }).textContent).toContain("2028");
+    expect(screen.getByText(/phương án dự kiến/i)).toBeTruthy();
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(
-      "/api/v1/timekeeping/work-calendar?year=2027&appliedOnly=false",
+      "/api/v1/timekeeping/work-calendar?year=2028&appliedOnly=false",
       expect.objectContaining({ headers: expect.objectContaining({ Authorization: "Bearer token" }) }),
     ));
   });
