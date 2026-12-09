@@ -62,7 +62,7 @@ vi.mock("./reply-rules", () => ({ applyAssistantResponseRules: async (reply: unk
 vi.mock("./documents", () => ({ answerAssistantConversation: vi.fn() }));
 vi.mock("./session-memory", () => ({ SESSION_MEMORY_LIMIT: 2400, summarizeAssistantSession: async () => null }));
 
-import { processTurn } from "./service";
+import { assistantTurnStatus, processTurn } from "./service";
 import { ASSISTANT_OPERATIONS } from "./catalog";
 import { callOperation } from "./executor";
 import { parseAssistantResultTable } from "../../src/shared/assistant-result-table";
@@ -449,6 +449,32 @@ beforeEach(() => {
     throw new Error(`Unexpected API: ${path}`);
   });
   vi.stubGlobal("fetch", fetcher);
+});
+
+it("reads the completed result for a request without executing it again", async () => {
+  const requestId = randomUUID();
+  const result = { status: "completed", reply: "Đã tạo xong." } as const;
+  state.turns.push({ requestId, conversationId: "status-check", updatedAt: new Date(), result });
+
+  await expect(assistantTurnStatus(req, requestId)).resolves.toEqual(result);
+  expect(state.turns[0].result).toEqual(result);
+});
+
+it("keeps an active request processing and marks a stale one uncertain", async () => {
+  const activeRequestId = randomUUID();
+  const staleRequestId = randomUUID();
+  state.turns.push(
+    { requestId: activeRequestId, conversationId: "status-check", updatedAt: new Date(), result: null },
+    { requestId: staleRequestId, conversationId: "status-check", updatedAt: new Date(Date.now() - 9 * 60_000), result: null },
+  );
+
+  await expect(assistantTurnStatus(req, activeRequestId)).resolves.toMatchObject({ status: "processing" });
+  await expect(assistantTurnStatus(req, staleRequestId)).resolves.toMatchObject({ status: "uncertain" });
+  expect(state.turns.every(turn => turn.result === null)).toBe(true);
+});
+
+it("does not reveal a request outside the authenticated scope", async () => {
+  await expect(assistantTurnStatus(req, randomUUID())).rejects.toMatchObject({ status: 404 });
 });
 
 it("previews and imports an attached worker table when the model marks an explicit import as ambiguous", async () => {

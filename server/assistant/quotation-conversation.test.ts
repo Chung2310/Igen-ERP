@@ -213,6 +213,14 @@ it("accepts a natural selection when the displayed label contains nested field n
   expect(result?.selections).toEqual({ "input.customerId": ["QA"] });
 });
 
+it("treats a labeled nested choice containing ‘và’ as a complete natural answer", () => {
+  const group = optionGroup("items[1].productId", "Danh sách sản phẩm và SKU · Mục 1 · Tên hoặc mã sản phẩm", [{ value: "QA", label: "QA" }]);
+  const result = resolvePendingReferenceSelectionAnswer(`Mình chọn ${group.label}: QA.`, [group]);
+
+  expect(result?.selections).toEqual({ "items[1].productId": ["QA"] });
+  expect(result?.choiceOnly).toBe(true);
+});
+
 it("skips optional groups only and never treats a question as a selection", () => {
   const required = optionGroup("customerQuoteMode", "Cách chọn sản phẩm báo giá", quoteModeOptions);
   const optional = optionGroup("warehouseId", "Kho", [{ value: "warehouse-1", label: "Kho Hà Nội" }], false, false);

@@ -6,9 +6,9 @@ Catalog chỉ đưa vào executor các route có hợp đồng dữ liệu, quy�
 
 Phạm vi người dùng đã chốt: toàn bộ nghiệp vụ ERP; xác thực và thiết bị giữ luồng riêng. Trạng thái hiện tại **chưa hoàn tất toàn bộ phạm vi này**.
 
-- 1367 route trong coverage, gồm API kiểm kê và manifest adapter thủ công.
-- 828 hợp đồng sinh và 111 route adapter thủ công: tổng 939 route đã nối.
-- 24 route chờ rà soát; 404 route hiện chưa nối sau đánh giá.
+- 1559 route trong coverage, gồm API kiểm kê và manifest adapter thủ công.
+- 870 hợp đồng sinh và 112 route adapter thủ công: tổng 982 route đã nối.
+- 151 route chờ rà soát; 426 route hiện chưa nối sau đánh giá.
 - 0 khai báo route động chưa phân giải.
 
 Số route không phải số nghiệp vụ đã kiểm thử. Nhóm chưa nối gồm cả alias, hạ tầng/xác thực/thiết bị và nghiệp vụ còn thiếu adapter. Không được coi toàn bộ nhóm này là ngoài phạm vi người dùng hoặc báo đã phủ 100%.
@@ -22,22 +22,22 @@ Danh sách từng route, lý do và tệp nguồn: [UNSUPPORTED.md](./UNSUPPORTE
 | architect-assistant | 8 |
 | chat | 32 |
 | company-knowledge | 14 |
-| customer | 13 |
+| customer | 15 |
 | finance | 66 |
-| hr | 145 |
-| inventory | 63 |
+| hr | 144 |
+| inventory | 65 |
 | labor-partner | 32 |
 | legal-reference | 8 |
 | marketing | 8 |
-| omni-inbox | 35 |
+| omni-inbox | 47 |
 | repair | 33 |
 | resource | 17 |
-| retail | 70 |
-| retail-partner | 17 |
-| social-marketing | 120 |
-| student | 106 |
-| student-partner | 11 |
-| worker | 30 |
+| retail | 73 |
+| retail-partner | 18 |
+| social-marketing | 131 |
+| student | 113 |
+| student-partner | 13 |
+| worker | 33 |
 
 ### Phần nghiệp vụ còn cần phát triển
 

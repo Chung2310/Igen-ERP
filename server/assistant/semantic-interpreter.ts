@@ -843,12 +843,15 @@ function explicitLaborPartnerPolicyPlan(text: string, workflows: AssistantWorkfl
     if (!workflow) return null;
     const values: Record<string, unknown> = {};
     const name = text.match(/(?:chính sách(?:\s+hoa hồng)?\s+mới\s*[-:]\s*)(.+?)(?=\s*[,;]?\s*áp dụng\b|[.!?]|$)/iu)?.[1]?.trim()
-      || text.match(/(?:chính sách(?:\s+hoa hồng)?\s+(?:tên|mang tên))\s+(.+?)(?=\s*[,;]?\s*áp dụng\b|[.!?]|$)/iu)?.[1]?.trim();
+      || text.match(/(?:chính sách(?:\s+hoa hồng)?\s+(?:tên|mang tên))\s+(.+?)(?=\s*[,;]?\s*áp dụng\b|[.!?]|$)/iu)?.[1]?.trim()
+      || request.match(/chinh sach(?: hoa hong)?(?: doi tac lao dong)? ten\s+(.+?)(?=\s*[,;]?\s*ap dung\b|[.!?]|$)/)?.[1]?.trim();
     const nameField = workflow.fields.find(field => field.apiKey === "name" || field.key === "name");
     if (name && nameField) values[nameField.key] = name;
     const effectiveFrom = dayBoundsFromText(request)?.from;
     const dateField = workflow.fields.find(field => field.apiKey === "effectiveFrom" || field.key === "effectiveFrom");
     if (effectiveFrom && dateField) values[dateField.key] = effectiveFrom;
+    const explicitDetails = explicitLaborPartnerPolicyContinuation(text, workflows, { actionId: workflow.actionId });
+    if (explicitDetails?.actionId === workflow.actionId) Object.assign(values, explicitDetails.values);
     return {
       actionId: workflow.actionId,
       values,
@@ -875,7 +878,7 @@ function explicitLaborPartnerPolicyContinuation(
   const request = normalizedVietnameseText(reply);
   const values: Record<string, unknown> = {};
   const settlementField = workflow.fields.find(field => field.apiKey === "settlementCycle" || field.key === "settlementCycle");
-  if (settlementField && /\b(?:doi soat thang duong lich|chu ky thang duong lich|theo thang duong lich)\b/.test(request)) {
+  if (settlementField && /\b(?:doi soat (?:theo )?thang duong lich|chu ky (?:doi soat )?thang duong lich|theo thang duong lich)\b/.test(request)) {
     values[settlementField.key] = JSON.stringify({ type: "calendar_month" });
   } else if (settlementField) {
     const cutoff = request.match(/(?:doi soat|chot doi soat|ngay chot)\s+(?:vao ngay\s*)?(\d{1,2})\b/);
@@ -892,7 +895,7 @@ function explicitLaborPartnerPolicyContinuation(
       const monthMatch = request.match(/(?:chinh thuc|toi da)\s+(\d{1,2})\s+thang\b/);
       const maxMonths = monthMatch ? Number(monthMatch[1]) : undefined;
       if (maxMonths && maxMonths <= 3) official.maxMonths = maxMonths;
-      const amountMatch = request.match(/(?:hoa hong|muc tien|so tien)\s+([\d.,]+)\s*(trieu|nghin|ngan|dong|vnd)?\b/);
+      const amountMatch = request.match(/(?:moc thang \d+\s+(?:la|bang)|muc tien|so tien|hoa hong(?:\s+(?:lao dong chinh thuc|chinh thuc))?)\s+([\d.,]+)\s*(trieu|nghin|ngan|dong|vnd)?\b/);
       const amount = amountMatch ? Number(amountMatch[1].replace(/[.,]/g, "")) * (
         amountMatch[2] === "trieu" ? 1_000_000 : ["nghin", "ngan"].includes(amountMatch[2] || "") ? 1_000 : 1
       ) : undefined;
@@ -912,7 +915,7 @@ function explicitLaborPartnerPolicyContinuation(
     values[officialField.key] = JSON.stringify(official);
   }
   const seasonalField = workflow.fields.find(field => field.apiKey === "seasonal" || field.key === "seasonal");
-  if (seasonalField && /\b(?:khong ap dung thoi vu|khong dung thoi vu|bo qua thoi vu)\b/.test(request)) {
+  if (seasonalField && /\b(?:khong ap dung (?:hoa hong )?thoi vu|khong dung (?:hoa hong )?thoi vu|bo qua (?:hoa hong )?thoi vu)\b/.test(request)) {
     values[seasonalField.key] = JSON.stringify({ enabled: false, tiers: [] });
   }
   if (!Object.keys(values).length) return null;
@@ -1243,8 +1246,18 @@ function explicitInventoryLookupPlan(text: string, workflows: AssistantWorkflow[
     const values: Record<string, unknown> = {};
     if (warehouseName) values.warehouseId = warehouseName;
     if (recipient) values.customerName = recipient;
+    const detailedProductName = text.match(/(?:sản phẩm|san pham|máy|may|dòng máy|dong may)\s+(.+?)(?=\s+(?:sku|mã sku|ma sku|từ kho|tu kho|để|de|cho|số lượng|so luong)|[,;]|[?.!]|$)/iu)?.[1]?.trim();
+    const detailedSku = text.match(/\bsku\s*[:#-]?\s*([a-z0-9][a-z0-9_-]*)\b/iu)?.[1]?.trim();
+    const detailedQuantity = text.match(/\b(\d+(?:[.,]\d+)?)\s+(?:sản phẩm|san pham|máy|may|cái|cai|chiếc|chiec)\b/iu)?.[1]?.replace(",", ".");
+    const operatorName = text.match(/(?:người lập(?: phiếu)?|người tạo(?: phiếu)?)\s*(?::|\s+là)?\s*(.+?)(?=[,;.!?]|$)/iu)?.[1]?.trim();
+    const explicitNotes = text.match(/(?:lý do|ghi chú)\s*(?::|\s+là)?\s*(.+?)(?=,\s*(?:người lập|người tạo)|[;.!?]|$)/iu)?.[1]?.trim();
     if (/\b(?:su dung noi bo|dung noi bo|cap phat noi bo)\b/.test(request)) values.notes = "Sử dụng nội bộ";
+    if (operatorName) values.operatorName = operatorName;
+    if (explicitNotes) values.notes = explicitNotes;
     if (productName && quantity) values.items = JSON.stringify([{ productId: productName, quantity: Number(quantity) }]);
+    if (detailedProductName && detailedQuantity) {
+      values.items = JSON.stringify([{ productId: detailedProductName, ...(detailedSku ? { sku: detailedSku } : {}), quantity: Number(detailedQuantity) }]);
+    }
     return {
       actionId: workflow.actionId,
       values,

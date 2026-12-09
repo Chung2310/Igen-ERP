@@ -1,4 +1,5 @@
 const retryDelays = [1_500, 3_000, 6_000] as const;
+export const assistantTurnStatusPollDelays = [1_500, 3_000, 5_000, 5_000, 5_000] as const;
 
 function isRetryableTurnError(error: unknown): boolean {
   if (error && typeof error === "object" && "status" in error) {
@@ -41,5 +42,20 @@ export async function runAssistantTurnWithRecovery<T>(
       if (signal.aborted || attempt >= delays.length || !isRetryableTurnError(error)) throw error;
       await waitForRetry(delays[attempt], signal);
     }
+  }
+}
+
+/** Polls a read-only status endpoint; it never resubmits or executes a turn. */
+export async function pollAssistantTurnStatus<T extends { status: string }>(
+  readStatus: () => Promise<T | null>,
+  signal: AbortSignal,
+  delays: readonly number[] = assistantTurnStatusPollDelays,
+): Promise<T | null> {
+  for (let attempt = 0; ; attempt++) {
+    if (signal.aborted) throw signal.reason ?? new Error("YÃªu cáº§u Ä‘Ã£ dá»«ng.");
+    const result = await readStatus();
+    if (result && result.status !== "processing") return result;
+    if (attempt >= delays.length) return result;
+    await waitForRetry(delays[attempt], signal);
   }
 }

@@ -3,7 +3,7 @@ import { animate, useReducedMotion } from "motion/react";
 import { Brain, ChartNoAxesCombined, ChevronDown, ChevronRight, FileAudio, FileImage, FileText, History, Image, Maximize2, MessageSquare, MessageSquarePlus, Mic, MicOff, Minimize2, Network, NotebookPen, Paperclip, Plus, Presentation, RefreshCw, Search, SendHorizontal, Settings2, Square, SquarePen, Star, Trash2, UserRound, Video, Volume2, VolumeX, WandSparkles, X, type LucideIcon } from "lucide-react";
 import { GlobalSidebarSearch, type SidebarSearchItem } from "./GlobalSidebarSearch";
 import { assistantService, AssistantServiceError, type AssistantConversationCursor, type AssistantConversationSummary, type AssistantTurnInput } from "../../services/assistantService";
-import { runAssistantTurnWithRecovery } from "../../shared/assistant-turn-recovery";
+import { pollAssistantTurnStatus, runAssistantTurnWithRecovery } from "../../shared/assistant-turn-recovery";
 import { readAssistantConversationAttachment, storeAssistantConversationAttachments } from "../../services/assistantConversationAttachments";
 import { playAssistantSpeech, unlockAssistantSpeechPlayback, type AssistantSpeechPlayback } from "../../shared/assistant-speech-playback";
 import { isAssistantConversationImageName, maxAssistantConversationImageBatchBytes, maxAssistantConversationImageCount, maxAssistantConversationImageFileBytes } from "../../shared/assistant-conversation-upload";
@@ -86,7 +86,6 @@ function readAssistantConversationPreferences(key: string): AssistantConversatio
     }));
   } catch { return {}; }
 }
-const ASSISTANT_PROCESSING_POLL_ATTEMPTS = 280;
 const ASSISTANT_REQUEST_ID_CONFLICT = "Mã yêu cầu đã được dùng cho nội dung khác.";
 const MemoAssistantStudio = React.memo(AssistantStudio);
 const assistantHeaderOptions = [{ value: "qa", label: "Hỏi đáp" }, { value: "work", label: "Thao tác" }];
@@ -503,6 +502,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
   const [referenceSelectionError, setReferenceSelectionError] = useState("");
   const [synced, setSynced] = useState(false);
   const retryRef = useRef<AssistantTurnInput | null>(null);
+  const [turnStatusPending, setTurnStatusPending] = useState<"processing" | "unknown" | null>(null);
   const [isOpen, setIsOpen] = useState(mode === "standalone");
   useEffect(() => {
     if (!headerPanel || mode !== "popup" || openRequest < 1) return;
@@ -816,7 +816,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
     setPendingProjectOpen(null);
   }, [pendingProjectOpen, assistantMode]);
 
-  const submitTurn = async (request: AssistantTurnInput) => {
+  const submitTurn = async (request: AssistantTurnInput, checkStatusOnly = false) => {
     if (requestRef.current) return;
     if (settings.speakReplies || twoWayVoiceRef.current) unlockAssistantSpeechPlayback();
     const turnMode = request.mode ?? assistantMode;
@@ -824,12 +824,13 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
     const turnStorageKey = turnMode === "work" ? storageBaseKey : `${storageBaseKey}:qa`;
     const turnRequestKey = `${turnStorageKey}:request`;
     const moduleContext = window.location.pathname === "/bao-gia" ? "quotation" as const : request.moduleContext;
-    let turnRequest: AssistantTurnInput = { ...request, ...(moduleContext ? { moduleContext } : {}), mode: turnMode, chatModel: settings.chatModel, ...(owningProject ? { projectId: owningProject.id } : {}) };
+    let turnRequest: AssistantTurnInput = checkStatusOnly ? request : { ...request, ...(moduleContext ? { moduleContext } : {}), mode: turnMode, chatModel: settings.chatModel, ...(owningProject ? { projectId: owningProject.id } : {}) };
     const controller = new AbortController();
     requestRef.current = controller;
     retryRef.current = turnRequest;
+    setTurnStatusPending(null);
     setRecoverableAttachmentError(false);
-    if (turnRequest.file || turnRequest.files?.length || (turnRequest.attachment && turnRequest.mode === "qa")) {
+    if (!checkStatusOnly && (turnRequest.file || turnRequest.files?.length || (turnRequest.attachment && turnRequest.mode === "qa"))) {
       setAttachment(null);
       setTableOriginalFile(null);
       setAttachmentSubmitted(false);
@@ -837,10 +838,12 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
       setImageAttachments([]);
       if (attachmentInputRef.current) attachmentInputRef.current.value = "";
     }
-    try {
-      if (turnRequest.attachment || turnRequest.file || turnRequest.files?.length) localStorage.removeItem(turnRequestKey);
-      else localStorage.setItem(turnRequestKey, JSON.stringify({ ...turnRequest, decision: turnRequest.decision ? { id: turnRequest.decision.id, confirmed: turnRequest.decision.confirmed } : undefined }));
-    } catch { /* Keep in memory. */ }
+    if (!checkStatusOnly) {
+      try {
+        if (turnRequest.attachment || turnRequest.file || turnRequest.files?.length) localStorage.removeItem(turnRequestKey);
+        else localStorage.setItem(turnRequestKey, JSON.stringify({ ...turnRequest, decision: turnRequest.decision ? { id: turnRequest.decision.id, confirmed: turnRequest.decision.confirmed } : undefined }));
+      } catch { /* Keep in memory. */ }
+    }
     setError(""); setIsLoading(true);
     try {
       if (owningProject) {
@@ -853,31 +856,68 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
         }
       }
       let result: AssistantReply;
-      try {
-        result = await runAssistantTurnWithRecovery(() => assistantService.turn(turnRequest, controller.signal, branchId, deviceId), controller.signal);
-      } catch (cause) {
-        const status = cause instanceof Error ? (cause as Error & { status?: number }).status : undefined;
-        if (status !== 409 || !(cause instanceof Error) || cause.message !== ASSISTANT_REQUEST_ID_CONFLICT) throw cause;
-
-        // The server rejected this turn before processing because its request ID
-        // belongs to different content. A fresh ID is safe for this one retry.
-        turnRequest = { ...turnRequest, requestId: crypto.randomUUID() };
-        retryRef.current = turnRequest;
+      let needsStatusPoll = false;
+      const readStatus = () => pollAssistantTurnStatus(
+        () => assistantService.turnStatus(turnRequest.requestId, controller.signal, branchId),
+        controller.signal,
+      );
+      if (checkStatusOnly) {
+        const checked = await readStatus().catch(cause => controller.signal.aborted ? Promise.reject(cause) : undefined);
+        if (checked === undefined) {
+          setError(""); setTurnStatusPending("unknown");
+          return;
+        }
+        if (checked) result = checked;
+        else {
+          // No job or turn exists. Reuse the same idempotency key if the original
+          // request never reached persistence; the server still prevents duplicates.
+          result = await runAssistantTurnWithRecovery(() => assistantService.turn(turnRequest, controller.signal, branchId, deviceId), controller.signal);
+          needsStatusPoll = result.status === "processing";
+        }
+      } else {
         try {
-          if (!turnRequest.attachment && !turnRequest.file && !turnRequest.files?.length) localStorage.setItem(turnRequestKey, JSON.stringify({
-            ...turnRequest,
-            decision: turnRequest.decision ? { id: turnRequest.decision.id, confirmed: turnRequest.decision.confirmed } : undefined,
-          }));
-        } catch { /* Keep the current request usable in memory. */ }
-        result = await runAssistantTurnWithRecovery(() => assistantService.turn(turnRequest, controller.signal, branchId, deviceId), controller.signal);
+          result = await runAssistantTurnWithRecovery(() => assistantService.turn(turnRequest, controller.signal, branchId, deviceId), controller.signal);
+          needsStatusPoll = result.status === "processing";
+        } catch (cause) {
+          const status = cause instanceof Error ? (cause as Error & { status?: number }).status : undefined;
+          if (status === 409 && cause instanceof Error && cause.message === ASSISTANT_REQUEST_ID_CONFLICT) {
+            // The server rejected this turn before processing because its request ID
+            // belongs to different content. A fresh ID is safe for this one retry.
+            turnRequest = { ...turnRequest, requestId: crypto.randomUUID() };
+            retryRef.current = turnRequest;
+            try {
+              if (!turnRequest.attachment && !turnRequest.file && !turnRequest.files?.length) localStorage.setItem(turnRequestKey, JSON.stringify({
+                ...turnRequest,
+                decision: turnRequest.decision ? { id: turnRequest.decision.id, confirmed: turnRequest.decision.confirmed } : undefined,
+              }));
+            } catch { /* Keep the current request usable in memory. */ }
+            result = await runAssistantTurnWithRecovery(() => assistantService.turn(turnRequest, controller.signal, branchId, deviceId), controller.signal);
+            needsStatusPoll = result.status === "processing";
+          } else if (typeof status === "number" && status >= 400 && status < 500) throw cause;
+          else {
+            const checked = await readStatus().catch(statusError => controller.signal.aborted ? Promise.reject(statusError) : undefined);
+            if (!checked || checked.status === "processing") {
+              setError(""); setTurnStatusPending(checked ? "processing" : "unknown");
+              return;
+            }
+            result = checked;
+          }
+        }
       }
-      for (let attempt = 0; result.status === "processing" && attempt < ASSISTANT_PROCESSING_POLL_ATTEMPTS && !controller.signal.aborted; attempt++) {
-        await new Promise(resolve => setTimeout(resolve, 1500));
-        if (controller.signal.aborted) return;
-        result = await runAssistantTurnWithRecovery(() => assistantService.turn(turnRequest, controller.signal, branchId, deviceId), controller.signal);
+      if (needsStatusPoll) {
+        const checked = await readStatus().catch(cause => controller.signal.aborted ? Promise.reject(cause) : undefined);
+        if (!checked || checked.status === "processing") {
+          setError(""); setTurnStatusPending(checked ? "processing" : "unknown");
+          return;
+        }
+        result = checked;
       }
-      if (result.status === "processing") throw new Error("Yêu cầu vẫn đang xử lý. Bấm kiểm tra lại để lấy kết quả của cùng yêu cầu, tránh tạo trùng.");
+      if (result.status === "processing") {
+        setError(""); setTurnStatusPending("processing");
+        return;
+      }
       if (controller.signal.aborted) return;
+      setTurnStatusPending(null);
       const turnIsActive = () => activeContextRef.current.assistantMode === turnMode && activeContextRef.current.conversationId === turnRequest.conversationId;
       const turnWelcomeMessage = turnMode === "qa" ? qaWelcomeMessage : welcomeMessage;
       if (turnIsActive()) {
@@ -918,6 +958,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
       try { localStorage.removeItem(turnRequestKey); } catch { /* Keep in memory. */ }
     } catch (cause) {
       if (!controller.signal.aborted) {
+        setTurnStatusPending(null);
         const message = (cause as Error).message;
         const turnIsActive = activeContextRef.current.assistantMode === turnMode && activeContextRef.current.conversationId === turnRequest.conversationId;
         if (turnIsActive) setError(message);
@@ -1866,9 +1907,13 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
     </div>;
     const inputTypographyClass = placement === "landing" && isStandaloneChatHome ? "text-base leading-7 sm:text-lg" : "max-h-24 text-sm leading-6";
     return <div className={cn("space-y-2", placement === "landing" ? "w-full text-left assistant-landing-composer-wrap" : "mx-auto w-full max-w-4xl")}>
+      {turnStatusPending && retryRef.current && <div className="space-y-1">
+        <p role="status" aria-live="polite" className="text-pretty text-sm text-on-surface-variant">{turnStatusPending === "processing" ? "Yêu cầu vẫn đang được xử lý. Bạn chưa cần gửi lại." : "Chưa lấy được trạng thái yêu cầu. Mã yêu cầu cũ sẽ được giữ nguyên khi kiểm tra lại."}</p>
+        <button type="button" onClick={() => { const pending = retryRef.current; if (pending) void submitTurn(pending, true); }} className={cn("rounded px-2 py-1 text-sm font-medium text-primary underline", focusClass)}>{turnStatusPending === "processing" ? "Kiểm tra trạng thái" : "Kiểm tra lại yêu cầu"}</button>
+      </div>}
       {error && <div className="space-y-1">
         <p id="erp-chatbot-error" role="alert" className="text-pretty text-sm text-error">{error}</p>
-        {!recoverableAttachmentError && <button type="button" onClick={() => { if (retryRef.current) void submitTurn(retryRef.current); else { setSynced(false); if (mode === "popup") { setIsOpen(false); document.getElementById("erp-chatbot-panel")?.hidePopover(); } } }} className={cn("rounded px-2 py-1 text-sm font-medium text-primary underline", focusClass)}>{retryRef.current ? "Kiểm tra lại yêu cầu" : mode === "popup" ? "Đóng và mở lại để tải" : "Thử tải lại"}</button>}
+        {!recoverableAttachmentError && <button type="button" onClick={() => { if (retryRef.current) void submitTurn(retryRef.current, true); else { setSynced(false); if (mode === "popup") { setIsOpen(false); document.getElementById("erp-chatbot-panel")?.hidePopover(); } } }} className={cn("rounded px-2 py-1 text-sm font-medium text-primary underline", focusClass)}>{retryRef.current ? "Kiểm tra lại yêu cầu" : mode === "popup" ? "Đóng và mở lại để tải" : "Thử tải lại"}</button>}
       </div>}
       <form data-has-attachment={Boolean(currentAttachmentName || imageAttachments.length || attachmentError || isReadingAttachment)} onSubmit={(event) => { event.preventDefault(); if (projectId) sendProjectPrompt(projectId); else void handleSend(); }} className={cn("border border-outline-variant bg-surface-container-lowest", placement === "landing" ? isStandaloneChatHome ? "assistant-landing-composer flex flex-col rounded-3xl p-3 shadow-sm sm:p-4" : stackedLandingComposer ? "assistant-landing-composer flex flex-col rounded-2xl px-3 py-2 shadow-sm" : "assistant-landing-composer flex flex-col rounded-3xl p-2.5 shadow-sm sm:p-3" : currentAttachmentName || imageAttachments.length || attachmentError || isReadingAttachment || compactConversationComposer ? "assistant-conversation-composer flex flex-col items-stretch gap-1 rounded-2xl px-3 py-2 shadow-sm" : "assistant-conversation-composer flex items-center gap-1.5 rounded-full px-3 py-1.5 shadow-sm")}>
         {imageAttachments.length > 0 && <div className="mb-2 min-w-0">

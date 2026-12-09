@@ -49,7 +49,13 @@ import { ASSISTANT_OPERATIONS, defaultWorkflow } from "./catalog";
 import type { AssistantField, AssistantDataShape } from "../../src/shared/assistant-workflow";
 import { functionMatrixModules } from './testing/function-matrix-scope';
 import { extendedFunctionFixture } from './testing/extended-function-fixtures';
+import { MANUAL_GUIDE_UNAVAILABLE } from './manual-guide-unavailable';
 const operations = ASSISTANT_OPERATIONS.filter(op => functionMatrixModules.includes(op.module));
+const explanationProbeOperationIds = new Set([
+  "task.create",
+  "employee.create",
+]);
+const noApiSuccessProbeOperationIds = new Set(["inventory.export.capability"]);
 const fixtureDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date());
 const evidence: any[] = [];
 let calls: any[] = [];
@@ -70,6 +76,11 @@ beforeEach(() => {
     const lookup = referenceFixtures && !isTarget && ((init?.method || 'GET')==='GET' || preview);
     const call = { path: parsed.pathname, query: Object.fromEntries(parsed.searchParams), method: init?.method || 'GET', body: init?.body instanceof FormData ? {file:'fixture.xlsx'} : init?.body ? JSON.parse(String(init.body)) : undefined, status: lookup ? 200 : responseStatus };
     calls.push(call);
+    if(isTarget && selected.assistantFileFormat && responseStatus===200) {
+      const contentType=selected.assistantFileFormat==='pdf'?'application/pdf':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+      const bytes=selected.assistantFileFormat==='pdf'?new TextEncoder().encode('%PDF-1.7 fixture'):new Uint8Array([0x50,0x4b,0x03,0x04,0x00,0x00,0x00,0x00]);
+      return new Response(bytes,{status:200,headers:{'content-type':contentType,'content-disposition':`attachment; filename="fixture.${selected.assistantFileFormat}"`}});
+    }
     if(lookup || responseStatus===200){
       const branch = parsed.pathname.endsWith('/branches');
       const id=branch?req.user.branchId:parsed.pathname.includes('/healthcare/')?'11111111-1111-4111-8111-111111111111':'507f1f77bcf86cd799439021';
@@ -104,6 +115,44 @@ beforeEach(() => {
       if(parsed.pathname.endsWith('/catalog/import/preview')) Object.assign(envelope,{invalidCount:0,errors:[],rows:call.body.rows});
       if(selected.id==='api.patch.cbf8c2b9d544f837' && !parsed.pathname.endsWith('/branches')) envelope.data={latitude:21.03,longitude:105.85,allowedRadius:100,addressName:'QA',checkInLimit:'08:00',checkOutLimit:'17:00',lunchBreakStart:'12:00',lunchBreakEnd:'13:00',workingDays:[1,2,3,4,5],annualLeaveDays:12};
       if(!['hr','student','quotation'].includes(selected.module)) extendedFunctionFixture(selected,parsed,row,envelope);
+      if(selected.id==='inventory.count.item.update' && parsed.pathname.includes('/inventory/counts')) {
+        Object.assign(row,{countCode:'QA',status:'counting',version:fixtureVersion,items:[{...row,id:'507f1f77bcf86cd799439021',_id:'507f1f77bcf86cd799439021',sku:'QA-SKU',productName:'QA',trackingMode:'quantity',systemQuantity:1,countedQuantity:1,quantityDelta:0}]});
+        envelope.data=detail?row:items;
+      }
+      if(selected.id==='hr.contract.missing.list' && parsed.pathname.endsWith('/hr-contracts')) {
+        envelope.data={withoutContractEmployees:[{name:'QA'}]};
+      }
+      if(selected.id==='hr.calendar.events.list' && parsed.pathname.endsWith('/crud/hr-calendar-events')) {
+        Object.assign(row,{title:'QA',startDate:'2026-11-20',endDate:'2026-11-20',type:'event',status:'scheduled'});
+        envelope.data=items;
+      }
+      if(selected.id==='retail.report.daily-extremes' && parsed.pathname.endsWith('/retail/reports/summary')) {
+        envelope.data={range:{from:call.query.from,to:call.query.to},summary:{grossSales:1000,netSales:900,orderCount:2},timeSeries:[
+          {businessDate:'2026-11-01',grossSales:1000,refunds:0,netSales:1000,orderCount:2},
+          {businessDate:'2026-11-02',grossSales:200,refunds:0,netSales:200,orderCount:1},
+        ]};
+      }
+      if(selected.id==='retail.report.compare' && parsed.pathname.endsWith('/retail/reports/summary')) {
+        envelope.data={range:{from:call.query.from,to:call.query.to},summary:{grossSales:1000,netSales:900,orderCount:2}};
+      }
+      if(selected.id==='retail.order.completed-unpaid.report' && parsed.pathname.endsWith('/retail/orders')) {
+        Object.assign(row,{orderCode:'QA-ORDER',status:'completed',paymentStatus:'partial',grandTotal:1000,paidAmount:500,dueAmount:500,businessDate:'2026-11-02'});
+        envelope.data={items,total:1,page:1,limit:100};
+      }
+      if(selected.id==='retail.order.payment-qr' && parsed.pathname.endsWith('/retail/orders')) {
+        Object.assign(row,{orderCode:'QA-ORDER',status:'completed',paymentStatus:'partial',grandTotal:1000,paidAmount:500,dueAmount:500,businessDate:'2026-11-02'});
+        envelope.data=items;
+      }
+      if(selected.id==='retail.order.payment-qr' && parsed.pathname.endsWith('/payment-qr')) {
+        envelope.data={orderCode:'QA-ORDER',paymentCode:'QA-PAY',transferContent:'QA-ORDER',amount:500,paymentStatus:'partial'};
+      }
+      if(selected.id==='retail.report.business-overview' && parsed.pathname.endsWith('/retail/finance/commission/kpi')) {
+        envelope.data=[{...row,partnerName:'QA',partnerCode:'QA',commission:1000,sources:1}];
+      }
+      if(selected.id==='retail.report.business-overview' && parsed.pathname.endsWith('/retail/after-sales')) {
+        Object.assign(row,{type:'return',status:'completed',totalAmount:500,itemsSummary:'1 x QA',reason:'QA'});
+        envelope.data={items,total:1,page:1,limit:100};
+      }
       if(selected.id==='inventory.count.approve') Object.assign(row,{countCode:'QA',status:'pending_approval',items:[],unexpectedScans:[],version:fixtureVersion});
       if(selected.id==='inventory.count.recreate') Object.assign(row,{countCode:'QA',status:'conflict',items:[],unexpectedScans:[],version:fixtureVersion});
       if(isTarget && responseStatus===200 && !selected.readOnly && selected.method!=='GET') {
@@ -215,11 +264,12 @@ function clearNaturalChoiceInputs(op: typeof operations[number], values: Record<
   }
 }
 for(const op of operations) describe(op.id,()=>{
-  for(const scenario of op.unavailableReason?['unavailable-operation']:['missing-data','unknown-condition','cancel','invalid-data','api-rejection-probe','natural-choice-probe','success-probe',...(!op.readOnly && op.method!=='GET'?['cancel-preview']:[]),...(['payroll.period.inputs.bulk','payroll.period.line-overrides.bulk'].includes(op.id)?['stale-version']:[])]) it(scenario,async()=>{
+  const unavailable = Boolean(op.unavailableReason || MANUAL_GUIDE_UNAVAILABLE[op.id]);
+  for(const scenario of unavailable?['unavailable-operation']:['missing-data','unknown-condition','cancel','invalid-data','api-rejection-probe','natural-choice-probe','success-probe',...(explanationProbeOperationIds.has(op.id)?['choice-explanation-probe']:[]),...(!op.readOnly && op.method!=='GET'?['cancel-preview']:[]),...(['payroll.period.inputs.bulk','payroll.period.line-overrides.bulk'].includes(op.id)?['stale-version']:[])]) it(scenario,async()=>{
     state.selectedId=op.id;
-    const probe=['api-rejection-probe','natural-choice-probe','success-probe','cancel-preview','stale-version'].includes(scenario);
+    const probe=['api-rejection-probe','natural-choice-probe','choice-explanation-probe','success-probe','cancel-preview','stale-version'].includes(scenario);
     referenceFixtures=probe;
-    responseStatus=['success-probe','natural-choice-probe'].includes(scenario)?200:422;
+    responseStatus=['success-probe','natural-choice-probe','choice-explanation-probe'].includes(scenario)?200:422;
     let values:Record<string,unknown>={};
     if(scenario==='unknown-condition') values={matrixUnsupportedFilter:'must-preserve'};
     if(scenario==='invalid-data') values=Object.fromEntries(op.fields.map(f=>[f.key,{invalid:true}]));
@@ -234,7 +284,7 @@ for(const op of operations) describe(op.id,()=>{
       if(op.id==='payroll.reconciliation.schedule.update') Object.assign(values,{recurrence:'monthly',enabled:true});
       if(op.id==='hr.calendar.event.create') Object.assign(values,{startDate:'2026-11-20T08:00:00+07:00',endDate:'2026-11-20T09:00:00+07:00'});
       if(['recruitment.interview.create','recruitment.interview.update'].includes(op.id)) Object.assign(values,{scheduledStart:'2026-11-20T08:00:00+07:00',scheduledEnd:'2026-11-20T09:00:00+07:00'});
-      if(op.id==='student.batch.update') values.location='Phòng QA';
+      if(op.id==='student.batch.update') { Object.assign(values,{path_id:'QA',location:'Phòng QA'}); delete values.quota; }
       if(op.id==='student.standard-fields.update') values.selectedField='fullName';
       if(op.id==='payroll.run.reconciliation.action') values.field='overtime';
       if(op.id==='payroll.formula.update') Object.assign(values,{conditions:{combinator:'and',items:[]},expression:{type:'constant',value:100},rounding:{mode:'none',unit:1}});
@@ -248,16 +298,54 @@ for(const op of operations) describe(op.id,()=>{
       if(op.id==='retail.order.cancel') values.refunds=[];
       if(op.id==='marketing.elevenlabs.voice-settings.update') values.stability=0.5;
       if(op.id==='retail.partner.product.commissions.update') values.rule={kind:'phone',amount:1000};
-      if(['api.post.e57ae0da3cdf14f8','api.patch.2971d5a8a97f8be8'].includes(op.id)) {
+      if(op.id==='inventory.receipt.create') values.items=JSON.stringify([{productId:'QA',variantId:'QA-SKU',quantity:1,unitCost:1000}]);
+      if(op.id==='inventory.transfer.create') Object.assign(values,{toBranch:'QA',fromWarehouseId:'QA',toWarehouseId:'QA',reason:'Chuyển kho kiểm thử',items:JSON.stringify([{productId:'QA',variantId:'QA-SKU',quantity:1}])});
+      if(op.id==='inventory.stock-log.internal.issue.create') Object.assign(values,{warehouseId:'QA',customerName:'Bộ phận kiểm thử',notes:'Cấp phát nội bộ kiểm thử',operatorName:'Nhân viên kiểm thử',items:JSON.stringify([{productId:'QA',sku:'QA-SKU',quantity:1}])});
+      if(op.id==='inventory.stock.analysis') values.reportType='stock-summary';
+      if(op.id==='timekeeping.records.overview') Object.assign(values,{scope:'branch',query_date:fixtureDate});
+      if(op.id==='inventory.count.item.update') Object.assign(values,{path_id:'QA',path_itemId:'QA'});
+      if(op.id==='api.patch.2776df6160261ce4') { values.path_id='QA'; values.config={phoneAmount:150000,accessoryBps:1000,repairBps:1000}; delete values.effectiveAt; }
+      if(op.id==='finance.treasury.bank-lines.match') Object.assign(values,{path_id:'QA',voucherId:'QA'});
+      if(op.id==='retail.order.payment-qr') values.path_id='QA-ORDER';
+      if(op.id==='partner.referrals.list') values.path_id='QA';
+      if(op.id==='retail.order.completed-unpaid.report') values.analysis=JSON.stringify({filters:[{field:'status',operator:'eq',value:'completed'},{field:'dueAmount',operator:'gt',value:0}],limit:100});
+      if(op.id==='api.post.e57ae0da3cdf14f8') Object.assign(values,{name:'Chính sách kiểm thử',effectiveFrom:'2026-11-01',settlementCycle:{type:'calendar_month'},official:{enabled:true,maxMonths:1,milestones:[{month:1,amount:1000,eligibilityRule:'contract_active'}]},seasonal:{enabled:false}});
+      if(op.id==='api.patch.2971d5a8a97f8be8') {
         values.official={enabled:true,maxMonths:1,milestones:[{month:1,amount:1000,eligibilityRule:'contract_active'}]};
         values.seasonal={enabled:true,aggregationScope:'partner_period',tierMode:'flat',hourRounding:{unitMinutes:1,mode:'floor'},moneyRounding:{unitVnd:1,mode:'floor'},tiers:[{minHours:0,hourlyRate:1000}]};
       }
       if(['api.post.5905a76c5b33f482','api.post.435334a57fb9c949'].includes(op.id)) for(const v of values.variants as any[]) v.mediaIds=[];
       for(const f of op.fields) if(f.requiredWhen && values[f.requiredWhen.field]!==undefined && (f.requiredWhen.present || f.requiredWhen.equals===values[f.requiredWhen.field])) values[f.key]??=fieldValue(f);
-      if(scenario==='natural-choice-probe') clearNaturalChoiceInputs(op, values);
+      if(['natural-choice-probe','choice-explanation-probe'].includes(scenario)) clearNaturalChoiceInputs(op, values);
     }
-    const input={conversationId:'matrix-'+op.id,requestId:randomUUID(),text:scenario==='cancel'?'Hủy yêu cầu này':op.title+(probe && op.fields.some(f=>f.type==='datetime')?' bắt đầu 8h ngày 20/11/2026, kết thúc 9h cùng ngày':'')};
-    if(probe && op.id==='student.batch.update') { values.location='QA Room'; input.text+=' location QA Room'; }
+    const dateRangeOperations=new Set(['retail.report.daily-extremes','retail.report.export','retail.report.compare','retail.order.cancelled.report','retail.order.completed-unpaid.report','retail.report.business-overview','retail.report.employee-cancelled-cash-variance','retail.after-sale.return-product-analysis','hr.calendar.events.list']);
+    if(probe && dateRangeOperations.has(op.id)) {
+      const valuesByKey:Record<string,string>={
+        from:'2026-11-01',to:'2026-11-30',query_from:'2026-11-01',query_to:'2026-11-30',cancelledFrom:'2026-11-01',cancelledTo:'2026-11-30',
+        rangeStart:'2026-11-01',rangeEnd:'2026-11-30',currentFrom:'2026-11-01',currentTo:'2026-11-30',previousFrom:'2026-10-01',previousTo:'2026-10-31',
+      };
+      for(const field of op.fields) if(field.type==='date' && valuesByKey[field.key]) values[field.key]=valuesByKey[field.key];
+    }
+    const dateRangeText=' từ ngày 01/11/2026 đến ngày 30/11/2026';
+    const input:any={conversationId:'matrix-'+op.id,requestId:randomUUID(),text:scenario==='cancel'?'Hủy yêu cầu này':op.title+(probe && op.fields.some(f=>f.type==='datetime')?' bắt đầu 8h ngày 20/11/2026, kết thúc 9h cùng ngày':'')+(probe && dateRangeOperations.has(op.id)?dateRangeText:'')};
+    if(probe && op.id==='student.batch.update') { values.path_id='QA'; values.location='Phòng QA'; input.text='Sửa lớp QA, cập nhật địa điểm thành Phòng QA.'; }
+    if(probe && op.id==='timekeeping.records.overview') input.text='Tỷ lệ chấm công hôm nay trên toàn bộ nhân sự trong chi nhánh.';
+    if(probe && op.id==='retail.order.payment-qr') input.text='Tạo mã QR thanh toán cho đơn hàng QA-ORDER.';
+    if(probe && op.id==='inventory.receipt.create') input.text='Tạo phiếu nhập kho cho nhà cung cấp QA, nhập 1 sản phẩm QA SKU QA-SKU, số lượng 1, đơn giá 1.000 đồng.';
+    if(probe && op.id==='inventory.transfer.create') input.text='Điều chuyển 1 sản phẩm QA SKU QA-SKU, số lượng 1, từ kho QA đến kho QA; lý do chuyển kho kiểm thử.';
+    if(probe && op.id==='inventory.count.item.update') input.text='Cập nhật dòng SKU QA trong phiếu kiểm kê QA, số lượng đếm thực tế là 1.';
+    if(probe && op.id==='inventory.stock-log.internal.issue.create') input.text='Tạo phiếu xuất kho nội bộ 1 sản phẩm QA SKU QA-SKU, số lượng 1, cho Bộ phận kiểm thử; lý do cấp phát nội bộ kiểm thử, người lập Nhân viên kiểm thử.';
+    if(probe && op.id==='api.patch.2776df6160261ce4') input.text='Cập nhật cấu hình hoa hồng QA, số tiền điện thoại 150.000 đồng, phụ kiện 10%, sửa chữa 10%.';
+    if(probe && op.id==='finance.treasury.bank-lines.match') input.text='Ghép giao dịch ngân hàng QA với phiếu thu chi đã duyệt QA.';
+    if(probe && op.id==='api.post.e57ae0da3cdf14f8') input.text='Tạo chính sách hoa hồng đối tác lao động tên Chính sách kiểm thử, áp dụng từ 01/11/2026, chu kỳ đối soát tháng dương lịch; lao động chính thức tối đa 1 tháng, mốc tháng 1 là 1.000 đồng khi hợp đồng còn hiệu lực; không áp dụng hoa hồng thời vụ.';
+    if(probe && op.id==='retail.report.daily-extremes') input.text='Trong tháng trước, ngày nào cửa hàng có doanh thu cao nhất và thấp nhất?';
+    if(probe && op.id==='retail.report.compare') input.text='So sánh doanh thu bán lẻ tháng 11/2026 với tháng 10/2026.';
+    if(probe && op.id==='retail.order.completed-unpaid.report') input.text='Báo cáo các đơn đã hoàn tất nhưng khách còn nợ trong tháng 11/2026.';
+    if(probe && op.id==='hr.contract.missing.list') input.text='Báo cáo nhân sự chưa có hợp đồng hiệu lực.';
+    if(probe && op.id==='hr.calendar.events.list') input.text='Tra cứu sự kiện nội bộ trong tháng 11/2026.';
+    if(probe && op.id==='retail.report.business-overview') input.text='Tóm tắt nhanh tình hình kinh doanh tháng 11 giúp tôi: doanh thu, lãi gộp, đơn hủy/trả hàng, khách còn nợ và tiền hoa hồng CTV.';
+    if(probe && op.id==='retail.after-sale.return-product-analysis') input.text='Trong tháng trước có mấy lần khách trả hàng nhập lại kho và lý do trả hàng là gì?';
+    if(probe && op.id==='partner.referrals.list') input.text='Xem lịch sử giới thiệu học viên của đối tác QA.';
     if(probe && op.id==='payroll.reconciliation.schedule.update') input.text+=' monthly schedule enabled';
     const coverageTargets = [
       'action',
@@ -301,9 +389,50 @@ for(const op of operations) describe(op.id,()=>{
         let reply=record.reply;
         let lastInput:any=input;
         record.followups=[];
+        if (scenario === 'choice-explanation-probe') {
+          expect(reply.status,JSON.stringify(reply)).toBe('collecting');
+          expect(reply.referenceSelections?.length,JSON.stringify(reply)).toBeGreaterThan(0);
+          const beforeExplanationCalls=calls.length;
+          const beforeExplanationInterpretCalls=state.interpret.mock.calls.length;
+          const beforeExplanationSelections=structuredClone(reply.referenceSelections);
+          const explanationInput={conversationId:input.conversationId,requestId:randomUUID(),text:'Là sao?'};
+          state.provider.mockResolvedValueOnce({text:'Các phương án bên dưới giúp chọn đúng hồ sơ cần gắn với thao tác.'});
+          reply=await processTurn(req,explanationInput);
+          record.followups.push({input:explanationInput,reply});
+          expect(reply.status,JSON.stringify(reply)).toBe('collecting');
+          expect(reply.reply).toContain('Các phương án bên dưới');
+          expect(reply.referenceSelections).toEqual(beforeExplanationSelections);
+          expect(reply.action?.title).toBe(record.reply.action?.title);
+          expect(calls).toHaveLength(beforeExplanationCalls);
+          expect(savedRecords).toHaveLength(0);
+          expect(state.interpret).toHaveBeenCalledTimes(beforeExplanationInterpretCalls);
+          const targetParts=(`/api/v1${op.path}`).split('/');
+          expect(calls.filter(call=>call.method===op.method && call.path.split('/').length===targetParts.length
+            && call.path.split('/').every((part:string,index:number)=>targetParts[index].startsWith(':') || part===targetParts[index]))).toHaveLength(0);
+          record.status='passed';
+          return;
+        }
+        if (scenario === 'natural-choice-probe' && reply.referenceSelections?.length) {
+          const questions = ['Là sao?', 'Giải thích cái này giúp tôi.', 'Tôi chưa hiểu.'];
+          const questionIndex=[...op.id].reduce((sum,char)=>sum+char.charCodeAt(0),0) % questions.length;
+          const explanationInput={conversationId:input.conversationId,requestId:randomUUID(),text:questions[questionIndex]};
+          const beforeExplanationCalls=calls.length;
+          const beforeInterpretCalls=state.interpret.mock.calls.length;
+          const beforeExplanationSelections=structuredClone(reply.referenceSelections);
+          state.provider.mockResolvedValueOnce({text:'Các phương án bên dưới giúp chọn đúng hồ sơ cần gắn với thao tác.'});
+          reply=await processTurn(req,explanationInput);
+          record.followups.push({input:explanationInput,reply,kind:'choice-explanation'});
+          expect(reply.status,JSON.stringify(reply)).toBe('collecting');
+          expect(reply.reply).toContain('Các phương án bên dưới');
+          expect(reply.referenceSelections).toEqual(beforeExplanationSelections);
+          expect(reply.action?.title).toBe(record.reply.action?.title);
+          expect(calls).toHaveLength(beforeExplanationCalls);
+          expect(state.interpret).toHaveBeenCalledTimes(beforeInterpretCalls);
+          expect(savedRecords).toHaveLength(0);
+        }
         for(let i=0;i<16 && reply.status==='collecting' && reply.referenceSelections?.length;i++) {
           const groups=reply.referenceSelections;
-          if (scenario === 'natural-choice-probe') {
+          if (['natural-choice-probe','choice-explanation-probe'].includes(scenario)) {
             const group=groups.find((candidate:any)=>candidate.required && candidate.options.length);
             if (!group) break;
             const option=group.options[0];
@@ -333,12 +462,12 @@ for(const op of operations) describe(op.id,()=>{
             record.followups.push({input:next,reply});
           }
         }
-        if (scenario === 'natural-choice-probe') {
+        if (['natural-choice-probe','choice-explanation-probe'].includes(scenario)) {
           const parts=(`/api/v1${op.path}`).split('/');
           const prematureTargetWrites=calls.filter(call=>call.method===op.method && call.path.split('/').length===parts.length
             && call.path.split('/').every((part:string,index:number)=>parts[index].startsWith(':') || part===parts[index]));
           if (!op.readOnly && op.method !== 'GET') expect(prematureTargetWrites,JSON.stringify(record.followups)).toHaveLength(0);
-          record.naturalChoiceGroups=record.followups.map((followup:any)=>followup.selected);
+          record.naturalChoiceGroups=record.followups.map((followup:any)=>followup.selected).filter(Boolean);
           record.naturalChoiceCoverage=record.followups.some((followup:any)=>followup.selected?.ambiguous)
             ? 'ambiguous-choice-preserved'
             : record.naturalChoiceGroups.length ? 'natural-answer-accepted' : 'no-required-choice-prompt-surfaced';
@@ -367,12 +496,20 @@ for(const op of operations) describe(op.id,()=>{
         record.lastReply=record.confirmation||reply;
         const parts=(`/api/v1${op.path}`).split('/');
         const targetCalls=calls.filter(c=>c.method===op.method && c.path.split('/').length===parts.length && c.path.split('/').every((p:string,i:number)=>parts[i].startsWith(':')||parts[i]===p));
-        if(scenario==='cancel-preview' || scenario==='stale-version') {
+        if(scenario==='unavailable-operation') {
+          expect(record.lastReply.status).toBe('unsupported');
+          expect(targetCalls).toHaveLength(0);
+          expect(savedRecords).toHaveLength(0);
+        } else if(scenario==='cancel-preview' || scenario==='stale-version') {
           expect(targetCalls).toHaveLength(0);
           expect(savedRecords).toHaveLength(0);
           expect(record.lastReply.status).toBe(scenario==='cancel-preview'?'cancelled':'failed');
           if(scenario==='stale-version') expect(record.lastReply.reply).toContain('thay đổi');
+        } else if (scenario==='success-probe' && op.method==='GET') {
+          if(noApiSuccessProbeOperationIds.has(op.id)) expect(calls).toHaveLength(0);
+          else expect(calls.some(call=>call.method==='GET'),JSON.stringify(record.lastReply)).toBe(true);
         } else expect(targetCalls.length,JSON.stringify(record.lastReply)).toBeGreaterThan(0);
+        if(scenario==='unavailable-operation') expect(calls).toHaveLength(0);
         if(scenario==='success-probe') {
           expect(record.lastReply.status,JSON.stringify(record.lastReply)).toBe('completed');
           if(op.id==='worker.partner.settlements.list') expect(JSON.stringify(record.lastReply)).not.toContain('507f1f77bcf86cd799439021');

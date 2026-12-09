@@ -180,15 +180,17 @@ function unsupportedKnownConstraint(text: string, rawCoverage: unknown, workflow
 
   const locationRequest = request.replace(/\btong quan\b/g, "");
   const asksForCity = /\b(?:ha noi|hanoi|ho chi minh|sai gon|da nang|hai phong|can tho|binh duong|dong nai)\b/.test(locationRequest)
-    || /\b(?:theo|o|tai|thuoc|loc|chon|khu vuc)\s+(?:tinh|thanh pho|quan|huyen)\b/.test(locationRequest)
+    || /\b(?:theo|o|tai|loc|chon|khu vuc)\s+(?:tinh|thanh pho|quan|huyen)\b/.test(locationRequest)
     || /\b(?:thanh pho|quan|huyen)\b(?!\s+(?:ly|li|hinh|tri)\b)/.test(locationRequest);
   if (asksForCity && !hasDescriptor(/\b(?:city|province|district|address|location|tinh|thanh pho|quan|huyen)\b/)
     && !coverage.some(item => Array.isArray(item.mappedTo) && item.mappedTo.some((target: unknown) =>
       typeof target === "string" && target.startsWith("values.") && /targetBranch|branch/i.test(target)
       && populated(values[target.slice("values.".length)])))) return "location";
 
+  const operationCoversMissingContractStatus = /\b(?:chua co|khong co|without|missing)\s+(?:a\s+|the\s+)?(?:hop dong|contract)\b/
+    .test(normalize(`${operation.title} ${operation.description}`));
   if (/\b(?:chua co|khong co|co)\s+hop dong\b/.test(request)
-    && !hasDescriptor(/\b(?:contract|hop dong)\b/)) return "relationship";
+    && !hasDescriptor(/\b(?:contract|hop dong)\b/) && !operationCoversMissingContractStatus) return "relationship";
 
   const asksForWorkerWithoutContract = workflow.module === "worker"
     && /\b(?:lao dong|nguoi lao dong|cong nhan|nhan cong|worker)\b/.test(request)

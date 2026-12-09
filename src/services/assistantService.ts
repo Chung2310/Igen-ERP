@@ -168,6 +168,20 @@ export const assistantService = {
     if (files && files.length > 1) for (const image of files) form.append("images", image);
     return request<AssistantReply>(files && files.length > 1 ? "/turns/images" : "/turns", { method: "POST", body: form, signal }, branchId, deviceId);
   },
+  turnStatus: async (requestId: string, signal?: AbortSignal, branchId?: string): Promise<AssistantReply | null> => {
+    try {
+      const job = await request<{ result?: AssistantReply | null }>(`/jobs/${encodeURIComponent(requestId)}`, { signal, cache: "no-store" }, branchId);
+      return job.result || { status: "processing", reply: "YÃªu cáº§u Ä‘ang Ä‘Æ°á»£c xá»­ lÃ½." };
+    } catch (error) {
+      if (!(error instanceof AssistantServiceError) || error.status !== 404) throw error;
+    }
+    try {
+      return await request<AssistantReply>(`/turns/${encodeURIComponent(requestId)}/status`, { signal, cache: "no-store" }, branchId);
+    } catch (error) {
+      if (error instanceof AssistantServiceError && error.status === 404) return null;
+      throw error;
+    }
+  },
   downloadFile: async (file: AssistantGeneratedFile, branchId?: string, signal?: AbortSignal): Promise<Blob> => {
     const token = localStorage.getItem("accessToken");
     const response = await fetch(`/api/v1/chatbot/assistant/conversations/${encodeURIComponent(file.conversationId)}/files/${encodeURIComponent(file.id)}`, {
