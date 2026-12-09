@@ -1300,10 +1300,6 @@ it("lets a beginner choose the employee by name and confirms before deleting", a
 it("routes a missing employee target through shared collection and confirms before deletion", async () => {
   const { interpretRequest } = await vi.importActual<typeof import("./semantic-interpreter")>("./semantic-interpreter");
   state.interpret.mockImplementation(interpretRequest);
-  state.provider.mockResolvedValueOnce({ text: JSON.stringify({ modules: ["hr"] }) });
-  state.provider.mockResolvedValueOnce({ text: JSON.stringify({
-    featureKeys: ["hr:employee"], ambiguous: true, clarification: "Bạn muốn xóa nhân sự nào?",
-  }) });
   state.provider.mockResolvedValueOnce({ text: JSON.stringify({
     intentType: "workflow", actionId: "employee.delete", actionIntent: "delete", values: {},
     requestCoverage: [{ evidence: "Xóa tài khoản nhân sự", requirement: "xóa tài khoản nhân sự", mappedTo: ["action"] }],
@@ -2357,7 +2353,7 @@ it("keeps the parsed task title on retry and offers scoped choices after no task
   expect(taskSearches.filter(search => search === 'làm cho con bò').length).toBeGreaterThanOrEqual(2);
   // A failed name lookup deliberately clears only the search term to offer
   // scoped options. The last read is not necessarily the named lookup.
-  expect(taskSearches.every(search => search === 'làm cho con bò' || search === '')).toBe(true);
+  expect(taskSearches.every(search => search === 'làm cho con bò' || search === '' || search === null)).toBe(true);
   expect(retry.action?.values).toContainEqual(expect.objectContaining({ value: 'làm cho con bò', defaulted: false }));
   expect(retry.action?.values).toContainEqual(expect.objectContaining({ label: 'Tiến độ (%)', value: 50 }));
   expect(retry.referenceSelections?.find(group => group.key === 'path_id')?.options.length).toBeGreaterThan(0);

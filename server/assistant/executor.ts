@@ -6069,6 +6069,9 @@ export async function suggestReferenceOptions(
     : isReceiptProductSelector
       ? await lookupReceiptProductCandidates(req, referenceSearch, context)
       : await lookupReferenceCandidates(req, op, field, referenceSearch, context);
+  if (!candidates.length && referenceSearch && op.id === "task.activity.update" && field.key === "path_id") {
+    candidates = await lookupReferenceCandidates(req, op, field, "", context);
+  }
   if (isBatchWorkflow && field.apiKey === "roadmapId") candidates = candidates.filter(candidate => candidate.status === "active");
   candidates = filterRelationshipCandidates(op, field, candidates, values);
   if (["inventory.receipt.create", "inventory.receipt.update"].includes(op.id)

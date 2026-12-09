@@ -617,7 +617,7 @@ export function extractPendingScalarAnswer(workflow: AssistantWorkflow, provided
   if (!normalized || /[?？]/.test(text)
     || /^\s*(?:hay\s+)?(?:xem|tra cuu|thong ke|bao cao|doi chieu|liet ke|tao(?: giup toi)? phieu|lap(?: giup toi)? phieu|huy phieu|chuyen phieu)\b/.test(normalized)) return undefined;
   const missing = collectValues(workflow, provided).missing;
-  const missingFields = workflow.fields.filter(candidate => candidate.type === "text" && missing.includes(candidate.label));
+  const missingFields = workflow.fields.filter(candidate => candidate.type === "text" && !candidate.reference && missing.includes(candidate.label));
   const prefixFor = (field: AssistantField) => {
     const escapedLabel = field.label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     if (workflow.actionId === "quotation.customer-quote.create" && field.key === "customerName") {
