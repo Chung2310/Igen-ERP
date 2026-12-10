@@ -4,8 +4,9 @@ const mocks = vi.hoisted(() => {
   const recoveryQuery = { select: vi.fn(), limit: vi.fn(), lean: vi.fn() };
   return {
     userFindOne: vi.fn(), userFindOneAndUpdate: vi.fn(), periodFindOneAndUpdate: vi.fn(),
-    usageFind: vi.fn(), usageUpdateMany: vi.fn(), usageCreate: vi.fn(), transaction: vi.fn(),
+    usageFind: vi.fn(), usageUpdateOne: vi.fn(), usageUpdateMany: vi.fn(), usageCreate: vi.fn(), transaction: vi.fn(),
     creditBalance: vi.fn(), reserveCredit: vi.fn(), recoveryQuery,
+    writeSettlementIntent: vi.fn(), removeSettlementIntent: vi.fn(),
   };
 });
 
@@ -15,6 +16,7 @@ vi.mock("../model/ai-subscription.model", () => ({
   AiUsageModel: {
     db: { transaction: mocks.transaction },
     find: mocks.usageFind,
+    updateOne: mocks.usageUpdateOne,
     updateMany: mocks.usageUpdateMany,
     create: mocks.usageCreate,
   },
@@ -30,8 +32,13 @@ vi.mock("./ai-credit.service", () => ({ aiCreditService: {
   balance: mocks.creditBalance,
   reserveCredit: mocks.reserveCredit,
 } }));
+vi.mock("./ai-settlement-journal", () => ({
+  readAiSettlementIntents: vi.fn().mockResolvedValue([]),
+  removeAiSettlementIntent: mocks.removeSettlementIntent,
+  writeAiSettlementIntent: mocks.writeSettlementIntent,
+}));
 
-import { aiSubscriptionService, getAiUsageContext, withAiUsage } from "./ai-subscription.service";
+import { aiSubscriptionService, billAiCall, getAiUsageContext, withAiUsage } from "./ai-subscription.service";
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -39,10 +46,13 @@ beforeEach(() => {
   mocks.recoveryQuery.limit.mockReturnValue(mocks.recoveryQuery);
   mocks.recoveryQuery.lean.mockResolvedValue([]);
   mocks.usageFind.mockReturnValue(mocks.recoveryQuery);
+  mocks.usageUpdateOne.mockResolvedValue({ matchedCount: 1 });
   mocks.usageUpdateMany.mockResolvedValue({ acknowledged: true });
   mocks.transaction.mockImplementation(async (work: (session?: undefined) => unknown) => work(undefined));
   mocks.reserveCredit.mockResolvedValue({ _id: "credit-purchase-1" });
   mocks.usageCreate.mockResolvedValue([{ _id: "usage-1" }]);
+  mocks.writeSettlementIntent.mockResolvedValue(undefined);
+  mocks.removeSettlementIntent.mockResolvedValue(undefined);
 });
 
 test("credit-only usage bypasses personal and company AI package quotas", async () => {
@@ -82,4 +92,34 @@ test("an already reserved assistant operation skips the legacy whole-unit preche
 
   await expect(withAiUsage({ companyCode: "igen", creditOnly: true, billingDepth: 1 }, () => aiSubscriptionService.available("igen", 1)))
     .resolves.toMatchObject({ billingScope: "credit" });
+});
+
+test("releases ERP credits when the provider rejects the request", async () => {
+  const reserve = vi.spyOn(aiSubscriptionService, "reserve").mockResolvedValue({ _id: "usage-failed" } as any);
+  const finish = vi.spyOn(aiSubscriptionService, "finish").mockResolvedValue(undefined);
+
+  await expect(withAiUsage({ companyCode: "acme", userId: "user-1" }, () =>
+    billAiCall("video", "heygen:avatar_v", async () => {
+      throw new Error("Insufficient API credits at provider");
+    }, { durationSeconds: 10 }),
+  )).rejects.toThrow("Insufficient API credits at provider");
+
+  expect(reserve).toHaveBeenCalledWith(expect.objectContaining({ companyCode: "ACME", userId: "user-1" }), "video", "heygen:avatar_v", { durationSeconds: 10 });
+  expect(mocks.writeSettlementIntent).toHaveBeenCalledWith(expect.objectContaining({ usageId: "usage-failed", companyCode: "ACME", success: false }));
+  expect(finish).toHaveBeenCalledExactlyOnceWith("usage-failed", false);
+  expect(mocks.removeSettlementIntent).toHaveBeenCalledWith("usage-failed");
+});
+
+test("commits ERP credits once HeyGen accepts the asynchronous video job", async () => {
+  const reserve = vi.spyOn(aiSubscriptionService, "reserve").mockResolvedValue({ _id: "usage-accepted" } as any);
+  const finish = vi.spyOn(aiSubscriptionService, "finish").mockResolvedValue(undefined);
+
+  const accepted = await withAiUsage({ companyCode: "acme", userId: "user-1" }, () =>
+    billAiCall("video", "heygen:avatar_v", async () => ({ videoId: "video-accepted", jobStatus: "processing" }), { durationSeconds: 10 }),
+  );
+
+  expect(accepted).toEqual({ videoId: "video-accepted", jobStatus: "processing" });
+  expect(reserve).toHaveBeenCalledOnce();
+  expect(mocks.writeSettlementIntent).toHaveBeenCalledWith(expect.objectContaining({ usageId: "usage-accepted", success: true }));
+  expect(finish).toHaveBeenCalledExactlyOnceWith("usage-accepted", true);
 });

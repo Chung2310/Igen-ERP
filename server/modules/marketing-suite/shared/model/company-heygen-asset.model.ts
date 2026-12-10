@@ -1,4 +1,4 @@
-import { Schema, model, models } from "mongoose";
+import mongoose from "mongoose";
 
 export const HEYGEN_ASSET_KINDS = [
   "scene",
@@ -9,7 +9,7 @@ export const HEYGEN_ASSET_KINDS = [
 ] as const;
 export type HeyGenAssetKind = typeof HEYGEN_ASSET_KINDS[number];
 
-const CompanyHeyGenAssetSchema = new Schema({
+const CompanyHeyGenAssetSchema = new mongoose.Schema({
   companyCode: { type: String, required: true, uppercase: true, index: true },
   assetId: { type: String, required: true },
   kind: { type: String, enum: HEYGEN_ASSET_KINDS, required: true, index: true },
@@ -22,5 +22,5 @@ const CompanyHeyGenAssetSchema = new Schema({
 
 CompanyHeyGenAssetSchema.index({ companyCode: 1, assetId: 1 }, { unique: true });
 
-export const CompanyHeyGenAssetModel: any = models.CompanyHeyGenAsset
-  || model("CompanyHeyGenAsset", CompanyHeyGenAssetSchema);
+export const CompanyHeyGenAssetModel: any = mongoose.models.CompanyHeyGenAsset
+  || mongoose.model("CompanyHeyGenAsset", CompanyHeyGenAssetSchema);

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { heygenApi } from "../../api/heygen";
 import { HeyGenResourceManagerDialog } from "./HeyGenResourceManagerDialog";
@@ -33,7 +33,7 @@ afterEach(() => {
 });
 
 describe("HeyGenResourceManagerDialog", () => {
-  it("creates a digital twin and immediately offers its consent link", async () => {
+  it("asks for confirmation before creating a digital twin consent link", async () => {
     vi.mocked(heygenApi.uploadAsset).mockResolvedValue({
       id: "db-asset-1", assetId: "asset-training-1", kind: "avatar_footage", name: "training.mp4", url: "", mimeType: "video/mp4", sizeBytes: 100, createdAt: null,
     });
@@ -65,6 +65,12 @@ describe("HeyGenResourceManagerDialog", () => {
       name: "Người dẫn",
       fileAssetId: "asset-training-1",
     })));
+    const confirmation = await screen.findByRole("alertdialog");
+    expect(within(confirmation).getByText("Tạo link consent cho digital twin?")).toBeTruthy();
+    expect(heygenApi.createAvatarConsent).not.toHaveBeenCalled();
+    fireEvent.click(within(confirmation).getByRole("button", { name: "Tạo link consent" }));
+
+    await waitFor(() => expect(heygenApi.createAvatarConsent).toHaveBeenCalledWith("group-1", expect.any(String)));
     expect(heygenApi.createAvatarConsent).toHaveBeenCalledWith("group-1", expect.any(String));
     expect((await screen.findByRole("link", { name: /Mở trang xác nhận consent/ })).getAttribute("href")).toBe("https://app.heygen.com/consent/group-1");
   });

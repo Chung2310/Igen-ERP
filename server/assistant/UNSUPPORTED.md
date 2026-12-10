@@ -1,6 +1,6 @@
 # Route chưa nối với trợ lý
 
-Tự sinh từ `coverage.generated.json`: 151 route đang chờ rà soát hợp đồng và 426 route đã được đánh giá nhưng chủ ý chưa nối. Lý do dưới đây mô tả điều kiện còn thiếu hoặc rủi ro; route vẫn hoạt động theo quyền của ứng dụng. Chạy lại `node server/assistant/scripts/inventory.mjs` và `node server/assistant/scripts/build-catalog.mjs` sau khi thay đổi route hoặc hợp đồng.
+Tự sinh từ `coverage.generated.json`: 150 route đang chờ rà soát hợp đồng và 426 route đã được đánh giá nhưng chủ ý chưa nối. Lý do dưới đây mô tả điều kiện còn thiếu hoặc rủi ro; route vẫn hoạt động theo quyền của ứng dụng. Chạy lại `node server/assistant/scripts/inventory.mjs` và `node server/assistant/scripts/build-catalog.mjs` sau khi thay đổi route hoặc hợp đồng.
 
 ## Route đang chờ rà soát
 
@@ -30,7 +30,7 @@ Tự sinh từ `coverage.generated.json`: 151 route đang chờ rà soát hợp 
 - `POST /payments/tuition-reminders` — `server/modules/student-management/routes/payment.routes.ts:19`
 - `POST /inventory/receiving/suppliers/partner` — `server/modules/inventory/receiving/router.ts:8`
 
-### Chưa có hợp đồng quyền tường minh (21)
+### Chưa có hợp đồng quyền tường minh (19)
 
 - `GET /omni-inbox/leads/:id/module-destination` — `server/modules/marketing-suite/shared/data.router.ts:591`
 - `GET /social-integrations/lead-destinations` — `server/modules/marketing-suite/shared/data.router.ts:665`
@@ -49,9 +49,7 @@ Tự sinh từ `coverage.generated.json`: 151 route đang chờ rà soát hợp 
 - `POST /zalo/zbs/batches/:id/control` — `server/modules/marketing-suite/message/zbs/router.ts:66`
 - `POST /zalo/zbs/batches/:id/reconcile` — `server/modules/marketing-suite/message/zbs/router.ts:78`
 - `DELETE /zalo/zbs/batches/:id` — `server/modules/marketing-suite/message/zbs/router.ts:83`
-- `GET /company-heygen` — `server/modules/marketing-suite/shared/router/company-heygen.router.ts:16`
-- `PUT /company-heygen` — `server/modules/marketing-suite/shared/router/company-heygen.router.ts:17`
-- `DELETE /company-heygen` — `server/modules/marketing-suite/shared/router/company-heygen.router.ts:24`
+- `GET /company-heygen` — `server/modules/marketing-suite/shared/router/company-heygen.router.ts:9`
 - `GET /kanban/tasks` — `server/router/kanban.router.ts:231`
 
 ### Cần tệp, xác thực hoặc luồng tích hợp riêng (2)
@@ -59,7 +57,7 @@ Tự sinh từ `coverage.generated.json`: 151 route đang chờ rà soát hợp 
 - `POST /zalo/zbs/templates/sync` — `server/modules/marketing-suite/message/zbs/router.ts:33`
 - `POST /students/public-register-link` — `server/modules/student-management/routes/student.routes.ts:27`
 
-### Hạ tầng, xác thực hoặc chưa xác định phân hệ (108)
+### Hạ tầng, xác thực hoặc chưa xác định phân hệ (109)
 
 - `POST /gym/customers/:id/consultations` — `server/modules/gym/router.ts:97`
 - `PATCH /gym/customers/:id/consultations/:noteId` — `server/modules/gym/router.ts:110`
@@ -164,8 +162,9 @@ Tự sinh từ `coverage.generated.json`: 151 route đang chờ rà soát hợp 
 - `GET /chatbot/assistant/studio/videos/:jobId` — `server/assistant/router.ts:261`
 - `GET /chatbot/assistant/studio/videos/:jobId/content` — `server/assistant/router.ts:262`
 - `POST /chatbot/assistant/conversations/:conversationId/feedback` — `server/assistant/router.ts:292`
-- `POST /chatbot/assistant/turns/images` — `server/assistant/router.ts:411`
-- `GET /chatbot/assistant/speech/voices` — `server/assistant/router.ts:436`
+- `GET /chatbot/assistant/turns/:requestId/status` — `server/assistant/router.ts:411`
+- `POST /chatbot/assistant/turns/images` — `server/assistant/router.ts:412`
+- `GET /chatbot/assistant/speech/voices` — `server/assistant/router.ts:437`
 - `POST /chatbot/agents/notebook/extract` — `server/router/agent.router.ts:113`
 - `POST /chatbot/agents/notebook/extract-link` — `server/router/agent.router.ts:123`
 - `POST /chatbot/agents/notebook/chat` — `server/router/agent.router.ts:132`
@@ -494,11 +493,11 @@ Mỗi route có lý do riêng ngay bên cạnh đường dẫn; các endpoint ti
 - `DELETE /chatbot/assistant/conversations/:conversationId/memory` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:291`
 - `DELETE /chatbot/assistant/conversations/:conversationId` — Tính năng studio, dự án và ghi nhớ riêng của trợ lý được quản lý trong giao diện trợ lý; endpoint có phiên hội thoại, tệp hoặc đầu ra đa phương tiện, không phải thao tác trên hồ sơ nghiệp vụ của doanh nghiệp. — `server/assistant/router.ts:300`
 - `GET /chatbot/assistant/conversations/:conversationId` — API tải trạng thái và nội dung của một phiên chat bằng UUID nội bộ; dùng riêng cho giao diện xem lại hội thoại. — `server/assistant/router.ts:301`
-- `POST /chatbot/assistant/turns` — API điều phối chính của trợ lý AI; không gọi lồng từ một workflow để tránh đệ quy và gửi lại nội dung hội thoại. — `server/assistant/router.ts:415`
-- `POST /chatbot/assistant/jobs` — Endpoint tạo job là giao thức nền của giao diện trợ lý; job gắn với request, trạng thái và chống tạo trùng do ứng dụng quản lý, không phải thao tác nghiệp vụ độc lập. — `server/assistant/router.ts:431`
-- `GET /chatbot/assistant/jobs/:requestId` — Endpoint đọc trạng thái job là giao thức nền theo request của giao diện trợ lý; không có hợp đồng kết quả nghiệp vụ riêng để đưa vào catalog. — `server/assistant/router.ts:434`
-- `POST /chatbot/assistant/jobs/:requestId/cancel` — Hủy job nền tác động lên tiến trình và vòng đời request của trợ lý; giao diện trợ lý quản lý thao tác này theo request đang chạy. — `server/assistant/router.ts:435`
-- `POST /chatbot/assistant/speech` — Endpoint nội bộ tạo âm thanh tiếng Việt cho giao diện trợ lý; chỉ được gọi theo tùy chọn đọc câu trả lời, không phải thao tác nghiệp vụ cho AI thực hiện. — `server/assistant/router.ts:437`
+- `POST /chatbot/assistant/turns` — API điều phối chính của trợ lý AI; không gọi lồng từ một workflow để tránh đệ quy và gửi lại nội dung hội thoại. — `server/assistant/router.ts:416`
+- `POST /chatbot/assistant/jobs` — Endpoint tạo job là giao thức nền của giao diện trợ lý; job gắn với request, trạng thái và chống tạo trùng do ứng dụng quản lý, không phải thao tác nghiệp vụ độc lập. — `server/assistant/router.ts:432`
+- `GET /chatbot/assistant/jobs/:requestId` — Endpoint đọc trạng thái job là giao thức nền theo request của giao diện trợ lý; không có hợp đồng kết quả nghiệp vụ riêng để đưa vào catalog. — `server/assistant/router.ts:435`
+- `POST /chatbot/assistant/jobs/:requestId/cancel` — Hủy job nền tác động lên tiến trình và vòng đời request của trợ lý; giao diện trợ lý quản lý thao tác này theo request đang chạy. — `server/assistant/router.ts:436`
+- `POST /chatbot/assistant/speech` — Endpoint nội bộ tạo âm thanh tiếng Việt cho giao diện trợ lý; chỉ được gọi theo tùy chọn đọc câu trả lời, không phải thao tác nghiệp vụ cho AI thực hiện. — `server/assistant/router.ts:438`
 - `GET /chatbot/agents` — Danh sách trợ lý cá nhân thuộc phần quản lý cấu hình chat của người dùng; không phải dữ liệu nghiệp vụ của doanh nghiệp. — `server/router/agent.router.ts:35`
 - `POST /chatbot/agents` — Tạo trợ lý cá nhân lưu chỉ dẫn và tri thức do người dùng cấu hình; thao tác này thuộc màn hình quản lý trợ lý, không chạy như workflow ERP. — `server/router/agent.router.ts:36`
 - `PUT /chatbot/agents/:agentId` — Cập nhật cấu hình và chỉ dẫn của trợ lý cá nhân; dùng màn hình quản lý trợ lý để xem đầy đủ nội dung trước khi lưu. — `server/router/agent.router.ts:40`

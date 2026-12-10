@@ -234,7 +234,11 @@ export async function parseHeyGenResponse(response: Response, fallbackMessage: s
 
   if (!response.ok) {
     const details = parsed?.error?.message || parsed?.message || raw || fallbackMessage;
-    throw new HeyGenApiError(details, response.status, parsed || raw);
+    const providerMessage = String(details);
+    const message = /insufficient\s+credits?/i.test(providerMessage) && /\bapi\b/i.test(providerMessage)
+      ? "Tài khoản HeyGen đang dùng cho doanh nghiệp chưa đủ API credits để thực hiện thao tác này. Hãy nạp API credits cho tài khoản đó rồi thử lại. Credits của gói HeyGen trên web không thay thế API credits."
+      : providerMessage;
+    throw new HeyGenApiError(message, response.status, parsed || raw);
   }
 
   return parsed ?? {};

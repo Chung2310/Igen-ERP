@@ -276,3 +276,185 @@ describe("HeyGen ERP resource management", () => {
     }));
   });
 });
+
+describe("HeyGen workflow scenarios", () => {
+  const mockCompanyCredential = () => {
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    vi.spyOn(UserModel, "findById").mockReturnValue({
+      select: () => ({ lean: async () => ({ _id: "user-workflow", role: "admin", companyCode: "ACME", heygenAccess: {} }) }),
+    } as any);
+    vi.spyOn(CompanyModel, "findOne").mockReturnValue({
+      select: async () => ({ heygenConfig: { apiKey: "company-api-key" } }),
+    } as any);
+  };
+
+  const jsonResponse = (status: number, body: unknown) => ({
+    ok: status >= 200 && status < 300,
+    status,
+    text: async () => JSON.stringify(body),
+  } as Response);
+
+  it("uploads image, video, scene, consent and voice assets to the company library", async () => {
+    mockCompanyCredential();
+    const createSpy = vi.spyOn(CompanyHeyGenAssetModel, "create").mockImplementation(async (input: any) => ({
+      _id: "local-asset",
+      ...input,
+      createdAt: new Date("2026-12-10T00:00:00.000Z"),
+    } as any));
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => jsonResponse(200, {
+      data: { asset_id: "remote-asset", url: "https://cdn.example.com/asset", mime_type: "application/octet-stream", size_bytes: 4 },
+    }));
+    const cases = [
+      { kind: "avatar_photo", mimetype: "image/jpeg", name: "portrait.jpg" },
+      { kind: "avatar_footage", mimetype: "video/mp4", name: "training.mp4" },
+      { kind: "scene", mimetype: "image/png", name: "office.png" },
+      { kind: "consent_video", mimetype: "video/webm", name: "consent.webm" },
+      { kind: "voice_recording", mimetype: "audio/mpeg", name: "voice.mp3" },
+    ] as const;
+
+    for (const assetCase of cases) {
+      const result = await heygenService.uploadAsset("user-workflow", {
+        buffer: Buffer.from("test"), originalname: assetCase.name, mimetype: assetCase.mimetype, size: 4,
+      }, assetCase.kind);
+      expect(result.asset).toMatchObject({ assetId: "remote-asset", kind: assetCase.kind, name: assetCase.name });
+    }
+
+    expect(fetchSpy).toHaveBeenCalledTimes(cases.length);
+    for (const [url, init] of fetchSpy.mock.calls) {
+      expect(url).toBe("https://api.heygen.com/v3/assets");
+      expect(init?.method).toBe("POST");
+      expect(init?.body).toBeInstanceOf(FormData);
+    }
+    expect(createSpy).toHaveBeenCalledTimes(cases.length);
+    expect(createSpy).toHaveBeenCalledWith(expect.objectContaining({ companyCode: "ACME", kind: "voice_recording" }));
+  });
+
+  it("rejects invalid or oversized uploads before contacting HeyGen", async () => {
+    mockCompanyCredential();
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+
+    await expect(heygenService.uploadAsset("user-workflow", {
+      buffer: Buffer.from("test"), originalname: "voice.txt", mimetype: "text/plain", size: 4,
+    }, "voice_recording")).rejects.toMatchObject({ statusCode: 400 });
+    await expect(heygenService.uploadAsset("user-workflow", {
+      buffer: Buffer.from("test"), originalname: "too-large.jpg", mimetype: "image/jpeg", size: 32 * 1024 * 1024 + 1,
+    }, "avatar_photo")).rejects.toMatchObject({ statusCode: 413 });
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("creates a customer digital twin from video and requests its consent link", async () => {
+    mockCompanyCredential();
+    vi.spyOn(CompanyHeyGenAssetModel, "findOne").mockReturnValue({
+      lean: async () => ({ companyCode: "ACME", assetId: "footage-1", kind: "avatar_footage" }),
+    } as any);
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(202, {
+        data: { avatar_item: { avatar_id: "digital-avatar-1" }, avatar_group: { id: "group-1" } },
+      }))
+      .mockResolvedValueOnce(jsonResponse(200, { data: { url: "https://app.heygen.com/consent/group-1" } }));
+
+    const created = await heygenService.createAvatar("user-workflow", {
+      type: "digital_twin", name: "Twin test", fileAssetId: "footage-1", idempotencyKey: "twin-request-1",
+    });
+    const consent = await heygenService.createAvatarConsent("user-workflow", "group-1", "consent-request-1");
+
+    expect(created).toMatchObject({ avatar: { avatar_id: "digital-avatar-1" }, group: { id: "group-1" } });
+    expect(consent.consentUrl).toBe("https://app.heygen.com/consent/group-1");
+    expect(fetchSpy.mock.calls[0][0]).toBe("https://api.heygen.com/v3/avatars");
+    expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body))).toMatchObject({
+      type: "digital_twin", name: "Twin test", file: { type: "asset_id", asset_id: "footage-1" },
+    });
+    expect(fetchSpy.mock.calls[1][0]).toBe("https://api.heygen.com/v3/avatars/group-1/consent");
+  });
+
+  it("creates a video with TTS, a selected scene, voice settings and captions", async () => {
+    mockCompanyCredential();
+    vi.spyOn(CompanyHeyGenAssetModel, "findOne").mockReturnValue({
+      lean: async () => ({ companyCode: "ACME", assetId: "scene-1", kind: "scene" }),
+    } as any);
+    vi.spyOn(AIMediaModel, "findOne").mockResolvedValue(null as any);
+    vi.spyOn(AIMediaModel, "create").mockResolvedValue({
+      _id: "video-record-1", toObject: () => ({ _id: "video-record-1", url: "pending://heygen/video-1" }),
+    } as any);
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(202, {
+      data: { video_id: "video-1", status: "processing" },
+    }));
+
+    const result = await heygenService.createAvatarVideo("user-workflow", {
+      avatarId: "avatar-1",
+      voiceId: "voice-1",
+      inputText: "Xin chào, đây là video thử nghiệm.",
+      engineType: "avatar_v",
+      aspectRatio: "9:16",
+      backgroundAssetId: "scene-1",
+      enableCaption: true,
+      voiceSettings: { engine: "heygen", model: "heygen-voice-1-turbo", speed: 1.1, volume: 80 },
+    });
+
+    const requestBody = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body));
+    expect(result).toMatchObject({ status: "success", videoId: "video-1", jobStatus: "processing" });
+    expect(fetchSpy).toHaveBeenCalledWith("https://api.heygen.com/v3/videos", expect.objectContaining({ method: "POST" }));
+    expect(requestBody).toMatchObject({
+      type: "avatar", avatar_id: "avatar-1", voice_id: "voice-1", script: "Xin chào, đây là video thử nghiệm.",
+      aspect_ratio: "9:16", resolution: "720p", engine: { type: "avatar_v" },
+      background: { asset_id: "scene-1" }, caption: { file_format: "srt", style: "default" },
+      voice_settings: { speed: 1.1, volume: 0.8, engine_settings: { engine_type: "heygen", model: "heygen-voice-1-turbo" } },
+    });
+    expect(AIMediaModel.create).toHaveBeenCalledWith(expect.objectContaining({ mediaType: "video", prompt: "Xin chào, đây là video thử nghiệm." }));
+  });
+
+  it("creates a video from uploaded audio without generating TTS", async () => {
+    mockCompanyCredential();
+    vi.spyOn(AIMediaModel, "findOne").mockResolvedValue(null as any);
+    vi.spyOn(AIMediaModel, "create").mockResolvedValue({
+      _id: "video-record-2", toObject: () => ({ _id: "video-record-2" }),
+    } as any);
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(202, {
+      data: { video_id: "video-2", status: "pending" },
+    }));
+
+    await heygenService.createAvatarVideo("user-workflow", {
+      avatarId: "avatar-1", audioUrl: "https://cdn.example.com/voice.mp3", engineType: "heygen-avatar-6-turbo",
+      aspectRatio: "16:9", avatarBackground: "color", backgroundColor: "#112233",
+    });
+
+    const requestBody = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body));
+    expect(requestBody).toMatchObject({
+      type: "avatar", avatar_id: "avatar-1", audio_url: "https://cdn.example.com/voice.mp3",
+      engine: { type: "heygen-avatar-6-turbo", motion_expressiveness: "default" },
+      resolution: "1080p", background: { type: "color", value: "#112233" },
+    });
+    expect(requestBody).not.toHaveProperty("script");
+    expect(requestBody).not.toHaveProperty("voice_id");
+  });
+
+  it("surfaces insufficient provider credits and does not save a failed video", async () => {
+    mockCompanyCredential();
+    vi.spyOn(AIMediaModel, "findOne").mockResolvedValue(null as any);
+    const createSpy = vi.spyOn(AIMediaModel, "create");
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(400, {
+      error: { message: "Insufficient credit. This operation requires 'api' credits." },
+    }));
+
+    await expect(heygenService.createAvatarVideo("user-workflow", {
+      avatarId: "avatar-1", voiceId: "voice-1", inputText: "A short billing test.",
+    })).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining("API credits") });
+    expect(createSpy).not.toHaveBeenCalled();
+  });
+
+  it("surfaces local persistence failure after HeyGen has accepted the video job", async () => {
+    mockCompanyCredential();
+    vi.spyOn(AIMediaModel, "findOne").mockResolvedValue(null as any);
+    vi.spyOn(AIMediaModel, "create").mockRejectedValue(new Error("Mongo write failed"));
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(202, {
+      data: { video_id: "video-accepted-before-db-error", status: "processing" },
+    }));
+
+    await expect(heygenService.createAvatarVideo("user-workflow", {
+      avatarId: "avatar-1", audioUrl: "https://cdn.example.com/voice.mp3",
+    })).rejects.toThrow("Mongo write failed");
+    expect(fetchSpy).toHaveBeenCalledOnce();
+    expect(fetchSpy).toHaveBeenCalledWith("https://api.heygen.com/v3/videos", expect.objectContaining({ method: "POST" }));
+  });
+});
