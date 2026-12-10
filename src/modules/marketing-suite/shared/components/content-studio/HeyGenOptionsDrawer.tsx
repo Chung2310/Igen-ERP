@@ -4,6 +4,7 @@ import { ChevronDown, ChevronRight, Grip, LoaderCircle, Plus, SlidersHorizontal,
 import { type HeyGenTab } from "./HeyGenVerticalToolbar";
 import { HEYGEN_CAPTION_FONTS, HEYGEN_CAPTION_STYLES, HEYGEN_THEME } from "./heygenTheme";
 import { HeyGenLegacyVoiceOption } from "./HeyGenLegacyVoiceOption";
+import type { HeyGenCompanyAsset } from "../../api/heygen";
 
 interface HeyGenOptionsDrawerProps {
   activeTab: HeyGenTab;
@@ -24,6 +25,9 @@ interface HeyGenOptionsDrawerProps {
   setAvatarLayout: (layout: "original" | "circle") => void;
   backgroundColor: string;
   setBackgroundColor: (color: string) => void;
+  sceneAssets: HeyGenCompanyAsset[];
+  backgroundAssetId: string;
+  setBackgroundAssetId: (assetId: string) => void;
   enableCaption: boolean;
   setEnableCaption: (val: boolean) => void;
   captionPreset: "brand" | "clean" | "outline" | "highlight";
@@ -64,6 +68,9 @@ export function HeyGenOptionsDrawer(props: HeyGenOptionsDrawerProps) {
     setAvatarLayout,
     backgroundColor,
     setBackgroundColor,
+    sceneAssets,
+    backgroundAssetId,
+    setBackgroundAssetId,
     enableCaption,
     setEnableCaption,
     captionPreset,
@@ -176,10 +183,14 @@ export function HeyGenOptionsDrawer(props: HeyGenOptionsDrawerProps) {
 
             <div className="space-y-1.5">
               <p className="text-xs font-medium text-on-surface-variant">Nền avatar</p>
+              <select aria-label="Chọn khung cảnh" className={`h-10 w-full rounded-lg border ${HEYGEN_THEME.border} ${HEYGEN_THEME.surfaceMuted} px-3 text-sm text-on-surface focus:border-primary focus:outline-none`} value={backgroundAssetId} onChange={(event) => setBackgroundAssetId(event.target.value)}>
+                <option value="">Nền mặc định</option>
+                {sceneAssets.map((asset) => <option key={asset.assetId} value={asset.assetId}>{asset.name}</option>)}
+              </select>
               <div className="grid grid-cols-3 gap-2">
-                <ToggleCard active={avatarBackground === "customize"} onClick={() => setAvatarBackground("customize")} label="Tùy chỉnh" icon={<Plus className="size-4" aria-hidden="true" />} />
-                <ToggleCard active={avatarBackground === "remove"} onClick={() => setAvatarBackground("remove")} label="Xóa nền" icon={<Tv className="size-4" aria-hidden="true" />} />
-                <ToggleCard active={avatarBackground === "color"} onClick={() => setAvatarBackground("color")} label="Màu nền" icon={<div className="size-4 rounded-full border border-outline-variant" style={{ backgroundColor }} />} />
+                <ToggleCard active={avatarBackground === "customize" && !backgroundAssetId} onClick={() => { setBackgroundAssetId(""); setAvatarBackground("customize"); }} label="Tùy chỉnh" icon={<Plus className="size-4" aria-hidden="true" />} />
+                <ToggleCard active={avatarBackground === "remove"} onClick={() => { setBackgroundAssetId(""); setAvatarBackground("remove"); }} label="Xóa nền" icon={<Tv className="size-4" aria-hidden="true" />} />
+                <ToggleCard active={avatarBackground === "color"} onClick={() => { setBackgroundAssetId(""); setAvatarBackground("color"); }} label="Màu nền" icon={<div className="size-4 rounded-full border border-outline-variant" style={{ backgroundColor }} />} />
               </div>
               {avatarBackground === "color" && (
                 <div className={`flex items-center gap-2 rounded-xl border ${HEYGEN_THEME.border} bg-surface-container-lowest p-2`}>

@@ -1,0 +1,386 @@
+import { useEffect, useState, type FormEvent } from "react";
+import { Check, ExternalLink, LoaderCircle, RefreshCw, Trash2, Upload, UserRound, Volume2, Image } from "lucide-react";
+import { ErpModal } from "../../../../../components/common/ErpModal";
+import { ConfirmDialog } from "../../../../../components/common/ConfirmDialog";
+import { cn } from "../../../../student-management/lib/utils";
+import {
+  heygenApi,
+  type HeyGenAssetKind,
+  type HeyGenAvatarGroup,
+  type HeyGenCompanyAsset,
+  type HeyGenVoiceStatus,
+} from "../../api/heygen";
+
+type ManagerTab = "avatar" | "voice" | "scene";
+type CreatedConsent = { url: string; expiresAt: string };
+
+const fieldClass = "h-10 w-full rounded-md border border-outline-variant bg-surface-container-lowest px-3 text-sm text-on-surface focus:border-primary focus:outline-none";
+const buttonClass = "inline-flex min-h-10 items-center justify-center gap-2 rounded-md border border-outline-variant bg-surface-container-lowest px-3 text-sm font-medium text-on-surface hover:bg-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-60";
+const primaryButtonClass = "inline-flex min-h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-semibold text-on-primary hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60";
+
+function makeIdempotencyKey() {
+  return typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : `erp-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+function formatBytes(bytes: number) {
+  if (!bytes) return "";
+  return bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+function getGroupId(group: any) {
+  return String(group?.id || group?.avatar_group_id || group?.group_id || "");
+}
+
+function getAvatarId(avatar: any) {
+  return String(avatar?.id || avatar?.avatar_id || avatar?.avatarId || "");
+}
+
+function isActiveVoiceState(state: string) {
+  return ["active", "ready", "completed", "complete", "success"].includes(state.toLowerCase());
+}
+
+function isFailedVoiceState(state: string) {
+  return ["failed", "error", "canceled"].includes(state.toLowerCase());
+}
+
+export function HeyGenResourceManagerDialog({
+  onClose,
+  onScenesChanged,
+}: {
+  onClose: () => void;
+  onScenesChanged: (assets: HeyGenCompanyAsset[]) => void;
+}) {
+  const [tab, setTab] = useState<ManagerTab>("avatar");
+  const [assets, setAssets] = useState<HeyGenCompanyAsset[]>([]);
+  const [groups, setGroups] = useState<HeyGenAvatarGroup[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isWorking, setIsWorking] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [pendingSceneDelete, setPendingSceneDelete] = useState<HeyGenCompanyAsset | null>(null);
+
+  const [avatarType, setAvatarType] = useState<"photo" | "digital_twin" | "prompt">("photo");
+  const [avatarName, setAvatarName] = useState("");
+  const [avatarPrompt, setAvatarPrompt] = useState("");
+  const [avatarFile, setAvatarFile] = useState<File | null>(null);
+  const [avatarReferenceFile, setAvatarReferenceFile] = useState<File | null>(null);
+  const [avatarGroupId, setAvatarGroupId] = useState("");
+  const [consent, setConsent] = useState<CreatedConsent | null>(null);
+  const [createdAvatarId, setCreatedAvatarId] = useState("");
+
+  const [voiceMode, setVoiceMode] = useState<"instant" | "professional">("instant");
+  const [voiceName, setVoiceName] = useState("");
+  const [voiceLanguage, setVoiceLanguage] = useState("");
+  const [voiceFiles, setVoiceFiles] = useState<File[]>([]);
+  const [voiceId, setVoiceId] = useState("");
+  const [voiceStatus, setVoiceStatus] = useState<HeyGenVoiceStatus | null>(null);
+
+  const sceneAssets = assets.filter((asset) => asset.kind === "scene");
+
+  async function refreshData() {
+    setIsLoading(true);
+    setError("");
+    try {
+      const [nextAssets, nextGroups] = await Promise.all([heygenApi.listAssets(), heygenApi.getAvatarGroups()]);
+      setAssets(nextAssets);
+      onScenesChanged(nextAssets.filter((asset) => asset.kind === "scene"));
+      setGroups(nextGroups);
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : "Không thể tải dữ liệu HeyGen.");
+    } finally {
+      setIsLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void refreshData();
+  }, []);
+
+  async function handleCreateAvatar(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError("");
+    setNotice("");
+    setConsent(null);
+    setCreatedAvatarId("");
+    setIsWorking(true);
+    try {
+      let fileAssetId: string | undefined;
+      let referenceImageAssetIds: string[] | undefined;
+      if (avatarType !== "prompt") {
+        if (!avatarFile) throw new Error("Hãy chọn tệp ảnh hoặc video để tạo avatar.");
+        const kind: HeyGenAssetKind = avatarType === "photo" ? "avatar_photo" : "avatar_footage";
+        const uploaded = await heygenApi.uploadAsset(avatarFile, kind);
+        fileAssetId = uploaded.assetId;
+      } else if (avatarReferenceFile) {
+        const uploadedReference = await heygenApi.uploadAsset(avatarReferenceFile, "avatar_photo");
+        referenceImageAssetIds = [uploadedReference.assetId];
+      }
+      const result = await heygenApi.createAvatar({
+        type: avatarType,
+        name: avatarName.trim(),
+        fileAssetId,
+        prompt: avatarType === "prompt" ? avatarPrompt.trim() : undefined,
+        referenceImageAssetIds,
+        avatarGroupId: avatarGroupId || undefined,
+        idempotencyKey: makeIdempotencyKey(),
+      });
+      const nextAvatarId = getAvatarId(result.avatar);
+      const groupId = getGroupId(result.group);
+      setCreatedAvatarId(nextAvatarId);
+      heygenApi.clearLibraryCache();
+      setNotice(nextAvatarId ? `Đã gửi yêu cầu tạo avatar${result.avatar?.name ? ` “${result.avatar.name}”` : ""}. Avatar sẽ xuất hiện trong thư viện sau khi HeyGen xử lý.` : "Đã gửi yêu cầu tạo avatar. Tải lại thư viện sau ít phút để xem kết quả.");
+      if (avatarType === "digital_twin" && groupId) {
+        try {
+          const link = await heygenApi.createAvatarConsent(groupId, makeIdempotencyKey());
+          setConsent({ url: link.consentUrl, expiresAt: link.expiresAt });
+        } catch (consentError) {
+          setError(`Avatar đã được gửi. Không tạo được link consent tự động: ${consentError instanceof Error ? consentError.message : "thử lại trong mục Consent"}`);
+        }
+      } else if (avatarType === "digital_twin") {
+        setNotice("Đã gửi yêu cầu digital twin. HeyGen chưa trả mã nhóm avatar; tải lại danh sách avatar nhóm rồi tạo link consent.");
+      }
+      await refreshData();
+    } catch (createError) {
+      setError(createError instanceof Error ? createError.message : "Không thể tạo avatar.");
+    } finally {
+      setIsWorking(false);
+    }
+  }
+
+  async function handleCreateConsent() {
+    if (!avatarGroupId) return;
+    setError("");
+    setIsWorking(true);
+    try {
+      const link = await heygenApi.createAvatarConsent(avatarGroupId, makeIdempotencyKey());
+      setConsent({ url: link.consentUrl, expiresAt: link.expiresAt });
+    } catch (consentError) {
+      setError(consentError instanceof Error ? consentError.message : "Không thể tạo link consent.");
+    } finally {
+      setIsWorking(false);
+    }
+  }
+
+  async function refreshVoiceStatus(id = voiceId) {
+    if (!id) return;
+    setError("");
+    setIsWorking(true);
+    try {
+      const next = await heygenApi.getVoiceStatus(id);
+      setVoiceStatus(next);
+      if (isActiveVoiceState(next.state)) {
+        heygenApi.clearLibraryCache();
+        setNotice("Voice đã sẵn sàng và được thêm vào thư viện HeyGen.");
+      } else if (isFailedVoiceState(next.state)) {
+        setError(next.errorMessage || "HeyGen không thể hoàn tất voice này.");
+      }
+    } catch (statusError) {
+      setError(statusError instanceof Error ? statusError.message : "Không thể lấy trạng thái voice.");
+    } finally {
+      setIsWorking(false);
+    }
+  }
+
+  async function handleCreateVoice(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError("");
+    setNotice("");
+    setVoiceStatus(null);
+    setVoiceId("");
+    if (!voiceFiles.length) {
+      setError("Hãy chọn tệp ghi âm để tạo voice.");
+      return;
+    }
+    if (voiceMode === "instant" && voiceFiles.length !== 1) {
+      setError("Voice tức thì chỉ nhận một tệp ghi âm.");
+      return;
+    }
+    setIsWorking(true);
+    try {
+      const uploaded = [];
+      for (const file of voiceFiles) uploaded.push(await heygenApi.uploadAsset(file, "voice_recording"));
+      const created = await heygenApi.createVoice({
+        mode: voiceMode,
+        name: voiceName.trim(),
+        language: voiceLanguage.trim() || undefined,
+        audioAssetIds: uploaded.map((asset) => asset.assetId),
+        idempotencyKey: makeIdempotencyKey(),
+      });
+      setVoiceId(created.voiceId);
+      setNotice(`Đã gửi yêu cầu tạo voice “${voiceName.trim()}”.`);
+      const initialStatus = await heygenApi.getVoiceStatus(created.voiceId);
+      setVoiceStatus(initialStatus);
+      if (isActiveVoiceState(initialStatus.state)) {
+        heygenApi.clearLibraryCache();
+        setNotice("Voice đã sẵn sàng và được thêm vào thư viện HeyGen.");
+      } else if (isFailedVoiceState(initialStatus.state)) {
+        setError(initialStatus.errorMessage || "HeyGen không thể hoàn tất voice này.");
+      } else {
+        setNotice("HeyGen đang xử lý voice. Dùng “Làm mới trạng thái” để kiểm tra lại.");
+      }
+    } catch (createError) {
+      setError(createError instanceof Error ? createError.message : "Không thể tạo voice.");
+    } finally {
+      setIsWorking(false);
+    }
+  }
+
+  async function handleUploadScene(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const input = form.elements.namedItem("sceneFile") as HTMLInputElement | null;
+    const file = input?.files?.[0];
+    if (!file) {
+      setError("Hãy chọn ảnh hoặc video làm khung cảnh.");
+      return;
+    }
+    setError("");
+    setNotice("");
+    setIsWorking(true);
+    try {
+      await heygenApi.uploadAsset(file, "scene");
+      form.reset();
+      setNotice("Đã lưu khung cảnh cho doanh nghiệp.");
+      await refreshData();
+    } catch (uploadError) {
+      setError(uploadError instanceof Error ? uploadError.message : "Không thể tải khung cảnh lên.");
+    } finally {
+      setIsWorking(false);
+    }
+  }
+
+  async function handleDeleteScene() {
+    if (!pendingSceneDelete) return;
+    setError("");
+    setIsWorking(true);
+    try {
+      await heygenApi.deleteSceneAsset(pendingSceneDelete.assetId);
+      setPendingSceneDelete(null);
+      await refreshData();
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : "Không thể xóa khung cảnh.");
+    } finally {
+      setIsWorking(false);
+    }
+  }
+
+  return (
+    <ErpModal isOpen native onClose={onClose} title="Quản lý tài nguyên HeyGen" maxWidth="max-w-3xl" className="space-y-4">
+      <div className="flex flex-wrap gap-2">
+        <button type="button" aria-pressed={tab === "avatar"} onClick={() => setTab("avatar")} className={cn(buttonClass, tab === "avatar" && "border-primary text-primary")}><UserRound className="size-4" aria-hidden="true" /> Avatar</button>
+        <button type="button" aria-pressed={tab === "voice"} onClick={() => setTab("voice")} className={cn(buttonClass, tab === "voice" && "border-primary text-primary")}><Volume2 className="size-4" aria-hidden="true" /> Voice</button>
+        <button type="button" aria-pressed={tab === "scene"} onClick={() => setTab("scene")} className={cn(buttonClass, tab === "scene" && "border-primary text-primary")}><Image className="size-4" aria-hidden="true" /> Khung cảnh</button>
+        <button type="button" onClick={() => void refreshData()} disabled={isLoading || isWorking} className={`${buttonClass} ml-auto`}><RefreshCw className={`size-4 ${isLoading ? "animate-spin" : ""}`} aria-hidden="true" /> Làm mới</button>
+      </div>
+
+      {error && <p id="heygen-resource-error" role="alert" className="rounded-md border border-error/40 bg-error/10 p-3 text-sm text-on-surface">{error}</p>}
+      {notice && <p role="status" className="rounded-md border border-primary/30 bg-primary/5 p-3 text-sm text-on-surface">{notice}</p>}
+
+      {tab === "avatar" && (
+        <form onSubmit={handleCreateAvatar} className="space-y-4" aria-busy={isWorking}>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="space-y-1.5 text-sm font-medium text-on-surface">Cách tạo avatar
+              <select className={fieldClass} value={avatarType} onChange={(event) => { setAvatarType(event.target.value as typeof avatarType); setAvatarFile(null); setAvatarReferenceFile(null); }}>
+                <option value="photo">Từ ảnh</option><option value="digital_twin">Digital twin từ video</option><option value="prompt">Từ mô tả</option>
+              </select>
+            </label>
+            <label className="space-y-1.5 text-sm font-medium text-on-surface">Tên avatar
+              <input className={fieldClass} value={avatarName} onChange={(event) => setAvatarName(event.target.value)} required maxLength={120} />
+            </label>
+          </div>
+          {avatarType === "prompt" ? (
+            <div className="space-y-3">
+              <label className="block space-y-1.5 text-sm font-medium text-on-surface">Mô tả avatar
+                <textarea className="min-h-24 w-full rounded-md border border-outline-variant bg-surface-container-lowest p-3 text-sm text-on-surface focus:border-primary focus:outline-none" value={avatarPrompt} onChange={(event) => setAvatarPrompt(event.target.value)} required maxLength={1000} />
+              </label>
+              <label className="block space-y-1.5 text-sm font-medium text-on-surface">Ảnh tham chiếu (không bắt buộc)
+                <input className={`${fieldClass} py-2`} type="file" accept="image/jpeg,image/png" onChange={(event) => setAvatarReferenceFile(event.target.files?.[0] || null)} />
+              </label>
+            </div>
+          ) : (
+            <label className="block space-y-1.5 text-sm font-medium text-on-surface">{avatarType === "photo" ? "Ảnh avatar" : "Video training"}
+              <input className={`${fieldClass} py-2`} type="file" accept={avatarType === "photo" ? "image/jpeg,image/png" : "video/mp4,video/webm"} onChange={(event) => setAvatarFile(event.target.files?.[0] || null)} aria-describedby="heygen-avatar-upload-help" required />
+              <span id="heygen-avatar-upload-help" className="block text-xs font-normal text-on-surface-variant">Tối đa 50 MB; ảnh tối đa 32 MB. Tệp được gửi trực tiếp tới HeyGen bằng key của doanh nghiệp.</span>
+            </label>
+          )}
+          <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+            <label className="space-y-1.5 text-sm font-medium text-on-surface">Nhóm avatar (không bắt buộc)
+              <select className={fieldClass} value={avatarGroupId} onChange={(event) => setAvatarGroupId(event.target.value)}>
+                <option value="">Tạo nhóm mới</option>
+                {groups.map((group) => <option key={group.id} value={group.id}>{group.name} · {group.consentStatus || group.status}</option>)}
+              </select>
+            </label>
+            <button type="button" className={buttonClass} disabled={!avatarGroupId || isWorking} onClick={() => void handleCreateConsent()}>Tạo link consent</button>
+          </div>
+          {avatarType === "digital_twin" && <p className="text-xs text-on-surface-variant">Sau khi tạo, ERP sẽ tạo link để người trong video xác nhận consent. Link hết hạn sau 24 giờ.</p>}
+          {!avatarGroupId && <p className="text-xs text-on-surface-variant">Chọn nhóm avatar hiện có để tạo link consent trực tiếp.</p>}
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="submit" className={primaryButtonClass} disabled={isWorking || isLoading}><Upload className="size-4" aria-hidden="true" />{isWorking ? "Đang gửi..." : "Tạo avatar"}</button>
+            {createdAvatarId && <span className="inline-flex items-center gap-1 text-sm text-on-surface-variant"><Check className="size-4 text-primary" aria-hidden="true" /> Đã gửi yêu cầu</span>}
+          </div>
+          {consent && <div className="space-y-1 rounded-md border border-outline-variant bg-surface-container-low p-3 text-sm"><a className="inline-flex items-center gap-1 font-medium text-primary underline" href={consent.url} target="_blank" rel="noreferrer">Mở trang xác nhận consent <ExternalLink className="size-3.5" aria-hidden="true" /></a><p className="text-xs text-on-surface-variant">Link hết hạn: {new Date(consent.expiresAt).toLocaleString("vi-VN")}. Người trong video cần tự mở link và xác nhận.</p></div>}
+        </form>
+      )}
+
+      {tab === "voice" && (
+        <form onSubmit={handleCreateVoice} className="space-y-4" aria-busy={isWorking}>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="space-y-1.5 text-sm font-medium text-on-surface">Chế độ tạo
+              <select className={fieldClass} value={voiceMode} onChange={(event) => { setVoiceMode(event.target.value as typeof voiceMode); setVoiceFiles([]); }}><option value="instant">Voice tức thì</option><option value="professional">Voice chuyên nghiệp</option></select>
+            </label>
+            <label className="space-y-1.5 text-sm font-medium text-on-surface">Tên voice
+              <input className={fieldClass} value={voiceName} onChange={(event) => setVoiceName(event.target.value)} required maxLength={120} />
+            </label>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="space-y-1.5 text-sm font-medium text-on-surface">Ngôn ngữ (mã tùy chọn)
+              <input className={fieldClass} value={voiceLanguage} onChange={(event) => setVoiceLanguage(event.target.value)} placeholder="vi-VN" />
+            </label>
+            <label className="space-y-1.5 text-sm font-medium text-on-surface">Tệp ghi âm
+              <input className={`${fieldClass} py-2`} type="file" accept="audio/mpeg,audio/wav,audio/mp4,audio/webm,.mp3,.wav,.m4a" multiple={voiceMode === "professional"} onChange={(event) => setVoiceFiles(Array.from(event.target.files || []))} aria-describedby="heygen-voice-recording-help" required />
+            </label>
+          </div>
+          <p id="heygen-voice-recording-help" className="text-xs text-on-surface-variant">Voice tức thì nhận một tệp. Voice chuyên nghiệp nhận tối đa 10 tệp và thường cần khoảng 20 phút ghi âm sạch; quyền dùng phụ thuộc gói HeyGen.</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="submit" className={primaryButtonClass} disabled={isWorking || isLoading}><Volume2 className="size-4" aria-hidden="true" />{isWorking ? "Đang xử lý..." : "Tạo voice"}</button>
+            {voiceId && <button type="button" className={buttonClass} disabled={isWorking} onClick={() => void refreshVoiceStatus()}><RefreshCw className="size-4" aria-hidden="true" /> Làm mới trạng thái</button>}
+          </div>
+          {voiceStatus && <div className="rounded-md border border-outline-variant bg-surface-container-low p-3 text-sm"><p>Trạng thái: <strong>{voiceStatus.state}</strong></p>{voiceStatus.previewAudioUrl && <audio className="mt-2 w-full" controls src={voiceStatus.previewAudioUrl}>Trình phát âm thanh không khả dụng.</audio>}</div>}
+        </form>
+      )}
+
+      {tab === "scene" && (
+        <div className="space-y-4">
+          <form onSubmit={handleUploadScene} className="flex flex-col gap-3 sm:flex-row sm:items-end" aria-busy={isWorking}>
+            <label className="flex-1 space-y-1.5 text-sm font-medium text-on-surface">Ảnh hoặc video khung cảnh
+              <input name="sceneFile" className={`${fieldClass} py-2`} type="file" accept="image/jpeg,image/png,video/mp4,video/webm" required />
+            </label>
+            <button type="submit" className={primaryButtonClass} disabled={isWorking || isLoading}><Upload className="size-4" aria-hidden="true" /> Tải lên</button>
+          </form>
+          {isLoading ? <div role="status" className="flex items-center gap-2 py-4 text-sm text-on-surface-variant"><LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />Đang tải tài nguyên...</div> : sceneAssets.length ? (
+            <ul className="divide-y divide-outline-variant rounded-md border border-outline-variant">
+              {sceneAssets.map((asset) => <li key={asset.assetId} className="flex items-center gap-3 p-3">
+                {asset.url && asset.mimeType.startsWith("image/") ? <img src={asset.url} alt="" className="size-12 rounded-md object-cover" /> : <div className="flex size-12 items-center justify-center rounded-md bg-surface-container text-on-surface-variant"><Image className="size-5" aria-hidden="true" /></div>}
+                <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium text-on-surface">{asset.name}</p><p className="text-xs text-on-surface-variant">{asset.mimeType} {formatBytes(asset.sizeBytes)}</p></div>
+                <button type="button" aria-label={`Xóa khung cảnh ${asset.name}`} className={cn(buttonClass, "min-h-9 px-2 text-error")} disabled={isWorking} onClick={() => setPendingSceneDelete(asset)}><Trash2 className="size-4" aria-hidden="true" /></button>
+              </li>)}
+            </ul>
+          ) : <p className="rounded-md border border-dashed border-outline-variant p-6 text-center text-sm text-on-surface-variant">Chưa có khung cảnh. Tải ảnh hoặc video lên để dùng khi tạo video.</p>}
+        </div>
+      )}
+      <ConfirmDialog
+        appearance="erp"
+        native
+        isOpen={Boolean(pendingSceneDelete)}
+        title="Xóa khung cảnh?"
+        description={`Khung cảnh “${pendingSceneDelete?.name || ""}” sẽ bị xóa khỏi HeyGen và không thể dùng cho video mới.`}
+        confirmLabel="Xóa khung cảnh"
+        isSubmitting={isWorking}
+        onClose={() => setPendingSceneDelete(null)}
+        onConfirm={handleDeleteScene}
+      />
+    </ErpModal>
+  );
+}

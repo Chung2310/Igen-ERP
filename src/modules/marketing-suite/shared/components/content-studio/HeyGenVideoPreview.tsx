@@ -25,6 +25,7 @@ interface HeyGenVideoPreviewProps {
   avatarLayout: "original" | "circle";
   avatarBackground: "customize" | "remove" | "color";
   backgroundColor: string;
+  backgroundAssetUrl?: string;
   previewVideoUrl?: string;
   aspectRatio?: "16:9" | "9:16" | "1:1";
 }
@@ -62,6 +63,7 @@ export function HeyGenVideoPreview({
   avatarLayout,
   avatarBackground,
   backgroundColor,
+  backgroundAssetUrl = "",
   previewVideoUrl,
   aspectRatio = "16:9",
 }: HeyGenVideoPreviewProps) {
@@ -275,7 +277,7 @@ export function HeyGenVideoPreview({
                 crossOrigin="anonymous"
               />
             ) : (
-              <div className={`absolute inset-0 flex items-center justify-center transition-colors duration-150 ${backgroundClass}`} style={{ backgroundColor: avatarBackground === "color" ? backgroundColor : undefined }}>
+              <div className={`absolute inset-0 flex items-center justify-center transition-colors duration-150 ${backgroundClass}`} style={{ backgroundColor: avatarBackground === "color" ? backgroundColor : undefined, backgroundImage: backgroundAssetUrl ? `url("${backgroundAssetUrl}")` : undefined, backgroundPosition: "center", backgroundSize: "cover" }}>
                 {avatarImage ? (
                   <div className={`relative overflow-hidden transition-all duration-150 ${avatarLayout === "circle" ? "size-40 rounded-full border-2 border-primary/60 shadow-sm" : "size-full"}`}>
                     <img src={avatarImage} alt={avatarName} loading="eager" decoding="async" className={`size-full ${mediaFitClass} bg-transparent`} style={{ objectPosition: "center top" }} />

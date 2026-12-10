@@ -27,6 +27,51 @@ export type HeyGenAvatarSetupOrder = {
   bankId: string;
 };
 
+export type HeyGenAvatarGroup = {
+  id: string;
+  name: string;
+  previewImage?: string;
+  consentStatus: string;
+  status: string;
+  errorMessage?: string;
+};
+
+export type HeyGenAvatarConsentLink = {
+  consentUrl: string;
+  expiresAt: string;
+};
+
+export type HeyGenAssetKind = "scene" | "avatar_photo" | "avatar_footage" | "consent_video" | "voice_recording";
+export type HeyGenCompanyAsset = {
+  id: string;
+  assetId: string;
+  kind: HeyGenAssetKind;
+  name: string;
+  url: string;
+  mimeType: string;
+  sizeBytes: number;
+  createdAt: string | null;
+};
+export type HeyGenAvatarCreationInput = {
+  type: "photo" | "digital_twin" | "prompt";
+  name: string;
+  fileAssetId?: string;
+  prompt?: string;
+  avatarGroupId?: string;
+  avatarId?: string;
+  referenceImageAssetIds?: string[];
+  aspectRatio?: "auto" | "16:9" | "9:16" | "1:1" | "4:5" | "5:4";
+  idempotencyKey: string;
+};
+export type HeyGenVoiceStatus = {
+  id: string;
+  name: string;
+  state: string;
+  previewAudioUrl: string;
+  language: string;
+  errorMessage: string;
+};
+
 const HEYGEN_LIBRARY_CACHE_TTL = 2 * 60 * 1000;
 let heygenLibraryCache:
   | {
@@ -79,6 +124,84 @@ async function parseJsonResponse(response: Response, fallbackMessage: string) {
 }
 
 export const heygenApi = {
+  async uploadAsset(file: File, kind: HeyGenAssetKind): Promise<HeyGenCompanyAsset> {
+    const formData = new FormData();
+    formData.append("kind", kind);
+    formData.append("file", file);
+    const response = await fetch("/api/v1/heygen/assets", {
+      method: "POST",
+      headers: getJwtHeaders(false),
+      body: formData,
+    });
+    const data = await parseJsonResponse(response, "Không thể tải tệp lên HeyGen.");
+    return data.asset as HeyGenCompanyAsset;
+  },
+
+  async listAssets(kind?: HeyGenAssetKind): Promise<HeyGenCompanyAsset[]> {
+    const query = kind ? `?kind=${encodeURIComponent(kind)}` : "";
+    const response = await fetch(`/api/v1/heygen/assets${query}`, { headers: getJwtHeaders(false) });
+    const data = await parseJsonResponse(response, "Không thể lấy danh sách tài nguyên HeyGen.");
+    return data.assets as HeyGenCompanyAsset[];
+  },
+
+  async deleteSceneAsset(assetId: string): Promise<void> {
+    const response = await fetch(`/api/v1/heygen/assets/${encodeURIComponent(assetId)}`, {
+      method: "DELETE",
+      headers: getJwtHeaders(false),
+    });
+    await parseJsonResponse(response, "Không thể xóa khung cảnh HeyGen.");
+  },
+
+  async createAvatar(input: HeyGenAvatarCreationInput): Promise<{ avatar: any; group: any }> {
+    const response = await fetch("/api/v1/heygen/avatars", {
+      method: "POST",
+      headers: getJwtHeaders(true),
+      body: JSON.stringify(input),
+    });
+    const data = await parseJsonResponse(response, "Không thể tạo avatar HeyGen.");
+    return { avatar: data.avatar, group: data.group };
+  },
+
+  async createVoice(input: {
+    mode: "instant" | "professional";
+    name: string;
+    language?: string;
+    audioAssetIds: string[];
+    idempotencyKey: string;
+  }): Promise<{ voiceId: string; jobStatus: string }> {
+    const response = await fetch("/api/v1/heygen/voices", {
+      method: "POST",
+      headers: getJwtHeaders(true),
+      body: JSON.stringify(input),
+    });
+    return parseJsonResponse(response, "Không thể tạo voice HeyGen.");
+  },
+
+  async getVoiceStatus(voiceId: string): Promise<HeyGenVoiceStatus> {
+    const response = await fetch(`/api/v1/heygen/voices/${encodeURIComponent(voiceId)}/status`, {
+      headers: getJwtHeaders(false),
+    });
+    const data = await parseJsonResponse(response, "Không thể lấy trạng thái voice HeyGen.");
+    return data.voice as HeyGenVoiceStatus;
+  },
+
+  async getAvatarGroups(): Promise<HeyGenAvatarGroup[]> {
+    const response = await fetch("/api/v1/heygen/avatar-groups", {
+      headers: getJwtHeaders(false),
+    });
+    const data = await parseJsonResponse(response, "Lỗi lấy danh sách avatar HeyGen");
+    return data.groups as HeyGenAvatarGroup[];
+  },
+
+  async createAvatarConsent(groupId: string, idempotencyKey: string): Promise<HeyGenAvatarConsentLink> {
+    const response = await fetch(`/api/v1/heygen/avatar-groups/${encodeURIComponent(groupId)}/consent`, {
+      method: "POST",
+      headers: getJwtHeaders(true),
+      body: JSON.stringify({ idempotencyKey }),
+    });
+    return parseJsonResponse(response, "Không thể tạo link consent avatar");
+  },
+
   async getLibrary(options?: { force?: boolean }): Promise<{ status: string; avatars: HeyGenLibraryItem[]; voices: HeyGenLibraryItem[]; personalVoices?: HeyGenLibraryItem[]; warnings?: string[] }> {
     if (!options?.force && heygenLibraryCache && heygenLibraryCache.expiresAt > Date.now()) {
       return heygenLibraryCache.data;
@@ -110,6 +233,7 @@ export const heygenApi = {
     usePersonalVoice?: boolean;
     avatarBackground?: "customize" | "remove" | "color";
     backgroundColor?: string;
+    backgroundAssetId?: string;
     avatarLayout?: "original" | "circle";
     cardId?: string;
   }): Promise<any> {

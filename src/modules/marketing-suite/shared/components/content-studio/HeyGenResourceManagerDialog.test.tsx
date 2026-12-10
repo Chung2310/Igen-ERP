@@ -1,0 +1,68 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { heygenApi } from "../../api/heygen";
+import { HeyGenResourceManagerDialog } from "./HeyGenResourceManagerDialog";
+
+vi.mock("../../api/heygen", () => ({
+  heygenApi: {
+    listAssets: vi.fn(),
+    getAvatarGroups: vi.fn(),
+    uploadAsset: vi.fn(),
+    createAvatar: vi.fn(),
+    createAvatarConsent: vi.fn(),
+    createVoice: vi.fn(),
+    getVoiceStatus: vi.fn(),
+    deleteSceneAsset: vi.fn(),
+    clearLibraryCache: vi.fn(),
+  },
+}));
+
+beforeEach(() => {
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
+  vi.mocked(heygenApi.listAssets).mockResolvedValue([]);
+  vi.mocked(heygenApi.getAvatarGroups).mockResolvedValue([]);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe("HeyGenResourceManagerDialog", () => {
+  it("creates a digital twin and immediately offers its consent link", async () => {
+    vi.mocked(heygenApi.uploadAsset).mockResolvedValue({
+      id: "db-asset-1", assetId: "asset-training-1", kind: "avatar_footage", name: "training.mp4", url: "", mimeType: "video/mp4", sizeBytes: 100, createdAt: null,
+    });
+    vi.mocked(heygenApi.createAvatar).mockResolvedValue({
+      avatar: { avatar_id: "avatar-1", name: "Người dẫn" },
+      group: { id: "group-1", name: "Người dẫn" },
+    });
+    vi.mocked(heygenApi.createAvatarConsent).mockResolvedValue({
+      consentUrl: "https://app.heygen.com/consent/group-1",
+      expiresAt: "2026-12-10T10:00:00.000Z",
+    });
+
+    const { container } = render(<HeyGenResourceManagerDialog onClose={vi.fn()} onScenesChanged={vi.fn()} />);
+    const avatarTypeSelect = container.querySelector<HTMLSelectElement>("select");
+    expect(avatarTypeSelect).toBeTruthy();
+    fireEvent.change(avatarTypeSelect!, { target: { value: "digital_twin" } });
+    expect(avatarTypeSelect!.value).toBe("digital_twin");
+    fireEvent.change(screen.getByLabelText("Tên avatar"), { target: { value: "Người dẫn" } });
+    const videoInput = container.querySelector<HTMLInputElement>('input[type="file"][accept="video/mp4,video/webm"]');
+    expect(videoInput).toBeTruthy();
+    fireEvent.change(videoInput!, {
+      target: { files: [new File(["video"], "training.mp4", { type: "video/mp4" })] },
+    });
+    fireEvent.submit(container.querySelector("form")!);
+
+    await waitFor(() => expect(heygenApi.uploadAsset).toHaveBeenCalledWith(expect.any(File), "avatar_footage"));
+    await waitFor(() => expect(heygenApi.createAvatar).toHaveBeenCalledWith(expect.objectContaining({
+      type: "digital_twin",
+      name: "Người dẫn",
+      fileAssetId: "asset-training-1",
+    })));
+    expect(heygenApi.createAvatarConsent).toHaveBeenCalledWith("group-1", expect.any(String));
+    expect((await screen.findByRole("link", { name: /Mở trang xác nhận consent/ })).getAttribute("href")).toBe("https://app.heygen.com/consent/group-1");
+  });
+});

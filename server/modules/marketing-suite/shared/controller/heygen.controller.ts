@@ -22,6 +22,105 @@ function getLibraryErrorMessage(error: any) {
 }
 
 export const heygenController = {
+  async uploadAsset(req: Request, res: Response) {
+    try {
+      const userId = (req as any).user?.id;
+      if (!userId) return res.status(401).json({ status: "error", message: "Yêu cầu đăng nhập" });
+      if (!req.file) return res.status(400).json({ status: "error", message: "Hãy chọn tệp cần tải lên." });
+      const result = await heygenService.uploadAsset(userId, req.file, req.body.kind);
+      return res.status(201).json(result);
+    } catch (error: any) {
+      console.error("[heygenController.uploadAsset] Error:", error);
+      return res.status(getErrorStatus(error)).json({ status: "error", message: error.message || "Không thể tải tài nguyên lên HeyGen." });
+    }
+  },
+
+  async listAssets(req: Request, res: Response) {
+    try {
+      const userId = (req as any).user?.id;
+      if (!userId) return res.status(401).json({ status: "error", message: "Yêu cầu đăng nhập" });
+      return res.status(200).json(await heygenService.listAssets(userId, req.query.kind as any));
+    } catch (error: any) {
+      console.error("[heygenController.listAssets] Error:", error);
+      return res.status(getErrorStatus(error)).json({ status: "error", message: error.message || "Không thể lấy tài nguyên HeyGen." });
+    }
+  },
+
+  async deleteSceneAsset(req: Request, res: Response) {
+    try {
+      const userId = (req as any).user?.id;
+      if (!userId) return res.status(401).json({ status: "error", message: "Yêu cầu đăng nhập" });
+      return res.status(200).json(await heygenService.deleteSceneAsset(userId, req.params.assetId));
+    } catch (error: any) {
+      console.error("[heygenController.deleteSceneAsset] Error:", error);
+      return res.status(getErrorStatus(error)).json({ status: "error", message: error.message || "Không thể xóa khung cảnh HeyGen." });
+    }
+  },
+
+  async createAvatar(req: Request, res: Response) {
+    try {
+      const userId = (req as any).user?.id;
+      if (!userId) return res.status(401).json({ status: "error", message: "Yêu cầu đăng nhập" });
+      return res.status(202).json(await heygenService.createAvatar(userId, req.body));
+    } catch (error: any) {
+      console.error("[heygenController.createAvatar] Error:", error);
+      return res.status(getErrorStatus(error)).json({ status: "error", message: error.message || "Không thể tạo avatar HeyGen.", details: error.message });
+    }
+  },
+
+  async createVoice(req: Request, res: Response) {
+    try {
+      const userId = (req as any).user?.id;
+      if (!userId) return res.status(401).json({ status: "error", message: "Yêu cầu đăng nhập" });
+      return res.status(202).json(await heygenService.createVoice(userId, req.body));
+    } catch (error: any) {
+      console.error("[heygenController.createVoice] Error:", error);
+      return res.status(getErrorStatus(error)).json({ status: "error", message: error.message || "Không thể tạo voice HeyGen.", details: error.message });
+    }
+  },
+
+  async getVoiceStatus(req: Request, res: Response) {
+    try {
+      const userId = (req as any).user?.id;
+      if (!userId) return res.status(401).json({ status: "error", message: "Yêu cầu đăng nhập" });
+      return res.status(200).json(await heygenService.getVoiceStatus(userId, req.params.voiceId));
+    } catch (error: any) {
+      console.error("[heygenController.getVoiceStatus] Error:", error);
+      return res.status(getErrorStatus(error)).json({ status: "error", message: error.message || "Không thể lấy trạng thái voice HeyGen.", details: error.message });
+    }
+  },
+
+  async getAvatarGroups(req: Request, res: Response) {
+    try {
+      const userId = (req as any).user?.id;
+      if (!userId) {
+        return res.status(401).json({ status: "error", message: "Yêu cầu đăng nhập" });
+      }
+      return res.status(200).json(await heygenService.getAvatarGroups(userId));
+    } catch (error: any) {
+      console.error("[heygenController.getAvatarGroups] Error:", error);
+      return res.status(getErrorStatus(error)).json({ status: "error", message: error.message || "Lỗi lấy danh sách avatar HeyGen" });
+    }
+  },
+
+  async createAvatarConsent(req: Request, res: Response) {
+    try {
+      const userId = (req as any).user?.id;
+      if (!userId) {
+        return res.status(401).json({ status: "error", message: "Yêu cầu đăng nhập" });
+      }
+      const result = await heygenService.createAvatarConsent(
+        userId,
+        req.params.groupId,
+        req.body.idempotencyKey,
+      );
+      return res.status(200).json(result);
+    } catch (error: any) {
+      console.error("[heygenController.createAvatarConsent] Error:", error);
+      return res.status(getErrorStatus(error)).json({ status: "error", message: error.message || "Không thể tạo link consent avatar" });
+    }
+  },
+
   async getLibrary(req: Request, res: Response) {
     try {
       const userId = (req as any).user?.id;

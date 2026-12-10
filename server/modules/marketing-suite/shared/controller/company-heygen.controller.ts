@@ -21,23 +21,4 @@ export const companyHeyGenController = {
       return sendError(res, error);
     }
   },
-
-  async update(req: AuthenticatedRequest, res: Response) {
-    try {
-      return res.json({
-        status: "success",
-        data: await companyHeyGenService.updateConfig(companyCode(req), req.body.apiKey),
-      });
-    } catch (error) {
-      return sendError(res, error);
-    }
-  },
-
-  async clear(req: AuthenticatedRequest, res: Response) {
-    try {
-      return res.json({ status: "success", data: await companyHeyGenService.clearConfig(companyCode(req)) });
-    } catch (error) {
-      return sendError(res, error);
-    }
-  },
 };
