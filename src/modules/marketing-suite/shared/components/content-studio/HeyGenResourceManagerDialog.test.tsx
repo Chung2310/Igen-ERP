@@ -19,7 +19,10 @@ vi.mock("../../api/heygen", () => ({
 }));
 
 beforeEach(() => {
+  vi.clearAllMocks();
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
+  Object.defineProperty(URL, "createObjectURL", { configurable: true, value: vi.fn((file: File) => `blob:${file.name}`) });
+  Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: vi.fn() });
   vi.mocked(heygenApi.listAssets).mockResolvedValue([]);
   vi.mocked(heygenApi.getAvatarGroups).mockResolvedValue([]);
 });
@@ -64,5 +67,54 @@ describe("HeyGenResourceManagerDialog", () => {
     })));
     expect(heygenApi.createAvatarConsent).toHaveBeenCalledWith("group-1", expect.any(String));
     expect((await screen.findByRole("link", { name: /Mở trang xác nhận consent/ })).getAttribute("href")).toBe("https://app.heygen.com/consent/group-1");
+  });
+
+  it("previews multiple photo uploads and adds each photo to one avatar group", async () => {
+    vi.mocked(heygenApi.uploadAsset).mockImplementation(async (file) => ({
+      id: `db-${file.name}`,
+      assetId: `asset-${file.name}`,
+      kind: "avatar_photo",
+      name: file.name,
+      url: "",
+      mimeType: file.type,
+      sizeBytes: file.size,
+      createdAt: null,
+    }));
+    vi.mocked(heygenApi.createAvatar)
+      .mockResolvedValueOnce({ avatar: { id: "look-1" }, group: { id: "group-photos" } })
+      .mockResolvedValueOnce({ avatar: { id: "look-2" }, group: { id: "group-photos" } });
+
+    const { container } = render(<HeyGenResourceManagerDialog onClose={vi.fn()} onScenesChanged={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText("Tên avatar"), { target: { value: "Người dẫn" } });
+    const photoInput = container.querySelector<HTMLInputElement>('input[type="file"][accept="image/jpeg,image/png"]');
+    expect(photoInput?.multiple).toBe(true);
+
+    fireEvent.change(photoInput!, {
+      target: {
+        files: [
+          new File(["front"], "presenter-front.png", { type: "image/png" }),
+          new File(["side"], "presenter-side.jpg", { type: "image/jpeg" }),
+        ],
+      },
+    });
+
+    expect(await screen.findByRole("img", { name: "Xem trước presenter-front.png" })).toBeTruthy();
+    expect(await screen.findByRole("img", { name: "Xem trước presenter-side.jpg" })).toBeTruthy();
+    fireEvent.submit(container.querySelector("form")!);
+
+    await waitFor(() => expect(heygenApi.createAvatar).toHaveBeenCalledTimes(2));
+    expect(heygenApi.createAvatar).toHaveBeenNthCalledWith(1, expect.objectContaining({
+      type: "photo",
+      name: "Người dẫn",
+      fileAssetId: "asset-presenter-front.png",
+      avatarGroupId: undefined,
+    }));
+    expect(heygenApi.createAvatar).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      type: "photo",
+      name: "Người dẫn",
+      fileAssetId: "asset-presenter-side.jpg",
+      avatarGroupId: "group-photos",
+    }));
+    expect(screen.getByText(/Đã gửi 2\/2 ảnh thành look/)).toBeTruthy();
   });
 });

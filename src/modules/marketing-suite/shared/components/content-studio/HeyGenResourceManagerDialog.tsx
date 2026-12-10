@@ -45,6 +45,29 @@ function isFailedVoiceState(state: string) {
   return ["failed", "error", "canceled"].includes(state.toLowerCase());
 }
 
+function SelectedImagePreviews({ files, label }: { files: File[]; label: string }) {
+  const [previews, setPreviews] = useState<Array<{ file: File; url: string }>>([]);
+
+  useEffect(() => {
+    const nextPreviews = files.map((file) => ({ file, url: URL.createObjectURL(file) }));
+    setPreviews(nextPreviews);
+    return () => nextPreviews.forEach(({ url }) => URL.revokeObjectURL(url));
+  }, [files]);
+
+  if (files.length === 0) return null;
+
+  return (
+    <ul aria-label={label} className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4">
+      {previews.map(({ file, url }, index) => (
+        <li key={`${file.name}-${file.lastModified}-${index}`} className="min-w-0 rounded-md border border-outline-variant bg-surface-container-lowest p-1.5">
+          <img src={url} alt={`Xem trước ${file.name}`} className="aspect-square w-full rounded object-cover" />
+          <span className="mt-1 block truncate text-xs text-on-surface-variant" title={file.name}>{file.name}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function HeyGenResourceManagerDialog({
   onClose,
   onScenesChanged,
@@ -64,8 +87,8 @@ export function HeyGenResourceManagerDialog({
   const [avatarType, setAvatarType] = useState<"photo" | "digital_twin" | "prompt">("photo");
   const [avatarName, setAvatarName] = useState("");
   const [avatarPrompt, setAvatarPrompt] = useState("");
-  const [avatarFile, setAvatarFile] = useState<File | null>(null);
-  const [avatarReferenceFile, setAvatarReferenceFile] = useState<File | null>(null);
+  const [avatarFiles, setAvatarFiles] = useState<File[]>([]);
+  const [avatarReferenceFiles, setAvatarReferenceFiles] = useState<File[]>([]);
   const [avatarGroupId, setAvatarGroupId] = useState("");
   const [consent, setConsent] = useState<CreatedConsent | null>(null);
   const [createdAvatarId, setCreatedAvatarId] = useState("");
@@ -106,16 +129,66 @@ export function HeyGenResourceManagerDialog({
     setCreatedAvatarId("");
     setIsWorking(true);
     try {
+      if (avatarType === "photo") {
+        if (avatarFiles.length === 0) throw new Error("Hãy chọn ít nhất một ảnh để tạo avatar.");
+
+        let targetGroupId = avatarGroupId;
+        let createdCount = 0;
+        let firstAvatarId = "";
+        let failureMessage = "";
+        let failedFileName = "";
+
+        for (const [index, file] of avatarFiles.entries()) {
+          try {
+            const uploaded = await heygenApi.uploadAsset(file, "avatar_photo");
+            const result = await heygenApi.createAvatar({
+              type: "photo",
+              name: avatarName.trim(),
+              fileAssetId: uploaded.assetId,
+              avatarGroupId: targetGroupId || undefined,
+              idempotencyKey: makeIdempotencyKey(),
+            });
+            createdCount += 1;
+            firstAvatarId ||= getAvatarId(result.avatar);
+            if (!targetGroupId) targetGroupId = getGroupId(result.group);
+            if (index < avatarFiles.length - 1 && !targetGroupId) {
+              failedFileName = avatarFiles[index + 1].name;
+              failureMessage = "HeyGen chưa trả mã nhóm avatar để gộp các ảnh còn lại vào cùng nhóm.";
+              break;
+            }
+          } catch (photoError) {
+            failedFileName = file.name;
+            failureMessage = photoError instanceof Error ? photoError.message : "Không thể gửi ảnh lên HeyGen.";
+            break;
+          }
+        }
+
+        if (createdCount > 0) {
+          setCreatedAvatarId(firstAvatarId || "submitted");
+          heygenApi.clearLibraryCache();
+          setNotice(`Đã gửi ${createdCount}/${avatarFiles.length} ảnh thành look cho avatar “${avatarName.trim()}”. HeyGen sẽ xử lý từng look.`);
+          await refreshData();
+          if (failureMessage) {
+            setError(`Đã gửi ${createdCount}/${avatarFiles.length} ảnh. Dừng tại “${failedFileName}”: ${failureMessage}`);
+          }
+          return;
+        }
+
+        throw new Error(failureMessage ? `Không thể xử lý “${failedFileName}”: ${failureMessage}` : "Không thể gửi ảnh lên HeyGen.");
+      }
+
       let fileAssetId: string | undefined;
       let referenceImageAssetIds: string[] | undefined;
       if (avatarType !== "prompt") {
-        if (!avatarFile) throw new Error("Hãy chọn tệp ảnh hoặc video để tạo avatar.");
-        const kind: HeyGenAssetKind = avatarType === "photo" ? "avatar_photo" : "avatar_footage";
+        const avatarFile = avatarFiles[0];
+        if (!avatarFile) throw new Error("Hãy chọn video training để tạo digital twin.");
+        const kind: HeyGenAssetKind = "avatar_footage";
         const uploaded = await heygenApi.uploadAsset(avatarFile, kind);
         fileAssetId = uploaded.assetId;
-      } else if (avatarReferenceFile) {
-        const uploadedReference = await heygenApi.uploadAsset(avatarReferenceFile, "avatar_photo");
-        referenceImageAssetIds = [uploadedReference.assetId];
+      } else if (avatarReferenceFiles.length) {
+        if (avatarReferenceFiles.length > 3) throw new Error("Chỉ chọn tối đa 3 ảnh tham chiếu cho avatar tạo từ mô tả.");
+        const uploadedReferences = await Promise.all(avatarReferenceFiles.map((file) => heygenApi.uploadAsset(file, "avatar_photo")));
+        referenceImageAssetIds = uploadedReferences.map((asset) => asset.assetId);
       }
       const result = await heygenApi.createAvatar({
         type: avatarType,
@@ -282,7 +355,7 @@ export function HeyGenResourceManagerDialog({
         <form onSubmit={handleCreateAvatar} className="space-y-4" aria-busy={isWorking}>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="space-y-1.5 text-sm font-medium text-on-surface">Cách tạo avatar
-              <select className={fieldClass} value={avatarType} onChange={(event) => { setAvatarType(event.target.value as typeof avatarType); setAvatarFile(null); setAvatarReferenceFile(null); }}>
+              <select className={fieldClass} value={avatarType} onChange={(event) => { setAvatarType(event.target.value as typeof avatarType); setAvatarFiles([]); setAvatarReferenceFiles([]); }}>
                 <option value="photo">Từ ảnh</option><option value="digital_twin">Digital twin từ video</option><option value="prompt">Từ mô tả</option>
               </select>
             </label>
@@ -296,14 +369,20 @@ export function HeyGenResourceManagerDialog({
                 <textarea className="min-h-24 w-full rounded-md border border-outline-variant bg-surface-container-lowest p-3 text-sm text-on-surface focus:border-primary focus:outline-none" value={avatarPrompt} onChange={(event) => setAvatarPrompt(event.target.value)} required maxLength={1000} />
               </label>
               <label className="block space-y-1.5 text-sm font-medium text-on-surface">Ảnh tham chiếu (không bắt buộc)
-                <input className={`${fieldClass} py-2`} type="file" accept="image/jpeg,image/png" onChange={(event) => setAvatarReferenceFile(event.target.files?.[0] || null)} />
+                <input className={`${fieldClass} py-2`} type="file" accept="image/jpeg,image/png" multiple aria-describedby="heygen-avatar-reference-help" onChange={(event) => setAvatarReferenceFiles(Array.from(event.target.files || []))} />
+                <span id="heygen-avatar-reference-help" className="block text-xs font-normal text-on-surface-variant">Tối đa 3 ảnh tham chiếu.</span>
               </label>
+              <SelectedImagePreviews files={avatarReferenceFiles} label="Ảnh tham chiếu đã chọn" />
             </div>
           ) : (
-            <label className="block space-y-1.5 text-sm font-medium text-on-surface">{avatarType === "photo" ? "Ảnh avatar" : "Video training"}
-              <input className={`${fieldClass} py-2`} type="file" accept={avatarType === "photo" ? "image/jpeg,image/png" : "video/mp4,video/webm"} onChange={(event) => setAvatarFile(event.target.files?.[0] || null)} aria-describedby="heygen-avatar-upload-help" required />
-              <span id="heygen-avatar-upload-help" className="block text-xs font-normal text-on-surface-variant">Tối đa 50 MB; ảnh tối đa 32 MB. Tệp được gửi trực tiếp tới HeyGen bằng key của doanh nghiệp.</span>
-            </label>
+            <div className="space-y-2">
+              <label className="block space-y-1.5 text-sm font-medium text-on-surface">{avatarType === "photo" ? "Ảnh avatar" : "Video training"}
+                <input className={`${fieldClass} py-2`} type="file" accept={avatarType === "photo" ? "image/jpeg,image/png" : "video/mp4,video/webm"} multiple={avatarType === "photo"} onChange={(event) => setAvatarFiles(Array.from(event.target.files || []))} aria-describedby="heygen-avatar-upload-help" required />
+                <span id="heygen-avatar-upload-help" className="block text-xs font-normal text-on-surface-variant">Tối đa 50 MB mỗi tệp; ảnh tối đa 32 MB. Với Photo Avatar, mỗi ảnh sẽ tạo một look trong cùng nhóm. Tệp được gửi trực tiếp tới HeyGen bằng key của doanh nghiệp.</span>
+                {avatarType === "photo" && avatarFiles.length > 0 && <span role="status" className="block truncate text-xs font-normal text-on-surface-variant">Đã chọn {avatarFiles.length} ảnh.</span>}
+              </label>
+              {avatarType === "photo" && <SelectedImagePreviews files={avatarFiles} label="Ảnh avatar đã chọn" />}
+            </div>
           )}
           <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
             <label className="space-y-1.5 text-sm font-medium text-on-surface">Nhóm avatar (không bắt buộc)
