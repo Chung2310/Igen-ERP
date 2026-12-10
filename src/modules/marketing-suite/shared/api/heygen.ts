@@ -224,9 +224,28 @@ export const heygenApi = {
     audioUrl?: string;
     audioRecordId?: string;
     motionText?: string;
+    expressiveMotion?: boolean;
+    voiceSettings?: {
+      engine?: "heygen" | "elevenlabs";
+      model?: string;
+      speed?: number;
+      volume?: number;
+      language?: string;
+      accent?: string;
+      similarity?: number;
+      tone?: string;
+      expressiveness?: number;
+      pitch?: number;
+      intonation?: number;
+      stability?: "creative" | "natural" | "robust";
+      deliveryMode?: "none" | "enhance" | "direct" | "mirror";
+      deliveryPreset?: string;
+      deliveryPrompt?: string;
+      applyDeliveryToAllScenes?: boolean;
+    };
     aspectRatio?: "16:9" | "9:16" | "1:1";
     resolution?: "720p" | "1080p" | "4k";
-    engineType?: "avatar_v" | "avatar_iv" | "avatar_iii";
+    engineType?: "heygen-avatar-6" | "heygen-avatar-6-turbo" | "avatar_v" | "avatar_iv" | "avatar_iii";
     title?: string;
     description?: string;
     inputText?: string;
@@ -251,6 +270,25 @@ export const heygenApi = {
     audioUrl?: string;
     audioRecordId?: string;
     motionText?: string;
+    expressiveMotion?: boolean;
+    voiceSettings?: {
+      engine?: "heygen" | "elevenlabs";
+      model?: string;
+      speed?: number;
+      volume?: number;
+      language?: string;
+      accent?: string;
+      similarity?: number;
+      tone?: string;
+      expressiveness?: number;
+      pitch?: number;
+      intonation?: number;
+      stability?: "creative" | "natural" | "robust";
+      deliveryMode?: "none" | "enhance" | "direct" | "mirror";
+      deliveryPreset?: string;
+      deliveryPrompt?: string;
+      applyDeliveryToAllScenes?: boolean;
+    };
     aspectRatio?: string;
     title?: string;
     description?: string;
@@ -294,6 +332,52 @@ export const heygenApi = {
     });
     const data = await parseJsonResponse(response, "Không thể lấy trạng thái thanh toán.");
     return data.order as HeyGenAvatarSetupOrder;
+  },
+
+  async removeAvatarBackgroundPreview(avatarId: string, imageUrl: string): Promise<{ status: string; imageUrl: string; cached?: boolean }> {
+    const response = await fetch("/api/v1/heygen/avatars/remove-background-preview", {
+      method: "POST",
+      headers: getJwtHeaders(true),
+      body: JSON.stringify({ avatarId, imageUrl }),
+    });
+    return parseJsonResponse(response, "Không thể xóa nền ảnh avatar.");
+  },
+
+  async speechToSpeech(
+    audioFile: Blob | File,
+    voiceId: string,
+    options?: { fileName?: string; removeBackgroundNoise?: boolean },
+  ): Promise<{ status: string; audioUrl: string; duration?: number }> {
+    const formData = new FormData();
+    const fileName =
+      options?.fileName ||
+      (audioFile instanceof File ? audioFile.name : "voice-mirror.webm");
+    formData.append("audio", audioFile, fileName);
+    formData.append("voiceId", voiceId);
+    formData.append("removeBackgroundNoise", String(options?.removeBackgroundNoise ?? true));
+
+    const response = await fetch("/api/v1/heygen/audio/speech-to-speech", {
+      method: "POST",
+      headers: getJwtHeaders(false),
+      body: formData,
+    });
+    return parseJsonResponse(response, "Không thể xử lý phản chiếu giọng nói.");
+  },
+
+  async previewVoiceTts(payload: {
+    voiceId: string;
+    text: string;
+    engine?: "heygen" | "elevenlabs";
+    model?: string;
+    language?: string;
+    speed?: number;
+  }): Promise<{ status: string; audioUrl: string; fallbackEngine?: boolean }> {
+    const response = await fetch("/api/v1/heygen/audio/tts", {
+      method: "POST",
+      headers: getJwtHeaders(true),
+      body: JSON.stringify(payload),
+    });
+    return parseJsonResponse(response, "Không thể tạo bản nghe thử giọng nói.");
   },
 
   clearLibraryCache() {

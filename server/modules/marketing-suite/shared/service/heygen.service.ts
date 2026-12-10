@@ -1,7 +1,49 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
 /* eslint-disable @typescript-eslint/no-explicit-any, prefer-const */
 import { randomUUID } from "crypto";
+import { execFile } from "child_process";
+import { promises as fs } from "fs";
+import os from "os";
+import path from "path";
+import { promisify } from "util";
 import mongoose from "mongoose";
+import sharp from "sharp";
+
+const execFileAsync = promisify(execFile);
+
+const VOICE_LANGUAGE_TO_LOCALE: Record<string, string> = {
+  Vietnamese: "vi-VN",
+  English: "en-US",
+  Chinese: "zh-CN",
+  Japanese: "ja-JP",
+  Korean: "ko-KR",
+};
+
+const DELIVERY_PRESET_EXPRESSIVENESS: Record<string, number> = {
+  calm: 0.3,
+  default: 0.5,
+  friendly: 0.75,
+  warm: 0.75,
+  confident: 0.85,
+  brisk: 0.85,
+  excited: 1.0,
+  emphatic: 1.0,
+};
+
+async function convertWebmBufferToWav(buffer: Buffer): Promise<Buffer> {
+  const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "heygen-sts-"));
+  const inputPath = path.join(tempDir, "input.webm");
+  const outputPath = path.join(tempDir, "output.wav");
+  try {
+    await fs.writeFile(inputPath, buffer);
+    await execFileAsync("ffmpeg", ["-y", "-i", inputPath, "-ac", "1", "-ar", "24000", outputPath], {
+      timeout: 30_000,
+    });
+    return await fs.readFile(outputPath);
+  } finally {
+    await fs.rm(tempDir, { recursive: true, force: true }).catch(() => {});
+  }
+}
 import { AIMediaModel } from "../model/ai-media.model";
 import { CompanyHeyGenAssetModel, type HeyGenAssetKind } from "../model/company-heygen-asset.model";
 import { MarketingContentModel } from "../../campaign/model/marketing-content.model";
@@ -9,6 +51,11 @@ import { UserModel } from "../../../../model/user.model";
 import { broadcastEvent } from "../socket";
 import { heygenLegacyService } from "./heygen-legacy.service";
 import { fetchHeyGen } from "./heygen-http";
+import { editStudioImage } from "../../../../assistant/studio-image-edit";
+
+const AVATAR_CUTOUT_CACHE = new Map<string, string>();
+const AVATAR_CUTOUT_IN_FLIGHT = new Map<string, Promise<string>>();
+const MAX_AVATAR_CUTOUT_CACHE = 40;
 
 type HeyGenLibraryItem = {
   id: string;
@@ -82,9 +129,28 @@ export type CreateAvatarVideoInput = {
   audioUrl?: string;
   audioRecordId?: string;
   motionText?: string;
+  expressiveMotion?: boolean;
+  voiceSettings?: {
+    engine?: "heygen" | "elevenlabs";
+    model?: string;
+    speed?: number;
+    volume?: number;
+    language?: string;
+    accent?: string;
+    similarity?: number;
+    tone?: string;
+    expressiveness?: number;
+    pitch?: number;
+    intonation?: number;
+    stability?: "creative" | "natural" | "robust";
+    deliveryMode?: "none" | "enhance" | "direct" | "mirror";
+    deliveryPreset?: string;
+    deliveryPrompt?: string;
+    applyDeliveryToAllScenes?: boolean;
+  };
   aspectRatio?: string;
   resolution?: "720p" | "1080p" | "4k";
-  engineType?: "avatar_v" | "avatar_iv" | "avatar_iii";
+  engineType?: "heygen-avatar-6" | "heygen-avatar-6-turbo" | "avatar_v" | "avatar_iv" | "avatar_iii";
   title?: string;
   description?: string;
   enableCaption?: boolean;
@@ -546,6 +612,25 @@ export async function upsertVideoRecord(userId: string, payload: {
   videoId: string;
   script: string;
   motionText?: string;
+  expressiveMotion?: boolean;
+  voiceSettings?: {
+    engine?: "heygen" | "elevenlabs";
+    model?: string;
+    speed?: number;
+    volume?: number;
+    language?: string;
+    accent?: string;
+    similarity?: number;
+    tone?: string;
+    expressiveness?: number;
+    pitch?: number;
+    intonation?: number;
+    stability?: "creative" | "natural" | "robust";
+    deliveryMode?: "none" | "enhance" | "direct" | "mirror";
+    deliveryPreset?: string;
+    deliveryPrompt?: string;
+    applyDeliveryToAllScenes?: boolean;
+  };
   avatarId?: string;
   voiceId?: string;
   audioUrl?: string;
@@ -1145,6 +1230,244 @@ export const heygenService = {
     };
   },
 
+  async removeAvatarBackgroundPreview(avatarId: string, imageUrl: string) {
+    const cleanAvatarId = String(avatarId || "").trim();
+    const cleanImageUrl = String(imageUrl || "").trim();
+    if (!cleanAvatarId || !cleanImageUrl) {
+      throw new HeyGenApiError("Thiếu thông tin ảnh avatar để xóa nền.", 400);
+    }
+
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(cleanImageUrl);
+    } catch {
+      throw new HeyGenApiError("Đường dẫn ảnh avatar không hợp lệ.", 400);
+    }
+    if (!["http:", "https:"].includes(parsedUrl.protocol)) {
+      throw new HeyGenApiError("Đường dẫn ảnh avatar không hợp lệ.", 400);
+    }
+
+    const cacheKey = `${cleanAvatarId}::${cleanImageUrl}`;
+    const cached = AVATAR_CUTOUT_CACHE.get(cacheKey);
+    if (cached) {
+      return { imageUrl: cached, cached: true };
+    }
+
+    const existingPromise = AVATAR_CUTOUT_IN_FLIGHT.get(cacheKey);
+    if (existingPromise) {
+      return { imageUrl: await existingPromise, cached: false };
+    }
+
+    const job = (async () => {
+      const response = await fetchHeyGen(cleanImageUrl);
+      if (!response.ok) {
+        throw new HeyGenApiError("Không thể tải ảnh avatar gốc để xóa nền.", 502);
+      }
+      const arrayBuffer = await response.arrayBuffer();
+      const normalizedPng = await sharp(Buffer.from(arrayBuffer))
+        .rotate()
+        .resize({ width: 1024, height: 1024, fit: "inside", withoutEnlargement: true })
+        .png()
+        .toBuffer();
+      const sourceImage = `data:image/png;base64,${normalizedPng.toString("base64")}`;
+
+      const edited = await editStudioImage({
+        mode: "remove-background",
+        sourceImage,
+        prompt: "Tách người dẫn khỏi nền, giữ nguyên khuôn mặt, tóc, trang phục và đường nét tự nhiên, nền trong suốt hoàn toàn.",
+      });
+
+      if (AVATAR_CUTOUT_CACHE.size >= MAX_AVATAR_CUTOUT_CACHE) {
+        const oldestKey = AVATAR_CUTOUT_CACHE.keys().next().value;
+        if (oldestKey) AVATAR_CUTOUT_CACHE.delete(oldestKey);
+      }
+      AVATAR_CUTOUT_CACHE.set(cacheKey, edited.image.url);
+      return edited.image.url;
+    })();
+
+    AVATAR_CUTOUT_IN_FLIGHT.set(cacheKey, job);
+    try {
+      const cutoutUrl = await job;
+      return { imageUrl: cutoutUrl, cached: false };
+    } finally {
+      AVATAR_CUTOUT_IN_FLIGHT.delete(cacheKey);
+    }
+  },
+
+  async speechToSpeech(
+    userId: string,
+    input: {
+      voiceId: string;
+      fileBuffer: Buffer;
+      mimeType: string;
+      originalName: string;
+      removeBackgroundNoise?: boolean;
+    },
+  ) {
+    const accessContext = await getHeyGenAccessContext(userId);
+    const apiKey = requireApiKey(accessContext.apiKey);
+
+    const voiceId = String(input.voiceId || "").trim();
+    if (!voiceId) {
+      throw new HeyGenApiError("Vui lòng chọn giọng đọc để phản chiếu giọng nói.", 400);
+    }
+
+    let payloadBuffer = input.fileBuffer;
+    let payloadMime = (input.mimeType || "audio/mpeg").split(";")[0].trim().toLowerCase();
+    const isWebm = payloadMime.includes("webm") || input.originalName.toLowerCase().endsWith(".webm");
+    if (isWebm) {
+      try {
+        payloadBuffer = await convertWebmBufferToWav(input.fileBuffer);
+        payloadMime = "audio/wav";
+      } catch (err) {
+        console.warn("[heygenService.speechToSpeech] ffmpeg WebM->WAV conversion failed, sending original buffer:", err);
+      }
+    }
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 150_000);
+    try {
+      const response = await fetchHeyGen(`${HEYGEN_API_BASE}/v3/models/audio/sts`, {
+        method: "POST",
+        signal: controller.signal,
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": randomUUID(),
+          "x-api-key": apiKey,
+        },
+        body: JSON.stringify({
+          voice_id: voiceId,
+          audio: {
+            type: "base64",
+            data: payloadBuffer.toString("base64"),
+            mime_type: payloadMime,
+          },
+          remove_background_noise: Boolean(input.removeBackgroundNoise),
+          model_id: "heygen-voice-sts-0",
+        }),
+      });
+      const data = await parseHeyGenResponse(response, "Không thể xử lý phản chiếu giọng nói (Speech-to-Speech).");
+      const audioUrl = data?.data?.audio_url || data?.audio_url || "";
+      const duration = Number(data?.data?.duration ?? data?.duration ?? 0);
+      if (!audioUrl) {
+        throw new HeyGenApiError("HeyGen không trả về đường dẫn âm thanh phản chiếu.", 502, data);
+      }
+      return { audioUrl, duration };
+    } catch (error: any) {
+      if (error?.name === "AbortError") {
+        throw new HeyGenApiError("Yêu cầu phản chiếu giọng nói quá thời gian chờ.", 504);
+      }
+      throw error;
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  },
+
+  async generateVoiceTtsPreview(
+    userId: string,
+    input: {
+      voiceId: string;
+      text: string;
+      engine?: "heygen" | "elevenlabs";
+      model?: string;
+      language?: string;
+      speed?: number;
+    },
+  ): Promise<{ audioUrl: string; fallbackEngine?: boolean }> {
+    const accessContext = await getHeyGenAccessContext(userId);
+    const apiKey = requireApiKey(accessContext.apiKey);
+    const voiceId = String(input.voiceId || "").trim();
+    if (!voiceId) {
+      throw new HeyGenApiError("Vui lòng chọn giọng đọc trước khi nghe thử.", 400);
+    }
+
+    const languageCodeMap: Record<string, string> = {
+      Vietnamese: "vi",
+      English: "en",
+      Chinese: "zh",
+      Japanese: "ja",
+      Korean: "ko",
+    };
+    const languageCode = languageCodeMap[String(input.language || "Vietnamese").trim()] || "vi";
+    const defaultSampleByLang: Record<string, string> = {
+      vi: "Xin chào, đây là bản nghe thử giọng nói của bạn trên hệ thống.",
+      en: "Hello, this is a preview of your voice on the studio.",
+      zh: "你好，这是您声音的试听示例。",
+      ja: "こんにちは、これは音声のプレビューです。",
+      ko: "안녕하세요, 음성 미리듣기 샘플입니다.",
+    };
+    const rawText = String(input.text || "").trim();
+    const text = (rawText || defaultSampleByLang[languageCode] || defaultSampleByLang.vi).slice(0, 1500);
+
+    const requestedModel = String(input.model || "").trim();
+    const isHeyGenModel = requestedModel === "heygen-voice-1" || requestedModel === "heygen-voice-1-turbo";
+    const primaryModel = isHeyGenModel ? requestedModel : (requestedModel || "heygen-voice-1-turbo");
+    const validSpeed =
+      typeof input.speed === "number" && Number.isFinite(input.speed) && input.speed >= 0.5 && input.speed <= 1.5
+        ? Number(input.speed.toFixed(2))
+        : undefined;
+
+    const callHeyGenTts = async (payload: Record<string, any>) => {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 60_000);
+      try {
+        const response = await fetchHeyGen(`${HEYGEN_API_BASE}/v3/models/audio/tts`, {
+          method: "POST",
+          signal: controller.signal,
+          headers: {
+            "Content-Type": "application/json",
+            "x-api-key": apiKey,
+          },
+          body: JSON.stringify(payload),
+        });
+        const data = await parseHeyGenResponse(response, "Không thể tạo bản nghe thử giọng nói (TTS).");
+        const audioUrl = String(data?.data?.audio_url || data?.audio_url || "").trim();
+        if (!audioUrl) {
+          throw new HeyGenApiError("HeyGen không trả về đường dẫn âm thanh nghe thử.", 502, data);
+        }
+        return audioUrl;
+      } catch (error: any) {
+        if (error?.name === "AbortError") {
+          throw new HeyGenApiError("Yêu cầu nghe thử giọng nói quá thời gian chờ.", 504);
+        }
+        throw error;
+      } finally {
+        clearTimeout(timeoutId);
+      }
+    };
+
+    const primaryPayload: Record<string, any> = {
+      voice_id: voiceId,
+      text,
+      model: input.engine === "elevenlabs" ? "heygen-voice-1-turbo" : primaryModel,
+      language: languageCode,
+      ...(validSpeed !== undefined && validSpeed !== 1 ? { speed: validSpeed } : {}),
+    };
+
+    try {
+      const audioUrl = await callHeyGenTts(primaryPayload);
+      return {
+        audioUrl,
+        fallbackEngine: input.engine === "elevenlabs",
+      };
+    } catch (error: any) {
+      if (error instanceof HeyGenApiError && error.statusCode === 400 && primaryPayload.speed !== undefined) {
+        const minimalPayload = {
+          voice_id: voiceId,
+          text,
+          model: "heygen-voice-1-turbo",
+          language: languageCode,
+        };
+        const audioUrl = await callHeyGenTts(minimalPayload);
+        return {
+          audioUrl,
+          fallbackEngine: input.engine === "elevenlabs",
+        };
+      }
+      throw error;
+    }
+  },
+
   async estimateVideoDurationSeconds(userId: string, input: CreateAvatarVideoInput): Promise<number> {
     const text = String(input.inputText || "").trim();
     if (text) return Math.max(1, Math.ceil(text.length / 13));
@@ -1166,6 +1489,8 @@ export const heygenService = {
       avatarId,
       voiceId,
       motionText,
+      expressiveMotion,
+      voiceSettings,
       aspectRatio,
       resolution,
       engineType,
@@ -1180,7 +1505,8 @@ export const heygenService = {
     } = input;
     const normalizedVoiceId = String(voiceId || "").trim();
     const normalizedInputText = String(inputText || "").trim();
-    const useTextToSpeech = Boolean(normalizedVoiceId && normalizedInputText);
+    const explicitAudioUrl = String(input.audioUrl || "").trim();
+    const useTextToSpeech = !explicitAudioUrl && Boolean(normalizedVoiceId && normalizedInputText);
     const { audioUrl, audioRecordId } = useTextToSpeech
       ? { audioUrl: "", audioRecordId: undefined }
       : await resolveAudioSource(userId, input);
@@ -1206,15 +1532,14 @@ export const heygenService = {
       throw new HeyGenApiError("Giọng đọc này không được cấp cho tài khoản hiện tại.", 403);
     }
 
-    let finalBgColor = "#161d27";
-    if (avatarBackground === "color" && backgroundColor) finalBgColor = backgroundColor;
-    else if (backgroundColor && avatarBackground !== "remove") finalBgColor = backgroundColor;
+    const isAvatar6Engine = engineType === "heygen-avatar-6" || engineType === "heygen-avatar-6-turbo";
+    const resolvedResolution = isAvatar6Engine ? "1080p" : (resolution || "720p");
 
     const requestBody: Record<string, any> = {
       type: "avatar",
       avatar_id: avatarId,
       aspect_ratio: aspectRatio || "16:9",
-      resolution: resolution || "720p",
+      resolution: resolvedResolution,
     };
 
     if (backgroundAssetId) {
@@ -1226,9 +1551,12 @@ export const heygenService = {
       if (!backgroundAsset) throw new HeyGenApiError("Khung cảnh không thuộc doanh nghiệp này.", 403);
       requestBody.background = { asset_id: backgroundAssetId };
     } else if (avatarBackground === "remove") {
-      requestBody.remove_background = true;
-    } else {
-      requestBody.background = { value: finalBgColor };
+      requestBody.output_format = "webm";
+    } else if (avatarBackground === "color" && backgroundColor) {
+      requestBody.background = {
+        type: "color",
+        value: backgroundColor,
+      };
     }
 
     const webhookUrl = getHeyGenWebhookUrl();
@@ -1244,9 +1572,64 @@ export const heygenService = {
     }
 
     if (useTextToSpeech) {
-      requestBody.script = normalizedInputText;
+      const shouldPrependDirectPreset =
+        voiceSettings?.engine === "heygen" &&
+        voiceSettings?.deliveryMode === "direct" &&
+        Boolean(voiceSettings?.deliveryPreset) &&
+        voiceSettings.deliveryPreset !== "default" &&
+        !/^\[[a-z_ -]+\]/i.test(normalizedInputText);
+      requestBody.script = shouldPrependDirectPreset
+        ? `[${voiceSettings!.deliveryPreset}] ${normalizedInputText}`
+        : normalizedInputText;
+
       if (normalizedVoiceId) {
         requestBody.voice_id = normalizedVoiceId;
+      }
+      if (voiceSettings) {
+        const nextVoiceSettings: Record<string, any> = {};
+        if (typeof voiceSettings.speed === "number" && Number.isFinite(voiceSettings.speed)) {
+          nextVoiceSettings.speed = voiceSettings.speed;
+        }
+        if (typeof voiceSettings.pitch === "number" && Number.isFinite(voiceSettings.pitch) && voiceSettings.pitch !== 0) {
+          nextVoiceSettings.pitch = Math.round(voiceSettings.pitch);
+        }
+        if (typeof voiceSettings.volume === "number" && Number.isFinite(voiceSettings.volume)) {
+          nextVoiceSettings.volume = Math.max(0, Math.min(1, Number((voiceSettings.volume / 100).toFixed(2))));
+        }
+        if (voiceSettings.language && VOICE_LANGUAGE_TO_LOCALE[voiceSettings.language]) {
+          nextVoiceSettings.locale = VOICE_LANGUAGE_TO_LOCALE[voiceSettings.language];
+        }
+        const similarityLevels = [0.25, 0.5, 0.75, 1.0];
+        const similarityRatio =
+          typeof voiceSettings.similarity === "number"
+            ? similarityLevels[Math.max(0, Math.min(3, Math.round(voiceSettings.similarity)))]
+            : undefined;
+
+        if (voiceSettings.engine === "elevenlabs") {
+          const stabilityMap = { creative: 0.3, natural: 0.5, robust: 0.9 } as const;
+          const mappedStability = voiceSettings.stability ? stabilityMap[voiceSettings.stability] : undefined;
+          nextVoiceSettings.engine_settings = {
+            engine_type: "elevenlabs",
+            ...(voiceSettings.model ? { model: voiceSettings.model } : {}),
+            ...(mappedStability !== undefined ? { stability: mappedStability } : {}),
+            ...(similarityRatio !== undefined ? { similarity_boost: similarityRatio } : {}),
+          };
+        } else if (voiceSettings.engine === "heygen") {
+          const expressivenessBoost =
+            typeof voiceSettings.expressiveness === "number" && Number.isFinite(voiceSettings.expressiveness)
+              ? Number(Math.max(0, Math.min(1, voiceSettings.expressiveness)).toFixed(2))
+              : voiceSettings.deliveryMode === "direct" && voiceSettings.deliveryPreset
+                ? (DELIVERY_PRESET_EXPRESSIVENESS[voiceSettings.deliveryPreset] ?? 0.5)
+                : undefined;
+          nextVoiceSettings.engine_settings = {
+            engine_type: "heygen",
+            ...(voiceSettings.model ? { model: voiceSettings.model } : {}),
+            ...(expressivenessBoost !== undefined ? { expressiveness_boost: expressivenessBoost } : {}),
+          };
+        }
+        if (Object.keys(nextVoiceSettings).length > 0) {
+          requestBody.voice_settings = nextVoiceSettings;
+        }
       }
     } else {
       requestBody.audio_url = audioUrl;
@@ -1260,7 +1643,13 @@ export const heygenService = {
       requestBody.motion_prompt = motionText.trim();
     }
 
-    if (engineType === "avatar_v") {
+    const motionExpressiveness = expressiveMotion === false ? "less" : "default";
+
+    if (engineType === "heygen-avatar-6") {
+      requestBody.engine = { type: "heygen-avatar-6", motion_expressiveness: motionExpressiveness };
+    } else if (engineType === "heygen-avatar-6-turbo") {
+      requestBody.engine = { type: "heygen-avatar-6-turbo", motion_expressiveness: motionExpressiveness };
+    } else if (engineType === "avatar_v") {
       requestBody.engine = { type: "avatar_v" };
     } else if (engineType === "avatar_iv") {
       requestBody.engine = { type: "avatar_iv" };
