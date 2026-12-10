@@ -26,6 +26,7 @@ interface HeyGenVideoPreviewProps {
   avatarLayout: "original" | "circle";
   avatarBackground: "customize" | "remove" | "color";
   backgroundColor: string;
+  backgroundAssetUrl?: string;
   cutoutAvatarImage?: string;
   isRemovingAvatarBg?: boolean;
   previewVideoUrl?: string;
@@ -68,6 +69,7 @@ export function HeyGenVideoPreview({
   avatarLayout,
   avatarBackground,
   backgroundColor,
+  backgroundAssetUrl = "",
   cutoutAvatarImage,
   isRemovingAvatarBg = false,
   previewVideoUrl,
@@ -91,7 +93,7 @@ export function HeyGenVideoPreview({
 
   const rawAvatarImage = selectedAvatar?.previewImage;
   const avatarImage =
-    (avatarBackground === "remove" || avatarBackground === "color") && cutoutAvatarImage
+    (Boolean(backgroundAssetUrl) || avatarBackground === "remove" || avatarBackground === "color") && cutoutAvatarImage
       ? cutoutAvatarImage
       : rawAvatarImage;
   const avatarName = selectedAvatar?.name || "Avatar preview";
@@ -303,7 +305,12 @@ export function HeyGenVideoPreview({
             ) : (
               <div
                 className={cn("absolute inset-0 flex items-center justify-center transition-colors duration-150", backgroundClass)}
-                style={{ backgroundColor: avatarBackground === "color" ? backgroundColor : undefined }}
+                style={{
+                  backgroundColor: avatarBackground === "color" ? backgroundColor : undefined,
+                  backgroundImage: backgroundAssetUrl ? `url("${backgroundAssetUrl}")` : undefined,
+                  backgroundPosition: "center",
+                  backgroundSize: "cover",
+                }}
               >
                 {avatarImage ? (
                   <div

@@ -16,6 +16,7 @@ import {
   type HeyGenVoiceSettings,
 } from "./heygenTheme";
 import { HeyGenLegacyVoiceOption } from "./HeyGenLegacyVoiceOption";
+import type { HeyGenCompanyAsset } from "../../api/heygen";
 
 interface HeyGenOptionsDrawerProps {
   activeTab: HeyGenTab;
@@ -48,6 +49,9 @@ interface HeyGenOptionsDrawerProps {
   setAvatarLayout: (layout: "original" | "circle") => void;
   backgroundColor: string;
   setBackgroundColor: (color: string) => void;
+  sceneAssets: HeyGenCompanyAsset[];
+  backgroundAssetId: string;
+  setBackgroundAssetId: (assetId: string) => void;
   enableCaption: boolean;
   setEnableCaption: (val: boolean) => void;
   captionPreset: "brand" | "clean" | "outline" | "highlight";
@@ -100,6 +104,9 @@ export function HeyGenOptionsDrawer(props: HeyGenOptionsDrawerProps) {
     setAvatarLayout,
     backgroundColor,
     setBackgroundColor,
+    sceneAssets,
+    backgroundAssetId,
+    setBackgroundAssetId,
     enableCaption,
     setEnableCaption,
     captionPreset,
@@ -564,12 +571,17 @@ export function HeyGenOptionsDrawer(props: HeyGenOptionsDrawerProps) {
 
             <div className="space-y-1.5">
               <p className="text-xs font-medium text-on-surface-variant">Nền avatar</p>
+              <select aria-label="Chọn khung cảnh" className={`h-10 w-full rounded-lg border ${HEYGEN_THEME.border} ${HEYGEN_THEME.surfaceMuted} px-3 text-sm text-on-surface focus:border-primary focus:outline-none`} value={backgroundAssetId} onChange={(event) => setBackgroundAssetId(event.target.value)}>
+                <option value="">Nền mặc định</option>
+                {sceneAssets.map((asset) => <option key={asset.assetId} value={asset.assetId}>{asset.name}</option>)}
+              </select>
               <div className={cn("grid gap-2", avatarBackground !== "customize" ? "grid-cols-4" : "grid-cols-3")}>
-                <ToggleCard active={avatarBackground === "customize"} onClick={() => setAvatarBackground("customize")} label="Tùy chỉnh" icon={<Plus className="size-4" aria-hidden="true" />} />
-                <ToggleCard active={avatarBackground === "remove"} onClick={() => setAvatarBackground("remove")} label="Xóa nền" icon={<Tv className="size-4" aria-hidden="true" />} />
+                <ToggleCard active={avatarBackground === "customize" && !backgroundAssetId} onClick={() => { setBackgroundAssetId(""); setAvatarBackground("customize"); }} label="Tùy chỉnh" icon={<Plus className="size-4" aria-hidden="true" />} />
+                <ToggleCard active={avatarBackground === "remove"} onClick={() => { setBackgroundAssetId(""); setAvatarBackground("remove"); }} label="Xóa nền" icon={<Tv className="size-4" aria-hidden="true" />} />
                 <ToggleCard
                   active={avatarBackground === "color"}
                   onClick={() => {
+                    setBackgroundAssetId("");
                     setAvatarBackground("color");
                     setActiveSubPanel("color");
                   }}
@@ -580,6 +592,7 @@ export function HeyGenOptionsDrawer(props: HeyGenOptionsDrawerProps) {
                   <ToggleCard
                     active={false}
                     onClick={() => {
+                      setBackgroundAssetId("");
                       setAvatarBackground("customize");
                       setActiveSubPanel("none");
                     }}

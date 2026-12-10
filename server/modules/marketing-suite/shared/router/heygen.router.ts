@@ -5,8 +5,61 @@ import multer from "multer";
 import { heygenController } from "../controller/heygen.controller";
 import { requireAuth, requirePermission } from "../middleware/auth";
 import { validateRequest } from "../../../../middleware/validation";
+import { HEYGEN_ASSET_KINDS } from "../model/company-heygen-asset.model";
 
 export const heygenRouter = Router();
+
+const heygenAssetUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 50 * 1024 * 1024, files: 1, fields: 4, fieldSize: 1024 },
+}).single("file");
+
+const heygenAssetSchema = {
+  body: Joi.object({ kind: Joi.string().valid(...HEYGEN_ASSET_KINDS).required() }),
+};
+
+const heygenAssetKindQuerySchema = {
+  query: Joi.object({ kind: Joi.string().valid(...HEYGEN_ASSET_KINDS).optional() }),
+};
+
+const heygenAssetIdSchema = {
+  params: Joi.object({ assetId: Joi.string().trim().min(1).max(255).required() }),
+};
+
+const createAvatarSchema = {
+  body: Joi.object({
+    type: Joi.string().valid("photo", "digital_twin", "prompt").required(),
+    name: Joi.string().trim().min(1).max(120).required(),
+    fileAssetId: Joi.string().trim().max(255).optional(),
+    prompt: Joi.string().trim().max(1000).optional(),
+    avatarGroupId: Joi.string().trim().max(255).optional(),
+    avatarId: Joi.string().trim().max(255).optional(),
+    referenceImageAssetIds: Joi.array().items(Joi.string().trim().max(255)).max(3).optional(),
+    aspectRatio: Joi.string().valid("auto", "16:9", "9:16", "1:1", "4:5", "5:4").optional(),
+    idempotencyKey: Joi.string().pattern(/^[A-Za-z0-9_:.-]{1,255}$/).required(),
+  }).custom((value, helpers) => {
+    if (value.type === "prompt" && !String(value.prompt || "").trim()) return helpers.message({ custom: '"prompt" is required for prompt avatar' });
+    if (value.type !== "prompt" && !String(value.fileAssetId || "").trim()) return helpers.message({ custom: '"fileAssetId" is required for photo and digital twin avatars' });
+    return value;
+  }),
+};
+
+const createVoiceSchema = {
+  body: Joi.object({
+    mode: Joi.string().valid("instant", "professional").required(),
+    name: Joi.string().trim().min(1).max(120).required(),
+    language: Joi.string().trim().max(50).optional(),
+    audioAssetIds: Joi.array().items(Joi.string().trim().max(255)).min(1).max(10).required(),
+    idempotencyKey: Joi.string().pattern(/^[A-Za-z0-9_:.-]{1,255}$/).required(),
+  }).custom((value, helpers) => {
+    if (value.mode === "instant" && value.audioAssetIds.length !== 1) return helpers.message({ custom: '"audioAssetIds" must contain exactly one file for instant voice' });
+    return value;
+  }),
+};
+
+const voiceIdParamSchema = {
+  params: Joi.object({ voiceId: Joi.string().trim().min(1).max(255).required() }),
+};
 
 const uploadMirrorAudio = multer({
   storage: multer.memoryStorage(),
@@ -49,6 +102,7 @@ const createAvatarVideoSchema = {
     usePersonalVoice: Joi.boolean().optional(),
     avatarBackground: Joi.string().valid("customize", "remove", "color").optional(),
     backgroundColor: Joi.string().allow("").optional(),
+    backgroundAssetId: Joi.string().trim().max(255).optional(),
     avatarLayout: Joi.string().valid("original", "circle").optional(),
     cardId: Joi.string().allow("").optional(),
   }).custom((value, helpers) => {
@@ -87,6 +141,13 @@ const avatarSetupOrderSchema = {
   params: Joi.object({ orderId: Joi.string().hex().length(24).required() }),
 };
 
+const createAvatarConsentSchema = {
+  params: Joi.object({ groupId: Joi.string().trim().min(1).max(200).required() }),
+  body: Joi.object({
+    idempotencyKey: Joi.string().pattern(/^[A-Za-z0-9_:.\-]{1,255}$/).required(),
+  }),
+};
+
 const removeBackgroundPreviewSchema = {
   body: Joi.object({
     avatarId: Joi.string().required(),
@@ -106,6 +167,14 @@ const previewVoiceTtsSchema = {
 };
 
 heygenRouter.get("/library", requireAuth as any, requirePermission("marketing:read") as any, heygenController.getLibrary);
+heygenRouter.get("/assets", requireAuth as any, requirePermission("marketing:read") as any, validateRequest(heygenAssetKindQuerySchema), heygenController.listAssets);
+heygenRouter.post("/assets", requireAuth as any, requirePermission("marketing:manage") as any, heygenAssetUpload, validateRequest(heygenAssetSchema), heygenController.uploadAsset);
+heygenRouter.delete("/assets/:assetId", requireAuth as any, requirePermission("marketing:manage") as any, validateRequest(heygenAssetIdSchema), heygenController.deleteSceneAsset);
+heygenRouter.post("/avatars", requireAuth as any, requirePermission("marketing:manage") as any, validateRequest(createAvatarSchema), heygenController.createAvatar);
+heygenRouter.post("/voices", requireAuth as any, requirePermission("marketing:manage") as any, validateRequest(createVoiceSchema), heygenController.createVoice);
+heygenRouter.get("/voices/:voiceId/status", requireAuth as any, requirePermission("marketing:read") as any, validateRequest(voiceIdParamSchema), heygenController.getVoiceStatus);
+heygenRouter.get("/avatar-groups", requireAuth as any, requirePermission("marketing:read") as any, heygenController.getAvatarGroups);
+heygenRouter.post("/avatar-groups/:groupId/consent", requireAuth as any, requirePermission("marketing:manage") as any, validateRequest(createAvatarConsentSchema), heygenController.createAvatarConsent);
 heygenRouter.post("/avatars/remove-background-preview", requireAuth as any, requirePermission("marketing:read") as any, validateRequest(removeBackgroundPreviewSchema), heygenController.removeAvatarBackgroundPreview);
 heygenRouter.post("/audio/speech-to-speech", requireAuth as any, requirePermission("marketing:manage") as any, uploadMirrorAudio.single("audio"), heygenController.speechToSpeech);
 heygenRouter.post("/audio/tts", requireAuth as any, requirePermission("marketing:manage") as any, validateRequest(previewVoiceTtsSchema), heygenController.previewVoiceTts);

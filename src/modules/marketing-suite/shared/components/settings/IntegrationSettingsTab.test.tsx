@@ -19,17 +19,13 @@ vi.mock("./SepayConfigCard", () => ({
   ),
 }));
 
-vi.mock("./CompanyHeyGenConfigCard", () => ({
-  default: () => <div data-testid="heygen-card">HeyGen company API key</div>,
-}));
-
-it("renders Telegram, SePay, and HeyGen config cards with userProfile", () => {
+it("keeps HeyGen key management in Super Admin", () => {
   const profile = { email: "admin@erp.test", role: "admin", companyCode: "ERP", permissions: ["social-integration:read", "social-integration:manage"] } as any;
   render(<IntegrationSettingsTab userProfile={profile} />);
 
   expect(screen.getByTestId("telegram-card")).toBeDefined();
   expect(screen.getByTestId("sepay-card")).toBeDefined();
-  expect(screen.getByTestId("heygen-card")).toBeDefined();
+  expect(screen.queryByText(/API Key HeyGen/)).toBeNull();
   expect(screen.getByText(/Telegram Card for/)).toBeDefined();
   expect(screen.getByText(/Sepay Card for/)).toBeDefined();
   expect(screen.queryByText("Quản lý dữ liệu chat")).toBeNull();

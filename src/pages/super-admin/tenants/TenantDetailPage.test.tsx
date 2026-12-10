@@ -85,7 +85,7 @@ describe("TenantDetailPage", () => {
   it("loads enterprise integration settings in the dedicated tab", async () => {
     vi.mocked(superAdminTenantIntegrationService.getSettings).mockResolvedValue({
       leadDestinations: { availableModules: [], channels: [] },
-      heygen: { companyCode: "ACME", companyName: "Công ty ACME", hasCompanyApiKey: false, hasEnvironmentKey: false },
+      heygen: { companyCode: "ACME", companyName: "Công ty ACME", hasCompanyApiKey: false },
       telegram: { companyCode: "ACME", companyName: "Công ty ACME", enabled: false, notifyNewOrder: true, hasBotToken: false, groupChatId: "", messageThreadId: null, botUsername: "", lastTestedAt: null, lastTestStatus: "untested", lastTestError: "" },
       sepay: { companyCode: "ACME", companyName: "Công ty ACME", enabled: false, hasWebhookSecret: false, webhookId: "webhook-1", webhookUrl: "https://example.test/webhook", accountNumbers: [], paymentCodePrefix: "DH", depositEnabled: false, depositPercent: 30, qrBankId: "", qrAccountNumber: "", qrAccountName: "", lastWebhookAt: null, lastWebhookStatus: "untested", lastWebhookError: "" },
     });
@@ -94,6 +94,8 @@ describe("TenantDetailPage", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Tích hợp" }));
 
     expect(await screen.findByRole("heading", { name: "Cấu hình tích hợp doanh nghiệp" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "HeyGen" })).toBeTruthy();
+    expect(screen.getByLabelText(/API Key HeyGen/)).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Telegram nhận đơn hàng" })).toBeTruthy();
     expect(superAdminTenantIntegrationService.getSettings).toHaveBeenCalledWith("ACME");
   });

@@ -1,9 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars, react-hooks/exhaustive-deps, react-refresh/only-export-components */
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { X, ChevronLeft, ChevronRight, Play, Download, Trash2, Pencil, LoaderCircle, CheckCircle2 } from "lucide-react";
+import { X, ChevronLeft, ChevronRight, Play, Download, Trash2, Pencil, LoaderCircle, CheckCircle2, ShieldCheck, Settings2 } from "lucide-react";
 import { elevenlabsApi } from "../../api/elevenlabs";
-import { type HeyGenAvatarSetupOrder, type HeyGenLibraryItem, heygenApi } from "../../api/heygen";
+import { type HeyGenAvatarSetupOrder, type HeyGenCompanyAsset, type HeyGenLibraryItem, heygenApi } from "../../api/heygen";
 import type { ElevenLabsAudioRecord } from "./HeyGenPopovers";
 import { HeyGenVideoItem } from "./HeyGenVideoItem";
 import { HeyGenVideoPreview } from "./HeyGenVideoPreview";
@@ -24,6 +24,8 @@ import { toast } from "../../../../../pages/Toast";
 import { socketService } from "../../../../../services/socketService";
 import { ConfirmDialog } from "../../../../../components/common/ConfirmDialog";
 import { ErpModal } from "../../../../../components/common/ErpModal";
+import { HeyGenConsentDialog } from "./HeyGenConsentDialog";
+import { HeyGenResourceManagerDialog } from "./HeyGenResourceManagerDialog";
 
 const HeyGenOptionsDrawer = lazy(() =>
   import("./HeyGenOptionsDrawer").then((module) => ({ default: module.HeyGenOptionsDrawer }))
@@ -118,6 +120,10 @@ export function HeyGenWorkspace({
   const [avatarSetupOrder, setAvatarSetupOrder] = useState<HeyGenAvatarSetupOrder | null>(null);
   const [isAvatarSetupPaymentOpen, setIsAvatarSetupPaymentOpen] = useState(false);
   const [isAvatarSetupSuccessOpen, setIsAvatarSetupSuccessOpen] = useState(false);
+  const [isAvatarConsentOpen, setIsAvatarConsentOpen] = useState(false);
+  const [isResourceManagerOpen, setIsResourceManagerOpen] = useState(false);
+  const [sceneAssets, setSceneAssets] = useState<HeyGenCompanyAsset[]>([]);
+  const [backgroundAssetId, setBackgroundAssetId] = useState("");
   const [isCreatingAvatarSetupOrder, setIsCreatingAvatarSetupOrder] = useState(false);
   const [avatarSetupOrderError, setAvatarSetupOrderError] = useState("");
   const [isAudioPickerOpen, setIsAudioPickerOpen] = useState(false);
@@ -224,7 +230,7 @@ export function HeyGenWorkspace({
   const selectedAvatarCutoutUrl = selectedAvatarCutoutKey ? cutoutByAvatarKey[selectedAvatarCutoutKey] || "" : "";
 
   useEffect(() => {
-    const needsCutout = avatarBackground === "remove" || avatarBackground === "color";
+    const needsCutout = Boolean(backgroundAssetId) || avatarBackground === "remove" || avatarBackground === "color";
     if (!needsCutout || !selectedAvatar?.id || !selectedAvatar?.previewImage || !selectedAvatarCutoutKey) {
       setIsRemovingAvatarBg(false);
       return;
@@ -255,7 +261,7 @@ export function HeyGenWorkspace({
     return () => {
       cancelled = true;
     };
-  }, [avatarBackground, selectedAvatar?.id, selectedAvatar?.previewImage, selectedAvatarCutoutKey, cutoutByAvatarKey]);
+  }, [avatarBackground, backgroundAssetId, selectedAvatar?.id, selectedAvatar?.previewImage, selectedAvatarCutoutKey, cutoutByAvatarKey]);
 
   const totalHistoryPages = Math.max(1, Math.ceil(history.length / HISTORY_PAGE_SIZE));
   const paginatedHistory = history.slice((historyPage - 1) * HISTORY_PAGE_SIZE, historyPage * HISTORY_PAGE_SIZE);
@@ -445,7 +451,11 @@ export function HeyGenWorkspace({
     setIsLoadingLibrary(true);
     setErrorMessage("");
     try {
-      const [libraryResult] = await Promise.allSettled([heygenApi.getLibrary({ force: true })]);
+      const [libraryResult, assetsResult] = await Promise.allSettled([
+        heygenApi.getLibrary({ force: true }),
+        heygenApi.listAssets("scene"),
+      ]);
+      if (assetsResult.status === "fulfilled") setSceneAssets(assetsResult.value);
       if (libraryResult.status === "fulfilled") {
         const nextAvatars = libraryResult.value.avatars || [];
         const nextVoices = libraryResult.value.voices || [];
@@ -604,6 +614,7 @@ export function HeyGenWorkspace({
         description: selectedModel.engineType === "avatar_iii" ? "Tạo từ kịch bản văn bản" : "Video người dẫn AI",
         avatarBackground,
         backgroundColor,
+        backgroundAssetId: backgroundAssetId || undefined,
         avatarLayout,
         expressiveMotion,
         motionText: motionText.trim() || undefined,
@@ -840,6 +851,20 @@ export function HeyGenWorkspace({
 
   return (
     <div className="w-full space-y-5 pb-6">
+      <section className="flex flex-col gap-3 rounded-xl border border-outline-variant bg-surface-container-lowest p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4" aria-labelledby="heygen-consent-heading">
+        <div>
+          <h2 id="heygen-consent-heading" className="text-balance text-sm font-semibold text-on-surface">Tài nguyên HeyGen của doanh nghiệp</h2>
+          <p className="mt-1 text-pretty text-sm text-on-surface-variant">Tạo avatar, voice, khung cảnh và quản lý xác nhận consent ngay trong Igen ERP.</p>
+        </div>
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <button type="button" onClick={() => setIsResourceManagerOpen(true)} className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold text-on-primary hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+            <Settings2 className="size-4" aria-hidden="true" /> Quản lý tài nguyên
+          </button>
+          <button type="button" onClick={() => setIsAvatarConsentOpen(true)} className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-full border border-outline-variant px-4 text-sm font-semibold text-on-surface hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+            <ShieldCheck className="size-4" aria-hidden="true" /> Tạo link consent
+          </button>
+        </div>
+      </section>
       <div className={`flex w-full flex-col gap-3 rounded-2xl ${HEYGEN_THEME.workspaceBg} lg:h-[calc(100dvh-180px)] lg:min-h-[580px] lg:max-h-[780px] lg:flex-row`}>
         <HeyGenVideoPreview
           selectedAvatar={selectedAvatar}
@@ -860,6 +885,7 @@ export function HeyGenWorkspace({
           avatarLayout={avatarLayout}
           avatarBackground={avatarBackground}
           backgroundColor={backgroundColor}
+          backgroundAssetUrl={sceneAssets.find((asset) => asset.assetId === backgroundAssetId)?.url || ""}
           cutoutAvatarImage={selectedAvatarCutoutUrl}
           isRemovingAvatarBg={isRemovingAvatarBg}
           previewVideoUrl={previewVideoUrl || jobVideoUrl}
@@ -902,6 +928,12 @@ export function HeyGenWorkspace({
               setAvatarLayout={setAvatarLayout}
               backgroundColor={backgroundColor}
               setBackgroundColor={setBackgroundColor}
+              sceneAssets={sceneAssets}
+              backgroundAssetId={backgroundAssetId}
+              setBackgroundAssetId={(assetId) => {
+                setBackgroundAssetId(assetId);
+                if (assetId) setAvatarBackground("customize");
+              }}
               enableCaption={enableCaption}
               setEnableCaption={setEnableCaption}
               captionPreset={captionPreset}
@@ -1343,6 +1375,11 @@ export function HeyGenWorkspace({
           <button type="button" onClick={() => setIsAvatarSetupSuccessOpen(false)} className="min-h-10 rounded-full bg-primary px-5 text-sm font-semibold text-on-primary hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">Đóng</button>
         </div>
       </ErpModal>
+      {isAvatarConsentOpen ? <HeyGenConsentDialog onClose={() => setIsAvatarConsentOpen(false)} onSetupAvatar={() => { setIsAvatarConsentOpen(false); void openAvatarSetupPayment(); }} /> : null}
+      {isResourceManagerOpen ? <HeyGenResourceManagerDialog onClose={() => setIsResourceManagerOpen(false)} onScenesChanged={(assets) => {
+        setSceneAssets(assets);
+        setBackgroundAssetId((current) => assets.some((asset) => asset.assetId === current) ? current : "");
+      }} /> : null}
     </div>
   );
 }

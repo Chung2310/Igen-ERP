@@ -195,13 +195,17 @@ export function TenantIntegrationsTab({ code }: { code: string }) {
     </Section>
 
     <Section title="HeyGen" description="API key được lưu mã hóa và dùng riêng cho doanh nghiệp này.">
-      <p role="status" className="text-pretty text-sm text-on-surface-variant">{settings.heygen.hasCompanyApiKey ? "Đã có API key riêng." : settings.heygen.hasEnvironmentKey ? "Chưa có key riêng; máy chủ đang dùng key dự phòng." : "Chưa cấu hình API key."}</p>
+      <p role="status" className="text-pretty text-sm text-on-surface-variant">{settings.heygen.hasCompanyApiKey ? "Đã có API key riêng." : "Chưa cấu hình API key riêng cho doanh nghiệp này."}</p>
       <form onSubmit={saveHeygen} className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
-        <label className={labelClass}>API Key HeyGen<input type="password" autoComplete="new-password" value={heygenKey} onChange={(event) => setHeygenKey(event.target.value)} placeholder={settings.heygen.hasCompanyApiKey ? "Đã lưu · để trống nếu không thay đổi" : "Nhập API Key HeyGen"} className={fieldClass} /><span className="block text-xs font-normal text-on-surface-variant">Nhập key mới để lưu; để trống nếu không thay đổi.</span></label>
+        <label htmlFor={"heygen-key-" + tabId} className={labelClass}>
+          API Key HeyGen
+          <input id={"heygen-key-" + tabId} type="password" autoComplete="new-password" maxLength={500} aria-describedby={"heygen-key-help-" + tabId} value={heygenKey} onChange={(event) => setHeygenKey(event.target.value)} placeholder={settings.heygen.hasCompanyApiKey ? "Đã lưu · để trống nếu không thay đổi" : "Nhập API Key HeyGen"} className={fieldClass} />
+          <span id={"heygen-key-help-" + tabId} className="block text-xs font-normal text-on-surface-variant">Nhập key riêng cho doanh nghiệp này; để trống nếu không thay đổi.</span>
+        </label>
         <button type="submit" disabled={!heygenKey.trim() || Boolean(busy)} className={buttonClass}>{busy === "heygen" ? "Đang lưu…" : "Lưu API key"}</button>
       </form>
       {settings.heygen.hasCompanyApiKey && <button type="button" disabled={Boolean(busy) || !reason.trim()} onClick={() => setConfirmClearHeygen(true)} className="min-h-10 rounded-lg border border-outline-variant px-3 text-sm font-medium text-on-surface-variant hover:bg-surface-container focus-visible:outline-2 focus-visible:outline-primary">Xóa key doanh nghiệp</button>}
-      <ConfirmDialog appearance="erp" native isOpen={confirmClearHeygen} title={`Xóa API Key HeyGen của ${settings.heygen.companyName || code}?`} description="HeyGen Studio sẽ chuyển sang dùng key dự phòng của máy chủ nếu có." confirmLabel={busy === "heygen-clear" ? "Đang xóa…" : "Xóa key"} isSubmitting={busy === "heygen-clear"} onClose={() => setConfirmClearHeygen(false)} onConfirm={() => void perform("heygen-clear", () => superAdminTenantIntegrationService.clearHeyGenKey(code, reason.trim()), (result: CompanyHeyGenConfig) => { setSettings((current) => current ? { ...current, heygen: result } : current); setConfirmClearHeygen(false); })} />
+      <ConfirmDialog appearance="erp" native isOpen={confirmClearHeygen} title={`Xóa API Key HeyGen của ${settings.heygen.companyName || code}?`} description="HeyGen Studio sẽ ngừng hoạt động cho doanh nghiệp này cho đến khi được cấu hình lại." confirmLabel={busy === "heygen-clear" ? "Đang xóa…" : "Xóa key"} isSubmitting={busy === "heygen-clear"} onClose={() => setConfirmClearHeygen(false)} onConfirm={() => void perform("heygen-clear", () => superAdminTenantIntegrationService.clearHeyGenKey(code, reason.trim()), (result: CompanyHeyGenConfig) => { setSettings((current) => current ? { ...current, heygen: result } : current); setConfirmClearHeygen(false); })} />
     </Section>
 
     <Section title="Telegram nhận đơn hàng" description={`Bot và nhóm dùng riêng cho ${settings.telegram.companyName || code}.`}>
