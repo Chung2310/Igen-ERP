@@ -37,6 +37,21 @@ function getAvatarId(avatar: any) {
   return String(avatar?.id || avatar?.avatar_id || avatar?.avatarId || "");
 }
 
+function canCreateAvatarConsent(group?: HeyGenAvatarGroup) {
+  if (!group) return false;
+  const consentStatus = String(group.consentStatus || "").toLowerCase();
+  if (consentStatus === "accepted") return false;
+  return consentStatus === "pending" || consentStatus === "rejected" || String(group.status || "").toLowerCase() === "pending_consent";
+}
+
+function getAvatarConsentErrorMessage(error: unknown) {
+  const message = error instanceof Error ? error.message : "Không thể tạo link consent.";
+  if (/avatar group does not contain|does not contain one/i.test(message)) {
+    return "Nhóm này chưa có digital twin. Hãy tạo digital twin từ video trong đúng nhóm trước; nếu nhóm chỉ có ảnh hoặc prompt thì bỏ qua consent.";
+  }
+  return message;
+}
+
 function isActiveVoiceState(state: string) {
   return ["active", "ready", "completed", "complete", "success"].includes(state.toLowerCase());
 }
@@ -101,6 +116,9 @@ export function HeyGenResourceManagerDialog({
   const [voiceStatus, setVoiceStatus] = useState<HeyGenVoiceStatus | null>(null);
 
   const sceneAssets = assets.filter((asset) => asset.kind === "scene");
+  const selectedAvatarGroup = groups.find((group) => group.id === avatarGroupId);
+  const selectedGroupHasAcceptedConsent = String(selectedAvatarGroup?.consentStatus || "").toLowerCase() === "accepted";
+  const canRequestConsentForSelectedGroup = canCreateAvatarConsent(selectedAvatarGroup);
 
   async function refreshData() {
     setIsLoading(true);
@@ -204,13 +222,15 @@ export function HeyGenResourceManagerDialog({
       setCreatedAvatarId(nextAvatarId);
       heygenApi.clearLibraryCache();
       setNotice(nextAvatarId ? `Đã gửi yêu cầu tạo avatar${result.avatar?.name ? ` “${result.avatar.name}”` : ""}. Avatar sẽ xuất hiện trong thư viện sau khi HeyGen xử lý.` : "Đã gửi yêu cầu tạo avatar. Tải lại thư viện sau ít phút để xem kết quả.");
-      if (avatarType === "digital_twin" && groupId) {
+      if (avatarType === "digital_twin" && groupId && !selectedGroupHasAcceptedConsent) {
         try {
           const link = await heygenApi.createAvatarConsent(groupId, makeIdempotencyKey());
           setConsent({ url: link.consentUrl, expiresAt: link.expiresAt });
         } catch (consentError) {
-          setError(`Avatar đã được gửi. Không tạo được link consent tự động: ${consentError instanceof Error ? consentError.message : "thử lại trong mục Consent"}`);
+          setError(`Avatar đã được gửi. Không tạo được link consent tự động: ${getAvatarConsentErrorMessage(consentError)}`);
         }
+      } else if (avatarType === "digital_twin" && groupId && selectedGroupHasAcceptedConsent) {
+        setNotice("Digital twin đã được thêm vào nhóm có consent được chấp thuận; không cần tạo link mới.");
       } else if (avatarType === "digital_twin") {
         setNotice("Đã gửi yêu cầu digital twin. HeyGen chưa trả mã nhóm avatar; tải lại danh sách avatar nhóm rồi tạo link consent.");
       }
@@ -224,13 +244,17 @@ export function HeyGenResourceManagerDialog({
 
   async function handleCreateConsent() {
     if (!avatarGroupId) return;
+    if (!canRequestConsentForSelectedGroup) {
+      setError("Nhóm này chưa có digital twin cần xác nhận consent.");
+      return;
+    }
     setError("");
     setIsWorking(true);
     try {
       const link = await heygenApi.createAvatarConsent(avatarGroupId, makeIdempotencyKey());
       setConsent({ url: link.consentUrl, expiresAt: link.expiresAt });
     } catch (consentError) {
-      setError(consentError instanceof Error ? consentError.message : "Không thể tạo link consent.");
+      setError(getAvatarConsentErrorMessage(consentError));
     } finally {
       setIsWorking(false);
     }
@@ -391,10 +415,19 @@ export function HeyGenResourceManagerDialog({
                 {groups.map((group) => <option key={group.id} value={group.id}>{group.name} · {group.consentStatus || group.status}</option>)}
               </select>
             </label>
-            <button type="button" className={buttonClass} disabled={!avatarGroupId || isWorking} onClick={() => void handleCreateConsent()}>Tạo link consent</button>
+            {canRequestConsentForSelectedGroup && <button type="button" className={buttonClass} disabled={isWorking || isLoading} onClick={() => void handleCreateConsent()}>Tạo link consent</button>}
           </div>
-          {avatarType === "digital_twin" && <p className="text-xs text-on-surface-variant">Sau khi tạo, ERP sẽ tạo link để người trong video xác nhận consent. Link hết hạn sau 24 giờ.</p>}
-          {!avatarGroupId && <p className="text-xs text-on-surface-variant">Chọn nhóm avatar hiện có để tạo link consent trực tiếp.</p>}
+          {selectedGroupHasAcceptedConsent ? (
+            <p className="text-xs text-on-surface-variant">Nhóm này đã có consent được HeyGen chấp thuận; không cần tạo link mới.</p>
+          ) : avatarType === "digital_twin" ? (
+            <p className="text-xs text-on-surface-variant">Sau khi tạo digital twin từ video, ERP sẽ tạo link để người trong video xác nhận consent. Link hết hạn sau 24 giờ.</p>
+          ) : canRequestConsentForSelectedGroup ? (
+            <p className="text-xs text-on-surface-variant">Nhóm này có digital twin. Bạn có thể tạo link mới để người trong video xác nhận hoặc gửi lại consent.</p>
+          ) : avatarGroupId ? (
+            <p className="text-xs text-on-surface-variant">Nhóm này chưa có digital twin. Chọn “Digital twin từ video” và tạo avatar trong đúng nhóm để yêu cầu consent. Nhóm chỉ có ảnh hoặc prompt thì bỏ qua bước này.</p>
+          ) : (
+            <p className="text-xs text-on-surface-variant">Consent chỉ áp dụng cho digital twin tạo từ video. Avatar từ ảnh hoặc prompt không cần yêu cầu consent qua HeyGen.</p>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <button type="submit" className={primaryButtonClass} disabled={isWorking || isLoading}><Upload className="size-4" aria-hidden="true" />{isWorking ? "Đang gửi..." : "Tạo avatar"}</button>
             {createdAvatarId && <span className="inline-flex items-center gap-1 text-sm text-on-surface-variant"><Check className="size-4 text-primary" aria-hidden="true" /> Đã gửi yêu cầu</span>}

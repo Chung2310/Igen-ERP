@@ -117,4 +117,42 @@ describe("HeyGenResourceManagerDialog", () => {
     }));
     expect(screen.getByText(/Đã gửi 2\/2 ảnh thành look/)).toBeTruthy();
   });
+
+  it("does not offer consent for a photo-only avatar group", async () => {
+    vi.mocked(heygenApi.getAvatarGroups).mockResolvedValue([{
+      id: "photo-group",
+      name: "Photo only",
+      consentStatus: "not_submitted",
+      status: "completed",
+    }]);
+
+    render(<HeyGenResourceManagerDialog onClose={vi.fn()} onScenesChanged={vi.fn()} />);
+    await screen.findByRole("option", { name: /Photo only/ });
+    fireEvent.change(screen.getByLabelText(/Nhóm avatar/), { target: { value: "photo-group" } });
+
+    expect(screen.queryByRole("button", { name: "Tạo link consent" })).toBeNull();
+    expect(screen.getByText(/Nhóm này chưa có digital twin/)).toBeTruthy();
+    expect(heygenApi.createAvatarConsent).not.toHaveBeenCalled();
+  });
+
+  it("offers a fresh consent link for a digital twin group awaiting consent", async () => {
+    vi.mocked(heygenApi.getAvatarGroups).mockResolvedValue([{
+      id: "digital-twin-group",
+      name: "Digital twin",
+      consentStatus: "pending",
+      status: "pending_consent",
+    }]);
+    vi.mocked(heygenApi.createAvatarConsent).mockResolvedValue({
+      consentUrl: "https://app.heygen.com/consent/digital-twin-group",
+      expiresAt: "2026-12-10T10:00:00.000Z",
+    });
+
+    render(<HeyGenResourceManagerDialog onClose={vi.fn()} onScenesChanged={vi.fn()} />);
+    await screen.findByRole("option", { name: /Digital twin/ });
+    fireEvent.change(screen.getByLabelText(/Nhóm avatar/), { target: { value: "digital-twin-group" } });
+    fireEvent.click(screen.getByRole("button", { name: "Tạo link consent" }));
+
+    await waitFor(() => expect(heygenApi.createAvatarConsent).toHaveBeenCalledWith("digital-twin-group", expect.any(String)));
+    expect((await screen.findByRole("link", { name: /Mở trang xác nhận consent/ })).getAttribute("href")).toBe("https://app.heygen.com/consent/digital-twin-group");
+  });
 });
