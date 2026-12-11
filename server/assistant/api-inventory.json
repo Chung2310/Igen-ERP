@@ -7615,37 +7615,9 @@
       "path": "/company-heygen",
       "permissions": [],
       "file": "server/modules/marketing-suite/shared/router/company-heygen.router.ts",
-      "line": 16,
+      "line": 9,
       "contracts": {},
       "handlers": "requireAuth as any, companyHeyGenController.get as any"
-    },
-    {
-      "method": "PUT",
-      "path": "/company-heygen",
-      "permissions": [],
-      "file": "server/modules/marketing-suite/shared/router/company-heygen.router.ts",
-      "line": 17,
-      "contracts": {
-        "body": {
-          "type": "object",
-          "keys": {
-            "apiKey": {
-              "type": "string",
-              "required": true
-            }
-          }
-        }
-      },
-      "handlers": "requireAuth as any, requireRole([\"admin\", \"superadmin\"]) as any, validateRequest(apiKeySchema), companyHeyGenController.update as any"
-    },
-    {
-      "method": "DELETE",
-      "path": "/company-heygen",
-      "permissions": [],
-      "file": "server/modules/marketing-suite/shared/router/company-heygen.router.ts",
-      "line": 24,
-      "contracts": {},
-      "handlers": "requireAuth as any, requireRole([\"admin\", \"superadmin\"]) as any, companyHeyGenController.clear as any"
     },
     {
       "method": "GET",
@@ -19166,6 +19138,29 @@
       "handlers": "validateRequest({ params: Joi.object({ conversationId: id }) }), wrap(req => conversationState(req, req.params.conversationId))"
     },
     {
+      "method": "GET",
+      "path": "/chatbot/assistant/turns/:requestId/status",
+      "permissions": [
+        [
+          "chat:read"
+        ]
+      ],
+      "file": "server/assistant/router.ts",
+      "line": 411,
+      "contracts": {
+        "params": {
+          "type": "object",
+          "keys": {
+            "requestId": {
+              "type": "string",
+              "required": true
+            }
+          }
+        }
+      },
+      "handlers": "validateRequest({ params: Joi.object({ requestId: id }) }), (req, res, next) => { res.setHeader(\"Cache-Control\", \"private, no-store\"); next(); }, wrap(req => assistantTurnStatus(req, req.params.requestId))"
+    },
+    {
       "method": "POST",
       "path": "/chatbot/assistant/turns/images",
       "permissions": [
@@ -19174,7 +19169,7 @@
         ]
       ],
       "file": "server/assistant/router.ts",
-      "line": 411,
+      "line": 412,
       "contracts": {},
       "handlers": "parseConversationImagesUpload, validateAssistantTurn, wrap(async (req, res) => {\r\n  if (req.body.mode !== \"qa\" && process.env.ASSISTANT_BACKGROUND_ENABLED === \"true\") await assertNoActiveAssistantJob(req, req.body.conversationId);\r\n  return withAssistantChatModel(req, req.body, () => withAssistantResponseCancellation(res, signal => processTurn(req, req.body, { signal })));\r\n})"
     },
@@ -19187,7 +19182,7 @@
         ]
       ],
       "file": "server/assistant/router.ts",
-      "line": 415,
+      "line": 416,
       "contracts": {},
       "handlers": "parseConversationFileUpload, validateAssistantTurn, wrap(async (req, res) => {\r\n  if (Object.prototype.hasOwnProperty.call(req.body, \"schemaVersion\")) {\r\n    await assertNoActiveAssistantJob(req, req.body.conversationId);\r\n    return withAssistantChatModel(req, req.body, () => withAssistantResponseCancellation(res, signal => processProductReadV2Turn(req, req.body, { signal })));\r\n  }\r\n  if (req.body.mode !== \"qa\" && process.env.ASSISTANT_BACKGROUND_ENABLED === \"true\") {\r\n    const cancellation = String(req.body.text || \"\").normalize(\"NFD\").replace(/[\\u0300-\\u036f]/g, \"\").replace(/đ/gi,\"d\").toLowerCase().trim();\r\n    if (/^(?:dung|huy)(?:\\s+(?:lai|tac vu|yeu cau))?[.!?]*$/.test(cancellation)) {\r\n      const stopped=await cancelConversationAssistantJob(req,req.body.conversationId);\r\n      if (stopped) return stopped;\r\n    }\r\n    if ((req.body.text || req.body.decision) && !req.body.attachment && !req.body.conversationUpload && !req.body.conversationUploads?.length) return submitAssistantJob(req, req.body);\r\n    await assertNoActiveAssistantJob(req, req.body.conversationId);\r\n  }\r\n  return withAssistantChatModel(req, req.body, () => withAssistantResponseCancellation(res, signal => processTurn(req, req.body, { signal })));\r\n})"
     },
@@ -19200,7 +19195,7 @@
         ]
       ],
       "file": "server/assistant/router.ts",
-      "line": 431,
+      "line": 432,
       "contracts": {},
       "handlers": "(req: any, res: any, next: any) => Object.prototype.hasOwnProperty.call(req.body || {}, \"schemaVersion\")\r\n  ? res.status(400).json({ success: false, message: \"V2 hiện chỉ hỗ trợ đường trực tiếp, chưa hỗ trợ tác vụ nền.\" }) : next(), validateRequest({ body: assistantTurnBody }), wrap(req => submitAssistantJob(req, req.body))"
     },
@@ -19213,7 +19208,7 @@
         ]
       ],
       "file": "server/assistant/router.ts",
-      "line": 434,
+      "line": 435,
       "contracts": {
         "params": {
           "type": "object",
@@ -19236,7 +19231,7 @@
         ]
       ],
       "file": "server/assistant/router.ts",
-      "line": 435,
+      "line": 436,
       "contracts": {
         "params": {
           "type": "object",
@@ -19259,7 +19254,7 @@
         ]
       ],
       "file": "server/assistant/router.ts",
-      "line": 436,
+      "line": 437,
       "contracts": {},
       "handlers": "wrap(() => listSpeechVoices())"
     },
@@ -19272,7 +19267,7 @@
         ]
       ],
       "file": "server/assistant/router.ts",
-      "line": 437,
+      "line": 438,
       "contracts": {
         "body": {
           "type": "object",

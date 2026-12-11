@@ -1,8 +1,10 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { Check, ExternalLink, LoaderCircle, RefreshCw, Trash2, Upload, UserRound, Volume2, Image } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Check, ExternalLink, LoaderCircle, RefreshCw, ShieldCheck, Trash2, Upload, UserRound, Volume2, Image } from "lucide-react";
 import { ErpModal } from "../../../../../components/common/ErpModal";
 import { ConfirmDialog } from "../../../../../components/common/ConfirmDialog";
 import { cn } from "../../../../student-management/lib/utils";
+import { HeyGenConsentQrCode } from "./HeyGenConsentQrCode";
+import { localizeHeyGenConsentMessage } from "./heygenConsentMessages";
 import {
   heygenApi,
   type HeyGenAssetKind,
@@ -13,6 +15,7 @@ import {
 
 type ManagerTab = "avatar" | "voice" | "scene";
 type CreatedConsent = { url: string; expiresAt: string };
+type PendingConsentRequest = { groupId: string; avatarName: string; idempotencyKey: string };
 
 const fieldClass = "h-10 w-full rounded-md border border-outline-variant bg-surface-container-lowest px-3 text-sm text-on-surface focus:border-primary focus:outline-none";
 const buttonClass = "inline-flex min-h-10 items-center justify-center gap-2 rounded-md border border-outline-variant bg-surface-container-lowest px-3 text-sm font-medium text-on-surface hover:bg-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-60";
@@ -37,6 +40,24 @@ function getAvatarId(avatar: any) {
   return String(avatar?.id || avatar?.avatar_id || avatar?.avatarId || "");
 }
 
+function canCreateAvatarConsent(group?: HeyGenAvatarGroup) {
+  if (!group) return false;
+  const consentStatus = String(group.consentStatus || "").toLowerCase();
+  if (consentStatus === "accepted") return false;
+  return consentStatus === "pending" || consentStatus === "rejected" || String(group.status || "").toLowerCase() === "pending_consent";
+}
+
+function getAvatarConsentErrorMessage(error: unknown) {
+  const message = error instanceof Error ? error.message : "Không thể tạo link consent.";
+  if (/please follow the consent script and read it clearly|consent validation failed/i.test(message)) {
+    return "Video xác nhận chưa được chấp nhận. Vui lòng xác thực lại bằng cách đọc đúng nguyên văn kịch bản, rõ tiếng và giữ khuôn mặt ổn định trong khung hình.";
+  }
+  if (/avatar group does not contain|does not contain one/i.test(message)) {
+    return "Nhóm này chưa có digital twin. Hãy tạo digital twin từ video trong đúng nhóm trước; nếu nhóm chỉ có ảnh hoặc prompt thì bỏ qua consent.";
+  }
+  return localizeHeyGenConsentMessage(message);
+}
+
 function isActiveVoiceState(state: string) {
   return ["active", "ready", "completed", "complete", "success"].includes(state.toLowerCase());
 }
@@ -45,11 +66,36 @@ function isFailedVoiceState(state: string) {
   return ["failed", "error", "canceled"].includes(state.toLowerCase());
 }
 
+function SelectedImagePreviews({ files, label }: { files: File[]; label: string }) {
+  const [previews, setPreviews] = useState<Array<{ file: File; url: string }>>([]);
+
+  useEffect(() => {
+    const nextPreviews = files.map((file) => ({ file, url: URL.createObjectURL(file) }));
+    setPreviews(nextPreviews);
+    return () => nextPreviews.forEach(({ url }) => URL.revokeObjectURL(url));
+  }, [files]);
+
+  if (files.length === 0) return null;
+
+  return (
+    <ul aria-label={label} className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4">
+      {previews.map(({ file, url }, index) => (
+        <li key={`${file.name}-${file.lastModified}-${index}`} className="min-w-0 rounded-md border border-outline-variant bg-surface-container-lowest p-1.5">
+          <img src={url} alt={`Xem trước ${file.name}`} className="aspect-square w-full rounded object-cover" />
+          <span className="mt-1 block truncate text-xs text-on-surface-variant" title={file.name}>{file.name}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function HeyGenResourceManagerDialog({
   onClose,
+  onOpenConsentManager,
   onScenesChanged,
 }: {
   onClose: () => void;
+  onOpenConsentManager?: () => void;
   onScenesChanged: (assets: HeyGenCompanyAsset[]) => void;
 }) {
   const [tab, setTab] = useState<ManagerTab>("avatar");
@@ -60,14 +106,18 @@ export function HeyGenResourceManagerDialog({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [pendingSceneDelete, setPendingSceneDelete] = useState<HeyGenCompanyAsset | null>(null);
+  const lastConsentRefreshAtRef = useRef(0);
 
   const [avatarType, setAvatarType] = useState<"photo" | "digital_twin" | "prompt">("photo");
   const [avatarName, setAvatarName] = useState("");
   const [avatarPrompt, setAvatarPrompt] = useState("");
-  const [avatarFile, setAvatarFile] = useState<File | null>(null);
-  const [avatarReferenceFile, setAvatarReferenceFile] = useState<File | null>(null);
+  const [avatarFiles, setAvatarFiles] = useState<File[]>([]);
+  const [avatarReferenceFiles, setAvatarReferenceFiles] = useState<File[]>([]);
   const [avatarGroupId, setAvatarGroupId] = useState("");
   const [consent, setConsent] = useState<CreatedConsent | null>(null);
+  const [pendingConsentRequest, setPendingConsentRequest] = useState<PendingConsentRequest | null>(null);
+  const [deferredConsentGroupId, setDeferredConsentGroupId] = useState("");
+  const [consentConfirmationError, setConsentConfirmationError] = useState("");
   const [createdAvatarId, setCreatedAvatarId] = useState("");
 
   const [voiceMode, setVoiceMode] = useState<"instant" | "professional">("instant");
@@ -78,6 +128,9 @@ export function HeyGenResourceManagerDialog({
   const [voiceStatus, setVoiceStatus] = useState<HeyGenVoiceStatus | null>(null);
 
   const sceneAssets = assets.filter((asset) => asset.kind === "scene");
+  const selectedAvatarGroup = groups.find((group) => group.id === avatarGroupId);
+  const selectedGroupHasAcceptedConsent = String(selectedAvatarGroup?.consentStatus || "").toLowerCase() === "accepted";
+  const canRequestConsentForSelectedGroup = canCreateAvatarConsent(selectedAvatarGroup);
 
   async function refreshData() {
     setIsLoading(true);
@@ -98,24 +151,103 @@ export function HeyGenResourceManagerDialog({
     void refreshData();
   }, []);
 
+  useEffect(() => {
+    let isRefreshingConsent = false;
+    const refreshConsentStatus = async () => {
+      if (document.visibilityState !== "visible" || isRefreshingConsent) return;
+      if (Date.now() - lastConsentRefreshAtRef.current < 1000) return;
+      lastConsentRefreshAtRef.current = Date.now();
+      isRefreshingConsent = true;
+      try {
+        setGroups(await heygenApi.getAvatarGroups());
+      } catch {
+        // Keep the current statuses; the visible refresh action reports errors.
+      } finally {
+        isRefreshingConsent = false;
+      }
+    };
+
+    window.addEventListener("focus", refreshConsentStatus);
+    window.addEventListener("pageshow", refreshConsentStatus);
+    document.addEventListener("visibilitychange", refreshConsentStatus);
+    return () => {
+      window.removeEventListener("focus", refreshConsentStatus);
+      window.removeEventListener("pageshow", refreshConsentStatus);
+      document.removeEventListener("visibilitychange", refreshConsentStatus);
+    };
+  }, []);
+
   async function handleCreateAvatar(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
     setNotice("");
     setConsent(null);
+    setPendingConsentRequest(null);
+    setDeferredConsentGroupId("");
+    setConsentConfirmationError("");
     setCreatedAvatarId("");
     setIsWorking(true);
     try {
+      if (avatarType === "photo") {
+        if (avatarFiles.length === 0) throw new Error("Hãy chọn ít nhất một ảnh để tạo avatar.");
+
+        let targetGroupId = avatarGroupId;
+        let createdCount = 0;
+        let firstAvatarId = "";
+        let failureMessage = "";
+        let failedFileName = "";
+
+        for (const [index, file] of avatarFiles.entries()) {
+          try {
+            const uploaded = await heygenApi.uploadAsset(file, "avatar_photo");
+            const result = await heygenApi.createAvatar({
+              type: "photo",
+              name: avatarName.trim(),
+              fileAssetId: uploaded.assetId,
+              avatarGroupId: targetGroupId || undefined,
+              idempotencyKey: makeIdempotencyKey(),
+            });
+            createdCount += 1;
+            firstAvatarId ||= getAvatarId(result.avatar);
+            if (!targetGroupId) targetGroupId = getGroupId(result.group);
+            if (index < avatarFiles.length - 1 && !targetGroupId) {
+              failedFileName = avatarFiles[index + 1].name;
+              failureMessage = "HeyGen chưa trả mã nhóm avatar để gộp các ảnh còn lại vào cùng nhóm.";
+              break;
+            }
+          } catch (photoError) {
+            failedFileName = file.name;
+            failureMessage = photoError instanceof Error ? photoError.message : "Không thể gửi ảnh lên HeyGen.";
+            break;
+          }
+        }
+
+        if (createdCount > 0) {
+          setCreatedAvatarId(firstAvatarId || "submitted");
+          heygenApi.clearLibraryCache();
+          setNotice(`Đã gửi ${createdCount}/${avatarFiles.length} ảnh thành look cho avatar “${avatarName.trim()}”. HeyGen sẽ xử lý từng look.`);
+          await refreshData();
+          if (failureMessage) {
+            setError(`Đã gửi ${createdCount}/${avatarFiles.length} ảnh. Dừng tại “${failedFileName}”: ${failureMessage}`);
+          }
+          return;
+        }
+
+        throw new Error(failureMessage ? `Không thể xử lý “${failedFileName}”: ${failureMessage}` : "Không thể gửi ảnh lên HeyGen.");
+      }
+
       let fileAssetId: string | undefined;
       let referenceImageAssetIds: string[] | undefined;
       if (avatarType !== "prompt") {
-        if (!avatarFile) throw new Error("Hãy chọn tệp ảnh hoặc video để tạo avatar.");
-        const kind: HeyGenAssetKind = avatarType === "photo" ? "avatar_photo" : "avatar_footage";
+        const avatarFile = avatarFiles[0];
+        if (!avatarFile) throw new Error("Hãy chọn video training để tạo digital twin.");
+        const kind: HeyGenAssetKind = "avatar_footage";
         const uploaded = await heygenApi.uploadAsset(avatarFile, kind);
         fileAssetId = uploaded.assetId;
-      } else if (avatarReferenceFile) {
-        const uploadedReference = await heygenApi.uploadAsset(avatarReferenceFile, "avatar_photo");
-        referenceImageAssetIds = [uploadedReference.assetId];
+      } else if (avatarReferenceFiles.length) {
+        if (avatarReferenceFiles.length > 3) throw new Error("Chỉ chọn tối đa 3 ảnh tham chiếu cho avatar tạo từ mô tả.");
+        const uploadedReferences = await Promise.all(avatarReferenceFiles.map((file) => heygenApi.uploadAsset(file, "avatar_photo")));
+        referenceImageAssetIds = uploadedReferences.map((asset) => asset.assetId);
       }
       const result = await heygenApi.createAvatar({
         type: avatarType,
@@ -127,23 +259,24 @@ export function HeyGenResourceManagerDialog({
         idempotencyKey: makeIdempotencyKey(),
       });
       const nextAvatarId = getAvatarId(result.avatar);
-      const groupId = getGroupId(result.group);
+      const groupId = getGroupId(result.group) || (avatarType === "digital_twin" ? avatarGroupId : "");
+      const groupConsentAccepted = selectedGroupHasAcceptedConsent || String(result.group?.consent_status || "").toLowerCase() === "accepted";
       setCreatedAvatarId(nextAvatarId);
       heygenApi.clearLibraryCache();
       setNotice(nextAvatarId ? `Đã gửi yêu cầu tạo avatar${result.avatar?.name ? ` “${result.avatar.name}”` : ""}. Avatar sẽ xuất hiện trong thư viện sau khi HeyGen xử lý.` : "Đã gửi yêu cầu tạo avatar. Tải lại thư viện sau ít phút để xem kết quả.");
-      if (avatarType === "digital_twin" && groupId) {
-        try {
-          const link = await heygenApi.createAvatarConsent(groupId, makeIdempotencyKey());
-          setConsent({ url: link.consentUrl, expiresAt: link.expiresAt });
-        } catch (consentError) {
-          setError(`Avatar đã được gửi. Không tạo được link consent tự động: ${consentError instanceof Error ? consentError.message : "thử lại trong mục Consent"}`);
-        }
+      if (avatarType === "digital_twin" && groupId && !groupConsentAccepted) {
+        setAvatarGroupId(groupId);
+        setPendingConsentRequest({ groupId, avatarName: avatarName.trim(), idempotencyKey: makeIdempotencyKey() });
+        setNotice("Avatar đã được gửi. Xác nhận để ERP tạo link consent cho người trong video.");
+      } else if (avatarType === "digital_twin" && groupId && groupConsentAccepted) {
+        setNotice("Digital twin đã được thêm vào nhóm có consent được chấp thuận; không cần tạo link mới.");
       } else if (avatarType === "digital_twin") {
         setNotice("Đã gửi yêu cầu digital twin. HeyGen chưa trả mã nhóm avatar; tải lại danh sách avatar nhóm rồi tạo link consent.");
       }
       await refreshData();
     } catch (createError) {
-      setError(createError instanceof Error ? createError.message : "Không thể tạo avatar.");
+      const message = createError instanceof Error ? createError.message : "Không thể tạo avatar.";
+      setError(avatarType === "digital_twin" ? localizeHeyGenConsentMessage(message) : message);
     } finally {
       setIsWorking(false);
     }
@@ -151,13 +284,38 @@ export function HeyGenResourceManagerDialog({
 
   async function handleCreateConsent() {
     if (!avatarGroupId) return;
+    if (!canRequestConsentForSelectedGroup) {
+      setError("Nhóm này chưa có digital twin cần xác nhận consent.");
+      return;
+    }
     setError("");
     setIsWorking(true);
     try {
       const link = await heygenApi.createAvatarConsent(avatarGroupId, makeIdempotencyKey());
       setConsent({ url: link.consentUrl, expiresAt: link.expiresAt });
+      setDeferredConsentGroupId("");
+      setNotice("Đã tạo link consent. Trạng thái sẽ tự làm mới khi bạn quay lại ERP sau khi người trong video xác nhận trên HeyGen.");
+      await refreshData();
     } catch (consentError) {
-      setError(consentError instanceof Error ? consentError.message : "Không thể tạo link consent.");
+      setError(getAvatarConsentErrorMessage(consentError));
+    } finally {
+      setIsWorking(false);
+    }
+  }
+
+  async function handleConfirmCreatedConsent() {
+    if (!pendingConsentRequest) return;
+    setConsentConfirmationError("");
+    setIsWorking(true);
+    try {
+      const link = await heygenApi.createAvatarConsent(pendingConsentRequest.groupId, pendingConsentRequest.idempotencyKey);
+      setConsent({ url: link.consentUrl, expiresAt: link.expiresAt });
+      setNotice(`Đã tạo link consent cho avatar “${pendingConsentRequest.avatarName}”. Người trong video xác nhận trên HeyGen; ERP sẽ làm mới trạng thái khi bạn quay lại.`);
+      setDeferredConsentGroupId("");
+      setPendingConsentRequest(null);
+      await refreshData();
+    } catch (consentError) {
+      setConsentConfirmationError(getAvatarConsentErrorMessage(consentError));
     } finally {
       setIsWorking(false);
     }
@@ -276,13 +434,23 @@ export function HeyGenResourceManagerDialog({
       </div>
 
       {error && <p id="heygen-resource-error" role="alert" className="rounded-md border border-error/40 bg-error/10 p-3 text-sm text-on-surface">{error}</p>}
-      {notice && <p role="status" className="rounded-md border border-primary/30 bg-primary/5 p-3 text-sm text-on-surface">{notice}</p>}
+      {notice && (
+        <div className="space-y-2 rounded-md border border-primary/30 bg-primary/5 p-3 text-sm text-on-surface">
+          <p role="status">{notice}</p>
+          {deferredConsentGroupId && onOpenConsentManager && (
+            <button type="button" className={buttonClass} disabled={isWorking || isLoading} onClick={onOpenConsentManager}>
+              <ShieldCheck className="size-4" aria-hidden="true" />
+              Mở quản lý consent
+            </button>
+          )}
+        </div>
+      )}
 
       {tab === "avatar" && (
         <form onSubmit={handleCreateAvatar} className="space-y-4" aria-busy={isWorking}>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="space-y-1.5 text-sm font-medium text-on-surface">Cách tạo avatar
-              <select className={fieldClass} value={avatarType} onChange={(event) => { setAvatarType(event.target.value as typeof avatarType); setAvatarFile(null); setAvatarReferenceFile(null); }}>
+              <select className={fieldClass} value={avatarType} onChange={(event) => { setAvatarType(event.target.value as typeof avatarType); setAvatarFiles([]); setAvatarReferenceFiles([]); }}>
                 <option value="photo">Từ ảnh</option><option value="digital_twin">Digital twin từ video</option><option value="prompt">Từ mô tả</option>
               </select>
             </label>
@@ -296,31 +464,60 @@ export function HeyGenResourceManagerDialog({
                 <textarea className="min-h-24 w-full rounded-md border border-outline-variant bg-surface-container-lowest p-3 text-sm text-on-surface focus:border-primary focus:outline-none" value={avatarPrompt} onChange={(event) => setAvatarPrompt(event.target.value)} required maxLength={1000} />
               </label>
               <label className="block space-y-1.5 text-sm font-medium text-on-surface">Ảnh tham chiếu (không bắt buộc)
-                <input className={`${fieldClass} py-2`} type="file" accept="image/jpeg,image/png" onChange={(event) => setAvatarReferenceFile(event.target.files?.[0] || null)} />
+                <input className={`${fieldClass} py-2`} type="file" accept="image/jpeg,image/png" multiple aria-describedby="heygen-avatar-reference-help" onChange={(event) => setAvatarReferenceFiles(Array.from(event.target.files || []))} />
+                <span id="heygen-avatar-reference-help" className="block text-xs font-normal text-on-surface-variant">Tối đa 3 ảnh tham chiếu.</span>
               </label>
+              <SelectedImagePreviews files={avatarReferenceFiles} label="Ảnh tham chiếu đã chọn" />
             </div>
           ) : (
-            <label className="block space-y-1.5 text-sm font-medium text-on-surface">{avatarType === "photo" ? "Ảnh avatar" : "Video training"}
-              <input className={`${fieldClass} py-2`} type="file" accept={avatarType === "photo" ? "image/jpeg,image/png" : "video/mp4,video/webm"} onChange={(event) => setAvatarFile(event.target.files?.[0] || null)} aria-describedby="heygen-avatar-upload-help" required />
-              <span id="heygen-avatar-upload-help" className="block text-xs font-normal text-on-surface-variant">Tối đa 50 MB; ảnh tối đa 32 MB. Tệp được gửi trực tiếp tới HeyGen bằng key của doanh nghiệp.</span>
-            </label>
+            <div className="space-y-2">
+              <label className="block space-y-1.5 text-sm font-medium text-on-surface">{avatarType === "photo" ? "Ảnh avatar" : "Video training"}
+                <input className={`${fieldClass} py-2`} type="file" accept={avatarType === "photo" ? "image/jpeg,image/png" : "video/mp4,video/webm"} multiple={avatarType === "photo"} onChange={(event) => setAvatarFiles(Array.from(event.target.files || []))} aria-describedby="heygen-avatar-upload-help" required />
+                <span id="heygen-avatar-upload-help" className="block text-xs font-normal text-on-surface-variant">Tối đa 50 MB mỗi tệp; ảnh tối đa 32 MB. Với Photo Avatar, mỗi ảnh sẽ tạo một look trong cùng nhóm. Tệp được gửi trực tiếp tới HeyGen bằng key của doanh nghiệp.</span>
+                {avatarType === "photo" && avatarFiles.length > 0 && <span role="status" className="block truncate text-xs font-normal text-on-surface-variant">Đã chọn {avatarFiles.length} ảnh.</span>}
+              </label>
+              {avatarType === "photo" && <SelectedImagePreviews files={avatarFiles} label="Ảnh avatar đã chọn" />}
+            </div>
           )}
           <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
             <label className="space-y-1.5 text-sm font-medium text-on-surface">Nhóm avatar (không bắt buộc)
               <select className={fieldClass} value={avatarGroupId} onChange={(event) => setAvatarGroupId(event.target.value)}>
                 <option value="">Tạo nhóm mới</option>
-                {groups.map((group) => <option key={group.id} value={group.id}>{group.name} · {group.consentStatus || group.status}</option>)}
+                {groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
               </select>
             </label>
-            <button type="button" className={buttonClass} disabled={!avatarGroupId || isWorking} onClick={() => void handleCreateConsent()}>Tạo link consent</button>
+            {canRequestConsentForSelectedGroup && <button type="button" className={buttonClass} disabled={isWorking || isLoading} onClick={() => void handleCreateConsent()}>Tạo link consent</button>}
           </div>
-          {avatarType === "digital_twin" && <p className="text-xs text-on-surface-variant">Sau khi tạo, ERP sẽ tạo link để người trong video xác nhận consent. Link hết hạn sau 24 giờ.</p>}
-          {!avatarGroupId && <p className="text-xs text-on-surface-variant">Chọn nhóm avatar hiện có để tạo link consent trực tiếp.</p>}
+          {selectedGroupHasAcceptedConsent ? (
+            <p className="text-xs text-on-surface-variant">Nhóm này đã xác thực consent.</p>
+          ) : avatarType === "digital_twin" ? (
+            <p className="text-xs text-on-surface-variant">Digital twin tạo từ video cần consent; ERP sẽ hỏi trước khi gửi link xác nhận.</p>
+          ) : selectedAvatarGroup && !canRequestConsentForSelectedGroup ? (
+            <p className="text-xs text-on-surface-variant">Chỉ digital twin tạo từ video mới cần consent.</p>
+          ) : null}
           <div className="flex flex-wrap items-center gap-2">
             <button type="submit" className={primaryButtonClass} disabled={isWorking || isLoading}><Upload className="size-4" aria-hidden="true" />{isWorking ? "Đang gửi..." : "Tạo avatar"}</button>
             {createdAvatarId && <span className="inline-flex items-center gap-1 text-sm text-on-surface-variant"><Check className="size-4 text-primary" aria-hidden="true" /> Đã gửi yêu cầu</span>}
           </div>
-          {consent && <div className="space-y-1 rounded-md border border-outline-variant bg-surface-container-low p-3 text-sm"><a className="inline-flex items-center gap-1 font-medium text-primary underline" href={consent.url} target="_blank" rel="noreferrer">Mở trang xác nhận consent <ExternalLink className="size-3.5" aria-hidden="true" /></a><p className="text-xs text-on-surface-variant">Link hết hạn: {new Date(consent.expiresAt).toLocaleString("vi-VN")}. Người trong video cần tự mở link và xác nhận.</p></div>}
+          {consent && (
+            <div className="flex flex-col gap-3 rounded-md border border-outline-variant bg-surface-container-low p-3 text-sm sm:flex-row sm:items-center">
+              <HeyGenConsentQrCode url={consent.url} />
+              <div className="min-w-0 space-y-1">
+                <a
+                  className="inline-flex items-center gap-1 font-medium text-primary underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                  href={consent.url}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Mở trang xác nhận consent <ExternalLink className="size-3.5" aria-hidden="true" />
+                </a>
+                <p className="break-all text-xs text-on-surface-variant">{consent.url}</p>
+                <p className="text-xs text-on-surface-variant">
+                  Link hết hạn: {new Date(consent.expiresAt).toLocaleString("vi-VN")}. Người trong video xác nhận trên HeyGen; quay lại tab ERP để xem trạng thái đã cập nhật.
+                </p>
+              </div>
+            </div>
+          )}
         </form>
       )}
 
@@ -370,6 +567,27 @@ export function HeyGenResourceManagerDialog({
           ) : <p className="rounded-md border border-dashed border-outline-variant p-6 text-center text-sm text-on-surface-variant">Chưa có khung cảnh. Tải ảnh hoặc video lên để dùng khi tạo video.</p>}
         </div>
       )}
+      <ConfirmDialog
+        appearance="erp"
+        native
+        icon="question"
+        tone="warning"
+        isOpen={Boolean(pendingConsentRequest)}
+        title="Tạo link consent cho digital twin?"
+        description={`Avatar “${pendingConsentRequest?.avatarName || ""}” đã được gửi lên HeyGen. Xác nhận để tạo link consent cho người trong video. Việc tạo link không thay cho bước người đó tự mở link và đồng ý trên HeyGen.`}
+        error={consentConfirmationError}
+        cancelLabel="Để sau"
+        confirmLabel="Tạo link consent"
+        isSubmitting={isWorking}
+        onClose={() => {
+          if (isWorking) return;
+          if (pendingConsentRequest) setDeferredConsentGroupId(pendingConsentRequest.groupId);
+          setPendingConsentRequest(null);
+          setConsentConfirmationError("");
+          setNotice(`Avatar “${pendingConsentRequest?.avatarName || ""}” đã được gửi. Bạn có thể tạo link consent sau.`);
+        }}
+        onConfirm={handleConfirmCreatedConsent}
+      />
       <ConfirmDialog
         appearance="erp"
         native

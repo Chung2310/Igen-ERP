@@ -3,7 +3,7 @@ import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { X, ChevronLeft, ChevronRight, Play, Download, Trash2, Pencil, LoaderCircle, CheckCircle2, ShieldCheck, Settings2 } from "lucide-react";
 import { elevenlabsApi } from "../../api/elevenlabs";
-import { type HeyGenAvatarSetupOrder, type HeyGenCompanyAsset, type HeyGenLibraryItem, heygenApi } from "../../api/heygen";
+import { type HeyGenAvatarGroup, type HeyGenAvatarSetupOrder, type HeyGenCompanyAsset, type HeyGenLibraryItem, heygenApi } from "../../api/heygen";
 import type { ElevenLabsAudioRecord } from "./HeyGenPopovers";
 import { HeyGenVideoItem } from "./HeyGenVideoItem";
 import { HeyGenVideoPreview } from "./HeyGenVideoPreview";
@@ -47,6 +47,38 @@ const HEYGEN_FALLBACK_POLL_DELAYS = [8000, 20000] as const;
 function isPlayableVideoUrl(url?: string | null) {
   const value = String(url || "").trim();
   return value.startsWith("http://") || value.startsWith("https://");
+}
+
+function applyAvatarConsentStatus(avatars: HeyGenLibraryItem[], groups: HeyGenAvatarGroup[]) {
+  const groupsById = new Map(groups.map((group) => [group.id, group]));
+  const digitalTwinGroupByAvatarId = new Map(
+    groups.flatMap((group) => (group.digitalTwinAvatarIds || []).map((avatarId) => [avatarId, group] as const)),
+  );
+  return avatars.map((avatar) => {
+    const digitalTwinGroup = digitalTwinGroupByAvatarId.get(avatar.id);
+    const group = digitalTwinGroup || (avatar.groupId ? groupsById.get(avatar.groupId) : undefined);
+    const requiresConsent = String(avatar.avatarType || "").toLowerCase() === "digital_twin" || Boolean(digitalTwinGroup);
+    return {
+      ...avatar,
+      requiresConsent,
+      consentStatus: requiresConsent ? String(group?.consentStatus || "unknown").toLowerCase() : undefined,
+    };
+  });
+}
+
+function getAvatarConsentMessage(avatar?: HeyGenLibraryItem | null) {
+  const name = avatar?.name ? `“${avatar.name}”` : "này";
+  switch (String(avatar?.consentStatus || "").toLowerCase()) {
+    case "pending":
+      return `Avatar ${name} đang chờ người trong video xác nhận consent.`;
+    case "submitted":
+    case "in_review":
+      return `HeyGen đang xác minh consent cho avatar ${name}. Chưa thể tạo video.`;
+    case "rejected":
+      return `Consent của avatar ${name} cần được xác thực lại trong Quản lý consent.`;
+    default:
+      return `Avatar digital twin ${name} chưa xác thực consent. Hãy xác thực trong Quản lý consent trước khi tạo video.`;
+  }
 }
 
 export function translateJobStatus(status: string): string {
@@ -130,6 +162,7 @@ export function HeyGenWorkspace({
   const [isModelPickerOpen, setIsModelPickerOpen] = useState(false);
   const [isCardAudioLoaded, setIsCardAudioLoaded] = useState(false);
   const autoTriggeredRef = useRef(false);
+  const lastAvatarConsentRefreshAtRef = useRef(0);
   const [historyPage, setHistoryPage] = useState(1);
   const [previewItem, setPreviewItem] = useState<any | null>(null);
   const [pendingDeleteVideoId, setPendingDeleteVideoId] = useState<string | null>(null);
@@ -208,6 +241,9 @@ export function HeyGenWorkspace({
   }, [avatarSetupOrder?.id, avatarSetupOrder?.status]);
 
   const selectedAvatar = useMemo(() => avatars.find((avatar) => avatar.id === selectedAvatarId) || avatars[0] || null, [avatars, selectedAvatarId]);
+  const isSelectedAvatarConsentBlocked = Boolean(
+    selectedAvatar?.requiresConsent && String(selectedAvatar.consentStatus || "").toLowerCase() !== "accepted",
+  );
   const selectedAudio = useMemo(() => audioRecords.find((record) => record._id === selectedAudioRecordId) || audioRecords[0] || null, [audioRecords, selectedAudioRecordId]);
   const selectedModel = useMemo(
     () => HEYGEN_MODEL_OPTIONS.find((item) => item.id === selectedAvatarModel) || HEYGEN_MODEL_OPTIONS.find((item) => item.id === "Avatar V") || HEYGEN_MODEL_OPTIONS[0],
@@ -268,6 +304,20 @@ export function HeyGenWorkspace({
 
   useEffect(() => {
     void loadWorkspaceData();
+  }, []);
+
+  useEffect(() => {
+    const refreshConsentOnReturn = () => {
+      if (document.visibilityState === "visible") void refreshAvatarConsentStatus();
+    };
+    window.addEventListener("focus", refreshConsentOnReturn);
+    window.addEventListener("pageshow", refreshConsentOnReturn);
+    document.addEventListener("visibilitychange", refreshConsentOnReturn);
+    return () => {
+      window.removeEventListener("focus", refreshConsentOnReturn);
+      window.removeEventListener("pageshow", refreshConsentOnReturn);
+      document.removeEventListener("visibilitychange", refreshConsentOnReturn);
+    };
   }, []);
 
   useEffect(() => {
@@ -362,7 +412,7 @@ export function HeyGenWorkspace({
   }, [usePersonalVoiceMode, personalVoices, selectedHeyGenVoiceId, audioRecords, selectedAudioRecordId]);
 
   useEffect(() => {
-    if (autoTrigger && !isLoadingLibrary && isCardAudioLoaded && !autoTriggeredRef.current) {
+    if (autoTrigger && !isLoadingLibrary && isCardAudioLoaded && !isSelectedAvatarConsentBlocked && !autoTriggeredRef.current) {
       const usesTextToVoice = isHeyGenLipSyncModel(selectedAvatarModel) || usePersonalVoiceMode;
       if (usesTextToVoice) {
         if (selectedAvatarId && selectedHeyGenVoiceId && avatarThreeScript.trim()) {
@@ -378,7 +428,7 @@ export function HeyGenWorkspace({
         }
       }
     }
-  }, [autoTrigger, isLoadingLibrary, isCardAudioLoaded, selectedAvatarModel, usePersonalVoiceMode, selectedAvatarId, selectedHeyGenVoiceId, selectedAudioRecordId, avatarThreeScript]);
+  }, [autoTrigger, isLoadingLibrary, isCardAudioLoaded, isSelectedAvatarConsentBlocked, selectedAvatarModel, usePersonalVoiceMode, selectedAvatarId, selectedHeyGenVoiceId, selectedAudioRecordId, avatarThreeScript]);
 
   useEffect(() => {
     setHistoryPage(1);
@@ -451,13 +501,15 @@ export function HeyGenWorkspace({
     setIsLoadingLibrary(true);
     setErrorMessage("");
     try {
-      const [libraryResult, assetsResult] = await Promise.allSettled([
+      const [libraryResult, assetsResult, consentResult] = await Promise.allSettled([
         heygenApi.getLibrary({ force: true }),
         heygenApi.listAssets("scene"),
+        heygenApi.getAvatarGroups(),
       ]);
       if (assetsResult.status === "fulfilled") setSceneAssets(assetsResult.value);
       if (libraryResult.status === "fulfilled") {
-        const nextAvatars = libraryResult.value.avatars || [];
+        const consentGroups = consentResult.status === "fulfilled" ? consentResult.value : [];
+        const nextAvatars = applyAvatarConsentStatus(libraryResult.value.avatars || [], consentGroups);
         const nextVoices = libraryResult.value.voices || [];
         const nextPersonalVoices = libraryResult.value.personalVoices || [];
         setAvatars(nextAvatars);
@@ -481,6 +533,17 @@ export function HeyGenWorkspace({
       setErrorMessage(error.message || "Không thể tải dữ liệu khuôn mặt");
     }
     setIsLoadingLibrary(false);
+  }
+
+  async function refreshAvatarConsentStatus() {
+    if (Date.now() - lastAvatarConsentRefreshAtRef.current < 1500) return;
+    lastAvatarConsentRefreshAtRef.current = Date.now();
+    try {
+      const groups = await heygenApi.getAvatarGroups();
+      setAvatars((current) => applyAvatarConsentStatus(current, groups));
+    } catch {
+      // Keep the current status until the next refresh; unverified digital twins remain blocked.
+    }
   }
 
   function preloadAvatarImages(items: HeyGenLibraryItem[]) {
@@ -576,6 +639,12 @@ export function HeyGenWorkspace({
   async function handleGenerate() {
     if (!selectedAvatarId) {
       setErrorMessage("Vui lòng chọn avatar trước khi tạo video.");
+      return;
+    }
+
+    if (isSelectedAvatarConsentBlocked) {
+      setErrorMessage(getAvatarConsentMessage(selectedAvatar));
+      setJobStatus("");
       return;
     }
 
@@ -861,7 +930,7 @@ export function HeyGenWorkspace({
             <Settings2 className="size-4" aria-hidden="true" /> Quản lý tài nguyên
           </button>
           <button type="button" onClick={() => setIsAvatarConsentOpen(true)} className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-full border border-outline-variant px-4 text-sm font-semibold text-on-surface hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
-            <ShieldCheck className="size-4" aria-hidden="true" /> Tạo link consent
+            <ShieldCheck className="size-4" aria-hidden="true" /> Quản lý consent
           </button>
         </div>
       </section>
@@ -906,6 +975,8 @@ export function HeyGenWorkspace({
               usePersonalVoiceMode={usePersonalVoiceMode}
               isLoadingLibrary={isLoadingLibrary}
               onOpenAvatarPicker={() => setIsAvatarPickerOpen(true)}
+              onManageConsent={() => setIsAvatarConsentOpen(true)}
+              consentBlockMessage={isSelectedAvatarConsentBlocked ? getAvatarConsentMessage(selectedAvatar) : ""}
               onOpenVoicePicker={() => void handleOpenVoicePicker()}
               onSelectAvatarModel={setSelectedAvatarModel}
               selectedAvatarModel={selectedAvatarModel}
@@ -1375,8 +1446,11 @@ export function HeyGenWorkspace({
           <button type="button" onClick={() => setIsAvatarSetupSuccessOpen(false)} className="min-h-10 rounded-full bg-primary px-5 text-sm font-semibold text-on-primary hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">Đóng</button>
         </div>
       </ErpModal>
-      {isAvatarConsentOpen ? <HeyGenConsentDialog onClose={() => setIsAvatarConsentOpen(false)} onSetupAvatar={() => { setIsAvatarConsentOpen(false); void openAvatarSetupPayment(); }} /> : null}
-      {isResourceManagerOpen ? <HeyGenResourceManagerDialog onClose={() => setIsResourceManagerOpen(false)} onScenesChanged={(assets) => {
+      {isAvatarConsentOpen ? <HeyGenConsentDialog onClose={() => { setIsAvatarConsentOpen(false); void refreshAvatarConsentStatus(); }} onSetupAvatar={() => { setIsAvatarConsentOpen(false); void openAvatarSetupPayment(); }} /> : null}
+      {isResourceManagerOpen ? <HeyGenResourceManagerDialog onClose={() => setIsResourceManagerOpen(false)} onOpenConsentManager={() => {
+        setIsResourceManagerOpen(false);
+        setIsAvatarConsentOpen(true);
+      }} onScenesChanged={(assets) => {
         setSceneAssets(assets);
         setBackgroundAssetId((current) => assets.some((asset) => asset.assetId === current) ? current : "");
       }} /> : null}

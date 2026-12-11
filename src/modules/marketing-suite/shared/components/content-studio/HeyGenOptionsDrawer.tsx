@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars */
 import { useEffect, useId, useRef, useState, type PointerEvent, type ReactNode } from "react";
-import { ArrowLeft, ArrowLeftRight, AudioLines, Check, ChevronDown, ChevronRight, ChevronUp, Grip, LoaderCircle, Megaphone, Pause, Play, Plus, SlidersHorizontal, Sparkles, Trash2, Tv, Volume2, Wand2, X } from "lucide-react";
+import { ArrowLeft, ArrowLeftRight, AudioLines, Check, ChevronDown, ChevronRight, ChevronUp, Grip, LoaderCircle, Megaphone, Pause, Play, Plus, ShieldCheck, SlidersHorizontal, Sparkles, Trash2, Tv, Volume2, Wand2, X } from "lucide-react";
 import { cn } from "../../../../student-management/lib/utils";
 import { type HeyGenTab } from "./HeyGenVerticalToolbar";
 import {
@@ -22,6 +22,8 @@ interface HeyGenOptionsDrawerProps {
   activeTab: HeyGenTab;
   onClose: () => void;
   selectedAvatar?: any;
+  onManageConsent: () => void;
+  consentBlockMessage: string;
   selectedAudio?: any;
   isLoadingLibrary?: boolean;
   onOpenAvatarPicker: () => void;
@@ -77,6 +79,8 @@ export function HeyGenOptionsDrawer(props: HeyGenOptionsDrawerProps) {
     activeTab,
     onClose,
     selectedAvatar,
+    onManageConsent,
+    consentBlockMessage,
     selectedAudio,
     isLoadingLibrary = false,
     onOpenAvatarPicker,
@@ -439,11 +443,30 @@ export function HeyGenOptionsDrawer(props: HeyGenOptionsDrawerProps) {
                   )}
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium text-on-surface">{isLoadingLibrary ? "Đang tải avatar" : selectedAvatar?.name || "Thay avatar"}</p>
-                    <p className="truncate text-xs text-on-surface-variant">{isLoadingLibrary ? "Đang đồng bộ thư viện…" : selectedAvatar?.language || selectedAvatar?.gender || "Thư viện AI"}</p>
+                    <p className="truncate text-xs text-on-surface-variant">
+                      {isLoadingLibrary
+                        ? "Đang đồng bộ thư viện…"
+                        : selectedAvatar?.requiresConsent
+                          ? String(selectedAvatar.consentStatus || "").toLowerCase() === "accepted" ? "Đã xác nhận consent" : "Cần xác nhận consent"
+                          : selectedAvatar?.language || selectedAvatar?.gender || "Thư viện AI"}
+                    </p>
                   </div>
                 </div>
                 <ChevronRight className="size-4 shrink-0 text-on-surface-variant" aria-hidden="true" />
               </OptionCard>
+              {consentBlockMessage ? (
+                <div role="alert" className="space-y-2 rounded-xl border border-error/30 bg-error-container p-3">
+                  <p className="text-pretty text-xs leading-5 text-on-error-container">{consentBlockMessage}</p>
+                  <button
+                    type="button"
+                    onClick={onManageConsent}
+                    className="inline-flex min-h-9 items-center gap-2 rounded-full border border-error/30 bg-surface-container-lowest px-3 text-xs font-semibold text-on-surface hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                  >
+                    <ShieldCheck className="size-4" aria-hidden="true" />
+                    Mở quản lý consent
+                  </button>
+                </div>
+              ) : null}
             </div>
 
             <div className="space-y-1.5">
@@ -723,7 +746,7 @@ export function HeyGenOptionsDrawer(props: HeyGenOptionsDrawerProps) {
         <button
           type="button"
           onClick={onRender}
-          disabled={isGenerating}
+          disabled={isGenerating || Boolean(consentBlockMessage)}
           className={`flex min-h-10 w-full items-center justify-center gap-2 rounded-full ${HEYGEN_THEME.accentSolid} px-4 py-2 text-sm font-medium text-on-primary shadow-xs transition-colors duration-150 ${HEYGEN_THEME.accentSolidHover} cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface`}
         >
           {isGenerating ? <><LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />Đang tạo video…</> : <><SlidersHorizontal className="size-4" aria-hidden="true" />Tạo video</>}

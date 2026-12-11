@@ -6,9 +6,9 @@ Catalog chỉ đưa vào executor các route có hợp đồng dữ liệu, quy�
 
 Phạm vi người dùng đã chốt: toàn bộ nghiệp vụ ERP; xác thực và thiết bị giữ luồng riêng. Trạng thái hiện tại **chưa hoàn tất toàn bộ phạm vi này**.
 
-- 1559 route trong coverage, gồm API kiểm kê và manifest adapter thủ công.
+- 1558 route trong coverage, gồm API kiểm kê và manifest adapter thủ công.
 - 870 hợp đồng sinh và 112 route adapter thủ công: tổng 982 route đã nối.
-- 151 route chờ rà soát; 426 route hiện chưa nối sau đánh giá.
+- 150 route chờ rà soát; 426 route hiện chưa nối sau đánh giá.
 - 0 khai báo route động chưa phân giải.
 
 Số route không phải số nghiệp vụ đã kiểm thử. Nhóm chưa nối gồm cả alias, hạ tầng/xác thực/thiết bị và nghiệp vụ còn thiếu adapter. Không được coi toàn bộ nhóm này là ngoài phạm vi người dùng hoặc báo đã phủ 100%.

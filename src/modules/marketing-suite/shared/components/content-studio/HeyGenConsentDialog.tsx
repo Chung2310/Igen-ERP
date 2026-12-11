@@ -1,19 +1,37 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, Copy, ExternalLink, LoaderCircle, RefreshCw, ShieldCheck } from "lucide-react";
 import { ErpModal } from "../../../../../components/common/ErpModal";
 import { heygenApi, type HeyGenAvatarConsentLink, type HeyGenAvatarGroup } from "../../api/heygen";
 import { cn } from "../../../../student-management/lib/utils";
+import { HeyGenConsentQrCode } from "./HeyGenConsentQrCode";
+import { localizeHeyGenConsentMessage } from "./heygenConsentMessages";
 
-function getConsentLabel(status: string) {
-  switch (status.toLowerCase()) {
-    case "accepted": return "Đã đồng ý";
-    case "pending":
+function isDigitalTwinGroup(group: HeyGenAvatarGroup) {
+  const consentStatus = String(group.consentStatus || "").toLowerCase();
+  return Boolean(group.hasDigitalTwin)
+    || String(group.status || "").toLowerCase() === "pending_consent"
+    || ["accepted", "pending", "submitted", "in_review", "rejected"].includes(consentStatus);
+}
+
+function needsConsentVerification(group: HeyGenAvatarGroup) {
+  return isDigitalTwinGroup(group) && String(group.consentStatus || "").toLowerCase() !== "accepted";
+}
+
+function getConsentLabel(group: HeyGenAvatarGroup) {
+  const status = String(group.consentStatus || "").toLowerCase();
+  switch (status) {
+    case "accepted": return "Đã xác thực";
+    case "pending": return "Chờ người trong video xác nhận";
     case "submitted":
-    case "in_review": return "Đang xác minh";
-    case "rejected": return "Cần gửi lại";
-    case "not_submitted": return "Chưa gửi";
-    default: return status || "Chưa rõ trạng thái";
+    case "in_review": return "HeyGen đang xác minh";
+    case "rejected": return "Cần xác thực lại";
+    case "not_submitted": return isDigitalTwinGroup(group) ? "Chưa xác thực" : "Chưa tạo link";
+    default: return isDigitalTwinGroup(group) ? "Chưa xác thực" : "Chưa rõ trạng thái";
   }
+}
+
+function getConsentErrorMessage(message: string) {
+  return localizeHeyGenConsentMessage(message);
 }
 
 function getGroupStatusLabel(status: string) {
@@ -21,8 +39,9 @@ function getGroupStatusLabel(status: string) {
     case "completed": return "Sẵn sàng";
     case "processing":
     case "pending": return "Đang tạo avatar";
+    case "pending_consent": return "Chờ consent";
     case "failed": return "Tạo avatar lỗi";
-    default: return status || "Chưa rõ";
+    default: return "Chưa rõ trạng thái";
   }
 }
 
@@ -36,28 +55,60 @@ export function HeyGenConsentDialog({ onClose, onSetupAvatar }: { onClose: () =>
   const [copyMessage, setCopyMessage] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [isCreating, setIsCreating] = useState(false);
+  const isRefreshingRef = useRef(false);
+  const lastSilentRefreshAtRef = useRef(0);
 
   const selectedGroup = useMemo(
     () => groups.find((group) => group.id === selectedGroupId) || null,
     [groups, selectedGroupId],
   );
+  const digitalTwinGroups = groups.filter(isDigitalTwinGroup);
+  const unverifiedGroups = digitalTwinGroups.filter(needsConsentVerification);
+  const verifiedGroups = digitalTwinGroups.filter((group) => !needsConsentVerification(group));
+  const consentGroupSections = [
+    { title: "Chưa xác thực", groups: unverifiedGroups },
+    { title: "Đã xác thực", groups: verifiedGroups },
+  ].filter((section) => section.groups.length > 0);
 
-  const loadGroups = useCallback(async () => {
-    setIsLoading(true);
+  const loadGroups = useCallback(async (silent = false) => {
+    if (isRefreshingRef.current) return;
+    if (silent && Date.now() - lastSilentRefreshAtRef.current < 1000) return;
+    if (silent) lastSilentRefreshAtRef.current = Date.now();
+    isRefreshingRef.current = true;
+    if (!silent) setIsLoading(true);
     setLoadError("");
     try {
       const result = await heygenApi.getAvatarGroups();
       setGroups(result);
-      setSelectedGroupId((current) => result.some((group) => group.id === current) ? current : result[0]?.id || "");
+      const consentGroups = result.filter(isDigitalTwinGroup);
+      const firstActionableGroup = consentGroups.find(needsConsentVerification) || consentGroups[0];
+      setSelectedGroupId((current) => consentGroups.some((group) => group.id === current) ? current : firstActionableGroup?.id || "");
     } catch (error) {
-      setLoadError(error instanceof Error ? error.message : "Không thể lấy danh sách avatar.");
+      setLoadError(localizeHeyGenConsentMessage(error instanceof Error ? error.message : ""));
     } finally {
-      setIsLoading(false);
+      if (!silent) setIsLoading(false);
+      isRefreshingRef.current = false;
     }
   }, []);
 
   useEffect(() => {
     void loadGroups();
+  }, [loadGroups]);
+
+  useEffect(() => {
+    const refreshWhenReturning = () => {
+      if (document.visibilityState === "visible") void loadGroups(true);
+    };
+    window.addEventListener("focus", refreshWhenReturning);
+    window.addEventListener("pageshow", refreshWhenReturning);
+    document.addEventListener("visibilitychange", refreshWhenReturning);
+    const refreshInterval = window.setInterval(refreshWhenReturning, 30_000);
+    return () => {
+      window.removeEventListener("focus", refreshWhenReturning);
+      window.removeEventListener("pageshow", refreshWhenReturning);
+      document.removeEventListener("visibilitychange", refreshWhenReturning);
+      window.clearInterval(refreshInterval);
+    };
   }, [loadGroups]);
 
   const handleSelectGroup = (groupId: string) => {
@@ -79,8 +130,9 @@ export function HeyGenConsentDialog({ onClose, onSetupAvatar }: { onClose: () =>
       const result = await heygenApi.createAvatarConsent(selectedGroupId, key);
       setConsentLink(result);
       setRequestKey("");
+      await loadGroups(true);
     } catch (error) {
-      setRequestError(error instanceof Error ? error.message : "Không thể tạo link consent.");
+      setRequestError(localizeHeyGenConsentMessage(error instanceof Error ? error.message : ""));
     } finally {
       setIsCreating(false);
     }
@@ -108,7 +160,7 @@ export function HeyGenConsentDialog({ onClose, onSetupAvatar }: { onClose: () =>
     <ErpModal
       isOpen
       native
-      title="Avatar Consent"
+      title="Quản lý consent avatar"
       onClose={onClose}
       closeDisabled={isCreating}
       maxWidth="max-w-2xl"
@@ -117,7 +169,7 @@ export function HeyGenConsentDialog({ onClose, onSetupAvatar }: { onClose: () =>
         <div className="flex gap-3 rounded-lg border border-outline-variant bg-surface-container-low p-3">
           <ShieldCheck className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden="true" />
           <p className="text-pretty text-sm leading-5 text-on-surface-variant">
-            Chọn avatar riêng của doanh nghiệp để tạo link xác nhận. Người trong video mở link và đồng ý trên trang HeyGen; link dùng một lần và hết hạn sau 24 giờ.
+            Xem trạng thái consent của từng nhóm avatar tại đây. Chọn nhóm digital twin để tạo link; trạng thái tự làm mới khi quay lại ERP. Link hết hạn sau 24 giờ.
           </p>
         </div>
 
@@ -142,49 +194,61 @@ export function HeyGenConsentDialog({ onClose, onSetupAvatar }: { onClose: () =>
               Đăng ký setup avatar
             </button>
           </div>
+        ) : digitalTwinGroups.length === 0 ? (
+          <div className="rounded-lg border border-outline-variant bg-surface-container-low p-4 text-sm text-on-surface-variant">
+            <p className="text-pretty">Chưa có digital twin cần xác thực. Avatar tạo từ ảnh không cần consent.</p>
+          </div>
         ) : (
-          <ul aria-label="Avatar riêng của doanh nghiệp" className="max-h-64 space-y-2 overflow-y-auto pr-1">
-            {groups.map((group) => {
-              const selected = group.id === selectedGroupId;
-              return (
-                <li key={group.id}>
-                  <button
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => handleSelectGroup(group.id)}
-                    className={cn(
-                      "flex min-h-16 w-full items-center gap-3 rounded-lg border p-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
-                      selected ? "border-primary bg-primary/10" : "border-outline-variant bg-surface-container-lowest hover:bg-surface-container-low",
-                    )}
-                  >
-                    {group.previewImage ? (
-                      <img src={group.previewImage} alt="" className="size-10 shrink-0 rounded-md object-cover" />
-                    ) : (
-                      <span className="flex size-10 shrink-0 items-center justify-center rounded-md bg-surface-container text-on-surface-variant">
-                        <ShieldCheck className="size-5" aria-hidden="true" />
-                      </span>
-                    )}
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-semibold text-on-surface">{group.name}</span>
-                      <span className="mt-0.5 block text-xs text-on-surface-variant">
-                        {getGroupStatusLabel(group.status)} · Consent: {getConsentLabel(group.consentStatus)}
-                      </span>
-                      {group.errorMessage && group.status.toLowerCase() === "failed" && (
-                        <span className="mt-1 block text-xs text-error">{group.errorMessage}</span>
-                      )}
-                    </span>
-                    {selected && <Check className="size-4 shrink-0 text-primary" aria-hidden="true" />}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-
-        {selectedGroup?.consentStatus.toLowerCase() === "accepted" && (
-          <p role="status" className="rounded-lg border border-outline-variant bg-surface-container-low p-3 text-sm text-on-surface-variant">
-            Avatar này đã được xác nhận consent.
-          </p>
+          <div className="max-h-64 space-y-4 overflow-y-auto pr-1">
+            {consentGroupSections.map((section) => (
+              <section key={section.title} aria-labelledby={`heygen-consent-${section.title === "Chưa xác thực" ? "unverified" : "verified"}`}>
+                <h3 id={`heygen-consent-${section.title === "Chưa xác thực" ? "unverified" : "verified"}`} className="mb-2 text-sm font-semibold text-on-surface">
+                  {section.title} ({section.groups.length})
+                </h3>
+                <ul className="space-y-2">
+                  {section.groups.map((group) => {
+                    const selected = group.id === selectedGroupId;
+                    const needsVerification = needsConsentVerification(group);
+                    return (
+                      <li key={group.id}>
+                        <button
+                          type="button"
+                          aria-pressed={selected}
+                          onClick={() => handleSelectGroup(group.id)}
+                          className={cn(
+                            "flex min-h-16 w-full items-center gap-3 rounded-lg border p-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+                            selected ? "border-primary bg-primary/10" : "border-outline-variant bg-surface-container-lowest hover:bg-surface-container-low",
+                          )}
+                        >
+                          {group.previewImage ? (
+                            <img src={group.previewImage} alt="" className="size-10 shrink-0 rounded-md object-cover" />
+                          ) : (
+                            <span className="flex size-10 shrink-0 items-center justify-center rounded-md bg-surface-container text-on-surface-variant">
+                              <ShieldCheck className="size-5" aria-hidden="true" />
+                            </span>
+                          )}
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-sm font-semibold text-on-surface">{group.name}</span>
+                            <span className="mt-0.5 block text-xs text-on-surface-variant">{getGroupStatusLabel(group.status)}</span>
+                          </span>
+                          <span className={cn(
+                            "shrink-0 rounded-full border px-2 py-1 text-xs font-medium",
+                            needsVerification ? "border-error/30 bg-error-container text-on-error-container" : "border-primary/30 bg-primary/5 text-on-surface",
+                          )}>
+                            {getConsentLabel(group)}
+                          </span>
+                          {selected && <Check className="size-4 shrink-0 text-primary" aria-hidden="true" />}
+                        </button>
+                        {group.errorMessage && (
+                          <p className="mt-1 pl-3 text-xs text-error">{getConsentErrorMessage(group.errorMessage)}</p>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ))}
+          </div>
         )}
 
         {requestError && <p role="alert" className="rounded-lg border border-error/30 bg-error-container p-3 text-sm text-on-error-container">{requestError}</p>}
@@ -195,20 +259,25 @@ export function HeyGenConsentDialog({ onClose, onSetupAvatar }: { onClose: () =>
               <p className="text-sm font-semibold text-on-surface">Link consent đã sẵn sàng</p>
               <p className="text-xs tabular-nums text-on-surface-variant">Hết hạn: {expiryLabel}</p>
             </div>
-            <a href={consentLink.consentUrl} target="_blank" rel="noopener noreferrer" className="block break-all text-sm text-primary underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
-              {consentLink.consentUrl}
-            </a>
-            <div className="flex flex-wrap items-center gap-2">
-              <button type="button" onClick={() => void handleCopyLink()} className="inline-flex min-h-9 items-center gap-2 rounded-full border border-outline-variant bg-surface-container-lowest px-3 text-sm font-medium text-on-surface hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
-                <Copy className="size-4" aria-hidden="true" />
-                Sao chép link
-              </button>
-              <a href={consentLink.consentUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-9 items-center gap-2 rounded-full bg-primary px-3 text-sm font-semibold text-on-primary hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
-                <ExternalLink className="size-4" aria-hidden="true" />
-                Mở trang xác nhận
-              </a>
+            <div className="grid gap-3 sm:grid-cols-[14rem_minmax(0,1fr)] sm:items-center">
+              <HeyGenConsentQrCode url={consentLink.consentUrl} />
+              <div className="min-w-0 space-y-3">
+                <a href={consentLink.consentUrl} target="_blank" rel="noopener noreferrer" className="block break-all text-sm text-primary underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                  {consentLink.consentUrl}
+                </a>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button type="button" onClick={() => void handleCopyLink()} className="inline-flex min-h-9 items-center gap-2 rounded-full border border-outline-variant bg-surface-container-lowest px-3 text-sm font-medium text-on-surface hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                    <Copy className="size-4" aria-hidden="true" />
+                    Sao chép link
+                  </button>
+                  <a href={consentLink.consentUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-9 items-center gap-2 rounded-full bg-primary px-3 text-sm font-semibold text-on-primary hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                    <ExternalLink className="size-4" aria-hidden="true" />
+                    Mở trang xác nhận
+                  </a>
+                </div>
+                {copyMessage && <p role="status" aria-live="polite" className="text-xs text-on-surface-variant">{copyMessage}</p>}
+              </div>
             </div>
-            {copyMessage && <p role="status" aria-live="polite" className="text-xs text-on-surface-variant">{copyMessage}</p>}
           </div>
         )}
 
