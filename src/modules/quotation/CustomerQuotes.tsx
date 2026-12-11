@@ -636,7 +636,6 @@ function CustomerQuoteDialog({
             <div className="cq-input-group">
               <ThemedSelect label="Mẫu file báo giá" value={templateId} onChange={setTemplateId} disabled={busy} options={[{ value: "", label: "Chọn mẫu file" }, ...templates.map((entry) => ({ value: entry.id, label: `${entry.name || entry.originalFilename} (.${entry.extension})` }))]} />
               {!templates.length && <span className="field-hint">Cần tải lên mẫu báo giá Word, Excel hoặc PDF trước khi tạo.</span>}
-              <span className="field-hint">AI sẽ dùng thông tin khách hàng, sản phẩm và mô tả yêu cầu để điền mẫu khi tải file.</span>
               <button type="button" className="text-button self-start" disabled={busy} onClick={onManageTemplate}>Quản lý mẫu báo giá →</button>
             </div>
           </div>

@@ -87,6 +87,7 @@ export default function BudgetPlanner({ onAiUsed }: { onAiUsed: () => void }) {
   const [quantities, setQuantities] = useState<Record<string, string>>({});
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [assumptionEdits, setAssumptionEdits] = useState<Record<number, string>>({});
+  const [expandedAssumptionIndex, setExpandedAssumptionIndex] = useState<number | null>(null);
   const [missingSelections, setMissingSelections] = useState<Record<string, string>>({});
   const [missingQuantities, setMissingQuantities] = useState<Record<string, string>>({});
   const [newProducts, setNewProducts] = useState<Record<string, { sku: string; name: string; unit: string; price: string }>>({});
@@ -197,6 +198,7 @@ export default function BudgetPlanner({ onAiUsed }: { onAiUsed: () => void }) {
     setQuantities({});
     setAnswers({});
     setAssumptionEdits({});
+    setExpandedAssumptionIndex(null);
     setMissingSelections({});
     setMissingQuantities({});
     setNewProducts({});
@@ -1106,7 +1108,6 @@ export default function BudgetPlanner({ onAiUsed }: { onAiUsed: () => void }) {
                                     Lưu
                                   </button>
                                 </div>
-                                {line.quantity === null || line.quantityBasis === "estimated" ? <span className="bp-qty-badge">{line.quantity === null ? "Cần xác định" : "Ước tính"}</span> : null}
                               </td>
 
                               <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums", fontWeight: 700 }}>
@@ -1204,26 +1205,59 @@ export default function BudgetPlanner({ onAiUsed }: { onAiUsed: () => void }) {
                       <h4>
                         <BudgetIcon name="clipboard" size={16} /> Giả định tính toán của AI:
                       </h4>
-                      {result.assumptions.map((assumption, index) => (
-                        <div className="bp-followup-item" key={index}>
-                          <textarea rows={2} maxLength={250} aria-label={`Giả định ${index + 1}`}
-                            value={assumptionEdits[index] ?? assumption}
-                            onChange={(event) => setAssumptionEdits((current) => ({ ...current, [index]: event.target.value }))} />
-                          <button type="button" className="button button-soft button-compact"
-                            disabled={!hasQuotationCapability("quotation:manage") || (Boolean(saving) || !String(assumptionEdits[index] ?? assumption).trim() || (result.assumptionConfirmations?.[index] === true && (assumptionEdits[index] ?? assumption) === assumption))}
-                            onClick={() => void saveEdit(`assumption-${index}`, { action: "assumption", index, text: (assumptionEdits[index] ?? assumption).trim() })}>
-                            {result.assumptionConfirmations?.[index] ? "Lưu sửa đổi" : "Xác nhận giả định"}
-                          </button>
-                          {result.assumptionConfirmations?.[index] && <span className="bp-confirmed-mark"><BudgetIcon name="check" size={13} /> Đã xác nhận</span>}
-                        </div>
-                      ))}
+                      {result.assumptions.map((assumption, index) => {
+                        const currentText = assumptionEdits[index] ?? assumption;
+                        const isExpanded = expandedAssumptionIndex === index;
+                        return (
+                          <div className="bp-followup-item" key={index}>
+                            {isExpanded ? (
+                              <textarea
+                                rows={4}
+                                maxLength={250}
+                                autoFocus
+                                aria-label={`Giả định ${index + 1}`}
+                                value={currentText}
+                                onChange={(event) => setAssumptionEdits((current) => ({ ...current, [index]: event.target.value }))}
+                              />
+                            ) : (
+                              <button
+                                type="button"
+                                className="bp-assumption-preview"
+                                aria-label={`Xem và sửa giả định ${index + 1}`}
+                                aria-expanded={false}
+                                title="Bấm để xem chi tiết hoặc chỉnh sửa"
+                                onClick={() => setExpandedAssumptionIndex(index)}
+                              >
+                                <span className="bp-assumption-preview-text">{currentText}</span>
+                              </button>
+                            )}
+                            <div className="bp-assumption-actions">
+                              <button type="button" className="button button-soft button-compact"
+                                disabled={!hasQuotationCapability("quotation:manage") || (Boolean(saving) || !String(currentText).trim() || (result.assumptionConfirmations?.[index] === true && currentText === assumption))}
+                                onClick={() => void saveEdit(`assumption-${index}`, { action: "assumption", index, text: currentText.trim() })}>
+                                {result.assumptionConfirmations?.[index] ? "Lưu sửa đổi" : "Xác nhận giả định"}
+                              </button>
+                              {isExpanded && (
+                                <button
+                                  type="button"
+                                  className="button button-soft button-compact"
+                                  onClick={() => setExpandedAssumptionIndex(null)}
+                                >
+                                  Thu gọn
+                                </button>
+                              )}
+                            </div>
+                            {result.assumptionConfirmations?.[index] && <span className="bp-confirmed-mark"><BudgetIcon name="check" size={13} /> Đã xác nhận</span>}
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
 
                 {/* Caveat Note */}
                 <div className="bp-caveat-note">
-                  <strong>Lưu ý:</strong> Các khối lượng có nhãn "Ước tính" dựa trên giả định quy mô tiêu chuẩn. Thành tiền được tính theo đơn giá niêm yết trong bảng giá hiện hành. Trước khi ký hợp đồng hoặc thi công, cần khảo sát thực tế để xác nhận lại khối lượng, thuế VAT và chi phí phát sinh (nếu có).
+                  <strong>Lưu ý:</strong> Các khối lượng đề xuất dựa trên giả định quy mô tiêu chuẩn. Thành tiền được tính theo đơn giá niêm yết trong bảng giá hiện hành. Trước khi ký hợp đồng hoặc thi công, cần khảo sát thực tế để xác nhận lại khối lượng, thuế VAT và chi phí phát sinh (nếu có).
                 </div>
               </div>
             )}

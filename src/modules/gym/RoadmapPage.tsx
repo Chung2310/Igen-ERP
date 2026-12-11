@@ -35,6 +35,7 @@ import { primaryCreateButtonClass } from "../../components/common/primaryCreateB
 import { TablePagination } from "../../components/common/TablePagination";
 import { HrStatusBadge } from "../../components/hr/HrStatusBadge";
 import type { GymList, GymRecord } from "../../../shared/gym/types";
+import { deriveGoalDurationWeeks } from "../../../shared/gym/advice-goal";
 import { cn } from "../student-management/lib/utils";
 import type { GymApi } from "./api";
 import {
@@ -705,38 +706,48 @@ function RoadmapInlineForm({
   const [aiError, setAiError] = useState("");
   const [saving, setSaving] = useState(false);
 
-  // Customer Context & Latest InBody
+  // Customer Context, Latest InBody & Published Goals
   const [customerMeta, setCustomerMeta] = useState<RoadmapCustomerMeta | null>(null);
   const [latestInbody, setLatestInbody] = useState<RoadmapInBodySnapshot | null>(null);
+  const [customerGoals, setCustomerGoals] = useState<GymRecord[]>([]);
+  const [selectedGoalId, setSelectedGoalId] = useState<string>("");
   const [loadingContext, setLoadingContext] = useState(false);
 
   // Smart Proposal Generator Controls
   const [goalType, setGoalType] = useState<RoadmapGoalType>("FAT_LOSS");
-  const [goalEdited, setGoalEdited] = useState({ type: false, value: false, unit: false });
+  const [goalEdited, setGoalEdited] = useState({
+    type: false,
+    value: false,
+    unit: false,
+    duration: false,
+    sessions: false,
+  });
   const [targetValue, setTargetValue] = useState<number>(5);
   const [targetUnit, setTargetUnit] = useState<string>("kg");
-  const [durationWeeks, setDurationWeeks] = useState<number>(12);
-  const [sessionsPerWeek, setSessionsPerWeek] = useState<number>(3);
+  const [durationWeeks, setDurationWeeks] = useState<number>(() => {
+    const fromStrategy = Number(initialData?.strategy?.estimatedWeeks);
+    if (Number.isFinite(fromStrategy) && fromStrategy >= 1) {
+      return Math.min(52, Math.round(fromStrategy));
+    }
+    const rawPhases = Array.isArray(initialData?.phases) ? initialData.phases : [];
+    const total = rawPhases.reduce(
+      (sum: number, p: any) => sum + Number(p?.durationWeeks || p?.weeks?.length || 0),
+      0,
+    );
+    return total >= 1 ? Math.min(52, total) : 12;
+  });
+  const [sessionsPerWeek, setSessionsPerWeek] = useState<number>(() => {
+    const fromStrategy = Number(initialData?.strategy?.sessionsPerWeek);
+    return Number.isFinite(fromStrategy) && fromStrategy >= 1
+      ? Math.min(7, Math.round(fromStrategy))
+      : 3;
+  });
   const [sessionDurationMinutes, setSessionDurationMinutes] = useState<number>(60);
   const [customNotes, setCustomNotes] = useState<string>("");
 
   const [showInfeasibleModal, setShowInfeasibleModal] = useState(false);
   const [expandedPhases, setExpandedPhases] = useState<Record<number, boolean>>({ 0: true });
   const [loadingAi, setLoadingAi] = useState(false);
-  const [quickAnim, setQuickAnim] = useState<{ active: boolean; pulsing: boolean }>({
-    active: false,
-    pulsing: false,
-  });
-  const strategyRef = useRef<HTMLDivElement>(null);
-  const quickPulseTimerRef = useRef<number | null>(null);
-  const quickActiveTimerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (quickPulseTimerRef.current) window.clearTimeout(quickPulseTimerRef.current);
-      if (quickActiveTimerRef.current) window.clearTimeout(quickActiveTimerRef.current);
-    };
-  }, []);
   const [aiElapsedSeconds, setAiElapsedSeconds] = useState(0);
   const [aiStep, setAiStep] = useState(1);
   const [aiProgress, setAiProgress] = useState(15);
@@ -771,21 +782,43 @@ function RoadmapInlineForm({
     return () => window.clearInterval(timer);
   }, [loadingAi]);
 
-  // Load customer profile + latest InBody + latest goal when customerId changes
+  const applyGoalToForm = (goal: GymRecord) => {
+    if (goal.type) setGoalType(goal.type as RoadmapGoalType);
+    if (goal.targetValue != null) setTargetValue(Number(goal.targetValue));
+    if (goal.targetUnit) setTargetUnit(String(goal.targetUnit));
+    const derivedWeeks = deriveGoalDurationWeeks(goal);
+    if (derivedWeeks != null) setDurationWeeks(derivedWeeks);
+    if (goal.sessionsPerWeek) {
+      setSessionsPerWeek(Math.min(7, Math.max(1, Number(goal.sessionsPerWeek))));
+    }
+    setGoalEdited({
+      type: false,
+      value: false,
+      unit: false,
+      duration: false,
+      sessions: false,
+    });
+  };
+
+  // Load customer profile + latest InBody + published goals when customerId changes
   useEffect(() => {
     if (!customerId) {
       setCustomerMeta(null);
       setLatestInbody(null);
+      setCustomerGoals([]);
+      setSelectedGoalId("");
       return;
     }
     let active = true;
     setLoadingContext(true);
     setCustomerMeta(null);
     setLatestInbody(null);
+    setCustomerGoals([]);
+    setSelectedGoalId("");
     Promise.all([
       api.request<GymRecord>(`/customers/${customerId}`, "GET").catch(() => null),
       api.request<GymList>(`/measurements?customerId=${customerId}&status=PUBLISHED&limit=1`, "GET").catch(() => null),
-      api.request<GymList>(`/goals?customerId=${customerId}&status=PUBLISHED&limit=1`, "GET").catch(() => null),
+      api.request<GymList>(`/goals?customerId=${customerId}&status=PUBLISHED&limit=20`, "GET").catch(() => null),
     ])
       .then(([cust, inbodyList, goalList]) => {
         if (!active) return;
@@ -795,11 +828,12 @@ function RoadmapInlineForm({
         if (foundCust?.medicalNotes && !customNotes) {
           setCustomNotes(String(foundCust.medicalNotes));
         }
-        const g = goalList?.data?.[0];
-        if (g?.type) setGoalType(g.type as RoadmapGoalType);
-        if (g?.targetValue != null) setTargetValue(Number(g.targetValue));
-        if (g?.targetUnit) setTargetUnit(String(g.targetUnit));
-        if (g?.sessionsPerWeek) setSessionsPerWeek(Number(g.sessionsPerWeek));
+        const goals = goalList?.data || [];
+        setCustomerGoals(goals);
+        if (!initialData && goals[0]) {
+          setSelectedGoalId(goals[0]._id);
+          applyGoalToForm(goals[0]);
+        }
       })
       .finally(() => {
         if (active) setLoadingContext(false);
@@ -807,7 +841,7 @@ function RoadmapInlineForm({
     return () => {
       active = false;
     };
-  }, [api, customerId, customers]);
+  }, [api, customerId, customers, initialData]);
 
   const feasibility = useMemo(
     () =>
@@ -826,10 +860,20 @@ function RoadmapInlineForm({
   const changeCustomer = (id: string) => {
     if (id === customerId) return;
     setCustomerId(id);
-    setGoalEdited({ type: false, value: false, unit: false });
+    setCustomerGoals([]);
+    setSelectedGoalId("");
+    setGoalEdited({
+      type: false,
+      value: false,
+      unit: false,
+      duration: false,
+      sessions: false,
+    });
     setGoalType("FAT_LOSS");
     setTargetValue(5);
     setTargetUnit("kg");
+    setDurationWeeks(12);
+    setSessionsPerWeek(3);
     if (!initialData) {
       setTitle("");
       setStrategy(null);
@@ -838,51 +882,6 @@ function RoadmapInlineForm({
     }
     setPhaseError("");
     setNotice("");
-  };
-
-  const applyInstantSportsScienceRoadmap = () => {
-    setPhaseError("");
-    setAiError("");
-    if (!customerId) {
-      setPhaseError("Vui lòng chọn học viên trước khi tạo lộ trình.");
-      return;
-    }
-    if (feasibility.status === "INFEASIBLE") {
-      setShowInfeasibleModal(true);
-      return;
-    }
-    const fallbackProposal = generateSmartRoadmap(
-      customerMeta || { _id: customerId, fullName: "Học viên" },
-      latestInbody,
-      {
-        type: goalType,
-        targetValue,
-        targetUnit,
-        durationWeeks,
-        sessionsPerWeek,
-        customNotes,
-        sessionDurationMinutes,
-      },
-    );
-    setTitle(fallbackProposal.title);
-    setStrategy(fallbackProposal.strategy);
-    setPhases(fallbackProposal.phases);
-    setBaseline(fallbackProposal.baseline);
-    setExpandedPhases(Object.fromEntries(fallbackProposal.phases.map((_, i) => [i, true])));
-    setLoadingAi(false);
-    setNotice("Đã sinh lộ trình chuẩn Khoa học Thể thao. PT vui lòng kiểm tra trước khi lưu.");
-    if (quickPulseTimerRef.current) window.clearTimeout(quickPulseTimerRef.current);
-    if (quickActiveTimerRef.current) window.clearTimeout(quickActiveTimerRef.current);
-    setQuickAnim({ active: true, pulsing: true });
-    quickPulseTimerRef.current = window.setTimeout(() => {
-      setQuickAnim((prev) => ({ ...prev, pulsing: false }));
-    }, 600);
-    quickActiveTimerRef.current = window.setTimeout(() => {
-      setQuickAnim({ active: false, pulsing: false });
-    }, 1600);
-    requestAnimationFrame(() => {
-      strategyRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-    });
   };
 
   const handleGenerateSmartProposal = async () => {
@@ -895,6 +894,10 @@ function RoadmapInlineForm({
       sessionDurationMinutes > 180
     ) {
       setPhaseError("Thời lượng mỗi buổi phải từ 20 đến 180 phút.");
+      return;
+    }
+    if (!Number.isInteger(durationWeeks) || durationWeeks < 1 || durationWeeks > 52) {
+      setPhaseError("Thời gian dự kiến phải từ 1 đến 52 tuần.");
       return;
     }
     if (!customerId) {
@@ -913,11 +916,12 @@ function RoadmapInlineForm({
       });
       const res = await api.request<Record<string, any>>("/roadmaps/generate", "POST", {
         customerId,
+        goalId: selectedGoalId || undefined,
         goalType: goalEdited.type ? goalType : undefined,
         targetValue: goalEdited.value ? targetValue : undefined,
         targetUnit: goalEdited.unit ? targetUnit : undefined,
-        durationWeeks,
-        sessionsPerWeek,
+        durationWeeks: goalEdited.duration ? durationWeeks : undefined,
+        sessionsPerWeek: goalEdited.sessions ? sessionsPerWeek : undefined,
         sessionDurationMinutes,
         prompt: customNotes.trim(),
         startDate,
@@ -990,7 +994,7 @@ function RoadmapInlineForm({
         setExpandedPhases(Object.fromEntries(mappedPhases.map((_, i) => [i, true])));
         setNotice("AI đã tạo bản nháp lộ trình. PT cần kiểm tra trước khi lưu.");
       } else {
-        setAiError("AI chưa tạo được lộ trình hợp lệ. Vui lòng thử lại hoặc dùng nút tạo nhanh.");
+        setAiError("AI chưa tạo được lộ trình hợp lệ. Vui lòng thử lại.");
       }
     } catch (error) {
       setAiError(`AI không thể tạo lộ trình: ${messageOf(error)}`);
@@ -1374,6 +1378,44 @@ function RoadmapInlineForm({
             <span>Thiết lập Thông số Mục tiêu</span>
           </h3>
 
+          {!initialData && customerGoals.length > 0 && (
+            <div className="rounded-md border border-outline-variant bg-surface-container-lowest p-3">
+              {customerGoals.length > 1 ? (
+                <Field
+                  label="Mục tiêu đã công bố của học viên"
+                  value={selectedGoalId}
+                  options={customerGoals.map((g) => {
+                    const gWeeks = deriveGoalDurationWeeks(g);
+                    const meta = [
+                      g.deadline ? `hạn ${dateLabel(g.deadline)}` : "",
+                      gWeeks ? `${gWeeks} tuần` : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" • ");
+                    return [g._id, `${g.title || "Mục tiêu"}${meta ? ` (${meta})` : ""}`];
+                  })}
+                  onChange={(val) => {
+                    setSelectedGoalId(val);
+                    const matched = customerGoals.find((g) => g._id === val);
+                    if (matched) applyGoalToForm(matched);
+                  }}
+                />
+              ) : (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-medium text-on-surface">
+                    Đang áp dụng mục tiêu: <strong>{customerGoals[0].title || "Mục tiêu gần nhất"}</strong>
+                  </span>
+                  <span className="tabular-nums text-on-surface-variant">
+                    {customerGoals[0].deadline ? `Hạn ${dateLabel(customerGoals[0].deadline)}` : ""}
+                    {deriveGoalDurationWeeks(customerGoals[0])
+                      ? ` • ${deriveGoalDurationWeeks(customerGoals[0])} tuần`
+                      : ""}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Field
               label="Mục tiêu chính"
@@ -1413,27 +1455,35 @@ function RoadmapInlineForm({
 
             <Field
               label="Thời gian dự kiến (Tuần)"
-              value={String(durationWeeks)}
-              options={[
-                ["4", "4 tuần (1 tháng - Cấp tốc)"],
-                ["8", "8 tuần (2 tháng - Cơ bản)"],
-                ["12", "12 tuần (3 tháng - Chuẩn khuyến nghị)"],
-                ["16", "16 tuần (4 tháng - Chuyên sâu)"],
-                ["24", "24 tuần (6 tháng - Chuyển hóa toàn diện)"],
-              ]}
-              onChange={(val) => setDurationWeeks(Number(val) || 12)}
+              type="number"
+              min={1}
+              max={52}
+              required
+              value={durationWeeks || ""}
+              onChange={(val) => {
+                setDurationWeeks(
+                  val === "" ? 0 : Math.min(52, Math.max(1, Math.round(Number(val) || 1))),
+                );
+                setGoalEdited((current) => ({ ...current, duration: true }));
+              }}
             />
 
             <Field
               label="Tần suất tập luyện"
               value={String(sessionsPerWeek)}
               options={[
+                ["1", "1 buổi / tuần (Duy trì)"],
+                ["2", "2 buổi / tuần (Cơ bản)"],
                 ["3", "3 buổi / tuần (Full Body Split)"],
                 ["4", "4 buổi / tuần (Upper / Lower)"],
                 ["5", "5 buổi / tuần (Push / Pull / Legs)"],
                 ["6", "6 buổi / tuần (Vận động viên)"],
+                ["7", "7 buổi / tuần (Chuyên nghiệp)"],
               ]}
-              onChange={(val) => setSessionsPerWeek(Number(val) || 3)}
+              onChange={(val) => {
+                setSessionsPerWeek(Number(val) || 3);
+                setGoalEdited((current) => ({ ...current, sessions: true }));
+              }}
             />
           </div>
 
@@ -1518,7 +1568,10 @@ function RoadmapInlineForm({
                   {feasibility.recommendedWeeks && (
                     <button
                       type="button"
-                      onClick={() => setDurationWeeks(feasibility.recommendedWeeks!)}
+                      onClick={() => {
+                        setDurationWeeks(feasibility.recommendedWeeks!);
+                        setGoalEdited((current) => ({ ...current, duration: true }));
+                      }}
                       className="inline-flex cursor-pointer items-center gap-1 rounded border border-primary/40 bg-surface-container-lowest px-2.5 py-1 text-xs font-semibold text-primary hover:bg-primary/10"
                     >
                       <Clock className="size-3" aria-hidden="true" />
@@ -1559,24 +1612,6 @@ function RoadmapInlineForm({
           />
 
           <div className="flex flex-wrap items-center justify-end gap-2">
-            <button
-              type="button"
-              onClick={applyInstantSportsScienceRoadmap}
-              disabled={loadingAi || loadingContext || saving || !customerId}
-              className={cn(
-                secondary,
-                "transition-transform duration-150 active:scale-95",
-                quickAnim.active && "gym-action-pop border-primary bg-primary/10 text-primary",
-              )}
-              title="Sinh ngay lộ trình chuẩn Khoa học Thể thao (0.01s)"
-            >
-              {quickAnim.active ? (
-                <CheckCircle2 className="size-3.5 text-primary" aria-hidden="true" />
-              ) : (
-                <Zap className="size-3.5 text-tertiary" aria-hidden="true" />
-              )}
-              Tạo nhanh chuẩn Khoa học Thể thao
-            </button>
             <button
               type="button"
               onClick={() => void handleGenerateSmartProposal()}
@@ -1647,13 +1682,7 @@ function RoadmapInlineForm({
 
         {/* 3. Chiến lược Huấn luyện & Dinh dưỡng (Editable Strategy Overview) */}
         {strategy && (
-          <div
-            ref={strategyRef}
-            className={cn(
-              "space-y-4 rounded-md border border-outline-variant bg-surface-container-lowest p-4",
-              quickAnim.pulsing && "gym-sync-pulse",
-            )}
-          >
+          <div className="space-y-4 rounded-md border border-outline-variant bg-surface-container-lowest p-4">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant pb-3">
               <h3 className="flex items-center gap-2 text-sm font-bold text-on-surface">
                 <Zap className="size-4 text-tertiary" aria-hidden="true" />
@@ -2121,6 +2150,7 @@ function RoadmapInlineForm({
           onClose={() => setShowInfeasibleModal(false)}
           onApplyRecommendedWeeks={(weeks) => {
             setDurationWeeks(weeks);
+            setGoalEdited((current) => ({ ...current, duration: true }));
             setShowInfeasibleModal(false);
           }}
           onApplyRecommendedTarget={(target) => {

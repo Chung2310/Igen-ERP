@@ -9,7 +9,7 @@ import { AppError, ValidationError } from "../../errors/app-error";
 import { AI_PROVIDER_TEMPORARY_ERROR, isAiProviderBillingError } from "../../../src/shared/ai-provider-error";
 import { customerFilter, tenantFilter, type GymActor } from "./access";
 import { records } from "./store";
-import { formatGymAdviceGoal, resolveGymAdviceGoal } from "../../../shared/gym/advice-goal.js";
+import { deriveGoalDurationWeeks, formatGymAdviceGoal, resolveGymAdviceGoal } from "../../../shared/gym/advice-goal.js";
 import { deriveNutritionCalorieTarget } from "./nutrition-calories.js";
 
 const GYM_AI_TIMEOUT_MS = 90_000;
@@ -240,9 +240,13 @@ async function loadCustomerAiContext(
       .toArray()
       .then((rows) => rows[0] || null),
     records("goals")
-      .find({ ...tenantFilter(actor), customerId, status: "PUBLISHED" })
+      .find({
+        ...tenantFilter(actor),
+        status: "PUBLISHED",
+        $or: [{ customerId }, { customerIds: customerId }],
+      })
       .sort({ createdAt: -1, updatedAt: -1, _id: -1 })
-      .limit(3)
+      .limit(10)
       .toArray(),
   ]);
 
@@ -1861,25 +1865,42 @@ export async function generateRoadmap(
   const customerCtx = await loadCustomerAiContext(actor, input.customerId, {
     required: true,
   });
-  const latestGoal = customerCtx?.activeGoals[0];
-  const goalType = String(input.goalType || latestGoal?.type || "FAT_LOSS").trim();
-  const targetValue = toOptionalNumber(input.targetValue ?? latestGoal?.targetValue, 200);
-  const targetUnit = String(input.targetUnit || latestGoal?.targetUnit || "kg").trim();
-  const durationWeeks = Math.min(52, Math.max(2, Number(input.durationWeeks) || 12));
-  const sessionsPerWeek = Math.min(7, Math.max(2, Number(input.sessionsPerWeek) || 3));
-  const sessionDurationMinutes = Math.min(
-    180,
-    Math.max(20, Number(input.sessionDurationMinutes) || 60),
-  );
   const startDate =
     typeof input.startDate === "string" && /^\d{4}-\d{2}-\d{2}/.test(input.startDate)
       ? input.startDate.slice(0, 10)
       : todayIso();
+  const requestedGoalId =
+    typeof input.goalId === "string" && /^[a-f0-9]{24}$/i.test(input.goalId.trim())
+      ? input.goalId.trim()
+      : "";
+  const latestGoal =
+    (requestedGoalId
+      ? customerCtx?.activeGoals.find((g) => g._id === requestedGoalId)
+      : undefined) || customerCtx?.activeGoals[0];
+  const goalType = String(input.goalType || latestGoal?.type || "FAT_LOSS").trim();
+  const targetValue = toOptionalNumber(input.targetValue ?? latestGoal?.targetValue, 200);
+  const targetUnit = String(input.targetUnit || latestGoal?.targetUnit || "kg").trim();
+  const explicitDurationWeeks = toOptionalNumber(input.durationWeeks, 52);
+  const goalDurationWeeks = deriveGoalDurationWeeks(latestGoal, startDate);
+  const durationWeeks = Math.min(
+    52,
+    Math.max(1, Math.round(explicitDurationWeeks || goalDurationWeeks || 12)),
+  );
+  const explicitSessionsPerWeek = toOptionalNumber(input.sessionsPerWeek, 7);
+  const goalSessionsPerWeek = toOptionalNumber(latestGoal?.sessionsPerWeek, 7);
+  const sessionsPerWeek = Math.min(
+    7,
+    Math.max(1, Math.round(explicitSessionsPerWeek || goalSessionsPerWeek || 3)),
+  );
+  const sessionDurationMinutes = Math.min(
+    180,
+    Math.max(20, Number(input.sessionDurationMinutes) || 60),
+  );
   const totalDays = durationWeeks * 7;
   const endDate = addDaysIso(startDate, totalDays);
 
   const ptRequest =
-    resolveGymAdviceGoal(input.prompt, customerCtx?.activeGoals[0], customerCtx?.customer.initialGoal) ||
+    resolveGymAdviceGoal(input.prompt, latestGoal, customerCtx?.customer.initialGoal) ||
     `Mục tiêu ${goalType}${targetValue ? ` ${targetValue} ${targetUnit}` : ""} trong ${durationWeeks} tuần`;
 
   const constraints = {
@@ -1902,7 +1923,7 @@ QUY TẮC BẮT BUỘC (3S-Gym Standard):
 1. Trả về DUY NHẤT 1 JSON object hợp lệ.
 2. Nếu goalType là FITNESS hoặc STRENGTH: targetCalories phải bằng tdee, không tự tạo thâm hụt. WEIGHT_LOSS/FAT_LOSS: thâm hụt; WEIGHT_GAIN/MUSCLE_GAIN: thặng dư. Không tự đổi giảm kg cân nặng thành giảm kg mỡ.
 3. Không tự điền số đo thiếu vào baseline. Mọi giả định ước lượng dinh dưỡng phải liệt kê trong strategy.assumptions (string[]).
-4. Chia thành 3-4 phases nối tiếp, tổng durationWeeks của các phase = ${durationWeeks}. Mỗi phase gồm mảng weeks đầy đủ từ tuần 1 đến tuần ${durationWeeks} với focus (trọng tâm tuần cụ thể) và sessionTargets = ${sessionsPerWeek}.
+4. Chia thành ${durationWeeks <= 2 ? "1" : durationWeeks <= 6 ? "2-3" : "3-4"} phases nối tiếp, tổng durationWeeks của các phase = ${durationWeeks}. Mỗi phase gồm mảng weeks đầy đủ từ tuần 1 đến tuần ${durationWeeks} với focus (trọng tâm tuần cụ thể) và sessionTargets = ${sessionsPerWeek}.
 5. CẤM rò rỉ giáo án vào Roadmap: phases.goals và weeks.focus CHỈ mô tả chiến lược, thích nghi, kỹ thuật, phục hồi. KHÔNG ghi tên bài tập cụ thể (squat, deadlift, lunge, plank, push-up, row...) và KHÔNG ghi số hiệp/reps.
 6. sessionBudget (warmupMinutes + strengthMinutes + cardioMinutes + cooldownMinutes) <= ${sessionDurationMinutes} phút.
 
@@ -1969,6 +1990,8 @@ JSON schema:
     parsed.strategy && typeof parsed.strategy === "object"
       ? { ...parsed.strategy }
       : {};
+  strategy.estimatedWeeks = durationWeeks;
+  strategy.sessionsPerWeek = sessionsPerWeek;
   if (strategy.nutrition && typeof strategy.nutrition === "object") {
     const n = { ...strategy.nutrition };
     const tdee = Math.round(toOptionalNumber(n.tdee, 10000) ?? 2000);

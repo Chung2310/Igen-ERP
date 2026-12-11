@@ -118,6 +118,12 @@ export function useUploadQueue(options: UseUploadQueueOptions = {}) {
     setUploadQueue([]);
   }, []);
 
+  const cancelUploadQueue = useCallback(() => {
+    pendingTasksRef.current = [];
+    batchStatsRef.current = { succeeded: 0, failed: 0, total: 0 };
+    setUploadQueue([]);
+  }, []);
+
   const isUploading = uploadQueue.some(
     (item) => item.status === "pending" || item.status === "uploading"
   );
@@ -127,5 +133,6 @@ export function useUploadQueue(options: UseUploadQueueOptions = {}) {
     isUploading,
     enqueueFiles,
     clearUploadQueue,
+    cancelUploadQueue,
   };
 }

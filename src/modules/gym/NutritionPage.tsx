@@ -164,7 +164,7 @@ export default function NutritionPage({
   const [foodImagePrompt, setFoodImagePrompt] = useState("");
   const [imageActionId, setImageActionId] = useState<string | null>(null);
   const [imageActionError, setImageActionError] = useState<{ id: string; message: string }>();
-  const [previewFood, setPreviewFood] = useState<GymRecord>();
+  const [previewFood, setPreviewFood] = useState<GymRecord | { name: string; imageUrl?: string }>();
   const [seedingFoods, setSeedingFoods] = useState(false);
   const autoSeededFoodsRef = useRef(false);
   const [activity, setActivity] = useState(1.55);
@@ -200,8 +200,8 @@ export default function NutritionPage({
   const [editingFood, setEditingFood] = useState<GymRecord | null>(null);
   const [foodName, setFoodName] = useState("");
   const [newFoodCategory, setNewFoodCategory] = useState<string>("PROTEIN");
-  const [servingLabel, setServingLabel] = useState("1 đĩa (150g)");
-  const [servingGrams, setServingGrams] = useState<number>(150);
+  const [servingLabel, setServingLabel] = useState("");
+  const [servingGrams, setServingGrams] = useState<string>("");
   const [foodCalories, setFoodCalories] = useState<string>("");
   const [foodProtein, setFoodProtein] = useState<string>("");
   const [foodCarbs, setFoodCarbs] = useState<string>("");
@@ -214,8 +214,8 @@ export default function NutritionPage({
     setEditingFood(null);
     setFoodName("");
     setNewFoodCategory("PROTEIN");
-    setServingLabel("1 đĩa (150g)");
-    setServingGrams(150);
+    setServingLabel("");
+    setServingGrams("");
     setFoodCalories("");
     setFoodProtein("");
     setFoodCarbs("");
@@ -232,8 +232,8 @@ export default function NutritionPage({
     setEditingFood(food);
     setFoodName(String(food.name || ""));
     setNewFoodCategory(String(food.category || "PROTEIN"));
-    setServingLabel(String(food.servingLabel || "1 đĩa (150g)"));
-    setServingGrams(Number(food.servingGrams || 150));
+    setServingLabel(food.servingLabel ? String(food.servingLabel) : "");
+    setServingGrams(food.servingGrams != null && Number(food.servingGrams) > 0 ? String(food.servingGrams) : "");
     setFoodCalories(food.calories != null ? String(food.calories) : "");
     setFoodProtein(food.protein != null ? String(food.protein) : "");
     setFoodCarbs(food.carbs != null ? String(food.carbs) : "");
@@ -297,6 +297,12 @@ export default function NutritionPage({
 
   const refresh = () => setRevision(v => v + 1);
   const customerId = fixedCustomerId || selectedCustomerId;
+
+  useEffect(() => {
+    if (customerId) {
+      setActivityError((prev) => (prev.includes("Vui lòng chọn học viên") ? "" : prev));
+    }
+  }, [customerId]);
 
   const customersQuery = useGymQuery<GymList>(api, "/customers?limit=200", 0);
   const customerMap = useMemo(() => {
@@ -635,7 +641,7 @@ export default function NutritionPage({
           })}
         </nav>
         <div className="flex flex-wrap items-center gap-2 pb-1.5">
-          {!embedded && !fixedCustomerId && (
+          {!embedded && !fixedCustomerId && activeTab !== "foods" && (
             <Dropdown
               aria-label="Học viên"
               variant="filter"
@@ -1965,14 +1971,15 @@ export default function NutritionPage({
                     type="number"
                     min={1}
                     value={servingGrams}
-                    onChange={v => setServingGrams(Number(v) || 0)}
+                    onChange={setServingGrams}
+                    placeholder="150"
                   />
                 </div>
               </div>
 
               <div className="space-y-3 rounded-md border border-outline-variant bg-surface-container-low/40 p-3 lg:col-span-6">
                 <p className="text-xs font-semibold text-on-surface">
-                  Giá trị dinh dưỡng theo khẩu phần ({servingGrams || 0}g)
+                  Giá trị dinh dưỡng theo khẩu phần{Number(servingGrams) > 0 ? ` (${Number(servingGrams)}g)` : ""}
                 </p>
                 <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                   <Field
@@ -2060,15 +2067,28 @@ export default function NutritionPage({
                     )}
                   </div>
                   {(foodImagePreviewUrl || editingFood?.imageUrl) && (
-                    <img
-                      src={foodImagePreviewUrl || editingFood?.imageUrl}
-                      alt={
-                        foodImageFile
-                          ? `Xem trước ảnh ${foodImageFile.name}`
-                          : `Ảnh hiện tại của ${editingFood?.name || "món ăn"}`
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPreviewFood({
+                          name: foodName.trim() || foodImageFile?.name || editingFood?.name || "Ảnh món ăn",
+                          imageUrl: foodImagePreviewUrl || editingFood?.imageUrl,
+                        })
                       }
-                      className="mt-2 size-20 rounded-md border border-outline-variant object-cover"
-                    />
+                      aria-label="Phóng to ảnh món ăn"
+                      title="Bấm để phóng to ảnh"
+                      className="mt-2 block size-20 cursor-zoom-in overflow-hidden rounded-md border border-outline-variant transition-colors hover:border-primary focus-visible:outline-2 focus-visible:outline-primary"
+                    >
+                      <img
+                        src={foodImagePreviewUrl || editingFood?.imageUrl}
+                        alt={
+                          foodImageFile
+                            ? `Xem trước ảnh ${foodImageFile.name}`
+                            : `Ảnh hiện tại của ${editingFood?.name || "món ăn"}`
+                        }
+                        className="size-full object-cover"
+                      />
+                    </button>
                   )}
                   {(createFoodImageWithAi || editingFood) && (
                     <Field
@@ -2103,8 +2123,8 @@ export default function NutritionPage({
         </ErpModal>
       )}
 
-      {previewFood && <ErpModal native title={previewFood.name} onClose={() => setPreviewFood(undefined)} maxWidth="max-w-3xl">
-        {previewFood.imageUrl ? <img src={previewFood.imageUrl} alt={previewFood.name} className="max-h-[70dvh] w-full object-contain" /> : <p className="text-on-surface-variant">Món ăn chưa có ảnh.</p>}
+      {previewFood && <ErpModal native title={previewFood.name || "Ảnh món ăn"} onClose={() => setPreviewFood(undefined)} maxWidth="max-w-3xl">
+        {previewFood.imageUrl ? <img src={previewFood.imageUrl} alt={previewFood.name || "Ảnh món ăn"} className="max-h-[70dvh] w-full object-contain" /> : <p className="text-on-surface-variant">Món ăn chưa có ảnh.</p>}
       </ErpModal>}
 
       <ConfirmDialog

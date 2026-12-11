@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { InBodyScanModal } from "./InBodyPage";
+import { InBodyScanModal, parseDetectedInbodyIdentifier } from "./InBodyPage";
 import type { GymApi } from "./api";
 
 const originalCreateObjectURL = URL.createObjectURL;
@@ -98,5 +98,38 @@ describe("InBodyScanModal uploaded file preview", () => {
     const img = previewRegion.querySelector('img[alt="inbody-photo.png"]');
     expect(img).toBeTruthy();
     expect(img!.getAttribute("src")).toBe("blob:inbody-preview-2");
+  });
+
+  it("shows the laser scan overlay directly on the uploaded sheet while scanning", async () => {
+    (mockApi.request as ReturnType<typeof vi.fn>).mockImplementation(() => new Promise(() => {}));
+
+    render(
+      <InBodyScanModal
+        api={mockApi}
+        customers={[]}
+        fixedCustomerId=""
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+        onOpenFullEditor={vi.fn()}
+      />,
+    );
+
+    const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+    const pdfFile = new File(["%PDF-1.4"], "InBody 2.pdf", { type: "application/pdf" });
+    fireEvent.change(fileInput, { target: { files: [pdfFile] } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Quét InBody" }));
+
+    expect(await screen.findByTestId("inbody-scan-laser-overlay")).toBeTruthy();
+    expect(screen.queryByTestId("inbody-scan-progress")).toBeNull();
+  });
+
+  it("classifies scanned InBody identifier into phone, email, or name instead of putting phone numbers in fullName", () => {
+    expect(parseDetectedInbodyIdentifier("0815971508")).toEqual({ fullName: "", phone: "0815971508", email: "" });
+    expect(parseDetectedInbodyIdentifier("+84 815 971 508")).toEqual({ fullName: "", phone: "0815971508", email: "" });
+    expect(parseDetectedInbodyIdentifier("khach@example.com")).toEqual({ fullName: "", phone: "", email: "khach@example.com" });
+    expect(parseDetectedInbodyIdentifier("KH00123")).toEqual({ fullName: "", phone: "", email: "" });
+    expect(parseDetectedInbodyIdentifier("Nguyễn Văn A - 0912 345 678")).toEqual({ fullName: "Nguyễn Văn A", phone: "0912345678", email: "" });
+    expect(parseDetectedInbodyIdentifier("Nguyễn Hoàng Nam")).toEqual({ fullName: "Nguyễn Hoàng Nam", phone: "", email: "" });
   });
 });

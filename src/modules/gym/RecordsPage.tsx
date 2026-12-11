@@ -151,10 +151,30 @@ export default function RecordsPage({
   const display = (row: GymRecord, key: string) => {
     const value = row[key];
     if (entity === "goals" && key === "customerId") {
-      if (!row.customerName && !row.customerPhone) return "—";
+      const names: string[] = Array.isArray(row.customerNames) && row.customerNames.length > 0
+        ? row.customerNames
+        : row.customerName
+          ? [row.customerName]
+          : [];
+      if (names.length === 0 && !row.customerPhone) return "—";
+      if (names.length > 1) {
+        const preview = names.slice(0, 2).join(", ");
+        const extra = names.length - 2;
+        return (
+          <div className="min-w-0" title={names.join(", ")}>
+            <div className="truncate font-medium text-on-surface">
+              {preview}
+              {extra > 0 ? ` (+${extra})` : ""}
+            </div>
+            <div className="mt-0.5 text-xs tabular-nums text-on-surface-variant">
+              {names.length} khách hàng
+            </div>
+          </div>
+        );
+      }
       return (
         <div className="min-w-0">
-          <div className="truncate font-medium text-on-surface">{row.customerName || "—"}</div>
+          <div className="truncate font-medium text-on-surface">{names[0] || "—"}</div>
           {row.customerPhone && (
             <div className="mt-0.5 flex items-center gap-1 text-xs text-on-surface-variant">
               <Phone className="size-3 shrink-0 text-primary" aria-hidden="true" />
@@ -462,17 +482,35 @@ export default function RecordsPage({
             <dl className="grid gap-3 sm:grid-cols-2">
               {entity === "goals" && (
                 <div className="sm:col-span-2">
-                  <dt className="text-xs font-medium text-on-surface-variant">Học viên / Khách hàng</dt>
-                  <dd className="mt-0.5 whitespace-pre-wrap break-words text-pretty text-sm text-on-surface">
-                    {!detail.customerId
-                      ? "—"
-                      : detail.customerName
-                        ? `${detail.customerName}${detail.customerPhone ? ` — ${detail.customerPhone}` : ""}`
-                        : detailCustomer.loading
-                          ? "Đang tải..."
-                          : detailCustomer.data?.fullName
-                            ? `${detailCustomer.data.fullName}${detailCustomer.data.phone ? ` — ${detailCustomer.data.phone}` : ""}`
-                            : "—"}
+                  <dt className="text-xs font-medium text-on-surface-variant">
+                    Học viên / Khách hàng
+                    {Array.isArray(detail.customerNames) && detail.customerNames.length > 1
+                      ? ` (${detail.customerNames.length})`
+                      : ""}
+                  </dt>
+                  <dd className="mt-1 whitespace-pre-wrap break-words text-pretty text-sm text-on-surface">
+                    {Array.isArray(detail.customerNames) && detail.customerNames.length > 1 ? (
+                      <div className="flex flex-wrap gap-1.5">
+                        {detail.customerNames.map((name: string, idx: number) => (
+                          <span
+                            key={`${name}-${idx}`}
+                            className="inline-flex items-center rounded-md border border-outline-variant bg-surface px-2 py-0.5 text-xs font-medium text-on-surface"
+                          >
+                            {name}
+                          </span>
+                        ))}
+                      </div>
+                    ) : !detail.customerId ? (
+                      "—"
+                    ) : detail.customerName ? (
+                      `${detail.customerName}${detail.customerPhone ? ` — ${detail.customerPhone}` : ""}`
+                    ) : detailCustomer.loading ? (
+                      "Đang tải..."
+                    ) : detailCustomer.data?.fullName ? (
+                      `${detailCustomer.data.fullName}${detailCustomer.data.phone ? ` — ${detailCustomer.data.phone}` : ""}`
+                    ) : (
+                      "—"
+                    )}
                   </dd>
                 </div>
               )}

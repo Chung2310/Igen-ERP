@@ -8,8 +8,7 @@ import type {
 
 export type SettingsSubTabType =
   | "profile"
-  | "erp"
-  | "face-recognition";
+  | "erp";
 
 export type DashboardSubTabType =
   | "BAO_GIA"
@@ -83,7 +82,6 @@ export const RESOURCE_SUB_TAB_ROUTES: SubTabRouteMap<ResourceSubTabType> = [
 export const SETTINGS_SUB_TAB_ROUTES: SubTabRouteMap<SettingsSubTabType> = [
   { slug: "ho-so", value: "profile" },
   { slug: "cau-hinh", value: "erp" },
-  { slug: "nhan-dien-khuon-mat", value: "face-recognition" },
 ];
 
 export const STUDENT_SUB_TAB_ROUTES: SubTabRouteMap<string> = [

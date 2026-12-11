@@ -155,9 +155,9 @@ const labelToArtwork: Record<string, keyof typeof artwork> = {
   'Đối tác': 'handshake', 'Chính sách hoa hồng': 'document', 'KPI giới thiệu': 'target',
   'Đối soát': 'balance', 'Dự án': 'project', 'Danh sách tài khoản': 'list',
   'Vai trò và phân quyền': 'lock', 'Hồ sơ cá nhân': 'user', 'Bảo mật': 'lock',
-  'Cấu hình ERP': 'settings', 'Nhận diện khuôn mặt': 'scan',
+  'Cấu hình ERP': 'settings',
   'Cấp gói người dùng': 'user', 'Gói dịch vụ': 'package',
-  'Cấu hình chung': 'settings', 'Học viên & Email': 'book',
+  'Cấu hình chung': 'settings',
   'Cấu hình tích hợp': 'settings',
 };
 

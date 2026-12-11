@@ -638,11 +638,13 @@ export const assistantAgentTemplates: AssistantAgentTemplate[] = [
 const categories = ["Tất cả", "Kinh doanh", "Marketing", "Tài chính", "Nhân sự", "Hành chính công", "CNTT"];
 const focusClass = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary";
 
-export function AssistantAgentTemplateDialog({ open, savedNames, onClose, onUse }: {
+export function AssistantAgentTemplateDialog({ open, savedNames, addingName, errorMessage, onClose, onUse }: {
   open: boolean;
   savedNames: string[];
+  addingName?: string | null;
+  errorMessage?: string;
   onClose: () => void;
-  onUse: (template: AssistantAgentTemplate) => void;
+  onUse: (template: AssistantAgentTemplate) => void | Promise<void>;
 }) {
   const titleId = useId();
   const searchId = useId();
@@ -698,12 +700,18 @@ export function AssistantAgentTemplateDialog({ open, savedNames, onClose, onUse 
         </nav>
 
         <main aria-label="Danh sách trợ lý mẫu" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5 sm:py-5">
+          {errorMessage && (
+            <p role="alert" className="mb-4 rounded-lg border border-error/30 bg-error/5 px-3 py-2 text-sm text-error">
+              {errorMessage}
+            </p>
+          )}
           {grouped.length ? <div className="space-y-7">
             {grouped.map(group => <section key={group.category} aria-labelledby={`agent-template-${group.category}`}>
               <h3 id={`agent-template-${group.category}`} className="mb-3 text-balance text-sm font-semibold">{group.category}</h3>
               <ul className="grid list-none gap-3 p-0 md:grid-cols-2 xl:grid-cols-3">
                 {group.items.map(template => {
                   const alreadyAdded = savedNames.some(name => name.toLocaleLowerCase("vi-VN") === template.name.toLocaleLowerCase("vi-VN"));
+                  const isAdding = Boolean(addingName && addingName.toLocaleLowerCase("vi-VN") === template.name.toLocaleLowerCase("vi-VN"));
                   return <li key={template.name}>
                     <article className="flex h-full min-h-44 flex-col rounded-xl border border-outline-variant bg-surface-container-lowest p-3 text-on-surface">
                       <div className="flex min-w-0 items-center gap-2.5">
@@ -713,9 +721,9 @@ export function AssistantAgentTemplateDialog({ open, savedNames, onClose, onUse 
                       <p className="mt-3 flex-1 text-pretty text-sm leading-5 text-on-surface-variant">{template.description}</p>
                       <div className="mt-3 flex items-center justify-between gap-3 border-t border-dashed border-outline-variant pt-2.5">
                         <span className="text-xs text-on-surface-variant">Cấu hình mẫu</span>
-                        <button type="button" disabled={alreadyAdded} aria-label={alreadyAdded ? `${template.name} đã có trong danh sách của bạn` : `Thêm ${template.name}`} onClick={() => onUse(template)} className={cn("inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-primary px-3 text-sm font-medium text-primary hover:bg-primary/10 disabled:cursor-not-allowed disabled:border-outline-variant disabled:text-on-surface-variant", focusClass)}>
-                          {alreadyAdded ? <Check className="size-4" aria-hidden="true" /> : <Plus className="size-4" aria-hidden="true" />}
-                          {alreadyAdded ? "Đã thêm" : "Thêm trợ lý"}
+                        <button type="button" disabled={alreadyAdded || Boolean(addingName)} aria-label={alreadyAdded ? `${template.name} đã có trong danh sách của bạn` : isAdding ? `Đang thêm ${template.name}` : `Thêm ${template.name}`} onClick={() => void onUse(template)} className={cn("inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-primary px-3 text-sm font-medium text-primary hover:bg-primary/10 disabled:cursor-not-allowed disabled:border-outline-variant disabled:text-on-surface-variant", focusClass)}>
+                          {alreadyAdded ? <Check className="size-4" aria-hidden="true" /> : !isAdding && <Plus className="size-4" aria-hidden="true" />}
+                          {alreadyAdded ? "Đã thêm" : isAdding ? "Đang thêm..." : "Thêm trợ lý"}
                         </button>
                       </div>
                     </article>

@@ -43,7 +43,12 @@ export async function queryScope(
     const customers = await records("customers")
       .find(customerFilter(actor), { projection: { _id: 1 } })
       .toArray();
-    scope.customerId = { $in: customers.map((c) => c._id) };
+    const ids = customers.map((c) => c._id);
+    if (entity === "goals") {
+      scope.$or = [{ customerId: { $in: ids } }, { customerIds: { $in: ids } }];
+    } else {
+      scope.customerId = { $in: ids };
+    }
   }
   if (entity === "workout-templates" && !gymAdmin(actor.role))
     scope.createdBy = actor.userId;
@@ -80,8 +85,14 @@ export async function listRecords(
   const limit = Math.max(1, Math.min(100, Number(query.limit) || 20));
   const scope = await queryScope(actor, entity);
   const filters: Filter<GymRecord>[] = [scope];
-  if (query.customerId)
-    filters.push({ customerId: recordId(query.customerId) });
+  if (query.customerId) {
+    const cid = recordId(query.customerId);
+    filters.push(
+      entity === "goals"
+        ? { $or: [{ customerId: cid }, { customerIds: cid }] }
+        : { customerId: cid },
+    );
+  }
   for (const field of ["status", "publicationStatus", "topic", "category", "source"])
     if (
       typeof query[field] === "string" &&
@@ -118,12 +129,15 @@ export async function listRecords(
   ]);
   let items = data.map(publicRecord);
   if (entity === "goals" && items.length) {
+    const resolveItemCustomerIds = (item: GymRecord): string[] => {
+      const fromArray = Array.isArray(item.customerIds)
+        ? item.customerIds.filter((id): id is string => typeof id === "string" && Boolean(id))
+        : [];
+      if (fromArray.length > 0) return Array.from(new Set(fromArray));
+      return typeof item.customerId === "string" && item.customerId ? [item.customerId] : [];
+    };
     const customerIds = Array.from(
-      new Set(
-        items
-          .map((item) => item.customerId)
-          .filter((id): id is string => typeof id === "string" && Boolean(id)),
-      ),
+      new Set(items.flatMap((item) => resolveItemCustomerIds(item))),
     );
     if (customerIds.length) {
       const customers = await records("customers")
@@ -134,17 +148,18 @@ export async function listRecords(
         .toArray();
       const customerMap = new Map(customers.map((c) => [c._id, c]));
       items = items.map((item) => {
-        const customer =
-          typeof item.customerId === "string"
-            ? customerMap.get(item.customerId)
-            : undefined;
-        return customer
-          ? {
-              ...item,
-              customerName: customer.fullName || "",
-              customerPhone: customer.phone || "",
-            }
-          : item;
+        const ids = resolveItemCustomerIds(item);
+        const matched = ids
+          .map((id) => customerMap.get(id))
+          .filter((c): c is GymRecord => Boolean(c));
+        const names = matched.map((c) => c.fullName || "").filter(Boolean);
+        return {
+          ...item,
+          customerIds: ids,
+          customerNames: names,
+          customerName: names.join(", "),
+          customerPhone: matched.length === 1 ? matched[0].phone || "" : "",
+        };
       });
     }
   }
@@ -230,14 +245,23 @@ export async function saveRecord(
     if (
       previous &&
       customerEntities.has(entity) &&
+      entity !== "goals" &&
       previous.customerId !== value.customerId
     )
       throw new ValidationError(
         "VALIDATION_FAILED",
         "Không được đổi khách hàng của hồ sơ.",
       );
-    if (customerEntities.has(entity))
+    if (entity === "goals") {
+      const targetIds: string[] = Array.isArray(value.customerIds) && value.customerIds.length
+        ? value.customerIds
+        : [value.customerId];
+      for (const cid of targetIds) {
+        await lockCustomer(actor, cid, session);
+      }
+    } else if (customerEntities.has(entity)) {
       await lockCustomer(actor, value.customerId, session);
+    }
     if (entity === "packages" && previous && Number(previous.usedSessions || 0) > Number(value.totalSessions))
       throw new ValidationError("VALIDATION_FAILED", "Tổng số buổi không được nhỏ hơn số buổi đã sử dụng.");
     if (entity === "workout-plans" && previous?.status === "ARCHIVED")
@@ -567,14 +591,26 @@ export async function removeRecord(
         "CONFLICT",
         "Dữ liệu đã thay đổi. Vui lòng tải lại.",
       );
-    if (customerEntities.has(entity))
+    if (entity === "goals") {
+      const targetIds: string[] = Array.isArray(item.customerIds) && item.customerIds.length
+        ? item.customerIds
+        : item.customerId
+          ? [item.customerId]
+          : [];
+      for (const cid of targetIds) {
+        await lockCustomer(actor, cid, session);
+      }
+    } else if (customerEntities.has(entity)) {
       await lockCustomer(actor, item.customerId, session);
+    }
     if (entity === "customers") {
       await lockCustomer(actor, item._id, session);
       for (const child of [...customerEntities, "transfers"] as GymEntity[]) {
         if (
           await records(child).findOne(
-            { ...tenantFilter(actor), customerId: item._id },
+            child === "goals"
+              ? { ...tenantFilter(actor), $or: [{ customerId: item._id }, { customerIds: item._id }] }
+              : { ...tenantFilter(actor), customerId: item._id },
             { session, projection: { _id: 1 } },
           )
         )

@@ -8,6 +8,67 @@ interface MediaControllerDependencies {
   managedUpload: Pick<typeof managedUploadService, "createPendingUpload">;
 }
 
+function formatMegabytes(bytes: number): string {
+  const rounded = Math.round((bytes / (1024 * 1024)) * 10) / 10;
+  return Number.isInteger(rounded) ? `${rounded} MB` : `${rounded.toFixed(1)} MB`;
+}
+
+function isVideoUpload(mimeType?: unknown, fileName?: unknown, file?: unknown): boolean {
+  const mime = String(mimeType || "").trim().toLowerCase();
+  if (mime.startsWith("video/")) return true;
+  const dataUri = String(file || "").slice(0, 64).toLowerCase();
+  if (dataUri.startsWith("data:video/")) return true;
+  const name = String(fileName || "").trim().toLowerCase();
+  return /\.(mp4|mov|webm|avi|mkv|m4v|wmv)$/i.test(name);
+}
+
+function estimateBase64Bytes(file?: unknown): number | null {
+  if (typeof file !== "string" || !file.startsWith("data:")) return null;
+  const commaIndex = file.indexOf(",");
+  if (commaIndex === -1) return null;
+  const base64Length = file.length - commaIndex - 1;
+  if (base64Length <= 0) return null;
+  const padding = file.endsWith("==") ? 2 : file.endsWith("=") ? 1 : 0;
+  return Math.max(0, Math.floor((base64Length * 3) / 4) - padding);
+}
+
+function formatMediaSizeLimitError(
+  errorMessage: string,
+  meta?: { size?: unknown; mimeType?: unknown; fileName?: unknown; file?: unknown },
+): string | null {
+  const isExplicitSizeError =
+    /file size too large|request entity too large|payload too large|entity too large|maximum.*size|exceeds.*limit|\b413\b/i.test(
+      errorMessage,
+    );
+  const isTransportFailure =
+    /econnreset|socket hang up|epipe|etimedout|timeout|\[object object\]/i.test(errorMessage);
+
+  const gotMatch = errorMessage.match(/got\s+(\d+)/i);
+  const maxMatch = errorMessage.match(/maximum(?:\s+is)?\s+(\d+)/i);
+  const gotBytes = gotMatch
+    ? Number(gotMatch[1])
+    : typeof meta?.size === "number" && Number.isFinite(meta.size) && meta.size > 0
+      ? meta.size
+      : estimateBase64Bytes(meta?.file);
+
+  const inferredMaxBytes = isVideoUpload(meta?.mimeType, meta?.fileName, meta?.file)
+    ? 100 * 1024 * 1024
+    : 10 * 1024 * 1024;
+  const maxBytes = maxMatch ? Number(maxMatch[1]) : inferredMaxBytes;
+
+  if (!isExplicitSizeError && !(isTransportFailure && gotBytes && gotBytes > inferredMaxBytes)) {
+    return null;
+  }
+
+  if (gotBytes && maxBytes) {
+    return `Tệp quá lớn (${formatMegabytes(gotBytes)}). Dung lượng tối đa cho loại tệp này là ${formatMegabytes(maxBytes)}. Vui lòng nén tệp nhỏ hơn.`;
+  }
+  if (maxBytes) {
+    return `Tệp quá lớn. Dung lượng tối đa cho loại tệp này là ${formatMegabytes(maxBytes)}. Vui lòng nén tệp nhỏ hơn.`;
+  }
+  return "Tệp quá lớn so với dung lượng tối đa cho phép. Vui lòng nén tệp nhỏ hơn.";
+}
+
 export function createMediaController(dependencies: MediaControllerDependencies) {
   return {
     /** POST /api/v1/media/upload */
@@ -47,16 +108,28 @@ export function createMediaController(dependencies: MediaControllerDependencies)
         return res.status(200).json({ status: "success", url: secureUrl });
       } catch (error: any) {
         console.error("[mediaController.upload] Error:", error);
-        if (/cloud_name is disabled/i.test(String(error?.message || error))) {
+        const errorText = String(error?.message || error);
+        if (/cloud_name is disabled/i.test(errorText)) {
           return res.status(503).json({
             status: "error",
-            message: "Tài khoản lưu trữ Cloudinary đang bị vô hiệu hóa. Vui lòng liên hệ quản trị viên để kích hoạt lại hoặc cập nhật cấu hình Cloudinary.",
+            message: "Dịch vụ lưu trữ tệp đang tạm ngưng hoạt động. Vui lòng liên hệ quản trị viên để kiểm tra lại.",
+          });
+        }
+        const sizeLimitMessage = formatMediaSizeLimitError(errorText, {
+          size: req.body?.size,
+          mimeType: req.body?.mimeType,
+          fileName: req.body?.fileName || req.body?.name,
+          file: req.body?.file,
+        });
+        if (sizeLimitMessage) {
+          return res.status(413).json({
+            status: "error",
+            message: sizeLimitMessage,
           });
         }
         return res.status(500).json({
           status: "error",
-          message: "Lỗi kết nối hoặc xử lý tải lên đa phương tiện tới Cloudinary",
-          details: error.message,
+          message: "Lỗi tải file. Vui lòng tải lại sau.",
         });
       }
     },

@@ -129,7 +129,46 @@ describe("WorkflowTab detail", () => {
     ]);
     expect(rows[1].querySelector(".flex-row-reverse")).toBeTruthy();
     expect(rows[1].querySelector("path[d^='M46 56H0']")).toBeTruthy();
-    expect(rows[0].querySelector(":scope > svg path[d^='M']")).toBeTruthy();
+    expect(rows[0].querySelector(":scope > svg path[d^='M']")?.getAttribute("d")).toMatch(/^M\d+ 144 V206$/);
+  });
+
+  it("keeps edit diagram stage cards at a uniform fixed height with or without description and sub-stages", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ data: [{
+        _id: "workflow-2", name: "Quy trình đồng đều", category: "", description: "",
+        steps: [
+          { id: "s1", title: "Giai đoạn 1" },
+          { id: "s2", title: "Giai đoạn 2", description: "Không có gì chỉ để test", subTasks: [{ id: "c1", title: "2.1 www" }, { id: "c2", title: "2.2 www" }] },
+        ],
+      }] }),
+    })));
+
+    render(<WorkflowTab userProfile={{ uid: "admin", role: "admin" } as any} selectedCompanyCode="MAIN" isManager />);
+    fireEvent.click(await screen.findByRole("button", { name: "Sửa quy trình Quy trình đồng đều" }));
+    fireEvent.click(screen.getByRole("button", { name: /Tiếp tục/ }));
+
+    const cards = [...document.querySelectorAll<HTMLElement>("[data-edit-flow-row] .canvas-node")];
+    expect(cards).toHaveLength(2);
+    for (const card of cards) {
+      expect(card.className).toContain("h-36");
+      expect(card.className).toContain("w-48");
+      expect(card.className).toContain("justify-center");
+      expect(card.className).not.toContain("min-h-28");
+    }
+
+    expect(screen.getAllByRole("button", { name: /Thêm giai đoạn$/ })).toHaveLength(1);
+    expect(screen.getByText("2 con")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Chuyển Giai đoạn 2 lên" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Sửa Giai đoạn 2" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Xóa Giai đoạn 2" })).toBeTruthy();
+
+    const guideButton = screen.getByRole("button", { name: "Xem hướng dẫn thao tác" });
+    expect(guideButton.getAttribute("aria-expanded")).toBe("false");
+    expect(document.getElementById("workflow-stage-guide")).toBeNull();
+    fireEvent.click(guideButton);
+    expect(screen.getByRole("button", { name: "Ẩn hướng dẫn thao tác" }).getAttribute("aria-expanded")).toBe("true");
+    expect(document.getElementById("workflow-stage-guide")).toBeTruthy();
   });
 
   it("lets a manager return to the list without offering add, save or delete actions in detail", async () => {

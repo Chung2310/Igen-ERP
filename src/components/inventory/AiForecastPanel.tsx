@@ -14,6 +14,7 @@ import {
   PackagePlus,
   RefreshCw,
   Search,
+  Sparkles,
   TrendingDown,
   TrendingUp,
   X,
@@ -924,6 +925,12 @@ export function AiForecastPanel({
 
       {/* ── 4. Khuyến nghị tồn kho ── */}
       <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs" id="forecast_recommendations_grid">
+        <div className="mb-3.5 flex items-center gap-2">
+          <Sparkles className="size-4 shrink-0 text-amber-500" aria-hidden="true" />
+          <h4 className="text-balance text-sm font-semibold text-on-surface">
+            Đề xuất tối ưu hóa tồn kho
+          </h4>
+        </div>
         {effectiveForecast.recommendations.length === 0 ? (
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-6 text-center text-xs text-slate-500">
             <InventoryEmptyIllustration kind="forecast" className="mx-auto" />

@@ -146,7 +146,7 @@ export default function ResourceTab() {
   const [activeTabId, setActiveTabId] = useState<string>("explorer");
   const [resources, setResources] = useState<Resource[]>([]);
   const [loading, setLoading] = useState(false);
-  const { uploadQueue, enqueueFiles, clearUploadQueue } = useUploadQueue({
+  const { uploadQueue, enqueueFiles, clearUploadQueue, cancelUploadQueue } = useUploadQueue({
     onBatchComplete: ({ succeeded, total }) => {
       if (succeeded > 0) {
         toast.success(`Đã tải lên ${succeeded}/${total} tệp.`);
@@ -2377,7 +2377,7 @@ export default function ResourceTab() {
                     />
 
                     {/* Tiến trình tải lên nhiều tệp */}
-                    <UploadProgressPanel queue={uploadQueue} onClose={clearUploadQueue} />
+                    <UploadProgressPanel queue={uploadQueue} onClose={clearUploadQueue} onCancel={cancelUploadQueue} />
 
                     {/* Reload/sync button */}
                     <ErpRefreshButton onClick={subTab === "TÀI LIỆU KHÁC" ? () => setRefreshTrigger(prev => prev + 1) : fetchResources} loading={loading} />
