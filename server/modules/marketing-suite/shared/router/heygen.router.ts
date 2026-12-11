@@ -145,6 +145,7 @@ const createAvatarConsentSchema = {
   params: Joi.object({ groupId: Joi.string().trim().min(1).max(200).required() }),
   body: Joi.object({
     idempotencyKey: Joi.string().pattern(/^[A-Za-z0-9_:.\-]{1,255}$/).required(),
+    rerouteUrl: Joi.string().uri({ scheme: ["http", "https"] }).max(2000).optional(),
   }),
 };
 

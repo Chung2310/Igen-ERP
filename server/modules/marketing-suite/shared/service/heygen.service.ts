@@ -68,6 +68,7 @@ type HeyGenLibraryItem = {
   isDefault?: boolean;
   isCustom?: boolean;
   avatarType?: string;
+  groupId?: string;
 };
 
 type HeyGenAccessContext = {
@@ -182,6 +183,49 @@ export class HeyGenApiError extends Error {
   }
 }
 
+function normalizeConsentRerouteUrl(value?: string, requestOrigin?: string) {
+  const input = String(value || "").trim();
+  if (!input) return undefined;
+
+  let rerouteUrl: URL;
+  try {
+    rerouteUrl = new URL(input);
+  } catch {
+    throw new HeyGenApiError("Địa chỉ quay lại ERP sau consent không hợp lệ.", 400);
+  }
+
+  const isLoopback = (hostname: string) => ["localhost", "127.0.0.1", "[::1]"].includes(hostname);
+  const allowedOrigins = [requestOrigin, process.env.VITE_APP_URL, process.env.APP_URL]
+    .map((origin) => {
+      try {
+        return origin ? new URL(origin).origin : "";
+      } catch {
+        return "";
+      }
+    })
+    .filter(Boolean);
+  const originMatches = allowedOrigins.includes(rerouteUrl.origin)
+    || (isLoopback(rerouteUrl.hostname) && allowedOrigins.some((origin) => {
+      try {
+        return isLoopback(new URL(origin).hostname);
+      } catch {
+        return false;
+      }
+    }));
+
+  if (rerouteUrl.protocol !== "https:" && !(rerouteUrl.protocol === "http:" && isLoopback(rerouteUrl.hostname))) {
+    throw new HeyGenApiError("Địa chỉ quay lại ERP phải dùng HTTPS.", 400);
+  }
+  if (!originMatches) {
+    throw new HeyGenApiError("Địa chỉ quay lại ERP không khớp với tên miền đã cấu hình.", 400);
+  }
+
+  // Only preserve the ERP route. Never forward query strings or fragments that may contain tokens.
+  rerouteUrl.search = "";
+  rerouteUrl.hash = "";
+  return rerouteUrl.toString();
+}
+
 function getApiKey(overrideApiKey?: string) {
   return overrideApiKey?.trim() || "";
 }
@@ -272,8 +316,12 @@ export async function requestHeyGenJson(path: string, init?: RequestInit, overri
 
 function normalizeLibraryItems(payload: any, type: "avatar" | "voice"): HeyGenLibraryItem[] {
   const candidates = [
+    payload?.data?.items,
+    payload?.data?.looks,
     payload?.data?.avatars,
     payload?.data?.voices,
+    payload?.items,
+    payload?.looks,
     payload?.avatars,
     payload?.voices,
     payload?.data,
@@ -348,6 +396,7 @@ function normalizeLibraryItems(payload: any, type: "avatar" | "voice"): HeyGenLi
           tagValues.some((value) => matchesCustomKeyword(value))
         ),
         avatarType: String(item?.avatar_type || item?.type || ""),
+        groupId: String(item?.group_id || item?.avatar_group_id || ""),
       } satisfies HeyGenLibraryItem;
     })
     .filter(Boolean)
@@ -465,7 +514,7 @@ const CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
 async function fetchLookDetails(lookId: string, apiKey: string): Promise<HeyGenLibraryItem | null> {
   try {
     const data = await requestHeyGenJson(`/v3/avatars/looks/${encodeURIComponent(lookId)}`, undefined, apiKey);
-    const item = data?.data || data;
+    const item = data?.data?.look || data?.data?.avatar_look || data?.data || data;
     if (!item?.id) return null;
     return {
       id: String(item.id),
@@ -476,6 +525,8 @@ async function fetchLookDetails(lookId: string, apiKey: string): Promise<HeyGenL
       accent: item.accent || "",
       isDefault: false,
       isCustom: true,
+      avatarType: String(item.avatar_type || item.type || ""),
+      groupId: String(item.group_id || item.avatar_group_id || ""),
     };
   } catch (err) {
     console.error(`[fetchLookDetails] Failed to fetch look details for ${lookId}:`, err);
@@ -872,6 +923,29 @@ function verifyWebhookToken(token?: string) {
   return String(token || "").trim() === expectedToken;
 }
 
+async function ensureDigitalTwinConsentIsAccepted(avatarId: string, apiKey: string) {
+  const lookPayload = await requestHeyGenJson(`/v3/avatars/looks/${encodeURIComponent(avatarId)}`, undefined, apiKey);
+  const look = lookPayload?.data?.look || lookPayload?.data?.avatar_look || lookPayload?.data || lookPayload;
+  const avatarType = String(look?.avatar_type || look?.type || "").trim().toLowerCase();
+  if (avatarType !== "digital_twin") return;
+
+  const groupId = String(look?.group_id || look?.avatar_group_id || "").trim();
+  if (!groupId) {
+    throw new HeyGenApiError("Không xác định được nhóm của digital twin để kiểm tra consent. Hãy tải lại thư viện avatar.", 409);
+  }
+
+  const groupPayload = await requestHeyGenJson(`/v3/avatars/${encodeURIComponent(groupId)}`, undefined, apiKey);
+  const group = groupPayload?.data?.avatar_group || groupPayload?.data || groupPayload;
+  if (String(group?.consent_status || "").trim().toLowerCase() !== "accepted") {
+    const avatarName = String(look?.name || look?.avatar_name || "Avatar digital twin").trim();
+    throw new HeyGenApiError(
+      `Avatar “${avatarName}” chưa xác thực consent. Hãy xác thực trong Quản lý consent trước khi tạo video.`,
+      409,
+      { avatarId, groupId, consentStatus: String(group?.consent_status || "not_submitted") },
+    );
+  }
+}
+
 export const heygenService = {
   verifyWebhookToken,
 
@@ -1069,6 +1143,8 @@ export const heygenService = {
     const accessContext = await getHeyGenAccessContext(userId);
     const apiKey = requireApiKey(accessContext.apiKey);
     const groups: Array<Record<string, any>> = [];
+    const digitalTwinGroupIds = new Set<string>();
+    const digitalTwinAvatarIdsByGroup = new Map<string, string[]>();
     let token = "";
     let pageCount = 0;
 
@@ -1079,11 +1155,71 @@ export const heygenService = {
       const data = payload?.data;
       const page = Array.isArray(data)
         ? data
-        : data?.avatar_groups || data?.groups || data?.avatars || [];
+        : data?.avatar_groups || data?.groups || data?.avatars || data?.items || [];
       if (Array.isArray(page)) groups.push(...page);
-      token = Boolean(payload?.has_more) ? String(payload?.next_token || "").trim() : "";
+      token = Boolean(payload?.has_more || data?.has_more)
+        ? String(payload?.next_token || data?.next_token || "").trim()
+        : "";
       pageCount += 1;
     } while (token && pageCount < 20);
+
+    token = "";
+    pageCount = 0;
+    try {
+      do {
+        const query = new URLSearchParams({ ownership: "private", avatar_type: "digital_twin", limit: "50" });
+        if (token) query.set("token", token);
+        const payload = await requestHeyGenJson(`/v3/avatars/looks?${query.toString()}`, undefined, apiKey);
+        const data = payload?.data;
+        const page = Array.isArray(data)
+          ? data
+          : data?.looks || data?.items || payload?.looks || [];
+        if (Array.isArray(page)) {
+          for (const look of page) {
+            const groupId = String(look?.group_id || look?.avatar_group_id || "").trim();
+            const avatarId = String(look?.id || look?.look_id || look?.avatar_id || "").trim();
+            if (groupId) {
+              digitalTwinGroupIds.add(groupId);
+              if (avatarId) {
+                const avatarIds = digitalTwinAvatarIdsByGroup.get(groupId) || [];
+                avatarIds.push(avatarId);
+                digitalTwinAvatarIdsByGroup.set(groupId, avatarIds);
+              }
+            }
+          }
+        }
+        token = Boolean(payload?.has_more || data?.has_more)
+          ? String(payload?.next_token || data?.next_token || "").trim()
+          : "";
+        pageCount += 1;
+      } while (token && pageCount < 20);
+    } catch (error) {
+      // The group status still identifies twins waiting for consent if look metadata is unavailable.
+      console.warn("[getAvatarGroups] Could not resolve digital twin group metadata:", error);
+    }
+
+    const consentRelevantGroups = groups.filter((group) => {
+      const groupId = String(group?.id || "");
+      const consentStatus = String(group?.consent_status || "").trim().toLowerCase();
+      const groupStatus = String(group?.status || "").trim().toLowerCase();
+      return digitalTwinGroupIds.has(groupId)
+        || groupStatus === "pending_consent"
+        || ["accepted", "pending", "submitted", "in_review", "rejected"].includes(consentStatus);
+    });
+    const latestGroupDetails = await Promise.all(consentRelevantGroups.map(async (group) => {
+      const groupId = String(group.id);
+      try {
+        const payload = await requestHeyGenJson(`/v3/avatars/${encodeURIComponent(groupId)}`, undefined, apiKey);
+        const detail = payload?.data?.avatar_group || payload?.data?.group || payload?.data || payload;
+        return detail && typeof detail === "object" ? { ...group, ...detail, id: groupId } : group;
+      } catch {
+        return group;
+      }
+    }));
+    for (const detail of latestGroupDetails) {
+      const index = groups.findIndex((group) => String(group.id) === String(detail.id));
+      if (index >= 0) groups[index] = detail;
+    }
 
     return {
       status: "success",
@@ -1095,14 +1231,17 @@ export const heygenService = {
           previewImage: String(group.preview_image_url || ""),
           consentStatus: String(group.consent_status || "not_submitted"),
           status: String(group.status || "unknown"),
+          digitalTwinAvatarIds: digitalTwinAvatarIdsByGroup.get(String(group.id)) || [],
+          hasDigitalTwin: digitalTwinGroupIds.has(String(group.id)) || String(group.status || "").toLowerCase() === "pending_consent",
           errorMessage: String(group.error?.message || ""),
         })),
     };
   },
 
-  async createAvatarConsent(userId: string, groupId: string, idempotencyKey: string) {
+  async createAvatarConsent(userId: string, groupId: string, idempotencyKey: string, rerouteUrl?: string, requestOrigin?: string) {
     const accessContext = await getHeyGenAccessContext(userId);
     const apiKey = requireApiKey(accessContext.apiKey);
+    const safeRerouteUrl = normalizeConsentRerouteUrl(rerouteUrl, requestOrigin);
     const payload = await requestHeyGenJson(
       `/v3/avatars/${encodeURIComponent(groupId)}/consent`,
       {
@@ -1111,7 +1250,7 @@ export const heygenService = {
           "Content-Type": "application/json",
           "Idempotency-Key": idempotencyKey,
         },
-        body: JSON.stringify({}),
+        body: JSON.stringify(safeRerouteUrl ? { reroute_url: safeRerouteUrl } : {}),
       },
       apiKey,
     );
@@ -1483,12 +1622,18 @@ export const heygenService = {
   },
 
   async createAvatarVideo(userId: string, input: CreateAvatarVideoInput) {
-    if (input.engineType === "avatar_iii") {
-      return heygenLegacyService.generateLegacyVideo(userId, input);
+    const normalizedAvatarId = String(input.avatarId || "").trim();
+    if (!normalizedAvatarId) {
+      throw new HeyGenApiError("Vui lòng chọn avatar HeyGen trước khi tạo video.", 400);
     }
 
     const accessContext = await getHeyGenAccessContext(userId);
     const apiKey = requireApiKey(accessContext.apiKey);
+    await ensureDigitalTwinConsentIsAccepted(normalizedAvatarId, apiKey);
+
+    if (input.engineType === "avatar_iii") {
+      return heygenLegacyService.generateLegacyVideo(userId, input);
+    }
     const {
       avatarId,
       voiceId,
@@ -1515,10 +1660,6 @@ export const heygenService = {
       ? { audioUrl: "", audioRecordId: undefined }
       : await resolveAudioSource(userId, input);
     const hasAudioSource = Boolean(audioUrl);
-
-    if (!avatarId?.trim()) {
-      throw new HeyGenApiError("Vui lòng chọn avatar HeyGen trước khi tạo video.", 400);
-    }
 
     if (!useTextToSpeech && !hasAudioSource) {
       throw new HeyGenApiError("Cần cung cấp audio ElevenLabs để tạo video.", 400);

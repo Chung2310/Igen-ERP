@@ -10,6 +10,9 @@ export type HeyGenLibraryItem = {
   isDefault?: boolean;
   isCustom?: boolean;
   avatarType?: string;
+  groupId?: string;
+  requiresConsent?: boolean;
+  consentStatus?: string;
 };
 
 export type HeyGenAvatarSetupOrder = {
@@ -33,6 +36,8 @@ export type HeyGenAvatarGroup = {
   previewImage?: string;
   consentStatus: string;
   status: string;
+  hasDigitalTwin?: boolean;
+  digitalTwinAvatarIds?: string[];
   errorMessage?: string;
 };
 
@@ -194,10 +199,13 @@ export const heygenApi = {
   },
 
   async createAvatarConsent(groupId: string, idempotencyKey: string): Promise<HeyGenAvatarConsentLink> {
+    const rerouteUrl = typeof window === "undefined"
+      ? undefined
+      : new URL(window.location.pathname, window.location.origin).toString();
     const response = await fetch(`/api/v1/heygen/avatar-groups/${encodeURIComponent(groupId)}/consent`, {
       method: "POST",
       headers: getJwtHeaders(true),
-      body: JSON.stringify({ idempotencyKey }),
+      body: JSON.stringify({ idempotencyKey, ...(rerouteUrl ? { rerouteUrl } : {}) }),
     });
     return parseJsonResponse(response, "Không thể tạo link consent avatar");
   },

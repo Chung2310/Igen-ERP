@@ -11,11 +11,16 @@ vi.mock("../../api/heygen", () => ({
   },
 }));
 
+vi.mock("qrcode", () => ({
+  default: { toDataURL: vi.fn(async () => "data:image/png;base64,qr") },
+}));
+
 const group = {
   id: "ag_anna",
   name: "Anna",
   consentStatus: "not_submitted",
   status: "completed",
+  hasDigitalTwin: true,
 };
 
 beforeEach(() => {
@@ -43,6 +48,7 @@ describe("HeyGenConsentDialog", () => {
 
     expect(heygenApi.createAvatarConsent).toHaveBeenCalledWith("ag_anna", "consent-request-1");
     expect(await screen.findByRole("link", { name: "https://app.heygen.com/consent/anna" })).toBeTruthy();
+    expect(await screen.findByRole("img", { name: "Mã QR mở trang xác nhận consent HeyGen" })).toBeTruthy();
     expect(screen.getByText(/Hết hạn:/)).toBeTruthy();
   });
 
@@ -53,5 +59,64 @@ describe("HeyGenConsentDialog", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Đăng ký setup avatar" }));
     await waitFor(() => expect(onSetupAvatar).toHaveBeenCalledOnce());
+  });
+
+  it("refreshes the consent status when the ERP tab regains focus", async () => {
+    vi.mocked(heygenApi.getAvatarGroups)
+      .mockResolvedValueOnce([group])
+      .mockResolvedValueOnce([{ ...group, consentStatus: "accepted" }]);
+    render(<HeyGenConsentDialog onClose={vi.fn()} onSetupAvatar={vi.fn()} />);
+
+    await screen.findByRole("button", { name: /Anna/ });
+    window.dispatchEvent(new Event("focus"));
+
+    await waitFor(() => expect(screen.getByText("Đã xác thực")).toBeTruthy());
+    expect(vi.mocked(heygenApi.getAvatarGroups).mock.calls.length).toBeGreaterThan(1);
+  });
+
+  it("shows rejected consent guidance in Vietnamese", async () => {
+    vi.mocked(heygenApi.getAvatarGroups).mockResolvedValue([{
+      ...group,
+      consentStatus: "rejected",
+      errorMessage: "Please follow the consent script and read it clearly.",
+    }]);
+
+    render(<HeyGenConsentDialog onClose={vi.fn()} onSetupAvatar={vi.fn()} />);
+
+    expect(await screen.findByText(/Video xác nhận chưa đạt yêu cầu/)).toBeTruthy();
+    expect(screen.queryByText(/Please follow the consent script/)).toBeNull();
+  });
+
+  it("lists unverified digital twins by avatar name and excludes photo avatars", async () => {
+    vi.mocked(heygenApi.getAvatarGroups).mockResolvedValue([
+      {
+        id: "digital-twin-pending",
+        name: "Người dẫn chưa xác thực",
+        consentStatus: "not_submitted",
+        status: "pending_consent",
+        hasDigitalTwin: true,
+      },
+      {
+        id: "digital-twin-accepted",
+        name: "Người dẫn đã xác thực",
+        consentStatus: "accepted",
+        status: "completed",
+        hasDigitalTwin: true,
+      },
+      {
+        id: "photo-avatar",
+        name: "Avatar ảnh",
+        consentStatus: "not_submitted",
+        status: "completed",
+        hasDigitalTwin: false,
+      },
+    ]);
+
+    render(<HeyGenConsentDialog onClose={vi.fn()} onSetupAvatar={vi.fn()} />);
+
+    expect(await screen.findByRole("heading", { name: "Chưa xác thực (1)" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Người dẫn chưa xác thực/ })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Đã xác thực (1)" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Avatar ảnh/ })).toBeNull();
   });
 });

@@ -18,6 +18,10 @@ vi.mock("../../api/heygen", () => ({
   },
 }));
 
+vi.mock("qrcode", () => ({
+  default: { toDataURL: vi.fn(async () => "data:image/png;base64,qr") },
+}));
+
 beforeEach(() => {
   vi.clearAllMocks();
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
@@ -73,6 +77,7 @@ describe("HeyGenResourceManagerDialog", () => {
     await waitFor(() => expect(heygenApi.createAvatarConsent).toHaveBeenCalledWith("group-1", expect.any(String)));
     expect(heygenApi.createAvatarConsent).toHaveBeenCalledWith("group-1", expect.any(String));
     expect((await screen.findByRole("link", { name: /Mở trang xác nhận consent/ })).getAttribute("href")).toBe("https://app.heygen.com/consent/group-1");
+    expect(await screen.findByRole("img", { name: "Mã QR mở trang xác nhận consent HeyGen" })).toBeTruthy();
   });
 
   it("previews multiple photo uploads and adds each photo to one avatar group", async () => {
@@ -137,7 +142,7 @@ describe("HeyGenResourceManagerDialog", () => {
     fireEvent.change(screen.getByLabelText(/Nhóm avatar/), { target: { value: "photo-group" } });
 
     expect(screen.queryByRole("button", { name: "Tạo link consent" })).toBeNull();
-    expect(screen.getByText(/Nhóm này chưa có digital twin/)).toBeTruthy();
+    expect(screen.getByText(/Chỉ digital twin tạo từ video mới cần consent/)).toBeTruthy();
     expect(heygenApi.createAvatarConsent).not.toHaveBeenCalled();
   });
 
@@ -156,9 +161,48 @@ describe("HeyGenResourceManagerDialog", () => {
     render(<HeyGenResourceManagerDialog onClose={vi.fn()} onScenesChanged={vi.fn()} />);
     await screen.findByRole("option", { name: /Digital twin/ });
     fireEvent.change(screen.getByLabelText(/Nhóm avatar/), { target: { value: "digital-twin-group" } });
+    expect(screen.queryByText(/Trạng thái consent:/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Tạo link consent" }));
 
     await waitFor(() => expect(heygenApi.createAvatarConsent).toHaveBeenCalledWith("digital-twin-group", expect.any(String)));
     expect((await screen.findByRole("link", { name: /Mở trang xác nhận consent/ })).getAttribute("href")).toBe("https://app.heygen.com/consent/digital-twin-group");
+    expect(await screen.findByRole("img", { name: "Mã QR mở trang xác nhận consent HeyGen" })).toBeTruthy();
+  });
+
+  it("opens consent management after choosing to do consent later", async () => {
+    const onOpenConsentManager = vi.fn();
+    vi.mocked(heygenApi.getAvatarGroups).mockResolvedValue([{
+      id: "group-1",
+      name: "Người dẫn",
+      consentStatus: "not_submitted",
+      status: "pending_consent",
+    }]);
+    vi.mocked(heygenApi.uploadAsset).mockResolvedValue({
+      id: "db-asset-1", assetId: "asset-training-1", kind: "avatar_footage", name: "training.mp4", url: "", mimeType: "video/mp4", sizeBytes: 100, createdAt: null,
+    });
+    vi.mocked(heygenApi.createAvatar).mockResolvedValue({
+      avatar: { avatar_id: "avatar-1", name: "Người dẫn" },
+      group: { id: "group-1", name: "Người dẫn" },
+    });
+    vi.mocked(heygenApi.createAvatarConsent).mockResolvedValue({
+      consentUrl: "https://app.heygen.com/consent/group-1",
+      expiresAt: "2026-12-10T10:00:00.000Z",
+    });
+
+    const { container } = render(<HeyGenResourceManagerDialog onClose={vi.fn()} onOpenConsentManager={onOpenConsentManager} onScenesChanged={vi.fn()} />);
+    fireEvent.change(container.querySelector<HTMLSelectElement>("select")!, { target: { value: "digital_twin" } });
+    fireEvent.change(screen.getByLabelText("Tên avatar"), { target: { value: "Người dẫn" } });
+    fireEvent.change(container.querySelector<HTMLInputElement>('input[type="file"][accept="video/mp4,video/webm"]')!, {
+      target: { files: [new File(["video"], "training.mp4", { type: "video/mp4" })] },
+    });
+    fireEvent.submit(container.querySelector("form")!);
+
+    const confirmation = await screen.findByRole("alertdialog");
+    fireEvent.click(within(confirmation).getByRole("button", { name: "Để sau" }));
+
+    expect(await screen.findByText(/Bạn có thể tạo link consent sau/)).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Mở quản lý consent" }));
+    expect(onOpenConsentManager).toHaveBeenCalledOnce();
+    expect(heygenApi.createAvatarConsent).not.toHaveBeenCalled();
   });
 });

@@ -113,6 +113,8 @@ export const heygenController = {
         userId,
         req.params.groupId,
         req.body.idempotencyKey,
+        req.body.rerouteUrl,
+        req.get("origin") || undefined,
       );
       return res.status(200).json(result);
     } catch (error: any) {

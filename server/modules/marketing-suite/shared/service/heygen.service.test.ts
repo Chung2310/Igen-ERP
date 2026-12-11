@@ -160,7 +160,7 @@ describe("HeyGen avatar consent", () => {
         ok: true,
         status: 200,
         text: async () => JSON.stringify({
-          data: [{ id: "ag_1", name: "Avatar A", consent_status: "pending", status: "completed" }],
+          data: { items: [{ id: "ag_1", name: "Avatar A", consent_status: "pending", status: "completed" }] },
           has_more: true,
           next_token: "cursor-2",
         }),
@@ -173,21 +173,76 @@ describe("HeyGen avatar consent", () => {
           has_more: false,
           next_token: null,
         }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({
+          data: { items: [{ id: "look_1", group_id: "ag_1", avatar_type: "digital_twin" }] },
+          has_more: false,
+          next_token: null,
+        }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({ data: { id: "ag_1", consent_status: "pending", status: "completed" } }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({ data: { id: "ag_2", consent_status: "accepted", status: "completed" } }),
       } as Response);
 
     const result = await heygenService.getAvatarGroups("user-consent");
 
     expect(result.groups).toEqual([
-      expect.objectContaining({ id: "ag_1", name: "Avatar A", consentStatus: "pending", status: "completed" }),
-      expect.objectContaining({ id: "ag_2", name: "Avatar B", consentStatus: "accepted", status: "completed" }),
+      expect.objectContaining({ id: "ag_1", name: "Avatar A", consentStatus: "pending", status: "completed", hasDigitalTwin: true, digitalTwinAvatarIds: ["look_1"] }),
+      expect.objectContaining({ id: "ag_2", name: "Avatar B", consentStatus: "accepted", status: "completed", hasDigitalTwin: false }),
     ]);
-    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(fetchSpy).toHaveBeenCalledTimes(5);
     expect(String(fetchSpy.mock.calls[0][0])).toContain("ownership=private&limit=50");
     expect(String(fetchSpy.mock.calls[1][0])).toContain("token=cursor-2");
-    expect(fetchSpy.mock.calls[0][1]?.headers).toMatchObject({ "x-api-key": "company-api-key" });
+    expect(String(fetchSpy.mock.calls[2][0])).toContain("avatar_type=digital_twin");
+    expect(String(fetchSpy.mock.calls[3][0])).toContain("/v3/avatars/ag_1");
+    expect(fetchSpy.mock.calls[2][1]?.headers).toMatchObject({ "x-api-key": "company-api-key" });
   });
 
-  it("creates a consent link with the supplied idempotency key", async () => {
+  it("uses current group details when the list contains a stale consent status", async () => {
+    mockCompanyCredential();
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({
+          data: { items: [{ id: "ag_accepted", name: "Twin", consent_status: "pending", status: "completed" }] },
+          has_more: false,
+        }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({
+          data: { items: [{ id: "look_accepted", group_id: "ag_accepted", avatar_type: "digital_twin" }] },
+          has_more: false,
+        }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({
+          data: { avatar_group: { id: "ag_accepted", consent_status: "accepted", status: "completed" } },
+        }),
+      } as Response);
+
+    const result = await heygenService.getAvatarGroups("user-consent");
+
+    expect(result.groups).toEqual([
+      expect.objectContaining({ id: "ag_accepted", consentStatus: "accepted", hasDigitalTwin: true }),
+    ]);
+  });
+
+  it("creates a consent link with a safe ERP return URL and the supplied idempotency key", async () => {
     mockCompanyCredential();
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
       ok: true,
@@ -195,7 +250,13 @@ describe("HeyGen avatar consent", () => {
       text: async () => JSON.stringify({ data: { url: "https://app.heygen.com/consent/example" } }),
     } as Response);
 
-    const result = await heygenService.createAvatarConsent("user-consent", "ag_abc123", "request-key-1");
+    const result = await heygenService.createAvatarConsent(
+      "user-consent",
+      "ag_abc123",
+      "request-key-1",
+      "https://erp.example.test/marketing?token=private#section",
+      "https://erp.example.test",
+    );
 
     expect(result.consentUrl).toBe("https://app.heygen.com/consent/example");
     expect(new Date(result.expiresAt).getTime()).toBeGreaterThan(Date.now());
@@ -203,8 +264,22 @@ describe("HeyGen avatar consent", () => {
     expect(fetchSpy.mock.calls[0][1]).toMatchObject({
       method: "POST",
       headers: { "x-api-key": "company-api-key", "Idempotency-Key": "request-key-1" },
-      body: "{}",
+      body: JSON.stringify({ reroute_url: "https://erp.example.test/marketing" }),
     });
+  });
+
+  it("rejects consent return URLs outside the ERP origin", async () => {
+    mockCompanyCredential();
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+
+    await expect(heygenService.createAvatarConsent(
+      "user-consent",
+      "ag_abc123",
+      "request-key-2",
+      "https://external.example.test/return",
+      "https://erp.example.test",
+    )).rejects.toMatchObject({ statusCode: 400 });
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 });
 
@@ -377,9 +452,10 @@ describe("HeyGen workflow scenarios", () => {
     vi.spyOn(AIMediaModel, "create").mockResolvedValue({
       _id: "video-record-1", toObject: () => ({ _id: "video-record-1", url: "pending://heygen/video-1" }),
     } as any);
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(202, {
-      data: { video_id: "video-1", status: "processing" },
-    }));
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(200, { data: { id: "avatar-1", name: "Avatar thử nghiệm", avatar_type: "digital_twin", group_id: "group-1" } }))
+      .mockResolvedValueOnce(jsonResponse(200, { data: { id: "group-1", consent_status: "accepted" } }))
+      .mockResolvedValueOnce(jsonResponse(202, { data: { video_id: "video-1", status: "processing" } }));
 
     const result = await heygenService.createAvatarVideo("user-workflow", {
       avatarId: "avatar-1",
@@ -392,9 +468,9 @@ describe("HeyGen workflow scenarios", () => {
       voiceSettings: { engine: "heygen", model: "heygen-voice-1-turbo", speed: 1.1, volume: 80 },
     });
 
-    const requestBody = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body));
+    const requestBody = JSON.parse(String(fetchSpy.mock.calls[2][1]?.body));
     expect(result).toMatchObject({ status: "success", videoId: "video-1", jobStatus: "processing" });
-    expect(fetchSpy).toHaveBeenCalledWith("https://api.heygen.com/v3/videos", expect.objectContaining({ method: "POST" }));
+    expect(fetchSpy.mock.calls[2][0]).toBe("https://api.heygen.com/v3/videos");
     expect(requestBody).toMatchObject({
       type: "avatar", avatar_id: "avatar-1", voice_id: "voice-1", script: "Xin chào, đây là video thử nghiệm.",
       aspect_ratio: "9:16", resolution: "720p", engine: { type: "avatar_v" },
@@ -410,16 +486,16 @@ describe("HeyGen workflow scenarios", () => {
     vi.spyOn(AIMediaModel, "create").mockResolvedValue({
       _id: "video-record-2", toObject: () => ({ _id: "video-record-2" }),
     } as any);
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(202, {
-      data: { video_id: "video-2", status: "pending" },
-    }));
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(200, { data: { id: "avatar-1", avatar_type: "photo_avatar" } }))
+      .mockResolvedValueOnce(jsonResponse(202, { data: { video_id: "video-2", status: "pending" } }));
 
     await heygenService.createAvatarVideo("user-workflow", {
       avatarId: "avatar-1", audioUrl: "https://cdn.example.com/voice.mp3", engineType: "heygen-avatar-6-turbo",
       aspectRatio: "16:9", avatarBackground: "color", backgroundColor: "#112233",
     });
 
-    const requestBody = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body));
+    const requestBody = JSON.parse(String(fetchSpy.mock.calls[1][1]?.body));
     expect(requestBody).toMatchObject({
       type: "avatar", avatar_id: "avatar-1", audio_url: "https://cdn.example.com/voice.mp3",
       engine: { type: "heygen-avatar-6-turbo", motion_expressiveness: "default" },
@@ -429,13 +505,31 @@ describe("HeyGen workflow scenarios", () => {
     expect(requestBody).not.toHaveProperty("voice_id");
   });
 
+  it("blocks video creation when a digital twin has not been consent-verified", async () => {
+    mockCompanyCredential();
+    const createSpy = vi.spyOn(AIMediaModel, "create");
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(200, { data: { id: "avatar-1", name: "Người dẫn", avatar_type: "digital_twin", group_id: "group-1" } }))
+      .mockResolvedValueOnce(jsonResponse(200, { data: { id: "group-1", consent_status: "pending" } }));
+
+    await expect(heygenService.createAvatarVideo("user-workflow", {
+      avatarId: "avatar-1", audioUrl: "https://cdn.example.com/voice.mp3",
+    })).rejects.toMatchObject({ statusCode: 409, message: expect.stringContaining("chưa xác thực consent") });
+
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(String(fetchSpy.mock.calls[0][0])).toContain("/v3/avatars/looks/avatar-1");
+    expect(String(fetchSpy.mock.calls[1][0])).toContain("/v3/avatars/group-1");
+    expect(fetchSpy.mock.calls.some(([url]) => String(url).endsWith("/v3/videos"))).toBe(false);
+    expect(createSpy).not.toHaveBeenCalled();
+  });
+
   it("surfaces insufficient provider credits and does not save a failed video", async () => {
     mockCompanyCredential();
     vi.spyOn(AIMediaModel, "findOne").mockResolvedValue(null as any);
     const createSpy = vi.spyOn(AIMediaModel, "create");
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(400, {
-      error: { message: "Insufficient credit. This operation requires 'api' credits." },
-    }));
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(200, { data: { id: "avatar-1", avatar_type: "photo_avatar" } }))
+      .mockResolvedValueOnce(jsonResponse(400, { error: { message: "Insufficient credit. This operation requires 'api' credits." } }));
 
     await expect(heygenService.createAvatarVideo("user-workflow", {
       avatarId: "avatar-1", voiceId: "voice-1", inputText: "A short billing test.",
@@ -447,14 +541,14 @@ describe("HeyGen workflow scenarios", () => {
     mockCompanyCredential();
     vi.spyOn(AIMediaModel, "findOne").mockResolvedValue(null as any);
     vi.spyOn(AIMediaModel, "create").mockRejectedValue(new Error("Mongo write failed"));
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(202, {
-      data: { video_id: "video-accepted-before-db-error", status: "processing" },
-    }));
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(200, { data: { id: "avatar-1", avatar_type: "photo_avatar" } }))
+      .mockResolvedValueOnce(jsonResponse(202, { data: { video_id: "video-accepted-before-db-error", status: "processing" } }));
 
     await expect(heygenService.createAvatarVideo("user-workflow", {
       avatarId: "avatar-1", audioUrl: "https://cdn.example.com/voice.mp3",
     })).rejects.toThrow("Mongo write failed");
-    expect(fetchSpy).toHaveBeenCalledOnce();
-    expect(fetchSpy).toHaveBeenCalledWith("https://api.heygen.com/v3/videos", expect.objectContaining({ method: "POST" }));
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(fetchSpy.mock.calls[1][0]).toBe("https://api.heygen.com/v3/videos");
   });
 });
