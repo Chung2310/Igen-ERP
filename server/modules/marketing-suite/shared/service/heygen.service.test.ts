@@ -513,7 +513,7 @@ describe("HeyGen workflow scenarios", () => {
       aspectRatio: "9:16",
       backgroundAssetId: "scene-1",
       enableCaption: true,
-      voiceSettings: { engine: "heygen", model: "heygen-voice-1-turbo", speed: 1.1, volume: 80 },
+      voiceSettings: { engine: "heygen", model: "heygen-voice-1-turbo", speed: 1.1, volume: 80, language: "Vietnamese", accent: "original" },
     });
 
     const requestBody = JSON.parse(String(fetchSpy.mock.calls[2][1]?.body));
@@ -525,6 +525,7 @@ describe("HeyGen workflow scenarios", () => {
       background: { asset_id: "scene-1" }, caption: { file_format: "srt", style: "default" },
       voice_settings: { speed: 1.1, volume: 0.8, engine_settings: { engine_type: "heygen_voice", model: "heygen-voice-1-turbo" } },
     });
+    expect(requestBody.voice_settings).not.toHaveProperty("locale");
     expect(AIMediaModel.create).toHaveBeenCalledWith(expect.objectContaining({ mediaType: "video", prompt: "Xin chào, đây là video thử nghiệm." }));
   });
 

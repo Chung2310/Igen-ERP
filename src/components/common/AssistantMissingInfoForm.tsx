@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from "react";
+import { useId, useState, type Ref, type FormEvent } from "react";
 import type { AssistantInputForm, AssistantInputField, AssistantReferenceSelection, AssistantValue, AssistantWorkflowSelection } from "../../shared/assistant-workflow";
 import { cn } from "../../modules/student-management/lib/utils";
 import { StyledSelect } from "./StyledSelect";
@@ -18,8 +18,8 @@ function initialValue(field: AssistantInputField) {
   return String(field.value);
 }
 
-export function AssistantWorkflowSelectionForm({ selection, disabled, onSubmit }: {
-  selection: AssistantWorkflowSelection; disabled: boolean; onSubmit: (value: string) => void;
+export function AssistantWorkflowSelectionForm({ selection, disabled, onSubmit, continueRef }: {
+  continueRef?: Ref<HTMLButtonElement>; selection: AssistantWorkflowSelection; disabled: boolean; onSubmit: (value: string) => void;
 }) {
   const id = useId();
   const [value, setValue] = useState("");
@@ -28,11 +28,12 @@ export function AssistantWorkflowSelectionForm({ selection, disabled, onSubmit }
     <h3 id={`${id}-title`} className="text-balance font-semibold">{moduleChoice ? "Chọn phân hệ" : "Chọn thao tác"}</h3>
     <StyledSelect value={value} options={selection.options} onChange={setValue} ariaLabel={moduleChoice ? "Phân hệ cần xử lý" : "Thao tác muốn thực hiện"} placeholder={moduleChoice ? "Chọn phân hệ cần xử lý" : "Chọn thao tác muốn thực hiện"} required disabled={disabled} describedBy={`${id}-help`} />
     <p id={`${id}-help`} className="text-pretty text-xs text-on-surface-variant">{moduleChoice ? "Chọn nơi bạn muốn xử lý yêu cầu. Bạn sẽ kiểm tra lại trước khi thực hiện." : "Chọn để mở các thông tin cần bổ sung. Bạn sẽ kiểm tra lại trước khi thực hiện."}</p>
-    <button type="submit" disabled={disabled || !value} aria-describedby={`${id}-help`} className={buttonClass}>Tiếp tục</button>
+    <button ref={continueRef} type="submit" disabled={disabled || !value} aria-describedby={`${id}-help`} className={buttonClass}>Tiếp tục</button>
   </form>;
 }
 
 interface Props {
+  continueRef?: Ref<HTMLButtonElement>;
   form?: AssistantInputForm;
   groups: AssistantReferenceSelection[];
   selected: Record<string, string[]>;
@@ -44,7 +45,7 @@ interface Props {
   error?: string;
   onSubmit: (values: Record<string, AssistantValue>) => void;
 }
-export function AssistantMissingInfoForm({ form, groups, selected, searches, onSelect, onSearch, disabled, submitting, error, onSubmit }: Props) {
+export function AssistantMissingInfoForm({ form, groups, selected, searches, onSelect, onSearch, disabled, submitting, error, onSubmit, continueRef }: Props) {
   const id = useId();
   const fields = form?.fields || [];
   const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(fields.map(field => [field.key, initialValue(field)])));
@@ -102,6 +103,6 @@ export function AssistantMissingInfoForm({ form, groups, selected, searches, onS
     })}
     {error && <p role="alert" className="rounded-md bg-error-container px-2 py-1 text-pretty text-sm text-on-error-container">{error}</p>}
     <p id={`${id}-help`} role="status" className="text-pretty text-xs text-on-surface-variant">{submitting ? "Đang kiểm tra thông tin…" : disabled ? "Biểu mẫu hiện chỉ để xem hoặc đang chờ kết nối." : unchangedError ? "Sửa thông tin đang báo lỗi để tiếp tục." : missing ? "Bổ sung các mục bắt buộc để tiếp tục." : "Thông tin sẽ được kiểm tra trước khi thực hiện."}</p>
-    <button type="submit" disabled={disabled || missing || unchangedError} aria-describedby={`${id}-help`} className={buttonClass}>Tiếp tục</button>
+    <button ref={continueRef} type="submit" disabled={disabled || missing || unchangedError} aria-describedby={`${id}-help`} className={buttonClass}>Tiếp tục</button>
   </form>;
 }

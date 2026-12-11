@@ -119,6 +119,7 @@ async function createAssistantQuotationFile(req: AuthenticatedRequest, input: Va
       "quotation.estimate.from-customer": `/quotes/${sourceId}/export?draft=1&background=1`,
       "quotation.budget.create": `/budget-plans/${sourceId}/export?background=1`,
       "quotation.contract.create": `/contracts/${sourceId}/file?background=1`,
+      "quotation.contract.export": `/contracts/${sourceId}/file?background=1${input.templateId ? `&templateId=${encodeURIComponent(String(input.templateId))}` : ""}`,
       "quotation.acceptance.create": `/acceptance-records/${sourceId}/file?background=1`,
     } as Record<string, string>)[operationId];
     if (!customerQuote && !exportPath) return {};
@@ -193,8 +194,12 @@ export function projectQuotationRecords(op: AssistantOperation, response: any): 
     for (const key of op.resultFields) if (row[key] !== undefined) safe[key] = redactAssistantResult(row[key]) as AssistantValue;
     const id = String(raw._id || raw.id || "");
     if (idPattern.test(id)) Object.defineProperty(safe, "id", { value: id, enumerable: false });
-    const label = raw.quoteNumber || raw.contractNumber || raw.acceptanceNumber || raw.sku || raw.originalFilename || raw.name || raw.customerName || raw.input?.description || raw.requestText || raw.filename || "Chứng từ";
-    const secondary = raw.sku && raw.name && label === raw.sku
+    const documentNumber = op.id.startsWith("quotation.contract.") ? raw.contractNumber
+      : op.id.startsWith("quotation.acceptance.") ? raw.acceptanceNumber
+      : raw.quoteNumber || raw.contractNumber || raw.acceptanceNumber;
+    const label = documentNumber || raw.sku || raw.originalFilename || raw.name || raw.customerName || raw.input?.description || raw.requestText || raw.filename || "Chứng từ";
+    const secondary = op.id === "quotation.template.list" && raw.name && raw.name !== label ? raw.name
+      : raw.sku && raw.name && label === raw.sku
       ? raw.name
       : raw.customerName && raw.customerName !== label
         ? raw.customerName
@@ -353,6 +358,9 @@ export async function callQuotationOperation(req: AuthenticatedRequest, op: Assi
     for (const field of op.fields.filter(f => f.source === "body" && !f.required && !f.reference && f.type !== "json")) if (body[field.key] === undefined) body[field.key] = field.type === "number" ? null : "";
   }
   if (["quotation.contract.update", "quotation.acceptance.update", "quotation.settings.update"].includes(op.id)) for (const field of op.fields.filter(f => f.source === "body")) if (body[field.key] === undefined && existing?.[field.key] !== undefined) body[field.key] = existing[field.key];
+  if (op.id === "quotation.contract.export" && existing) {
+    return createAssistantQuotationFile(req, input, op.id, existing);
+  }
   const response = await request(req, input, path, op.method, op.method === "GET" || op.method === "DELETE" ? undefined : body, headers, !op.readOnly);
   if (op.id === "quotation.quote.pdf" && response.__assistantQuotationFile && response.__assistantQuotationFile.format !== "pdf") throw new AssistantError("File đã lưu đang dùng mẫu Word/Excel. Hãy chọn mẫu PDF tại màn hình Báo giá để tải đúng định dạng.");
   // Expose created identity to the shared completion hook; public rendering uses approved fields only.
@@ -406,6 +414,18 @@ export async function resolveQuotationReferences(req: AuthenticatedRequest, op: 
         continue;
       }
       values[field.key] = String(found.row.id); labels[field.key] = String(found.row.displayName);
+      if (op.id === "quotation.contract.sign" && field.key === "path_id" && !values.signedDate && typeof found.raw.signedDate === "string") {
+        values.signedDate = found.raw.signedDate;
+      }
+      if (op.id === "quotation.contract.create" && field.key === "quoteId") {
+        const details = Object.entries(found.raw.additionalInformation || {});
+        for (const contact of op.fields.filter(candidate => candidate.key.startsWith("customer"))) {
+          if (values[contact.key] !== undefined) continue;
+          const matching = details.filter(([label]) => normalize(label) === normalize(contact.label));
+          const inherited = found.raw[contact.key] || (matching.length === 1 ? matching[0][1] : undefined);
+          if (typeof inherited === "string" && inherited.trim()) values[contact.key] = inherited.trim();
+        }
+      }
       if (field.source === "path") { values.__assistantQuotationRecord = JSON.stringify(found.raw); values.__assistantQuotationSnapshot = snapshot(found.raw); }
       if (op.id === "quotation.acceptance.create" && field.key === "contractId") {
         values.__assistantQuotationAcceptanceContract = JSON.stringify(found.raw);

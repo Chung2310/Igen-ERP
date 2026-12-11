@@ -1,3 +1,4 @@
+import { choiceReplyIntent, confirmsPreview } from "./assistant-choice-reply";
 import React, { useCallback, useEffect, useId, useRef, useState } from "react";
 import { animate, useReducedMotion } from "motion/react";
 import { Brain, ChartNoAxesCombined, ChevronDown, ChevronRight, FileAudio, FileImage, FileText, History, Image, Maximize2, MessageSquare, MessageSquarePlus, Mic, MicOff, Minimize2, Network, NotebookPen, Paperclip, Plus, Presentation, RefreshCw, Search, SendHorizontal, Settings2, Square, SquarePen, Star, Trash2, UserRound, Video, Volume2, VolumeX, WandSparkles, X, type LucideIcon } from "lucide-react";
@@ -88,14 +89,15 @@ function readAssistantConversationPreferences(key: string): AssistantConversatio
 const ASSISTANT_REQUEST_ID_CONFLICT = "Mã yêu cầu đã được dùng cho nội dung khác.";
 const MemoAssistantStudio = React.memo(AssistantStudio);
 const assistantHeaderOptions = [{ value: "qa", label: "Hỏi đáp" }, { value: "work", label: "Thao tác" }];
+const quotationQuickPrompts = ["Tạo báo giá cho khách hàng", "Tra cứu báo giá hoặc dự toán", "Thêm sản phẩm vào bảng giá"];
 const assistantQuickPrompts: Record<AssistantMode, readonly string[]> = {
   qa: ["Giải thích AI tạo sinh hoạt động thế nào", "Tóm tắt các ý chính của một văn bản", "Lên kế hoạch học một kỹ năng mới"],
   work: ["Thêm nhân sự mới", "Tạo khách hàng mới", "Tạo một công việc mới"],
 };
 
-export function AssistantQuickPromptSuggestions({ mode, disabled, onSelect }: { mode: AssistantMode; disabled: boolean; onSelect: (prompt: string) => void }) {
+export function AssistantQuickPromptSuggestions({ mode, disabled, onSelect, quotationOnly = false }: { mode: AssistantMode; disabled: boolean; onSelect: (prompt: string) => void; quotationOnly?: boolean }) {
   return <div role="group" aria-label={mode === "qa" ? "Gợi ý câu hỏi" : "Gợi ý yêu cầu"} className="flex w-full min-w-0 flex-wrap justify-start gap-2">
-    {assistantQuickPrompts[mode].map(prompt => <button key={prompt} type="button" onClick={() => onSelect(prompt)} disabled={disabled} className={cn("min-h-8 min-w-0 max-w-full whitespace-normal break-words rounded-lg border border-outline-variant bg-surface px-2.5 py-1.5 text-left text-xs text-on-surface hover:border-primary hover:bg-surface-container-low disabled:cursor-not-allowed disabled:opacity-50", focusClass)}>{prompt}</button>)}
+    {(quotationOnly ? quotationQuickPrompts : assistantQuickPrompts[mode]).map(prompt => <button key={prompt} type="button" onClick={() => onSelect(prompt)} disabled={disabled} className={cn("min-h-8 min-w-0 max-w-full whitespace-normal break-words rounded-lg border border-outline-variant bg-surface px-2.5 py-1.5 text-left text-xs text-on-surface hover:border-primary hover:bg-surface-container-low disabled:cursor-not-allowed disabled:opacity-50", focusClass)}>{prompt}</button>)}
   </div>;
 }
 
@@ -131,6 +133,10 @@ const welcomeMessage: Message = {
 const qaWelcomeMessage: Message = {
   role: "assistant",
   content: "Chào bạn! Bạn có thể hỏi kiến thức, nhờ viết, tóm tắt, tạo file Excel, Word hoặc PDF và yêu cầu chỉnh sửa tiếp. Nội dung ở đây không truy cập hay thay đổi dữ liệu trong iGen ERP.",
+};
+const quotationWelcomeMessage: Message = {
+  role: "assistant",
+  content: "Chào bạn! Mình là trợ lý riêng của phân hệ Báo giá. Mình hỗ trợ báo giá khách hàng, dự toán, bảng giá, ngân sách, mẫu tài liệu, hợp đồng và nghiệm thu. Với thao tác thay đổi dữ liệu, mình sẽ hỏi thêm nếu thiếu thông tin và xin bạn xác nhận trước khi thực hiện.",
 };
 const focusClass = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface";
 
@@ -298,22 +304,24 @@ function formatConversationTime(value: string): string {
   return Number.isNaN(date.getTime()) ? "" : new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" }).format(date);
 }
 
-export function ChatbotWidget({ storageScope, mode = "popup", headerPanel = false, openRequest = 0 }: { storageScope: string; mode?: "popup" | "standalone"; headerPanel?: boolean; openRequest?: number }) {
+export function ChatbotWidget({ storageScope, mode = "popup", headerPanel = false, openRequest = 0, quotationOnly = false }: { storageScope: string; mode?: "popup" | "standalone"; headerPanel?: boolean; openRequest?: number; quotationOnly?: boolean }) {
   const { userProfile } = useAuth();
   const branch = useBranchOptional();
   const scope = `${storageScope}:${branch?.activeBranchId || "company"}`;
   const branchId = branch?.activeBranchId || "";
   const deviceId = userProfile?.companyCode && branchId ? getPosTerminalId(userProfile.companyCode, branchId) : undefined;
-  return <ChatbotModeShell key={`${scope}:${mode}`} storageScope={scope} launcherStorageScope={storageScope} branchId={branchId} deviceId={deviceId} creatorName={userProfile?.displayName} mode={mode} headerPanel={headerPanel} openRequest={openRequest} />;
+  return <ChatbotModeShell key={`${scope}:${mode}`} storageScope={scope} launcherStorageScope={storageScope} branchId={branchId} deviceId={deviceId} creatorName={userProfile?.displayName} mode={mode} headerPanel={headerPanel} openRequest={openRequest}
+    quotationOnly={quotationOnly} />;
 }
 
-function ChatbotModeShell({ storageScope, launcherStorageScope, branchId, deviceId, creatorName, mode, headerPanel, openRequest }: { storageScope: string; launcherStorageScope: string; branchId: string; deviceId?: string; creatorName?: string; mode: "popup" | "standalone"; headerPanel: boolean; openRequest: number }) {
-  const [assistantMode, setAssistantMode] = useState<AssistantMode>(() => storedAssistantMode(storageScope));
+function ChatbotModeShell({ storageScope, launcherStorageScope, branchId, deviceId, creatorName, mode, headerPanel, openRequest, quotationOnly }: { storageScope: string; launcherStorageScope: string; branchId: string; deviceId?: string; creatorName?: string; mode: "popup" | "standalone"; headerPanel: boolean; openRequest: number; quotationOnly: boolean }) {
+  const [assistantMode, setAssistantMode] = useState<AssistantMode>(() => quotationOnly ? "work" : storedAssistantMode(storageScope));
   const [initialConversationId, setInitialConversationId] = useState<string | null>(null);
   const setAssistantModeAndConversation = (nextMode: AssistantMode, conversationId?: string) => {
-    setAssistantMode(nextMode);
+    const scopedMode = quotationOnly ? "work" : nextMode;
+    setAssistantMode(scopedMode);
     setInitialConversationId(conversationId || null);
-    try { localStorage.setItem(`igen_erp_chatbot_mode:${storageScope}`, nextMode); } catch { /* Keep this preference in memory. */ }
+    try { localStorage.setItem(`igen_erp_chatbot_mode:${storageScope}`, scopedMode); } catch { /* Keep this preference in memory. */ }
   };
   return <ChatbotSession
     key={`${storageScope}:${mode}`}
@@ -325,6 +333,7 @@ function ChatbotModeShell({ storageScope, launcherStorageScope, branchId, device
     mode={mode}
     headerPanel={headerPanel}
     openRequest={openRequest}
+    quotationOnly={quotationOnly}
     assistantMode={assistantMode}
     initialConversationId={initialConversationId}
     onAssistantModeChange={setAssistantModeAndConversation}
@@ -338,7 +347,7 @@ function storedConversation(key: string): string {
   return id;
 }
 
-function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId, creatorName, mode, headerPanel, openRequest, assistantMode, initialConversationId, onAssistantModeChange }: { storageScope: string; launcherStorageScope: string; branchId: string; deviceId?: string; creatorName?: string; mode: "popup" | "standalone"; headerPanel: boolean; openRequest: number; assistantMode: AssistantMode; initialConversationId: string | null; onAssistantModeChange: (mode: AssistantMode, conversationId?: string) => void }) {
+function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId, creatorName, mode, headerPanel, openRequest, quotationOnly, assistantMode, initialConversationId, onAssistantModeChange }: { storageScope: string; launcherStorageScope: string; branchId: string; deviceId?: string; creatorName?: string; mode: "popup" | "standalone"; headerPanel: boolean; openRequest: number; quotationOnly: boolean; assistantMode: AssistantMode; initialConversationId: string | null; onAssistantModeChange: (mode: AssistantMode, conversationId?: string) => void }) {
   const { userProfile } = useAuth();
   const marketingPermissions = userProfile?.role === "admin" || userProfile?.role === "superadmin"
     ? ["*"]
@@ -348,7 +357,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
   const greetingName = userProfile?.displayName || "bạn";
   const isStandaloneChatHome = mode === "standalone" && assistantMode === "qa";
   const chatGreeting = `Chào ${greetingName}, tôi có thể giúp gì cho bạn?`;
-  const workGreeting = `Xin chào ${greetingName}, iGen AI có thể giúp gì cho bạn?`;
+  const workGreeting = `Xin chào ${greetingName}, ${quotationOnly ? "mình có thể hỗ trợ gì về Báo giá?" : "iGen AI có thể giúp gì cho bạn?"}`;
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const launcherStorageKey = `igen_erp_chatbot_launcher_position:${launcherStorageScope}`;
   const launcherRef = useRef<HTMLButtonElement>(null);
@@ -458,8 +467,8 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
   const conversationKey = `${storageKey}:conversation`;
   const requestKey = `${storageKey}:request`;
   const draftKey = `${storageKey}:draft`;
-  const activeWelcomeMessage = assistantMode === "qa" ? qaWelcomeMessage : welcomeMessage;
-  const promptPlaceholder = assistantMode === "work" ? "Bạn muốn thực hiện việc gì?" : "Hãy hỏi tôi điều gì đó?";
+  const activeWelcomeMessage = quotationOnly ? quotationWelcomeMessage : assistantMode === "qa" ? qaWelcomeMessage : welcomeMessage;
+  const promptPlaceholder = quotationOnly ? "Bạn muốn tra cứu hoặc thao tác gì trong Báo giá?" : assistantMode === "work" ? "Bạn muốn thực hiện việc gì?" : "Hãy hỏi tôi điều gì đó?";
   const [conversationId, setConversationId] = useState(() => initialConversationId || storedConversation(conversationKey));
   const [settings, setSettings] = useState<AssistantSettings>(defaultAssistantSettings);
   const [settingsReady, setSettingsReady] = useState(false);
@@ -726,7 +735,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
     speechAudioRef.current = null;
   }, []);
   useEffect(() => {
-    const onlyWelcome = messages.length === 1 && messages[0].role === "assistant" && messages[0].content === welcomeMessage.content;
+    const onlyWelcome = messages.length === 1 && messages[0].role === "assistant" && messages[0].content === activeWelcomeMessage.content;
     if (isOpen && !onlyWelcome && logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
   }, [messages, isLoading, isOpen]);
   useEffect(() => {
@@ -822,8 +831,8 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
     const owningProject = turnMode === "qa" ? projectsRef.current.find(project => project.conversations.some(item => item.sourceConversationId === request.conversationId)) : undefined;
     const turnStorageKey = turnMode === "work" ? storageBaseKey : `${storageBaseKey}:qa`;
     const turnRequestKey = `${turnStorageKey}:request`;
-    const moduleContext = window.location.pathname === "/bao-gia" ? "quotation" as const : request.moduleContext;
-    let turnRequest: AssistantTurnInput = checkStatusOnly ? request : { ...request, ...(moduleContext ? { moduleContext } : {}), mode: turnMode, chatModel: settings.chatModel, ...(owningProject ? { projectId: owningProject.id } : {}) };
+    const moduleContext = quotationOnly || window.location.pathname === "/bao-gia" ? "quotation" as const : request.moduleContext;
+    let turnRequest: AssistantTurnInput = checkStatusOnly ? request : { ...request, ...(moduleContext ? { moduleContext } : {}), assistantScope: quotationOnly ? "quotation" : request.assistantScope, mode: quotationOnly ? "work" : turnMode, chatModel: settings.chatModel, ...(owningProject && !quotationOnly ? { projectId: owningProject.id } : {}) };
     const controller = new AbortController();
     requestRef.current = controller;
     retryRef.current = turnRequest;
@@ -1191,6 +1200,35 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
     }
   };
 
+  const continueChoiceRef = useRef<HTMLButtonElement>(null);
+  const handlePendingReply = (text: string) => {
+    if (assistantMode === "work" && lastReply?.status === "confirmation" && lastReply.action && confirmsPreview(text, lastReply.action.title)) {
+      if (lastReply.action.requiresPassword && password.length < 6) {
+        setError("Bạn nhập mật khẩu khởi tạo tối thiểu 6 ký tự vào ô mật khẩu rồi xác nhận nhé.");
+      } else {
+        setInput("");
+        decide(true, text);
+      }
+      return true;
+    }
+    const button = continueChoiceRef.current;
+    if (!button || assistantMode !== "work" || lastReply?.status !== "collecting") return false;
+    const intent = choiceReplyIntent(text);
+    if (!intent) return false;
+    if (intent === "pause") {
+      setInput("");
+      setError("");
+      saveHistory([...messages, { role: "user", content: text }, { role: "assistant", content: "Bạn cứ chọn tiếp nhé. Mình vẫn giữ các mục bạn đã chọn." }]);
+      return true;
+    }
+    if (button.disabled) {
+      setError("Bạn kiểm tra các mục bắt buộc trong biểu mẫu rồi tiếp tục nhé.");
+    } else if (button.form?.reportValidity()) {
+      setInput("");
+      button.click();
+    }
+    return true;
+  };
   const handleSend = async (textToSend = input) => {
     const rawText = textToSend.trim();
     const quoteWorkflowActive = lastReply?.action?.id === "quotation.customer-quote.create"
@@ -1204,6 +1242,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
     const text = rawText || (pendingFileName ? `Đính kèm ${pendingFileName}` : "");
     if (isViewingHistory || !text || isLoading || !synced || isListening || isReadingAttachment || retryRef.current || attachmentPreparationRef.current) return;
     stopReplySpeech();
+    if (!pendingFileName && handlePendingReply(rawText)) return;
     if (assistantMode === "qa" && projectsRef.current.some(project => project.conversations.some(item => item.sourceConversationId === conversationId))) {
       const projectUpdatedAt = new Date().toISOString();
       setProjects(current => current.map(project => project.conversations.some(item => item.sourceConversationId === conversationId)
@@ -1220,7 +1259,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
       : pendingFileName ? `📎 ${pendingFileName}${pendingAttachment ? ` · ${pendingAttachment.rows.length} dòng` : ""}` : "";
     saveHistory([...messages, { role: "user", content: rawText ? `${rawText}${attachmentLabel ? `\n${attachmentLabel}` : ""}` : attachmentLabel, createdAt: new Date().toISOString(), ...(attachmentRefs.length ? { attachmentRefs } : {}) }]);
     setInput(""); setLastReply(null); setRevealingReply(null); setSelectedReferences({}); setReferenceSearches({}); setReferenceSelectionError(""); setVoiceError("");
-    await submitTurn({ conversationId, requestId: crypto.randomUUID(), mode: assistantMode, text, ...(assistantMode === "qa" ? { research: true } : {}), ...(pendingAttachment ? { attachment: pendingAttachment } : {}), ...(pendingFile ? { file: pendingFile } : {}), ...(pendingImages ? { files: pendingImages } : {}), ...(attachmentRefs.length ? { attachmentRefs } : {}) });
+    await submitTurn({ conversationId, requestId: crypto.randomUUID(), mode: assistantMode, text, ...(!pendingFileName && assistantMode === "work" && lastReply?.status === "confirmation" && lastReply.action ? { previewId: lastReply.action.id } : {}), ...(assistantMode === "qa" ? { research: true } : {}), ...(pendingAttachment ? { attachment: pendingAttachment } : {}), ...(pendingFile ? { file: pendingFile } : {}), ...(pendingImages ? { files: pendingImages } : {}), ...(attachmentRefs.length ? { attachmentRefs } : {}) });
   };
   const submitRecognizedVoice = async (recognizedText: string) => {
     const text = recognizedText.trim();
@@ -1234,6 +1273,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
     const pendingFile = fileAttachment || (readSpreadsheetForQuotation ? tableOriginalFile : undefined);
     const pendingImages = assistantMode === "qa" && imageAttachments.length ? imageAttachments : undefined;
     const pendingFileName = pendingAttachment?.fileName || pendingFile?.name || (pendingImages ? `${pendingImages.length} ảnh` : "");
+    if (!pendingFileName && handlePendingReply(text)) return;
     if (view === "projects" && selectedProjectId) {
       startProjectConversation(selectedProjectId, text);
       return;
@@ -1246,7 +1286,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
     const attachmentLabel = pendingImages ? `📎 ${pendingImages.length} ảnh: ${pendingImages.map(file => file.name).join(", ")}` : pendingFileName ? `📎 ${pendingFileName}${pendingAttachment ? ` · ${pendingAttachment.rows.length} dòng` : ""}` : "";
     saveHistory([...messages, { role: "user", content: `${text}${attachmentLabel ? `\n${attachmentLabel}` : ""}`, createdAt: new Date().toISOString(), ...(attachmentRefs.length ? { attachmentRefs } : {}) }]);
     setInput(""); setLastReply(null); setSelectedReferences({}); setReferenceSearches({}); setReferenceSelectionError(""); setVoiceError("");
-    await submitTurn({ conversationId, requestId: crypto.randomUUID(), mode: assistantMode, text, ...(assistantMode === "qa" ? { research: true } : {}), ...(pendingAttachment ? { attachment: pendingAttachment } : {}), ...(pendingFile ? { file: pendingFile } : {}), ...(pendingImages ? { files: pendingImages } : {}), ...(attachmentRefs.length ? { attachmentRefs } : {}) });
+    await submitTurn({ conversationId, requestId: crypto.randomUUID(), mode: assistantMode, text, ...(!pendingFileName && assistantMode === "work" && lastReply?.status === "confirmation" && lastReply.action ? { previewId: lastReply.action.id } : {}), ...(assistantMode === "qa" ? { research: true } : {}), ...(pendingAttachment ? { attachment: pendingAttachment } : {}), ...(pendingFile ? { file: pendingFile } : {}), ...(pendingImages ? { files: pendingImages } : {}), ...(attachmentRefs.length ? { attachmentRefs } : {}) });
   };
   recognizedVoiceHandlerRef.current = text => { void submitRecognizedVoice(text); };
   useEffect(() => {
@@ -1706,10 +1746,10 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
       if (recognition) recognition.abort();
     };
   }, [settingsReady, settings.wakeWordEnabled, twoWayVoiceEnabled, voiceTurnBusy, pendingVoiceCommand, isSpeaking, isViewingHistory, view, isSettingsDialogOpen, mode, wakeRestartVersion]);
-  const decide = (confirmed: boolean) => {
+  const decide = (confirmed: boolean, message?: string) => {
     if (isViewingHistory || !lastReply?.action || isLoading || retryRef.current) return;
     stopReplySpeech();
-    saveHistory([...messages, { role: "user", content: confirmed ? "Xác nhận thực hiện." : "Hủy thao tác.", createdAt: new Date().toISOString() }]);
+    saveHistory([...messages, { role: "user", content: message ?? (confirmed ? "Xác nhận thực hiện." : "Hủy thao tác."), createdAt: new Date().toISOString() }]);
     void submitTurn({ conversationId, requestId: crypto.randomUUID(), mode: assistantMode, decision: { id: lastReply.action.id, confirmed, ...(confirmed && lastReply.action.requiresPassword ? { password } : {}) } });
   };
   const startNew = () => {
@@ -1721,30 +1761,6 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
 
   const displayMessages = messages.filter((message, index) => !(index === 0 && message.role === "assistant" && message.content === activeWelcomeMessage.content));
   const showReplyDetails = !revealingReply;
-  const quotationCreateAction = [
-    "quotation.customer-quote.create",
-    "quotation.estimate.create",
-    "quotation.estimate.from-customer",
-    "quotation.budget.create",
-    "quotation.contract.create",
-    "quotation.acceptance.create",
-  ].includes(lastReply?.action?.id || "");
-  const activeQuotationCreate = retryRef.current?.mode === "work" && (
-    quotationCreateAction
-    || /\b(?:tạo|lập)\b.{0,32}\b(?:báo giá|dự toán|hợp đồng|biên bản nghiệm thu|phương án)\b|\b(?:báo giá|dự toán|hợp đồng|biên bản nghiệm thu|phương án)\b.{0,32}\b(?:tạo|lập)\b/i.test(retryRef.current.text || "")
-  );
-  const quotationOutputLabel = lastReply?.action?.id.includes("estimate") || /dự toán/i.test(retryRef.current?.text || "")
-    ? "dự toán"
-    : lastReply?.action?.id.includes("contract") || /hợp đồng/i.test(retryRef.current?.text || "")
-      ? "hợp đồng"
-      : lastReply?.action?.id.includes("acceptance") || /biên bản nghiệm thu/i.test(retryRef.current?.text || "")
-        ? "biên bản nghiệm thu"
-        : lastReply?.action?.id.includes("budget") || /phương án/i.test(retryRef.current?.text || "")
-          ? "phương án"
-          : "báo giá";
-  const quotationFileProgressText = activeQuotationCreate
-    ? `Đang hoàn tất ${quotationOutputLabel} và tạo file. Nếu xuất file gặp lỗi, trợ lý sẽ tự thử lại một lần. File hoàn thiện sẽ hiện xem trước ngay bên dưới câu trả lời.`
-    : "";
   const historyHasConversations = historyCategory === "qa" || historyCategory === "work";
   const currentConversationProject = projects.find(project => project.conversations.some(item => item.sourceConversationId === conversationId));
   const currentProjectConversation = currentConversationProject?.conversations.find(item => item.sourceConversationId === conversationId);
@@ -1863,7 +1879,8 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
   };
   const openMode = (nextMode: AssistantMode) => {
     changeView("chat");
-    if (assistantMode !== nextMode) onAssistantModeChange(nextMode);
+    const scopedMode = quotationOnly ? "work" : nextMode;
+    if (assistantMode !== scopedMode) onAssistantModeChange(scopedMode);
   };
   const openAssistantInput = () => {
     openMode("work");
@@ -2063,7 +2080,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
       className="assistant-workspace m-0 overflow-hidden rounded-2xl border border-outline-variant bg-surface p-0 text-on-surface shadow-2xl"
     >
       <div className="flex h-full min-h-0 flex-col">
-        {mode === "standalone" ? <h2 id="erp-chatbot-title" className="sr-only">Trợ lý ảo AI</h2> : <header className={cn("flex shrink-0 items-center justify-between border-b-2 py-2.5", headerPanel ? "assistant-popup-header gap-1 border-outline-variant px-3 text-on-surface" : "gap-2 border-outline-variant bg-surface-container-lowest px-4")}>
+        {mode === "standalone" ? <h2 id="erp-chatbot-title" className="sr-only">{quotationOnly ? "Trợ lý Báo giá" : "Trợ lý ảo AI"}</h2> : <header className={cn("flex shrink-0 items-center justify-between border-b-2 py-2.5", headerPanel ? "assistant-popup-header gap-1 border-outline-variant px-3 text-on-surface" : "gap-2 border-outline-variant bg-surface-container-lowest px-4")}>
           <div className={cn("flex min-w-0 items-center", headerPanel ? "h-8 shrink-0 gap-2" : "gap-3")}>
             <AssistantHeaderAvatar />
             <div className={cn("flex min-w-0 items-center gap-1", headerPanel && "h-8")}>
@@ -2087,7 +2104,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
           </div>
         </header>}
         <div className="assistant-workspace-columns flex min-h-0 flex-1">
-          <aside aria-label="Điều hướng trợ lý" className={cn("assistant-sidebar assistant-reference-sidebar shrink-0 flex-col border-r border-surface-container-lowest bg-surface-container-lowest p-2", sidebarCollapsed && "is-collapsed")}>
+          {!quotationOnly && <aside aria-label="Điều hướng trợ lý" className={cn("assistant-sidebar assistant-reference-sidebar shrink-0 flex-col border-r border-surface-container-lowest bg-surface-container-lowest p-2", sidebarCollapsed && "is-collapsed")}>
             <div className="assistant-sidebar-header relative mb-1 flex h-11 items-center justify-between gap-1.5">
               <button type="button" aria-label={sidebarCollapsed ? "Mở rộng thanh bên" : "Thu gọn thanh bên"} title={sidebarCollapsed ? undefined : "Thu gọn thanh bên"} data-sidebar-tooltip="Mở rộng thanh bên" aria-expanded={!sidebarCollapsed} aria-controls="assistant-sidebar-navigation" onClick={() => setSidebarCollapsed(value => !value)} className={cn("assistant-sidebar-tool assistant-sidebar-collapse flex items-center justify-center rounded-lg hover:bg-surface-container-low", focusClass)}><AssistantSidebarToggleIcon collapsed={sidebarCollapsed} /></button>
               {!sidebarCollapsed && <GlobalSidebarSearch
@@ -2134,13 +2151,13 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
               </div>
             </nav>
             <div className="mt-auto border-t border-outline-variant pt-2"><button type="button" aria-label="Quản trị và thiết lập trợ lý" data-sidebar-tooltip="Quản trị và thiết lập" aria-haspopup="dialog" aria-controls="assistant-settings-dialog" aria-expanded={isSettingsDialogOpen} onClick={openSettings} className={cn("assistant-side-item", isSettingsDialogOpen && "is-active", focusClass)}><AssistantRailIcon name="settings" active={isSettingsDialogOpen} /><span className="assistant-side-label" aria-hidden={sidebarCollapsed}>Quản trị và thiết lập</span></button></div>
-          </aside>
+          </aside>}
           <div className="assistant-content-panel relative flex min-h-0 min-w-0 flex-1 flex-col">
             {mode === "standalone" && (isSpeaking || view === "chat") && <div className="assistant-reference-top-actions flex items-center gap-1.5">
               {isSpeaking && <button type="button" aria-label="Dừng đọc câu trả lời" title="Dừng đọc câu trả lời" onClick={stopReplySpeech} className={cn("flex size-9 items-center justify-center rounded-full border border-outline-variant bg-surface-container-lowest text-on-surface-variant hover:border-primary hover:text-primary", focusClass)}><VolumeX className="size-4" aria-hidden="true" /></button>}
               {view === "chat" && <button type="button" aria-label="Bắt đầu cuộc trò chuyện mới" title="Trò chuyện mới" disabled={isLoading || Boolean(retryRef.current) || messages.length <= 1} onClick={startNew} className={cn("flex size-9 items-center justify-center rounded-full border border-outline-variant bg-surface-container-lowest text-on-surface-variant transition-colors hover:border-primary hover:bg-surface-container-low hover:text-primary disabled:cursor-not-allowed disabled:opacity-45", focusClass)}><AssistantNewChatIcon /></button>}
             </div>}
-            <nav aria-label="Chế độ trợ lý" className="assistant-mobile-mode-nav flex shrink-0 gap-1 overflow-x-auto border-b border-outline-variant bg-surface-container-lowest p-2">
+            {!quotationOnly && <nav aria-label="Chế độ trợ lý" className="assistant-mobile-mode-nav flex shrink-0 gap-1 overflow-x-auto border-b border-outline-variant bg-surface-container-lowest p-2">
               <button type="button" aria-pressed={isChatNavigationActive} onClick={() => openMode("qa")} className={cn("min-w-0 flex-1 rounded-xl px-2 py-2 text-sm", isChatNavigationActive && "bg-surface-container-high font-semibold", focusClass)}><span className="inline-flex items-center justify-center gap-1.5"><MessageSquare className="size-4 shrink-0" aria-hidden="true" />Trò chuyện</span></button>
               <button type="button" aria-pressed={view === "studio"} onClick={() => changeView("studio")} className={cn("min-w-0 flex-1 rounded-xl px-2 py-2 text-sm", view === "studio" && "bg-surface-container-high font-semibold", focusClass)}><span className="inline-flex items-center justify-center gap-1.5"><AssistantRailIcon name="studio" active={view === "studio"} />AI Studio</span></button>
               <button type="button" aria-pressed={view === "notebook"} onClick={() => changeView("notebook")} className={cn("min-w-0 flex-1 rounded-xl px-2 py-2 text-sm", view === "notebook" && "bg-surface-container-high font-semibold", focusClass)}><span className="inline-flex items-center justify-center gap-1.5"><AssistantRailIcon name="notebook" active={view === "notebook"} />Notebook</span></button>
@@ -2151,7 +2168,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
               {mode === "standalone" && <button type="button" aria-pressed={view === "agents"} onClick={() => changeView("agents")} className={cn("min-w-0 flex-1 rounded-xl px-2 py-2 text-sm", view === "agents" && "bg-surface-container-high font-semibold", focusClass)}><span className="inline-flex items-center justify-center gap-1.5"><AssistantRailIcon name="agents" active={view === "agents"} />Trợ lý AI</span></button>}
               <button type="button" aria-pressed={view === "history"} onClick={() => { if (mode === "standalone" && view === "meeting") setHistoryCategory("meeting"); changeView("history"); }} className={cn("min-w-0 flex-1 rounded-xl px-2 py-2 text-sm", view === "history" && "bg-surface-container-high font-semibold", focusClass)}><span className="inline-flex items-center justify-center gap-1.5"><History className="size-4 shrink-0" aria-hidden="true" />Lịch sử</span></button>
               <button type="button" aria-haspopup="dialog" aria-expanded={isSettingsDialogOpen} aria-controls="assistant-settings-dialog" onClick={openSettings} className={cn("min-w-0 flex-1 rounded-xl px-1 py-2 text-sm", isSettingsDialogOpen && "bg-surface-container-high font-semibold", focusClass)}><span className="inline-flex items-center justify-center gap-1.5"><Settings2 className="size-4 shrink-0" aria-hidden="true" />Cài đặt</span></button>
-            </nav>
+            </nav>}
             <div hidden={view !== "studio"} className={cn("min-h-0 flex-1 flex-col", view === "studio" && "flex")}>
               <AssistantStudio historyItem={studioHistoryItem} initialToolRequest={studioToolRequest} onHistoryItemBack={() => setStudioHistoryItem(null)} favoriteToolIds={favoriteStudioToolIds} onToggleToolFavorite={toggleStudioToolFavorite} canUseMarketingTools={canUseMarketingTools} />
             </div>
@@ -2250,10 +2267,10 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
                 <div className={cn("mx-auto flex w-full flex-col gap-4", fullscreen && "max-w-4xl")}>
                   <div className="space-y-2">
                     <div className="flex items-center gap-2"><h3 className="text-balance text-lg font-semibold text-on-surface">iGen AI</h3><AssistantVerifiedBadge /></div>
-                    <p className="text-pretty text-sm text-on-surface-variant">{assistantMode === "qa" ? "Mình có thể trả lời câu hỏi kiến thức, giải thích, viết, tóm tắt hoặc lên ý tưởng." : "Mình có thể giúp bạn thực hiện công việc trong hệ thống. Mọi thay đổi đều cần bạn xác nhận."}</p>
+                    <p className="text-pretty text-sm text-on-surface-variant">{assistantMode === "qa" ? "Mình có thể trả lời câu hỏi kiến thức, giải thích, viết, tóm tắt hoặc lên ý tưởng." : quotationOnly ? "Mình hỗ trợ tra cứu và thực hiện các nghiệp vụ trong phân hệ Báo giá. Mọi thay đổi đều cần bạn xác nhận." : "Mình có thể giúp bạn thực hiện công việc trong hệ thống. Mọi thay đổi đều cần bạn xác nhận."}</p>
                     {isLoading && <p role="status" className="text-sm text-on-surface-variant">Đang tải cuộc trò chuyện…</p>}
                   </div>
-                  {settings.showSuggestions && synced && <AssistantQuickPromptSuggestions mode={assistantMode} onSelect={prompt => void handleSend(prompt)} disabled={isLoading || Boolean(retryRef.current)} />}
+                  {settings.showSuggestions && synced && <AssistantQuickPromptSuggestions mode={assistantMode} quotationOnly={quotationOnly} onSelect={prompt => void handleSend(prompt)} disabled={isLoading || Boolean(retryRef.current)} />}
                   {view === "chat" && renderComposer("conversation")}
                 </div>
               </div> : <div ref={logRef} className="assistant-welcome assistant-reference-welcome relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-8 sm:px-8">
@@ -2268,7 +2285,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
                   {mode === "standalone" && !isStandaloneChatHome && (
                     <p className="flex items-center justify-center gap-1 text-xs font-normal text-on-surface-variant/60 -mt-3">
                       <span aria-hidden="true" className="text-sm">💡</span>
-                      <span>Mẹo: Trợ lý iGenAI có thể thay bạn thao tác trực tiếp trên hệ thống</span>
+                      <span>{quotationOnly ? "Mình chỉ hỗ trợ các nghiệp vụ trong phân hệ Báo giá." : "Mẹo: Trợ lý iGenAI có thể thay bạn thao tác trực tiếp trên hệ thống"}</span>
                     </p>
                   )}
                   {isStandaloneChatHome && <nav aria-label="Lối tắt công cụ AI" className="assistant-quick-actions">
@@ -2372,14 +2389,14 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
                       </div>
                     </div>}
                     {showReplyDetails && lastReply?.workflowSelection && <AssistantWorkflowSelectionForm
-                      key={lastReply.workflowSelection.id}
-                      selection={lastReply.workflowSelection}
+                      key={`workflow:${lastReply.workflowSelection.id}`}
+                      continueRef={continueChoiceRef} selection={lastReply.workflowSelection}
                       disabled={isLoading || !synced || isViewingHistory || Boolean(retryRef.current)}
                       onSubmit={value => void submitWorkflowSelection(value)}
                     />}
                     {showReplyDetails && (lastReply?.inputForm || lastReply?.referenceSelections?.length) ? <AssistantMissingInfoForm
-                      key={lastReply.inputForm?.id || lastReply.action?.id || "assistant-missing-info"}
-                      form={lastReply.inputForm} groups={lastReply.referenceSelections || []}
+                      key={`missing-info:${lastReply.inputForm?.id || lastReply.action?.id || ""}`}
+                      continueRef={continueChoiceRef} form={lastReply.inputForm} groups={lastReply.referenceSelections || []}
                       selected={selectedReferences} searches={referenceSearches}
                       onSelect={toggleReferenceSelection} onSearch={updateReferenceSearch}
                       disabled={isLoading || !synced || isViewingHistory || Boolean(retryRef.current)}
@@ -2387,7 +2404,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
                       onSubmit={values => void submitReferenceSelections(values)}
                     /> : null}
                     {showReplyDetails && lastReply?.trainingContentForm && <AssistantTrainingContentForm
-                      key={lastReply.action?.id || "assistant-training-content"}
+                      key={`training:${lastReply.action?.id || ""}`}
                       value={lastReply.trainingContentForm}
                       readOnly={isViewingHistory}
                       submitting={isLoading || Boolean(retryRef.current)}
@@ -2395,7 +2412,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
                       onSubmit={trainingContent => void submitTrainingContent(trainingContent)}
                     />}
                     {showReplyDetails && lastReply?.quotationAcceptanceForm && <AssistantQuotationAcceptanceForm
-                      key={lastReply.action?.id || lastReply.quotationAcceptanceForm.contractNumber}
+                      key={`acceptance:${lastReply.action?.id || lastReply.quotationAcceptanceForm.contractNumber}`}
                       value={lastReply.quotationAcceptanceForm}
                       readOnly={isViewingHistory || lastReply.status !== "collecting"}
                       submitting={isLoading || Boolean(retryRef.current)}
@@ -2437,9 +2454,8 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
                       </div>}
                     </section>}
                     {showReplyDetails && lastReply?.link && <a href={lastReply.link} className={cn("inline-block rounded px-2 py-1 text-sm text-primary underline", focusClass)}>{["failed", "unsupported", "uncertain"].includes(lastReply.status) ? "Mở phân hệ để kiểm tra" : "Xem kết quả"}</a>}
-                    {isLoading && isOpen && <div role="status" aria-label={quotationFileProgressText || (retryRef.current?.research ? "Đang nghiên cứu web nhiều nguồn" : retryRef.current ? "Đang soạn câu trả lời" : "Đang tải cuộc trò chuyện")} className="assistant-thinking-status flex items-center py-1 text-on-surface-variant">
+                    {isLoading && isOpen && <div role="status" aria-label={retryRef.current?.research ? "Đang nghiên cứu web nhiều nguồn" : retryRef.current ? "Đang soạn câu trả lời" : "Đang tải cuộc trò chuyện"} className="assistant-thinking-status flex items-center py-1 text-on-surface-variant">
                       <span className="assistant-thinking-dots" aria-hidden="true"><span /><span /><span /></span>
-                      {quotationFileProgressText && <span className="ml-2 text-pretty text-sm">{quotationFileProgressText}</span>}
                     </div>}
                   </div>
                 </div>

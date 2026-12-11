@@ -919,3 +919,20 @@
     flex: 1 1 120px;
   }
 }
+
+/* Fit the embedded assistant into the space below the ERP and module navigation. */
+.quotation-module:has(.assistant-workspace[data-standalone="true"]),
+.quotation-module .app-shell:has(.assistant-workspace[data-standalone="true"]) {
+  height: 100%;
+  min-height: 0 !important;
+}
+
+.quotation-module .app-shell > .main-column:has(.assistant-workspace[data-standalone="true"]),
+.quotation-module .main-column > .main-content:has(.assistant-workspace[data-standalone="true"]) {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}

@@ -1,3 +1,4 @@
+import { interpretPreviewReply } from "./preview-reply";
 import { interpretRequest } from "./semantic-interpreter";
 import { combineAssistantPlanResults } from "./plan-results";
 import { formatAssistantResultTable } from "../../src/shared/assistant-result-table";
@@ -32,6 +33,7 @@ import { decorateHealthcareResult, healthcareAttachment } from "./healthcare-exe
 import { formatHealthcareResult, healthcareValue } from "./healthcare-result";
 import { formatQuotationResult, quotationResultLink, quotationValue } from "./quotation-result";
 import { quotationIntent } from "./quotation-intent";
+import { quotationWorkflowInstructions } from "./quotation-catalog";
 import { formatAssistantTemporalValue } from "../../src/shared/assistant-date";
 import { completeAssistantOperation, hasAssistantUpdatePayload as hasUpdatePayload, type AssistantCompletion } from "./completion";
 import { collectAnalysisPages, renderListAnalysis, validateListAnalysis } from "./list-analysis";
@@ -50,7 +52,7 @@ import { derivePreviousMonthIssueRows, deriveRetailBusinessOverviewRows } from "
 import { assistantGoalInterpretationInstructions, assistantGoalModelContext, assistantGoalOrchestrationEnabled, isAssistantGoalContinuation, observeAssistantGoal, restoreAssistantGoalContext, startAssistantGoalContext } from "./goal-context";
 export { missingOptionalCreateFields } from "./completion";
 const ASSISTANT_TURN_RECOVERY_WINDOW_MS = 8 * 60_000;
-export interface TurnInput { conversationId: string; requestId: string; projectId?: string; moduleContext?: "quotation"; mode?: "work" | "qa"; chatModel?: import("../../src/shared/assistant-chat-models").AssistantChatModelId; research?: boolean; text?: string; attachment?: AssistantTableAttachment; conversationUpload?: { buffer: Buffer; fileName: string }; conversationUploads?: Array<{ buffer: Buffer; fileName: string }>; attachmentRefs?: Array<{ id: string; fileName: string }>; referenceSelections?: Record<string, string[]>; skipReferenceKeys?: string[]; workflowSelection?: { id: string; value: string }; trainingContent?: AssistantTrainingContentForm; acceptanceLines?: AssistantQuotationAcceptanceLinesInput; decision?: { id: string; confirmed: boolean; password?: string }; }
+export interface TurnInput { conversationId: string; requestId: string; previewId?: string; projectId?: string; moduleContext?: "quotation"; assistantScope?: "quotation"; mode?: "work" | "qa"; chatModel?: import("../../src/shared/assistant-chat-models").AssistantChatModelId; research?: boolean; text?: string; attachment?: AssistantTableAttachment; conversationUpload?: { buffer: Buffer; fileName: string }; conversationUploads?: Array<{ buffer: Buffer; fileName: string }>; attachmentRefs?: Array<{ id: string; fileName: string }>; referenceSelections?: Record<string, string[]>; skipReferenceKeys?: string[]; workflowSelection?: { id: string; value: string }; trainingContent?: AssistantTrainingContentForm; acceptanceLines?: AssistantQuotationAcceptanceLinesInput; decision?: { id: string; confirmed: boolean; password?: string }; }
 export interface PendingAction { id: string; actionId: string; provided: Record<string, unknown>; intent: string; resolved?: Record<string, AssistantValue>; readV2?: import("./read-v2-contract").PendingReadV2; productReadProof?: import("./product-read-prototype").ProductReadProofV1; selectedProductVariant?: { productId: string; variantId: string }; explicitReferenceKeys?: string[]; workflowVersion: number; preview: NonNullable<AssistantReply["action"]>; attachmentSummary?: { fieldKey: string; fileName: string; rowCount: number }; confirmationDetails?: Record<string, Array<{ label: string; value: string }>>; awaitingReferenceKeys?: string[]; awaitingReferenceLabels?: Record<string, string>; awaitingPathReferenceKeys?: string[]; skippedReferenceKeys?: string[]; referenceSelections?: AssistantReferenceSelection[]; defaultedKeys?: string[]; goalConfirmation?: boolean; }
 const legacyWorkerAssistantActionIds: Record<string, string> = {
   "api.get.b070dbb8162243a4": "worker.labor.contract.list",
@@ -247,13 +249,11 @@ function normalizeAcceptanceValues(op: AssistantOperation, values: Record<string
   }
 
   const response = normalizeAssistantText(responseText);
-  const mentionsAbsence = /\b(?:k|ko|khong|chua)\s*(?:co|can|phat sinh)?\b/.test(response);
-  if (mentionsAbsence) {
-    if (/\b(?:ho so ban giao|ban giao)\b/.test(response)) normalized.handoverDetails = "Không có";
-    if (/\b(?:danh gia chat luong|chat luong)\b/.test(response)) normalized.qualityAssessment = "Không có";
-    if (/\b(?:gia tri quyet toan|quyet toan)\b/.test(response)) delete normalized.settlementAmount;
-    if (/\b(?:so tien da thanh toan|da thanh toan|thanh toan)\b/.test(response)) delete normalized.amountPaid;
+  for (const key of ["handoverDetails", "qualityAssessment"]) {
+    if (typeof normalized[key] === "string" && /^(?:k|ko|khong|chua) co$/.test(normalizeAssistantText(normalized[key]))) normalized[key] = "Không có";
   }
+  if (/\b(?:gia tri quyet toan|quyet toan)\s*[:=]?\s*(?:k|ko|khong|chua)\s+(?:co|can|phat sinh)\b/.test(response)) delete normalized.settlementAmount;
+  if (/\b(?:so tien da thanh toan|da thanh toan|thanh toan)\s*[:=]?\s*(?:k|ko|khong|chua)\s+(?:co|can|phat sinh)\b/.test(response)) delete normalized.amountPaid;
   const responseWithoutEndingPunctuation = response.replace(/[.!?,;:]+$/, "").trim();
   if (/\b(?:gia tri quyet toan|quyet toan)\s*$/.test(responseWithoutEndingPunctuation)) delete normalized.settlementAmount;
   if (/\b(?:so tien da thanh toan|da thanh toan)\s*$/.test(responseWithoutEndingPunctuation)) delete normalized.amountPaid;
@@ -461,7 +461,9 @@ function explicitSelectionLabelIndex(text: string, label: string) {
 }
 export function resolvePendingReferenceSelectionAnswer(text: string, groups: AssistantReferenceSelection[]) {
   const normalizedText = normalizeSelectionPhrase(text);
-  if (isQuestionLikeAssistantReply(text)) return null;
+  const delegatesOnlyTemplate = groups.length === 1 && groups[0].key === "templateId"
+    && !/[?？]/u.test(text) && /^cai nao cung (?:duoc|ok)(?: nhe| nha)?$/u.test(normalizedText);
+  if (!delegatesOnlyTemplate && isQuestionLikeAssistantReply(text)) return null;
   const skipCommand = /^(?:thoi\s+)?(?:bo qua|khong can|de trong|khong gan|khong lien ket|khong chon)(?:\s|$)/u.test(normalizedText);
   const skipTarget = skipCommand
     ? normalizedText.replace(/^(?:thoi\s+)?(?:bo qua|khong can|de trong|khong gan|khong lien ket|khong chon)\s*/u, "").trim()
@@ -497,13 +499,35 @@ export function resolvePendingReferenceSelectionAnswer(text: string, groups: Ass
       return `\uE000${index}\uE001`;
     }));
   }
-  const segments = segmentedText.split(/[,;|.!?\n]+|\s+(?:v(?:a|\u00e0)|and)\s+/iu)
+  const templateGroup = groups.find(group => group.key === "templateId");
+  // A filename can contain periods, commas and even the conjunction "và".
+  // Keep the whole reply when it names a visible template or ends in a file extension.
+  const templatePhrase = cleanSegment(text).replace(/^(?:(?:mau(?: du toan| bao gia)?|file|tep) )+/u, "").replace(/ (?:di|nhe|nha)$/u, "");
+  const templateNames = (option: AssistantReferenceSelection["options"][number]) =>
+    [option.label, option.value, ...(option.aliases || [])].flatMap(name => [name, ...name.split(" · ")]).map(normalizeSelectionPhrase);
+  const namesFile = /\.(?:xlsx?|docx?|pdf|xlsm)\s*(?:[.!]|nhé|nha|đi)?$/iu.test(text.trim());
+  const wholeTemplate = templateGroup && templatePhrase && (groups.length === 1 || namesFile || /^(?:mau|file|tep)\b/u.test(cleanSegment(text))) && (
+    templateGroup.options.some(option => templateNames(option).some(name => ` ${name} `.includes(` ${templatePhrase} `)))
+    || namesFile
+  );
+  const segments = (wholeTemplate ? [text] : segmentedText.split(/[,;|.!?\n]+|\s+(?:v(?:a|\u00e0)|and)\s+/iu))
     .map(segment => segment.replace(/\uE000(\d+)\uE001/gu, (_marker, index: string) => protectedConjunctions[Number(index)] || " và ").trim())
     .filter(Boolean);
   const segmentVariants = segments.length ? segments : [text];
   const hasSelectionIntent = /\b(?:chon|lua chon|phuong an|option|tu chon)\b/u.test(normalizedText);
   const results: Array<{ group: AssistantReferenceSelection; values: string[]; ambiguous: boolean; evidence: number[]; explicitLabel: boolean }> = [];
   const completeChoiceSegments = new Set<number>();
+  const templateSegments = new Map<number, string>();
+  const anyTemplate = /^(?:bat k[iy]|(?:mau |cai )?nao cung (?:duoc|ok)|tuy (?:y|ban|em))$/u;
+  if (templateGroup) {
+    segmentVariants.forEach((segment, index) => {
+      const phrase = cleanSegment(segment).replace(/ (?:di|nhe|nha)$/u, "");
+      const match = /^(?:con )?(?:mau(?: du toan| bao gia)?|tep|file) (?:thi )?(?:(?:chon|dung|lay) )?(.+)$/u.exec(phrase);
+      if (wholeTemplate) templateSegments.set(index, templatePhrase);
+      else if (match) templateSegments.set(index, match[1]);
+      else if (groups.length === 1 && anyTemplate.test(phrase)) templateSegments.set(index, phrase);
+    });
+  }
 
   for (const group of groups) {
     const label = normalizeSelectionPhrase(group.label);
@@ -527,6 +551,8 @@ export function resolvePendingReferenceSelectionAnswer(text: string, groups: Ass
       const paddedCandidate = ` ${candidate} `;
       if (paddedVariant.includes(paddedCandidate)) return 4;
       if (paddedCandidate.includes(paddedVariant)) return 2;
+      // Words such as “nghiệm thu” also label dates, locations and results.
+      if (group.key === "templateId") return 0;
       const candidateTokens = [...new Set(candidate.split(" ").filter(token => token.length > 1))];
       const variantTokens = new Set(variant.split(" "));
       const coveredTokens = candidateTokens.filter(token => variantTokens.has(token)).length;
@@ -537,6 +563,27 @@ export function resolvePendingReferenceSelectionAnswer(text: string, groups: Ass
     const evidence: number[] = [];
     let ambiguous = false;
     for (const variant of variants) {
+      const templateQuery = templateSegments.get(variant.index);
+      if (templateQuery) {
+        if (group.key !== "templateId") continue;
+        const delegated = anyTemplate.test(templateQuery);
+        const named = group.options.map(option => ({
+          option, names: templateNames(option),
+        }));
+        const exact = named.filter(({ names }) => names.includes(templateQuery) || names.includes(variant.value));
+        const matches = exact.length ? exact : named.filter(({ names }) => names.some(name => ` ${name} `.includes(` ${templateQuery} `)));
+        const ordinal = selectionOrdinalIndex(templateQuery, group.options.length);
+        const choice = delegated ? group.options[0] : matches.length === 1 ? matches[0].option
+          : !matches.length && ordinal >= 0 ? group.options[ordinal] : undefined;
+        if (choice) {
+          selected.add(choice.value);
+          evidence.push(variant.index);
+          completeChoiceSegments.add(variant.index);
+        } else {
+          ambiguous = true;
+        }
+        continue;
+      }
       const optionScores = group.options.map(option => {
         const candidates = [normalizeSelectionPhrase(option.label), normalizeSelectionPhrase(option.value)];
         const aliases = (option.aliases || []).map(normalizeSelectionPhrase).filter(Boolean);
@@ -698,23 +745,35 @@ const pendingAnswerFieldAliases: Record<string, string[]> = {
   customerName: ["Tên khách"],
   customerAddress: ["Địa chỉ", "Đại chỉ", "Địa chỉ khách", "Đại chỉ khách"],
   customerRepresentative: ["Đại diện"],
+  projectName: ["Tên con trình"],
   deliveryTerms: ["Tiền độ bàn giao"],
 };
 function extractPendingLabeledAnswers(workflow: AssistantWorkflow, provided: Record<string, AssistantValue>, text: string, allowSingle = false) {
   const missing = new Set(collectValues(workflow, provided).missing);
-  const fields = workflow.fields.filter(field => missing.has(field.label) && ["text", "date", "email"].includes(field.type));
-  const aliases = ["quotation.contract.create", "quotation.customer-quote.create"].includes(workflow.actionId)
+  const acceptance = workflow.actionId === "quotation.acceptance.create";
+  const fields = workflow.fields.filter(field => (acceptance || missing.has(field.label)) && ["text", "date", "email"].includes(field.type));
+  const aliases: Record<string, string[]> = acceptance
+    ? { location: ["Địa điểm"], result: ["Kết quả"], handoverDetails: ["Hồ sơ bàn giao"] }
+    : ["quotation.contract.create", "quotation.customer-quote.create"].includes(workflow.actionId)
     ? pendingAnswerFieldAliases : {};
   const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const candidates = fields.flatMap(field => [field.label, ...(aliases[field.key] || [])].map(label => ({ field, label })))
+  const candidates = fields.flatMap(field => [field.label, ...(aliases[field.key] || [])].flatMap(label =>
+    (acceptance ? [...new Set([label, normalizeAssistantText(label)])] : [label]).map(label => ({ field, label }))))
     .sort((left, right) => right.label.length - left.label.length);
   const values: Record<string, AssistantValue> = {};
-  for (const segment of text.split(/[,，;；\n|]+/u)) {
+  const nextLabels = ["mẫu", "chọn mẫu", "file", "tệp", ...candidates.map(candidate => candidate.label)].map(escapeRegExp).join("|");
+  const separator = new RegExp(`[,，;；\\n|]+|[.!]\\s+(?=(?:${nextLabels})(?=\\s|:|$))`, "iu");
+  for (const segment of text.split(separator)) {
     const match = candidates.map(candidate => ({ ...candidate,
       prefix: new RegExp(`^\\s*${escapeRegExp(candidate.label)}\\s*(?:(?:là|la)\\s+|[:：-]\\s*)?`, "iu"),
     })).find(candidate => values[candidate.field.key] === undefined && candidate.prefix.test(segment));
     if (!match) continue;
-    const rawValue = segment.replace(match.prefix, "").replace(/[.!?;]+$/u, "").trim();
+    let rawValue = segment.replace(match.prefix, "").replace(/[.!?;]+$/u, "").trim();
+    if (match.field.type === "date") rawValue = rawValue.replace(/^(?:ngày|ngay)\s+/iu, "");
+    if (["customerAddress", "projectAddress", "signingPlace"].includes(match.field.key)) rawValue = rawValue.replace(/^ở\s+/iu, "");
+    if (match.field.type === "date" && normalizeAssistantText(rawValue) === "hom nay") {
+      rawValue = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+    }
     if (!rawValue) continue;
     const dateParts = match.field.type === "date" ? rawValue.match(/^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})$/u) : null;
     values[match.field.key] = dateParts
@@ -975,8 +1034,20 @@ async function createdRecordFollowUp(req: AuthenticatedRequest, conversationId: 
   return { actionId: update.id, values: Object.fromEntries(Object.entries(followUp.values).filter(([key, value]) =>
     update.fields.some(field => field.key === key) && ["string", "number", "boolean"].includes(typeof value))) as Record<string, AssistantValue> };
 }
-function quotationFileRetryFollowUp(quoteId: unknown, targetBranch: unknown) {
-  const retry = operationById("quotation.quote.export-retry");
+async function lastCreatedContract(req: AuthenticatedRequest, conversationId: string) {
+  const created = await AssistantTurnModel.findOne({
+    ...scopeOf(req), conversationId, actionId: "quotation.contract.create", status: "completed", "result.status": "completed",
+  }).sort({ createdAt: -1 }).select("payload.targetBranch result.link").lean();
+  const link = created?.result?.link;
+  const targetBranch = created?.payload?.targetBranch;
+  if (typeof link !== "string" || !link.startsWith("/bao-gia?") || typeof targetBranch !== "string") return {};
+  const query = new URLSearchParams(link.slice(link.indexOf("?") + 1));
+  const id = query.get("id") || "";
+  return query.get("view") === "hop-dong" && /^[a-f\d]{24}$/i.test(id) ? { path_id: id, targetBranch } : {};
+}
+function quotationFileRetryFollowUp(quoteId: unknown, targetBranch: unknown, actionId = "quotation.quote.export-retry") {
+  if (!["quotation.quote.export-retry", "quotation.contract.export"].includes(actionId)) return null;
+  const retry = operationById(actionId);
   const target = retry?.fields.find(field => field.source === "path" && field.key === "path_id");
   const branch = retry?.fields.find(field => field.source === "query" && field.apiKey === "branchId");
   const id = String(quoteId || "");
@@ -987,14 +1058,15 @@ function quotationFileRetryFollowUp(quoteId: unknown, targetBranch: unknown) {
 async function createdQuotationFileRetryFollowUp(req: AuthenticatedRequest, conversationId: string) {
   const previous = await latestCompletedAction(req, conversationId);
   const retryFollowUp = previous?.payload?.__assistantQuotationFileRetryFollowUp;
-  const retry = operationById("quotation.quote.export-retry");
-  if (!retry || retryFollowUp?.actionId !== retry.id || !retryFollowUp.values || typeof retryFollowUp.values !== "object") return null;
-  const target = retry.fields.find(field => field.source === "path");
-  const branch = retry.fields.find(field => field.source === "query" && field.apiKey === "branchId");
-  const id = String(retryFollowUp.values[target?.key || ""] || "");
-  const branchId = String(retryFollowUp.values[branch?.key || ""] || "");
-  if (!target || !branch || !/^[a-f\d]{24}$/i.test(id) || !/^[a-f\d]{24}$/i.test(branchId)) return null;
-  return quotationFileRetryFollowUp(id, branchId);
+  if (typeof retryFollowUp?.actionId === "string") {
+    return quotationFileRetryFollowUp(retryFollowUp.values?.path_id, retryFollowUp.values?.targetBranch, retryFollowUp.actionId);
+  }
+  // Older contract creations persisted their identity in the optional-edit follow-up.
+  const edit = previous?.payload?.__assistantFollowUp;
+  if (previous?.actionId === "quotation.contract.create" && edit?.actionId === "quotation.contract.update") {
+    return quotationFileRetryFollowUp(edit.values?.path_id, edit.values?.targetBranch, "quotation.contract.export");
+  }
+  return null;
 }
 const workerProfileFields = [
   ["phone", "Số điện thoại"],
@@ -1461,6 +1533,102 @@ function quotationAcceptanceFormFromValues(values: Record<string, unknown>): Ass
   });
   if (lines.length !== contract.lines.length) return undefined;
   return { contractNumber: String(contract.contractNumber || "").slice(0, 100), lines };
+}
+function acceptanceLineEdit(text: string, values: Record<string, unknown>) {
+  const match = normalizeAssistantText(text).match(/^(so luong|khoi luong|ghi chu|thong tin nghiem thu)(?: nghiem thu)?(?: cua)?\s+(.+?)\s+(?:thanh|con|len|xuong)\s+(.+)$/);
+  if (!match) return;
+  const form = quotationAcceptanceFormFromValues(values);
+  if (!form) return;
+  const target = match[2];
+  const names = [target, target.replace(/^(?:san pham|mat hang|ma sku|sku)\s+/, "")];
+  const exact = form.lines.filter(line => [line.name, line.sku].some(label => label && names.includes(normalizeAssistantText(label))));
+  const candidates = exact.length ? exact : form.lines.filter(line => names.some(name => ` ${normalizeAssistantText(line.name)} `.includes(` ${name} `)));
+  if (candidates.length !== 1) return { form, message: "Bạn gửi tên đầy đủ hoặc mã SKU của một dòng trong bảng để mình sửa đúng sản phẩm nhé." };
+  const line = candidates[0];
+  const isQuantity = ["so luong", "khoi luong"].includes(match[1]);
+  const quantity = Number(match[3].replace(/ (?:nhe|di)$/u, "").replace(",", "."));
+  if (isQuantity && (!Number.isFinite(quantity) || quantity < 0 || quantity > line.contractQuantity)) {
+    return { form, message: `Số lượng nghiệm thu của ${line.name} phải từ 0 đến ${line.contractQuantity} ${line.unit}. Bạn muốn nhập bao nhiêu?` };
+  }
+  const details = text.match(/\s+(?:thành|thanh|còn|con|lên|len|xuống|xuong)\s+(.+)$/iu)?.[1];
+  const lines = form.lines.map(({ lineIndex, acceptedQuantity, acceptedDetails }) => ({
+    lineIndex, acceptedQuantity: isQuantity && lineIndex === line.lineIndex ? quantity : acceptedQuantity,
+    acceptedDetails: !isQuantity && lineIndex === line.lineIndex ? details : acceptedDetails,
+  }));
+  if (!lines.some(item => Number(item.acceptedQuantity) > 0)) return { form, message: "Cần ít nhất một sản phẩm có số lượng nghiệm thu lớn hơn 0." };
+  return { form, lines };
+}
+function quotationPreviewEdit(text: string, resolved: Record<string, unknown>, op: AssistantOperation, previousReply: string) {
+  const acceptance = op.id === "quotation.acceptance.create";
+  const contract = op.id === "quotation.contract.create";
+  if (contract) {
+    const shorthand = normalizeAssistantText(text).replace(/[.!]+$/, "").replace(/\s+(?:nhe|nha|giup minh|giup toi)$/, "");
+    const deposit = shorthand.match(/^(?:cho |lay )?(?:tien (?:dat )?)?coc\s+(?:la |con |len |xuong )?(\d[\d.,]*\s*(?:trieu|nghin|ngan|k|vnd|dong|d)?)$/);
+    const signingDate = shorthand.match(/^(?:doi|lui|chuyen)\s+(?:ngay|lich)\s+ky\s+(?:sang|den|ve)\s+(?:ngay\s+)?(\d{1,2}[/.-]\d{1,2}[/.-]\d{4}|hom nay)$/);
+    if (deposit) text = `Đổi tiền cọc thành ${deposit[1]}`;
+    if (signingDate) text = `Đổi ngày ký sang ${signingDate[1]}`;
+    const signer = text.trim().match(/^cho\s+([\p{L}\p{M} .'-]{1,100}?)\s+k[ýy]\s+thay(?:\s+(?:nhé|nhe|nha))?[.!]?$/iu);
+    if (signer && !/\b(?:ben ban|ben mua|khach hang)\b/.test(shorthand)) {
+      return { message: `Bạn muốn “${signer[1].trim()}” ký thay bên khách hàng hay bên bán?` };
+    }
+    const namedSigner = previousReply.match(/^Bạn muốn “([^”]+)” ký thay bên khách hàng hay bên bán\?$/u)?.[1];
+    if (namedSigner) {
+      if (/^(?:ben )?(?:khach(?: hang)?|mua)$/.test(shorthand)) return { changes: { customerRepresentative: namedSigner } };
+      if (/^(?:ben )?ban$/.test(shorthand)) return { changes: { companyRepresentative: namedSigner } };
+    }
+  }
+  if (!/^(?:sua|doi|chinh|cap nhat)\s/.test(normalizeAssistantText(text)) || /[?？]/u.test(text)) return;
+  if (/\b(?:a thoi|y (?:toi|minh) la|dung doi|khoan da|thay vi|neu|co duoc khong)\b/.test(normalizeAssistantText(text))) return;
+  const changes: Record<string, unknown> = {};
+  const aliases: Record<string, string[]> = acceptance ? {
+    location: ["địa điểm"], result: ["kết quả"], notes: ["ghi chú"], handoverDetails: ["hồ sơ bàn giao"],
+    paymentDueDays: ["hạn thanh toán"], contractId: ["hợp đồng"], templateId: ["mẫu"],
+  } : contract ? {
+    ...pendingAnswerFieldAliases, quoteId: ["dự toán", "dự toán nguồn"], templateId: ["mẫu"],
+    depositAmount: ["đặt cọc", "tiền cọc"], deliveryTerms: ["tiến độ"],
+  } : { customerName: ["tên khách", "khách hàng"], templateId: ["mẫu"] };
+  const editable = op.fields.filter(f => f.key !== "targetBranch" && !f.options?.length &&
+    ["text", "email", "date", "reference", "number"].includes(f.type));
+  const labels = editable.flatMap(f => [f.label, ...(aliases[f.key] || [])]);
+  if (acceptance) labels.push("số lượng", "khối lượng", "ghi chú", "thông tin nghiệm thu");
+  const nextField = labels.flatMap(label => [label, normalizeAssistantText(label)])
+    .map(label => label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+  const separator = new RegExp(`(?:[,;]\\s*|\\s+(?:và|va)\\s+)(?=(?:(?:sửa|sua|đổi|doi|chỉnh|chinh|cập nhật|cap nhat)\\s+)?(?:${nextField})\\s+)`, "iu");
+  const clauses = text.trim().replace(/[.!]$/, "").split(separator);
+  for (const clause of clauses) {
+    const request = clause.trim().replace(/^(?:sửa|sua|đổi|doi|chỉnh|chinh|cập nhật|cap nhat)\s+/iu, "");
+    const assignment = Array.from(request.matchAll(/\s+(?:thành|thanh|sang|là|la)\s+/giu), separator => {
+      const label = normalizeAssistantText(request.slice(0, separator.index));
+      const field = editable.find(f =>
+        [f.label, ...(aliases[f.key] || [])].some(name => normalizeAssistantText(name) === label));
+      return { field, raw: request.slice(separator.index + separator[0].length).trim() };
+    }).find(item => item.field && item.raw);
+    if (assignment?.field) {
+      const field = assignment.field;
+      let value = assignment.raw;
+      if (/(?:[,;]|\b(?:va|roi|nhung)\b)\s*(?:sua|doi|chinh|them|xoa|bo|tao|ky|xuat|xac nhan|cap nhat)\s/.test(normalizeAssistantText(value))) return;
+      if (field.type === "date" && normalizeAssistantText(value) === "hom nay") value = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
+      if (field.type === "date") value = value.replace(/^(?:ngày |ngay )?(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})$/iu,
+        (_, d: string, m: string, y: string) => `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`);
+      if (field.key === "paymentDueDays") value = value.replace(/\s+(?:ngày|ngay)$/iu, "");
+      if (field.key === "depositAmount") {
+        const amount = normalizeAssistantText(value).match(/^(\d+(?:[.,]\d+)?)\s*(trieu|nghin|ngan|k)$|^(\d{1,3}(?:[.]\d{3})+|\d+)\s*(?:vnd|dong|d)?$/u);
+        if (!amount) return;
+        changes[field.key] = amount[3] ? Number(amount[3].replace(/\./g, ""))
+          : Number(amount[1].replace(",", ".")) * (amount[2] === "trieu" ? 1_000_000 : 1_000);
+      } else if (field.type === "number") {
+        if (!/^-?\d+(?:[.,]\d+)?$/.test(value)) return;
+        changes[field.key] = Number(value.replace(",", "."));
+      } else changes[field.key] = value;
+      continue;
+    }
+    if (!acceptance) return;
+    const edited = acceptanceLineEdit(request, { ...resolved, ...changes });
+    if (!edited) return;
+    if (edited.message) return { message: edited.message };
+    changes.lines = JSON.stringify(edited.lines);
+  }
+  return { changes };
 }
 function quotationAcceptanceFinancialDetails(values: Record<string, unknown>) {
   const contract = parseStructuredAssistantValue(values.__assistantQuotationAcceptanceContract);
@@ -2218,9 +2386,11 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
   input = { ...input };
   const budget = new ExecutionBudget(control.background);
   const scope = scopeOf(req);
-  const assistantMode = input.mode || "work";
+  const assistantMode = input.assistantScope === "quotation" ? "work" : input.mode || "work";
   await ensureAssistantIndexes();
-  const projectInstructions = input.projectId ? await projectInstructionsForConversation(req, input.projectId, input.conversationId, input.text || "") : "";
+  const projectInstructions = input.assistantScope === "quotation"
+    ? "Hội thoại này dành cho Báo giá. Hiểu câu ngắn theo câu hỏi và hồ sơ ở lượt trước. Khi người dùng hỏi cách làm hoặc ý nghĩa, chọn general_question. Khi họ muốn tra cứu số liệu hoặc thực hiện thao tác, chọn nghiệp vụ Báo giá phù hợp. Nếu thiếu thông tin để xác định yêu cầu, hỏi làm rõ."
+    : input.projectId ? await projectInstructionsForConversation(req, input.projectId, input.conversationId, input.text || "") : "";
   const fileDigestInput = input.conversationUpload ? {
     fileName: input.conversationUpload.fileName,
     digest: createHash("sha256").update(input.conversationUpload.buffer).digest("hex"),
@@ -2229,7 +2399,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
     fileName: file.fileName,
     digest: Buffer.isBuffer(file.buffer) ? createHash("sha256").update(file.buffer).digest("hex") : "invalid",
   }));
-  const digest = createHash("sha256").update(JSON.stringify({ conversationId: input.conversationId, projectId: input.projectId || "", moduleContext: input.moduleContext || null, mode: assistantMode, chatModel: input.chatModel || DEFAULT_ASSISTANT_CHAT_MODEL, research: assistantMode === "qa", text: input.text || "", attachment: input.attachment || null, conversationFile: fileDigestInput, ...(conversationImageDigests?.length ? { conversationImages: conversationImageDigests } : {}), referenceSelections: input.referenceSelections || null, skipReferenceKeys: input.skipReferenceKeys || null, workflowSelection: input.workflowSelection || null, trainingContent: input.trainingContent || null, acceptanceLines: input.acceptanceLines || null, decision: input.decision ? { id: input.decision.id, confirmed: input.decision.confirmed } : null })).digest("hex");
+  const digest = createHash("sha256").update(JSON.stringify({ conversationId: input.conversationId, projectId: input.projectId || "", moduleContext: input.moduleContext || null, assistantScope: input.assistantScope || null, mode: assistantMode, chatModel: input.chatModel || DEFAULT_ASSISTANT_CHAT_MODEL, research: assistantMode === "qa", text: input.text || "", ...(input.previewId ? { previewId: input.previewId } : {}), attachment: input.attachment || null, conversationFile: fileDigestInput, ...(conversationImageDigests?.length ? { conversationImages: conversationImageDigests } : {}), referenceSelections: input.referenceSelections || null, skipReferenceKeys: input.skipReferenceKeys || null, workflowSelection: input.workflowSelection || null, trainingContent: input.trainingContent || null, acceptanceLines: input.acceptanceLines || null, decision: input.decision ? { id: input.decision.id, confirmed: input.decision.confirmed } : null })).digest("hex");
   const requestFilter = { ...scope, requestId: input.requestId };
   let turn: any;
   try { turn = await AssistantTurnModel.create({ ...requestFilter, conversationId: input.conversationId, digest }); }
@@ -2260,11 +2430,23 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
     return reply;
   }
   let pending = assistantMode === "qa" ? null : restorePendingActionId(session.pending as PendingAction | null);
+  const discardedOutOfScopePending = input.assistantScope === "quotation" && Boolean(pending && operationById(pending.actionId)?.module !== "quotation");
+  if (discardedOutOfScopePending) pending = null;
   let remainingRequests: string[] = assistantMode === "work" && Array.isArray(session.remainingRequests) ? session.remainingRequests.filter((item: unknown): item is string => typeof item === "string") : [];
-  const activeWorkflowSelection = assistantMode === "work" && !pending && remainingRequests.length
+  if (discardedOutOfScopePending) remainingRequests = [];
+  const storedWorkflowSelection = assistantMode === "work" && !pending && remainingRequests.length
     && session.lastReply?.workflowSelection?.kind === "action" ? session.lastReply.workflowSelection : undefined;
-  const submittedWorkflowOption = input.workflowSelection && session.lastReply?.workflowSelection?.id === input.workflowSelection.id
-    ? session.lastReply.workflowSelection.options.find(option => option.value === input.workflowSelection!.value)
+  let activeWorkflowSelection = storedWorkflowSelection;
+  if (input.assistantScope === "quotation" && storedWorkflowSelection) {
+    const quotationOptions = storedWorkflowSelection.options.filter(option => operationById(option.value)?.module === "quotation");
+    if (quotationOptions.length) activeWorkflowSelection = { ...storedWorkflowSelection, options: quotationOptions };
+    else {
+      activeWorkflowSelection = undefined;
+      remainingRequests = [];
+    }
+  }
+  const submittedWorkflowOption = input.workflowSelection && activeWorkflowSelection?.id === input.workflowSelection.id
+    ? activeWorkflowSelection.options.find(option => option.value === input.workflowSelection!.value)
     : undefined;
   const pendingChoiceGroups = pending?.referenceSelections?.length
     ? pending.referenceSelections
@@ -2280,10 +2462,10 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
   if (goalOrchestrationEnabled && !goalContext && input.text && remainingRequests.length) goalContext = startAssistantGoalContext(goalScope, input.text);
   let forceGoalConfirmation = Boolean(pending?.goalConfirmation || activeWorkflowSelection);
   let replacedGoal = false;
-  let pendingMemoryProposal = session.pendingMemoryProposal || "";
+  let pendingMemoryProposal = input.assistantScope === "quotation" ? "" : session.pendingMemoryProposal || "";
   let stepRequestId = input.requestId;
   const steps: Array<{ requestId: string; actionId: string; status: string }> = [];
-  let pendingDocumentRequest = session.pendingDocumentRequest || "";
+  let pendingDocumentRequest = input.assistantScope === "quotation" ? "" : session.pendingDocumentRequest || "";
   if (pending) pending.preview = sanitizeActionPreview(pending.preview, operationById(pending.actionId));
   let hasDispatched = false;
   let completion: AssistantCompletion | undefined;
@@ -2316,7 +2498,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       : "Mình hiểu bạn muốn thực hiện yêu cầu này. Hiện trợ lý chưa thể làm việc đó trong khung chat, nên chưa có dữ liệu nào được thay đổi.";
     return { status: "unsupported", reply: `${guide}${pending ? "\n\nYêu cầu trước vẫn được giữ." : ""}` };
   };
-  const sessionMemory = typeof session.sessionMemory === "string" ? session.sessionMemory : "";
+  const sessionMemory = input.assistantScope === "quotation" ? "" : typeof session.sessionMemory === "string" ? session.sessionMemory : "";
   const reportConversation: CompositeReportConversationTurn[] = session.messages.flatMap((message: any) =>
     (message?.role === "user" || message?.role === "assistant") && typeof message?.content === "string"
       ? [{ role: message.role, content: message.content }]
@@ -2368,14 +2550,15 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         }
       }
       completion = { operation: op, workflow, values: resolved, result, defaultedKeys };
-      let retryFollowUp = op.id === "quotation.customer-quote.create" && result?.__assistantExportStatus === "failed"
-        ? quotationFileRetryFollowUp(result?._id || result?.id, resolved.targetBranch)
-        : op.id === "quotation.quote.export-retry"
-          ? quotationFileRetryFollowUp(resolved.path_id, resolved.targetBranch)
+      let retryFollowUp = ["quotation.customer-quote.create", "quotation.contract.create"].includes(op.id) && result?.__assistantExportStatus === "failed"
+        ? quotationFileRetryFollowUp(result?._id || result?.id, resolved.targetBranch, op.id === "quotation.contract.create" ? "quotation.contract.export" : "quotation.quote.export-retry")
+        : ["quotation.quote.export-retry", "quotation.contract.export"].includes(op.id)
+          ? quotationFileRetryFollowUp(resolved.path_id, resolved.targetBranch, op.id)
           : null;
-      if (!retryFollowUp && op.id === "quotation.quote.update") {
+      if (!retryFollowUp && ["quotation.quote.update", "quotation.contract.update"].includes(op.id)) {
         const retainedRetryFollowUp = await createdQuotationFileRetryFollowUp(req, input.conversationId);
-        if (retainedRetryFollowUp && String(retainedRetryFollowUp.values.path_id) === String(resolved.path_id)) retryFollowUp = retainedRetryFollowUp;
+        if (retainedRetryFollowUp?.actionId === (op.id === "quotation.contract.update" ? "quotation.contract.export" : "quotation.quote.export-retry")
+          && retainedRetryFollowUp.values.path_id === resolved.path_id && retainedRetryFollowUp.values.targetBranch === resolved.targetBranch) retryFollowUp = retainedRetryFollowUp;
       }
       if (retryFollowUp) completion.retryFollowUp = retryFollowUp;
       steps[steps.length - 1].status = "completed";
@@ -2937,7 +3120,8 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       inheritedUpdateFields = hydrated.inherited;
     }
     for (const key of populatedNestedReferenceKeys(op, selectedValues)) skippedReferenceKeys.delete(key);
-    const collected = collectValues(requestWorkflow, Object.fromEntries(Object.entries(selectedValues).filter(([key]) => !key.startsWith("__assistant") && (!selectingPartialTarget || requestWorkflow.fields.some(field => field.key === key)))));
+    const publicValues = Object.fromEntries(Object.entries(selectedValues).filter(([key]) => !key.startsWith("__assistant") && (!selectingPartialTarget || requestWorkflow.fields.some(field => field.key === key))));
+    let collected = collectValues(requestWorkflow, publicValues);
     collected.defaulted.push(...inheritedUpdateFields.filter(key => !collected.defaulted.includes(key)));
     if (kpiPeriodDefaulted && !collected.defaulted.includes("periodAnchor")) collected.defaulted.push("periodAnchor");
     const missingWorkHours = missingCustomWorkHoursLabels(op, collected.values);
@@ -2958,6 +3142,14 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         unresolvedReferenceErrors: {},
         confirmationDetails: {},
       };
+    if (op.id === "quotation.contract.create" && references.labels.quoteId) {
+      // Re-read inherited contacts on each turn. Only user edits belong in pending.provided.
+      const contacts = Object.fromEntries(Object.entries(references.values).filter(([key]) => key.startsWith("customer")));
+      collected = collectValues(requestWorkflow, { ...contacts, ...publicValues });
+    }
+    if (op.id === "quotation.contract.sign" && references.values.signedDate && isBlank(publicValues.signedDate)) {
+      collected = collectValues(requestWorkflow, { ...publicValues, signedDate: references.values.signedDate });
+    }
     const summarizedValue = (field: AssistantField, value: AssistantValue) => {
       const resolvedLabel = references.labels[field.key];
       if (attachmentSummary?.fieldKey === field.key) {
@@ -3200,8 +3392,25 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
     }
     const settings = await getSettings(req);
     responseRules = settings.responseRules || "";
-    const memories = assistantMode === "work" && input.text && settings.memoryEnabled ? await assistantMemoryContext(req, input.text) : [];
+    const memories = input.assistantScope !== "quotation" && assistantMode === "work" && input.text && settings.memoryEnabled ? await assistantMemoryContext(req, input.text) : [];
     const memoryAnswer = normalizeAssistantText(input.text || "").trim().replace(/[.!?]+$/, "");
+    let previewReply: Awaited<ReturnType<typeof interpretPreviewReply>> | undefined;
+    let documentEdit: ReturnType<typeof quotationPreviewEdit>;
+    if (input.previewId) {
+      if (!input.text || !pending?.resolved || pending.id !== input.previewId ||
+          session.lastReply?.status !== "confirmation" || session.lastReply.action?.id !== pending.id) {
+        throw new AssistantError("Bản xem trước đã thay đổi. Bạn mở lại bản hiện tại để kiểm tra nhé.", 409);
+      }
+      budget.plan();
+      const previewOperation = operationById(pending.actionId);
+      if (previewOperation?.module === "quotation") {
+        documentEdit = quotationPreviewEdit(input.text, pending.resolved, previewOperation, session.lastReply.reply);
+      }
+      previewReply = documentEdit ? { intent: "edit" } : await interpretPreviewReply(input.text, pending.preview, session.lastReply.reply, session.messages);
+      if (previewReply.intent === "confirm" || previewReply.intent === "cancel") {
+        input.decision = { id: pending.id, confirmed: previewReply.intent === "confirm" };
+      }
+    }
     const naturalWorkflowSelectionAnswer = activeWorkflowSelection && input.text && !input.workflowSelection
       ? resolvePendingReferenceSelectionAnswer(input.text, [workflowSelectionReferenceGroup(activeWorkflowSelection)])
       : null;
@@ -3214,7 +3423,32 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       && ["collecting", "failed"].includes(session.lastReply?.status || "")
       ? resolvePendingReferenceSelectionAnswer(input.text, pending.referenceSelections)
       : null;
-    if (assistantMode === "qa") {
+    const retryCurrentFile = assistantMode === "work" && !activeWorkflowSelection && !input.attachment && !conversationFile
+      && (!pending || (pending.actionId === "quotation.contract.export" && !pending.provided.path_id && !pending.resolved))
+      && /^(?:tao|xuat|ket xuat) lai (?:file|tep)(?: hop dong)?(?: nay)?(?: di| nhe| giup (?:toi|minh))?[.!]*$/.test(normalizeAssistantText(input.text || ""))
+      ? await createdQuotationFileRetryFollowUp(req, input.conversationId) : null;
+    const signCreatedContract = assistantMode === "work" && (input.assistantScope === "quotation" || input.moduleContext === "quotation")
+      && !input.attachment && !conversationFile && /^(?:giup (?:toi|minh) )?(?:(?:xac nhan|danh dau) (?:da )?)?ky hop dong (?:vua|moi) (?:tao|lap)(?: xong)?(?: di| nhe)?[.!]*$/.test(normalizeAssistantText(input.text || ""));
+    const acceptCurrentContract = assistantMode === "work" && (input.assistantScope === "quotation" || input.moduleContext === "quotation")
+      && !input.attachment && !conversationFile && /^(?:tao|lap) (?:bien ban )?nghiem thu (?:tu |cho )?hop dong (?:tren|nay|do|vua ky)(?: di| nhe)?[.!]*$/.test(normalizeAssistantText(input.text || ""));
+    if (acceptCurrentContract) {
+      const previous = await latestCompletedAction(req, input.conversationId);
+      const source = previous?.actionId === "quotation.contract.create" ? await lastCreatedContract(req, input.conversationId)
+        : previous?.actionId?.startsWith("quotation.contract.") ? previous.payload : undefined;
+      const draft = pending?.actionId === "quotation.acceptance.create" ? pending.provided : {};
+      const values = !draft.contractId && source && /^[a-f\d]{24}$/i.test(String(source.path_id)) && source.targetBranch
+        && (!draft.targetBranch || draft.targetBranch === source.targetBranch)
+        ? { ...draft, contractId: source.path_id, targetBranch: source.targetBranch } : draft;
+      remainingRequests = [];
+      activeWorkflowSelection = undefined;
+      reply = await prepare("quotation.acceptance.create", values, true, input.text);
+    } else if (signCreatedContract) {
+      remainingRequests = [];
+      activeWorkflowSelection = undefined;
+      reply = await prepare("quotation.contract.sign", await lastCreatedContract(req, input.conversationId), true, input.text);
+    } else if (retryCurrentFile?.actionId === "quotation.contract.export" && (!pending || !pending.provided.targetBranch || pending.provided.targetBranch === retryCurrentFile.values.targetBranch)) {
+      reply = await prepare(retryCurrentFile.actionId, { ...pending?.provided, ...retryCurrentFile.values }, false, input.text);
+    } else if (assistantMode === "qa") {
       if (!input.text || input.decision || input.referenceSelections || input.trainingContent || input.acceptanceLines) {
         throw new AssistantError("Tab Trò chuyện cần có nội dung tin nhắn.");
       }
@@ -3235,6 +3469,30 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         explainPreviousAssistantReply: Boolean(session.lastReply?.reply && isAssistantReplyExplanationRequest(input.text)),
       });
       reply = { status: "completed", ...answer };
+    } else if (pending && previewReply && ["unclear", "hold", "question"].includes(previewReply.intent)) {
+      reply = { status: "confirmation", action: pending.preview, quotationAcceptanceForm: session.lastReply?.quotationAcceptanceForm, reply: previewReply.intent === "hold"
+        ? "Mình giữ bản này. Khi muốn tiếp tục, bạn xác nhận nhé."
+        : previewReply.answer || "Bạn muốn thực hiện theo bản đang hiển thị hay cần chỉnh chi tiết nào trước?" };
+    } else if (pending && documentEdit) {
+      if (documentEdit.changes) {
+        const revised = { ...pending.provided, ...documentEdit.changes };
+        if (documentEdit.changes.contractId && documentEdit.changes.contractId !== pending.provided.contractId) delete revised.lines;
+        reply = await prepare(pending.actionId, revised, true, pending.intent);
+      } else reply = { status: "confirmation", action: pending.preview, quotationAcceptanceForm: session.lastReply?.quotationAcceptanceForm, reply: documentEdit.message };
+    } else if (pending && input.text && previewReply?.intent === "edit") {
+      const workflow = await currentWorkflow(req, pending.actionId);
+      const quotationEdit = workflow.module === "quotation";
+      const editInstructions = [settings.instructions, quotationEdit && "Đọc lời nhắn theo bản đang xem và câu hỏi gần nhất, kể cả viết tắt, thiếu dấu, chỉ nêu giá trị mới, đổi ý giữa câu hoặc gộp nhiều thay đổi. Giữ giá trị cuối cùng người dùng chọn rõ ràng cho mỗi mục. Với danh sách, bảo toàn mọi dòng còn lại. Nếu mục tiêu, dòng sản phẩm, bên ký hay giá trị còn mơ hồ, trả clarification hỏi cụ thể và values rỗng."].filter(Boolean).join("\n");
+      const edit = await interpretRequest(input.text, [workflow], { actionId: pending.actionId, values: pending.provided, intent: pending.intent,
+        ...(quotationEdit ? { previewFields: pending.preview.values.filter(field => !field.defaulted), question: session.lastReply?.reply,
+          acceptanceLines: session.lastReply?.quotationAcceptanceForm?.lines } : {}) },
+        session.messages as any, editInstructions, memories, sessionMemory, [workflow.module], false, true, input.moduleContext);
+      if (!(quotationEdit && edit.clarification?.trim()) && edit.actionId === pending.actionId && Object.keys(edit.values || {}).length) {
+        const revised = { ...pending.provided, ...edit.values };
+        if (pending.actionId === "quotation.acceptance.create" && edit.values.contractId && edit.values.contractId !== pending.provided.contractId) delete revised.lines;
+        reply = await prepare(pending.actionId, revised, true, pending.intent);
+      } else reply = { status: "confirmation", action: pending.preview, quotationAcceptanceForm: session.lastReply?.quotationAcceptanceForm,
+          reply: (quotationEdit && edit.clarification) || "Bạn muốn sửa mục nào và đổi thành giá trị gì?" };
     } else if ((pendingChoiceExplanationRequested || previousReplyExplanationRequested) && !input.decision && !input.referenceSelections
       && !input.workflowSelection && !input.skipReferenceKeys?.length && !input.trainingContent && !input.acceptanceLines
       && (pendingChoiceQuestion || !Object.keys(pendingOptionAnswer?.selections || {}).length)
@@ -3250,10 +3508,11 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         explanation = await answerAssistantChatMessage({
           question: input.text || "",
           messages: session.messages as { role: "user" | "assistant"; content: string }[],
-          instructions: [settings?.instructions || "", projectInstructions].filter(Boolean).join("\n"),
+          instructions: [settings?.instructions || "", ...(input.assistantScope === "quotation" ? [quotationWorkflowInstructions, "Chỉ giải thích lựa chọn và câu trả lời trong phân hệ Báo giá."] : []), projectInstructions].filter(Boolean).join("\n"),
           responseRules,
           memories,
           sessionMemory,
+          quotationOnly: input.assistantScope === "quotation",
           pendingChoiceContext,
           explainPreviousAssistantReply: previousReplyExplanationRequested,
         });
@@ -3274,7 +3533,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         ...(activeWorkflowSelection ? { workflowSelection: activeWorkflowSelection } : {}),
       };
       if (!interactionStillPending) reply.status = "completed";
-    } else if (pendingMemoryProposal && !pending && /^(?:co|dong y|ghi nho|luu|vang|ok|khong|bo qua|huy)$/.test(memoryAnswer)) {
+    } else if (input.assistantScope !== "quotation" && pendingMemoryProposal && !pending && /^(?:co|dong y|ghi nho|luu|vang|ok|khong|bo qua|huy)$/.test(memoryAnswer)) {
       if (/^(?:khong|bo qua|huy)$/.test(memoryAnswer)) {
         reply = { status: "completed", reply: "Mình không lưu cách gọi này." };
       } else if (!settings.memoryEnabled) {
@@ -3284,21 +3543,21 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         reply = { status: "completed", reply: "Mình đã lưu cách gọi này vào ghi nhớ riêng của bạn." };
       }
       pendingMemoryProposal = "";
-    } else if (forgetMemoryCommand !== null) {
+    } else if (input.assistantScope !== "quotation" && forgetMemoryCommand !== null) {
       pendingMemoryProposal = "";
       const deleted = await forgetAssistantMemoryByContent(req, forgetMemoryCommand);
       reply = {
         status: "completed",
         reply: deleted ? "Mình đã quên ghi nhớ đó khỏi tài khoản của bạn." : "Mình chưa tìm thấy ghi nhớ trùng khớp. Bạn có thể xem và xóa mục trong Cài đặt trợ lý > Ghi nhớ.",
       };
-    } else if (memoryCommand !== null) {
+    } else if (input.assistantScope !== "quotation" && memoryCommand !== null) {
       if (!settings.memoryEnabled) {
         reply = { status: "completed", reply: "Ghi nhớ đang tắt. Bạn có thể bật lại trong Cài đặt trợ lý để AI dùng các ghi nhớ của tài khoản." };
       } else {
         const saved = await saveAssistantMemory(req, memoryCommand, "explicit");
         reply = { status: "completed", reply: `${saved.created ? "Mình đã ghi nhớ" : "Mình đã cập nhật ghi nhớ"} cho tài khoản của bạn: ${saved.item.content}. Bạn có thể xem, sửa hoặc xóa trong Cài đặt trợ lý > Ghi nhớ.` };
       }
-    } else if (assistantMode === "work" && !pending && !pendingDocumentRequest && !input.decision && !input.attachment && !conversationFile
+    } else if (input.assistantScope !== "quotation" && assistantMode === "work" && !pending && !pendingDocumentRequest && !input.decision && !input.attachment && !conversationFile
       && input.text && legalQuestionValues(input.text, session.messages, session.lastReply?.link)) {
       reply = await prepare("legal.document.answer", legalQuestionValues(input.text, session.messages, session.lastReply?.link)!, false, input.text);
     } else if (input.decision) {
@@ -3358,9 +3617,15 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       } else if (!Object.keys(pendingOptionAnswer.selections).length) {
         const unclearGroups = pending.referenceSelections.filter(group => pendingOptionAnswer.ambiguousKeys.includes(group.key));
         const labels = (unclearGroups.length ? unclearGroups : pending.referenceSelections).map(group => group.label);
-        reply = {
+        const template = unclearGroups.length === 1 && unclearGroups[0].key === "templateId" ? unclearGroups[0] : undefined;
+        const labeledAnswers = extractPendingLabeledAnswers(workflow, pending.provided as Record<string, AssistantValue>, input.text || "", true);
+        if (labeledAnswers) {
+          reply = await prepare(pending.actionId, { ...pending.provided, ...labeledAnswers }, true, pending.intent);
+        } else reply = {
           status: "collecting",
-          reply: `Mình chưa xác định được lựa chọn cho ${labels.join(", ")}. Bạn chọn trong danh sách bên dưới hoặc gửi tên phương án cụ thể giúp mình nhé.`,
+          reply: template?.options.length
+            ? `Mình chưa tìm được đúng một mẫu khớp với lựa chọn của bạn. Các mẫu đang có gồm ${template.options.slice(0, 5).map(option => option.label).join(", ")}${template.options.length > 5 ? ", …" : ""}. Bạn muốn dùng mẫu nào?`
+            : `Mình chưa xác định được lựa chọn cho ${labels.join(", ")}. Bạn chọn trong danh sách bên dưới hoặc gửi tên phương án cụ thể giúp mình nhé.`,
           action: pending.preview,
           referenceSelections: pending.referenceSelections,
         };
@@ -3394,8 +3659,8 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       const declined = /^(?:khong|thoi|bo qua)/.test(normalizeAssistantText(input.text).trim());
       const followUp = declined ? null : await createdRecordFollowUp(req, input.conversationId);
       reply = declined ? { status: "completed", reply: "Được nhé, mình giữ nguyên thông tin vừa tạo." }
-        : followUp ? await prepare(followUp.actionId, followUp.values, false, "Bổ sung thông tin vừa tạo")
-        : { status: "collecting", reply: "Được nhé. Bạn gửi giúp mình mục muốn bổ sung và nội dung cụ thể. Mình sẽ chuẩn bị bản cập nhật để bạn kiểm tra trước khi lưu." };
+        : followUp && (input.assistantScope !== "quotation" || operationById(followUp.actionId)?.module === "quotation") ? await prepare(followUp.actionId, followUp.values, false, "Bổ sung thông tin vừa tạo")
+        : followUp ? { status: "unsupported", reply: "Mình chỉ hỗ trợ phân hệ Báo giá trong tab này." } : { status: "collecting", reply: "Được nhé. Bạn gửi giúp mình mục muốn bổ sung và nội dung cụ thể. Mình sẽ chuẩn bị bản cập nhật để bạn kiểm tra trước khi lưu." };
     } else if (activeWorkflowSelection && naturalWorkflowSelectionAnswer?.ambiguousKeys.includes("workflowAction")) {
       needsIntentClarification = true;
       reply = {
@@ -3405,7 +3670,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       };
     } else {
       availableWorkflows = await listWorkflows(req);
-      let workflows = availableWorkflows.filter(w => w.enabled);
+      let workflows = availableWorkflows.filter(w => w.enabled && (input.assistantScope !== "quotation" || w.module === "quotation"));
       const allowedWorkflowIds = activeWorkflowSelection?.options.map(option => option.value) || [];
       if (activeWorkflowSelection) {
         workflows = workflows.filter(workflow => allowedWorkflowIds.includes(workflow.actionId));
@@ -3416,8 +3681,8 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
           workflows = workflows.filter(workflow => workflow.actionId === selectedWorkflowActionId);
         }
       }
-      const missingInfoQuestion = isMissingProfileInfoIntent(input.text || "");
-      const laborPartnerUpdateRequest = isLaborPartnerProfileUpdateIntent(input.text || "");
+      const missingInfoQuestion = input.assistantScope !== "quotation" && isMissingProfileInfoIntent(input.text || "");
+      const laborPartnerUpdateRequest = input.assistantScope !== "quotation" && isLaborPartnerProfileUpdateIntent(input.text || "");
       const previousAction = missingInfoQuestion || laborPartnerUpdateRequest ? await latestCompletedAction(req, input.conversationId) : null;
       const hasLaborPartnerContext = Boolean(previousAction?.actionId && laborPartnerContextActionIds.has(previousAction.actionId));
       const mentionsAnotherPartnerType = /\b(?:doi tac|cong tac vien)\b/.test(normalizeAssistantText(input.text || ""));
@@ -3426,7 +3691,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       const laborPartnerMissingInfo = isLaborPartnerMissingInfoIntent(input.text || "")
         || Boolean(missingInfoQuestion && hasLaborPartnerContext
           && !/\b(?:nguoi lao dong|ho so lao dong|nhan su|nhan vien)\b/.test(normalizeAssistantText(input.text || "")));
-      const workerMissingInfo = isWorkerMissingInfoIntent(input.text || "")
+      const workerMissingInfo = input.assistantScope !== "quotation" && isWorkerMissingInfoIntent(input.text || "")
         || Boolean(missingInfoQuestion && previousAction?.actionId && workerCreateActionIds.has(previousAction.actionId) && !isLaborPartnerMissingInfoIntent(input.text || ""));
       const attachmentIntentHint = input.attachment
         ? `Tệp bảng đính kèm: ${input.attachment.fileName.replace(/\.[a-z0-9]+$/i, "").replace(/[_-]+/g, " ")}`
@@ -3437,7 +3702,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         ? [remainingRequests[0], input.text?.trim()].filter(Boolean).join("\n")
         : resumesQueuedGoal ? remainingRequests[0]
         : input.text?.trim() || attachmentIntentHint;
-      const knownModules = [...new Set(availableWorkflows.map(workflow => workflow.module))];
+      const knownModules = input.assistantScope === "quotation" ? ["quotation"] : [...new Set(availableWorkflows.map(workflow => workflow.module))];
       const canContinuePending = Boolean(pending && ["collecting", "failed"].includes(session.lastReply?.status || ""));
       const pendingWorkflow = canContinuePending
         ? workflows.find(workflow => workflow.enabled && workflow.actionId === pending!.actionId)
@@ -3474,7 +3739,10 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       } : undefined;
       if (!interpreted) {
         budget.plan();
-        interpreted = await interpretRequest(effectiveInputText, workflows, pending ? { actionId: pending.actionId, values: pending.provided, intent: pending.intent } : null, session.messages as any, [settings?.instructions || "", projectInstructions, ...(shouldUseGoalContext() ? [assistantGoalInterpretationInstructions] : [])].filter(Boolean).join("\n"), memories, [sessionMemory, shouldUseGoalContext() ? assistantGoalModelContext(goalContext, remainingRequests, workflows) : "", remainingRequests.length ? `Các yêu cầu chưa hoàn tất (chỉ ngữ cảnh, không tự xác nhận): ${JSON.stringify(remainingRequests)}` : ""].filter(Boolean).join("\n"), knownModules, false, canContinuePending, input.moduleContext);
+        interpreted = await interpretRequest(effectiveInputText, workflows, pending ? { actionId: pending.actionId, values: pending.provided, intent: pending.intent,
+          ...(pending.actionId.startsWith("quotation.") ? { question: session.lastReply?.reply,
+            choices: pending.referenceSelections?.map(group => ({ label: group.label, options: group.options.map(option => option.label) })) } : {}) } : null,
+          session.messages as any, [settings?.instructions || "", projectInstructions, ...(input.assistantScope === "quotation" ? ["Hiểu cách nói tự nhiên, câu rút gọn, không dấu và việc đổi ý theo hồ sơ, câu hỏi và lựa chọn đang hiển thị. Giữ đủ điều kiện khi tra cứu hoặc thay đổi. Nếu có nhiều hồ sơ hoặc nhiều cách hiểu phù hợp, hỏi đúng chi tiết cần phân biệt."] : []), ...(shouldUseGoalContext() ? [assistantGoalInterpretationInstructions] : [])].filter(Boolean).join("\n"), memories, [sessionMemory, shouldUseGoalContext() ? assistantGoalModelContext(goalContext, remainingRequests, workflows) : "", remainingRequests.length ? `Các yêu cầu chưa hoàn tất (chỉ ngữ cảnh, không tự xác nhận): ${JSON.stringify(remainingRequests)}` : ""].filter(Boolean).join("\n"), knownModules, false, canContinuePending, input.moduleContext);
       }
       if (interpreted.resumeGoal && !pending && remainingRequests.length) {
         budget.plan();
@@ -3485,6 +3753,11 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         interpreted = { ...interpreted, newRequest: false };
       } else if (resumesQueuedGoal) {
         interpreted = { ...interpreted, newRequest: false };
+      }
+      if (input.assistantScope === "quotation" && interpreted.actionId && operationById(interpreted.actionId)?.module !== "quotation") {
+        interpreted = { actionId: null, values: {}, intentType: "unsupported", unsupportedModule: "quotation" };
+      } else if (input.assistantScope === "quotation" && interpreted.intentType === "unsupported") {
+        interpreted = { ...interpreted, unsupportedModule: "quotation" };
       }
       const normalizedPendingSupplement = normalizeAssistantText(effectiveInputText);
       const looksLikeFieldAnswer = Boolean(effectiveInputText)
@@ -3651,7 +3924,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
           ? "Mình đã dừng yêu cầu đang chờ. Các bước đã hoàn tất không tự hoàn tác."
           : "Hiện không có thao tác nào đang chờ xác nhận. Các bước đã hoàn tất không tự hoàn tác. Bạn muốn hủy hoặc điều chỉnh bản ghi nào?" };
       }
-      else if (!interpreted.actionId && !pending && interpreted.memoryProposal && settings.memoryEnabled && !containsSensitiveMemoryContent(interpreted.memoryProposal)) {
+      else if (input.assistantScope !== "quotation" && !interpreted.actionId && !pending && interpreted.memoryProposal && settings.memoryEnabled && !containsSensitiveMemoryContent(interpreted.memoryProposal)) {
         pendingMemoryProposal = interpreted.memoryProposal;
         needsIntentClarification = true;
         reply = { status: "collecting", reply: `Bạn có muốn mình ghi nhớ cách gọi này cho những lần sau không: “${pendingMemoryProposal}”?` };
@@ -3964,7 +4237,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         }
       }
       else if (!interpreted.actionId) {
-        const salaryChoice = interpreted.intentType === "ambiguous"
+        const salaryChoice = input.assistantScope !== "quotation" && interpreted.intentType === "ambiguous"
           && interpreted.suggestedActionIds?.includes("employee.update")
           && interpreted.suggestedActionIds?.includes("payroll.policy.update");
         const courseChoice = interpreted.intentType === "ambiguous"
@@ -3995,6 +4268,9 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
           needsIntentClarification = true;
           reply = { status: "collecting", reply: `${courseChoice}${pending ? "\n\nYêu cầu trước vẫn được giữ." : ""}` };
         } else if (interpreted.intentType === "unsupported") {
+          if (input.assistantScope === "quotation") {
+            reply = { status: "unsupported", reply: "Mình chỉ hỗ trợ phân hệ Báo giá: báo giá khách hàng, dự toán, bảng giá, ngân sách, mẫu tài liệu, hợp đồng và nghiệm thu. Bạn gửi yêu cầu thuộc một trong các mục này nhé." };
+          } else {
           const guidance = unsupportedReply(input.text || "", interpreted.unsupportedModule);
           if (pending?.referenceSelections?.length && !interpreted.newRequest) {
             needsIntentClarification = true;
@@ -4005,6 +4281,23 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
               referenceSelections: pending.referenceSelections,
             };
           } else reply = guidance;
+          }
+        } else if (input.assistantScope === "quotation" && interpreted.intentType === "general_question" && input.text) {
+          const answer = await answerAssistantChatMessage({
+            question: input.text,
+            messages: session.messages as { role: "user" | "assistant"; content: string }[],
+            quotationOnly: true,
+            instructions: [quotationWorkflowInstructions, ...workflows.map(workflow => workflow.title)].join("\n"),
+            responseRules,
+            documentContext: conversationFile?.documentContext ?? (input.attachment ? {
+              title: input.attachment.fileName, version: 1, content: { headers: input.attachment.headers, rows: input.attachment.rows },
+            } : undefined),
+            visualAttachments: conversationFile?.visualAttachments,
+          });
+          if (pending) {
+            needsIntentClarification = true;
+            reply = { ...session.lastReply, status: session.lastReply?.status === "confirmation" ? "confirmation" : "collecting", reply: answer, action: pending.preview };
+          } else reply = { status: "completed", reply: answer };
         } else if (!pending && !input.attachment && interpreted.intentType === "general_question") {
           reply = { status: "unsupported", reply: "Câu hỏi này phù hợp với tab Hỏi đáp. Bạn chuyển sang Hỏi đáp để tiếp tục nhé. Tab Thao tác dành cho tra cứu và cập nhật dữ liệu." };
         } else if (pending?.referenceSelections?.length && !interpreted.cancel && !interpreted.newRequest
@@ -4063,7 +4356,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
             Object.assign(provided, { ...followUp.values, ...provided });
           }
         }
-        if (!pending && requestedOperation?.id === "quotation.quote.export-retry") {
+        if (!pending && requestedOperation && ["quotation.quote.export-retry", "quotation.contract.export"].includes(requestedOperation.id)) {
           const artifactRetry = await createdQuotationFileRetryFollowUp(req, input.conversationId);
           const targetField = requestedOperation.fields.find(field => field.source === "path");
           const branchField = requestedOperation.fields.find(field => field.source === "query" && field.apiKey === "branchId");
@@ -4191,11 +4484,23 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       if (await control.cancelled?.()) throw new PlanCancelledError("Đã dừng theo yêu cầu. Các bước đã hoàn tất được giữ nguyên.");
       budget.plan();
       const settings = await getSettings(req);
-      const workflows = (await listWorkflows(req)).filter(workflow => workflow.enabled);
+      const workflows = (await listWorkflows(req)).filter(workflow => workflow.enabled && (input.assistantScope !== "quotation" || workflow.module === "quotation"));
       const next = await interpretRequest(nextRequest, workflows, null, stepMessages as any,
         [settings.instructions || "", projectInstructions, ...(shouldUseGoalContext() ? [assistantGoalInterpretationInstructions] : [])].filter(Boolean).join("\n"),
-        settings.memoryEnabled ? await assistantMemoryContext(req, nextRequest) : [],
+        input.assistantScope === "quotation" ? [] : settings.memoryEnabled ? await assistantMemoryContext(req, nextRequest) : [],
         [sessionMemory, shouldUseGoalContext() ? assistantGoalModelContext(goalContext, remainingRequests, workflows) : ""].filter(Boolean).join("\n"));
+      if (input.assistantScope === "quotation" && next.actionId && operationById(next.actionId)?.module !== "quotation") {
+        needsIntentClarification = true;
+        remainingRequests = [];
+        reply = { status: "unsupported", reply: "Mình chỉ hỗ trợ phân hệ Báo giá trong tab này." };
+        break;
+      }
+      if (input.assistantScope === "quotation" && next.memoryProposal) {
+        needsIntentClarification = true;
+        remainingRequests = [];
+        reply = { status: "unsupported", reply: "Mình chỉ hỗ trợ các nghiệp vụ trong phân hệ Báo giá." };
+        break;
+      }
       if (!next.actionId || next.cancel || next.memoryProposal) {
         needsIntentClarification = true;
         const workflowSelection = !next.actionId && !next.cancel && !next.memoryProposal && next.intentType === "ambiguous"

@@ -33,7 +33,8 @@ vi.mock("./models", () => {
     AssistantTurnModel: {
       create: vi.fn(async input => { const turn = { ...input, _id: String(state.turns.length + 1), createdAt: new Date(), updatedAt: new Date(), status: "processing" }; state.turns.push(turn); return turn; }),
       updateOne: vi.fn(async (filter, update) => { apply(state.turns.find(turn => turn._id === filter._id), update); }),
-      findOne: vi.fn(filter => chain(() => [...state.turns].reverse().find(turn => filter.requestId ? turn.requestId === filter.requestId : turn.actionId && turn.result?.status === "completed"))),
+      findOne: vi.fn(filter => chain(() => [...state.turns].reverse().find(turn => filter.requestId ? turn.requestId === filter.requestId
+        : turn.actionId && (typeof filter.actionId !== "string" || turn.actionId === filter.actionId) && turn.result?.status === "completed"))),
     },
   };
 });
@@ -72,11 +73,72 @@ const turn = async (input: any) => {
 };
 const interpreted = (action: string, values: Record<string, unknown>) => state.interpret.mockResolvedValueOnce({ actionId: `quotation.${action}`, values, intentType: "workflow", newRequest: false });
 const confirm = (reply: any) => turn({ decision: { id: reply.action.id, confirmed: true } });
+it("keeps the quotation preview through a contextual question and edit, then confirms the revised draft", async () => {
+  products.push({ _id: productId, sku: "ML01", name: "Máy lọc", unit: "cái", price: 250000, currency: "VND", active: true, updatedAt: "2026-11-11T01:00:00.000Z" });
+  interpreted("customer-quote.create", { customerName: "An", templateId: "Mẫu chuẩn", items: JSON.stringify([{ catalogItemId: "ML01", quantity: 1 }]) });
+  const preview = await turn({ text: "Lập báo giá khách hàng An, máy lọc ML01, mẫu Mẫu chuẩn" });
+  expect(preview.status).toBe("confirmation");
+  state.provider.mockResolvedValueOnce({ text: JSON.stringify({ intent: "question", answer: "Báo giá đang đứng tên An." }) });
+  const answer = await turn({ previewId: preview.action!.id, text: "Đang để tên ai vậy?" });
+  expect(answer.action?.id).toBe(preview.action!.id);
+  expect(answer.reply).toContain("An");
+  const renamed = await turn({ previewId: preview.action!.id, text: "doi ten khach sang Binh" });
+  expect(renamed.status, renamed.reply).toBe("confirmation");
+  expect(renamed.action?.values.some(row => row.value === "Binh")).toBe(true);
+  state.provider.mockResolvedValueOnce({ text: JSON.stringify({ intent: "edit", answer: "" }) });
+  state.interpret.mockResolvedValueOnce({ actionId: "quotation.customer-quote.create", values: { customerName: "Minh" },
+    clarification: "Bạn muốn dùng tên Minh hay tên Bình?", intentType: "workflow", newRequest: false });
+  const clarification = await turn({ previewId: renamed.action!.id, text: "Minh hay Bình ấy nhỉ" });
+  expect(clarification.reply).toBe("Bạn muốn dùng tên Minh hay tên Bình?");
+  expect(clarification.action).toEqual(renamed.action);
+  state.provider.mockResolvedValueOnce({ text: JSON.stringify({ intent: "edit", answer: "" }) });
+  interpreted("customer-quote.create", { customerName: "Minh" });
+  const revised = await turn({ previewId: renamed.action!.id, text: "Ổn cả, có điều đổi khách sang Minh trước đã" });
+  expect(revised.status).toBe("confirmation");
+  expect(revised.action?.id).not.toBe(preview.action!.id);
+  expect(revised.action?.values.some(row => row.value === "Minh")).toBe(true);
+  expect(quotes).toHaveLength(0);
+  state.provider.mockResolvedValueOnce({ text: JSON.stringify({ intent: "confirm", answer: "" }) });
+  const result = await turn({ previewId: revised.action!.id, text: "Cứ theo phương án đang hiện mà triển khai cho anh" });
+  expect(result.status).toBe("completed");
+  expect(quotes).toHaveLength(1);
+});
 const optionGroup = (key: string, label: string, options: AssistantReferenceSelection["options"], multiple = false, required = true): AssistantReferenceSelection => ({ key, label, required, multiple, options });
 const quoteModeOptions = [
   { value: "manual", label: "Tự chọn sản phẩm từ bảng giá", aliases: ["tự chọn", "tự chọn sản phẩm", "chọn sản phẩm từ bảng giá", "sản phẩm từ bảng giá"] },
   { value: "ai", label: "Để AI gợi ý sản phẩm theo yêu cầu", aliases: ["AI gợi ý", "AI gợi ý sản phẩm", "để AI gợi ý", "gợi ý sản phẩm theo yêu cầu"] },
 ];
+
+it.each(["chọn file Công trình A và B, v2.1.xlsx", "Công trình A và B, v2.1.xlsx", "chọn mẫu Điện dân dụng"])(
+  "selects the same quotation template by original filename or display name: %s", async text => {
+    const original = fetcher.getMockImplementation() as (url: URL, init?: RequestInit) => Promise<Response>;
+    fetcher.mockImplementation(async (url: URL, init?: RequestInit) => new URL(String(url)).pathname.endsWith("/quote-templates")
+      ? json({ templates: [
+        { id: secondProductId, name: "Điện công nghiệp", originalFilename: "Công trình A và B, v2.2.xlsx", category: "quote" },
+        { id: templateId, name: "Điện dân dụng", originalFilename: "Công trình A và B, v2.1.xlsx", category: "quote" },
+      ] })
+      : original(url, init));
+    interpreted("customer-quote.create", { customerName: "Bình" });
+    const start = await turn({ assistantScope: "quotation", text: "Lập báo giá cho Bình" });
+    expect(start.referenceSelections?.some(group => group.key === "templateId")).toBe(true);
+    await turn({ assistantScope: "quotation", text });
+    expect(state.session.pending.provided.templateId).toContain("Công trình A và B, v2.1.xlsx");
+    expect(state.interpret).toHaveBeenCalledTimes(1);
+  },
+);
+
+it.each([
+  ["chọn mẫu bất kì đi", "first"], ["mẫu nào cũng được", "first"], ["cái nào cũng được", "first"], ["chọn mẫu BG-2026", "second"],
+  ["chon mau du toan BG-2026 nhe", "second"], ["chọn mẫu BG-2025", undefined], ["chọn mẫu BG", undefined],
+])("resolves the current estimate template for %s", (text, expected) => {
+  const group = optionGroup("templateId", "Mẫu dự toán", [
+    { value: "first", label: "Dự toán BG-2024.xlsx" },
+    { value: "second", label: "Dự toán công trình BG-2026.xlsx" },
+  ]);
+  const result = resolvePendingReferenceSelectionAnswer(text!, [group]);
+  expect(result?.selections.templateId).toEqual(expected ? [expected] : undefined);
+  if (!expected) expect(result?.ambiguousKeys).toContain("templateId");
+});
 
 it.each([
   ["exact option label", "Tự chọn sản phẩm từ bảng giá", "manual"],
@@ -312,6 +374,45 @@ it("creates an estimate request after correcting the model's budget choice", asy
   expect(fetcher.mock.calls.some(([url]) => String(url).includes("/budget"))).toBe(false);
 });
 
+it("uses the selected approved estimate's customer in a contract and asks only for missing details", async () => {
+  quotes.push({ _id: quoteId, quoteNumber: "DT-014", kind: "estimate", status: "approved",
+    customerName: "Anh Toàn", customerPhone: "0901234567", customerEmail: "toan@example.com",
+    additionalInformation: { "Địa chỉ khách hàng": "Hà Nội", "Địa chỉ công trình": "Huế" }, lines: [] });
+  interpreted("contract.create", {});
+  const start = await turn({ assistantScope: "quotation", text: "Tạo hợp đồng từ dự toán" });
+  const option = start.referenceSelections?.find(group => group.key === "quoteId")?.options[0];
+  expect(option).toBeDefined();
+  const result = await turn({ assistantScope: "quotation", referenceSelections: { quoteId: [option!.value] } });
+  expect(result.status).toBe("collecting");
+  expect(result.reply).not.toMatch(/tên khách hàng|địa chỉ khách hàng/i);
+  expect(result.reply).toMatch(/đại diện khách hàng/i);
+  expect(result.action?.values.map(row => row.value)).toEqual(expect.arrayContaining(["Anh Toàn", "0901234567", "toan@example.com", "Hà Nội"]));
+  expect(state.session.pending.provided.customerName).toBeUndefined();
+});
+
+it.each(["Mẫu chọn tùy ý", "Mẫu chọn HD-khác"])("retains all contract details alongside %s", async templateAnswer => {
+  const original = fetcher.getMockImplementation() as (url: URL, init?: RequestInit) => Promise<Response>;
+  fetcher.mockImplementation(async (url, init) => new URL(String(url)).pathname.endsWith("/quote-templates")
+    ? json({ templates: [{ id: templateId, originalFilename: "HD-A0FD34F2.docx", name: "HD A0FD34F2", category: "contract" }] })
+    : original(url, init));
+  quotes.push({ _id: quoteId, quoteNumber: "DT-014", kind: "estimate", status: "approved", customerName: "Anh Hiệp", lines: [] });
+  interpreted("contract.create", { quoteId: "DT-014" });
+  const start = await turn({ assistantScope: "quotation", text: "Tạo hợp đồng từ dự toán DT-014" });
+  expect(start.referenceSelections?.some(group => group.key === "templateId")).toBe(true);
+  let reply = await turn({ assistantScope: "quotation", text: `địa chỉ khách hàng ở Hà nội, đại diện là a Mu, phạm vi công việc k có, tên con trình nhà a Hiệp, địa chỉ công trình Bắc Ninh, Hồ sơ bàn giao k có, điều khoản thanh toán k có, tiến độ bàn giao k có , địa điểm ký Bắc Ninh, ngày ký hôm nay. ${templateAnswer}` });
+  if (templateAnswer.includes("khác")) {
+    expect(reply.status).toBe("collecting");
+    reply = await turn({ assistantScope: "quotation", text: "chọn mẫu HD-A0FD34F2" });
+  }
+  expect(reply.status, reply.reply).toBe("confirmation");
+  expect(state.session.pending.resolved).toMatchObject({
+    customerName: "Anh Hiệp", customerAddress: "Hà nội", customerRepresentative: "a Mu", scope: "k có",
+    projectName: "nhà a Hiệp", projectAddress: "Bắc Ninh", deliverables: "k có", paymentTerms: "k có",
+    deliveryTerms: "k có", signingPlace: "Bắc Ninh", signedDate: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date()), templateId,
+  });
+  expect(contracts).toHaveLength(0);
+});
+
 it("keeps a multi-field contract answer in the pending contract workflow", async () => {
   const original = fetcher.getMockImplementation()! as (url: URL, init?: RequestInit) => Promise<Response>;
   fetcher.mockImplementation(async (url, init) => new URL(String(url)).pathname.endsWith("/quote-templates")
@@ -441,6 +542,7 @@ beforeEach(() => {
       }
       const quote = { _id: quoteId, quoteNumber: "BG-2026-00001", kind: "customer", ...body, customerEmail: body.customerEmail || "", customerPhone: body.customerPhone || "", status: "draft", lines: [{ catalogItemId: productId, quantity: 1, unit: "cái", source: "catalog", name: "Máy lọc" }], updatedAt: "2026-11-11T01:00:00.000Z" }; quotes.push(quote); return json({ quote });
     }
+    if (path.endsWith(`/quotes/${quoteId}`) && init?.method === "DELETE") { quotes = quotes.filter(quote => quote._id !== quoteId); return json({ deleted: true }); }
     if (path.endsWith(`/quotes/${quoteId}`) && init?.method === "PATCH") { Object.assign(quotes[0], body, { updatedAt: "2026-11-11T02:00:00.000Z" }); return json({ quote: quotes[0] }); }
     if (path.endsWith(`/quotes/${quoteId}`)) return json({ quote: { ...quotes[0], requestText: "" } });
     if (path.endsWith("/quotes")) {
@@ -478,6 +580,45 @@ it.each([0, 500000, undefined])("updates only requested contract fields and pres
   expect(fetcher.mock.calls.filter(([url, init]) => String(url).includes(`/contracts/${contractId}`) && init?.method === "PATCH")).toHaveLength(1);
 });
 
+it.each([true, false])("uses contract numbers for acceptance with a preceding signed contract: %s", async hasContext => {
+  const contract = { _id: contractId, contractNumber: "HD-08AD2490", quoteNumber: "BG-2026-00003",
+    customerName: "Hiệp", status: "signed", total: 100000, currency: "VND", lines: [{ name: "Camera", unit: "cái", quantity: 2 }] };
+  contracts.push(contract, { ...contract, _id: secondProductId, contractNumber: "HD-0002" });
+  if (hasContext) state.turns.push({ actionId: "quotation.contract.sign", payload: { path_id: contractId, targetBranch: branchId }, result: { status: "completed" } });
+  const step = await turn({ assistantScope: "quotation", text: "tạo nghiệm thu từ hợp đồng trên" });
+  const picker = step.referenceSelections?.find(group => group.key === "contractId");
+  if (hasContext) {
+    expect(picker).toBeUndefined();
+    expect(step.quotationAcceptanceForm?.contractNumber).toBe("HD-08AD2490");
+    expect(step.action?.values.find(field => field.label === "Hợp đồng đã ký")?.value).toContain("HD-08AD2490");
+  } else {
+    expect(picker?.options.map(option => option.label)).toEqual(["HD-08AD2490 · Hiệp", "HD-0002 · Hiệp"]);
+  }
+  expect(acceptances).toHaveLength(0);
+});
+
+it("captures a mixed Vietnamese acceptance reply and retains it when quantities arrive", async () => {
+  const original = fetcher.getMockImplementation() as (url: URL, init?: RequestInit) => Promise<Response>;
+  fetcher.mockImplementation(async (url, init) => new URL(String(url)).pathname.endsWith("/quote-templates")
+    ? json({ templates: [{ id: templateId, name: "Mẫu nghiệm thu", category: "acceptance" }] }) : original(url, init));
+  contracts.push({ _id: contractId, contractNumber: "HD-01", status: "signed", signedDate: "2026-12-11",
+    total: 100000, currency: "VND", lines: [{ name: "Camera", unit: "cái", quantity: 2 }] });
+  interpreted("acceptance.create", { contractId: "HD-01" });
+  await turn({ assistantScope: "quotation", text: "Lập nghiệm thu hợp đồng HD-01" });
+  const result = await turn({ assistantScope: "quotation", text: "ngày nghiệm thu là ngày 25/12/2026. địa điểm là Hà nội, kết quả hoạt đồng tốt và đầy đủ , giờ nghiệm thu từ 6h sáng đến 7h tối, Hồ sơ bàn giao k có, đánh giá chất lượng tốt" });
+  expect(result.status).toBe("collecting");
+  expect(result.reply).not.toMatch(/YYYY-MM-DD|Địa điểm nghiệm thu|Kết quả nghiệm thu/i);
+  expect(result.quotationAcceptanceForm?.lines).toHaveLength(1);
+  const details = { acceptedDate: "2026-12-25", location: "Hà nội", result: "hoạt đồng tốt và đầy đủ",
+    startTime: "06:00", endTime: "19:00", handoverDetails: "Không có", qualityAssessment: "tốt" };
+  expect(state.session.pending.provided).toMatchObject(details);
+  expect(result.referenceSelections?.find(group => group.key === "templateId")?.required).toBe(false);
+  await turn({ skipReferenceKeys: ["templateId"] });
+  const preview = await turn({ acceptanceLines: { lines: [{ lineIndex: 0, acceptedQuantity: 2 }] } });
+  expect(preview.status, preview.reply).toBe("confirmation");
+  expect(state.session.pending.resolved).toMatchObject(details);
+});
+
 it("shows signed-contract products and amounts in acceptance chat, then creates one record with the submitted line quantities", async () => {
   contracts.push({
     _id: contractId,
@@ -489,7 +630,7 @@ it("shows signed-contract products and amounts in acceptance chat, then creates 
     currency: "VND",
     lines: [
       { name: "Máy lọc nước", sku: "ML01", description: "Máy lọc gia đình", unit: "cái", quantity: 2 },
-      { name: "Vòi inox", sku: "VI02", unit: "cái", quantity: 3 },
+      { name: "Vòi inox", sku: "VI02", unit: "cái", quantity: 5 },
     ],
   });
   interpreted("acceptance.create", {
@@ -512,7 +653,7 @@ it("shows signed-contract products and amounts in acceptance chat, then creates 
     contractNumber: "HD-2026-0001",
     lines: [
       { lineIndex: 0, name: "Máy lọc nước", sku: "ML01", contractQuantity: 2, unit: "cái" },
-      { lineIndex: 1, name: "Vòi inox", sku: "VI02", contractQuantity: 3, unit: "cái" },
+      { lineIndex: 1, name: "Vòi inox", sku: "VI02", contractQuantity: 5, unit: "cái" },
     ],
   });
   expect(formStep.action.values).toContainEqual({ label: "Giá trị quyết toán theo hợp đồng", value: "1.500.000 VND", defaulted: false });
@@ -529,7 +670,7 @@ it("shows signed-contract products and amounts in acceptance chat, then creates 
   expect(preview.quotationAcceptanceForm).toMatchObject({
     lines: [
       { lineIndex: 0, name: "Máy lọc nước", contractQuantity: 2, acceptedQuantity: 1.5, acceptedDetails: "Đã kiểm tra hoạt động" },
-      { lineIndex: 1, name: "Vòi inox", contractQuantity: 3, acceptedQuantity: 2, acceptedDetails: "Đủ số lượng" },
+      { lineIndex: 1, name: "Vòi inox", contractQuantity: 5, acceptedQuantity: 2, acceptedDetails: "Đủ số lượng" },
     ],
   });
   const acceptanceSummary = renderToStaticMarkup(createElement(AssistantQuotationAcceptanceForm, {
@@ -540,17 +681,32 @@ it("shows signed-contract products and amounts in acceptance chat, then creates 
   expect(acceptanceSummary).toContain("Đã kiểm tra hoạt động");
   expect(acceptanceSummary).not.toMatch(/lineIndex|acceptedQuantity|<input|<button/);
 
-  const created = await confirm(preview);
+  const over = await turn({ text: "sửa số lượng sản phẩm VI02 thành 6", previewId: preview.action.id });
+  expect(over.status).toBe("confirmation");
+  expect(over.reply).toContain("từ 0 đến 5");
+  expect(over.quotationAcceptanceForm).toEqual(preview.quotationAcceptanceForm);
+  const changed = await turn({ text: "sửa số lượng sản phẩm Vòi inox thành 4", previewId: preview.action.id });
+  expect(changed.status, changed.reply).toBe("confirmation");
+  expect(changed.action.id).not.toBe(preview.action.id);
+  expect(changed.quotationAcceptanceForm.lines[0]).toEqual(preview.quotationAcceptanceForm.lines[0]);
+  expect(changed.quotationAcceptanceForm.lines[1]).toEqual({ ...preview.quotationAcceptanceForm.lines[1], acceptedQuantity: 4 });
+  expect(acceptances).toHaveLength(0);
+  const amended = await turn({ previewId: changed.action.id, text: "Đổi ngày nghiệm thu sang 25/12/2026, địa điểm thành Bắc Ninh và kết quả thành Đạt, ghi chú sản phẩm VI02 thành Đã kiểm tra, giờ kết thúc thành 7h tối, hạn thanh toán thành 15 ngày" });
+  expect(amended.status, amended.reply).toBe("confirmation");
+  expect(amended.quotationAcceptanceForm.lines[0]).toEqual(changed.quotationAcceptanceForm.lines[0]);
+  expect(acceptances).toHaveLength(0);
+  const created = await confirm(amended);
   expect(created.status).toBe("completed");
   expect(acceptances).toHaveLength(1);
   expect(acceptances[0]).toMatchObject({
     contractId,
     lines: [
       { lineIndex: 0, acceptedQuantity: 1.5, acceptedDetails: "Đã kiểm tra hoạt động" },
-      { lineIndex: 1, acceptedQuantity: 2, acceptedDetails: "Đủ số lượng" },
+      { lineIndex: 1, acceptedQuantity: 4, acceptedDetails: "Đã kiểm tra" },
     ],
     settlementAmount: 1500000,
     amountPaid: 300000,
+    acceptedDate: "2026-12-25", location: "Bắc Ninh", result: "Đạt", endTime: "19:00", paymentDueDays: 15,
   });
   const submittedBody = JSON.parse(String(fetcher.mock.calls.find(([url, init]) => String(url).endsWith("/acceptance-records") && init?.method === "POST")?.[1]?.body));
   expect(submittedBody).not.toHaveProperty("settlementAmount");
@@ -644,6 +800,86 @@ it("retries a customer quote export on the saved quote after the user signs in a
   expect(fetcher.mock.calls.filter(([url, init]) => new URL(String(url)).pathname === `/api/v1/quotation/quotes/${quoteId}/export/retry` && init?.method === "POST")).toHaveLength(1);
   expect(parseAssistantResultTable(retried.reply)?.rows[0].values["Trạng thái"]).toBe("Đang chờ xử lý");
   expect(JSON.stringify(retried)).not.toContain(quoteId);
+});
+
+it.each([false, true])("retries a failed contract file on the saved contract (legacy context: %s)", async legacy => {
+  const original = fetcher.getMockImplementation() as (url: URL, init?: RequestInit) => Promise<Response>;
+  quotes.push({ _id: quoteId, quoteNumber: "DT-03", kind: "estimate", status: "approved", customerName: "Hiệp", lines: [] });
+  let fileAttempts = 0;
+  fetcher.mockImplementation(async (url, init) => {
+    const parsed = new URL(String(url));
+    if (parsed.pathname.endsWith("/contracts") && init?.method === "POST") {
+      const record = { ...JSON.parse(String(init.body)), _id: contractId, contractNumber: "HD-08AD2490", status: "draft" };
+      contracts.push(record);
+      return json({ contract: record });
+    }
+    if (parsed.pathname.endsWith(`/contracts/${contractId}/file`)) {
+      expect(parsed.searchParams.get("background")).toBe("1");
+      if (++fileAttempts === 1) return new Response("Lỗi mẫu", { status: 422 });
+      return json({ jobId: templateId, status: "completed", fileId: acceptanceId });
+    }
+    if (parsed.pathname.endsWith(`/files/${acceptanceId}/download`)) {
+      return new Response(new Uint8Array([1, 2]), { headers: { "Content-Type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "Content-Disposition": "attachment; filename=HD-08AD2490.docx" } });
+    }
+    return original(url, init);
+  });
+  interpreted("contract.create", { quoteId, customerAddress: "Hà Nội", customerRepresentative: "Mu", scope: "Lắp đặt", projectName: "Nhà Hiệp", projectAddress: "Bắc Ninh", deliverables: "Biên bản", paymentTerms: "Một lần", deliveryTerms: "10 ngày", signingPlace: "Bắc Ninh", signedDate: "2026-12-11" });
+  const preview = await turn({ assistantScope: "quotation", text: "Tạo hợp đồng từ dự toán DT-03" });
+  expect(preview.status, preview.reply).toBe("confirmation");
+  const revised = await turn({ assistantScope: "quotation", previewId: preview.action.id,
+    text: "Đổi đại diện khách hàng thành Anh Hà, ngày ký sang 25/12/2026 và tiền cọc thành 1,5 triệu" });
+  expect(revised.status, revised.reply).toBe("confirmation");
+  const ambiguous = await turn({ previewId: revised.action.id, text: "Cho anh Minh ký thay nhé" });
+  expect(ambiguous.reply).toContain("bên khách hàng hay bên bán");
+  expect(ambiguous.action.id).toBe(revised.action.id);
+  const signer = await turn({ previewId: ambiguous.action.id, text: "bên bán nhé" });
+  expect(signer.status, signer.reply).toBe("confirmation");
+  const moved = await turn({ previewId: signer.action.id, text: "Dời lịch ký sang 28/12/2026 nhé" });
+  expect(moved.status, moved.reply).toBe("confirmation");
+  const deposit = await turn({ previewId: moved.action.id, text: "coc 2 trieu nhe" });
+  expect(deposit.status, deposit.reply).toBe("confirmation");
+  const finalPreview = await turn({ assistantScope: "quotation", previewId: deposit.action.id,
+    text: "Sửa phạm vi công việc thành lắp camera và wifi, kiểm tra thiết bị" });
+  expect(finalPreview.status, finalPreview.reply).toBe("confirmation");
+  expect(contracts).toHaveLength(0);
+  const created = await confirm(finalPreview);
+  expect(created.status).toBe("completed");
+  expect(contracts[0]).toMatchObject({ quoteId, customerRepresentative: "Anh Hà", companyRepresentative: "anh Minh", depositAmount: 2000000,
+    signedDate: "2026-12-28", scope: "lắp camera và wifi, kiểm tra thiết bị", projectName: "Nhà Hiệp" });
+  expect(state.turns.at(-1)?.payload.__assistantQuotationFileRetryFollowUp?.values.path_id).toBe(contractId);
+  if (legacy) {
+    delete state.turns.at(-1).payload.__assistantQuotationFileRetryFollowUp;
+    state.session.pending = { id: randomUUID(), actionId: "quotation.contract.export", provided: {}, intent: "tạo lại file đi",
+      workflowVersion: 1, preview: { id: randomUUID(), title: "Xuất file hợp đồng", values: [] } };
+    state.session.lastReply = { status: "collecting", reply: "Bạn chọn chứng từ cần xuất bên dưới nhé." };
+  }
+  let retry = await turn({ assistantScope: "quotation", text: "tạo lại file đi" });
+  if (retry.status === "confirmation") retry = await confirm(retry);
+  expect(retry.files, retry.reply).toMatchObject([{ fileName: "HD-08AD2490.docx" }]);
+  expect(contracts).toHaveLength(1);
+});
+
+it("previews and confirms signing the contract just created even after a file export", async () => {
+  contracts.push({ _id: contractId, contractNumber: "HD-08AD2490", signedDate: "2026-12-11", status: "draft" });
+  state.turns.push({ actionId: "quotation.contract.create", payload: { targetBranch: branchId },
+    result: { status: "completed", link: `/bao-gia?sub=chung-tu&view=hop-dong&id=${contractId}` } },
+    { actionId: "quotation.contract.export", result: { status: "completed" } });
+  const original = fetcher.getMockImplementation() as (url: URL, init?: RequestInit) => Promise<Response>;
+  fetcher.mockImplementation(async (url, init) => {
+    if (new URL(String(url)).pathname.endsWith(`/contracts/${contractId}/sign`) && init?.method === "POST") {
+      expect(JSON.parse(String(init.body)).signedDate).toBe("2026-12-11");
+      contracts[0].status = "signed";
+      return json({ contract: contracts[0] });
+    }
+    return original(url, init);
+  });
+  const preview = await turn({ assistantScope: "quotation", text: "xác nhận ký hợp đồng vừa tạo" });
+  expect(preview.status, preview.reply).toBe("confirmation");
+  expect(contracts[0].status).toBe("draft");
+  expect(state.session.pending.resolved.path_id).toBe(contractId);
+  expect((await confirm(preview)).status).toBe("completed");
+  expect(contracts[0].status).toBe("signed");
+  expect(state.interpret).not.toHaveBeenCalled();
 });
 
 it("waits for a created budget plan file and attaches it to the assistant chat message", async () => {
@@ -1193,4 +1429,46 @@ it("does not mistake a customer-name-only reply for the AI requirement when both
     expect.objectContaining({ label: "Tên khách hàng", value: "Vương" }),
     expect.objectContaining({ label: "Yêu cầu khách hàng (để AI gợi ý sản phẩm)", value: "lắp đặt camera và wifi cho 1 tòa nhà 5 tầng diện tích sàn 50m2" }),
   ]));
+});
+
+it("answers a quotation question without requiring a module keyword", async () => {
+  state.interpret.mockResolvedValueOnce({ actionId: null, values: {}, intentType: "general_question" });
+  state.provider.mockResolvedValueOnce({ text: "Thời hạn hiệu lực là khoảng thời gian khách có thể chấp nhận mức giá đã gửi." });
+  const reply = await turn({ assistantScope: "quotation", text: "Thời hạn hiệu lực nghĩa là gì?" });
+  expect(reply.status).toBe("completed");
+  expect(reply.reply).toContain("khách có thể chấp nhận");
+  state.interpret.mockResolvedValueOnce({ actionId: null, values: {}, intentType: "general_question" });
+  state.provider.mockResolvedValueOnce({ text: "Khi hết thời hạn đó, bạn có thể lập lại báo giá." });
+  const followUp = await turn({ assistantScope: "quotation", text: "Hết hạn thì sao?" });
+  expect(followUp.reply).toContain("lập lại báo giá");
+  expect(state.provider.mock.calls.at(-1)![0].messages).toEqual(expect.arrayContaining([
+    expect.objectContaining({ role: "assistant", content: expect.stringContaining("khách có thể chấp nhận") }),
+  ]));
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
+it.each([true, false])("deletes only the selected quotation after confirmation: %s", async confirmed => {
+  const target = { _id: quoteId, quoteNumber: "BG-2026-00001", kind: "customer", status: "draft", customerName: "An", updatedAt: "2026-11-11T01:00:00.000Z" };
+  const other = { ...target, _id: secondProductId, quoteNumber: "BG-2026-00002" };
+  quotes.push(target, other);
+  interpreted("quote.delete", { path_id: target.quoteNumber });
+  const preview = await turn({ assistantScope: "quotation", text: "Xóa báo giá BG-2026-00001" });
+  expect(preview.status).toBe("confirmation");
+  expect(quotes).toEqual([target, other]);
+  const result = await turn({ assistantScope: "quotation", decision: { id: preview.action!.id, confirmed } });
+  expect(result.status).toBe(confirmed ? "completed" : "cancelled");
+  expect(quotes).toEqual(confirmed ? [other] : [target, other]);
+  expect(fetcher.mock.calls.filter(([, init]) => init?.method === "DELETE")).toHaveLength(confirmed ? 1 : 0);
+});
+
+it("accepts manual product selection and a delegated quote template together without another AI turn", async () => {
+  products.push({ _id: productId, sku: "ML01", name: "Máy lọc", unit: "cái", price: 250000, currency: "VND", active: true });
+  interpreted("customer-quote.create", { customerName: "Bình" });
+  await turn({ assistantScope: "quotation", text: "Tạo báo giá cho Bình" });
+  const reply = await turn({ assistantScope: "quotation", text: "tôi sẽ tự chọn sản phẩm. còn mẫu báo giá thì chọn bất kì" });
+  expect(reply.status).toBe("collecting");
+  expect(reply.referenceSelections?.map(group => group.key)).toContain("items");
+  expect(state.session.pending.provided).toMatchObject({ __assistantQuotationMode: "manual", templateId: "Mẫu chuẩn" });
+  expect(state.interpret).toHaveBeenCalledTimes(1);
+  expect(quotes).toHaveLength(0);
 });
