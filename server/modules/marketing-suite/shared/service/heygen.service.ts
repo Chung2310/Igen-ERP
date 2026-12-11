@@ -1821,7 +1821,7 @@ export const heygenService = {
         if (typeof voiceSettings.volume === "number" && Number.isFinite(voiceSettings.volume)) {
           nextVoiceSettings.volume = Math.max(0, Math.min(1, Number((voiceSettings.volume / 100).toFixed(2))));
         }
-        if (voiceSettings.language && VOICE_LANGUAGE_TO_LOCALE[voiceSettings.language]) {
+        if (voiceSettings.engine === "elevenlabs" && voiceSettings.language && VOICE_LANGUAGE_TO_LOCALE[voiceSettings.language]) {
           nextVoiceSettings.locale = VOICE_LANGUAGE_TO_LOCALE[voiceSettings.language];
         }
         const similarityLevels = [0.25, 0.5, 0.75, 1.0];
