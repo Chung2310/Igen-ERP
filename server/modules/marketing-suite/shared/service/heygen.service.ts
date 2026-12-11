@@ -1766,7 +1766,7 @@ export const heygenService = {
         kind: "scene",
       }).lean();
       if (!backgroundAsset) throw new HeyGenApiError("Khung cảnh không thuộc doanh nghiệp này.", 403);
-      requestBody.background = { asset_id: backgroundAssetId };
+      requestBody.background = { type: "image", asset_id: backgroundAssetId };
     } else if (avatarBackground === "remove") {
       requestBody.output_format = "webm";
     } else if (avatarBackground === "color" && backgroundColor) {
