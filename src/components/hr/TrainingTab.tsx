@@ -4,6 +4,7 @@ import {
   BookOpen,
   CheckCircle2,
   ExternalLink,
+  Eye,
   Plus,
   Play,
   CheckCircle,
@@ -30,6 +31,8 @@ import { primaryCreateButtonClass } from "../common/primaryCreateButton";
 import { TrainingCourseCardArtwork } from "./TrainingCourseCardArtwork";
 import { TrainingCourseMonitorPanel } from "./TrainingCourseMonitorPanel";
 import { DocxPreview } from "../resource/DocxPreview";
+import { ExcelPreview } from "../resource/ExcelPreview";
+import { TextPreview } from "../resource/TextPreview";
 import { evaluateTrainingQuiz, trainingPassingScorePercent } from "../../shared/trainingQuiz";
 
 function lessonAttachments(lesson: Lesson) {
@@ -197,7 +200,9 @@ export default function TrainingTab({
   const [courseFormLessons, setCourseFormLessons] = useState<Lesson[]>([]);
   const [courseFormQuizzes, setCourseFormQuizzes] = useState<QuizQuestion[]>([]);
   const [uploadingLessonFileIndex, setUploadingLessonFileIndex] = useState<number | null>(null);
-  const [courseFormPreview, setCourseFormPreview] = useState<{ lessonIndex: number; url: string; fileName: string } | null>(null);
+  const [courseFormPreview, setCourseFormPreview] = useState<{ lessonIndex?: number; url: string; fileName: string } | null>(null);
+  const previewTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const previewCloseButtonRef = useRef<HTMLButtonElement | null>(null);
   const lessonFileInputsRef = useRef<(HTMLInputElement | null)[]>([]);
 
   // Active study player state
@@ -224,6 +229,25 @@ export default function TrainingTab({
     ? courses.filter((course) => [course.title, course.category, course.instructor]
         .some((value) => value?.toLocaleLowerCase("vi").includes(normalizedCourseSearch)))
     : courses;
+
+  useEffect(() => {
+    if (!courseFormPreview) return;
+    previewCloseButtonRef.current?.focus();
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        setCourseFormPreview(null);
+        previewTriggerRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [courseFormPreview]);
+
+  const closeFilePreview = () => {
+    setCourseFormPreview(null);
+    previewTriggerRef.current?.focus();
+  };
 
   const fetchMyEnrollments = async (uid: string) => {
     try {
@@ -813,17 +837,50 @@ export default function TrainingTab({
     }));
   };
 
-  const handleLessonFileUpload = async (index: number, file: File) => {
-    if (!file) return;
+  const handleLessonFilesUpload = async (index: number, files: File[]) => {
+    if (files.length === 0) return;
     setUploadingLessonFileIndex(index);
     try {
-      const { url, uploadToken } = await authService.uploadManagedFile(file, "hr.training");
-      setCourseFormLessons(prev => prev.map((les, idx) => idx === index
-        ? { ...les, url: "", fileName: undefined, uploadToken: undefined, attachments: [...lessonAttachments(les), { url, fileName: file.name, uploadToken }] }
-        : les));
-      toast.success(`Đã tải lên tài liệu "${file.name}" thành công!`);
-    } catch (err: any) {
-      toast.error(err?.message || "Tải file tài liệu thất bại.");
+      const results = await Promise.allSettled(
+        files.map(async (file) => {
+          const { url, uploadToken } = await authService.uploadManagedFile(file, "hr.training");
+          return { url, fileName: file.name, uploadToken };
+        }),
+      );
+      const uploaded: Array<{ url: string; fileName: string; uploadToken: string }> = [];
+      const failed: Array<{ fileName: string; message?: string }> = [];
+      results.forEach((result, fileIdx) => {
+        if (result.status === "fulfilled") {
+          uploaded.push(result.value);
+        } else {
+          const err = result.reason as { message?: string } | undefined;
+          failed.push({ fileName: files[fileIdx].name, message: err?.message });
+        }
+      });
+
+      if (uploaded.length > 0) {
+        setCourseFormLessons(prev => prev.map((les, idx) => idx === index
+          ? { ...les, url: "", fileName: undefined, uploadToken: undefined, attachments: [...lessonAttachments(les), ...uploaded] }
+          : les));
+      }
+
+      if (failed.length === 0) {
+        toast.success(
+          uploaded.length === 1
+            ? `Đã tải lên tài liệu "${uploaded[0].fileName}" thành công!`
+            : `Đã tải lên ${uploaded.length} tài liệu thành công!`,
+        );
+      } else if (uploaded.length > 0) {
+        toast.warning(
+          `Đã tải lên ${uploaded.length}/${files.length} tài liệu. Không thể tải: ${failed.map((item) => item.fileName).join(", ")}.`,
+        );
+      } else {
+        toast.error(
+          failed.length === 1
+            ? (failed[0].message || "Tải file tài liệu thất bại.")
+            : `Tải lên thất bại ${failed.length} tài liệu: ${failed.map((item) => item.fileName).join(", ")}.`,
+        );
+      }
     } finally {
       setUploadingLessonFileIndex(null);
     }
@@ -1228,13 +1285,14 @@ export default function TrainingTab({
                                   <input
                                     ref={el => { lessonFileInputsRef.current[index] = el; }}
                                     type="file"
+                                    multiple
                                     accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.md"
                                     className="hidden"
                                     aria-label={`Chọn tài liệu cho bài học ${index + 1}`}
                                     onChange={(e) => {
-                                      const file = e.target.files?.[0];
+                                      const files = Array.from(e.target.files ?? []);
                                       e.target.value = "";
-                                      if (file) handleLessonFileUpload(index, file);
+                                      if (files.length > 0) void handleLessonFilesUpload(index, files);
                                     }}
                                   />
                                   <button
@@ -1244,9 +1302,9 @@ export default function TrainingTab({
                                     className="flex items-center gap-1.5 px-3 py-1.5 bg-[#E8F7FF] hover:bg-[#D8F1FF] border border-[#beeaff] text-[#007eb8] rounded-lg text-[10px] font-bold cursor-pointer active:scale-95 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                                   >
                                     {uploadingLessonFileIndex === index ? (
-                                      <><RefreshCw className="w-3 h-3 animate-spin" /> Đang tải lên...</>
+                                      <><RefreshCw className="size-3 animate-spin" aria-hidden="true" /> Đang tải lên...</>
                                     ) : (
-                                      <><Upload className="w-3 h-3" /> Tải file lên</>  
+                                      <><Upload className="size-3" aria-hidden="true" /> Tải file lên</>
                                     )}
                                   </button>
                                 </div>
@@ -1255,7 +1313,7 @@ export default function TrainingTab({
                                     {lessonAttachments(les).map((attachment, fileIndex) => (
                                       <li key={`${attachment.url}-${fileIndex}`} className="flex min-w-0 items-center gap-2 rounded-lg border border-outline-variant bg-surface-container-lowest px-2 py-1 text-xs">
                                         <Paperclip className="size-3.5 shrink-0 text-on-surface-variant" aria-hidden="true" />
-                                        <button type="button" onClick={() => setCourseFormPreview({ lessonIndex: index, url: attachment.url, fileName: attachment.fileName })} className="min-w-0 flex-1 truncate text-left text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary" title={`Xem ${attachment.fileName}`}>
+                                        <button type="button" onClick={(event) => { previewTriggerRef.current = event.currentTarget; setCourseFormPreview({ lessonIndex: index, url: attachment.url, fileName: attachment.fileName }); }} className="min-w-0 flex-1 truncate text-left text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary" title={`Xem ${attachment.fileName}`}>
                                           {attachment.fileName}
                                         </button>
                                         <button type="button" onClick={() => handleRemoveLessonAttachment(index, fileIndex)} aria-label={`Xóa tài liệu ${attachment.fileName}`} className="rounded p-1 text-on-surface-variant hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
@@ -1264,22 +1322,6 @@ export default function TrainingTab({
                                       </li>
                                     ))}
                                   </ul>
-                                )}
-                                {courseFormPreview?.lessonIndex === index && lessonAttachments(les).some(file => file.url === courseFormPreview.url) && (
-                                  <div className="mt-2 rounded-lg border border-outline-variant bg-surface-container-lowest p-2">
-                                    <div className="mb-2 flex items-center justify-between gap-2 text-xs">
-                                      <span className="min-w-0 truncate font-medium text-on-surface">{courseFormPreview.fileName}</span>
-                                      <button type="button" onClick={() => setCourseFormPreview(null)} aria-label="Đóng xem tài liệu" className="rounded p-1 text-on-surface-variant focus-visible:outline-2 focus-visible:outline-primary"><X className="size-4" aria-hidden="true" /></button>
-                                    </div>
-                                    {courseFormPreview.fileName.toLowerCase().endsWith(".pdf") ? (
-                                      <TrainingPdfPreview key={courseFormPreview.url} title={courseFormPreview.fileName} src={`/api/v1/media/preview?url=${encodeURIComponent(courseFormPreview.url)}&token=${encodeURIComponent(getAccessToken() || "")}`} className="h-64 w-full" />
-                                    ) : courseFormPreview.fileName.toLowerCase().endsWith(".docx") && failedDocumentPreviewUrl !== courseFormPreview.url ? (
-                                      <DocxPreview key={courseFormPreview.url} downloadHref={`/api/v1/media/preview?url=${encodeURIComponent(courseFormPreview.url)}&token=${encodeURIComponent(getAccessToken() || "")}`} fileName={courseFormPreview.fileName} onError={() => setFailedDocumentPreviewUrl(courseFormPreview.url)} className="h-64" />
-                                    ) : (
-                                      <p className="text-xs text-on-surface-variant">Không thể xem trực tiếp tệp này. Hãy tải về để mở.</p>
-                                    )}
-                                    <a href={`/api/v1/media/download?url=${encodeURIComponent(courseFormPreview.url)}&filename=${encodeURIComponent(courseFormPreview.fileName)}&token=${encodeURIComponent(getAccessToken() || "")}`} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block text-xs text-primary hover:underline">Tải về tài liệu</a>
-                                  </div>
                                 )}
                               </div>
                               {/* Text content area */}
@@ -1304,10 +1346,23 @@ export default function TrainingTab({
 
               {/* Dynamic Quiz Form block */}
               <div className="space-y-2 border-t border-slate-100 pt-2">
-                <label htmlFor="training-passing-score" className="flex items-center gap-2 text-xs font-medium text-on-surface">
-                  Điểm đạt bài kiểm tra (%)
-                  <input id="training-passing-score" type="number" min={1} max={100} step={1} required value={courseFormPassingScorePercent} onChange={(event) => setCourseFormPassingScorePercent(event.target.value)} className="w-12 rounded-none border-x-0 border-t-0 border-b border-outline-variant bg-transparent px-0 py-0.5 text-center text-sm tabular-nums text-on-surface focus:border-primary focus:outline-none" />
-                </label>
+                <div className="flex items-center gap-2">
+                  <label htmlFor="training-passing-score" className="text-xs font-medium text-on-surface">
+                    Điểm đạt bài kiểm tra (%)
+                  </label>
+                  <input
+                    id="training-passing-score"
+                    data-erp-inline-input
+                    type="number"
+                    min={1}
+                    max={100}
+                    step={1}
+                    required
+                    value={courseFormPassingScorePercent}
+                    onChange={(event) => setCourseFormPassingScorePercent(event.target.value)}
+                    className="w-12 rounded-none border-x-0 border-t-0 border-b border-outline-variant bg-transparent px-0 py-0.5 text-center text-sm leading-5 tabular-nums text-on-surface focus:border-primary focus:outline-none"
+                  />
+                </div>
                 <div className="flex justify-between items-center select-none">
                   <h5 className="font-bold text-xs text-slate-800 uppercase font-sans">Bài kiểm tra trắc nghiệm ({courseFormQuizzes.length})</h5>
                   <button
@@ -1688,14 +1743,26 @@ export default function TrainingTab({
                                     <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wide flex items-center gap-1.5 font-sans">
                                       <FileText className="w-3.5 h-3.5" /> Xem tài liệu bài giảng
                                     </span>
-                                    <a
-                                      href={`/api/v1/media/download?url=${encodeURIComponent(attachment.url)}&filename=${encodeURIComponent(attachment.fileName)}&token=${encodeURIComponent(localStorage.getItem("accessToken") || "")}`}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="text-[10px] font-bold text-[#007eb8] hover:text-[#006b9d] hover:underline flex items-center gap-1 font-sans"
-                                    >
-                                      <ExternalLink className="w-3 h-3" /> Tải về tài liệu
-                                    </a>
+                                    <div className="flex items-center gap-3">
+                                      <button
+                                        type="button"
+                                        onClick={(event) => {
+                                          previewTriggerRef.current = event.currentTarget;
+                                          setCourseFormPreview({ url: attachment.url, fileName: attachment.fileName });
+                                        }}
+                                        className="text-[10px] font-bold text-primary hover:underline flex items-center gap-1 font-sans focus-visible:outline-2 focus-visible:outline-primary cursor-pointer"
+                                      >
+                                        <Eye className="size-3" aria-hidden="true" /> Mở popup xem
+                                      </button>
+                                      <a
+                                        href={`/api/v1/media/download?url=${encodeURIComponent(attachment.url)}&filename=${encodeURIComponent(attachment.fileName)}&token=${encodeURIComponent(localStorage.getItem("accessToken") || "")}`}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="text-[10px] font-bold text-[#007eb8] hover:text-[#006b9d] hover:underline flex items-center gap-1 font-sans"
+                                      >
+                                        <ExternalLink className="size-3" aria-hidden="true" /> Tải về tài liệu
+                                      </a>
+                                    </div>
                                   </div>
                                   {attachments.length > 1 && <div className="flex flex-wrap gap-2 px-4" aria-label="Danh sách tài liệu bài giảng">
                                     {attachments.map((file, index) => <button key={`${file.url}-${index}`} type="button" onClick={() => setActiveAttachmentIndex(index)} aria-pressed={file.url === attachment.url} className={`rounded-lg border px-2 py-1 text-xs focus-visible:outline-2 focus-visible:outline-primary ${file.url === attachment.url ? "border-primary text-primary" : "border-outline-variant text-on-surface-variant"}`}>{file.fileName}</button>)}
@@ -1716,6 +1783,12 @@ export default function TrainingTab({
                                       }
                                       if (ext === "docx" && failedDocumentPreviewUrl !== url) {
                                         return <DocxPreview key={url} downloadHref={previewSrc} fileName={attachment.fileName} onError={() => setFailedDocumentPreviewUrl(url)} />;
+                                      }
+                                      if ((ext === "xlsx" || ext === "xls" || ext === "csv") && failedDocumentPreviewUrl !== url) {
+                                        return <ExcelPreview key={url} downloadHref={previewSrc} fileName={attachment.fileName} onError={() => setFailedDocumentPreviewUrl(url)} />;
+                                      }
+                                      if ((ext === "txt" || ext === "md") && failedDocumentPreviewUrl !== url) {
+                                        return <TextPreview key={url} downloadHref={previewSrc} fileName={attachment.fileName} onError={() => setFailedDocumentPreviewUrl(url)} />;
                                       }
                                       return (
                                         <div className="flex flex-col items-center justify-center h-full gap-4 text-on-surface-variant">
@@ -1910,6 +1983,90 @@ export default function TrainingTab({
           </div>
         </div>
       )}
+
+      {/* Document preview popup */}
+      {courseFormPreview && (() => {
+        const token = getAccessToken() || localStorage.getItem("accessToken") || "";
+        const previewSrc = `/api/v1/media/preview?url=${encodeURIComponent(courseFormPreview.url)}&token=${encodeURIComponent(token)}`;
+        const downloadHref = `/api/v1/media/download?url=${encodeURIComponent(courseFormPreview.url)}&filename=${encodeURIComponent(courseFormPreview.fileName)}&token=${encodeURIComponent(token)}`;
+        const nameExtension = courseFormPreview.fileName.match(/\.([a-z0-9]+)$/i)?.[1];
+        const urlExtension = courseFormPreview.url.split("?")[0].match(/\.([a-z0-9]+)$/i)?.[1];
+        const ext = (nameExtension || urlExtension || "").toLowerCase();
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-3 sm:p-6"
+            onClick={(event) => {
+              if (event.target === event.currentTarget) closeFilePreview();
+            }}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="training-file-preview-title"
+              className="flex h-[min(85dvh,760px)] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-outline-variant bg-surface-container-lowest text-left shadow-xl"
+            >
+              <div className="flex shrink-0 items-center justify-between gap-3 border-b border-outline-variant px-4 py-3">
+                <div className="flex min-w-0 items-center gap-2">
+                  <Paperclip className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                  <h4 id="training-file-preview-title" className="min-w-0 truncate text-sm font-medium text-on-surface">
+                    {courseFormPreview.fileName}
+                  </h4>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <a
+                    href={downloadHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container-lowest px-3 text-xs font-medium text-primary hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary"
+                  >
+                    <ExternalLink className="size-3.5" aria-hidden="true" />
+                    Tải về tài liệu
+                  </a>
+                  <button
+                    ref={previewCloseButtonRef}
+                    type="button"
+                    onClick={closeFilePreview}
+                    aria-label="Đóng xem tài liệu"
+                    data-erp-modal-close
+                    className="flex size-8 items-center justify-center rounded-full bg-rose-500 text-white transition-colors hover:bg-rose-600 focus-visible:outline-2 focus-visible:outline-primary cursor-pointer"
+                  >
+                    <X className="size-4" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+              <div className="flex min-h-0 flex-1 flex-col overflow-auto bg-surface p-3 sm:p-4">
+                {ext === "pdf" ? (
+                  <TrainingPdfPreview key={courseFormPreview.url} title={courseFormPreview.fileName} src={previewSrc} className="h-full min-h-[420px] w-full rounded-xl border border-outline-variant bg-surface-container-lowest" />
+                ) : ext === "docx" && failedDocumentPreviewUrl !== courseFormPreview.url ? (
+                  <DocxPreview key={courseFormPreview.url} downloadHref={previewSrc} fileName={courseFormPreview.fileName} onError={() => setFailedDocumentPreviewUrl(courseFormPreview.url)} className="h-full min-h-[420px] rounded-xl border border-outline-variant bg-surface-container-lowest" />
+                ) : (ext === "xlsx" || ext === "xls" || ext === "csv") && failedDocumentPreviewUrl !== courseFormPreview.url ? (
+                  <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-outline-variant bg-surface-container-lowest">
+                    <ExcelPreview key={courseFormPreview.url} downloadHref={previewSrc} fileName={courseFormPreview.fileName} onError={() => setFailedDocumentPreviewUrl(courseFormPreview.url)} />
+                  </div>
+                ) : (ext === "txt" || ext === "md") && failedDocumentPreviewUrl !== courseFormPreview.url ? (
+                  <div className="min-h-0 flex-1 overflow-hidden rounded-xl border border-outline-variant bg-surface-container-lowest">
+                    <TextPreview key={courseFormPreview.url} downloadHref={previewSrc} fileName={courseFormPreview.fileName} onError={() => setFailedDocumentPreviewUrl(courseFormPreview.url)} />
+                  </div>
+                ) : (
+                  <div className="flex h-full min-h-[300px] flex-col items-center justify-center gap-3 rounded-xl border border-outline-variant bg-surface-container-lowest p-6 text-center">
+                    <FileText className="size-10 text-on-surface-variant opacity-40" aria-hidden="true" />
+                    <p className="text-pretty text-xs text-on-surface-variant">Không thể xem trực tiếp tệp này. Bạn có thể tải về để mở.</p>
+                    <a
+                      href={downloadHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-outline-variant bg-surface px-3 py-1.5 text-xs font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary"
+                    >
+                      <ExternalLink className="size-3.5" aria-hidden="true" />
+                      Tải về tài liệu
+                    </a>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Custom confirm dialog */}
       {confirmState && (

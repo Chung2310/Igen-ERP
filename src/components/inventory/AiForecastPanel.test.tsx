@@ -162,4 +162,10 @@ describe("AiForecastPanel Component", () => {
 
     expect(handleNavigate).toHaveBeenCalledWith("SKU-IP15P-128", 80);
   });
+
+  it("hiển thị tiêu đề 'Đề xuất tối ưu hóa tồn kho' cho khu vực khuyến nghị", () => {
+    render(<AiForecastPanel forecast={mockForecast} stockLogs={[]} />);
+
+    expect(screen.getByRole("heading", { name: "Đề xuất tối ưu hóa tồn kho" })).toBeTruthy();
+  });
 });

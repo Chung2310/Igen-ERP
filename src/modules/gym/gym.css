@@ -356,3 +356,118 @@ html.dark .gym-food-card--red {
   --food-tint: rgb(239 68 68 / 0.14);
   --food-border: rgb(248 113 113 / 0.3);
 }
+
+/* Hiệu ứng tia laser quét trực tiếp trên phiếu InBody */
+@keyframes gym-inbody-laser-sweep {
+  0% {
+    transform: translateY(2%);
+  }
+  100% {
+    transform: translateY(96%);
+  }
+}
+
+@keyframes gym-inbody-corner-pulse {
+  0% {
+    opacity: 0.45;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+.gym-inbody-scan-sweep {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  animation: gym-inbody-laser-sweep 2.1s ease-in-out infinite alternate;
+}
+
+.gym-inbody-scan-laser {
+  height: 2.5px;
+  width: 100%;
+  background-color: var(--color-primary);
+  box-shadow: 0 0 12px 2px color-mix(in srgb, var(--color-primary) 55%, transparent);
+}
+
+.gym-inbody-scan-trail {
+  height: 44px;
+  width: 100%;
+  background-color: color-mix(in srgb, var(--color-primary) 12%, transparent);
+  mask-image: linear-gradient(to bottom, rgb(0 0 0 / 0.85), transparent);
+}
+
+.gym-inbody-scan-corner {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border-color: var(--color-primary);
+  animation: gym-inbody-corner-pulse 1.5s ease-in-out infinite alternate;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gym-inbody-scan-sweep,
+  .gym-inbody-scan-corner {
+    animation: none;
+  }
+  .gym-inbody-scan-sweep {
+    transform: translateY(48%);
+  }
+}
+
+/* Hiệu ứng vòng tròn cân bằng Macro (P·C·F) khi AI thiết kế thực đơn */
+@keyframes gym-macro-ring-orbit {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes gym-macro-arc-breathe {
+  0%, 100% {
+    stroke-dashoffset: 0;
+  }
+  50% {
+    stroke-dashoffset: 18;
+  }
+}
+
+@keyframes gym-meal-card-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+
+.gym-macro-ring-group {
+  transform-origin: 70px 70px;
+  animation: gym-macro-ring-orbit 9s linear infinite;
+}
+
+.gym-macro-arc {
+  animation: gym-macro-arc-breathe 2.6s ease-in-out infinite;
+}
+
+.gym-meal-card-shimmer {
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--color-primary) 16%, transparent), transparent);
+  animation: gym-meal-card-shimmer 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gym-macro-ring-group,
+  .gym-macro-arc,
+  .gym-meal-card-shimmer {
+    animation: none;
+  }
+  .gym-meal-card-shimmer {
+    display: none;
+  }
+}

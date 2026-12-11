@@ -61,9 +61,9 @@ export default function WorkoutsPage({
     record?: GymRecord;
     initialValues?: Record<string, any>;
     initialSchedule?: any[];
+    readOnly?: boolean;
   }>();
   const [aiModal, setAiModal] = useState<"workout-templates" | "exercises">();
-  const [detail, setDetail] = useState<GymRecord>();
   const [assign, setAssign] = useState<GymRecord>();
   const [deleting, setDeleting] = useState<{ entity: "workout-templates" | "exercises"; record: GymRecord }>();
   const [busy, setBusy] = useState(false);
@@ -132,8 +132,6 @@ export default function WorkoutsPage({
       }),
     [allExercises, muscleFilter, levelFilter, trackingFilter],
   );
-
-  if (editor?.entity === "workout-templates") return <WorkoutStudio api={api} record={editor.record} initialValues={editor.initialValues} initialSchedule={editor.initialSchedule} onBack={() => setEditor(undefined)} onSaved={() => { setEditor(undefined); refresh(); }} />;
 
   return (
     <section className="flex min-h-full flex-1 flex-col gap-3" aria-label="Giáo án">
@@ -312,7 +310,7 @@ export default function WorkoutsPage({
                           aria-label="Xem chi tiết giáo án"
                           title="Chi tiết"
                           className="inline-flex size-8 cursor-pointer items-center justify-center rounded-md border border-outline-variant text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
-                          onClick={() => setDetail(row)}
+                          onClick={() => setEditor({ entity: "workout-templates", record: row, readOnly: true })}
                         >
                           <Eye className="size-4" aria-hidden="true" />
                         </button>
@@ -518,6 +516,40 @@ export default function WorkoutsPage({
         </div>
       )}
 
+      {editor?.entity === "workout-templates" && (
+        <ErpModal
+          native
+          title={
+            editor.readOnly
+              ? editor.record?.title || "Chi tiết giáo án"
+              : editor.record
+                ? `Chỉnh sửa giáo án: ${editor.record.title || ""}`
+                : "Tạo giáo án mới"
+          }
+          maxWidth="max-w-6xl"
+          onClose={() => setEditor(undefined)}
+        >
+          <WorkoutStudio
+            api={api}
+            inModal
+            record={editor.record}
+            initialValues={editor.initialValues}
+            initialSchedule={editor.initialSchedule}
+            readOnly={Boolean(editor.readOnly)}
+            onSwitchToEdit={
+              editor.readOnly && canWrite && editor.record?.status !== "ARCHIVED"
+                ? () => setEditor((prev) => (prev ? { ...prev, readOnly: false } : prev))
+                : undefined
+            }
+            onBack={() => setEditor(undefined)}
+            onSaved={() => {
+              setEditor(undefined);
+              refresh();
+            }}
+          />
+        </ErpModal>
+      )}
+
       {editor?.entity === "exercises" && (
         <RecordEditor
           api={api}
@@ -570,33 +602,6 @@ export default function WorkoutsPage({
 
       {assign && (
         <AssignPlan api={api} template={assign} onClose={() => setAssign(undefined)} />
-      )}
-
-      {detail && (
-        <ErpModal native title={detail.title || "Chi tiết giáo án"} onClose={() => setDetail(undefined)} maxWidth="max-w-3xl">
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-on-surface-variant">
-              <HrStatusBadge tone="info" className="normal-case">
-                <BookOpen className="mr-1 inline size-3" aria-hidden="true" />
-                {detail.durationWeeks || 4} tuần · {detail.level || "Cơ bản"}
-              </HrStatusBadge>
-              {detail.goal && <span>Mục tiêu: <strong className="text-on-surface">{detail.goal}</strong></span>}
-            </div>
-            {detail.description && <p className="text-pretty text-sm text-on-surface-variant">{detail.description}</p>}
-            {Array.isArray(detail.schedule) && detail.schedule.map((day: any, i: number) => (
-              <div key={i} className={panel}>
-                <strong className="text-sm text-on-surface">Ngày {day.day}: {day.title}</strong>
-                <div className="mt-2 space-y-1 text-xs text-on-surface-variant">
-                  {(day.exercises || []).map((ex: any, j: number) => (
-                    <p key={j} className="tabular-nums">
-                      {ex.name} — <strong className="text-on-surface">{ex.sets} × {ex.reps}</strong>
-                    </p>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-        </ErpModal>
       )}
 
       <ConfirmDialog

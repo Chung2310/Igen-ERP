@@ -1,12 +1,10 @@
 import React, { useState, useEffect } from "react";
-import { Sliders, MapPin, GraduationCap } from "lucide-react";
+import { Sliders, MapPin, Mail } from "lucide-react";
 import { ModuleNavigationButton } from "../common/ModuleNavigation";
 import { toast } from "../../pages/Toast";
 import { getApiErrorMessage } from "../../utils/errorMessage";
 import { useAuth } from "../../context/AuthContext";
 import CompanySmtpSettingsTab from "./CompanySmtpSettingsTab";
-import CompanyPaymentSettingsTab from "./CompanyPaymentSettingsTab";
-import StudentManagementErpSettings from "./StudentManagementErpSettings";
 
 export default function ErpConfigTab() {
   const { userProfile, hasPermission } = useAuth();
@@ -33,11 +31,8 @@ export default function ErpConfigTab() {
     userProfile?.role === "superadmin" ||
     userProfile?.role === "admin" ||
     hasPermission("timekeeping:manage");
-  // Doanh nghiệp xem các module đã được kích hoạt.
-  const canViewStudentSettings =
-    userProfile?.role === "superadmin" || userProfile?.role === "admin";
   const canManageSmtp = hasPermission("settings:manage");
-  const canManageCompanyModules = canViewStudentSettings || canManageSmtp;
+  const canManageCompanyModules = canManageSmtp;
 
   useEffect(() => {
     if (canManageLocation) {
@@ -151,10 +146,10 @@ export default function ErpConfigTab() {
           {canManageCompanyModules && (
             <ModuleNavigationButton
               active={activeTab === "companyModules"}
-              icon={<GraduationCap className="size-4" />}
+              icon={<Mail className="size-4" />}
               onClick={() => setActiveTab("companyModules")}
             >
-              Học viên & Email
+              Cấu hình email
             </ModuleNavigationButton>
           )}
         </div>
@@ -164,8 +159,6 @@ export default function ErpConfigTab() {
       {/* Preferences Section */}
       {activeTab === "companyModules" && canManageCompanyModules && (
         <div className="space-y-3">
-          {canViewStudentSettings && <StudentManagementErpSettings />}
-          {hasPermission("settings:manage") && <CompanyPaymentSettingsTab />}
           {canManageSmtp && <CompanySmtpSettingsTab />}
         </div>
       )}

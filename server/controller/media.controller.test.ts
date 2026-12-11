@@ -12,7 +12,61 @@ function response() {
 }
 
 describe("mediaController managed upload", () => {
-  it("explains when the configured Cloudinary account is disabled", async () => {
+  it("explains when the uploaded file exceeds Cloudinary's per-type size limit", async () => {
+    const controller = createMediaController({
+      cloudinary: { uploadMedia: vi.fn() },
+      managedUpload: {
+        createPendingUpload: vi.fn().mockRejectedValue(
+          new Error("Tải lên Cloudinary thất bại: File size too large. Got 16387948. Maximum is 10485760. Upgrade your plan to enjoy higher limits."),
+        ),
+      },
+    });
+    const res = response();
+    await controller.upload(
+      {
+        user: { id: "user-1", email: "admin@acme.vn", companyCode: "ACME" },
+        body: { file: "data:application/pdf;base64,QQ==", sourceType: "hr.org-chart", fileName: "test-omnireel.pdf", size: 16387948 },
+      } as any,
+      res,
+    );
+    expect(res.statusCode).toBe(413);
+    expect(res.body).toEqual({
+      status: "error",
+      message: "Tệp quá lớn (15.6 MB). Dung lượng tối đa cho loại tệp này là 10 MB. Vui lòng nén tệp nhỏ hơn.",
+    });
+  });
+
+  it("explains when a very large PDF fails at Cloudinary edge with 413 or transport reset", async () => {
+    const controller = createMediaController({
+      cloudinary: { uploadMedia: vi.fn() },
+      managedUpload: {
+        createPendingUpload: vi.fn().mockRejectedValue(
+          new Error("Tải lên Cloudinary thất bại: Request Entity Too Large"),
+        ),
+      },
+    });
+    const res = response();
+    await controller.upload(
+      {
+        user: { id: "user-1", email: "admin@acme.vn", companyCode: "ACME" },
+        body: {
+          file: "data:application/pdf;base64,QQ==",
+          sourceType: "resource.document",
+          fileName: "SLIDE_Lợi nhuận trong cuộc đua AI.pdf",
+          mimeType: "application/pdf",
+          size: 129724631,
+        },
+      } as any,
+      res,
+    );
+    expect(res.statusCode).toBe(413);
+    expect(res.body).toEqual({
+      status: "error",
+      message: "Tệp quá lớn (123.7 MB). Dung lượng tối đa cho loại tệp này là 10 MB. Vui lòng nén tệp nhỏ hơn.",
+    });
+  });
+
+  it("explains when the configured storage account is disabled without exposing provider name", async () => {
     const controller = createMediaController({
       cloudinary: { uploadMedia: vi.fn().mockRejectedValue(new Error("Tải lên Cloudinary thất bại: cloud_name is disabled")) },
       managedUpload: { createPendingUpload: vi.fn() },
@@ -20,8 +74,23 @@ describe("mediaController managed upload", () => {
     const res = response();
     await controller.upload({ body: { file: "data:image/webp;base64,QQ==" } } as any, res);
     expect(res.statusCode).toBe(503);
-    expect(res.body.message).toContain("Cloudinary đang bị vô hiệu hóa");
+    expect(res.body.message).toContain("tạm ngưng hoạt động");
+    expect(res.body.message).not.toMatch(/cloudinary/i);
     expect(res.body.url).toBeUndefined();
+  });
+
+  it("returns a generic Vietnamese upload error without exposing Cloudinary on unexpected failures", async () => {
+    const controller = createMediaController({
+      cloudinary: { uploadMedia: vi.fn().mockRejectedValue(new Error("Tải lên Cloudinary thất bại: Invalid signature")) },
+      managedUpload: { createPendingUpload: vi.fn() },
+    });
+    const res = response();
+    await controller.upload({ body: { file: "data:image/webp;base64,QQ==" } } as any, res);
+    expect(res.statusCode).toBe(500);
+    expect(res.body).toEqual({
+      status: "error",
+      message: "Lỗi tải file. Vui lòng tải lại sau.",
+    });
   });
   it("creates a tenant-bound pending upload when sourceType is present", async () => {
     const createPendingUpload = vi.fn(async () => ({

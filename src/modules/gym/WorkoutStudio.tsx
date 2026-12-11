@@ -6,6 +6,7 @@ import {
   Clock3,
   Eye,
   EyeOff,
+  Pencil,
   Plus,
   Save,
   Search,
@@ -145,6 +146,8 @@ export default function WorkoutStudio({
   initialSchedule,
   customerId,
   readOnly = false,
+  inModal = false,
+  onSwitchToEdit,
   onBack,
   onSaved,
 }: {
@@ -154,6 +157,8 @@ export default function WorkoutStudio({
   initialSchedule?: any[];
   customerId?: string;
   readOnly?: boolean;
+  inModal?: boolean;
+  onSwitchToEdit?: () => void;
   onBack: () => void;
   onSaved: () => void;
 }) {
@@ -441,14 +446,16 @@ export default function WorkoutStudio({
       <header className="space-y-3 rounded-md border border-outline-variant bg-surface-container-lowest p-3 sm:p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-3">
-            <button
-              type="button"
-              className={secondary}
-              onClick={navigateBack}
-              aria-label="Về danh sách giáo án"
-            >
-              <ArrowLeft className="size-4" aria-hidden="true" />
-            </button>
+            {!inModal && (
+              <button
+                type="button"
+                className={secondary}
+                onClick={navigateBack}
+                aria-label="Về danh sách giáo án"
+              >
+                <ArrowLeft className="size-4" aria-hidden="true" />
+              </button>
+            )}
             <div>
               <div className="flex flex-wrap items-center gap-1.5 text-xs text-on-surface-variant tabular-nums">
                 <span className="rounded bg-primary/10 px-1.5 py-0.5 text-primary">
@@ -459,7 +466,11 @@ export default function WorkoutStudio({
                       : "Nâng cao"}
                 </span>
                 <span>{durationDays} NGÀY</span>
-                {readOnly && <HrStatusBadge tone="neutral">Chỉ xem (Đã lưu trữ)</HrStatusBadge>}
+                {readOnly && (
+                  <HrStatusBadge tone="neutral">
+                    {liveRecord?.status === "ARCHIVED" ? "Chỉ xem (Đã lưu trữ)" : "Chế độ xem"}
+                  </HrStatusBadge>
+                )}
                 {customerId && liveRecord && !readOnly && (
                   <HrStatusBadge tone={isPublishedPlan ? "success" : "warning"}>
                     {isPublishedPlan ? "Đã công bố" : "Bản nháp"}
@@ -471,6 +482,16 @@ export default function WorkoutStudio({
               </h1>
             </div>
           </div>
+          {readOnly && onSwitchToEdit && (
+            <button
+              type="button"
+              className={primary}
+              onClick={onSwitchToEdit}
+            >
+              <Pencil className="size-4" aria-hidden="true" />
+              Chỉnh sửa giáo án
+            </button>
+          )}
           {!readOnly && (
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs text-on-surface-variant">

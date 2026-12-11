@@ -2,9 +2,11 @@
 import React, { useState } from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as XLSX from "xlsx";
 import TrainingTab from "./TrainingTab";
 import { EmployeeNode, TrainingCourse } from "../../types";
 import { authService } from "../../services/authService";
+import { toast } from "../../pages/Toast";
 
 vi.mock("../../services/authService", () => ({
   getAccessToken: () => "test-token",
@@ -163,11 +165,14 @@ describe("TrainingTab lesson documents", () => {
     await waitFor(() => expect(screen.getByText("checklist.pdf")).toBeTruthy());
     expect(screen.getByText("guide.docx")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "checklist.pdf" }));
-    expect(screen.getByTitle("checklist.pdf").tagName).toBe("IFRAME");
-    expect(screen.getByRole("status").textContent).toContain("Đang tải tài liệu");
-    fireEvent.load(screen.getByTitle("checklist.pdf"));
-    expect(screen.queryByRole("status")).toBeNull();
-    expect(screen.getByRole("link", { name: "Tải về tài liệu" })).toBeTruthy();
+    const previewDialog = screen.getByRole("dialog", { name: "checklist.pdf" });
+    expect(within(previewDialog).getByTitle("checklist.pdf").tagName).toBe("IFRAME");
+    expect(within(previewDialog).getByRole("status").textContent).toContain("Đang tải tài liệu");
+    fireEvent.load(within(previewDialog).getByTitle("checklist.pdf"));
+    expect(within(previewDialog).queryByRole("status")).toBeNull();
+    expect(within(previewDialog).getByRole("link", { name: "Tải về tài liệu" })).toBeTruthy();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "checklist.pdf" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Xóa tài liệu guide.docx" }));
     expect(screen.queryByText("guide.docx")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Đăng tải khóa đào tạo" }));
@@ -175,6 +180,79 @@ describe("TrainingTab lesson documents", () => {
     const createCall = vi.mocked(fetch).mock.calls.find(([url, init]) => String(url) === "/api/v1/crud/training-courses" && init?.method === "POST");
     const payload = JSON.parse(String(createCall?.[1]?.body));
     expect(payload.lessons[0].attachments).toEqual([{ url: "https://res.cloudinary.com/a/checklist.pdf", fileName: "checklist.pdf", uploadToken: "token-2" }]);
+  });
+
+  it("uploads multiple files selected at once and keeps succeeded files when one fails", async () => {
+    vi.mocked(authService.uploadManagedFile)
+      .mockResolvedValueOnce({ url: "https://res.cloudinary.com/a/slide-1.pdf", uploadToken: "token-a" })
+      .mockRejectedValueOnce(new Error("File quá lớn"))
+      .mockResolvedValueOnce({ url: "https://res.cloudinary.com/a/slide-3.docx", uploadToken: "token-c" });
+
+    render(<TrainingTabHarness initialCourses={[]} />);
+    fireEvent.click(screen.getByRole("button", { name: /Tạo khóa đào tạo/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Thêm bài giảng" }));
+
+    const fileInput = screen.getByLabelText("Chọn tài liệu cho bài học 1") as HTMLInputElement;
+    expect(fileInput.multiple).toBe(true);
+
+    fireEvent.change(fileInput, {
+      target: {
+        files: [
+          new File(["pdf"], "slide-1.pdf"),
+          new File(["bad"], "slide-2.pdf"),
+          new File(["doc"], "slide-3.docx"),
+        ],
+      },
+    });
+
+    await waitFor(() => expect(screen.getByText("slide-1.pdf")).toBeTruthy());
+    expect(screen.getByText("slide-3.docx")).toBeTruthy();
+    expect(screen.queryByText("slide-2.pdf")).toBeNull();
+    expect(vi.mocked(authService.uploadManagedFile)).toHaveBeenCalledTimes(3);
+    expect(vi.mocked(toast.warning)).toHaveBeenCalledWith(
+      expect.stringContaining("2/3 tài liệu"),
+    );
+  });
+
+  it("previews an Excel attachment inside the popup dialog", async () => {
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.aoa_to_sheet([["Hạng mục", "Chi phí"], ["Server", 5000000]]);
+    XLSX.utils.book_append_sheet(wb, ws, "ChiPhi");
+    const xlsxBytes = XLSX.write(wb, { type: "array", bookType: "xlsx" }) as ArrayBuffer;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).includes("/api/v1/media/preview")) {
+          return {
+            ok: true,
+            status: 200,
+            arrayBuffer: async () => xlsxBytes,
+          } as unknown as Response;
+        }
+        return new Response(JSON.stringify({ data: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }),
+    );
+
+    const course: TrainingCourse = {
+      id: "course-xlsx", title: "Dự toán dự án", description: "", category: "Văn hóa", tags: [], isRequired: false,
+      icon: "book", duration: "1 giờ", instructor: "QA", companyCode: "MAIN", creatorUid: "user-1",
+      createdAt: "2026-11-25T00:00:00.000Z", enrolledCount: 0, companyProgress: 0, autoAssignOnboarding: false,
+      lessons: [{ title: "Tài liệu", type: "text", content: "", url: "", attachments: [{ url: "https://res.cloudinary.com/a/budget.xlsx", fileName: "budget.xlsx" }] }],
+      quizzes: [],
+    };
+
+    render(<TrainingTabHarness initialCourses={[course]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Sửa khóa học Dự toán dự án" }));
+    fireEvent.click(screen.getByRole("button", { name: "budget.xlsx" }));
+
+    const previewDialog = screen.getByRole("dialog", { name: "budget.xlsx" });
+    await waitFor(() => expect(within(previewDialog).getByText("Hạng mục")).toBeTruthy());
+    expect(within(previewDialog).getByText("Server")).toBeTruthy();
+    expect(within(previewDialog).getByText("5000000")).toBeTruthy();
   });
 });
 

@@ -54,6 +54,7 @@ export default function TransfersPage({
   const [tableScrollEl, setTableScrollEl] = useState<HTMLDivElement | null>(null);
   const [customerId, setCustomerId] = useState("");
   const [batchIds, setBatchIds] = useState<Set<string>>(new Set());
+  const [transferAll, setTransferAll] = useState(false);
   const [batchSearch, setBatchSearch] = useState("");
   const [toPtId, setToPtId] = useState("");
   const [reason, setReason] = useState("");
@@ -102,6 +103,25 @@ export default function TransfersPage({
 
   const filteredTransfers = transfers;
   const pendingCount = pendingQuery.data?.meta.total || 0;
+  const totalCustomersCount = customersQuery.data?.meta.total ?? customers.length;
+  const allCustomersSelected =
+    mode === "batch" &&
+    totalCustomersCount > 0 &&
+    (transferAll || (customers.length === totalCustomersCount && batchIds.size === totalCustomersCount));
+  const selectedBatchCount = transferAll ? totalCustomersCount : batchIds.size;
+
+  const handleToggleTransferAll = (checked: boolean) => {
+    setSubmitError("");
+    setSubmitSuccess("");
+    if (checked) {
+      setMode("batch");
+      setTransferAll(true);
+      setBatchIds(new Set(customers.map(c => c._id)));
+    } else {
+      setTransferAll(false);
+      setBatchIds(new Set());
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -119,17 +139,28 @@ export default function TransfersPage({
     }
 
     if (admin && mode === "batch") {
-      if (!batchIds.size) {
+      if (!transferAll && !batchIds.size) {
         setSubmitError("Vui lòng chọn ít nhất 1 khách hàng cần điều chuyển hàng loạt.");
         return;
       }
       setBusy(true);
       try {
-        const res = await api.request<{ movedCount: number; skippedCount: number }>("/transfers/batch", "POST", {
-          customerIds: Array.from(batchIds),
-          toPtId,
-          reason: reason.trim(),
-        });
+        const res = await api.request<{ movedCount: number; skippedCount: number }>(
+          "/transfers/batch",
+          "POST",
+          transferAll
+            ? {
+                transferAll: true,
+                toPtId,
+                reason: reason.trim(),
+              }
+            : {
+                customerIds: Array.from(batchIds),
+                toPtId,
+                reason: reason.trim(),
+              },
+        );
+        setTransferAll(false);
         setBatchIds(new Set());
         setToPtId("");
         setReason("");
@@ -363,24 +394,51 @@ export default function TransfersPage({
                 </h3>
               )}
               {admin && (
-                <div className="inline-flex rounded-md border border-outline-variant bg-surface-container-low/50 p-0.5 text-xs">
-                  {([
-                    ["single", "Chuyển 1 khách"],
-                    ["batch", "Chuyển hàng loạt"],
-                  ] as const).map(([k, lbl]) => (
-                    <button
-                      key={k}
-                      type="button"
-                      aria-pressed={mode === k}
-                      onClick={() => { setMode(k); setSubmitError(""); setSubmitSuccess(""); }}
-                      className={cn(
-                        "cursor-pointer rounded px-2.5 py-1 font-medium transition-colors",
-                        mode === k ? "bg-surface-container-lowest text-primary shadow-2xs" : "text-on-surface-variant hover:text-on-surface",
-                      )}
-                    >
-                      {lbl}
-                    </button>
-                  ))}
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <div className="inline-flex rounded-md border border-outline-variant bg-surface-container-low/50 p-0.5 text-xs">
+                    {([
+                      ["single", "Chuyển 1 khách"],
+                      ["batch", "Chuyển hàng loạt"],
+                    ] as const).map(([k, lbl]) => (
+                      <button
+                        key={k}
+                        type="button"
+                        aria-pressed={mode === k}
+                        onClick={() => {
+                          setMode(k);
+                          if (k === "single") setTransferAll(false);
+                          setSubmitError("");
+                          setSubmitSuccess("");
+                        }}
+                        className={cn(
+                          "cursor-pointer rounded px-2.5 py-1 font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary",
+                          mode === k ? "bg-surface-container-lowest text-primary shadow-2xs" : "text-on-surface-variant hover:text-on-surface",
+                        )}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                  <label
+                    className={cn(
+                      "inline-flex min-h-8 cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors focus-within:border-primary",
+                      allCustomersSelected
+                        ? "border-primary/50 bg-primary/5 text-primary"
+                        : "border-outline-variant bg-surface-container-lowest text-on-surface hover:border-primary/40",
+                      (totalCustomersCount === 0 || busy) && "cursor-not-allowed opacity-60",
+                    )}
+                  >
+                    <input
+                      type="checkbox"
+                      className="size-3.5 accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                      checked={allCustomersSelected}
+                      disabled={totalCustomersCount === 0 || busy}
+                      onChange={e => handleToggleTransferAll(e.target.checked)}
+                    />
+                    <span className="tabular-nums">
+                      Điều chuyển hết khách hàng{totalCustomersCount > 0 ? ` (${totalCustomersCount})` : ""}
+                    </span>
+                  </label>
                 </div>
               )}
             </div>
@@ -389,8 +447,8 @@ export default function TransfersPage({
               <div className="space-y-3">
                 <div className="space-y-2 rounded-md border border-outline-variant bg-surface-container-low/30 p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-on-surface">
-                      Chọn khách hàng ({batchIds.size} đã chọn) <span className="text-error">*</span>
+                    <span className="text-xs font-medium tabular-nums text-on-surface">
+                      Chọn khách hàng ({selectedBatchCount} đã chọn) <span className="text-error">*</span>
                     </span>
                     <input
                       type="text"
@@ -403,7 +461,7 @@ export default function TransfersPage({
                   </div>
                   <div className="grid max-h-48 gap-1.5 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">
                     {filteredBatchCustomers.map(c => {
-                      const checked = batchIds.has(c._id);
+                      const checked = transferAll || batchIds.has(c._id);
                       return (
                         <label
                           key={c._id}
@@ -417,10 +475,20 @@ export default function TransfersPage({
                             className="size-3.5 accent-primary"
                             checked={checked}
                             onChange={() => {
+                              if (transferAll) {
+                                const next = new Set(customers.map(item => item._id));
+                                next.delete(c._id);
+                                setTransferAll(false);
+                                setBatchIds(next);
+                                return;
+                              }
                               setBatchIds(prev => {
                                 const next = new Set(prev);
                                 if (next.has(c._id)) next.delete(c._id);
                                 else next.add(c._id);
+                                if (customers.length === totalCustomersCount && totalCustomersCount > 0 && next.size === totalCustomersCount) {
+                                  setTransferAll(true);
+                                }
                                 return next;
                               });
                             }}
@@ -560,7 +628,7 @@ export default function TransfersPage({
                 {busy
                   ? "Đang xử lý..."
                   : admin && mode === "batch"
-                    ? `Điều chuyển ${batchIds.size} khách hàng`
+                    ? `Điều chuyển ${selectedBatchCount} khách hàng`
                     : admin
                       ? "Xác nhận điều chuyển"
                       : "Gửi đề xuất điều chuyển"}

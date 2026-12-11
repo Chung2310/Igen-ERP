@@ -67,7 +67,11 @@ export const cloudinaryService = {
       };
     } catch (error: any) {
       console.error("[cloudinaryService.uploadMedia] Error:", error);
-      throw new Error(`Tải lên Cloudinary thất bại: ${error.message || error}`);
+      const detail =
+        error?.message ||
+        error?.error?.message ||
+        (error?.http_code ? `HTTP ${error.http_code}` : error?.error?.http_code ? `HTTP ${error.error.http_code}` : String(error));
+      throw new Error(`Tải lên Cloudinary thất bại: ${detail}`);
     }
   },
 

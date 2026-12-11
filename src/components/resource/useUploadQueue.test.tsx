@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
-import { act, render, renderHook, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, cleanup, render, renderHook, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import UploadProgressPanel from "./UploadProgressPanel";
 import { useUploadQueue } from "./useUploadQueue";
+
+afterEach(cleanup);
 
 function createDeferred<T = void>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
@@ -188,7 +190,8 @@ describe("UploadProgressPanel", () => {
       />
     );
 
-    expect(screen.getByText("Đang tải lên 0/2 tệp...")).toBeTruthy();
+    expect(screen.getByText("Đang tải 2 mục lên")).toBeTruthy();
+    expect(screen.getByText("Đang bắt đầu tải lên...")).toBeTruthy();
     expect(screen.getByText("slides.pptx")).toBeTruthy();
     expect(screen.getByText("bao-cao.pdf")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Đóng tiến trình tải lên" })).toBeNull();
@@ -203,7 +206,46 @@ describe("UploadProgressPanel", () => {
       />
     );
 
-    expect(screen.getByText("Đã tải lên 2 tệp")).toBeTruthy();
+    expect(screen.getByText("Đã tải xong 2 mục")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Đóng tiến trình tải lên" })).toBeTruthy();
+  });
+
+  it("hiển thị đầy đủ thông báo lỗi dài xuống dòng thay vì cắt cụt", () => {
+    const longError = "Tệp quá lớn (15.6 MB). Dung lượng tối đa cho loại tệp này là 10 MB. Vui lòng nén tệp nhỏ hơn.";
+    render(
+      <UploadProgressPanel
+        queue={[{ id: "err-1", name: "test-omnireel.pdf", status: "error", error: longError }]}
+        onClose={vi.fn()}
+      />
+    );
+
+    const errorNode = screen.getByText(longError);
+    expect(errorNode.className).toContain("break-words");
+    expect(errorNode.className).not.toContain("truncate");
+  });
+
+  it("cho phép thu gọn và mở rộng danh sách tải lên kiểu Google Drive", () => {
+    const view = render(
+      <UploadProgressPanel
+        queue={[{ id: "up-1", name: "video-demo.mp4", status: "uploading" }]}
+        onClose={vi.fn()}
+      />
+    );
+
+    expect(view.getByText("video-demo.mp4")).toBeTruthy();
+    const collapseBtn = view.getByRole("button", { name: "Thu gọn tiến trình tải lên" });
+    expect(collapseBtn.getAttribute("aria-expanded")).toBe("true");
+
+    act(() => {
+      collapseBtn.click();
+    });
+    expect(view.queryByText("video-demo.mp4")).toBeNull();
+
+    const expandBtn = view.getByRole("button", { name: "Mở rộng tiến trình tải lên" });
+    expect(expandBtn.getAttribute("aria-expanded")).toBe("false");
+    act(() => {
+      expandBtn.click();
+    });
+    expect(view.getByText("video-demo.mp4")).toBeTruthy();
   });
 });

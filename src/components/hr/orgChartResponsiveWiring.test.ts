@@ -23,7 +23,27 @@ describe("Org chart responsive header wiring", () => {
 
   it("does not rerun auto-fit synchronously when its own zoom state changes", () => {
     expect(source).toContain("const currentZoom = zoomLevelRef.current;");
-    expect(source).toContain("}, [employees, collapsedNodes, viewMode, isChartFullscreen, isSafari]);");
-    expect(source).not.toContain("}, [employees, collapsedNodes, viewMode, isChartFullscreen, isSafari, zoomLevel]);");
+    expect(source).toContain("}, [employees, collapsedNodes, viewMode, isChartFullscreen, filterDepartment, searchQuery]);");
+    expect(source).not.toContain("}, [employees, collapsedNodes, viewMode, isChartFullscreen, filterDepartment, searchQuery, zoomLevel]);");
+  });
+
+  it("uses unified top-left transform scaling inside a clipped sized wrapper across browsers", () => {
+    expect(source).toContain('transformOrigin: "top left"');
+    expect(source).toContain("Math.ceil(treeSize.width * zoomLevel)");
+    expect(source).toContain("relative mx-auto shrink-0 overflow-hidden");
+    expect(source).toContain('"absolute left-0 top-0"');
+    expect(source).not.toContain('transformOrigin: "top center"');
+    expect(source).not.toContain("isSafari");
+  });
+
+  it("handles macOS Safari trackpad panning and pinch gestures without zooming the page or lagging", () => {
+    expect(source).toContain("resolveOrgChartWheelAction");
+    expect(source).toContain('addEventListener("gesturestart"');
+    expect(source).toContain('addEventListener("gesturechange"');
+    expect(source).toContain('addEventListener("gestureend"');
+    expect(source).toContain("calculateOrgChartGestureZoom");
+    expect(source).toContain("pendingZoomAnchorRef");
+    expect(source).toContain("dragStateRef");
+    expect(source).not.toContain('transition: autoFitRef.current ? "none" : "transform 0.2s ease-out"');
   });
 });

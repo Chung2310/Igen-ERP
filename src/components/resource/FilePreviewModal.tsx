@@ -337,18 +337,12 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
             )}
 
             {kind === "link" && (
-              <div className="flex min-h-[50vh] flex-col items-center justify-center gap-6 p-8 text-center max-w-xl mx-auto">
-                <div className="flex h-16 w-16 items-center justify-center rounded-3xl bg-cyan-50 text-cyan-600 shadow-sm border border-cyan-100/50">
-                  <Icon className="w-8 h-8" />
+              <div className="mx-auto flex min-h-[50vh] max-w-xl flex-col items-center justify-center gap-6 p-8 text-center">
+                <div className="flex size-16 items-center justify-center rounded-3xl border border-cyan-100/50 bg-cyan-50 text-cyan-600 shadow-sm">
+                  <Icon className="size-8" aria-hidden="true" />
                 </div>
-                <div className="space-y-2">
-                  <p className="font-bold text-slate-800 text-lg">Không thể hiển thị liên kết trực tiếp</p>
-                  <p className="text-sm text-slate-500 leading-relaxed">
-                    Vì lý do bảo mật, hầu hết các trang web bên ngoài đều chặn việc nhúng trang của họ vào khung phụ (iframe) của trang khác (chính sách bảo mật chống Clickjacking).
-                  </p>
-                  <div className="p-3 bg-slate-100 rounded-2xl break-all text-xs font-mono text-slate-600 select-all border border-slate-200/50">
-                    {url}
-                  </div>
+                <div className="w-full rounded-2xl border border-slate-200/50 bg-slate-100 p-3 font-mono text-xs break-all text-slate-600 select-all">
+                  {url}
                 </div>
                 <div className="flex gap-3">
                   <a

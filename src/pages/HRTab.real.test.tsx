@@ -16,7 +16,7 @@ describe("HR page direct link", () => {
 
   it("loads the schedule from its URL without a render error", async () => {
     render(<HRTab />);
-    expect((screen.getByRole("button", { name: "Cài đặt hệ thống" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: "Cài đặt hệ thống" })).toBeNull();
     expect(await screen.findByLabelText("Chọn ngày xem lịch", {}, { timeout: 10000 })).toBeTruthy();
   }, 20000);
 });

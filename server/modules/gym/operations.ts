@@ -239,12 +239,13 @@ export async function transfer(actor: GymActor, input: unknown) {
 
 export async function transferBatch(actor: GymActor, input: Record<string, unknown>) {
   assertGymAdmin(actor);
+  const transferAll = input.transferAll === true;
   const ids = Array.isArray(input.customerIds)
     ? Array.from(new Set(input.customerIds.map((id) => String(id || "").trim()).filter((id) => /^[a-f0-9]{24}$/i.test(id))))
     : [];
   const toPtId = recordId(String(input.toPtId || ""));
   const reason = String(input.reason || "").trim();
-  if (!ids.length) {
+  if (!transferAll && !ids.length) {
     throw new ValidationError("VALIDATION_FAILED", "Vui lòng chọn ít nhất 1 khách hàng để điều chuyển.");
   }
   if (!reason) {
@@ -254,23 +255,30 @@ export async function transferBatch(actor: GymActor, input: Record<string, unkno
   const now = new Date().toISOString();
   const moved: any[] = [];
   const skipped: string[] = [];
+  const fromNameCache = new Map<string, string>();
 
-  for (const cid of ids) {
-    const customer = await records("customers").findOne({ ...tenantFilter(actor), _id: cid });
-    if (!customer || customer.assignedPtId === toPtId) {
-      skipped.push(cid);
-      continue;
+  const resolveFromName = async (assignedPtId?: string) => {
+    if (!assignedPtId) return "";
+    if (fromNameCache.has(assignedPtId)) return fromNameCache.get(assignedPtId) || "";
+    const fromUser = await UserModel.findById(assignedPtId).select("displayName").lean();
+    const displayName = fromUser?.displayName || "";
+    fromNameCache.set(assignedPtId, displayName);
+    return displayName;
+  };
+
+  const transferOne = async (customer: any) => {
+    if (customer.assignedPtId === toPtId) {
+      skipped.push(customer._id);
+      return;
     }
-    const fromUser = customer.assignedPtId
-      ? await UserModel.findById(customer.assignedPtId).select("displayName").lean()
-      : null;
+    const fromPtName = await resolveFromName(customer.assignedPtId);
     const log = {
       _id: new ObjectId().toHexString(),
       ...tenantFilter(actor),
       customerId: customer._id,
       customerName: customer.fullName,
       fromPtId: customer.assignedPtId,
-      fromPtName: fromUser?.displayName || "",
+      fromPtName,
       toPtId,
       toPtName: receiver.displayName,
       reason,
@@ -286,6 +294,25 @@ export async function transferBatch(actor: GymActor, input: Record<string, unkno
       { $set: { assignedPtId: toPtId, updatedAt: now }, $inc: { revision: 1 } },
     );
     moved.push(publicRecord(log));
+  };
+
+  if (transferAll) {
+    const allCustomers = await records("customers").find(tenantFilter(actor)).toArray();
+    if (!allCustomers.length) {
+      throw new ValidationError("VALIDATION_FAILED", "Không có khách hàng nào để điều chuyển.");
+    }
+    for (const customer of allCustomers) {
+      await transferOne(customer);
+    }
+  } else {
+    for (const cid of ids) {
+      const customer = await records("customers").findOne({ ...tenantFilter(actor), _id: cid });
+      if (!customer) {
+        skipped.push(cid);
+        continue;
+      }
+      await transferOne(customer);
+    }
   }
 
   return { movedCount: moved.length, skippedCount: skipped.length, data: moved };
