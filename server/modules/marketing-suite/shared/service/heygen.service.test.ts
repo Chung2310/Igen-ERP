@@ -523,7 +523,7 @@ describe("HeyGen workflow scenarios", () => {
       type: "avatar", avatar_id: "avatar-1", voice_id: "voice-1", script: "Xin chào, đây là video thử nghiệm.",
       aspect_ratio: "9:16", resolution: "720p", engine: { type: "avatar_v" },
       background: { asset_id: "scene-1" }, caption: { file_format: "srt", style: "default" },
-      voice_settings: { speed: 1.1, volume: 0.8, engine_settings: { engine_type: "heygen", model: "heygen-voice-1-turbo" } },
+      voice_settings: { speed: 1.1, volume: 0.8, engine_settings: { engine_type: "heygen_voice", model: "heygen-voice-1-turbo" } },
     });
     expect(AIMediaModel.create).toHaveBeenCalledWith(expect.objectContaining({ mediaType: "video", prompt: "Xin chào, đây là video thử nghiệm." }));
   });

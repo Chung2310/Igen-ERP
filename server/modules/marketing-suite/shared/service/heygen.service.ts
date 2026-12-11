@@ -1847,7 +1847,7 @@ export const heygenService = {
                 ? (DELIVERY_PRESET_EXPRESSIVENESS[voiceSettings.deliveryPreset] ?? 0.5)
                 : undefined;
           nextVoiceSettings.engine_settings = {
-            engine_type: "heygen",
+            engine_type: "heygen_voice",
             ...(voiceSettings.model ? { model: voiceSettings.model } : {}),
             ...(expressivenessBoost !== undefined ? { expressiveness_boost: expressivenessBoost } : {}),
           };

@@ -24,6 +24,8 @@ vi.mock("qrcode", () => ({
   default: { toDataURL: vi.fn(async () => "data:image/png;base64,qr") },
 }));
 
+const originalMediaDevicesDescriptor = Object.getOwnPropertyDescriptor(navigator, "mediaDevices");
+
 beforeEach(() => {
   vi.clearAllMocks();
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
@@ -36,6 +38,12 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  if (originalMediaDevicesDescriptor) {
+    Object.defineProperty(navigator, "mediaDevices", originalMediaDevicesDescriptor);
+  } else {
+    Reflect.deleteProperty(navigator, "mediaDevices");
+  }
 });
 
 describe("HeyGenResourceManagerDialog", () => {
@@ -288,6 +296,64 @@ describe("HeyGenResourceManagerDialog", () => {
 
     await waitFor(() => expect(heygenApi.setAvatarDefaultVoice).toHaveBeenCalledWith("avatar-with-voice", "voice-new"));
     expect(await screen.findByText(/đã thay voice trước đó/)).toBeTruthy();
+  });
+
+  it("records audio directly from the microphone and uses it to create a voice", async () => {
+    const stopTrack = vi.fn();
+    const stream = { getTracks: () => [{ stop: stopTrack }] } as unknown as MediaStream;
+    const getUserMedia = vi.fn().mockResolvedValue(stream);
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia } });
+
+    class FakeMediaRecorder {
+      static isTypeSupported = vi.fn(() => true);
+      ondataavailable: ((event: BlobEvent) => void) | null = null;
+      onstop: ((event: Event) => void) | null = null;
+      onerror: ((event: Event) => void) | null = null;
+      state: RecordingState = "inactive";
+      mimeType: string;
+
+      constructor(_stream: MediaStream, options?: MediaRecorderOptions) {
+        this.mimeType = options?.mimeType || "audio/webm";
+      }
+
+      start() {
+        this.state = "recording";
+      }
+
+      stop() {
+        this.state = "inactive";
+        this.ondataavailable?.({ data: new Blob(["voice sample"], { type: this.mimeType }) } as BlobEvent);
+        this.onstop?.(new Event("stop"));
+      }
+    }
+    vi.stubGlobal("MediaRecorder", FakeMediaRecorder);
+    vi.mocked(heygenApi.uploadAsset).mockImplementation(async (file) => ({
+      id: "db-recording", assetId: "recording-asset", kind: "voice_recording", name: file.name, url: "", mimeType: file.type, sizeBytes: file.size, createdAt: null,
+    }));
+    vi.mocked(heygenApi.createVoice).mockResolvedValue({ voiceId: "voice-recorded", jobStatus: "pending" });
+    vi.mocked(heygenApi.getVoiceStatus).mockResolvedValue({
+      id: "voice-recorded", name: "Voice thu âm", state: "pending", previewAudioUrl: "", language: "vi-VN", errorMessage: "",
+    });
+
+    const { container } = render(<HeyGenResourceManagerDialog onClose={vi.fn()} onScenesChanged={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Voice" }));
+    await waitFor(() => expect((screen.getByRole("button", { name: "Thu âm trực tiếp" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.change(screen.getByLabelText("Tên voice"), { target: { value: "Voice thu âm" } });
+    fireEvent.click(screen.getByRole("button", { name: "Thu âm trực tiếp" }));
+
+    expect(await screen.findByRole("status", { name: "" })).toBeTruthy();
+    expect(getUserMedia).toHaveBeenCalledWith({ audio: true });
+    fireEvent.click(screen.getByRole("button", { name: "Dừng thu âm" }));
+    expect(await screen.findByText("Đã sẵn sàng 1 tệp ghi âm.")).toBeTruthy();
+    expect(screen.getByLabelText("Nghe thử bản ghi voice")).toBeTruthy();
+    expect(stopTrack).toHaveBeenCalledOnce();
+
+    fireEvent.submit(container.querySelector("form")!);
+    await waitFor(() => expect(heygenApi.uploadAsset).toHaveBeenCalledWith(
+      expect.objectContaining({ name: expect.stringMatching(/ghi-am-heygen-\d+\.webm/), type: "audio/webm" }),
+      "voice_recording",
+    ));
+    expect(heygenApi.createVoice).toHaveBeenCalledWith(expect.objectContaining({ audioAssetIds: ["recording-asset"] }));
   });
 
   it("opens consent management after choosing to do consent later", async () => {

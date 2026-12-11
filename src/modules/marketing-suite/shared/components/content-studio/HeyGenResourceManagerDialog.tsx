@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Check, ExternalLink, LoaderCircle, RefreshCw, ShieldCheck, Trash2, Upload, UserRound, Volume2, Image } from "lucide-react";
+import { Check, ExternalLink, LoaderCircle, Mic, RefreshCw, ShieldCheck, Square, Trash2, Upload, UserRound, Volume2, Image } from "lucide-react";
 import { ErpModal } from "../../../../../components/common/ErpModal";
 import { ConfirmDialog } from "../../../../../components/common/ConfirmDialog";
 import { cn } from "../../../../student-management/lib/utils";
@@ -160,10 +160,18 @@ export function HeyGenResourceManagerDialog({
   const [voiceName, setVoiceName] = useState("");
   const [voiceLanguage, setVoiceLanguage] = useState("");
   const [voiceFiles, setVoiceFiles] = useState<File[]>([]);
+  const [isStartingVoiceRecording, setIsStartingVoiceRecording] = useState(false);
+  const [isVoiceRecording, setIsVoiceRecording] = useState(false);
+  const [voiceRecordingPreviewUrl, setVoiceRecordingPreviewUrl] = useState("");
   const [voiceId, setVoiceId] = useState("");
   const [voiceStatus, setVoiceStatus] = useState<HeyGenVoiceStatus | null>(null);
   const [selectedVoiceAvatarGroupId, setSelectedVoiceAvatarGroupId] = useState("");
   const [pendingVoiceAvatarGroupId, setPendingVoiceAvatarGroupId] = useState("");
+  const voiceRecorderRef = useRef<MediaRecorder | null>(null);
+  const voiceRecordingStreamRef = useRef<MediaStream | null>(null);
+  const voiceRecordingChunksRef = useRef<Blob[]>([]);
+  const voiceRecordingPreviewRef = useRef("");
+  const voiceRecorderUnmountedRef = useRef(false);
 
   const sceneAssets = assets.filter((asset) => asset.kind === "scene");
   const avatarGroupsForVoice = groups;
@@ -192,6 +200,25 @@ export function HeyGenResourceManagerDialog({
 
   useEffect(() => {
     void refreshData();
+  }, []);
+
+  useEffect(() => {
+    voiceRecorderUnmountedRef.current = false;
+    return () => {
+      voiceRecorderUnmountedRef.current = true;
+      const recorder = voiceRecorderRef.current;
+      if (recorder && recorder.state !== "inactive") {
+        recorder.ondataavailable = null;
+        recorder.onstop = null;
+        try {
+          recorder.stop();
+        } catch {
+          // The recorder may have stopped between the state check and stop().
+        }
+      }
+      voiceRecordingStreamRef.current?.getTracks().forEach((track) => track.stop());
+      if (voiceRecordingPreviewRef.current) URL.revokeObjectURL(voiceRecordingPreviewRef.current);
+    };
   }, []);
 
   useEffect(() => {
@@ -389,6 +416,101 @@ export function HeyGenResourceManagerDialog({
     }
   }
 
+  function clearVoiceRecordingPreview() {
+    if (voiceRecordingPreviewRef.current) URL.revokeObjectURL(voiceRecordingPreviewRef.current);
+    voiceRecordingPreviewRef.current = "";
+    setVoiceRecordingPreviewUrl("");
+  }
+
+  async function startVoiceRecording() {
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      setError("Trình duyệt chưa hỗ trợ thu âm trực tiếp. Hãy dùng HTTPS hoặc tải tệp ghi âm lên.");
+      return;
+    }
+    if (voiceMode === "professional" && voiceFiles.length >= 10) {
+      setError("Voice chuyên nghiệp nhận tối đa 10 tệp ghi âm.");
+      return;
+    }
+
+    setError("");
+    setNotice("");
+    setIsStartingVoiceRecording(true);
+    clearVoiceRecordingPreview();
+    const recordingMode = voiceMode;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (voiceRecorderUnmountedRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      voiceRecordingStreamRef.current = stream;
+      voiceRecordingChunksRef.current = [];
+      const candidates = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4;codecs=mp4a.40.2", "audio/mp4"];
+      const mimeType = typeof MediaRecorder.isTypeSupported === "function"
+        ? candidates.find((candidate) => MediaRecorder.isTypeSupported(candidate))
+        : "";
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      voiceRecorderRef.current = recorder;
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) voiceRecordingChunksRef.current.push(event.data);
+      };
+      recorder.onerror = () => {
+        setError("Đã xảy ra lỗi khi thu âm. Vui lòng thử lại hoặc tải tệp ghi âm lên.");
+      };
+      recorder.onstop = () => {
+        voiceRecordingStreamRef.current?.getTracks().forEach((track) => track.stop());
+        voiceRecordingStreamRef.current = null;
+        voiceRecorderRef.current = null;
+        setIsVoiceRecording(false);
+        const chunks = voiceRecordingChunksRef.current;
+        voiceRecordingChunksRef.current = [];
+        if (!chunks.some((chunk) => chunk.size > 0)) {
+          setError("Bản ghi chưa có âm thanh. Hãy thử thu lại.");
+          return;
+        }
+
+        const recordedMimeType = recorder.mimeType || chunks[0]?.type || "audio/webm";
+        const uploadMimeType = recordedMimeType.split(";")[0].trim().toLowerCase() || "audio/webm";
+        const extension = uploadMimeType === "audio/mp4" ? "m4a" : "webm";
+        const file = new File(chunks, `ghi-am-heygen-${Date.now()}.${extension}`, { type: uploadMimeType });
+        if (recordingMode === "professional" && voiceFiles.length >= 10) {
+          setError("Voice chuyên nghiệp nhận tối đa 10 tệp ghi âm.");
+          return;
+        }
+        setVoiceFiles((current) => recordingMode === "professional" ? [...current, file] : [file]);
+        const previewUrl = URL.createObjectURL(file);
+        voiceRecordingPreviewRef.current = previewUrl;
+        setVoiceRecordingPreviewUrl(previewUrl);
+        setNotice("Đã thu âm xong. Nghe thử rồi chọn Tạo voice để tiếp tục.");
+      };
+      recorder.start();
+      setIsVoiceRecording(true);
+    } catch (recordingError) {
+      voiceRecordingStreamRef.current?.getTracks().forEach((track) => track.stop());
+      voiceRecordingStreamRef.current = null;
+      const errorName = recordingError instanceof Error ? recordingError.name : "";
+      if (!voiceRecorderUnmountedRef.current) {
+        setError(errorName === "NotAllowedError" || errorName === "SecurityError"
+          ? "Chưa được cấp quyền micro. Hãy cho phép ERP dùng micro trong trình duyệt rồi thử lại."
+          : errorName === "NotFoundError"
+            ? "Không tìm thấy micro. Hãy kết nối micro hoặc tải tệp ghi âm lên."
+            : "Không thể bắt đầu thu âm. Hãy kiểm tra micro hoặc tải tệp ghi âm lên.");
+      }
+    } finally {
+      if (!voiceRecorderUnmountedRef.current) setIsStartingVoiceRecording(false);
+    }
+  }
+
+  function stopVoiceRecording() {
+    const recorder = voiceRecorderRef.current;
+    if (!recorder || recorder.state === "inactive") return;
+    try {
+      recorder.stop();
+    } catch {
+      setError("Không thể dừng bản ghi. Vui lòng thử lại.");
+    }
+  }
+
   async function refreshVoiceStatus(id = voiceId) {
     if (!id) return;
     setError("");
@@ -428,6 +550,10 @@ export function HeyGenResourceManagerDialog({
     }
     if (voiceMode === "instant" && voiceFiles.length !== 1) {
       setError("Voice tức thì chỉ nhận một tệp ghi âm.");
+      return;
+    }
+    if (voiceMode === "professional" && voiceFiles.length > 10) {
+      setError("Voice chuyên nghiệp nhận tối đa 10 tệp ghi âm.");
       return;
     }
     setIsWorking(true);
@@ -534,10 +660,10 @@ export function HeyGenResourceManagerDialog({
   return (
     <ErpModal isOpen native onClose={onClose} title="Quản lý tài nguyên HeyGen" maxWidth="max-w-3xl" className="space-y-4">
       <div className="flex flex-wrap gap-2">
-        <button type="button" aria-pressed={tab === "avatar"} onClick={() => setTab("avatar")} className={cn(buttonClass, tab === "avatar" && "border-primary text-primary")}><UserRound className="size-4" aria-hidden="true" /> Avatar</button>
-        <button type="button" aria-pressed={tab === "voice"} onClick={() => setTab("voice")} className={cn(buttonClass, tab === "voice" && "border-primary text-primary")}><Volume2 className="size-4" aria-hidden="true" /> Voice</button>
-        <button type="button" aria-pressed={tab === "scene"} onClick={() => setTab("scene")} className={cn(buttonClass, tab === "scene" && "border-primary text-primary")}><Image className="size-4" aria-hidden="true" /> Khung cảnh</button>
-        <button type="button" onClick={() => void refreshData()} disabled={isLoading || isWorking} className={`${buttonClass} ml-auto`}><RefreshCw className={`size-4 ${isLoading ? "animate-spin" : ""}`} aria-hidden="true" /> Làm mới</button>
+        <button type="button" aria-pressed={tab === "avatar"} disabled={isVoiceRecording || isStartingVoiceRecording} onClick={() => setTab("avatar")} className={cn(buttonClass, tab === "avatar" && "border-primary text-primary")}><UserRound className="size-4" aria-hidden="true" /> Avatar</button>
+        <button type="button" aria-pressed={tab === "voice"} disabled={isVoiceRecording || isStartingVoiceRecording} onClick={() => setTab("voice")} className={cn(buttonClass, tab === "voice" && "border-primary text-primary")}><Volume2 className="size-4" aria-hidden="true" /> Voice</button>
+        <button type="button" aria-pressed={tab === "scene"} disabled={isVoiceRecording || isStartingVoiceRecording} onClick={() => setTab("scene")} className={cn(buttonClass, tab === "scene" && "border-primary text-primary")}><Image className="size-4" aria-hidden="true" /> Khung cảnh</button>
+        <button type="button" onClick={() => void refreshData()} disabled={isLoading || isWorking || isVoiceRecording || isStartingVoiceRecording} className={`${buttonClass} ml-auto`}><RefreshCw className={`size-4 ${isLoading ? "animate-spin" : ""}`} aria-hidden="true" /> Làm mới</button>
       </div>
 
       {error && <p id="heygen-resource-error" role="alert" className="rounded-md border border-error/40 bg-error/10 p-3 text-sm text-on-surface">{error}</p>}
@@ -688,7 +814,7 @@ export function HeyGenResourceManagerDialog({
           </section>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="space-y-1.5 text-sm font-medium text-on-surface">Chế độ tạo
-              <select className={fieldClass} value={voiceMode} onChange={(event) => { setVoiceMode(event.target.value as typeof voiceMode); setVoiceFiles([]); }}><option value="instant">Voice tức thì</option><option value="professional">Voice chuyên nghiệp</option></select>
+              <select className={fieldClass} value={voiceMode} disabled={isWorking || isVoiceRecording || isStartingVoiceRecording} onChange={(event) => { setVoiceMode(event.target.value as typeof voiceMode); setVoiceFiles([]); clearVoiceRecordingPreview(); }}><option value="instant">Voice tức thì</option><option value="professional">Voice chuyên nghiệp</option></select>
             </label>
             <label className="space-y-1.5 text-sm font-medium text-on-surface">Tên voice
               <input className={fieldClass} value={voiceName} onChange={(event) => setVoiceName(event.target.value)} required maxLength={120} />
@@ -698,13 +824,28 @@ export function HeyGenResourceManagerDialog({
             <label className="space-y-1.5 text-sm font-medium text-on-surface">Ngôn ngữ (mã tùy chọn)
               <input className={fieldClass} value={voiceLanguage} onChange={(event) => setVoiceLanguage(event.target.value)} placeholder="vi-VN" />
             </label>
-            <label className="space-y-1.5 text-sm font-medium text-on-surface">Tệp ghi âm
-              <input className={`${fieldClass} py-2`} type="file" accept="audio/mpeg,audio/wav,audio/mp4,audio/webm,.mp3,.wav,.m4a" multiple={voiceMode === "professional"} onChange={(event) => setVoiceFiles(Array.from(event.target.files || []))} aria-describedby="heygen-voice-recording-help" required />
-            </label>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+              <label className="min-w-0 flex-1 space-y-1.5 text-sm font-medium text-on-surface">Tệp ghi âm
+                <input className={`${fieldClass} py-2`} type="file" accept="audio/mpeg,audio/wav,audio/mp4,audio/webm,.mp3,.wav,.m4a" multiple={voiceMode === "professional"} disabled={isWorking || isVoiceRecording || isStartingVoiceRecording} onChange={(event) => { setVoiceFiles(Array.from(event.target.files || [])); clearVoiceRecordingPreview(); }} aria-describedby="heygen-voice-recording-help" />
+              </label>
+              <button
+                type="button"
+                className={isVoiceRecording ? buttonClass : primaryButtonClass}
+                aria-pressed={isVoiceRecording}
+                disabled={isWorking || isLoading || isStartingVoiceRecording || (!isVoiceRecording && voiceMode === "professional" && voiceFiles.length >= 10)}
+                onClick={() => isVoiceRecording ? stopVoiceRecording() : void startVoiceRecording()}
+              >
+                {isVoiceRecording ? <Square className="size-4" aria-hidden="true" /> : <Mic className="size-4" aria-hidden="true" />}
+                {isVoiceRecording ? "Dừng thu âm" : isStartingVoiceRecording ? "Đang kết nối micro..." : "Thu âm trực tiếp"}
+              </button>
+            </div>
           </div>
-          <p id="heygen-voice-recording-help" className="text-xs text-on-surface-variant">Voice tức thì nhận một tệp. Voice chuyên nghiệp nhận tối đa 10 tệp và thường cần khoảng 20 phút ghi âm sạch; quyền dùng phụ thuộc gói HeyGen.</p>
+          <p id="heygen-voice-recording-help" className="text-xs text-on-surface-variant">Tải tệp lên hoặc thu âm trực tiếp bằng micro. Voice tức thì nhận một tệp; voice chuyên nghiệp nhận tối đa 10 tệp và thường cần khoảng 20 phút ghi âm sạch. Quyền dùng phụ thuộc gói HeyGen.</p>
+          {isVoiceRecording && <p role="status" aria-live="polite" className="text-sm text-on-surface-variant">Đang thu âm qua micro. Chọn “Dừng thu âm” khi đã xong.</p>}
+          {voiceFiles.length > 0 && <p role="status" className="text-xs text-on-surface-variant">Đã sẵn sàng {voiceFiles.length} tệp ghi âm.</p>}
+          {voiceRecordingPreviewUrl && <audio className="w-full" controls aria-label="Nghe thử bản ghi voice" src={voiceRecordingPreviewUrl}>Trình phát âm thanh không khả dụng.</audio>}
           <div className="flex flex-wrap items-center gap-2">
-            <button type="submit" className={primaryButtonClass} disabled={isWorking || isLoading}><Volume2 className="size-4" aria-hidden="true" />{isWorking ? "Đang xử lý..." : "Tạo voice"}</button>
+            <button type="submit" className={primaryButtonClass} disabled={isWorking || isLoading || isVoiceRecording || isStartingVoiceRecording}><Volume2 className="size-4" aria-hidden="true" />{isWorking ? "Đang xử lý..." : "Tạo voice"}</button>
             {voiceId && <button type="button" className={buttonClass} disabled={isWorking} onClick={() => void refreshVoiceStatus()}><RefreshCw className="size-4" aria-hidden="true" /> Làm mới trạng thái</button>}
           </div>
           {voiceStatus && <div className="rounded-md border border-outline-variant bg-surface-container-low p-3 text-sm"><p>Trạng thái: <strong>{voiceStatus.state}</strong></p>{pendingVoiceAvatarGroup && <p className="mt-1 text-on-surface-variant">Khi sẵn sàng, voice sẽ thành voice mặc định của avatar “{pendingVoiceAvatarGroup.name}”{pendingVoiceAvatarGroup.defaultVoiceId ? " và thay voice hiện tại" : ""}.</p>}{voiceStatus.previewAudioUrl && <audio className="mt-2 w-full" controls src={voiceStatus.previewAudioUrl}>Trình phát âm thanh không khả dụng.</audio>}</div>}
