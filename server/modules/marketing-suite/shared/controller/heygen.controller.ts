@@ -103,6 +103,28 @@ export const heygenController = {
     }
   },
 
+  async setAvatarDefaultVoice(req: Request, res: Response) {
+    try {
+      const userId = (req as any).user?.id;
+      if (!userId) return res.status(401).json({ status: "error", message: "Yêu cầu đăng nhập" });
+      return res.status(200).json(await heygenService.setAvatarDefaultVoice(userId, req.params.groupId, req.body.voiceId));
+    } catch (error: any) {
+      console.error("[heygenController.setAvatarDefaultVoice] Error:", error);
+      return res.status(getErrorStatus(error)).json({ status: "error", message: error.message || "Không thể gắn voice vào avatar HeyGen.", details: error.message });
+    }
+  },
+
+  async setAvatarDefaultScene(req: Request, res: Response) {
+    try {
+      const userId = (req as any).user?.id;
+      if (!userId) return res.status(401).json({ status: "error", message: "Yêu cầu đăng nhập" });
+      return res.status(200).json(await heygenService.setAvatarDefaultScene(userId, req.params.groupId, req.body.sceneAssetId));
+    } catch (error: any) {
+      console.error("[heygenController.setAvatarDefaultScene] Error:", error);
+      return res.status(getErrorStatus(error)).json({ status: "error", message: error.message || "Không thể lưu khung cảnh mặc định cho avatar.", details: error.message });
+    }
+  },
+
   async createAvatarConsent(req: Request, res: Response) {
     try {
       const userId = (req as any).user?.id;

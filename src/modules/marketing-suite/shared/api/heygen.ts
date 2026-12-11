@@ -34,6 +34,8 @@ export type HeyGenAvatarGroup = {
   id: string;
   name: string;
   previewImage?: string;
+  defaultVoiceId?: string;
+  defaultSceneAssetId?: string;
   consentStatus: string;
   status: string;
   hasDigitalTwin?: boolean;
@@ -196,6 +198,24 @@ export const heygenApi = {
     });
     const data = await parseJsonResponse(response, "Lỗi lấy danh sách avatar HeyGen");
     return data.groups as HeyGenAvatarGroup[];
+  },
+
+  async setAvatarDefaultVoice(groupId: string, voiceId: string): Promise<void> {
+    const response = await fetch(`/api/v1/heygen/avatar-groups/${encodeURIComponent(groupId)}/default-voice`, {
+      method: "PATCH",
+      headers: getJwtHeaders(true),
+      body: JSON.stringify({ voiceId }),
+    });
+    await parseJsonResponse(response, "Không thể gắn voice vào avatar HeyGen.");
+  },
+
+  async setAvatarDefaultScene(groupId: string, sceneAssetId: string): Promise<void> {
+    const response = await fetch(`/api/v1/heygen/avatar-groups/${encodeURIComponent(groupId)}/default-scene`, {
+      method: "PATCH",
+      headers: getJwtHeaders(true),
+      body: JSON.stringify({ sceneAssetId }),
+    });
+    await parseJsonResponse(response, "Không thể lưu khung cảnh mặc định cho avatar.");
   },
 
   async createAvatarConsent(groupId: string, idempotencyKey: string): Promise<HeyGenAvatarConsentLink> {

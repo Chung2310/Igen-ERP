@@ -46,6 +46,7 @@ async function convertWebmBufferToWav(buffer: Buffer): Promise<Buffer> {
 }
 import { AIMediaModel } from "../model/ai-media.model";
 import { CompanyHeyGenAssetModel, type HeyGenAssetKind } from "../model/company-heygen-asset.model";
+import { CompanyHeyGenAvatarPreferenceModel } from "../model/company-heygen-avatar-preference.model";
 import { MarketingContentModel } from "../../campaign/model/marketing-content.model";
 import { UserModel } from "../../../../model/user.model";
 import { broadcastEvent } from "../socket";
@@ -834,6 +835,13 @@ function toIsoStringFromUnix(value: any) {
   return new Date(value * 1000).toISOString();
 }
 
+function normalizeAvatarConsentStatus(value: unknown) {
+  const status = String(value || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+  if (["accepted", "approved", "verified", "granted"].includes(status)) return "accepted";
+  if (["rejected", "declined", "denied"].includes(status)) return "rejected";
+  return status || "not_submitted";
+}
+
 function normalizeHeyGenVideo(video: any, localRecord?: any): HeyGenRemoteVideo {
   const videoId = String(video?.id || localRecord?.metadata?.heygenVideoId || localRecord?._id || "");
   const fallbackPrompt = localRecord?.prompt || video?.title || "HeyGen video";
@@ -936,12 +944,12 @@ async function ensureDigitalTwinConsentIsAccepted(avatarId: string, apiKey: stri
 
   const groupPayload = await requestHeyGenJson(`/v3/avatars/${encodeURIComponent(groupId)}`, undefined, apiKey);
   const group = groupPayload?.data?.avatar_group || groupPayload?.data || groupPayload;
-  if (String(group?.consent_status || "").trim().toLowerCase() !== "accepted") {
+  if (normalizeAvatarConsentStatus(group?.consent_status) !== "accepted") {
     const avatarName = String(look?.name || look?.avatar_name || "Avatar digital twin").trim();
     throw new HeyGenApiError(
       `Avatar “${avatarName}” chưa xác thực consent. Hãy xác thực trong Quản lý consent trước khi tạo video.`,
       409,
-      { avatarId, groupId, consentStatus: String(group?.consent_status || "not_submitted") },
+      { avatarId, groupId, consentStatus: normalizeAvatarConsentStatus(group?.consent_status) },
     );
   }
 }
@@ -1015,6 +1023,10 @@ export const heygenService = {
     if (!asset) throw new HeyGenApiError("Không tìm thấy khung cảnh trong doanh nghiệp này.", 404);
     await requestHeyGenJson(`/v3/assets/${encodeURIComponent(assetId)}`, { method: "DELETE" }, apiKey);
     await CompanyHeyGenAssetModel.deleteOne({ _id: asset._id });
+    await CompanyHeyGenAvatarPreferenceModel.deleteMany({
+      companyCode: accessContext.companyCode,
+      defaultSceneAssetId: asset.assetId,
+    });
     return { status: "success" };
   },
 
@@ -1077,7 +1089,9 @@ export const heygenService = {
     return {
       status: "success",
       avatar: data?.avatar_item || null,
-      group: data?.avatar_group || null,
+      group: data?.avatar_group
+        ? { ...data.avatar_group, consent_status: normalizeAvatarConsentStatus(data.avatar_group.consent_status) }
+        : null,
     };
   },
 
@@ -1201,10 +1215,10 @@ export const heygenService = {
     const consentRelevantGroups = groups.filter((group) => {
       const groupId = String(group?.id || "");
       const consentStatus = String(group?.consent_status || "").trim().toLowerCase();
-      const groupStatus = String(group?.status || "").trim().toLowerCase();
+      const groupStatus = String(group?.status || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
       return digitalTwinGroupIds.has(groupId)
-        || groupStatus === "pending_consent"
-        || ["accepted", "pending", "submitted", "in_review", "rejected"].includes(consentStatus);
+        || ["pending_consent", "in_review", "under_review", "reviewing", "verifying", "pending_review"].includes(groupStatus)
+        || ["accepted", "approved", "verified", "granted", "pending", "submitted", "processing", "in_review", "under_review", "reviewing", "verifying", "pending_review", "rejected", "declined", "denied"].includes(consentStatus);
     });
     const latestGroupDetails = await Promise.all(consentRelevantGroups.map(async (group) => {
       const groupId = String(group.id);
@@ -1221,6 +1235,13 @@ export const heygenService = {
       if (index >= 0) groups[index] = detail;
     }
 
+    const avatarPreferences = accessContext.companyCode
+      ? await CompanyHeyGenAvatarPreferenceModel.find({ companyCode: accessContext.companyCode }).lean()
+      : [];
+    const sceneByAvatarGroupId = new Map(
+      avatarPreferences.map((preference: any) => [String(preference.avatarGroupId), String(preference.defaultSceneAssetId || "")]),
+    );
+
     return {
       status: "success",
       groups: groups
@@ -1229,13 +1250,72 @@ export const heygenService = {
           id: String(group.id),
           name: String(group.name || "Avatar không tên"),
           previewImage: String(group.preview_image_url || ""),
-          consentStatus: String(group.consent_status || "not_submitted"),
+          defaultVoiceId: String(group.default_voice_id || ""),
+          defaultSceneAssetId: sceneByAvatarGroupId.get(String(group.id)) || "",
+          consentStatus: normalizeAvatarConsentStatus(group.consent_status),
           status: String(group.status || "unknown"),
           digitalTwinAvatarIds: digitalTwinAvatarIdsByGroup.get(String(group.id)) || [],
-          hasDigitalTwin: digitalTwinGroupIds.has(String(group.id)) || String(group.status || "").toLowerCase() === "pending_consent",
+          hasDigitalTwin: digitalTwinGroupIds.has(String(group.id)) || ["pending_consent", "in_review", "under_review", "reviewing", "verifying", "pending_review"].includes(String(group.status || "").trim().toLowerCase().replace(/[\s-]+/g, "_")),
           errorMessage: String(group.error?.message || ""),
         })),
     };
+  },
+
+  async setAvatarDefaultVoice(userId: string, groupId: string, voiceId: string) {
+    const accessContext = await getHeyGenAccessContext(userId);
+    const apiKey = requireApiKey(accessContext.apiKey);
+    if (!accessContext.companyCode) throw new HeyGenApiError("Không xác định được doanh nghiệp.", 403);
+    const safeGroupId = String(groupId || "").trim();
+    const safeVoiceId = String(voiceId || "").trim();
+    if (!safeGroupId || !safeVoiceId) throw new HeyGenApiError("Cần chọn avatar và voice để gắn với nhau.", 400);
+
+    const payload = await requestHeyGenJson(`/v3/avatars/${encodeURIComponent(safeGroupId)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ default_voice_id: safeVoiceId }),
+    }, apiKey);
+    libraryCache.delete(`${apiKey}_library`);
+    const data = payload?.data?.avatar_group || payload?.data || payload;
+    return {
+      status: "success",
+      group: {
+        id: String(data?.id || safeGroupId),
+        defaultVoiceId: String(data?.default_voice_id || safeVoiceId),
+      },
+    };
+  },
+
+  async setAvatarDefaultScene(userId: string, groupId: string, sceneAssetId: string) {
+    const accessContext = await getHeyGenAccessContext(userId);
+    if (!accessContext.companyCode) throw new HeyGenApiError("Không xác định được doanh nghiệp.", 403);
+    const safeGroupId = String(groupId || "").trim();
+    const safeSceneAssetId = String(sceneAssetId || "").trim();
+    if (!safeGroupId) throw new HeyGenApiError("Cần chọn avatar để lưu khung cảnh mặc định.", 400);
+
+    if (!safeSceneAssetId) {
+      await CompanyHeyGenAvatarPreferenceModel.deleteOne({
+        companyCode: accessContext.companyCode,
+        avatarGroupId: safeGroupId,
+      });
+      return { status: "success", group: { id: safeGroupId, defaultSceneAssetId: "" } };
+    }
+
+    const sceneAsset = await CompanyHeyGenAssetModel.findOne({
+      companyCode: accessContext.companyCode,
+      assetId: safeSceneAssetId,
+      kind: "scene",
+    }).lean();
+    if (!sceneAsset) throw new HeyGenApiError("Không tìm thấy khung cảnh thuộc doanh nghiệp này.", 404);
+
+    await CompanyHeyGenAvatarPreferenceModel.findOneAndUpdate(
+      { companyCode: accessContext.companyCode, avatarGroupId: safeGroupId },
+      {
+        $set: { defaultSceneAssetId: safeSceneAssetId, updatedBy: String(userId) },
+        $setOnInsert: { createdBy: String(userId) },
+      },
+      { upsert: true, new: true },
+    );
+    return { status: "success", group: { id: safeGroupId, defaultSceneAssetId: safeSceneAssetId } };
   },
 
   async createAvatarConsent(userId: string, groupId: string, idempotencyKey: string, rerouteUrl?: string, requestOrigin?: string) {

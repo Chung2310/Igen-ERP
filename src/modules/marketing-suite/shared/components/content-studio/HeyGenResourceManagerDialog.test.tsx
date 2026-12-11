@@ -13,6 +13,8 @@ vi.mock("../../api/heygen", () => ({
     createAvatarConsent: vi.fn(),
     createVoice: vi.fn(),
     getVoiceStatus: vi.fn(),
+    setAvatarDefaultVoice: vi.fn(),
+    setAvatarDefaultScene: vi.fn(),
     deleteSceneAsset: vi.fn(),
     clearLibraryCache: vi.fn(),
   },
@@ -167,6 +169,125 @@ describe("HeyGenResourceManagerDialog", () => {
     await waitFor(() => expect(heygenApi.createAvatarConsent).toHaveBeenCalledWith("digital-twin-group", expect.any(String)));
     expect((await screen.findByRole("link", { name: /Mở trang xác nhận consent/ })).getAttribute("href")).toBe("https://app.heygen.com/consent/digital-twin-group");
     expect(await screen.findByRole("img", { name: "Mã QR mở trang xác nhận consent HeyGen" })).toBeTruthy();
+  });
+
+  it("shows the HeyGen review status for a consent submitted from a phone", async () => {
+    vi.mocked(heygenApi.getAvatarGroups).mockResolvedValue([{
+      id: "digital-twin-group",
+      name: "Người dẫn",
+      consentStatus: "pending",
+      status: "processing",
+      hasDigitalTwin: true,
+    }]);
+
+    render(<HeyGenResourceManagerDialog onClose={vi.fn()} onScenesChanged={vi.fn()} />);
+    await screen.findByRole("option", { name: /Người dẫn/ });
+    fireEvent.change(screen.getByLabelText(/Nhóm avatar/), { target: { value: "digital-twin-group" } });
+
+    expect(await screen.findByRole("status", { name: "" })).toBeTruthy();
+    expect(screen.getByText(/HeyGen đã nhận video xác nhận cho avatar “Người dẫn” và đang xác minh/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Tạo link consent" })).toBeNull();
+  });
+
+  it("lists all avatars, shows existing voices, and assigns a new voice to the selected avatar", async () => {
+    vi.mocked(heygenApi.getAvatarGroups).mockResolvedValue([
+      {
+        id: "photo-needs-voice",
+        name: "Avatar ảnh chưa có voice",
+        previewImage: "https://cdn.example.com/avatar.jpg",
+        defaultVoiceId: "",
+        consentStatus: "not_submitted",
+        status: "completed",
+      },
+      {
+        id: "photo-has-voice",
+        name: "Avatar đã có voice",
+        defaultVoiceId: "voice-existing",
+        consentStatus: "not_submitted",
+        status: "completed",
+      },
+    ]);
+    vi.mocked(heygenApi.uploadAsset).mockResolvedValue({
+      id: "db-audio-1", assetId: "asset-audio-1", kind: "voice_recording", name: "voice.mp3", url: "", mimeType: "audio/mpeg", sizeBytes: 100, createdAt: null,
+    });
+    vi.mocked(heygenApi.createVoice).mockResolvedValue({ voiceId: "voice-new", jobStatus: "completed" });
+    vi.mocked(heygenApi.getVoiceStatus)
+      .mockResolvedValueOnce({ id: "voice-new", name: "Giọng mới", state: "pending", previewAudioUrl: "", language: "vi-VN", errorMessage: "" })
+      .mockResolvedValueOnce({ id: "voice-new", name: "Giọng mới", state: "active", previewAudioUrl: "", language: "vi-VN", errorMessage: "" });
+    vi.mocked(heygenApi.setAvatarDefaultVoice).mockResolvedValue();
+
+    const { container } = render(<HeyGenResourceManagerDialog onClose={vi.fn()} onScenesChanged={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Voice" }));
+
+    expect(await screen.findByRole("heading", { name: "Avatar và voice mặc định (2)" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Avatar đã có voice/ })).toBeTruthy();
+    expect(screen.getByText("Đã có voice mặc định · chọn để thay")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Avatar ảnh chưa có voice/ }));
+    fireEvent.change(screen.getByLabelText("Tên voice"), { target: { value: "Giọng Việt" } });
+    const audioInput = container.querySelector<HTMLInputElement>('input[type="file"][accept="audio/mpeg,audio/wav,audio/mp4,audio/webm,.mp3,.wav,.m4a"]');
+    expect(audioInput).toBeTruthy();
+    fireEvent.change(audioInput!, {
+      target: { files: [new File(["audio"], "voice.mp3", { type: "audio/mpeg" })] },
+    });
+    fireEvent.submit(container.querySelector("form")!);
+
+    expect(await screen.findByText(/Khi sẵn sàng, voice sẽ thành voice mặc định của avatar “Avatar ảnh chưa có voice”/)).toBeTruthy();
+    expect(heygenApi.setAvatarDefaultVoice).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Làm mới trạng thái" }));
+    await waitFor(() => expect(heygenApi.setAvatarDefaultVoice).toHaveBeenCalledWith("photo-needs-voice", "voice-new"));
+    expect(await screen.findByText(/Voice “Giọng Việt” đã được gắn làm voice mặc định cho avatar “Avatar ảnh chưa có voice”/)).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Avatar và voice mặc định (2)" })).toBeTruthy();
+  });
+
+  it("assigns a default scene to an avatar from the ERP resource manager", async () => {
+    vi.mocked(heygenApi.getAvatarGroups).mockResolvedValue([{
+      id: "scene-group",
+      name: "Người dẫn",
+      consentStatus: "not_submitted",
+      status: "completed",
+    }]);
+    vi.mocked(heygenApi.listAssets).mockResolvedValue([{
+      id: "scene-db-1", assetId: "scene-office", kind: "scene", name: "Văn phòng", url: "https://cdn.example.com/office.jpg", mimeType: "image/jpeg", sizeBytes: 100, createdAt: null,
+    }]);
+    vi.mocked(heygenApi.setAvatarDefaultScene).mockResolvedValue();
+
+    render(<HeyGenResourceManagerDialog onClose={vi.fn()} onScenesChanged={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Khung cảnh" }));
+    const sceneSelect = await screen.findByLabelText("Khung cảnh mặc định · Người dẫn");
+    fireEvent.change(sceneSelect, { target: { value: "scene-office" } });
+    fireEvent.click(screen.getByRole("button", { name: "Lưu cảnh" }));
+
+    await waitFor(() => expect(heygenApi.setAvatarDefaultScene).toHaveBeenCalledWith("scene-group", "scene-office"));
+    expect(await screen.findByText(/Đã đặt “Văn phòng” làm khung cảnh mặc định cho avatar “Người dẫn”/)).toBeTruthy();
+  });
+
+  it("replaces an avatar's current default voice with the newly created voice", async () => {
+    vi.mocked(heygenApi.getAvatarGroups).mockResolvedValue([{
+      id: "avatar-with-voice",
+      name: "Avatar có voice",
+      defaultVoiceId: "voice-old",
+      consentStatus: "not_submitted",
+      status: "completed",
+    }]);
+    vi.mocked(heygenApi.uploadAsset).mockResolvedValue({
+      id: "db-audio-2", assetId: "asset-audio-2", kind: "voice_recording", name: "voice.mp3", url: "", mimeType: "audio/mpeg", sizeBytes: 100, createdAt: null,
+    });
+    vi.mocked(heygenApi.createVoice).mockResolvedValue({ voiceId: "voice-new", jobStatus: "completed" });
+    vi.mocked(heygenApi.getVoiceStatus).mockResolvedValue({
+      id: "voice-new", name: "Giọng mới", state: "active", previewAudioUrl: "", language: "vi-VN", errorMessage: "",
+    });
+    vi.mocked(heygenApi.setAvatarDefaultVoice).mockResolvedValue();
+
+    const { container } = render(<HeyGenResourceManagerDialog onClose={vi.fn()} onScenesChanged={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Voice" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Avatar có voice/ }));
+    fireEvent.change(screen.getByLabelText("Tên voice"), { target: { value: "Giọng mới" } });
+    const audioInput = container.querySelector<HTMLInputElement>('input[type="file"][accept="audio/mpeg,audio/wav,audio/mp4,audio/webm,.mp3,.wav,.m4a"]');
+    fireEvent.change(audioInput!, { target: { files: [new File(["audio"], "voice.mp3", { type: "audio/mpeg" })] } });
+    fireEvent.submit(container.querySelector("form")!);
+
+    await waitFor(() => expect(heygenApi.setAvatarDefaultVoice).toHaveBeenCalledWith("avatar-with-voice", "voice-new"));
+    expect(await screen.findByText(/đã thay voice trước đó/)).toBeTruthy();
   });
 
   it("opens consent management after choosing to do consent later", async () => {

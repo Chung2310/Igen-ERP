@@ -156,6 +156,8 @@ export function HeyGenWorkspace({
   const [isResourceManagerOpen, setIsResourceManagerOpen] = useState(false);
   const [sceneAssets, setSceneAssets] = useState<HeyGenCompanyAsset[]>([]);
   const [backgroundAssetId, setBackgroundAssetId] = useState("");
+  const [avatarGroups, setAvatarGroups] = useState<HeyGenAvatarGroup[]>([]);
+  const [avatarGroupsLoaded, setAvatarGroupsLoaded] = useState(false);
   const [isCreatingAvatarSetupOrder, setIsCreatingAvatarSetupOrder] = useState(false);
   const [avatarSetupOrderError, setAvatarSetupOrderError] = useState("");
   const [isAudioPickerOpen, setIsAudioPickerOpen] = useState(false);
@@ -241,6 +243,15 @@ export function HeyGenWorkspace({
   }, [avatarSetupOrder?.id, avatarSetupOrder?.status]);
 
   const selectedAvatar = useMemo(() => avatars.find((avatar) => avatar.id === selectedAvatarId) || avatars[0] || null, [avatars, selectedAvatarId]);
+  const selectedAvatarDefaultSceneId = selectedAvatar?.groupId
+    ? avatarGroups.find((group) => group.id === selectedAvatar.groupId)?.defaultSceneAssetId || ""
+    : "";
+
+  useEffect(() => {
+    if (!avatarGroupsLoaded || !selectedAvatar) return;
+    setBackgroundAssetId(selectedAvatarDefaultSceneId);
+  }, [avatarGroupsLoaded, selectedAvatar?.id, selectedAvatarDefaultSceneId]);
+
   const isSelectedAvatarConsentBlocked = Boolean(
     selectedAvatar?.requiresConsent && String(selectedAvatar.consentStatus || "").toLowerCase() !== "accepted",
   );
@@ -507,6 +518,10 @@ export function HeyGenWorkspace({
         heygenApi.getAvatarGroups(),
       ]);
       if (assetsResult.status === "fulfilled") setSceneAssets(assetsResult.value);
+      if (consentResult.status === "fulfilled") {
+        setAvatarGroups(consentResult.value);
+        setAvatarGroupsLoaded(true);
+      }
       if (libraryResult.status === "fulfilled") {
         const consentGroups = consentResult.status === "fulfilled" ? consentResult.value : [];
         const nextAvatars = applyAvatarConsentStatus(libraryResult.value.avatars || [], consentGroups);
@@ -540,6 +555,8 @@ export function HeyGenWorkspace({
     lastAvatarConsentRefreshAtRef.current = Date.now();
     try {
       const groups = await heygenApi.getAvatarGroups();
+      setAvatarGroups(groups);
+      setAvatarGroupsLoaded(true);
       setAvatars((current) => applyAvatarConsentStatus(current, groups));
     } catch {
       // Keep the current status until the next refresh; unverified digital twins remain blocked.
@@ -1447,7 +1464,7 @@ export function HeyGenWorkspace({
         </div>
       </ErpModal>
       {isAvatarConsentOpen ? <HeyGenConsentDialog onClose={() => { setIsAvatarConsentOpen(false); void refreshAvatarConsentStatus(); }} onSetupAvatar={() => { setIsAvatarConsentOpen(false); void openAvatarSetupPayment(); }} /> : null}
-      {isResourceManagerOpen ? <HeyGenResourceManagerDialog onClose={() => setIsResourceManagerOpen(false)} onOpenConsentManager={() => {
+      {isResourceManagerOpen ? <HeyGenResourceManagerDialog onClose={() => setIsResourceManagerOpen(false)} onAvatarGroupsChanged={setAvatarGroups} onOpenConsentManager={() => {
         setIsResourceManagerOpen(false);
         setIsAvatarConsentOpen(true);
       }} onScenesChanged={(assets) => {
