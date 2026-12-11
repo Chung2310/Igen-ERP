@@ -317,6 +317,15 @@ describe("estimate versus budget routing", () => {
     });
     expect(provider).not.toHaveBeenCalled();
   });
+  it.each([
+    "Tạo báo giá cho anh Hiệp, yêu cầu: lắp đặt camera, wifi cho nhà 3 tầng, tối đa 20 triệu, không khoan tường; email: hiep@example.vn; SĐT: 0912345678; dùng mẫu BG.2026.docx",
+    "Email: hiep@example.vn; dùng mẫu BG.2026.docx; tên khách hàng là anh Hiệp; SĐT: 0912345678; yêu cầu: lắp đặt camera, wifi cho nhà 3 tầng, tối đa 20 triệu, không khoan tường",
+  ])("keeps all labelled quote details and the complete scope in any order", async text => {
+    const result = await interpretRequest(text, [defaultWorkflow(operationById("quotation.customer-quote.create")!)], null, [], "", [], "", ["quotation"], false, false, "quotation");
+    expect(result.values).toEqual({ customerName: "anh Hiệp", customerEmail: "hiep@example.vn", customerPhone: "0912345678",
+      templateId: "BG.2026.docx", sourceRequirements: "lắp đặt camera, wifi cho nhà 3 tầng, tối đa 20 triệu, không khoan tường" });
+    expect(provider).not.toHaveBeenCalled();
+  });
 });
 
 describe("inventory receipt creation extraction", () => {

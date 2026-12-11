@@ -374,12 +374,20 @@ it("creates an estimate request after correcting the model's budget choice", asy
   expect(fetcher.mock.calls.some(([url]) => String(url).includes("/budget"))).toBe(false);
 });
 
+it("keeps a multiline estimate brief and contact fields from the first message", async () => {
+  interpreted("request.create", {});
+  await turn({ assistantScope: "quotation", text: "Lập dự toán; email: hiep@example.vn; tên khách hàng: Anh Hiệp và SĐT: 0912345678; nhu cầu: camera, wifi cho 3 tầng, không khoan tường" });
+  expect(state.session.pending.provided).toMatchObject({ customerEmail: "hiep@example.vn", customerName: "Anh Hiệp",
+    customerPhone: "0912345678", requestText: expect.stringContaining("camera, wifi cho 3 tầng, không khoan tường") });
+});
+
 it("uses the selected approved estimate's customer in a contract and asks only for missing details", async () => {
   quotes.push({ _id: quoteId, quoteNumber: "DT-014", kind: "estimate", status: "approved",
     customerName: "Anh Toàn", customerPhone: "0901234567", customerEmail: "toan@example.com",
     additionalInformation: { "Địa chỉ khách hàng": "Hà Nội", "Địa chỉ công trình": "Huế" }, lines: [] });
   interpreted("contract.create", {});
-  const start = await turn({ assistantScope: "quotation", text: "Tạo hợp đồng từ dự toán" });
+  const start = await turn({ assistantScope: "quotation", text: "Tạo hợp đồng từ dự toán; tiền cọc: 1,5 triệu và điều khoản thanh toán: chuyển khoản, chia làm hai đợt" });
+  expect(state.session.pending.provided).toMatchObject({ depositAmount: 1500000, paymentTerms: "chuyển khoản, chia làm hai đợt" });
   const option = start.referenceSelections?.find(group => group.key === "quoteId")?.options[0];
   expect(option).toBeDefined();
   const result = await turn({ assistantScope: "quotation", referenceSelections: { quoteId: [option!.value] } });
@@ -604,7 +612,8 @@ it("captures a mixed Vietnamese acceptance reply and retains it when quantities 
   contracts.push({ _id: contractId, contractNumber: "HD-01", status: "signed", signedDate: "2026-12-11",
     total: 100000, currency: "VND", lines: [{ name: "Camera", unit: "cái", quantity: 2 }] });
   interpreted("acceptance.create", { contractId: "HD-01" });
-  await turn({ assistantScope: "quotation", text: "Lập nghiệm thu hợp đồng HD-01" });
+  await turn({ assistantScope: "quotation", text: "Lập nghiệm thu hợp đồng HD-01; hạn thanh toán: 15 ngày và ghi chú nghiệm thu: kiểm tra camera, wifi" });
+  expect(state.session.pending.provided).toMatchObject({ paymentDueDays: 15, notes: "kiểm tra camera, wifi" });
   const result = await turn({ assistantScope: "quotation", text: "ngày nghiệm thu là ngày 25/12/2026. địa điểm là Hà nội, kết quả hoạt đồng tốt và đầy đủ , giờ nghiệm thu từ 6h sáng đến 7h tối, Hồ sơ bàn giao k có, đánh giá chất lượng tốt" });
   expect(result.status).toBe("collecting");
   expect(result.reply).not.toMatch(/YYYY-MM-DD|Địa điểm nghiệm thu|Kết quả nghiệm thu/i);
@@ -1200,6 +1209,17 @@ it("creates a customer quote from product rows in an attached CSV table", async 
   expect(quotes).toHaveLength(1);
   expect(quotes[0]).toMatchObject({ items: [{ catalogItemId: productId, unit: "cái", quantity: 1 }] });
   expect(created.files).toMatchObject([{ fileName: "bao-gia.pdf", format: "pdf", conversationId: "conversation" }]);
+});
+
+it.each([
+  ["tạo báo giá cho a nguyễn văn hiệp giúp tôi. yêu cầu là xây dựng hế thống camera và wifi cho că nhà 3 tầng", "a nguyễn văn hiệp", "xây dựng hế thống camera và wifi cho că nhà 3 tầng"],
+  ["lap bao gia cho chi Ha, nhu cau: lap camera cho nha 2 tang", "chi Ha", "lap camera cho nha 2 tang"],
+])("uses the recipient and the project brief from the initial quote request: %s", async (text, customerName, sourceRequirements) => {
+  interpreted("customer-quote.create", { sourceRequirements: text });
+  const reply = await turn({ text, moduleContext: "quotation", assistantScope: "quotation" });
+  expect(state.session.pending.provided).toMatchObject({ customerName, sourceRequirements });
+  expect(reply.reply).not.toMatch(/tên khách hàng/i);
+  expect(reply.referenceSelections?.some(group => group.key === "templateId")).toBe(true);
 });
 
 it("keeps collecting a customer name by label while the quotation template is still missing", async () => {

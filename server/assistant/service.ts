@@ -32,7 +32,7 @@ import { answerAssistantChatMessage, answerAssistantChatTurn, normalizeAssistant
 import { decorateHealthcareResult, healthcareAttachment } from "./healthcare-executor";
 import { formatHealthcareResult, healthcareValue } from "./healthcare-result";
 import { formatQuotationResult, quotationResultLink, quotationValue } from "./quotation-result";
-import { quotationIntent } from "./quotation-intent";
+import { customerQuoteBrief, quotationIntent } from "./quotation-intent";
 import { quotationWorkflowInstructions } from "./quotation-catalog";
 import { formatAssistantTemporalValue } from "../../src/shared/assistant-date";
 import { completeAssistantOperation, hasAssistantUpdatePayload as hasUpdatePayload, type AssistantCompletion } from "./completion";
@@ -748,24 +748,37 @@ const pendingAnswerFieldAliases: Record<string, string[]> = {
   projectName: ["Tên con trình"],
   deliveryTerms: ["Tiền độ bàn giao"],
 };
+const quotationDocumentCreates = new Set(["quotation.request.create", "quotation.estimate.create", "quotation.estimate.from-customer", "quotation.contract.create", "quotation.acceptance.create"]);
+function contractDepositFromText(value: string) {
+  const amount = normalizeAssistantText(value).match(/^(\d+(?:[.,]\d+)?)\s*(trieu|nghin|ngan|k)$|^(\d{1,3}(?:\.\d{3})+|\d+)\s*(?:vnd|dong|d)?$/);
+  if (!amount) return;
+  return amount[3] ? Number(amount[3].replace(/\./g, "")) : Number(amount[1].replace(",", ".")) * (amount[2] === "trieu" ? 1_000_000 : 1_000);
+}
 function extractPendingLabeledAnswers(workflow: AssistantWorkflow, provided: Record<string, AssistantValue>, text: string, allowSingle = false) {
   const missing = new Set(collectValues(workflow, provided).missing);
   const acceptance = workflow.actionId === "quotation.acceptance.create";
-  const fields = workflow.fields.filter(field => (acceptance || missing.has(field.label)) && ["text", "date", "email"].includes(field.type));
+  const document = quotationDocumentCreates.has(workflow.actionId);
+  const fields = workflow.fields.filter(field => (document || missing.has(field.label)) &&
+    (["text", "date", "email"].includes(field.type) || document && ["depositAmount", "paymentDueDays"].includes(field.key)));
   const aliases: Record<string, string[]> = acceptance
-    ? { location: ["Địa điểm"], result: ["Kết quả"], handoverDetails: ["Hồ sơ bàn giao"] }
-    : ["quotation.contract.create", "quotation.customer-quote.create"].includes(workflow.actionId)
-    ? pendingAnswerFieldAliases : {};
+    ? { location: ["Địa điểm"], result: ["Kết quả"], handoverDetails: ["Hồ sơ bàn giao"], paymentDueDays: ["hạn thanh toán"] }
+    : document || workflow.actionId === "quotation.customer-quote.create"
+    ? { ...pendingAnswerFieldAliases, customerPhone: ["SĐT", "điện thoại"], customerEmail: ["email"],
+      requestText: ["yêu cầu", "nhu cầu"], sourceRequirements: ["yêu cầu", "nhu cầu"], depositAmount: ["tiền cọc", "đặt cọc"] } : {};
   const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const candidates = fields.flatMap(field => [field.label, ...(aliases[field.key] || [])].flatMap(label =>
-    (acceptance ? [...new Set([label, normalizeAssistantText(label)])] : [label]).map(label => ({ field, label }))))
+    (document ? [...new Set([label, normalizeAssistantText(label)])] : [label]).map(label => ({ field, label }))))
     .sort((left, right) => right.label.length - left.label.length);
   const values: Record<string, AssistantValue> = {};
-  const nextLabels = ["mẫu", "chọn mẫu", "file", "tệp", ...candidates.map(candidate => candidate.label)].map(escapeRegExp).join("|");
-  const separator = new RegExp(`[,，;；\\n|]+|[.!]\\s+(?=(?:${nextLabels})(?=\\s|:|$))`, "iu");
+  const otherLabels = ["mẫu", "chọn mẫu", "dùng mẫu", "file", "tệp", "giờ nghiệm thu", "khối lượng", "số lượng",
+    ...workflow.fields.filter(field => !fields.includes(field)).map(field => field.label)];
+  const nextLabels = [...otherLabels, ...otherLabels.map(normalizeAssistantText), ...candidates.map(candidate => candidate.label)].map(escapeRegExp).join("|");
+  const separator = document
+    ? new RegExp(`(?:[,，;；\\n|]+\\s*|[.!]\\s+|\\s+(?:và|va)\\s+)(?=(?:${nextLabels})(?=\\s|[:：]|$))`, "iu")
+    : new RegExp(`[,，;；\\n|]+|[.!]\\s+(?=(?:${nextLabels})(?=\\s|:|$))`, "iu");
   for (const segment of text.split(separator)) {
     const match = candidates.map(candidate => ({ ...candidate,
-      prefix: new RegExp(`^\\s*${escapeRegExp(candidate.label)}\\s*(?:(?:là|la)\\s+|[:：-]\\s*)?`, "iu"),
+      prefix: new RegExp(`^\\s*${escapeRegExp(candidate.label)}(?=\\s|[:：-]|$)\\s*(?:(?:là|la)\\s+|[:：-]\\s*)?`, "iu"),
     })).find(candidate => values[candidate.field.key] === undefined && candidate.prefix.test(segment));
     if (!match) continue;
     let rawValue = segment.replace(match.prefix, "").replace(/[.!?;]+$/u, "").trim();
@@ -775,6 +788,13 @@ function extractPendingLabeledAnswers(workflow: AssistantWorkflow, provided: Rec
       rawValue = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
     }
     if (!rawValue) continue;
+    if (match.field.type === "number") {
+      const amount = match.field.key === "depositAmount" ? contractDepositFromText(rawValue)
+        : Number(normalizeAssistantText(rawValue).match(/^(\d+)\s*(?:ngay)?$/)?.[1]);
+      if (amount === undefined || !Number.isFinite(amount)) return;
+      values[match.field.key] = amount;
+      continue;
+    }
     const dateParts = match.field.type === "date" ? rawValue.match(/^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})$/u) : null;
     values[match.field.key] = dateParts
       ? `${dateParts[3]}-${dateParts[2].padStart(2, "0")}-${dateParts[1].padStart(2, "0")}`
@@ -865,7 +885,14 @@ export function inferCustomerQuoteMode(
   const next: Record<string, unknown> = { ...values };
   const rawDetail = detailText.trim();
   const text = normalizeAssistantText(rawDetail);
-  const combinedCustomerAndRequirement = rawDetail.match(
+  for (const [key, value] of Object.entries(customerQuoteBrief(rawDetail) || {})) {
+    if (isBlank(next[key]) || (key === "sourceRequirements" && next[key] === rawDetail)) next[key] = value;
+  }
+  // A quote addressed directly to someone need not include the label “khách hàng”.
+  const addressedQuote = rawDetail.match(
+    /^(?:(?:tạo|tao|lập|lap|làm|lam|soạn|soan|lên|len)\s+)?(?:báo\s+giá|bao\s+gia)\s+cho\s+(?:(?:khách(?:\s+hàng)?|khach(?:\s+hang)?)\s+)?((?:a|anh|chị|chi|ông|ong|bà|ba|cô|co|chú|chu|em|công ty|cong ty)\s+[\p{L}\p{M}\d '&-]+?)\s*(?:\s+(?:giúp|giup|cho)\s+(?:tôi|toi|mình|minh))?[.,;:\s]+(?:yêu cầu|yeu cau|nhu cầu|nhu cau)(?:\s+(?:là|la))?\s*[:,-]?\s*([\s\S]+)$/iu,
+  );
+  const combinedCustomerAndRequirement = addressedQuote || rawDetail.match(
     /^(?:cho\s+)?(?:khách(?:\s+hàng)?(?:\s+tên(?:\s+là)?)?|tên\s+khách(?:\s+hàng)?(?:\s+là)?)\s*[:,-]?\s*([^,.;"\n]+?)\s*(?:[,.;-]?\s*(?:có\s+)?(?:yêu\s+cầu|nhu\s+cầu)(?:\s+là)?\s*[:,-]?|[,.;-]\s+|\s+(?=(?:cần|muốn|lắp|lặp|thi\s+công)\b))\s*["“”']?(.+?)["“”']?\s*$/iu,
   );
   if (combinedCustomerAndRequirement) {
@@ -1612,10 +1639,9 @@ function quotationPreviewEdit(text: string, resolved: Record<string, unknown>, o
         (_, d: string, m: string, y: string) => `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`);
       if (field.key === "paymentDueDays") value = value.replace(/\s+(?:ngày|ngay)$/iu, "");
       if (field.key === "depositAmount") {
-        const amount = normalizeAssistantText(value).match(/^(\d+(?:[.,]\d+)?)\s*(trieu|nghin|ngan|k)$|^(\d{1,3}(?:[.]\d{3})+|\d+)\s*(?:vnd|dong|d)?$/u);
-        if (!amount) return;
-        changes[field.key] = amount[3] ? Number(amount[3].replace(/\./g, ""))
-          : Number(amount[1].replace(",", ".")) * (amount[2] === "trieu" ? 1_000_000 : 1_000);
+        const amount = contractDepositFromText(value);
+        if (amount === undefined) return;
+        changes[field.key] = amount;
       } else if (field.type === "number") {
         if (!/^-?\d+(?:[.,]\d+)?$/.test(value)) return;
         changes[field.key] = Number(value.replace(",", "."));
@@ -2929,8 +2955,14 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
     }
     fallbackOperation = operationById(actionId);
     const op = await assertOperation(req, actionId);
-    provided = normalizeAcceptanceValues(op, provided, input.text || "");
     const workflow = await currentWorkflow(req, actionId);
+    if (quotationDocumentCreates.has(actionId) && input.text && !input.previewId && !input.decision) {
+      const labeled = extractPendingLabeledAnswers(workflow, {}, input.text, true);
+      for (const [key, value] of Object.entries(labeled || {})) {
+        if (isBlank(provided[key])) provided = { ...provided, [key]: value };
+      }
+    }
+    provided = normalizeAcceptanceValues(op, provided, input.text || "");
     let requestWorkflow = workflowForRequest(op, workflow, intent);
     let requestOperation = operationForRequest(op, intent);
     const previousPending = pending?.actionId === actionId && pending.intent === intent ? pending : undefined;
@@ -3612,7 +3644,9 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       } else if (pendingOptionAnswer.skipKeys.length) {
         const applied = applyReferenceSelections(pending, operation, pendingOptionAnswer.selections, pendingOptionAnswer.skipKeys, true);
         for (const key of applied.skipped) if (operation.fields.some(field => field.key === key)) delete applied.provided[key];
-        reply = await prepare(pending.actionId, applied.provided, false, pending.intent,
+        const labeled = quotationDocumentCreates.has(pending.actionId)
+          ? extractPendingLabeledAnswers(workflow, pending.provided as Record<string, AssistantValue>, input.text || "", true) : undefined;
+        reply = await prepare(pending.actionId, { ...applied.provided, ...labeled }, false, pending.intent,
           Object.keys(pendingOptionAnswer.selections), false, undefined, applied.skipped);
       } else if (!Object.keys(pendingOptionAnswer.selections).length) {
         const unclearGroups = pending.referenceSelections.filter(group => pendingOptionAnswer.ambiguousKeys.includes(group.key));

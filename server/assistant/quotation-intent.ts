@@ -1,4 +1,32 @@
-/** Code-owned disambiguation; the model still extracts user-supplied field values. */
+/** Extract a clearly labelled quote brief without splitting product lists, email addresses or filenames. */
+export function customerQuoteBrief(text: string): Record<string, string> | undefined {
+  const fold = (value: string) => value.normalize("NFC").normalize("NFD").replace(/\p{M}/gu, "").replace(/[đĐ]/g, "d").toLowerCase();
+  const source = text.normalize("NFC").trim();
+  const normalized = fold(source);
+  // Vietnamese NFC letters fold to one character each, so offsets refer to the original spelling.
+  if (normalized.length !== source.length || /\b(?:sau do|tiep theo|roi (?:gui|xuat|tao|xoa)|tu chon san pham)\b/.test(normalized)) return;
+  const header = /(?:^|\s*[,;.!\n]\s*|\s+va\s+)(?:(?:tao|lap|len|lam|soan)\s+bao gia(?: khach hang)?\s+cho|ten khach(?: hang)?|khach hang|(?:yeu cau|nhu cau)(?: khach hang)?|(?:so dien thoai|dien thoai|sdt|email)(?: khach hang)?|(?:dung |chon |su dung )?mau(?: bao gia)?)(?=\s|:)/g;
+  const matches = [...normalized.matchAll(header)];
+  if (matches.length < 2 || matches[0].index !== 0) return;
+  const values: Record<string, string> = {};
+  for (const [index, match] of matches.entries()) {
+    const label = match[0].trim().replace(/^[,;.!]\s*|^va\s+/, "");
+    let value = source.slice(match.index + match[0].length, matches[index + 1]?.index)
+      .trim().replace(/^(?:(?:là|la)\s+|:\s*)/iu, "").trim();
+    const key = /^(?:yeu cau|nhu cau)/.test(label) ? "sourceRequirements"
+      : /^(?:so dien thoai|dien thoai|sdt)/.test(label) ? "customerPhone"
+      : label.startsWith("email") ? "customerEmail" : /\bmau\b/.test(label) ? "templateId" : "customerName";
+    if (key === "customerName") value = value.replace(/\s+(?:giúp|giup|cho)\s+(?:tôi|toi|mình|minh)$/iu, "");
+    if (!value || (key !== "sourceRequirements" && values[key])) return;
+    if (key === "customerName" && (!/^[\p{L}\p{M}\d '&-]{1,100}$/u.test(value) || /\b(?:can nha|he thong|camera|wifi|cong trinh|giup toi)\b/.test(fold(value)))) return;
+    if (key === "customerEmail" && !/^[^\s@]+@[^\s@]+\.[^\s@,;]+$/.test(value)) return;
+    if (key === "customerPhone" && !/^\+?\d[\d .()-]{5,20}\d$/.test(value)) return;
+    if (key === "templateId" && /\b(?:bat ki|bat ky|tuy y|nao cung duoc)\b/.test(fold(value))) return;
+    values[key] = values[key] ? `${values[key]}; ${value}` : value;
+  }
+  return values.sourceRequirements ? values : undefined;
+}
+
 export function explicitlyRequestsBudgetCreation(text: string): boolean {
   const t = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[đĐ]/g, "d").toLowerCase().replace(/\s+/g, " ");
   const positive = t.replace(/\b(?:khong|dung|chua)\s+(?:can\s+|muon\s+)?(?:tao|lap|len|lam|de xuat)\s+(?:phuong an\s+)?ngan sach\b/g, "");

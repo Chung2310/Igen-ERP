@@ -5,7 +5,7 @@ import { extractVietnameseInterviewTimes } from "./interpreter";
 import { ASSISTANT_OPERATIONS, type AssistantOperation } from "./catalog";
 import { AssistantError } from "./policy";
 import { additionalCustomerNotes, appendCustomerNotes, hasCustomerExecutionConditions } from "../modules/customer-management/customer-notes";
-import { explicitlyRequestsBudgetCreation, quotationIntent } from "./quotation-intent";
+import { customerQuoteBrief, explicitlyRequestsBudgetCreation, quotationIntent } from "./quotation-intent";
 import { missingReportConstraint } from "./report-constraints";
 import { reconcileRequestedRanking, reconcileRequestedValueFilters } from "./list-analysis";
 import { businessDiscoveryInstructions, validateBusinessDiscovery, type BusinessDiscovery } from "./business-discovery";
@@ -2331,19 +2331,23 @@ export async function interpretRequest(text: string, workflows: AssistantWorkflo
   if (quotationModuleContext) {
     instructions += "\nNgữ cảnh màn hình hiện tại là phân hệ Báo giá. Khi yêu cầu không nêu rõ một phân hệ khác, ưu tiên các chức năng Báo giá; ngữ cảnh này không phải dữ liệu để tự điền và không thay cho xác nhận thao tác.";
     const quoteCreate = allWorkflows.find(workflow => workflow.actionId === "quotation.customer-quote.create");
-    if (quoteCreate && quotationProjectScopeRequest(text)) {
+    const brief = customerQuoteBrief(text);
+    const mixedRequest = /\b(?:bao gia|khach hang|email|sdt|dien thoai|dung mau|chon mau|mau bao gia|sau do|tiep theo|xuat|gui|hop dong|du toan|tu chon)\b/.test(initialRequest);
+    const asksForOtherDocument = /\b(?:lap|tao|soan|len)\s+(?:(?:bien ban|ho so)\s+)?(?:du toan|hop dong|nghiem thu)\b/.test(initialRequest);
+    if (quoteCreate && !asksForOtherDocument && quotationProjectScopeRequest(text) && (!mixedRequest || brief) && (!pending || (pending as { actionId?: string }).actionId === quoteCreate.actionId)) {
       const previousActionId = (pending as { actionId?: string } | null)?.actionId;
       return {
         actionId: quoteCreate.actionId,
-        values: { sourceRequirements: text },
+        values: brief || { sourceRequirements: text },
         intentType: "workflow",
         actionIntent: "create",
         newRequest: previousActionId !== quoteCreate.actionId,
         requestCoverage: [
-          { evidence: text, requirement: "Chuẩn bị báo giá khách hàng theo phạm vi công trình do người dùng nêu", mappedTo: ["action", "values.sourceRequirements"] },
+          { evidence: text, requirement: "Chuẩn bị báo giá theo các thông tin và điều kiện người dùng nêu", mappedTo: ["action", ...Object.keys(brief || { sourceRequirements: text }).map(key => `values.${key}`)] },
         ],
       };
     }
+    instructions += "\nKhi người dùng gộp nhiều ý, tách tên và liên hệ khách, mẫu báo giá, cách chọn sản phẩm, cùng toàn bộ yêu cầu công trình. Giữ số lượng, ngân sách, thời hạn, điều kiện và phần loại trừ trong mô tả. Nếu có thao tác tiếp theo như xuất file hoặc lập hợp đồng, giữ nó trong remainingRequests.";
   }
   const deterministicAffirmedStudentPartnerTotal = clarificationContext
     ? affirmedStudentPartnerTotalOffer(latestUserReply, messages, workflows)
