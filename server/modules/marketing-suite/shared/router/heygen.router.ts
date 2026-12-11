@@ -149,6 +149,16 @@ const createAvatarConsentSchema = {
   }),
 };
 
+const avatarGroupDefaultVoiceSchema = {
+  params: Joi.object({ groupId: Joi.string().trim().min(1).max(200).required() }),
+  body: Joi.object({ voiceId: Joi.string().trim().min(1).max(255).required() }),
+};
+
+const avatarGroupDefaultSceneSchema = {
+  params: Joi.object({ groupId: Joi.string().trim().min(1).max(200).required() }),
+  body: Joi.object({ sceneAssetId: Joi.string().trim().max(255).allow("").required() }),
+};
+
 const removeBackgroundPreviewSchema = {
   body: Joi.object({
     avatarId: Joi.string().required(),
@@ -175,6 +185,8 @@ heygenRouter.post("/avatars", requireAuth as any, requirePermission("marketing:m
 heygenRouter.post("/voices", requireAuth as any, requirePermission("marketing:manage") as any, validateRequest(createVoiceSchema), heygenController.createVoice);
 heygenRouter.get("/voices/:voiceId/status", requireAuth as any, requirePermission("marketing:read") as any, validateRequest(voiceIdParamSchema), heygenController.getVoiceStatus);
 heygenRouter.get("/avatar-groups", requireAuth as any, requirePermission("marketing:read") as any, heygenController.getAvatarGroups);
+heygenRouter.patch("/avatar-groups/:groupId/default-voice", requireAuth as any, requirePermission("marketing:manage") as any, validateRequest(avatarGroupDefaultVoiceSchema), heygenController.setAvatarDefaultVoice);
+heygenRouter.patch("/avatar-groups/:groupId/default-scene", requireAuth as any, requirePermission("marketing:manage") as any, validateRequest(avatarGroupDefaultSceneSchema), heygenController.setAvatarDefaultScene);
 heygenRouter.post("/avatar-groups/:groupId/consent", requireAuth as any, requirePermission("marketing:manage") as any, validateRequest(createAvatarConsentSchema), heygenController.createAvatarConsent);
 heygenRouter.post("/avatars/remove-background-preview", requireAuth as any, requirePermission("marketing:read") as any, validateRequest(removeBackgroundPreviewSchema), heygenController.removeAvatarBackgroundPreview);
 heygenRouter.post("/audio/speech-to-speech", requireAuth as any, requirePermission("marketing:manage") as any, uploadMirrorAudio.single("audio"), heygenController.speechToSpeech);

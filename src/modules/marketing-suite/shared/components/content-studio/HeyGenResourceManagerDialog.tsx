@@ -40,11 +40,44 @@ function getAvatarId(avatar: any) {
   return String(avatar?.id || avatar?.avatar_id || avatar?.avatarId || "");
 }
 
+function normalizeConsentStatus(value: unknown) {
+  const status = String(value || "").toLowerCase().replace(/[\s-]+/g, "_");
+  if (["approved", "verified", "granted"].includes(status)) return "accepted";
+  if (["declined", "denied"].includes(status)) return "rejected";
+  return status || "not_submitted";
+}
+
+function isConsentUnderReview(group?: HeyGenAvatarGroup) {
+  if (!group) return false;
+  const consentStatus = normalizeConsentStatus(group.consentStatus);
+  if (["accepted", "rejected"].includes(consentStatus)) return false;
+  const groupStatus = String(group.status || "").toLowerCase().replace(/[\s-]+/g, "_");
+  return ["submitted", "processing", "in_review", "under_review", "reviewing", "verifying", "pending_review"].includes(consentStatus)
+    || (consentStatus === "pending" && ["processing", "in_review", "under_review", "reviewing", "verifying"].includes(groupStatus))
+    || ["in_review", "under_review", "reviewing", "verifying", "pending_review"].includes(groupStatus);
+}
+
 function canCreateAvatarConsent(group?: HeyGenAvatarGroup) {
   if (!group) return false;
-  const consentStatus = String(group.consentStatus || "").toLowerCase();
-  if (consentStatus === "accepted") return false;
-  return consentStatus === "pending" || consentStatus === "rejected" || String(group.status || "").toLowerCase() === "pending_consent";
+  const consentStatus = normalizeConsentStatus(group.consentStatus);
+  if (consentStatus === "accepted" || isConsentUnderReview(group)) return false;
+  return consentStatus === "pending" || consentStatus === "rejected"
+    || String(group.status || "").toLowerCase().replace(/[\s-]+/g, "_") === "pending_consent";
+}
+
+function getAvatarConsentFeedback(group?: HeyGenAvatarGroup) {
+  if (!group) return "";
+  if (isConsentUnderReview(group)) {
+    return `HeyGen đã nhận video xác nhận cho avatar “${group.name}” và đang xác minh. ERP sẽ tự cập nhật trạng thái mỗi 30 giây.`;
+  }
+  const consentStatus = normalizeConsentStatus(group.consentStatus);
+  if (consentStatus === "rejected") {
+    return "HeyGen chưa chấp nhận video xác nhận. Hãy tạo link mới để người trong video xác thực lại.";
+  }
+  if (consentStatus === "pending" || String(group.status || "").toLowerCase().replace(/[\s-]+/g, "_") === "pending_consent") {
+    return "Avatar này cần người trong video gửi video xác nhận consent qua link hoặc mã QR.";
+  }
+  return "";
 }
 
 function getAvatarConsentErrorMessage(error: unknown) {
@@ -93,10 +126,12 @@ export function HeyGenResourceManagerDialog({
   onClose,
   onOpenConsentManager,
   onScenesChanged,
+  onAvatarGroupsChanged,
 }: {
   onClose: () => void;
   onOpenConsentManager?: () => void;
   onScenesChanged: (assets: HeyGenCompanyAsset[]) => void;
+  onAvatarGroupsChanged?: (groups: HeyGenAvatarGroup[]) => void;
 }) {
   const [tab, setTab] = useState<ManagerTab>("avatar");
   const [assets, setAssets] = useState<HeyGenCompanyAsset[]>([]);
@@ -106,6 +141,7 @@ export function HeyGenResourceManagerDialog({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [pendingSceneDelete, setPendingSceneDelete] = useState<HeyGenCompanyAsset | null>(null);
+  const [sceneDraftByGroupId, setSceneDraftByGroupId] = useState<Record<string, string>>({});
   const lastConsentRefreshAtRef = useRef(0);
 
   const [avatarType, setAvatarType] = useState<"photo" | "digital_twin" | "prompt">("photo");
@@ -126,11 +162,17 @@ export function HeyGenResourceManagerDialog({
   const [voiceFiles, setVoiceFiles] = useState<File[]>([]);
   const [voiceId, setVoiceId] = useState("");
   const [voiceStatus, setVoiceStatus] = useState<HeyGenVoiceStatus | null>(null);
+  const [selectedVoiceAvatarGroupId, setSelectedVoiceAvatarGroupId] = useState("");
+  const [pendingVoiceAvatarGroupId, setPendingVoiceAvatarGroupId] = useState("");
 
   const sceneAssets = assets.filter((asset) => asset.kind === "scene");
+  const avatarGroupsForVoice = groups;
+  const pendingVoiceAvatarGroup = groups.find((group) => group.id === pendingVoiceAvatarGroupId);
+  const selectedVoiceAvatarGroup = groups.find((group) => group.id === selectedVoiceAvatarGroupId);
   const selectedAvatarGroup = groups.find((group) => group.id === avatarGroupId);
-  const selectedGroupHasAcceptedConsent = String(selectedAvatarGroup?.consentStatus || "").toLowerCase() === "accepted";
+  const selectedGroupHasAcceptedConsent = normalizeConsentStatus(selectedAvatarGroup?.consentStatus) === "accepted";
   const canRequestConsentForSelectedGroup = canCreateAvatarConsent(selectedAvatarGroup);
+  const selectedGroupConsentFeedback = getAvatarConsentFeedback(selectedAvatarGroup);
 
   async function refreshData() {
     setIsLoading(true);
@@ -140,6 +182,7 @@ export function HeyGenResourceManagerDialog({
       setAssets(nextAssets);
       onScenesChanged(nextAssets.filter((asset) => asset.kind === "scene"));
       setGroups(nextGroups);
+      onAvatarGroupsChanged?.(nextGroups);
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Không thể tải dữ liệu HeyGen.");
     } finally {
@@ -159,7 +202,9 @@ export function HeyGenResourceManagerDialog({
       lastConsentRefreshAtRef.current = Date.now();
       isRefreshingConsent = true;
       try {
-        setGroups(await heygenApi.getAvatarGroups());
+        const nextGroups = await heygenApi.getAvatarGroups();
+        setGroups(nextGroups);
+        onAvatarGroupsChanged?.(nextGroups);
       } catch {
         // Keep the current statuses; the visible refresh action reports errors.
       } finally {
@@ -170,10 +215,12 @@ export function HeyGenResourceManagerDialog({
     window.addEventListener("focus", refreshConsentStatus);
     window.addEventListener("pageshow", refreshConsentStatus);
     document.addEventListener("visibilitychange", refreshConsentStatus);
+    const refreshInterval = window.setInterval(refreshConsentStatus, 30_000);
     return () => {
       window.removeEventListener("focus", refreshConsentStatus);
       window.removeEventListener("pageshow", refreshConsentStatus);
       document.removeEventListener("visibilitychange", refreshConsentStatus);
+      window.clearInterval(refreshInterval);
     };
   }, []);
 
@@ -294,7 +341,7 @@ export function HeyGenResourceManagerDialog({
       const link = await heygenApi.createAvatarConsent(avatarGroupId, makeIdempotencyKey());
       setConsent({ url: link.consentUrl, expiresAt: link.expiresAt });
       setDeferredConsentGroupId("");
-      setNotice("Đã tạo link consent. Trạng thái sẽ tự làm mới khi bạn quay lại ERP sau khi người trong video xác nhận trên HeyGen.");
+      setNotice("Đã tạo link consent. Quét mã QR bằng điện thoại; ERP tự kiểm tra trạng thái mỗi 30 giây.");
       await refreshData();
     } catch (consentError) {
       setError(getAvatarConsentErrorMessage(consentError));
@@ -310,7 +357,7 @@ export function HeyGenResourceManagerDialog({
     try {
       const link = await heygenApi.createAvatarConsent(pendingConsentRequest.groupId, pendingConsentRequest.idempotencyKey);
       setConsent({ url: link.consentUrl, expiresAt: link.expiresAt });
-      setNotice(`Đã tạo link consent cho avatar “${pendingConsentRequest.avatarName}”. Người trong video xác nhận trên HeyGen; ERP sẽ làm mới trạng thái khi bạn quay lại.`);
+      setNotice(`Đã tạo link consent cho avatar “${pendingConsentRequest.avatarName}”. Quét mã QR để gửi video; ERP tự kiểm tra trạng thái mỗi 30 giây.`);
       setDeferredConsentGroupId("");
       setPendingConsentRequest(null);
       await refreshData();
@@ -318,6 +365,27 @@ export function HeyGenResourceManagerDialog({
       setConsentConfirmationError(getAvatarConsentErrorMessage(consentError));
     } finally {
       setIsWorking(false);
+    }
+  }
+
+  async function assignVoiceToAvatar(voiceIdToAssign: string, groupId: string) {
+    if (!groupId) return;
+    const targetGroup = groups.find((group) => group.id === groupId);
+    if (!targetGroup) {
+      setError("Không tìm thấy avatar cần gắn voice. Hãy tải lại danh sách tài nguyên.");
+      return;
+    }
+    try {
+      await heygenApi.setAvatarDefaultVoice(groupId, voiceIdToAssign);
+      heygenApi.clearLibraryCache();
+      setGroups((current) => current.map((group) => group.id === groupId ? { ...group, defaultVoiceId: voiceIdToAssign } : group));
+      onAvatarGroupsChanged?.(groups.map((group) => group.id === groupId ? { ...group, defaultVoiceId: voiceIdToAssign } : group));
+      setSelectedVoiceAvatarGroupId("");
+      setPendingVoiceAvatarGroupId("");
+      setNotice(`Voice “${voiceName.trim()}” đã được gắn làm voice mặc định cho avatar “${targetGroup.name}”${targetGroup.defaultVoiceId ? " (đã thay voice trước đó)" : ""}.`);
+    } catch (assignError) {
+      const reason = assignError instanceof Error ? ` ${assignError.message}` : "";
+      setError(`Voice đã tạo xong nhưng chưa gắn được vào avatar “${targetGroup.name}”.${reason}`);
     }
   }
 
@@ -330,8 +398,13 @@ export function HeyGenResourceManagerDialog({
       setVoiceStatus(next);
       if (isActiveVoiceState(next.state)) {
         heygenApi.clearLibraryCache();
-        setNotice("Voice đã sẵn sàng và được thêm vào thư viện HeyGen.");
+        if (pendingVoiceAvatarGroupId) {
+          await assignVoiceToAvatar(id, pendingVoiceAvatarGroupId);
+        } else {
+          setNotice("Voice đã sẵn sàng và được thêm vào thư viện HeyGen.");
+        }
       } else if (isFailedVoiceState(next.state)) {
+        setPendingVoiceAvatarGroupId("");
         setError(next.errorMessage || "HeyGen không thể hoàn tất voice này.");
       }
     } catch (statusError) {
@@ -347,6 +420,8 @@ export function HeyGenResourceManagerDialog({
     setNotice("");
     setVoiceStatus(null);
     setVoiceId("");
+    const targetGroupId = selectedVoiceAvatarGroupId;
+    setPendingVoiceAvatarGroupId(targetGroupId);
     if (!voiceFiles.length) {
       setError("Hãy chọn tệp ghi âm để tạo voice.");
       return;
@@ -372,8 +447,13 @@ export function HeyGenResourceManagerDialog({
       setVoiceStatus(initialStatus);
       if (isActiveVoiceState(initialStatus.state)) {
         heygenApi.clearLibraryCache();
-        setNotice("Voice đã sẵn sàng và được thêm vào thư viện HeyGen.");
+        if (targetGroupId) {
+          await assignVoiceToAvatar(created.voiceId, targetGroupId);
+        } else {
+          setNotice("Voice đã sẵn sàng và được thêm vào thư viện HeyGen.");
+        }
       } else if (isFailedVoiceState(initialStatus.state)) {
+        setPendingVoiceAvatarGroupId("");
         setError(initialStatus.errorMessage || "HeyGen không thể hoàn tất voice này.");
       } else {
         setNotice("HeyGen đang xử lý voice. Dùng “Làm mới trạng thái” để kiểm tra lại.");
@@ -409,12 +489,39 @@ export function HeyGenResourceManagerDialog({
     }
   }
 
+  async function saveAvatarDefaultScene(groupId: string) {
+    const group = groups.find((item) => item.id === groupId);
+    if (!group) return;
+    const sceneAssetId = sceneDraftByGroupId[groupId] ?? group.defaultSceneAssetId ?? "";
+    const scene = sceneAssets.find((asset) => asset.assetId === sceneAssetId);
+    setError("");
+    setNotice("");
+    setIsWorking(true);
+    try {
+      await heygenApi.setAvatarDefaultScene(groupId, sceneAssetId);
+      const nextGroups = groups.map((item) => item.id === groupId ? { ...item, defaultSceneAssetId: sceneAssetId } : item);
+      setGroups(nextGroups);
+      onAvatarGroupsChanged?.(nextGroups);
+      setNotice(scene
+        ? `Đã đặt “${scene.name}” làm khung cảnh mặc định cho avatar “${group.name}”.`
+        : `Đã bỏ khung cảnh mặc định của avatar “${group.name}”.`);
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : "Không thể lưu khung cảnh mặc định cho avatar.");
+    } finally {
+      setIsWorking(false);
+    }
+  }
+
   async function handleDeleteScene() {
     if (!pendingSceneDelete) return;
+    const deletedAssetId = pendingSceneDelete.assetId;
     setError("");
     setIsWorking(true);
     try {
-      await heygenApi.deleteSceneAsset(pendingSceneDelete.assetId);
+      await heygenApi.deleteSceneAsset(deletedAssetId);
+      setSceneDraftByGroupId((current) => Object.fromEntries(
+        Object.entries(current).map(([groupId, assetId]) => [groupId, assetId === deletedAssetId ? "" : assetId]),
+      ));
       setPendingSceneDelete(null);
       await refreshData();
     } catch (deleteError) {
@@ -495,6 +602,11 @@ export function HeyGenResourceManagerDialog({
           ) : selectedAvatarGroup && !canRequestConsentForSelectedGroup ? (
             <p className="text-xs text-on-surface-variant">Chỉ digital twin tạo từ video mới cần consent.</p>
           ) : null}
+          {selectedGroupConsentFeedback && (
+            <div role="status" aria-live="polite" className="rounded-md border border-primary/30 bg-primary/5 p-3 text-sm text-on-surface">
+              <p className="text-pretty">{selectedGroupConsentFeedback}</p>
+            </div>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <button type="submit" className={primaryButtonClass} disabled={isWorking || isLoading}><Upload className="size-4" aria-hidden="true" />{isWorking ? "Đang gửi..." : "Tạo avatar"}</button>
             {createdAvatarId && <span className="inline-flex items-center gap-1 text-sm text-on-surface-variant"><Check className="size-4 text-primary" aria-hidden="true" /> Đã gửi yêu cầu</span>}
@@ -513,7 +625,7 @@ export function HeyGenResourceManagerDialog({
                 </a>
                 <p className="break-all text-xs text-on-surface-variant">{consent.url}</p>
                 <p className="text-xs text-on-surface-variant">
-                  Link hết hạn: {new Date(consent.expiresAt).toLocaleString("vi-VN")}. Người trong video xác nhận trên HeyGen; quay lại tab ERP để xem trạng thái đã cập nhật.
+                  Link hết hạn: {new Date(consent.expiresAt).toLocaleString("vi-VN")}. Sau khi gửi video, ERP tự cập nhật trạng thái mỗi 30 giây.
                 </p>
               </div>
             </div>
@@ -523,6 +635,57 @@ export function HeyGenResourceManagerDialog({
 
       {tab === "voice" && (
         <form onSubmit={handleCreateVoice} className="space-y-4" aria-busy={isWorking}>
+          <section aria-labelledby="heygen-voice-avatar-title" className="space-y-3 rounded-md border border-outline-variant bg-surface-container-low p-3">
+            <div>
+              <h3 id="heygen-voice-avatar-title" className="text-sm font-semibold text-on-surface">Avatar và voice mặc định ({avatarGroupsForVoice.length})</h3>
+              <p className="mt-1 text-pretty text-xs text-on-surface-variant">Chọn avatar để thêm hoặc thay voice mặc định. Có thể bỏ qua nếu chỉ muốn tạo voice riêng.</p>
+            </div>
+            {isLoading ? (
+              <p role="status" className="text-sm text-on-surface-variant">Đang tải danh sách avatar…</p>
+            ) : avatarGroupsForVoice.length > 0 ? (
+              <ul className="grid gap-2 sm:grid-cols-2">
+                {avatarGroupsForVoice.map((group) => {
+                  const selected = selectedVoiceAvatarGroupId === group.id;
+                  return (
+                    <li key={group.id}>
+                      <button
+                        type="button"
+                        aria-pressed={selected}
+                        disabled={isWorking}
+                        onClick={() => setSelectedVoiceAvatarGroupId(selected ? "" : group.id)}
+                        className={cn(
+                          buttonClass,
+                          "min-h-16 w-full justify-start p-2 text-left",
+                          selected && "border-primary bg-primary/10",
+                        )}
+                      >
+                        {group.previewImage ? (
+                          <img src={group.previewImage} alt="" className="size-11 shrink-0 rounded-md object-cover" />
+                        ) : (
+                          <span className="flex size-11 shrink-0 items-center justify-center rounded-md bg-surface-container text-on-surface-variant">
+                            <UserRound className="size-5" aria-hidden="true" />
+                          </span>
+                        )}
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-semibold text-on-surface">{group.name}</span>
+                          <span className="block text-xs text-on-surface-variant">{group.defaultVoiceId ? "Đã có voice mặc định · chọn để thay" : "Chưa gắn voice"}</span>
+                        </span>
+                        {selected && <Check className="size-4 shrink-0 text-primary" aria-hidden="true" />}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <div className="space-y-2">
+                <p className="text-sm text-on-surface-variant">Chưa có avatar. Hãy tạo avatar trước rồi quay lại để thêm hoặc thay voice.</p>
+                <button type="button" className={buttonClass} onClick={() => setTab("avatar")}>Tạo avatar</button>
+              </div>
+            )}
+            {selectedVoiceAvatarGroup && (
+              <p className="text-xs text-on-surface-variant">Voice tiếp theo sẽ thành voice mặc định của avatar “{selectedVoiceAvatarGroup.name}” sau khi HeyGen xử lý xong{selectedVoiceAvatarGroup.defaultVoiceId ? ", thay voice hiện tại" : ""}.</p>
+            )}
+          </section>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="space-y-1.5 text-sm font-medium text-on-surface">Chế độ tạo
               <select className={fieldClass} value={voiceMode} onChange={(event) => { setVoiceMode(event.target.value as typeof voiceMode); setVoiceFiles([]); }}><option value="instant">Voice tức thì</option><option value="professional">Voice chuyên nghiệp</option></select>
@@ -544,7 +707,12 @@ export function HeyGenResourceManagerDialog({
             <button type="submit" className={primaryButtonClass} disabled={isWorking || isLoading}><Volume2 className="size-4" aria-hidden="true" />{isWorking ? "Đang xử lý..." : "Tạo voice"}</button>
             {voiceId && <button type="button" className={buttonClass} disabled={isWorking} onClick={() => void refreshVoiceStatus()}><RefreshCw className="size-4" aria-hidden="true" /> Làm mới trạng thái</button>}
           </div>
-          {voiceStatus && <div className="rounded-md border border-outline-variant bg-surface-container-low p-3 text-sm"><p>Trạng thái: <strong>{voiceStatus.state}</strong></p>{voiceStatus.previewAudioUrl && <audio className="mt-2 w-full" controls src={voiceStatus.previewAudioUrl}>Trình phát âm thanh không khả dụng.</audio>}</div>}
+          {voiceStatus && <div className="rounded-md border border-outline-variant bg-surface-container-low p-3 text-sm"><p>Trạng thái: <strong>{voiceStatus.state}</strong></p>{pendingVoiceAvatarGroup && <p className="mt-1 text-on-surface-variant">Khi sẵn sàng, voice sẽ thành voice mặc định của avatar “{pendingVoiceAvatarGroup.name}”{pendingVoiceAvatarGroup.defaultVoiceId ? " và thay voice hiện tại" : ""}.</p>}{voiceStatus.previewAudioUrl && <audio className="mt-2 w-full" controls src={voiceStatus.previewAudioUrl}>Trình phát âm thanh không khả dụng.</audio>}</div>}
+          {voiceStatus && isActiveVoiceState(voiceStatus.state) && pendingVoiceAvatarGroupId && (
+            <button type="button" className={buttonClass} disabled={isWorking} onClick={() => void assignVoiceToAvatar(voiceId, pendingVoiceAvatarGroupId)}>
+              Gắn voice vào avatar
+            </button>
+          )}
         </form>
       )}
 
@@ -556,6 +724,41 @@ export function HeyGenResourceManagerDialog({
             </label>
             <button type="submit" className={primaryButtonClass} disabled={isWorking || isLoading}><Upload className="size-4" aria-hidden="true" /> Tải lên</button>
           </form>
+          {groups.length > 0 && (
+            <section aria-labelledby="heygen-avatar-default-scenes-title" aria-busy={isWorking} className="space-y-3 rounded-md border border-outline-variant bg-surface-container-low p-3">
+              <div>
+                <h3 id="heygen-avatar-default-scenes-title" className="text-sm font-semibold text-on-surface">Cảnh mặc định theo avatar</h3>
+                <p className="mt-1 text-xs text-on-surface-variant">Cảnh được lưu trong ERP và tự chọn khi tạo video với avatar tương ứng.</p>
+              </div>
+              {sceneAssets.length === 0 && <p className="text-xs text-on-surface-variant">Tải cảnh lên trước để có thể gán cho avatar.</p>}
+              <ul className="space-y-2">
+                {groups.map((group) => {
+                  const sceneAssetId = sceneDraftByGroupId[group.id] ?? group.defaultSceneAssetId ?? "";
+                  const hasChanged = sceneAssetId !== (group.defaultSceneAssetId || "");
+                  return (
+                    <li key={group.id} className="flex flex-col gap-2 rounded-md border border-outline-variant bg-surface p-3 sm:flex-row sm:items-end">
+                      <label htmlFor={`heygen-avatar-default-scene-${group.id}`} className="min-w-0 flex-1 space-y-1.5 text-sm font-medium text-on-surface">
+                        <span className="block truncate">Khung cảnh mặc định · {group.name}</span>
+                        <select
+                          id={`heygen-avatar-default-scene-${group.id}`}
+                          className={fieldClass}
+                          value={sceneAssetId}
+                          disabled={isWorking || isLoading}
+                          onChange={(event) => setSceneDraftByGroupId((current) => ({ ...current, [group.id]: event.target.value }))}
+                        >
+                          <option value="">Không dùng cảnh mặc định</option>
+                          {sceneAssets.map((asset) => <option key={asset.assetId} value={asset.assetId}>{asset.name}</option>)}
+                        </select>
+                      </label>
+                      <button type="button" className={buttonClass} disabled={isWorking || isLoading || !hasChanged} onClick={() => void saveAvatarDefaultScene(group.id)}>
+                        Lưu cảnh
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
           {isLoading ? <div role="status" className="flex items-center gap-2 py-4 text-sm text-on-surface-variant"><LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />Đang tải tài nguyên...</div> : sceneAssets.length ? (
             <ul className="divide-y divide-outline-variant rounded-md border border-outline-variant">
               {sceneAssets.map((asset) => <li key={asset.assetId} className="flex items-center gap-3 p-3">

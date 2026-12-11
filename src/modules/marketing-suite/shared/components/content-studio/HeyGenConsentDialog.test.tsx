@@ -87,6 +87,48 @@ describe("HeyGenConsentDialog", () => {
     expect(screen.queryByText(/Please follow the consent script/)).toBeNull();
   });
 
+  it("shows a persistent notice when a submitted consent is being reviewed", async () => {
+    vi.mocked(heygenApi.getAvatarGroups).mockResolvedValue([{
+      ...group,
+      consentStatus: "pending",
+      status: "processing",
+    }]);
+
+    render(<HeyGenConsentDialog onClose={vi.fn()} onSetupAvatar={vi.fn()} />);
+
+    expect(await screen.findByText("HeyGen đang xác minh video consent")).toBeTruthy();
+    expect(screen.getByText(/HeyGen đã nhận video xác nhận cho Anna/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /HeyGen đang xác minh/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Tạo link consent" }).hasAttribute("disabled")).toBe(true);
+  });
+
+  it("recognizes an under-review group even when HeyGen omits the consent status", async () => {
+    vi.mocked(heygenApi.getAvatarGroups).mockResolvedValue([{
+      ...group,
+      consentStatus: "not_submitted",
+      status: "under_review",
+      hasDigitalTwin: false,
+    }]);
+
+    render(<HeyGenConsentDialog onClose={vi.fn()} onSetupAvatar={vi.fn()} />);
+
+    expect(await screen.findByText("HeyGen đang xác minh video consent")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /HeyGen đang xác minh/ })).toBeTruthy();
+  });
+
+  it("treats HeyGen approved consent as verified", async () => {
+    vi.mocked(heygenApi.getAvatarGroups).mockResolvedValue([{
+      ...group,
+      consentStatus: "approved",
+    }]);
+
+    render(<HeyGenConsentDialog onClose={vi.fn()} onSetupAvatar={vi.fn()} />);
+
+    expect(await screen.findByRole("heading", { name: "Đã xác thực (1)" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Đã xác thực/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Tạo link consent" }).hasAttribute("disabled")).toBe(true);
+  });
+
   it("lists unverified digital twins by avatar name and excludes photo avatars", async () => {
     vi.mocked(heygenApi.getAvatarGroups).mockResolvedValue([
       {

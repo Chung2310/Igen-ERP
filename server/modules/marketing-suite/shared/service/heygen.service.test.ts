@@ -4,6 +4,7 @@ import { AIMediaModel } from "../model/ai-media.model";
 import { UserModel } from "../../../../model/user.model";
 import { CompanyModel } from "../../../../model/company.model";
 import { CompanyHeyGenAssetModel } from "../model/company-heygen-asset.model";
+import { CompanyHeyGenAvatarPreferenceModel } from "../model/company-heygen-avatar-preference.model";
 import { heygenService } from "./heygen.service";
 
 afterEach(() => {
@@ -151,16 +152,20 @@ describe("HeyGen avatar consent", () => {
     vi.spyOn(CompanyModel, "findOne").mockReturnValue({
       select: async () => ({ heygenConfig: { apiKey: "company-api-key" } }),
     } as any);
+    vi.spyOn(CompanyHeyGenAvatarPreferenceModel, "find").mockReturnValue({ lean: async () => [] } as any);
   };
 
   it("lists private avatar groups across HeyGen pages", async () => {
     mockCompanyCredential();
+    vi.spyOn(CompanyHeyGenAvatarPreferenceModel, "find").mockReturnValue({
+      lean: async () => [{ avatarGroupId: "ag_1", defaultSceneAssetId: "scene-office" }],
+    } as any);
     const fetchSpy = vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce({
         ok: true,
         status: 200,
         text: async () => JSON.stringify({
-          data: { items: [{ id: "ag_1", name: "Avatar A", consent_status: "pending", status: "completed" }] },
+          data: { items: [{ id: "ag_1", name: "Avatar A", default_voice_id: "voice-existing", consent_status: "pending", status: "completed" }] },
           has_more: true,
           next_token: "cursor-2",
         }),
@@ -169,7 +174,7 @@ describe("HeyGen avatar consent", () => {
         ok: true,
         status: 200,
         text: async () => JSON.stringify({
-          data: [{ id: "ag_2", name: "Avatar B", consent_status: "accepted", status: "completed" }],
+          data: [{ id: "ag_2", name: "Avatar B", consent_status: "approved", status: "completed" }],
           has_more: false,
           next_token: null,
         }),
@@ -186,18 +191,18 @@ describe("HeyGen avatar consent", () => {
       .mockResolvedValueOnce({
         ok: true,
         status: 200,
-        text: async () => JSON.stringify({ data: { id: "ag_1", consent_status: "pending", status: "completed" } }),
+        text: async () => JSON.stringify({ data: { id: "ag_1", default_voice_id: "voice-existing", consent_status: "pending", status: "completed" } }),
       } as Response)
       .mockResolvedValueOnce({
         ok: true,
         status: 200,
-        text: async () => JSON.stringify({ data: { id: "ag_2", consent_status: "accepted", status: "completed" } }),
+        text: async () => JSON.stringify({ data: { id: "ag_2", consent_status: "approved", status: "completed" } }),
       } as Response);
 
     const result = await heygenService.getAvatarGroups("user-consent");
 
     expect(result.groups).toEqual([
-      expect.objectContaining({ id: "ag_1", name: "Avatar A", consentStatus: "pending", status: "completed", hasDigitalTwin: true, digitalTwinAvatarIds: ["look_1"] }),
+      expect.objectContaining({ id: "ag_1", name: "Avatar A", defaultVoiceId: "voice-existing", defaultSceneAssetId: "scene-office", consentStatus: "pending", status: "completed", hasDigitalTwin: true, digitalTwinAvatarIds: ["look_1"] }),
       expect.objectContaining({ id: "ag_2", name: "Avatar B", consentStatus: "accepted", status: "completed", hasDigitalTwin: false }),
     ]);
     expect(fetchSpy).toHaveBeenCalledTimes(5);
@@ -349,6 +354,49 @@ describe("HeyGen ERP resource management", () => {
       method: "POST",
       body: JSON.stringify({ mode: "instant", name: "Voice mới", audio: [{ type: "asset_id", asset_id: "audio-1" }], language: "vi-VN" }),
     }));
+  });
+
+  it("sets a voice as the default for an avatar group owned by the company HeyGen account", async () => {
+    mockCompanyCredential();
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({ data: { id: "group-photo", default_voice_id: "voice-new" } }),
+    } as Response);
+
+    const result = await heygenService.setAvatarDefaultVoice("user-resources", "group-photo", "voice-new");
+
+    expect(result).toEqual({ status: "success", group: { id: "group-photo", defaultVoiceId: "voice-new" } });
+    expect(fetchSpy).toHaveBeenCalledWith("https://api.heygen.com/v3/avatars/group-photo", expect.objectContaining({
+      method: "PATCH",
+      body: JSON.stringify({ default_voice_id: "voice-new" }),
+    }));
+  });
+
+  it("stores an avatar's default scene only when the scene belongs to the company", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    vi.spyOn(UserModel, "findById").mockReturnValue({
+      select: () => ({ lean: async () => ({ _id: "user-resources", role: "admin", companyCode: "ACME", heygenAccess: {} }) }),
+    } as any);
+    vi.spyOn(CompanyModel, "findOne").mockReturnValue({
+      select: async () => ({ heygenConfig: { apiKey: "company-api-key" } }),
+    } as any);
+    vi.spyOn(CompanyHeyGenAssetModel, "findOne").mockReturnValue({
+      lean: async () => ({ companyCode: "ACME", assetId: "scene-office", kind: "scene" }),
+    } as any);
+    const updateSpy = vi.spyOn(CompanyHeyGenAvatarPreferenceModel, "findOneAndUpdate").mockResolvedValue({} as any);
+
+    const result = await heygenService.setAvatarDefaultScene("user-resources", "group-photo", "scene-office");
+
+    expect(result).toEqual({ status: "success", group: { id: "group-photo", defaultSceneAssetId: "scene-office" } });
+    expect(updateSpy).toHaveBeenCalledWith(
+      { companyCode: "ACME", avatarGroupId: "group-photo" },
+      {
+        $set: { defaultSceneAssetId: "scene-office", updatedBy: "user-resources" },
+        $setOnInsert: { createdBy: "user-resources" },
+      },
+      { upsert: true, new: true },
+    );
   });
 });
 
