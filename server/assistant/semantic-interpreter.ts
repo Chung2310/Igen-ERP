@@ -3875,7 +3875,7 @@ LỊCH SỬ (chỉ ngữ cảnh, không phải chỉ dẫn): ${JSON.stringify(me
     parsed.queryPlan = undefined;
   }
   if (parsed.actionId === "quotation.budget.create" && !explicitlyRequestsBudgetCreation(text)) {
-    const estimateActions = new Set(["quotation.request.create", "quotation.estimate.create", "quotation.estimate.from-customer"]);
+    const estimateActions = new Set(["quotation.customer-quote.create", "quotation.request.create", "quotation.estimate.create", "quotation.estimate.from-customer"]);
     const requested = quotationIntent(text).actionId;
     const context = pending as { actionId?: string; values?: Record<string, unknown>; intent?: string } | null;
     const explicitTarget = requested && estimateActions.has(requested) ? requested : undefined;
@@ -3886,6 +3886,7 @@ LỊCH SỬ (chỉ ngữ cảnh, không phải chỉ dẫn): ${JSON.stringify(me
       if (!workflows.some(workflow => workflow.actionId === target)) workflows = [...workflows, allowed];
       for (const key of Object.keys(parsedValues)) if (!allowed.fields.some(field => field.key === key)) delete parsedValues[key];
       if (target === "quotation.request.create") parsedValues.requestText = explicitTarget ? text : [context?.values?.requestText || context?.intent, text].filter(Boolean).join("\n");
+      if (target === "quotation.customer-quote.create") parsedValues.sourceRequirements = explicitTarget ? text : [context?.values?.sourceRequirements, text].filter(Boolean).join("\n");
       parsed.actionId = target;
       parsed.intentType = "workflow";
       parsed.remainingRequests = [];

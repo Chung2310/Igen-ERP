@@ -51,7 +51,8 @@ vi.mock("./semantic-interpreter", () => ({ interpretRequest: state.interpret }))
 vi.mock("./reply-rules", () => ({ applyAssistantResponseRules: async reply => reply }));
 vi.mock("./documents", () => ({ answerAssistantConversation: vi.fn() }));
 vi.mock("./session-memory", () => ({ SESSION_MEMORY_LIMIT: 2400, summarizeAssistantSession: async () => null }));
-import { processTurn, resolvePendingReferenceSelectionAnswer } from "./service";
+import { inferCustomerQuoteMode, processTurn, resolvePendingReferenceSelectionAnswer } from "./service";
+import { operationById } from "./catalog";
 import type { AssistantReferenceSelection } from "../../src/shared/assistant-workflow";
 import { parseAssistantResultTable } from "../../src/shared/assistant-result-table";
 import { createElement } from "react";
@@ -73,10 +74,18 @@ const turn = async (input: any) => {
 };
 const interpreted = (action: string, values: Record<string, unknown>) => state.interpret.mockResolvedValueOnce({ actionId: `quotation.${action}`, values, intentType: "workflow", newRequest: false });
 const confirm = (reply: any) => turn({ decision: { id: reply.action.id, confirmed: true } });
+it.each(["ai", "manual"])("keeps the scope and replaces the previous budget in %s mode", mode => {
+  const previous = { sourceRequirements: "Camera và Wi-Fi cho nhà 3 tầng, ngân sách 20 triệu", __assistantQuotationMode: mode };
+  const op = operationById("quotation.customer-quote.create")!;
+  const edit = inferCustomerQuoteMode(op, { ...previous, ...(mode === "manual" ? { items: '[{"catalogItemId":"CAM01"}]' } : {}) },
+    "đổi ngân sách lên 25 triệu nhé", mode, previous);
+  expect(edit.__assistantQuotationMode).toBe(mode);
+  expect(edit.sourceRequirements).toBe("Camera và Wi-Fi cho nhà 3 tầng, ngân sách lên 25 triệu");
+});
 it("keeps the quotation preview through a contextual question and edit, then confirms the revised draft", async () => {
   products.push({ _id: productId, sku: "ML01", name: "Máy lọc", unit: "cái", price: 250000, currency: "VND", active: true, updatedAt: "2026-11-11T01:00:00.000Z" });
   interpreted("customer-quote.create", { customerName: "An", templateId: "Mẫu chuẩn", items: JSON.stringify([{ catalogItemId: "ML01", quantity: 1 }]) });
-  const preview = await turn({ text: "Lập báo giá khách hàng An, máy lọc ML01, mẫu Mẫu chuẩn" });
+  const preview = await turn({ text: "Lập báo giá khách hàng An, máy lọc ML01, mẫu Mẫu chuẩn, ngân sách 2 triệu, chưa xuất file" });
   expect(preview.status).toBe("confirmation");
   state.provider.mockResolvedValueOnce({ text: JSON.stringify({ intent: "question", answer: "Báo giá đang đứng tên An." }) });
   const answer = await turn({ previewId: preview.action!.id, text: "Đang để tên ai vậy?" });
@@ -102,6 +111,8 @@ it("keeps the quotation preview through a contextual question and edit, then con
   const result = await turn({ previewId: revised.action!.id, text: "Cứ theo phương án đang hiện mà triển khai cho anh" });
   expect(result.status).toBe("completed");
   expect(quotes).toHaveLength(1);
+  expect(quotes[0]).toMatchObject({ deferExport: true, sourceRequirements: expect.stringContaining("ngân sách 2 triệu") });
+  expect(fetcher.mock.calls.some(([url]) => String(url).includes("/generated-export-files/latest"))).toBe(false);
 });
 const optionGroup = (key: string, label: string, options: AssistantReferenceSelection["options"], multiple = false, required = true): AssistantReferenceSelection => ({ key, label, required, multiple, options });
 const quoteModeOptions = [
@@ -386,8 +397,8 @@ it("uses the selected approved estimate's customer in a contract and asks only f
     customerName: "Anh Toàn", customerPhone: "0901234567", customerEmail: "toan@example.com",
     additionalInformation: { "Địa chỉ khách hàng": "Hà Nội", "Địa chỉ công trình": "Huế" }, lines: [] });
   interpreted("contract.create", {});
-  const start = await turn({ assistantScope: "quotation", text: "Tạo hợp đồng từ dự toán; tiền cọc: 1,5 triệu và điều khoản thanh toán: chuyển khoản, chia làm hai đợt" });
-  expect(state.session.pending.provided).toMatchObject({ depositAmount: 1500000, paymentTerms: "chuyển khoản, chia làm hai đợt" });
+  const start = await turn({ assistantScope: "quotation", text: "Tạo hợp đồng từ dự toán; cọc hai triệu rưỡi và điều khoản thanh toán: chuyển khoản, chia làm hai đợt; địa điểm ký Hà Nội, địa điểm ký Bắc Ninh mới đúng" });
+  expect(state.session.pending.provided).toMatchObject({ depositAmount: 2500000, paymentTerms: "chuyển khoản, chia làm hai đợt", signingPlace: "Bắc Ninh" });
   const option = start.referenceSelections?.find(group => group.key === "quoteId")?.options[0];
   expect(option).toBeDefined();
   const result = await turn({ assistantScope: "quotation", referenceSelections: { quoteId: [option!.value] } });
@@ -610,20 +621,23 @@ it("captures a mixed Vietnamese acceptance reply and retains it when quantities 
   fetcher.mockImplementation(async (url, init) => new URL(String(url)).pathname.endsWith("/quote-templates")
     ? json({ templates: [{ id: templateId, name: "Mẫu nghiệm thu", category: "acceptance" }] }) : original(url, init));
   contracts.push({ _id: contractId, contractNumber: "HD-01", status: "signed", signedDate: "2026-12-11",
-    total: 100000, currency: "VND", lines: [{ name: "Camera", unit: "cái", quantity: 2 }] });
+    total: 100000, currency: "VND", lines: [{ name: "Camera A", unit: "cái", quantity: 5 }, { name: "Camera B", unit: "cái", quantity: 3 }] });
   interpreted("acceptance.create", { contractId: "HD-01" });
-  await turn({ assistantScope: "quotation", text: "Lập nghiệm thu hợp đồng HD-01; hạn thanh toán: 15 ngày và ghi chú nghiệm thu: kiểm tra camera, wifi" });
+  const partial = await turn({ assistantScope: "quotation", text: "Lập nghiệm thu hợp đồng HD-01; hạn thanh toán: mười lăm ngày và ghi chú nghiệm thu: kiểm tra camera, wifi; Camera A nhận 4 cái, Camera B chỉ nhận 7" });
+  expect(partial.status).toBe("collecting");
+  expect(partial.reply).toContain("Camera B");
+  expect(partial.quotationAcceptanceForm?.lines[0].acceptedQuantity).toBe(4);
+  const quantities = [{ lineIndex: 0, acceptedQuantity: 4 }, { lineIndex: 1, acceptedQuantity: 2 }];
   expect(state.session.pending.provided).toMatchObject({ paymentDueDays: 15, notes: "kiểm tra camera, wifi" });
-  const result = await turn({ assistantScope: "quotation", text: "ngày nghiệm thu là ngày 25/12/2026. địa điểm là Hà nội, kết quả hoạt đồng tốt và đầy đủ , giờ nghiệm thu từ 6h sáng đến 7h tối, Hồ sơ bàn giao k có, đánh giá chất lượng tốt" });
+  const result = await turn({ assistantScope: "quotation", text: "ngày nghiệm thu là ngày 25/12/2026. địa điểm là Hà nội, kết quả hoạt đồng tốt và đầy đủ , giờ nghiệm thu từ 6h sáng đến 7h tối, Hồ sơ bàn giao k có, đánh giá chất lượng tốt; Camera B chỉ nhận 2" });
   expect(result.status).toBe("collecting");
   expect(result.reply).not.toMatch(/YYYY-MM-DD|Địa điểm nghiệm thu|Kết quả nghiệm thu/i);
-  expect(result.quotationAcceptanceForm?.lines).toHaveLength(1);
+  expect(JSON.parse(state.session.pending.provided.lines)).toMatchObject(quantities);
   const details = { acceptedDate: "2026-12-25", location: "Hà nội", result: "hoạt đồng tốt và đầy đủ",
     startTime: "06:00", endTime: "19:00", handoverDetails: "Không có", qualityAssessment: "tốt" };
   expect(state.session.pending.provided).toMatchObject(details);
   expect(result.referenceSelections?.find(group => group.key === "templateId")?.required).toBe(false);
-  await turn({ skipReferenceKeys: ["templateId"] });
-  const preview = await turn({ acceptanceLines: { lines: [{ lineIndex: 0, acceptedQuantity: 2 }] } });
+  const preview = await turn({ skipReferenceKeys: ["templateId"] });
   expect(preview.status, preview.reply).toBe("confirmation");
   expect(state.session.pending.resolved).toMatchObject(details);
 });
@@ -843,7 +857,10 @@ it.each([false, true])("retries a failed contract file on the saved contract (le
   expect(ambiguous.action.id).toBe(revised.action.id);
   const signer = await turn({ previewId: ambiguous.action.id, text: "bên bán nhé" });
   expect(signer.status, signer.reply).toBe("confirmation");
-  const moved = await turn({ previewId: signer.action.id, text: "Dời lịch ký sang 28/12/2026 nhé" });
+  const address = await turn({ previewId: signer.action.id, text: "Đổi địa chỉ sang Huế, các mục khác giữ nguyên" });
+  expect(address.reply).toContain("khách hàng, bên bán hay công trình");
+  const site = await turn({ previewId: address.action.id, text: "địa chỉ công trình" });
+  const moved = await turn({ previewId: site.action.id, text: "Dời lịch ký sang 28/12/2026 nhé" });
   expect(moved.status, moved.reply).toBe("confirmation");
   const deposit = await turn({ previewId: moved.action.id, text: "coc 2 trieu nhe" });
   expect(deposit.status, deposit.reply).toBe("confirmation");
@@ -853,7 +870,7 @@ it.each([false, true])("retries a failed contract file on the saved contract (le
   expect(contracts).toHaveLength(0);
   const created = await confirm(finalPreview);
   expect(created.status).toBe("completed");
-  expect(contracts[0]).toMatchObject({ quoteId, customerRepresentative: "Anh Hà", companyRepresentative: "anh Minh", depositAmount: 2000000,
+  expect(contracts[0]).toMatchObject({ quoteId, projectAddress: "Huế", customerRepresentative: "Anh Hà", companyRepresentative: "anh Minh", depositAmount: 2000000,
     signedDate: "2026-12-28", scope: "lắp camera và wifi, kiểm tra thiết bị", projectName: "Nhà Hiệp" });
   expect(state.turns.at(-1)?.payload.__assistantQuotationFileRetryFollowUp?.values.path_id).toBe(contractId);
   if (legacy) {

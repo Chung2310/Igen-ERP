@@ -44,8 +44,10 @@ export function quotationIntent(text: string): { domain: boolean; actionId?: str
   const estimateFromAnalyzedRequest = /\byeu cau da (?:duoc )?phan tich\b/.test(t);
   const update = /\b(?:cap nhat|sua|chinh sua|bo sung|thay doi)\b/.test(t);
   const remove = /\b(?:xoa|go bo)\b/.test(t);
-  const exportFile = /\b(?:xuat|tai|download)\b/.test(t) && /\b(?:file|tep|excel|xlsx|word|docx|pdf|tai lieu|quyet toan|bao gia|du toan|hop dong|nghiem thu|phuong an)\b/.test(t);
+  const exportIntent = t.replace(/\b(?:chua|khoan|dung|khong)\s+(?:can\s+)?(?:xuat|tai|tao)\s+(?:file|tep)\b/g, "");
+  const exportFile = /\b(?:xuat|tai|download)\b/.test(exportIntent) && /\b(?:file|tep|excel|xlsx|word|docx|pdf|tai lieu|quyet toan|bao gia|du toan|hop dong|nghiem thu|phuong an)\b/.test(t);
   let id: string | undefined;
+  if (create && /\bbao gia\b/.test(t) && /\bngan sach\b/.test(t) && !/\b(?:du toan|hop dong|nghiem thu)\b/.test(t) && !explicitlyRequestsBudgetCreation(text)) return { domain: true, actionId: "quotation.customer-quote.create" };
   if (/\b(?:mau|template)\b/.test(t) && !create && !/\b(?:duyet|lap|tinh lai|theo mau|dung mau)\b/.test(t)) {
     id = remove ? "template.delete" : update && /\b(?:loai|chuyen)\b/.test(t) ? "template.update" : exportFile ? "template.download" : !update ? "template.list" : undefined;
   } else if (/\bbang gia\b/.test(t) && !/\b(?:lap|tao) (?:bao gia|du toan)\b/.test(t)) {

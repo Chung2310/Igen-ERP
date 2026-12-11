@@ -361,10 +361,12 @@ export async function callQuotationOperation(req: AuthenticatedRequest, op: Assi
   if (op.id === "quotation.contract.export" && existing) {
     return createAssistantQuotationFile(req, input, op.id, existing);
   }
+  if (input.__assistantDeferExport === true && op.id === "quotation.customer-quote.create") body.deferExport = true;
   const response = await request(req, input, path, op.method, op.method === "GET" || op.method === "DELETE" ? undefined : body, headers, !op.readOnly);
   if (op.id === "quotation.quote.pdf" && response.__assistantQuotationFile && response.__assistantQuotationFile.format !== "pdf") throw new AssistantError("File đã lưu đang dùng mẫu Word/Excel. Hãy chọn mẫu PDF tại màn hình Báo giá để tải đúng định dạng.");
   // Expose created identity to the shared completion hook; public rendering uses approved fields only.
   const result = quotationRecord(response);
+  if (input.__assistantDeferExport === true) return result;
   if (["quotation.customer-quote.create", "quotation.estimate.create", "quotation.estimate.from-customer", "quotation.budget.create", "quotation.contract.create", "quotation.acceptance.create"].includes(op.id)) {
     return { ...result, ...await createAssistantQuotationFile(req, input, op.id, result) };
   }
@@ -474,7 +476,7 @@ export async function resolveQuotationReferences(req: AuthenticatedRequest, op: 
           const missingProducts = Array.isArray(res?.missingProducts)
             ? [...new Set(res.missingProducts.map((p: unknown) => String(p || "").trim().slice(0, 120)).filter(Boolean))].slice(0, 30)
             : [];
-          suggested = { prompt, items: Array.isArray(res?.items) ? res.items : [], missingProducts };
+          suggested = { prompt, items: Array.isArray(res?.items) ? res.items : [], missingProducts, notes: res?.notes };
         }
         const resolvedItems: Row[] = [], itemLabels: string[] = [];
         const seenCatalogIds = new Set<string>();
@@ -498,8 +500,9 @@ export async function resolveQuotationReferences(req: AuthenticatedRequest, op: 
         if (!unresolvedReferenceErrors.sourceRequirements && !resolvedItems.length && !suggested.missingProducts.length) {
           fail("sourceRequirements", "AI chưa tìm thấy sản phẩm phù hợp trong bảng giá từ yêu cầu này. Hãy mô tả cụ thể hơn hoặc chọn trực tiếp sản phẩm từ bảng giá.");
         } else if (!unresolvedReferenceErrors.sourceRequirements) {
-          values.__assistantQuotationSuggested = JSON.stringify({ prompt, items: resolvedItems, missingProducts: suggested.missingProducts });
+          values.__assistantQuotationSuggested = JSON.stringify({ prompt, items: resolvedItems, missingProducts: suggested.missingProducts, notes: suggested.notes });
           confirmationDetails.sourceRequirements = [
+            ...(Array.isArray(suggested.notes) ? suggested.notes.filter((note: unknown) => typeof note === "string").map((value: string) => ({ label: "Lưu ý", value })) : []),
             ...(itemLabels.length ? [{ label: "Sản phẩm AI gợi ý", value: itemLabels.join("; ") }] : []),
             ...(suggested.missingProducts.length ? [{ label: "Chưa có trong bảng giá", value: suggested.missingProducts.join("; ") }] : []),
           ];

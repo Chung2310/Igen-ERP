@@ -19,6 +19,7 @@ test("không đưa mặt hàng không liên quan vào gợi ý xây nhà từ m�
 test("trích xuất số đo được nêu rõ trong prompt tiếng Việt", () => {
   assert.deepEqual(parseCustomerQuotePrompt("Xây nhà 2 tầng, diện tích 80 m² mỗi tầng, dài 10m, rộng 8m, cao 3,5m; ngân sách 1 tỷ."), {
     description: "Xây nhà 2 tầng, diện tích 80 m² mỗi tầng, dài 10m, rộng 8m, cao 3,5m; ngân sách 1 tỷ.",
+    budget: 1_000_000_000,
     floors: 2,
     area: 80,
     length: 10,
@@ -98,11 +99,11 @@ test("đề xuất sản phẩm không cần tính diện tích khi 6×6 m và 5
   globalThis.fetch = async () => new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(responses.shift()) } }] }), { status: 200 });
   try {
     const catalog = [{ _id: new ObjectId(), sku: "GACH-01", name: "Gạch porcelain lát nền", description: "", unit: "m²", price: 100, active: true }] as CatalogItem[];
-    const result = await suggestCustomerQuote(parseCustomerQuotePrompt("Lát nền phòng 6×6 m bằng Gạch porcelain lát nền, diện tích là 50 mét vuông. chỉ phí có thể bỏ ra là 50 triệu"), catalog);
+    const result = await suggestCustomerQuote(parseCustomerQuotePrompt("Lát nền phòng 6×6 m bằng Gạch porcelain lát nền, diện tích là 50 mét vuông. Ngân sách hai triệu rưỡi"), catalog.map(item => ({ ...item, currency: "VND", price: 3_000_000 })));
     assert.deepEqual(result.items.map((item) => ({ catalogItemId: item.catalogItemId, quantity: item.quantity })), [{ catalogItemId: String(catalog[0]!._id), quantity: 1 }]);
     assert.deepEqual(result.pending, []);
     assert.deepEqual(result.questions, []);
-    assert.deepEqual(result.notes, []);
+    assert.match(result.notes.join(" "), /vượt ngân sách 2\.500\.000 đồng/);
   } finally {
     globalThis.fetch = previousFetch;
     process.env.OPENROUTER_API_KEY = String(previousKey);
@@ -167,6 +168,7 @@ test("đối chiếu tên tương đương ở danh mục ngoài xây dựng và
 test("không tự suy đoán số đo từ yêu cầu chung", () => {
   assert.deepEqual(parseCustomerQuotePrompt("Tôi cần báo giá xây nhà, ngân sách 1 tỷ đồng."), {
     description: "Tôi cần báo giá xây nhà, ngân sách 1 tỷ đồng.",
+    budget: 1_000_000_000,
     floors: undefined,
     area: undefined,
     length: undefined,
