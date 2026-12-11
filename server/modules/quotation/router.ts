@@ -1564,7 +1564,7 @@ app.post("/customer-quotes", async (request, response) => {
   const quotes = db.collection<Quote>("quotes");
   const existing = await quotes.findOne({ companyId: user.companyId, idempotencyKey });
   if (existing) {
-    if (existing.kind === "customer") await ensureCustomerQuoteExport(db, user, existing);
+    if (existing.kind === "customer" && request.body?.deferExport !== true) await ensureCustomerQuoteExport(db, user, existing);
     return response.json({ quote: quoteForResponse(existing) });
   }
   const usage = await subscriptionUsage(db, user.companyId);
@@ -1612,7 +1612,7 @@ app.post("/customer-quotes", async (request, response) => {
   const result = await quotes.insertOne(quote);
   quote._id = result.insertedId;
   await writeAudit(db, user, "customer_quote_created", "quote", result.insertedId.toHexString(), { quoteNumber: quote.quoteNumber, productCount: quote.lines.length });
-  await queueCustomerQuoteExport(db, user, quote);
+  if (request.body?.deferExport !== true) await queueCustomerQuoteExport(db, user, quote);
   response.status(201).json({ quote: quoteForResponse(quote) });
 });
 

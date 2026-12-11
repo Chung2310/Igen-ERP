@@ -2,6 +2,7 @@ import { quotationFetch as fetch } from "./ai-transport";
 import { config } from "./config.js";
 import { chatSamplingParameters, parseJsonResponse, responseContent } from "./structured-ai.js";
 import type { CatalogItem } from "./types.js";
+import { quotationBudget } from "../../../src/shared/vietnamese-amount.js";
 
 export interface CustomerQuoteInputs {
   budget?: number;
@@ -47,8 +48,10 @@ export function parseCustomerQuotePrompt(prompt: string): CustomerQuoteInputs {
   const pairLength = dimensions ? Number(dimensions[1]!.replace(",", ".")) : undefined;
   const pairWidth = dimensions ? Number(dimensions[2]!.replace(",", ".")) : undefined;
   const hasDimensions = positive(pairLength, 1_000_000_000) && positive(pairWidth, 1_000_000_000);
+  const budget = quotationBudget(prompt);
   return {
     description: prompt.trim(),
+    ...(budget && { budget: budget.amount }),
     floors: read(/\b(\d{1,2})\s*(?:tang|lau)\b/),
     area: read(/\b(?:dien tich(?: san)?|san)\s*(?:la|khoang|:)?\s*(\d+(?:[.,]\d+)?)\s*(?:m2|m²|met vuong)(?=$|[\s,.;])/) ?? (hasDimensions ? Math.round(pairLength! * pairWidth! * 100) / 100 : undefined),
     length: read(/\b(?:chieu dai|dai)\s*(?:la|:)?\s*(\d+(?:[.,]\d+)?)\s*m?\b/) ?? (hasDimensions ? pairLength : undefined),
@@ -160,7 +163,8 @@ export async function suggestCustomerQuote(inputs: CustomerQuoteInputs, catalog:
   const auditedPlan = { ...plan, needs: plan.needs.filter((need) => approvedNames.has(normalize(need.name))) };
   const selection = await askCustomerQuoteAi([
     { role: "system", content: "Lập danh sách sản phẩm khách cần mua theo đúng yêu cầu. Trả JSON {decisions:[{need:string,status:string,skus:string[]}]}. Xét TỪNG need và trả đúng một quyết định: found nếu SKU trong catalog đáp ứng đúng công dụng, missing CHỈ nếu đây là loại hàng bắt buộc phải mua mà toàn bộ catalog không có sản phẩm thay thế tương đương, not_required nếu là tên khác của need đã đáp ứng, dụng cụ làm việc, đồ bảo hộ, vật tư hỗ trợ, tài nguyên dùng chung hoặc công việc ngoài phạm vi. Không báo thiếu một tên khác của sản phẩm đã chọn; ví dụ laptop và máy tính xách tay là cùng một loại hàng. Một SKU có thể đáp ứng nhiều need đồng nghĩa. Xét tên, mô tả và công dụng của toàn bộ catalog, không chọn vì chỉ trùng từ. Ưu tiên SKU đã kiểm tra trước. Không tính số lượng, giá hay chi phí. Sao chép chính xác need và SKU từ đầu vào. Chỉ trả JSON." },
-    { role: "user", content: JSON.stringify({ request: inputs.description, scope: auditedPlan.scope, needs: auditedPlan.needs.map((need) => need.name), preferredSkus: [...approvedSkus], catalog: catalog.map((item) => ({ sku: item.sku, name: item.name, description: item.description?.slice(0, 100) })) }) },
+    ...(inputs.budget ? [{ role: "system", content: "Chọn SKU đáp ứng nhu cầu trong ngân sách VND đã nêu, ưu tiên phương án vừa ngân sách giữa các sản phẩm tương đương. Giữ đủ hạng mục bắt buộc." }] : []),
+    { role: "user", content: JSON.stringify({ request: inputs.description, budgetVnd: inputs.budget, scope: auditedPlan.scope, needs: auditedPlan.needs.map((need) => need.name), preferredSkus: [...approvedSkus], catalog: catalog.map((item) => ({ sku: item.sku, name: item.name, description: item.description?.slice(0, 100), ...(inputs.budget ? { unitPrice: item.price, currency: item.currency } : {}) })) }) },
   ], true);
   if (!Array.isArray(selection.decisions)) throw new Error("AI chưa đối chiếu được danh sách sản phẩm.");
   const catalogBySku = new Map(catalog.map((item) => [item.sku, item]));
@@ -193,8 +197,12 @@ export async function suggestCustomerQuote(inputs: CustomerQuoteInputs, catalog:
     const confirmedNames = new Set(review.confirmedMissing.filter((name): name is string => typeof name === "string").map(normalize));
     confirmedMissing = missingProducts.filter((name) => confirmedNames.has(normalize(name)));
   }
+  const chosen = catalog.filter(item => selectedSkus.has(item.sku));
+  const subtotal = chosen.reduce((sum, item) => sum + item.price, 0);
+  const overBudget = inputs.budget && chosen.every(item => item.currency === "VND") && subtotal > inputs.budget;
   return {
-    items: catalog.filter((item) => selectedSkus.has(item.sku)).map((item) => ({ catalogItemId: String(item._id), quantity: 1, unit: item.unit, reason: "Phù hợp yêu cầu" })),
-    pending: [], missingProducts: [...new Set(confirmedMissing)].slice(0, 20), questions: [], notes: [],
+    items: chosen.map((item) => ({ catalogItemId: String(item._id), quantity: 1, unit: item.unit, reason: "Phù hợp yêu cầu" })),
+    pending: [], missingProducts: [...new Set(confirmedMissing)].slice(0, 20), questions: [],
+    notes: overBudget ? [`Tạm tính sản phẩm gợi ý là ${subtotal.toLocaleString("vi-VN")} đồng, vượt ngân sách ${inputs.budget!.toLocaleString("vi-VN")} đồng.`] : [],
   };
 }

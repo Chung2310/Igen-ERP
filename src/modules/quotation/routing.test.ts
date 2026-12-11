@@ -10,6 +10,7 @@ describe("quotation route without an internal overview", () => {
 
   it("keeps other quotation sections available", () => {
     expect(quotationRoute("/bao-gia", "?sub=bao-gia-khach").section).toBe("customerQuotes");
-    expect(quotationRoute("/bao-gia", "?sub=ngan-sach").section).toBe("budgetPlanner");
+    expect(quotationRoute("/bao-gia", "?sub=ngan-sach").section).toBe("customerQuotes");
+    expect(quotationRoute("/bao-gia", "?sub=ngan-sach&plan=existing").section).toBe("budgetPlanner");
   });
 });

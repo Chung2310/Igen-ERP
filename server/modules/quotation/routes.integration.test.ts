@@ -142,6 +142,21 @@ describe("quotation routes use ERP scope and capability checks", () => {
     const product = { ...scope(), _id: new ObjectId(), sku: `USD-${new ObjectId()}`, name: "Dịch vụ USD", unit: "giờ", price: 10, currency: "USD", attributes: { "Quy cách": "QA" }, active: true, createdAt: new Date(1000), updatedAt: new Date(1000) };
     await collection("catalogItems").insertOne(product); return { template, product };
   };
+  it("saves the requirements once and defers export through a retry", async () => {
+    const { template, product } = await seedProducts();
+    const queue = vi.spyOn(quotationJobs, "queueQuotationExport");
+    const idempotencyKey = String(new ObjectId());
+    const sourceRequirements = "Camera cho nhà 3 tầng, ngân sách 20 triệu";
+    const body = JSON.stringify({ customerName: "Anh Hiệp", templateId: String(template._id), idempotencyKey,
+      sourceRequirements, deferExport: true, items: [{ catalogItemId: String(product._id), quantity: 1, unit: product.unit, catalogUpdatedAt: product.updatedAt.toISOString() }] });
+    const create = () => request("/customer-quotes", "manager", { method: "POST", body });
+    expect((await create()).status).toBe(201);
+    expect((await create()).status).toBe(200);
+    const saved = await collection("quotes").find({ ...scope(), idempotencyKey }).toArray();
+    expect(saved).toHaveLength(1);
+    expect(saved[0].sourceRequirements).toBe(sourceRequirements);
+    expect(queue).not.toHaveBeenCalled();
+  });
   it("captures product currency and attributes and rejects stale or mixed-currency selection", async () => {
     const { template, product } = await seedProducts();
     const queue = vi.spyOn(quotationJobs, "queueQuotationExport").mockResolvedValue({ jobId: String(new ObjectId()), status: "queued" } as never);

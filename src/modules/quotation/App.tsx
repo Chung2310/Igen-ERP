@@ -436,7 +436,6 @@ if (!user) return <p role="status">Phiên ERP đã thay đổi. Vui lòng mở l
 
 
   const navigationItems: { label: string; icon: QuotationSidebarIconName; active: boolean; onClick: () => void }[] = [
-    { label: "Ngân sách", icon: "budget", active: !quoteId && section === "budgetPlanner", onClick: () => navigateSection("budgetPlanner") },
     { label: "Báo giá", icon: "customerQuote", active: section === "customerQuotes", onClick: () => navigateSection("customerQuotes") },
     { label: "Dự toán", icon: "estimate", active: section === "quotes", onClick: () => navigateSection("quotes") },
     { label: "Trợ lý Báo giá", icon: "assistant", active: section === "assistant", onClick: () => navigateSection("assistant") },

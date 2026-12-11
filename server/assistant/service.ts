@@ -32,7 +32,8 @@ import { answerAssistantChatMessage, answerAssistantChatTurn, normalizeAssistant
 import { decorateHealthcareResult, healthcareAttachment } from "./healthcare-executor";
 import { formatHealthcareResult, healthcareValue } from "./healthcare-result";
 import { formatQuotationResult, quotationResultLink, quotationValue } from "./quotation-result";
-import { quotationIntent } from "./quotation-intent";
+import { customerQuoteBrief, quotationIntent } from "./quotation-intent";
+import { quotationBudget, readVietnameseAmount } from "../../src/shared/vietnamese-amount";
 import { quotationWorkflowInstructions } from "./quotation-catalog";
 import { formatAssistantTemporalValue } from "../../src/shared/assistant-date";
 import { completeAssistantOperation, hasAssistantUpdatePayload as hasUpdatePayload, type AssistantCompletion } from "./completion";
@@ -748,33 +749,54 @@ const pendingAnswerFieldAliases: Record<string, string[]> = {
   projectName: ["Tên con trình"],
   deliveryTerms: ["Tiền độ bàn giao"],
 };
+const quotationDocumentCreates = new Set(["quotation.request.create", "quotation.estimate.create", "quotation.estimate.from-customer", "quotation.contract.create", "quotation.acceptance.create"]);
+const acceptanceReceivedRow = /(?:^|[,;\n]\s*|\s+(?:và|va)\s+)((?:(?!\s+(?:và|va)\s+)[^,;\n]){1,160}?)\s+(?:(?:chỉ|chi)\s+)?(?:nhận|nhan)\s+(\d+(?:[.,]\d+)?)(?:\s+(?:cái|cai|bộ|bo|chiếc|chiec|mét|met|m|cặp|cap))?[.!]?(?=\s*(?:$|[,;\n]|\s+(?:và|va)\s+))/giu;
+function contractDepositFromText(value: string) {
+  return readVietnameseAmount(value);
+}
 function extractPendingLabeledAnswers(workflow: AssistantWorkflow, provided: Record<string, AssistantValue>, text: string, allowSingle = false) {
   const missing = new Set(collectValues(workflow, provided).missing);
   const acceptance = workflow.actionId === "quotation.acceptance.create";
-  const fields = workflow.fields.filter(field => (acceptance || missing.has(field.label)) && ["text", "date", "email"].includes(field.type));
+  const document = quotationDocumentCreates.has(workflow.actionId);
+  const fields = workflow.fields.filter(field => (document || missing.has(field.label)) &&
+    (["text", "date", "email"].includes(field.type) || document && ["depositAmount", "paymentDueDays"].includes(field.key)));
   const aliases: Record<string, string[]> = acceptance
-    ? { location: ["Địa điểm"], result: ["Kết quả"], handoverDetails: ["Hồ sơ bàn giao"] }
-    : ["quotation.contract.create", "quotation.customer-quote.create"].includes(workflow.actionId)
-    ? pendingAnswerFieldAliases : {};
+    ? { location: ["Địa điểm", "Nghiệm thu ở"], result: ["Kết quả"], handoverDetails: ["Hồ sơ bàn giao"], paymentDueDays: ["hạn thanh toán"] }
+    : document || workflow.actionId === "quotation.customer-quote.create"
+    ? { ...pendingAnswerFieldAliases, customerPhone: ["SĐT", "điện thoại"], customerEmail: ["email"],
+      requestText: ["yêu cầu", "nhu cầu"], sourceRequirements: ["yêu cầu", "nhu cầu"], depositAmount: ["tiền cọc", "đặt cọc", "cọc"], paymentTerms: ["thanh toán"] } : {};
   const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const candidates = fields.flatMap(field => [field.label, ...(aliases[field.key] || [])].flatMap(label =>
-    (acceptance ? [...new Set([label, normalizeAssistantText(label)])] : [label]).map(label => ({ field, label }))))
+    (document ? [...new Set([label, normalizeAssistantText(label)])] : [label]).map(label => ({ field, label }))))
     .sort((left, right) => right.label.length - left.label.length);
   const values: Record<string, AssistantValue> = {};
-  const nextLabels = ["mẫu", "chọn mẫu", "file", "tệp", ...candidates.map(candidate => candidate.label)].map(escapeRegExp).join("|");
-  const separator = new RegExp(`[,，;；\\n|]+|[.!]\\s+(?=(?:${nextLabels})(?=\\s|:|$))`, "iu");
-  for (const segment of text.split(separator)) {
+  const otherLabels = ["mẫu", "chọn mẫu", "dùng mẫu", "file", "tệp", "giờ nghiệm thu", "khối lượng", "số lượng",
+    ...workflow.fields.filter(field => !fields.includes(field)).map(field => field.label)];
+  const nextLabels = [...otherLabels, ...otherLabels.map(normalizeAssistantText), ...candidates.map(candidate => candidate.label)].map(escapeRegExp).join("|");
+  const separator = document
+    ? new RegExp(`(?:[,，;；\\n|]+\\s*|[.!]\\s+|\\s+(?:và|va)\\s+)(?=(?:${nextLabels})(?=\\s|[:：]|$))`, "iu")
+    : new RegExp(`[,，;；\\n|]+|[.!]\\s+(?=(?:${nextLabels})(?=\\s|:|$))`, "iu");
+  const scalarText = acceptance ? text.replace(acceptanceReceivedRow, "") : text;
+  for (const segment of scalarText.split(separator)) {
     const match = candidates.map(candidate => ({ ...candidate,
-      prefix: new RegExp(`^\\s*${escapeRegExp(candidate.label)}\\s*(?:(?:là|la)\\s+|[:：-]\\s*)?`, "iu"),
-    })).find(candidate => values[candidate.field.key] === undefined && candidate.prefix.test(segment));
+      prefix: new RegExp(`^\\s*${escapeRegExp(candidate.label)}(?=\\s|[:：-]|$)\\s*(?:(?:là|la)\\s+|[:：-]\\s*)?`, "iu"),
+    })).find(candidate => candidate.prefix.test(segment));
     if (!match) continue;
     let rawValue = segment.replace(match.prefix, "").replace(/[.!?;]+$/u, "").trim();
+    if (document) rawValue = rawValue.replace(/\s+(?:mới đúng|moi dung)$/iu, "");
     if (match.field.type === "date") rawValue = rawValue.replace(/^(?:ngày|ngay)\s+/iu, "");
     if (["customerAddress", "projectAddress", "signingPlace"].includes(match.field.key)) rawValue = rawValue.replace(/^ở\s+/iu, "");
     if (match.field.type === "date" && normalizeAssistantText(rawValue) === "hom nay") {
       rawValue = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
     }
     if (!rawValue) continue;
+    if (match.field.type === "number") {
+      const amount = match.field.key === "depositAmount" ? contractDepositFromText(rawValue)
+        : readVietnameseAmount(normalizeAssistantText(rawValue).replace(/\s*ngay$/, ""));
+      if (amount === undefined || !Number.isFinite(amount)) return;
+      values[match.field.key] = amount;
+      continue;
+    }
     const dateParts = match.field.type === "date" ? rawValue.match(/^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})$/u) : null;
     values[match.field.key] = dateParts
       ? `${dateParts[3]}-${dateParts[2].padStart(2, "0")}-${dateParts[1].padStart(2, "0")}`
@@ -865,7 +887,16 @@ export function inferCustomerQuoteMode(
   const next: Record<string, unknown> = { ...values };
   const rawDetail = detailText.trim();
   const text = normalizeAssistantText(rawDetail);
-  const combinedCustomerAndRequirement = rawDetail.match(
+  const budget = quotationBudget(rawDetail);
+  if (budget) next.__assistantQuotationBudgetRequest = budget.phrase;
+  for (const [key, value] of Object.entries(customerQuoteBrief(rawDetail) || {})) {
+    if (isBlank(next[key]) || (key === "sourceRequirements" && next[key] === rawDetail)) next[key] = value;
+  }
+  // A quote addressed directly to someone need not include the label “khách hàng”.
+  const addressedQuote = rawDetail.match(
+    /^(?:(?:tạo|tao|lập|lap|làm|lam|soạn|soan|lên|len)\s+)?(?:báo\s+giá|bao\s+gia)\s+cho\s+(?:(?:khách(?:\s+hàng)?|khach(?:\s+hang)?)\s+)?((?:a|anh|chị|chi|ông|ong|bà|ba|cô|co|chú|chu|em|công ty|cong ty)\s+[\p{L}\p{M}\d '&-]+?)\s*(?:\s+(?:giúp|giup|cho)\s+(?:tôi|toi|mình|minh))?[.,;:\s]+(?:yêu cầu|yeu cau|nhu cầu|nhu cau)(?:\s+(?:là|la))?\s*[:,-]?\s*([\s\S]+)$/iu,
+  );
+  const combinedCustomerAndRequirement = addressedQuote || rawDetail.match(
     /^(?:cho\s+)?(?:khách(?:\s+hàng)?(?:\s+tên(?:\s+là)?)?|tên\s+khách(?:\s+hàng)?(?:\s+là)?)\s*[:,-]?\s*([^,.;"\n]+?)\s*(?:[,.;-]?\s*(?:có\s+)?(?:yêu\s+cầu|nhu\s+cầu)(?:\s+là)?\s*[:,-]?|[,.;-]\s+|\s+(?=(?:cần|muốn|lắp|lặp|thi\s+công)\b))\s*["“”']?(.+?)["“”']?\s*$/iu,
   );
   if (combinedCustomerAndRequirement) {
@@ -887,6 +918,16 @@ export function inferCustomerQuoteMode(
   if (explicitAi) {
     delete next.items;
     return { ...next, __assistantQuotationMode: "ai" };
+  }
+  const budgetPhrase = next.__assistantQuotationBudgetRequest || previousValues?.__assistantQuotationBudgetRequest;
+  if (typeof budgetPhrase === "string" && (next.sourceRequirements || next.items || previousMode !== "manual")) {
+    const priorDescription = String(previousValues?.sourceRequirements || "");
+    const budgetOnly = budget && /^(?:(?:doi|sua|chinh|nang|ha|giam|tang|cap nhat)\s+)?[.!\s]*(?:nhe|giup toi)?[.!\s]*$/.test(normalizeAssistantText(rawDetail.replace(budget.phrase, "")));
+    const description = String((budgetOnly && priorDescription) || next.sourceRequirements || priorDescription || (budget && !next.items ? rawDetail : "")).normalize("NFC");
+    const currentBudget = quotationBudget(description);
+    if (!currentBudget) next.sourceRequirements = [description, budgetPhrase].filter(Boolean).join(". ");
+    else if (budget && currentBudget.amount !== budget.amount) next.sourceRequirements = description.replace(currentBudget.phrase, budgetPhrase);
+    else next.sourceRequirements = description;
   }
   if (!isBlank(next.items)) return { ...next, __assistantQuotationMode: "manual" };
   if (!isBlank(next.sourceRequirements)) return { ...next, __assistantQuotationMode: "ai" };
@@ -1563,9 +1604,16 @@ function quotationPreviewEdit(text: string, resolved: Record<string, unknown>, o
   const contract = op.id === "quotation.contract.create";
   if (contract) {
     const shorthand = normalizeAssistantText(text).replace(/[.!]+$/, "").replace(/\s+(?:nhe|nha|giup minh|giup toi)$/, "");
-    const deposit = shorthand.match(/^(?:cho |lay )?(?:tien (?:dat )?)?coc\s+(?:la |con |len |xuong )?(\d[\d.,]*\s*(?:trieu|nghin|ngan|k|vnd|dong|d)?)$/);
+    const address = text.trim().match(/^(?:đổi|doi|sửa|sua)\s+(?:địa chỉ|dia chi)\s+(?:sang|thành|thanh)\s+([^,;?!]+?)(?:[,;]\s*(?:các mục khác giữ nguyên|cac muc khac giu nguyen))?[.!]?$/iu);
+    if (address) return { message: `Địa chỉ “${address[1]}” dùng cho khách hàng, bên bán hay công trình?` };
+    const pendingAddress = previousReply.match(/^Địa chỉ “([^”]+)” dùng cho khách hàng, bên bán hay công trình\?$/u)?.[1];
+    if (pendingAddress) {
+      const key = ({ "khach hang": "customerAddress", "ben ban": "companyAddress", "cong trinh": "projectAddress" } as Record<string, string>)[shorthand.replace(/^dia chi /, "")];
+      if (key) return { changes: { [key]: pendingAddress } };
+    }
+    const deposit = shorthand.match(/^(?:cho |lay )?(?:tien (?:dat )?)?coc\s+(?:la |con |len |xuong )?(.+)$/);
     const signingDate = shorthand.match(/^(?:doi|lui|chuyen)\s+(?:ngay|lich)\s+ky\s+(?:sang|den|ve)\s+(?:ngay\s+)?(\d{1,2}[/.-]\d{1,2}[/.-]\d{4}|hom nay)$/);
-    if (deposit) text = `Đổi tiền cọc thành ${deposit[1]}`;
+    if (deposit && contractDepositFromText(deposit[1]) !== undefined) text = `Đổi tiền cọc thành ${deposit[1]}`;
     if (signingDate) text = `Đổi ngày ký sang ${signingDate[1]}`;
     const signer = text.trim().match(/^cho\s+([\p{L}\p{M} .'-]{1,100}?)\s+k[ýy]\s+thay(?:\s+(?:nhé|nhe|nha))?[.!]?$/iu);
     if (signer && !/\b(?:ben ban|ben mua|khach hang)\b/.test(shorthand)) {
@@ -1612,10 +1660,9 @@ function quotationPreviewEdit(text: string, resolved: Record<string, unknown>, o
         (_, d: string, m: string, y: string) => `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`);
       if (field.key === "paymentDueDays") value = value.replace(/\s+(?:ngày|ngay)$/iu, "");
       if (field.key === "depositAmount") {
-        const amount = normalizeAssistantText(value).match(/^(\d+(?:[.,]\d+)?)\s*(trieu|nghin|ngan|k)$|^(\d{1,3}(?:[.]\d{3})+|\d+)\s*(?:vnd|dong|d)?$/u);
-        if (!amount) return;
-        changes[field.key] = amount[3] ? Number(amount[3].replace(/\./g, ""))
-          : Number(amount[1].replace(",", ".")) * (amount[2] === "trieu" ? 1_000_000 : 1_000);
+        const amount = contractDepositFromText(value);
+        if (amount === undefined) return;
+        changes[field.key] = amount;
       } else if (field.type === "number") {
         if (!/^-?\d+(?:[.,]\d+)?$/.test(value)) return;
         changes[field.key] = Number(value.replace(",", "."));
@@ -2929,8 +2976,14 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
     }
     fallbackOperation = operationById(actionId);
     const op = await assertOperation(req, actionId);
-    provided = normalizeAcceptanceValues(op, provided, input.text || "");
     const workflow = await currentWorkflow(req, actionId);
+    if (quotationDocumentCreates.has(actionId) && input.text && !input.previewId && !input.decision) {
+      const labeled = extractPendingLabeledAnswers(workflow, {}, input.text, true);
+      for (const [key, value] of Object.entries(labeled || {})) {
+        if (isBlank(provided[key])) provided = { ...provided, [key]: value };
+      }
+    }
+    provided = normalizeAcceptanceValues(op, provided, input.text || "");
     let requestWorkflow = workflowForRequest(op, workflow, intent);
     let requestOperation = operationForRequest(op, intent);
     const previousPending = pending?.actionId === actionId && pending.intent === intent ? pending : undefined;
@@ -3130,6 +3183,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
     const id = randomUUID();
     const referenceInput = {
       ...collected.values,
+      ...(op.module === "quotation" && (selectedValues.__assistantDeferExport === true || /\b(?:chua|khoan|dung|khong)\s+(?:can\s+)?(?:xuat|tao)\s+(?:file|tep)\b/.test(normalizeAssistantText([intent, input.text].join(" ")))) ? { __assistantDeferExport: true } : {}),
       ...(typeof selectedValues.__assistantQuotationSuggested === "string" ? { __assistantQuotationSuggested: selectedValues.__assistantQuotationSuggested } : {}),
     };
     const references: Awaited<ReturnType<typeof resolveReferences>> = canResolveReferences
@@ -3142,6 +3196,34 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         unresolvedReferenceErrors: {},
         confirmationDetails: {},
       };
+    if (op.id === "quotation.acceptance.create" && input.text && !input.acceptanceLines) {
+      const form = quotationAcceptanceFormFromValues({ ...references.values, lines: selectedValues.lines });
+      if (form) {
+        const rows = form.lines.map(line => ({ lineIndex: line.lineIndex, acceptedQuantity: line.acceptedQuantity, acceptedDetails: line.acceptedDetails }));
+        let changed = false;
+        const rowErrors: string[] = [];
+        for (const match of input.text.matchAll(acceptanceReceivedRow)) {
+          const name = normalizeAssistantText(match[1]);
+          const quantity = Number(match[2].replace(",", "."));
+          const found = form.lines.filter(line => [line.name, line.sku].some(label => label && normalizeAssistantText(label) === name));
+          if (found.length !== 1 || quantity > found[0].contractQuantity) {
+            rowErrors.push("Bạn kiểm tra lại tên hoặc mã SKU và số lượng của dòng " + match[1] + ".");
+            continue;
+          }
+          rows[found[0].lineIndex].acceptedQuantity = quantity;
+          changed = true;
+        }
+        if (changed) {
+          references.values.lines = selectedValues.lines = JSON.stringify(rows);
+          collected = collectValues(requestWorkflow, { ...publicValues, lines: selectedValues.lines });
+          if (rows.every(row => row.acceptedQuantity === 0)) rowErrors.push("Cần ít nhất một sản phẩm có số lượng nghiệm thu lớn hơn 0.");
+        }
+        if (rowErrors.length) {
+          const label = workflow.fields.find(field => field.key === "lines")!.label;
+          collected.errors.push(...rowErrors.map(error => `${label}: ${error}`));
+        }
+      }
+    }
     if (op.id === "quotation.contract.create" && references.labels.quoteId) {
       // Re-read inherited contacts on each turn. Only user edits belong in pending.provided.
       const contacts = Object.fromEntries(Object.entries(references.values).filter(([key]) => key.startsWith("customer")));
@@ -3285,6 +3367,8 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       id,
       actionId,
       provided: {
+        ...(referenceInput.__assistantDeferExport ? { __assistantDeferExport: true } : {}),
+        ...(typeof selectedValues.__assistantQuotationBudgetRequest === "string" ? { __assistantQuotationBudgetRequest: selectedValues.__assistantQuotationBudgetRequest } : {}),
         ...Object.fromEntries(Object.entries(requestedPartialChanges || selectedValues).filter(([key]) => (key === "__assistantQuotationMode" || op.fields.some(field => field.key === key)) && !unresolvedReferenceKeys.has(key) && !collected.defaulted.includes(key))),
         ...(typeof references.values.__assistantQuotationSuggested === "string" && !unresolvedReferenceKeys.has("sourceRequirements")
           ? { __assistantQuotationSuggested: references.values.__assistantQuotationSuggested }
@@ -3612,7 +3696,9 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       } else if (pendingOptionAnswer.skipKeys.length) {
         const applied = applyReferenceSelections(pending, operation, pendingOptionAnswer.selections, pendingOptionAnswer.skipKeys, true);
         for (const key of applied.skipped) if (operation.fields.some(field => field.key === key)) delete applied.provided[key];
-        reply = await prepare(pending.actionId, applied.provided, false, pending.intent,
+        const labeled = quotationDocumentCreates.has(pending.actionId)
+          ? extractPendingLabeledAnswers(workflow, pending.provided as Record<string, AssistantValue>, input.text || "", true) : undefined;
+        reply = await prepare(pending.actionId, { ...applied.provided, ...labeled }, false, pending.intent,
           Object.keys(pendingOptionAnswer.selections), false, undefined, applied.skipped);
       } else if (!Object.keys(pendingOptionAnswer.selections).length) {
         const unclearGroups = pending.referenceSelections.filter(group => pendingOptionAnswer.ambiguousKeys.includes(group.key));
