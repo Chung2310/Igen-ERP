@@ -51,11 +51,20 @@ export async function pollAssistantTurnStatus<T extends { status: string }>(
   signal: AbortSignal,
   delays: readonly number[] = assistantTurnStatusPollDelays,
 ): Promise<T | null> {
+  let missingReads = 0;
   for (let attempt = 0; ; attempt++) {
-    if (signal.aborted) throw signal.reason ?? new Error("YÃªu cáº§u Ä‘Ã£ dá»«ng.");
-    const result = await readStatus();
+    if (signal.aborted) throw signal.reason ?? new Error("Yêu cầu đã dừng.");
+    let result: T | null;
+    try {
+      result = await readStatus();
+    } catch (error) {
+      if (signal.aborted || !isRetryableTurnError(error)) throw error;
+      await waitForRetry(delays[Math.min(attempt, delays.length - 1)] ?? 5_000, signal);
+      continue;
+    }
     if (result && result.status !== "processing") return result;
-    if (attempt >= delays.length) return result;
-    await waitForRetry(delays[attempt], signal);
+    if (result) missingReads = 0;
+    else if (++missingReads > delays.length) return null;
+    await waitForRetry(delays[Math.min(attempt, delays.length - 1)] ?? 5_000, signal);
   }
 }

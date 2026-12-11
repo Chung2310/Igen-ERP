@@ -1,5 +1,5 @@
 import React from "react";
-import { AudioLines, Check, ExternalLink, LoaderCircle, MicVocal, Play, X } from "lucide-react";
+import { AudioLines, Check, ExternalLink, LoaderCircle, MicVocal, Play, RefreshCw, X } from "lucide-react";
 import type { HeyGenLibraryItem } from "../../api/heygen";
 import type { ElevenLabsAudioRecord } from "./HeyGenPopovers";
 import { HEYGEN_THEME } from "./heygenTheme";
@@ -17,6 +17,9 @@ interface VoiceSourcePopoverProps {
   onSelectThirdParty: (item: ElevenLabsAudioRecord) => void;
   personalItems: HeyGenLibraryItem[];
   selectedPersonalId: string;
+  isRefreshingPersonalVoices: boolean;
+  personalVoiceRefreshError: string;
+  onRefreshPersonalVoices: () => void;
   onSelectPersonal: (item: HeyGenLibraryItem) => void;
   onClose: () => void;
 }
@@ -32,6 +35,9 @@ export function VoiceSourcePopover({
   onSelectThirdParty,
   personalItems,
   selectedPersonalId,
+  isRefreshingPersonalVoices,
+  personalVoiceRefreshError,
+  onRefreshPersonalVoices,
   onSelectPersonal,
   onClose,
 }: VoiceSourcePopoverProps) {
@@ -46,6 +52,22 @@ export function VoiceSourcePopover({
             </p>
           </div>
           <div className="flex items-center gap-2">
+            {activeTab === "personal" ? (
+              <button
+                type="button"
+                aria-busy={isRefreshingPersonalVoices}
+                disabled={isRefreshingPersonalVoices}
+                onClick={onRefreshPersonalVoices}
+                className={`inline-flex h-8 items-center gap-1.5 rounded-full border ${HEYGEN_THEME.border} ${HEYGEN_THEME.surfaceMuted} px-3 text-xs font-medium text-on-surface-variant transition-colors hover:text-on-surface cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-60`}
+              >
+                {isRefreshingPersonalVoices ? (
+                  <LoaderCircle className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                ) : (
+                  <RefreshCw className="size-3.5" aria-hidden="true" />
+                )}
+                {isRefreshingPersonalVoices ? "Đang cập nhật..." : "Làm mới"}
+              </button>
+            ) : null}
             {activeTab === "third-party" ? (
               <button hidden
                 type="button"
@@ -92,6 +114,8 @@ export function VoiceSourcePopover({
           <PersonalHeyGenVoiceList
             items={personalItems}
             selectedId={selectedPersonalId}
+            isRefreshing={isRefreshingPersonalVoices}
+            refreshError={personalVoiceRefreshError}
             onSelect={onSelectPersonal}
           />
         )}
@@ -221,15 +245,34 @@ function ThirdPartyVoiceList({
 function PersonalHeyGenVoiceList({
   items,
   selectedId,
+  isRefreshing,
+  refreshError,
   onSelect,
 }: {
   items: HeyGenLibraryItem[];
   selectedId: string;
+  isRefreshing: boolean;
+  refreshError: string;
   onSelect: (item: HeyGenLibraryItem) => void;
 }) {
+  if (items.length === 0 && isRefreshing) {
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        aria-busy="true"
+        className={`flex min-h-[220px] items-center justify-center rounded-xl border border-dashed ${HEYGEN_THEME.border} ${HEYGEN_THEME.surfaceMuted} text-sm ${HEYGEN_THEME.textMuted}`}
+      >
+        <LoaderCircle className="mr-2 size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+        Đang cập nhật danh sách giọng...
+      </div>
+    );
+  }
+
   if (items.length === 0) {
     return (
       <div className={`rounded-2xl border border-dashed ${HEYGEN_THEME.border} ${HEYGEN_THEME.surfaceMuted} px-4 py-6 text-center text-sm ${HEYGEN_THEME.textMuted}`}>
+        {refreshError ? <p role="alert" className="mb-2 text-error">{refreshError}</p> : null}
         Chưa có giọng nói cá nhân nào cho tài khoản này.
       </div>
     );
@@ -237,6 +280,16 @@ function PersonalHeyGenVoiceList({
 
   return (
     <div className="grid max-h-[68vh] grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+      {isRefreshing ? (
+        <p role="status" aria-live="polite" className={`col-span-full text-xs ${HEYGEN_THEME.textMuted}`}>
+          Đang cập nhật danh sách giọng...
+        </p>
+      ) : null}
+      {refreshError ? (
+        <p role="alert" className="col-span-full text-xs text-error">
+          {refreshError}
+        </p>
+      ) : null}
       {items.map((item) => {
         const isSelected = item.id === selectedId;
         const hasPreviewAudio = Boolean(item.previewAudioUrl);
@@ -249,8 +302,9 @@ function PersonalHeyGenVoiceList({
           >
             <button
               type="button"
+              disabled={isRefreshing}
               onClick={() => onSelect(item)}
-              className="flex min-w-0 flex-1 items-center gap-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-lg"
+              className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-60"
             >
               <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
                 <MicVocal className="size-4" aria-hidden="true" />

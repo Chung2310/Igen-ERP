@@ -129,6 +129,8 @@ export function HeyGenWorkspace({
   );
   const [voices, setVoices] = useState<HeyGenLibraryItem[]>([]);
   const [personalVoices, setPersonalVoices] = useState<HeyGenLibraryItem[]>([]);
+  const [isRefreshingPersonalVoices, setIsRefreshingPersonalVoices] = useState(false);
+  const [personalVoiceRefreshError, setPersonalVoiceRefreshError] = useState("");
   const [selectedHeyGenVoiceId, setSelectedHeyGenVoiceId] = useState("");
   const [usePersonalVoiceMode, setUsePersonalVoiceMode] = useState(
     usePersonalVoice ?? true
@@ -165,6 +167,7 @@ export function HeyGenWorkspace({
   const [isCardAudioLoaded, setIsCardAudioLoaded] = useState(false);
   const autoTriggeredRef = useRef(false);
   const lastAvatarConsentRefreshAtRef = useRef(0);
+  const personalVoiceRefreshInFlightRef = useRef(false);
   const [historyPage, setHistoryPage] = useState(1);
   const [previewItem, setPreviewItem] = useState<any | null>(null);
   const [pendingDeleteVideoId, setPendingDeleteVideoId] = useState<string | null>(null);
@@ -616,10 +619,35 @@ export function HeyGenWorkspace({
     }
   }
 
+  async function refreshPersonalVoiceLibrary() {
+    if (personalVoiceRefreshInFlightRef.current) return;
+    personalVoiceRefreshInFlightRef.current = true;
+    setIsRefreshingPersonalVoices(true);
+    setPersonalVoiceRefreshError("");
+    try {
+      const result = await heygenApi.getLibrary({ force: true });
+      const nextVoices = result.voices || [];
+      const nextPersonalVoices = result.personalVoices || [];
+      setVoices(nextVoices);
+      setPersonalVoices(nextPersonalVoices);
+      setSelectedHeyGenVoiceId((current) => {
+        const availableIds = new Set([...nextPersonalVoices, ...nextVoices].map((voice) => voice.id));
+        if (current && availableIds.has(current)) return current;
+        return nextPersonalVoices[0]?.id || "";
+      });
+    } catch {
+      setPersonalVoiceRefreshError("Không thể cập nhật danh sách giọng từ HeyGen. Danh sách hiện có vẫn được giữ; hãy thử làm mới lại.");
+    } finally {
+      personalVoiceRefreshInFlightRef.current = false;
+      setIsRefreshingPersonalVoices(false);
+    }
+  }
+
   async function handleOpenVoicePicker() {
     const openPersonalByDefault = isHeyGenLipSyncModel(selectedAvatarModel) || usePersonalVoiceMode;
     setVoicePickerTab(openPersonalByDefault ? "personal" : "third-party");
     setIsAudioPickerOpen(true);
+    void refreshPersonalVoiceLibrary();
     if (!openPersonalByDefault && !hasLoadedAudioHistory && !isLoadingAudioHistory) {
       await ensureAudioHistoryLoaded();
     }
@@ -1351,6 +1379,7 @@ export function HeyGenWorkspace({
             activeTab={voicePickerTab}
             onTabChange={(tab) => {
               setVoicePickerTab(tab);
+              if (tab === "personal") void refreshPersonalVoiceLibrary();
               if (tab === "third-party" && !hasLoadedAudioHistory && !isLoadingAudioHistory) {
                 void ensureAudioHistoryLoaded();
               }
@@ -1366,6 +1395,9 @@ export function HeyGenWorkspace({
             }}
             personalItems={personalHeyGenVoices}
             selectedPersonalId={selectedHeyGenVoiceId}
+            isRefreshingPersonalVoices={isRefreshingPersonalVoices}
+            personalVoiceRefreshError={personalVoiceRefreshError}
+            onRefreshPersonalVoices={() => void refreshPersonalVoiceLibrary()}
             onSelectPersonal={(item) => {
               setSelectedHeyGenVoiceId(item.id);
               setUsePersonalVoiceMode(true);

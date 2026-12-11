@@ -81,7 +81,7 @@ describe("ChatbotWidget welcome", () => {
     expect(vi.mocked(assistantService.turnStatus).mock.calls[0]?.[0]).toBe(vi.mocked(assistantService.turn).mock.calls[0]?.[0].requestId);
   });
 
-  it("keeps a slow turn pending and displays its later result after a manual status check", async () => {
+  it("keeps waiting for a slow turn and displays its result without a manual status check", async () => {
     const scope = "slow-turn-status-test";
     const finalReply = "Tác vụ vừa hoàn tất.";
     let completeStatus = false;
@@ -98,15 +98,15 @@ describe("ChatbotWidget welcome", () => {
     vi.useFakeTimers();
     await act(async () => {
       fireEvent.click(container.querySelector<HTMLButtonElement>('button[type="submit"]')!);
-      await vi.runAllTimersAsync();
+      await vi.advanceTimersByTimeAsync(20_000);
     });
-    expect(screen.getByText("Yêu cầu vẫn đang được xử lý. Bạn chưa cần gửi lại.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Kiểm tra trạng thái" })).toBeNull();
+    expect(screen.queryByText("Yêu cầu vẫn đang được xử lý. Bạn chưa cần gửi lại.")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
 
     completeStatus = true;
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Kiểm tra trạng thái" }));
-      await vi.runAllTimersAsync();
+      await vi.advanceTimersByTimeAsync(5_000);
     });
     expect(screen.getByText(finalReply)).toBeTruthy();
     expect(assistantService.turn).toHaveBeenCalledTimes(1);
