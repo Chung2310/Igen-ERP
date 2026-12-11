@@ -1,5 +1,5 @@
-export type QuotationSection = "quotes" | "documents" | "budgetPlanner" | "customerQuotes" | "catalog" | "templates" | "profile";
-const slugs: Record<QuotationSection, string> = { quotes: "du-toan", documents: "chung-tu", budgetPlanner: "ngan-sach", customerQuotes: "bao-gia-khach", catalog: "bang-gia", templates: "mau-tai-lieu", profile: "cai-dat" };
+export type QuotationSection = "quotes" | "documents" | "budgetPlanner" | "customerQuotes" | "catalog" | "templates" | "profile" | "assistant";
+const slugs: Record<QuotationSection, string> = { quotes: "du-toan", documents: "chung-tu", budgetPlanner: "ngan-sach", customerQuotes: "bao-gia-khach", catalog: "bang-gia", templates: "mau-tai-lieu", profile: "cai-dat", assistant: "tro-ly" };
 export function quotationUrl(section: QuotationSection, id?: string | null, view?: "contracts" | "acceptances") {
   const params = new URLSearchParams({ sub: slugs[section] });
   if (id) params.set("id", id);

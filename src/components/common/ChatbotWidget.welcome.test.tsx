@@ -615,3 +615,80 @@ describe("ChatbotWidget welcome", () => {
     expect(container.textContent).toContain("Lịch sử Ghi chép sẽ xuất hiện khi tính năng này được kết nối.");
   });
 });
+
+it("keeps a single optional template form while editing acceptance quantities and the chat draft", async () => {
+  vi.mocked(assistantService.state).mockResolvedValue({
+    mode: "work", busy: false,
+    messages: [{ role: "user", content: "Lập nghiệm thu", createdAt: new Date().toISOString() }],
+    lastReply: {
+      status: "collecting", reply: "Nhập khối lượng nghiệm thu",
+      action: { id: "acceptance-step", title: "Lập nghiệm thu", values: [] },
+      referenceSelections: [{ key: "templateId", label: "Mẫu nghiệm thu", required: false, multiple: false,
+        options: [{ value: "NT", label: "Mẫu NT" }] }],
+      quotationAcceptanceForm: { contractNumber: "HD-01", lines: [{ lineIndex: 0, name: "Camera", unit: "cái", contractQuantity: 5 }] },
+    },
+  });
+  const errors = vi.spyOn(console, "error");
+  try {
+    const { container } = render(<ChatbotWidget storageScope="acceptance-forms" mode="standalone" quotationOnly />);
+    const quantity = await screen.findByRole("spinbutton", { name: "Khối lượng nghiệm thu cho Camera" });
+    fireEvent.change(quantity, { target: { value: "3" } });
+    const input = container.querySelector<HTMLTextAreaElement>("#erp-chatbot-input")!;
+    for (const draft of ["b", "bỏ", "bỏ qua"]) fireEvent.change(input, { target: { value: draft } });
+    expect(screen.getAllByRole("form", { name: "Bổ sung thông tin" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Tiếp tục" })).toHaveLength(1);
+    expect((quantity as HTMLInputElement).value).toBe("3");
+    expect(errors.mock.calls.some(call => String(call[0]).includes("same key"))).toBe(false);
+  } finally { errors.mockRestore(); }
+});
+
+it.each(["Đồng ý nhé!", "du san pham roi day tao di", "chọn xong rồi", "Đủ sản phẩm rồi đấy, tạo báo giá đi!"])("submits checked quotation products for %s", async phrase => {
+  vi.mocked(assistantService.state).mockResolvedValue({
+    mode: "work", busy: false,
+    messages: [{ role: "user", content: "Lập báo giá", createdAt: new Date().toISOString() }],
+    lastReply: { status: "collecting", reply: "Chọn sản phẩm", referenceSelections: [
+      { key: "items", label: "Sản phẩm", required: true, multiple: true, options: [{ value: "SP01", label: "Máy lọc" }] },
+    ] },
+  });
+  vi.mocked(assistantService.turn).mockResolvedValue({ status: "collecting", reply: "Bạn cần bao nhiêu?" });
+  const { container } = render(<ChatbotWidget storageScope="chat-continue" mode="standalone" quotationOnly />);
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Máy lọc" }));
+  const input = container.querySelector<HTMLTextAreaElement>("#erp-chatbot-input")!;
+  fireEvent.change(input, { target: { value: "chưa chọn xong" } });
+  fireEvent.submit(input.form!);
+  expect(assistantService.turn).not.toHaveBeenCalled();
+  expect((screen.getByRole("checkbox", { name: "Máy lọc" }) as HTMLInputElement).checked).toBe(true);
+  fireEvent.change(input, { target: { value: phrase } });
+  fireEvent.submit(input.form!);
+  await waitFor(() => expect(assistantService.turn).toHaveBeenCalledTimes(1));
+  const payload = vi.mocked(assistantService.turn).mock.calls[0][0];
+  expect(payload.referenceSelections).toEqual({ items: ["SP01"] });
+  expect(payload.decision).toBeUndefined();
+  expect(payload.text).toBeUndefined();
+});
+
+it.each([
+  ["đúng rồi", true], ["Mình xác nhận nhé!", true], ["dung roi", true],
+  ["đủ rồi đấy tạo đi", true], ["du san pham roi day tao di", true], ["Chọn xong rồi, lập báo giá giúp mình nhé!", true],
+  ["đủ rồi đấy, chưa tạo nhé", false], ["đủ rồi đấy tạo đi nhưng đổi số lượng", false], ["tạo báo giá được chưa?", false],
+  ["dung tao", false],
+  ["Cứ theo phương án đang hiện mà triển khai cho anh", false],
+  ["đúng rồi?", false], ["đúng rồi nhưng đổi số lượng", false], ["dừng rồi", false],
+])("routes quotation preview reply %s", async (phrase, confirms) => {
+  vi.mocked(assistantService.state).mockResolvedValue({
+    mode: "work", busy: false,
+    messages: [{ role: "assistant", content: "Kiểm tra báo giá", createdAt: new Date().toISOString() }],
+    lastReply: { status: "confirmation", reply: "Kiểm tra báo giá", action: { id: "preview-123", title: "Lập báo giá", values: [] } },
+  });
+  vi.mocked(assistantService.turn).mockResolvedValue({ status: "completed", reply: "Đã xử lý" });
+  const { container } = render(<ChatbotWidget storageScope="quote-confirmation" mode="standalone" quotationOnly />);
+  await screen.findByRole("button", { name: "Xác nhận thực hiện" });
+  const input = container.querySelector<HTMLTextAreaElement>("#erp-chatbot-input")!;
+  fireEvent.change(input, { target: { value: phrase } });
+  fireEvent.submit(input.form!);
+  await waitFor(() => expect(assistantService.turn).toHaveBeenCalledTimes(1));
+  const payload = vi.mocked(assistantService.turn).mock.calls[0][0];
+  expect(payload.decision).toEqual(confirms ? { id: "preview-123", confirmed: true } : undefined);
+  expect(payload.text).toBe(confirms ? undefined : phrase);
+  expect(payload.previewId).toBe(confirms ? undefined : "preview-123");
+});
