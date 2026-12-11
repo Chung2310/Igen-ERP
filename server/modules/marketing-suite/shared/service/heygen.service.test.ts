@@ -529,6 +529,29 @@ describe("HeyGen workflow scenarios", () => {
     expect(AIMediaModel.create).toHaveBeenCalledWith(expect.objectContaining({ mediaType: "video", prompt: "Xin chào, đây là video thử nghiệm." }));
   });
 
+  it("does not send a locale for Original Accent with ElevenLabs settings", async () => {
+    mockCompanyCredential();
+    vi.spyOn(AIMediaModel, "findOne").mockResolvedValue(null as any);
+    vi.spyOn(AIMediaModel, "create").mockResolvedValue({
+      _id: "video-record-elevenlabs", toObject: () => ({ _id: "video-record-elevenlabs" }),
+    } as any);
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(200, { data: { id: "avatar-1", avatar_type: "photo_avatar" } }))
+      .mockResolvedValueOnce(jsonResponse(202, { data: { video_id: "video-elevenlabs", status: "processing" } }));
+
+    await heygenService.createAvatarVideo("user-workflow", {
+      avatarId: "avatar-1",
+      voiceId: "voice-1",
+      inputText: "Xin chao.",
+      engineType: "avatar_v",
+      voiceSettings: { engine: "elevenlabs", model: "eleven_turbo_v2_5", language: "Vietnamese", accent: "original" },
+    });
+
+    const requestBody = JSON.parse(String(fetchSpy.mock.calls[1][1]?.body));
+    expect(requestBody.voice_settings.engine_settings.engine_type).toBe("elevenlabs");
+    expect(requestBody.voice_settings).not.toHaveProperty("locale");
+  });
+
   it("creates a video from uploaded audio without generating TTS", async () => {
     mockCompanyCredential();
     vi.spyOn(AIMediaModel, "findOne").mockResolvedValue(null as any);
