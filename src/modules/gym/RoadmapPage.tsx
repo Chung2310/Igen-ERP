@@ -14,7 +14,6 @@ import {
   Flame,
   HeartPulse,
   Layers,
-  Loader2,
   Pencil,
   Plus,
   Scale,
@@ -749,35 +748,15 @@ function RoadmapInlineForm({
   const [expandedPhases, setExpandedPhases] = useState<Record<number, boolean>>({ 0: true });
   const [loadingAi, setLoadingAi] = useState(false);
   const [aiElapsedSeconds, setAiElapsedSeconds] = useState(0);
-  const [aiStep, setAiStep] = useState(1);
-  const [aiProgress, setAiProgress] = useState(15);
   const [notice, setNotice] = useState("");
 
   useEffect(() => {
     if (!loadingAi) {
       setAiElapsedSeconds(0);
-      setAiStep(1);
-      setAiProgress(15);
       return;
     }
     const timer = window.setInterval(() => {
-      setAiElapsedSeconds((prev) => {
-        const next = prev + 1;
-        if (next <= 5) {
-          setAiStep(1);
-          setAiProgress(15 + next * 2);
-        } else if (next <= 45) {
-          setAiStep(2);
-          setAiProgress(25 + Math.floor(((next - 5) / 40) * 35));
-        } else if (next <= 90) {
-          setAiStep(3);
-          setAiProgress(60 + Math.floor(((next - 45) / 45) * 25));
-        } else {
-          setAiStep(4);
-          setAiProgress(Math.min(96, 85 + Math.floor(((next - 90) / 45) * 11)));
-        }
-        return next;
-      });
+      setAiElapsedSeconds((prev) => prev + 1);
     }, 1000);
     return () => window.clearInterval(timer);
   }, [loadingAi]);
@@ -1638,42 +1617,64 @@ function RoadmapInlineForm({
           <Feedback error={aiError} />
 
           {loadingAi && (
-            <div className="space-y-3 rounded-md border border-outline-variant bg-surface-container-lowest p-4">
+            <div
+              role="status"
+              aria-live="polite"
+              className="space-y-3 rounded-md border border-outline-variant bg-surface-container-lowest p-4"
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <Loader2 className="size-5 animate-spin text-primary" aria-hidden="true" />
-                  <div>
+                <div className="flex items-center gap-3">
+                  <div
+                    className="flex size-9 shrink-0 items-end justify-center gap-1 rounded-md bg-primary/10 p-2"
+                    aria-hidden="true"
+                  >
+                    <span className="gym-roadmap-eq-bar h-full w-1 rounded-full bg-primary" />
+                    <span className="gym-roadmap-eq-bar gym-roadmap-eq-bar--2 h-full w-1 rounded-full bg-primary" />
+                    <span className="gym-roadmap-eq-bar gym-roadmap-eq-bar--3 h-full w-1 rounded-full bg-primary" />
+                  </div>
+                  <div className="min-w-0">
                     <strong className="block text-xs font-semibold text-on-surface">
-                      Đang xử lý &amp; phân kỳ lộ trình bằng AI ({aiElapsedSeconds}s)
+                      AI đang thiết kế lộ trình {durationWeeks} tuần
                     </strong>
-                    <span className="text-[11px] text-on-surface-variant">
-                      Kết hợp hồ sơ {customerMeta?.fullName || "học viên"}, dữ liệu InBody và mục tiêu PT
+                    <span className="block truncate text-xs text-on-surface-variant">
+                      Tổng hợp hồ sơ {customerMeta?.fullName || "học viên"}, chỉ số InBody và mục tiêu PT
                     </span>
                   </div>
                 </div>
+                <span className="rounded-full border border-outline-variant bg-surface px-2.5 py-0.5 text-xs font-medium tabular-nums text-on-surface-variant">
+                  {aiElapsedSeconds}s
+                </span>
               </div>
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-container">
-                <div
-                  className="h-full bg-primary transition-all"
-                  style={{ width: `${aiProgress}%` }}
-                />
+
+              <div className="h-1 w-full overflow-hidden rounded-full bg-surface-container" aria-hidden="true">
+                <div className="gym-roadmap-beam h-full rounded-full bg-primary" />
               </div>
-              <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+
+              <div className="grid gap-2 sm:grid-cols-3" aria-hidden="true">
                 {[
-                  "1. Đọc InBody & Hồ sơ",
-                  "2. AI Phân tích",
-                  "3. Tính Calo & Cardio",
-                  "4. Hoàn thiện lộ trình",
-                ].map((stepLabel, idx) => (
-                  <span
-                    key={stepLabel}
+                  { label: "Phân kỳ giai đoạn", cls: "" },
+                  { label: "Chiến lược tập luyện", cls: "gym-roadmap-skeleton-card--2" },
+                  { label: "Dinh dưỡng & Cardio", cls: "gym-roadmap-skeleton-card--3" },
+                ].map((block) => (
+                  <div
+                    key={block.label}
                     className={cn(
-                      "font-medium",
-                      aiStep >= idx + 1 ? "text-primary" : "text-on-surface-variant",
+                      "gym-roadmap-skeleton-card space-y-2 rounded-md border border-outline-variant bg-surface p-2.5",
+                      block.cls,
                     )}
                   >
-                    {stepLabel}
-                  </span>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-1.5 text-xs font-medium text-on-surface-variant">
+                        <span className="size-1.5 shrink-0 rounded-full bg-primary" />
+                        <span className="truncate">{block.label}</span>
+                      </span>
+                      <span className="h-2 w-8 shrink-0 rounded-full bg-surface-container-high" />
+                    </div>
+                    <div className="space-y-1.5">
+                      <div className="h-2 w-full rounded-full bg-surface-container-high" />
+                      <div className="h-2 w-3/4 rounded-full bg-surface-container" />
+                    </div>
+                  </div>
                 ))}
               </div>
             </div>
@@ -1693,6 +1694,7 @@ function RoadmapInlineForm({
                   <Clock className="size-3.5 text-primary" aria-hidden="true" />
                   <span>Thời lượng:</span>
                   <input
+                    data-erp-inline-input
                     aria-label="Số tuần ước tính"
                     type="number"
                     min={1}
@@ -1701,7 +1703,7 @@ function RoadmapInlineForm({
                     onChange={(e) =>
                       updateStrategy({ estimatedWeeks: Number(e.target.value) || durationWeeks })
                     }
-                    className="w-12 rounded border border-outline-variant bg-surface-container-lowest px-1.5 py-0.5 text-center font-bold text-on-surface"
+                    className="h-7 w-12 rounded border border-outline-variant bg-surface-container-lowest px-1.5 text-center text-xs font-bold text-on-surface"
                   />
                   <span>Tuần</span>
                 </label>
@@ -1709,6 +1711,7 @@ function RoadmapInlineForm({
                   <Dumbbell className="size-3.5 text-primary" aria-hidden="true" />
                   <span>Tần suất:</span>
                   <input
+                    data-erp-inline-input
                     aria-label="Số buổi mỗi tuần"
                     type="number"
                     min={1}
@@ -1717,7 +1720,7 @@ function RoadmapInlineForm({
                     onChange={(e) =>
                       updateStrategy({ sessionsPerWeek: Number(e.target.value) || sessionsPerWeek })
                     }
-                    className="w-10 rounded border border-outline-variant bg-surface-container-lowest px-1.5 py-0.5 text-center font-bold text-on-surface"
+                    className="h-7 w-10 rounded border border-outline-variant bg-surface-container-lowest px-1.5 text-center text-xs font-bold text-on-surface"
                   />
                   <span>Buổi / Tuần</span>
                 </label>
@@ -1843,9 +1846,10 @@ function RoadmapInlineForm({
                     className="space-y-2 rounded-md border border-outline-variant bg-surface-container-lowest p-3 text-xs"
                   >
                     <div className="flex items-center gap-2">
-                      <label className="inline-flex shrink-0 items-center gap-1 rounded bg-primary/10 px-2 py-1 font-semibold text-primary">
+                      <label className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md bg-primary/10 px-2 font-semibold text-primary">
                         <span>Tuần</span>
                         <input
+                          data-erp-inline-input
                           aria-label={`Tuần mốc ${idx + 1}`}
                           type="number"
                           min={1}
@@ -1854,32 +1858,33 @@ function RoadmapInlineForm({
                           onChange={(e) =>
                             updateCheckpoint(idx, { week: Number(e.target.value) || 1 })
                           }
-                          className="w-10 rounded border border-outline-variant bg-surface-container-lowest px-1 py-0.5 text-center font-bold tabular-nums text-on-surface"
+                          className="h-6 w-10 rounded border border-outline-variant bg-surface-container-lowest px-1 text-center text-xs font-bold tabular-nums text-on-surface"
                         />
                       </label>
                       <input
+                        data-erp-inline-input
                         aria-label={`Tiêu đề mốc ${idx + 1}`}
                         value={cp.title}
                         onChange={(e) => updateCheckpoint(idx, { title: e.target.value })}
                         placeholder="Ví dụ: Mốc 1: Đánh giá thích nghi..."
-                        className="h-8 min-w-0 flex-1 rounded border border-outline-variant bg-surface-container-lowest px-2.5 font-semibold text-on-surface"
+                        className="h-9 min-w-0 flex-1 rounded-md border border-outline-variant bg-surface-container-lowest px-2.5 text-sm font-semibold text-on-surface"
                       />
                       <button
                         type="button"
                         aria-label={`Xóa mốc ${idx + 1}`}
                         onClick={() => removeCheckpoint(idx)}
-                        className="cursor-pointer rounded p-1 text-error hover:bg-error-container/30"
+                        className="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-md text-error hover:bg-error-container/30"
                       >
                         <Trash2 className="size-3.5" aria-hidden="true" />
                       </button>
                     </div>
                     <textarea
                       aria-label={`Mô tả mốc ${idx + 1}`}
-                      rows={2}
+                      rows={3}
                       value={cp.description}
                       onChange={(e) => updateCheckpoint(idx, { description: e.target.value })}
                       placeholder="Mô tả chi tiết nội dung kiểm tra, đo lường InBody..."
-                      className="w-full rounded border border-outline-variant bg-surface-container-lowest p-2 text-xs text-on-surface"
+                      className="field-sizing-content min-h-20 w-full resize-y rounded border border-outline-variant bg-surface-container-lowest p-2 text-xs leading-relaxed text-on-surface"
                     />
                   </div>
                 ))}
@@ -2079,6 +2084,7 @@ function RoadmapInlineForm({
                             <label className="flex items-center gap-1.5 text-xs text-on-surface-variant">
                               <span>Tần suất:</span>
                               <select
+                                data-erp-inline-input
                                 aria-label={`Tần suất tuần ${week.week}`}
                                 value={week.sessionTargets || sessionsPerWeek}
                                 onChange={(e) =>

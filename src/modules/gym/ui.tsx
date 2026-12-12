@@ -123,7 +123,7 @@ export function Field({
       ) : multiline ? (
         <textarea
           id={id}
-          className={control}
+          className={cn(control, "field-sizing-content min-h-20 resize-y leading-relaxed")}
           rows={3}
           required={required}
           disabled={disabled}

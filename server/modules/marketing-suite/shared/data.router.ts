@@ -268,11 +268,37 @@ suiteDataRouter.get("/omni-inbox/leads", run(async (req, res) => {
   const limit = Math.min(1000, Math.max(1, Math.floor(Number(req.query.limit) || 1000)));
   const filter: Record<string, unknown> = { companyCode: req.user!.companyCode };
   if (typeof req.query.status === "string" && leadStatusValues.has(req.query.status)) filter.status = req.query.status;
-  if (typeof req.query.sourcePlatform === "string" && ["facebook", "zalo", "tiktok"].includes(req.query.sourcePlatform)) filter.sourcePlatform = req.query.sourcePlatform;
-  if (typeof req.query.sourceAccountId === "string" && req.query.sourceAccountId.trim()) filter.sourceAccountId = req.query.sourceAccountId.trim().slice(0, 200);
+  let hasMultiSourceAccounts = false;
+  const andClauses: Array<Record<string, unknown>> = [];
+  if (typeof req.query.sourceAccounts === "string" && req.query.sourceAccounts.trim()) {
+    try {
+      const parsedAccounts = JSON.parse(req.query.sourceAccounts);
+      if (Array.isArray(parsedAccounts)) {
+        const pairs = parsedAccounts
+          .filter((item): item is { platform?: unknown; accountId?: unknown } => Boolean(item && typeof item === "object"))
+          .map(item => ({
+            platform: typeof item.platform === "string" ? item.platform.trim() : "",
+            accountId: typeof item.accountId === "string" ? item.accountId.trim().slice(0, 200) : "",
+          }))
+          .filter(item => ["facebook", "zalo", "tiktok"].includes(item.platform) && Boolean(item.accountId))
+          .slice(0, 50);
+        if (pairs.length > 0) {
+          hasMultiSourceAccounts = true;
+          andClauses.push({
+            $or: pairs.map(pair => ({ sourcePlatform: pair.platform, sourceAccountId: pair.accountId })),
+          });
+        }
+      }
+    } catch {
+      // ignore malformed sourceAccounts filter
+    }
+  }
+  if (!hasMultiSourceAccounts) {
+    if (typeof req.query.sourcePlatform === "string" && ["facebook", "zalo", "tiktok"].includes(req.query.sourcePlatform)) filter.sourcePlatform = req.query.sourcePlatform;
+    if (typeof req.query.sourceAccountId === "string" && req.query.sourceAccountId.trim()) filter.sourceAccountId = req.query.sourceAccountId.trim().slice(0, 200);
+  }
   if (typeof req.query.collectionStatus === "string" && intakeStatusValues.has(req.query.collectionStatus)) filter.collectionStatus = req.query.collectionStatus;
   if (typeof req.query.intakeProfileId === "string" && mongoose.isValidObjectId(req.query.intakeProfileId)) filter.intakeProfileId = req.query.intakeProfileId;
-  const andClauses: Array<Record<string, unknown>> = [];
   if (typeof req.query.search === "string" && req.query.search.trim()) {
     const expression = escapeLeadRegex(req.query.search.trim().slice(0, 100));
     andClauses.push({

@@ -39,6 +39,12 @@ export interface IZaloMessage extends Document {
   messageId: string;      // ID tin nhắn của Zalo
   timestamp: Date;
   status: "sent" | "delivered" | "read";
+  isRecalled?: boolean;
+  replyTo?: {
+    messageId?: string;
+    senderLabel?: string;
+    text?: string;
+  };
   createdAt: Date;
 }
 
@@ -90,6 +96,13 @@ const ZaloMessageSchema: Schema = new Schema(
     messageId: { type: String, required: true, unique: true },
     timestamp: { type: Date, required: true },
     status: { type: String, enum: ["sent", "delivered", "read"], default: "sent" },
+    isRecalled: { type: Boolean, default: false },
+    replyTo: {
+      messageId: { type: String },
+      senderLabel: { type: String },
+      text: { type: String },
+      _id: false,
+    },
   },
   { timestamps: true }
 );

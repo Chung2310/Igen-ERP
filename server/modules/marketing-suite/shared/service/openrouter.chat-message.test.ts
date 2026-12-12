@@ -26,7 +26,6 @@ beforeEach(() => {
   fetchMock.mockReset();
   vi.stubGlobal("fetch", fetchMock);
   vi.stubEnv("OPENROUTER_API_KEY", "erp-test-key");
-  vi.stubEnv("OPENROUTER_CHAT_MESSAGE_API_KEY", "chat-message-test-key");
 });
 
 afterEach(() => {
@@ -34,22 +33,22 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-it("isolates Chat Message and shared marketing completions while both keys are configured", async () => {
+it("uses the shared OPENROUTER_API_KEY for both Chat Message and shared marketing completions", async () => {
   fetchMock.mockImplementation(async (_url, options) => {
     const key = new Headers(options?.headers).get("Authorization");
-    return reply(key === "Bearer chat-message-test-key" ? "message" : "shared");
+    return reply(key === "Bearer erp-test-key" ? "ok" : "unexpected");
   });
 
   const [message, shared] = await Promise.all([
     generateText("test/model", "Chat reply", { keyScope: "chat-message" }),
     generateText("test/model", "Campaign caption"),
   ]);
-  expect(message.text).toBe("message");
-  expect(shared.text).toBe("shared");
-  expect(usedKeys()).toEqual(expect.arrayContaining(["Bearer chat-message-test-key", "Bearer erp-test-key"]));
+  expect(message.text).toBe("ok");
+  expect(shared.text).toBe("ok");
+  expect(usedKeys()).toEqual(["Bearer erp-test-key", "Bearer erp-test-key"]);
 });
 
-it("uses the dedicated key for both the OCR primary model and its fallback", async () => {
+it("uses OPENROUTER_API_KEY for both the OCR primary model and its fallback", async () => {
   fetchMock.mockResolvedValueOnce(new Response("Model unavailable", { status: 404 }));
   fetchMock.mockResolvedValueOnce(reply(JSON.stringify({
     kind: "invoice", fields: { subscriber_code: { status: "readable", text: "TEST-001" } },
@@ -60,7 +59,7 @@ it("uses the dedicated key for both the OCR primary model and its fallback", asy
   ], "subscriber_code", Date.now() + 10_000);
 
   expect(reading.values).toEqual({ subscriber_code: "TEST-001" });
-  expect(usedKeys()).toEqual(["Bearer chat-message-test-key", "Bearer chat-message-test-key"]);
+  expect(usedKeys()).toEqual(["Bearer erp-test-key", "Bearer erp-test-key"]);
   expect(fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).model)).toEqual([ERP_LLM_MODEL, ERP_LLM_FALLBACK_MODEL]);
 });
 
@@ -68,26 +67,26 @@ it('does not restart a failed Luna/Haiku chain in generateText', async () => {
   fetchMock.mockResolvedValue(new Response('unavailable', { status: 503 }));
   await expect(generateText('legacy/model', 'Fixture', { keyScope: 'chat-message', maxRetries: 4 })).rejects.toThrow();
   expect(fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).model)).toEqual([ERP_LLM_MODEL, ERP_LLM_FALLBACK_MODEL]);
-  expect(usedKeys()).toEqual(['Bearer chat-message-test-key', 'Bearer chat-message-test-key']);
+  expect(usedKeys()).toEqual(['Bearer erp-test-key', 'Bearer erp-test-key']);
 });
 
-it("sends no provider request when Chat Message has only the ERP key available", async () => {
-  vi.stubEnv("OPENROUTER_CHAT_MESSAGE_API_KEY", " ");
+it("sends no provider request when OPENROUTER_API_KEY is blank", async () => {
+  vi.stubEnv("OPENROUTER_API_KEY", " ");
 
   await expect(generateReplyCompletion({ messages: [{ role: "user", content: "Reply" }] }))
-    .rejects.toThrow("OPENROUTER_CHAT_MESSAGE_API_KEY");
+    .rejects.toThrow("OPENROUTER_API_KEY");
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
-it("reports missing Chat Message configuration instead of faking a normal CRM reply", async () => {
-  vi.stubEnv("OPENROUTER_CHAT_MESSAGE_API_KEY", "");
+it("reports missing OpenRouter configuration instead of faking a normal CRM reply", async () => {
+  vi.stubEnv("OPENROUTER_API_KEY", "");
 
   await expect(geminiChatService.chat("Cho em hỏi giờ mở cửa", [], { companyName: "Demo" }))
     .rejects.toMatchObject({ code: "CHAT_MESSAGE_OPENROUTER_KEY_MISSING" });
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
-it("uses the Chat Message key for knowledge uploads that require AI extraction", async () => {
+it("uses OPENROUTER_API_KEY for knowledge uploads that require AI extraction", async () => {
   fetchMock.mockResolvedValueOnce(reply("Kịch bản tư vấn mẫu."));
   const json = vi.fn();
   const status = vi.fn(() => ({ json }));
@@ -99,5 +98,5 @@ it("uses the Chat Message key for knowledge uploads that require AI extraction",
 
   expect(status).toHaveBeenCalledWith(200);
   expect(json).toHaveBeenCalledWith(expect.objectContaining({ text: "Kịch bản tư vấn mẫu." }));
-  expect(usedKeys()).toEqual(["Bearer chat-message-test-key"]);
+  expect(usedKeys()).toEqual(["Bearer erp-test-key"]);
 });

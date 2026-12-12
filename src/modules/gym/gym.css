@@ -461,10 +461,73 @@ html.dark .gym-food-card--red {
   animation: gym-meal-card-shimmer 1.6s ease-in-out infinite;
 }
 
+/* Hiệu ứng đang dựng lộ trình phân kỳ bằng AI (chỉ dùng transform & opacity) */
+@keyframes gym-roadmap-beam {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(300%);
+  }
+}
+
+@keyframes gym-roadmap-eq {
+  0%, 100% {
+    transform: scaleY(0.35);
+    opacity: 0.55;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes gym-roadmap-skeleton {
+  0%, 100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.gym-roadmap-beam {
+  width: 34%;
+  animation: gym-roadmap-beam 1.4s ease-in-out infinite;
+}
+
+.gym-roadmap-eq-bar {
+  transform-origin: bottom;
+  animation: gym-roadmap-eq 1.05s ease-in-out infinite;
+}
+
+.gym-roadmap-eq-bar--2 {
+  animation-delay: 150ms;
+}
+
+.gym-roadmap-eq-bar--3 {
+  animation-delay: 300ms;
+}
+
+.gym-roadmap-skeleton-card {
+  animation: gym-roadmap-skeleton 1.5s ease-in-out infinite;
+}
+
+.gym-roadmap-skeleton-card--2 {
+  animation-delay: 200ms;
+}
+
+.gym-roadmap-skeleton-card--3 {
+  animation-delay: 400ms;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .gym-macro-ring-group,
   .gym-macro-arc,
-  .gym-meal-card-shimmer {
+  .gym-meal-card-shimmer,
+  .gym-roadmap-beam,
+  .gym-roadmap-eq-bar,
+  .gym-roadmap-skeleton-card {
     animation: none;
   }
   .gym-meal-card-shimmer {

@@ -8,6 +8,18 @@ import { marketingCampaignService } from "../../../campaign/service/marketing-ca
 import { recordFacebookPublication } from "../../../campaign/service/facebook-publication.service";
 import { assertCampaignMediaReady } from "../../../campaign/service/agents/campaign-media-readiness";
 
+function resolveSlotTargetIntegrationIds(
+  slot: IMarketingCampaignSlot,
+  campaign: IMarketingCampaign,
+): Array<string | undefined> {
+  const list = campaign.integrationIdLists?.[slot.platform];
+  if (list && list.length > 0) {
+    const unique = Array.from(new Set(list.map((id) => String(id)).filter(Boolean)));
+    if (unique.length > 0) return unique;
+  }
+  return [slot.integrationId ? String(slot.integrationId) : undefined];
+}
+
 export class PublisherAgentService {
   public static async publish(
     slot: IMarketingCampaignSlot,
@@ -50,9 +62,11 @@ export class PublisherAgentService {
     // 3. Final media/caption invariant before every platform publish.
     await assertCampaignMediaReady({ campaign, slot, content });
 
+    const targetIntegrationIds = resolveSlotTargetIntegrationIds(slot, campaign);
+
     // 4. Platform specific publishing
     if (slot.platform === "TikTok") {
-      console.log(`[PublisherAgent] Publishing slot ${slot._id} to TikTok...`);
+      console.log(`[PublisherAgent] Publishing slot ${slot._id} to ${targetIntegrationIds.length} TikTok account(s)...`);
       slot.publishRequestedAt = new Date();
       await slot.save();
 
@@ -61,131 +75,173 @@ export class PublisherAgentService {
         throw new Error("Cần mở màn hình đăng TikTok để chọn quyền riêng tư, xác nhận điều khoản và kiểm tra thời lượng video trước khi đăng.");
       }
 
-      const result = await tiktokService.publishVideo(
-        String(content._id),
-        postOptions.caption,
-        content.videoUrl || "",
-        postOptions.privacyLevel,
-        undefined,
-        undefined,
-        undefined,
-        slot.integrationId ? String(slot.integrationId) : undefined,
-        slot.companyCode,
-        postOptions
-      );
+      let firstPostId = "";
+      let firstPostUrl = "";
+      let firstPublishId = "";
+      let publishedCount = 0;
+      let processingCount = 0;
+      let lastError: unknown;
 
-      if (result.status === "success" && result.data?.success) {
-        const postId = String(result.data.postId || "").trim();
-        const postUrl = String(result.data.shareUrl || "").trim();
+      for (const targetIntegrationId of targetIntegrationIds) {
+        try {
+          const result = await tiktokService.publishVideo(
+            String(content._id),
+            postOptions.caption,
+            content.videoUrl || "",
+            postOptions.privacyLevel,
+            undefined,
+            undefined,
+            undefined,
+            targetIntegrationId,
+            slot.companyCode,
+            postOptions
+          );
 
+          if (result.status === "success" && result.data?.success) {
+            publishedCount += 1;
+            if (!firstPostId) firstPostId = String(result.data.postId || "").trim();
+            if (!firstPostUrl) firstPostUrl = String(result.data.shareUrl || "").trim();
+          } else {
+            processingCount += 1;
+            if (!firstPublishId && result.data?.publishId) {
+              firstPublishId = String(result.data.publishId);
+            }
+          }
+        } catch (error) {
+          lastError = error;
+          console.error(`[PublisherAgent] TikTok publish failed for account ${targetIntegrationId || "default"}:`, error);
+        }
+      }
+
+      if (publishedCount === 0 && processingCount === 0) {
+        throw lastError instanceof Error ? lastError : new Error("Đăng TikTok thất bại.");
+      }
+
+      if (processingCount === 0 && publishedCount > 0) {
         content.status = "published";
         content.publishedAt = new Date();
-        content.tiktokPostId = postId;
-        content.tiktokShareUrl = postUrl;
+        content.tiktokPostId = firstPostId;
+        content.tiktokShareUrl = firstPostUrl;
         await content.save();
 
         slot.status = "published";
-        slot.publishedPostId = postId;
-        slot.publishedUrl = postUrl;
+        slot.publishedPostId = firstPostId;
+        slot.publishedUrl = firstPostUrl;
         await slot.save();
 
         await marketingCampaignService.syncCampaignStatusAndStats(campaign._id);
-        console.log(`[PublisherAgent] Published slot ${slot._id} successfully to TikTok. Post ID: ${postId}`);
-        return { status: "published", postId, postUrl };
+        console.log(`[PublisherAgent] Published slot ${slot._id} successfully to ${publishedCount}/${targetIntegrationIds.length} TikTok account(s).`);
+        return { status: "published", postId: firstPostId, postUrl: firstPostUrl };
       }
 
       content.status = "processing";
-      if (result.data?.publishId) {
-        content.tiktokPublishId = result.data.publishId;
+      if (firstPublishId) {
+        content.tiktokPublishId = firstPublishId;
       }
       await content.save();
 
       console.log(`[PublisherAgent] TikTok publish requested for slot ${slot._id}, awaiting processing/webhook...`);
       return { status: "publishing" };
     } else {
-      // Default to Facebook
-      const credentials = await resolveFacebookCredentials({
-        companyCode: slot.companyCode,
-        createdBy: campaign.createdBy,
-        integrationId: slot.integrationId,
-      });
-
-      if (
-        credentials.isMock
-        && credentials.pageId.startsWith("mock_local_")
-        && process.env.NODE_ENV !== "production"
-      ) {
-        const postId = `mock-local-${slot._id}-${Date.now()}`;
-        const postUrl = `http://localhost:3000/mock-facebook/${postId}`;
-        content.status = "published";
-        content.publishedAt = new Date();
-        content.facebookPostId = postId;
-        content.postUrl = postUrl;
-        await content.save();
-
-        slot.status = "published";
-        slot.publishedPostId = postId;
-        slot.publishedUrl = postUrl;
-        await slot.save();
-
-        await marketingCampaignService.syncCampaignStatusAndStats(campaign._id);
-        console.log(`[PublisherAgent] Local mock published slot ${slot._id}.`);
-        return { status: "published", postId, postUrl };
-      }
-
-      console.log(`[PublisherAgent] Publishing slot ${slot._id} to Facebook page ${credentials.pageId}...`);
-
-      // Detect retry: slot already had a publish attempt before
+      // Default to Facebook — publish the same post to all selected Facebook Pages
       const isRetry = !!slot.publishRequestedAt;
-
-      // Record publish requested timestamp
       slot.publishRequestedAt = new Date();
       await slot.save();
 
-      // Graph API execution
       await MarketingContentModel.updateOne(
         { _id: content._id, companyCode: slot.companyCode, status: "failed" },
         { $set: { status: "processing" }, $unset: { publishError: 1 } }
       );
-      let result: Awaited<ReturnType<typeof facebookPostService.publishToPage>>;
-      try {
-        result = await facebookPostService.publishToPage(
-          content.bodyText,
-          content.imageUrl || "",
-          content.videoUrl || "",
-          credentials.pageId,
-          credentials.accessToken,
-          String(content._id),
-          "immediate",
-          undefined,
-          content.title,
-          undefined,
-          slot.publishIdempotencyKey,
-          isRetry, // bypass n8n lock on retry
-          content.mediaUrls
-        );
-      } catch (error) {
+
+      let firstPostId = "";
+      let firstPostUrl = "";
+      let publishedCount = 0;
+      let processingCount = 0;
+      let lastErrorMessage = "";
+      let lastError: unknown;
+
+      for (const targetIntegrationId of targetIntegrationIds) {
+        try {
+          const credentials = await resolveFacebookCredentials({
+            companyCode: slot.companyCode,
+            createdBy: campaign.createdBy,
+            integrationId: targetIntegrationId,
+          });
+
+          if (
+            credentials.isMock
+            && credentials.pageId.startsWith("mock_local_")
+            && process.env.NODE_ENV !== "production"
+          ) {
+            const postId = `mock-local-${slot._id}-${targetIntegrationId || "default"}-${Date.now()}`;
+            const postUrl = `http://localhost:3000/mock-facebook/${postId}`;
+            publishedCount += 1;
+            if (!firstPostId) firstPostId = postId;
+            if (!firstPostUrl) firstPostUrl = postUrl;
+            console.log(`[PublisherAgent] Local mock published slot ${slot._id} to ${credentials.pageId}.`);
+            continue;
+          }
+
+          console.log(`[PublisherAgent] Publishing slot ${slot._id} to Facebook page ${credentials.pageId}...`);
+          const idempotencyKey = targetIntegrationIds.length > 1
+            ? `${slot.publishIdempotencyKey}:${targetIntegrationId || "default"}`
+            : slot.publishIdempotencyKey;
+
+          const result = await facebookPostService.publishToPage(
+            content.bodyText,
+            content.imageUrl || "",
+            content.videoUrl || "",
+            credentials.pageId,
+            credentials.accessToken,
+            String(content._id),
+            "immediate",
+            undefined,
+            content.title,
+            undefined,
+            idempotencyKey,
+            isRetry, // bypass n8n lock on retry
+            content.mediaUrls
+          );
+
+          const data = result.data?.data ?? result.data ?? {};
+          const postId = String(data.id || data.post_id || "").trim();
+          const postUrl = String(data.postUrl || data.permalink_url || "").trim();
+          const providerStatus = String(data.status || "").toLowerCase();
+
+          if (["failed", "error"].includes(providerStatus)) {
+            lastErrorMessage = data.error || data.message || "Đăng Facebook thất bại.";
+          } else if (postId && !["processing", "pending", "queued", "publishing"].includes(providerStatus)) {
+            publishedCount += 1;
+            if (!firstPostId) firstPostId = postId;
+            if (!firstPostUrl) firstPostUrl = postUrl;
+          } else {
+            processingCount += 1;
+          }
+        } catch (error) {
+          lastError = error;
+          lastErrorMessage = error instanceof Error ? error.message : "Không thể gửi yêu cầu đăng Facebook qua n8n.";
+          console.error(`[PublisherAgent] Facebook publish failed for account ${targetIntegrationId || "default"}:`, error);
+        }
+      }
+
+      if (publishedCount === 0 && processingCount === 0) {
         const current = await recordFacebookPublication(String(content._id), {
           status: "failed",
-          error: error instanceof Error ? error.message : "Không thể gửi yêu cầu đăng Facebook qua n8n.",
+          error: lastErrorMessage || "Đăng Facebook thất bại.",
         }, slot.companyCode);
         if (current?.status === "published") {
           await marketingCampaignService.syncCampaignStatusAndStats(campaign._id);
           return { status: "published", postId: current.facebookPostId, postUrl: current.postUrl };
         }
-        // A transport failure can be ambiguous. Stop for explicit retry with the
-        // same idempotency key instead of leaving a false pending callback.
-        throw error;
+        if (lastError instanceof Error) throw lastError;
+        throw new Error(current?.publishError || lastErrorMessage || "Đăng Facebook thất bại.");
       }
 
-      const data = result.data?.data ?? result.data ?? {};
-      const postId = String(data.id || data.post_id || "").trim();
-      const postUrl = String(data.postUrl || data.permalink_url || "").trim();
-      const providerStatus = String(data.status || "").toLowerCase();
+      const finalStatus = processingCount === 0 && publishedCount > 0 ? "published" : "processing";
       const current = await recordFacebookPublication(String(content._id), {
-        status: ["failed", "error"].includes(providerStatus) ? "failed"
-          : postId && !["processing", "pending", "queued", "publishing"].includes(providerStatus) ? "published" : "processing",
-        postId: postId || undefined, postUrl: postUrl || undefined, error: data.error || data.message,
+        status: finalStatus,
+        postId: firstPostId || undefined,
+        postUrl: firstPostUrl || undefined,
       }, slot.companyCode);
       if (!current) throw new Error("Không tìm thấy nội dung bài đăng để cập nhật kết quả Facebook.");
       if (current.status === "published") {

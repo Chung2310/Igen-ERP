@@ -26,6 +26,10 @@ const MarketingCampaignSchema = new Schema<IMarketingCampaign>(
       Facebook: { type: Schema.Types.ObjectId, ref: "SocialIntegration" },
       TikTok: { type: Schema.Types.ObjectId, ref: "SocialIntegration" },
     },
+    integrationIdLists: {
+      Facebook: [{ type: Schema.Types.ObjectId, ref: "SocialIntegration" }],
+      TikTok: [{ type: Schema.Types.ObjectId, ref: "SocialIntegration" }],
+    },
     candidateCount: { type: Number, min: 1, max: 5, default: 3 },
     generationLeadMinutes: { type: Number, min: 15, max: 1440, default: 60 },
     preparationMode: { type: String, enum: ["monthly"], default: "monthly" },

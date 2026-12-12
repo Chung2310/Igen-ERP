@@ -11,7 +11,37 @@ import { LeadActionMenu, leadActionItemClass, leadDangerActionClass } from "./Le
 import { LeadTelecomInvoices } from "./LeadTelecomInvoices";
 import { LeadContractPhotos } from "./LeadContractPhotos";
 import { LeadExcelHistory } from "./LeadExcelHistory";
-import { COLLECTION_STATUS_META, LEAD_STATUS_META, parseMultiSelectValue, PLATFORM_LABELS, type LeadSocialPlatform } from "./leadSheetUtils";
+import { COLLECTION_STATUS_META, isNameField, LEAD_STATUS_META, parseMultiSelectValue, PLATFORM_LABELS, type LeadSocialPlatform } from "./leadSheetUtils";
+
+type BuiltinSystemFieldKey = "customerName" | "phone" | "email" | "company";
+
+function matchedBuiltinSystemKey(field: Pick<LeadIntakeField, "key" | "label" | "type">): BuiltinSystemFieldKey | null {
+  const key = field.key.toLowerCase();
+  const label = field.label
+    .trim()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/gi, "d")
+    .toLowerCase();
+  if (isNameField({ key, label: field.label })) return "customerName";
+  if (
+    field.type === "phone" ||
+    /(?:^|_)(?:phone|sdt|so_dien_thoai|dien_thoai|hotline)(?:_|$)/.test(key) ||
+    /\b(?:so dien thoai|dien thoai|sdt|phone)\b/.test(label)
+  ) {
+    return "phone";
+  }
+  if (field.type === "email" || /(?:^|_)e?mail(?:_|$)/.test(key) || /\bemail\b/.test(label)) {
+    return "email";
+  }
+  if (
+    /(?:^|_)(?:company|cong_ty|doanh_nghiep)(?:_|$)/.test(key) ||
+    /\b(?:cong ty|doanh nghiep|company)\b/.test(label)
+  ) {
+    return "company";
+  }
+  return null;
+}
 
 interface LeadDetailDrawerProps {
   lead: ExtendedLeadCard | null;
@@ -99,11 +129,23 @@ function LeadDetailDrawerPanel({
 
   const snapshotFields = lead.intakeFields || [];
   const sharedKeys = new Set(sharedFields?.map(field => field.key));
-  const fieldList = sharedFields
+  const rawFieldList = sharedFields
     ? [...sharedFields, ...snapshotFields.filter(field => !sharedKeys.has(field.key))]
     : snapshotFields.length > 0 ? snapshotFields : configuredFields;
-  const fieldKeySet = new Set(fieldList.map(field => field.key));
-  const extraAnswerKeys = Object.keys(answers).filter(key => !key.startsWith("__") && !fieldKeySet.has(key) && Boolean(answers[key]?.trim()));
+  const linkedKeysBySystem = new Map<BuiltinSystemFieldKey, string[]>();
+  const fieldList: LeadIntakeField[] = [];
+  for (const field of rawFieldList) {
+    const builtinKey = matchedBuiltinSystemKey(field);
+    if (builtinKey) {
+      const existing = linkedKeysBySystem.get(builtinKey) || [];
+      existing.push(field.key);
+      linkedKeysBySystem.set(builtinKey, existing);
+      continue;
+    }
+    fieldList.push(field);
+  }
+  const allKnownFieldKeySet = new Set(rawFieldList.map(field => field.key));
+  const extraAnswerKeys = Object.keys(answers).filter(key => !key.startsWith("__") && !allKnownFieldKeySet.has(key) && Boolean(answers[key]?.trim()));
 
   async function handleSave(event: React.FormEvent) {
     event.preventDefault();
@@ -111,6 +153,21 @@ function LeadDetailDrawerPanel({
     if (!customerName.trim()) {
       setError("Họ tên khách hàng không được để trống.");
       return;
+    }
+
+    const syncedAnswers = { ...answers };
+    const systemValues: Record<BuiltinSystemFieldKey, string> = {
+      customerName: customerName.trim(),
+      phone: phone.trim(),
+      email: email.trim(),
+      company: company.trim(),
+    };
+    for (const [sysKey, linkedKeys] of linkedKeysBySystem.entries()) {
+      const val = systemValues[sysKey];
+      for (const answerKey of linkedKeys) {
+        if (val) syncedAnswers[answerKey] = val;
+        else delete syncedAnswers[answerKey];
+      }
     }
 
     setSaving(true);
@@ -125,7 +182,7 @@ function LeadDetailDrawerPanel({
         status,
         value: Math.max(0, Number(value) || 0),
         ...(collectionStatus ? { collectionStatus } : {}),
-        answers,
+        answers: syncedAnswers,
       });
       onUpdated(updated);
       onClose();

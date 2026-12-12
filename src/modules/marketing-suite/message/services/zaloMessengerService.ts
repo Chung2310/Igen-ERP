@@ -112,7 +112,12 @@ export const zaloMessengerService = {
     return result.data;
   },
 
-  async sendReply(conversationId: string, text: string, accountId?: string): Promise<ZaloMessengerRecord | null> {
+  async sendReply(
+    conversationId: string,
+    text: string,
+    accountId?: string,
+    replyTo?: { messageId?: string; senderLabel?: string; text?: string },
+  ): Promise<ZaloMessengerRecord | null> {
     console.log(`[FE Zalo Service] Bat dau goi API sendReply toi conversation ${conversationId}. Noi dung: "${text}"`);
     const res = await fetch("/api/v1/zalo/reply", {
       method: "POST",
@@ -120,7 +125,7 @@ export const zaloMessengerService = {
         "Content-Type": "application/json",
         Authorization: `Bearer ${getAccessToken()}`,
       },
-      body: JSON.stringify({ conversationId, recipientId: conversationId, text, accountId }),
+      body: JSON.stringify({ conversationId, recipientId: conversationId, text, accountId, ...(replyTo ? { replyTo } : {}) }),
     });
 
     if (!res.ok) {
@@ -140,6 +145,51 @@ export const zaloMessengerService = {
     const result = await res.json();
     console.log(`[FE Zalo Service] API sendReply toi conversation ${conversationId} thanh cong.`, result);
     return result.data;
+  },
+
+  async sendAttachments(
+    conversationId: string,
+    files: File[],
+    accountId?: string,
+  ): Promise<Array<{ messageId: string; attachment: { type: string; url: string } }>> {
+    const formData = new FormData();
+    formData.append("conversationId", conversationId);
+    formData.append("recipientId", conversationId);
+    if (accountId) formData.append("accountId", accountId);
+    for (const file of files) {
+      formData.append("files", file);
+    }
+
+    const res = await fetch("/api/v1/zalo/reply-attachments", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${getAccessToken()}`,
+      },
+      body: formData,
+    });
+
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.message || "Gửi tệp đính kèm Zalo thất bại.");
+    }
+
+    const result = await res.json();
+    return Array.isArray(result.data) ? result.data : [];
+  },
+
+  async recallMessage(conversationId: string, messageId: string, accountId?: string): Promise<void> {
+    const res = await fetch(`/api/v1/zalo/messages/${encodeURIComponent(messageId)}/recall`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${getAccessToken()}`,
+      },
+      body: JSON.stringify({ conversationId, accountId }),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.message || "Thu hồi tin nhắn Zalo thất bại.");
+    }
   },
 
   /**
