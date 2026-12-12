@@ -185,7 +185,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
 
   // Polling for campaign list
   useEffect(() => {
-    const hasActiveCampaign = campaigns.some(c => c.status === 'active');
+    const hasActiveCampaign = campaigns.some(c => c.status === 'active' || c.waitingForIgenCut);
     if (!hasActiveCampaign) return;
 
     const interval = setInterval(() => {
@@ -737,6 +737,9 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
         }
       }
       const result = await marketingCampaignService.create({...confirmedInput, renderVideos});
+      const renderMessage = result.onlineDevices === 0
+        ? 'Đã lưu chiến dịch — Chờ iGenCut. Không tìm thấy máy iGenCut online bằng tài khoản tạo chiến dịch.'
+        : `Đã lưu chiến dịch và đưa video vào hàng chờ. Có ${result.onlineDevices} máy iGenCut online bằng tài khoản của bạn.`;
       const immediatePreparationMessage = result.preparation.enqueued > 0
         ? 'Đã đưa tác vụ vào worker để chuẩn bị ngay.'
         : result.preparation.deferred > 0
@@ -752,7 +755,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
       setNewConversationSelected(false);
       setChatMessages((current) => [...current, {
         role: 'assistant',
-        text: renderVideos.length ? "Đã đưa video vào hàng chờ iGenCut. Xem tiến độ trong chi tiết chiến dịch." : isSinglePost
+        text: renderVideos.length ? renderMessage : isSinglePost
           ? singlePostSuccessMessage
           : 'Đã lập bản kế hoạch chiến dịch. Mở chi tiết để xem và điều chỉnh lịch bài trước khi khởi chạy.',
         campaignId: result.campaign._id,
@@ -767,7 +770,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
       setImageMode('order');
       setCustomSchedule({});
       setShowCustomSchedule(false);
-      toast.success(renderVideos.length ? "Đã tạo chiến dịch và đưa video vào hàng chờ iGenCut." : isSinglePost
+      toast.success(renderVideos.length ? renderMessage : isSinglePost
         ? singlePostSuccessMessage
         : `Đã tạo bản kế hoạch “${result.campaign.title}”. Hãy phân công từng bài rồi xác nhận khởi chạy.`);
       void loadCampaigns(1);
@@ -897,7 +900,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                       <p className="whitespace-pre-wrap break-words text-pretty">{message.text}</p>
                       {message.campaignId && chatCampaign?._id === message.campaignId && (
                         <button type="button" onClick={() => setSelectedCampaignId(message.campaignId || null)} className="mt-3 flex w-full cursor-pointer items-center justify-between gap-4 rounded-xl border border-outline-variant bg-surface-container-lowest p-3 text-left text-on-surface transition hover:bg-surface-container-low">
-                          <span><b className="block text-sm font-semibold">{chatCampaign.title}</b><span className="mt-1 block text-xs text-on-surface-variant">{chatCampaign.statistics.totalSlots} bài dự kiến · {statusLabel[chatCampaign.status]} · Xem chi tiết</span></span>
+                          <span><b className="block text-sm font-semibold">{chatCampaign.title}</b><span className="mt-1 block text-xs text-on-surface-variant">{chatCampaign.statistics.totalSlots} bài dự kiến · {chatCampaign.waitingForIgenCut ? "Chờ iGenCut" : statusLabel[chatCampaign.status]} · Xem chi tiết</span></span>
                           <CalendarClock size={18} className="shrink-0 text-primary" />
                         </button>
                       )}

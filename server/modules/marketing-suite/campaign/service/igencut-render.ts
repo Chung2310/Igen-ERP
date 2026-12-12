@@ -12,6 +12,18 @@ export const RenderTask = mongoose.model("IGenCutRenderTask", new mongoose.Schem
 const deviceSchema = new mongoose.Schema({ owner: {type:String,required:true}, device:{type:String,required:true}, busy:Boolean, seen:{type:Date,required:true,expires:90} });
 deviceSchema.index({owner:1,device:1},{unique:true});
 export const RenderDevice = mongoose.model("IGenCutRenderDevice",deviceSchema);
+export async function waitingRenderCampaigns(company: string, ids: string[]) {
+  if (!ids.length) return new Set<string>();
+  const rows = await RenderTask.aggregate<{_id:string;running:number}>([
+    {$match:{company,campaign:{$in:ids},status:{$in:["waiting","running"]}}},
+    {$group:{_id:"$campaign",running:{$sum:{$cond:[{$and:[{$eq:["$status","running"]},{$gt:["$until",new Date()]}]},1,0]}}}},
+  ]);
+  return new Set(rows.filter(row=>!row.running).map(row=>row._id));
+}
+
+export function onlineRenderDevices(owner: string) {
+  return {owner,seen:{$gt:new Date(Date.now()-35_000)}};
+}
 export const sourceBucket = () => new mongoose.mongo.GridFSBucket(mongoose.connection.db!, { bucketName: "igencutSource" });
 
 export function ticketOwner(ticket: string, secret: string, now = Date.now()) {

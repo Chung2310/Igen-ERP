@@ -1,3 +1,6 @@
+import { InvalidErpCredentials, verifyErpPassword } from "../../service/auth.service"
+import { UserModel } from "../../model/user.model"
+import { assertAccountUsable, AccountAccessError } from "../../security/account-access"
 import mongoose from 'mongoose'
 import { createHmac, createHash, randomBytes, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto'
 import { type IncomingMessage, type ServerResponse } from 'node:http'
@@ -90,7 +93,6 @@ async function createIndexes() {
   await Promise.all([
     collection<User>('users').createIndex({ email: 1 }, { unique: true }),
     collection<User>('users').createIndex({ erpIdentity: 1 }, { unique: true, sparse: true }),
-    collection('usedDevicePairings').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
     collection('sessions').createIndex({ tokenHash: 1 }, { unique: true }),
     collection('sessions').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
     collection<Plan>('plans').createIndex({ active: 1, sort: 1 }),
@@ -191,17 +193,17 @@ async function loginErp(response: ServerResponse, input: Record<string, unknown>
   const origin = erpOrigin()
   if (!origin) fail(404, 'Máy chủ chưa bật đăng nhập IGen ERP.')
   const secret = process.env.IGENCUT_WORKER_SECRET
-  if (!secret || secret.length < 32) fail(503,'Chưa cấu hình ghép máy dựng.')
-  const token = asText(input.pairingToken)
-  const match = /^([a-zA-Z0-9_-]{1,1900})\.([a-zA-Z0-9_-]{43})$/.exec(token)
-  if (!match) fail(400,'Hãy lấy mã ghép máy trong màn Tạo chiến dịch trên ERP.')
-  const expected = createHmac('sha256',secret).update('igencut-pair-v1:' + match[1]).digest('base64url')
-  if (!safeEqual(match[2],expected)) fail(401,'Mã ghép không hợp lệ.')
-  const {id,email:rawEmail,nonce,expiresAt} = JSON.parse(Buffer.from(match[1],'base64url').toString('utf8'))
-  const email = normalizedEmail(rawEmail)
-  if (!/^[a-f0-9]{24}$/.test(id) || !email || typeof nonce !== 'string' || !Number.isSafeInteger(expiresAt) || expiresAt <= Date.now() || expiresAt > Date.now()+305000) fail(401,'Mã ghép không hợp lệ hoặc đã hết hạn.')
-  if (await collection<{_id:string}>('usedDevicePairings').findOne({_id:nonce})) fail(401,'Mã ghép đã được sử dụng.')
-  const erpIdentity = origin + '/' + id.toLowerCase()
+  if (!secret || secret.length < 32) fail(503,'Chưa cấu hình kết nối máy dựng.')
+  const email = normalizedEmail(input.email)
+  if (!email || email.length > 254 || typeof input.password !== 'string' || !input.password || input.password.length > 1024) fail(400,'Hãy nhập email và mật khẩu ERP.')
+  let account
+  try { account = await verifyErpPassword(email,input.password) }
+  catch (error) {
+    if (error instanceof AccountAccessError) fail(403,error.message)
+    if (error instanceof InvalidErpCredentials) fail(401,'Email hoặc mật khẩu ERP không đúng.')
+    throw error
+  }
+  const erpIdentity = origin + '/' + account.id
   const users = collection<User>('users')
   let user = await users.findOne({ erpIdentity })
   if (!user) {
@@ -225,12 +227,6 @@ async function loginErp(response: ServerResponse, input: Record<string, unknown>
     user ??= await users.findOne({ erpIdentity })
     if (!user) fail(409, 'Thông tin liên kết đã thay đổi. Vui lòng kiểm tra tài khoản và thử lại.')
   }
-  try {
-    await collection<{_id:string;expiresAt:Date}>('usedDevicePairings').insertOne({ _id:nonce,expiresAt:new Date(expiresAt) })
-  } catch (error) {
-    if ((error as {code?:number}).code === 11000) fail(401,'Mã ghép đã được sử dụng. Hãy tạo mã mới trên ERP.')
-    throw error
-  }
   await issueSession(response, user, erpIdentity)
 }
 
@@ -245,6 +241,12 @@ async function workerTicket(request: IncomingMessage, response: ServerResponse) 
   if (typeof identity !== 'string' || !identity.startsWith(origin + '/')) fail(403, 'Cần đăng nhập lại bằng IGen ERP.')
   const userId = identity.slice(origin.length + 1)
   if (!/^[a-f0-9]{24}$/.test(userId)) fail(403, 'Tài khoản ERP không hợp lệ.')
+  const account = await UserModel.findById(userId).select('role companyCode lockedAt disabledAt isActive').lean()
+  if (!account) fail(403,'Tài khoản ERP không còn hoạt động.')
+  try { await assertAccountUsable(account) } catch (error) {
+    if (error instanceof AccountAccessError) fail(403,error.message)
+    throw error
+  }
   const payload = userId + '.' + Math.floor(Date.now() / 1000 + 90)
   const signature = createHmac('sha256', secret).update('igencut-render:' + payload).digest('hex')
   json(response, 200, { origin, ticket: payload + '.' + signature })
@@ -351,8 +353,8 @@ export async function igenCutCloudApi(request: IncomingMessage, response: Server
     }
     if (request.method === 'GET' && path === '/api/updates/policy') { await checkUpdatePolicy(url, response); return }
     if (request.method === 'POST' && path === '/api/account/render-ticket') { await workerTicket(request, response); return }
-    if (request.method === 'GET' && path === '/api/auth/providers') { json(response, 200, { erp: Boolean(erpOrigin() && (process.env.IGENCUT_WORKER_SECRET?.length || 0) >= 32), pairing: true }); return }
-    if (request.method === 'POST' && path === '/api/auth/erp/login') { enforceRateLimit(request, 'erp-login', 20, 15 * 60 * 1000); const { value } = await body(request); await loginErp(response, value); return }
+    if (request.method === 'GET' && path === '/api/auth/providers') { json(response, 200, { erp: Boolean(erpOrigin() && (process.env.IGENCUT_WORKER_SECRET?.length || 0) >= 32), passwordLogin: true }); return }
+    if (request.method === 'POST' && path === '/api/auth/erp/login') { enforceRateLimit(request, 'erp-login', 20, 15 * 60 * 1000); const parsed = (request as IncomingMessage & {body?:Record<string,unknown>}).body; await loginErp(response, parsed ?? (await body(request)).value); return }
     if (request.method === 'POST' && path === '/api/auth/register') { enforceRateLimit(request, 'register', 8, 15 * 60 * 1000); const { value } = await body(request); await register(response, value); return }
     if (request.method === 'POST' && path === '/api/auth/login') { enforceRateLimit(request, 'login', 20, 15 * 60 * 1000); const { value } = await body(request); await login(response, value); return }
     if (request.method === 'POST' && path === '/api/auth/logout') {
@@ -417,7 +419,7 @@ export async function igenCutCloudApi(request: IncomingMessage, response: Server
 
 async function initializeCloudAccountStore() {
   const name = process.env.IGENCUT_ACCOUNT_DB || 'igen_editor'
-  if (name === mongoose.connection.name) throw new Error('iGenCut c?n c? s? d? li?u t?i kho?n ri?ng tr?n c?m MongoDB c?a ERP.')
+  if (name === mongoose.connection.name) throw new Error('iGenCut cần cơ sở dữ liệu tài khoản riêng trên cụm MongoDB của ERP.')
   db = mongoose.connection.getClient().db(name)
   await createIndexes()
   await seedPlansFromEnvironment()
