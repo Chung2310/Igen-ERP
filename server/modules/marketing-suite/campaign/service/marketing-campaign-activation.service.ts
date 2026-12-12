@@ -39,6 +39,7 @@ function formatScheduledAt(value: Date, timezone: string) {
 }
 
 export function collectCampaignDraftActivationIssues(input: {
+  immediate?: boolean;
   slots: CampaignActivationSlot[];
   enabledPlatforms: MarketingCampaignPlatform[];
   timezone: string;
@@ -63,7 +64,7 @@ export function collectCampaignDraftActivationIssues(input: {
     if (slot.platform === "TikTok" && !["video", "human-video"].includes(slot.mediaType)) {
       issues.push({ code: "TIKTOK_VIDEO_REQUIRED", slotId, message: `${slotLabel} trên TikTok phải dùng video trước khi khởi chạy chiến dịch.` });
     }
-    if (slot.scheduledAt.getTime() - now.getTime() < MINIMUM_ACTIVATION_LEAD_MS) {
+    if (!input.immediate && slot.scheduledAt.getTime() - now.getTime() < MINIMUM_ACTIVATION_LEAD_MS) {
       issues.push({ code: "SCHEDULE_TOO_SOON", slotId, message: `${slotLabel} lúc ${formatScheduledAt(slot.scheduledAt, input.timezone)} cần cách hiện tại ít nhất 15 phút để worker chuẩn bị nội dung.` });
     }
   }
@@ -71,6 +72,7 @@ export function collectCampaignDraftActivationIssues(input: {
 }
 
 export function assertCampaignDraftCanActivate(input: {
+  immediate?: boolean;
   slots: CampaignActivationSlot[];
   enabledPlatforms: MarketingCampaignPlatform[];
   timezone: string;

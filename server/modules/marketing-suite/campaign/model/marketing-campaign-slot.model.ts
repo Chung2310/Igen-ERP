@@ -54,6 +54,7 @@ const MarketingCampaignSlotSchema = new Schema<IMarketingCampaignSlot>(
     selectedCandidateId: { type: Schema.Types.ObjectId, ref: "MarketingCandidate" },
     marketingContentId: { type: Schema.Types.ObjectId, ref: "MarketingContent" },
     realImageDriveUrls: { type: [String], default: [] },
+    awaitingIgenCut: Boolean,
     realImageDirectUrls: { type: [String], default: [] },
     mediaIngestionFingerprint: { type: String },
     ingestedMedia: [{
