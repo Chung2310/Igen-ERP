@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-require-imports, @typescript-eslint/no-unused-vars, prefer-const */
 import { randomUUID } from "node:crypto";
+import mongoose from "mongoose";
 import { ZaloConversationModel, ZaloMessageModel } from "../model/zalo-messenger.model.ts";
 import { AI_REPLY_PRIMARY_MODEL } from "../../../../../shared/marketing-suite/ai-reply-models";
 import { UserModel } from "../../../../model/user.model.ts";
@@ -598,7 +599,14 @@ export const zaloMessengerService = {
   /**
    * Gửi phản hồi tin nhắn cho khách hàng qua Zalo OA
    */
-  async sendReply(oaId: string, conversationId: string, text: string, senderType: "human" | "ai" = "human", beforeSend?: () => Promise<void>) {
+  async sendReply(
+    oaId: string,
+    conversationId: string,
+    text: string,
+    senderType: "human" | "ai" = "human",
+    beforeSend?: () => Promise<void>,
+    replyTo?: { messageId?: string; senderLabel?: string; text?: string },
+  ) {
     const conversation = await ZaloConversationModel.findOne({ _id: conversationId, oaId });
     if (!conversation) {
       throw new Error("Không tìm thấy cuộc hội thoại Zalo để trả lời.");
@@ -636,6 +644,7 @@ export const zaloMessengerService = {
       attachments: [],
       messageId,
       status: "delivered",
+      ...(replyTo ? { replyTo } : {}),
     });
     const prepareDelivery = async () => {
       await beforeSend?.();
@@ -713,12 +722,16 @@ export const zaloMessengerService = {
       }
 
       const url = "https://openapi.zalo.me/v3.0/oa/message/cs";
+      const quoteMessageId = replyTo?.messageId && !replyTo.messageId.startsWith("zalo_out_") && !replyTo.messageId.startsWith("user_")
+        ? replyTo.messageId
+        : undefined;
       const payload = {
         recipient: {
           user_id: recipientId
         },
         message: {
-          text: text
+          text: text,
+          ...(quoteMessageId ? { quote_message_id: quoteMessageId } : {}),
         }
       };
 
@@ -906,6 +919,44 @@ export const zaloMessengerService = {
       sentAt: newMsg.timestamp,
       attachment: { type: attachment.type, url: attachment.publicUrl || "" },
     };
+  },
+
+  async recallMessage(oaId: string, conversationId: string, targetMessageId: string) {
+    const conversation = await ZaloConversationModel.findOne({ _id: conversationId, oaId });
+    if (!conversation) {
+      throw new Error("Không tìm thấy cuộc hội thoại Zalo.");
+    }
+    const query = mongoose.Types.ObjectId.isValid(targetMessageId)
+      ? { conversationId: conversation._id, $or: [{ _id: targetMessageId }, { messageId: targetMessageId }] }
+      : { conversationId: conversation._id, messageId: targetMessageId };
+    const message = await ZaloMessageModel.findOne(query);
+    if (!message) {
+      throw new Error("Không tìm thấy tin nhắn cần thu hồi.");
+    }
+    if (message.direction !== "outbound") {
+      throw new Error("Chỉ có thể thu hồi tin nhắn do OA gửi đi.");
+    }
+
+    message.isRecalled = true;
+    message.text = "Tin nhắn đã được thu hồi";
+    message.attachments = [];
+    await message.save();
+
+    const latest = await ZaloMessageModel.findOne({ conversationId: conversation._id })
+      .sort({ timestamp: -1, _id: -1 })
+      .select("_id")
+      .lean();
+    if (latest && String(latest._id) === String(message._id)) {
+      await ZaloConversationModel.updateOne(
+        { _id: conversation._id },
+        { $set: { lastMessageText: "Tin nhắn đã được thu hồi" } },
+      );
+    }
+    const updatedConversation = await ZaloConversationModel.findById(conversation._id);
+    if (updatedConversation) {
+      emitToMessengerAccount("zalo", oaId, "conversation_updated", updatedConversation);
+    }
+    return { id: String(message._id), messageId: message.messageId, isRecalled: true, text: message.text };
   },
 
   async diagnoseConversation(oaId: string, conversationId: string) {

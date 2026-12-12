@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars, react-hooks/exhaustive-deps */
 import React, { useRef, useEffect, useLayoutEffect, useState } from "react";
-import { Search, Send, Sliders, Zap, FileText, DollarSign, MessageSquare, ChevronDown, Facebook, Clock3, Plus, Bot, Sparkles, Image as ImageIcon, SquarePlay, Paperclip, X, Loader2 } from "lucide-react";
+import { Search, Send, Sliders, Zap, FileText, DollarSign, MessageSquare, ChevronDown, Facebook, Clock3, Plus, Bot, Sparkles, Image as ImageIcon, SquarePlay, Paperclip, X, Loader2, Quote, MoreHorizontal, Copy, RotateCcw } from "lucide-react";
 import { CustomerInbox, ChatMessage, AIChatConfig, ChatPagination } from "../../../shared/types/index";
 import { toast } from "../../../../../pages/Toast";
 import { geminiApi } from "../../../shared/api/gemini";
@@ -16,6 +16,13 @@ export interface PendingChatAttachment {
   file: File;
   kind: "image" | "video" | "file";
   previewUrl?: string;
+}
+
+export interface ReplyTarget {
+  id: string;
+  messageId?: string;
+  senderLabel: string;
+  text: string;
 }
 
 function formatAttachmentBytes(bytes: number): string {
@@ -60,6 +67,10 @@ type OmniChatTabProps = {
   onAddAttachments?: (files: FileList | File[], kind: "image" | "video" | "file") => void;
   onRemoveAttachment?: (id: string) => void;
   sendingAttachments?: boolean;
+  replyingTo?: ReplyTarget | null;
+  onReplyToMessage?: (target: ReplyTarget) => void;
+  onCancelReply?: () => void;
+  onRecallMessage?: (message: ChatMessage) => Promise<void> | void;
   directChat?: {
     scopeKey: string;
     configScopeLabel?: string;
@@ -114,13 +125,32 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
   onAddAttachments,
   onRemoveAttachment,
   sendingAttachments = false,
+  replyingTo = null,
+  onReplyToMessage,
+  onCancelReply,
+  onRecallMessage,
   directChat,
 }) => {
   const [filterInbox, setFilterInbox] = useState("");
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
+  const [openMenuMsgId, setOpenMenuMsgId] = useState<string | null>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!openMenuMsgId) return;
+    const close = () => setOpenMenuMsgId(null);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpenMenuMsgId(null);
+    };
+    document.addEventListener("click", close);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("click", close);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [openMenuMsgId]);
   const latestInboundMessage = [...chatHistory].reverse().find((message) => message.sender === "user");
   const isFacebookReplyWindowExpired = !directChat && activeCustomer?.channel === "facebook" && !!latestInboundMessage &&
     // eslint-disable-next-line react-hooks/purity -- Legacy reply-window eligibility must use current wall-clock time on each render.
@@ -1053,11 +1083,11 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
                         </div>
                       )}
                       <div
-                        className={`flex flex-col ${isMe ? "items-end" : "items-start"} animate-fade-in-up`}
+                        className={`group flex flex-col ${isMe ? "items-end" : "items-start"} animate-fade-in-up`}
                       >
-                        <div className={`flex items-start gap-2 max-w-[72%] relative ${isMe ? "flex-row-reverse" : ""}`}>
+                        <div className={`flex items-center gap-2 max-w-[78%] relative ${isMe ? "flex-row-reverse" : ""}`}>
                           {!isMe && (
-                            <div className="shrink-0 select-none mt-0.5">
+                            <div className="shrink-0 self-start select-none mt-0.5">
                               {isAI ? (
                                 <span className="w-8 h-8 bg-white border border-[#e5e7eb] rounded-full flex items-center justify-center">
                                   <Bot size={16} className="text-[#0068ff]" />
@@ -1068,21 +1098,29 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
                             </div>
                           )}
 
-                          <div className={`px-3.5 py-2 rounded-[8px] relative transition-colors duration-150 ${isMe
-                            ? "bg-[#d6e8ff] text-[#111827] text-left font-sans text-[13.5px]"
-                            : isSystem
-                              ? "bg-[#ecfdf5] border border-[#bbf7d0] text-[#065f46] text-left font-sans text-[12.5px]"
-                              : isAI
-                                ? "bg-white border border-[#eaedf2] text-[#111827] text-left font-sans text-[13.5px] shadow-[0_1px_1px_rgba(15,23,42,0.04)]"
-                                : "bg-white border border-[#eaedf2] text-[#111827] text-left font-sans text-[13.5px] shadow-[0_1px_1px_rgba(15,23,42,0.04)]"
+                          <div className={`px-3.5 py-2 rounded-[8px] relative transition-colors duration-150 ${h.isRecalled
+                            ? "bg-surface border border-outline-variant text-on-surface-variant italic text-left font-sans text-[13px]"
+                            : isMe
+                              ? "bg-[#d6e8ff] text-[#111827] text-left font-sans text-[13.5px]"
+                              : isSystem
+                                ? "bg-[#ecfdf5] border border-[#bbf7d0] text-[#065f46] text-left font-sans text-[12.5px]"
+                                : isAI
+                                  ? "bg-white border border-[#eaedf2] text-[#111827] text-left font-sans text-[13.5px] shadow-[0_1px_1px_rgba(15,23,42,0.04)]"
+                                  : "bg-white border border-[#eaedf2] text-[#111827] text-left font-sans text-[13.5px] shadow-[0_1px_1px_rgba(15,23,42,0.04)]"
                             }`}>
-                            {isAI && (
+                            {isAI && !h.isRecalled && (
                               <span className={`mb-1 flex items-center gap-1 font-sans text-[11px] font-medium ${isSystem ? "text-emerald-700" : "text-[#0068ff]"
                                 }`}>
                                 <Sparkles size={11} />{isSystem ? "Hệ thống AI tự động chốt sales" : "iGen AI Assistant (Trả lời tự động)"}
                               </span>
                             )}
-                            {visibleImages.map((attachment, imageIndex) => <button key={`${attachment.url}:${imageIndex}`} type="button"
+                            {!h.isRecalled && h.replyTo && (
+                              <div className="mb-1.5 rounded border-l-2 border-primary bg-white/70 px-2.5 py-1 text-xs">
+                                <p className="font-semibold text-on-surface">{h.replyTo.senderLabel || "Tin nhắn"}</p>
+                                <p className="line-clamp-2 text-on-surface-variant">{h.replyTo.text || "[Đính kèm]"}</p>
+                              </div>
+                            )}
+                            {!h.isRecalled && visibleImages.map((attachment, imageIndex) => <button key={`${attachment.url}:${imageIndex}`} type="button"
                               aria-label={`Xem ảnh đính kèm ${imageIndex + 1}`} className="mb-1.5 block max-w-full rounded-lg focus-visible:outline-2 focus-visible:outline-primary"
                               onClick={() => setLightboxImage(attachment.url)}>
                               <img
@@ -1093,7 +1131,7 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
                                 referrerPolicy="no-referrer"
                               />
                             </button>)}
-                            {visibleVideos.map((attachment, videoIndex) => (
+                            {!h.isRecalled && visibleVideos.map((attachment, videoIndex) => (
                               <video
                                 key={`${attachment.url}:video:${videoIndex}`}
                                 src={attachment.url}
@@ -1101,7 +1139,7 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
                                 className="mb-1.5 max-h-56 max-w-60 rounded-lg border border-outline-variant bg-black"
                               />
                             ))}
-                            {visibleFiles.map((attachment, fileIndex) => (
+                            {!h.isRecalled && visibleFiles.map((attachment, fileIndex) => (
                               <a
                                 key={`${attachment.url}:file:${fileIndex}`}
                                 href={attachment.url}
@@ -1113,10 +1151,90 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
                                 <span className="truncate">Tệp đính kèm {visibleFiles.length > 1 ? fileIndex + 1 : ""}</span>
                               </a>
                             ))}
-                            {displayText ? (
+                            {h.isRecalled ? (
+                              <p className="leading-[1.45]">Tin nhắn đã được thu hồi</p>
+                            ) : displayText ? (
                               <p className="leading-[1.45] whitespace-pre-wrap select-text">{displayText}</p>
                             ) : null}
                           </div>
+
+                          {!directChat && !h.isRecalled && (
+                            <div
+                              className={`relative flex shrink-0 items-center gap-0.5 rounded-lg border border-outline-variant bg-surface-container-lowest px-1 py-0.5 shadow-sm transition-opacity ${
+                                openMenuMsgId === h.id ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
+                              }`}
+                              onClick={(event) => event.stopPropagation()}
+                            >
+                              {onReplyToMessage && (
+                                <button
+                                  type="button"
+                                  aria-label="Trả lời tin nhắn"
+                                  title="Trả lời"
+                                  onClick={() => {
+                                    onReplyToMessage({
+                                      id: h.id,
+                                      messageId: h.providerMessageId || h.id,
+                                      senderLabel: isMe ? "Bạn" : isAI ? "Chatbot" : activeCustomer.name,
+                                      text: displayText || "[Đính kèm]",
+                                    });
+                                    setOpenMenuMsgId(null);
+                                  }}
+                                  className="flex size-7 cursor-pointer items-center justify-center rounded-md text-on-surface-variant hover:bg-surface hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary"
+                                >
+                                  <Quote className="size-3.5" aria-hidden="true" />
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                aria-label="Tùy chọn tin nhắn"
+                                aria-expanded={openMenuMsgId === h.id}
+                                title="Thêm"
+                                onClick={() => setOpenMenuMsgId((current) => (current === h.id ? null : h.id))}
+                                className="flex size-7 cursor-pointer items-center justify-center rounded-md text-on-surface-variant hover:bg-surface hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary"
+                              >
+                                <MoreHorizontal className="size-3.5" aria-hidden="true" />
+                              </button>
+
+                              {openMenuMsgId === h.id && (
+                                <div
+                                  role="menu"
+                                  className={`absolute top-full z-30 mt-1 min-w-44 rounded-lg border border-outline-variant bg-surface-container-lowest py-1 shadow-md ${isMe ? "right-0" : "left-0"}`}
+                                >
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={async () => {
+                                      try {
+                                        await navigator.clipboard.writeText(displayText || "");
+                                        toast.success("Đã sao chép tin nhắn.");
+                                      } catch {
+                                        toast.error("Không thể sao chép tin nhắn.");
+                                      }
+                                      setOpenMenuMsgId(null);
+                                    }}
+                                    className="flex w-full cursor-pointer items-center gap-2.5 px-3 py-2 text-left text-xs font-medium text-on-surface hover:bg-surface"
+                                  >
+                                    <Copy className="size-3.5 text-on-surface-variant" aria-hidden="true" />
+                                    Copy tin nhắn
+                                  </button>
+                                  {(isMe || isAI) && onRecallMessage && (
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      onClick={() => {
+                                        setOpenMenuMsgId(null);
+                                        void onRecallMessage(h);
+                                      }}
+                                      className="flex w-full cursor-pointer items-center gap-2.5 px-3 py-2 text-left text-xs font-medium text-rose-600 hover:bg-rose-50"
+                                    >
+                                      <RotateCcw className="size-3.5" aria-hidden="true" />
+                                      Thu hồi tin nhắn
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          )}
                         </div>
 
                         <span className={`text-[11px] text-[#8c96a6] mt-1 select-none font-sans tabular-nums ${isMe ? "pr-0.5" : "pl-10"}`}>
@@ -1255,6 +1373,27 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
               <div className="px-4 pt-2.5 pb-3.5">
                 {directChat?.status}
                 {directChat?.composer}
+                {!directChat && replyingTo && (
+                  <div className="mb-2.5 flex items-start justify-between gap-2 rounded-lg border-l-2 border-primary bg-surface px-3 py-2 text-xs">
+                    <div className="min-w-0 flex-1">
+                      <p className="flex items-center gap-1.5 font-semibold text-on-surface">
+                        <Quote className="size-3 shrink-0 text-primary" aria-hidden="true" />
+                        <span>Trả lời {replyingTo.senderLabel}</span>
+                      </p>
+                      <p className="mt-0.5 truncate text-on-surface-variant">{replyingTo.text}</p>
+                    </div>
+                    {onCancelReply && (
+                      <button
+                        type="button"
+                        aria-label="Hủy trả lời"
+                        onClick={onCancelReply}
+                        className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface"
+                      >
+                        <X className="size-3.5" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                )}
                 {!directChat && pendingAttachments.length > 0 && (
                   <div className="mb-2.5 flex flex-wrap gap-2">
                     {pendingAttachments.map((item) => (

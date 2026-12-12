@@ -19,3 +19,4 @@ zaloMessengerRouter.post("/conversations/:recipientId/mark-read", requireAuth as
 zaloMessengerRouter.post("/conversations/:recipientId/resume-ai", requireAuth as any, zaloMessengerController.resumeAI);
 zaloMessengerRouter.post("/reply", requireAuth as any, zaloMessengerController.sendReply);
 zaloMessengerRouter.post("/reply-attachments", requireAuth as any, messengerAttachmentMulter.array("files", 10) as any, zaloMessengerController.sendAttachments);
+zaloMessengerRouter.post("/messages/:messageId/recall", requireAuth as any, zaloMessengerController.recallMessage);

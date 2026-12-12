@@ -54,6 +54,12 @@ export interface IFBMessage extends Document {
   senderType?: "human" | "ai";
   timestamp: Date;
   status: "sent" | "delivered" | "read";
+  isRecalled?: boolean;
+  replyTo?: {
+    messageId?: string;
+    senderLabel?: string;
+    text?: string;
+  };
   createdAt: Date;
   autoReplyDispatchPending?: boolean;
   autoReplyDispatchAfter?: Date;
@@ -133,6 +139,13 @@ const FBMessageSchema: Schema = new Schema(
     autoReplyDispatchAfter: { type: Date },
     timestamp: { type: Date, required: true },
     status: { type: String, enum: ["sent", "delivered", "read"], default: "sent" },
+    isRecalled: { type: Boolean, default: false },
+    replyTo: {
+      messageId: { type: String },
+      senderLabel: { type: String },
+      text: { type: String },
+      _id: false,
+    },
   },
   { timestamps: true }
 );

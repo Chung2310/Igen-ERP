@@ -26,7 +26,7 @@ import { resolveAiReplyScope } from "../../shared/utils/aiReplyScope";
 import { AI_REPLY_PRIMARY_MODEL } from "../../../../../shared/marketing-suite/ai-reply-models";
 import type { LeadSheetColumn, LeadSocialPlatform } from "../components/crm/leadSheetUtils";
 import { CreateLeadModal } from "../components/crm/CreateLeadModal";
-import type { PendingChatAttachment } from "../components/crm/OmniChatTab";
+import type { PendingChatAttachment, ReplyTarget } from "../components/crm/OmniChatTab";
 import { SocialPlatformIcon } from "../components/crm/SocialPlatformIcon";
 
 function getCustomerInitials(customerName: string) {
@@ -438,6 +438,7 @@ export default function CRMTab() {
   const [typeMessage, setTypeMessage] = useState("");
   const [pendingAttachments, setPendingAttachments] = useState<PendingChatAttachment[]>([]);
   const [sendingAttachments, setSendingAttachments] = useState(false);
+  const [replyingTo, setReplyingTo] = useState<ReplyTarget | null>(null);
   const [aiWaiting] = useState(false);
   const [socketConnected, setSocketConnected] = useState(false);
   const socketConnectedRef = useRef(socketConnected);
@@ -1341,11 +1342,48 @@ export default function CRMTab() {
     });
   };
 
+  const handleRecallMessage = async (message: ChatMessage) => {
+    if (!activeCustomer) return;
+    const targetId = message.id || message.providerMessageId;
+    if (!targetId) return;
+
+    const prevSnapshot = [...chatHistory];
+    setChatHistory((prev) =>
+      prev.map((item) =>
+        item.id === message.id
+          ? { ...item, isRecalled: true, text: "Tin nhắn đã được thu hồi", attachments: [] }
+          : item,
+      ),
+    );
+    try {
+      if (!activeCustomer.id.startsWith("mock_")) {
+        if (activeCustomer.channel === "zalo") {
+          await zaloMessengerService.recallMessage(activeCustomer.id, targetId, activeCustomer.accountId);
+        } else if (activeCustomer.channel === "tiktok") {
+          toast.warning("Kênh TikTok hiện chưa hỗ trợ thu hồi tin nhắn.");
+          setChatHistory(prevSnapshot);
+          return;
+        } else {
+          await fbMessengerService.recallMessage(activeCustomer.id, targetId, selectedFacebookPageId);
+        }
+      }
+      toast.success("Đã thu hồi tin nhắn.");
+    } catch (err: unknown) {
+      setChatHistory(prevSnapshot);
+      toast.error(err instanceof Error ? err.message : "Thu hồi tin nhắn thất bại.");
+    }
+  };
+
   const handleSendChatMessage = async (e: React.FormEvent) => {
     e.preventDefault();
     const msgText = typeMessage.trim();
     const attachmentsToSend = [...pendingAttachments];
+    const replySnapshot = replyingTo;
     if ((!msgText && attachmentsToSend.length === 0) || !activeCustomer) return;
+
+    const replyToPayload = replySnapshot
+      ? { messageId: replySnapshot.messageId || replySnapshot.id, senderLabel: replySnapshot.senderLabel, text: replySnapshot.text }
+      : undefined;
 
     const optimisticIds: string[] = [];
     const optimisticMessages: ChatMessage[] = [];
@@ -1356,6 +1394,7 @@ export default function CRMTab() {
         id: textMsgId,
         sender: "agent",
         text: msgText,
+        replyTo: replyToPayload,
         timestamp: new Date(),
       });
     }
@@ -1377,6 +1416,7 @@ export default function CRMTab() {
     setChatHistory((prev) => [...prev, ...optimisticMessages]);
     setTypeMessage("");
     setPendingAttachments([]);
+    setReplyingTo(null);
     if (attachmentsToSend.length > 0) setSendingAttachments(true);
 
     // Cáº­p nháº­t tráº¡ng thÃ¡i táº¡m dá»«ng AI 5 phÃºt cho cuá»™c há»™i thoáº¡i nÃ y trÃªn giao diá»‡n láº­p tá»©c
@@ -1440,7 +1480,7 @@ export default function CRMTab() {
 
       } else if (activeCustomer.channel === "zalo") {
         if (msgText) {
-          await zaloMessengerService.sendReply(activeCustomer.id, msgText, activeCustomer.accountId);
+          await zaloMessengerService.sendReply(activeCustomer.id, msgText, activeCustomer.accountId, replyToPayload);
         }
         if (attachmentsToSend.length > 0) {
           await zaloMessengerService.sendAttachments(
@@ -1459,7 +1499,7 @@ export default function CRMTab() {
         }
       } else {
         if (msgText) {
-          await fbMessengerService.sendReply(activeCustomer.id, msgText, selectedFacebookPageId);
+          await fbMessengerService.sendReply(activeCustomer.id, msgText, selectedFacebookPageId, replyToPayload);
         }
         if (attachmentsToSend.length > 0) {
           await fbMessengerService.sendAttachments(
@@ -1836,6 +1876,10 @@ export default function CRMTab() {
               onAddAttachments={handleAddAttachments}
               onRemoveAttachment={handleRemoveAttachment}
               sendingAttachments={sendingAttachments}
+              replyingTo={replyingTo}
+              onReplyToMessage={setReplyingTo}
+              onCancelReply={() => setReplyingTo(null)}
+              onRecallMessage={handleRecallMessage}
               handleLoadOlderMessages={handleLoadOlderMessages}
               linkedLead={linkedLead}
               onCreateLeadFromChat={handleCreateLeadFromChat}

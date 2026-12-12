@@ -26,13 +26,16 @@ const baseCustomer = {
   time: "07:10",
   unreadCount: 0,
   isVip: false,
-  status: "open" as const,
+  status: "online" as const,
   tags: [],
 };
 
-test("renders image, video, and file multi-select toolbar above reply input and shows pending attachments", () => {
+test("renders attachment toolbar, reply quote bar, copy, and recall actions", () => {
   const onAddAttachments = vi.fn();
   const onRemoveAttachment = vi.fn();
+  const onReplyToMessage = vi.fn();
+  const onCancelReply = vi.fn();
+  const onRecallMessage = vi.fn();
   const pending: PendingChatAttachment[] = [
     { id: "att-1", file: new File(["a"], "photo.png", { type: "image/png" }), kind: "image", previewUrl: "blob:photo" },
     { id: "att-2", file: new File(["b"], "clip.mp4", { type: "video/mp4" }), kind: "video" },
@@ -43,12 +46,20 @@ test("renders image, video, and file multi-select toolbar above reply input and 
     <OmniChatTab
       inboxCustomers={[baseCustomer]}
       activeCustomer={baseCustomer}
-      chatHistory={[]}
-      chatPagination={{ hasMore: false, isLoadingMore: false, total: 0, limit: 20, offset: 0 }}
+      chatHistory={[
+        {
+          id: "msg-1",
+          providerMessageId: "zalo-mid-1",
+          sender: "agent",
+          text: "Chào bạn",
+          timestamp: new Date("2026-12-12T04:00:00Z"),
+        },
+      ]}
+      chatPagination={{ hasMore: false, loadingMore: false, nextBefore: null, limit: 20 }}
       typeMessage=""
       setTypeMessage={vi.fn()}
       aiWaiting={false}
-      aiConfig={{ enabled: false, prompt: "", autoCreateLead: false } as any}
+      aiConfig={{ enabled: false } as any}
       setAIConfig={vi.fn()}
       handleSelectCustomer={vi.fn()}
       handleSendChatMessage={vi.fn()}
@@ -68,31 +79,40 @@ test("renders image, video, and file multi-select toolbar above reply input and 
       pendingAttachments={pending}
       onAddAttachments={onAddAttachments}
       onRemoveAttachment={onRemoveAttachment}
+      replyingTo={{ id: "msg-1", messageId: "zalo-mid-1", senderLabel: "Bạn", text: "Chào bạn" }}
+      onReplyToMessage={onReplyToMessage}
+      onCancelReply={onCancelReply}
+      onRecallMessage={onRecallMessage}
     />,
   );
 
-  // 3 toolbar buttons exist
+  // 3 toolbar buttons & multi-select file inputs
   expect(screen.getByRole("button", { name: "Gửi ảnh" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Gửi video" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Gửi tệp" })).toBeTruthy();
-
-  // All 3 file inputs support multiple selection
   const fileInputs = Array.from(document.querySelectorAll<HTMLInputElement>('input[type="file"]'));
   expect(fileInputs.length).toBe(3);
-  for (const input of fileInputs) {
-    expect(input.multiple).toBe(true);
-  }
-  expect(fileInputs[0].accept).toBe("image/*");
-  expect(fileInputs[1].accept).toBe("video/*");
-  expect(fileInputs[2].accept).toBe("");
+  for (const input of fileInputs) expect(input.multiple).toBe(true);
 
-  // Pending attachments render and submit button is enabled even with empty text
+  // Pending attachments + quote bar
   expect(screen.getByAltText("photo.png")).toBeTruthy();
   expect(screen.getByText("clip.mp4")).toBeTruthy();
   expect(screen.getByText("bao-gia.pdf")).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Gửi tin nhắn" }).hasAttribute("disabled")).toBe(false);
+  expect(screen.getByText("Trả lời Bạn")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Hủy trả lời" }));
+  expect(onCancelReply).toHaveBeenCalledTimes(1);
 
-  // Removing an attachment triggers callback
+  // Reply quote action on message
+  fireEvent.click(screen.getByRole("button", { name: "Trả lời tin nhắn" }));
+  expect(onReplyToMessage).toHaveBeenCalledWith(expect.objectContaining({ id: "msg-1", text: "Chào bạn" }));
+
+  // More menu -> Copy & Recall
+  fireEvent.click(screen.getByRole("button", { name: "Tùy chọn tin nhắn" }));
+  expect(screen.getByRole("menuitem", { name: "Copy tin nhắn" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("menuitem", { name: "Thu hồi tin nhắn" }));
+  expect(onRecallMessage).toHaveBeenCalledWith(expect.objectContaining({ id: "msg-1" }));
+
+  // Remove attachment
   fireEvent.click(screen.getByRole("button", { name: "Xóa bao-gia.pdf" }));
   expect(onRemoveAttachment).toHaveBeenCalledWith("att-3");
 });

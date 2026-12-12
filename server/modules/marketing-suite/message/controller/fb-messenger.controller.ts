@@ -368,7 +368,7 @@ export const fbMessengerController = {
 
   async sendReply(req: any, res: Response): Promise<any> {
     try {
-      const { recipientId: conversationId, text, pageId: requestedPageId } = req.body;
+      const { recipientId: conversationId, text, pageId: requestedPageId, replyTo } = req.body;
       const userId = req.user?.id;
 
       if (!userId) {
@@ -394,7 +394,14 @@ export const fbMessengerController = {
         });
       }
 
-      const result = await fbMessengerService.sendReply(pageId, conversationId, text, "human", tokenContext);
+      const normalizedReplyTo = replyTo && typeof replyTo === "object"
+        ? {
+            messageId: typeof replyTo.messageId === "string" ? replyTo.messageId : undefined,
+            senderLabel: typeof replyTo.senderLabel === "string" ? replyTo.senderLabel : undefined,
+            text: typeof replyTo.text === "string" ? replyTo.text : undefined,
+          }
+        : undefined;
+      const result = await fbMessengerService.sendReply(pageId, conversationId, text, "human", tokenContext, undefined, undefined, normalizedReplyTo);
 
       res.status(200).json({
         success: true,
@@ -452,6 +459,28 @@ export const fbMessengerController = {
       const statusCode = error instanceof FacebookMessengerError ? error.statusCode : 500;
       const code = error instanceof FacebookMessengerError ? error.code : "FB_SEND_FAILED";
       return res.status(statusCode).json({ success: false, code, message: error.message || "Gửi tệp đính kèm Facebook thất bại." });
+    }
+  },
+
+  async recallMessage(req: any, res: Response): Promise<any> {
+    try {
+      const userId = req.user?.id;
+      if (!userId) return res.status(401).json({ success: false, message: "Người dùng chưa đăng nhập." });
+      const messageId = String(req.params?.messageId || "").trim();
+      const conversationId = String(req.body?.conversationId || "").trim();
+      const requestedPageId = typeof req.body?.pageId === "string" ? req.body.pageId : undefined;
+      if (!messageId || !conversationId) {
+        return res.status(400).json({ success: false, message: "Thiếu conversationId hoặc messageId." });
+      }
+      const { isConnected, pageId } = await getFacebookPageConfig(userId, requestedPageId);
+      if (!isConnected || !pageId) {
+        return res.status(403).json({ success: false, message: "Quyền truy cập bị từ chối. Bạn chưa cấu hình tích hợp Facebook." });
+      }
+      const result = await fbMessengerService.recallMessage(pageId, conversationId, messageId);
+      return res.status(200).json({ success: true, data: result });
+    } catch (error: any) {
+      console.error("[FB Controller recallMessage] Thu hồi tin nhắn thất bại:", error);
+      return res.status(500).json({ success: false, message: error.message || "Thu hồi tin nhắn Facebook thất bại." });
     }
   },
 

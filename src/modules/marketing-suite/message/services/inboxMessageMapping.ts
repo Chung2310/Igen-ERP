@@ -7,6 +7,12 @@ export type RawInboxMessage = {
   senderType?: "human" | "ai";
   text?: string;
   timestamp?: string | Date;
+  isRecalled?: boolean;
+  replyTo?: {
+    messageId?: string;
+    senderLabel?: string;
+    text?: string;
+  };
   attachments?: unknown[];
   conversationId?: string | Record<string, string>;
   senderId?: string;
@@ -16,9 +22,12 @@ export type RawInboxMessage = {
 export function mapInboxMessages(messages: RawInboxMessage[]): ChatMessage[] {
   return messages.map((message) => ({
     id: message._id || message.messageId || "",
+    providerMessageId: message.messageId || undefined,
     sender: message.direction === "inbound" ? "user" : message.senderType === "ai" ? "ai" : "agent",
     text: message.text || "",
     timestamp: new Date(message.timestamp || Date.now()),
+    isRecalled: Boolean(message.isRecalled),
+    replyTo: message.replyTo && typeof message.replyTo === "object" ? message.replyTo : undefined,
     attachments: Array.isArray(message.attachments)
       ? message.attachments.filter((item): item is { type: string; url: string } => {
         if (!item || typeof item !== "object") return false;

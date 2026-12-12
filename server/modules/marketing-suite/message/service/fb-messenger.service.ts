@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-require-imports, @typescript-eslint/no-unused-vars */
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+import mongoose from "mongoose";
 import { FBConversationModel, FBMessageModel } from "../model/fb-messenger.model.ts";
 import { AI_REPLY_PRIMARY_MODEL } from "../../../../../shared/marketing-suite/ai-reply-models";
 import { UserModel } from "../../../../model/user.model.ts";
@@ -765,6 +766,7 @@ export const fbMessengerService = {
     tokenContext?: FacebookTokenContext,
     consultationSessionId?: string,
     beforeSend?: () => Promise<void>,
+    replyTo?: { messageId?: string; senderLabel?: string; text?: string },
   ) {
     const conversation = await FBConversationModel.findOne({ _id: conversationId, pageId });
     if (!conversation) {
@@ -877,6 +879,7 @@ export const fbMessengerService = {
             messageId: outboundMessageId,
             timestamp: new Date(),
             status: "sent",
+            ...(replyTo ? { replyTo } : {}),
           },
         },
         { upsert: true, new: true, setDefaultsOnInsert: true },
@@ -991,6 +994,45 @@ export const fbMessengerService = {
     await emitToMessengerAccount("facebook", resolvedPageId, "conversation_updated", conversation)
       .catch((error) => console.error(`[FB Service sendAttachment] Conversation event failed: messageId=${outboundMessageId}`, error));
     return { status: "success", messageId: outboundMessageId, attachment: { type: attachment.type, url: attachment.url } };
+  },
+
+  async recallMessage(pageId: string, conversationId: string, targetMessageId: string) {
+    const conversation = await FBConversationModel.findOne({ _id: conversationId, pageId });
+    if (!conversation) {
+      throw new Error("Không tìm thấy cuộc hội thoại Facebook.");
+    }
+    const query = mongoose.Types.ObjectId.isValid(targetMessageId)
+      ? { conversationId: conversation._id, $or: [{ _id: targetMessageId }, { messageId: targetMessageId }] }
+      : { conversationId: conversation._id, messageId: targetMessageId };
+    const message = await FBMessageModel.findOne(query);
+    if (!message) {
+      throw new Error("Không tìm thấy tin nhắn cần thu hồi.");
+    }
+    if (message.direction !== "outbound") {
+      throw new Error("Chỉ có thể thu hồi tin nhắn do Page gửi đi.");
+    }
+
+    message.isRecalled = true;
+    message.text = "Tin nhắn đã được thu hồi";
+    message.attachments = [];
+    await message.save();
+
+    const latest = await FBMessageModel.findOne({ conversationId: conversation._id })
+      .sort({ timestamp: -1, _id: -1 })
+      .select("_id")
+      .lean();
+    if (latest && String(latest._id) === String(message._id)) {
+      await FBConversationModel.updateOne(
+        { _id: conversation._id },
+        { $set: { lastMessageText: "Tin nhắn đã được thu hồi" } },
+      );
+    }
+    const updatedConversation = await FBConversationModel.findById(conversation._id);
+    if (updatedConversation) {
+      await emitToMessengerAccount("facebook", conversation.pageId || pageId, "conversation_updated", updatedConversation)
+        .catch((error) => console.error("[FB Service recallMessage] Conversation event failed:", error));
+    }
+    return { id: String(message._id), messageId: message.messageId, isRecalled: true, text: message.text };
   },
 
   async sendImage(

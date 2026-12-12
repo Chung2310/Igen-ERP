@@ -22,4 +22,5 @@ fbMessengerRouter.get("/messenger/diagnostics/page", requireAuth as any, fbMesse
 fbMessengerRouter.get("/messenger/diagnostics/:conversationId", requireAuth as any, fbMessengerController.diagnoseConversation);
 fbMessengerRouter.post("/messenger/reply", requireAuth as any, fbMessengerController.sendReply);
 fbMessengerRouter.post("/messenger/reply-attachments", requireAuth as any, messengerAttachmentMulter.array("files", 10) as any, fbMessengerController.sendAttachments);
+fbMessengerRouter.post("/messenger/messages/:messageId/recall", requireAuth as any, fbMessengerController.recallMessage);
 fbMessengerRouter.get("/messenger/post-detail/:postId", requireAuth as any, fbMessengerController.getPostDetail);
