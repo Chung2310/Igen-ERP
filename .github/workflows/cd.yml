@@ -170,6 +170,9 @@ jobs:
             # Validate only required configuration; never print env values or send messages.
             IMAGE_TAG="$IMAGE_TAG" CONTAINER_NAME="$CONTAINER_NAME" docker compose -f docker-compose.yml run --rm --no-deps --entrypoint node igen-erp tools/check-zalo-worker-env.cjs
 
+            # Fix ownership on existing named volumes before starting as the unprivileged node user.
+            IMAGE_TAG="$IMAGE_TAG" CONTAINER_NAME="$CONTAINER_NAME" docker compose -f docker-compose.yml run --rm --no-deps --user 0:0 --entrypoint sh igen-erp -c 'mkdir -p /app/igencut-releases/.incoming && chown node:node /app/igencut-releases /app/igencut-releases/.incoming'
+
             IMAGE_TAG="$IMAGE_TAG" CONTAINER_NAME="$CONTAINER_NAME" docker compose -f docker-compose.yml up -d --pull never --no-deps igen-erp
             app_id=$(IMAGE_TAG="$IMAGE_TAG" docker compose -f docker-compose.yml ps -q igen-erp)
             worker_healthy=0
@@ -247,6 +250,9 @@ jobs:
 
             # Validate only required configuration; never print env values or send messages.
             IMAGE_TAG="$IMAGE_TAG" CONTAINER_NAME="$CONTAINER_NAME" docker compose -f docker-compose.yml run --rm --no-deps --entrypoint node igen-erp tools/check-zalo-worker-env.cjs
+
+            # Fix ownership on existing named volumes before starting as the unprivileged node user.
+            IMAGE_TAG="$IMAGE_TAG" CONTAINER_NAME="$CONTAINER_NAME" docker compose -f docker-compose.yml run --rm --no-deps --user 0:0 --entrypoint sh igen-erp -c 'mkdir -p /app/igencut-releases/.incoming && chown node:node /app/igencut-releases /app/igencut-releases/.incoming'
 
             # Start API and in-process Zalo worker together. Keep the old sender until both are healthy.
             IMAGE_TAG="$IMAGE_TAG" CONTAINER_NAME="$CONTAINER_NAME" docker compose -f docker-compose.yml up -d --no-deps igen-erp
