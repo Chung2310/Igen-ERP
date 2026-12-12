@@ -40,6 +40,7 @@ export type TikTokBatchPublishOptions = Omit<
 
 export interface MarketingCampaignSummary {
   renderCount?: number;
+  waitingForIgenCut?: boolean;
   _id: string;
   title: string;
   sourceBrief: string;
@@ -590,7 +591,6 @@ export const marketingCampaignService = {
   uploadRenderSource(file: File) {
     return request<{id:string}>('/api/v1/marketing-campaigns/render-sources', { method:'POST', headers:{'Content-Type':file.type || 'video/mp4'}, body:file });
   },
-  pairDevice() { return request<{pairingToken:string;expiresAt:number}>('/api/v1/marketing-campaigns/pair-device',{method:'POST'}); },
   renderTasks(id: string) { return request<{tasks:RenderVideoState[];online:number;busy:number}>('/api/v1/marketing-campaigns/' + id + '/render-tasks'); },
   retryRender(id: string, task: string) { return request<boolean>('/api/v1/marketing-campaigns/' + id + '/render-tasks/' + task + '/retry', {method:'POST'}); },
   estimateAi(input: CreateMarketingCampaignInput): Promise<CampaignAiEstimate> {
@@ -612,6 +612,7 @@ export const marketingCampaignService = {
   create(input: CreateMarketingCampaignInput) {
     return request<{
       campaign: MarketingCampaignSummary;
+      onlineDevices?: number;
       preparation: { enqueued: number; deferred: number };
     }>('/api/v1/marketing-campaigns', {
       method: 'POST',

@@ -48,7 +48,7 @@ export default function CampaignItem({
         <div className="flex items-start gap-1">
           <button type="button" onClick={() => { setMenuOpen(false); (onOpenChat || onOpenDetail)(campaign._id); }} className="min-w-0 flex-1 cursor-pointer text-left">
             <span className="campaign-side-label block truncate text-sm font-medium text-on-surface" title={campaign.title}>{campaign.title}</span>
-            <span className="mt-0.5 block text-xs font-normal text-on-surface-variant">{statusLabel[campaign.status]} · {campaign.statistics.totalSlots} bài</span>
+            <span className="mt-0.5 block text-xs font-normal text-on-surface-variant">{campaign.waitingForIgenCut ? "Chờ iGenCut" : statusLabel[campaign.status]} · {campaign.statistics.totalSlots} bài</span>
           </button>
           {campaign.status === 'active' && <button type="button" onClick={() => onLifecycle(campaign, 'pause')} title="Tạm dừng" aria-label="Tạm dừng chiến dịch" className="shrink-0 rounded-md p-1 text-on-surface-variant hover:bg-surface-container-lowest hover:text-primary"><Pause size={14} /></button>}
           {campaign.status === 'paused' && <button type="button" onClick={() => onLifecycle(campaign, 'resume')} title="Tiếp tục" aria-label="Tiếp tục chiến dịch" className="shrink-0 rounded-md p-1 text-on-surface-variant hover:bg-surface-container-lowest hover:text-primary"><Play size={14} /></button>}
@@ -74,7 +74,7 @@ export default function CampaignItem({
             <span className={`rounded-full px-2 py-0.5 text-[9px] font-bold ${campaign.campaignType === 'single' ? 'bg-indigo-50 text-indigo-700' : 'bg-cyan-50 text-cyan-700'}`}>
               {campaign.campaignType === 'single' ? 'Bài đăng nhanh' : 'Chiến dịch'}
             </span>
-            <span className={`rounded-full px-2 py-0.5 text-[9px] font-bold uppercase ${campaign.status === 'active' ? 'bg-green-50 text-green-700' : campaign.status === 'paused' ? 'bg-amber-50 text-amber-700' : campaign.status === 'completed' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/60 font-extrabold' : 'bg-slate-100 text-slate-600'}`}>{statusLabel[campaign.status] || campaign.status}</span>
+            <span className={`rounded-full px-2 py-0.5 text-[9px] font-bold uppercase ${campaign.status === 'active' ? 'bg-green-50 text-green-700' : campaign.status === 'paused' ? 'bg-amber-50 text-amber-700' : campaign.status === 'completed' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/60 font-extrabold' : 'bg-slate-100 text-slate-600'}`}>{campaign.waitingForIgenCut ? "Chờ iGenCut" : statusLabel[campaign.status] || campaign.status}</span>
           </div>
           <p className="mt-1 text-[11px] text-slate-550">{campaign.campaignType === 'single'
             ? '1 bài · Bắt đầu sau khi xác nhận'

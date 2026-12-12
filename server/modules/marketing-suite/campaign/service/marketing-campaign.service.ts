@@ -3,7 +3,7 @@ import { randomUUID } from "crypto";
 import mongoose from "mongoose";
 import jwt from "jsonwebtoken";
 import { MarketingCampaignModel } from "../model/marketing-campaign.model.ts";
-import { RenderTask, validateAssignments, validateSources, type RenderInput } from "./igencut-render";
+import { RenderDevice, onlineRenderDevices, waitingRenderCampaigns, RenderTask, validateAssignments, validateSources, type RenderInput } from "./igencut-render";
 import { MarketingCampaignSlotModel } from "../model/marketing-campaign-slot.model.ts";
 import { SocialIntegrationModel } from "../../shared/model/social-integration.model.ts";
 import { MarketingContentModel } from "../model/marketing-content.model.ts";
@@ -467,6 +467,7 @@ export const marketingCampaignService = {
         };
       }));
 
+      const onlineDevices = edits.length ? await RenderDevice.countDocuments(onlineRenderDevices(createdBy)) : undefined;
       if (edits.length) {
         await mongoose.connection.transaction(async session => {
           await RenderTask.insertMany(edits.map(edit => ({
@@ -491,7 +492,7 @@ export const marketingCampaignService = {
         }
       }
 
-      return { campaign, slots, preparation };
+      return { campaign: {...campaign.toObject(), waitingForIgenCut:edits.length > 0}, slots, preparation, onlineDevices };
     } catch (error) {
       await MarketingCampaignSlotModel.deleteMany({ campaignId: campaign._id, companyCode });
       await MarketingCampaignModel.deleteOne({ _id: campaign._id, companyCode });
@@ -550,10 +551,11 @@ export const marketingCampaignService = {
       MarketingCampaignModel.countDocuments({ companyCode }),
     ]);
 
+    const waiting = await waitingRenderCampaigns(companyCode,campaignDocs.filter(c=>c.renderCount).map(c=>String(c._id)));
     const campaigns = await Promise.all(
       campaignDocs.map(async (camp) => {
         const synced = await this.syncCampaignStatusAndStats(camp._id);
-        return (synced || camp).toObject();
+        return {...(synced || camp).toObject(),waitingForIgenCut:waiting.has(String(camp._id))};
       })
     );
 
@@ -671,7 +673,8 @@ export const marketingCampaignService = {
       };
     });
 
-    return { campaign, slots: transformedSlots };
+    const waiting = await waitingRenderCampaigns(companyCode,campaign.renderCount ? [campaignId] : []);
+    return { campaign: {...campaign,waitingForIgenCut:waiting.has(campaignId)}, slots: transformedSlots };
   },
 
   async changeStatus(companyCode: string, campaignId: string, action: "pause" | "resume" | "cancel") {
