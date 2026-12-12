@@ -1,4 +1,32 @@
-/** Code-owned disambiguation; the model still extracts user-supplied field values. */
+/** Extract a clearly labelled quote brief without splitting product lists, email addresses or filenames. */
+export function customerQuoteBrief(text: string): Record<string, string> | undefined {
+  const fold = (value: string) => value.normalize("NFC").normalize("NFD").replace(/\p{M}/gu, "").replace(/[đĐ]/g, "d").toLowerCase();
+  const source = text.normalize("NFC").trim();
+  const normalized = fold(source);
+  // Vietnamese NFC letters fold to one character each, so offsets refer to the original spelling.
+  if (normalized.length !== source.length || /\b(?:sau do|tiep theo|roi (?:gui|xuat|tao|xoa)|tu chon san pham)\b/.test(normalized)) return;
+  const header = /(?:^|\s*[,;.!\n]\s*|\s+va\s+)(?:(?:tao|lap|len|lam|soan)\s+bao gia(?: khach hang)?\s+cho|ten khach(?: hang)?|khach hang|(?:yeu cau|nhu cau)(?: khach hang)?|(?:so dien thoai|dien thoai|sdt|email)(?: khach hang)?|(?:dung |chon |su dung )?mau(?: bao gia)?)(?=\s|:)/g;
+  const matches = [...normalized.matchAll(header)];
+  if (matches.length < 2 || matches[0].index !== 0) return;
+  const values: Record<string, string> = {};
+  for (const [index, match] of matches.entries()) {
+    const label = match[0].trim().replace(/^[,;.!]\s*|^va\s+/, "");
+    let value = source.slice(match.index + match[0].length, matches[index + 1]?.index)
+      .trim().replace(/^(?:(?:là|la)\s+|:\s*)/iu, "").trim();
+    const key = /^(?:yeu cau|nhu cau)/.test(label) ? "sourceRequirements"
+      : /^(?:so dien thoai|dien thoai|sdt)/.test(label) ? "customerPhone"
+      : label.startsWith("email") ? "customerEmail" : /\bmau\b/.test(label) ? "templateId" : "customerName";
+    if (key === "customerName") value = value.replace(/\s+(?:giúp|giup|cho)\s+(?:tôi|toi|mình|minh)$/iu, "");
+    if (!value || (key !== "sourceRequirements" && values[key])) return;
+    if (key === "customerName" && (!/^[\p{L}\p{M}\d '&-]{1,100}$/u.test(value) || /\b(?:can nha|he thong|camera|wifi|cong trinh|giup toi)\b/.test(fold(value)))) return;
+    if (key === "customerEmail" && !/^[^\s@]+@[^\s@]+\.[^\s@,;]+$/.test(value)) return;
+    if (key === "customerPhone" && !/^\+?\d[\d .()-]{5,20}\d$/.test(value)) return;
+    if (key === "templateId" && /\b(?:bat ki|bat ky|tuy y|nao cung duoc)\b/.test(fold(value))) return;
+    values[key] = values[key] ? `${values[key]}; ${value}` : value;
+  }
+  return values.sourceRequirements ? values : undefined;
+}
+
 export function explicitlyRequestsBudgetCreation(text: string): boolean {
   const t = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[đĐ]/g, "d").toLowerCase().replace(/\s+/g, " ");
   const positive = t.replace(/\b(?:khong|dung|chua)\s+(?:can\s+|muon\s+)?(?:tao|lap|len|lam|de xuat)\s+(?:phuong an\s+)?ngan sach\b/g, "");
@@ -16,8 +44,10 @@ export function quotationIntent(text: string): { domain: boolean; actionId?: str
   const estimateFromAnalyzedRequest = /\byeu cau da (?:duoc )?phan tich\b/.test(t);
   const update = /\b(?:cap nhat|sua|chinh sua|bo sung|thay doi)\b/.test(t);
   const remove = /\b(?:xoa|go bo)\b/.test(t);
-  const exportFile = /\b(?:xuat|tai|download)\b/.test(t) && /\b(?:file|tep|excel|xlsx|word|docx|pdf|tai lieu|quyet toan|bao gia|du toan|hop dong|nghiem thu|phuong an)\b/.test(t);
+  const exportIntent = t.replace(/\b(?:chua|khoan|dung|khong)\s+(?:can\s+)?(?:xuat|tai|tao)\s+(?:file|tep)\b/g, "");
+  const exportFile = /\b(?:xuat|tai|download)\b/.test(exportIntent) && /\b(?:file|tep|excel|xlsx|word|docx|pdf|tai lieu|quyet toan|bao gia|du toan|hop dong|nghiem thu|phuong an)\b/.test(t);
   let id: string | undefined;
+  if (create && /\bbao gia\b/.test(t) && /\bngan sach\b/.test(t) && !/\b(?:du toan|hop dong|nghiem thu)\b/.test(t) && !explicitlyRequestsBudgetCreation(text)) return { domain: true, actionId: "quotation.customer-quote.create" };
   if (/\b(?:mau|template)\b/.test(t) && !create && !/\b(?:duyet|lap|tinh lai|theo mau|dung mau)\b/.test(t)) {
     id = remove ? "template.delete" : update && /\b(?:loai|chuyen)\b/.test(t) ? "template.update" : exportFile ? "template.download" : !update ? "template.list" : undefined;
   } else if (/\bbang gia\b/.test(t) && !/\b(?:lap|tao) (?:bao gia|du toan)\b/.test(t)) {

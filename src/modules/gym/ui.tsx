@@ -1,4 +1,5 @@
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { ChevronDown, Search } from "lucide-react";
 import { ErpModal } from "../../components/common/ErpModal";
 import { ConfirmDialog } from "../../components/common/ConfirmDialog";
 import { primaryCreateButtonClass } from "../../components/common/primaryCreateButton";
@@ -122,7 +123,7 @@ export function Field({
       ) : multiline ? (
         <textarea
           id={id}
-          className={control}
+          className={cn(control, "field-sizing-content min-h-20 resize-y leading-relaxed")}
           rows={3}
           required={required}
           disabled={disabled}
@@ -318,6 +319,185 @@ export function CustomerPicker({
         searchPlaceholder="Tìm tên hoặc SĐT..."
         onSearchChange={setSearch}
       />
+      <Feedback error={error} />
+    </div>
+  );
+}
+
+export function MultiCustomerPicker({
+  api,
+  value,
+  onChange,
+  disabled,
+  initialLabels = {},
+}: {
+  api: GymApi;
+  value: string[];
+  onChange: (ids: string[]) => void;
+  disabled?: boolean;
+  initialLabels?: Record<string, string>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const containerRef = useRef<HTMLDivElement>(null);
+  const selectAllRef = useRef<HTMLInputElement>(null);
+  const labelCacheRef = useRef<Map<string, string>>(new Map(Object.entries(initialLabels)));
+  const { data, error } = useGymQuery<{ data: GymRecord[] }>(
+    api,
+    `/customers?limit=100&search=${encodeURIComponent(search)}`,
+  );
+  const customers = data?.data || [];
+
+  for (const c of customers) {
+    labelCacheRef.current.set(c._id, `${c.fullName}${c.phone ? ` — ${c.phone}` : ""}`);
+  }
+
+  const selectedSet = new Set(value);
+  const visibleIds = customers.map((c) => c._id);
+  const selectedVisibleCount = visibleIds.filter((id) => selectedSet.has(id)).length;
+  const allVisibleSelected = visibleIds.length > 0 && selectedVisibleCount === visibleIds.length;
+  const someVisibleSelected = selectedVisibleCount > 0 && !allVisibleSelected;
+
+  useEffect(() => {
+    if (selectAllRef.current) {
+      selectAllRef.current.indeterminate = someVisibleSelected;
+    }
+  }, [someVisibleSelected, open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        setOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [open]);
+
+  const toggleOne = (id: string) => {
+    if (selectedSet.has(id)) {
+      onChange(value.filter((item) => item !== id));
+    } else {
+      onChange([...value, id]);
+    }
+  };
+
+  const toggleAllVisible = () => {
+    if (allVisibleSelected) {
+      const visibleSet = new Set(visibleIds);
+      onChange(value.filter((id) => !visibleSet.has(id)));
+    } else {
+      onChange(Array.from(new Set([...value, ...visibleIds])));
+    }
+  };
+
+  const triggerText =
+    value.length === 0
+      ? "Chọn hoặc tìm học viên..."
+      : value.length === 1
+        ? labelCacheRef.current.get(value[0]) || "Đã chọn 1 học viên"
+        : `Đã chọn ${value.length} học viên`;
+
+  return (
+    <div ref={containerRef} className="relative space-y-2">
+      <label className="block text-sm text-on-surface">Học viên / Khách hàng *</label>
+      <button
+        type="button"
+        disabled={disabled}
+        aria-label="Học viên / Khách hàng"
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        onClick={() => !disabled && setOpen((prev) => !prev)}
+        className={cn(
+          "flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-md border bg-surface-container-lowest px-3 py-2 text-left text-sm transition-colors focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50",
+          open ? "border-primary" : "border-outline-variant hover:border-outline",
+          value.length === 0 ? "text-on-surface-variant" : "text-on-surface",
+        )}
+      >
+        <span className="min-w-0 flex-1 truncate tabular-nums">{triggerText}</span>
+        <ChevronDown
+          className={cn("size-4 shrink-0 text-on-surface-variant transition-transform", open && "rotate-180")}
+          aria-hidden="true"
+        />
+      </button>
+
+      {open && !disabled && (
+        <div className="z-30 mt-1 overflow-hidden rounded-md border border-outline-variant bg-surface-container-lowest shadow-md">
+          <div className="border-b border-outline-variant p-2">
+            <div className="relative">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-on-surface-variant"
+                aria-hidden="true"
+              />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Tìm tên hoặc SĐT..."
+                aria-label="Tìm học viên theo tên hoặc số điện thoại"
+                className="w-full rounded-md border border-outline-variant bg-surface-container-lowest py-1.5 pr-3 pl-8 text-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
+              />
+            </div>
+          </div>
+
+          {customers.length > 0 && (
+            <label className="flex cursor-pointer items-center gap-2.5 border-b border-outline-variant bg-surface/60 px-3 py-2 text-sm text-on-surface hover:bg-primary/5">
+              <input
+                ref={selectAllRef}
+                type="checkbox"
+                checked={allVisibleSelected}
+                onChange={toggleAllVisible}
+                className="size-4 cursor-pointer accent-primary"
+              />
+              <span className="font-medium tabular-nums">
+                Chọn tất cả ({customers.length})
+              </span>
+            </label>
+          )}
+
+          <div role="listbox" aria-multiselectable="true" className="max-h-56 overflow-y-auto divide-y divide-outline-variant/40">
+            {customers.length === 0 ? (
+              <p className="px-3 py-4 text-center text-xs text-on-surface-variant">
+                Không tìm thấy học viên phù hợp.
+              </p>
+            ) : (
+              customers.map((c) => {
+                const checked = selectedSet.has(c._id);
+                const labelText = `${c.fullName}${c.phone ? ` — ${c.phone}` : ""}`;
+                return (
+                  <label
+                    key={c._id}
+                    className={cn(
+                      "flex cursor-pointer items-center gap-2.5 px-3 py-2 text-sm transition-colors",
+                      checked ? "bg-primary/10 text-on-surface" : "text-on-surface hover:bg-primary/5",
+                    )}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleOne(c._id)}
+                      className="size-4 shrink-0 cursor-pointer accent-primary"
+                    />
+                    <span className="min-w-0 flex-1 truncate">{labelText}</span>
+                  </label>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+
       <Feedback error={error} />
     </div>
   );

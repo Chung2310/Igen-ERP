@@ -2,6 +2,7 @@
 import React from "react";
 import { AudioLines, Check, CreditCard, ExternalLink, LoaderCircle, Play, UserRound, X } from "lucide-react";
 import type { HeyGenLibraryItem } from "../../api/heygen";
+import { cn } from "../../../../student-management/lib/utils";
 import { HEYGEN_THEME } from "./heygenTheme";
 
 export type ElevenLabsAudioRecord = {
@@ -262,6 +263,16 @@ export function PickerPopover({
                 <div className="grid grid-cols-3 gap-3 sm:grid-cols-4">
                   {visibleItems.map(item => {
                     const isSelected = item.id === selectedId;
+                    const consentStatus = String(item.consentStatus || "").toLowerCase();
+                    const consentLabel = !item.requiresConsent
+                      ? ""
+                      : consentStatus === "accepted"
+                        ? "Đã xác nhận"
+                        : consentStatus === "pending"
+                          ? "Chờ xác nhận"
+                          : consentStatus === "submitted" || consentStatus === "in_review"
+                            ? "Đang xác minh"
+                          : "Cần xác nhận";
                     return (
                       <button
                         key={item.id}
@@ -296,6 +307,16 @@ export function PickerPopover({
                               </span>
                             </div>
                           )}
+                          {consentLabel ? (
+                            <span className={cn(
+                              "absolute left-2 top-2 z-10 rounded-full border px-2 py-1 text-xs font-semibold",
+                              consentStatus === "accepted"
+                                ? "border-primary/30 bg-primary/90 text-on-primary"
+                                : "border-error/30 bg-error-container text-on-error-container",
+                            )}>
+                              {consentLabel}
+                            </span>
+                          ) : null}
                         </div>
                       </button>
                     );

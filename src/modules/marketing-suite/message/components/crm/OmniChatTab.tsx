@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars, react-hooks/exhaustive-deps */
 import React, { useRef, useEffect, useLayoutEffect, useState } from "react";
-import { Search, Send, Sliders, Zap, FileText, DollarSign, MessageSquare, ChevronDown, Facebook, Clock3, Plus, Bot, Sparkles } from "lucide-react";
+import { Search, Send, Sliders, Zap, FileText, DollarSign, MessageSquare, ChevronDown, Facebook, Clock3, Plus, Bot, Sparkles, Image as ImageIcon, SquarePlay, Paperclip, X, Loader2, Quote, MoreHorizontal, Copy, RotateCcw } from "lucide-react";
 import { CustomerInbox, ChatMessage, AIChatConfig, ChatPagination } from "../../../shared/types/index";
 import { toast } from "../../../../../pages/Toast";
 import { geminiApi } from "../../../shared/api/gemini";
@@ -10,6 +10,26 @@ import { resolveAiReplyScope } from "../../../shared/utils/aiReplyScope";
 import { SocialPlatformIcon } from "./SocialPlatformIcon";
 import { HrEmptyIllustration } from "../../../../../components/hr/HrEmptyIllustration";
 import { leadCustomerDestinationLabels } from "../../../../../../shared/marketing-suite/lead-customer-transfer";
+
+export interface PendingChatAttachment {
+  id: string;
+  file: File;
+  kind: "image" | "video" | "file";
+  previewUrl?: string;
+}
+
+export interface ReplyTarget {
+  id: string;
+  messageId?: string;
+  senderLabel: string;
+  text: string;
+}
+
+function formatAttachmentBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
 
 type OmniChatTabProps = {
   inboxCustomers: CustomerInbox[];
@@ -43,6 +63,14 @@ type OmniChatTabProps = {
   isInboxLoading: boolean;
   onResumeAI?: (conversationId: string, channel: "facebook" | "zalo" | "tiktok") => Promise<void>;
   onOpenAiCareSettings?: () => void;
+  pendingAttachments?: PendingChatAttachment[];
+  onAddAttachments?: (files: FileList | File[], kind: "image" | "video" | "file") => void;
+  onRemoveAttachment?: (id: string) => void;
+  sendingAttachments?: boolean;
+  replyingTo?: ReplyTarget | null;
+  onReplyToMessage?: (target: ReplyTarget) => void;
+  onCancelReply?: () => void;
+  onRecallMessage?: (message: ChatMessage) => Promise<void> | void;
   directChat?: {
     scopeKey: string;
     configScopeLabel?: string;
@@ -93,10 +121,36 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
   isInboxLoading,
   onResumeAI,
   onOpenAiCareSettings,
+  pendingAttachments = [],
+  onAddAttachments,
+  onRemoveAttachment,
+  sendingAttachments = false,
+  replyingTo = null,
+  onReplyToMessage,
+  onCancelReply,
+  onRecallMessage,
   directChat,
 }) => {
   const [filterInbox, setFilterInbox] = useState("");
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
+  const [openMenuMsgId, setOpenMenuMsgId] = useState<string | null>(null);
+  const imageInputRef = useRef<HTMLInputElement>(null);
+  const videoInputRef = useRef<HTMLInputElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!openMenuMsgId) return;
+    const close = () => setOpenMenuMsgId(null);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpenMenuMsgId(null);
+    };
+    document.addEventListener("click", close);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("click", close);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [openMenuMsgId]);
   const latestInboundMessage = [...chatHistory].reverse().find((message) => message.sender === "user");
   const isFacebookReplyWindowExpired = !directChat && activeCustomer?.channel === "facebook" && !!latestInboundMessage &&
     // eslint-disable-next-line react-hooks/purity -- Legacy reply-window eligibility must use current wall-clock time on each render.
@@ -989,10 +1043,12 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
                   const isSystem = h.text.includes("[AI AUTOMATION]");
                   const attachments = h.attachments || [];
                   const primaryAttachment = attachments[0];
-                  const hasImageAttachment = primaryAttachment?.url && ["image", "sticker"].includes(primaryAttachment.type);
-                  const visibleImages = directChat ? attachments.filter(attachment => attachment.url && ["image", "sticker"].includes(attachment.type))
-                    : hasImageAttachment ? [primaryAttachment] : [];
-                  const displayText = h.text || (attachments.length > 0 ? (primaryAttachment?.type === "sticker" ? "[Biểu tượng]" : "[Đính kèm]") : "");
+                  const visibleImages = attachments.filter((attachment) => attachment.url && ["image", "sticker"].includes(attachment.type));
+                  const visibleVideos = attachments.filter((attachment) => attachment.url && attachment.type === "video");
+                  const visibleFiles = attachments.filter((attachment) => attachment.url && attachment.type === "file");
+                  const displayText = h.text || (attachments.length > 0 && visibleImages.length === 0 && visibleVideos.length === 0 && visibleFiles.length === 0
+                    ? (primaryAttachment?.type === "sticker" ? "[Biểu tượng]" : "[Đính kèm]")
+                    : "");
 
                   // Kiểm tra hiển thị phân cách ngày
                   const prevMsg = index > 0 ? chatHistory[index - 1] : null;
@@ -1027,11 +1083,11 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
                         </div>
                       )}
                       <div
-                        className={`flex flex-col ${isMe ? "items-end" : "items-start"} animate-fade-in-up`}
+                        className={`group flex flex-col ${isMe ? "items-end" : "items-start"} animate-fade-in-up`}
                       >
-                        <div className={`flex items-start gap-2 max-w-[72%] relative ${isMe ? "flex-row-reverse" : ""}`}>
+                        <div className={`flex items-center gap-2 max-w-[78%] relative ${isMe ? "flex-row-reverse" : ""}`}>
                           {!isMe && (
-                            <div className="shrink-0 select-none mt-0.5">
+                            <div className="shrink-0 self-start select-none mt-0.5">
                               {isAI ? (
                                 <span className="w-8 h-8 bg-white border border-[#e5e7eb] rounded-full flex items-center justify-center">
                                   <Bot size={16} className="text-[#0068ff]" />
@@ -1042,21 +1098,29 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
                             </div>
                           )}
 
-                          <div className={`px-3.5 py-2 rounded-[8px] relative transition-colors duration-150 ${isMe
-                            ? "bg-[#d6e8ff] text-[#111827] text-left font-sans text-[13.5px]"
-                            : isSystem
-                              ? "bg-[#ecfdf5] border border-[#bbf7d0] text-[#065f46] text-left font-sans text-[12.5px]"
-                              : isAI
-                                ? "bg-white border border-[#eaedf2] text-[#111827] text-left font-sans text-[13.5px] shadow-[0_1px_1px_rgba(15,23,42,0.04)]"
-                                : "bg-white border border-[#eaedf2] text-[#111827] text-left font-sans text-[13.5px] shadow-[0_1px_1px_rgba(15,23,42,0.04)]"
+                          <div className={`px-3.5 py-2 rounded-[8px] relative transition-colors duration-150 ${h.isRecalled
+                            ? "bg-surface border border-outline-variant text-on-surface-variant italic text-left font-sans text-[13px]"
+                            : isMe
+                              ? "bg-[#d6e8ff] text-[#111827] text-left font-sans text-[13.5px]"
+                              : isSystem
+                                ? "bg-[#ecfdf5] border border-[#bbf7d0] text-[#065f46] text-left font-sans text-[12.5px]"
+                                : isAI
+                                  ? "bg-white border border-[#eaedf2] text-[#111827] text-left font-sans text-[13.5px] shadow-[0_1px_1px_rgba(15,23,42,0.04)]"
+                                  : "bg-white border border-[#eaedf2] text-[#111827] text-left font-sans text-[13.5px] shadow-[0_1px_1px_rgba(15,23,42,0.04)]"
                             }`}>
-                            {isAI && (
+                            {isAI && !h.isRecalled && (
                               <span className={`mb-1 flex items-center gap-1 font-sans text-[11px] font-medium ${isSystem ? "text-emerald-700" : "text-[#0068ff]"
                                 }`}>
                                 <Sparkles size={11} />{isSystem ? "Hệ thống AI tự động chốt sales" : "iGen AI Assistant (Trả lời tự động)"}
                               </span>
                             )}
-                            {visibleImages.map((attachment, imageIndex) => <button key={`${attachment.url}:${imageIndex}`} type="button"
+                            {!h.isRecalled && h.replyTo && (
+                              <div className="mb-1.5 rounded border-l-2 border-primary bg-white/70 px-2.5 py-1 text-xs">
+                                <p className="font-semibold text-on-surface">{h.replyTo.senderLabel || "Tin nhắn"}</p>
+                                <p className="line-clamp-2 text-on-surface-variant">{h.replyTo.text || "[Đính kèm]"}</p>
+                              </div>
+                            )}
+                            {!h.isRecalled && visibleImages.map((attachment, imageIndex) => <button key={`${attachment.url}:${imageIndex}`} type="button"
                               aria-label={`Xem ảnh đính kèm ${imageIndex + 1}`} className="mb-1.5 block max-w-full rounded-lg focus-visible:outline-2 focus-visible:outline-primary"
                               onClick={() => setLightboxImage(attachment.url)}>
                               <img
@@ -1067,10 +1131,110 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
                                 referrerPolicy="no-referrer"
                               />
                             </button>)}
-                            {displayText ? (
+                            {!h.isRecalled && visibleVideos.map((attachment, videoIndex) => (
+                              <video
+                                key={`${attachment.url}:video:${videoIndex}`}
+                                src={attachment.url}
+                                controls
+                                className="mb-1.5 max-h-56 max-w-60 rounded-lg border border-outline-variant bg-black"
+                              />
+                            ))}
+                            {!h.isRecalled && visibleFiles.map((attachment, fileIndex) => (
+                              <a
+                                key={`${attachment.url}:file:${fileIndex}`}
+                                href={attachment.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="mb-1.5 inline-flex max-w-full items-center gap-2 rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-1.5 text-xs font-medium text-on-surface hover:border-primary"
+                              >
+                                <Paperclip className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                                <span className="truncate">Tệp đính kèm {visibleFiles.length > 1 ? fileIndex + 1 : ""}</span>
+                              </a>
+                            ))}
+                            {h.isRecalled ? (
+                              <p className="leading-[1.45]">Tin nhắn đã được thu hồi</p>
+                            ) : displayText ? (
                               <p className="leading-[1.45] whitespace-pre-wrap select-text">{displayText}</p>
                             ) : null}
                           </div>
+
+                          {!directChat && !h.isRecalled && (
+                            <div
+                              className={`relative flex shrink-0 items-center gap-0.5 rounded-lg border border-outline-variant bg-surface-container-lowest px-1 py-0.5 shadow-sm transition-opacity ${
+                                openMenuMsgId === h.id ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
+                              }`}
+                              onClick={(event) => event.stopPropagation()}
+                            >
+                              {onReplyToMessage && (
+                                <button
+                                  type="button"
+                                  aria-label="Trả lời tin nhắn"
+                                  title="Trả lời"
+                                  onClick={() => {
+                                    onReplyToMessage({
+                                      id: h.id,
+                                      messageId: h.providerMessageId || h.id,
+                                      senderLabel: isMe ? "Bạn" : isAI ? "Chatbot" : activeCustomer.name,
+                                      text: displayText || "[Đính kèm]",
+                                    });
+                                    setOpenMenuMsgId(null);
+                                  }}
+                                  className="flex size-7 cursor-pointer items-center justify-center rounded-md text-on-surface-variant hover:bg-surface hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary"
+                                >
+                                  <Quote className="size-3.5" aria-hidden="true" />
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                aria-label="Tùy chọn tin nhắn"
+                                aria-expanded={openMenuMsgId === h.id}
+                                title="Thêm"
+                                onClick={() => setOpenMenuMsgId((current) => (current === h.id ? null : h.id))}
+                                className="flex size-7 cursor-pointer items-center justify-center rounded-md text-on-surface-variant hover:bg-surface hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary"
+                              >
+                                <MoreHorizontal className="size-3.5" aria-hidden="true" />
+                              </button>
+
+                              {openMenuMsgId === h.id && (
+                                <div
+                                  role="menu"
+                                  className={`absolute top-full z-30 mt-1 min-w-44 rounded-lg border border-outline-variant bg-surface-container-lowest py-1 shadow-md ${isMe ? "right-0" : "left-0"}`}
+                                >
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={async () => {
+                                      try {
+                                        await navigator.clipboard.writeText(displayText || "");
+                                        toast.success("Đã sao chép tin nhắn.");
+                                      } catch {
+                                        toast.error("Không thể sao chép tin nhắn.");
+                                      }
+                                      setOpenMenuMsgId(null);
+                                    }}
+                                    className="flex w-full cursor-pointer items-center gap-2.5 px-3 py-2 text-left text-xs font-medium text-on-surface hover:bg-surface"
+                                  >
+                                    <Copy className="size-3.5 text-on-surface-variant" aria-hidden="true" />
+                                    Copy tin nhắn
+                                  </button>
+                                  {(isMe || isAI) && onRecallMessage && (
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      onClick={() => {
+                                        setOpenMenuMsgId(null);
+                                        void onRecallMessage(h);
+                                      }}
+                                      className="flex w-full cursor-pointer items-center gap-2.5 px-3 py-2 text-left text-xs font-medium text-rose-600 hover:bg-rose-50"
+                                    >
+                                      <RotateCcw className="size-3.5" aria-hidden="true" />
+                                      Thu hồi tin nhắn
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          )}
                         </div>
 
                         <span className={`text-[11px] text-[#8c96a6] mt-1 select-none font-sans tabular-nums ${isMe ? "pr-0.5" : "pl-10"}`}>
@@ -1138,38 +1302,171 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
             )}
 
             {/* Chat Send Input Box area */}
-            <form onSubmit={handleSendChatMessage} className="px-4 pt-3 pb-4 border-t border-[#e5e7eb] bg-white shrink-0" id="chat_input_section">
-              {directChat?.status}
-              {directChat?.composer}
-              {isFacebookReplyWindowExpired && (
-                <div className="mb-2.5 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] font-normal text-amber-900">
-                  <Clock3 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  <span>
-                    Theo lịch sử hiện có, đã quá 24 giờ kể từ tin nhắn gần nhất của khách. Facebook có thể từ chối phản hồi; hệ thống sẽ kiểm tra lại khi gửi và hướng dẫn bạn nếu cần khách nhắn lại.
-                  </span>
+            <form onSubmit={handleSendChatMessage} className="border-t border-[#e5e7eb] bg-white shrink-0" id="chat_input_section">
+              {!directChat && onAddAttachments && (
+                <div className="flex items-center gap-1 border-b border-[#e5e7eb] px-3 py-1.5">
+                  <input
+                    ref={imageInputRef}
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    className="hidden"
+                    onChange={(event) => {
+                      if (event.target.files?.length) onAddAttachments(event.target.files, "image");
+                      event.target.value = "";
+                    }}
+                  />
+                  <input
+                    ref={videoInputRef}
+                    type="file"
+                    accept="video/*"
+                    multiple
+                    className="hidden"
+                    onChange={(event) => {
+                      if (event.target.files?.length) onAddAttachments(event.target.files, "video");
+                      event.target.value = "";
+                    }}
+                  />
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    multiple
+                    className="hidden"
+                    onChange={(event) => {
+                      if (event.target.files?.length) onAddAttachments(event.target.files, "file");
+                      event.target.value = "";
+                    }}
+                  />
+                  <button
+                    type="button"
+                    aria-label="Gửi ảnh"
+                    title="Gửi ảnh (có thể chọn nhiều)"
+                    disabled={aiWaiting || sendingAttachments}
+                    onClick={() => imageInputRef.current?.click()}
+                    className="flex size-8 cursor-pointer items-center justify-center rounded-md text-[#475569] transition-colors hover:bg-[#f1f5f9] hover:text-[#111827] focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    <ImageIcon className="size-[18px]" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Gửi video"
+                    title="Gửi video (có thể chọn nhiều)"
+                    disabled={aiWaiting || sendingAttachments}
+                    onClick={() => videoInputRef.current?.click()}
+                    className="flex size-8 cursor-pointer items-center justify-center rounded-md text-[#475569] transition-colors hover:bg-[#f1f5f9] hover:text-[#111827] focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    <SquarePlay className="size-[18px]" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Gửi tệp"
+                    title="Gửi tệp (có thể chọn nhiều)"
+                    disabled={aiWaiting || sendingAttachments}
+                    onClick={() => fileInputRef.current?.click()}
+                    className="flex size-8 cursor-pointer items-center justify-center rounded-md text-[#475569] transition-colors hover:bg-[#f1f5f9] hover:text-[#111827] focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    <Paperclip className="size-[18px]" aria-hidden="true" />
+                  </button>
                 </div>
               )}
-              <div className="flex items-center gap-2 min-h-[44px]">
-                <input
-                  type="text"
-                  aria-label={directChat ? "Tin nhắn của khách" : "Nội dung phản hồi"}
-                  placeholder={directChat ? "Nhắn với chatbot như khách hàng…" : `Gửi phản hồi cho ${activeCustomer.name}...`}
-                  className="flex-1 text-left px-1 py-2 border-0 bg-transparent text-[14px] text-[#111827] placeholder:text-[#9ca3af] outline-none font-sans"
-                  value={typeMessage}
-                  onChange={(e) => setTypeMessage(e.target.value)}
-                  disabled={aiWaiting}
-                />
-                <button
-                  type="submit"
-                  aria-label="Gửi tin nhắn"
-                  disabled={aiWaiting || (!typeMessage.trim() && !directChat?.hasAttachment)}
-                  className={`size-9 rounded-lg transition-colors flex items-center justify-center shrink-0 ${aiWaiting || (!typeMessage.trim() && !directChat?.hasAttachment)
-                    ? "bg-transparent text-[#cbd5e1] cursor-not-allowed"
-                    : "bg-[#0068ff] hover:bg-[#0057d9] text-white cursor-pointer"
-                    }`}
-                >
-                  <Send className="w-4 h-4" />
-                </button>
+
+              <div className="px-4 pt-2.5 pb-3.5">
+                {directChat?.status}
+                {directChat?.composer}
+                {!directChat && replyingTo && (
+                  <div className="mb-2.5 flex items-start justify-between gap-2 rounded-lg border-l-2 border-primary bg-surface px-3 py-2 text-xs">
+                    <div className="min-w-0 flex-1">
+                      <p className="flex items-center gap-1.5 font-semibold text-on-surface">
+                        <Quote className="size-3 shrink-0 text-primary" aria-hidden="true" />
+                        <span>Trả lời {replyingTo.senderLabel}</span>
+                      </p>
+                      <p className="mt-0.5 truncate text-on-surface-variant">{replyingTo.text}</p>
+                    </div>
+                    {onCancelReply && (
+                      <button
+                        type="button"
+                        aria-label="Hủy trả lời"
+                        onClick={onCancelReply}
+                        className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface"
+                      >
+                        <X className="size-3.5" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                )}
+                {!directChat && pendingAttachments.length > 0 && (
+                  <div className="mb-2.5 flex flex-wrap gap-2">
+                    {pendingAttachments.map((item) => (
+                      item.kind === "image" && item.previewUrl ? (
+                        <div key={item.id} className="relative size-14 shrink-0 overflow-hidden rounded-lg border border-outline-variant bg-surface">
+                          <img src={item.previewUrl} alt={item.file.name} className="size-full object-cover" />
+                          {onRemoveAttachment && (
+                            <button
+                              type="button"
+                              aria-label={`Xóa ${item.file.name}`}
+                              disabled={sendingAttachments}
+                              onClick={() => onRemoveAttachment(item.id)}
+                              className="absolute top-0.5 right-0.5 flex size-5 cursor-pointer items-center justify-center rounded-full bg-on-surface/75 text-white hover:bg-on-surface disabled:opacity-50"
+                            >
+                              <X className="size-3" aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <div key={item.id} className="flex max-w-56 items-center gap-2 rounded-lg border border-outline-variant bg-surface px-2.5 py-1.5 text-xs text-on-surface">
+                          {item.kind === "video"
+                            ? <SquarePlay className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                            : <Paperclip className="size-4 shrink-0 text-primary" aria-hidden="true" />}
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate font-medium">{item.file.name}</p>
+                            <p className="tabular-nums text-on-surface-variant">{formatAttachmentBytes(item.file.size)}</p>
+                          </div>
+                          {onRemoveAttachment && (
+                            <button
+                              type="button"
+                              aria-label={`Xóa ${item.file.name}`}
+                              disabled={sendingAttachments}
+                              onClick={() => onRemoveAttachment(item.id)}
+                              className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface disabled:opacity-50"
+                            >
+                              <X className="size-3.5" aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
+                      )
+                    ))}
+                  </div>
+                )}
+                {isFacebookReplyWindowExpired && (
+                  <div className="mb-2.5 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] font-normal text-amber-900">
+                    <Clock3 className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>
+                      Theo lịch sử hiện có, đã quá 24 giờ kể từ tin nhắn gần nhất của khách. Facebook có thể từ chối phản hồi; hệ thống sẽ kiểm tra lại khi gửi và hướng dẫn bạn nếu cần khách nhắn lại.
+                    </span>
+                  </div>
+                )}
+                <div className="flex items-center gap-2 min-h-[44px]">
+                  <input
+                    type="text"
+                    aria-label={directChat ? "Tin nhắn của khách" : "Nội dung phản hồi"}
+                    placeholder={directChat ? "Nhắn với chatbot như khách hàng…" : `Gửi phản hồi cho ${activeCustomer.name}...`}
+                    className="flex-1 text-left px-1 py-2 border-0 bg-transparent text-[14px] text-[#111827] placeholder:text-[#9ca3af] outline-none font-sans"
+                    value={typeMessage}
+                    onChange={(e) => setTypeMessage(e.target.value)}
+                    disabled={aiWaiting || sendingAttachments}
+                  />
+                  <button
+                    type="submit"
+                    aria-label="Gửi tin nhắn"
+                    disabled={aiWaiting || sendingAttachments || (!typeMessage.trim() && !directChat?.hasAttachment && pendingAttachments.length === 0)}
+                    className={`size-9 rounded-lg transition-colors flex items-center justify-center shrink-0 ${aiWaiting || sendingAttachments || (!typeMessage.trim() && !directChat?.hasAttachment && pendingAttachments.length === 0)
+                      ? "bg-transparent text-[#cbd5e1] cursor-not-allowed"
+                      : "bg-[#0068ff] hover:bg-[#0057d9] text-white cursor-pointer"
+                      }`}
+                  >
+                    {sendingAttachments ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Send className="size-4" aria-hidden="true" />}
+                  </button>
+                </div>
               </div>
             </form>
           </>

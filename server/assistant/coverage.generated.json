@@ -1,9 +1,9 @@
 {
-  "total": 1559,
+  "total": 1558,
   "connectedContracts": 870,
   "connectedManualRoutes": 112,
   "connectedRoutes": 982,
-  "reviewPending": 151,
+  "reviewPending": 150,
   "intentionallyUnsupported": 426,
   "unresolved": [],
   "entries": [
@@ -2909,23 +2909,7 @@
       "status": "pending",
       "reason": "Chưa có hợp đồng quyền tường minh",
       "file": "server/modules/marketing-suite/shared/router/company-heygen.router.ts",
-      "line": 16
-    },
-    {
-      "method": "PUT",
-      "path": "/company-heygen",
-      "status": "pending",
-      "reason": "Chưa có hợp đồng quyền tường minh",
-      "file": "server/modules/marketing-suite/shared/router/company-heygen.router.ts",
-      "line": 17
-    },
-    {
-      "method": "DELETE",
-      "path": "/company-heygen",
-      "status": "pending",
-      "reason": "Chưa có hợp đồng quyền tường minh",
-      "file": "server/modules/marketing-suite/shared/router/company-heygen.router.ts",
-      "line": 24
+      "line": 9
     },
     {
       "method": "GET",
@@ -7728,8 +7712,8 @@
       "line": 301
     },
     {
-      "method": "POST",
-      "path": "/chatbot/assistant/turns/images",
+      "method": "GET",
+      "path": "/chatbot/assistant/turns/:requestId/status",
       "status": "pending",
       "reason": "Hạ tầng, xác thực hoặc chưa xác định phân hệ",
       "file": "server/assistant/router.ts",
@@ -7737,11 +7721,19 @@
     },
     {
       "method": "POST",
+      "path": "/chatbot/assistant/turns/images",
+      "status": "pending",
+      "reason": "Hạ tầng, xác thực hoặc chưa xác định phân hệ",
+      "file": "server/assistant/router.ts",
+      "line": 412
+    },
+    {
+      "method": "POST",
       "path": "/chatbot/assistant/turns",
       "status": "unsupported",
       "reason": "API điều phối chính của trợ lý AI; không gọi lồng từ một workflow để tránh đệ quy và gửi lại nội dung hội thoại.",
       "file": "server/assistant/router.ts",
-      "line": 415
+      "line": 416
     },
     {
       "method": "POST",
@@ -7749,7 +7741,7 @@
       "status": "unsupported",
       "reason": "Endpoint tạo job là giao thức nền của giao diện trợ lý; job gắn với request, trạng thái và chống tạo trùng do ứng dụng quản lý, không phải thao tác nghiệp vụ độc lập.",
       "file": "server/assistant/router.ts",
-      "line": 431
+      "line": 432
     },
     {
       "method": "GET",
@@ -7757,7 +7749,7 @@
       "status": "unsupported",
       "reason": "Endpoint đọc trạng thái job là giao thức nền theo request của giao diện trợ lý; không có hợp đồng kết quả nghiệp vụ riêng để đưa vào catalog.",
       "file": "server/assistant/router.ts",
-      "line": 434
+      "line": 435
     },
     {
       "method": "POST",
@@ -7765,7 +7757,7 @@
       "status": "unsupported",
       "reason": "Hủy job nền tác động lên tiến trình và vòng đời request của trợ lý; giao diện trợ lý quản lý thao tác này theo request đang chạy.",
       "file": "server/assistant/router.ts",
-      "line": 435
+      "line": 436
     },
     {
       "method": "GET",
@@ -7773,7 +7765,7 @@
       "status": "pending",
       "reason": "Hạ tầng, xác thực hoặc chưa xác định phân hệ",
       "file": "server/assistant/router.ts",
-      "line": 436
+      "line": 437
     },
     {
       "method": "POST",
@@ -7781,7 +7773,7 @@
       "status": "unsupported",
       "reason": "Endpoint nội bộ tạo âm thanh tiếng Việt cho giao diện trợ lý; chỉ được gọi theo tùy chọn đọc câu trả lời, không phải thao tác nghiệp vụ cho AI thực hiện.",
       "file": "server/assistant/router.ts",
-      "line": 437
+      "line": 438
     },
     {
       "method": "GET",

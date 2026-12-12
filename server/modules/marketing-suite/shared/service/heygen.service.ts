@@ -1,13 +1,54 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
 /* eslint-disable @typescript-eslint/no-explicit-any, prefer-const */
 import { randomUUID } from "crypto";
+import { execFile } from "child_process";
+import { promises as fs } from "fs";
+import os from "os";
+import path from "path";
+import { promisify } from "util";
 import mongoose from "mongoose";
+import sharp from "sharp";
+
+const execFileAsync = promisify(execFile);
+
+const DELIVERY_PRESET_EXPRESSIVENESS: Record<string, number> = {
+  calm: 0.3,
+  default: 0.5,
+  friendly: 0.75,
+  warm: 0.75,
+  confident: 0.85,
+  brisk: 0.85,
+  excited: 1.0,
+  emphatic: 1.0,
+};
+
+async function convertWebmBufferToWav(buffer: Buffer): Promise<Buffer> {
+  const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "heygen-sts-"));
+  const inputPath = path.join(tempDir, "input.webm");
+  const outputPath = path.join(tempDir, "output.wav");
+  try {
+    await fs.writeFile(inputPath, buffer);
+    await execFileAsync("ffmpeg", ["-y", "-i", inputPath, "-ac", "1", "-ar", "24000", outputPath], {
+      timeout: 30_000,
+    });
+    return await fs.readFile(outputPath);
+  } finally {
+    await fs.rm(tempDir, { recursive: true, force: true }).catch(() => {});
+  }
+}
 import { AIMediaModel } from "../model/ai-media.model";
+import { CompanyHeyGenAssetModel, type HeyGenAssetKind } from "../model/company-heygen-asset.model";
+import { CompanyHeyGenAvatarPreferenceModel } from "../model/company-heygen-avatar-preference.model";
 import { MarketingContentModel } from "../../campaign/model/marketing-content.model";
 import { UserModel } from "../../../../model/user.model";
 import { broadcastEvent } from "../socket";
 import { heygenLegacyService } from "./heygen-legacy.service";
 import { fetchHeyGen } from "./heygen-http";
+import { editStudioImage } from "../../../../assistant/studio-image-edit";
+
+const AVATAR_CUTOUT_CACHE = new Map<string, string>();
+const AVATAR_CUTOUT_IN_FLIGHT = new Map<string, Promise<string>>();
+const MAX_AVATAR_CUTOUT_CACHE = 40;
 
 type HeyGenLibraryItem = {
   id: string;
@@ -20,6 +61,7 @@ type HeyGenLibraryItem = {
   isDefault?: boolean;
   isCustom?: boolean;
   avatarType?: string;
+  groupId?: string;
 };
 
 type HeyGenAccessContext = {
@@ -27,10 +69,31 @@ type HeyGenAccessContext = {
   avatarId: string;
   voiceId: string;
   apiKey: string;
-  apiKeySource: "user" | "company" | "env" | "missing";
+  companyCode: string;
+  apiKeySource: "company" | "missing";
   allowFullLibrary: boolean;
   warnings: string[];
 };
+
+export type HeyGenUploadFile = {
+  buffer: Buffer;
+  originalname: string;
+  mimetype: string;
+  size: number;
+};
+
+function serializeCompanyHeyGenAsset(asset: any) {
+  return {
+    id: String(asset._id || ""),
+    assetId: String(asset.assetId || ""),
+    kind: String(asset.kind || ""),
+    name: String(asset.name || ""),
+    url: String(asset.url || ""),
+    mimeType: String(asset.mimeType || ""),
+    sizeBytes: Number(asset.sizeBytes || 0),
+    createdAt: asset.createdAt || null,
+  };
+}
 
 type HeyGenRemoteVideo = {
   id: string;
@@ -60,15 +123,35 @@ export type CreateAvatarVideoInput = {
   audioUrl?: string;
   audioRecordId?: string;
   motionText?: string;
+  expressiveMotion?: boolean;
+  voiceSettings?: {
+    engine?: "heygen" | "elevenlabs";
+    model?: string;
+    speed?: number;
+    volume?: number;
+    language?: string;
+    accent?: string;
+    similarity?: number;
+    tone?: string;
+    expressiveness?: number;
+    pitch?: number;
+    intonation?: number;
+    stability?: "creative" | "natural" | "robust";
+    deliveryMode?: "none" | "enhance" | "direct" | "mirror";
+    deliveryPreset?: string;
+    deliveryPrompt?: string;
+    applyDeliveryToAllScenes?: boolean;
+  };
   aspectRatio?: string;
   resolution?: "720p" | "1080p" | "4k";
-  engineType?: "avatar_v" | "avatar_iv" | "avatar_iii";
+  engineType?: "heygen-avatar-6" | "heygen-avatar-6-turbo" | "avatar_v" | "avatar_iv" | "avatar_iii";
   title?: string;
   description?: string;
   enableCaption?: boolean;
   inputText?: string;
   avatarBackground?: "customize" | "remove" | "color";
   backgroundColor?: string;
+  backgroundAssetId?: string;
   avatarLayout?: "original" | "circle";
   usePersonalVoice?: boolean;
   cardId?: string;
@@ -93,8 +176,51 @@ export class HeyGenApiError extends Error {
   }
 }
 
+function normalizeConsentRerouteUrl(value?: string, requestOrigin?: string) {
+  const input = String(value || "").trim();
+  if (!input) return undefined;
+
+  let rerouteUrl: URL;
+  try {
+    rerouteUrl = new URL(input);
+  } catch {
+    throw new HeyGenApiError("Địa chỉ quay lại ERP sau consent không hợp lệ.", 400);
+  }
+
+  const isLoopback = (hostname: string) => ["localhost", "127.0.0.1", "[::1]"].includes(hostname);
+  const allowedOrigins = [requestOrigin, process.env.VITE_APP_URL, process.env.APP_URL]
+    .map((origin) => {
+      try {
+        return origin ? new URL(origin).origin : "";
+      } catch {
+        return "";
+      }
+    })
+    .filter(Boolean);
+  const originMatches = allowedOrigins.includes(rerouteUrl.origin)
+    || (isLoopback(rerouteUrl.hostname) && allowedOrigins.some((origin) => {
+      try {
+        return isLoopback(new URL(origin).hostname);
+      } catch {
+        return false;
+      }
+    }));
+
+  if (rerouteUrl.protocol !== "https:" && !(rerouteUrl.protocol === "http:" && isLoopback(rerouteUrl.hostname))) {
+    throw new HeyGenApiError("Địa chỉ quay lại ERP phải dùng HTTPS.", 400);
+  }
+  if (!originMatches) {
+    throw new HeyGenApiError("Địa chỉ quay lại ERP không khớp với tên miền đã cấu hình.", 400);
+  }
+
+  // Only preserve the ERP route. Never forward query strings or fragments that may contain tokens.
+  rerouteUrl.search = "";
+  rerouteUrl.hash = "";
+  return rerouteUrl.toString();
+}
+
 function getApiKey(overrideApiKey?: string) {
-  return overrideApiKey?.trim() || process.env.HEYGEN_API_KEY?.trim() || "";
+  return overrideApiKey?.trim() || "";
 }
 
 function maskApiKey(value?: string) {
@@ -145,17 +271,21 @@ export async function parseHeyGenResponse(response: Response, fallbackMessage: s
 
   if (!response.ok) {
     const details = parsed?.error?.message || parsed?.message || raw || fallbackMessage;
-    throw new HeyGenApiError(details, response.status, parsed || raw);
+    const providerMessage = String(details);
+    const message = /insufficient\s+credits?/i.test(providerMessage) && /\bapi\b/i.test(providerMessage)
+      ? "Tài khoản HeyGen đang dùng cho doanh nghiệp chưa đủ API credits để thực hiện thao tác này. Hãy nạp API credits cho tài khoản đó rồi thử lại. Credits của gói HeyGen trên web không thay thế API credits."
+      : providerMessage;
+    throw new HeyGenApiError(message, response.status, parsed || raw);
   }
 
   return parsed ?? {};
 }
 
-export async function requestHeyGenJson(path: string, init?: RequestInit, overrideApiKey?: string) {
+export async function requestHeyGenJson(path: string, init?: RequestInit, overrideApiKey?: string, timeoutMs = 12_000) {
   const apiKey = requireApiKey(overrideApiKey);
   
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 12000); // 12 seconds timeout
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     const response = await fetchHeyGen(`${HEYGEN_API_BASE}${path}`, {
@@ -179,8 +309,12 @@ export async function requestHeyGenJson(path: string, init?: RequestInit, overri
 
 function normalizeLibraryItems(payload: any, type: "avatar" | "voice"): HeyGenLibraryItem[] {
   const candidates = [
+    payload?.data?.items,
+    payload?.data?.looks,
     payload?.data?.avatars,
     payload?.data?.voices,
+    payload?.items,
+    payload?.looks,
     payload?.avatars,
     payload?.voices,
     payload?.data,
@@ -255,6 +389,7 @@ function normalizeLibraryItems(payload: any, type: "avatar" | "voice"): HeyGenLi
           tagValues.some((value) => matchesCustomKeyword(value))
         ),
         avatarType: String(item?.avatar_type || item?.type || ""),
+        groupId: String(item?.group_id || item?.avatar_group_id || ""),
       } satisfies HeyGenLibraryItem;
     })
     .filter(Boolean)
@@ -302,7 +437,7 @@ export async function getCompanyHeyGenLibrary(companyCode: string, apiKey: strin
 
 export async function getHeyGenAccessContext(userId: string): Promise<HeyGenAccessContext> {
   const user = await UserModel.findById(userId)
-    .select("role companyCode heygenAccess.avatarId heygenAccess.avatarIds heygenAccess.voiceId +heygenAccess.apiKey")
+    .select("role companyCode heygenAccess.avatarId heygenAccess.avatarIds heygenAccess.voiceId")
     .lean();
 
   if (!user) {
@@ -317,7 +452,7 @@ export async function getHeyGenAccessContext(userId: string): Promise<HeyGenAcce
   let apiKey = "";
   let apiKeySource: HeyGenAccessContext["apiKeySource"] = "missing";
 
-  // The company key is shared by Studio; use a legacy user key only as fallback.
+  // Each tenant must have its own key configured by Super Admin.
   if (user.companyCode && user.companyCode !== "SYSTEM") {
     try {
       const { CompanyModel } = await import("../../../../model/company.model");
@@ -329,19 +464,6 @@ export async function getHeyGenAccessContext(userId: string): Promise<HeyGenAcce
       }
     } catch (err) {
       console.error("[getHeyGenAccessContext] Failed to load company HeyGen config:", err);
-    }
-  }
-
-  if (!apiKey) {
-    apiKey = String(user.heygenAccess?.apiKey || "").trim();
-    if (apiKey) apiKeySource = "user";
-  }
-
-  if (!apiKey) {
-    const envApiKey = String(process.env.HEYGEN_API_KEY || "").trim();
-    if (envApiKey) {
-      apiKey = envApiKey;
-      apiKeySource = "env";
     }
   }
 
@@ -368,6 +490,7 @@ export async function getHeyGenAccessContext(userId: string): Promise<HeyGenAcce
     avatarId,
     voiceId: finalVoiceId,
     apiKey,
+    companyCode: String(user.companyCode || "").trim().toUpperCase(),
     apiKeySource,
     allowFullLibrary,
     warnings,
@@ -384,7 +507,7 @@ const CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
 async function fetchLookDetails(lookId: string, apiKey: string): Promise<HeyGenLibraryItem | null> {
   try {
     const data = await requestHeyGenJson(`/v3/avatars/looks/${encodeURIComponent(lookId)}`, undefined, apiKey);
-    const item = data?.data || data;
+    const item = data?.data?.look || data?.data?.avatar_look || data?.data || data;
     if (!item?.id) return null;
     return {
       id: String(item.id),
@@ -395,6 +518,8 @@ async function fetchLookDetails(lookId: string, apiKey: string): Promise<HeyGenL
       accent: item.accent || "",
       isDefault: false,
       isCustom: true,
+      avatarType: String(item.avatar_type || item.type || ""),
+      groupId: String(item.group_id || item.avatar_group_id || ""),
     };
   } catch (err) {
     console.error(`[fetchLookDetails] Failed to fetch look details for ${lookId}:`, err);
@@ -535,6 +660,25 @@ export async function upsertVideoRecord(userId: string, payload: {
   videoId: string;
   script: string;
   motionText?: string;
+  expressiveMotion?: boolean;
+  voiceSettings?: {
+    engine?: "heygen" | "elevenlabs";
+    model?: string;
+    speed?: number;
+    volume?: number;
+    language?: string;
+    accent?: string;
+    similarity?: number;
+    tone?: string;
+    expressiveness?: number;
+    pitch?: number;
+    intonation?: number;
+    stability?: "creative" | "natural" | "robust";
+    deliveryMode?: "none" | "enhance" | "direct" | "mirror";
+    deliveryPreset?: string;
+    deliveryPrompt?: string;
+    applyDeliveryToAllScenes?: boolean;
+  };
   avatarId?: string;
   voiceId?: string;
   audioUrl?: string;
@@ -683,6 +827,13 @@ function toIsoStringFromUnix(value: any) {
   return new Date(value * 1000).toISOString();
 }
 
+function normalizeAvatarConsentStatus(value: unknown) {
+  const status = String(value || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+  if (["accepted", "approved", "verified", "granted"].includes(status)) return "accepted";
+  if (["rejected", "declined", "denied"].includes(status)) return "rejected";
+  return status || "not_submitted";
+}
+
 function normalizeHeyGenVideo(video: any, localRecord?: any): HeyGenRemoteVideo {
   const videoId = String(video?.id || localRecord?.metadata?.heygenVideoId || localRecord?._id || "");
   const fallbackPrompt = localRecord?.prompt || video?.title || "HeyGen video";
@@ -772,13 +923,431 @@ function verifyWebhookToken(token?: string) {
   return String(token || "").trim() === expectedToken;
 }
 
+async function ensureDigitalTwinConsentIsAccepted(avatarId: string, apiKey: string) {
+  const lookPayload = await requestHeyGenJson(`/v3/avatars/looks/${encodeURIComponent(avatarId)}`, undefined, apiKey);
+  const look = lookPayload?.data?.look || lookPayload?.data?.avatar_look || lookPayload?.data || lookPayload;
+  const avatarType = String(look?.avatar_type || look?.type || "").trim().toLowerCase();
+  if (avatarType !== "digital_twin") return;
+
+  const groupId = String(look?.group_id || look?.avatar_group_id || "").trim();
+  if (!groupId) {
+    throw new HeyGenApiError("Không xác định được nhóm của digital twin để kiểm tra consent. Hãy tải lại thư viện avatar.", 409);
+  }
+
+  const groupPayload = await requestHeyGenJson(`/v3/avatars/${encodeURIComponent(groupId)}`, undefined, apiKey);
+  const group = groupPayload?.data?.avatar_group || groupPayload?.data || groupPayload;
+  if (normalizeAvatarConsentStatus(group?.consent_status) !== "accepted") {
+    const avatarName = String(look?.name || look?.avatar_name || "Avatar digital twin").trim();
+    throw new HeyGenApiError(
+      `Avatar “${avatarName}” chưa xác thực consent. Hãy xác thực trong Quản lý consent trước khi tạo video.`,
+      409,
+      { avatarId, groupId, consentStatus: normalizeAvatarConsentStatus(group?.consent_status) },
+    );
+  }
+}
+
 export const heygenService = {
   verifyWebhookToken,
+
+  async uploadAsset(userId: string, file: HeyGenUploadFile, kind: HeyGenAssetKind) {
+    const accessContext = await getHeyGenAccessContext(userId);
+    const apiKey = requireApiKey(accessContext.apiKey);
+    if (!accessContext.companyCode) {
+      throw new HeyGenApiError("Không xác định được doanh nghiệp để lưu tài nguyên HeyGen.", 403);
+    }
+    const safeName = String(file.originalname || "tai-nguyen").split(/[\\/]/).pop()?.slice(0, 180) || "tai-nguyen";
+    const mimeType = String(file.mimetype || "").toLowerCase();
+    const allowedMimeTypes: Record<HeyGenAssetKind, string[]> = {
+      scene: ["image/jpeg", "image/png", "video/mp4", "video/webm"],
+      avatar_photo: ["image/jpeg", "image/png"],
+      avatar_footage: ["video/mp4", "video/webm"],
+      consent_video: ["video/mp4", "video/webm"],
+      voice_recording: ["audio/mpeg", "audio/mp3", "audio/wav", "audio/x-wav", "audio/mp4", "audio/m4a", "audio/x-m4a", "audio/webm"],
+    };
+    if (!allowedMimeTypes[kind]?.includes(mimeType)) {
+      throw new HeyGenApiError("Định dạng tệp không phù hợp với loại tài nguyên đã chọn.", 400);
+    }
+    if (file.size > 50 * 1024 * 1024 || (mimeType.startsWith("image/") && file.size > 32 * 1024 * 1024)) {
+      throw new HeyGenApiError("Tệp vượt quá giới hạn HeyGen (50 MB; ảnh tối đa 32 MB).", 413);
+    }
+    const formData = new FormData();
+    formData.append("file", new Blob([new Uint8Array(file.buffer)], { type: file.mimetype }), safeName);
+    const payload = await requestHeyGenJson(
+      "/v3/assets",
+      { method: "POST", body: formData },
+      apiKey,
+      120_000,
+    );
+    const data = payload?.data || payload;
+    const assetId = String(data?.asset_id || data?.id || "").trim();
+    if (!assetId) throw new HeyGenApiError("HeyGen không trả về mã tài nguyên sau khi tải lên.", 502, payload);
+
+    const asset = await CompanyHeyGenAssetModel.create({
+      companyCode: accessContext.companyCode,
+      assetId,
+      kind,
+      name: safeName,
+      url: String(data?.url || ""),
+      mimeType: String(data?.mime_type || file.mimetype || ""),
+      sizeBytes: Number(data?.size_bytes || file.size || 0),
+      createdBy: userId,
+    });
+    return { status: "success", asset: serializeCompanyHeyGenAsset(asset) };
+  },
+
+  async listAssets(userId: string, kind?: HeyGenAssetKind) {
+    const accessContext = await getHeyGenAccessContext(userId);
+    if (!accessContext.companyCode) throw new HeyGenApiError("Không xác định được doanh nghiệp.", 403);
+    const filter: Record<string, unknown> = { companyCode: accessContext.companyCode };
+    if (kind) filter.kind = kind;
+    const assets = await CompanyHeyGenAssetModel.find(filter).sort({ createdAt: -1 }).lean();
+    return { status: "success", assets: assets.map(serializeCompanyHeyGenAsset) };
+  },
+
+  async deleteSceneAsset(userId: string, assetId: string) {
+    const accessContext = await getHeyGenAccessContext(userId);
+    const apiKey = requireApiKey(accessContext.apiKey);
+    const asset = await CompanyHeyGenAssetModel.findOne({
+      companyCode: accessContext.companyCode,
+      assetId,
+      kind: "scene",
+    }).lean();
+    if (!asset) throw new HeyGenApiError("Không tìm thấy khung cảnh trong doanh nghiệp này.", 404);
+    await requestHeyGenJson(`/v3/assets/${encodeURIComponent(assetId)}`, { method: "DELETE" }, apiKey);
+    await CompanyHeyGenAssetModel.deleteOne({ _id: asset._id });
+    await CompanyHeyGenAvatarPreferenceModel.deleteMany({
+      companyCode: accessContext.companyCode,
+      defaultSceneAssetId: asset.assetId,
+    });
+    return { status: "success" };
+  },
+
+  async createAvatar(userId: string, input: {
+    type: "photo" | "digital_twin" | "prompt";
+    name: string;
+    fileAssetId?: string;
+    prompt?: string;
+    avatarGroupId?: string;
+    avatarId?: string;
+    referenceImageAssetIds?: string[];
+    aspectRatio?: "auto" | "16:9" | "9:16" | "1:1" | "4:5" | "5:4";
+    idempotencyKey: string;
+  }) {
+    const accessContext = await getHeyGenAccessContext(userId);
+    const apiKey = requireApiKey(accessContext.apiKey);
+    if (!accessContext.companyCode) throw new HeyGenApiError("Không xác định được doanh nghiệp.", 403);
+    const body: Record<string, unknown> = {
+      type: input.type,
+      name: input.name.trim(),
+    };
+    if (input.avatarGroupId) body.avatar_group_id = input.avatarGroupId;
+    if (input.avatarId) body.avatar_id = input.avatarId;
+    if (input.aspectRatio) body.aspect_ratio = input.aspectRatio;
+
+    if (input.type === "prompt") {
+      if (!String(input.prompt || "").trim()) throw new HeyGenApiError("Hãy nhập mô tả avatar.", 400);
+      if (String(input.prompt || "").trim().length > 1000) throw new HeyGenApiError("Mô tả avatar không được quá 1.000 ký tự.", 400);
+      body.prompt = input.prompt.trim();
+      const referenceImageAssetIds = [...new Set(input.referenceImageAssetIds || [])];
+      if (referenceImageAssetIds.length > 3) throw new HeyGenApiError("Chỉ dùng tối đa 3 ảnh tham chiếu.", 400);
+      if (referenceImageAssetIds.length) {
+        const assets = await CompanyHeyGenAssetModel.find({
+          companyCode: accessContext.companyCode,
+          assetId: { $in: referenceImageAssetIds },
+          kind: { $in: ["avatar_photo", "scene"] },
+        }).lean();
+        if (assets.length !== referenceImageAssetIds.length) throw new HeyGenApiError("Ảnh tham chiếu không thuộc doanh nghiệp này.", 403);
+        body.reference_images = referenceImageAssetIds.map((assetId) => ({ type: "asset_id", asset_id: assetId }));
+      }
+    } else {
+      if (!input.fileAssetId) throw new HeyGenApiError("Hãy tải ảnh hoặc video avatar lên trước.", 400);
+      const expectedKind = input.type === "photo" ? "avatar_photo" : "avatar_footage";
+      const asset = await CompanyHeyGenAssetModel.findOne({
+        companyCode: accessContext.companyCode,
+        assetId: input.fileAssetId,
+        kind: expectedKind,
+      }).lean();
+      if (!asset) throw new HeyGenApiError("Tệp avatar không thuộc doanh nghiệp này hoặc không đúng loại.", 403);
+      body.file = { type: "asset_id", asset_id: input.fileAssetId };
+    }
+
+    const payload = await requestHeyGenJson("/v3/avatars", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Idempotency-Key": input.idempotencyKey },
+      body: JSON.stringify(body),
+    }, apiKey);
+    libraryCache.delete(`${apiKey}_library`);
+    const data = payload?.data || payload;
+    return {
+      status: "success",
+      avatar: data?.avatar_item || null,
+      group: data?.avatar_group
+        ? { ...data.avatar_group, consent_status: normalizeAvatarConsentStatus(data.avatar_group.consent_status) }
+        : null,
+    };
+  },
+
+  async createVoice(userId: string, input: {
+    mode: "instant" | "professional";
+    name: string;
+    language?: string;
+    audioAssetIds: string[];
+    idempotencyKey: string;
+  }) {
+    const accessContext = await getHeyGenAccessContext(userId);
+    const apiKey = requireApiKey(accessContext.apiKey);
+    if (!accessContext.companyCode) throw new HeyGenApiError("Không xác định được doanh nghiệp.", 403);
+    const audioAssetIds = [...new Set(input.audioAssetIds)];
+    if (input.mode === "instant" && audioAssetIds.length !== 1) throw new HeyGenApiError("Voice tức thì cần đúng một tệp ghi âm.", 400);
+    if (input.mode === "professional" && (audioAssetIds.length < 1 || audioAssetIds.length > 10)) {
+      throw new HeyGenApiError("Voice chuyên nghiệp cần từ 1 đến 10 tệp ghi âm.", 400);
+    }
+    const assets = await CompanyHeyGenAssetModel.find({
+      companyCode: accessContext.companyCode,
+      assetId: { $in: audioAssetIds },
+      kind: "voice_recording",
+    }).lean();
+    if (assets.length !== audioAssetIds.length) throw new HeyGenApiError("Tệp ghi âm không thuộc doanh nghiệp này.", 403);
+
+    const body: Record<string, unknown> = {
+      mode: input.mode,
+      name: input.name.trim(),
+      audio: audioAssetIds.map((assetId) => ({ type: "asset_id", asset_id: assetId })),
+    };
+    if (input.language?.trim()) body.language = input.language.trim();
+    const payload = await requestHeyGenJson("/v3/models/audio/voices", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Idempotency-Key": input.idempotencyKey },
+      body: JSON.stringify(body),
+    }, apiKey);
+    const data = payload?.data || payload;
+    const voiceId = String(data?.voice_id || data?.id || "").trim();
+    if (!voiceId) throw new HeyGenApiError("HeyGen chưa trả về mã voice sau khi nhận yêu cầu.", 502, payload);
+    libraryCache.delete(`${apiKey}_library`);
+    return { status: "success", voiceId, jobStatus: String(data?.status || "pending") };
+  },
+
+  async getVoiceStatus(userId: string, voiceId: string) {
+    const accessContext = await getHeyGenAccessContext(userId);
+    const apiKey = requireApiKey(accessContext.apiKey);
+    const payload = await requestHeyGenJson(`/v3/models/audio/voices/${encodeURIComponent(voiceId)}`, undefined, apiKey);
+    const data = payload?.data?.voice || payload?.data || payload;
+    return {
+      status: "success",
+      voice: {
+        id: String(data?.voice_id || data?.id || voiceId),
+        name: String(data?.name || ""),
+        state: String(data?.status || "pending").toLowerCase(),
+        previewAudioUrl: String(data?.preview_audio_url || ""),
+        language: String(data?.language || ""),
+        errorMessage: String(data?.error?.message || ""),
+      },
+    };
+  },
+
+  async getAvatarGroups(userId: string) {
+    const accessContext = await getHeyGenAccessContext(userId);
+    const apiKey = requireApiKey(accessContext.apiKey);
+    const groups: Array<Record<string, any>> = [];
+    const digitalTwinGroupIds = new Set<string>();
+    const digitalTwinAvatarIdsByGroup = new Map<string, string[]>();
+    let token = "";
+    let pageCount = 0;
+
+    do {
+      const query = new URLSearchParams({ ownership: "private", limit: "50" });
+      if (token) query.set("token", token);
+      const payload = await requestHeyGenJson(`/v3/avatars?${query.toString()}`, undefined, apiKey);
+      const data = payload?.data;
+      const page = Array.isArray(data)
+        ? data
+        : data?.avatar_groups || data?.groups || data?.avatars || data?.items || [];
+      if (Array.isArray(page)) groups.push(...page);
+      token = Boolean(payload?.has_more || data?.has_more)
+        ? String(payload?.next_token || data?.next_token || "").trim()
+        : "";
+      pageCount += 1;
+    } while (token && pageCount < 20);
+
+    token = "";
+    pageCount = 0;
+    try {
+      do {
+        const query = new URLSearchParams({ ownership: "private", avatar_type: "digital_twin", limit: "50" });
+        if (token) query.set("token", token);
+        const payload = await requestHeyGenJson(`/v3/avatars/looks?${query.toString()}`, undefined, apiKey);
+        const data = payload?.data;
+        const page = Array.isArray(data)
+          ? data
+          : data?.looks || data?.items || payload?.looks || [];
+        if (Array.isArray(page)) {
+          for (const look of page) {
+            const groupId = String(look?.group_id || look?.avatar_group_id || "").trim();
+            const avatarId = String(look?.id || look?.look_id || look?.avatar_id || "").trim();
+            if (groupId) {
+              digitalTwinGroupIds.add(groupId);
+              if (avatarId) {
+                const avatarIds = digitalTwinAvatarIdsByGroup.get(groupId) || [];
+                avatarIds.push(avatarId);
+                digitalTwinAvatarIdsByGroup.set(groupId, avatarIds);
+              }
+            }
+          }
+        }
+        token = Boolean(payload?.has_more || data?.has_more)
+          ? String(payload?.next_token || data?.next_token || "").trim()
+          : "";
+        pageCount += 1;
+      } while (token && pageCount < 20);
+    } catch (error) {
+      // The group status still identifies twins waiting for consent if look metadata is unavailable.
+      console.warn("[getAvatarGroups] Could not resolve digital twin group metadata:", error);
+    }
+
+    const consentRelevantGroups = groups.filter((group) => {
+      const groupId = String(group?.id || "");
+      const consentStatus = String(group?.consent_status || "").trim().toLowerCase();
+      const groupStatus = String(group?.status || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+      return digitalTwinGroupIds.has(groupId)
+        || ["pending_consent", "in_review", "under_review", "reviewing", "verifying", "pending_review"].includes(groupStatus)
+        || ["accepted", "approved", "verified", "granted", "pending", "submitted", "processing", "in_review", "under_review", "reviewing", "verifying", "pending_review", "rejected", "declined", "denied"].includes(consentStatus);
+    });
+    const latestGroupDetails = await Promise.all(consentRelevantGroups.map(async (group) => {
+      const groupId = String(group.id);
+      try {
+        const payload = await requestHeyGenJson(`/v3/avatars/${encodeURIComponent(groupId)}`, undefined, apiKey);
+        const detail = payload?.data?.avatar_group || payload?.data?.group || payload?.data || payload;
+        return detail && typeof detail === "object" ? { ...group, ...detail, id: groupId } : group;
+      } catch {
+        return group;
+      }
+    }));
+    for (const detail of latestGroupDetails) {
+      const index = groups.findIndex((group) => String(group.id) === String(detail.id));
+      if (index >= 0) groups[index] = detail;
+    }
+
+    const avatarPreferences = accessContext.companyCode
+      ? await CompanyHeyGenAvatarPreferenceModel.find({ companyCode: accessContext.companyCode }).lean()
+      : [];
+    const sceneByAvatarGroupId = new Map(
+      avatarPreferences.map((preference: any) => [String(preference.avatarGroupId), String(preference.defaultSceneAssetId || "")]),
+    );
+
+    return {
+      status: "success",
+      groups: groups
+        .filter((group) => group?.id)
+        .map((group) => ({
+          id: String(group.id),
+          name: String(group.name || "Avatar không tên"),
+          previewImage: String(group.preview_image_url || ""),
+          defaultVoiceId: String(group.default_voice_id || ""),
+          defaultSceneAssetId: sceneByAvatarGroupId.get(String(group.id)) || "",
+          consentStatus: normalizeAvatarConsentStatus(group.consent_status),
+          status: String(group.status || "unknown"),
+          digitalTwinAvatarIds: digitalTwinAvatarIdsByGroup.get(String(group.id)) || [],
+          hasDigitalTwin: digitalTwinGroupIds.has(String(group.id)) || ["pending_consent", "in_review", "under_review", "reviewing", "verifying", "pending_review"].includes(String(group.status || "").trim().toLowerCase().replace(/[\s-]+/g, "_")),
+          errorMessage: String(group.error?.message || ""),
+        })),
+    };
+  },
+
+  async setAvatarDefaultVoice(userId: string, groupId: string, voiceId: string) {
+    const accessContext = await getHeyGenAccessContext(userId);
+    const apiKey = requireApiKey(accessContext.apiKey);
+    if (!accessContext.companyCode) throw new HeyGenApiError("Không xác định được doanh nghiệp.", 403);
+    const safeGroupId = String(groupId || "").trim();
+    const safeVoiceId = String(voiceId || "").trim();
+    if (!safeGroupId || !safeVoiceId) throw new HeyGenApiError("Cần chọn avatar và voice để gắn với nhau.", 400);
+
+    const payload = await requestHeyGenJson(`/v3/avatars/${encodeURIComponent(safeGroupId)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ default_voice_id: safeVoiceId }),
+    }, apiKey);
+    libraryCache.delete(`${apiKey}_library`);
+    const data = payload?.data?.avatar_group || payload?.data || payload;
+    return {
+      status: "success",
+      group: {
+        id: String(data?.id || safeGroupId),
+        defaultVoiceId: String(data?.default_voice_id || safeVoiceId),
+      },
+    };
+  },
+
+  async setAvatarDefaultScene(userId: string, groupId: string, sceneAssetId: string) {
+    const accessContext = await getHeyGenAccessContext(userId);
+    if (!accessContext.companyCode) throw new HeyGenApiError("Không xác định được doanh nghiệp.", 403);
+    const safeGroupId = String(groupId || "").trim();
+    const safeSceneAssetId = String(sceneAssetId || "").trim();
+    if (!safeGroupId) throw new HeyGenApiError("Cần chọn avatar để lưu khung cảnh mặc định.", 400);
+
+    if (!safeSceneAssetId) {
+      await CompanyHeyGenAvatarPreferenceModel.deleteOne({
+        companyCode: accessContext.companyCode,
+        avatarGroupId: safeGroupId,
+      });
+      return { status: "success", group: { id: safeGroupId, defaultSceneAssetId: "" } };
+    }
+
+    const sceneAsset = await CompanyHeyGenAssetModel.findOne({
+      companyCode: accessContext.companyCode,
+      assetId: safeSceneAssetId,
+      kind: "scene",
+    }).lean();
+    if (!sceneAsset) throw new HeyGenApiError("Không tìm thấy khung cảnh thuộc doanh nghiệp này.", 404);
+
+    await CompanyHeyGenAvatarPreferenceModel.findOneAndUpdate(
+      { companyCode: accessContext.companyCode, avatarGroupId: safeGroupId },
+      {
+        $set: { defaultSceneAssetId: safeSceneAssetId, updatedBy: String(userId) },
+        $setOnInsert: { createdBy: String(userId) },
+      },
+      { upsert: true, new: true },
+    );
+    return { status: "success", group: { id: safeGroupId, defaultSceneAssetId: safeSceneAssetId } };
+  },
+
+  async createAvatarConsent(userId: string, groupId: string, idempotencyKey: string, rerouteUrl?: string, requestOrigin?: string) {
+    const accessContext = await getHeyGenAccessContext(userId);
+    const apiKey = requireApiKey(accessContext.apiKey);
+    const safeRerouteUrl = normalizeConsentRerouteUrl(rerouteUrl, requestOrigin);
+    const payload = await requestHeyGenJson(
+      `/v3/avatars/${encodeURIComponent(groupId)}/consent`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": idempotencyKey,
+        },
+        body: JSON.stringify(safeRerouteUrl ? { reroute_url: safeRerouteUrl } : {}),
+      },
+      apiKey,
+    );
+    const data = payload?.data || payload;
+    const consentUrl = String(data?.url || "").trim();
+    if (!consentUrl) {
+      throw new HeyGenApiError("HeyGen không trả về link consent cho avatar này.", 502, payload);
+    }
+    try {
+      if (new URL(consentUrl).protocol !== "https:") throw new Error("invalid protocol");
+    } catch {
+      throw new HeyGenApiError("HeyGen trả về link consent không hợp lệ.", 502, payload);
+    }
+
+    return {
+      status: "success",
+      consentUrl,
+      expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+    };
+  },
 
   async getLibrary(userId: string, force?: boolean) {
     const accessContext = await getHeyGenAccessContext(userId);
     requireApiKey(accessContext.apiKey);
-    const apiKey = accessContext.apiKey || process.env.HEYGEN_API_KEY?.trim() || "";
+    const apiKey = accessContext.apiKey;
 
     const selectedAvatarIds = accessContext.avatarIds.length > 0
       ? accessContext.avatarIds
@@ -876,6 +1445,244 @@ export const heygenService = {
     };
   },
 
+  async removeAvatarBackgroundPreview(avatarId: string, imageUrl: string) {
+    const cleanAvatarId = String(avatarId || "").trim();
+    const cleanImageUrl = String(imageUrl || "").trim();
+    if (!cleanAvatarId || !cleanImageUrl) {
+      throw new HeyGenApiError("Thiếu thông tin ảnh avatar để xóa nền.", 400);
+    }
+
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(cleanImageUrl);
+    } catch {
+      throw new HeyGenApiError("Đường dẫn ảnh avatar không hợp lệ.", 400);
+    }
+    if (!["http:", "https:"].includes(parsedUrl.protocol)) {
+      throw new HeyGenApiError("Đường dẫn ảnh avatar không hợp lệ.", 400);
+    }
+
+    const cacheKey = `${cleanAvatarId}::${cleanImageUrl}`;
+    const cached = AVATAR_CUTOUT_CACHE.get(cacheKey);
+    if (cached) {
+      return { imageUrl: cached, cached: true };
+    }
+
+    const existingPromise = AVATAR_CUTOUT_IN_FLIGHT.get(cacheKey);
+    if (existingPromise) {
+      return { imageUrl: await existingPromise, cached: false };
+    }
+
+    const job = (async () => {
+      const response = await fetchHeyGen(cleanImageUrl);
+      if (!response.ok) {
+        throw new HeyGenApiError("Không thể tải ảnh avatar gốc để xóa nền.", 502);
+      }
+      const arrayBuffer = await response.arrayBuffer();
+      const normalizedPng = await sharp(Buffer.from(arrayBuffer))
+        .rotate()
+        .resize({ width: 1024, height: 1024, fit: "inside", withoutEnlargement: true })
+        .png()
+        .toBuffer();
+      const sourceImage = `data:image/png;base64,${normalizedPng.toString("base64")}`;
+
+      const edited = await editStudioImage({
+        mode: "remove-background",
+        sourceImage,
+        prompt: "Tách người dẫn khỏi nền, giữ nguyên khuôn mặt, tóc, trang phục và đường nét tự nhiên, nền trong suốt hoàn toàn.",
+      });
+
+      if (AVATAR_CUTOUT_CACHE.size >= MAX_AVATAR_CUTOUT_CACHE) {
+        const oldestKey = AVATAR_CUTOUT_CACHE.keys().next().value;
+        if (oldestKey) AVATAR_CUTOUT_CACHE.delete(oldestKey);
+      }
+      AVATAR_CUTOUT_CACHE.set(cacheKey, edited.image.url);
+      return edited.image.url;
+    })();
+
+    AVATAR_CUTOUT_IN_FLIGHT.set(cacheKey, job);
+    try {
+      const cutoutUrl = await job;
+      return { imageUrl: cutoutUrl, cached: false };
+    } finally {
+      AVATAR_CUTOUT_IN_FLIGHT.delete(cacheKey);
+    }
+  },
+
+  async speechToSpeech(
+    userId: string,
+    input: {
+      voiceId: string;
+      fileBuffer: Buffer;
+      mimeType: string;
+      originalName: string;
+      removeBackgroundNoise?: boolean;
+    },
+  ) {
+    const accessContext = await getHeyGenAccessContext(userId);
+    const apiKey = requireApiKey(accessContext.apiKey);
+
+    const voiceId = String(input.voiceId || "").trim();
+    if (!voiceId) {
+      throw new HeyGenApiError("Vui lòng chọn giọng đọc để phản chiếu giọng nói.", 400);
+    }
+
+    let payloadBuffer = input.fileBuffer;
+    let payloadMime = (input.mimeType || "audio/mpeg").split(";")[0].trim().toLowerCase();
+    const isWebm = payloadMime.includes("webm") || input.originalName.toLowerCase().endsWith(".webm");
+    if (isWebm) {
+      try {
+        payloadBuffer = await convertWebmBufferToWav(input.fileBuffer);
+        payloadMime = "audio/wav";
+      } catch (err) {
+        console.warn("[heygenService.speechToSpeech] ffmpeg WebM->WAV conversion failed, sending original buffer:", err);
+      }
+    }
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 150_000);
+    try {
+      const response = await fetchHeyGen(`${HEYGEN_API_BASE}/v3/models/audio/sts`, {
+        method: "POST",
+        signal: controller.signal,
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": randomUUID(),
+          "x-api-key": apiKey,
+        },
+        body: JSON.stringify({
+          voice_id: voiceId,
+          audio: {
+            type: "base64",
+            data: payloadBuffer.toString("base64"),
+            mime_type: payloadMime,
+          },
+          remove_background_noise: Boolean(input.removeBackgroundNoise),
+          model_id: "heygen-voice-sts-0",
+        }),
+      });
+      const data = await parseHeyGenResponse(response, "Không thể xử lý phản chiếu giọng nói (Speech-to-Speech).");
+      const audioUrl = data?.data?.audio_url || data?.audio_url || "";
+      const duration = Number(data?.data?.duration ?? data?.duration ?? 0);
+      if (!audioUrl) {
+        throw new HeyGenApiError("HeyGen không trả về đường dẫn âm thanh phản chiếu.", 502, data);
+      }
+      return { audioUrl, duration };
+    } catch (error: any) {
+      if (error?.name === "AbortError") {
+        throw new HeyGenApiError("Yêu cầu phản chiếu giọng nói quá thời gian chờ.", 504);
+      }
+      throw error;
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  },
+
+  async generateVoiceTtsPreview(
+    userId: string,
+    input: {
+      voiceId: string;
+      text: string;
+      engine?: "heygen" | "elevenlabs";
+      model?: string;
+      language?: string;
+      speed?: number;
+    },
+  ): Promise<{ audioUrl: string; fallbackEngine?: boolean }> {
+    const accessContext = await getHeyGenAccessContext(userId);
+    const apiKey = requireApiKey(accessContext.apiKey);
+    const voiceId = String(input.voiceId || "").trim();
+    if (!voiceId) {
+      throw new HeyGenApiError("Vui lòng chọn giọng đọc trước khi nghe thử.", 400);
+    }
+
+    const languageCodeMap: Record<string, string> = {
+      Vietnamese: "vi",
+      English: "en",
+      Chinese: "zh",
+      Japanese: "ja",
+      Korean: "ko",
+    };
+    const languageCode = languageCodeMap[String(input.language || "Vietnamese").trim()] || "vi";
+    const defaultSampleByLang: Record<string, string> = {
+      vi: "Xin chào, đây là bản nghe thử giọng nói của bạn trên hệ thống.",
+      en: "Hello, this is a preview of your voice on the studio.",
+      zh: "你好，这是您声音的试听示例。",
+      ja: "こんにちは、これは音声のプレビューです。",
+      ko: "안녕하세요, 음성 미리듣기 샘플입니다.",
+    };
+    const rawText = String(input.text || "").trim();
+    const text = (rawText || defaultSampleByLang[languageCode] || defaultSampleByLang.vi).slice(0, 1500);
+
+    const requestedModel = String(input.model || "").trim();
+    const isHeyGenModel = requestedModel === "heygen-voice-1" || requestedModel === "heygen-voice-1-turbo";
+    const primaryModel = isHeyGenModel ? requestedModel : (requestedModel || "heygen-voice-1-turbo");
+    const validSpeed =
+      typeof input.speed === "number" && Number.isFinite(input.speed) && input.speed >= 0.5 && input.speed <= 1.5
+        ? Number(input.speed.toFixed(2))
+        : undefined;
+
+    const callHeyGenTts = async (payload: Record<string, any>) => {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 60_000);
+      try {
+        const response = await fetchHeyGen(`${HEYGEN_API_BASE}/v3/models/audio/tts`, {
+          method: "POST",
+          signal: controller.signal,
+          headers: {
+            "Content-Type": "application/json",
+            "x-api-key": apiKey,
+          },
+          body: JSON.stringify(payload),
+        });
+        const data = await parseHeyGenResponse(response, "Không thể tạo bản nghe thử giọng nói (TTS).");
+        const audioUrl = String(data?.data?.audio_url || data?.audio_url || "").trim();
+        if (!audioUrl) {
+          throw new HeyGenApiError("HeyGen không trả về đường dẫn âm thanh nghe thử.", 502, data);
+        }
+        return audioUrl;
+      } catch (error: any) {
+        if (error?.name === "AbortError") {
+          throw new HeyGenApiError("Yêu cầu nghe thử giọng nói quá thời gian chờ.", 504);
+        }
+        throw error;
+      } finally {
+        clearTimeout(timeoutId);
+      }
+    };
+
+    const primaryPayload: Record<string, any> = {
+      voice_id: voiceId,
+      text,
+      model: input.engine === "elevenlabs" ? "heygen-voice-1-turbo" : primaryModel,
+      language: languageCode,
+      ...(validSpeed !== undefined && validSpeed !== 1 ? { speed: validSpeed } : {}),
+    };
+
+    try {
+      const audioUrl = await callHeyGenTts(primaryPayload);
+      return {
+        audioUrl,
+        fallbackEngine: input.engine === "elevenlabs",
+      };
+    } catch (error: any) {
+      if (error instanceof HeyGenApiError && error.statusCode === 400 && primaryPayload.speed !== undefined) {
+        const minimalPayload = {
+          voice_id: voiceId,
+          text,
+          model: "heygen-voice-1-turbo",
+          language: languageCode,
+        };
+        const audioUrl = await callHeyGenTts(minimalPayload);
+        return {
+          audioUrl,
+          fallbackEngine: input.engine === "elevenlabs",
+        };
+      }
+      throw error;
+    }
+  },
+
   async estimateVideoDurationSeconds(userId: string, input: CreateAvatarVideoInput): Promise<number> {
     const text = String(input.inputText || "").trim();
     if (text) return Math.max(1, Math.ceil(text.length / 13));
@@ -887,16 +1694,24 @@ export const heygenService = {
   },
 
   async createAvatarVideo(userId: string, input: CreateAvatarVideoInput) {
-    if (input.engineType === "avatar_iii") {
-      return heygenLegacyService.generateLegacyVideo(userId, input);
+    const normalizedAvatarId = String(input.avatarId || "").trim();
+    if (!normalizedAvatarId) {
+      throw new HeyGenApiError("Vui lòng chọn avatar HeyGen trước khi tạo video.", 400);
     }
 
     const accessContext = await getHeyGenAccessContext(userId);
     const apiKey = requireApiKey(accessContext.apiKey);
+    await ensureDigitalTwinConsentIsAccepted(normalizedAvatarId, apiKey);
+
+    if (input.engineType === "avatar_iii") {
+      return heygenLegacyService.generateLegacyVideo(userId, input);
+    }
     const {
       avatarId,
       voiceId,
       motionText,
+      expressiveMotion,
+      voiceSettings,
       aspectRatio,
       resolution,
       engineType,
@@ -904,21 +1719,19 @@ export const heygenService = {
       description,
       avatarBackground,
       backgroundColor,
+      backgroundAssetId,
       avatarLayout,
       inputText,
       cardId,
     } = input;
     const normalizedVoiceId = String(voiceId || "").trim();
     const normalizedInputText = String(inputText || "").trim();
-    const useTextToSpeech = Boolean(normalizedVoiceId && normalizedInputText);
+    const explicitAudioUrl = String(input.audioUrl || "").trim();
+    const useTextToSpeech = !explicitAudioUrl && Boolean(normalizedVoiceId && normalizedInputText);
     const { audioUrl, audioRecordId } = useTextToSpeech
       ? { audioUrl: "", audioRecordId: undefined }
       : await resolveAudioSource(userId, input);
     const hasAudioSource = Boolean(audioUrl);
-
-    if (!avatarId?.trim()) {
-      throw new HeyGenApiError("Vui lòng chọn avatar HeyGen trước khi tạo video.", 400);
-    }
 
     if (!useTextToSpeech && !hasAudioSource) {
       throw new HeyGenApiError("Cần cung cấp audio ElevenLabs để tạo video.", 400);
@@ -936,27 +1749,32 @@ export const heygenService = {
       throw new HeyGenApiError("Giọng đọc này không được cấp cho tài khoản hiện tại.", 403);
     }
 
-    let finalBgColor = "#161d27";
-    if (avatarBackground === "color" && backgroundColor) {
-      finalBgColor = backgroundColor;
-    } else if (avatarBackground === "remove") {
-      finalBgColor = "#00FF00";
-    } else if (avatarBackground === "customize") {
-      finalBgColor = "#161d27";
-    } else if (backgroundColor) {
-      finalBgColor = backgroundColor;
-    }
+    const isAvatar6Engine = engineType === "heygen-avatar-6" || engineType === "heygen-avatar-6-turbo";
+    const resolvedResolution = isAvatar6Engine ? "1080p" : (resolution || "720p");
 
     const requestBody: Record<string, any> = {
       type: "avatar",
       avatar_id: avatarId,
       aspect_ratio: aspectRatio || "16:9",
-      resolution: resolution || "720p",
-      background: {
-        type: "color",
-        value: finalBgColor,
-      },
+      resolution: resolvedResolution,
     };
+
+    if (backgroundAssetId) {
+      const backgroundAsset = await CompanyHeyGenAssetModel.findOne({
+        companyCode: accessContext.companyCode,
+        assetId: backgroundAssetId,
+        kind: "scene",
+      }).lean();
+      if (!backgroundAsset) throw new HeyGenApiError("Khung cảnh không thuộc doanh nghiệp này.", 403);
+      requestBody.background = { type: "image", asset_id: backgroundAssetId };
+    } else if (avatarBackground === "remove") {
+      requestBody.output_format = "webm";
+    } else if (avatarBackground === "color" && backgroundColor) {
+      requestBody.background = {
+        type: "color",
+        value: backgroundColor,
+      };
+    }
 
     const webhookUrl = getHeyGenWebhookUrl();
     if (webhookUrl) {
@@ -971,9 +1789,61 @@ export const heygenService = {
     }
 
     if (useTextToSpeech) {
-      requestBody.script = normalizedInputText;
+      const shouldPrependDirectPreset =
+        voiceSettings?.engine === "heygen" &&
+        voiceSettings?.deliveryMode === "direct" &&
+        Boolean(voiceSettings?.deliveryPreset) &&
+        voiceSettings.deliveryPreset !== "default" &&
+        !/^\[[a-z_ -]+\]/i.test(normalizedInputText);
+      requestBody.script = shouldPrependDirectPreset
+        ? `[${voiceSettings!.deliveryPreset}] ${normalizedInputText}`
+        : normalizedInputText;
+
       if (normalizedVoiceId) {
         requestBody.voice_id = normalizedVoiceId;
+      }
+      if (voiceSettings) {
+        const nextVoiceSettings: Record<string, any> = {};
+        if (typeof voiceSettings.speed === "number" && Number.isFinite(voiceSettings.speed)) {
+          nextVoiceSettings.speed = voiceSettings.speed;
+        }
+        if (typeof voiceSettings.pitch === "number" && Number.isFinite(voiceSettings.pitch) && voiceSettings.pitch !== 0) {
+          nextVoiceSettings.pitch = Math.round(voiceSettings.pitch);
+        }
+        if (typeof voiceSettings.volume === "number" && Number.isFinite(voiceSettings.volume)) {
+          nextVoiceSettings.volume = Math.max(0, Math.min(1, Number((voiceSettings.volume / 100).toFixed(2))));
+        }
+        const similarityLevels = [0.25, 0.5, 0.75, 1.0];
+        const similarityRatio =
+          typeof voiceSettings.similarity === "number"
+            ? similarityLevels[Math.max(0, Math.min(3, Math.round(voiceSettings.similarity)))]
+            : undefined;
+
+        if (voiceSettings.engine === "elevenlabs") {
+          const stabilityMap = { creative: 0.3, natural: 0.5, robust: 0.9 } as const;
+          const mappedStability = voiceSettings.stability ? stabilityMap[voiceSettings.stability] : undefined;
+          nextVoiceSettings.engine_settings = {
+            engine_type: "elevenlabs",
+            ...(voiceSettings.model ? { model: voiceSettings.model } : {}),
+            ...(mappedStability !== undefined ? { stability: mappedStability } : {}),
+            ...(similarityRatio !== undefined ? { similarity_boost: similarityRatio } : {}),
+          };
+        } else if (voiceSettings.engine === "heygen") {
+          const expressivenessBoost =
+            typeof voiceSettings.expressiveness === "number" && Number.isFinite(voiceSettings.expressiveness)
+              ? Number(Math.max(0, Math.min(1, voiceSettings.expressiveness)).toFixed(2))
+              : voiceSettings.deliveryMode === "direct" && voiceSettings.deliveryPreset
+                ? (DELIVERY_PRESET_EXPRESSIVENESS[voiceSettings.deliveryPreset] ?? 0.5)
+                : undefined;
+          nextVoiceSettings.engine_settings = {
+            engine_type: "heygen_voice",
+            ...(voiceSettings.model ? { model: voiceSettings.model } : {}),
+            ...(expressivenessBoost !== undefined ? { expressiveness_boost: expressivenessBoost } : {}),
+          };
+        }
+        if (Object.keys(nextVoiceSettings).length > 0) {
+          requestBody.voice_settings = nextVoiceSettings;
+        }
       }
     } else {
       requestBody.audio_url = audioUrl;
@@ -987,7 +1857,13 @@ export const heygenService = {
       requestBody.motion_prompt = motionText.trim();
     }
 
-    if (engineType === "avatar_v") {
+    const motionExpressiveness = expressiveMotion === false ? "less" : "default";
+
+    if (engineType === "heygen-avatar-6") {
+      requestBody.engine = { type: "heygen-avatar-6", motion_expressiveness: motionExpressiveness };
+    } else if (engineType === "heygen-avatar-6-turbo") {
+      requestBody.engine = { type: "heygen-avatar-6-turbo", motion_expressiveness: motionExpressiveness };
+    } else if (engineType === "avatar_v") {
       requestBody.engine = { type: "avatar_v" };
     } else if (engineType === "avatar_iv") {
       requestBody.engine = { type: "avatar_iv" };
@@ -1047,7 +1923,7 @@ export const heygenService = {
     } catch (err) {
       console.log(`[getVideoStatus] v3 endpoint failed, trying v1/video_status.get for video ${videoId}:`, err);
       try {
-        data = await heygenLegacyService.getLegacyStatus(videoId, accessContext.apiKey || process.env.HEYGEN_API_KEY?.trim() || "");
+        data = await heygenLegacyService.getLegacyStatus(videoId, accessContext.apiKey);
       } catch (v1Err) {
         console.error(`[getVideoStatus] Both v3 and v1 status calls failed:`, v1Err);
         throw err;
@@ -1113,7 +1989,7 @@ export const heygenService = {
     if (activeRecords.length > 0) {
       try {
         const accessContext = await getHeyGenAccessContext(userId);
-        const apiKey = accessContext.apiKey || process.env.HEYGEN_API_KEY?.trim();
+        const apiKey = accessContext.apiKey;
         if (apiKey) {
           await Promise.allSettled(
             activeRecords.map(async (record) => {
@@ -1209,7 +2085,7 @@ export const heygenService = {
           } catch {
             data = await heygenLegacyService.getLegacyStatus(
               normalized.videoId,
-              accessContext.apiKey || process.env.HEYGEN_API_KEY?.trim() || ""
+              accessContext.apiKey
             );
           }
           const statusNormalized = normalizeStatusPayload(data);

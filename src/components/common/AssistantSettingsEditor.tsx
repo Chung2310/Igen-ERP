@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Bot, Brain, MessageSquare, Settings2, type LucideIcon } from "lucide-react";
+import { Bot, Settings2, type LucideIcon } from "lucide-react";
 import type { AssistantSettings } from "../../shared/assistant-workflow";
 import { assistantService } from "../../services/assistantService";
 import { cn } from "../../modules/student-management/lib/utils";
@@ -15,7 +15,6 @@ type ToggleSetting = { key: ToggleKey; label: string; help: string };
 const conversationSettings: ToggleSetting[] = [
   { key: "enterToSend", label: "Nhấn Enter để gửi tin nhắn", help: "Nhấn Shift + Enter để xuống dòng." },
   { key: "showSuggestions", label: "Hiện gợi ý yêu cầu khi bắt đầu trò chuyện", help: "Gợi ý giúp bạn bắt đầu một yêu cầu mới nhanh hơn." },
-  { key: "wakeWordEnabled", label: "Nghe lệnh bằng từ khóa “Hey Igen”", help: "Khi bật, trình duyệt sẽ chờ từ khóa qua micro. Sau khi nghe câu lệnh, trợ lý tự dừng ghi âm, gửi yêu cầu rồi tiếp tục chờ từ khóa. Cần cấp quyền dùng micro cho trình duyệt." },
 ];
 
 const responseSettings: ToggleSetting[] = [
@@ -160,24 +159,17 @@ export function AssistantSettingsEditor({ settings, onSave }: { settings: Assist
       <fieldset disabled={busy} className="w-full min-w-0 disabled:opacity-60">
         <legend className="sr-only">Tùy chọn trợ lý</legend>
         <div className="divide-y divide-outline-variant">
-          <SettingsSection id="assistant-conversation-title" title="Trò chuyện" description="Thiết lập cách nhập yêu cầu và bắt đầu phiên chat." icon={MessageSquare}>
-            <div className="space-y-2 py-4 first:pt-0 last:pb-0">
-              <label htmlFor="assistant-window-mode" className="block text-sm font-medium">Kích thước khi mở</label>
-              <select id="assistant-window-mode" className={control} value={draft.windowMode} onChange={event => setDraft(current => ({ ...current, windowMode: event.target.value as AssistantSettings["windowMode"] }))} aria-describedby="assistant-window-mode-help">
-                <option value="window">Cửa sổ lớn</option>
-                <option value="fullscreen">Toàn màn hình</option>
-              </select>
-              <p id="assistant-window-mode-help" className="text-pretty text-sm leading-6 text-on-surface-variant">Trên điện thoại, trợ lý luôn mở toàn màn hình.</p>
+          <section aria-label="Cài đặt trò chuyện" className="min-w-0 bg-surface-container-lowest px-5 py-5">
+            <div className="divide-y divide-outline-variant">
+              <div className="space-y-2 py-4 first:pt-0 last:pb-0">
+                <label htmlFor="assistant-chat-model" className="block text-sm font-medium">Mô hình trò chuyện</label>
+                <select id="assistant-chat-model" className={cn(control, "tabular-nums")} value={draft.chatModel} onChange={event => setDraft(current => ({ ...current, chatModel: event.target.value as AssistantSettings["chatModel"] }))}>
+                  {ASSISTANT_CHAT_MODELS.map(model => <option key={model.id} value={model.id}>{model.label} · {model.creditCost.toLocaleString("vi-VN")} credit/tin</option>)}
+                </select>
+              </div>
+              {false && conversationSettings.map(item => <PreferenceToggle key={item.key} item={item} checked={draft[item.key]} onChange={value => updateToggle(item.key, value)} />)}
             </div>
-            <div className="space-y-2 py-4 first:pt-0 last:pb-0">
-              <label htmlFor="assistant-chat-model" className="block text-sm font-medium">Mô hình trò chuyện</label>
-              <select id="assistant-chat-model" className={cn(control, "tabular-nums")} value={draft.chatModel} onChange={event => setDraft(current => ({ ...current, chatModel: event.target.value as AssistantSettings["chatModel"] }))} aria-describedby="assistant-chat-model-help">
-                {ASSISTANT_CHAT_MODELS.map(model => <option key={model.id} value={model.id}>{model.label} · {model.creditCost.toLocaleString("vi-VN")} credit/tin</option>)}
-              </select>
-              <p id="assistant-chat-model-help" className="text-pretty text-sm leading-6 text-on-surface-variant">Tính credit theo mô hình thực tế được dùng, kể cả khi chuyển sang mô hình dự phòng.</p>
-            </div>
-            {conversationSettings.map(item => <PreferenceToggle key={item.key} item={item} checked={draft[item.key]} onChange={value => updateToggle(item.key, value)} />)}
-          </SettingsSection>
+          </section>
           <SettingsSection id="assistant-response-title" title="Trả lời và xác nhận" description="Chọn cách trợ lý phản hồi và xử lý các thao tác cập nhật." icon={Settings2}>
             {responseSettings.map(item => <PreferenceToggle key={item.key} item={item} checked={draft[item.key]} onChange={value => updateToggle(item.key, value)} />)}
             <div className="space-y-2 py-4 first:pt-0 last:pb-0">

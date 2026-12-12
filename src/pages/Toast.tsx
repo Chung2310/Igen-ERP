@@ -126,8 +126,8 @@ export function ToastContainer({ dialogRef }: { dialogRef?: React.RefObject<HTML
 
   return (
     <div className={cn("fixed flex flex-col gap-3 pointer-events-none", dialogRef
-      ? "inset-x-3 top-3 z-200 sm:inset-x-auto sm:right-6 sm:top-6 sm:w-full sm:max-w-sm"
-      : "top-6 right-6 z-100 max-w-sm w-full")}>
+      ? "inset-x-3 top-3 z-200 sm:inset-x-auto sm:right-6 sm:top-6 sm:w-full sm:max-w-md"
+      : "top-6 right-6 z-100 w-md max-w-[calc(100vw-2rem)]")}>
       {toasts.map((t) => {
         let bgColor = 'bg-white';
         let borderColor = 'border-slate-200';
@@ -175,7 +175,7 @@ export function ToastContainer({ dialogRef }: { dialogRef?: React.RefObject<HTML
             role="alert"
           >
             {icon}
-            <div className="flex-1 text-xs font-semibold leading-relaxed font-sans select-none">
+            <div className="min-w-0 flex-1 text-xs font-semibold leading-relaxed font-sans whitespace-normal break-words text-pretty">
               {t.message}
               {t.message.includes("Số dư ví không đủ") && (
                 <button 

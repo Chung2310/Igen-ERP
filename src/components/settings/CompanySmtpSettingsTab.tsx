@@ -16,9 +16,6 @@ export default function CompanySmtpSettingsTab() {
         <Mail className="h-5 w-5 text-cyan-600" />
         Thiết lập Email gửi đi (SMTP)
       </h2>
-      <p className="text-xs text-slate-500 mt-1">
-        Hệ thống sử dụng Gmail của bạn để gửi thông báo tự động (thay vì email cá nhân).
-      </p>
       <div className="mt-3 p-3 bg-blue-50 border border-blue-100 rounded-lg text-xs text-blue-800">
         <p className="font-semibold mb-1">Hướng dẫn kết nối với Gmail:</p>
         <ul className="list-disc pl-4 space-y-1">

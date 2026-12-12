@@ -16,7 +16,10 @@ const createSchema = {
     postingTimes: Joi.array().items(Joi.string().pattern(/^([01]\d|2[0-3]):[0-5]\d$/)).min(1).max(5).required(),
     timezone: Joi.string().max(100).default("Asia/Ho_Chi_Minh"),
     platforms: Joi.array().items(Joi.string().valid("Facebook", "TikTok")).min(1).required(),
-    integrationIds: Joi.object({ Facebook: Joi.string().allow(""), TikTok: Joi.string().allow("") }).default({}),
+    integrationIds: Joi.object({
+      Facebook: Joi.alternatives().try(Joi.string().allow(""), Joi.array().items(Joi.string().allow(""))),
+      TikTok: Joi.alternatives().try(Joi.string().allow(""), Joi.array().items(Joi.string().allow(""))),
+    }).default({}),
     candidateCount: Joi.number().integer().min(2).max(5).default(3),
     generationLeadMinutes: Joi.number().integer().min(15).max(1440).default(60),
     verificationLeadMinutes: Joi.number().integer().min(5).max(180).default(15),

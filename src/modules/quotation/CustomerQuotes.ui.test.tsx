@@ -74,6 +74,10 @@ describe("CustomerQuotes create dialog UI and labels", () => {
 
     const heading = await screen.findByRole("heading", { name: "Tạo báo giá" });
     expect(heading.textContent).toBe("Tạo báo giá");
+    const requirements = screen.getByRole("textbox", { name: /Yêu cầu báo giá và ngân sách/ }) as HTMLTextAreaElement;
+    fireEvent.change(requirements, { target: { value: "Camera cho nhà 3 tầng, ngân sách 20 triệu" } });
+    fireEvent.click(screen.getByRole("tab", { name: "AI gợi ý" }));
+    expect(requirements.value).toContain("ngân sách 20 triệu");
 
     const sectionLabel = screen.getByText("1. Thông tin khách hàng").closest(".cq-section-label");
     expect(sectionLabel).toBeTruthy();

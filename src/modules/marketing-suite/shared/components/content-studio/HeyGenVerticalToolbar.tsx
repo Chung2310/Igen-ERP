@@ -1,52 +1,110 @@
-import { Languages, UserRound } from "lucide-react";
+import {
+  Captions,
+  CircleUserRound,
+  Image,
+  Layers,
+  LayoutTemplate,
+  Music,
+  Shapes,
+  Sparkles,
+  SwatchBook,
+  Video,
+} from "lucide-react";
+import { cn } from "../../../../student-management/lib/utils";
 import { HEYGEN_THEME } from "./heygenTheme";
 
 export type HeyGenTab = "avatar" | "captions";
 
 interface HeyGenVerticalToolbarProps {
   activeTab: HeyGenTab;
+  isDrawerOpen?: boolean;
   onChangeTab: (tab: HeyGenTab) => void;
 }
 
-const TABS = [
-  { id: "avatar", label: "Avatar", icon: UserRound },
-  { id: "captions", label: "Phụ đề", icon: Languages },
-] as const;
+type ToolbarItem = {
+  id: string;
+  label: string;
+  icon: typeof CircleUserRound;
+  tab?: HeyGenTab;
+};
 
-export function HeyGenVerticalToolbar({ activeTab, onChangeTab }: HeyGenVerticalToolbarProps) {
+const TOOLBAR_ITEMS: readonly ToolbarItem[] = [
+  { id: "avatar", label: "Avatar", icon: CircleUserRound, tab: "avatar" },
+  { id: "brand", label: "Thương hiệu", icon: SwatchBook },
+  { id: "ai-tools", label: "Công cụ AI", icon: Sparkles },
+  { id: "media", label: "Phương tiện", icon: Image },
+  { id: "elements", label: "Thành phần", icon: Shapes },
+  { id: "music", label: "Nhạc", icon: Music },
+  { id: "captions", label: "Phụ đề", icon: Captions, tab: "captions" },
+  { id: "screen-recorder", label: "Trình ghi màn hình", icon: Video },
+  { id: "templates", label: "Mẫu", icon: LayoutTemplate },
+  { id: "layers", label: "Lớp", icon: Layers },
+];
+
+export function HeyGenVerticalToolbar({
+  activeTab,
+  isDrawerOpen = true,
+  onChangeTab,
+}: HeyGenVerticalToolbarProps) {
   return (
     <nav
       aria-label="Thanh công cụ chỉnh sửa video"
-      className={`flex w-full shrink-0 flex-row items-center justify-center gap-2 ${HEYGEN_THEME.card} px-2 py-2 lg:h-full lg:w-[72px] lg:flex-col lg:justify-start lg:px-1.5 lg:py-3`}
+      className={cn(
+        "flex w-full shrink-0 flex-row items-center gap-1 overflow-x-auto px-2 py-2 scrollbar-none lg:h-full lg:w-20 lg:flex-col lg:justify-start lg:overflow-x-hidden lg:overflow-y-auto lg:px-1.5 lg:py-2.5",
+        HEYGEN_THEME.card,
+      )}
+      style={{ scrollbarWidth: "none", msOverflowStyle: "none" }}
     >
-      <div className="flex flex-row gap-2 lg:w-full lg:flex-col">
-        {TABS.map((tab) => {
-          const Icon = tab.icon;
-          const isActive = activeTab === tab.id;
+      <div className="flex flex-row items-center gap-1 lg:w-full lg:flex-col lg:gap-1.5">
+        {TOOLBAR_ITEMS.map((item) => {
+          const Icon = item.icon;
+          const tabId = item.tab;
+          const isActive = Boolean(tabId) && isDrawerOpen && activeTab === tabId;
+
+          if (!tabId) {
+            return (
+              <button
+                key={item.id}
+                type="button"
+                disabled
+                className="flex shrink-0 cursor-not-allowed flex-col items-center justify-center gap-1 rounded-xl px-2 py-1.5 text-on-surface-variant opacity-40 lg:w-full lg:px-1"
+              >
+                <span className="flex size-8 items-center justify-center rounded-xl">
+                  <Icon className="size-4.5" strokeWidth={1.75} aria-hidden="true" />
+                </span>
+                <span className="max-w-16 text-center text-[10px] leading-tight font-medium">
+                  {item.label}
+                </span>
+              </button>
+            );
+          }
+
           return (
             <button
-              key={tab.id}
+              key={item.id}
               type="button"
               aria-pressed={isActive}
-              onClick={() => onChangeTab(tab.id)}
-              className={`group flex flex-col items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface lg:w-full lg:px-1 ${
+              onClick={() => onChangeTab(tabId)}
+              className={cn(
+                "group flex shrink-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl px-2 py-1.5 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface lg:w-full lg:px-1",
                 isActive
-                  ? "text-on-surface"
-                  : "text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface"
-              }`}
-              title={tab.label}
+                  ? "text-primary"
+                  : "text-on-surface hover:bg-surface-container-low",
+              )}
+              title={item.label}
             >
               <span
-                className={`flex size-9 items-center justify-center rounded-full transition-colors duration-150 ${
+                className={cn(
+                  "flex size-8 items-center justify-center rounded-xl transition-colors duration-150",
                   isActive
-                    ? "bg-on-surface text-surface shadow-xs"
-                    : "bg-transparent text-on-surface-variant group-hover:bg-surface-container"
-                }`}
+                    ? "bg-primary/10 text-primary"
+                    : "bg-transparent text-on-surface group-hover:bg-surface-container",
+                )}
               >
-                <Icon className="size-4" aria-hidden="true" />
+                <Icon className="size-4.5" strokeWidth={1.75} aria-hidden="true" />
               </span>
-              <span className={`text-[11px] leading-none ${isActive ? "font-semibold" : "font-medium"}`}>
-                {tab.label}
+              <span className={cn("max-w-16 text-center text-[10px] leading-tight", isActive ? "font-semibold" : "font-medium")}>
+                {item.label}
               </span>
             </button>
           );

@@ -6,6 +6,7 @@ import { catalogSelectionVersion } from "./catalog-api";
 import { createSavedDraftEstimateFile } from "./draft-export";
 import { quotationClientUser, hasQuotationCapability } from "./api";
 import { quotationRoute, quotationUrl, quotationSectionPaths } from "./routing";
+import QuotationAssistantTab from "./QuotationAssistantTab";
 import QuotationSettings from "./QuotationSettings";
 import { userMessage } from "./user-message";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -43,7 +44,7 @@ import "./settings.css";
 import "./quote-supplement.css";
 
 
-type Section = "quotes" | "documents" | "budgetPlanner" | "customerQuotes" | "catalog" | "templates" | "profile";
+type Section = "quotes" | "documents" | "budgetPlanner" | "customerQuotes" | "catalog" | "templates" | "profile" | "assistant";
 
 type DocumentView = "contracts" | "acceptances";
 const sectionPaths: Record<Section, string> = quotationSectionPaths;
@@ -435,9 +436,9 @@ if (!user) return <p role="status">Phiên ERP đã thay đổi. Vui lòng mở l
 
 
   const navigationItems: { label: string; icon: QuotationSidebarIconName; active: boolean; onClick: () => void }[] = [
-    { label: "Ngân sách", icon: "budget", active: !quoteId && section === "budgetPlanner", onClick: () => navigateSection("budgetPlanner") },
     { label: "Báo giá", icon: "customerQuote", active: section === "customerQuotes", onClick: () => navigateSection("customerQuotes") },
     { label: "Dự toán", icon: "estimate", active: section === "quotes", onClick: () => navigateSection("quotes") },
+    { label: "Trợ lý Báo giá", icon: "assistant", active: section === "assistant", onClick: () => navigateSection("assistant") },
     ...(hasQuotationCapability("quotation-contract:read") ? [{ label: "Hợp đồng", icon: "contract" as const, active: section === "documents" && documentView === "contracts", onClick: () => openWorkflow("contracts") }] : []),
     ...(hasQuotationCapability("quotation-acceptance:read") ? [{ label: "Nghiệm thu", icon: "acceptance" as const, active: section === "documents" && documentView === "acceptances", onClick: () => openWorkflow("acceptances") }] : []),
     ...(hasQuotationCapability("quotation-template:read") ? [{ label: "Mẫu tài liệu", icon: "template" as const, active: !quoteId && section === "templates", onClick: () => navigateSection("templates") }] : []),
@@ -449,7 +450,7 @@ if (!user) return <p role="status">Phiên ERP đã thay đổi. Vui lòng mở l
       {navigationItems.map((item) => <ModuleNavigationButton key={item.label} active={item.active} icon={<QuotationSidebarIcon name={item.icon} className="size-5" />} preferProvidedIcon title={item.label} onClick={item.onClick}>{item.label}</ModuleNavigationButton>)}
     </ModuleNavigation>
     <div className="main-column">
-      <main className="main-content">{!hasQuotationCapability(section === "documents" ? documentView === "contracts" ? "quotation-contract:read" : "quotation-acceptance:read" : section === "templates" ? "quotation-template:read" : section === "catalog" ? "quotation-price-book:read" : "quotation:read") ? <div className="empty-state" role="alert"><p>Bạn chưa có quyền xem mục này.</p><button type="button" className="button button-soft" onClick={() => navigateSection("quotes")}>Về dự toán</button></div> : section === "documents" ?
+      <main className="main-content">{!hasQuotationCapability(section === "documents" ? documentView === "contracts" ? "quotation-contract:read" : "quotation-acceptance:read" : section === "templates" ? "quotation-template:read" : section === "catalog" ? "quotation-price-book:read" : "quotation:read") ? <div className="empty-state" role="alert"><p>Bạn chưa có quyền xem mục này.</p><button type="button" className="button button-soft" onClick={() => navigateSection("quotes")}>Về dự toán</button></div> : section === "assistant" ? <QuotationAssistantTab /> : section === "documents" ?
         <ContractWorkflow key={`${documentView}-${quoteId ?? "list"}`} view={documentView} id={quoteId} navigate={openWorkflow} openQuote={(id) => openQuote(id)} notify={notify} confirm={confirm} />
         : quoteId && section === "customerQuotes" ?
         <CustomerQuoteDetail key={quoteId} id={quoteId} onBack={closeQuote} onChanged={refresh} onToast={notify} onAiUsed={() => void loadUsage()} confirm={confirm} onDeleteQuote={removeQuote} onCreateEstimate={createEstimateFromCustomerQuote} />

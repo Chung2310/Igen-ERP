@@ -146,4 +146,22 @@ describe("FilePreviewModal unsupported file fallback", () => {
     expect(screen.getByRole("button", { name: "Phóng to ảnh" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Tải ảnh xuống" })).toBeNull();
   });
+
+  it("shows the link URL and open action without the iframe security warning notice", () => {
+    const linkItem: ResourceItem = {
+      ...zipItem,
+      _id: "res-6",
+      type: "file",
+      name: "test",
+      fileUrl: "https://staging-erp.igentechnology.net/kho-san-pham?sub=du-bao",
+      mimeType: "text/html",
+    };
+
+    render(<FilePreviewModal item={linkItem} onClose={vi.fn()} hideShare={true} />);
+
+    expect(screen.queryByText("Không thể hiển thị liên kết trực tiếp")).toBeNull();
+    expect(screen.queryByText(/chính sách bảo mật chống Clickjacking/i)).toBeNull();
+    expect(screen.getByText("https://staging-erp.igentechnology.net/kho-san-pham?sub=du-bao")).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Mở trong tab mới/i })).toBeTruthy();
+  });
 });

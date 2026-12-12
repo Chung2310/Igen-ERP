@@ -80,6 +80,11 @@ export function extendedFunctionFixture(op: any, url: URL, row: any, envelope: a
   if (p.includes('/gemini/') || p.includes('/elevenlabs/')) row.url='https://res.cloudinary.com/fixture/image/upload/qa.png';
   if (p.endsWith('/ai-reply-logs')) envelope.logs=[{...row,channel:'facebook',status:'sent',createdAt:'2026-11-01T00:00:00Z'}];
   if (p.endsWith('/legal-reference/review-queue')) {delete envelope.data;envelope.tasks=[{id,taskType:'extraction',document:{_id:id,title:'QA'},version:{id,versionNumber:1}}];}
+  if (p.endsWith('/marketing-campaigns/assistant/summaries')) {
+    const campaign={_id:id,id,title:'CHIEN-DICH-NOI-DUNG-QA',campaignType:'content',status:'draft',startDate:'2026-11-01',endDate:'2026-11-30',postsPerDay:1};
+    envelope.data={items:[campaign],total:1,page:1,limit:10};
+    envelope.items=[campaign];
+  }
   if (p.includes('/marketing-campaigns/') && p.includes('/jobs')) Object.assign(row,{jobId:id,status:op.id.endsWith('.cancel')?'processing':op.id.endsWith('.retry')?'failed':'completed'});
   if (p.includes('/marketing-campaigns/') && p.endsWith('/revisions')) Object.assign(row,{operation:'update_row',baseRevision:1,changes:[{rowId:id,before:{title:'Before'},after:{title:'QA'}}]});
   if (p.includes('/marketing-campaigns') && p.endsWith('/calendar')) envelope.data={slots:[{...row,campaignId:id,campaignTitle:'QA',scheduledAt:'2026-11-20T08:00:00+07:00',platform:'Facebook',mediaType:'text',topicBrief:'QA',status:op.id.endsWith('.retry')?'failed':'pending_approval'}]};

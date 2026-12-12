@@ -30,7 +30,7 @@ export const ExcelPreview: React.FC<ExcelPreviewProps> = ({ downloadHref, fileNa
     (async () => {
       try {
         setLoading(true);
-        const token = localStorage.getItem("accessToken");
+        const token = typeof localStorage !== "undefined" ? localStorage.getItem("accessToken") : null;
         const headers: Record<string, string> = {};
         if (token) headers.Authorization = `Bearer ${token}`;
         const res = await fetch(downloadHref, { headers });

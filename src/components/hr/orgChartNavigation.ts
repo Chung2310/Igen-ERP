@@ -38,16 +38,40 @@ export function classifyOrgChartWheel(input: OrgChartWheelInput): OrgChartWheelA
   if (input.ctrlKey) return "zoom";
   if (input.deltaMode !== 0) return "zoom";
   if (Math.abs(input.deltaX) > 0) return "pan";
+  if (!Number.isInteger(input.deltaY)) return "pan";
   return Math.abs(input.deltaY) < TOUCHPAD_PIXEL_THRESHOLD ? "pan" : "zoom";
 }
 
-export function calculateOrgChartZoom(currentZoom: number, deltaY: number): number {
+export function resolveOrgChartWheelAction(
+  input: OrgChartWheelInput,
+  nowMs: number,
+  lastPanTimestampMs: number,
+  panLockMs = 280
+): OrgChartWheelAction {
+  if (input.ctrlKey || input.deltaMode !== 0) return "zoom";
+  const baseAction = classifyOrgChartWheel(input);
+  if (baseAction === "pan") return "pan";
+  if (lastPanTimestampMs > 0 && nowMs - lastPanTimestampMs < panLockMs) {
+    return "pan";
+  }
+  return "zoom";
+}
+
+export function calculateOrgChartZoom(currentZoom: number, deltaY: number, minZoom = MIN_ZOOM): number {
   if (!Number.isFinite(currentZoom) || !Number.isFinite(deltaY) || deltaY === 0) {
     return Number.isFinite(currentZoom) ? currentZoom : 1;
   }
 
   const nextZoom = currentZoom * Math.exp(-deltaY * ZOOM_SENSITIVITY);
-  return Number(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, nextZoom)).toFixed(3));
+  return Number(Math.min(MAX_ZOOM, Math.max(minZoom, nextZoom)).toFixed(3));
+}
+
+export function calculateOrgChartGestureZoom(baseZoom: number, gestureScale: number, minZoom = 0.01): number {
+  if (!Number.isFinite(baseZoom) || !Number.isFinite(gestureScale) || gestureScale <= 0) {
+    return Number.isFinite(baseZoom) ? baseZoom : 1;
+  }
+
+  return Number(Math.min(MAX_ZOOM, Math.max(minZoom, baseZoom * gestureScale)).toFixed(3));
 }
 
 export function canScrollOrgChart(bounds: OrgChartScrollBounds, deltaX: number, deltaY: number): boolean {

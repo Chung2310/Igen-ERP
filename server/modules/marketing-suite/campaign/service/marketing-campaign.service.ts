@@ -33,7 +33,7 @@ interface CreateCampaignInput {
   postingTimes: string[];
   timezone?: string;
   platforms: MarketingCampaignPlatform[];
-  integrationIds?: Partial<Record<MarketingCampaignPlatform, string>>;
+  integrationIds?: Partial<Record<MarketingCampaignPlatform, string | string[]>>;
   candidateCount?: number;
   generationLeadMinutes?: number;
   verificationLeadMinutes?: number;
@@ -116,23 +116,44 @@ function assertTikTokPublicApprovalDisabled(platform: MarketingCampaignPlatform)
   }
 }
 
+function normalizePlatformIntegrationIds(raw: string | string[] | undefined): string[] {
+  if (Array.isArray(raw)) {
+    const seen = new Set<string>();
+    const result: string[] = [];
+    for (const item of raw) {
+      const value = typeof item === "string" ? item.trim() : "";
+      if (!seen.has(value)) {
+        seen.add(value);
+        result.push(value);
+      }
+    }
+    return result;
+  }
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    return trimmed ? [trimmed] : [];
+  }
+  return [];
+}
+
 async function validateIntegrations(companyCode: string, platforms: MarketingCampaignPlatform[], integrationIds: CreateCampaignInput["integrationIds"]) {
   for (const platform of platforms) {
-    const integrationId = integrationIds?.[platform];
-    if (platform === "TikTok" && !integrationId) {
+    const ids = normalizePlatformIntegrationIds(integrationIds?.[platform]).filter(Boolean);
+    if (platform === "TikTok" && ids.length === 0) {
       throw new Error("Vui lòng chọn tài khoản TikTok doanh nghiệp đang hoạt động trước khi tạo chiến dịch.");
     }
-    if (!integrationId) continue;
-    if (!mongoose.Types.ObjectId.isValid(integrationId)) {
-      throw new Error(`Liên kết ${platform} không hợp lệ.`);
+    for (const integrationId of ids) {
+      if (!mongoose.Types.ObjectId.isValid(integrationId)) {
+        throw new Error(`Liên kết ${platform} không hợp lệ.`);
+      }
+      const exists = await SocialIntegrationModel.exists({
+        _id: integrationId,
+        companyCode,
+        platform,
+        isConnected: true,
+      });
+      if (!exists) throw new Error(`Không tìm thấy liên kết ${platform} đang hoạt động trong doanh nghiệp.`);
     }
-    const exists = await SocialIntegrationModel.exists({
-      _id: integrationId,
-      companyCode,
-      platform,
-      isConnected: true,
-    });
-    if (!exists) throw new Error(`Không tìm thấy liên kết ${platform} đang hoạt động trong doanh nghiệp.`);
   }
 }
 
@@ -260,22 +281,35 @@ export const marketingCampaignService = {
         );
       }
     }
-    const integrationIds = { ...(input.integrationIds || {}) };
+    const normalizedTargetLists: Partial<Record<MarketingCampaignPlatform, string[]>> = {
+      Facebook: normalizePlatformIntegrationIds(input.integrationIds?.Facebook),
+      TikTok: normalizePlatformIntegrationIds(input.integrationIds?.TikTok),
+    };
     if (
       canUseLocalMockFacebookPage()
       && input.platforms.includes("Facebook")
-      && !integrationIds.Facebook
+      && (normalizedTargetLists.Facebook?.length ?? 0) === 0
     ) {
-      integrationIds.Facebook = await ensureLocalMockFacebookPage(companyCode, createdBy);
+      normalizedTargetLists.Facebook = [await ensureLocalMockFacebookPage(companyCode, createdBy)];
     }
     if (
       canUseLocalMockFacebookPage()
       && input.platforms.includes("TikTok")
-      && !integrationIds.TikTok
+      && (normalizedTargetLists.TikTok?.filter(Boolean).length ?? 0) === 0
     ) {
-      integrationIds.TikTok = await ensureLocalMockTikTokAccount(companyCode, createdBy);
+      normalizedTargetLists.TikTok = [await ensureLocalMockTikTokAccount(companyCode, createdBy)];
     }
-    await validateIntegrations(companyCode, input.platforms, integrationIds);
+    await validateIntegrations(companyCode, input.platforms, normalizedTargetLists);
+
+    const primaryIntegrationIds: Partial<Record<MarketingCampaignPlatform, string>> = {};
+    const integrationIdLists: Partial<Record<MarketingCampaignPlatform, string[]>> = {};
+    for (const platform of input.platforms) {
+      const validIds = (normalizedTargetLists[platform] || []).filter(Boolean);
+      if (validIds.length > 0) {
+        primaryIntegrationIds[platform] = validIds[0];
+        integrationIdLists[platform] = validIds;
+      }
+    }
 
     // New campaigns never bind Drive media before their content exists. Legacy
     // callers that still send "real" are migrated into the content-first order flow.
@@ -338,7 +372,8 @@ export const marketingCampaignService = {
       postsPerDay: input.postsPerDay,
       postingTimes: input.postingTimes,
       platforms: input.platforms,
-      integrationIds,
+      integrationIds: primaryIntegrationIds,
+      integrationIdLists,
       candidateCount: Math.min(5, Math.max(2, input.candidateCount ?? 3)),
       generationLeadMinutes,
       preparationMode: "monthly",
@@ -357,14 +392,22 @@ export const marketingCampaignService = {
       apifySources: input.apifySources || ["google", "facebook", "tiktok"],
       contentMatrix,
       rules: input.rules || {},
-      statistics: { totalSlots: schedule.length, publishedSlots: 0, failedSlots: 0, estimatedCost: 0, actualCost: 0, aiCallsEstimated: estimatedCost, aiCallsUsed: 0 },
+      statistics: {
+        totalSlots: schedule.length,
+        publishedSlots: 0,
+        failedSlots: 0,
+        estimatedCost: 0,
+        actualCost: 0,
+        aiCallsEstimated: estimatedCost,
+        aiCallsUsed: 0,
+      },
     });
     await attachAiUsageToCampaign(String(campaign._id));
 
     try {
       const slots = await MarketingCampaignSlotModel.insertMany(schedule.map((scheduledSlot, index) => {
         const brief = strategy.slots[index];
-        const integrationId = integrationIds[scheduledSlot.platform];
+        const integrationId = primaryIntegrationIds[scheduledSlot.platform];
         const slotId = new mongoose.Types.ObjectId();
 
         // Map funnel stage according to schedule timeline progress ratio
@@ -674,7 +717,11 @@ export const marketingCampaignService = {
       companyCode,
       campaign.platforms,
       Object.fromEntries(
-        campaign.platforms.map((platform) => [platform, campaign.integrationIds?.[platform]?.toString() || ""])
+        campaign.platforms.map((platform) => {
+          const list = campaign.integrationIdLists?.[platform];
+          if (list && list.length > 0) return [platform, list.map((id) => id.toString())];
+          return [platform, campaign.integrationIds?.[platform]?.toString() || ""];
+        })
       )
     );
 

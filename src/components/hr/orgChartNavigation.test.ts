@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   calculateOrgChartZoom,
   calculateOrgChartFitZoom,
+  calculateOrgChartGestureZoom,
   canScrollOrgChart,
   classifyOrgChartWheel,
   normalizeWheelDelta,
+  resolveOrgChartWheelAction,
 } from "./orgChartNavigation";
 
 describe("calculateOrgChartFitZoom", () => {
@@ -35,6 +37,30 @@ describe("classifyOrgChartWheel", () => {
   it("treats large pixel-based vertical wheel ticks as mouse zoom", () => {
     expect(classifyOrgChartWheel({ deltaX: 0, deltaY: 100, deltaMode: 0, ctrlKey: false })).toBe("zoom");
   });
+
+  it("treats fractional large vertical pixel deltas as trackpad pan", () => {
+    expect(classifyOrgChartWheel({ deltaX: 0, deltaY: 48.5, deltaMode: 0, ctrlKey: false })).toBe("pan");
+  });
+});
+
+describe("resolveOrgChartWheelAction", () => {
+  it("keeps fast trackpad momentum locked to pan during an active pan gesture", () => {
+    expect(
+      resolveOrgChartWheelAction({ deltaX: 0, deltaY: 65, deltaMode: 0, ctrlKey: false }, 1120, 1000)
+    ).toBe("pan");
+  });
+
+  it("allows mouse wheel zoom after the pan lock window expires", () => {
+    expect(
+      resolveOrgChartWheelAction({ deltaX: 0, deltaY: 100, deltaMode: 0, ctrlKey: false }, 1400, 1000)
+    ).toBe("zoom");
+  });
+
+  it("allows ctrl pinch zoom immediately even during an active pan lock", () => {
+    expect(
+      resolveOrgChartWheelAction({ deltaX: 0, deltaY: -4, deltaMode: 0, ctrlKey: true }, 1050, 1000)
+    ).toBe("zoom");
+  });
 });
 
 describe("normalizeWheelDelta", () => {
@@ -51,7 +77,18 @@ describe("calculateOrgChartZoom", () => {
     expect(calculateOrgChartZoom(1, -80)).toBeGreaterThan(calculateOrgChartZoom(1, -20));
     expect(calculateOrgChartZoom(1.49, -1000)).toBe(1.5);
     expect(calculateOrgChartZoom(0.51, 1000)).toBe(0.5);
+    expect(calculateOrgChartZoom(0.3, 100, 0.01)).toBeLessThan(0.3);
+    expect(calculateOrgChartZoom(0.3, 10000, 0.01)).toBe(0.01);
     expect(calculateOrgChartZoom(1, 0)).toBe(1);
+  });
+});
+
+describe("calculateOrgChartGestureZoom", () => {
+  it("scales from the gesture start zoom and clamps to supported bounds", () => {
+    expect(calculateOrgChartGestureZoom(0.8, 1.25)).toBe(1);
+    expect(calculateOrgChartGestureZoom(1.2, 2)).toBe(1.5);
+    expect(calculateOrgChartGestureZoom(0.2, 0.01)).toBe(0.01);
+    expect(calculateOrgChartGestureZoom(0.8, 0)).toBe(0.8);
   });
 });
 

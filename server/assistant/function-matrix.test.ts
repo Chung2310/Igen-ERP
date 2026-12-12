@@ -5,11 +5,11 @@ import { ASSISTANT_OPERATIONS, defaultWorkflow } from "./catalog";
 import { collectValues, validateField } from "./policy";
 import { interpretRequest } from "./semantic-interpreter";
 import type { AssistantField } from "../../src/shared/assistant-workflow";
-import { functionMatrixModules } from './testing/function-matrix-scope';
+import { isFunctionMatrixOperation } from './testing/function-matrix-scope';
 
 const provider = vi.hoisted(() => vi.fn());
 vi.mock("../service/openrouter.service", () => ({ openrouterChat: provider }));
-const operations = ASSISTANT_OPERATIONS.filter(op => functionMatrixModules.includes(op.module));
+const operations = ASSISTANT_OPERATIONS.filter(isFunctionMatrixOperation);
 const evidence: any[] = [];
 afterEach(() => provider.mockReset());
 afterAll(() => {

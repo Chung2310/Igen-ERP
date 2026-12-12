@@ -258,6 +258,11 @@ export const companySepayService = {
     record.set("sepayConfig.qrBankId", qrBankId);
     record.set("sepayConfig.qrAccountNumber", qrAccountNumber);
     record.set("sepayConfig.qrAccountName", qrAccountName);
+    if (qrBankId && qrAccountNumber) {
+      record.set("vietqrConfig.bankId", qrBankId);
+      record.set("vietqrConfig.accountNo", qrAccountNumber);
+      record.set("vietqrConfig.accountName", qrAccountName);
+    }
     record.set("sepayConfig.depositEnabled", depositEnabled);
     record.set("sepayConfig.depositPercent", Math.round(depositPercent));
     if (suppliedSecret) {

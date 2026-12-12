@@ -78,7 +78,6 @@ export interface CompanyHeyGenConfig {
   companyCode: string;
   companyName: string;
   hasCompanyApiKey: boolean;
-  hasEnvironmentKey: boolean;
 }
 
 export interface CompanySepayConfig {

@@ -10,6 +10,9 @@ export type HeyGenLibraryItem = {
   isDefault?: boolean;
   isCustom?: boolean;
   avatarType?: string;
+  groupId?: string;
+  requiresConsent?: boolean;
+  consentStatus?: string;
 };
 
 export type HeyGenAvatarSetupOrder = {
@@ -25,6 +28,55 @@ export type HeyGenAvatarSetupOrder = {
   accountNumber: string;
   accountName: string;
   bankId: string;
+};
+
+export type HeyGenAvatarGroup = {
+  id: string;
+  name: string;
+  previewImage?: string;
+  defaultVoiceId?: string;
+  defaultSceneAssetId?: string;
+  consentStatus: string;
+  status: string;
+  hasDigitalTwin?: boolean;
+  digitalTwinAvatarIds?: string[];
+  errorMessage?: string;
+};
+
+export type HeyGenAvatarConsentLink = {
+  consentUrl: string;
+  expiresAt: string;
+};
+
+export type HeyGenAssetKind = "scene" | "avatar_photo" | "avatar_footage" | "consent_video" | "voice_recording";
+export type HeyGenCompanyAsset = {
+  id: string;
+  assetId: string;
+  kind: HeyGenAssetKind;
+  name: string;
+  url: string;
+  mimeType: string;
+  sizeBytes: number;
+  createdAt: string | null;
+};
+export type HeyGenAvatarCreationInput = {
+  type: "photo" | "digital_twin" | "prompt";
+  name: string;
+  fileAssetId?: string;
+  prompt?: string;
+  avatarGroupId?: string;
+  avatarId?: string;
+  referenceImageAssetIds?: string[];
+  aspectRatio?: "auto" | "16:9" | "9:16" | "1:1" | "4:5" | "5:4";
+  idempotencyKey: string;
+};
+export type HeyGenVoiceStatus = {
+  id: string;
+  name: string;
+  state: string;
+  previewAudioUrl: string;
+  language: string;
+  errorMessage: string;
 };
 
 const HEYGEN_LIBRARY_CACHE_TTL = 2 * 60 * 1000;
@@ -79,6 +131,105 @@ async function parseJsonResponse(response: Response, fallbackMessage: string) {
 }
 
 export const heygenApi = {
+  async uploadAsset(file: File, kind: HeyGenAssetKind): Promise<HeyGenCompanyAsset> {
+    const formData = new FormData();
+    formData.append("kind", kind);
+    formData.append("file", file);
+    const response = await fetch("/api/v1/heygen/assets", {
+      method: "POST",
+      headers: getJwtHeaders(false),
+      body: formData,
+    });
+    const data = await parseJsonResponse(response, "Không thể tải tệp lên HeyGen.");
+    return data.asset as HeyGenCompanyAsset;
+  },
+
+  async listAssets(kind?: HeyGenAssetKind): Promise<HeyGenCompanyAsset[]> {
+    const query = kind ? `?kind=${encodeURIComponent(kind)}` : "";
+    const response = await fetch(`/api/v1/heygen/assets${query}`, { headers: getJwtHeaders(false) });
+    const data = await parseJsonResponse(response, "Không thể lấy danh sách tài nguyên HeyGen.");
+    return data.assets as HeyGenCompanyAsset[];
+  },
+
+  async deleteSceneAsset(assetId: string): Promise<void> {
+    const response = await fetch(`/api/v1/heygen/assets/${encodeURIComponent(assetId)}`, {
+      method: "DELETE",
+      headers: getJwtHeaders(false),
+    });
+    await parseJsonResponse(response, "Không thể xóa khung cảnh HeyGen.");
+  },
+
+  async createAvatar(input: HeyGenAvatarCreationInput): Promise<{ avatar: any; group: any }> {
+    const response = await fetch("/api/v1/heygen/avatars", {
+      method: "POST",
+      headers: getJwtHeaders(true),
+      body: JSON.stringify(input),
+    });
+    const data = await parseJsonResponse(response, "Không thể tạo avatar HeyGen.");
+    return { avatar: data.avatar, group: data.group };
+  },
+
+  async createVoice(input: {
+    mode: "instant" | "professional";
+    name: string;
+    language?: string;
+    audioAssetIds: string[];
+    idempotencyKey: string;
+  }): Promise<{ voiceId: string; jobStatus: string }> {
+    const response = await fetch("/api/v1/heygen/voices", {
+      method: "POST",
+      headers: getJwtHeaders(true),
+      body: JSON.stringify(input),
+    });
+    return parseJsonResponse(response, "Không thể tạo voice HeyGen.");
+  },
+
+  async getVoiceStatus(voiceId: string): Promise<HeyGenVoiceStatus> {
+    const response = await fetch(`/api/v1/heygen/voices/${encodeURIComponent(voiceId)}/status`, {
+      headers: getJwtHeaders(false),
+    });
+    const data = await parseJsonResponse(response, "Không thể lấy trạng thái voice HeyGen.");
+    return data.voice as HeyGenVoiceStatus;
+  },
+
+  async getAvatarGroups(): Promise<HeyGenAvatarGroup[]> {
+    const response = await fetch("/api/v1/heygen/avatar-groups", {
+      headers: getJwtHeaders(false),
+    });
+    const data = await parseJsonResponse(response, "Lỗi lấy danh sách avatar HeyGen");
+    return data.groups as HeyGenAvatarGroup[];
+  },
+
+  async setAvatarDefaultVoice(groupId: string, voiceId: string): Promise<void> {
+    const response = await fetch(`/api/v1/heygen/avatar-groups/${encodeURIComponent(groupId)}/default-voice`, {
+      method: "PATCH",
+      headers: getJwtHeaders(true),
+      body: JSON.stringify({ voiceId }),
+    });
+    await parseJsonResponse(response, "Không thể gắn voice vào avatar HeyGen.");
+  },
+
+  async setAvatarDefaultScene(groupId: string, sceneAssetId: string): Promise<void> {
+    const response = await fetch(`/api/v1/heygen/avatar-groups/${encodeURIComponent(groupId)}/default-scene`, {
+      method: "PATCH",
+      headers: getJwtHeaders(true),
+      body: JSON.stringify({ sceneAssetId }),
+    });
+    await parseJsonResponse(response, "Không thể lưu khung cảnh mặc định cho avatar.");
+  },
+
+  async createAvatarConsent(groupId: string, idempotencyKey: string): Promise<HeyGenAvatarConsentLink> {
+    const rerouteUrl = typeof window === "undefined"
+      ? undefined
+      : new URL(window.location.pathname, window.location.origin).toString();
+    const response = await fetch(`/api/v1/heygen/avatar-groups/${encodeURIComponent(groupId)}/consent`, {
+      method: "POST",
+      headers: getJwtHeaders(true),
+      body: JSON.stringify({ idempotencyKey, ...(rerouteUrl ? { rerouteUrl } : {}) }),
+    });
+    return parseJsonResponse(response, "Không thể tạo link consent avatar");
+  },
+
   async getLibrary(options?: { force?: boolean }): Promise<{ status: string; avatars: HeyGenLibraryItem[]; voices: HeyGenLibraryItem[]; personalVoices?: HeyGenLibraryItem[]; warnings?: string[] }> {
     if (!options?.force && heygenLibraryCache && heygenLibraryCache.expiresAt > Date.now()) {
       return heygenLibraryCache.data;
@@ -101,15 +252,35 @@ export const heygenApi = {
     audioUrl?: string;
     audioRecordId?: string;
     motionText?: string;
+    expressiveMotion?: boolean;
+    voiceSettings?: {
+      engine?: "heygen" | "elevenlabs";
+      model?: string;
+      speed?: number;
+      volume?: number;
+      language?: string;
+      accent?: string;
+      similarity?: number;
+      tone?: string;
+      expressiveness?: number;
+      pitch?: number;
+      intonation?: number;
+      stability?: "creative" | "natural" | "robust";
+      deliveryMode?: "none" | "enhance" | "direct" | "mirror";
+      deliveryPreset?: string;
+      deliveryPrompt?: string;
+      applyDeliveryToAllScenes?: boolean;
+    };
     aspectRatio?: "16:9" | "9:16" | "1:1";
     resolution?: "720p" | "1080p" | "4k";
-    engineType?: "avatar_v" | "avatar_iv" | "avatar_iii";
+    engineType?: "heygen-avatar-6" | "heygen-avatar-6-turbo" | "avatar_v" | "avatar_iv" | "avatar_iii";
     title?: string;
     description?: string;
     inputText?: string;
     usePersonalVoice?: boolean;
     avatarBackground?: "customize" | "remove" | "color";
     backgroundColor?: string;
+    backgroundAssetId?: string;
     avatarLayout?: "original" | "circle";
     cardId?: string;
   }): Promise<any> {
@@ -127,6 +298,25 @@ export const heygenApi = {
     audioUrl?: string;
     audioRecordId?: string;
     motionText?: string;
+    expressiveMotion?: boolean;
+    voiceSettings?: {
+      engine?: "heygen" | "elevenlabs";
+      model?: string;
+      speed?: number;
+      volume?: number;
+      language?: string;
+      accent?: string;
+      similarity?: number;
+      tone?: string;
+      expressiveness?: number;
+      pitch?: number;
+      intonation?: number;
+      stability?: "creative" | "natural" | "robust";
+      deliveryMode?: "none" | "enhance" | "direct" | "mirror";
+      deliveryPreset?: string;
+      deliveryPrompt?: string;
+      applyDeliveryToAllScenes?: boolean;
+    };
     aspectRatio?: string;
     title?: string;
     description?: string;
@@ -170,6 +360,52 @@ export const heygenApi = {
     });
     const data = await parseJsonResponse(response, "Không thể lấy trạng thái thanh toán.");
     return data.order as HeyGenAvatarSetupOrder;
+  },
+
+  async removeAvatarBackgroundPreview(avatarId: string, imageUrl: string): Promise<{ status: string; imageUrl: string; cached?: boolean }> {
+    const response = await fetch("/api/v1/heygen/avatars/remove-background-preview", {
+      method: "POST",
+      headers: getJwtHeaders(true),
+      body: JSON.stringify({ avatarId, imageUrl }),
+    });
+    return parseJsonResponse(response, "Không thể xóa nền ảnh avatar.");
+  },
+
+  async speechToSpeech(
+    audioFile: Blob | File,
+    voiceId: string,
+    options?: { fileName?: string; removeBackgroundNoise?: boolean },
+  ): Promise<{ status: string; audioUrl: string; duration?: number }> {
+    const formData = new FormData();
+    const fileName =
+      options?.fileName ||
+      (audioFile instanceof File ? audioFile.name : "voice-mirror.webm");
+    formData.append("audio", audioFile, fileName);
+    formData.append("voiceId", voiceId);
+    formData.append("removeBackgroundNoise", String(options?.removeBackgroundNoise ?? true));
+
+    const response = await fetch("/api/v1/heygen/audio/speech-to-speech", {
+      method: "POST",
+      headers: getJwtHeaders(false),
+      body: formData,
+    });
+    return parseJsonResponse(response, "Không thể xử lý phản chiếu giọng nói.");
+  },
+
+  async previewVoiceTts(payload: {
+    voiceId: string;
+    text: string;
+    engine?: "heygen" | "elevenlabs";
+    model?: string;
+    language?: string;
+    speed?: number;
+  }): Promise<{ status: string; audioUrl: string; fallbackEngine?: boolean }> {
+    const response = await fetch("/api/v1/heygen/audio/tts", {
+      method: "POST",
+      headers: getJwtHeaders(true),
+      body: JSON.stringify(payload),
+    });
+    return parseJsonResponse(response, "Không thể tạo bản nghe thử giọng nói.");
   },
 
   clearLibraryCache() {

@@ -131,7 +131,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
   const isInsideFixedFolder = breadcrumb.some((b) => b.isFixed);
   const [items, setItems] = useState<ResourceItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const { uploadQueue, enqueueFiles, clearUploadQueue } = useUploadQueue({
+  const { uploadQueue, enqueueFiles, clearUploadQueue, cancelUploadQueue } = useUploadQueue({
     onBatchComplete: ({ succeeded, total }) => {
       if (succeeded > 0) {
         toast.success(`Đã tải lên ${succeeded}/${total} tệp.`);
@@ -1591,7 +1591,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
       )}
 
       {/* Tiến trình tải lên nhiều tệp */}
-      {!onUploadFiles && <UploadProgressPanel queue={uploadQueue} onClose={clearUploadQueue} />}
+      {!onUploadFiles && <UploadProgressPanel queue={uploadQueue} onClose={clearUploadQueue} onCancel={cancelUploadQueue} />}
 
       {/* Modal gộp 2 tệp vào thư mục mới (kéo tệp thả vào tệp khác) */}
       {mergeDraft && (

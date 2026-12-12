@@ -30,11 +30,13 @@ describe("pollAssistantTurnStatus", () => {
     expect(readStatus).toHaveBeenCalledTimes(2);
   });
 
-  it("returns processing when the bounded read window ends without resubmitting", async () => {
-    const readStatus = vi.fn<() => Promise<{ status: string } | null>>().mockResolvedValue({ status: "processing" });
+  it("keeps following a slow turn across transient errors until it completes", async () => {
+    const readStatus = vi.fn<() => Promise<{ status: string } | null>>()
+      .mockResolvedValueOnce({ status: "processing" }).mockRejectedValueOnce(new TypeError("fetch failed"))
+      .mockResolvedValueOnce({ status: "processing" }).mockResolvedValue({ status: "completed" });
 
-    await expect(pollAssistantTurnStatus(readStatus, new AbortController().signal, [0, 0])).resolves.toEqual({ status: "processing" });
-    expect(readStatus).toHaveBeenCalledTimes(3);
+    await expect(pollAssistantTurnStatus(readStatus, new AbortController().signal, [0])).resolves.toEqual({ status: "completed" });
+    expect(readStatus).toHaveBeenCalledTimes(4);
   });
 
   it("stops polling when the caller aborts", async () => {

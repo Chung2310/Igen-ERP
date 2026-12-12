@@ -1,6 +1,6 @@
 import { useId, type SVGProps } from "react";
 
-export type QuotationSidebarIconName = "budget" | "customerQuote" | "estimate" | "contract" | "acceptance" | "template" | "priceBook";
+export type QuotationSidebarIconName = "budget" | "customerQuote" | "estimate" | "contract" | "acceptance" | "template" | "priceBook" | "assistant";
 
 /** Quotation artwork follows the filled, rounded 24 px sidebar icons used by HR. */
 export default function QuotationSidebarIcon({ name, ...props }: SVGProps<SVGSVGElement> & { name: QuotationSidebarIconName }) {
@@ -46,6 +46,10 @@ export default function QuotationSidebarIcon({ name, ...props }: SVGProps<SVGSVG
       <path d="M7.1 7.5h6.8M7.1 11h5.2" fill="none" stroke={cutout} strokeWidth="1.8" strokeLinecap="round" />
       <circle cx="16.6" cy="10.8" r="3.8" fill={fill} stroke={cutout} strokeWidth="1.8" />
       <path d="M16.6 8.8v4m1.1-3.1h-1.8a.7.7 0 0 0 0 1.4h1.2a.7.7 0 0 1 0 1.4h-1.9" fill="none" stroke={cutout} strokeWidth="1.5" strokeLinecap="round" />
+    </>,
+    assistant: <>
+      <path d="M12 2.5 14 8l5.5 2-5.5 2-2 5.5L10 12l-5.5-2L10 8l2-5.5Z" />
+      <path d="m19 15 .9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15Z" />
     </>,
   }[name];
 

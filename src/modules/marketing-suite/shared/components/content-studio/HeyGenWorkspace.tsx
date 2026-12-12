@@ -1,19 +1,31 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars, react-hooks/exhaustive-deps, react-refresh/only-export-components */
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { X, ChevronLeft, ChevronRight, Play, Download, Trash2, Pencil, LoaderCircle, CheckCircle2 } from "lucide-react";
+import { X, ChevronLeft, ChevronRight, Play, Download, Trash2, Pencil, LoaderCircle, CheckCircle2, ShieldCheck, Settings2 } from "lucide-react";
 import { elevenlabsApi } from "../../api/elevenlabs";
-import { type HeyGenAvatarSetupOrder, type HeyGenLibraryItem, heygenApi } from "../../api/heygen";
+import { type HeyGenAvatarGroup, type HeyGenAvatarSetupOrder, type HeyGenCompanyAsset, type HeyGenLibraryItem, heygenApi } from "../../api/heygen";
 import type { ElevenLabsAudioRecord } from "./HeyGenPopovers";
 import { HeyGenVideoItem } from "./HeyGenVideoItem";
 import { HeyGenVideoPreview } from "./HeyGenVideoPreview";
 import { HeyGenVerticalToolbar, type HeyGenTab } from "./HeyGenVerticalToolbar";
-import { HEYGEN_MODEL_OPTIONS, HEYGEN_THEME } from "./heygenTheme";
+import { DirectVoiceStyleModal, EditVoiceEngineModal, VoiceMirrorModal } from "./HeyGenVoiceDeliveryModals";
+import {
+  DEFAULT_HEYGEN_VOICE_SETTINGS,
+  getHeyGenModelIdByEngineType,
+  HEYGEN_LIP_SYNC_MODEL_ID,
+  HEYGEN_MODEL_OPTIONS,
+  HEYGEN_THEME,
+  HEYGEN_VOICE_ENHANCE_KEYWORDS,
+  isHeyGenLipSyncModel,
+  type HeyGenVoiceSettings,
+} from "./heygenTheme";
 import { marketingService } from "../../../campaign/services/marketingService";
 import { toast } from "../../../../../pages/Toast";
 import { socketService } from "../../../../../services/socketService";
 import { ConfirmDialog } from "../../../../../components/common/ConfirmDialog";
 import { ErpModal } from "../../../../../components/common/ErpModal";
+import { HeyGenConsentDialog } from "./HeyGenConsentDialog";
+import { HeyGenResourceManagerDialog } from "./HeyGenResourceManagerDialog";
 
 const HeyGenOptionsDrawer = lazy(() =>
   import("./HeyGenOptionsDrawer").then((module) => ({ default: module.HeyGenOptionsDrawer }))
@@ -35,6 +47,38 @@ const HEYGEN_FALLBACK_POLL_DELAYS = [8000, 20000] as const;
 function isPlayableVideoUrl(url?: string | null) {
   const value = String(url || "").trim();
   return value.startsWith("http://") || value.startsWith("https://");
+}
+
+function applyAvatarConsentStatus(avatars: HeyGenLibraryItem[], groups: HeyGenAvatarGroup[]) {
+  const groupsById = new Map(groups.map((group) => [group.id, group]));
+  const digitalTwinGroupByAvatarId = new Map(
+    groups.flatMap((group) => (group.digitalTwinAvatarIds || []).map((avatarId) => [avatarId, group] as const)),
+  );
+  return avatars.map((avatar) => {
+    const digitalTwinGroup = digitalTwinGroupByAvatarId.get(avatar.id);
+    const group = digitalTwinGroup || (avatar.groupId ? groupsById.get(avatar.groupId) : undefined);
+    const requiresConsent = String(avatar.avatarType || "").toLowerCase() === "digital_twin" || Boolean(digitalTwinGroup);
+    return {
+      ...avatar,
+      requiresConsent,
+      consentStatus: requiresConsent ? String(group?.consentStatus || "unknown").toLowerCase() : undefined,
+    };
+  });
+}
+
+function getAvatarConsentMessage(avatar?: HeyGenLibraryItem | null) {
+  const name = avatar?.name ? `“${avatar.name}”` : "này";
+  switch (String(avatar?.consentStatus || "").toLowerCase()) {
+    case "pending":
+      return `Avatar ${name} đang chờ người trong video xác nhận consent.`;
+    case "submitted":
+    case "in_review":
+      return `HeyGen đang xác minh consent cho avatar ${name}. Chưa thể tạo video.`;
+    case "rejected":
+      return `Consent của avatar ${name} cần được xác thực lại trong Quản lý consent.`;
+    default:
+      return `Avatar digital twin ${name} chưa xác thực consent. Hãy xác thực trong Quản lý consent trước khi tạo video.`;
+  }
 }
 
 export function translateJobStatus(status: string): string {
@@ -81,10 +125,12 @@ export function HeyGenWorkspace({
   const [selectedAvatarId, setSelectedAvatarId] = useState("");
   const [selectedAudioRecordId, setSelectedAudioRecordId] = useState("");
   const [selectedAvatarModel, setSelectedAvatarModel] = useState(
-    engineType === 'avatar_iii' ? 'Avatar III' : HEYGEN_MODEL_OPTIONS[0].id
+    getHeyGenModelIdByEngineType(engineType)
   );
   const [voices, setVoices] = useState<HeyGenLibraryItem[]>([]);
   const [personalVoices, setPersonalVoices] = useState<HeyGenLibraryItem[]>([]);
+  const [isRefreshingPersonalVoices, setIsRefreshingPersonalVoices] = useState(false);
+  const [personalVoiceRefreshError, setPersonalVoiceRefreshError] = useState("");
   const [selectedHeyGenVoiceId, setSelectedHeyGenVoiceId] = useState("");
   const [usePersonalVoiceMode, setUsePersonalVoiceMode] = useState(
     usePersonalVoice ?? true
@@ -108,12 +154,20 @@ export function HeyGenWorkspace({
   const [avatarSetupOrder, setAvatarSetupOrder] = useState<HeyGenAvatarSetupOrder | null>(null);
   const [isAvatarSetupPaymentOpen, setIsAvatarSetupPaymentOpen] = useState(false);
   const [isAvatarSetupSuccessOpen, setIsAvatarSetupSuccessOpen] = useState(false);
+  const [isAvatarConsentOpen, setIsAvatarConsentOpen] = useState(false);
+  const [isResourceManagerOpen, setIsResourceManagerOpen] = useState(false);
+  const [sceneAssets, setSceneAssets] = useState<HeyGenCompanyAsset[]>([]);
+  const [backgroundAssetId, setBackgroundAssetId] = useState("");
+  const [avatarGroups, setAvatarGroups] = useState<HeyGenAvatarGroup[]>([]);
+  const [avatarGroupsLoaded, setAvatarGroupsLoaded] = useState(false);
   const [isCreatingAvatarSetupOrder, setIsCreatingAvatarSetupOrder] = useState(false);
   const [avatarSetupOrderError, setAvatarSetupOrderError] = useState("");
   const [isAudioPickerOpen, setIsAudioPickerOpen] = useState(false);
   const [isModelPickerOpen, setIsModelPickerOpen] = useState(false);
   const [isCardAudioLoaded, setIsCardAudioLoaded] = useState(false);
   const autoTriggeredRef = useRef(false);
+  const lastAvatarConsentRefreshAtRef = useRef(0);
+  const personalVoiceRefreshInFlightRef = useRef(false);
   const [historyPage, setHistoryPage] = useState(1);
   const [previewItem, setPreviewItem] = useState<any | null>(null);
   const [pendingDeleteVideoId, setPendingDeleteVideoId] = useState<string | null>(null);
@@ -134,6 +188,16 @@ export function HeyGenWorkspace({
   const [avatarBackground, setAvatarBackground] = useState<"customize" | "remove" | "color">("customize");
   const [avatarLayout, setAvatarLayout] = useState<"original" | "circle">("original");
   const [backgroundColor, setBackgroundColor] = useState("#ffffff");
+  const [expressiveMotion, setExpressiveMotion] = useState(true);
+  const [motionText, setMotionText] = useState("");
+  const [voiceSettings, setVoiceSettings] = useState<HeyGenVoiceSettings>(DEFAULT_HEYGEN_VOICE_SETTINGS);
+  const [mirroredAudioUrl, setMirroredAudioUrl] = useState("");
+  const [isEditVoiceModalOpen, setIsEditVoiceModalOpen] = useState(false);
+  const [isDirectStyleModalOpen, setIsDirectStyleModalOpen] = useState(false);
+  const [isVoiceMirrorModalOpen, setIsVoiceMirrorModalOpen] = useState(false);
+  const [voiceSubPanelRequest, setVoiceSubPanelRequest] = useState<{ tab: "settings" | "delivery"; seq: number } | null>(null);
+  const [cutoutByAvatarKey, setCutoutByAvatarKey] = useState<Record<string, string>>({});
+  const [isRemovingAvatarBg, setIsRemovingAvatarBg] = useState(false);
   const historySectionRef = useRef<HTMLDivElement | null>(null);
 
   const openAvatarSetupPayment = async () => {
@@ -182,24 +246,92 @@ export function HeyGenWorkspace({
   }, [avatarSetupOrder?.id, avatarSetupOrder?.status]);
 
   const selectedAvatar = useMemo(() => avatars.find((avatar) => avatar.id === selectedAvatarId) || avatars[0] || null, [avatars, selectedAvatarId]);
+  const selectedAvatarDefaultSceneId = selectedAvatar?.groupId
+    ? avatarGroups.find((group) => group.id === selectedAvatar.groupId)?.defaultSceneAssetId || ""
+    : "";
+
+  useEffect(() => {
+    if (!avatarGroupsLoaded || !selectedAvatar) return;
+    setBackgroundAssetId(selectedAvatarDefaultSceneId);
+  }, [avatarGroupsLoaded, selectedAvatar?.id, selectedAvatarDefaultSceneId]);
+
+  const isSelectedAvatarConsentBlocked = Boolean(
+    selectedAvatar?.requiresConsent && String(selectedAvatar.consentStatus || "").toLowerCase() !== "accepted",
+  );
   const selectedAudio = useMemo(() => audioRecords.find((record) => record._id === selectedAudioRecordId) || audioRecords[0] || null, [audioRecords, selectedAudioRecordId]);
-  const selectedModel = useMemo(() => HEYGEN_MODEL_OPTIONS.find((item) => item.id === selectedAvatarModel) || HEYGEN_MODEL_OPTIONS[0], [selectedAvatarModel]);
+  const selectedModel = useMemo(
+    () => HEYGEN_MODEL_OPTIONS.find((item) => item.id === selectedAvatarModel) || HEYGEN_MODEL_OPTIONS.find((item) => item.id === "Avatar V") || HEYGEN_MODEL_OPTIONS[0],
+    [selectedAvatarModel]
+  );
   const selectedHeyGenVoice = useMemo(
     () => personalVoices.find((v) => v.id === selectedHeyGenVoiceId) || voices.find((v) => v.id === selectedHeyGenVoiceId) || personalVoices[0] || voices[0] || null,
     [personalVoices, voices, selectedHeyGenVoiceId]
   );
   const personalHeyGenVoices = useMemo(() => personalVoices, [personalVoices]);
   const activeScript = useMemo(() => {
-    if (selectedAvatarModel === "Avatar III" || usePersonalVoiceMode) {
+    if (isHeyGenLipSyncModel(selectedAvatarModel) || usePersonalVoiceMode) {
       return avatarThreeScript;
     }
     return selectedAudio?.prompt || selectedAudio?.metadata?.title || "";
   }, [selectedAvatarModel, usePersonalVoiceMode, avatarThreeScript, selectedAudio]);
+  const selectedAvatarCutoutKey = selectedAvatar?.id && selectedAvatar?.previewImage
+    ? `${selectedAvatar.id}::${selectedAvatar.previewImage}`
+    : "";
+  const selectedAvatarCutoutUrl = selectedAvatarCutoutKey ? cutoutByAvatarKey[selectedAvatarCutoutKey] || "" : "";
+
+  useEffect(() => {
+    const needsCutout = Boolean(backgroundAssetId) || avatarBackground === "remove" || avatarBackground === "color";
+    if (!needsCutout || !selectedAvatar?.id || !selectedAvatar?.previewImage || !selectedAvatarCutoutKey) {
+      setIsRemovingAvatarBg(false);
+      return;
+    }
+    if (cutoutByAvatarKey[selectedAvatarCutoutKey]) {
+      setIsRemovingAvatarBg(false);
+      return;
+    }
+
+    let cancelled = false;
+    setIsRemovingAvatarBg(true);
+    heygenApi
+      .removeAvatarBackgroundPreview(selectedAvatar.id, selectedAvatar.previewImage)
+      .then((res) => {
+        if (cancelled) return;
+        if (res?.imageUrl) {
+          setCutoutByAvatarKey((prev) => ({ ...prev, [selectedAvatarCutoutKey]: res.imageUrl }));
+        }
+      })
+      .catch((error: any) => {
+        if (cancelled) return;
+        toast.error(error?.message || "Không thể xóa nền ảnh xem trước avatar.");
+      })
+      .finally(() => {
+        if (!cancelled) setIsRemovingAvatarBg(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [avatarBackground, backgroundAssetId, selectedAvatar?.id, selectedAvatar?.previewImage, selectedAvatarCutoutKey, cutoutByAvatarKey]);
+
   const totalHistoryPages = Math.max(1, Math.ceil(history.length / HISTORY_PAGE_SIZE));
   const paginatedHistory = history.slice((historyPage - 1) * HISTORY_PAGE_SIZE, historyPage * HISTORY_PAGE_SIZE);
 
   useEffect(() => {
     void loadWorkspaceData();
+  }, []);
+
+  useEffect(() => {
+    const refreshConsentOnReturn = () => {
+      if (document.visibilityState === "visible") void refreshAvatarConsentStatus();
+    };
+    window.addEventListener("focus", refreshConsentOnReturn);
+    window.addEventListener("pageshow", refreshConsentOnReturn);
+    document.addEventListener("visibilitychange", refreshConsentOnReturn);
+    return () => {
+      window.removeEventListener("focus", refreshConsentOnReturn);
+      window.removeEventListener("pageshow", refreshConsentOnReturn);
+      document.removeEventListener("visibilitychange", refreshConsentOnReturn);
+    };
   }, []);
 
   useEffect(() => {
@@ -214,7 +346,7 @@ export function HeyGenWorkspace({
               setAspectRatio(cardRatio as any);
             }
             if (card.engineType === 'avatar_iii') {
-              setSelectedAvatarModel("Avatar III");
+              setSelectedAvatarModel(HEYGEN_LIP_SYNC_MODEL_ID);
               setUsePersonalVoiceMode(true);
               if (card.avatarId) {
                 setSelectedAvatarId(card.avatarId);
@@ -223,15 +355,15 @@ export function HeyGenWorkspace({
                 setSelectedHeyGenVoiceId(card.voiceId);
               }
               setAvatarThreeScript((current) => card.inputText || card.voiceScript || current || initialPrompt || "");
-              toast.info(`Đã nạp kịch bản Avatar III cho bài đăng: "${card.title}"`);
+              toast.info(`Đã nạp kịch bản Đồng bộ khẩu hình cho bài đăng: "${card.title}"`);
             } else {
               const hasPersonalVoiceCardState = card.usePersonalVoice || Boolean(card.voiceId && (card.inputText || card.voiceScript));
               setUsePersonalVoiceMode(hasPersonalVoiceCardState);
               if (hasPersonalVoiceCardState) {
                 setVoicePickerTab("personal");
               }
-              if (card.engineType === 'avatar_v') {
-                setSelectedAvatarModel("Avatar V");
+              if (card.engineType) {
+                setSelectedAvatarModel(getHeyGenModelIdByEngineType(card.engineType));
               } else {
                 setSelectedAvatarModel("Avatar IV");
               }
@@ -294,8 +426,8 @@ export function HeyGenWorkspace({
   }, [usePersonalVoiceMode, personalVoices, selectedHeyGenVoiceId, audioRecords, selectedAudioRecordId]);
 
   useEffect(() => {
-    if (autoTrigger && !isLoadingLibrary && isCardAudioLoaded && !autoTriggeredRef.current) {
-      const usesTextToVoice = selectedAvatarModel === "Avatar III" || usePersonalVoiceMode;
+    if (autoTrigger && !isLoadingLibrary && isCardAudioLoaded && !isSelectedAvatarConsentBlocked && !autoTriggeredRef.current) {
+      const usesTextToVoice = isHeyGenLipSyncModel(selectedAvatarModel) || usePersonalVoiceMode;
       if (usesTextToVoice) {
         if (selectedAvatarId && selectedHeyGenVoiceId && avatarThreeScript.trim()) {
           autoTriggeredRef.current = true;
@@ -310,7 +442,7 @@ export function HeyGenWorkspace({
         }
       }
     }
-  }, [autoTrigger, isLoadingLibrary, isCardAudioLoaded, selectedAvatarModel, usePersonalVoiceMode, selectedAvatarId, selectedHeyGenVoiceId, selectedAudioRecordId, avatarThreeScript]);
+  }, [autoTrigger, isLoadingLibrary, isCardAudioLoaded, isSelectedAvatarConsentBlocked, selectedAvatarModel, usePersonalVoiceMode, selectedAvatarId, selectedHeyGenVoiceId, selectedAudioRecordId, avatarThreeScript]);
 
   useEffect(() => {
     setHistoryPage(1);
@@ -383,9 +515,19 @@ export function HeyGenWorkspace({
     setIsLoadingLibrary(true);
     setErrorMessage("");
     try {
-      const [libraryResult] = await Promise.allSettled([heygenApi.getLibrary({ force: true })]);
+      const [libraryResult, assetsResult, consentResult] = await Promise.allSettled([
+        heygenApi.getLibrary({ force: true }),
+        heygenApi.listAssets("scene"),
+        heygenApi.getAvatarGroups(),
+      ]);
+      if (assetsResult.status === "fulfilled") setSceneAssets(assetsResult.value);
+      if (consentResult.status === "fulfilled") {
+        setAvatarGroups(consentResult.value);
+        setAvatarGroupsLoaded(true);
+      }
       if (libraryResult.status === "fulfilled") {
-        const nextAvatars = libraryResult.value.avatars || [];
+        const consentGroups = consentResult.status === "fulfilled" ? consentResult.value : [];
+        const nextAvatars = applyAvatarConsentStatus(libraryResult.value.avatars || [], consentGroups);
         const nextVoices = libraryResult.value.voices || [];
         const nextPersonalVoices = libraryResult.value.personalVoices || [];
         setAvatars(nextAvatars);
@@ -409,6 +551,19 @@ export function HeyGenWorkspace({
       setErrorMessage(error.message || "Không thể tải dữ liệu khuôn mặt");
     }
     setIsLoadingLibrary(false);
+  }
+
+  async function refreshAvatarConsentStatus() {
+    if (Date.now() - lastAvatarConsentRefreshAtRef.current < 1500) return;
+    lastAvatarConsentRefreshAtRef.current = Date.now();
+    try {
+      const groups = await heygenApi.getAvatarGroups();
+      setAvatarGroups(groups);
+      setAvatarGroupsLoaded(true);
+      setAvatars((current) => applyAvatarConsentStatus(current, groups));
+    } catch {
+      // Keep the current status until the next refresh; unverified digital twins remain blocked.
+    }
   }
 
   function preloadAvatarImages(items: HeyGenLibraryItem[]) {
@@ -464,10 +619,35 @@ export function HeyGenWorkspace({
     }
   }
 
+  async function refreshPersonalVoiceLibrary() {
+    if (personalVoiceRefreshInFlightRef.current) return;
+    personalVoiceRefreshInFlightRef.current = true;
+    setIsRefreshingPersonalVoices(true);
+    setPersonalVoiceRefreshError("");
+    try {
+      const result = await heygenApi.getLibrary({ force: true });
+      const nextVoices = result.voices || [];
+      const nextPersonalVoices = result.personalVoices || [];
+      setVoices(nextVoices);
+      setPersonalVoices(nextPersonalVoices);
+      setSelectedHeyGenVoiceId((current) => {
+        const availableIds = new Set([...nextPersonalVoices, ...nextVoices].map((voice) => voice.id));
+        if (current && availableIds.has(current)) return current;
+        return nextPersonalVoices[0]?.id || "";
+      });
+    } catch {
+      setPersonalVoiceRefreshError("Không thể cập nhật danh sách giọng từ HeyGen. Danh sách hiện có vẫn được giữ; hãy thử làm mới lại.");
+    } finally {
+      personalVoiceRefreshInFlightRef.current = false;
+      setIsRefreshingPersonalVoices(false);
+    }
+  }
+
   async function handleOpenVoicePicker() {
-    const openPersonalByDefault = selectedAvatarModel === "Avatar III" || usePersonalVoiceMode;
+    const openPersonalByDefault = isHeyGenLipSyncModel(selectedAvatarModel) || usePersonalVoiceMode;
     setVoicePickerTab(openPersonalByDefault ? "personal" : "third-party");
     setIsAudioPickerOpen(true);
+    void refreshPersonalVoiceLibrary();
     if (!openPersonalByDefault && !hasLoadedAudioHistory && !isLoadingAudioHistory) {
       await ensureAudioHistoryLoaded();
     }
@@ -507,8 +687,16 @@ export function HeyGenWorkspace({
       return;
     }
 
+    if (isSelectedAvatarConsentBlocked) {
+      setErrorMessage(getAvatarConsentMessage(selectedAvatar));
+      setJobStatus("");
+      return;
+    }
+
+    const hasMirroredAudio = voiceSettings.deliveryMode === "mirror" && Boolean(mirroredAudioUrl.trim());
+
     if (selectedModel.engineType === "avatar_iii" || usePersonalVoiceMode) {
-      if (!avatarThreeScript.trim()) {
+      if (!hasMirroredAudio && !avatarThreeScript.trim()) {
         setErrorMessage("Vui lòng nhập nội dung lời thoại trước khi tạo video.");
         return;
       }
@@ -517,7 +705,7 @@ export function HeyGenWorkspace({
         return;
       }
     } else {
-      const hasAudio = Boolean(selectedAudioRecordId);
+      const hasAudio = hasMirroredAudio || Boolean(selectedAudioRecordId);
       if (!hasAudio) {
         setErrorMessage("Vui lòng chọn giọng nói để tạo video.");
         return;
@@ -534,17 +722,25 @@ export function HeyGenWorkspace({
         avatarId: selectedAvatarId,
         enableCaption,
         aspectRatio,
-        resolution: "720p" as const,
+        resolution: selectedModel.resolution,
         engineType: selectedModel.engineType,
-        title: selectedModel.engineType === "avatar_iii" ? "Video Avatar III" : "Video người nói",
+        title: selectedModel.engineType === "avatar_iii" ? "Video đồng bộ khẩu hình" : "Video người nói",
         description: selectedModel.engineType === "avatar_iii" ? "Tạo từ kịch bản văn bản" : "Video người dẫn AI",
         avatarBackground,
         backgroundColor,
+        backgroundAssetId: backgroundAssetId || undefined,
         avatarLayout,
+        expressiveMotion,
+        motionText: motionText.trim() || undefined,
+        voiceSettings,
         cardId,
       };
 
-      if (selectedModel.engineType === "avatar_iii" || usePersonalVoiceMode) {
+      if (hasMirroredAudio) {
+        payload.audioUrl = mirroredAudioUrl;
+        payload.voiceId = selectedHeyGenVoiceId || undefined;
+        payload.inputText = avatarThreeScript || undefined;
+      } else if (selectedModel.engineType === "avatar_iii" || usePersonalVoiceMode) {
         payload.voiceId = selectedHeyGenVoiceId;
         payload.inputText = avatarThreeScript;
         payload.usePersonalVoice = usePersonalVoiceMode;
@@ -652,11 +848,137 @@ export function HeyGenWorkspace({
     }
   };
 
+  const stripLeadingEnhanceTags = (text: string) => {
+    const knownTags = new Set<string>(HEYGEN_VOICE_ENHANCE_KEYWORDS.map((item) => item.tag.toLowerCase()));
+    let remaining = text.trimStart();
+    while (true) {
+      const match = /^(\[[a-z]+\])\s*/i.exec(remaining);
+      if (!match || !knownTags.has(match[1].toLowerCase())) break;
+      remaining = remaining.slice(match[0].length);
+    }
+    return remaining;
+  };
+
+  const handleVoiceSettingsChange = (next: HeyGenVoiceSettings) => {
+    if (next.engine === "elevenlabs") {
+      setAvatarThreeScript((current) => stripLeadingEnhanceTags(current));
+      setVoiceSettings({
+        ...next,
+        deliveryMode: next.deliveryMode === "mirror" ? "mirror" : "none",
+      });
+      return;
+    }
+    setVoiceSettings(next);
+  };
+
+  useEffect(() => {
+    if (!selectedHeyGenVoiceId) return;
+    try {
+      const saved = window.localStorage.getItem(`heygen_default_voice_${selectedHeyGenVoiceId}`);
+      if (!saved) return;
+      const parsed = JSON.parse(saved) as Partial<HeyGenVoiceSettings>;
+      if (parsed && (parsed.engine === "heygen" || parsed.engine === "elevenlabs")) {
+        setVoiceSettings((prev) => ({
+          ...prev,
+          engine: parsed.engine!,
+          model: parsed.model || prev.model,
+          language: parsed.language || prev.language,
+          accent: parsed.accent || prev.accent,
+          speed: typeof parsed.speed === "number" ? parsed.speed : prev.speed,
+          volume: typeof parsed.volume === "number" ? parsed.volume : prev.volume,
+          similarity: typeof parsed.similarity === "number" ? parsed.similarity : prev.similarity,
+          tone: parsed.tone || prev.tone,
+          expressiveness: typeof parsed.expressiveness === "number" ? parsed.expressiveness : prev.expressiveness,
+          pitch: typeof parsed.pitch === "number" ? parsed.pitch : prev.pitch,
+          intonation: typeof parsed.intonation === "number" ? parsed.intonation : prev.intonation,
+          stability: parsed.stability || prev.stability,
+        }));
+      }
+    } catch {
+      // Ignore invalid localStorage payload.
+    }
+  }, [selectedHeyGenVoiceId]);
+
+  const handleSaveDefaultVoiceSettings = (next: HeyGenVoiceSettings) => {
+    handleVoiceSettingsChange(next);
+    if (selectedHeyGenVoiceId) {
+      try {
+        window.localStorage.setItem(
+          `heygen_default_voice_${selectedHeyGenVoiceId}`,
+          JSON.stringify({
+            engine: next.engine,
+            model: next.model,
+            language: next.language,
+            accent: next.accent,
+            speed: next.speed,
+            volume: next.volume,
+            similarity: next.similarity,
+            tone: next.tone,
+            expressiveness: next.expressiveness,
+            pitch: next.pitch,
+            intonation: next.intonation,
+            stability: next.stability,
+          }),
+        );
+      } catch {
+        // Ignore storage quota errors.
+      }
+    }
+    toast.success("Đã cập nhật cài đặt giọng mặc định.");
+  };
+
+  const handlePrependScriptKeyword = (tag: string) => {
+    setAvatarThreeScript((current) => {
+      const knownTags = new Set<string>(HEYGEN_VOICE_ENHANCE_KEYWORDS.map((item) => item.tag.toLowerCase()));
+      const existingTags: string[] = [];
+      let body = current.trimStart();
+      while (true) {
+        const match = /^(\[[a-z]+\])\s*/i.exec(body);
+        if (!match || !knownTags.has(match[1].toLowerCase())) break;
+        existingTags.push(match[1].toLowerCase());
+        body = body.slice(match[0].length);
+      }
+      const lowerTag = tag.toLowerCase();
+      const nextTags = existingTags.includes(lowerTag)
+        ? existingTags.filter((item) => item !== lowerTag)
+        : [...existingTags, lowerTag];
+      return [...nextTags, body].filter(Boolean).join(" ");
+    });
+  };
+
+  const handleOpenVoiceDelivery = () => {
+    if (voiceSettings.deliveryMode === "direct") {
+      setIsDirectStyleModalOpen(true);
+      return;
+    }
+    if (voiceSettings.deliveryMode === "mirror") {
+      setIsVoiceMirrorModalOpen(true);
+      return;
+    }
+    setActiveTab("avatar");
+    setIsDrawerOpen(true);
+    setVoiceSubPanelRequest((prev) => ({ tab: "delivery", seq: (prev?.seq ?? 0) + 1 }));
+  };
+
   const focusRingClass =
     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface";
 
   return (
     <div className="w-full space-y-5 pb-6">
+      <section className="flex flex-col gap-3 rounded-xl border border-outline-variant bg-surface-container-lowest p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4" aria-labelledby="heygen-consent-heading">
+        <div>
+          <h2 id="heygen-consent-heading" className="text-balance text-sm font-semibold text-on-surface">Tài nguyên HeyGen của doanh nghiệp</h2>
+          <p className="mt-1 text-pretty text-sm text-on-surface-variant">Tạo avatar, voice, khung cảnh và quản lý xác nhận consent ngay trong Igen ERP.</p>
+        </div>
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <button type="button" onClick={() => setIsResourceManagerOpen(true)} className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold text-on-primary hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+            <Settings2 className="size-4" aria-hidden="true" /> Quản lý tài nguyên
+          </button>
+          <button type="button" onClick={() => setIsAvatarConsentOpen(true)} className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-full border border-outline-variant px-4 text-sm font-semibold text-on-surface hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+            <ShieldCheck className="size-4" aria-hidden="true" /> Quản lý consent
+          </button>
+        </div>
+      </section>
       <div className={`flex w-full flex-col gap-3 rounded-2xl ${HEYGEN_THEME.workspaceBg} lg:h-[calc(100dvh-180px)] lg:min-h-[580px] lg:max-h-[780px] lg:flex-row`}>
         <HeyGenVideoPreview
           selectedAvatar={selectedAvatar}
@@ -677,8 +999,14 @@ export function HeyGenWorkspace({
           avatarLayout={avatarLayout}
           avatarBackground={avatarBackground}
           backgroundColor={backgroundColor}
+          backgroundAssetUrl={sceneAssets.find((asset) => asset.assetId === backgroundAssetId)?.url || ""}
+          cutoutAvatarImage={selectedAvatarCutoutUrl}
+          isRemovingAvatarBg={isRemovingAvatarBg}
           previewVideoUrl={previewVideoUrl || jobVideoUrl}
           aspectRatio={aspectRatio}
+          voiceSettings={voiceSettings}
+          onOpenVoiceDelivery={handleOpenVoiceDelivery}
+          onPrependScriptKeyword={handlePrependScriptKeyword}
         />
 
         {isDrawerOpen ? (
@@ -692,16 +1020,36 @@ export function HeyGenWorkspace({
               usePersonalVoiceMode={usePersonalVoiceMode}
               isLoadingLibrary={isLoadingLibrary}
               onOpenAvatarPicker={() => setIsAvatarPickerOpen(true)}
+              onManageConsent={() => setIsAvatarConsentOpen(true)}
+              consentBlockMessage={isSelectedAvatarConsentBlocked ? getAvatarConsentMessage(selectedAvatar) : ""}
               onOpenVoicePicker={() => void handleOpenVoicePicker()}
-              onOpenModelPicker={() => setIsModelPickerOpen(true)}
+              onSelectAvatarModel={setSelectedAvatarModel}
               selectedAvatarModel={selectedAvatarModel}
+              selectedAvatarModelIcon={selectedModel.icon}
               selectedAvatarModelDescription={selectedModel.description}
+              expressiveMotion={expressiveMotion}
+              onExpressiveMotionChange={setExpressiveMotion}
+              motionText={motionText}
+              onMotionTextChange={setMotionText}
+              voiceSettings={voiceSettings}
+              onVoiceSettingsChange={handleVoiceSettingsChange}
+              onPrependScriptKeyword={handlePrependScriptKeyword}
+              onOpenEditVoiceModal={() => setIsEditVoiceModalOpen(true)}
+              onOpenDirectStyleModal={() => setIsDirectStyleModalOpen(true)}
+              onOpenVoiceMirrorModal={() => setIsVoiceMirrorModalOpen(true)}
+              voiceSubPanelRequest={voiceSubPanelRequest}
               avatarBackground={avatarBackground}
               setAvatarBackground={setAvatarBackground}
               avatarLayout={avatarLayout}
               setAvatarLayout={setAvatarLayout}
               backgroundColor={backgroundColor}
               setBackgroundColor={setBackgroundColor}
+              sceneAssets={sceneAssets}
+              backgroundAssetId={backgroundAssetId}
+              setBackgroundAssetId={(assetId) => {
+                setBackgroundAssetId(assetId);
+                if (assetId) setAvatarBackground("customize");
+              }}
               enableCaption={enableCaption}
               setEnableCaption={setEnableCaption}
               captionPreset={captionPreset}
@@ -727,7 +1075,18 @@ export function HeyGenWorkspace({
           </Suspense>
         ) : null}
 
-        <HeyGenVerticalToolbar activeTab={activeTab} onChangeTab={(tab) => { setActiveTab(tab); setIsDrawerOpen(true); }} />
+        <HeyGenVerticalToolbar
+          activeTab={activeTab}
+          isDrawerOpen={isDrawerOpen}
+          onChangeTab={(tab) => {
+            if (tab === activeTab) {
+              setIsDrawerOpen((prev) => !prev);
+            } else {
+              setActiveTab(tab);
+              setIsDrawerOpen(true);
+            }
+          }}
+        />
       </div>
 
       {isLoadingLibrary ? (
@@ -1020,6 +1379,7 @@ export function HeyGenWorkspace({
             activeTab={voicePickerTab}
             onTabChange={(tab) => {
               setVoicePickerTab(tab);
+              if (tab === "personal") void refreshPersonalVoiceLibrary();
               if (tab === "third-party" && !hasLoadedAudioHistory && !isLoadingAudioHistory) {
                 void ensureAudioHistoryLoaded();
               }
@@ -1035,6 +1395,9 @@ export function HeyGenWorkspace({
             }}
             personalItems={personalHeyGenVoices}
             selectedPersonalId={selectedHeyGenVoiceId}
+            isRefreshingPersonalVoices={isRefreshingPersonalVoices}
+            personalVoiceRefreshError={personalVoiceRefreshError}
+            onRefreshPersonalVoices={() => void refreshPersonalVoiceLibrary()}
             onSelectPersonal={(item) => {
               setSelectedHeyGenVoiceId(item.id);
               setUsePersonalVoiceMode(true);
@@ -1046,11 +1409,50 @@ export function HeyGenWorkspace({
           />
         </Suspense>
       ) : null}
-      {isModelPickerOpen ? (
-        <Suspense fallback={<ModalFallback label="Đang tải bộ máy chuyển động..." />}>
-          <ModelSelectionPopover title="Bộ máy chuyển động" items={HEYGEN_MODEL_OPTIONS.map((item) => ({ id: item.id, description: item.description, icon: item.icon }))} selectedValue={selectedAvatarModel} onClose={() => setIsModelPickerOpen(false)} onSelect={(value) => { setSelectedAvatarModel(value); setIsModelPickerOpen(false); }} />
-        </Suspense>
-      ) : null}
+      <EditVoiceEngineModal
+        isOpen={isEditVoiceModalOpen}
+        voiceId={selectedHeyGenVoiceId}
+        voiceName={selectedHeyGenVoice?.name || selectedAudio?.metadata?.title || "Giọng đã chọn"}
+        script={activeScript}
+        previewAudioUrl={selectedHeyGenVoice?.previewAudioUrl || selectedAudio?.url}
+        voiceSettings={voiceSettings}
+        onClose={() => setIsEditVoiceModalOpen(false)}
+        onApplyForVideo={(next) => {
+          handleVoiceSettingsChange(next);
+          toast.success("Đã áp dụng cài đặt giọng nói cho video này.");
+        }}
+        onSaveAsDefault={handleSaveDefaultVoiceSettings}
+        onOpenRecordAudio={() => setIsVoiceMirrorModalOpen(true)}
+      />
+      <DirectVoiceStyleModal
+        isOpen={isDirectStyleModalOpen}
+        voiceName={selectedHeyGenVoice?.name || selectedAudio?.metadata?.title || "Giọng đã chọn"}
+        selectedPreset={voiceSettings.deliveryPreset}
+        applyToAllScenes={voiceSettings.applyDeliveryToAllScenes}
+        onClose={() => setIsDirectStyleModalOpen(false)}
+        onApply={({ presetId, prompt, applyToAllScenes }) => {
+          setVoiceSettings((prev) => ({
+            ...prev,
+            deliveryMode: "direct",
+            deliveryPreset: presetId,
+            deliveryPrompt: prompt,
+            applyDeliveryToAllScenes: applyToAllScenes,
+          }));
+        }}
+      />
+      <VoiceMirrorModal
+        isOpen={isVoiceMirrorModalOpen}
+        script={activeScript}
+        voiceId={selectedHeyGenVoiceId}
+        voiceName={selectedHeyGenVoice?.name || "Giọng đã chọn"}
+        mirroredAudioUrl={mirroredAudioUrl}
+        onClose={() => setIsVoiceMirrorModalOpen(false)}
+        onMirrorComplete={(audioUrl) => {
+          setMirroredAudioUrl(audioUrl);
+          setVoiceSettings((prev) => ({ ...prev, deliveryMode: "mirror" }));
+          toast.success("Đã chuyển đổi phản chiếu giọng nói thành công!");
+        }}
+      />
       <ErpModal
         isOpen={isAvatarSetupPaymentOpen}
         native
@@ -1093,6 +1495,14 @@ export function HeyGenWorkspace({
           <button type="button" onClick={() => setIsAvatarSetupSuccessOpen(false)} className="min-h-10 rounded-full bg-primary px-5 text-sm font-semibold text-on-primary hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">Đóng</button>
         </div>
       </ErpModal>
+      {isAvatarConsentOpen ? <HeyGenConsentDialog onClose={() => { setIsAvatarConsentOpen(false); void refreshAvatarConsentStatus(); }} onSetupAvatar={() => { setIsAvatarConsentOpen(false); void openAvatarSetupPayment(); }} /> : null}
+      {isResourceManagerOpen ? <HeyGenResourceManagerDialog onClose={() => setIsResourceManagerOpen(false)} onAvatarGroupsChanged={setAvatarGroups} onOpenConsentManager={() => {
+        setIsResourceManagerOpen(false);
+        setIsAvatarConsentOpen(true);
+      }} onScenesChanged={(assets) => {
+        setSceneAssets(assets);
+        setBackgroundAssetId((current) => assets.some((asset) => asset.assetId === current) ? current : "");
+      }} /> : null}
     </div>
   );
 }

@@ -32,7 +32,7 @@ function getHeyGenWebhookUrl() {
 export const heygenLegacyService = {
   async generateLegacyVideo(userId: string, input: CreateAvatarVideoInput) {
     const accessContext = await getHeyGenAccessContext(userId);
-    const apiKey = accessContext.apiKey || process.env.HEYGEN_API_KEY?.trim() || "";
+    const apiKey = accessContext.apiKey;
     if (!apiKey) {
       throw new Error("Chưa cấu hình khóa API HeyGen");
     }
@@ -90,6 +90,7 @@ export const heygenLegacyService = {
             type: "avatar",
             avatar_id: avatarId,
             avatar_style: avatarLayout === "circle" ? "circle" : "normal",
+            ...(avatarBackground === "remove" || avatarBackground === "color" ? { matting: true } : {}),
           },
           voice: {
             type: "text",

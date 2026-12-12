@@ -604,7 +604,7 @@ export const authService = {
 
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.message || `Lỗi tải lên Cloudinary: ${response.statusText}`);
+        throw new Error(errorData.message || "Lỗi tải file. Vui lòng tải lại sau.");
       }
 
       const data = await response.json();
@@ -640,7 +640,7 @@ export const authService = {
 
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.message || `Lỗi tải lên Cloudinary: ${response.statusText}`);
+        throw new Error(errorData.message || "Lỗi tải file. Vui lòng tải lại sau.");
       }
 
       const data = await response.json();
@@ -675,7 +675,7 @@ export const authService = {
     });
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
-      throw new Error(errorData.message || `Lỗi tải lên Cloudinary: ${response.statusText}`);
+      throw new Error(errorData.message || "Lỗi tải file. Vui lòng tải lại sau.");
     }
     const data = await response.json();
     if (!data.url || !data.uploadToken) throw new Error("Upload không trả về token quản lý tài nguyên.");

@@ -359,7 +359,7 @@ export default function NutritionPlanStudio({
 
   // 3S MealAiConfigStudio state
   const [showConfigStudio, setShowConfigStudio] = useState(
-    !isEditingExistingPlan && !hasPrefilledMeals,
+    initialMode === "ai" && !isEditingExistingPlan && !hasPrefilledMeals,
   );
   const [aiMealCount, setAiMealCount] = useState(4);
   const [aiDietStyle, setAiDietStyle] = useState<string>(DIET_STYLES[0].id);
@@ -372,6 +372,7 @@ export default function NutritionPlanStudio({
   const [aiBusy, setAiBusy] = useState(false);
   const [mealAiProgress, setMealAiProgress] = useState(0);
   const [mealAiStage, setMealAiStage] = useState(0);
+  const [animatedKcal, setAnimatedKcal] = useState(0);
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -414,6 +415,21 @@ export default function NutritionPlanStudio({
       window.clearTimeout(t3);
     };
   }, [aiBusy]);
+
+  const previewTargetKcal = Math.max(1200, Math.min(4000, Number(targetKcalInput) || 1850));
+  useEffect(() => {
+    if (!aiBusy) {
+      setAnimatedKcal(0);
+      return;
+    }
+    let currentValue = Math.round(previewTargetKcal * 0.45);
+    setAnimatedKcal(currentValue);
+    const interval = window.setInterval(() => {
+      currentValue = Math.min(previewTargetKcal, currentValue + Math.max(25, Math.round((previewTargetKcal - currentValue) * 0.22)));
+      setAnimatedKcal(currentValue);
+    }, 180);
+    return () => window.clearInterval(interval);
+  }, [aiBusy, previewTargetKcal]);
 
   const current = days[activeDay - 1] || days[0];
   const meals = current?.meals || [];
@@ -917,24 +933,23 @@ export default function NutritionPlanStudio({
       >
         <section className="space-y-4" aria-label="Thiết kế thực đơn dinh dưỡng">
           {/* 1. Top Banner & Quick Controls (3S MealPlannerBuilder Header) */}
+          {(isEditingExistingPlan || meals.length > 0) && (
           <header className="rounded-xl border border-outline-variant bg-surface-container-low/60 px-4 py-3 text-on-surface">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <div>
-                  {(isEditingExistingPlan || meals.length > 0) && (
-                    <div className="flex flex-wrap items-center gap-2">
-                      {isEditingExistingPlan && (
-                        <span className="rounded-md border border-outline-variant bg-surface-container-lowest px-2 py-0.5 text-[11px] font-medium text-on-surface-variant">
-                          ĐANG CHỈNH SỬA BẢN CÓ SẴN
-                        </span>
-                      )}
-                      {meals.length > 0 && (
-                        <span className="rounded-md border border-outline-variant bg-surface-container-lowest px-2 py-0.5 text-[11px] font-medium tabular-nums text-on-surface">
-                          {meals.length} Bữa Ăn • {totalKcal} kcal
-                        </span>
-                      )}
-                    </div>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {isEditingExistingPlan && (
+                      <span className="rounded-md border border-outline-variant bg-surface-container-lowest px-2 py-0.5 text-[11px] font-medium text-on-surface-variant">
+                        ĐANG CHỈNH SỬA BẢN CÓ SẴN
+                      </span>
+                    )}
+                    {meals.length > 0 && (
+                      <span className="rounded-md border border-outline-variant bg-surface-container-lowest px-2 py-0.5 text-[11px] font-medium tabular-nums text-on-surface">
+                        {meals.length} Bữa Ăn • {totalKcal} kcal
+                      </span>
+                    )}
+                  </div>
                   {meals.length > 0 && (
                     <div className="mt-1 flex flex-wrap gap-3 text-xs tabular-nums text-on-surface-variant">
                       <span>
@@ -951,23 +966,8 @@ export default function NutritionPlanStudio({
                 </div>
               </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              aria-expanded={showConfigStudio}
-              onClick={() => setShowConfigStudio((v) => !v)}
-              className={cn(
-                "inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary",
-                showConfigStudio
-                  ? "border-primary/40 bg-primary/10 text-primary hover:bg-primary/15"
-                  : "border-outline-variant bg-surface-container-lowest text-on-surface hover:bg-surface-container-low",
-              )}
-            >
-              <Sliders className="size-3.5" aria-hidden="true" />
-              {showConfigStudio ? "Thu Gọn Cấu Hình" : "Cấu Hình Nhu Cầu AI"}
-            </button>
-
-            {meals.length > 0 && (
+          {meals.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container-lowest px-3 text-xs font-medium text-on-surface transition-colors hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary"
@@ -979,10 +979,11 @@ export default function NutritionPlanStudio({
                 <ArrowRightLeft className="size-3.5" aria-hidden="true" />
                 Đổi Món &amp; Gợi Ý
               </button>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       </header>
+          )}
 
       <Feedback error={error} />
 
@@ -998,14 +999,41 @@ export default function NutritionPlanStudio({
             </h2>
           </div>
 
-          <span className="inline-flex items-center rounded-full border border-outline-variant bg-surface-container-low px-3 py-1 text-xs font-normal tabular-nums text-on-surface-variant">
-            Áp dụng {durationDays} ngày: Từ {formatDisplayDate(startDate)} đến {formatDisplayDate(endDate)}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center rounded-full border border-outline-variant bg-surface-container-low px-3 py-1 text-xs font-normal tabular-nums text-on-surface-variant">
+              Áp dụng {durationDays} ngày: Từ {formatDisplayDate(startDate)} đến {formatDisplayDate(endDate)}
+            </span>
+            {(initialMode === "ai" || isEditingExistingPlan) && (
+              <button
+                type="button"
+                aria-expanded={showConfigStudio}
+                onClick={() => setShowConfigStudio((v) => !v)}
+                className={cn(
+                  "inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary",
+                  showConfigStudio
+                    ? "border-primary/40 bg-primary/10 text-primary hover:bg-primary/15"
+                    : "border-outline-variant bg-surface-container-lowest text-on-surface hover:bg-surface-container-low",
+                )}
+              >
+                <Sliders className="size-3.5" aria-hidden="true" />
+                {showConfigStudio ? "Thu gọn" : "Nhu cầu dinh dưỡng"}
+              </button>
+            )}
+          </div>
         </div>
 
         {!fixedCustomerId && (
           <div className="max-w-md">
-            <CustomerPicker api={api} value={customerId} onChange={setCustomerId} />
+            <CustomerPicker
+              api={api}
+              value={customerId}
+              onChange={(nextCustomerId) => {
+                setCustomerId(nextCustomerId);
+                if (nextCustomerId) {
+                  setError((prev) => (prev.includes("Vui lòng chọn học viên") ? "" : prev));
+                }
+              }}
+            />
           </div>
         )}
 
@@ -1066,7 +1094,7 @@ export default function NutritionPlanStudio({
       </div>
 
       {/* 3. AI Configuration Studio (3S MealAiConfigStudio) */}
-      {showConfigStudio && (
+      {showConfigStudio && !aiBusy && (
         <section className="space-y-4 rounded-xl border border-outline-variant bg-surface-container-lowest p-5 shadow-2xs">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant/60 pb-3">
             <div className="flex items-center gap-2.5">
@@ -1318,7 +1346,7 @@ export default function NutritionPlanStudio({
               )}
               {aiBusy ? "AI đang thiết kế thực đơn..." : "Tạo thực đơn bằng AI"}
             </button>
-            {!hasAnyMeals && (
+            {!hasAnyMeals && initialMode !== "ai" && (
               <button
                 type="button"
                 disabled={aiBusy}
@@ -1335,63 +1363,180 @@ export default function NutritionPlanStudio({
         </section>
       )}
 
-      {/* AI Generation 4-Stage Progress Banner */}
-      {aiBusy && (
-        <div className="space-y-3 rounded-xl border-2 border-dashed border-primary/50 bg-primary/5 p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <RefreshCw className="size-5 animate-spin text-primary" aria-hidden="true" />
-              <div>
-                <h3 className="text-sm font-bold text-on-surface">
-                  Trợ Lý AI Đang Thiết Kế Thực Đơn Chi Tiết...
-                </h3>
-                <p className="text-xs text-on-surface-variant">
-                  Tính toán thâm hụt calo, phân bổ macro và chọn lọc món ăn thực tế
-                </p>
+      {/* AI Generation Macro Balance Ring + Meal Cards Animation */}
+      {aiBusy && (() => {
+        const mealSlotLabels =
+          aiMealCount === 2
+            ? ["Bữa 1 (Trưa)", "Bữa 2 (Tối)"]
+            : aiMealCount === 3
+              ? ["Bữa sáng", "Bữa trưa", "Bữa tối"]
+              : aiMealCount === 5
+                ? ["Bữa sáng", "Bữa phụ sáng", "Bữa trưa", "Bữa phụ chiều", "Bữa tối"]
+                : ["Bữa sáng", "Bữa trưa", "Bữa phụ chiều", "Bữa tối"];
+        const estProtein = Math.round((animatedKcal * 0.3) / 4);
+        const estCarbs = Math.round((animatedKcal * 0.45) / 4);
+        const estFat = Math.round((animatedKcal * 0.25) / 9);
+        const activeSlotIndex = Math.min(mealSlotLabels.length - 1, Math.max(0, mealAiStage - 1));
+
+        return (
+          <div
+            role="status"
+            aria-live="polite"
+            data-testid="nutrition-ai-macro-loader"
+            className="space-y-5 rounded-xl border border-primary/35 bg-surface-container-lowest p-5 shadow-xs"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="min-w-0 text-balance text-sm font-semibold text-on-surface">
+                AI đang cân bằng dinh dưỡng & thiết kế thực đơn
+              </h3>
+              <span className="text-sm font-bold tabular-nums text-primary">
+                {mealAiProgress}%
+              </span>
+            </div>
+
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-container">
+              <div
+                className="h-full w-full origin-left rounded-full bg-primary transition-transform duration-500 ease-out"
+                style={{ transform: `scaleX(${mealAiProgress / 100})` }}
+              />
+            </div>
+
+            <div className="grid items-center gap-5 md:grid-cols-[256px_minmax(0,1fr)]">
+              {/* Vòng tròn cân bằng Macro (P · C · F) + đếm Kcal trực tiếp */}
+              <div className="flex flex-col items-center justify-center rounded-xl border border-outline-variant bg-surface p-4">
+                <div className="relative flex size-36 items-center justify-center">
+                  <svg viewBox="0 0 140 140" className="size-36" fill="none" aria-hidden="true">
+                    <circle
+                      cx="70"
+                      cy="70"
+                      r="54"
+                      stroke="currentColor"
+                      strokeWidth="11"
+                      className="text-outline-variant/35"
+                    />
+                    <g className="gym-macro-ring-group">
+                      <circle
+                        cx="70"
+                        cy="70"
+                        r="54"
+                        stroke="var(--color-primary)"
+                        strokeWidth="11"
+                        strokeLinecap="butt"
+                        strokeDasharray="102.3 237"
+                        className="gym-macro-arc"
+                      />
+                      <circle
+                        cx="70"
+                        cy="70"
+                        r="54"
+                        stroke="#f59e0b"
+                        strokeWidth="11"
+                        strokeLinecap="butt"
+                        strokeDasharray="153.2 186.1"
+                        transform="rotate(108 70 70)"
+                        className="gym-macro-arc"
+                      />
+                      <circle
+                        cx="70"
+                        cy="70"
+                        r="54"
+                        stroke="#10b981"
+                        strokeWidth="11"
+                        strokeLinecap="butt"
+                        strokeDasharray="85.3 254"
+                        transform="rotate(270 70 70)"
+                        className="gym-macro-arc"
+                      />
+                    </g>
+                  </svg>
+                  <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                    <span className="text-2xl font-bold leading-none tabular-nums text-on-surface">
+                      {animatedKcal}
+                    </span>
+                    <span className="mt-1 text-[11px] font-medium text-on-surface-variant">
+                      kcal / ngày
+                    </span>
+                  </div>
+                </div>
+
+                <div className="mt-3 grid w-full grid-cols-3 gap-1.5 text-center">
+                  <div className="flex flex-col items-center justify-center rounded-lg bg-surface-container-lowest px-1.5 py-2">
+                    <span className="flex items-center justify-center gap-1 whitespace-nowrap text-[10px] leading-tight text-on-surface-variant">
+                      <span className="size-1.5 shrink-0 rounded-full bg-primary" aria-hidden="true" />
+                      Đạm
+                    </span>
+                    <span className="mt-1 block text-xs font-semibold leading-tight tabular-nums text-on-surface">
+                      {estProtein}g
+                    </span>
+                  </div>
+                  <div className="flex flex-col items-center justify-center rounded-lg bg-surface-container-lowest px-1.5 py-2">
+                    <span className="flex items-center justify-center gap-1 whitespace-nowrap text-[10px] leading-tight text-on-surface-variant">
+                      <span className="size-1.5 shrink-0 rounded-full bg-amber-500" aria-hidden="true" />
+                      Tinh bột
+                    </span>
+                    <span className="mt-1 block text-xs font-semibold leading-tight tabular-nums text-on-surface">
+                      {estCarbs}g
+                    </span>
+                  </div>
+                  <div className="flex flex-col items-center justify-center rounded-lg bg-surface-container-lowest px-1.5 py-2">
+                    <span className="flex items-center justify-center gap-1 whitespace-nowrap text-[10px] leading-tight text-on-surface-variant">
+                      <span className="size-1.5 shrink-0 rounded-full bg-emerald-500" aria-hidden="true" />
+                      Chất béo
+                    </span>
+                    <span className="mt-1 block text-xs font-semibold leading-tight tabular-nums text-on-surface">
+                      {estFat}g
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Các thẻ bữa ăn sáng dần lần lượt */}
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                {mealSlotLabels.map((slotLabel, idx) => {
+                  const isDone = idx < activeSlotIndex;
+                  const isActive = idx === activeSlotIndex;
+                  return (
+                    <div
+                      key={slotLabel}
+                      className={cn(
+                        "relative overflow-hidden rounded-xl border p-3.5 transition-colors",
+                        isActive
+                          ? "border-primary bg-primary/5"
+                          : isDone
+                            ? "border-primary/35 bg-surface-container-lowest"
+                            : "border-outline-variant/70 bg-surface-container-low/50",
+                      )}
+                    >
+                      {isActive && <div className="gym-meal-card-shimmer" aria-hidden="true" />}
+                      <div className="relative flex items-center justify-between gap-2">
+                        <span
+                          className={cn(
+                            "text-xs font-semibold",
+                            isActive ? "text-primary" : isDone ? "text-on-surface" : "text-on-surface-variant",
+                          )}
+                        >
+                          {slotLabel}
+                        </span>
+                        {isDone ? (
+                          <CheckCircle2 className="size-4 shrink-0 text-change-up" aria-hidden="true" />
+                        ) : isActive ? (
+                          <RefreshCw className="size-3.5 shrink-0 animate-spin text-primary motion-reduce:animate-none" aria-hidden="true" />
+                        ) : (
+                          <span className="size-2 rounded-full bg-outline-variant" aria-hidden="true" />
+                        )}
+                      </div>
+                      <div className="relative mt-2.5 space-y-1.5">
+                        <div className={cn("h-2 w-4/5 rounded-full", isActive ? "bg-primary/25" : isDone ? "bg-primary/15" : "bg-outline-variant/40")} />
+                        <div className={cn("h-2 w-3/5 rounded-full", isActive ? "bg-primary/15" : "bg-outline-variant/30")} />
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
-            <span className="text-base font-bold tabular-nums text-primary">
-              {mealAiProgress}%
-            </span>
           </div>
-          <div className="h-2 w-full overflow-hidden rounded-full bg-surface-container">
-            <div
-              className="h-full rounded-full bg-primary transition-all duration-500"
-              style={{ width: `${mealAiProgress}%` }}
-            />
-          </div>
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-            {[
-              "1. Định lượng Calo & Macro từng bữa",
-              "2. Lọc kiêng kỵ & dị ứng thực phẩm",
-              "3. Lên món Việt & định lượng gram",
-              "4. Căn giờ nạp & mẹo chế biến",
-            ].map((stepLabel, idx) => {
-              const stepNum = idx + 1;
-              return (
-                <div
-                  key={stepLabel}
-                  className={cn(
-                    "flex items-center gap-2 rounded-lg border bg-surface-container-lowest px-3 py-2 text-xs",
-                    mealAiStage >= stepNum
-                      ? "border-primary/40 font-semibold text-on-surface"
-                      : "border-outline-variant text-on-surface-variant",
-                  )}
-                >
-                  {mealAiStage > stepNum ? (
-                    <CheckCircle2 className="size-4 shrink-0 text-change-up" />
-                  ) : mealAiStage === stepNum ? (
-                    <RefreshCw className="size-3.5 shrink-0 animate-spin text-primary" />
-                  ) : (
-                    <span className="size-3.5 shrink-0 rounded-full border border-outline-variant" />
-                  )}
-                  <span>{stepLabel}</span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Empty State when no meals exist yet (e.g. opened in AI mode before generating) */}
       {!aiBusy && !hasAnyMeals && !showConfigStudio && (
@@ -1402,25 +1547,31 @@ export default function NutritionPlanStudio({
           <h3 className="text-base font-bold text-on-surface">
             {effectiveCustomerName
               ? `Chưa có thực đơn cho ${effectiveCustomerName}`
-              : "Sẵn Sàng Thiết Kế Thực Đơn Bằng AI"}
+              : initialMode === "ai"
+                ? "Sẵn sàng thiết kế thực đơn bằng AI"
+                : "Chưa có bữa ăn nào"}
           </h3>
           <div className="mt-1 flex flex-wrap justify-center gap-2.5">
-            <button
-              type="button"
-              disabled={aiBusy}
-              onClick={() => void runInlineAi()}
-              className={cn(primary, "min-h-9")}
-            >
-              <Wand2 className="size-4" aria-hidden="true" />
-              AI Sinh Thực Đơn Ngay
-            </button>
-            <button
-              type="button"
-              onClick={handleAddMealBlock}
-              className={cn(secondary, "min-h-9")}
-            >
-              + Tạo bữa ăn thủ công
-            </button>
+            {initialMode === "ai" && (
+              <button
+                type="button"
+                disabled={aiBusy}
+                onClick={() => void runInlineAi()}
+                className={cn(primary, "min-h-9")}
+              >
+                <Wand2 className="size-4" aria-hidden="true" />
+                AI Sinh Thực Đơn Ngay
+              </button>
+            )}
+            {initialMode !== "ai" && (
+              <button
+                type="button"
+                onClick={handleAddMealBlock}
+                className={cn(primary, "min-h-9")}
+              >
+                + Tạo bữa ăn thủ công
+              </button>
+            )}
           </div>
         </div>
       )}

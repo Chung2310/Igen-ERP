@@ -13,6 +13,7 @@ import {
   CustomerPicker,
   Field,
   FormDialog,
+  MultiCustomerPicker,
   messageOf,
   panel,
   secondary,
@@ -141,6 +142,25 @@ export default function RecordEditor({
   const [customerId, setCustomerId] = useState(
     fixedCustomer || record?.customerId || "",
   );
+  const [goalCustomerIds, setGoalCustomerIds] = useState<string[]>(() => {
+    if (entity !== "goals") return [];
+    if (fixedCustomer) return [fixedCustomer];
+    if (Array.isArray(record?.customerIds) && record.customerIds.length > 0) {
+      return record.customerIds.filter((id: unknown): id is string => typeof id === "string" && Boolean(id));
+    }
+    return record?.customerId ? [record.customerId] : [];
+  });
+  const initialGoalCustomerLabels = (() => {
+    const map: Record<string, string> = {};
+    if (entity === "goals" && Array.isArray(record?.customerIds) && Array.isArray(record?.customerNames)) {
+      record.customerIds.forEach((id: string, idx: number) => {
+        if (id && record.customerNames[idx]) map[id] = record.customerNames[idx];
+      });
+    } else if (entity === "goals" && record?.customerId && record?.customerName) {
+      map[record.customerId] = record.customerName;
+    }
+    return map;
+  })();
   const [schedule, setSchedule] = useState<any[]>(
     record?.schedule || initialSchedule || [],
   );
@@ -238,7 +258,13 @@ export default function RecordEditor({
               !forms[entity]?.find((f) => f.key === key && f.type === "number"),
           ),
         );
-        if (customerEntities.has(entity)) {
+        if (entity === "goals") {
+          const ids = fixedCustomer ? [fixedCustomer] : goalCustomerIds;
+          if (ids.length === 0)
+            throw new Error("Vui lòng chọn ít nhất 1 học viên / khách hàng.");
+          payload.customerIds = ids;
+          payload.customerId = ids[0];
+        } else if (customerEntities.has(entity)) {
           if (!customerId)
             throw new Error("Vui lòng chọn học viên / khách hàng.");
           payload.customerId = customerId;
@@ -324,7 +350,20 @@ export default function RecordEditor({
         onSaved();
       }}
     >
-      {customerEntities.has(entity) && !fixedCustomer && (!record || entity === "goals") && (
+      {entity === "goals" && !fixedCustomer && (
+        <MultiCustomerPicker
+          api={api}
+          value={goalCustomerIds}
+          initialLabels={initialGoalCustomerLabels}
+          onChange={(ids) =>
+            changed(() => {
+              setGoalCustomerIds(ids);
+              setCustomerId(ids[0] || "");
+            })
+          }
+        />
+      )}
+      {customerEntities.has(entity) && entity !== "goals" && !fixedCustomer && !record && (
         <CustomerPicker
           api={api}
           value={customerId}

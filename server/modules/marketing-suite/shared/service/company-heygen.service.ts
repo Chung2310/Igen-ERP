@@ -19,7 +19,6 @@ function publicConfig(company: Awaited<ReturnType<typeof findCompany>>) {
     companyCode: company.code,
     companyName: company.name,
     hasCompanyApiKey,
-    hasEnvironmentKey: !hasCompanyApiKey && Boolean(String(process.env.HEYGEN_API_KEY || "").trim()),
   };
 }
 
@@ -29,8 +28,10 @@ export const companyHeyGenService = {
   },
 
   async updateConfig(companyCode: string, apiKey: string) {
-    const normalizedApiKey = String(apiKey || "").trim();
+    if (typeof apiKey !== "string") throw new Error("API Key HeyGen không hợp lệ.");
+    const normalizedApiKey = apiKey.trim();
     if (!normalizedApiKey) throw new Error("Nhập API Key HeyGen trước khi lưu.");
+    if (normalizedApiKey.length > 500) throw new Error("API Key HeyGen không được vượt quá 500 ký tự.");
     const company = await findCompany(companyCode);
     company.set("heygenConfig.apiKey", normalizedApiKey);
     await company.save();

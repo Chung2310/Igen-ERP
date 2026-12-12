@@ -14,7 +14,8 @@ it("removes standalone settings from student management", () => {
 it("hosts company configuration inside ERP settings for admins", () => {
   const erp = read("../../components/settings/ErpConfigTab.tsx");
   const settings = read("../../pages/SettingsTab.tsx");
-  assert.match(erp, /StudentManagementErpSettings/);
+  assert.doesNotMatch(erp, /StudentManagementErpSettings/);
+  assert.doesNotMatch(erp, /CompanyPaymentSettingsTab/);
   assert.match(erp, /CompanySmtpSettingsTab/);
   assert.match(erp, /userProfile\?\.role\s*===\s*["']admin["']/);
   assert.doesNotMatch(settings, /activeSubTab\s*===\s*["']smtp["']/);

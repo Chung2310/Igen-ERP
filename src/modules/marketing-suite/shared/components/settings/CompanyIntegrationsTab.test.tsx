@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from "react";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import CompanyIntegrationsTab from "./CompanyIntegrationsTab";
 import { socialIntegrationService, type SocialIntegration } from "../../services/socialIntegrationService";
@@ -38,8 +38,8 @@ async function editAccount(platform: SocialIntegration["platform"]) {
   }]);
   render(<CompanyIntegrationsTab userProfile={{ email: "user@erp.test", companyCode: "ERP", role: "admin" }} />);
   await waitFor(() => expect(socialIntegrationService.getIntegrations).toHaveBeenCalled());
-  fireEvent.click(screen.getByRole("button", { name: "Xem danh sách tài khoản" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Sửa" }));
+  fireEvent.click(screen.getByRole("radio", { name: platform }));
+  fireEvent.click(await screen.findByRole("button", { name: "Sửa Original name" }));
   return screen.getByRole("button", { name: "Cập nhật" }).closest("form")!;
 }
 
@@ -68,7 +68,7 @@ it("renders the new Facebook connection form without crashing", async () => {
   render(<CompanyIntegrationsTab userProfile={{ email: "user@erp.test", companyCode: "ERP", role: "admin" }} />);
   await waitFor(() => expect(socialIntegrationService.getIntegrations).toHaveBeenCalled());
   fireEvent.click(screen.getByRole("radio", { name: "Facebook" }));
-  expect(screen.getByPlaceholderText("Vi du: Fanpage Chinh thuc")).toBeTruthy();
+  expect(screen.getByRole("button", { name: /Đăng nhập bằng Facebook/i })).toBeTruthy();
 });
 
 it("switches Facebook and Zalo forms with existing connected accounts", async () => {
@@ -78,9 +78,16 @@ it("switches Facebook and Zalo forms with existing connected accounts", async ()
   ]);
   render(<CompanyIntegrationsTab userProfile={{ email: "user@erp.test", companyCode: "ERP", role: "admin" }} />);
   await waitFor(() => expect(socialIntegrationService.getIntegrations).toHaveBeenCalled());
+  expect(screen.queryByText("Tài khoản mạng xã hội")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Xem danh sách tài khoản" })).toBeNull();
   fireEvent.click(screen.getByRole("radio", { name: "Facebook" }));
-  expect(screen.getAllByText("Fanpage A").length).toBeGreaterThan(0);
+  const fbList = screen.getByRole("list", { name: "Danh sách kênh Facebook đã kết nối" });
+  expect(within(fbList).getByText("Fanpage A")).toBeTruthy();
+  expect(within(fbList).getByText("ID: 123456")).toBeTruthy();
   fireEvent.click(screen.getByRole("radio", { name: "Zalo" }));
+  const zaloList = screen.getByRole("list", { name: "Danh sách kênh Zalo đã kết nối" });
+  expect(within(zaloList).getByText("Zalo OA")).toBeTruthy();
+  expect(within(zaloList).getByText("ID: 654321")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Kết nối Zalo OA" })).toBeTruthy();
   expect(screen.queryByPlaceholderText("Vi du: Zalo OA Shop")).toBeNull();
   expect(screen.queryByRole("button", { name: "Lưu liên kết" })).toBeNull();

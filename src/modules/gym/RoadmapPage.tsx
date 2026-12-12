@@ -14,7 +14,6 @@ import {
   Flame,
   HeartPulse,
   Layers,
-  Loader2,
   Pencil,
   Plus,
   Scale,
@@ -35,6 +34,7 @@ import { primaryCreateButtonClass } from "../../components/common/primaryCreateB
 import { TablePagination } from "../../components/common/TablePagination";
 import { HrStatusBadge } from "../../components/hr/HrStatusBadge";
 import type { GymList, GymRecord } from "../../../shared/gym/types";
+import { deriveGoalDurationWeeks } from "../../../shared/gym/advice-goal";
 import { cn } from "../student-management/lib/utils";
 import type { GymApi } from "./api";
 import {
@@ -705,87 +705,99 @@ function RoadmapInlineForm({
   const [aiError, setAiError] = useState("");
   const [saving, setSaving] = useState(false);
 
-  // Customer Context & Latest InBody
+  // Customer Context, Latest InBody & Published Goals
   const [customerMeta, setCustomerMeta] = useState<RoadmapCustomerMeta | null>(null);
   const [latestInbody, setLatestInbody] = useState<RoadmapInBodySnapshot | null>(null);
+  const [customerGoals, setCustomerGoals] = useState<GymRecord[]>([]);
+  const [selectedGoalId, setSelectedGoalId] = useState<string>("");
   const [loadingContext, setLoadingContext] = useState(false);
 
   // Smart Proposal Generator Controls
   const [goalType, setGoalType] = useState<RoadmapGoalType>("FAT_LOSS");
-  const [goalEdited, setGoalEdited] = useState({ type: false, value: false, unit: false });
+  const [goalEdited, setGoalEdited] = useState({
+    type: false,
+    value: false,
+    unit: false,
+    duration: false,
+    sessions: false,
+  });
   const [targetValue, setTargetValue] = useState<number>(5);
   const [targetUnit, setTargetUnit] = useState<string>("kg");
-  const [durationWeeks, setDurationWeeks] = useState<number>(12);
-  const [sessionsPerWeek, setSessionsPerWeek] = useState<number>(3);
+  const [durationWeeks, setDurationWeeks] = useState<number>(() => {
+    const fromStrategy = Number(initialData?.strategy?.estimatedWeeks);
+    if (Number.isFinite(fromStrategy) && fromStrategy >= 1) {
+      return Math.min(52, Math.round(fromStrategy));
+    }
+    const rawPhases = Array.isArray(initialData?.phases) ? initialData.phases : [];
+    const total = rawPhases.reduce(
+      (sum: number, p: any) => sum + Number(p?.durationWeeks || p?.weeks?.length || 0),
+      0,
+    );
+    return total >= 1 ? Math.min(52, total) : 12;
+  });
+  const [sessionsPerWeek, setSessionsPerWeek] = useState<number>(() => {
+    const fromStrategy = Number(initialData?.strategy?.sessionsPerWeek);
+    return Number.isFinite(fromStrategy) && fromStrategy >= 1
+      ? Math.min(7, Math.round(fromStrategy))
+      : 3;
+  });
   const [sessionDurationMinutes, setSessionDurationMinutes] = useState<number>(60);
   const [customNotes, setCustomNotes] = useState<string>("");
 
   const [showInfeasibleModal, setShowInfeasibleModal] = useState(false);
   const [expandedPhases, setExpandedPhases] = useState<Record<number, boolean>>({ 0: true });
   const [loadingAi, setLoadingAi] = useState(false);
-  const [quickAnim, setQuickAnim] = useState<{ active: boolean; pulsing: boolean }>({
-    active: false,
-    pulsing: false,
-  });
-  const strategyRef = useRef<HTMLDivElement>(null);
-  const quickPulseTimerRef = useRef<number | null>(null);
-  const quickActiveTimerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (quickPulseTimerRef.current) window.clearTimeout(quickPulseTimerRef.current);
-      if (quickActiveTimerRef.current) window.clearTimeout(quickActiveTimerRef.current);
-    };
-  }, []);
   const [aiElapsedSeconds, setAiElapsedSeconds] = useState(0);
-  const [aiStep, setAiStep] = useState(1);
-  const [aiProgress, setAiProgress] = useState(15);
   const [notice, setNotice] = useState("");
 
   useEffect(() => {
     if (!loadingAi) {
       setAiElapsedSeconds(0);
-      setAiStep(1);
-      setAiProgress(15);
       return;
     }
     const timer = window.setInterval(() => {
-      setAiElapsedSeconds((prev) => {
-        const next = prev + 1;
-        if (next <= 5) {
-          setAiStep(1);
-          setAiProgress(15 + next * 2);
-        } else if (next <= 45) {
-          setAiStep(2);
-          setAiProgress(25 + Math.floor(((next - 5) / 40) * 35));
-        } else if (next <= 90) {
-          setAiStep(3);
-          setAiProgress(60 + Math.floor(((next - 45) / 45) * 25));
-        } else {
-          setAiStep(4);
-          setAiProgress(Math.min(96, 85 + Math.floor(((next - 90) / 45) * 11)));
-        }
-        return next;
-      });
+      setAiElapsedSeconds((prev) => prev + 1);
     }, 1000);
     return () => window.clearInterval(timer);
   }, [loadingAi]);
 
-  // Load customer profile + latest InBody + latest goal when customerId changes
+  const applyGoalToForm = (goal: GymRecord) => {
+    if (goal.type) setGoalType(goal.type as RoadmapGoalType);
+    if (goal.targetValue != null) setTargetValue(Number(goal.targetValue));
+    if (goal.targetUnit) setTargetUnit(String(goal.targetUnit));
+    const derivedWeeks = deriveGoalDurationWeeks(goal);
+    if (derivedWeeks != null) setDurationWeeks(derivedWeeks);
+    if (goal.sessionsPerWeek) {
+      setSessionsPerWeek(Math.min(7, Math.max(1, Number(goal.sessionsPerWeek))));
+    }
+    setGoalEdited({
+      type: false,
+      value: false,
+      unit: false,
+      duration: false,
+      sessions: false,
+    });
+  };
+
+  // Load customer profile + latest InBody + published goals when customerId changes
   useEffect(() => {
     if (!customerId) {
       setCustomerMeta(null);
       setLatestInbody(null);
+      setCustomerGoals([]);
+      setSelectedGoalId("");
       return;
     }
     let active = true;
     setLoadingContext(true);
     setCustomerMeta(null);
     setLatestInbody(null);
+    setCustomerGoals([]);
+    setSelectedGoalId("");
     Promise.all([
       api.request<GymRecord>(`/customers/${customerId}`, "GET").catch(() => null),
       api.request<GymList>(`/measurements?customerId=${customerId}&status=PUBLISHED&limit=1`, "GET").catch(() => null),
-      api.request<GymList>(`/goals?customerId=${customerId}&status=PUBLISHED&limit=1`, "GET").catch(() => null),
+      api.request<GymList>(`/goals?customerId=${customerId}&status=PUBLISHED&limit=20`, "GET").catch(() => null),
     ])
       .then(([cust, inbodyList, goalList]) => {
         if (!active) return;
@@ -795,11 +807,12 @@ function RoadmapInlineForm({
         if (foundCust?.medicalNotes && !customNotes) {
           setCustomNotes(String(foundCust.medicalNotes));
         }
-        const g = goalList?.data?.[0];
-        if (g?.type) setGoalType(g.type as RoadmapGoalType);
-        if (g?.targetValue != null) setTargetValue(Number(g.targetValue));
-        if (g?.targetUnit) setTargetUnit(String(g.targetUnit));
-        if (g?.sessionsPerWeek) setSessionsPerWeek(Number(g.sessionsPerWeek));
+        const goals = goalList?.data || [];
+        setCustomerGoals(goals);
+        if (!initialData && goals[0]) {
+          setSelectedGoalId(goals[0]._id);
+          applyGoalToForm(goals[0]);
+        }
       })
       .finally(() => {
         if (active) setLoadingContext(false);
@@ -807,7 +820,7 @@ function RoadmapInlineForm({
     return () => {
       active = false;
     };
-  }, [api, customerId, customers]);
+  }, [api, customerId, customers, initialData]);
 
   const feasibility = useMemo(
     () =>
@@ -826,10 +839,20 @@ function RoadmapInlineForm({
   const changeCustomer = (id: string) => {
     if (id === customerId) return;
     setCustomerId(id);
-    setGoalEdited({ type: false, value: false, unit: false });
+    setCustomerGoals([]);
+    setSelectedGoalId("");
+    setGoalEdited({
+      type: false,
+      value: false,
+      unit: false,
+      duration: false,
+      sessions: false,
+    });
     setGoalType("FAT_LOSS");
     setTargetValue(5);
     setTargetUnit("kg");
+    setDurationWeeks(12);
+    setSessionsPerWeek(3);
     if (!initialData) {
       setTitle("");
       setStrategy(null);
@@ -838,51 +861,6 @@ function RoadmapInlineForm({
     }
     setPhaseError("");
     setNotice("");
-  };
-
-  const applyInstantSportsScienceRoadmap = () => {
-    setPhaseError("");
-    setAiError("");
-    if (!customerId) {
-      setPhaseError("Vui lòng chọn học viên trước khi tạo lộ trình.");
-      return;
-    }
-    if (feasibility.status === "INFEASIBLE") {
-      setShowInfeasibleModal(true);
-      return;
-    }
-    const fallbackProposal = generateSmartRoadmap(
-      customerMeta || { _id: customerId, fullName: "Học viên" },
-      latestInbody,
-      {
-        type: goalType,
-        targetValue,
-        targetUnit,
-        durationWeeks,
-        sessionsPerWeek,
-        customNotes,
-        sessionDurationMinutes,
-      },
-    );
-    setTitle(fallbackProposal.title);
-    setStrategy(fallbackProposal.strategy);
-    setPhases(fallbackProposal.phases);
-    setBaseline(fallbackProposal.baseline);
-    setExpandedPhases(Object.fromEntries(fallbackProposal.phases.map((_, i) => [i, true])));
-    setLoadingAi(false);
-    setNotice("Đã sinh lộ trình chuẩn Khoa học Thể thao. PT vui lòng kiểm tra trước khi lưu.");
-    if (quickPulseTimerRef.current) window.clearTimeout(quickPulseTimerRef.current);
-    if (quickActiveTimerRef.current) window.clearTimeout(quickActiveTimerRef.current);
-    setQuickAnim({ active: true, pulsing: true });
-    quickPulseTimerRef.current = window.setTimeout(() => {
-      setQuickAnim((prev) => ({ ...prev, pulsing: false }));
-    }, 600);
-    quickActiveTimerRef.current = window.setTimeout(() => {
-      setQuickAnim({ active: false, pulsing: false });
-    }, 1600);
-    requestAnimationFrame(() => {
-      strategyRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-    });
   };
 
   const handleGenerateSmartProposal = async () => {
@@ -895,6 +873,10 @@ function RoadmapInlineForm({
       sessionDurationMinutes > 180
     ) {
       setPhaseError("Thời lượng mỗi buổi phải từ 20 đến 180 phút.");
+      return;
+    }
+    if (!Number.isInteger(durationWeeks) || durationWeeks < 1 || durationWeeks > 52) {
+      setPhaseError("Thời gian dự kiến phải từ 1 đến 52 tuần.");
       return;
     }
     if (!customerId) {
@@ -913,11 +895,12 @@ function RoadmapInlineForm({
       });
       const res = await api.request<Record<string, any>>("/roadmaps/generate", "POST", {
         customerId,
+        goalId: selectedGoalId || undefined,
         goalType: goalEdited.type ? goalType : undefined,
         targetValue: goalEdited.value ? targetValue : undefined,
         targetUnit: goalEdited.unit ? targetUnit : undefined,
-        durationWeeks,
-        sessionsPerWeek,
+        durationWeeks: goalEdited.duration ? durationWeeks : undefined,
+        sessionsPerWeek: goalEdited.sessions ? sessionsPerWeek : undefined,
         sessionDurationMinutes,
         prompt: customNotes.trim(),
         startDate,
@@ -990,7 +973,7 @@ function RoadmapInlineForm({
         setExpandedPhases(Object.fromEntries(mappedPhases.map((_, i) => [i, true])));
         setNotice("AI đã tạo bản nháp lộ trình. PT cần kiểm tra trước khi lưu.");
       } else {
-        setAiError("AI chưa tạo được lộ trình hợp lệ. Vui lòng thử lại hoặc dùng nút tạo nhanh.");
+        setAiError("AI chưa tạo được lộ trình hợp lệ. Vui lòng thử lại.");
       }
     } catch (error) {
       setAiError(`AI không thể tạo lộ trình: ${messageOf(error)}`);
@@ -1374,6 +1357,44 @@ function RoadmapInlineForm({
             <span>Thiết lập Thông số Mục tiêu</span>
           </h3>
 
+          {!initialData && customerGoals.length > 0 && (
+            <div className="rounded-md border border-outline-variant bg-surface-container-lowest p-3">
+              {customerGoals.length > 1 ? (
+                <Field
+                  label="Mục tiêu đã công bố của học viên"
+                  value={selectedGoalId}
+                  options={customerGoals.map((g) => {
+                    const gWeeks = deriveGoalDurationWeeks(g);
+                    const meta = [
+                      g.deadline ? `hạn ${dateLabel(g.deadline)}` : "",
+                      gWeeks ? `${gWeeks} tuần` : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" • ");
+                    return [g._id, `${g.title || "Mục tiêu"}${meta ? ` (${meta})` : ""}`];
+                  })}
+                  onChange={(val) => {
+                    setSelectedGoalId(val);
+                    const matched = customerGoals.find((g) => g._id === val);
+                    if (matched) applyGoalToForm(matched);
+                  }}
+                />
+              ) : (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-medium text-on-surface">
+                    Đang áp dụng mục tiêu: <strong>{customerGoals[0].title || "Mục tiêu gần nhất"}</strong>
+                  </span>
+                  <span className="tabular-nums text-on-surface-variant">
+                    {customerGoals[0].deadline ? `Hạn ${dateLabel(customerGoals[0].deadline)}` : ""}
+                    {deriveGoalDurationWeeks(customerGoals[0])
+                      ? ` • ${deriveGoalDurationWeeks(customerGoals[0])} tuần`
+                      : ""}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Field
               label="Mục tiêu chính"
@@ -1413,27 +1434,35 @@ function RoadmapInlineForm({
 
             <Field
               label="Thời gian dự kiến (Tuần)"
-              value={String(durationWeeks)}
-              options={[
-                ["4", "4 tuần (1 tháng - Cấp tốc)"],
-                ["8", "8 tuần (2 tháng - Cơ bản)"],
-                ["12", "12 tuần (3 tháng - Chuẩn khuyến nghị)"],
-                ["16", "16 tuần (4 tháng - Chuyên sâu)"],
-                ["24", "24 tuần (6 tháng - Chuyển hóa toàn diện)"],
-              ]}
-              onChange={(val) => setDurationWeeks(Number(val) || 12)}
+              type="number"
+              min={1}
+              max={52}
+              required
+              value={durationWeeks || ""}
+              onChange={(val) => {
+                setDurationWeeks(
+                  val === "" ? 0 : Math.min(52, Math.max(1, Math.round(Number(val) || 1))),
+                );
+                setGoalEdited((current) => ({ ...current, duration: true }));
+              }}
             />
 
             <Field
               label="Tần suất tập luyện"
               value={String(sessionsPerWeek)}
               options={[
+                ["1", "1 buổi / tuần (Duy trì)"],
+                ["2", "2 buổi / tuần (Cơ bản)"],
                 ["3", "3 buổi / tuần (Full Body Split)"],
                 ["4", "4 buổi / tuần (Upper / Lower)"],
                 ["5", "5 buổi / tuần (Push / Pull / Legs)"],
                 ["6", "6 buổi / tuần (Vận động viên)"],
+                ["7", "7 buổi / tuần (Chuyên nghiệp)"],
               ]}
-              onChange={(val) => setSessionsPerWeek(Number(val) || 3)}
+              onChange={(val) => {
+                setSessionsPerWeek(Number(val) || 3);
+                setGoalEdited((current) => ({ ...current, sessions: true }));
+              }}
             />
           </div>
 
@@ -1518,7 +1547,10 @@ function RoadmapInlineForm({
                   {feasibility.recommendedWeeks && (
                     <button
                       type="button"
-                      onClick={() => setDurationWeeks(feasibility.recommendedWeeks!)}
+                      onClick={() => {
+                        setDurationWeeks(feasibility.recommendedWeeks!);
+                        setGoalEdited((current) => ({ ...current, duration: true }));
+                      }}
                       className="inline-flex cursor-pointer items-center gap-1 rounded border border-primary/40 bg-surface-container-lowest px-2.5 py-1 text-xs font-semibold text-primary hover:bg-primary/10"
                     >
                       <Clock className="size-3" aria-hidden="true" />
@@ -1561,24 +1593,6 @@ function RoadmapInlineForm({
           <div className="flex flex-wrap items-center justify-end gap-2">
             <button
               type="button"
-              onClick={applyInstantSportsScienceRoadmap}
-              disabled={loadingAi || loadingContext || saving || !customerId}
-              className={cn(
-                secondary,
-                "transition-transform duration-150 active:scale-95",
-                quickAnim.active && "gym-action-pop border-primary bg-primary/10 text-primary",
-              )}
-              title="Sinh ngay lộ trình chuẩn Khoa học Thể thao (0.01s)"
-            >
-              {quickAnim.active ? (
-                <CheckCircle2 className="size-3.5 text-primary" aria-hidden="true" />
-              ) : (
-                <Zap className="size-3.5 text-tertiary" aria-hidden="true" />
-              )}
-              Tạo nhanh chuẩn Khoa học Thể thao
-            </button>
-            <button
-              type="button"
               onClick={() => void handleGenerateSmartProposal()}
               disabled={loadingAi || loadingContext || saving || !customerId}
               className={cn(
@@ -1603,42 +1617,64 @@ function RoadmapInlineForm({
           <Feedback error={aiError} />
 
           {loadingAi && (
-            <div className="space-y-3 rounded-md border border-outline-variant bg-surface-container-lowest p-4">
+            <div
+              role="status"
+              aria-live="polite"
+              className="space-y-3 rounded-md border border-outline-variant bg-surface-container-lowest p-4"
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <Loader2 className="size-5 animate-spin text-primary" aria-hidden="true" />
-                  <div>
+                <div className="flex items-center gap-3">
+                  <div
+                    className="flex size-9 shrink-0 items-end justify-center gap-1 rounded-md bg-primary/10 p-2"
+                    aria-hidden="true"
+                  >
+                    <span className="gym-roadmap-eq-bar h-full w-1 rounded-full bg-primary" />
+                    <span className="gym-roadmap-eq-bar gym-roadmap-eq-bar--2 h-full w-1 rounded-full bg-primary" />
+                    <span className="gym-roadmap-eq-bar gym-roadmap-eq-bar--3 h-full w-1 rounded-full bg-primary" />
+                  </div>
+                  <div className="min-w-0">
                     <strong className="block text-xs font-semibold text-on-surface">
-                      Đang xử lý &amp; phân kỳ lộ trình bằng AI ({aiElapsedSeconds}s)
+                      AI đang thiết kế lộ trình {durationWeeks} tuần
                     </strong>
-                    <span className="text-[11px] text-on-surface-variant">
-                      Kết hợp hồ sơ {customerMeta?.fullName || "học viên"}, dữ liệu InBody và mục tiêu PT
+                    <span className="block truncate text-xs text-on-surface-variant">
+                      Tổng hợp hồ sơ {customerMeta?.fullName || "học viên"}, chỉ số InBody và mục tiêu PT
                     </span>
                   </div>
                 </div>
+                <span className="rounded-full border border-outline-variant bg-surface px-2.5 py-0.5 text-xs font-medium tabular-nums text-on-surface-variant">
+                  {aiElapsedSeconds}s
+                </span>
               </div>
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-container">
-                <div
-                  className="h-full bg-primary transition-all"
-                  style={{ width: `${aiProgress}%` }}
-                />
+
+              <div className="h-1 w-full overflow-hidden rounded-full bg-surface-container" aria-hidden="true">
+                <div className="gym-roadmap-beam h-full rounded-full bg-primary" />
               </div>
-              <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+
+              <div className="grid gap-2 sm:grid-cols-3" aria-hidden="true">
                 {[
-                  "1. Đọc InBody & Hồ sơ",
-                  "2. AI Phân tích",
-                  "3. Tính Calo & Cardio",
-                  "4. Hoàn thiện lộ trình",
-                ].map((stepLabel, idx) => (
-                  <span
-                    key={stepLabel}
+                  { label: "Phân kỳ giai đoạn", cls: "" },
+                  { label: "Chiến lược tập luyện", cls: "gym-roadmap-skeleton-card--2" },
+                  { label: "Dinh dưỡng & Cardio", cls: "gym-roadmap-skeleton-card--3" },
+                ].map((block) => (
+                  <div
+                    key={block.label}
                     className={cn(
-                      "font-medium",
-                      aiStep >= idx + 1 ? "text-primary" : "text-on-surface-variant",
+                      "gym-roadmap-skeleton-card space-y-2 rounded-md border border-outline-variant bg-surface p-2.5",
+                      block.cls,
                     )}
                   >
-                    {stepLabel}
-                  </span>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-1.5 text-xs font-medium text-on-surface-variant">
+                        <span className="size-1.5 shrink-0 rounded-full bg-primary" />
+                        <span className="truncate">{block.label}</span>
+                      </span>
+                      <span className="h-2 w-8 shrink-0 rounded-full bg-surface-container-high" />
+                    </div>
+                    <div className="space-y-1.5">
+                      <div className="h-2 w-full rounded-full bg-surface-container-high" />
+                      <div className="h-2 w-3/4 rounded-full bg-surface-container" />
+                    </div>
+                  </div>
                 ))}
               </div>
             </div>
@@ -1647,13 +1683,7 @@ function RoadmapInlineForm({
 
         {/* 3. Chiến lược Huấn luyện & Dinh dưỡng (Editable Strategy Overview) */}
         {strategy && (
-          <div
-            ref={strategyRef}
-            className={cn(
-              "space-y-4 rounded-md border border-outline-variant bg-surface-container-lowest p-4",
-              quickAnim.pulsing && "gym-sync-pulse",
-            )}
-          >
+          <div className="space-y-4 rounded-md border border-outline-variant bg-surface-container-lowest p-4">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant pb-3">
               <h3 className="flex items-center gap-2 text-sm font-bold text-on-surface">
                 <Zap className="size-4 text-tertiary" aria-hidden="true" />
@@ -1664,6 +1694,7 @@ function RoadmapInlineForm({
                   <Clock className="size-3.5 text-primary" aria-hidden="true" />
                   <span>Thời lượng:</span>
                   <input
+                    data-erp-inline-input
                     aria-label="Số tuần ước tính"
                     type="number"
                     min={1}
@@ -1672,7 +1703,7 @@ function RoadmapInlineForm({
                     onChange={(e) =>
                       updateStrategy({ estimatedWeeks: Number(e.target.value) || durationWeeks })
                     }
-                    className="w-12 rounded border border-outline-variant bg-surface-container-lowest px-1.5 py-0.5 text-center font-bold text-on-surface"
+                    className="h-7 w-12 rounded border border-outline-variant bg-surface-container-lowest px-1.5 text-center text-xs font-bold text-on-surface"
                   />
                   <span>Tuần</span>
                 </label>
@@ -1680,6 +1711,7 @@ function RoadmapInlineForm({
                   <Dumbbell className="size-3.5 text-primary" aria-hidden="true" />
                   <span>Tần suất:</span>
                   <input
+                    data-erp-inline-input
                     aria-label="Số buổi mỗi tuần"
                     type="number"
                     min={1}
@@ -1688,7 +1720,7 @@ function RoadmapInlineForm({
                     onChange={(e) =>
                       updateStrategy({ sessionsPerWeek: Number(e.target.value) || sessionsPerWeek })
                     }
-                    className="w-10 rounded border border-outline-variant bg-surface-container-lowest px-1.5 py-0.5 text-center font-bold text-on-surface"
+                    className="h-7 w-10 rounded border border-outline-variant bg-surface-container-lowest px-1.5 text-center text-xs font-bold text-on-surface"
                   />
                   <span>Buổi / Tuần</span>
                 </label>
@@ -1814,9 +1846,10 @@ function RoadmapInlineForm({
                     className="space-y-2 rounded-md border border-outline-variant bg-surface-container-lowest p-3 text-xs"
                   >
                     <div className="flex items-center gap-2">
-                      <label className="inline-flex shrink-0 items-center gap-1 rounded bg-primary/10 px-2 py-1 font-semibold text-primary">
+                      <label className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md bg-primary/10 px-2 font-semibold text-primary">
                         <span>Tuần</span>
                         <input
+                          data-erp-inline-input
                           aria-label={`Tuần mốc ${idx + 1}`}
                           type="number"
                           min={1}
@@ -1825,32 +1858,33 @@ function RoadmapInlineForm({
                           onChange={(e) =>
                             updateCheckpoint(idx, { week: Number(e.target.value) || 1 })
                           }
-                          className="w-10 rounded border border-outline-variant bg-surface-container-lowest px-1 py-0.5 text-center font-bold tabular-nums text-on-surface"
+                          className="h-6 w-10 rounded border border-outline-variant bg-surface-container-lowest px-1 text-center text-xs font-bold tabular-nums text-on-surface"
                         />
                       </label>
                       <input
+                        data-erp-inline-input
                         aria-label={`Tiêu đề mốc ${idx + 1}`}
                         value={cp.title}
                         onChange={(e) => updateCheckpoint(idx, { title: e.target.value })}
                         placeholder="Ví dụ: Mốc 1: Đánh giá thích nghi..."
-                        className="h-8 min-w-0 flex-1 rounded border border-outline-variant bg-surface-container-lowest px-2.5 font-semibold text-on-surface"
+                        className="h-9 min-w-0 flex-1 rounded-md border border-outline-variant bg-surface-container-lowest px-2.5 text-sm font-semibold text-on-surface"
                       />
                       <button
                         type="button"
                         aria-label={`Xóa mốc ${idx + 1}`}
                         onClick={() => removeCheckpoint(idx)}
-                        className="cursor-pointer rounded p-1 text-error hover:bg-error-container/30"
+                        className="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-md text-error hover:bg-error-container/30"
                       >
                         <Trash2 className="size-3.5" aria-hidden="true" />
                       </button>
                     </div>
                     <textarea
                       aria-label={`Mô tả mốc ${idx + 1}`}
-                      rows={2}
+                      rows={3}
                       value={cp.description}
                       onChange={(e) => updateCheckpoint(idx, { description: e.target.value })}
                       placeholder="Mô tả chi tiết nội dung kiểm tra, đo lường InBody..."
-                      className="w-full rounded border border-outline-variant bg-surface-container-lowest p-2 text-xs text-on-surface"
+                      className="field-sizing-content min-h-20 w-full resize-y rounded border border-outline-variant bg-surface-container-lowest p-2 text-xs leading-relaxed text-on-surface"
                     />
                   </div>
                 ))}
@@ -2050,6 +2084,7 @@ function RoadmapInlineForm({
                             <label className="flex items-center gap-1.5 text-xs text-on-surface-variant">
                               <span>Tần suất:</span>
                               <select
+                                data-erp-inline-input
                                 aria-label={`Tần suất tuần ${week.week}`}
                                 value={week.sessionTargets || sessionsPerWeek}
                                 onChange={(e) =>
@@ -2121,6 +2156,7 @@ function RoadmapInlineForm({
           onClose={() => setShowInfeasibleModal(false)}
           onApplyRecommendedWeeks={(weeks) => {
             setDurationWeeks(weeks);
+            setGoalEdited((current) => ({ ...current, duration: true }));
             setShowInfeasibleModal(false);
           }}
           onApplyRecommendedTarget={(target) => {

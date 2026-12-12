@@ -66,3 +66,54 @@ export const AppleEmojiImg: React.FC<AppleEmojiImgProps> = ({
     />
   );
 };
+
+const EMOJI_SEQUENCE_REGEX =
+  /(?:[#*0-9]\uFE0F?\u20E3|(?:\p{Regional_Indicator}{2})|(?:\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?)*))/gu;
+
+/** Kiểm tra xem chuỗi có chỉ gồm 1–6 emoji (và khoảng trắng) hay không để phóng to nhẹ như Zalo/Messenger. */
+export function isEmojiOnlyText(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  const matches = trimmed.match(EMOJI_SEQUENCE_REGEX);
+  if (!matches || matches.length === 0 || matches.length > 6) return false;
+  return trimmed.replace(EMOJI_SEQUENCE_REGEX, "").trim().length === 0;
+}
+
+/**
+ * Thay thế các ký tự emoji Unicode trong chuỗi văn bản bằng `<AppleEmojiImg />`
+ * để tin nhắn hiển thị đồng bộ với bảng emoji trên mọi hệ điều hành.
+ */
+export function renderTextWithAppleEmojis(
+  text: string,
+  emojiClassName = "size-[1.25em] mx-[1px] align-[-0.22em]",
+): React.ReactNode {
+  if (!text) return text;
+  EMOJI_SEQUENCE_REGEX.lastIndex = 0;
+  const nodes: React.ReactNode[] = [];
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  let keyIdx = 0;
+
+  while ((match = EMOJI_SEQUENCE_REGEX.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      nodes.push(text.slice(lastIndex, match.index));
+    }
+    nodes.push(
+      <AppleEmojiImg
+        key={`ae-${keyIdx++}-${match.index}`}
+        emoji={match[0]}
+        className={emojiClassName}
+      />,
+    );
+    lastIndex = match.index + match[0].length;
+    if (match.index === EMOJI_SEQUENCE_REGEX.lastIndex) {
+      EMOJI_SEQUENCE_REGEX.lastIndex++;
+    }
+  }
+
+  if (nodes.length === 0) return text;
+  if (lastIndex < text.length) {
+    nodes.push(text.slice(lastIndex));
+  }
+  return nodes;
+}

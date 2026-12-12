@@ -70,6 +70,7 @@ export interface LeadPageQueryOptions {
   search?: string;
   channel?: "all" | "facebook" | "zalo" | "tiktok";
   accountId?: string;
+  accountScopes?: Array<{ platform: "facebook" | "zalo" | "tiktok"; accountId: string }>;
   status?: string;
   collectionStatus?: string;
   fieldFilters?: LeadFieldFilter[];
@@ -248,8 +249,15 @@ export const crmService = {
   async getLeadPage(options: LeadPageQueryOptions): Promise<LeadPageResult> {
     const params = new URLSearchParams({ page: String(options.page), limit: String(options.limit || 50) });
     if (options.search?.trim()) params.set("search", options.search.trim());
-    if (options.channel && options.channel !== "all") params.set("sourcePlatform", options.channel);
-    if (options.accountId) params.set("sourceAccountId", options.accountId);
+    if (options.accountScopes && options.accountScopes.length > 1) {
+      params.set("sourceAccounts", JSON.stringify(options.accountScopes));
+    } else if (options.accountScopes && options.accountScopes.length === 1) {
+      params.set("sourcePlatform", options.accountScopes[0].platform);
+      params.set("sourceAccountId", options.accountScopes[0].accountId);
+    } else {
+      if (options.channel && options.channel !== "all") params.set("sourcePlatform", options.channel);
+      if (options.accountId) params.set("sourceAccountId", options.accountId);
+    }
     if (options.status && options.status !== "all") params.set("status", options.status);
     if (options.collectionStatus && options.collectionStatus !== "all") params.set("collectionStatus", options.collectionStatus);
     if (options.fieldFilters && options.fieldFilters.length > 0) {
@@ -405,7 +413,7 @@ export const crmService = {
       }),
     });
     const result = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(result.message || "Không thể tạo đề xuất cột bằng AI.");
+    if (!response.ok) throw new Error(result.message || result.error?.message || "Không thể tạo đề xuất cột bằng AI.");
     return result.data as LeadIntakeProfileVersion;
   },
 

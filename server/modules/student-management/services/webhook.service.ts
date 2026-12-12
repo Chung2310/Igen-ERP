@@ -125,7 +125,13 @@ export class WebhookService {
     let user = await User.findOne({ bankAccountNo });
     let isCompanyAccount = false;
     if (!user) {
-      const company = await CompanyModel.findOne({ "vietqrConfig.accountNo": bankAccountNo })
+      const company = await CompanyModel.findOne({
+        $or: [
+          { "sepayConfig.qrAccountNumber": bankAccountNo },
+          { "sepayConfig.accountNumbers": bankAccountNo },
+          { "vietqrConfig.accountNo": bankAccountNo },
+        ],
+      })
         .select("code ownerEmail")
         .lean();
       if (company) {

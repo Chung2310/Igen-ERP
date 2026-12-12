@@ -20,6 +20,7 @@ export interface GymKnowledgeHit {
 }
 
 export interface AssistantGeneralAnswerInput {
+  quotationOnly?: boolean;
   question: string;
   messages: { role: "user" | "assistant"; content: string }[];
   instructions?: string;
@@ -451,6 +452,7 @@ export async function answerAssistantChatMessage(input: AssistantGeneralAnswerIn
   const gymRagRule = input.gymKnowledgeHits?.length
     ? "\n\nKho tri thức Gym nội bộ (gymKnowledgeBase) được cung cấp trong ngữ cảnh JSON bên dưới gồm các đoạn tài liệu đã công bố của chi nhánh. Hãy ưu tiên sử dụng kiến thức và số liệu từ gymKnowledgeBase để trả lời câu hỏi chuyên môn Gym/InBody/Dinh dưỡng/Giáo án, nêu rõ tên tài liệu nguồn khi trích dẫn và không bịa đặt ngoài nội dung có thật."
     : "";
+  const quotationRule = input.quotationOnly ? "\nBạn là trợ lý Báo giá. Hiểu câu hỏi tiếp nối theo chứng từ và nội dung đang trao đổi. Dựa vào danh sách thao tác được cấp quyền và dữ liệu đã cung cấp. Nếu thiếu dữ kiện, hỏi cụ thể điều cần biết. Với chủ đề ngoài Báo giá, nhắc ngắn gọn phạm vi hỗ trợ. Không tự đặt số liệu hoặc tuyên bố đã thực hiện thao tác." : "";
   const pendingChoiceRule = input.pendingChoiceContext?.length
     ? "\n\nNgười dùng đang hỏi để hiểu các lựa chọn đang chờ trong một thao tác. Dữ liệu pendingChoiceContext trong JSON ngữ cảnh chỉ gồm nhãn hiển thị do ứng dụng cung cấp. Hãy giải thích ngắn gọn dựa trên nhãn đó và lịch sử hội thoại. Không chọn thay người dùng, không coi câu hỏi là lựa chọn, không thực hiện thao tác và không suy đoán tác động nghiệp vụ vượt quá thông tin hiển thị. Nếu nhãn chưa đủ để giải thích, hãy nói rõ điều chưa biết và hỏi người dùng muốn giải thích phương án nào. Sau phần giải thích, nhắc rằng họ vẫn có thể chọn phương án khi sẵn sàng."
     : "";
@@ -465,7 +467,7 @@ export async function answerAssistantChatMessage(input: AssistantGeneralAnswerIn
         temperature: 0.4,
         maxRetries: 3,
         messages: [
-          { role: "system", content: `${systemPrompt}\n\n${timeRule}\n\n${machineFormatRule}${gymRagRule}${pendingChoiceRule}${previousReplyRule}` },
+          { role: "system", content: `${systemPrompt}\n\n${timeRule}\n\n${machineFormatRule}${gymRagRule}${quotationRule}${pendingChoiceRule}${previousReplyRule}` },
           {
             role: "user",
             content: JSON.stringify({

@@ -636,7 +636,6 @@ function CustomerQuoteDialog({
             <div className="cq-input-group">
               <ThemedSelect label="Mẫu file báo giá" value={templateId} onChange={setTemplateId} disabled={busy} options={[{ value: "", label: "Chọn mẫu file" }, ...templates.map((entry) => ({ value: entry.id, label: `${entry.name || entry.originalFilename} (.${entry.extension})` }))]} />
               {!templates.length && <span className="field-hint">Cần tải lên mẫu báo giá Word, Excel hoặc PDF trước khi tạo.</span>}
-              <span className="field-hint">AI sẽ dùng thông tin khách hàng, sản phẩm và mô tả yêu cầu để điền mẫu khi tải file.</span>
               <button type="button" className="text-button self-start" disabled={busy} onClick={onManageTemplate}>Quản lý mẫu báo giá →</button>
             </div>
           </div>
@@ -679,33 +678,25 @@ function CustomerQuoteDialog({
             </div>
           </div>
 
+          <div className="cq-input-group">
+            <label htmlFor="customer-quote-prompt">Yêu cầu báo giá và ngân sách (nếu có)</label>
+            <div className="cq-input-wrapper">
+              <textarea
+                id="customer-quote-prompt"
+                className="cq-prompt-input"
+                rows={5}
+                maxLength={3000}
+                value={prompt}
+                disabled={busy}
+                onChange={(event) => setPrompt(event.target.value)}
+                placeholder="Ví dụ: Lắp camera và Wi-Fi cho nhà 3 tầng, ngân sách tối đa 20 triệu đồng."
+              />
+            </div>
+          </div>
+
           {/* Mode AI Form */}
           {mode === "ai" && (
             <div className="cq-ai-box" aria-busy={aiLoading}>
-              <div className="cq-ai-header">
-                <strong>
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <path d="m12 3 1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7L12 3Z" />
-                  </svg>
-                  Mô tả yêu cầu
-                </strong>
-              </div>
-              <div className="cq-input-group">
-                <label htmlFor="customer-quote-prompt">Bạn cần sản phẩm gì?</label>
-                <div className="cq-input-wrapper">
-                  <textarea
-                    id="customer-quote-prompt"
-                    className="cq-prompt-input"
-                    rows={5}
-                    maxLength={3000}
-                    value={prompt}
-                    disabled={busy}
-                    onChange={(event) => setPrompt(event.target.value)}
-                    placeholder="Ví dụ: Lát nền phòng bằng gạch porcelain, cần vật tư và nhân công phù hợp."
-                  />
-                </div>
-              </div>
-
               <button
                 type="button"
                 className="cq-ai-suggest-btn"

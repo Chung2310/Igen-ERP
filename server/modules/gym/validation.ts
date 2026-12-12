@@ -253,7 +253,8 @@ const fields: Record<GymEntity, Record<string, Joi.Schema>> = {
     notes: text(),
   },
   goals: {
-    customerId: id().required(),
+    customerId: id().optional(),
+    customerIds: Joi.array().items(id()).min(1).max(200).optional(),
     title: title(),
     type: Joi.string().valid("WEIGHT_LOSS", "FAT_LOSS", "WEIGHT_GAIN", "MUSCLE_GAIN", "RECOMPOSITION", "FITNESS").required(),
     targetValue: Joi.number().allow(null),
@@ -393,6 +394,23 @@ export function validateInput(entity: GymEntity, input: unknown) {
       { fields: result.error.details.map((d) => d.path.join(".")) },
     );
   const value = result.value;
+  if (entity === "goals") {
+    const rawIds: string[] = Array.isArray(value.customerIds) && value.customerIds.length > 0
+      ? value.customerIds
+      : value.customerId
+        ? [value.customerId]
+        : [];
+    const normalizedCustomerIds = Array.from(new Set(rawIds.filter((item): item is string => typeof item === "string" && Boolean(item))));
+    if (normalizedCustomerIds.length === 0) {
+      throw new ValidationError(
+        "VALIDATION_FAILED",
+        "Vui lòng chọn ít nhất 1 học viên / khách hàng.",
+        { fields: ["customerIds"] },
+      );
+    }
+    value.customerIds = normalizedCustomerIds;
+    value.customerId = normalizedCustomerIds[0];
+  }
   if (value.startDate && value.endDate && value.endDate < value.startDate)
     throw new ValidationError(
       "VALIDATION_FAILED",
