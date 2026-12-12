@@ -491,6 +491,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
   const [view, setView] = useState<"chat" | "history" | "studio" | "notebook" | "meeting" | "projects" | "tools" | "agents">("chat");
   const [mountedViews, setMountedViews] = useState({ studio: false, notebook: false, meeting: false, projects: false, tools: false, agents: false });
   const [promptLibraryOpen, setPromptLibraryOpen] = useState(false);
+  const [deepResearchEnabled, setDeepResearchEnabled] = useState(false);
   const [isViewingHistory, setIsViewingHistory] = useState(Boolean(initialConversationId));
   const [conversations, setConversations] = useState<AssistantConversationSummary[]>([]);
   const [historyCursor, setHistoryCursor] = useState<AssistantConversationCursor | null>(null);
@@ -753,6 +754,21 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
   const finishReplyReveal = useCallback((requestId: string) => {
     setRevealingReply(current => current?.requestId === requestId ? null : current);
   }, []);
+
+  const stopGenerating = () => {
+    if (requestRef.current) {
+      requestRef.current.abort();
+      requestRef.current = null;
+    }
+    retryRef.current = null;
+    setTurnStatusPending(null);
+    try { localStorage.removeItem(requestKey); } catch { /* Keep in memory. */ }
+    setIsLoading(false);
+    setRevealingReply(null);
+    stopReplySpeech();
+    setError("");
+    requestAnimationFrame(() => inputRef.current?.focus());
+  };
 
   const saveHistory = (next: Message[], persist = !isViewingHistory) => {
     setRevealingReply(null);
@@ -1260,7 +1276,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
       : pendingFileName ? `📎 ${pendingFileName}${pendingAttachment ? ` · ${pendingAttachment.rows.length} dòng` : ""}` : "";
     saveHistory([...messages, { role: "user", content: rawText ? `${rawText}${attachmentLabel ? `\n${attachmentLabel}` : ""}` : attachmentLabel, createdAt: new Date().toISOString(), ...(attachmentRefs.length ? { attachmentRefs } : {}) }]);
     setInput(""); setLastReply(null); setRevealingReply(null); setSelectedReferences({}); setReferenceSearches({}); setReferenceSelectionError(""); setVoiceError("");
-    await submitTurn({ conversationId, requestId: crypto.randomUUID(), mode: assistantMode, text, ...(!pendingFileName && assistantMode === "work" && lastReply?.status === "confirmation" && lastReply.action ? { previewId: lastReply.action.id } : {}), ...(assistantMode === "qa" ? { research: true } : {}), ...(pendingAttachment ? { attachment: pendingAttachment } : {}), ...(pendingFile ? { file: pendingFile } : {}), ...(pendingImages ? { files: pendingImages } : {}), ...(attachmentRefs.length ? { attachmentRefs } : {}) });
+    await submitTurn({ conversationId, requestId: crypto.randomUUID(), mode: assistantMode, text, ...(!pendingFileName && assistantMode === "work" && lastReply?.status === "confirmation" && lastReply.action ? { previewId: lastReply.action.id } : {}), ...(assistantMode === "qa" ? { research: true, ...(deepResearchEnabled ? { deepResearch: true } : {}) } : {}), ...(pendingAttachment ? { attachment: pendingAttachment } : {}), ...(pendingFile ? { file: pendingFile } : {}), ...(pendingImages ? { files: pendingImages } : {}), ...(attachmentRefs.length ? { attachmentRefs } : {}) });
   };
   const handleRegenerate = async (userMessage: Message) => {
     const editableMessage = editableAssistantMessageContent(userMessage.content, userMessage.attachmentRefs);
@@ -1268,7 +1284,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
     if (isViewingHistory || !text || isLoading || !synced || isListening || isReadingAttachment || retryRef.current || attachmentPreparationRef.current) return;
     stopReplySpeech();
     setLastReply(null); setRevealingReply(null); setSelectedReferences({}); setReferenceSearches({}); setReferenceSelectionError(""); setVoiceError("");
-    await submitTurn({ conversationId, requestId: crypto.randomUUID(), mode: assistantMode, text, ...(assistantMode === "qa" ? { research: true } : {}) });
+    await submitTurn({ conversationId, requestId: crypto.randomUUID(), mode: assistantMode, text, ...(assistantMode === "qa" ? { research: true, ...(deepResearchEnabled ? { deepResearch: true } : {}) } : {}) });
   };
   const submitRecognizedVoice = async (recognizedText: string) => {
     const text = recognizedText.trim();
@@ -1295,7 +1311,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
     const attachmentLabel = pendingImages ? `📎 ${pendingImages.length} ảnh: ${pendingImages.map(file => file.name).join(", ")}` : pendingFileName ? `📎 ${pendingFileName}${pendingAttachment ? ` · ${pendingAttachment.rows.length} dòng` : ""}` : "";
     saveHistory([...messages, { role: "user", content: `${text}${attachmentLabel ? `\n${attachmentLabel}` : ""}`, createdAt: new Date().toISOString(), ...(attachmentRefs.length ? { attachmentRefs } : {}) }]);
     setInput(""); setLastReply(null); setSelectedReferences({}); setReferenceSearches({}); setReferenceSelectionError(""); setVoiceError("");
-    await submitTurn({ conversationId, requestId: crypto.randomUUID(), mode: assistantMode, text, ...(!pendingFileName && assistantMode === "work" && lastReply?.status === "confirmation" && lastReply.action ? { previewId: lastReply.action.id } : {}), ...(assistantMode === "qa" ? { research: true } : {}), ...(pendingAttachment ? { attachment: pendingAttachment } : {}), ...(pendingFile ? { file: pendingFile } : {}), ...(pendingImages ? { files: pendingImages } : {}), ...(attachmentRefs.length ? { attachmentRefs } : {}) });
+    await submitTurn({ conversationId, requestId: crypto.randomUUID(), mode: assistantMode, text, ...(!pendingFileName && assistantMode === "work" && lastReply?.status === "confirmation" && lastReply.action ? { previewId: lastReply.action.id } : {}), ...(assistantMode === "qa" ? { research: true, ...(deepResearchEnabled ? { deepResearch: true } : {}) } : {}), ...(pendingAttachment ? { attachment: pendingAttachment } : {}), ...(pendingFile ? { file: pendingFile } : {}), ...(pendingImages ? { files: pendingImages } : {}), ...(attachmentRefs.length ? { attachmentRefs } : {}) });
   };
   recognizedVoiceHandlerRef.current = text => { void submitRecognizedVoice(text); };
   useEffect(() => {
@@ -1945,7 +1961,24 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
     const chatComposerActions = showChatComposerActions && <div role="group" aria-label="Công cụ trò chuyện" className="flex min-w-0 items-center gap-1">
       {attachmentButton}
       <AssistantPromptLibraryAction open={promptLibraryOpen} onClick={() => setPromptLibraryOpen(true)} />
-      <button type="button" disabled title="Nghiên cứu sâu (chưa tích hợp)" aria-label="Nghiên cứu sâu, chưa tích hợp" className={cn("assistant-composer-tool flex size-9 shrink-0 items-center justify-center rounded-full border-0 bg-transparent text-on-surface-variant disabled:cursor-not-allowed disabled:opacity-45", focusClass)}>
+      <button
+        type="button"
+        disabled={isLoading || Boolean(retryRef.current)}
+        aria-pressed={deepResearchEnabled}
+        title={deepResearchEnabled ? "Nghiên cứu sâu: Đang bật" : "Nghiên cứu sâu"}
+        aria-label={deepResearchEnabled ? "Tắt chế độ nghiên cứu sâu" : "Bật chế độ nghiên cứu sâu"}
+        onClick={() => {
+          setDeepResearchEnabled(current => !current);
+          if (assistantMode !== "qa") onAssistantModeChange("qa");
+        }}
+        className={cn(
+          "assistant-composer-tool flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 transition-colors disabled:cursor-not-allowed disabled:opacity-45",
+          deepResearchEnabled
+            ? "bg-primary/10 text-primary"
+            : "bg-transparent text-on-surface-variant hover:bg-surface-container-low hover:text-primary",
+          focusClass,
+        )}
+      >
         <AssistantComposerPlaceholderIcon name="deep-research" />
       </button>
     </div>;
@@ -2024,7 +2057,9 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
             <button type="button" onClick={toggleVoiceInput} aria-label={voiceStatus === "manual" ? "Dừng nhận giọng nói" : "Nhập yêu cầu bằng giọng nói"} aria-pressed={voiceStatus === "manual"} aria-describedby={voiceError ? "erp-chatbot-voice-error" : "erp-chatbot-voice-help"} disabled={isLoading || !synced || Boolean(retryRef.current)} title={voiceStatus === "manual" ? "Dừng và kiểm tra nội dung đã nhận" : "Nhập yêu cầu bằng giọng nói"} className={cn("assistant-composer-tool order-3 flex size-9 shrink-0 items-center justify-center rounded-full border-0 bg-transparent hover:bg-surface-container-low disabled:cursor-not-allowed disabled:opacity-40", focusClass)}>
               {voiceStatus === "manual" ? <MicOff className="size-4" aria-hidden="true" /> : <Mic className="size-4" aria-hidden="true" />}
             </button>
-            {(input.trim() || Boolean(attachment) || Boolean(fileAttachment) || imageAttachments.length > 0) && !twoWayVoiceEnabled ? <button key="send" type="submit" aria-label={isLoading ? "Đang chờ trợ lý trả lời" : "Gửi tin nhắn"} disabled={isLoading || !synced || isListening || isReadingAttachment || Boolean(retryRef.current)} className={cn("order-4 flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-on-primary hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-40", focusClass)}>
+            {(isLoading || Boolean(revealingReply)) && !twoWayVoiceEnabled ? <button key="stop-generating" type="button" onClick={stopGenerating} aria-label="Ngừng tạo câu trả lời" title="Ngừng tạo câu trả lời" className={cn("order-4 flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-surface-container-high text-on-surface transition-colors hover:bg-surface-container-highest", focusClass)}>
+              <Square className="size-3.5 fill-current" aria-hidden="true" />
+            </button> : (input.trim() || Boolean(attachment) || Boolean(fileAttachment) || imageAttachments.length > 0) && !twoWayVoiceEnabled ? <button key="send" type="submit" aria-label={isLoading ? "Đang chờ trợ lý trả lời" : "Gửi tin nhắn"} disabled={isLoading || !synced || isListening || isReadingAttachment || Boolean(retryRef.current)} className={cn("order-4 flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-on-primary hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-40", focusClass)}>
               <SendHorizontal className="size-4" aria-hidden="true" />
             </button> : <button key="two-way-voice" type="button" onClick={event => { event.preventDefault(); toggleTwoWayVoice(); }} aria-label={twoWayVoiceEnabled ? "Tắt chế độ 2 chiều" : "Bật chế độ 2 chiều"} aria-pressed={twoWayVoiceEnabled} aria-describedby={voiceError ? "erp-chatbot-voice-error" : "erp-chatbot-voice-help"} disabled={!twoWayVoiceEnabled && (isLoading || !synced || Boolean(retryRef.current))} title={twoWayVoiceEnabled ? "Tắt chế độ 2 chiều" : "Bật chế độ 2 chiều"} className={cn("assistant-composer-tool assistant-live-voice-button order-4 flex size-9 shrink-0 items-center justify-center rounded-full border-0 bg-primary text-on-primary hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-40", focusClass)}>{twoWayVoiceEnabled ? <Square className="size-4" aria-hidden="true" /> : <AssistantLiveVoiceIcon />}</button>}
           </div>
@@ -2345,7 +2380,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
                   </nav>}
                 </section>
               </div> : <>
-                <div ref={logRef} role="log" aria-label="Nội dung trò chuyện" aria-live="polite" className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain bg-surface-container-lowest", headerPanel && !fullscreen ? "px-3.5 py-4" : "px-4 py-5 sm:px-8 sm:py-6")}>
+                <div ref={logRef} role="log" aria-label="Nội dung trò chuyện" aria-live="polite" className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain bg-surface-container-lowest", headerPanel && !fullscreen ? "px-3.5 py-4" : mode === "standalone" ? "px-4 pb-5 pt-16 sm:px-8 sm:pb-6 sm:pt-16" : "px-4 py-5 sm:px-8 sm:py-6")}>
                   <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
                     {displayMessages.map((message, index) => {
                       const dateKey = messageLocalDateKey(message.createdAt);

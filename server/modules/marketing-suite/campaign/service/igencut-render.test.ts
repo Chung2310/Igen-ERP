@@ -1,0 +1,19 @@
+import { strict as assert } from "node:assert";
+import { test } from "node:test";
+import { createHmac } from "node:crypto";
+import { validateAssignments, ticketOwner } from "./igencut-render";
+test("ten distinct renders, one shared render, and overlapping destinations", () => {
+  const edit = { sourceId:"source",style:"clean-os",notes:"Cắt khoảng lặng", posts:[1] };
+  assert.equal(validateAssignments(Array.from({length:10},(_,i)=>({...edit,posts:[i+1]})),10).size,10);
+  assert.equal(validateAssignments([{...edit,posts:[1,3,5]}],10).size,3);
+  assert.throws(()=>validateAssignments([edit,edit],10));
+  assert.throws(()=>validateAssignments([{...edit,posts:[11]}],10));
+});
+test("worker identity is bound to the signed ERP account and expiry", () => {
+  const secret="x".repeat(32), id="a".repeat(24), now=Date.now(), expires=Math.floor(now/1000)+90;
+  const payload=id+"."+expires;
+  const token=payload+"."+createHmac("sha256",secret).update("igencut-render:"+payload).digest("hex");
+  assert.equal(ticketOwner(token,secret,now),id);
+  assert.equal(ticketOwner(token.replace(id,"b".repeat(24)),secret,now),null);
+  assert.equal(ticketOwner(token,secret,now+91_000),null);
+});

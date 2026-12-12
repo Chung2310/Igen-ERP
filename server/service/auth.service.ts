@@ -56,6 +56,33 @@ function generateTelegramLinkCode() {
   return Math.random().toString(36).slice(2, 8).toUpperCase();
 }
 
+export class InvalidErpCredentials extends Error {}
+
+export async function verifyErpPassword(email: string, password?: string) {
+  const emailLower = email.toLowerCase().trim();
+  const user = await UserModel.findOne({ email: emailLower });
+
+  if (!user) {
+    throw new InvalidErpCredentials("Tài khoản hoặc mật khẩu không chính xác.");
+  }
+
+  if (!user.password) {
+    throw new InvalidErpCredentials("Tài khoản chưa thiết lập mật khẩu. Hãy mở liên kết đặt mật khẩu đã gửi qua email.");
+  }
+
+  if (user.password && password) {
+    const isMatch = await bcrypt.compare(password, user.password);
+    if (!isMatch) {
+      throw new InvalidErpCredentials("Tài khoản hoặc mật khẩu không chính xác.");
+    }
+  } else if (user.password && !password) {
+    throw new InvalidErpCredentials("Yêu cầu mật khẩu để đăng nhập.");
+  }
+
+  await assertAccountUsable(user);
+  return user;
+}
+
 export const authService = {
   /**
    * Tạo bộ đôi Access Token và Refresh Token
@@ -113,27 +140,7 @@ export const authService = {
    * Đăng nhập tài khoản
    */
   async login(email: string, password?: string, requestMetadata?: any) {
-    const emailLower = email.toLowerCase().trim();
-    const user = await UserModel.findOne({ email: emailLower });
-
-    if (!user) {
-      throw new Error("Tài khoản hoặc mật khẩu không chính xác.");
-    }
-
-    if (!user.password) {
-      throw new Error("Tài khoản chưa thiết lập mật khẩu. Hãy mở liên kết đặt mật khẩu đã gửi qua email.");
-    }
-
-    if (user.password && password) {
-      const isMatch = await bcrypt.compare(password, user.password);
-      if (!isMatch) {
-        throw new Error("Tài khoản hoặc mật khẩu không chính xác.");
-      }
-    } else if (user.password && !password) {
-      throw new Error("Yêu cầu mật khẩu để đăng nhập.");
-    }
-
-    await assertAccountUsable(user);
+    const user = await verifyErpPassword(email,password);
 
     if (user.role === "superadmin") {
       const privilegedSession = await superAdminAuthService.completePasswordLogin(user, requestMetadata);

@@ -13,6 +13,8 @@ export interface ICampaignAssetOrderCustomField {
 }
 
 export interface IMarketingCampaign extends Document {
+  renderCount?: number;
+  renderOnApproval?: boolean;
   companyCode: string;
   createdBy: string;
   title: string;

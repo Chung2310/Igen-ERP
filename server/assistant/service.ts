@@ -28,7 +28,7 @@ import { assistantMemoryContext, containsSensitiveMemoryContent, forgetAssistant
 import { SESSION_MEMORY_LIMIT, summarizeAssistantSession } from "./session-memory";
 import { assistantTablePreview, mapAssistantTableAttachment } from "./table-import";
 import { exportBusinessList, isBusinessExcelRequest, saveBusinessWorkbook } from "./business-export";
-import { answerAssistantChatMessage, answerAssistantChatTurn, normalizeAssistantReply } from "./general-answer";
+import { answerAssistantChatMessage, answerAssistantChatTurn, answerAssistantResearchQuestion, normalizeAssistantReply } from "./general-answer";
 import { decorateHealthcareResult, healthcareAttachment } from "./healthcare-executor";
 import { formatHealthcareResult, healthcareValue } from "./healthcare-result";
 import { formatQuotationResult, quotationResultLink, quotationValue } from "./quotation-result";
@@ -53,7 +53,7 @@ import { derivePreviousMonthIssueRows, deriveRetailBusinessOverviewRows } from "
 import { assistantGoalInterpretationInstructions, assistantGoalModelContext, assistantGoalOrchestrationEnabled, isAssistantGoalContinuation, observeAssistantGoal, restoreAssistantGoalContext, startAssistantGoalContext } from "./goal-context";
 export { missingOptionalCreateFields } from "./completion";
 const ASSISTANT_TURN_RECOVERY_WINDOW_MS = 8 * 60_000;
-export interface TurnInput { conversationId: string; requestId: string; previewId?: string; projectId?: string; moduleContext?: "quotation"; assistantScope?: "quotation"; mode?: "work" | "qa"; chatModel?: import("../../src/shared/assistant-chat-models").AssistantChatModelId; research?: boolean; text?: string; attachment?: AssistantTableAttachment; conversationUpload?: { buffer: Buffer; fileName: string }; conversationUploads?: Array<{ buffer: Buffer; fileName: string }>; attachmentRefs?: Array<{ id: string; fileName: string }>; referenceSelections?: Record<string, string[]>; skipReferenceKeys?: string[]; workflowSelection?: { id: string; value: string }; trainingContent?: AssistantTrainingContentForm; acceptanceLines?: AssistantQuotationAcceptanceLinesInput; decision?: { id: string; confirmed: boolean; password?: string }; }
+export interface TurnInput { conversationId: string; requestId: string; previewId?: string; projectId?: string; moduleContext?: "quotation"; assistantScope?: "quotation"; mode?: "work" | "qa"; chatModel?: import("../../src/shared/assistant-chat-models").AssistantChatModelId; research?: boolean; deepResearch?: boolean; text?: string; attachment?: AssistantTableAttachment; conversationUpload?: { buffer: Buffer; fileName: string }; conversationUploads?: Array<{ buffer: Buffer; fileName: string }>; attachmentRefs?: Array<{ id: string; fileName: string }>; referenceSelections?: Record<string, string[]>; skipReferenceKeys?: string[]; workflowSelection?: { id: string; value: string }; trainingContent?: AssistantTrainingContentForm; acceptanceLines?: AssistantQuotationAcceptanceLinesInput; decision?: { id: string; confirmed: boolean; password?: string }; }
 export interface PendingAction { id: string; actionId: string; provided: Record<string, unknown>; intent: string; resolved?: Record<string, AssistantValue>; readV2?: import("./read-v2-contract").PendingReadV2; productReadProof?: import("./product-read-prototype").ProductReadProofV1; selectedProductVariant?: { productId: string; variantId: string }; explicitReferenceKeys?: string[]; workflowVersion: number; preview: NonNullable<AssistantReply["action"]>; attachmentSummary?: { fieldKey: string; fileName: string; rowCount: number }; confirmationDetails?: Record<string, Array<{ label: string; value: string }>>; awaitingReferenceKeys?: string[]; awaitingReferenceLabels?: Record<string, string>; awaitingPathReferenceKeys?: string[]; skippedReferenceKeys?: string[]; referenceSelections?: AssistantReferenceSelection[]; defaultedKeys?: string[]; goalConfirmation?: boolean; }
 const legacyWorkerAssistantActionIds: Record<string, string> = {
   "api.get.b070dbb8162243a4": "worker.labor.contract.list",
@@ -2446,7 +2446,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
     fileName: file.fileName,
     digest: Buffer.isBuffer(file.buffer) ? createHash("sha256").update(file.buffer).digest("hex") : "invalid",
   }));
-  const digest = createHash("sha256").update(JSON.stringify({ conversationId: input.conversationId, projectId: input.projectId || "", moduleContext: input.moduleContext || null, assistantScope: input.assistantScope || null, mode: assistantMode, chatModel: input.chatModel || DEFAULT_ASSISTANT_CHAT_MODEL, research: assistantMode === "qa", text: input.text || "", ...(input.previewId ? { previewId: input.previewId } : {}), attachment: input.attachment || null, conversationFile: fileDigestInput, ...(conversationImageDigests?.length ? { conversationImages: conversationImageDigests } : {}), referenceSelections: input.referenceSelections || null, skipReferenceKeys: input.skipReferenceKeys || null, workflowSelection: input.workflowSelection || null, trainingContent: input.trainingContent || null, acceptanceLines: input.acceptanceLines || null, decision: input.decision ? { id: input.decision.id, confirmed: input.decision.confirmed } : null })).digest("hex");
+  const digest = createHash("sha256").update(JSON.stringify({ conversationId: input.conversationId, projectId: input.projectId || "", moduleContext: input.moduleContext || null, assistantScope: input.assistantScope || null, mode: assistantMode, chatModel: input.chatModel || DEFAULT_ASSISTANT_CHAT_MODEL, research: assistantMode === "qa", deepResearch: Boolean(input.deepResearch), text: input.text || "", ...(input.previewId ? { previewId: input.previewId } : {}), attachment: input.attachment || null, conversationFile: fileDigestInput, ...(conversationImageDigests?.length ? { conversationImages: conversationImageDigests } : {}), referenceSelections: input.referenceSelections || null, skipReferenceKeys: input.skipReferenceKeys || null, workflowSelection: input.workflowSelection || null, trainingContent: input.trainingContent || null, acceptanceLines: input.acceptanceLines || null, decision: input.decision ? { id: input.decision.id, confirmed: input.decision.confirmed } : null })).digest("hex");
   const requestFilter = { ...scope, requestId: input.requestId };
   let turn: any;
   try { turn = await AssistantTurnModel.create({ ...requestFilter, conversationId: input.conversationId, digest }); }
@@ -3536,7 +3536,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       if (!input.text || input.decision || input.referenceSelections || input.trainingContent || input.acceptanceLines) {
         throw new AssistantError("Tab Trò chuyện cần có nội dung tin nhắn.");
       }
-      const answer = await answerAssistantChatTurn({
+      const qaInput = {
         question: input.text,
         ...(conversationFile ? {
           documentContext: conversationFile.documentContext,
@@ -3551,7 +3551,10 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         responseRules,
         sessionMemory,
         explainPreviousAssistantReply: Boolean(session.lastReply?.reply && isAssistantReplyExplanationRequest(input.text)),
-      });
+      };
+      const answer = input.deepResearch
+        ? await answerAssistantResearchQuestion(qaInput, "deep")
+        : await answerAssistantChatTurn(qaInput);
       reply = { status: "completed", ...answer };
     } else if (pending && previewReply && ["unclear", "hold", "question"].includes(previewReply.intent)) {
       reply = { status: "confirmation", action: pending.preview, quotationAcceptanceForm: session.lastReply?.quotationAcceptanceForm, reply: previewReply.intent === "hold"

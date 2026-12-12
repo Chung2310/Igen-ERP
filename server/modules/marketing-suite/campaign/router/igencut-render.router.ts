@@ -1,0 +1,130 @@
+import express, { Router, type Request, type Response, type RequestHandler } from "express";
+import mongoose from "mongoose";
+import { createHash, randomUUID } from "node:crypto";
+import { Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { RenderDevice, RenderTask, onlineRenderDevices, sourceBucket, ticketOwner } from "../service/igencut-render";
+import { MarketingCampaignSlotModel } from "../model/marketing-campaign-slot.model";
+import { cloudinaryService } from "../../shared/service/cloudinary.service";
+import type { AuthenticatedRequest } from "../../shared/middleware/auth";
+
+export const renderWeb = Router();
+export const renderWorker = Router();
+const limit = 100 * 1024 * 1024;
+const route = (fn: (req: Request, res: Response) => Promise<unknown>): RequestHandler => (req,res,next) => { void fn(req,res).catch(next); };
+const objectId = /^[a-f0-9]{24}$/i;
+const ownerScope = (req: Request) => {
+  const user = (req as AuthenticatedRequest).user;
+  if (!user?.id || !user.companyCode) throw new Error("Thiếu thông tin người dùng.");
+  return { owner: String(user.id), company: user.companyCode };
+};
+renderWeb.post("/render-sources", route(async (req,res) => {
+  const scope = ownerScope(req);
+  if (!req.is(["video/mp4","video/webm","video/quicktime"]) || Number(req.headers["content-length"]) > limit) return res.sendStatus(400);
+  const bucket = sourceBucket();
+  const stream = bucket.openUploadStream("source", { metadata: { ...scope, mime: req.headers["content-type"] } });
+  let size = 0;
+  const bounded = new Transform({ transform(chunk, _encoding, done) {
+    size += chunk.length;
+    done(size > limit ? new Error("Video vượt quá 100 MB.") : null, chunk);
+  } });
+  try {
+    await pipeline(req,bounded,stream);
+    if (!size) throw new Error("Video trống.");
+    return res.status(201).json({ data: { id: stream.id.toString() } });
+  } catch {
+    await bucket.delete(stream.id).catch(() => {});
+    if (!res.headersSent) res.status(400).json({ message: "Không tải được video (tối đa 100 MB)." });
+  }
+}));
+renderWeb.get("/:id/render-tasks", route(async (req,res) => {
+  const tasks = await RenderTask.find({ ...ownerScope(req), campaign: String(req.params.id) }).select("posts skippedPosts status progress error result delivering until").sort({ _id: 1 }).lean();
+  const devices = await RenderDevice.find(onlineRenderDevices(ownerScope(req).owner)).select("busy").lean();
+  const states = tasks.map(({until,...task}) => task.status === "running" && until && until <= new Date() ? {...task,status:"waiting",progress:0} : task);
+  return res.json({ data: {tasks:states,online:devices.length,busy:devices.filter(device=>device.busy).length} });
+}));
+renderWeb.post("/:id/render-tasks/:task/retry", route(async (req,res) => {
+  if (!objectId.test(String(req.params.task))) return res.sendStatus(400);
+  const update = await RenderTask.updateOne({ ...ownerScope(req), campaign: String(req.params.id), _id: req.params.task, status: "failed" }, { $inc:{generation:1}, $set: { status: "waiting", progress: 0, error: "", delivering:false } });
+  return update.modifiedCount ? res.json({ data: true }) : res.sendStatus(409);
+}));
+renderWorker.use((req,res,next) => {
+  const owner = ticketOwner(req.get("authorization")?.replace(/^Bearer /,"") || "", process.env.IGENCUT_WORKER_SECRET || "");
+  if (!owner) { res.sendStatus(401); return; }
+  res.locals.owner = owner;
+  next();
+});
+const leaseUntil = () => new Date(Date.now() + 120_000);
+async function markOnline(req: Request, owner: string, busy=true) {
+  const device = req.get("x-igencut-device");
+  if (device && /^[a-f0-9-]{36}$/i.test(device)) await RenderDevice.updateOne({owner,device},{ $set:{seen:new Date(),busy} },{upsert:true});
+}
+renderWorker.post("/claim", route(async (req,res) => {
+  const resume = req.body?.resume;
+  await markOnline(req,res.locals.owner,Boolean(resume) || req.body?.ready !== true);
+  if (resume) {
+    if (!objectId.test(String(resume.id)) || typeof resume.lease !== "string" || !resume.lease) return res.sendStatus(400);
+    const identity = {_id:String(resume.id),owner:res.locals.owner,lease:resume.lease};
+    const current = await RenderTask.findOneAndUpdate({...identity,status:"running"},{$set:{until:leaseUntil()}},{returnDocument:"after"});
+    if (current) return res.json({id:current.id,lease:current.lease,style:current.style,notes:current.notes,posts:current.posts,generation:current.generation || 0});
+    if (await RenderTask.exists({...identity,status:"done"})) return res.json({done:true});
+    return res.sendStatus(409);
+  }
+  if (req.body?.ready !== true) return res.json(null);
+  const lease = randomUUID();
+  const job = await RenderTask.findOneAndUpdate({ owner: res.locals.owner, $or: [{status:"waiting"}, {status:"running",until:{$lte:new Date()}}] },
+    { $set: { status:"running", lease, until:leaseUntil(), progress:0, delivering:false } }, { sort:{ _id:1 },returnDocument:"after" });
+  return res.json(job ? { id:job.id, lease, style:job.style, notes:job.notes, posts:job.posts,generation:job.generation || 0 } : null);
+}));
+function claim(req: Request,res: Response) {
+  return { _id: String(req.params.task), owner:res.locals.owner, status:"running", lease:req.get("x-render-lease") || "" };
+}
+renderWorker.use("/:task", (req,res,next) => { if (!objectId.test(String(req.params.task))) { res.sendStatus(400); return; } next(); });
+renderWorker.get("/:task/source", route(async (req,res) => {
+  const job = await RenderTask.findOne(claim(req,res));
+  if (!job) return res.sendStatus(409);
+  const bucket = sourceBucket();
+  const id = new mongoose.mongo.ObjectId(job.sourceId);
+  const source = await bucket.find({ _id:id, "metadata.owner":job.owner, "metadata.company":job.company }).next();
+  if (!source) return res.sendStatus(404);
+  res.type(source.metadata?.mime || "video/mp4");
+  res.set("Content-Length",String(source.length));
+  await pipeline(bucket.openDownloadStream(id),res);
+}));
+renderWorker.post("/:task/progress", route(async (req,res) => {
+  await markOnline(req,res.locals.owner);
+  const progress = Number(req.body?.progress);
+  if (!Number.isInteger(progress) || progress < 0 || progress > 99) return res.sendStatus(400);
+  const failed = typeof req.body?.error === "string" && req.body.error.trim();
+  const update = await RenderTask.updateOne({_id:String(req.params.task),owner:res.locals.owner,status:"running",lease:req.get("x-render-lease") || ""}, { $max:{progress}, $set:failed ? {status:"failed",error:failed.slice(0,500)} : {until:leaseUntil(),...(req.body?.delivering === true ? {delivering:true} : {})} });
+  return res.sendStatus(update.matchedCount ? 200 : 409);
+}));
+renderWorker.post("/:task/result", route(async (req,res) => {
+  const completed = () => RenderTask.exists({_id:String(req.params.task),owner:res.locals.owner,lease:req.get("x-render-lease") || "",status:"done"});
+  const renewed = await RenderTask.updateOne(claim(req,res), {$set:{until:leaseUntil()}});
+  if (!renewed.matchedCount) return res.sendStatus(await completed() ? 200 : 409);
+  await new Promise<void>((resolve,reject) => express.raw({type:"video/mp4",limit:"100mb"})(req,res,(error?: unknown)=>error ? reject(error) : resolve()));
+  if (!Buffer.isBuffer(req.body) || req.body.toString("ascii",4,8) !== "ftyp") return res.sendStatus(400);
+  const hash = createHash("sha256").update(req.body).digest("hex");
+  const url = await cloudinaryService.uploadMediaBuffer(req.body, "igencut-results", [req.params.task,req.get("x-render-lease"),hash].join("-"));
+  const accepted = await mongoose.connection.transaction(async session => {
+    const job = await RenderTask.findOneAndUpdate(claim(req,res), { $set:{ status:"done",result:url,progress:100 } }, { session });
+    if (!job) return false;
+    const targets = { _id:{$in:job.slots}, campaignId:job.campaign, companyCode:job.company };
+    if (await MarketingCampaignSlotModel.exists({...targets,status:"planned",lockExpiresAt:{$gt:new Date()}}).session(session)) {
+      throw new Error("Bài đang lưu thay đổi. Vui lòng thử lại.");
+    }
+    const eligible = await MarketingCampaignSlotModel.find({
+      ...targets, status:"planned", mediaType:"video", mediaSource:"drive",
+      "realImageDirectUrls.0":{$exists:false}, "realImageDriveUrls.0":{$exists:false},
+    }).select("_id").session(session).lean();
+    const ids = new Set(eligible.map(slot => String(slot._id)));
+    await MarketingCampaignSlotModel.updateMany({...targets,_id:{$in:[...ids]}},
+      {$set:{mediaSource:"upload",realImageDirectUrls:[url]}},{session});
+    await MarketingCampaignSlotModel.updateMany(targets,{$set:{awaitingIgenCut:false}},{session});
+    const skippedPosts = job.posts.filter((_,index) => !ids.has(job.slots[index]));
+    if (skippedPosts.length) await RenderTask.updateOne({_id:job._id},{$set:{skippedPosts}},{session});
+    return true;
+  });
+  return res.sendStatus(accepted || await completed() ? 200 : 409);
+}));

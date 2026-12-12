@@ -61,10 +61,8 @@ describe("HeyGenResourceManagerDialog", () => {
     });
 
     const { container } = render(<HeyGenResourceManagerDialog onClose={vi.fn()} onScenesChanged={vi.fn()} />);
-    const avatarTypeSelect = container.querySelector<HTMLSelectElement>("select");
-    expect(avatarTypeSelect).toBeTruthy();
-    fireEvent.change(avatarTypeSelect!, { target: { value: "digital_twin" } });
-    expect(avatarTypeSelect!.value).toBe("digital_twin");
+    fireEvent.click(screen.getByRole("button", { name: /Cách tạo avatar/i }));
+    fireEvent.click(screen.getByRole("option", { name: "Digital twin từ video" }));
     fireEvent.change(screen.getByLabelText("Tên avatar"), { target: { value: "Người dẫn" } });
     const videoInput = container.querySelector<HTMLInputElement>('input[type="file"][accept="video/mp4,video/webm"]');
     expect(videoInput).toBeTruthy();
@@ -148,8 +146,9 @@ describe("HeyGenResourceManagerDialog", () => {
     }]);
 
     render(<HeyGenResourceManagerDialog onClose={vi.fn()} onScenesChanged={vi.fn()} />);
-    await screen.findByRole("option", { name: /Photo only/ });
-    fireEvent.change(screen.getByLabelText(/Nhóm avatar/), { target: { value: "photo-group" } });
+    await waitFor(() => expect(heygenApi.getAvatarGroups).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: /Nhóm avatar/i }));
+    fireEvent.click(await screen.findByRole("option", { name: /Photo only/ }));
 
     expect(screen.queryByRole("button", { name: "Tạo link consent" })).toBeNull();
     expect(screen.getByText(/Chỉ digital twin tạo từ video mới cần consent/)).toBeTruthy();
@@ -169,8 +168,9 @@ describe("HeyGenResourceManagerDialog", () => {
     });
 
     render(<HeyGenResourceManagerDialog onClose={vi.fn()} onScenesChanged={vi.fn()} />);
-    await screen.findByRole("option", { name: /Digital twin/ });
-    fireEvent.change(screen.getByLabelText(/Nhóm avatar/), { target: { value: "digital-twin-group" } });
+    await waitFor(() => expect(heygenApi.getAvatarGroups).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: /Nhóm avatar/i }));
+    fireEvent.click(await screen.findByRole("option", { name: /Digital twin/ }));
     expect(screen.queryByText(/Trạng thái consent:/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Tạo link consent" }));
 
@@ -189,8 +189,9 @@ describe("HeyGenResourceManagerDialog", () => {
     }]);
 
     render(<HeyGenResourceManagerDialog onClose={vi.fn()} onScenesChanged={vi.fn()} />);
-    await screen.findByRole("option", { name: /Người dẫn/ });
-    fireEvent.change(screen.getByLabelText(/Nhóm avatar/), { target: { value: "digital-twin-group" } });
+    await waitFor(() => expect(heygenApi.getAvatarGroups).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: /Nhóm avatar/i }));
+    fireEvent.click(await screen.findByRole("option", { name: /Người dẫn/ }));
 
     expect(await screen.findByRole("status", { name: "" })).toBeTruthy();
     expect(screen.getByText(/HeyGen đã nhận video xác nhận cho avatar “Người dẫn” và đang xác minh/)).toBeTruthy();
@@ -261,8 +262,9 @@ describe("HeyGenResourceManagerDialog", () => {
 
     render(<HeyGenResourceManagerDialog onClose={vi.fn()} onScenesChanged={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Khung cảnh" }));
-    const sceneSelect = await screen.findByLabelText("Khung cảnh mặc định · Người dẫn");
-    fireEvent.change(sceneSelect, { target: { value: "scene-office" } });
+    const sceneSelect = await screen.findByRole("button", { name: /Khung cảnh mặc định · Người dẫn/i });
+    fireEvent.click(sceneSelect);
+    fireEvent.click(await screen.findByRole("option", { name: "Văn phòng" }));
     fireEvent.click(screen.getByRole("button", { name: "Lưu cảnh" }));
 
     await waitFor(() => expect(heygenApi.setAvatarDefaultScene).toHaveBeenCalledWith("scene-group", "scene-office"));
@@ -377,7 +379,8 @@ describe("HeyGenResourceManagerDialog", () => {
     });
 
     const { container } = render(<HeyGenResourceManagerDialog onClose={vi.fn()} onOpenConsentManager={onOpenConsentManager} onScenesChanged={vi.fn()} />);
-    fireEvent.change(container.querySelector<HTMLSelectElement>("select")!, { target: { value: "digital_twin" } });
+    fireEvent.click(screen.getByRole("button", { name: /Cách tạo avatar/i }));
+    fireEvent.click(screen.getByRole("option", { name: "Digital twin từ video" }));
     fireEvent.change(screen.getByLabelText("Tên avatar"), { target: { value: "Người dẫn" } });
     fireEvent.change(container.querySelector<HTMLInputElement>('input[type="file"][accept="video/mp4,video/webm"]')!, {
       target: { files: [new File(["video"], "training.mp4", { type: "video/mp4" })] },

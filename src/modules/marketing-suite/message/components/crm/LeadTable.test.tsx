@@ -477,7 +477,7 @@ describe("LeadTable", () => {
       { key: "intake:so_dien_thoai", answerKey: "so_dien_thoai", label: "Số điện thoại", kind: "intake", type: "phone", editable: true, required: true, defaultWidth: 160 },
       { key: "phone", label: "Số điện thoại", kind: "system", type: "phone", editable: true, required: false, defaultWidth: 160 },
       { key: "intake:ho_va_ten", answerKey: "ho_va_ten", label: "Họ và tên", kind: "intake", type: "text", editable: true, required: true, defaultWidth: 160 },
-      { key: "customerName", label: "Họ tên", kind: "system", type: "text", editable: true, required: false, defaultWidth: 160 },
+      { key: "customerName", label: "Tên hệ thống", kind: "system", type: "text", editable: true, required: false, defaultWidth: 160 },
       { key: "intake:dia_chi", answerKey: "dia_chi", label: "Địa chỉ", kind: "intake", type: "text", editable: true, required: false, defaultWidth: 160 },
     ];
     render(
@@ -491,10 +491,13 @@ describe("LeadTable", () => {
     );
     const form = within(screen.getByRole("dialog", { name: "Thêm Lead" }));
     expect(form.getAllByLabelText("Số điện thoại")).toHaveLength(1);
-    expect(form.queryByLabelText("Họ và tên")).toBeNull();
-    expect(form.getByLabelText("Họ tên")).toBeTruthy();
+    expect(form.queryByLabelText("Tên hệ thống")).toBeNull();
+    const nameInput = form.getByLabelText("Họ và tên");
+    expect(nameInput).toBeTruthy();
+    const allInputs = form.getAllByRole("textbox");
+    expect(allInputs[0]).toBe(nameInput);
 
-    fireEvent.change(form.getByLabelText("Họ tên"), { target: { value: "Nguyễn Văn An" } });
+    fireEvent.change(nameInput, { target: { value: "Nguyễn Văn An" } });
     fireEvent.change(form.getByLabelText("Số điện thoại"), { target: { value: "0901234567" } });
     fireEvent.change(form.getByLabelText("Địa chỉ"), { target: { value: "Hà Nội" } });
     fireEvent.click(form.getByRole("button", { name: "Lưu Lead" }));

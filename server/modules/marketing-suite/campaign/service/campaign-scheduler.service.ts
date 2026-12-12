@@ -171,6 +171,7 @@ export async function scanAndEnqueueDueSlots(options?: {
 
   const dueSlots = await MarketingCampaignSlotModel.find({
     campaignId: { $in: activeCampaignIds },
+    awaitingIgenCut: { $ne:true },
     status: { $in: ["planned", "retrying"] },
     prepareAt: { $lte: now },
     ...(options?.platform ? { platform: options.platform } : {}),
@@ -196,6 +197,7 @@ export async function scanAndEnqueueDueSlots(options?: {
     const reserved = await MarketingCampaignSlotModel.findOneAndUpdate(
       {
         _id: slot._id,
+        awaitingIgenCut: { $ne:true },
         status: previousStatus,
         prepareAt: { $lte: now },
         ...(options?.platform ? { platform: options.platform } : {}),
@@ -302,6 +304,7 @@ export async function scanAndEnqueueDuePublishSlots(options?: {
 
   const dueSlots = await MarketingCampaignSlotModel.find({
     campaignId: { $in: activeCampaignIds },
+    awaitingIgenCut: { $ne:true },
     status: "ready_to_publish",
     scheduledAt: { $lte: now },
     ...(options?.platform ? { platform: options.platform } : {}),
@@ -321,6 +324,7 @@ export async function scanAndEnqueueDuePublishSlots(options?: {
     const reserved = await MarketingCampaignSlotModel.findOneAndUpdate(
       {
         _id: slot._id,
+        awaitingIgenCut: { $ne:true },
         status: "ready_to_publish",
         scheduledAt: { $lte: now },
         ...(options?.platform ? { platform: options.platform } : {}),

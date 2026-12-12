@@ -503,7 +503,7 @@ function LeadIntakeBuilderModalBody({
 
 
         {showAiPanel && (
-          <div className="flex flex-col gap-2 rounded-xl border border-outline-variant bg-surface-container-low p-2.5 sm:flex-row sm:items-center">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
             <input
               aria-label="Mục tiêu thu thập của doanh nghiệp"
               value={aiPrompt}

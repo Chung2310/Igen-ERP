@@ -1,5 +1,7 @@
 import { Router } from "express";
 import Joi from "joi";
+import { renderWeb } from "./igencut-render.router";
+import { renderStyles } from "../service/igencut-render";
 import { marketingCampaignController } from "../controller/marketing-campaign.controller.ts";
 import { requireAuth, requirePermission } from "../../shared/middleware/auth";
 import { validateRequest } from "../../../../middleware/validation";
@@ -33,6 +35,11 @@ const createSchema = {
     publishMode: Joi.string().valid("auto", "manual").default("manual"),
     imageMode: Joi.string().valid("ai", "real", "order").default("ai"),
     publishNow: Joi.boolean().default(false),
+    renderVideos: Joi.array().max(450).items(Joi.object({
+      posts: Joi.array().items(Joi.number().integer().min(1)).unique().min(1).max(450).required(),
+      style: Joi.string().valid(...renderStyles).required(), notes: Joi.string().trim().min(1).max(3000).required(),
+      sourceId: Joi.string().pattern(/^[a-f0-9]{24}$/i).required(),
+    })).optional(),
     initialVideoUrl: Joi.string().uri({ scheme: ["https"] }).max(2048).optional(),
     googleDriveFolderUrl: Joi.string().allow("").optional(),
     customSchedule: Joi.object().optional(),
@@ -314,6 +321,7 @@ marketingCampaignRouter.post("/public/monthly/:token/bulk-action", marketingCamp
 
 marketingCampaignRouter.get("/assistant/summaries", requireAuth as never, requirePermission("marketing:read") as never, validateRequest(assistantSummarySchema), marketingCampaignController.listAssistantSummaries as never);
 marketingCampaignRouter.use(requireAuth as never, requirePermission("marketing:post") as never);
+marketingCampaignRouter.use(renderWeb);
 marketingCampaignRouter.post("/preview-drive", marketingCampaignController.previewDrive as never);
 marketingCampaignRouter.get("/assistant/analytics", validateRequest(assistantAnalyticsSchema), marketingCampaignController.getAssistantAnalytics as never);
 marketingCampaignRouter.get("/analytics", marketingCampaignController.getAnalytics as never);

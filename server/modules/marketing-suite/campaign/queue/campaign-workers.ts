@@ -56,8 +56,9 @@ export function initCampaignWorkers() {
         const leaseExpires = new Date(now.getTime() + 20 * 60000);
 
         const slotScope = await MarketingCampaignSlotModel.findById(slotId)
-            .select("campaignId companyCode")
+            .select("campaignId companyCode awaitingIgenCut")
             .lean();
+        if (slotScope?.awaitingIgenCut) return {status:"waiting_for_igencut"};
           const campaignIsActive = slotScope && await MarketingCampaignModel.exists({
             _id: slotScope.campaignId,
             companyCode: slotScope.companyCode,

@@ -39,6 +39,8 @@ export type TikTokBatchPublishOptions = Omit<
 >;
 
 export interface MarketingCampaignSummary {
+  renderCount?: number;
+  waitingForIgenCut?: boolean;
   _id: string;
   title: string;
   sourceBrief: string;
@@ -573,6 +575,7 @@ export interface CreateMarketingCampaignInput {
   publishMode?: 'auto' | 'manual';
   imageMode?: 'ai' | 'real' | 'order';
   publishNow?: boolean;
+  renderVideos?: RenderVideoInput[];
   initialVideoUrl?: string;
   googleDriveFolderUrl?: string;
   mediaPolicy: 'text' | 'image' | 'video' | 'auto';
@@ -582,7 +585,14 @@ export interface CreateMarketingCampaignInput {
   apifySources?: string[];
 }
 
+export type RenderVideoInput = { posts: number[]; sourceId: string; style: string; notes: string };
+export type RenderVideoState = { _id: string; posts: number[]; skippedPosts?:number[]; status: string; progress: number; delivering?: boolean; error?: string; result?: string };
 export const marketingCampaignService = {
+  uploadRenderSource(file: File) {
+    return request<{id:string}>('/api/v1/marketing-campaigns/render-sources', { method:'POST', headers:{'Content-Type':file.type || 'video/mp4'}, body:file });
+  },
+  renderTasks(id: string) { return request<{tasks:RenderVideoState[];online:number;busy:number}>('/api/v1/marketing-campaigns/' + id + '/render-tasks'); },
+  retryRender(id: string, task: string) { return request<boolean>('/api/v1/marketing-campaigns/' + id + '/render-tasks/' + task + '/retry', {method:'POST'}); },
   estimateAi(input: CreateMarketingCampaignInput): Promise<CampaignAiEstimate> {
     return request<CampaignAiEstimate>('/api/v1/marketing-campaigns/estimate-ai', { method: 'POST', body: JSON.stringify(input) });
   },
@@ -602,6 +612,7 @@ export const marketingCampaignService = {
   create(input: CreateMarketingCampaignInput) {
     return request<{
       campaign: MarketingCampaignSummary;
+      onlineDevices?: number;
       preparation: { enqueued: number; deferred: number };
     }>('/api/v1/marketing-campaigns', {
       method: 'POST',

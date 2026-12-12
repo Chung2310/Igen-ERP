@@ -124,6 +124,7 @@ async function runDirectFallback(slotId: string, type: 'prepare' | 'media' | 've
     const claimed = await MarketingCampaignSlotModel.findOneAndUpdate(
       {
         _id: slotId,
+        awaitingIgenCut: { $ne:true },
         status: { $in: fromStatuses },
         $or: [
           { lockExpiresAt: { $exists: false } },

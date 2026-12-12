@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Check, ExternalLink, LoaderCircle, Mic, RefreshCw, ShieldCheck, Square, Trash2, Upload, UserRound, Volume2, Image } from "lucide-react";
 import { ErpModal } from "../../../../../components/common/ErpModal";
 import { ConfirmDialog } from "../../../../../components/common/ConfirmDialog";
+import { StyledSelect } from "../../../../../components/common/StyledSelect";
 import { cn } from "../../../../student-management/lib/utils";
 import { HeyGenConsentQrCode } from "./HeyGenConsentQrCode";
 import { localizeHeyGenConsentMessage } from "./heygenConsentMessages";
@@ -591,11 +592,7 @@ export function HeyGenResourceManagerDialog({
     }
   }
 
-  async function handleUploadScene(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const input = form.elements.namedItem("sceneFile") as HTMLInputElement | null;
-    const file = input?.files?.[0];
+  async function handleUploadSceneFile(file: File | undefined) {
     if (!file) {
       setError("Hãy chọn ảnh hoặc video làm khung cảnh.");
       return;
@@ -605,7 +602,6 @@ export function HeyGenResourceManagerDialog({
     setIsWorking(true);
     try {
       await heygenApi.uploadAsset(file, "scene");
-      form.reset();
       setNotice("Đã lưu khung cảnh cho doanh nghiệp.");
       await refreshData();
     } catch (uploadError) {
@@ -658,7 +654,7 @@ export function HeyGenResourceManagerDialog({
   }
 
   return (
-    <ErpModal isOpen native onClose={onClose} title="Quản lý tài nguyên HeyGen" maxWidth="max-w-3xl" className="space-y-4">
+    <ErpModal isOpen native onClose={onClose} title="Quản lý tài nguyên HeyGen" maxWidth="max-w-4xl" className="space-y-3 sm:max-h-[94dvh]">
       <div className="flex flex-wrap gap-2">
         <button type="button" aria-pressed={tab === "avatar"} disabled={isVoiceRecording || isStartingVoiceRecording} onClick={() => setTab("avatar")} className={cn(buttonClass, tab === "avatar" && "border-primary text-primary")}><UserRound className="size-4" aria-hidden="true" /> Avatar</button>
         <button type="button" aria-pressed={tab === "voice"} disabled={isVoiceRecording || isStartingVoiceRecording} onClick={() => setTab("voice")} className={cn(buttonClass, tab === "voice" && "border-primary text-primary")}><Volume2 className="size-4" aria-hidden="true" /> Voice</button>
@@ -682,11 +678,24 @@ export function HeyGenResourceManagerDialog({
       {tab === "avatar" && (
         <form onSubmit={handleCreateAvatar} className="space-y-4" aria-busy={isWorking}>
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="space-y-1.5 text-sm font-medium text-on-surface">Cách tạo avatar
-              <select className={fieldClass} value={avatarType} onChange={(event) => { setAvatarType(event.target.value as typeof avatarType); setAvatarFiles([]); setAvatarReferenceFiles([]); }}>
-                <option value="photo">Từ ảnh</option><option value="digital_twin">Digital twin từ video</option><option value="prompt">Từ mô tả</option>
-              </select>
-            </label>
+            <div className="space-y-1.5 text-sm font-medium text-on-surface">
+              <span className="block">Cách tạo avatar</span>
+              <StyledSelect
+                ariaLabel="Cách tạo avatar"
+                className="h-10"
+                value={avatarType}
+                options={[
+                  { value: "photo", label: "Từ ảnh" },
+                  { value: "digital_twin", label: "Digital twin từ video" },
+                  { value: "prompt", label: "Từ mô tả" },
+                ]}
+                onChange={(nextValue) => {
+                  setAvatarType(nextValue as typeof avatarType);
+                  setAvatarFiles([]);
+                  setAvatarReferenceFiles([]);
+                }}
+              />
+            </div>
             <label className="space-y-1.5 text-sm font-medium text-on-surface">Tên avatar
               <input className={fieldClass} value={avatarName} onChange={(event) => setAvatarName(event.target.value)} required maxLength={120} />
             </label>
@@ -696,29 +705,59 @@ export function HeyGenResourceManagerDialog({
               <label className="block space-y-1.5 text-sm font-medium text-on-surface">Mô tả avatar
                 <textarea className="min-h-24 w-full rounded-md border border-outline-variant bg-surface-container-lowest p-3 text-sm text-on-surface focus:border-primary focus:outline-none" value={avatarPrompt} onChange={(event) => setAvatarPrompt(event.target.value)} required maxLength={1000} />
               </label>
-              <label className="block space-y-1.5 text-sm font-medium text-on-surface">Ảnh tham chiếu (không bắt buộc)
-                <input className={`${fieldClass} py-2`} type="file" accept="image/jpeg,image/png" multiple aria-describedby="heygen-avatar-reference-help" onChange={(event) => setAvatarReferenceFiles(Array.from(event.target.files || []))} />
+              <div className="space-y-1.5">
+                <span className="block text-sm font-medium text-on-surface">Ảnh tham chiếu (không bắt buộc)</span>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <label className={cn(buttonClass, "cursor-pointer")}>
+                    <Upload className="size-4" aria-hidden="true" />
+                    <span>Tải lên</span>
+                    <input className="sr-only" type="file" accept="image/jpeg,image/png" multiple aria-label="Ảnh tham chiếu (không bắt buộc)" aria-describedby="heygen-avatar-reference-help" onChange={(event) => setAvatarReferenceFiles(Array.from(event.target.files || []))} />
+                  </label>
+                  {avatarReferenceFiles.length > 0 && (
+                    <span role="status" className="truncate text-xs text-on-surface-variant">
+                      Đã chọn {avatarReferenceFiles.length} ảnh
+                    </span>
+                  )}
+                </div>
                 <span id="heygen-avatar-reference-help" className="block text-xs font-normal text-on-surface-variant">Tối đa 3 ảnh tham chiếu.</span>
-              </label>
+              </div>
               <SelectedImagePreviews files={avatarReferenceFiles} label="Ảnh tham chiếu đã chọn" />
             </div>
           ) : (
             <div className="space-y-2">
-              <label className="block space-y-1.5 text-sm font-medium text-on-surface">{avatarType === "photo" ? "Ảnh avatar" : "Video training"}
-                <input className={`${fieldClass} py-2`} type="file" accept={avatarType === "photo" ? "image/jpeg,image/png" : "video/mp4,video/webm"} multiple={avatarType === "photo"} onChange={(event) => setAvatarFiles(Array.from(event.target.files || []))} aria-describedby="heygen-avatar-upload-help" required />
+              <div className="space-y-1.5">
+                <span className="block text-sm font-medium text-on-surface">{avatarType === "photo" ? "Ảnh avatar" : "Video training"}</span>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <label className={cn(buttonClass, "cursor-pointer")}>
+                    <Upload className="size-4" aria-hidden="true" />
+                    <span>Tải lên</span>
+                    <input className="sr-only" type="file" accept={avatarType === "photo" ? "image/jpeg,image/png" : "video/mp4,video/webm"} multiple={avatarType === "photo"} aria-label={avatarType === "photo" ? "Ảnh avatar" : "Video training"} onChange={(event) => setAvatarFiles(Array.from(event.target.files || []))} aria-describedby="heygen-avatar-upload-help" />
+                  </label>
+                  {avatarFiles.length > 0 && (
+                    <span role="status" className="truncate text-xs text-on-surface-variant">
+                      {avatarType === "photo" ? `Đã chọn ${avatarFiles.length} ảnh` : avatarFiles[0].name}
+                    </span>
+                  )}
+                </div>
                 <span id="heygen-avatar-upload-help" className="block text-xs font-normal text-on-surface-variant">Tối đa 50 MB mỗi tệp; ảnh tối đa 32 MB. Với Photo Avatar, mỗi ảnh sẽ tạo một look trong cùng nhóm. Tệp được gửi trực tiếp tới HeyGen bằng key của doanh nghiệp.</span>
-                {avatarType === "photo" && avatarFiles.length > 0 && <span role="status" className="block truncate text-xs font-normal text-on-surface-variant">Đã chọn {avatarFiles.length} ảnh.</span>}
-              </label>
+              </div>
               {avatarType === "photo" && <SelectedImagePreviews files={avatarFiles} label="Ảnh avatar đã chọn" />}
             </div>
           )}
           <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
-            <label className="space-y-1.5 text-sm font-medium text-on-surface">Nhóm avatar (không bắt buộc)
-              <select className={fieldClass} value={avatarGroupId} onChange={(event) => setAvatarGroupId(event.target.value)}>
-                <option value="">Tạo nhóm mới</option>
-                {groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
-              </select>
-            </label>
+            <div className="space-y-1.5 text-sm font-medium text-on-surface">
+              <span className="block">Nhóm avatar (không bắt buộc)</span>
+              <StyledSelect
+                ariaLabel="Nhóm avatar (không bắt buộc)"
+                className="h-10"
+                value={avatarGroupId}
+                options={[
+                  { value: "", label: "Tạo nhóm mới" },
+                  ...groups.map((group) => ({ value: group.id, label: group.name })),
+                ]}
+                onChange={setAvatarGroupId}
+              />
+            </div>
             {canRequestConsentForSelectedGroup && <button type="button" className={buttonClass} disabled={isWorking || isLoading} onClick={() => void handleCreateConsent()}>Tạo link consent</button>}
           </div>
           {selectedGroupHasAcceptedConsent ? (
@@ -760,16 +799,16 @@ export function HeyGenResourceManagerDialog({
       )}
 
       {tab === "voice" && (
-        <form onSubmit={handleCreateVoice} className="space-y-4" aria-busy={isWorking}>
-          <section aria-labelledby="heygen-voice-avatar-title" className="space-y-3 rounded-md border border-outline-variant bg-surface-container-low p-3">
+        <form onSubmit={handleCreateVoice} className="space-y-3" aria-busy={isWorking}>
+          <section aria-labelledby="heygen-voice-avatar-title" className="space-y-2.5 rounded-md border border-outline-variant bg-surface-container-low p-3">
             <div>
               <h3 id="heygen-voice-avatar-title" className="text-sm font-semibold text-on-surface">Avatar và voice mặc định ({avatarGroupsForVoice.length})</h3>
-              <p className="mt-1 text-pretty text-xs text-on-surface-variant">Chọn avatar để thêm hoặc thay voice mặc định. Có thể bỏ qua nếu chỉ muốn tạo voice riêng.</p>
+              <p className="mt-0.5 text-pretty text-xs text-on-surface-variant">Chọn avatar để thêm hoặc thay voice mặc định. Có thể bỏ qua nếu chỉ muốn tạo voice riêng.</p>
             </div>
             {isLoading ? (
               <p role="status" className="text-sm text-on-surface-variant">Đang tải danh sách avatar…</p>
             ) : avatarGroupsForVoice.length > 0 ? (
-              <ul className="grid gap-2 sm:grid-cols-2">
+              <ul className="grid max-h-44 gap-2 overflow-y-auto pr-0.5 sm:grid-cols-2 lg:grid-cols-3">
                 {avatarGroupsForVoice.map((group) => {
                   const selected = selectedVoiceAvatarGroupId === group.id;
                   return (
@@ -781,14 +820,14 @@ export function HeyGenResourceManagerDialog({
                         onClick={() => setSelectedVoiceAvatarGroupId(selected ? "" : group.id)}
                         className={cn(
                           buttonClass,
-                          "min-h-16 w-full justify-start p-2 text-left",
+                          "min-h-14 w-full justify-start p-2 text-left",
                           selected && "border-primary bg-primary/10",
                         )}
                       >
                         {group.previewImage ? (
-                          <img src={group.previewImage} alt="" className="size-11 shrink-0 rounded-md object-cover" />
+                          <img src={group.previewImage} alt="" className="size-10 shrink-0 rounded-md object-cover" />
                         ) : (
-                          <span className="flex size-11 shrink-0 items-center justify-center rounded-md bg-surface-container text-on-surface-variant">
+                          <span className="flex size-10 shrink-0 items-center justify-center rounded-md bg-surface-container text-on-surface-variant">
                             <UserRound className="size-5" aria-hidden="true" />
                           </span>
                         )}
@@ -813,9 +852,24 @@ export function HeyGenResourceManagerDialog({
             )}
           </section>
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="space-y-1.5 text-sm font-medium text-on-surface">Chế độ tạo
-              <select className={fieldClass} value={voiceMode} disabled={isWorking || isVoiceRecording || isStartingVoiceRecording} onChange={(event) => { setVoiceMode(event.target.value as typeof voiceMode); setVoiceFiles([]); clearVoiceRecordingPreview(); }}><option value="instant">Voice tức thì</option><option value="professional">Voice chuyên nghiệp</option></select>
-            </label>
+            <div className="space-y-1.5 text-sm font-medium text-on-surface">
+              <span className="block">Chế độ tạo</span>
+              <StyledSelect
+                ariaLabel="Chế độ tạo"
+                className="h-10"
+                value={voiceMode}
+                disabled={isWorking || isVoiceRecording || isStartingVoiceRecording}
+                options={[
+                  { value: "instant", label: "Voice tức thì" },
+                  { value: "professional", label: "Voice chuyên nghiệp" },
+                ]}
+                onChange={(nextValue) => {
+                  setVoiceMode(nextValue as typeof voiceMode);
+                  setVoiceFiles([]);
+                  clearVoiceRecordingPreview();
+                }}
+              />
+            </div>
             <label className="space-y-1.5 text-sm font-medium text-on-surface">Tên voice
               <input className={fieldClass} value={voiceName} onChange={(event) => setVoiceName(event.target.value)} required maxLength={120} />
             </label>
@@ -824,20 +878,25 @@ export function HeyGenResourceManagerDialog({
             <label className="space-y-1.5 text-sm font-medium text-on-surface">Ngôn ngữ (mã tùy chọn)
               <input className={fieldClass} value={voiceLanguage} onChange={(event) => setVoiceLanguage(event.target.value)} placeholder="vi-VN" />
             </label>
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
-              <label className="min-w-0 flex-1 space-y-1.5 text-sm font-medium text-on-surface">Tệp ghi âm
-                <input className={`${fieldClass} py-2`} type="file" accept="audio/mpeg,audio/wav,audio/mp4,audio/webm,.mp3,.wav,.m4a" multiple={voiceMode === "professional"} disabled={isWorking || isVoiceRecording || isStartingVoiceRecording} onChange={(event) => { setVoiceFiles(Array.from(event.target.files || [])); clearVoiceRecordingPreview(); }} aria-describedby="heygen-voice-recording-help" />
-              </label>
-              <button
-                type="button"
-                className={isVoiceRecording ? buttonClass : primaryButtonClass}
-                aria-pressed={isVoiceRecording}
-                disabled={isWorking || isLoading || isStartingVoiceRecording || (!isVoiceRecording && voiceMode === "professional" && voiceFiles.length >= 10)}
-                onClick={() => isVoiceRecording ? stopVoiceRecording() : void startVoiceRecording()}
-              >
-                {isVoiceRecording ? <Square className="size-4" aria-hidden="true" /> : <Mic className="size-4" aria-hidden="true" />}
-                {isVoiceRecording ? "Dừng thu âm" : isStartingVoiceRecording ? "Đang kết nối micro..." : "Thu âm trực tiếp"}
-              </button>
+            <div className="space-y-1.5">
+              <span className="block text-sm font-medium text-on-surface">Tệp ghi âm</span>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className={cn(buttonClass, "cursor-pointer", (isWorking || isVoiceRecording || isStartingVoiceRecording) && "pointer-events-none opacity-60")}>
+                  <Upload className="size-4" aria-hidden="true" />
+                  <span>Tải lên</span>
+                  <input className="sr-only" type="file" accept="audio/mpeg,audio/wav,audio/mp4,audio/webm,.mp3,.wav,.m4a" multiple={voiceMode === "professional"} aria-label="Tệp ghi âm" disabled={isWorking || isVoiceRecording || isStartingVoiceRecording} onChange={(event) => { setVoiceFiles(Array.from(event.target.files || [])); clearVoiceRecordingPreview(); }} aria-describedby="heygen-voice-recording-help" />
+                </label>
+                <button
+                  type="button"
+                  className={isVoiceRecording ? buttonClass : primaryButtonClass}
+                  aria-pressed={isVoiceRecording}
+                  disabled={isWorking || isLoading || isStartingVoiceRecording || (!isVoiceRecording && voiceMode === "professional" && voiceFiles.length >= 10)}
+                  onClick={() => isVoiceRecording ? stopVoiceRecording() : void startVoiceRecording()}
+                >
+                  {isVoiceRecording ? <Square className="size-4" aria-hidden="true" /> : <Mic className="size-4" aria-hidden="true" />}
+                  {isVoiceRecording ? "Dừng thu âm" : isStartingVoiceRecording ? "Đang kết nối micro..." : "Thu âm trực tiếp"}
+                </button>
+              </div>
             </div>
           </div>
           <p id="heygen-voice-recording-help" className="text-xs text-on-surface-variant">Tải tệp lên hoặc thu âm trực tiếp bằng micro. Voice tức thì nhận một tệp; voice chuyên nghiệp nhận tối đa 10 tệp và thường cần khoảng 20 phút ghi âm sạch. Quyền dùng phụ thuộc gói HeyGen.</p>
@@ -859,12 +918,26 @@ export function HeyGenResourceManagerDialog({
 
       {tab === "scene" && (
         <div className="space-y-4">
-          <form onSubmit={handleUploadScene} className="flex flex-col gap-3 sm:flex-row sm:items-end" aria-busy={isWorking}>
-            <label className="flex-1 space-y-1.5 text-sm font-medium text-on-surface">Ảnh hoặc video khung cảnh
-              <input name="sceneFile" className={`${fieldClass} py-2`} type="file" accept="image/jpeg,image/png,video/mp4,video/webm" required />
+          <div className="flex flex-wrap items-center justify-between gap-2" aria-busy={isWorking}>
+            <span className="text-sm font-medium text-on-surface">Ảnh hoặc video khung cảnh</span>
+            <label className={cn(primaryButtonClass, "cursor-pointer", (isWorking || isLoading) && "pointer-events-none opacity-60")}>
+              {isWorking ? <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Upload className="size-4" aria-hidden="true" />}
+              <span>{isWorking ? "Đang tải lên..." : "Tải lên"}</span>
+              <input
+                name="sceneFile"
+                className="sr-only"
+                type="file"
+                accept="image/jpeg,image/png,video/mp4,video/webm"
+                aria-label="Ảnh hoặc video khung cảnh"
+                disabled={isWorking || isLoading}
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = "";
+                  if (file) void handleUploadSceneFile(file);
+                }}
+              />
             </label>
-            <button type="submit" className={primaryButtonClass} disabled={isWorking || isLoading}><Upload className="size-4" aria-hidden="true" /> Tải lên</button>
-          </form>
+          </div>
           {groups.length > 0 && (
             <section aria-labelledby="heygen-avatar-default-scenes-title" aria-busy={isWorking} className="space-y-3 rounded-md border border-outline-variant bg-surface-container-low p-3">
               <div>
@@ -878,19 +951,20 @@ export function HeyGenResourceManagerDialog({
                   const hasChanged = sceneAssetId !== (group.defaultSceneAssetId || "");
                   return (
                     <li key={group.id} className="flex flex-col gap-2 rounded-md border border-outline-variant bg-surface p-3 sm:flex-row sm:items-end">
-                      <label htmlFor={`heygen-avatar-default-scene-${group.id}`} className="min-w-0 flex-1 space-y-1.5 text-sm font-medium text-on-surface">
+                      <div className="min-w-0 flex-1 space-y-1.5 text-sm font-medium text-on-surface">
                         <span className="block truncate">Khung cảnh mặc định · {group.name}</span>
-                        <select
-                          id={`heygen-avatar-default-scene-${group.id}`}
-                          className={fieldClass}
+                        <StyledSelect
+                          ariaLabel={`Khung cảnh mặc định · ${group.name}`}
+                          className="h-10"
                           value={sceneAssetId}
                           disabled={isWorking || isLoading}
-                          onChange={(event) => setSceneDraftByGroupId((current) => ({ ...current, [group.id]: event.target.value }))}
-                        >
-                          <option value="">Không dùng cảnh mặc định</option>
-                          {sceneAssets.map((asset) => <option key={asset.assetId} value={asset.assetId}>{asset.name}</option>)}
-                        </select>
-                      </label>
+                          options={[
+                            { value: "", label: "Không dùng cảnh mặc định" },
+                            ...sceneAssets.map((asset) => ({ value: asset.assetId, label: asset.name })),
+                          ]}
+                          onChange={(nextValue) => setSceneDraftByGroupId((current) => ({ ...current, [group.id]: nextValue }))}
+                        />
+                      </div>
                       <button type="button" className={buttonClass} disabled={isWorking || isLoading || !hasChanged} onClick={() => void saveAvatarDefaultScene(group.id)}>
                         Lưu cảnh
                       </button>

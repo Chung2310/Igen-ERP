@@ -3,6 +3,7 @@ import { randomUUID } from "crypto";
 import mongoose from "mongoose";
 import jwt from "jsonwebtoken";
 import { MarketingCampaignModel } from "../model/marketing-campaign.model.ts";
+import { RenderDevice, onlineRenderDevices, waitingRenderCampaigns, RenderTask, validateAssignments, validateSources, type RenderInput } from "./igencut-render";
 import { MarketingCampaignSlotModel } from "../model/marketing-campaign-slot.model.ts";
 import { SocialIntegrationModel } from "../../shared/model/social-integration.model.ts";
 import { MarketingContentModel } from "../model/marketing-content.model.ts";
@@ -46,6 +47,7 @@ interface CreateCampaignInput {
   publishMode?: "auto" | "manual";
   imageMode?: "ai" | "real" | "order";
   publishNow?: boolean;
+  renderVideos?: RenderInput[];
   initialVideoUrl?: string;
   googleDriveFolderUrl?: string;
   customSchedule?: Record<string, string[]>;
@@ -215,7 +217,10 @@ async function ensureLocalMockTikTokAccount(companyCode: string, createdBy: stri
 
 export const marketingCampaignService = {
   async create(companyCode: string, createdBy: string, input: CreateCampaignInput) {
-    const activateImmediately = input.campaignType === "single" && input.publishNow === true;
+    const edits = input.renderVideos || [];
+    const immediateSchedule = input.campaignType === "single" && input.publishNow === true;
+    const activateImmediately = immediateSchedule && !edits.length;
+    if (edits.length && input.initialVideoUrl) throw new Error("Chọn video hoàn chỉnh hoặc yêu cầu dựng cho bài này.");
     const requiresTikTokVideo = input.platforms.length === 1 && input.platforms[0] === "TikTok";
     const initialVideoUrl = input.initialVideoUrl?.trim() || "";
     if (requiresTikTokVideo && (
@@ -256,8 +261,10 @@ export const marketingCampaignService = {
       monthlyPreparationLeadDays,
     });
 
+    const videoPosts = validateAssignments(edits, schedule.length);
+    await validateSources(edits, createdBy, companyCode);
     const minLeadTimeMs = 15 * 60 * 1000;
-    if (!activateImmediately) {
+    if (!immediateSchedule) {
       const failingSlot = schedule.find((slot) => slot.scheduledAt.getTime() - now.getTime() < minLeadTimeMs);
       if (failingSlot) {
         const formatZonedTime = (date: Date) => {
@@ -361,6 +368,8 @@ export const marketingCampaignService = {
     const campaign = await MarketingCampaignModel.create({
       companyCode,
       createdBy,
+      renderCount: edits.length,
+      renderOnApproval: Boolean(edits.length && immediateSchedule),
       title: strategy.campaignTitle,
       sourceBrief: input.sourceBrief,
       campaignType: input.campaignType || "campaign",
@@ -426,7 +435,7 @@ export const marketingCampaignService = {
         const isPastOrImmediate = activateImmediately || scheduledSlot.scheduledAt.getTime() <= Date.now();
         const finalScheduledAt = isPastOrImmediate ? new Date() : scheduledSlot.scheduledAt;
         const finalPrepareAt = isPastOrImmediate ? new Date() : scheduledSlot.prepareAt;
-        const mediaType = scheduledSlot.platform === "TikTok" && !["video", "human-video"].includes(brief.mediaType)
+        const mediaType = videoPosts.has(index + 1) ? "video" : scheduledSlot.platform === "TikTok" && !["video", "human-video"].includes(brief.mediaType)
           ? "video" as const
           : brief.mediaType;
 
@@ -444,6 +453,7 @@ export const marketingCampaignService = {
           topicBrief: matchingAngle ? `${matchingAngle.title} — ${brief.topicBrief}` : brief.topicBrief,
           funnelStage,
           mediaType,
+          awaitingIgenCut: videoPosts.has(index + 1),
           mediaSource: initialVideoUrl && scheduledSlot.platform === "TikTok" ? "upload" : (mediaType === "video" || mediaType === "human-video" ? "drive" : imageMode === "ai" ? "ai" : "drive"),
           realImageDirectUrls: initialVideoUrl && scheduledSlot.platform === "TikTok" ? [initialVideoUrl] : [],
           status: "planned",
@@ -457,6 +467,15 @@ export const marketingCampaignService = {
         };
       }));
 
+      const onlineDevices = edits.length ? await RenderDevice.countDocuments(onlineRenderDevices(createdBy)) : undefined;
+      if (edits.length) {
+        await mongoose.connection.transaction(async session => {
+          await RenderTask.insertMany(edits.map(edit => ({
+            ...edit, owner: createdBy, company: companyCode, campaign: String(campaign._id),
+            slots: edit.posts.map(post => String(slots[post - 1]._id)),
+          })), { session });
+        });
+      }
       let preparation = { enqueued: 0, deferred: 0 };
       if (activateImmediately) {
         try {
@@ -473,8 +492,9 @@ export const marketingCampaignService = {
         }
       }
 
-      return { campaign, slots, preparation };
+      return { campaign: {...campaign.toObject(), waitingForIgenCut:edits.length > 0}, slots, preparation, onlineDevices };
     } catch (error) {
+      await MarketingCampaignSlotModel.deleteMany({ campaignId: campaign._id, companyCode });
       await MarketingCampaignModel.deleteOne({ _id: campaign._id, companyCode });
       throw error;
     }
@@ -531,10 +551,11 @@ export const marketingCampaignService = {
       MarketingCampaignModel.countDocuments({ companyCode }),
     ]);
 
+    const waiting = await waitingRenderCampaigns(companyCode,campaignDocs.filter(c=>c.renderCount).map(c=>String(c._id)));
     const campaigns = await Promise.all(
       campaignDocs.map(async (camp) => {
         const synced = await this.syncCampaignStatusAndStats(camp._id);
-        return (synced || camp).toObject();
+        return {...(synced || camp).toObject(),waitingForIgenCut:waiting.has(String(camp._id))};
       })
     );
 
@@ -652,7 +673,8 @@ export const marketingCampaignService = {
       };
     });
 
-    return { campaign, slots: transformedSlots };
+    const waiting = await waitingRenderCampaigns(companyCode,campaign.renderCount ? [campaignId] : []);
+    return { campaign: {...campaign,waitingForIgenCut:waiting.has(campaignId)}, slots: transformedSlots };
   },
 
   async changeStatus(companyCode: string, campaignId: string, action: "pause" | "resume" | "cancel") {
@@ -688,6 +710,7 @@ export const marketingCampaignService = {
     }
 
     if (action === "cancel") {
+      if (campaign.renderCount) await RenderTask.updateMany({ campaign: campaignId, company: companyCode, status: { $in: ["waiting","running","failed"] } }, { $set: { status:"cancelled",error:"Chiến dịch đã hủy." } });
       await MarketingCampaignSlotModel.updateMany(
         { campaignId, companyCode, status: { $in: ACTIVE_SLOT_STATUSES } },
         {
@@ -703,11 +726,17 @@ export const marketingCampaignService = {
     if (!mongoose.Types.ObjectId.isValid(campaignId)) throw new Error("ID chiến dịch không hợp lệ.");
     const campaign = await MarketingCampaignModel.findOne({ _id: campaignId, companyCode, status: "draft" });
     if (!campaign) throw new Error("Chỉ bản nháp mới có thể được xác nhận khởi chạy.");
+    if (campaign.renderCount) await mongoose.connection.transaction(async session => {
+      const pending = await RenderTask.distinct("slots", { campaign:campaignId, company:companyCode, status:{ $ne:"done" } }).session(session);
+      await MarketingCampaignSlotModel.updateMany({ _id:{$in:pending}, campaignId, companyCode, awaitingIgenCut:{$exists:false} }, {$set:{awaitingIgenCut:true}}, {session});
+    });
 
     const slots = await MarketingCampaignSlotModel.find({ campaignId, companyCode })
       .select("_id status scheduledAt platform mediaType")
       .lean();
+    const publishAfterRender = Boolean(campaign.renderOnApproval);
     assertCampaignDraftCanActivate({
+      immediate: publishAfterRender,
       slots,
       enabledPlatforms: campaign.platforms,
       timezone: campaign.timezone,
@@ -736,6 +765,7 @@ export const marketingCampaignService = {
     await MarketingCampaignSlotModel.updateMany(
       { campaignId, companyCode, status: "planned" },
       {
+        ...(publishAfterRender ? { $set:{ scheduledAt:activatedAt, prepareAt:activatedAt, verifyAt:activatedAt } } : {}),
         $push: {
           transitions: {
             from: "planned",
@@ -928,6 +958,7 @@ export const marketingCampaignService = {
     }
     const slot = await MarketingCampaignSlotModel.findOne({ _id: slotId, campaignId, companyCode });
     if (!slot) throw new Error("Không tìm thấy slot chiến dịch.");
+    if (slot.awaitingIgenCut) throw Object.assign(new Error("Bài đang chờ video iGenCut."), {statusCode:409});
     if (slot.lockExpiresAt && slot.lockExpiresAt > new Date()) throw Object.assign(new Error("Slot đang được xử lý ở nơi khác. Hãy tải lại trước khi đăng."), { statusCode: 409 });
     const allowedStatuses = ["pending_approval", "ready_to_publish", "needs_attention", "failed"];
     if (!allowedStatuses.includes(slot.status)) {
@@ -1167,6 +1198,7 @@ export const marketingCampaignService = {
     }
     const slot = await MarketingCampaignSlotModel.findOne({ _id: slotId, campaignId, companyCode });
     if (!slot) throw new Error("Không tìm thấy slot chiến dịch.");
+    if (slot.awaitingIgenCut) throw Object.assign(new Error("Bài đang chờ video iGenCut."), {statusCode:409});
 
     if (slot.status === "published") {
       throw new Error("Slot này đã được đăng trước đó.");

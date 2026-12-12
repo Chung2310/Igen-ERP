@@ -24,7 +24,7 @@ import type { AssistantChatMessage, AssistantGeneratedFile, AssistantIllustratio
 import { AssistantGeneratedFiles } from "./AssistantGeneratedFiles";
 import type { AssistantProject } from "./assistant-project-data";
 import { AssistantProjectIcon } from "./AssistantProjectIcon";
-import { safeAssistantHttpUrl } from "./assistant-link-utils";
+import { safeAssistantHttpUrl, safeAssistantIllustrationUrl } from "./assistant-link-utils";
 
 const focusClass =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-container-lowest";
@@ -139,7 +139,7 @@ export function AssistantChatHeaderActions({
         fileMap.set(file.id || `${file.documentId}:${file.version}`, file);
       }
       for (const illustration of msg.illustrations || []) {
-        const safeUrl = safeAssistantHttpUrl(illustration.url);
+        const safeUrl = safeAssistantIllustrationUrl(illustration.url);
         if (safeUrl && !imageMap.has(safeUrl)) {
           imageMap.set(safeUrl, { ...illustration, url: safeUrl });
         }
@@ -344,27 +344,44 @@ export function AssistantChatHeaderActions({
                     Hình ảnh ({illustrations.length})
                   </p>
                   <div className="grid grid-cols-2 gap-2">
-                    {illustrations.map(item => (
-                      <a
-                        key={item.url}
-                        href={item.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="group overflow-hidden rounded-lg border border-outline-variant bg-surface"
-                      >
-                        <img
-                          src={item.url}
-                          alt={item.alt || "Hình ảnh trong hội thoại"}
-                          className="h-24 w-full object-cover"
-                          loading="lazy"
-                        />
-                        {item.alt && (
+                    {illustrations.map((item, idx) => {
+                      const linkHref = (item.sourceUrl && safeAssistantHttpUrl(item.sourceUrl)) || safeAssistantHttpUrl(item.url);
+                      const caption = item.sourceTitle?.trim() || item.alt?.trim() || "Hình ảnh trong hội thoại";
+                      const cardContent = (
+                        <>
+                          <img
+                            src={item.url}
+                            alt={caption}
+                            referrerPolicy="no-referrer"
+                            className="h-24 w-full object-cover"
+                            loading="lazy"
+                          />
                           <span className="block truncate px-2 py-1 text-[11px] text-on-surface-variant group-hover:text-primary">
-                            {item.alt}
+                            {caption}
                           </span>
-                        )}
-                      </a>
-                    ))}
+                        </>
+                      );
+                      return linkHref ? (
+                        <a
+                          key={`${item.url.slice(0, 64)}-${idx}`}
+                          href={linkHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="group overflow-hidden rounded-lg border border-outline-variant bg-surface"
+                        >
+                          {cardContent}
+                        </a>
+                      ) : (
+                        <a
+                          key={`${item.url.slice(0, 64)}-${idx}`}
+                          href={item.url}
+                          download={`hinh-anh-${idx + 1}.png`}
+                          className="group overflow-hidden rounded-lg border border-outline-variant bg-surface"
+                        >
+                          {cardContent}
+                        </a>
+                      );
+                    })}
                   </div>
                 </div>
               )}

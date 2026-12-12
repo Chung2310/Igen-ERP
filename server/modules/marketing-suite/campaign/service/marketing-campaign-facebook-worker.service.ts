@@ -50,6 +50,7 @@ async function claimSlots(input: {
   const now = new Date();
   const leaseFilter = [{ lockExpiresAt: { $exists: false } }, { lockExpiresAt: null }, { lockExpiresAt: { $lte: now } }];
   const baseFilter = {
+    awaitingIgenCut: { $ne:true },
     status: { $in: input.statuses },
     $or: leaseFilter,
     ...(input.platform ? { platform: input.platform } : {}),
@@ -67,6 +68,7 @@ async function claimSlots(input: {
     const claimed = await MarketingCampaignSlotModel.findOneAndUpdate(
       {
         _id: candidate._id,
+        awaitingIgenCut: { $ne:true },
         status: { $in: input.statuses },
         ...(input.platform ? { platform: input.platform } : {}),
         $or: [{ lockExpiresAt: { $exists: false } }, { lockExpiresAt: null }, { lockExpiresAt: { $lte: now } }],
