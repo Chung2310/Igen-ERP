@@ -154,14 +154,24 @@ export function AssistantStudio({ historyItem, onHistoryItemBack, initialToolReq
           <Suspense fallback={<div className="flex min-h-48 items-center justify-center gap-2 text-sm text-on-surface-variant" role="status"><LoaderCircle className="size-4" aria-hidden="true" /><span>Đang mở công cụ…</span></div>}>
             <LongToShortWorkspace key={selected.id} onBack={backToStudioHome} />
           </Suspense>
+        ) : selected.id === "ai-presenter" && canUseMarketingTools ? (
+          <div className="flex h-full min-h-0 flex-col overflow-hidden">
+            <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4 pt-2.5 sm:px-4">
+              <Suspense fallback={<div className="flex min-h-48 items-center justify-center gap-2 text-sm text-on-surface-variant" role="status"><LoaderCircle className="size-4" aria-hidden="true" /><span>Đang mở công cụ…</span></div>}>
+                <HeyGenWorkspace
+                  key={selected.id}
+                  headerLeading={<AssistantStudioBreadcrumb title={selected.title} onBack={backToStudioHome} />}
+                />
+              </Suspense>
+            </div>
+          </div>
         ) : <div className="flex h-full min-h-0 flex-col overflow-hidden">
           <div className="shrink-0 px-3 py-2.5 sm:px-4"><AssistantStudioBreadcrumb title={selected.title} onBack={backToStudioHome} /></div>
           {canUseMarketingTools ? <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4 sm:px-4">
             <Suspense fallback={<div className="flex min-h-48 items-center justify-center gap-2 text-sm text-on-surface-variant" role="status"><LoaderCircle className="size-4" aria-hidden="true" /><span>Đang mở công cụ…</span></div>}>
-                {selected.id === "ai-presenter" ? <HeyGenWorkspace key={selected.id} />
-                  : selected.id === "image-motion" ? <KlingMotionWorkspace key={selected.id} />
-                    : selected.id === "voice-generation" ? <VoiceGenerationWorkspace key={selected.id} />
-                      : null}
+                {selected.id === "image-motion" ? <KlingMotionWorkspace key={selected.id} />
+                  : selected.id === "voice-generation" ? <VoiceGenerationWorkspace key={selected.id} />
+                    : null}
             </Suspense>
           </div> : <p className="m-4 rounded-lg border border-outline-variant bg-surface-container-low p-4 text-sm text-on-surface-variant" role="status">Bạn cần bật phân hệ Marketing và có quyền quản lý Marketing để dùng công cụ này.</p>}
         </div>

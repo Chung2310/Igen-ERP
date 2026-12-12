@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { Bot, Check, Clock3, FileText, Upload, Zap } from "lucide-react";
+import { Bot, Check, Clock3, FileText, Image as ImageIcon, Upload, Zap } from "lucide-react";
+import { StyledSelect } from "../../../../../components/common/StyledSelect";
+import { SocialPlatformIcon } from "./SocialPlatformIcon";
 import { toast } from "../../../../../pages/Toast";
 import { useAuth } from "../../../shared/context/AuthContext";
 import { getAccessToken } from "../../../shared/services/authService";
@@ -345,74 +347,175 @@ export function AiCommentReplyManager({
     return <section role="status" className="mx-auto max-w-3xl rounded-2xl border border-outline-variant bg-surface-container-lowest p-6 text-center text-sm text-on-surface-variant">Bạn chưa có quyền cấu hình chăm sóc AI.</section>;
   }
 
+  const platformIconKey = (platform?: string): "facebook" | "zalo" | "tiktok" =>
+    platform === "Zalo" ? "zalo" : platform === "TikTok" ? "tiktok" : "facebook";
+
   return <div className="grid h-full w-full grid-cols-1 items-start gap-4 overflow-y-auto p-3 md:p-4 lg:grid-cols-[minmax(0,1fr)_360px]">
     <main className="space-y-4">
       <section className="rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 md:p-5">
-        <label htmlFor="ai-care-active-page" className="mb-2 block text-sm font-medium text-on-surface">Trang đang cấu hình</label>
-        <select id="ai-care-active-page" disabled={loading} value={activeAccount?._id || ""} onChange={(event) => selectAccount(event.target.value)}
-          className="min-h-10 w-full rounded-xl border border-outline-variant bg-surface-container-lowest px-3 text-sm text-on-surface focus:border-primary focus:outline-none">
-          {accounts.map((account) => <option key={account._id} value={account._id}>{account.displayName} · {account.platform}</option>)}
-        </select>
+        <span className="mb-2 block text-sm font-medium text-on-surface">Trang đang cấu hình</span>
+        <StyledSelect
+          ariaLabel="Trang đang cấu hình"
+          appearance="erp"
+          disabled={loading}
+          value={activeAccount?._id || ""}
+          onChange={selectAccount}
+          options={accounts.map((account) => ({
+            value: account._id,
+            label: `${account.displayName} · ${account.platform}`,
+            icon: <SocialPlatformIcon platform={platformIconKey(account.platform)} className="size-4 shrink-0" />,
+          }))}
+        />
       </section>
 
       <section aria-labelledby="ai-care-automation-title" className="rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 md:p-5">
-        <h3 id="ai-care-automation-title" className="mb-4 text-sm font-semibold text-on-surface">Tự động chăm sóc</h3>
-        <div className="space-y-4">
-          <label className="flex min-h-12 cursor-pointer items-center justify-between gap-4 rounded-xl border border-outline-variant px-3 py-2.5">
-            <span className="flex items-center gap-3 text-sm font-medium text-on-surface"><Bot aria-hidden="true" className="size-4 text-primary" />Tự trả lời tin nhắn</span>
-            <input aria-label="Bật chatbot trả lời tin nhắn" type="checkbox" disabled={loading} checked={Boolean(config.chatReplyEnabled)} onChange={(event) => setConfig((previous) => ({ ...previous, chatReplyEnabled: event.target.checked }))} className="size-4 accent-primary" />
-          </label>
-          {supportsComments ? <label className="flex min-h-12 cursor-pointer items-center justify-between gap-4 rounded-xl border border-outline-variant px-3 py-2.5">
-            <span className="flex items-center gap-3 text-sm font-medium text-on-surface"><Zap aria-hidden="true" className="size-4 text-primary" />Tự trả lời bình luận</span>
-            <input aria-label="Bật AI trả lời bình luận" type="checkbox" disabled={loading} checked={Boolean(config.commentReplyEnabled)} onChange={(event) => setConfig((previous) => ({ ...previous, commentReplyEnabled: event.target.checked }))} className="size-4 accent-primary" />
-          </label> : <p className="rounded-xl border border-outline-variant px-3 py-3 text-xs text-on-surface-variant">Tự trả lời bình luận hiện khả dụng với Facebook Page.</p>}
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block text-sm font-medium text-on-surface">
-              Ngành nghề
-              <select disabled={loading} value={config.businessIndustry || "general"} onChange={(event) => setConfig((previous) => ({ ...previous, businessIndustry: event.target.value as Industry }))}
-                className="mt-1.5 min-h-10 w-full rounded-xl border border-outline-variant bg-surface-container-lowest px-3 text-sm text-on-surface focus:border-primary focus:outline-none">
-                {INDUSTRIES.map((industry) => <option key={industry.value} value={industry.value}>{industry.label}</option>)}
-              </select>
-            </label>
-            <label className="block text-sm font-medium text-on-surface">
-              Tạm dừng AI sau khi nhân viên trả lời
-              <span className="mt-1.5 flex min-h-10 items-center gap-2 rounded-xl border border-outline-variant bg-surface-container-lowest px-3">
-                <Clock3 aria-hidden="true" className="size-4 shrink-0 text-on-surface-variant" />
-                <select aria-label="Thời gian tạm dừng chatbot sau khi nhân viên trả lời" disabled={loading} value={config.humanReplyPauseMinutes || 30}
-                  onChange={(event) => setConfig((previous) => ({ ...previous, humanReplyPauseMinutes: Number(event.target.value) }))}
-                  className="w-full border-0 bg-transparent p-0 text-sm text-on-surface focus:outline-none">
-                  {[15, 30, 60, 120, 240].map((minutes) => <option key={minutes} value={minutes}>{minutes < 60 ? `${minutes} phút` : `${minutes / 60} giờ`}</option>)}
-                </select>
+        <h3 id="ai-care-automation-title" className="mb-3.5 text-sm font-semibold text-on-surface">Tự động chăm sóc</h3>
+        <div className="space-y-3">
+          <label className="flex min-h-12 cursor-pointer items-center justify-between gap-4 rounded-xl border border-outline-variant bg-surface-container-lowest px-3.5 py-2.5 transition-colors hover:bg-surface-container-low/50">
+            <span className="flex items-center gap-2.5 text-sm font-medium text-on-surface">
+              <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                <Bot aria-hidden="true" className="size-4" />
               </span>
-              <span className="mt-1 block text-xs font-normal text-on-surface-variant">AI tiếp tục khi khách nhắn tin mới.</span>
-            </label>
-          </div>
-          <label className={`flex min-h-12 items-center justify-between gap-4 rounded-xl border border-outline-variant px-3 py-2.5 ${supportsFollowUp ? "cursor-pointer" : "opacity-60"}`}>
-            <span className="flex items-center gap-3 text-sm font-medium text-on-surface"><Clock3 aria-hidden="true" className="size-4 text-primary" />Tự follow-up khách</span>
-            <input aria-label="Bật tự động follow-up khách hàng" type="checkbox" checked={Boolean(config.autoFollowUpEnabled)} disabled={loading || !supportsFollowUp} onChange={(event) => setConfig((previous) => ({ ...previous, autoFollowUpEnabled: event.target.checked }))} className="size-4 accent-primary" />
+              Tự trả lời tin nhắn
+            </span>
+            <span className="relative inline-flex shrink-0 items-center">
+              <input
+                aria-label="Bật chatbot trả lời tin nhắn"
+                type="checkbox"
+                disabled={loading}
+                checked={Boolean(config.chatReplyEnabled)}
+                onChange={(event) => setConfig((previous) => ({ ...previous, chatReplyEnabled: event.target.checked }))}
+                className="peer sr-only"
+              />
+              <span className="h-5 w-9 rounded-full bg-surface-container-high transition-colors peer-checked:bg-primary peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary peer-disabled:opacity-50" />
+              <span className="pointer-events-none absolute left-0.5 size-4 rounded-full bg-surface-container-lowest shadow-xs transition-transform peer-checked:translate-x-4" />
+            </span>
           </label>
-          {!supportsFollowUp && <p className="text-xs text-on-surface-variant">Follow-up hiện khả dụng với Facebook và Zalo.</p>}
-          {config.autoFollowUpEnabled && <div className="grid gap-2">
-            <label htmlFor="ai-care-followup-amount" className="text-sm font-medium text-on-surface">Thời gian follow-up</label>
-            <div className="grid grid-cols-[minmax(90px,1fr)_minmax(120px,1fr)] gap-3">
-              <input id="ai-care-followup-amount" aria-label="Số lượng thời gian trước khi follow-up" type="number" disabled={loading} min={followUpUnit === "hours" ? 0.5 : 1} max={followUpMax} step={followUpUnit === "hours" ? 0.5 : 1}
-                value={followUpAmount} onChange={(event) => updateDelay(Number(event.target.value) || 1, followUpUnit)}
-                className="min-h-10 rounded-xl border border-outline-variant bg-surface-container-lowest px-3 text-sm text-on-surface focus:border-primary focus:outline-none" />
-              <select aria-label="Đơn vị thời gian follow-up" disabled={loading} value={followUpUnit} onChange={(event) => updateDelay(followUpAmount, event.target.value as typeof followUpUnit)}
-                className="min-h-10 rounded-xl border border-outline-variant bg-surface-container-lowest px-3 text-sm text-on-surface focus:border-primary focus:outline-none">
-                <option value="hours">giờ</option><option value="days">ngày</option><option value="weeks">tuần</option>
-              </select>
+
+          {supportsComments ? (
+            <label className="flex min-h-12 cursor-pointer items-center justify-between gap-4 rounded-xl border border-outline-variant bg-surface-container-lowest px-3.5 py-2.5 transition-colors hover:bg-surface-container-low/50">
+              <span className="flex items-center gap-2.5 text-sm font-medium text-on-surface">
+                <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                  <Zap aria-hidden="true" className="size-4" />
+                </span>
+                Tự trả lời bình luận
+              </span>
+              <span className="relative inline-flex shrink-0 items-center">
+                <input
+                  aria-label="Bật AI trả lời bình luận"
+                  type="checkbox"
+                  disabled={loading}
+                  checked={Boolean(config.commentReplyEnabled)}
+                  onChange={(event) => setConfig((previous) => ({ ...previous, commentReplyEnabled: event.target.checked }))}
+                  className="peer sr-only"
+                />
+                <span className="h-5 w-9 rounded-full bg-surface-container-high transition-colors peer-checked:bg-primary peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary peer-disabled:opacity-50" />
+                <span className="pointer-events-none absolute left-0.5 size-4 rounded-full bg-surface-container-lowest shadow-xs transition-transform peer-checked:translate-x-4" />
+              </span>
+            </label>
+          ) : (
+            <p className="rounded-xl border border-outline-variant bg-surface-container-low/40 px-3.5 py-2.5 text-xs text-on-surface-variant">
+              Tự trả lời bình luận hiện khả dụng với Facebook Page.
+            </p>
+          )}
+
+          <div className="grid gap-3 pt-1 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <span className="block text-sm font-medium text-on-surface">Ngành nghề</span>
+              <StyledSelect
+                ariaLabel="Ngành nghề"
+                appearance="erp"
+                disabled={loading}
+                value={config.businessIndustry || "general"}
+                onChange={(next) => setConfig((previous) => ({ ...previous, businessIndustry: next as Industry }))}
+                options={INDUSTRIES.map((industry) => ({ value: industry.value, label: industry.label }))}
+              />
             </div>
-            <p className="text-xs text-on-surface-variant">Facebook tự bỏ qua follow-up sau 24 giờ từ tin nhắn gần nhất của khách.</p>
-          </div>}
+
+            <div className="space-y-1.5">
+              <span className="block text-sm font-medium text-on-surface">Tạm dừng AI sau khi nhân viên trả lời</span>
+              <StyledSelect
+                ariaLabel="Thời gian tạm dừng chatbot sau khi nhân viên trả lời"
+                appearance="erp"
+                disabled={loading}
+                value={String(config.humanReplyPauseMinutes || 30)}
+                onChange={(next) => setConfig((previous) => ({ ...previous, humanReplyPauseMinutes: Number(next) }))}
+                options={[15, 30, 60, 120, 240].map((minutes) => ({
+                  value: String(minutes),
+                  label: minutes < 60 ? `${minutes} phút` : `${minutes / 60} giờ`,
+                  icon: <Clock3 aria-hidden="true" className="size-4 shrink-0 text-on-surface-variant" />,
+                }))}
+              />
+              <span className="block text-xs text-on-surface-variant">AI tiếp tục khi khách nhắn tin mới.</span>
+            </div>
+          </div>
+
+          <label className={`flex min-h-12 items-center justify-between gap-4 rounded-xl border border-outline-variant bg-surface-container-lowest px-3.5 py-2.5 transition-colors ${supportsFollowUp ? "cursor-pointer hover:bg-surface-container-low/50" : "opacity-60"}`}>
+            <span className="flex items-center gap-2.5 text-sm font-medium text-on-surface">
+              <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                <Clock3 aria-hidden="true" className="size-4" />
+              </span>
+              Tự follow-up khách
+            </span>
+            <span className="relative inline-flex shrink-0 items-center">
+              <input
+                aria-label="Bật tự động follow-up khách hàng"
+                type="checkbox"
+                checked={Boolean(config.autoFollowUpEnabled)}
+                disabled={loading || !supportsFollowUp}
+                onChange={(event) => setConfig((previous) => ({ ...previous, autoFollowUpEnabled: event.target.checked }))}
+                className="peer sr-only"
+              />
+              <span className="h-5 w-9 rounded-full bg-surface-container-high transition-colors peer-checked:bg-primary peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary peer-disabled:opacity-50" />
+              <span className="pointer-events-none absolute left-0.5 size-4 rounded-full bg-surface-container-lowest shadow-xs transition-transform peer-checked:translate-x-4" />
+            </span>
+          </label>
+
+          {!supportsFollowUp && <p className="text-xs text-on-surface-variant">Follow-up hiện khả dụng với Facebook và Zalo.</p>}
+          {config.autoFollowUpEnabled && (
+            <div className="grid gap-2 rounded-xl border border-outline-variant bg-surface-container-low/40 p-3">
+              <label htmlFor="ai-care-followup-amount" className="text-sm font-medium text-on-surface">Thời gian follow-up</label>
+              <div className="grid grid-cols-[minmax(90px,1fr)_minmax(120px,1fr)] gap-3">
+                <input
+                  id="ai-care-followup-amount"
+                  aria-label="Số lượng thời gian trước khi follow-up"
+                  type="number"
+                  disabled={loading}
+                  min={followUpUnit === "hours" ? 0.5 : 1}
+                  max={followUpMax}
+                  step={followUpUnit === "hours" ? 0.5 : 1}
+                  value={followUpAmount}
+                  onChange={(event) => updateDelay(Number(event.target.value) || 1, followUpUnit)}
+                  className="min-h-10 rounded-xl border border-outline-variant bg-surface-container-lowest px-3 text-sm tabular-nums text-on-surface focus:border-primary focus:outline-none"
+                />
+                <StyledSelect
+                  ariaLabel="Đơn vị thời gian follow-up"
+                  appearance="erp"
+                  disabled={loading}
+                  value={followUpUnit}
+                  onChange={(next) => updateDelay(followUpAmount, next as typeof followUpUnit)}
+                  options={[
+                    { value: "hours", label: "giờ" },
+                    { value: "days", label: "ngày" },
+                    { value: "weeks", label: "tuần" },
+                  ]}
+                />
+              </div>
+              <p className="text-xs text-on-surface-variant">Facebook tự bỏ qua follow-up sau 24 giờ từ tin nhắn gần nhất của khách.</p>
+            </div>
+          )}
         </div>
       </section>
 
       <section aria-labelledby="ai-care-scenario-title" className="rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 md:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h3 id="ai-care-scenario-title" className="flex items-center gap-2 text-sm font-semibold text-on-surface"><FileText aria-hidden="true" className="size-4 text-primary" />Kịch bản chăm sóc</h3>
-          <label className={`inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-xl border border-outline-variant px-3 text-sm font-medium text-on-surface hover:bg-surface-container-low focus-within:outline-2 focus-within:outline-primary ${uploading ? "opacity-60" : ""}`}>
-            <Upload aria-hidden="true" className="size-4 text-primary" />{uploading ? "Đang tải…" : "Tải kịch bản"}
+          <h3 id="ai-care-scenario-title" className="flex items-center gap-2 text-sm font-semibold text-on-surface">
+            <FileText aria-hidden="true" className="size-4 text-primary" />
+            Kịch bản chăm sóc
+          </h3>
+          <label className={`inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-xl border border-outline-variant bg-surface-container-lowest px-3 text-sm font-medium text-on-surface transition-colors hover:bg-surface-container-low focus-within:outline-2 focus-within:outline-primary ${uploading ? "opacity-60" : ""}`}>
+            <Upload aria-hidden="true" className="size-4 text-primary" />
+            {uploading ? "Đang tải…" : "Tải kịch bản"}
             <input type="file" accept=".pdf,.doc,.docx,.txt,.md" className="sr-only" disabled={uploading || loading || !hasPermission("company-knowledge:manage")} onChange={(event) => { void handleUploadScenario(event.target.files?.[0]); event.currentTarget.value = ""; }} />
           </label>
         </div>
@@ -421,9 +524,14 @@ export function AiCommentReplyManager({
       </section>
 
       <div className="flex justify-end pb-4">
-        <button type="button" onClick={() => void handleSave()} disabled={saving || loading}
-          className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-on-primary hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-wait disabled:opacity-60">
-          <Check aria-hidden="true" className="size-4" />{saving ? "Đang lưu…" : "Lưu cấu hình"}
+        <button
+          type="button"
+          onClick={() => void handleSave()}
+          disabled={saving || loading}
+          className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-on-primary transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-wait disabled:opacity-60"
+        >
+          <Check aria-hidden="true" className="size-4" />
+          {saving ? "Đang lưu…" : "Lưu cấu hình"}
         </button>
       </div>
     </main>
@@ -432,16 +540,39 @@ export function AiCommentReplyManager({
       <section aria-labelledby="ai-care-targets-title" className="rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 md:p-5">
         <h3 id="ai-care-targets-title" className="mb-3 text-sm font-semibold text-on-surface">Áp dụng cấu hình cho</h3>
         <div className="max-h-80 space-y-1 overflow-y-auto">
-          {accounts.map((account) => <label key={account._id} className="flex min-h-10 cursor-pointer items-center gap-2 rounded-lg px-2 text-sm text-on-surface hover:bg-surface-container-low">
-            <input type="checkbox" aria-label={`Áp dụng cấu hình cho ${account.displayName}`} disabled={loading} checked={targetAccountIds.includes(account._id)} onChange={() => toggleTarget(account._id)} className="size-4 accent-primary" />
-            <span className="min-w-0 flex-1 truncate">{account.displayName}</span>
-            <span className="text-xs text-on-surface-variant">{account.platform}</span>
-          </label>)}
+          {accounts.map((account) => (
+            <label key={account._id} className="flex min-h-10 cursor-pointer items-center gap-2.5 rounded-xl px-2.5 text-sm text-on-surface transition-colors hover:bg-surface-container-low">
+              <input
+                type="checkbox"
+                aria-label={`Áp dụng cấu hình cho ${account.displayName}`}
+                disabled={loading}
+                checked={targetAccountIds.includes(account._id)}
+                onChange={() => toggleTarget(account._id)}
+                className="size-4 shrink-0 accent-primary"
+              />
+              <span className="min-w-0 flex-1 truncate">{account.displayName}</span>
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-outline-variant bg-surface-container-low px-2 py-0.5 text-xs text-on-surface-variant">
+                <SocialPlatformIcon platform={platformIconKey(account.platform)} className="size-3.5 shrink-0" />
+                {account.platform}
+              </span>
+            </label>
+          ))}
         </div>
       </section>
+
       <section className="rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 md:p-5">
-        <p className="text-sm font-semibold text-on-surface">Ảnh khách gửi</p>
-        <p className="mt-1 text-xs text-on-surface-variant">AI tự đọc nội dung ảnh và dùng làm ngữ cảnh hội thoại.</p>
+        <div className="flex items-center justify-between gap-2">
+          <p className="flex items-center gap-2 text-sm font-semibold text-on-surface">
+            <ImageIcon aria-hidden="true" className="size-4 text-primary" />
+            Ảnh khách gửi
+          </p>
+          <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
+            Tự động
+          </span>
+        </div>
+        <p className="mt-1.5 text-xs leading-relaxed text-on-surface-variant text-pretty">
+          AI tự đọc nội dung ảnh và dùng làm ngữ cảnh hội thoại.
+        </p>
       </section>
       {loading && <p role="status" className="text-xs text-on-surface-variant">Đang tải cấu hình trang…</p>}
     </aside>
