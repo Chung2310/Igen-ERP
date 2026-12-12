@@ -1421,8 +1421,8 @@ export default function NutritionPlanStudio({
                         r="54"
                         stroke="var(--color-primary)"
                         strokeWidth="11"
-                        strokeLinecap="round"
-                        strokeDasharray="102 238"
+                        strokeLinecap="butt"
+                        strokeDasharray="102.3 237"
                         className="gym-macro-arc"
                       />
                       <circle
@@ -1431,9 +1431,9 @@ export default function NutritionPlanStudio({
                         r="54"
                         stroke="#f59e0b"
                         strokeWidth="11"
-                        strokeLinecap="round"
-                        strokeDasharray="124 216"
-                        transform="rotate(118 70 70)"
+                        strokeLinecap="butt"
+                        strokeDasharray="153.2 186.1"
+                        transform="rotate(108 70 70)"
                         className="gym-macro-arc"
                       />
                       <circle
@@ -1442,9 +1442,9 @@ export default function NutritionPlanStudio({
                         r="54"
                         stroke="#10b981"
                         strokeWidth="11"
-                        strokeLinecap="round"
-                        strokeDasharray="72 268"
-                        transform="rotate(260 70 70)"
+                        strokeLinecap="butt"
+                        strokeDasharray="85.3 254"
+                        transform="rotate(270 70 70)"
                         className="gym-macro-arc"
                       />
                     </g>

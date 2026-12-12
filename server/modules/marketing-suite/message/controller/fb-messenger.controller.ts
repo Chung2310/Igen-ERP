@@ -6,6 +6,7 @@ import { FacebookMessengerError } from "../service/fb-messenger-error";
 import { UserModel } from "../../../../model/user.model.ts";
 import { AIReplyLogModel } from "../model/ai-reply-log.model.ts";
 import { SocialIntegrationModel } from "../../shared/model/social-integration.model.ts";
+import { uploadMessengerAttachmentToCloudinary } from "../service/messenger-attachment-upload";
 
 async function getFacebookPageConfig(userId: string, requestedPageId?: string): Promise<{
   isConnected: boolean;
@@ -409,6 +410,48 @@ export const fbMessengerController = {
         code,
         message: error.message || "Gửi tin nhắn thất bại."
       });
+    }
+  },
+
+  async sendAttachments(req: any, res: Response): Promise<any> {
+    try {
+      const userId = req.user?.id;
+      if (!userId) {
+        return res.status(401).json({ success: false, message: "Người dùng chưa đăng nhập." });
+      }
+      const conversationId = String(req.body?.conversationId || req.body?.recipientId || "").trim();
+      const requestedPageId = typeof req.body?.pageId === "string" ? req.body.pageId : undefined;
+      const files = (Array.isArray(req.files) ? req.files : []) as Express.Multer.File[];
+      if (!conversationId || files.length === 0) {
+        return res.status(400).json({ success: false, message: "Thiếu recipientId hoặc tệp đính kèm." });
+      }
+      const { isConnected, pageId, tokenContext } = await getFacebookPageConfig(userId, requestedPageId);
+      if (!isConnected || !pageId) {
+        return res.status(403).json({ success: false, message: "Quyền truy cập bị từ chối. Bạn chưa cấu hình tích hợp Facebook." });
+      }
+
+      const results = [];
+      for (const file of files) {
+        const uploaded = await uploadMessengerAttachmentToCloudinary(file, "igen_erp/facebook_attachments");
+        const sent = await fbMessengerService.sendAttachment(
+          pageId,
+          conversationId,
+          { type: uploaded.type, url: uploaded.url, filename: uploaded.filename },
+          tokenContext,
+        );
+        results.push(sent);
+      }
+
+      return res.status(200).json({
+        success: true,
+        message: "Đã gửi tệp đính kèm Facebook thành công.",
+        data: results,
+      });
+    } catch (error: any) {
+      console.error("[FB Controller sendAttachments] Gửi tệp thất bại:", error);
+      const statusCode = error instanceof FacebookMessengerError ? error.statusCode : 500;
+      const code = error instanceof FacebookMessengerError ? error.code : "FB_SEND_FAILED";
+      return res.status(statusCode).json({ success: false, code, message: error.message || "Gửi tệp đính kèm Facebook thất bại." });
     }
   },
 

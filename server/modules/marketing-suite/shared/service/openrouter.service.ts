@@ -17,20 +17,18 @@ const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 
 export type OpenRouterKeyScope = "chat-message";
 
-function getApiKey(keyScope?: OpenRouterKeyScope): string {
-  return keyScope === "chat-message"
-    ? process.env.OPENROUTER_CHAT_MESSAGE_API_KEY?.trim() || ""
-    : process.env.OPENROUTER_API_KEY || "";
+function getApiKey(_keyScope?: OpenRouterKeyScope): string {
+  return process.env.OPENROUTER_API_KEY?.trim() || "";
 }
 
 export function hasChatMessageOpenRouterKey(): boolean {
-  return Boolean(getApiKey("chat-message"));
+  return Boolean(getApiKey());
 }
 
 export function requireChatMessageOpenRouterKey(): string {
-  const key = getApiKey("chat-message");
+  const key = getApiKey();
   if (!key) {
-    throw Object.assign(new Error("Chưa cấu hình OPENROUTER_CHAT_MESSAGE_API_KEY cho Chat Message."), {
+    throw Object.assign(new Error("Chưa cấu hình OPENROUTER_API_KEY."), {
       code: "CHAT_MESSAGE_OPENROUTER_KEY_MISSING",
     });
   }

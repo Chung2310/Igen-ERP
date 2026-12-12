@@ -2,6 +2,7 @@
 import { Router } from "express";
 import { zaloMessengerController } from "../controller/zalo-messenger.controller.ts";
 import { requireAuth, requirePermission } from "../../shared/middleware/auth";
+import { messengerAttachmentMulter } from "../service/messenger-attachment-upload";
 
 export const zaloMessengerRouter = Router();
 
@@ -17,3 +18,4 @@ zaloMessengerRouter.get("/conversations/:recipientId/messages", requireAuth as a
 zaloMessengerRouter.post("/conversations/:recipientId/mark-read", requireAuth as any, zaloMessengerController.markRead);
 zaloMessengerRouter.post("/conversations/:recipientId/resume-ai", requireAuth as any, zaloMessengerController.resumeAI);
 zaloMessengerRouter.post("/reply", requireAuth as any, zaloMessengerController.sendReply);
+zaloMessengerRouter.post("/reply-attachments", requireAuth as any, messengerAttachmentMulter.array("files", 10) as any, zaloMessengerController.sendAttachments);

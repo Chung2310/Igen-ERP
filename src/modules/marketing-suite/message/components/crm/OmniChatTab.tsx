@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars, react-hooks/exhaustive-deps */
 import React, { useRef, useEffect, useLayoutEffect, useState } from "react";
-import { Search, Send, Sliders, Zap, FileText, DollarSign, MessageSquare, ChevronDown, Facebook, Clock3, Plus, Bot, Sparkles } from "lucide-react";
+import { Search, Send, Sliders, Zap, FileText, DollarSign, MessageSquare, ChevronDown, Facebook, Clock3, Plus, Bot, Sparkles, Image as ImageIcon, SquarePlay, Paperclip, X, Loader2 } from "lucide-react";
 import { CustomerInbox, ChatMessage, AIChatConfig, ChatPagination } from "../../../shared/types/index";
 import { toast } from "../../../../../pages/Toast";
 import { geminiApi } from "../../../shared/api/gemini";
@@ -10,6 +10,19 @@ import { resolveAiReplyScope } from "../../../shared/utils/aiReplyScope";
 import { SocialPlatformIcon } from "./SocialPlatformIcon";
 import { HrEmptyIllustration } from "../../../../../components/hr/HrEmptyIllustration";
 import { leadCustomerDestinationLabels } from "../../../../../../shared/marketing-suite/lead-customer-transfer";
+
+export interface PendingChatAttachment {
+  id: string;
+  file: File;
+  kind: "image" | "video" | "file";
+  previewUrl?: string;
+}
+
+function formatAttachmentBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
 
 type OmniChatTabProps = {
   inboxCustomers: CustomerInbox[];
@@ -43,6 +56,10 @@ type OmniChatTabProps = {
   isInboxLoading: boolean;
   onResumeAI?: (conversationId: string, channel: "facebook" | "zalo" | "tiktok") => Promise<void>;
   onOpenAiCareSettings?: () => void;
+  pendingAttachments?: PendingChatAttachment[];
+  onAddAttachments?: (files: FileList | File[], kind: "image" | "video" | "file") => void;
+  onRemoveAttachment?: (id: string) => void;
+  sendingAttachments?: boolean;
   directChat?: {
     scopeKey: string;
     configScopeLabel?: string;
@@ -93,10 +110,17 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
   isInboxLoading,
   onResumeAI,
   onOpenAiCareSettings,
+  pendingAttachments = [],
+  onAddAttachments,
+  onRemoveAttachment,
+  sendingAttachments = false,
   directChat,
 }) => {
   const [filterInbox, setFilterInbox] = useState("");
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
+  const imageInputRef = useRef<HTMLInputElement>(null);
+  const videoInputRef = useRef<HTMLInputElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const latestInboundMessage = [...chatHistory].reverse().find((message) => message.sender === "user");
   const isFacebookReplyWindowExpired = !directChat && activeCustomer?.channel === "facebook" && !!latestInboundMessage &&
     // eslint-disable-next-line react-hooks/purity -- Legacy reply-window eligibility must use current wall-clock time on each render.
@@ -989,10 +1013,12 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
                   const isSystem = h.text.includes("[AI AUTOMATION]");
                   const attachments = h.attachments || [];
                   const primaryAttachment = attachments[0];
-                  const hasImageAttachment = primaryAttachment?.url && ["image", "sticker"].includes(primaryAttachment.type);
-                  const visibleImages = directChat ? attachments.filter(attachment => attachment.url && ["image", "sticker"].includes(attachment.type))
-                    : hasImageAttachment ? [primaryAttachment] : [];
-                  const displayText = h.text || (attachments.length > 0 ? (primaryAttachment?.type === "sticker" ? "[Biểu tượng]" : "[Đính kèm]") : "");
+                  const visibleImages = attachments.filter((attachment) => attachment.url && ["image", "sticker"].includes(attachment.type));
+                  const visibleVideos = attachments.filter((attachment) => attachment.url && attachment.type === "video");
+                  const visibleFiles = attachments.filter((attachment) => attachment.url && attachment.type === "file");
+                  const displayText = h.text || (attachments.length > 0 && visibleImages.length === 0 && visibleVideos.length === 0 && visibleFiles.length === 0
+                    ? (primaryAttachment?.type === "sticker" ? "[Biểu tượng]" : "[Đính kèm]")
+                    : "");
 
                   // Kiểm tra hiển thị phân cách ngày
                   const prevMsg = index > 0 ? chatHistory[index - 1] : null;
@@ -1067,6 +1093,26 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
                                 referrerPolicy="no-referrer"
                               />
                             </button>)}
+                            {visibleVideos.map((attachment, videoIndex) => (
+                              <video
+                                key={`${attachment.url}:video:${videoIndex}`}
+                                src={attachment.url}
+                                controls
+                                className="mb-1.5 max-h-56 max-w-60 rounded-lg border border-outline-variant bg-black"
+                              />
+                            ))}
+                            {visibleFiles.map((attachment, fileIndex) => (
+                              <a
+                                key={`${attachment.url}:file:${fileIndex}`}
+                                href={attachment.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="mb-1.5 inline-flex max-w-full items-center gap-2 rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-1.5 text-xs font-medium text-on-surface hover:border-primary"
+                              >
+                                <Paperclip className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                                <span className="truncate">Tệp đính kèm {visibleFiles.length > 1 ? fileIndex + 1 : ""}</span>
+                              </a>
+                            ))}
                             {displayText ? (
                               <p className="leading-[1.45] whitespace-pre-wrap select-text">{displayText}</p>
                             ) : null}
@@ -1138,38 +1184,150 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
             )}
 
             {/* Chat Send Input Box area */}
-            <form onSubmit={handleSendChatMessage} className="px-4 pt-3 pb-4 border-t border-[#e5e7eb] bg-white shrink-0" id="chat_input_section">
-              {directChat?.status}
-              {directChat?.composer}
-              {isFacebookReplyWindowExpired && (
-                <div className="mb-2.5 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] font-normal text-amber-900">
-                  <Clock3 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  <span>
-                    Theo lịch sử hiện có, đã quá 24 giờ kể từ tin nhắn gần nhất của khách. Facebook có thể từ chối phản hồi; hệ thống sẽ kiểm tra lại khi gửi và hướng dẫn bạn nếu cần khách nhắn lại.
-                  </span>
+            <form onSubmit={handleSendChatMessage} className="border-t border-[#e5e7eb] bg-white shrink-0" id="chat_input_section">
+              {!directChat && onAddAttachments && (
+                <div className="flex items-center gap-1 border-b border-[#e5e7eb] px-3 py-1.5">
+                  <input
+                    ref={imageInputRef}
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    className="hidden"
+                    onChange={(event) => {
+                      if (event.target.files?.length) onAddAttachments(event.target.files, "image");
+                      event.target.value = "";
+                    }}
+                  />
+                  <input
+                    ref={videoInputRef}
+                    type="file"
+                    accept="video/*"
+                    multiple
+                    className="hidden"
+                    onChange={(event) => {
+                      if (event.target.files?.length) onAddAttachments(event.target.files, "video");
+                      event.target.value = "";
+                    }}
+                  />
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    multiple
+                    className="hidden"
+                    onChange={(event) => {
+                      if (event.target.files?.length) onAddAttachments(event.target.files, "file");
+                      event.target.value = "";
+                    }}
+                  />
+                  <button
+                    type="button"
+                    aria-label="Gửi ảnh"
+                    title="Gửi ảnh (có thể chọn nhiều)"
+                    disabled={aiWaiting || sendingAttachments}
+                    onClick={() => imageInputRef.current?.click()}
+                    className="flex size-8 cursor-pointer items-center justify-center rounded-md text-[#475569] transition-colors hover:bg-[#f1f5f9] hover:text-[#111827] focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    <ImageIcon className="size-[18px]" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Gửi video"
+                    title="Gửi video (có thể chọn nhiều)"
+                    disabled={aiWaiting || sendingAttachments}
+                    onClick={() => videoInputRef.current?.click()}
+                    className="flex size-8 cursor-pointer items-center justify-center rounded-md text-[#475569] transition-colors hover:bg-[#f1f5f9] hover:text-[#111827] focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    <SquarePlay className="size-[18px]" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Gửi tệp"
+                    title="Gửi tệp (có thể chọn nhiều)"
+                    disabled={aiWaiting || sendingAttachments}
+                    onClick={() => fileInputRef.current?.click()}
+                    className="flex size-8 cursor-pointer items-center justify-center rounded-md text-[#475569] transition-colors hover:bg-[#f1f5f9] hover:text-[#111827] focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    <Paperclip className="size-[18px]" aria-hidden="true" />
+                  </button>
                 </div>
               )}
-              <div className="flex items-center gap-2 min-h-[44px]">
-                <input
-                  type="text"
-                  aria-label={directChat ? "Tin nhắn của khách" : "Nội dung phản hồi"}
-                  placeholder={directChat ? "Nhắn với chatbot như khách hàng…" : `Gửi phản hồi cho ${activeCustomer.name}...`}
-                  className="flex-1 text-left px-1 py-2 border-0 bg-transparent text-[14px] text-[#111827] placeholder:text-[#9ca3af] outline-none font-sans"
-                  value={typeMessage}
-                  onChange={(e) => setTypeMessage(e.target.value)}
-                  disabled={aiWaiting}
-                />
-                <button
-                  type="submit"
-                  aria-label="Gửi tin nhắn"
-                  disabled={aiWaiting || (!typeMessage.trim() && !directChat?.hasAttachment)}
-                  className={`size-9 rounded-lg transition-colors flex items-center justify-center shrink-0 ${aiWaiting || (!typeMessage.trim() && !directChat?.hasAttachment)
-                    ? "bg-transparent text-[#cbd5e1] cursor-not-allowed"
-                    : "bg-[#0068ff] hover:bg-[#0057d9] text-white cursor-pointer"
-                    }`}
-                >
-                  <Send className="w-4 h-4" />
-                </button>
+
+              <div className="px-4 pt-2.5 pb-3.5">
+                {directChat?.status}
+                {directChat?.composer}
+                {!directChat && pendingAttachments.length > 0 && (
+                  <div className="mb-2.5 flex flex-wrap gap-2">
+                    {pendingAttachments.map((item) => (
+                      item.kind === "image" && item.previewUrl ? (
+                        <div key={item.id} className="relative size-14 shrink-0 overflow-hidden rounded-lg border border-outline-variant bg-surface">
+                          <img src={item.previewUrl} alt={item.file.name} className="size-full object-cover" />
+                          {onRemoveAttachment && (
+                            <button
+                              type="button"
+                              aria-label={`Xóa ${item.file.name}`}
+                              disabled={sendingAttachments}
+                              onClick={() => onRemoveAttachment(item.id)}
+                              className="absolute top-0.5 right-0.5 flex size-5 cursor-pointer items-center justify-center rounded-full bg-on-surface/75 text-white hover:bg-on-surface disabled:opacity-50"
+                            >
+                              <X className="size-3" aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <div key={item.id} className="flex max-w-56 items-center gap-2 rounded-lg border border-outline-variant bg-surface px-2.5 py-1.5 text-xs text-on-surface">
+                          {item.kind === "video"
+                            ? <SquarePlay className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                            : <Paperclip className="size-4 shrink-0 text-primary" aria-hidden="true" />}
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate font-medium">{item.file.name}</p>
+                            <p className="tabular-nums text-on-surface-variant">{formatAttachmentBytes(item.file.size)}</p>
+                          </div>
+                          {onRemoveAttachment && (
+                            <button
+                              type="button"
+                              aria-label={`Xóa ${item.file.name}`}
+                              disabled={sendingAttachments}
+                              onClick={() => onRemoveAttachment(item.id)}
+                              className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface disabled:opacity-50"
+                            >
+                              <X className="size-3.5" aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
+                      )
+                    ))}
+                  </div>
+                )}
+                {isFacebookReplyWindowExpired && (
+                  <div className="mb-2.5 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] font-normal text-amber-900">
+                    <Clock3 className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>
+                      Theo lịch sử hiện có, đã quá 24 giờ kể từ tin nhắn gần nhất của khách. Facebook có thể từ chối phản hồi; hệ thống sẽ kiểm tra lại khi gửi và hướng dẫn bạn nếu cần khách nhắn lại.
+                    </span>
+                  </div>
+                )}
+                <div className="flex items-center gap-2 min-h-[44px]">
+                  <input
+                    type="text"
+                    aria-label={directChat ? "Tin nhắn của khách" : "Nội dung phản hồi"}
+                    placeholder={directChat ? "Nhắn với chatbot như khách hàng…" : `Gửi phản hồi cho ${activeCustomer.name}...`}
+                    className="flex-1 text-left px-1 py-2 border-0 bg-transparent text-[14px] text-[#111827] placeholder:text-[#9ca3af] outline-none font-sans"
+                    value={typeMessage}
+                    onChange={(e) => setTypeMessage(e.target.value)}
+                    disabled={aiWaiting || sendingAttachments}
+                  />
+                  <button
+                    type="submit"
+                    aria-label="Gửi tin nhắn"
+                    disabled={aiWaiting || sendingAttachments || (!typeMessage.trim() && !directChat?.hasAttachment && pendingAttachments.length === 0)}
+                    className={`size-9 rounded-lg transition-colors flex items-center justify-center shrink-0 ${aiWaiting || sendingAttachments || (!typeMessage.trim() && !directChat?.hasAttachment && pendingAttachments.length === 0)
+                      ? "bg-transparent text-[#cbd5e1] cursor-not-allowed"
+                      : "bg-[#0068ff] hover:bg-[#0057d9] text-white cursor-pointer"
+                      }`}
+                  >
+                    {sendingAttachments ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Send className="size-4" aria-hidden="true" />}
+                  </button>
+                </div>
               </div>
             </form>
           </>

@@ -9,6 +9,7 @@ import { DateInput24, TimeInput24 } from '../../../../../components/common/TimeI
 import CampaignPromptBox from './CampaignPromptBox';
 import CampaignDetailModal, { CampaignSlot } from './CampaignDetailModal';
 import CampaignItem from './CampaignItem';
+import { SocialAccountMultiSelect } from './SocialAccountMultiSelect';
 
 interface CampaignPlannerTabProps {
   userProfile?: {
@@ -76,11 +77,11 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
   const [showCustomSchedule, setShowCustomSchedule] = useState(false);
   const [customSchedulePage, setCustomSchedulePage] = useState(1);
   const [integrations, setIntegrations] = useState<SocialIntegration[]>([]);
-  const [integrationIds, setIntegrationIds] = useState<Partial<Record<'Facebook' | 'TikTok', string>>>({});
+  const [integrationIds, setIntegrationIds] = useState<Partial<Record<'Facebook' | 'TikTok', string[]>>>({});
   const manuallySelectedIntegrations = useRef<Partial<Record<'Facebook' | 'TikTok', boolean>>>({});
   const [selectedPlatforms, setSelectedPlatforms] = useState<Array<'Facebook' | 'TikTok'>>(['Facebook']);
   const selectedPlatform = selectedPlatforms[0] || 'Facebook';
-  const integrationId = integrationIds[selectedPlatform] || '';
+  const hasSelectedPrimaryAccount = (integrationIds[selectedPlatform] || []).length > 0;
   const togglePlatform = (platform: 'Facebook' | 'TikTok') => {
     setSelectedPlatforms((current) => {
       if (creationMode === 'single') return [platform];
@@ -96,7 +97,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
   const [creationMode, setCreationMode] = useState<'single' | 'campaign' | null>(null);
   const [imageMode, setImageMode] = useState<'ai' | 'order'>('order');
   const [wizardStep, setWizardStep] = useState<1 | 2 | 3 | 4>(1);
-  const [setupStep, setSetupStep] = useState<1 | 2 | 3 | 4>(1);
+  const [setupStep, setSetupStep] = useState<1 | 2 | 3>(1);
   const [showAdvancedSetup, setShowAdvancedSetup] = useState(false);
   const [showSetup, setShowSetup] = useState(false);
   const [initialBrief, setInitialBrief] = useState('');
@@ -243,16 +244,43 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
   useEffect(() => {
     setIntegrationIds((current) => {
       const next = { ...current };
+      let changed = false;
       for (const platform of selectedPlatforms) {
         const accounts = integrations.filter((item) => item.platform === platform && item._id);
-        if (accounts.some((account) => account._id === next[platform])) continue;
-        if (next[platform] === '' && manuallySelectedIntegrations.current[platform]) continue;
-        manuallySelectedIntegrations.current[platform] = false;
-        next[platform] = accounts[0]?._id || '';
+        const hasDefaultOption =
+          (platform === 'Facebook' && Boolean(userProfile?.facebookIntegration?.isConnected))
+          || (platform === 'Facebook' && canUseLocalMockFacebookPage && accounts.length === 0)
+          || (platform === 'TikTok' && canUseLocalMockTikTokAccount && accounts.length === 0);
+        const validSet = new Set<string>([
+          ...(hasDefaultOption ? [DEFAULT_ACCOUNT_OPTION_VALUE] : []),
+          ...accounts.map((item) => item._id),
+        ]);
+        const prevList = current[platform] || [];
+        const filtered = prevList.filter((id) => validSet.has(id));
+        if (manuallySelectedIntegrations.current[platform]) {
+          if (filtered.length !== prevList.length) {
+            next[platform] = filtered;
+            changed = true;
+          }
+          continue;
+        }
+        if (filtered.length > 0) {
+          if (filtered.length !== prevList.length) {
+            next[platform] = filtered;
+            changed = true;
+          }
+          continue;
+        }
+        const fallback = accounts[0]?._id || (hasDefaultOption ? DEFAULT_ACCOUNT_OPTION_VALUE : '');
+        const nextList = fallback ? [fallback] : [];
+        if (nextList.length !== prevList.length || nextList[0] !== prevList[0]) {
+          next[platform] = nextList;
+          changed = true;
+        }
       }
-      return selectedPlatforms.every((platform) => next[platform] === current[platform]) ? current : next;
+      return changed ? next : current;
     });
-  }, [integrations, selectedPlatforms]);
+  }, [integrations, selectedPlatforms, userProfile?.facebookIntegration?.isConnected, canUseLocalMockFacebookPage, canUseLocalMockTikTokAccount]);
 
   useEffect(() => {
     void loadCampaigns(1);
@@ -613,11 +641,19 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
     if (!dayCount || totalPosts > 450) return toast.warning('Chiến dịch phải có ngày hợp lệ và tối đa 450 bài.');
     if (uploadingTikTokVideo) return toast.warning('Vui lòng chờ video TikTok tải lên hoàn tất.');
     const hasPersonalFacebook = Boolean(userProfile?.facebookIntegration?.isConnected && userProfile?.facebookIntegration?.pageId);
-    if (selectedPlatforms.includes('TikTok') && !integrationIds.TikTok && !canUseLocalMockTikTokAccount) {
+    const selectedTikTokIds = (integrationIds.TikTok || []).filter((id) => id !== DEFAULT_ACCOUNT_OPTION_VALUE);
+    const selectedFacebookValues = integrationIds.Facebook || [];
+    for (const platform of selectedPlatforms) {
+      const accountSelect = getPlatformAccountSelect(platform);
+      if (accountSelect.options.length > 0 && accountSelect.selectedValues.length === 0) {
+        return toast.warning(`Vui lòng chọn ít nhất một tài khoản ${platform} trước khi tạo chiến dịch.`);
+      }
+    }
+    if (selectedPlatforms.includes('TikTok') && selectedTikTokIds.length === 0 && !canUseLocalMockTikTokAccount) {
       return toast.warning('Vui lòng kết nối tài khoản TikTok doanh nghiệp đang hoạt động trước khi tạo chiến dịch.');
     }
-    if (selectedPlatforms.includes('Facebook') && !integrationIds.Facebook
-      && !(userProfile?.facebookIntegration?.isConnected && userProfile?.facebookIntegration?.pageId)
+    if (selectedPlatforms.includes('Facebook') && selectedFacebookValues.length === 0
+      && !hasPersonalFacebook
       && !canUseLocalMockFacebookPage) {
       return toast.warning('Vui lòng kết nối Facebook Page trước khi tạo chiến dịch.');
     }
@@ -626,12 +662,22 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
     const canUseLocalMock =
       (selectedPlatform === 'Facebook' && canUseLocalMockFacebookPage)
       || (selectedPlatform === 'TikTok' && canUseLocalMockTikTokAccount);
-    if (!integrationId && !canUsePersonalFacebook && !canUseLocalMock) {
+    if (!hasSelectedPrimaryAccount && !canUsePersonalFacebook && !canUseLocalMock) {
       return toast.warning(
         selectedPlatform === 'TikTok'
           ? 'Vui lòng kết nối tài khoản TikTok doanh nghiệp trước khi tạo chiến dịch video.'
           : 'Vui lòng kết nối một Facebook Page trước khi tạo lịch tự động.'
       );
+    }
+
+    const integrationIdsPayload: Partial<Record<'Facebook' | 'TikTok', string[]>> = {};
+    for (const platform of selectedPlatforms) {
+      const rawValues = integrationIds[platform] || [];
+      if (rawValues.length > 0) {
+        integrationIdsPayload[platform] = rawValues.map((value) =>
+          value === DEFAULT_ACCOUNT_OPTION_VALUE ? '' : value
+        );
+      }
     }
 
     setLoading(true);
@@ -648,7 +694,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
         postingTimes,
         timezone: 'Asia/Bangkok',
         platforms: selectedPlatforms,
-        integrationIds,
+        integrationIds: integrationIdsPayload,
         candidateCount: 3,
         qualityMode,
         publishMode: isTikTokOnly ? 'manual' : (isSinglePost ? 'auto' : publishMode),
@@ -745,16 +791,15 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
     draft: 'Bản nháp', active: 'Đang chạy', paused: 'Tạm dừng', completed: 'Hoàn thành', cancelled: 'Đã hủy', failed: 'Có lỗi',
   };
   const setupQuestions = [
-    'Bạn muốn triển khai chiến dịch trên nền tảng nào?',
-    'Bạn muốn tạo một bài hay một chuỗi bài?',
+    'Chọn nền tảng và hình thức đăng',
     'Bạn muốn chuẩn bị ảnh và video bằng cách nào?',
     'Lên lịch đăng bài',
   ];
-  const activeSetupSteps: Array<1 | 2 | 3 | 4> = isTikTokCampaign
-    ? [1, 2, 4]
+  const activeSetupSteps: Array<1 | 2 | 3> = isTikTokCampaign
+    ? [1, 3]
     : isSinglePost
-      ? [1, 2, 3]
-      : [1, 2, 3, 4];
+      ? [1, 2]
+      : [1, 2, 3];
   const setupStepCount = activeSetupSteps.length;
   const currentSetupStepIndex = Math.max(0, activeSetupSteps.indexOf(setupStep));
   const displayedSetupStep = currentSetupStepIndex + 1;
@@ -788,18 +833,17 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
         label: item.displayName || item.username,
       })),
     ];
-    const currentId = integrationIds[platform] || '';
-    const value = currentId || (defaultLabel ? DEFAULT_ACCOUNT_OPTION_VALUE : '');
+    const selectedValues = integrationIds[platform] || [];
     return {
-      value,
+      selectedValues,
       options,
       disabled: options.length === 0,
       placeholder: 'Chưa có tài khoản được kết nối',
-      onChange: (nextValue: string) => {
+      onChange: (nextValues: string[]) => {
         manuallySelectedIntegrations.current[platform] = true;
         setIntegrationIds((current) => ({
           ...current,
-          [platform]: nextValue === DEFAULT_ACCOUNT_OPTION_VALUE ? '' : nextValue,
+          [platform]: nextValues,
         }));
       },
     };
@@ -861,19 +905,20 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
 
       {showSetup && <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-on-surface/45 p-3 md:p-6"><div className={`my-auto w-full rounded-2xl border border-outline-variant bg-surface-container-lowest p-5 font-sans text-on-surface shadow-xl md:p-6 ${showAdvancedSetup ? 'max-w-5xl' : 'max-w-xl'}`}>
         {!showAdvancedSetup && (
-          <div>
+          <div className="flex flex-col">
             <div className="flex items-start justify-between gap-4">
-              <h3 className="text-lg font-semibold text-on-surface">{setupQuestions[setupStep - 1]}</h3>
-              <button type="button" onClick={closeSetup} aria-label="Đóng thiết lập" className="rounded-lg p-1.5 text-on-surface-variant hover:bg-surface-container-low"><X size={18} /></button>
+              <h3 className="text-balance text-lg font-semibold text-on-surface">{setupQuestions[setupStep - 1]}</h3>
+              <button type="button" onClick={closeSetup} aria-label="Đóng thiết lập" className="rounded-lg p-1.5 text-on-surface-variant hover:bg-surface-container-low"><X size={18} aria-hidden="true" /></button>
             </div>
             <div className="mt-5 flex gap-1.5" aria-hidden="true">{activeSetupSteps.map((step, index) => <span key={step} className={`h-1 flex-1 rounded-full ${index < displayedSetupStep ? 'bg-primary' : 'bg-outline-variant'}`} />)}</div>
 
-            {setupStep === 1 && <div className="mt-6 space-y-5">
+            <div className="mt-6 h-96 overflow-y-auto pr-1">
+              {setupStep === 1 && <div className="space-y-5">
               <div className="grid grid-cols-3 gap-3">
-                {(['Facebook', 'TikTok'] as const).map((platform) => <button key={platform} type="button" onClick={() => togglePlatform(platform)} className={`flex min-h-28 flex-col items-center justify-center gap-2 rounded-xl border p-3 text-sm font-medium transition-colors ${selectedPlatforms.includes(platform) ? 'border-primary bg-primary/5 text-on-surface' : 'border-outline-variant text-on-surface hover:bg-surface-container-low'}`}>
-                  <img src={platform === 'Facebook' ? '/marketing-suite/facebook-logo.svg' : '/marketing-suite/tiktok-logo.svg'} alt="" aria-hidden="true" className="h-8 w-8 object-contain" />{platform}
+                {(['Facebook', 'TikTok'] as const).map((platform) => <button key={platform} type="button" onClick={() => togglePlatform(platform)} className={`flex min-h-24 flex-col items-center justify-center gap-2 rounded-xl border p-3 text-sm font-medium transition-colors ${selectedPlatforms.includes(platform) ? 'border-primary bg-primary/5 text-on-surface' : 'border-outline-variant text-on-surface hover:bg-surface-container-low'}`}>
+                  <img src={platform === 'Facebook' ? '/marketing-suite/facebook-logo.svg' : '/marketing-suite/tiktok-logo.svg'} alt="" aria-hidden="true" className="h-7 w-7 object-contain" />{platform}
                 </button>)}
-                <div aria-disabled="true" className="flex min-h-28 flex-col items-center justify-center gap-2 rounded-xl border border-outline-variant bg-surface-container-low p-3 text-sm font-medium text-on-surface-variant opacity-50"><img src="/marketing-suite/zalo-logo.svg" alt="" aria-hidden="true" className="h-8 w-8 object-contain grayscale opacity-50" />Zalo</div>
+                <div aria-disabled="true" className="flex min-h-24 flex-col items-center justify-center gap-2 rounded-xl border border-outline-variant bg-surface-container-low p-3 text-sm font-medium text-on-surface-variant opacity-50"><img src="/marketing-suite/zalo-logo.svg" alt="" aria-hidden="true" className="h-7 w-7 object-contain grayscale opacity-50" />Zalo</div>
               </div>
               <p className="text-xs text-on-surface-variant">Có thể chọn cả Facebook và TikTok cho chiến dịch nhiều bài.</p>
               <div className="space-y-3">
@@ -883,9 +928,9 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                   return (
                     <div key={platform}>
                       <span className="mb-1.5 block text-sm font-medium text-on-surface">{fieldLabel}</span>
-                      <StyledSelect
+                      <SocialAccountMultiSelect
                         ariaLabel={fieldLabel}
-                        value={accountSelect.value}
+                        selectedValues={accountSelect.selectedValues}
                         options={accountSelect.options}
                         placeholder={accountSelect.placeholder}
                         disabled={accountSelect.disabled}
@@ -895,21 +940,25 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                   );
                 })}
               </div>
+              <div>
+                <span className="mb-2 block text-sm font-medium text-on-surface">Hình thức đăng</span>
+                <div className="grid grid-cols-2 gap-3">
+                  <button type="button" onClick={() => { setCreationMode('single'); setSelectedPlatforms([selectedPlatform]); setImageMode(selectedPlatform === 'TikTok' ? 'order' : 'ai'); setStartDate(today); setEndDate(today); changePostsPerDay(1); }} className={`flex min-h-24 flex-col items-center justify-center gap-1.5 rounded-xl border p-3 text-center transition-colors ${creationMode === 'single' ? 'border-primary bg-primary/5 text-on-surface' : 'border-outline-variant text-on-surface hover:bg-surface-container-low'}`}><Zap size={22} aria-hidden="true" /><b className="text-sm font-medium">Một bài đăng</b><span className="text-xs font-normal text-on-surface-variant">Chuẩn bị nội dung và đăng ngay</span></button>
+                  <button type="button" onClick={() => { setCreationMode('campaign'); setImageMode('order'); if (startDate === endDate) setEndDate(nextWeek); }} className={`flex min-h-24 flex-col items-center justify-center gap-1.5 rounded-xl border p-3 text-center transition-colors ${creationMode === 'campaign' ? 'border-primary bg-primary/5 text-on-surface' : 'border-outline-variant text-on-surface hover:bg-surface-container-low'}`}><CalendarClock size={22} aria-hidden="true" /><b className="text-sm font-medium">Chiến dịch nhiều bài</b><span className="text-xs font-normal text-on-surface-variant">Tạo kế hoạch và lịch đăng</span></button>
+                </div>
+              </div>
             </div>}
 
-            {setupStep === 2 && <div className="mt-6 grid grid-cols-2 gap-3">
-              <button type="button" onClick={() => { setCreationMode('single'); setSelectedPlatforms([selectedPlatform]); setImageMode(selectedPlatform === 'TikTok' ? 'order' : 'ai'); setStartDate(today); setEndDate(today); changePostsPerDay(1); }} className={`flex min-h-32 flex-col items-center justify-center gap-2 rounded-xl border p-4 text-center transition-colors ${creationMode === 'single' ? 'border-primary bg-primary/5 text-on-surface' : 'border-outline-variant text-on-surface hover:bg-surface-container-low'}`}><Zap size={26} /><b className="text-sm font-medium">Một bài đăng</b><span className="text-xs font-normal text-on-surface-variant">Chuẩn bị nội dung và đăng ngay</span></button>
-              <button type="button" onClick={() => { setCreationMode('campaign'); setImageMode('order'); if (startDate === endDate) setEndDate(nextWeek); }} className={`flex min-h-32 flex-col items-center justify-center gap-2 rounded-xl border p-4 text-center transition-colors ${creationMode === 'campaign' ? 'border-primary bg-primary/5 text-on-surface' : 'border-outline-variant text-on-surface hover:bg-surface-container-low'}`}><CalendarClock size={26} /><b className="text-sm font-medium">Chiến dịch nhiều bài</b><span className="text-xs font-normal text-on-surface-variant">Tạo kế hoạch và lịch đăng</span></button>
-            </div>}
+              {setupStep === 2 && <div className="flex min-h-full items-center">
+                <div className="grid w-full grid-cols-2 gap-3">
+                  <button type="button" onClick={() => setImageMode('ai')} className={`flex min-h-40 flex-col items-center justify-center gap-2 rounded-xl border p-4 text-center transition-colors ${imageMode === 'ai' ? 'border-primary bg-primary/5 text-on-surface' : 'border-outline-variant text-on-surface hover:bg-surface-container-low'}`}><Sparkles size={26} aria-hidden="true" /><b className="text-sm font-medium">AI tạo ảnh</b><span className="text-xs font-normal text-on-surface-variant">Tạo media khi chuẩn bị bài</span></button>
+                  <button type="button" onClick={() => setImageMode('order')} className={`flex min-h-40 flex-col items-center justify-center gap-2 rounded-xl border p-4 text-center transition-colors ${imageMode === 'order' ? 'border-primary bg-primary/5 text-on-surface' : 'border-outline-variant text-on-surface hover:bg-surface-container-low'}`}><FolderOpen size={26} aria-hidden="true" /><b className="text-sm font-medium">Media của bạn</b><span className="text-xs font-normal text-on-surface-variant">Nhập từ Drive hoặc tải lên sau</span></button>
+                  {isFinalSetupStep && isTikTokCampaign && <p className="col-span-2 rounded-xl bg-primary/5 px-4 py-3 text-sm text-on-surface">Một bài sẽ bắt đầu chuẩn bị sau khi xác nhận lượt AI. Cần có video và duyệt trước khi đăng TikTok.</p>}
+                </div>
+              </div>}
 
-            {setupStep === 3 && <div className="mt-6 grid grid-cols-2 gap-3">
-              <button type="button" onClick={() => setImageMode('ai')} className={`flex min-h-32 flex-col items-center justify-center gap-2 rounded-xl border p-4 text-center transition-colors ${imageMode === 'ai' ? 'border-primary bg-primary/5 text-on-surface' : 'border-outline-variant text-on-surface hover:bg-surface-container-low'}`}><Sparkles size={26} /><b className="text-sm font-medium">AI tạo ảnh</b><span className="text-xs font-normal text-on-surface-variant">Tạo media khi chuẩn bị bài</span></button>
-              <button type="button" onClick={() => setImageMode('order')} className={`flex min-h-32 flex-col items-center justify-center gap-2 rounded-xl border p-4 text-center transition-colors ${imageMode === 'order' ? 'border-primary bg-primary/5 text-on-surface' : 'border-outline-variant text-on-surface hover:bg-surface-container-low'}`}><FolderOpen size={26} /><b className="text-sm font-medium">Media của bạn</b><span className="text-xs font-normal text-on-surface-variant">Nhập từ Drive hoặc tải lên sau</span></button>
-              {setupStepCount === 3 && <p className="col-span-2 rounded-xl bg-primary/5 px-4 py-3 text-sm text-on-surface">{isTikTokCampaign ? 'Một bài sẽ bắt đầu chuẩn bị sau khi xác nhận lượt AI. Cần có video và duyệt trước khi đăng TikTok.' : 'Một bài sẽ bắt đầu xử lý và đăng ngay sau khi xác nhận lượt AI.'}</p>}
-            </div>}
-
-            {setupStep === 4 && <div className="mt-6 max-h-[55vh] space-y-4 overflow-y-auto pr-1">
-              {isSinglePost ? <p className="rounded-xl bg-primary/5 px-4 py-3 text-sm text-on-surface">{isTikTokCampaign ? 'Một bài sẽ bắt đầu chuẩn bị sau khi xác nhận lượt AI. Cần có video và duyệt trước khi đăng TikTok.' : 'Một bài sẽ bắt đầu xử lý và đăng ngay sau khi xác nhận lượt AI.'}</p> : <>
+              {setupStep === 3 && <div className="space-y-4">
+              {isSinglePost ? (isTikTokCampaign ? <p className="rounded-xl bg-primary/5 px-4 py-3 text-sm text-on-surface">Một bài sẽ bắt đầu chuẩn bị sau khi xác nhận lượt AI. Cần có video và duyệt trước khi đăng TikTok.</p> : null) : <>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <span className="mb-1.5 block text-sm font-medium text-on-surface">Bắt đầu</span>
@@ -964,10 +1013,11 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
               {isSinglePost && isTikTokCampaign && <div className="rounded-xl border border-outline-variant p-3"><input ref={tiktokVideoInputRef} type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void handleTikTokVideoUpload(file); }} /><button type="button" onClick={() => tiktokVideoInputRef.current?.click()} disabled={uploadingTikTokVideo} className="inline-flex items-center gap-2 text-sm font-medium text-primary"><Upload size={16} />{uploadingTikTokVideo ? `Đang tải video ${tiktokUploadProgress}%` : uploadedTikTokVideo ? uploadedTikTokVideo.name : 'Tải video TikTok lên (hoặc nhập sau từ Drive)'}</button></div>}
               <button type="button" onClick={() => { setWizardStep(4); setShowAdvancedSetup(true); }} className="text-sm font-medium text-primary hover:underline">Tùy chọn lịch chi tiết</button>
             </div>}
+            </div>
 
             <div className="mt-6 flex items-center justify-between border-t border-outline-variant pt-4">
               <button type="button" onClick={() => currentSetupStepIndex === 0 ? closeSetup() : setSetupStep(activeSetupSteps[currentSetupStepIndex - 1])} className="rounded-lg border border-outline-variant px-4 py-2 text-sm font-medium text-on-surface hover:bg-surface-container-low">Quay lại</button>
-              {!isFinalSetupStep ? <button type="button" onClick={() => { if (setupStep === 2 && !creationMode) return toast.warning('Vui lòng chọn một bài đăng hoặc chiến dịch nhiều bài.'); setSetupStep(activeSetupSteps[currentSetupStepIndex + 1]); }} className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary/90">Tiếp tục</button> : <button type="button" onClick={() => void handleCreateCampaign()} disabled={loading || uploadingTikTokVideo || !dayCount || totalPosts > 450} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-40">{loading && <Loader2 size={14} className="animate-spin" />}{isSinglePost ? (isTikTokCampaign ? 'Tạo nội dung & yêu cầu video' : 'Tạo và đăng ngay 1 bài') : 'Tạo kế hoạch'}</button>}
+              {!isFinalSetupStep ? <button type="button" onClick={() => { if (setupStep === 1 && !creationMode) return toast.warning('Vui lòng chọn một bài đăng hoặc chiến dịch nhiều bài.'); setSetupStep(activeSetupSteps[currentSetupStepIndex + 1]); }} className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary/90">Tiếp tục</button> : <button type="button" onClick={() => void handleCreateCampaign()} disabled={loading || uploadingTikTokVideo || !dayCount || totalPosts > 450} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-40">{loading && <Loader2 size={14} className="animate-spin" />}{isSinglePost ? (isTikTokCampaign ? 'Tạo nội dung & yêu cầu video' : 'Tạo và đăng ngay 1 bài') : 'Tạo kế hoạch'}</button>}
             </div>
           </div>
         )}
@@ -975,53 +1025,6 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
         <div className="mb-4 flex items-center justify-between"><h3 className="text-base font-semibold text-on-surface">Tùy chọn lịch chi tiết</h3><div className="flex items-center gap-2"><button type="button" onClick={() => setShowAdvancedSetup(false)} className="text-sm font-medium text-primary hover:underline">Quay lại</button><button type="button" onClick={closeSetup} aria-label="Đóng thiết lập" className="rounded-lg p-2 text-on-surface-variant hover:bg-surface-container-low"><X size={18} /></button></div></div>
       <section className="rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 md:p-6">
         <div>
-          {/* Stepper Header Bar */}
-          <div className="mb-6 border-b border-outline-variant pb-4">
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5">
-              {[
-                { step: 2, label: 'Chọn nền tảng' },
-                { step: 3, label: 'Chọn nguồn tài liệu' },
-                { step: 4, label: 'Lên lịch đăng bài' },
-              ].map((s, index) => {
-                const isActive = wizardStep === s.step;
-                const isCompleted = wizardStep > s.step;
-                return (
-                  <button
-                    key={s.step}
-                    type="button"
-                    onClick={() => {
-                      const canOpen = s.step === 2
-                        || (s.step >= 3 && initialBrief.trim() && creationMode);
-                      if (canOpen) {
-                        setWizardStep(s.step as 1 | 2 | 3 | 4);
-                      }
-                    }}
-                    className={`group flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-sm transition-colors ${isActive
-                      ? 'border-primary bg-primary/5 text-on-surface'
-                      : isCompleted
-                        ? 'border-outline-variant bg-surface-container-low text-on-surface hover:bg-surface-container-high'
-                        : 'border-outline-variant bg-surface-container-lowest text-on-surface-variant opacity-60 hover:opacity-80'
-                      }`}
-                  >
-                    <div
-                      className={`flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-medium tabular-nums ${isActive
-                        ? 'bg-primary text-white'
-                        : isCompleted
-                          ? 'bg-primary/10 text-primary'
-                          : 'bg-surface-container-low text-on-surface-variant'
-                        }`}
-                    >
-                      {isCompleted ? <Check size={14} /> : index + 1}
-                    </div>
-                    <span className={`truncate text-sm font-medium ${isActive || isCompleted ? 'text-on-surface' : 'text-on-surface-variant'}`}>
-                      {s.label}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
           {/* BƯỚC 1: Ý TƯỞNG & PROMPT */}
           {wizardStep === 1 && (
             <div className="space-y-4 animate-fadeIn">
@@ -1306,9 +1309,9 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                     {(() => {
                       const accountSelect = getPlatformAccountSelect(selectedPlatform);
                       return (
-                        <StyledSelect
+                        <SocialAccountMultiSelect
                           ariaLabel={selectedAccountLabel}
-                          value={accountSelect.value}
+                          selectedValues={accountSelect.selectedValues}
                           options={accountSelect.options}
                           placeholder={accountSelect.placeholder}
                           disabled={accountSelect.disabled}
@@ -1320,63 +1323,112 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                 </div>
               ) : (
                 <div className="space-y-5 animate-fadeIn">
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                    {/* Left Column: Dates & Count & Channel */}
-                    <div className="space-y-4.5">
-                      <div className="grid grid-cols-2 gap-2.5">
-                        <div>
-                          <span className="mb-1.5 block text-sm font-medium text-on-surface-variant">Ngày bắt đầu</span>
-                          <DateInput24
-                            ariaLabel="Ngày bắt đầu"
-                            required
-                            min={today}
-                            value={startDate}
-                            onChange={(nextStart) => {
-                              setStartDate(nextStart);
-                              if (nextStart && endDate && nextStart > endDate) setEndDate(nextStart);
-                            }}
-                          />
-                        </div>
-                        <div>
-                          <span className="mb-1.5 block text-sm font-medium text-on-surface-variant">Ngày kết thúc</span>
-                          <DateInput24
-                            ariaLabel="Ngày kết thúc"
-                            required
-                            min={startDate || today}
-                            value={endDate}
-                            onChange={setEndDate}
-                          />
-                        </div>
-                      </div>
-
+                  <div className="grid grid-cols-1 gap-x-5 gap-y-4 md:grid-cols-2">
+                    {/* Row 1 Left: Dates */}
+                    <div className="grid grid-cols-2 gap-2.5">
                       <div>
-                        <label className="mb-1.5 block text-sm font-medium text-on-surface-variant">Số bài mỗi ngày</label>
-                        <div className="flex gap-1">
-                          {[1, 2, 3, 4, 5].map((value) => (
-                            <button
-                              type="button"
-                              key={value}
-                              onClick={() => changePostsPerDay(value)}
-                              className={`h-7 w-8.5 rounded-lg border text-xs font-bold transition-all cursor-pointer ${postsPerDay === value
-                                ? 'border-primary bg-primary text-white'
-                                : 'border-outline-variant bg-surface-container-lowest text-on-surface-variant hover:bg-surface-container-low'
-                                }`}
-                            >
-                              {value}
-                            </button>
-                          ))}
-                        </div>
+                        <span className="mb-1.5 block text-sm font-medium text-on-surface-variant">Ngày bắt đầu</span>
+                        <DateInput24
+                          ariaLabel="Ngày bắt đầu"
+                          required
+                          min={today}
+                          value={startDate}
+                          onChange={(nextStart) => {
+                            setStartDate(nextStart);
+                            if (nextStart && endDate && nextStart > endDate) setEndDate(nextStart);
+                          }}
+                        />
                       </div>
+                      <div>
+                        <span className="mb-1.5 block text-sm font-medium text-on-surface-variant">Ngày kết thúc</span>
+                        <DateInput24
+                          ariaLabel="Ngày kết thúc"
+                          required
+                          min={startDate || today}
+                          value={endDate}
+                          onChange={setEndDate}
+                        />
+                      </div>
+                    </div>
 
+                    {/* Row 1 Right: Auto-Publish (aligned with Date inputs) */}
+                    <div>
+                      <span className="mb-1.5 block text-sm font-medium text-on-surface-variant">Chế độ xuất bản</span>
+                      <div className="flex min-h-10 items-center justify-between gap-3 rounded-xl border border-outline-variant bg-surface-container-low px-3.5">
+                        <span className="text-sm font-medium text-on-surface">Tự động xuất bản</span>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={publishMode === 'auto'}
+                          aria-label="Tự động xuất bản"
+                          onClick={() => setPublishMode(publishMode === 'auto' ? 'manual' : 'auto')}
+                          className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${publishMode === 'auto' ? 'bg-primary' : 'bg-surface-container-high'
+                            }`}
+                        >
+                          <span
+                            className={`pointer-events-none inline-block size-4 transform rounded-full bg-surface-container-lowest shadow-xs ring-0 transition duration-200 ease-in-out ${publishMode === 'auto' ? 'translate-x-4' : 'translate-x-0'
+                              }`}
+                          />
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Row 2 Left: Posts per day */}
+                    <div>
+                      <span className="mb-1.5 block text-sm font-medium text-on-surface-variant">Số bài mỗi ngày</span>
+                      <div className="flex gap-1.5">
+                        {[1, 2, 3, 4, 5].map((value) => (
+                          <button
+                            type="button"
+                            key={value}
+                            onClick={() => changePostsPerDay(value)}
+                            className={`size-9 cursor-pointer rounded-lg border text-xs font-bold tabular-nums transition-colors ${postsPerDay === value
+                              ? 'border-primary bg-primary text-on-primary'
+                              : 'border-outline-variant bg-surface-container-lowest text-on-surface-variant hover:bg-surface-container-low'
+                              }`}
+                          >
+                            {value}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Row 2 Right: Posting Times (aligned with Số bài mỗi ngày) */}
+                    <div>
+                      <span className="mb-1.5 block text-sm font-medium text-on-surface-variant">Khung giờ bài đăng</span>
+                      <div className="grid grid-cols-3 gap-2">
+                        {postingTimes.map((time, index) => (
+                          <div key={index} className="flex flex-col">
+                            {postingTimes.length > 1 && (
+                              <span className="mb-1 text-xs font-medium text-on-surface-variant">Giờ {index + 1}</span>
+                            )}
+                            <TimeInput24
+                              value={time}
+                              variant="compact"
+                              ariaLabel={`Giờ đăng ${index + 1}`}
+                              className="w-full"
+                              onChange={(newTime) =>
+                                setPostingTimes((current) =>
+                                  current.map((item, itemIndex) => (itemIndex === index ? newTime : item))
+                                )
+                              }
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Row 3 Left: Social Accounts */}
+                    <div className="space-y-3">
                       <div>
                         <span className="mb-1.5 block text-sm font-medium text-on-surface-variant">Tài khoản mạng xã hội nhận lịch đăng</span>
                         {(() => {
                           const accountSelect = getPlatformAccountSelect(selectedPlatform);
                           const fieldLabel = 'Tài khoản mạng xã hội nhận lịch đăng';
                           return (
-                            <StyledSelect
+                            <SocialAccountMultiSelect
                               ariaLabel={fieldLabel}
-                              value={accountSelect.value}
+                              selectedValues={accountSelect.selectedValues}
                               options={accountSelect.options}
                               placeholder={accountSelect.placeholder}
                               disabled={accountSelect.disabled}
@@ -1390,12 +1442,12 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                         const fieldLabel = `Tài khoản mạng xã hội nhận lịch đăng (${platform})`;
                         return (
                           <div key={platform}>
-                            <span className="mb-1.5 mt-3 block text-sm font-medium text-on-surface-variant">
+                            <span className="mb-1.5 block text-sm font-medium text-on-surface-variant">
                               {fieldLabel}
                             </span>
-                            <StyledSelect
+                            <SocialAccountMultiSelect
                               ariaLabel={fieldLabel}
-                              value={accountSelect.value}
+                              selectedValues={accountSelect.selectedValues}
                               options={accountSelect.options}
                               placeholder={accountSelect.placeholder}
                               disabled={accountSelect.disabled}
@@ -1404,49 +1456,6 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                           </div>
                         );
                       })}
-
-
-                    </div>
-                    {/* Right Column: Auto-Publish & Posting Times */}
-                    <div className="space-y-4.5">
-                      <div className="rounded-xl border border-outline-variant bg-surface-container-low p-3 flex items-center justify-between gap-3">
-                        <div className="flex-1">
-                          <label className="block text-sm font-medium text-on-surface">Tự động xuất bản</label>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => setPublishMode(publishMode === 'auto' ? 'manual' : 'auto')}
-                          className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden ${publishMode === 'auto' ? 'bg-primary' : 'bg-surface-container-high'
-                            }`}
-                        >
-                          <span
-                            className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-surface-container-lowest shadow-xs ring-0 transition duration-200 ease-in-out ${publishMode === 'auto' ? 'translate-x-4' : 'translate-x-0'
-                              }`}
-                          />
-                        </button>
-                      </div>
-
-                      <div>
-                        <label className="mb-1.5 block text-sm font-medium text-on-surface-variant">Khung giờ bài đăng</label>
-                        <div className="grid grid-cols-3 gap-2">
-                          {postingTimes.map((time, index) => (
-                            <div key={index} className="flex flex-col">
-                              <span className="text-xs font-medium text-on-surface-variant">Giờ {index + 1}</span>
-                              <TimeInput24
-                                value={time}
-                                variant="compact"
-                                ariaLabel={`Giờ đăng ${index + 1}`}
-                                className="mt-1 w-full"
-                                onChange={(newTime) =>
-                                  setPostingTimes((current) =>
-                                    current.map((item, itemIndex) => (itemIndex === index ? newTime : item))
-                                  )
-                                }
-                              />
-                            </div>
-                          ))}
-                        </div>
-                      </div>
                     </div>
                   </div>
 
@@ -1674,7 +1683,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
             <button
               type="button"
               onClick={() => void handleCreateCampaign()}
-              disabled={loading || !creationMode || !initialBrief.trim() || !dayCount || (!isSinglePost && totalPosts > 450) || (isTikTokCampaign && !integrationIds.TikTok && !canUseLocalMockTikTokAccount)}
+              disabled={loading || !creationMode || !initialBrief.trim() || !dayCount || (!isSinglePost && totalPosts > 450) || (isTikTokCampaign && !(integrationIds.TikTok?.length) && !canUseLocalMockTikTokAccount)}
               className="ml-auto flex cursor-pointer items-center gap-2 rounded-xl bg-primary px-6 py-2.5 text-sm font-medium text-white transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-40"
             >
               {loading ? <Loader2 size={16} className="animate-spin text-white" /> : <Sparkles size={16} />}

@@ -22,6 +22,41 @@ type Props = {
 
 const inputClass = "min-h-9 w-full rounded-xl border border-outline-variant bg-surface-container-lowest px-3 text-sm text-on-surface placeholder:text-on-surface-variant outline-none focus-visible:outline-2 focus-visible:outline-primary";
 
+type BuiltinSystemFieldKey = "customerName" | "phone" | "email" | "company";
+
+function normalizeFieldToken(value: string): string {
+  return value
+    .trim()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/gi, "d")
+    .toLowerCase();
+}
+
+function matchedBuiltinSystemKey(column: LeadSheetColumn): BuiltinSystemFieldKey | null {
+  if (column.kind !== "intake") return null;
+  const key = (column.answerKey || column.key).toLowerCase();
+  const label = normalizeFieldToken(column.label);
+  if (isNameField({ key, label: column.label })) return "customerName";
+  if (
+    column.type === "phone" ||
+    /(?:^|_)(?:phone|sdt|so_dien_thoai|dien_thoai|hotline)(?:_|$)/.test(key) ||
+    /\b(?:so dien thoai|dien thoai|sdt|phone)\b/.test(label)
+  ) {
+    return "phone";
+  }
+  if (column.type === "email" || /(?:^|_)e?mail(?:_|$)/.test(key) || /\bemail\b/.test(label)) {
+    return "email";
+  }
+  if (
+    /(?:^|_)(?:company|cong_ty|doanh_nghiep)(?:_|$)/.test(key) ||
+    /\b(?:cong ty|doanh nghiep|company)\b/.test(label)
+  ) {
+    return "company";
+  }
+  return null;
+}
+
 export function CreateLeadModal({ columns, scope, accounts, conversations, onClose, onSave }: Props) {
   const [accountKey, setAccountKey] = useState(() => {
     if (scope?.accountId) return `${scope.platform}:${scope.accountId}`;
@@ -42,11 +77,41 @@ export function CreateLeadModal({ columns, scope, accounts, conversations, onClo
   const matching = columns.filter(column => column.editable && (
     !column.platform || (column.platform === target?.platform && (!column.accountId || column.accountId === target.accountId))
   ));
-  const fields = matching.filter(column => !column.answerKey || !matching.some(other =>
+  const uniqueByAnswerKey = matching.filter(column => !column.answerKey || !matching.some(other =>
     other.answerKey === column.answerKey && Number(Boolean(other.platform)) + Number(Boolean(other.accountId))
       > Number(Boolean(column.platform)) + Number(Boolean(column.accountId))));
-  const nameField = fields.find(column => column.kind === "intake" && isNameField({ key: column.answerKey || column.key, label: column.label }))
-    || fields.find(column => column.key === "customerName");
+
+  const presentSystemKeys = new Set<BuiltinSystemFieldKey>(
+    uniqueByAnswerKey
+      .filter(column => column.kind === "system" && ["customerName", "phone", "email", "company"].includes(column.key))
+      .map(column => column.key as BuiltinSystemFieldKey),
+  );
+  const linkedIntakeBySystemKey = new Map<BuiltinSystemFieldKey, LeadSheetColumn[]>();
+  const fields: LeadSheetColumn[] = [];
+  const seenLabels = new Set<string>();
+  for (const column of uniqueByAnswerKey) {
+    const builtinKey = matchedBuiltinSystemKey(column);
+    if (builtinKey && presentSystemKeys.has(builtinKey)) {
+      const existing = linkedIntakeBySystemKey.get(builtinKey) || [];
+      existing.push(column);
+      linkedIntakeBySystemKey.set(builtinKey, existing);
+      continue;
+    }
+    const labelToken = normalizeFieldToken(column.label);
+    if (labelToken && seenLabels.has(labelToken)) {
+      if (builtinKey) {
+        const existing = linkedIntakeBySystemKey.get(builtinKey) || [];
+        existing.push(column);
+        linkedIntakeBySystemKey.set(builtinKey, existing);
+      }
+      continue;
+    }
+    if (labelToken) seenLabels.add(labelToken);
+    fields.push(column);
+  }
+
+  const nameField = fields.find(column => column.key === "customerName")
+    || fields.find(column => column.kind === "intake" && isNameField({ key: column.answerKey || column.key, label: column.label }));
 
   function saveValue(key: string, value: string) {
     setValues(current => ({ ...current, [key]: value }));
@@ -59,16 +124,33 @@ export function CreateLeadModal({ columns, scope, accounts, conversations, onClo
     const answers: Record<string, string> = {};
     const system: Record<string, string> = {};
     const intakeFields = new Map<string, LeadIntakeField>();
+    const recordIntakeField = (field: LeadSheetColumn, value: string) => {
+      const key = field.answerKey || field.key;
+      if (value) answers[key] = value;
+      intakeFields.set(key, {
+        key,
+        label: field.label,
+        question: field.question || field.label,
+        required: field.required,
+        type: field.type,
+        options: field.options,
+      });
+    };
     for (const field of fields) {
       const value = values[field.key]?.trim() || "";
       if (field.kind === "system") {
         if (value) system[field.key] = value;
+        const linkedIntakes = linkedIntakeBySystemKey.get(field.key as BuiltinSystemFieldKey);
+        if (linkedIntakes) {
+          for (const intakeCol of linkedIntakes) recordIntakeField(intakeCol, value);
+        }
         continue;
       }
-      const key = field.answerKey || field.key;
-      if (value) answers[key] = value;
-      intakeFields.set(key, { key, label: field.label, question: field.question || field.label,
-        required: field.required, type: field.type, options: field.options });
+      recordIntakeField(field, value);
+      const builtinKey = matchedBuiltinSystemKey(field);
+      if (builtinKey && value && !system[builtinKey]) {
+        system[builtinKey] = value;
+      }
     }
     const name = (nameField ? values[nameField.key]?.trim() : "") || linked?.name || "";
     if (scope && !target?.accountId) {

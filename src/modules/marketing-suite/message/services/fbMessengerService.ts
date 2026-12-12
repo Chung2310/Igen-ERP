@@ -155,4 +155,38 @@ export const fbMessengerService = {
     console.log(`[FE FB Service] API sendReply toi conversation ${conversationId} thanh cong. Ket qua:`, result);
     return result.data;
   },
+
+  async sendAttachments(
+    conversationId: string,
+    files: File[],
+    pageId?: string,
+  ): Promise<Array<{ messageId: string; attachment: { type: string; url: string } }>> {
+    const formData = new FormData();
+    formData.append("conversationId", conversationId);
+    formData.append("recipientId", conversationId);
+    if (pageId) formData.append("pageId", pageId);
+    for (const file of files) {
+      formData.append("files", file);
+    }
+
+    const res = await fetch("/api/v1/facebook/messenger/reply-attachments", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${getAccessToken()}`,
+      },
+      body: formData,
+    });
+
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new FacebookMessengerClientError(
+        data.message || "Không thể gửi tệp đính kèm Facebook lúc này. Vui lòng thử lại.",
+        data.code || "FB_SEND_FAILED",
+        res.status,
+      );
+    }
+
+    const result = await res.json();
+    return Array.isArray(result.data) ? result.data : [];
+  },
 };

@@ -4,6 +4,7 @@ import { zaloMessengerService } from "../service/zalo-messenger.service.ts";
 import { UserModel } from "../../../../model/user.model.ts";
 import { SocialIntegrationModel } from "../../shared/model/social-integration.model.ts";
 import { enqueueZaloWebhook } from "../service/messenger-background-jobs";
+import { classifyAttachmentType, uploadMessengerAttachmentToCloudinary } from "../service/messenger-attachment-upload";
 
 async function getZaloOaConfig(userId: string, requestedOaId?: string): Promise<{ isConnected: boolean; oaId?: string }> {
   const dbUser = await UserModel.findById(userId).lean();
@@ -277,6 +278,54 @@ export const zaloMessengerController = {
     } catch (error: any) {
       console.error("[Zalo Controller sendReply] Gửi tin nhắn thất bại:", error);
       res.status(500).json({ success: false, message: error.message || "Gửi tin nhắn Zalo thất bại." });
+    }
+  },
+
+  async sendAttachments(req: any, res: Response): Promise<any> {
+    try {
+      const userId = req.user?.id;
+      if (!userId) {
+        return res.status(401).json({ success: false, message: "Người dùng chưa đăng nhập." });
+      }
+      const conversationId = String(req.body?.conversationId || req.body?.recipientId || "").trim();
+      const requestedOaId = typeof req.body?.accountId === "string" ? req.body.accountId : undefined;
+      const files = (Array.isArray(req.files) ? req.files : []) as Express.Multer.File[];
+      if (!conversationId || files.length === 0) {
+        return res.status(400).json({ success: false, message: "Thiếu conversationId hoặc tệp đính kèm." });
+      }
+      const { isConnected, oaId } = await getZaloOaConfig(userId, requestedOaId);
+      if (!isConnected || !oaId) {
+        return res.status(403).json({ success: false, message: "Bạn chưa cấu hình tích hợp Zalo OA." });
+      }
+
+      const results = [];
+      for (const file of files) {
+        const type = classifyAttachmentType(file.mimetype, file.originalname);
+        let publicUrl = "";
+        try {
+          const uploaded = await uploadMessengerAttachmentToCloudinary(file, "igen_erp/zalo_attachments");
+          publicUrl = uploaded.url;
+        } catch (uploadErr) {
+          console.warn("[Zalo Controller sendAttachments] Cloudinary preview upload skipped:", uploadErr);
+        }
+        const sent = await zaloMessengerService.sendAttachment(oaId, conversationId, {
+          type,
+          buffer: file.buffer,
+          filename: file.originalname || "attachment",
+          mimeType: file.mimetype || "application/octet-stream",
+          publicUrl,
+        });
+        results.push(sent);
+      }
+
+      return res.status(200).json({
+        success: true,
+        message: "Đã gửi tệp đính kèm Zalo thành công.",
+        data: results,
+      });
+    } catch (error: any) {
+      console.error("[Zalo Controller sendAttachments] Gửi tệp thất bại:", error);
+      return res.status(500).json({ success: false, message: error.message || "Gửi tệp đính kèm Zalo thất bại." });
     }
   },
 

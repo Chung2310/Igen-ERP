@@ -761,6 +761,153 @@ export const zaloMessengerService = {
     };
   },
 
+  async sendAttachment(
+    oaId: string,
+    conversationId: string,
+    attachment: { type: "image" | "video" | "file"; buffer: Buffer; filename: string; mimeType: string; publicUrl?: string },
+  ) {
+    const conversation = await ZaloConversationModel.findOne({ _id: conversationId, oaId });
+    if (!conversation) {
+      throw new Error("Không tìm thấy cuộc hội thoại Zalo để gửi tệp đính kèm.");
+    }
+
+    aiAutoReplyService.cancelPendingReply(conversationId, "human_reply", "zalo");
+
+    const user = await UserModel.findOne({
+      "zaloIntegration.isConnected": true,
+      "zaloIntegration.oaId": oaId,
+    });
+    const companyIntegration = await SocialIntegrationModel.findOne({
+      platform: "Zalo",
+      username: oaId,
+      isConnected: true,
+    }).lean();
+    const isMock = companyIntegration
+      ? !!companyIntegration.isMock
+      : (user?.zaloIntegration?.isMock ?? false);
+    const recipientId = conversation.recipientId;
+    const messageLabel = attachment.type === "image"
+      ? "[Hình ảnh]"
+      : attachment.type === "video"
+        ? "[Video]"
+        : attachment.filename ? `[Tệp: ${attachment.filename}]` : "[Tệp đính kèm]";
+
+    const messageId = `zalo_out_${attachment.type}_${randomUUID()}`;
+    const newMsg = new ZaloMessageModel({
+      conversationId: conversation._id,
+      senderId: oaId,
+      recipientId,
+      direction: "outbound",
+      text: "",
+      attachments: [{ type: attachment.type, url: attachment.publicUrl || "" }],
+      messageId,
+      timestamp: new Date(),
+      status: "delivered",
+    });
+
+    if (!isMock) {
+      const token = await this.getAccessTokenByOAId(oaId);
+      if (!token) {
+        throw new Error("Zalo token đã hết hạn hoặc không còn hợp lệ. Vui lòng kết nối lại Zalo OA để gửi tệp.");
+      }
+
+      const uploadUrl = attachment.type === "image"
+        ? "https://openapi.zalo.me/v2.0/oa/upload/image"
+        : "https://openapi.zalo.me/v2.0/oa/upload/file";
+      const formData = new FormData();
+      formData.append(
+        "file",
+        new Blob([new Uint8Array(attachment.buffer)], { type: attachment.mimeType || "application/octet-stream" }),
+        attachment.filename || "attachment",
+      );
+
+      const uploadRes = await (globalThis as any).fetch(uploadUrl, {
+        method: "POST",
+        signal: AbortSignal.timeout(30_000),
+        headers: { access_token: token },
+        body: formData,
+      });
+      if (!uploadRes.ok) {
+        const errText = await uploadRes.text();
+        throw new Error(`Tải tệp lên Zalo thất bại: ${uploadRes.status} - ${errText}`);
+      }
+      const uploadData = await uploadRes.json();
+      if (uploadData.error) {
+        throw new Error(`Zalo Upload Error: ${uploadData.message} (Code: ${uploadData.error})`);
+      }
+
+      const sendPayload = attachment.type === "image"
+        ? {
+            recipient: { user_id: recipientId },
+            message: {
+              attachment: {
+                type: "template",
+                payload: {
+                  template_type: "media",
+                  elements: [{ media_type: "image", attachment_id: uploadData.data?.attachment_id }],
+                },
+              },
+            },
+          }
+        : {
+            recipient: { user_id: recipientId },
+            message: {
+              attachment: {
+                type: "file",
+                payload: { token: uploadData.data?.token },
+              },
+            },
+          };
+
+      const sendRes = await (globalThis as any).fetch("https://openapi.zalo.me/v3.0/oa/message/cs", {
+        method: "POST",
+        signal: AbortSignal.timeout(15_000),
+        headers: {
+          "Content-Type": "application/json",
+          access_token: token,
+        },
+        body: JSON.stringify(sendPayload),
+      });
+      if (!sendRes.ok) {
+        const errText = await sendRes.text();
+        throw new Error(`Zalo API phản hồi lỗi: ${sendRes.status} - ${errText}`);
+      }
+      const resData = await sendRes.json();
+      if (resData.error) {
+        throw new Error(`Zalo API Error: ${resData.message} (Code: ${resData.error})`);
+      }
+      newMsg.messageId = resData.data?.message_id || messageId;
+    }
+
+    newMsg.timestamp = new Date();
+    await newMsg.save();
+    await ZaloConversationModel.updateOne(
+      { _id: conversation._id },
+      {
+        $set: {
+          lastMessageText: messageLabel,
+          lastMessageAt: newMsg.timestamp,
+          unreadCount: 0,
+          aiPausedUntil: (await aiAutoReplyService.getHumanReplyPauseUntil?.("zalo", oaId))
+            || new Date(Date.now() + 30 * 60_000),
+        },
+      },
+    );
+    const currentConversation = await ZaloConversationModel.findById(conversation._id);
+    emitToMessengerAccount("zalo", oaId, "new_message", {
+      message: newMsg,
+      conversation: currentConversation || conversation,
+    });
+    if (currentConversation) emitToMessengerAccount("zalo", oaId, "conversation_updated", currentConversation);
+
+    return {
+      status: "success",
+      messageId: newMsg.messageId,
+      sentAt: newMsg.timestamp,
+      attachment: { type: attachment.type, url: attachment.publicUrl || "" },
+    };
+  },
+
   async diagnoseConversation(oaId: string, conversationId: string) {
     const conversation = await ZaloConversationModel.findOne({ _id: conversationId, oaId }).lean();
     const userOwner = await UserModel.findOne({

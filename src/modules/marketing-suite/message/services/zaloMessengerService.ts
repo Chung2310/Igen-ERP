@@ -142,6 +142,36 @@ export const zaloMessengerService = {
     return result.data;
   },
 
+  async sendAttachments(
+    conversationId: string,
+    files: File[],
+    accountId?: string,
+  ): Promise<Array<{ messageId: string; attachment: { type: string; url: string } }>> {
+    const formData = new FormData();
+    formData.append("conversationId", conversationId);
+    formData.append("recipientId", conversationId);
+    if (accountId) formData.append("accountId", accountId);
+    for (const file of files) {
+      formData.append("files", file);
+    }
+
+    const res = await fetch("/api/v1/zalo/reply-attachments", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${getAccessToken()}`,
+      },
+      body: formData,
+    });
+
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.message || "Gửi tệp đính kèm Zalo thất bại.");
+    }
+
+    const result = await res.json();
+    return Array.isArray(result.data) ? result.data : [];
+  },
+
   /**
    * Luu thong tin cau hinh Zalo OA (thu cong hoac Demo)
    */

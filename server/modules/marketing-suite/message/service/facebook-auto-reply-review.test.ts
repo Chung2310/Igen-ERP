@@ -54,7 +54,7 @@ beforeEach(async () => {
     companyCode, platform: "Facebook", username: pageId, isConnected: true,
     aiAutoReplyConfig: { enabled: true, replyDelay: 0.001, advancedInstructions: "Không xác nhận giao hàng nếu chưa có lịch." },
   });
-  vi.stubEnv("OPENROUTER_CHAT_MESSAGE_API_KEY", "test");
+  vi.stubEnv("OPENROUTER_API_KEY", "test");
   vi.stubEnv("AI_REPLY_GROUPING_DELAY_SECONDS", "0");
   vi.spyOn(fbMessengerService, "sendSenderAction").mockResolvedValue(undefined);
   vi.spyOn(fbMessengerService, "sendReply").mockImplementation(async (senderId, conversationId, text, senderType, _token, _session, beforeSend) => {

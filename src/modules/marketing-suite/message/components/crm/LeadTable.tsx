@@ -9,6 +9,7 @@ import {
   ArrowUpDown,
   Calendar,
   CheckSquare,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Columns3,
@@ -284,10 +285,78 @@ export const LeadTable: React.FC<LeadTableProps> = ({
     maxHeight: number;
   } | null>(null);
 
+  const [multiAccountKeys, setMultiAccountKeys] = useState<string[]>([]);
+  const [pageFilterOpen, setPageFilterOpen] = useState(false);
+  const pageFilterRef = useRef<HTMLDivElement>(null);
+
+  const selectedAccountKeys = useMemo(() => {
+    if (multiAccountKeys.length > 1) return multiAccountKeys;
+    if (activeChannel !== "all" && accountId) return [`${activeChannel}:${accountId}`];
+    return [];
+  }, [multiAccountKeys, activeChannel, accountId]);
+
+  const selectedAccountScopesJson = useMemo(() => {
+    if (selectedAccountKeys.length === 0) return "";
+    const resolved = selectedAccountKeys
+      .map(key => accounts.find(acc => `${acc.platform}:${acc.accountId}` === key))
+      .filter((acc): acc is NonNullable<typeof acc> => Boolean(acc))
+      .map(acc => ({ platform: acc.platform, accountId: acc.accountId }));
+    return resolved.length > 0 ? JSON.stringify(resolved) : "";
+  }, [selectedAccountKeys, accounts]);
+
+  const selectedAccountScopes = useMemo<Array<{ platform: "facebook" | "zalo" | "tiktok"; accountId: string }>>(
+    () => (selectedAccountScopesJson ? JSON.parse(selectedAccountScopesJson) : []),
+    [selectedAccountScopesJson],
+  );
+
+  useEffect(() => {
+    if (!pageFilterOpen) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      if (pageFilterRef.current && !pageFilterRef.current.contains(event.target as Node)) {
+        setPageFilterOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setPageFilterOpen(false);
+    };
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [pageFilterOpen]);
+
+  const toggleAccountFilterKey = useCallback(
+    (key: string) => {
+      const current = selectedAccountKeys;
+      const next = current.includes(key)
+        ? current.filter(item => item !== key)
+        : [...current, key];
+      if (next.length === 0) {
+        setMultiAccountKeys([]);
+        onSelectAccountScope?.("all");
+        return;
+      }
+      if (next.length === 1) {
+        const onlyAcc = accounts.find(acc => `${acc.platform}:${acc.accountId}` === next[0]);
+        setMultiAccountKeys([]);
+        onSelectAccountScope?.(onlyAcc?.platform ?? "all", onlyAcc?.accountId);
+        return;
+      }
+      setMultiAccountKeys(next);
+      if (activeChannel !== "all" || accountId) {
+        onSelectAccountScope?.("all");
+      }
+    },
+    [selectedAccountKeys, accounts, onSelectAccountScope, activeChannel, accountId],
+  );
+
   const effectiveScopeKey = useMemo(() => {
+    if (multiAccountKeys.length > 1) return `multi:${[...multiAccountKeys].sort().join(",")}`;
     if (activeChannel !== "all" && accountId) return `${activeChannel}:${accountId}`;
     return activeChannel;
-  }, [activeChannel, accountId]);
+  }, [multiAccountKeys, activeChannel, accountId]);
 
   const [layoutPrefsByScope, setLayoutPrefsByScope] = useState<Record<string, ReturnType<typeof loadSheetLayout>>>({});
   const layoutPrefs = useMemo(
@@ -727,8 +796,9 @@ export const LeadTable: React.FC<LeadTableProps> = ({
     setError("");
     try {
       const filters = {
-        channel: activeChannel,
-        accountId,
+        ...(selectedAccountScopes.length > 1
+          ? { accountScopes: selectedAccountScopes }
+          : { channel: activeChannel, accountId }),
         search,
         ...(fieldFilters.length > 0 ? { fieldFilters } : {}),
         ...(includeZaloUid ? { includeZaloUid: true } : {}),
@@ -756,7 +826,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
     } finally {
       if (seq === requestSeqRef.current) setLoading(false);
     }
-  }, [activeChannel, accountId, search, fieldFilters, effectiveSortParam, page, pageSize, pageQuery, setPage, includeZaloUid, showAll]);
+  }, [activeChannel, accountId, selectedAccountScopes, search, fieldFilters, effectiveSortParam, page, pageSize, pageQuery, setPage, includeZaloUid, showAll]);
 
   useEffect(() => {
     setSelection(null);
@@ -1245,25 +1315,6 @@ export const LeadTable: React.FC<LeadTableProps> = ({
     <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto bg-surface-container-lowest p-3 sm:overflow-hidden sm:p-4">
       {/* Page Actions */}
       <div className="flex flex-wrap items-center justify-end gap-3 px-0.5">
-        {accounts.length > 0 && <StyledSelect
-          ariaLabel="Lọc Lead theo Page"
-          value={activeChannel !== "all" && accountId ? `${activeChannel}:${accountId}` : "all"}
-          options={[
-            { value: "all", label: "Tất cả Lead", icon: <Table2 aria-hidden="true" className="size-4 shrink-0 text-primary" /> },
-            ...accounts.map(acc => ({
-              value: `${acc.platform}:${acc.accountId}`,
-              label: acc.displayName,
-              icon: <SocialPlatformIcon platform={acc.platform} className="size-4 shrink-0" />,
-            })),
-          ]}
-          onChange={key => {
-            const selected = accounts.find(acc => `${acc.platform}:${acc.accountId}` === key);
-            onSelectAccountScope?.(selected?.platform ?? "all", selected?.accountId);
-          }}
-          className="w-56 max-w-full"
-          menuLabel="Lọc theo Page"
-          menuMinWidth={288}
-        />}
         <div className="flex flex-wrap items-center gap-2">
           <ErpRefreshButton
             loading={loading}
@@ -1715,7 +1766,122 @@ export const LeadTable: React.FC<LeadTableProps> = ({
         )}
 
         {(scrollState.canLeft || scrollState.canRight || accounts.length > 0) && (
-          <div className="flex shrink-0 items-center justify-end border-b border-outline-variant bg-surface-container-low/50 px-3 py-1.5 text-xs text-on-surface-variant">
+          <div className="flex flex-wrap shrink-0 items-center justify-between gap-2 border-b border-outline-variant bg-surface-container-low/50 px-3 py-1.5 text-xs text-on-surface-variant">
+            {accounts.length > 0 && (
+              <div ref={pageFilterRef} className="relative">
+                <button
+                  type="button"
+                  aria-label="Lọc Lead theo Page"
+                  aria-haspopup="listbox"
+                  aria-expanded={pageFilterOpen}
+                  onClick={() => setPageFilterOpen(open => !open)}
+                  className={cn(
+                    "inline-flex h-8 max-w-64 cursor-pointer items-center justify-between gap-2 rounded-lg border bg-surface-container-lowest px-2.5 text-xs font-medium text-on-surface transition-colors hover:bg-surface-container-low focus-visible:border-primary focus-visible:outline-none",
+                    selectedAccountKeys.length > 0 ? "border-primary text-primary" : "border-outline-variant",
+                  )}
+                >
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    {selectedAccountScopes.length === 1 ? (
+                      <>
+                        <SocialPlatformIcon platform={selectedAccountScopes[0].platform} className="size-4 shrink-0" />
+                        <span className="truncate">
+                          {accounts.find(a => a.platform === selectedAccountScopes[0].platform && a.accountId === selectedAccountScopes[0].accountId)?.displayName || "1 Page"}
+                        </span>
+                      </>
+                    ) : selectedAccountScopes.length > 1 ? (
+                      <>
+                        <Table2 aria-hidden="true" className="size-4 shrink-0 text-primary" />
+                        <span className="truncate tabular-nums">Đã chọn {selectedAccountScopes.length} Page</span>
+                      </>
+                    ) : (
+                      <>
+                        <Table2 aria-hidden="true" className="size-4 shrink-0 text-primary" />
+                        <span className="truncate">Tất cả Lead</span>
+                      </>
+                    )}
+                  </span>
+                  <ChevronDown aria-hidden="true" className={cn("size-3.5 shrink-0 text-on-surface-variant transition-transform", pageFilterOpen && "rotate-180")} />
+                </button>
+
+                {pageFilterOpen && (
+                  <div
+                    role="listbox"
+                    aria-label="Lọc theo Page"
+                    aria-multiselectable="true"
+                    className="absolute left-0 top-full z-40 mt-1 w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-outline-variant bg-surface-container-lowest py-1 shadow-md"
+                  >
+                    <div
+                      role="option"
+                      aria-selected={selectedAccountKeys.length === 0}
+                      tabIndex={0}
+                      onClick={() => {
+                        setMultiAccountKeys([]);
+                        onSelectAccountScope?.("all");
+                      }}
+                      onKeyDown={e => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          setMultiAccountKeys([]);
+                          onSelectAccountScope?.("all");
+                        }
+                      }}
+                      className={cn(
+                        "flex cursor-pointer items-center gap-2.5 px-3 py-2 text-xs transition-colors hover:bg-primary/5",
+                        selectedAccountKeys.length === 0 ? "bg-primary/10 font-medium text-primary" : "text-on-surface",
+                      )}
+                    >
+                      <input
+                        type="checkbox"
+                        tabIndex={-1}
+                        readOnly
+                        checked={selectedAccountKeys.length === 0}
+                        className="pointer-events-none size-3.5 shrink-0 accent-primary"
+                      />
+                      <Table2 aria-hidden="true" className="size-4 shrink-0 text-primary" />
+                      <span className="min-w-0 flex-1 truncate">Tất cả Lead</span>
+                    </div>
+
+                    <div className="my-1 border-t border-outline-variant" />
+
+                    <div className="max-h-60 overflow-y-auto">
+                      {accounts.map(acc => {
+                        const key = `${acc.platform}:${acc.accountId}`;
+                        const checked = selectedAccountKeys.includes(key);
+                        return (
+                          <div
+                            key={key}
+                            role="option"
+                            aria-selected={checked}
+                            tabIndex={0}
+                            onClick={() => toggleAccountFilterKey(key)}
+                            onKeyDown={e => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                toggleAccountFilterKey(key);
+                              }
+                            }}
+                            className={cn(
+                              "flex cursor-pointer items-center gap-2.5 px-3 py-2 text-xs transition-colors hover:bg-primary/5",
+                              checked ? "bg-primary/10 font-medium text-primary" : "text-on-surface",
+                            )}
+                          >
+                            <input
+                              type="checkbox"
+                              tabIndex={-1}
+                              readOnly
+                              checked={checked}
+                              className="pointer-events-none size-3.5 shrink-0 accent-primary"
+                            />
+                            <SocialPlatformIcon platform={acc.platform} className="size-4 shrink-0" />
+                            <span className="min-w-0 flex-1 truncate">{acc.displayName}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
             <div className="ml-auto flex min-w-0 items-center justify-end gap-2">
               {accounts.length > 0 && <button
                 type="button"

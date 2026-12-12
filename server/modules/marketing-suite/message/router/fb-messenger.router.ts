@@ -2,6 +2,7 @@
 import { Router } from "express";
 import { fbMessengerController } from "../controller/fb-messenger.controller.ts";
 import { requireAuth, requirePermission } from "../../shared/middleware/auth";
+import { messengerAttachmentMulter } from "../service/messenger-attachment-upload";
 
 export const fbMessengerRouter = Router();
 
@@ -20,4 +21,5 @@ fbMessengerRouter.post("/messenger/conversations/:recipientId/resume-ai", requir
 fbMessengerRouter.get("/messenger/diagnostics/page", requireAuth as any, fbMessengerController.diagnosePageConfig);
 fbMessengerRouter.get("/messenger/diagnostics/:conversationId", requireAuth as any, fbMessengerController.diagnoseConversation);
 fbMessengerRouter.post("/messenger/reply", requireAuth as any, fbMessengerController.sendReply);
+fbMessengerRouter.post("/messenger/reply-attachments", requireAuth as any, messengerAttachmentMulter.array("files", 10) as any, fbMessengerController.sendAttachments);
 fbMessengerRouter.get("/messenger/post-detail/:postId", requireAuth as any, fbMessengerController.getPostDetail);
