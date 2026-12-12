@@ -145,6 +145,7 @@ jobs:
           username: ${{ secrets.SSH_USER }}
           key: ${{ secrets.SSH_KEY }}
           port: ${{ secrets.SSH_PORT || '22' }}
+          command_timeout: 20m
           envs: ENV_FILE_CONTENT
           script: |
             set -e
