@@ -42,7 +42,8 @@ function defaultSuccessMessage(method: string, path: string): string {
 export async function superAdminRequest(path: string, init: SuperAdminRequestInit = {}) {
   const { successMessage, suppressSuccessToast = false, suppressErrorToast = false, ...requestInit } = init;
   const headers = new Headers(init.headers);
-  if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+  const multipartBody = typeof FormData !== "undefined" && requestInit.body instanceof FormData;
+  if (!headers.has("Content-Type") && !multipartBody) headers.set("Content-Type", "application/json");
   headers.set("x-device-id", getSuperAdminDeviceId());
   const token = localStorage.getItem("accessToken");
   if (token && !headers.has("Authorization")) headers.set("Authorization", `Bearer ${token}`);
