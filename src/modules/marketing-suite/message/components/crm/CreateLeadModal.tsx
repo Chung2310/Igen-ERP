@@ -107,11 +107,22 @@ export function CreateLeadModal({ columns, scope, accounts, conversations, onClo
       continue;
     }
     if (labelToken) seenLabels.add(labelToken);
-    fields.push(column);
+    const displayColumn =
+      column.kind === "system" && column.key === "customerName" && normalizeFieldToken(column.label) === "ten he thong"
+        ? { ...column, label: "Họ và tên" }
+        : column;
+    fields.push(displayColumn);
   }
 
-  const nameField = fields.find(column => column.key === "customerName")
-    || fields.find(column => column.kind === "intake" && isNameField({ key: column.answerKey || column.key, label: column.label }));
+  const nameFieldIndex = fields.findIndex(column => column.key === "customerName")
+    >= 0
+    ? fields.findIndex(column => column.key === "customerName")
+    : fields.findIndex(column => column.kind === "intake" && isNameField({ key: column.answerKey || column.key, label: column.label }));
+  if (nameFieldIndex > 0) {
+    const [movedNameField] = fields.splice(nameFieldIndex, 1);
+    fields.unshift(movedNameField);
+  }
+  const nameField = nameFieldIndex >= 0 ? fields[0] : undefined;
 
   function saveValue(key: string, value: string) {
     setValues(current => ({ ...current, [key]: value }));

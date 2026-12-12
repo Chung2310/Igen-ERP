@@ -110,6 +110,7 @@ export function HeyGenWorkspace({
   autoTrigger,
   engineType,
   usePersonalVoice,
+  headerLeading,
 }: {
   initialPrompt?: string;
   onEditVideo?: (url: string) => void;
@@ -118,6 +119,7 @@ export function HeyGenWorkspace({
   autoTrigger?: boolean;
   engineType?: string;
   usePersonalVoice?: boolean;
+  headerLeading?: ReactNode;
 }) {
   const [avatars, setAvatars] = useState<HeyGenLibraryItem[]>([]);
   const [isLoadingLibrary, setIsLoadingLibrary] = useState(false);
@@ -964,21 +966,18 @@ export function HeyGenWorkspace({
     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface";
 
   return (
-    <div className="w-full space-y-5 pb-6">
-      <section className="flex flex-col gap-3 rounded-xl border border-outline-variant bg-surface-container-lowest p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4" aria-labelledby="heygen-consent-heading">
-        <div>
-          <h2 id="heygen-consent-heading" className="text-balance text-sm font-semibold text-on-surface">Tài nguyên HeyGen của doanh nghiệp</h2>
-          <p className="mt-1 text-pretty text-sm text-on-surface-variant">Tạo avatar, voice, khung cảnh và quản lý xác nhận consent ngay trong Igen ERP.</p>
-        </div>
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <button type="button" onClick={() => setIsResourceManagerOpen(true)} className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold text-on-primary hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+    <div className="w-full space-y-3 pb-6">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">{headerLeading}</div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={() => setIsResourceManagerOpen(true)} className="inline-flex min-h-9 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold text-on-primary hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
             <Settings2 className="size-4" aria-hidden="true" /> Quản lý tài nguyên
           </button>
-          <button type="button" onClick={() => setIsAvatarConsentOpen(true)} className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-full border border-outline-variant px-4 text-sm font-semibold text-on-surface hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+          <button type="button" onClick={() => setIsAvatarConsentOpen(true)} className="inline-flex min-h-9 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full border border-outline-variant bg-surface-container-lowest px-4 text-sm font-semibold text-on-surface hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
             <ShieldCheck className="size-4" aria-hidden="true" /> Quản lý consent
           </button>
         </div>
-      </section>
+      </div>
       <div className={`flex w-full flex-col gap-3 rounded-2xl ${HEYGEN_THEME.workspaceBg} lg:h-[calc(100dvh-180px)] lg:min-h-[580px] lg:max-h-[780px] lg:flex-row`}>
         <HeyGenVideoPreview
           selectedAvatar={selectedAvatar}
@@ -1045,6 +1044,9 @@ export function HeyGenWorkspace({
               backgroundColor={backgroundColor}
               setBackgroundColor={setBackgroundColor}
               sceneAssets={sceneAssets}
+              onSceneAssetAdded={(asset) => {
+                setSceneAssets((current) => [asset, ...current.filter((item) => item.assetId !== asset.assetId)]);
+              }}
               backgroundAssetId={backgroundAssetId}
               setBackgroundAssetId={(assetId) => {
                 setBackgroundAssetId(assetId);

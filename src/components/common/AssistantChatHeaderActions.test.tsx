@@ -26,7 +26,10 @@ const sampleMessages: AssistantChatMessage[] = [
   {
     role: "assistant",
     content: "Doanh thu Q4 tăng 18% so với quý trước.",
-    illustrations: [{ alt: "Biểu đồ doanh thu", url: "https://example.com/chart.png" }],
+    illustrations: [
+      { alt: "Biểu đồ doanh thu", url: "https://example.com/chart.png" },
+      { alt: "Ảnh minh họa AI", url: "data:image/png;base64,iVBORw0KGgo=", sourceTitle: "Ảnh nguồn web", sourceUrl: "https://example.com/source" },
+    ],
   },
 ];
 

@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars */
-import { useEffect, useId, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import { ArrowLeft, ArrowLeftRight, AudioLines, Check, ChevronDown, ChevronRight, ChevronUp, Grip, LoaderCircle, Megaphone, Pause, Play, Plus, ShieldCheck, SlidersHorizontal, Sparkles, Trash2, Tv, Volume2, Wand2, X } from "lucide-react";
 import { cn } from "../../../../student-management/lib/utils";
 import { type HeyGenTab } from "./HeyGenVerticalToolbar";
@@ -16,6 +16,7 @@ import {
   type HeyGenVoiceSettings,
 } from "./heygenTheme";
 import { HeyGenLegacyVoiceOption } from "./HeyGenLegacyVoiceOption";
+import { HeyGenAvatarBackgroundPanel } from "./HeyGenAvatarBackgroundPanel";
 import type { HeyGenCompanyAsset } from "../../api/heygen";
 
 interface HeyGenOptionsDrawerProps {
@@ -52,6 +53,7 @@ interface HeyGenOptionsDrawerProps {
   backgroundColor: string;
   setBackgroundColor: (color: string) => void;
   sceneAssets: HeyGenCompanyAsset[];
+  onSceneAssetAdded?: (asset: HeyGenCompanyAsset) => void;
   backgroundAssetId: string;
   setBackgroundAssetId: (assetId: string) => void;
   enableCaption: boolean;
@@ -109,6 +111,7 @@ export function HeyGenOptionsDrawer(props: HeyGenOptionsDrawerProps) {
     backgroundColor,
     setBackgroundColor,
     sceneAssets,
+    onSceneAssetAdded,
     backgroundAssetId,
     setBackgroundAssetId,
     enableCaption,
@@ -132,7 +135,7 @@ export function HeyGenOptionsDrawer(props: HeyGenOptionsDrawerProps) {
   } = props;
 
   const [isModelDropdownOpen, setIsModelDropdownOpen] = useState(false);
-  const [activeSubPanel, setActiveSubPanel] = useState<"none" | "motion" | "color" | "voice">("none");
+  const [activeSubPanel, setActiveSubPanel] = useState<"none" | "motion" | "color" | "voice" | "background">("none");
   const [voiceInitialTab, setVoiceInitialTab] = useState<"settings" | "delivery">("settings");
   const [motionPresetTab, setMotionPresetTab] = useState<"expression" | "gesture" | "gaze">("expression");
   const modelDropdownRef = useRef<HTMLDivElement>(null);
@@ -236,7 +239,8 @@ export function HeyGenOptionsDrawer(props: HeyGenOptionsDrawerProps) {
   const showMotionSubPanel = activeTab === "avatar" && activeSubPanel === "motion" && !isLipSyncSelected;
   const showColorSubPanel = activeTab === "avatar" && activeSubPanel === "color";
   const showVoiceSubPanel = activeTab === "avatar" && activeSubPanel === "voice";
-  const hasActiveSubPanel = showMotionSubPanel || showColorSubPanel || showVoiceSubPanel;
+  const showBackgroundSubPanel = activeTab === "avatar" && activeSubPanel === "background";
+  const hasActiveSubPanel = showMotionSubPanel || showColorSubPanel || showVoiceSubPanel || showBackgroundSubPanel;
 
   return (
     <aside
@@ -260,11 +264,13 @@ export function HeyGenOptionsDrawer(props: HeyGenOptionsDrawerProps) {
               ? "Cảnh 1 - Đặt Kiểu Chuyển Động"
               : showColorSubPanel
                 ? "Màu Nền"
-                : showVoiceSubPanel
-                  ? "Chỉnh Sửa Giọng Nói"
-                  : activeTab === "avatar"
-                    ? "Avatar & Giọng nói"
-                    : "Phụ đề & Văn bản"}
+                : showBackgroundSubPanel
+                  ? "Thay Nền Avatar"
+                  : showVoiceSubPanel
+                    ? "Chỉnh Sửa Giọng Nói"
+                    : activeTab === "avatar"
+                      ? "Avatar & Giọng nói"
+                      : "Phụ đề & Văn bản"}
           </h3>
         </div>
         <button
@@ -298,6 +304,21 @@ export function HeyGenOptionsDrawer(props: HeyGenOptionsDrawerProps) {
             onOpenEditVoiceModal={onOpenEditVoiceModal}
             onOpenDirectStyleModal={onOpenDirectStyleModal}
             onOpenVoiceMirrorModal={onOpenVoiceMirrorModal}
+          />
+        ) : null}
+
+        {showBackgroundSubPanel ? (
+          <HeyGenAvatarBackgroundPanel
+            sceneAssets={sceneAssets}
+            selectedAssetId={backgroundAssetId}
+            aspectRatio={aspectRatio}
+            onSelectAsset={(assetId) => {
+              setBackgroundAssetId(assetId);
+              setAvatarBackground("customize");
+            }}
+            onAssetUploaded={(asset) => {
+              onSceneAssetAdded?.(asset);
+            }}
           />
         ) : null}
 
@@ -594,25 +615,66 @@ export function HeyGenOptionsDrawer(props: HeyGenOptionsDrawerProps) {
 
             <div className="space-y-1.5">
               <p className="text-xs font-medium text-on-surface-variant">Nền avatar</p>
-              <select aria-label="Chọn khung cảnh" className={`h-10 w-full rounded-lg border ${HEYGEN_THEME.border} ${HEYGEN_THEME.surfaceMuted} px-3 text-sm text-on-surface focus:border-primary focus:outline-none`} value={backgroundAssetId} onChange={(event) => setBackgroundAssetId(event.target.value)}>
-                <option value="">Nền mặc định</option>
-                {sceneAssets.map((asset) => <option key={asset.assetId} value={asset.assetId}>{asset.name}</option>)}
-              </select>
-              <div className={cn("grid gap-2", avatarBackground !== "customize" ? "grid-cols-4" : "grid-cols-3")}>
-                <ToggleCard active={avatarBackground === "customize" && !backgroundAssetId} onClick={() => { setBackgroundAssetId(""); setAvatarBackground("customize"); }} label="Tùy chỉnh" icon={<Plus className="size-4" aria-hidden="true" />} />
-                <ToggleCard active={avatarBackground === "remove"} onClick={() => { setBackgroundAssetId(""); setAvatarBackground("remove"); }} label="Xóa nền" icon={<Tv className="size-4" aria-hidden="true" />} />
-                <ToggleCard
+              <div className={cn("grid gap-2 pt-0.5", avatarBackground !== "customize" || backgroundAssetId ? "grid-cols-4" : "grid-cols-3")}>
+                {(() => {
+                  const selectedScene = sceneAssets.find((asset) => asset.assetId === backgroundAssetId);
+                  return (
+                    <AvatarBackgroundTile
+                      active={avatarBackground === "customize"}
+                      onClick={() => {
+                        setAvatarBackground("customize");
+                        setActiveSubPanel("background");
+                      }}
+                      label="Tùy chỉnh"
+                      variant={selectedScene ? "solid" : "dashed"}
+                    >
+                      {selectedScene ? (
+                        <img
+                          src={selectedScene.url}
+                          alt={selectedScene.name}
+                          className="size-full object-cover"
+                        />
+                      ) : (
+                        <Wand2 className="size-4" aria-hidden="true" />
+                      )}
+                    </AvatarBackgroundTile>
+                  );
+                })()}
+                <AvatarBackgroundTile
+                  active={avatarBackground === "remove"}
+                  onClick={() => { setBackgroundAssetId(""); setAvatarBackground("remove"); }}
+                  label="Gỡ bỏ"
+                >
+                  <svg viewBox="0 0 56 56" className="size-full" fill="none" aria-hidden="true">
+                    <defs>
+                      <pattern id="heygen-bg-checker" width="12" height="12" patternUnits="userSpaceOnUse">
+                        <rect width="6" height="6" fill="currentColor" className="text-outline-variant/35" />
+                        <rect x="6" y="6" width="6" height="6" fill="currentColor" className="text-outline-variant/35" />
+                      </pattern>
+                    </defs>
+                    <rect width="56" height="56" fill="url(#heygen-bg-checker)" />
+                    <circle cx="28" cy="21" r="9.5" fill="currentColor" className="text-on-surface-variant" />
+                    <path d="M11 56c0-9.6 7.6-17 17-17s17 7.4 17 17H11Z" fill="currentColor" className="text-on-surface-variant" />
+                  </svg>
+                </AvatarBackgroundTile>
+                <AvatarBackgroundTile
                   active={avatarBackground === "color"}
                   onClick={() => {
                     setBackgroundAssetId("");
                     setAvatarBackground("color");
                     setActiveSubPanel("color");
                   }}
-                  label="Màu nền"
-                  icon={<div className="size-4 rounded-full border border-outline-variant" style={{ backgroundColor }} />}
-                />
-                {avatarBackground !== "customize" ? (
-                  <ToggleCard
+                  label="Màu"
+                  tileClassName={avatarBackground === "color" && backgroundColor && backgroundColor.toLowerCase() !== "#ffffff" ? undefined : "bg-primary/15"}
+                  tileStyle={avatarBackground === "color" && backgroundColor && backgroundColor.toLowerCase() !== "#ffffff" ? { backgroundColor } : undefined}
+                >
+                  <svg viewBox="0 0 56 56" className="size-full" fill="none" aria-hidden="true">
+                    <circle cx="28" cy="21" r="9.5" fill="#ffffff" />
+                    <path d="M11 56c0-9.6 7.6-17 17-17s17 7.4 17 17H11Z" fill="#ffffff" />
+                  </svg>
+                </AvatarBackgroundTile>
+                {avatarBackground !== "customize" || backgroundAssetId ? (
+                  <AvatarBackgroundTile
                     active={false}
                     onClick={() => {
                       setBackgroundAssetId("");
@@ -620,19 +682,18 @@ export function HeyGenOptionsDrawer(props: HeyGenOptionsDrawerProps) {
                       setActiveSubPanel("none");
                     }}
                     label="Gốc"
-                    icon={
-                      selectedAvatar?.previewImage ? (
-                        <img
-                          src={selectedAvatar.previewImage}
-                          alt="Khôi phục nền gốc"
-                          className="size-full rounded-[10px] object-cover"
-                          style={{ objectPosition: "center top" }}
-                        />
-                      ) : (
-                        <span className="text-[11px] font-medium">Gốc</span>
-                      )
-                    }
-                  />
+                  >
+                    {selectedAvatar?.previewImage ? (
+                      <img
+                        src={selectedAvatar.previewImage}
+                        alt="Khôi phục nền gốc"
+                        className="size-full object-cover"
+                        style={{ objectPosition: "center top" }}
+                      />
+                    ) : (
+                      <span className="text-xs font-medium text-on-surface-variant">Gốc</span>
+                    )}
+                  </AvatarBackgroundTile>
                 ) : null}
               </div>
             </div>
@@ -769,6 +830,52 @@ function OptionCard({ children, onClick, disabled = false, selected = false }: {
       }`}
     >
       {children}
+    </button>
+  );
+}
+
+function AvatarBackgroundTile({
+  active,
+  onClick,
+  label,
+  variant = "solid",
+  tileClassName,
+  tileStyle,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  label: string;
+  variant?: "solid" | "dashed";
+  tileClassName?: string;
+  tileStyle?: CSSProperties;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className="group flex cursor-pointer flex-col items-center gap-1.5 rounded-xl py-1 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+    >
+      <span
+        style={tileStyle}
+        className={cn(
+          "relative flex size-14 items-center justify-center overflow-hidden rounded-xl border transition-colors duration-150",
+          variant === "dashed" && "border-dashed",
+          active
+            ? variant === "dashed"
+              ? "border-primary bg-primary/8 text-primary"
+              : "border-primary ring-1 ring-primary"
+            : variant === "dashed"
+              ? `${HEYGEN_THEME.border} bg-surface text-on-surface-variant group-hover:border-outline group-hover:text-on-surface`
+              : `${HEYGEN_THEME.border} bg-surface-container-lowest group-hover:border-outline`,
+          tileClassName,
+        )}
+      >
+        {children}
+      </span>
+      <span className={active ? "text-primary" : "text-on-surface-variant group-hover:text-on-surface"}>{label}</span>
     </button>
   );
 }
