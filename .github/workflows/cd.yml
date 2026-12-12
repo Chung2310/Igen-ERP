@@ -180,7 +180,14 @@ jobs:
               fi
               sleep 2
             done
-            [ "$worker_healthy" = 1 ] || { echo "In-process Zalo worker failed its queue-poll health check."; exit 1; }
+            if [ "$worker_healthy" != 1 ]; then
+              echo "In-process Zalo worker failed its queue-poll health check."
+              if [ -n "$app_id" ]; then
+                docker inspect --format 'Container state: {{.State.Status}}; health: {{if .State.Health}}{{.State.Health.Status}}{{else}}unavailable{{end}}' "$app_id" || true
+                docker logs --since 5m "$app_id" 2>&1 | grep -F '[ZBS worker]' | tail -n 20 || true
+              fi
+              exit 1
+            fi
 
             # Remove the legacy sidecar only after the in-process sender is healthy.
             legacy_worker_ids=$(docker ps -aq --filter "label=com.docker.compose.project=$CONTAINER_NAME" --filter "label=com.docker.compose.service=zalo-worker")
@@ -275,6 +282,10 @@ jobs:
             done
             if [ "$worker_healthy" != 1 ]; then
               echo "API is healthy, but the in-process Zalo worker failed its heartbeat check. Rolling back."
+              if [ -n "$app_id" ]; then
+                docker inspect --format 'Container state: {{.State.Status}}; health: {{if .State.Health}}{{.State.Health.Status}}{{else}}unavailable{{end}}' "$app_id" || true
+                docker logs --since 5m "$app_id" 2>&1 | grep -F '[ZBS worker]' | tail -n 20 || true
+              fi
               if [ -n "$previous_image" ]; then
                 docker tag "$previous_image" "$IMAGE_REF"
                 IMAGE_TAG="$IMAGE_TAG" CONTAINER_NAME="$CONTAINER_NAME" docker compose -f docker-compose.yml up -d --no-deps igen-erp
