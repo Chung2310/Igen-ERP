@@ -4,6 +4,7 @@ import { architectAssistantRouter } from "../modules/architect-assistant/router"
 import { legalReferenceRouter } from "../modules/legal-reference/router";
 import { Router } from "express";
 import { gymRouter } from "../modules/gym/router";
+import { createIgenCutUpdateRouter } from "./igencut-updates.router";
 import { marketingSuiteRouter } from "../modules/marketing-suite/router";
 import mongoose from "mongoose";
 import { authRouter } from "./auth.router";
@@ -61,6 +62,7 @@ import { opusclipController } from "../modules/marketing-suite/shared/controller
 export const apiRouter = Router();
 apiRouter.post("/heygen/webhook", heygenController.receiveWebhook as any);
 apiRouter.post("/opusclip/webhook", opusclipController.handleWebhook as any);
+apiRouter.use("/igencut-updates", createIgenCutUpdateRouter());
 apiRouter.use(marketingSuiteRouter);
 apiRouter.use("/quotation", requireAuth as any, requireModule("quotation"), quotationRouter);
 apiRouter.use("/gym", requireAuth as any, requireModule("gym"), gymRouter);
