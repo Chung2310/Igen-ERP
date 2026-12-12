@@ -748,74 +748,202 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
     }
   };
 
-  return (
-    <div className="space-y-3">
-      <div className="rounded-md border border-outline-variant bg-surface-container-lowest p-4 shadow-xs">
-        {editingIntegrationId && (
-          <div className="mb-3 flex justify-end border-b border-outline-variant pb-3">
-            <button
-              onClick={resetCompForm}
-              className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer border border-gray-200"
-            >
-              <Plus className="h-3.5 w-3.5" /> Hủy sửa & Thêm mới
-            </button>
-          </div>
-        )}
-        <div className="grid grid-cols-1 gap-3 xl:grid-cols-5">
-          {/* Left: Form to Add/Edit Integration */}
-          <div ref={integrationFormRef} tabIndex={-1} className="space-y-3 rounded-md border border-outline-variant bg-surface-container-lowest p-3 xl:col-span-2">
-            <h4 className="text-xs font-bold text-gray-700 uppercase tracking-wider text-left">
-              {editingIntegrationId ? "Chỉnh sửa tài khoản" : "Thêm tài khoản liên kết"}
-            </h4>
+  const currentPlatformChannels = companyIntegrations.filter((item) => item.platform === compPlatform);
+  const connectedCountByPlatform = {
+    TikTok: companyIntegrations.filter((item) => item.platform === "TikTok").length,
+    Facebook: companyIntegrations.filter((item) => item.platform === "Facebook").length,
+    Zalo: companyIntegrations.filter((item) => item.platform === "Zalo").length,
+  };
 
-            <form onSubmit={handleSaveCompanyIntegration} className="space-y-4 text-left">
-              {/* Platform Select */}
-              <div className="space-y-1.5">
-                <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">Nền tảng *</label>
-                <div className="grid grid-cols-3 gap-2">
-                  {[
-                    { value: "TikTok", label: "TikTok" },
-                    { value: "Facebook", label: "Facebook" },
-                    { value: "Zalo", label: "Zalo" }
-                  ].map((p) => (
+  return (
+    <div className="py-2 sm:py-4">
+      <div className="mx-auto w-full max-w-2xl">
+        <div
+          ref={integrationFormRef}
+          tabIndex={-1}
+          className="space-y-5 rounded-2xl border border-outline-variant bg-surface-container-lowest p-5 shadow-xs outline-none sm:p-6"
+        >
+          {editingIntegrationId ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant pb-3">
+              <h4 className="text-balance text-base font-semibold text-on-surface">
+                Chỉnh sửa tài khoản liên kết
+              </h4>
+              <button
+                type="button"
+                onClick={resetCompForm}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-outline-variant bg-surface px-3 py-1.5 text-xs font-medium text-on-surface transition-colors hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary cursor-pointer"
+              >
+                <Plus className="size-3.5" aria-hidden="true" /> Hủy sửa & Thêm mới
+              </button>
+            </div>
+          ) : (
+            <div className="text-center">
+              <h4 className="text-balance text-base font-semibold text-on-surface">
+                Kết nối mạng xã hội
+              </h4>
+              <p className="mt-1 text-pretty text-xs text-on-surface-variant">
+                Chọn nền tảng để kết nối hoặc quản lý các kênh đang hoạt động.
+              </p>
+            </div>
+          )}
+
+          <form onSubmit={handleSaveCompanyIntegration} className="space-y-5 text-left">
+            {/* Centered Platform Select */}
+            <div className="space-y-2">
+              <span id="comp-platform-label" className="block text-center text-xs font-medium text-on-surface-variant">
+                Nền tảng *
+              </span>
+              <div
+                role="radiogroup"
+                aria-labelledby="comp-platform-label"
+                className="grid grid-cols-3 gap-2 rounded-xl border border-outline-variant bg-surface p-1.5"
+              >
+                {[
+                  { value: "TikTok" as const, label: "TikTok" },
+                  { value: "Facebook" as const, label: "Facebook" },
+                  { value: "Zalo" as const, label: "Zalo" },
+                ].map((p) => {
+                  const isActive = compPlatform === p.value;
+                  const count = connectedCountByPlatform[p.value];
+                  return (
                     <label key={p.value} className="cursor-pointer">
                       <input
                         type="radio"
                         name="compPlatform"
                         value={p.value}
-                        checked={compPlatform === p.value}
+                        aria-label={p.label}
+                        checked={isActive}
                         onChange={() => {
                           if (!editingIntegrationId) {
-                            setCompPlatform(p.value as any);
+                            setCompPlatform(p.value);
                           }
                         }}
                         disabled={!!editingIntegrationId}
                         className="sr-only peer"
                       />
-                      <div className={`py-2 text-center rounded-xl border text-xs font-semibold transition-all peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary ${compPlatform === p.value
-                        ? platformMeta[p.value as keyof typeof platformMeta].activeClass
-                        : "border-gray-250 bg-white text-gray-500"
-                        } ${editingIntegrationId ? "opacity-60 cursor-not-allowed" : "hover:border-gray-300"}`}>
-                        {p.label}
+                      <div
+                        className={`flex items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary ${
+                          isActive
+                            ? platformMeta[p.value].activeClass
+                            : "border-transparent bg-transparent text-on-surface-variant hover:bg-surface-container-lowest hover:text-on-surface"
+                        } ${editingIntegrationId ? "opacity-60 cursor-not-allowed" : ""}`}
+                      >
+                        <span>{p.label}</span>
+                        {count > 0 && (
+                          <span
+                            className={`rounded-full px-1.5 py-0.5 text-[10px] leading-none tabular-nums ${
+                              isActive
+                                ? "bg-white/20 text-white"
+                                : "bg-primary/10 text-primary"
+                            }`}
+                          >
+                            {count}
+                          </span>
+                        )}
                       </div>
                     </label>
-                  ))}
-                </div>
+                  );
+                })}
               </div>
+            </div>
 
-              {isNewZalo && (
-                <div className="space-y-3">
-                  {zaloNotice && (
-                    <p role={zaloNotice.success ? "status" : "alert"} className={zaloNotice.success ? "text-sm text-on-surface" : "text-sm text-error"}>
-                      {zaloNotice.message}
-                    </p>
+            {/* Connected Channels for Active Platform */}
+            {!editingIntegrationId && currentPlatformChannels.length > 0 && (
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-medium text-on-surface-variant tabular-nums">
+                    Kênh {compPlatform} đã kết nối ({currentPlatformChannels.length})
+                  </p>
+                  {compPlatform === "Facebook" && fbConnectMode === "oauth" && (
+                    <button
+                      type="button"
+                      onClick={handleFacebookOAuth}
+                      className="text-xs font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary cursor-pointer"
+                    >
+                      Đổi tài khoản / Trang
+                    </button>
                   )}
-                  {isZaloOAuth && (
-                    <>
-                      <ZaloAppConnection onBusyChange={setConnectingZalo} />
-                    </>
-                  )}
-                  {SHOW_ADVANCED_INTEGRATION_SETTINGS && (<button
+                </div>
+                <ul className="space-y-2" aria-label={`Danh sách kênh ${compPlatform} đã kết nối`}>
+                  {currentPlatformChannels.map((item) => (
+                    <li
+                      key={item._id}
+                      className="flex items-center gap-3 rounded-xl border border-outline-variant bg-surface p-3"
+                    >
+                      <div
+                        aria-hidden="true"
+                        className={`flex size-9 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white ${
+                          item.platform === "Facebook"
+                            ? "bg-[#1877F2]"
+                            : item.platform === "Zalo"
+                              ? "bg-[#0068FF]"
+                              : "bg-black"
+                        }`}
+                      >
+                        {item.platform === "TikTok" ? (
+                          <Music2 className="size-4" aria-hidden="true" />
+                        ) : item.platform === "Facebook" ? (
+                          "f"
+                        ) : (
+                          "Z"
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1 text-left">
+                        <p className="truncate text-sm font-medium text-on-surface" title={item.displayName}>
+                          {item.displayName}
+                        </p>
+                        <p className="truncate font-mono text-xs tabular-nums text-on-surface-variant">
+                          ID: {item.username || "—"}
+                        </p>
+                      </div>
+                      <span
+                        className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                          item.isConnected !== false
+                            ? "bg-primary/10 text-primary"
+                            : "border border-outline-variant bg-surface-container-lowest text-on-surface-variant"
+                        }`}
+                      >
+                        {item.isConnected !== false ? "Đã kết nối" : "Chưa kết nối"}
+                      </span>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleEditCompanyIntegration(item)}
+                          title="Sửa"
+                          aria-label={`Sửa ${item.displayName}`}
+                          className="flex size-8 items-center justify-center rounded-lg text-on-surface-variant transition-colors hover:bg-surface-container-lowest hover:text-primary focus-visible:outline-2 focus-visible:outline-primary cursor-pointer"
+                        >
+                          <FileEdit className="size-4" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => item._id && handleDeleteCompanyIntegration(item._id)}
+                          disabled={deletingId === item._id}
+                          title="Xóa"
+                          aria-label={`Xóa ${item.displayName}`}
+                          className="flex size-8 items-center justify-center rounded-lg text-on-surface-variant transition-colors hover:bg-surface-container-lowest hover:text-error focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50 cursor-pointer"
+                        >
+                          <Trash2 className="size-4" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {isNewZalo && (
+              <div className="space-y-3">
+                {zaloNotice && (
+                  <p role={zaloNotice.success ? "status" : "alert"} className={zaloNotice.success ? "text-sm text-on-surface" : "text-sm text-error"}>
+                    {zaloNotice.message}
+                  </p>
+                )}
+                {isZaloOAuth && (
+                  <ZaloAppConnection onBusyChange={setConnectingZalo} />
+                )}
+                {SHOW_ADVANCED_INTEGRATION_SETTINGS && (
+                  <button
                     type="button"
                     disabled={connectingZalo}
                     aria-expanded={zaloManual}
@@ -823,75 +951,41 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
                     className="min-h-10 text-sm font-semibold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-60"
                   >
                     {zaloManual ? "Quay lại kết nối bằng Zalo" : "Nhập token thủ công"}
-                  </button>)}
-                </div>
-              )}
+                  </button>
+                )}
+              </div>
+            )}
 
-              {/* Display Name */}
-              {!isZaloOAuth && !(compPlatform === "TikTok" && !editingIntegrationId) && (
-                <div className="space-y-1.5">
-                  <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">Tên hiển thị kênh *</label>
-                  <input
-                    type="text"
-                    required
-                    value={compDisplayName}
-                    onChange={(e) => setCompDisplayName(e.target.value)}
-                    placeholder={currentPlatformMeta.displayPlaceholder}
-                    className="w-full px-3.5 py-2.5 bg-white border border-gray-200 rounded-xl text-xs text-gray-800 placeholder-gray-400 focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500 outline-none transition-all"
-                  />
-                </div>
-              )}
+            {/* Display Name */}
+            {!isZaloOAuth &&
+              !(compPlatform === "TikTok" && !editingIntegrationId) &&
+              !(compPlatform === "Facebook" && fbConnectMode === "oauth" && !editingIntegrationId) && (
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">Tên hiển thị kênh *</label>
+                <input
+                  type="text"
+                  required
+                  value={compDisplayName}
+                  onChange={(e) => setCompDisplayName(e.target.value)}
+                  placeholder={currentPlatformMeta.displayPlaceholder}
+                  className="w-full px-3.5 py-2.5 bg-white border border-gray-200 rounded-xl text-xs text-gray-800 placeholder-gray-400 focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500 outline-none transition-all"
+                />
+              </div>
+            )}
 
-              {/* Facebook Connection Mode Selector */}
-              {compPlatform === "Facebook" && (
-                <div className="space-y-1.5">
-                  <div className="flex justify-end items-center mb-1">
-                    {companyIntegrations.some(item => item.platform === "Facebook" && item.isConnected) && (
-                      <button
-                        type="button"
-                        onClick={handleFacebookOAuth}
-                        className="text-[10px] font-bold text-indigo-600 hover:text-indigo-855 hover:underline flex items-center gap-1 cursor-pointer"
-                      >
-                        Đổi tài khoản / Trang
-                      </button>
-                    )}
-                  </div>
-
-                </div>
-              )}
-
-              {/* Conditional Facebook Inputs */}
-              {compPlatform === "Facebook" && fbConnectMode === "oauth" && (
-                <div className="space-y-4 pt-2">
-                  {companyIntegrations.filter(item => item.platform === "Facebook" && item.isConnected).map((item) => (
-                    <div key={item._id} className="flex items-center gap-3 p-3 bg-green-50 border border-green-200 rounded-xl">
-                      <div className="w-8 h-8 rounded-full bg-[#1877F2] flex items-center justify-center text-white text-xs font-bold font-sans">
-                        f
-                      </div>
-                      <div className="text-left min-w-0 flex-1">
-                        <p className="text-xs font-bold text-gray-800 truncate">{item.displayName}</p>
-                        <p className="text-[10px] text-gray-500 font-mono truncate">ID: {item.username}</p>
-                      </div>
-                      <span className="text-[10px] font-bold text-green-700 bg-green-100/50 px-2 py-0.5 rounded-full shrink-0">
-                        Đã kết nối
-                      </span>
-                    </div>
-                  ))}
-
-                  {!companyIntegrations.some(item => item.platform === "Facebook" && item.isConnected) && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={handleFacebookOAuth}
-                        className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-[#1877F2] hover:bg-[#166FE5] text-white rounded-xl text-xs font-bold transition-all shadow-md cursor-pointer"
-                      >
-                        <Globe className="h-4 w-4" />
-                        <span>Đăng nhập bằng Facebook</span>
-                      </button>
-                    </>
-                  )}
-                </div>
-              )}
+            {/* Conditional Facebook OAuth CTA when no Facebook pages connected yet */}
+            {compPlatform === "Facebook" && fbConnectMode === "oauth" && !editingIntegrationId && currentPlatformChannels.length === 0 && (
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={handleFacebookOAuth}
+                  className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#1877F2] px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#166FE5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                >
+                  <Globe className="size-4" aria-hidden="true" />
+                  <span>Đăng nhập bằng Facebook</span>
+                </button>
+              </div>
+            )}
 
               {compPlatform === "Facebook" && fbConnectMode === "credentials" && (
                 <>
@@ -1230,20 +1324,7 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
             </form>
           </div>
 
-          {/* Right: List of Connected Accounts */}
-          <div className="xl:col-span-3 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-indigo-100 bg-indigo-50/50 p-5 text-left">
-              <div>
-                <h4 className="text-sm font-bold text-gray-800">Tài khoản mạng xã hội</h4>
-                <p className="mt-1 text-sm text-gray-600">
-                  {companyIntegrations.length} tài khoản doanh nghiệp · {memberIntegrations.length} tài khoản cá nhân
-                </p>
-              </div>
-              <button type="button" onClick={() => { setAccountSearch(""); setShowAccounts(true); }}
-                className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700">
-                <Globe className="h-4 w-4" /> Xem danh sách tài khoản
-              </button>
-            </div>
+          <div className="mt-4 space-y-4">
             {SHOW_ADVANCED_INTEGRATION_SETTINGS && (<div className="rounded-2xl border border-sky-200 bg-sky-50/60 p-4 text-left">
               <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
                 <div>
@@ -1605,7 +1686,6 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
               </div>
             </dialog>
           </div>
-        </div>
       </div>
     </div>
   );

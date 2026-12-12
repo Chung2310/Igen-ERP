@@ -14,6 +14,40 @@ const vietqrSchema = Joi.object({
   accountName: Joi.string().trim().allow("").max(100).required(),
 });
 
+export function resolveCompanyVietqrConfig(company: {
+  sepayConfig?: {
+    qrBankId?: string;
+    qrAccountNumber?: string;
+    qrAccountName?: string;
+    accountNumbers?: string[];
+  };
+  vietqrConfig?: {
+    bankId?: string;
+    accountNo?: string;
+    accountName?: string;
+  };
+} | null | undefined) {
+  const sepay = company?.sepayConfig;
+  const legacy = company?.vietqrConfig;
+  const sepayBankId = String(sepay?.qrBankId || "").trim();
+  const sepayAccountNo = String(sepay?.qrAccountNumber || sepay?.accountNumbers?.[0] || "").trim();
+  const sepayAccountName = String(sepay?.qrAccountName || "").trim();
+
+  if (sepayBankId && sepayAccountNo) {
+    return {
+      bankId: sepayBankId,
+      accountNo: sepayAccountNo,
+      accountName: sepayAccountName || String(legacy?.accountName || "").trim(),
+    };
+  }
+
+  return {
+    bankId: String(legacy?.bankId || sepayBankId || "").trim(),
+    accountNo: String(legacy?.accountNo || sepayAccountNo || "").trim(),
+    accountName: String(legacy?.accountName || sepayAccountName || "").trim(),
+  };
+}
+
 // Reading the company's receiving account is needed by payment screens for
 // ordinary authenticated users. Only changing the account requires the
 // management permission.
@@ -22,9 +56,9 @@ companyPaymentRouter.put("/vietqr", requirePermission("settings:manage") as any)
 companyPaymentRouter.get("/vietqr", async (req: any, res) => {
   try {
     const company: any = await CompanyModel.findOne({ code: companyCode(req) })
-      .select("vietqrConfig")
+      .select("sepayConfig vietqrConfig")
       .lean();
-    return res.json({ data: company?.vietqrConfig || { bankId: "", accountNo: "", accountName: "" } });
+    return res.json({ data: resolveCompanyVietqrConfig(company) });
   } catch (error: any) {
     return res.status(400).json({ message: error.message });
   }

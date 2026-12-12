@@ -27,6 +27,19 @@ const legacyMockSampleInstructions = new Map([
 const focusClass = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary";
 const inputClass = "min-h-10 w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-2 text-sm text-on-surface placeholder:text-on-surface-variant/60 focus:border-primary focus:outline-none";
 const tones = ["Tự động", "Thân thiện", "Bình thường", "Chuyên nghiệp", "Ngắn gọn"];
+const templateNames = new Set(assistantAgentTemplates.map(item => item.name.trim().toLocaleLowerCase("vi-VN")));
+const templateInstructions = new Set(assistantAgentTemplates.map(item => item.instructions.trim()));
+const templateDescriptions = new Set(assistantAgentTemplates.map(item => item.description.trim()));
+
+function isSystemTemplateAgent(agent: Pick<AgentDraft, "name" | "description" | "instructions">): boolean {
+  const normalizedName = agent.name.trim().toLocaleLowerCase("vi-VN");
+  if (templateNames.has(normalizedName)) return true;
+  const trimmedInstructions = agent.instructions.trim();
+  if (trimmedInstructions && templateInstructions.has(trimmedInstructions)) return true;
+  const trimmedDescription = agent.description.trim();
+  if (trimmedDescription && templateDescriptions.has(trimmedDescription)) return true;
+  return false;
+}
 function emptyDraft(sample?: Pick<AssistantAgentTemplate, "name" | "description" | "instructions" | "tone" | "avatar">): AgentDraft {
   return {
     id: crypto.randomUUID(),
@@ -351,6 +364,8 @@ export function AssistantAgents({ storageScope, creatorName }: { storageScope: s
   const [deleteTarget, setDeleteTarget] = useState<AgentDraft | null>(null);
   const [agentNotice, setAgentNotice] = useState("");
   const [templateDialogOpen, setTemplateDialogOpen] = useState(false);
+  const [addingTemplateName, setAddingTemplateName] = useState<string | null>(null);
+  const [templateAddError, setTemplateAddError] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -549,6 +564,24 @@ export function AssistantAgents({ storageScope, creatorName }: { storageScope: s
       setError(saveError instanceof Error ? saveError.message : "Không thể lưu trợ lý. Hãy thử lại.");
     }
   };
+  const addTemplateAgent = async (template: AssistantAgentTemplate) => {
+    if (addingTemplateName) return;
+    const alreadyExists = saved.some(item => item.name.toLocaleLowerCase("vi-VN") === template.name.toLocaleLowerCase("vi-VN"));
+    if (alreadyExists) return;
+    setAddingTemplateName(template.name);
+    setTemplateAddError("");
+    setAgentStorageError("");
+    try {
+      const candidate = emptyDraft(template);
+      const storedAgent = await assistantAgentService.createAgent(candidate);
+      setSaved(current => [storedAgent, ...current.filter(item => item.id !== storedAgent.id)]);
+      setAgentNotice(`Đã thêm “${storedAgent.name}”.`);
+    } catch (addError) {
+      setTemplateAddError(addError instanceof Error ? addError.message : "Không thể thêm trợ lý mẫu. Hãy thử lại.");
+    } finally {
+      setAddingTemplateName(null);
+    }
+  };
   const toggleFavorite = async (agentId: string) => {
     const currentAgent = saved.find(item => item.id === agentId);
     if (!currentAgent) return;
@@ -633,13 +666,13 @@ export function AssistantAgents({ storageScope, creatorName }: { storageScope: s
       </div>
       <div className="flex shrink-0 items-center gap-1">
         <button type="button" disabled={chatBusy || !activeChatIsSaved} title={!activeChatIsSaved ? "Lưu trợ lý trước khi thêm yêu thích" : undefined} aria-label={!activeChatIsSaved ? "Lưu trợ lý trước khi thêm yêu thích" : chatAgent.favorite ? `Bỏ yêu thích ${chatAgent.name}` : `Yêu thích ${chatAgent.name}`} aria-pressed={Boolean(chatAgent.favorite)} onClick={() => { void toggleFavorite(chatAgent.id); }} className={cn("grid size-10 place-items-center rounded-lg text-on-surface-variant hover:bg-surface-container-low disabled:opacity-45", chatAgent.favorite && "text-favorite", focusClass)}><Star className={cn("size-5", chatAgent.favorite && "fill-current")} aria-hidden="true" /></button>
-        <details className="group relative">
+        {(!isSystemTemplateAgent(chatAgent) || activeChatIsSaved) && <details className="group relative">
           <summary aria-label={`Tùy chọn ${chatAgent.name}`} aria-disabled={chatBusy} onClick={event => { if (chatBusy) event.preventDefault(); }} className={cn("grid size-10 cursor-pointer list-none place-items-center rounded-lg text-on-surface-variant hover:bg-surface-container-low [&::-webkit-details-marker]:hidden", chatBusy && "pointer-events-none opacity-45", focusClass)}><MoreVertical className="size-5" aria-hidden="true" /></summary>
           <div className="absolute right-0 z-20 mt-1 min-w-40 rounded-lg border border-outline-variant bg-surface-container-lowest p-1 shadow-md">
-            <button type="button" onClick={() => { setDraft(chatAgent); setEditorTab("general"); setChatAgent(null); }} className={cn("flex min-h-10 w-full items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-surface-container-low", focusClass)}><Settings2 className="size-4" aria-hidden="true" />Thiết lập trợ lý</button>
+            {!isSystemTemplateAgent(chatAgent) && <button type="button" onClick={() => { setDraft(chatAgent); setEditorTab("general"); setChatAgent(null); }} className={cn("flex min-h-10 w-full items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-surface-container-low", focusClass)}><Settings2 className="size-4" aria-hidden="true" />Thiết lập trợ lý</button>}
             {activeChatIsSaved && <button type="button" onClick={() => setDeleteTarget(chatAgent)} className={cn("flex min-h-10 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-error hover:bg-error/10", focusClass)}><Trash2 className="size-4" aria-hidden="true" />Xóa trợ lý</button>}
           </div>
-        </details>
+        </details>}
       </div>
     </header>
     <div ref={chatLogRef} aria-live="polite" aria-busy={chatBusy || chatAttachmentBusy} className="min-h-0 flex-1 overflow-y-auto px-4 sm:px-6">
@@ -727,7 +760,7 @@ export function AssistantAgents({ storageScope, creatorName }: { storageScope: s
             <button type="button" aria-label={item.favorite ? `Bỏ yêu thích ${item.name}` : `Yêu thích ${item.name}`} aria-pressed={Boolean(item.favorite)} onClick={() => { void toggleFavorite(item.id); }} className={cn("grid size-9 place-items-center rounded-lg text-on-surface-variant hover:bg-surface-container-low", item.favorite && "text-favorite", focusClass)}><Star className={cn("size-4", item.favorite && "fill-current")} aria-hidden="true" /></button>
             <details className="group relative"><summary aria-label={`Tùy chọn ${item.name}`} className={cn("grid size-9 cursor-pointer list-none place-items-center rounded-lg text-on-surface-variant hover:bg-surface-container-low [&::-webkit-details-marker]:hidden", focusClass)}><MoreVertical className="size-4" aria-hidden="true" /></summary><div className="absolute right-0 z-10 mt-1 min-w-40 rounded-lg border border-outline-variant bg-surface-container-lowest p-1 shadow-md"><button type="button" onClick={event => { void cloneAgent(item, event.currentTarget); }} className={cn("flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-surface-container-low", focusClass)}><Copy className="size-4" aria-hidden="true" />Nhân bản</button><button type="button" onClick={() => setDeleteTarget(item)} className={cn("flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-error hover:bg-error/10", focusClass)}><Trash2 className="size-4" aria-hidden="true" />Xóa</button></div></details>
           </>}>
-            <button type="button" onClick={() => { setDraft(item); setEditorTab("general"); setError(""); }} className={cn("inline-flex min-h-9 items-center gap-2 rounded-lg border border-outline-variant px-2.5 text-sm text-on-surface hover:bg-surface-container-low", focusClass)}><Settings2 className="size-4" aria-hidden="true" />Thiết lập trợ lý</button>
+            {!isSystemTemplateAgent(item) && <button type="button" onClick={() => { setDraft(item); setEditorTab("general"); setError(""); }} className={cn("inline-flex min-h-9 items-center gap-2 rounded-lg border border-outline-variant px-2.5 text-sm text-on-surface hover:bg-surface-container-low", focusClass)}><Settings2 className="size-4" aria-hidden="true" />Thiết lập trợ lý</button>}
             <button type="button" onClick={() => openChat(item)} className={cn("inline-flex min-h-9 items-center gap-2 rounded-lg border border-primary px-2.5 text-sm text-primary hover:bg-primary/10", focusClass)}>Mở trò chuyện<ArrowUpRight className="size-4" aria-hidden="true" /></button>
           </AgentCard>)}</div>
         </section>}
@@ -735,14 +768,20 @@ export function AssistantAgents({ storageScope, creatorName }: { storageScope: s
           <h4 id="sample-agents-heading" className="mb-1 text-balance text-sm font-semibold">Gợi ý trợ lý</h4>
           <p className="mb-3 text-pretty text-xs text-on-surface-variant">Chọn một cấu hình gợi ý để bắt đầu tạo trợ lý của riêng bạn.</p>
           <div className="grid gap-3 xl:grid-cols-2">{visibleSamples.map(item => <AgentCard key={item.name} name={item.name} avatar={item.avatar} subtitle="Cấu hình gợi ý" description={item.description}>
-            <button type="button" disabled={savedLoading} onClick={() => start(item)} className={cn("inline-flex min-h-9 items-center gap-2 rounded-lg border border-outline-variant px-2.5 text-sm text-on-surface hover:bg-surface-container-low disabled:opacity-50", focusClass)}><Settings2 className="size-4" aria-hidden="true" />Thiết lập trợ lý</button>
             <button type="button" disabled={savedLoading} onClick={() => openSampleChat(item)} className={cn("inline-flex min-h-9 items-center gap-2 rounded-lg border border-primary px-2.5 text-sm text-primary hover:bg-primary/10 disabled:opacity-50", focusClass)}>Mở trò chuyện<ArrowUpRight className="size-4" aria-hidden="true" /></button>
           </AgentCard>)}</div>
         </section>}
         {!savedLoading && !agentStorageError && (tab === "shared" || (tab === "mine" && !visibleSaved.length) || (tab === "all" && !visibleSaved.length && !visibleSamples.length)) && <div className="mx-auto flex max-w-md flex-col items-center rounded-xl border border-outline-variant bg-surface-container-low p-6 text-center"><HrEmptyIllustration kind="search" /><p className="mt-1 text-pretty text-sm text-on-surface-variant">{tab === "shared" ? "Chưa có trợ lý nào được chia sẻ với bạn." : query ? "Không tìm thấy trợ lý phù hợp." : "Bạn chưa có Trợ lý AI nào."}</p>{tab !== "shared" && <button type="button" onClick={() => { setQuery(""); start(); }} className={cn("mt-4 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-on-primary", focusClass)}>Tạo Trợ lý AI</button>}</div>}
       </div>
     </div>
-    <AssistantAgentTemplateDialog open={templateDialogOpen} savedNames={saved.map(item => item.name)} onClose={() => setTemplateDialogOpen(false)} onUse={template => { setTemplateDialogOpen(false); start(template); }} />
+    <AssistantAgentTemplateDialog
+      open={templateDialogOpen}
+      savedNames={saved.map(item => item.name)}
+      addingName={addingTemplateName}
+      errorMessage={templateAddError}
+      onClose={() => { setTemplateDialogOpen(false); setTemplateAddError(""); }}
+      onUse={addTemplateAgent}
+    />
     <ConfirmDialog appearance="erp" native isOpen={Boolean(deleteTarget)} title="Xóa trợ lý?" description={`Trợ lý “${deleteTarget?.name || ""}” và lịch sử trò chuyện trên thiết bị sẽ bị xóa.`} confirmLabel="Xóa trợ lý" onClose={() => setDeleteTarget(null)} onConfirm={deleteAgent} />
   </section>;
 }

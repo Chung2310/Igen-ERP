@@ -5,21 +5,18 @@ import {
   User,
   Calendar,
   Image as ImageIcon,
-  Sliders,
-  UserCheck
+  Sliders
 } from "lucide-react";
 import { toast } from "./Toast";
 import { ModuleNavigation, ModuleNavigationButton } from "../components/common/ModuleNavigation";
 import { useSubTabRouter } from "../hooks/useSubTabRouter";
 import { SETTINGS_SUB_TAB_ROUTES, type SettingsSubTabType } from "../router/subTabRoutes";
-import { canManageFaces } from "../services/faceManagementService";
 import "./settings-tab.css";
 
 // Lazy-loaded subcomponents
 const ProfileTab = lazy(() => import("../components/settings/ProfileTab"));
 const SecurityTab = lazy(() => import("../components/settings/SecurityTab"));
 const ErpConfigTab = lazy(() => import("../components/settings/ErpConfigTab"));
-const FaceRecognitionSettingsTab = lazy(() => import("../components/settings/FaceRecognitionSettingsTab"));
 
 export default function SettingsTab() {
   const fileInputRef = React.useRef<HTMLInputElement>(null);
@@ -31,14 +28,6 @@ export default function SettingsTab() {
 
   // Sub-tabs in Settings
   const [activeSubTab, setActiveSubTab] = useSubTabRouter<SettingsSubTabType>(SETTINGS_SUB_TAB_ROUTES, "profile");
-  const faceManagementAllowed = canManageFaces(userProfile);
-
-  // Deep links to the face tab fall back to profile when unauthorized
-  React.useEffect(() => {
-    if (activeSubTab === "face-recognition" && !faceManagementAllowed) {
-      setActiveSubTab("profile");
-    }
-  }, [activeSubTab, faceManagementAllowed, setActiveSubTab]);
 
 
   // Synchronize display name and photo url from context if it updates
@@ -111,7 +100,6 @@ export default function SettingsTab() {
         {[
           { id: "profile", label: "Hồ sơ cá nhân", icon: User },
           { id: "erp", label: "Cấu hình ERP", icon: Sliders },
-          ...(faceManagementAllowed ? [{ id: "face-recognition", label: "Nhận diện khuôn mặt", icon: UserCheck }] : []),
         ].map(tab => <ModuleNavigationButton key={tab.id} active={activeSubTab === tab.id} icon={<tab.icon />} onClick={() => setActiveSubTab(tab.id as SettingsSubTabType)}>{tab.label}</ModuleNavigationButton>)}
       </ModuleNavigation>
 
@@ -184,7 +172,6 @@ export default function SettingsTab() {
             <div className="min-w-0 space-y-3">
               <Suspense fallback={<TabLoader label="Đang tải cấu hình..." />}>
                 {activeSubTab === "erp" && <ErpConfigTab />}
-                {activeSubTab === "face-recognition" && faceManagementAllowed && <FaceRecognitionSettingsTab />}
               </Suspense>
             </div>
           )}

@@ -119,20 +119,49 @@ const formatBytes = (bytes?: number) => {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 };
 
+const createAbortError = () => {
+  const err = new Error("Đã hủy tải lên.");
+  err.name = "AbortError";
+  return err;
+};
+
 /** Đẩy file lên Cloudinary qua media relay sẵn có của server, trả về URL công khai */
-const uploadToMediaRelay = async (file: File | Blob, fileName: string): Promise<{ url: string; uploadToken: string }> => {
+const uploadToMediaRelay = async (
+  file: File | Blob,
+  fileName: string,
+  signal?: AbortSignal,
+): Promise<{ url: string; uploadToken: string }> => {
+  if (signal?.aborted) throw createAbortError();
   const base64Data = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = () => resolve(reader.result as string);
-    reader.onerror = reject;
+    const onAbort = () => {
+      reader.abort();
+      reject(createAbortError());
+    };
+    const cleanup = () => signal?.removeEventListener("abort", onAbort);
+    signal?.addEventListener("abort", onAbort, { once: true });
+    reader.onload = () => {
+      cleanup();
+      resolve(reader.result as string);
+    };
+    reader.onerror = (err) => {
+      cleanup();
+      reject(err);
+    };
+    reader.onabort = () => {
+      cleanup();
+      reject(createAbortError());
+    };
     reader.readAsDataURL(file);
   });
+  if (signal?.aborted) throw createAbortError();
   const res = await fetch("/api/v1/media/upload", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${getAccessToken()}`,
     },
+    signal,
     body: JSON.stringify({
       file: base64Data,
       sourceType: "hr.kanban",
@@ -146,6 +175,7 @@ const uploadToMediaRelay = async (file: File | Blob, fileName: string): Promise<
     throw new Error(j?.message || j?.error || `Tải "${fileName}" lên lưu trữ thất bại.`);
   }
   const { url, uploadToken } = await res.json();
+  if (signal?.aborted) throw createAbortError();
   if (!url) throw new Error(`Tải "${fileName}" lên lưu trữ thất bại.`);
   if (!uploadToken) throw new Error(`Upload token missing for "${fileName}".`);
   return { url, uploadToken };
@@ -171,10 +201,21 @@ export function AttachmentEditor({
   onChange: (next: TaskAttachment[]) => void;
 }) {
   const fileInputRef = React.useRef<HTMLInputElement>(null);
+  const uploadAbortRef = React.useRef<AbortController | null>(null);
   const [uploading, setUploading] = useState(false);
   const [recorder, setRecorder] = useState<MediaRecorder | null>(null);
   const [videoRecorder, setVideoRecorder] = useState<MediaRecorder | null>(null);
   const [linkDraft, setLinkDraft] = useState<string | null>(null);
+
+  useEffect(() => () => {
+    uploadAbortRef.current?.abort();
+    uploadAbortRef.current = null;
+  }, []);
+
+  const cancelUpload = () => {
+    uploadAbortRef.current?.abort();
+    uploadAbortRef.current = null;
+  };
 
   const handleFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
@@ -184,11 +225,14 @@ export function AttachmentEditor({
       toast.warning(`File "${oversize.name}" vượt quá 25MB.`);
       return;
     }
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
     setUploading(true);
     try {
       const uploaded: TaskAttachment[] = [];
       for (const f of list) {
-        const { url, uploadToken } = await uploadToMediaRelay(f, f.name);
+        if (controller.signal.aborted) throw createAbortError();
+        const { url, uploadToken } = await uploadToMediaRelay(f, f.name, controller.signal);
         uploaded.push({
           id: genAttachmentId(),
           name: f.name,
@@ -198,12 +242,18 @@ export function AttachmentEditor({
           uploadToken,
         });
       }
+      if (controller.signal.aborted) throw createAbortError();
       onChange([...attachments, ...uploaded]);
       toast.success(`Đã đính kèm ${uploaded.length} file.`);
     } catch (err: any) {
-      console.error("Lỗi upload file đính kèm:", err);
-      toast.error(err?.message || "Không thể tải file lên.");
+      if (controller.signal.aborted || err?.name === "AbortError") {
+        toast.info("Đã hủy tải lên.");
+      } else {
+        console.error("Lỗi upload file đính kèm:", err);
+        toast.error(err?.message || "Không thể tải file lên.");
+      }
     } finally {
+      if (uploadAbortRef.current === controller) uploadAbortRef.current = null;
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
     }
@@ -221,19 +271,27 @@ export function AttachmentEditor({
         stream.getTracks().forEach((t) => t.stop());
         const blob = new Blob(chunks, { type: mr.mimeType || "audio/webm" });
         if (blob.size === 0) return;
+        const controller = new AbortController();
+        uploadAbortRef.current = controller;
         setUploading(true);
         try {
           const name = `Ghi âm ${new Date().toLocaleString("vi-VN")}.webm`;
-          const { url, uploadToken } = await uploadToMediaRelay(blob, name);
+          const { url, uploadToken } = await uploadToMediaRelay(blob, name, controller.signal);
+          if (controller.signal.aborted) throw createAbortError();
           onChange([
             ...attachments,
             { id: genAttachmentId(), name, url, type: "audio", size: blob.size, uploadToken },
           ]);
           toast.success("Đã đính kèm bản ghi âm.");
         } catch (err: any) {
-          console.error("Lỗi upload ghi âm:", err);
-          toast.error(err?.message || "Không thể tải bản ghi âm lên.");
+          if (controller.signal.aborted || err?.name === "AbortError") {
+            toast.info("Đã hủy tải lên.");
+          } else {
+            console.error("Lỗi upload ghi âm:", err);
+            toast.error(err?.message || "Không thể tải bản ghi âm lên.");
+          }
         } finally {
+          if (uploadAbortRef.current === controller) uploadAbortRef.current = null;
           setUploading(false);
         }
       };
@@ -255,15 +313,25 @@ export function AttachmentEditor({
         stream.getTracks().forEach((t) => t.stop());
         const blob = new Blob(chunks, { type: mr.mimeType || "video/webm" });
         if (!blob.size) return;
+        const controller = new AbortController();
+        uploadAbortRef.current = controller;
         setUploading(true);
         try {
           const name = `Ghi hình ${new Date().toLocaleString("vi-VN")}.webm`;
-          const { url, uploadToken } = await uploadToMediaRelay(blob, name);
+          const { url, uploadToken } = await uploadToMediaRelay(blob, name, controller.signal);
+          if (controller.signal.aborted) throw createAbortError();
           onChange([...attachments, { id: genAttachmentId(), name, url, type: "video", size: blob.size, uploadToken }]);
           toast.success("Đã đính kèm bản ghi hình.");
         } catch (err: any) {
-          toast.error(err?.message || "Không thể tải bản ghi hình lên.");
-        } finally { setUploading(false); }
+          if (controller.signal.aborted || err?.name === "AbortError") {
+            toast.info("Đã hủy tải lên.");
+          } else {
+            toast.error(err?.message || "Không thể tải bản ghi hình lên.");
+          }
+        } finally {
+          if (uploadAbortRef.current === controller) uploadAbortRef.current = null;
+          setUploading(false);
+        }
       };
       mr.start();
       setVideoRecorder(mr);
@@ -416,9 +484,14 @@ export function AttachmentEditor({
           <Link2 className="h-3.5 w-3.5" /> Thêm link
         </button>
         {uploading && (
-          <span className="flex items-center gap-1.5 text-xs text-slate-400">
-            <RefreshCw className="h-3.5 w-3.5 animate-spin" /> Đang tải lên…
-          </span>
+          <button
+            type="button"
+            onClick={cancelUpload}
+            className="flex cursor-pointer items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-normal text-rose-600 transition-colors hover:bg-rose-100 focus-visible:outline-2 focus-visible:outline-primary"
+            title="Hủy quá trình tải lên hiện tại"
+          >
+            <X className="size-3.5" aria-hidden="true" /> Hủy tải lên
+          </button>
         )}
       </div>
     </div>

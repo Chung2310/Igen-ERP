@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Activity, Beef, Calculator, Calendar, Droplets, Flame, Image as ImageIcon, Pencil, Plus, Salad, Sparkles, Trash2, UtensilsCrossed, Wheat } from "lucide-react";
+import { Activity, Beef, Calculator, Calendar, Check, Droplets, Flame, Image as ImageIcon, Loader2, Pencil, Plus, Salad, Sparkles, Trash2, UtensilsCrossed, Wheat } from "lucide-react";
 import { ConfirmDialog } from "../../components/common/ConfirmDialog";
 import { Dropdown } from "./GymDropdown";
 import { ErpModal } from "../../components/common/ErpModal";
@@ -56,6 +56,13 @@ const HABIT_PRESETS = [
   "Ăn chay thể hình (trứng, sữa, đậu hũ)",
   "Nhịn ăn gián đoạn 16/8",
   "Ăn ngoài quán cơm bình dân buổi trưa",
+] as const;
+
+const ANALYZE_STAGES = [
+  "Đọc chỉ số cơ thể & dạng thể chất",
+  "Tính chuyển hóa cơ bản (BMR) & NEAT",
+  "Cân bằng tỷ lệ Protein · Carbs · Fat",
+  "Tổng hợp khung giờ ăn & khuyến nghị",
 ] as const;
 
 const FOOD_CATEGORIES = [
@@ -164,7 +171,7 @@ export default function NutritionPage({
   const [foodImagePrompt, setFoodImagePrompt] = useState("");
   const [imageActionId, setImageActionId] = useState<string | null>(null);
   const [imageActionError, setImageActionError] = useState<{ id: string; message: string }>();
-  const [previewFood, setPreviewFood] = useState<GymRecord>();
+  const [previewFood, setPreviewFood] = useState<GymRecord | { name: string; imageUrl?: string }>();
   const [seedingFoods, setSeedingFoods] = useState(false);
   const autoSeededFoodsRef = useRef(false);
   const [activity, setActivity] = useState(1.55);
@@ -182,6 +189,9 @@ export default function NutritionPage({
   const [loadingCustomerContext, setLoadingCustomerContext] = useState(false);
   const [customAiRequest, setCustomAiRequest] = useState("");
   const [analyzing, setAnalyzing] = useState(false);
+  const [analyzeProgress, setAnalyzeProgress] = useState(0);
+  const [analyzeStage, setAnalyzeStage] = useState(0);
+  const [animatedAnalyzeKcal, setAnimatedAnalyzeKcal] = useState(0);
   const [analyzeError, setAnalyzeError] = useState("");
   const [aiAnalysis, setAiAnalysis] = useState<{
     bmr: number;
@@ -200,8 +210,8 @@ export default function NutritionPage({
   const [editingFood, setEditingFood] = useState<GymRecord | null>(null);
   const [foodName, setFoodName] = useState("");
   const [newFoodCategory, setNewFoodCategory] = useState<string>("PROTEIN");
-  const [servingLabel, setServingLabel] = useState("1 đĩa (150g)");
-  const [servingGrams, setServingGrams] = useState<number>(150);
+  const [servingLabel, setServingLabel] = useState("");
+  const [servingGrams, setServingGrams] = useState<string>("");
   const [foodCalories, setFoodCalories] = useState<string>("");
   const [foodProtein, setFoodProtein] = useState<string>("");
   const [foodCarbs, setFoodCarbs] = useState<string>("");
@@ -214,8 +224,8 @@ export default function NutritionPage({
     setEditingFood(null);
     setFoodName("");
     setNewFoodCategory("PROTEIN");
-    setServingLabel("1 đĩa (150g)");
-    setServingGrams(150);
+    setServingLabel("");
+    setServingGrams("");
     setFoodCalories("");
     setFoodProtein("");
     setFoodCarbs("");
@@ -232,8 +242,8 @@ export default function NutritionPage({
     setEditingFood(food);
     setFoodName(String(food.name || ""));
     setNewFoodCategory(String(food.category || "PROTEIN"));
-    setServingLabel(String(food.servingLabel || "1 đĩa (150g)"));
-    setServingGrams(Number(food.servingGrams || 150));
+    setServingLabel(food.servingLabel ? String(food.servingLabel) : "");
+    setServingGrams(food.servingGrams != null && Number(food.servingGrams) > 0 ? String(food.servingGrams) : "");
     setFoodCalories(food.calories != null ? String(food.calories) : "");
     setFoodProtein(food.protein != null ? String(food.protein) : "");
     setFoodCarbs(food.carbs != null ? String(food.carbs) : "");
@@ -297,6 +307,12 @@ export default function NutritionPage({
 
   const refresh = () => setRevision(v => v + 1);
   const customerId = fixedCustomerId || selectedCustomerId;
+
+  useEffect(() => {
+    if (customerId) {
+      setActivityError((prev) => (prev.includes("Vui lòng chọn học viên") ? "" : prev));
+    }
+  }, [customerId]);
 
   const customersQuery = useGymQuery<GymList>(api, "/customers?limit=200", 0);
   const customerMap = useMemo(() => {
@@ -543,6 +559,59 @@ export default function NutritionPage({
   const fatG = calculatorMode === "AI_EXPERT" ? aiAnalysis?.macros.fat ?? Math.round(weight * fatRatio) : Math.round(weight * fatRatio);
   const carbsG = calculatorMode === "AI_EXPERT" ? aiAnalysis?.macros.carbs ?? Math.max(0, Math.round((targetCalories - proteinG * 4 - fatG * 9) / 4)) : Math.max(0, Math.round((targetCalories - proteinG * 4 - fatG * 9) / 4));
   const waterL = calculatorMode === "AI_EXPERT" ? aiAnalysis?.waterLiters ?? Math.max(1.5, Math.round(weight * 0.04 * 10) / 10) : Math.round((weight * 0.04 + (activity > 1.5 ? 0.5 : 0)) * 10) / 10;
+  const previewAnalyzeKcal = Math.max(1200, Math.min(4000, Math.round(formulaBmr * activity) || 1800));
+
+  useEffect(() => {
+    if (!analyzing) {
+      setAnalyzeProgress(0);
+      setAnalyzeStage(0);
+      return;
+    }
+    setAnalyzeProgress(18);
+    setAnalyzeStage(1);
+    const t1 = window.setTimeout(() => {
+      setAnalyzeProgress(46);
+      setAnalyzeStage(2);
+    }, 900);
+    const t2 = window.setTimeout(() => {
+      setAnalyzeProgress(74);
+      setAnalyzeStage(3);
+    }, 2000);
+    const t3 = window.setTimeout(() => {
+      setAnalyzeProgress(92);
+      setAnalyzeStage(4);
+    }, 3200);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+      window.clearTimeout(t3);
+    };
+  }, [analyzing]);
+
+  useEffect(() => {
+    if (!analyzing) {
+      setAnimatedAnalyzeKcal(0);
+      return;
+    }
+    const reducedMotion =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reducedMotion) {
+      setAnimatedAnalyzeKcal(previewAnalyzeKcal);
+      return;
+    }
+    let currentValue = Math.round(previewAnalyzeKcal * 0.45);
+    setAnimatedAnalyzeKcal(currentValue);
+    const interval = window.setInterval(() => {
+      currentValue = Math.min(
+        previewAnalyzeKcal,
+        currentValue + Math.max(25, Math.round((previewAnalyzeKcal - currentValue) * 0.22)),
+      );
+      setAnimatedAnalyzeKcal(currentValue);
+    }, 180);
+    return () => window.clearInterval(interval);
+  }, [analyzing, previewAnalyzeKcal]);
   const analysisNotes = [
     aiAnalysis?.summary,
     bodyType && `Thể chất: ${bodyType}`,
@@ -635,7 +704,7 @@ export default function NutritionPage({
           })}
         </nav>
         <div className="flex flex-wrap items-center gap-2 pb-1.5">
-          {!embedded && !fixedCustomerId && (
+          {!embedded && !fixedCustomerId && activeTab !== "foods" && (
             <Dropdown
               aria-label="Học viên"
               variant="filter"
@@ -760,17 +829,69 @@ export default function NutritionPage({
                       value={gender}
                       disabled={loadingCustomerContext}
                       options={[["", "Chọn giới tính"], ["MALE", "Nam"], ["FEMALE", "Nữ"]]}
-                      onChange={v => { setGender(v as "" | "MALE" | "FEMALE"); setProfileEdited(current => ({ ...current, gender: true })); }}
+                      onChange={v => {
+                        const nextGender = v as "" | "MALE" | "FEMALE";
+                        setGender(nextGender);
+                        setProfileEdited(current => ({ ...current, gender: true }));
+                        if (nextGender === "MALE" || nextGender === "FEMALE") {
+                          setAnalyzeError(prev => (prev.includes("Vui lòng chọn giới tính") ? "" : prev));
+                        }
+                      }}
                     />
                   </div>
                   <div className={calculatorMode === "AI_EXPERT" ? "min-w-0 sm:col-span-2" : "min-w-0"}>
-                    <Field label="Tuổi" type="number" min={10} max={100} value={age || ""} disabled={loadingCustomerContext} onChange={v => { setAge(Number(v) || 0); setProfileEdited(current => ({ ...current, age: true })); }} />
+                    <Field
+                      label="Tuổi"
+                      type="number"
+                      min={10}
+                      max={100}
+                      value={age || ""}
+                      disabled={loadingCustomerContext}
+                      onChange={v => {
+                        const nextAge = Number(v) || 0;
+                        setAge(nextAge);
+                        setProfileEdited(current => ({ ...current, age: true }));
+                        if (nextAge > 0) {
+                          setAnalyzeError(prev => (prev.includes("Vui lòng nhập tuổi") ? "" : prev));
+                        }
+                      }}
+                    />
                   </div>
                   <div className={calculatorMode === "AI_EXPERT" ? "min-w-0 sm:col-span-2" : "min-w-0"}>
-                    <Field label="Cân nặng (kg)" type="number" min={25} max={250} value={weight || ""} disabled={loadingCustomerContext} onChange={v => { setWeight(Number(v) || 0); setMeasurementEdited(current => ({ ...current, weight: true })); }} />
+                    <Field
+                      label="Cân nặng (kg)"
+                      type="number"
+                      min={25}
+                      max={250}
+                      value={weight || ""}
+                      disabled={loadingCustomerContext}
+                      onChange={v => {
+                        const nextWeight = Number(v) || 0;
+                        setWeight(nextWeight);
+                        setMeasurementEdited(current => ({ ...current, weight: true }));
+                        if (nextWeight > 0 && height > 0) {
+                          setAnalyzeError(prev => (prev.includes("Vui lòng nhập cân nặng và chiều cao") ? "" : prev));
+                        }
+                      }}
+                    />
                   </div>
                   <div className={calculatorMode === "AI_EXPERT" ? "min-w-0 sm:col-span-3" : "min-w-0"}>
-                    <Field label="Chiều cao (cm)" type="number" min={100} max={240} value={height || ""} disabled={loadingCustomerContext} onChange={v => { setHeight(Number(v) || 0); setMeasurementEdited(current => ({ ...current, height: true })); }} />
+                    <Field
+                      label="Chiều cao (cm)"
+                      type="number"
+                      min={100}
+                      max={240}
+                      value={height || ""}
+                      disabled={loadingCustomerContext}
+                      onChange={v => {
+                        const nextHeight = Number(v) || 0;
+                        setHeight(nextHeight);
+                        setMeasurementEdited(current => ({ ...current, height: true }));
+                        if (weight > 0 && nextHeight > 0) {
+                          setAnalyzeError(prev => (prev.includes("Vui lòng nhập cân nặng và chiều cao") ? "" : prev));
+                        }
+                      }}
+                    />
                   </div>
                   <div className={calculatorMode === "AI_EXPERT" ? "min-w-0 sm:col-span-3" : "min-w-0"}>
                     <Field label="% Mỡ" placeholder="VD: 18" value={bodyFat} disabled={loadingCustomerContext} onChange={v => { setBodyFat(v); setMeasurementEdited(current => ({ ...current, bodyFat: true })); }} />
@@ -918,7 +1039,11 @@ export default function NutritionPage({
                     className={cn(primaryCreateButtonClass, "min-h-10 w-full")}
                     onClick={() => void handleAnalyzeNutrition()}
                   >
-                    <Sparkles className="size-4" aria-hidden="true" />
+                    {analyzing ? (
+                      <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                    ) : (
+                      <Sparkles className="size-4" aria-hidden="true" />
+                    )}
                     {analyzing ? "AI đang phân tích..." : loadingCustomerContext ? "Đang tải thông số gần nhất..." : "Phân tích với AI"}
                   </button>
                 </div>
@@ -982,12 +1107,163 @@ export default function NutritionPage({
                     </p>
                   </div>
                 </div>
-              ) : analyzing ? (
-                <div className="flex min-h-64 flex-col items-center justify-center rounded-lg border border-dashed border-primary/40 bg-primary/5 p-6 text-center text-sm text-primary">
-                  <Sparkles className="mb-2 size-6" aria-hidden="true" />
-                  <span>AI đang phân tích thể trạng, BMR, TDEE và Macro...</span>
-                </div>
-              ) : (() => {
+              ) : analyzing ? (() => {
+                const estProtein = Math.round((animatedAnalyzeKcal * 0.3) / 4);
+                const estCarbs = Math.round((animatedAnalyzeKcal * 0.45) / 4);
+                const estFat = Math.round((animatedAnalyzeKcal * 0.25) / 9);
+                const activeStageIdx = Math.min(ANALYZE_STAGES.length - 1, Math.max(0, analyzeStage - 1));
+
+                return (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    data-testid="nutrition-analyze-macro-loader"
+                    className="space-y-4"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="h-3.5 w-1 shrink-0 rounded-full bg-primary" aria-hidden="true" />
+                        <h3 data-typography="section-title" className="min-w-0 text-balance text-sm font-semibold text-on-surface">
+                          AI đang phân tích chuyển hóa &amp; Macro
+                        </h3>
+                      </div>
+                      <span className="text-sm font-bold tabular-nums text-primary">
+                        {analyzeProgress}%
+                      </span>
+                    </div>
+
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-container">
+                      <div
+                        className="h-full w-full origin-left rounded-full bg-primary transition-transform duration-500 ease-out"
+                        style={{ transform: `scaleX(${analyzeProgress / 100})` }}
+                      />
+                    </div>
+
+                    <div className="flex flex-col items-center justify-center rounded-xl border border-outline-variant bg-surface p-4">
+                      <div className="relative flex size-36 items-center justify-center">
+                        <svg viewBox="0 0 140 140" className="size-36" fill="none" aria-hidden="true">
+                          <circle
+                            cx="70"
+                            cy="70"
+                            r="54"
+                            stroke="currentColor"
+                            strokeWidth="11"
+                            className="text-outline-variant/35"
+                          />
+                          <g className="gym-macro-ring-group">
+                            <circle
+                              cx="70"
+                              cy="70"
+                              r="54"
+                              stroke="var(--color-primary)"
+                              strokeWidth="11"
+                              strokeLinecap="butt"
+                              strokeDasharray="102.3 237"
+                              className="gym-macro-arc"
+                            />
+                            <circle
+                              cx="70"
+                              cy="70"
+                              r="54"
+                              stroke="#f59e0b"
+                              strokeWidth="11"
+                              strokeLinecap="butt"
+                              strokeDasharray="153.2 186.1"
+                              transform="rotate(108 70 70)"
+                              className="gym-macro-arc"
+                            />
+                            <circle
+                              cx="70"
+                              cy="70"
+                              r="54"
+                              stroke="#10b981"
+                              strokeWidth="11"
+                              strokeLinecap="butt"
+                              strokeDasharray="85.3 254"
+                              transform="rotate(270 70 70)"
+                              className="gym-macro-arc"
+                            />
+                          </g>
+                        </svg>
+                        <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                          <span className="text-2xl font-bold leading-none tabular-nums text-on-surface">
+                            {animatedAnalyzeKcal}
+                          </span>
+                          <span className="mt-1 text-[11px] font-medium text-on-surface-variant">
+                            kcal ước tính
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="mt-3 grid w-full grid-cols-3 gap-1.5 text-center">
+                        <div className="flex flex-col items-center justify-center rounded-lg bg-surface-container-lowest px-1.5 py-2">
+                          <span className="flex items-center justify-center gap-1 whitespace-nowrap text-[10px] leading-tight text-on-surface-variant">
+                            <span className="size-1.5 shrink-0 rounded-full bg-primary" aria-hidden="true" />
+                            Đạm
+                          </span>
+                          <span className="mt-1 block text-xs font-semibold leading-tight tabular-nums text-on-surface">
+                            {estProtein}g
+                          </span>
+                        </div>
+                        <div className="flex flex-col items-center justify-center rounded-lg bg-surface-container-lowest px-1.5 py-2">
+                          <span className="flex items-center justify-center gap-1 whitespace-nowrap text-[10px] leading-tight text-on-surface-variant">
+                            <span className="size-1.5 shrink-0 rounded-full bg-amber-500" aria-hidden="true" />
+                            Tinh bột
+                          </span>
+                          <span className="mt-1 block text-xs font-semibold leading-tight tabular-nums text-on-surface">
+                            {estCarbs}g
+                          </span>
+                        </div>
+                        <div className="flex flex-col items-center justify-center rounded-lg bg-surface-container-lowest px-1.5 py-2">
+                          <span className="flex items-center justify-center gap-1 whitespace-nowrap text-[10px] leading-tight text-on-surface-variant">
+                            <span className="size-1.5 shrink-0 rounded-full bg-emerald-500" aria-hidden="true" />
+                            Chất béo
+                          </span>
+                          <span className="mt-1 block text-xs font-semibold leading-tight tabular-nums text-on-surface">
+                            {estFat}g
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <ul className="space-y-1.5" aria-label="Tiến trình phân tích AI">
+                      {ANALYZE_STAGES.map((stageLabel, idx) => {
+                        const isDone = idx < activeStageIdx;
+                        const isActive = idx === activeStageIdx;
+                        return (
+                          <li
+                            key={stageLabel}
+                            className={cn(
+                              "relative flex items-center gap-2.5 overflow-hidden rounded-lg border px-3 py-2 text-xs transition-colors",
+                              isActive
+                                ? "border-primary bg-primary/5 font-medium text-on-surface"
+                                : isDone
+                                  ? "border-primary/30 bg-surface-container-lowest text-on-surface"
+                                  : "border-outline-variant/60 bg-surface/60 text-on-surface-variant",
+                            )}
+                          >
+                            {isActive && <div className="gym-meal-card-shimmer" aria-hidden="true" />}
+                            {isDone ? (
+                              <span className="inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary" aria-hidden="true">
+                                <Check className="size-3" />
+                              </span>
+                            ) : isActive ? (
+                              <span className="inline-flex size-4 shrink-0 items-center justify-center" aria-hidden="true">
+                                <span className="size-2 rounded-full bg-primary animate-pulse motion-reduce:animate-none" />
+                              </span>
+                            ) : (
+                              <span className="inline-flex size-4 shrink-0 items-center justify-center" aria-hidden="true">
+                                <span className="size-1.5 rounded-full bg-outline-variant" />
+                              </span>
+                            )}
+                            <span className="relative min-w-0 truncate">{stageLabel}</span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                );
+              })() : (() => {
                 const pCal = proteinG * 4;
                 const cCal = carbsG * 4;
                 const fCal = fatG * 9;
@@ -1965,14 +2241,15 @@ export default function NutritionPage({
                     type="number"
                     min={1}
                     value={servingGrams}
-                    onChange={v => setServingGrams(Number(v) || 0)}
+                    onChange={setServingGrams}
+                    placeholder="150"
                   />
                 </div>
               </div>
 
               <div className="space-y-3 rounded-md border border-outline-variant bg-surface-container-low/40 p-3 lg:col-span-6">
                 <p className="text-xs font-semibold text-on-surface">
-                  Giá trị dinh dưỡng theo khẩu phần ({servingGrams || 0}g)
+                  Giá trị dinh dưỡng theo khẩu phần{Number(servingGrams) > 0 ? ` (${Number(servingGrams)}g)` : ""}
                 </p>
                 <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                   <Field
@@ -2060,15 +2337,28 @@ export default function NutritionPage({
                     )}
                   </div>
                   {(foodImagePreviewUrl || editingFood?.imageUrl) && (
-                    <img
-                      src={foodImagePreviewUrl || editingFood?.imageUrl}
-                      alt={
-                        foodImageFile
-                          ? `Xem trước ảnh ${foodImageFile.name}`
-                          : `Ảnh hiện tại của ${editingFood?.name || "món ăn"}`
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPreviewFood({
+                          name: foodName.trim() || foodImageFile?.name || editingFood?.name || "Ảnh món ăn",
+                          imageUrl: foodImagePreviewUrl || editingFood?.imageUrl,
+                        })
                       }
-                      className="mt-2 size-20 rounded-md border border-outline-variant object-cover"
-                    />
+                      aria-label="Phóng to ảnh món ăn"
+                      title="Bấm để phóng to ảnh"
+                      className="mt-2 block size-20 cursor-zoom-in overflow-hidden rounded-md border border-outline-variant transition-colors hover:border-primary focus-visible:outline-2 focus-visible:outline-primary"
+                    >
+                      <img
+                        src={foodImagePreviewUrl || editingFood?.imageUrl}
+                        alt={
+                          foodImageFile
+                            ? `Xem trước ảnh ${foodImageFile.name}`
+                            : `Ảnh hiện tại của ${editingFood?.name || "món ăn"}`
+                        }
+                        className="size-full object-cover"
+                      />
+                    </button>
                   )}
                   {(createFoodImageWithAi || editingFood) && (
                     <Field
@@ -2103,8 +2393,8 @@ export default function NutritionPage({
         </ErpModal>
       )}
 
-      {previewFood && <ErpModal native title={previewFood.name} onClose={() => setPreviewFood(undefined)} maxWidth="max-w-3xl">
-        {previewFood.imageUrl ? <img src={previewFood.imageUrl} alt={previewFood.name} className="max-h-[70dvh] w-full object-contain" /> : <p className="text-on-surface-variant">Món ăn chưa có ảnh.</p>}
+      {previewFood && <ErpModal native title={previewFood.name || "Ảnh món ăn"} onClose={() => setPreviewFood(undefined)} maxWidth="max-w-3xl">
+        {previewFood.imageUrl ? <img src={previewFood.imageUrl} alt={previewFood.name || "Ảnh món ăn"} className="max-h-[70dvh] w-full object-contain" /> : <p className="text-on-surface-variant">Món ăn chưa có ảnh.</p>}
       </ErpModal>}
 
       <ConfirmDialog

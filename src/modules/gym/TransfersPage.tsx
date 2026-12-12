@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ArrowRight, ArrowRightLeft, Check, History, X } from "lucide-react";
+import { ArrowRight, ArrowRightLeft, Check, ChevronLeft, ChevronRight, History, X } from "lucide-react";
 import { Dropdown } from "./GymDropdown";
 import { ErpRefreshButton } from "../../components/common/ErpRefreshButton";
 import { ErpTableHead } from "../../components/common/ErpTableHead";
@@ -40,6 +40,8 @@ const STATUS_META: Record<string, { label: string; tone: "warning" | "success" |
   ADMIN_FORCED: { label: "Admin chuyển", tone: "violet" },
 };
 
+const BATCH_PAGE_SIZE = 9;
+
 export default function TransfersPage({
   api,
   admin = true,
@@ -54,7 +56,10 @@ export default function TransfersPage({
   const [tableScrollEl, setTableScrollEl] = useState<HTMLDivElement | null>(null);
   const [customerId, setCustomerId] = useState("");
   const [batchIds, setBatchIds] = useState<Set<string>>(new Set());
+  const [transferAll, setTransferAll] = useState(false);
   const [batchSearch, setBatchSearch] = useState("");
+  const [batchPtFilter, setBatchPtFilter] = useState("");
+  const [batchPage, setBatchPage] = useState(1);
   const [toPtId, setToPtId] = useState("");
   const [reason, setReason] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
@@ -92,16 +97,77 @@ export default function TransfersPage({
 
   const filteredBatchCustomers = useMemo(() => {
     const q = batchSearch.trim().toLowerCase();
-    if (!q) return customers;
-    return customers.filter(
-      c =>
+    return customers.filter(c => {
+      if (batchPtFilter === "__unassigned__" && c.assignedPtId) return false;
+      if (batchPtFilter && batchPtFilter !== "__unassigned__" && c.assignedPtId !== batchPtFilter) return false;
+      if (!q) return true;
+      return (
         String(c.fullName || "").toLowerCase().includes(q) ||
-        String(c.phone || "").toLowerCase().includes(q),
-    );
-  }, [customers, batchSearch]);
+        String(c.phone || "").toLowerCase().includes(q)
+      );
+    });
+  }, [customers, batchSearch, batchPtFilter]);
+
+  const batchTotalPages = Math.max(1, Math.ceil(filteredBatchCustomers.length / BATCH_PAGE_SIZE));
+  const safeBatchPage = Math.min(batchPage, batchTotalPages);
+  const pagedBatchCustomers = useMemo(() => {
+    const start = (safeBatchPage - 1) * BATCH_PAGE_SIZE;
+    return filteredBatchCustomers.slice(start, start + BATCH_PAGE_SIZE);
+  }, [filteredBatchCustomers, safeBatchPage]);
+
+  const allFilteredSelected =
+    filteredBatchCustomers.length > 0 &&
+    filteredBatchCustomers.every(c => transferAll || batchIds.has(c._id));
+
+  const handleSelectFilteredBatch = () => {
+    setSubmitError("");
+    setSubmitSuccess("");
+    if (allFilteredSelected) {
+      if (transferAll) {
+        const filteredIdSet = new Set(filteredBatchCustomers.map(c => c._id));
+        const next = new Set(customers.map(c => c._id).filter(id => !filteredIdSet.has(id)));
+        setTransferAll(false);
+        setBatchIds(next);
+        return;
+      }
+      setBatchIds(prev => {
+        const next = new Set(prev);
+        for (const c of filteredBatchCustomers) next.delete(c._id);
+        return next;
+      });
+      return;
+    }
+    setBatchIds(prev => {
+      const next = new Set(prev);
+      for (const c of filteredBatchCustomers) next.add(c._id);
+      if (customers.length === totalCustomersCount && totalCustomersCount > 0 && next.size === totalCustomersCount) {
+        setTransferAll(true);
+      }
+      return next;
+    });
+  };
 
   const filteredTransfers = transfers;
   const pendingCount = pendingQuery.data?.meta.total || 0;
+  const totalCustomersCount = customersQuery.data?.meta.total ?? customers.length;
+  const allCustomersSelected =
+    mode === "batch" &&
+    totalCustomersCount > 0 &&
+    (transferAll || (customers.length === totalCustomersCount && batchIds.size === totalCustomersCount));
+  const selectedBatchCount = transferAll ? totalCustomersCount : batchIds.size;
+
+  const handleToggleTransferAll = (checked: boolean) => {
+    setSubmitError("");
+    setSubmitSuccess("");
+    if (checked) {
+      setMode("batch");
+      setTransferAll(true);
+      setBatchIds(new Set(customers.map(c => c._id)));
+    } else {
+      setTransferAll(false);
+      setBatchIds(new Set());
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -119,17 +185,28 @@ export default function TransfersPage({
     }
 
     if (admin && mode === "batch") {
-      if (!batchIds.size) {
+      if (!transferAll && !batchIds.size) {
         setSubmitError("Vui lòng chọn ít nhất 1 khách hàng cần điều chuyển hàng loạt.");
         return;
       }
       setBusy(true);
       try {
-        const res = await api.request<{ movedCount: number; skippedCount: number }>("/transfers/batch", "POST", {
-          customerIds: Array.from(batchIds),
-          toPtId,
-          reason: reason.trim(),
-        });
+        const res = await api.request<{ movedCount: number; skippedCount: number }>(
+          "/transfers/batch",
+          "POST",
+          transferAll
+            ? {
+                transferAll: true,
+                toPtId,
+                reason: reason.trim(),
+              }
+            : {
+                customerIds: Array.from(batchIds),
+                toPtId,
+                reason: reason.trim(),
+              },
+        );
+        setTransferAll(false);
         setBatchIds(new Set());
         setToPtId("");
         setReason("");
@@ -363,78 +440,188 @@ export default function TransfersPage({
                 </h3>
               )}
               {admin && (
-                <div className="inline-flex rounded-md border border-outline-variant bg-surface-container-low/50 p-0.5 text-xs">
-                  {([
-                    ["single", "Chuyển 1 khách"],
-                    ["batch", "Chuyển hàng loạt"],
-                  ] as const).map(([k, lbl]) => (
-                    <button
-                      key={k}
-                      type="button"
-                      aria-pressed={mode === k}
-                      onClick={() => { setMode(k); setSubmitError(""); setSubmitSuccess(""); }}
-                      className={cn(
-                        "cursor-pointer rounded px-2.5 py-1 font-medium transition-colors",
-                        mode === k ? "bg-surface-container-lowest text-primary shadow-2xs" : "text-on-surface-variant hover:text-on-surface",
-                      )}
-                    >
-                      {lbl}
-                    </button>
-                  ))}
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <div className="inline-flex rounded-md border border-outline-variant bg-surface-container-low/50 p-0.5 text-xs">
+                    {([
+                      ["single", "Chuyển 1 khách"],
+                      ["batch", "Chuyển hàng loạt"],
+                    ] as const).map(([k, lbl]) => (
+                      <button
+                        key={k}
+                        type="button"
+                        aria-pressed={mode === k}
+                        onClick={() => {
+                          setMode(k);
+                          if (k === "single") setTransferAll(false);
+                          setSubmitError("");
+                          setSubmitSuccess("");
+                        }}
+                        className={cn(
+                          "cursor-pointer rounded px-2.5 py-1 font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary",
+                          mode === k ? "bg-surface-container-lowest text-primary shadow-2xs" : "text-on-surface-variant hover:text-on-surface",
+                        )}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                  <label
+                    className={cn(
+                      "inline-flex min-h-8 cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors focus-within:border-primary",
+                      allCustomersSelected
+                        ? "border-primary/50 bg-primary/5 text-primary"
+                        : "border-outline-variant bg-surface-container-lowest text-on-surface hover:border-primary/40",
+                      (totalCustomersCount === 0 || busy) && "cursor-not-allowed opacity-60",
+                    )}
+                  >
+                    <input
+                      type="checkbox"
+                      className="size-3.5 accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                      checked={allCustomersSelected}
+                      disabled={totalCustomersCount === 0 || busy}
+                      onChange={e => handleToggleTransferAll(e.target.checked)}
+                    />
+                    <span className="tabular-nums">
+                      Điều chuyển hết khách hàng{totalCustomersCount > 0 ? ` (${totalCustomersCount})` : ""}
+                    </span>
+                  </label>
                 </div>
               )}
             </div>
 
             {admin && mode === "batch" ? (
               <div className="space-y-3">
-                <div className="space-y-2 rounded-md border border-outline-variant bg-surface-container-low/30 p-3">
+                <div className="space-y-2.5 rounded-md border border-outline-variant bg-surface-container-low/30 p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-on-surface">
-                      Chọn khách hàng ({batchIds.size} đã chọn) <span className="text-error">*</span>
-                    </span>
-                    <input
-                      type="text"
-                      aria-label="Tìm khách hàng chuyển hàng loạt"
-                      placeholder="Tìm tên hoặc SĐT..."
-                      value={batchSearch}
-                      onChange={e => setBatchSearch(e.target.value)}
-                      className="h-8 w-56 rounded-md border border-outline-variant bg-surface-container-lowest px-2.5 text-xs text-on-surface outline-none focus:border-primary"
-                    />
-                  </div>
-                  <div className="grid max-h-48 gap-1.5 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">
-                    {filteredBatchCustomers.map(c => {
-                      const checked = batchIds.has(c._id);
-                      return (
-                        <label
-                          key={c._id}
-                          className={cn(
-                            "flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs transition-colors",
-                            checked ? "border-primary/50 bg-primary/5" : "border-outline-variant bg-surface-container-lowest",
-                          )}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-medium tabular-nums text-on-surface">
+                        Chọn khách hàng ({selectedBatchCount} đã chọn) <span className="text-error">*</span>
+                      </span>
+                      {filteredBatchCustomers.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={handleSelectFilteredBatch}
+                          className="cursor-pointer rounded border border-outline-variant bg-surface-container-lowest px-2 py-0.5 text-xs font-medium text-primary transition-colors hover:border-primary/50 hover:bg-primary/5"
                         >
-                          <input
-                            type="checkbox"
-                            className="size-3.5 accent-primary"
-                            checked={checked}
-                            onChange={() => {
-                              setBatchIds(prev => {
-                                const next = new Set(prev);
-                                if (next.has(c._id)) next.delete(c._id);
-                                else next.add(c._id);
-                                return next;
-                              });
-                            }}
-                          />
-                          <div className="min-w-0 flex-1">
-                            <span className="block truncate font-medium text-on-surface">{c.fullName}</span>
-                            <span className="block truncate text-[11px] text-on-surface-variant">
-                              {trainerMap.get(c.assignedPtId) || "Chưa gán PT"}
-                            </span>
-                          </div>
-                        </label>
-                      );
-                    })}
+                          {allFilteredSelected
+                            ? `Bỏ chọn (${filteredBatchCustomers.length})`
+                            : `Chọn tất cả (${filteredBatchCustomers.length})`}
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Dropdown
+                        aria-label="Lọc khách hàng theo PT hiện tại"
+                        variant="filter"
+                        value={batchPtFilter}
+                        onChange={val => {
+                          setBatchPtFilter(val);
+                          setBatchPage(1);
+                        }}
+                        options={[
+                          { value: "", label: "Tất cả PT hiện tại" },
+                          { value: "__unassigned__", label: "Chưa gán PT" },
+                          ...trainers.map(t => ({
+                            value: t._id,
+                            label: `${t.displayName} (${t.customerCount})`,
+                          })),
+                        ]}
+                      />
+                      <input
+                        type="text"
+                        aria-label="Tìm khách hàng chuyển hàng loạt"
+                        placeholder="Tìm tên hoặc SĐT..."
+                        value={batchSearch}
+                        onChange={e => {
+                          setBatchSearch(e.target.value);
+                          setBatchPage(1);
+                        }}
+                        className="h-8 w-52 rounded-md border border-outline-variant bg-surface-container-lowest px-2.5 text-xs text-on-surface outline-none focus:border-primary"
+                      />
+                    </div>
                   </div>
+                  {pagedBatchCustomers.length > 0 ? (
+                    <div className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+                      {pagedBatchCustomers.map(c => {
+                        const checked = transferAll || batchIds.has(c._id);
+                        return (
+                          <label
+                            key={c._id}
+                            className={cn(
+                              "flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs transition-colors",
+                              checked ? "border-primary/50 bg-primary/5" : "border-outline-variant bg-surface-container-lowest",
+                            )}
+                          >
+                            <input
+                              type="checkbox"
+                              className="size-3.5 shrink-0 accent-primary"
+                              checked={checked}
+                              onChange={() => {
+                                if (transferAll) {
+                                  const next = new Set(customers.map(item => item._id));
+                                  next.delete(c._id);
+                                  setTransferAll(false);
+                                  setBatchIds(next);
+                                  return;
+                                }
+                                setBatchIds(prev => {
+                                  const next = new Set(prev);
+                                  if (next.has(c._id)) next.delete(c._id);
+                                  else next.add(c._id);
+                                  if (customers.length === totalCustomersCount && totalCustomersCount > 0 && next.size === totalCustomersCount) {
+                                    setTransferAll(true);
+                                  }
+                                  return next;
+                                });
+                              }}
+                            />
+                            <div className="min-w-0 flex-1">
+                              <span className="block truncate font-medium text-on-surface">{c.fullName}</span>
+                              <span className="block truncate text-xs text-on-surface-variant">
+                                {trainerMap.get(c.assignedPtId) || "Chưa gán PT"}
+                              </span>
+                            </div>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="py-4 text-center text-xs text-on-surface-variant">
+                      Không tìm thấy khách hàng phù hợp.
+                    </p>
+                  )}
+                  {batchTotalPages > 1 && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-outline-variant pt-2 text-xs text-on-surface-variant">
+                      <span className="tabular-nums">
+                        Hiển thị {(safeBatchPage - 1) * BATCH_PAGE_SIZE + 1}–{Math.min(safeBatchPage * BATCH_PAGE_SIZE, filteredBatchCustomers.length)} / {filteredBatchCustomers.length} khách hàng
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          aria-label="Trang trước danh sách khách hàng"
+                          disabled={safeBatchPage <= 1}
+                          onClick={() => setBatchPage(p => Math.max(1, p - 1))}
+                          className="inline-flex h-7 cursor-pointer items-center gap-1 rounded border border-outline-variant bg-surface-container-lowest px-2 font-medium text-on-surface transition-colors hover:bg-surface-container disabled:cursor-not-allowed disabled:opacity-45"
+                        >
+                          <ChevronLeft className="size-3.5" aria-hidden="true" />
+                          Trước
+                        </button>
+                        <span className="px-2 font-medium tabular-nums text-on-surface">
+                          {safeBatchPage} / {batchTotalPages}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label="Trang sau danh sách khách hàng"
+                          disabled={safeBatchPage >= batchTotalPages}
+                          onClick={() => setBatchPage(p => Math.min(batchTotalPages, p + 1))}
+                          className="inline-flex h-7 cursor-pointer items-center gap-1 rounded border border-outline-variant bg-surface-container-lowest px-2 font-medium text-on-surface transition-colors hover:bg-surface-container disabled:cursor-not-allowed disabled:opacity-45"
+                        >
+                          Sau
+                          <ChevronRight className="size-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
                 <div className="space-y-1">
                   <span className="block text-xs font-medium text-on-surface">
@@ -560,7 +747,7 @@ export default function TransfersPage({
                 {busy
                   ? "Đang xử lý..."
                   : admin && mode === "batch"
-                    ? `Điều chuyển ${batchIds.size} khách hàng`
+                    ? `Điều chuyển ${selectedBatchCount} khách hàng`
                     : admin
                       ? "Xác nhận điều chuyển"
                       : "Gửi đề xuất điều chuyển"}

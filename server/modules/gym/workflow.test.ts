@@ -10,7 +10,7 @@ import {
   listRecords,
   removeRecord,
 } from "./store";
-import { assignPlan, createTrainer, deleteTrainer, generateProgressReport, publishGoal, publishKnowledge, publishMeasurement, publishNutritionPlan, publishProgressReport, publishWorkoutPlan, trainerPage, trainers, transfer, updateTrainer } from "./operations";
+import { assignPlan, createTrainer, deleteTrainer, generateProgressReport, publishGoal, publishKnowledge, publishMeasurement, publishNutritionPlan, publishProgressReport, publishWorkoutPlan, trainerPage, trainers, transfer, transferBatch, updateTrainer } from "./operations";
 import { validateInput } from "./validation";
 import express from "express";
 import { gymRouter } from "./router";
@@ -350,6 +350,26 @@ it("assigns a snapshot, records a session and preserves history when transferrin
       revision: customer.revision,
     }),
   ).rejects.toThrow();
+});
+it("transfers all customers in the branch when transferAll is true", async () => {
+  const c1 = await saveRecord(pt, "customers", { fullName: "Khách A", phone: "0912345701" });
+  const c2 = await saveRecord(pt, "customers", { fullName: "Khách B", phone: "0912345702" });
+  const c3 = await saveRecord(otherPt, "customers", { fullName: "Khách C", phone: "0912345703" });
+  const before = (await listRecords(admin, "customers", { limit: 100 })).data;
+  const expectedMoved = before.filter((c) => c.assignedPtId !== otherPt.userId).length;
+  const expectedSkipped = before.filter((c) => c.assignedPtId === otherPt.userId).length;
+
+  const result = await transferBatch(admin, {
+    transferAll: true,
+    toPtId: otherPt.userId,
+    reason: "PT cũ nghỉ phép",
+  });
+
+  expect(result.movedCount).toBe(expectedMoved);
+  expect(result.skippedCount).toBe(expectedSkipped);
+  expect((await getRecord(admin, "customers", c1._id)).assignedPtId).toBe(otherPt.userId);
+  expect((await getRecord(admin, "customers", c2._id)).assignedPtId).toBe(otherPt.userId);
+  expect((await getRecord(admin, "customers", c3._id)).assignedPtId).toBe(otherPt.userId);
 });
 it("archives the previous plan and saves the complete session once", async () => {
   const customer = await saveRecord(pt, "customers", { fullName: "Mai An", phone: "0912345688" });

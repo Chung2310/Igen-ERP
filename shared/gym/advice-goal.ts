@@ -7,9 +7,55 @@ export interface GymAdviceGoal extends Record<string, unknown> {
   targetBodyFat?: unknown;
   deadline?: unknown;
   targetDate?: unknown;
+  durationWeeks?: unknown;
   sessionsPerWeek?: unknown;
   cardioNotes?: unknown;
   evaluationNotes?: unknown;
+}
+
+export function deriveGoalDurationWeeks(
+  goal: GymAdviceGoal | null | undefined,
+  startDate?: string | null,
+): number | null {
+  if (!goal) return null;
+  const explicitWeeks = Number(goal.durationWeeks);
+  if (Number.isFinite(explicitWeeks) && explicitWeeks >= 1) {
+    return Math.min(52, Math.max(1, Math.round(explicitWeeks)));
+  }
+  const rawDeadline = goal.deadline || goal.targetDate;
+  if (typeof rawDeadline === "string" && /^\d{4}-\d{2}-\d{2}/.test(rawDeadline.trim())) {
+    const deadlineIso = rawDeadline.trim().slice(0, 10);
+    const startIso =
+      typeof startDate === "string" && /^\d{4}-\d{2}-\d{2}/.test(startDate.trim())
+        ? startDate.trim().slice(0, 10)
+        : new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Ho_Chi_Minh" });
+    const startMs = Date.parse(`${startIso}T00:00:00Z`);
+    const deadlineMs = Date.parse(`${deadlineIso}T00:00:00Z`);
+    if (Number.isFinite(startMs) && Number.isFinite(deadlineMs)) {
+      const diffDays = Math.round((deadlineMs - startMs) / 86_400_000);
+      if (diffDays > 0) {
+        return Math.min(52, Math.max(1, Math.ceil(diffDays / 7)));
+      }
+    }
+  }
+  const title = String(goal.title || "").trim();
+  if (title) {
+    const weekMatch = title.match(/\b(\d{1,2})\s*(?:tuần|tuan|weeks?)\b/i);
+    if (weekMatch) {
+      const weeks = Number(weekMatch[1]);
+      if (Number.isFinite(weeks) && weeks >= 1) {
+        return Math.min(52, Math.max(1, Math.round(weeks)));
+      }
+    }
+    const monthMatch = title.match(/\b(\d{1,2})\s*(?:tháng|thang|months?)\b/i);
+    if (monthMatch) {
+      const months = Number(monthMatch[1]);
+      if (Number.isFinite(months) && months >= 1) {
+        return Math.min(52, Math.max(1, Math.round(months * 4)));
+      }
+    }
+  }
+  return null;
 }
 
 const goalTypeLabels: Record<string, string> = {

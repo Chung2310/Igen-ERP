@@ -13,6 +13,8 @@ export interface ICampaignAssetOrderCustomField {
 }
 
 export interface IMarketingCampaign extends Document {
+  renderCount?: number;
+  renderOnApproval?: boolean;
   companyCode: string;
   createdBy: string;
   title: string;
@@ -26,6 +28,7 @@ export interface IMarketingCampaign extends Document {
   postingTimes: string[];
   platforms: MarketingCampaignPlatform[];
   integrationIds: Partial<Record<MarketingCampaignPlatform, Types.ObjectId | string>>;
+  integrationIdLists?: Partial<Record<MarketingCampaignPlatform, Array<Types.ObjectId | string>>>;
   candidateCount: number;
   generationLeadMinutes: number;
   preparationMode: "monthly";

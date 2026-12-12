@@ -26,6 +26,7 @@ import { resolveAiReplyScope } from "../../shared/utils/aiReplyScope";
 import { AI_REPLY_PRIMARY_MODEL } from "../../../../../shared/marketing-suite/ai-reply-models";
 import type { LeadSheetColumn, LeadSocialPlatform } from "../components/crm/leadSheetUtils";
 import { CreateLeadModal } from "../components/crm/CreateLeadModal";
+import type { PendingChatAttachment, ReplyTarget } from "../components/crm/OmniChatTab";
 import { SocialPlatformIcon } from "../components/crm/SocialPlatformIcon";
 
 function getCustomerInitials(customerName: string) {
@@ -435,6 +436,9 @@ export default function CRMTab() {
   });
 
   const [typeMessage, setTypeMessage] = useState("");
+  const [pendingAttachments, setPendingAttachments] = useState<PendingChatAttachment[]>([]);
+  const [sendingAttachments, setSendingAttachments] = useState(false);
+  const [replyingTo, setReplyingTo] = useState<ReplyTarget | null>(null);
   const [aiWaiting] = useState(false);
   const [socketConnected, setSocketConnected] = useState(false);
   const socketConnectedRef = useRef(socketConnected);
@@ -1305,20 +1309,115 @@ export default function CRMTab() {
     }
   };
 
+  const handleAddAttachments = (fileList: FileList | File[], kind: "image" | "video" | "file") => {
+    const incoming = Array.from(fileList);
+    if (incoming.length === 0) return;
+    setPendingAttachments((prev) => {
+      const remainingSlots = Math.max(0, 10 - prev.length);
+      if (remainingSlots === 0) {
+        toast.warning("Tối đa 10 tệp đính kèm mỗi lần gửi.");
+        return prev;
+      }
+      const accepted = incoming.slice(0, remainingSlots);
+      if (incoming.length > remainingSlots) {
+        toast.warning("Chỉ thêm tối đa 10 tệp đính kèm mỗi lần gửi.");
+      }
+      const nextItems: PendingChatAttachment[] = accepted.map((file, idx) => ({
+        id: `${Date.now()}_${idx}_${file.name}`,
+        file,
+        kind: kind === "file"
+          ? (file.type.startsWith("image/") ? "image" : file.type.startsWith("video/") ? "video" : "file")
+          : kind,
+        previewUrl: file.type.startsWith("image/") || kind === "image" ? URL.createObjectURL(file) : undefined,
+      }));
+      return [...prev, ...nextItems];
+    });
+  };
+
+  const handleRemoveAttachment = (id: string) => {
+    setPendingAttachments((prev) => {
+      const target = prev.find((item) => item.id === id);
+      if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((item) => item.id !== id);
+    });
+  };
+
+  const handleRecallMessage = async (message: ChatMessage) => {
+    if (!activeCustomer) return;
+    const targetId = message.id || message.providerMessageId;
+    if (!targetId) return;
+
+    const prevSnapshot = [...chatHistory];
+    setChatHistory((prev) =>
+      prev.map((item) =>
+        item.id === message.id
+          ? { ...item, isRecalled: true, text: "Tin nhắn đã được thu hồi", attachments: [] }
+          : item,
+      ),
+    );
+    try {
+      if (!activeCustomer.id.startsWith("mock_")) {
+        if (activeCustomer.channel === "zalo") {
+          await zaloMessengerService.recallMessage(activeCustomer.id, targetId, activeCustomer.accountId);
+        } else if (activeCustomer.channel === "tiktok") {
+          toast.warning("Kênh TikTok hiện chưa hỗ trợ thu hồi tin nhắn.");
+          setChatHistory(prevSnapshot);
+          return;
+        } else {
+          await fbMessengerService.recallMessage(activeCustomer.id, targetId, selectedFacebookPageId);
+        }
+      }
+      toast.success("Đã thu hồi tin nhắn.");
+    } catch (err: unknown) {
+      setChatHistory(prevSnapshot);
+      toast.error(err instanceof Error ? err.message : "Thu hồi tin nhắn thất bại.");
+    }
+  };
+
   const handleSendChatMessage = async (e: React.FormEvent) => {
     e.preventDefault();
     const msgText = typeMessage.trim();
-    if (!msgText || !activeCustomer) return;
+    const attachmentsToSend = [...pendingAttachments];
+    const replySnapshot = replyingTo;
+    if ((!msgText && attachmentsToSend.length === 0) || !activeCustomer) return;
 
-    const userMsg: ChatMessage = {
-      id: "user_" + Date.now(),
-      sender: "agent",
-      text: msgText,
-      timestamp: new Date(),
-    };
+    const replyToPayload = replySnapshot
+      ? { messageId: replySnapshot.messageId || replySnapshot.id, senderLabel: replySnapshot.senderLabel, text: replySnapshot.text }
+      : undefined;
 
-    setChatHistory((prev) => [...prev, userMsg]);
+    const optimisticIds: string[] = [];
+    const optimisticMessages: ChatMessage[] = [];
+    if (msgText) {
+      const textMsgId = "user_" + Date.now();
+      optimisticIds.push(textMsgId);
+      optimisticMessages.push({
+        id: textMsgId,
+        sender: "agent",
+        text: msgText,
+        replyTo: replyToPayload,
+        timestamp: new Date(),
+      });
+    }
+    if (attachmentsToSend.length > 0) {
+      const attMsgId = "user_att_" + Date.now();
+      optimisticIds.push(attMsgId);
+      optimisticMessages.push({
+        id: attMsgId,
+        sender: "agent",
+        text: "",
+        attachments: attachmentsToSend.map((item) => ({
+          type: item.kind,
+          url: item.previewUrl || "",
+        })),
+        timestamp: new Date(),
+      });
+    }
+
+    setChatHistory((prev) => [...prev, ...optimisticMessages]);
     setTypeMessage("");
+    setPendingAttachments([]);
+    setReplyingTo(null);
+    if (attachmentsToSend.length > 0) setSendingAttachments(true);
 
     // Cáº­p nháº­t tráº¡ng thÃ¡i táº¡m dá»«ng AI 5 phÃºt cho cuá»™c há»™i thoáº¡i nÃ y trÃªn giao diá»‡n láº­p tá»©c
     const pausedUntil = new Date(Date.now() + 30 * 60 * 1000).toISOString();
@@ -1380,18 +1479,49 @@ export default function CRMTab() {
         }, 1500);
 
       } else if (activeCustomer.channel === "zalo") {
-        await zaloMessengerService.sendReply(activeCustomer.id, msgText, activeCustomer.accountId);
+        if (msgText) {
+          await zaloMessengerService.sendReply(activeCustomer.id, msgText, activeCustomer.accountId, replyToPayload);
+        }
+        if (attachmentsToSend.length > 0) {
+          await zaloMessengerService.sendAttachments(
+            activeCustomer.id,
+            attachmentsToSend.map((item) => item.file),
+            activeCustomer.accountId,
+          );
+          await loadConversationMessages(activeCustomer.id, "replace", activeCustomer.channel, { syncChannel: false, accountId: activeCustomer.accountId });
+        }
       } else if (activeCustomer.channel === "tiktok") {
-        await tiktokMessengerService.sendReply(activeCustomer.id, msgText, activeCustomer.accountId);
+        if (attachmentsToSend.length > 0) {
+          toast.warning("Kênh TikTok hiện chưa hỗ trợ gửi tệp đính kèm.");
+        }
+        if (msgText) {
+          await tiktokMessengerService.sendReply(activeCustomer.id, msgText, activeCustomer.accountId);
+        }
       } else {
-        await fbMessengerService.sendReply(activeCustomer.id, msgText, selectedFacebookPageId);
+        if (msgText) {
+          await fbMessengerService.sendReply(activeCustomer.id, msgText, selectedFacebookPageId, replyToPayload);
+        }
+        if (attachmentsToSend.length > 0) {
+          await fbMessengerService.sendAttachments(
+            activeCustomer.id,
+            attachmentsToSend.map((item) => item.file),
+            selectedFacebookPageId,
+          );
+          await loadConversationMessages(activeCustomer.id, "replace", activeCustomer.channel, { syncChannel: false, accountId: activeCustomer.accountId });
+        }
       }
+      attachmentsToSend.forEach((item) => {
+        if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+      });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Không thể gửi tin nhắn phản hồi.";
       console.error(err);
       toast.error(msg);
       // Revert optimistic updates
-      setChatHistory((prev) => prev.filter((h) => h.id !== userMsg.id));
+      setChatHistory((prev) => prev.filter((h) => !optimisticIds.includes(h.id)));
+      if (attachmentsToSend.length > 0) {
+        setPendingAttachments(attachmentsToSend);
+      }
       setActiveCustomer((prev) => isSameInboxIdentity(prev, activeCustomer) ? { ...prev, aiPausedUntil: activeCustomer.aiPausedUntil } : prev);
       setInboxCustomers((prev) =>
         prev.map((c) => isSameInboxIdentity(c, activeCustomer) ? { ...c, aiPausedUntil: activeCustomer.aiPausedUntil } : c)
@@ -1399,6 +1529,8 @@ export default function CRMTab() {
       loadConversationMessages(activeCustomer.id, "replace", activeCustomer.channel, { syncChannel: true, accountId: activeCustomer.accountId }).catch((reloadErr) => {
         console.error("[FE CRMTab] Lỗi đồng bộ lại lịch sử sau khi gửi thất bại:", reloadErr);
       });
+    } finally {
+      setSendingAttachments(false);
     }
   };
 
@@ -1684,7 +1816,7 @@ export default function CRMTab() {
       <ModuleNavigation label="Mục CRM" activeValue={subTab} id="crm_sub_tabs_switch" actions={crmActions}>
         {[
           { key: "LEAD" as CRMSubTabType, label: "Quản lý Lead", icon: Users },
-          { key: "OMNI-INBOX CHAT" as CRMSubTabType, label: "Hộp thư", icon: MessageSquare },
+          { key: "OMNI-INBOX CHAT" as CRMSubTabType, label: "Chatbot", icon: MessageSquare },
           ...(isZaloConnected ? [{ key: "ZALO ZBS" as CRMSubTabType, label: "Zalo ZBS", icon: MessageSquare }] : []),
           { key: "AI COMMENT AUTO-REPLY" as CRMSubTabType, label: "Chăm sóc AI", icon: Zap },
         ].map(({ key, label, icon: Icon }) => <ModuleNavigationButton key={key} active={subTab === key} icon={<Icon />} onClick={() => { setShowUnifiedDropdown(false); setSubTab(key); }}>{label}</ModuleNavigationButton>)}
@@ -1740,6 +1872,14 @@ export default function CRMTab() {
               setAIConfig={handleUpdateAIConfig}
               handleSelectCustomer={handleSelectCustomer}
               handleSendChatMessage={handleSendChatMessage}
+              pendingAttachments={pendingAttachments}
+              onAddAttachments={handleAddAttachments}
+              onRemoveAttachment={handleRemoveAttachment}
+              sendingAttachments={sendingAttachments}
+              replyingTo={replyingTo}
+              onReplyToMessage={setReplyingTo}
+              onCancelReply={() => setReplyingTo(null)}
+              onRecallMessage={handleRecallMessage}
               handleLoadOlderMessages={handleLoadOlderMessages}
               linkedLead={linkedLead}
               onCreateLeadFromChat={handleCreateLeadFromChat}

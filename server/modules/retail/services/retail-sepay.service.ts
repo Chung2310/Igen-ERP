@@ -81,22 +81,26 @@ export function extractPaymentCode(payload: SePayPayload) {
 
 export async function buildRetailPaymentQr(companyCode: string, branchId: string, orderId: string, access?: { actorId: string; canManage: boolean }) {
   const [company, order] = await Promise.all([
-    CompanyModel.findOne({ code: companyCode }).select("vietqrConfig").lean(),
+    CompanyModel.findOne({ code: companyCode }).select("sepayConfig vietqrConfig").lean(),
     RetailOrderModel.findOne({ _id: orderId, companyCode, branchId }).lean(),
   ]);
   if (!order || !order.orderCode || order.status !== "confirmed") throw new Error("Đơn hàng không thể thanh toán bằng QR.");
   if (access && !access.canManage && String(order.createdBy) !== access.actorId) {
     throw Object.assign(new Error("Bạn không được xem thanh toán của đơn này."), { status: 403 });
   }
-  const config = company?.vietqrConfig;
-  if (!config?.bankId || !config.accountNo) throw new Error("Doanh nghiệp chưa cấu hình tài khoản VietQR.");
+  const sepay = company?.sepayConfig;
+  const legacy = company?.vietqrConfig;
+  const bankId = text(sepay?.qrBankId) || text(legacy?.bankId);
+  const accountNo = text(sepay?.qrAccountNumber) || text(sepay?.accountNumbers?.[0]) || text(legacy?.accountNo);
+  const accountName = text(sepay?.qrAccountName) || text(legacy?.accountName);
+  if (!bankId || !accountNo) throw new Error("Doanh nghiệp chưa cấu hình tài khoản VietQR.");
   const paymentCode = text(order.paymentCode) || retailPaymentCode(order.orderCode);
   if (order.paymentCode !== paymentCode) await RetailOrderModel.updateOne({ _id: order._id, companyCode }, { $set: { paymentCode } });
   const transferContent = paymentCode;
   const amount = retailQrAmount(order);
   if (amount <= 0) throw new Error("Đơn hàng không còn khoản phải thu để thanh toán bằng QR.");
-  const params = new URLSearchParams({ acc: config.accountNo, bank: config.bankId, amount: String(amount), des: transferContent });
-  return { orderId: String(order._id), orderCode: order.orderCode, paymentCode, transferContent, amount, paymentStatus: order.paymentStatus, accountNumber: config.accountNo, accountName: config.accountName, bankId: config.bankId, qrUrl: `https://vietqr.app/img?${params}` };
+  const params = new URLSearchParams({ acc: accountNo, bank: bankId, amount: String(amount), des: transferContent });
+  return { orderId: String(order._id), orderCode: order.orderCode, paymentCode, transferContent, amount, paymentStatus: order.paymentStatus, accountNumber: accountNo, accountName, bankId, qrUrl: `https://vietqr.app/img?${params}` };
 }
 
 export async function processRetailSePayTransaction(payload: SePayPayload) {
@@ -109,7 +113,13 @@ export async function processRetailSePayTransaction(payload: SePayPayload) {
   const prefixedPaymentCode = paymentCode.startsWith("AKM") ? paymentCode : `AKM${paymentCode}`;
   const paymentCodeCandidates = [...new Set([paymentCode, legacyPaymentCode, prefixedPaymentCode].filter(Boolean))];
   if (!accountNumber || !paymentCode) throw Object.assign(new Error("Webhook thiếu tài khoản nhận hoặc mã thanh toán."), { status: 400 });
-  const companies = await CompanyModel.find({ "vietqrConfig.accountNo": accountNumber }).select("code").limit(2).lean();
+  const companies = await CompanyModel.find({
+    $or: [
+      { "sepayConfig.qrAccountNumber": accountNumber },
+      { "sepayConfig.accountNumbers": accountNumber },
+      { "vietqrConfig.accountNo": accountNumber },
+    ],
+  }).select("code").limit(2).lean();
   if (companies.length !== 1) throw Object.assign(new Error(companies.length ? "Tài khoản nhận đang được cấu hình cho nhiều doanh nghiệp." : "Không tìm thấy doanh nghiệp theo tài khoản nhận."), { status: companies.length ? 409 : 404 });
   const company = companies[0];
   const transactionId = sePayTransactionKey(payload);

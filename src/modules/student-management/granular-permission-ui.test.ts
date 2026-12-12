@@ -31,14 +31,7 @@ test("SMTP settings do not hard-code admin role", () => {
   assert.doesNotMatch(source, /activeTab === "companyModules" && userProfile\?\.role === "admin"/);
 });
 
-// Loại hình doanh nghiệp là đặc quyền SuperAdmin: phía doanh nghiệp chỉ hiển thị
-// chỉ-đọc, nên section này gác theo role chứ không theo quyền settings:manage.
-test("entity preset section is read-only for companies", () => {
+test("enabled modules overview section is removed from ERP config tab", () => {
   const tab = fs.readFileSync("src/components/settings/ErpConfigTab.tsx", "utf8");
-  assert.match(tab, /canViewStudentSettings/);
-  assert.match(tab, /canViewStudentSettings && <StudentManagementErpSettings \/>/);
-
-  const section = fs.readFileSync("src/components/settings/StudentManagementErpSettings.tsx", "utf8");
-  assert.doesNotMatch(section, /updateModuleSettings/);
-  assert.match(section, /quản trị hệ thống/i);
+  assert.doesNotMatch(tab, /<StudentManagementErpSettings\s*\/>/);
 });

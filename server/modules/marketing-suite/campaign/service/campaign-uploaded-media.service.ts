@@ -136,7 +136,7 @@ export async function syncUploadedSlotMedia(input: UploadedSlotMediaInput, persi
     const updated = await MarketingCampaignSlotModel.updateOne(
       { _id: slot._id, companyCode: input.companyCode, lockId, status: nextStatus },
       {
-        $set: { realImageDriveUrls: [], realImageDirectUrls: urls, mediaSource: "upload", mediaType: input.mediaType, status: nextStatus, lockId: null, lockedAt: null, lockExpiresAt: null, ...(contentId ? { marketingContentId: contentId } : {}) },
+        $set: { realImageDriveUrls: [], realImageDirectUrls: urls, mediaSource: "upload", mediaType: input.mediaType, status: nextStatus, lockId: null, lockedAt: null, lockExpiresAt: null, ...(urls.length ? {awaitingIgenCut:false} : {}), ...(contentId ? { marketingContentId: contentId } : {}) },
         $unset: { mediaIngestionFingerprint: 1, ingestedMedia: 1, visualAnalysis: 1, approvedBy: 1, approvedAt: 1, tiktokPublishOptions: 1, lastError: 1 },
         $push: { transitions: { from: nextStatus, to: nextStatus, reason: urls.length ? "Đã nhận media khách hàng cung cấp; kiểm tra lại trước khi duyệt đăng." : "Chờ khách hàng bổ sung media.", at: new Date() } },
       }

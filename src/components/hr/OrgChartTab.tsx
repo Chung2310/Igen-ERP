@@ -33,7 +33,13 @@ import { toast } from "../../pages/Toast";
 import { ConfirmDialog } from "../common/ConfirmDialog";
 import { getApiErrorMessage } from "../../utils/errorMessage";
 import { arrangeOrgChartEmployees, filterOrgChartEmployees, getManagerForEmployee } from "./orgChartUtils";
-import { calculateOrgChartFitZoom } from "./orgChartNavigation";
+import {
+  calculateOrgChartFitZoom,
+  calculateOrgChartGestureZoom,
+  calculateOrgChartZoom,
+  normalizeWheelDelta,
+  resolveOrgChartWheelAction,
+} from "./orgChartNavigation";
 import { useIsMobile } from "../../hooks/useMediaQuery";
 import { cn } from "../../modules/student-management/lib/utils";
 
@@ -191,7 +197,7 @@ export default function OrgChartTab({
   }, [zoomLevel]);
   const autoFitRef = useRef(true);
   const [isChartFullscreen, setIsChartFullscreen] = useState(false);
-  const [isSafari, setIsSafari] = useState<boolean>(false);
+  const [treeSize, setTreeSize] = useState<{ width: number; height: number }>({ width: 0, height: 0 });
   const [departments, setDepartments] = useState<HrDepartment[]>([]);
   const departmentCompanyCode = selectedCompanyCode || userProfile?.companyCode || "";
 
@@ -240,12 +246,22 @@ export default function OrgChartTab({
   };
   const containerRef = useRef<HTMLDivElement>(null);
   const chartViewportRef = useRef<HTMLDivElement>(null);
+  const chartWrapperRef = useRef<HTMLDivElement>(null);
   const chartTreeRef = useRef<HTMLDivElement>(null);
   const [isDragging, setIsDragging] = useState(false);
-  const [startX, setStartX] = useState(0);
-  const [startY, setStartY] = useState(0);
-  const [scrollLeftState, setScrollLeftState] = useState(0);
-  const [scrollTopState, setScrollTopState] = useState(0);
+  const dragStateRef = useRef({
+    active: false,
+    startClientX: 0,
+    startClientY: 0,
+    startScrollLeft: 0,
+    startScrollTop: 0,
+  });
+  const pendingZoomAnchorRef = useRef<{
+    pointerX: number;
+    pointerY: number;
+    treeX: number;
+    treeY: number;
+  } | null>(null);
 
   useEffect(() => {
     const syncFullscreen = () => setIsChartFullscreen(document.fullscreenElement === chartViewportRef.current);
@@ -263,7 +279,25 @@ export default function OrgChartTab({
 
   const hasDragMovedRef = useRef(false);
 
+  const endDrag = () => {
+    if (!dragStateRef.current.active) return;
+    dragStateRef.current.active = false;
+    setIsDragging(false);
+  };
+
+  useEffect(() => {
+    if (!isDragging) return;
+    const handleWindowMouseUp = () => endDrag();
+    window.addEventListener("mouseup", handleWindowMouseUp);
+    window.addEventListener("blur", handleWindowMouseUp);
+    return () => {
+      window.removeEventListener("mouseup", handleWindowMouseUp);
+      window.removeEventListener("blur", handleWindowMouseUp);
+    };
+  }, [isDragging]);
+
   const handleMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
     const target = e.target as HTMLElement;
     if (
       target.closest("button") ||
@@ -275,48 +309,146 @@ export default function OrgChartTab({
     }
     hasDragMovedRef.current = false;
     if (containerRef.current) {
-      setStartX(e.pageX - containerRef.current.offsetLeft);
-      setStartY(e.pageY - containerRef.current.offsetTop);
-      setScrollLeftState(containerRef.current.scrollLeft);
-      setScrollTopState(containerRef.current.scrollTop);
+      dragStateRef.current = {
+        active: true,
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        startScrollLeft: containerRef.current.scrollLeft,
+        startScrollTop: containerRef.current.scrollTop,
+      };
     }
     setIsDragging(true);
   };
 
   const handleMouseLeaveOrUp = () => {
-    setIsDragging(false);
+    endDrag();
   };
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!isDragging || !containerRef.current) return;
+    if (!dragStateRef.current.active || !containerRef.current) return;
     e.preventDefault();
-    const x = e.pageX - containerRef.current.offsetLeft;
-    const y = e.pageY - containerRef.current.offsetTop;
-    const walkX = (x - startX) * 1.5;
-    const walkY = (y - startY) * 1.5;
+    const walkX = e.clientX - dragStateRef.current.startClientX;
+    const walkY = e.clientY - dragStateRef.current.startClientY;
     // Only activate panning after moving more than 5px (prevents click suppression on laptop trackpads)
     if (!hasDragMovedRef.current && Math.abs(walkX) < 5 && Math.abs(walkY) < 5) return;
     hasDragMovedRef.current = true;
-    containerRef.current.scrollLeft = scrollLeftState - walkX;
-    containerRef.current.scrollTop = scrollTopState - walkY;
+    containerRef.current.scrollLeft = dragStateRef.current.startScrollLeft - walkX;
+    containerRef.current.scrollTop = dragStateRef.current.startScrollTop - walkY;
   };
 
-  // Lắng nghe sự kiện wheel với passive: false để chặn touchpad/trackpad zoom toàn trang
+  useLayoutEffect(() => {
+    const anchor = pendingZoomAnchorRef.current;
+    const container = containerRef.current;
+    const wrapper = chartWrapperRef.current;
+    if (!anchor || !container || !wrapper) return;
+
+    const targetScrollLeft = wrapper.offsetLeft + anchor.treeX * zoomLevel - anchor.pointerX;
+    const targetScrollTop = wrapper.offsetTop + anchor.treeY * zoomLevel - anchor.pointerY;
+    container.scrollLeft = Math.max(0, targetScrollLeft);
+    container.scrollTop = Math.max(0, targetScrollTop);
+    pendingZoomAnchorRef.current = null;
+  }, [zoomLevel]);
+
+  // Lắng nghe sự kiện wheel và Safari gesture để tách cuộn trackpad khỏi thu phóng và giữ tâm zoom tại con trỏ
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
+    let gestureBaseZoom = zoomLevelRef.current;
+    let isGestureZooming = false;
+    let lastPanTimestamp = 0;
+
+    const captureZoomAnchor = (clientX?: number, clientY?: number) => {
+      const wrapper = chartWrapperRef.current;
+      const currentZoom = zoomLevelRef.current;
+      if (!wrapper || !Number.isFinite(currentZoom) || currentZoom <= 0) return;
+
+      const containerRect = container.getBoundingClientRect();
+      const wrapperRect = wrapper.getBoundingClientRect();
+      const anchorClientX = typeof clientX === "number" && Number.isFinite(clientX)
+        ? clientX
+        : containerRect.left + containerRect.width / 2;
+      const anchorClientY = typeof clientY === "number" && Number.isFinite(clientY)
+        ? clientY
+        : containerRect.top + containerRect.height / 2;
+
+      pendingZoomAnchorRef.current = {
+        pointerX: anchorClientX - containerRect.left,
+        pointerY: anchorClientY - containerRect.top,
+        treeX: (anchorClientX - wrapperRect.left) / currentZoom,
+        treeY: (anchorClientY - wrapperRect.top) / currentZoom,
+      };
+    };
+
     const handleNativeWheel = (e: WheelEvent) => {
+      if (isGestureZooming) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+
+      const now = e.timeStamp || performance.now();
+      const action = resolveOrgChartWheelAction(
+        {
+          deltaX: e.deltaX,
+          deltaY: e.deltaY,
+          deltaMode: e.deltaMode,
+          ctrlKey: e.ctrlKey,
+        },
+        now,
+        lastPanTimestamp
+      );
+
+      if (action === "pan") {
+        lastPanTimestamp = now;
+        return;
+      }
+
       e.preventDefault();
       e.stopPropagation();
       autoFitRef.current = false;
-      const zoomFactor = e.deltaY < 0 ? 0.05 : -0.05;
-      setZoomLevel((prev) => Math.max(0.01, Math.min(1.5, Number((prev + zoomFactor).toFixed(2)))));
+      captureZoomAnchor(e.clientX, e.clientY);
+      const normalizedDeltaY = normalizeWheelDelta(e.deltaY, e.deltaMode, container.clientHeight || 800);
+      const effectiveDeltaY = e.ctrlKey && e.deltaMode === 0
+        ? Math.max(-60, Math.min(60, normalizedDeltaY)) * 2.5
+        : normalizedDeltaY;
+      setZoomLevel((prev) => calculateOrgChartZoom(prev, effectiveDeltaY, 0.01));
+    };
+
+    const handleGestureStart = (e: Event) => {
+      e.preventDefault();
+      e.stopPropagation();
+      autoFitRef.current = false;
+      isGestureZooming = true;
+      gestureBaseZoom = zoomLevelRef.current;
+    };
+
+    const handleGestureChange = (e: Event) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const gestureEvent = e as Event & { scale?: number; clientX?: number; clientY?: number };
+      const scale = gestureEvent.scale;
+      if (typeof scale === "number" && Number.isFinite(scale) && scale > 0) {
+        captureZoomAnchor(gestureEvent.clientX, gestureEvent.clientY);
+        setZoomLevel(calculateOrgChartGestureZoom(gestureBaseZoom, scale, 0.01));
+      }
+    };
+
+    const handleGestureEnd = (e: Event) => {
+      e.preventDefault();
+      e.stopPropagation();
+      isGestureZooming = false;
     };
 
     container.addEventListener("wheel", handleNativeWheel, { passive: false });
+    container.addEventListener("gesturestart", handleGestureStart, { passive: false });
+    container.addEventListener("gesturechange", handleGestureChange, { passive: false });
+    container.addEventListener("gestureend", handleGestureEnd, { passive: false });
     return () => {
       container.removeEventListener("wheel", handleNativeWheel);
+      container.removeEventListener("gesturestart", handleGestureStart);
+      container.removeEventListener("gesturechange", handleGestureChange);
+      container.removeEventListener("gestureend", handleGestureEnd);
     };
   }, []);
 
@@ -334,13 +466,23 @@ export default function OrgChartTab({
     if (!viewport || !tree || viewMode !== "tree") return;
 
     const fit = () => {
+      const naturalWidth = tree.scrollWidth || tree.offsetWidth;
+      const naturalHeight = tree.scrollHeight || tree.offsetHeight;
+      if (naturalWidth > 0 && naturalHeight > 0) {
+        setTreeSize(prev =>
+          prev.width === naturalWidth && prev.height === naturalHeight
+            ? prev
+            : { width: naturalWidth, height: naturalHeight }
+        );
+      }
       if (!autoFitRef.current) return;
       const style = getComputedStyle(viewport);
       const availableWidth = viewport.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
       const availableHeight = viewport.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
-      const bounds = tree.getBoundingClientRect();
       const currentZoom = zoomLevelRef.current;
-      const next = calculateOrgChartFitZoom(availableWidth, availableHeight, bounds.width / currentZoom, bounds.height / currentZoom);
+      const chartWidth = naturalWidth || (tree.getBoundingClientRect().width / currentZoom);
+      const chartHeight = naturalHeight || (tree.getBoundingClientRect().height / currentZoom);
+      const next = calculateOrgChartFitZoom(availableWidth, availableHeight, chartWidth, chartHeight);
       setZoomLevel(previous => previous === next ? previous : next);
     };
     fit();
@@ -348,7 +490,7 @@ export default function OrgChartTab({
     observer?.observe(viewport);
     observer?.observe(tree);
     return () => observer?.disconnect();
-  }, [employees, collapsedNodes, viewMode, isChartFullscreen, isSafari]);
+  }, [employees, collapsedNodes, viewMode, isChartFullscreen, filterDepartment, searchQuery]);
   const [listPage, setListPage] = useState<number>(1);
   const listLimit = 10;
 
@@ -489,7 +631,7 @@ export default function OrgChartTab({
       setToken(uploaded.uploadToken);
       toast.success("Đã tải lên mô tả công việc.");
     } catch (error: any) {
-      toast.error(error?.message || "Tải file mô tả công việc lên Cloudinary thất bại.");
+      toast.error(error?.message || "Lỗi tải file. Vui lòng tải lại sau.");
     } finally {
       setUploading(false);
     }
@@ -660,12 +802,6 @@ export default function OrgChartTab({
       "Hủy"
     );
   };
-
-  useEffect(() => {
-    const ua = navigator.userAgent.toLowerCase();
-    const isSaf = ua.includes("safari") && !ua.includes("chrome") && !ua.includes("chromium");
-    setIsSafari(isSaf);
-  }, []);
 
   // Set default parentId when add employee modal is opened
   useEffect(() => {
@@ -1157,6 +1293,10 @@ export default function OrgChartTab({
           onDragOver={handleDragOver}
           onDrop={(e) => handleDrop(e, node.id)}
           onClick={async () => {
+            if (hasDragMovedRef.current) {
+              hasDragMovedRef.current = false;
+              return;
+            }
             if (document.fullscreenElement === chartViewportRef.current) await document.exitFullscreen();
             setSelectedEmp(node);
           }}
@@ -1514,39 +1654,49 @@ export default function OrgChartTab({
             <div
               ref={containerRef}
               onMouseDown={isMobile ? undefined : handleMouseDown}
-              onMouseLeave={isMobile ? undefined : handleMouseLeaveOrUp}
               onMouseUp={isMobile ? undefined : handleMouseLeaveOrUp}
               onMouseMove={isMobile ? undefined : handleMouseMove}
-              className={`flex-1 overflow-auto flex items-start justify-start select-none overscroll-none p-4 pt-14 sm:p-8 sm:pt-14 ${isChartFullscreen ? "min-h-0" : "min-h-[500px]"} ${
-                isMobile ? "" : "cursor-grab"
-              } ${isDragging && !isMobile ? "cursor-grabbing" : ""}`}
+              className={cn(
+                "relative flex-1 overflow-auto flex items-start justify-start select-none overscroll-none p-4 pt-14 sm:p-8 sm:pt-14",
+                isChartFullscreen ? "min-h-0" : "min-h-[500px]",
+                !isMobile && "cursor-grab",
+                isDragging && !isMobile && "cursor-grabbing"
+              )}
               id="interactive_org_chart"
             >
-              <div
-                style={
-                  isSafari
-                    ? {
+              {employees.length === 0 ? (
+                <div className="mx-auto py-20 text-center text-gray-400">
+                  <HrEmptyIllustration kind="organization" className="mx-auto" />
+                  <p className="text-sm font-bold">Chưa có cơ cấu nhân sự</p>
+                  <p className="text-xs mt-1">Vui lòng thêm thành viên mới đầu tiên</p>
+                </div>
+              ) : (
+                <div
+                  ref={chartWrapperRef}
+                  className="relative mx-auto shrink-0 overflow-hidden"
+                  style={
+                    treeSize.width > 0 && treeSize.height > 0
+                      ? {
+                        width: Math.ceil(treeSize.width * zoomLevel),
+                        height: Math.ceil(treeSize.height * zoomLevel),
+                      }
+                      : undefined
+                  }
+                >
+                  <div
+                    style={{
                       transform: `scale(${zoomLevel})`,
-                      transformOrigin: "top center",
-                      transition: autoFitRef.current ? "none" : "transform 0.2s ease-out",
-                    }
-                    : {
-                      zoom: zoomLevel,
-                      transition: autoFitRef.current ? "none" : "zoom 0.2s ease-out",
-                    }
-                }
-                className="flex flex-col items-center mx-auto min-w-max"
-              >
-                {employees.length === 0 ? (
-                  <div className="text-center py-20 text-gray-400">
-                    <HrEmptyIllustration kind="organization" className="mx-auto" />
-                    <p className="text-sm font-bold">Chưa có cơ cấu nhân sự</p>
-                    <p className="text-xs mt-1">Vui lòng thêm thành viên mới đầu tiên</p>
+                      transformOrigin: "top left",
+                    }}
+                    className={cn(
+                      "flex flex-col items-start min-w-max",
+                      treeSize.width > 0 && treeSize.height > 0 && "absolute left-0 top-0"
+                    )}
+                  >
+                    <div ref={chartTreeRef} className="flex items-start justify-center gap-4 p-4">{rootEmployees.map(root => renderBranch(root))}</div>
                   </div>
-                ) : (
-                  <div ref={chartTreeRef} className="flex items-start justify-center gap-4">{rootEmployees.map(root => renderBranch(root))}</div>
-                )}
-              </div>
+                </div>
+              )}
             </div>
 
             {/* Chart footer notification guide */}

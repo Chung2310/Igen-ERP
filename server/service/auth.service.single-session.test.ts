@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import jwt from "jsonwebtoken";
+import bcrypt from "bcryptjs";
 import { afterEach, beforeEach, describe, it, vi } from "vitest";
 import { UserModel } from "../model/user.model";
 import { CompanyModel } from "../model/company.model";
@@ -7,10 +8,13 @@ import { authService } from "./auth.service";
 import { getJwtRefreshSecret } from "../config/env";
 import * as socketModule from "../socket";
 
+const fixturePassword = "single-session-test-password";
+
 function makeUser(activeSessionId = "") {
   return {
     _id: "user-1",
     email: "user@example.com",
+    password: bcrypt.hashSync(fixturePassword, 4),
     role: "user",
     companyCode: "ACME",
     activeSessionId,
@@ -46,12 +50,12 @@ describe("regular user single active session", () => {
   });
 
   it("replaces the active regular session on the second login", async () => {
-    const first = await authService.login("user@example.com");
+    const first = await authService.login("user@example.com", fixturePassword);
     const firstRefresh = jwt.verify(first.refreshToken, getJwtRefreshSecret()) as any;
     assert.equal(firstRefresh.sid, user.activeSessionId);
 
     const firstSessionId = user.activeSessionId;
-    const second = await authService.login("user@example.com");
+    const second = await authService.login("user@example.com", fixturePassword);
     const secondRefresh = jwt.verify(second.refreshToken, getJwtRefreshSecret()) as any;
 
     assert.ok(firstSessionId);
@@ -60,9 +64,9 @@ describe("regular user single active session", () => {
   });
 
   it("rejects refresh tokens from a displaced regular session", async () => {
-    const first = await authService.login("user@example.com");
+    const first = await authService.login("user@example.com", fixturePassword);
     const firstRefreshToken = first.refreshToken;
-    await authService.login("user@example.com");
+    await authService.login("user@example.com", fixturePassword);
 
     await assert.rejects(() => authService.refresh(firstRefreshToken), /thiết bị khác|SESSION_REPLACED|không hợp lệ/i);
   });
@@ -72,11 +76,11 @@ describe("regular user single active session", () => {
       socketCalls.push({ sessionId, eventName, data });
     });
 
-    await authService.login("user@example.com");
+    await authService.login("user@example.com", fixturePassword);
     const firstSessionId = user.activeSessionId;
     assert.deepEqual(socketCalls, []);
 
-    await authService.login("user@example.com");
+    await authService.login("user@example.com", fixturePassword);
 
     assert.equal(socketCalls.length, 1);
     assert.equal(socketCalls[0].sessionId, firstSessionId);

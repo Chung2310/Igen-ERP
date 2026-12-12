@@ -87,9 +87,15 @@ export const resourceService = {
     const uploadRes = await fetch("/api/v1/media/upload", {
       method: "POST",
       headers: authHeaders(),
-      body: JSON.stringify({ file: base64Data, folder: "igen_erp/resources" }),
+      body: JSON.stringify({
+        file: base64Data,
+        folder: "igen_erp/resources",
+        fileName: file.name,
+        mimeType: file.type,
+        size: file.size,
+      }),
     });
-    if (!uploadRes.ok) await parseError(uploadRes, "Tải file lên lưu trữ thất bại.");
+    if (!uploadRes.ok) await parseError(uploadRes, "Lỗi tải file. Vui lòng tải lại sau.");
     const { url } = await uploadRes.json();
 
     // 3. Lưu bản ghi tài nguyên

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Calendar, Check, ChevronDown, ChevronUp, ExternalLink, Eye, FileText, Layers, Pencil, Plus, ScanLine, Trash2, UploadCloud, UserPlus, X } from "lucide-react";
+import { Calendar, Check, ChevronDown, ChevronUp, ExternalLink, Eye, FileText, Layers, Loader2, Pencil, Plus, ScanLine, Trash2, UploadCloud, UserPlus, X } from "lucide-react";
 import { formatBytes } from "../../components/resource/resourceHelpers";
 import { ConfirmDialog } from "../../components/common/ConfirmDialog";
 import { Dropdown } from "./GymDropdown";
@@ -512,6 +512,56 @@ const SEGMENTAL_PARTS = [
   { key: "leftLeg", label: "Chân trái" },
 ] as const;
 
+export function parseDetectedInbodyIdentifier(raw?: string | null): {
+  fullName: string;
+  phone: string;
+  email: string;
+} {
+  const trimmed = String(raw ?? "").trim();
+  if (!trimmed) return { fullName: "", phone: "", email: "" };
+
+  const normalizePhone = (value: string) => {
+    const compact = value.replace(/[\s.\-()]/g, "");
+    if (/^\+84\d{8,10}$/.test(compact)) return `0${compact.slice(3)}`;
+    if (/^84\d{9}$/.test(compact)) return `0${compact.slice(2)}`;
+    return compact;
+  };
+
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+    return { fullName: "", phone: "", email: trimmed };
+  }
+
+  const compact = trimmed.replace(/[\s.\-()]/g, "");
+  if (/^(?:\+?84|0)\d{8,10}$/.test(compact) || /^\+?\d{9,15}$/.test(compact)) {
+    return { fullName: "", phone: normalizePhone(compact), email: "" };
+  }
+
+  // Mã số thuần hoặc mã khách hàng dạng KH001 / ID-123 không phải họ tên
+  if (/^\d+$/.test(compact) || (!/\s/.test(trimmed) && /\d/.test(trimmed) && /^[A-Za-z0-9_-]+$/.test(trimmed))) {
+    return { fullName: "", phone: "", email: "" };
+  }
+
+  // Trường hợp gộp cả tên và SĐT (VD: "Nguyễn Văn A - 0912345678")
+  const embeddedPhoneMatch = trimmed.match(/(?:\+?84|0)[\d\s.\-()]{8,14}\d/);
+  if (embeddedPhoneMatch) {
+    const candidatePhone = normalizePhone(embeddedPhoneMatch[0]);
+    if (/^(?:\+?84|0)\d{8,10}$/.test(candidatePhone)) {
+      const remainingName = trimmed
+        .replace(embeddedPhoneMatch[0], " ")
+        .replace(/[-–—|/,:;]+/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+      return {
+        fullName: /\p{L}/u.test(remainingName) ? remainingName : "",
+        phone: candidatePhone,
+        email: "",
+      };
+    }
+  }
+
+  return { fullName: trimmed, phone: "", email: "" };
+}
+
 export function InBodyScanModal({
   api,
   customers,
@@ -831,7 +881,7 @@ export function InBodyScanModal({
                         </div>
                       </div>
 
-                      <div className="p-2">
+                      <div className="relative p-2">
                         {current.isPdf ? (
                           <iframe
                             src={current.url}
@@ -844,6 +894,25 @@ export function InBodyScanModal({
                             alt={current.file.name}
                             className="max-h-[46dvh] w-full rounded bg-surface object-contain"
                           />
+                        )}
+                        {busy && (
+                          <div
+                            data-testid="inbody-scan-laser-overlay"
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-2 z-10 overflow-hidden rounded bg-primary/8"
+                          >
+                            <span className="gym-inbody-scan-corner left-2.5 top-2.5 rounded-tl-sm border-l-2 border-t-2" />
+                            <span className="gym-inbody-scan-corner right-2.5 top-2.5 rounded-tr-sm border-r-2 border-t-2" />
+                            <span className="gym-inbody-scan-corner bottom-2.5 left-2.5 rounded-bl-sm border-b-2 border-l-2" />
+                            <span className="gym-inbody-scan-corner bottom-2.5 right-2.5 rounded-br-sm border-b-2 border-r-2" />
+                            <div className="gym-inbody-scan-sweep">
+                              <div className="gym-inbody-scan-laser" />
+                              <div className="gym-inbody-scan-trail" />
+                            </div>
+                            <div className="absolute left-1/2 top-3 -translate-x-1/2 rounded-full border border-primary/40 bg-surface-container-lowest/95 px-3 py-1 text-xs font-medium text-primary shadow-sm">
+                              AI đang quét {filePreviews.length > 1 ? `${filePreviews.length} phiếu` : "phiếu InBody"}
+                            </div>
+                          </div>
                         )}
                       </div>
                     </>
@@ -860,7 +929,11 @@ export function InBodyScanModal({
               Hủy
             </button>
             <button type="submit" disabled={busy || !files.length} className={cn(primaryCreateButtonClass, "min-h-9")}>
-              <ScanLine className="size-3.5" aria-hidden="true" />
+              {busy ? (
+                <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+              ) : (
+                <ScanLine className="size-3.5" aria-hidden="true" />
+              )}
               {busy ? "Đang quét..." : "Quét InBody"}
             </button>
           </div>
@@ -871,7 +944,7 @@ export function InBodyScanModal({
             <div className="flex flex-wrap items-center gap-3">
               {scanResult.detectedCustomerName && (
                 <span className="text-on-surface">
-                  Tên khách hàng: <strong>{scanResult.detectedCustomerName}</strong>
+                  Mã khách hàng: <strong>{scanResult.detectedCustomerName}</strong>
                 </span>
               )}
               <button
@@ -1094,25 +1167,30 @@ export function InBodyScanModal({
           </div>
         </form>
       )}
-      {quickAddOpen && (
-        <CustomerForm
-          api={api}
-          initialValues={{
-            fullName: scanResult?.detectedCustomerName || "",
-            height: reviewForm.height ?? "",
-            initialWeight: reviewForm.weight ?? "",
-          }}
-          onClose={() => setQuickAddOpen(false)}
-          onSaved={(created) => {
-            setQuickAddOpen(false);
-            if (created?._id) {
-              setExtraCustomers(prev => [...prev, created]);
-              setCustomerId(created._id);
-            }
-            onCustomerCreated?.();
-          }}
-        />
-      )}
+      {quickAddOpen && (() => {
+        const parsedIdentity = parseDetectedInbodyIdentifier(scanResult?.detectedCustomerName);
+        return (
+          <CustomerForm
+            api={api}
+            initialValues={{
+              fullName: parsedIdentity.fullName,
+              phone: parsedIdentity.phone,
+              email: parsedIdentity.email,
+              height: reviewForm.height ?? "",
+              initialWeight: reviewForm.weight ?? "",
+            }}
+            onClose={() => setQuickAddOpen(false)}
+            onSaved={(created) => {
+              setQuickAddOpen(false);
+              if (created?._id) {
+                setExtraCustomers(prev => [...prev, created]);
+                setCustomerId(created._id);
+              }
+              onCustomerCreated?.();
+            }}
+          />
+        );
+      })()}
     </ErpModal>
   );
 }

@@ -117,8 +117,8 @@ export function generateSmartRoadmap(
   input?: RoadmapGoalInput,
 ): GeneratedRoadmapProposal {
   const goalType: RoadmapGoalType = input?.type || "FAT_LOSS";
-  const durationWeeks = Math.max(4, Math.min(24, Math.trunc(Number(input?.durationWeeks)) || 12));
-  const sessionsPerWeek = Math.max(2, Math.min(6, Math.trunc(Number(input?.sessionsPerWeek)) || 3));
+  const durationWeeks = Math.max(1, Math.min(52, Math.trunc(Number(input?.durationWeeks)) || 12));
+  const sessionsPerWeek = Math.max(1, Math.min(7, Math.trunc(Number(input?.sessionsPerWeek)) || 3));
   const targetValue = input?.targetValue != null ? Number(input.targetValue) : 5;
   const targetUnit = input?.targetUnit || "kg";
   const customNotes = (input?.customNotes || "").trim();
@@ -219,7 +219,7 @@ export function generateSmartRoadmap(
   );
 
   const checkpoints: RoadmapEvaluationCheckpoint[] = [];
-  const phaseCount = durationWeeks >= 12 ? 4 : durationWeeks >= 8 ? 3 : 2;
+  const phaseCount = durationWeeks >= 12 ? 4 : durationWeeks >= 8 ? 3 : durationWeeks >= 4 ? 2 : 1;
   const weeksPerPhase = Math.floor(durationWeeks / phaseCount);
 
   for (let i = 1; i <= phaseCount; i++) {

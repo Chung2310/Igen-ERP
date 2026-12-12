@@ -38,6 +38,7 @@ import {
   StopCircle,
   Video,
   AlertCircle,
+  Upload,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useChatUnread } from "../context/ChatUnreadContext";
@@ -51,7 +52,7 @@ import {
 } from "../services/internalChatService";
 import { UserProfile } from "../types";
 import { LinkPreviewCard } from "../components/chat/LinkPreviewCard";
-import { AppleEmojiImg } from "../components/chat/AppleEmojiImg";
+import { AppleEmojiImg, isEmojiOnlyText, renderTextWithAppleEmojis } from "../components/chat/AppleEmojiImg";
 import { NewConversationModal } from "../components/chat/NewConversationModal";
 import { toPreviewResourceItem } from "../components/chat/chatAttachmentPreview";
 import {
@@ -136,12 +137,8 @@ export default function ChatTab() {
   // Message Composer
   const [messageInput, setMessageInput] = useState("");
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
-  const [uploadingFile, setUploadingFile] = useState(false);
-  const [uploadingFileInfo, setUploadingFileInfo] = useState<{
-    fileName: string;
-    current: number;
-    total: number;
-  } | null>(null);
+  const [isDraggingFiles, setIsDraggingFiles] = useState(false);
+  const dragDepthRef = useRef(0);
 
 
   // Sticker Picker
@@ -414,12 +411,13 @@ export default function ChatTab() {
   // Refs
   const messageEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const fileUploadAbortRef = useRef<AbortController | null>(null);
+  const fileUploadAbortControllersRef = useRef<Map<string, AbortController>>(new Map());
   const messageInputRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     return () => {
-      fileUploadAbortRef.current?.abort();
+      for (const controller of fileUploadAbortControllersRef.current.values()) controller.abort();
+      fileUploadAbortControllersRef.current.clear();
       for (const url of localFiles.current.keys()) URL.revokeObjectURL(url);
     };
   }, []);
@@ -720,6 +718,13 @@ export default function ChatTab() {
       // Khôi phục bản nháp đang gõ dở của phòng này + reset trạng thái phụ
       setEditingMessage(null);
       setMention(null);
+      setAttachments((prev) => {
+        for (const item of prev) {
+          if (localFiles.current.has(item.url)) URL.revokeObjectURL(item.url);
+          localFiles.current.delete(item.url);
+        }
+        return [];
+      });
       setMessageInput(draftsRef.current[activeRoom._id] || "");
       // Reset trạng thái cuộn/tin mới khi đổi phòng
       setNewMsgCount(0);
@@ -1313,53 +1318,106 @@ export default function ChatTab() {
     }, 2000);
   };
 
-  // Cancel ongoing file attachment upload
-  const handleCancelFileUpload = () => {
-    fileUploadAbortRef.current?.abort();
+  // Cancel a specific ongoing file attachment upload
+  const handleCancelFileUpload = (messageId: string) => {
+    const controller = fileUploadAbortControllersRef.current.get(messageId);
+    if (controller) {
+      controller.abort();
+    }
+  };
+
+  const stageSelectedFiles = (files: File[]) => {
+    if (files.length === 0 || !activeRoom) return;
+    const staged: ChatAttachment[] = files.map((file) => {
+      const url = URL.createObjectURL(file);
+      localFiles.current.set(url, file);
+      return { url, name: file.name, type: file.type, size: file.size };
+    });
+    setAttachments((prev) => [...prev, ...staged]);
+    requestAnimationFrame(() => messageInputRef.current?.focus());
+  };
+
+  const removeStagedAttachment = (index: number) => {
+    setAttachments((prev) => {
+      const target = prev[index];
+      if (target) {
+        if (localFiles.current.has(target.url)) URL.revokeObjectURL(target.url);
+        localFiles.current.delete(target.url);
+        setPreviewAttachment((current) => (current?.url === target.url ? null : current));
+      }
+      return prev.filter((_, i) => i !== index);
+    });
+  };
+
+  const clearStagedAttachments = () => {
+    setAttachments((prev) => {
+      for (const item of prev) {
+        if (localFiles.current.has(item.url)) URL.revokeObjectURL(item.url);
+        localFiles.current.delete(item.url);
+      }
+      setPreviewAttachment((current) => (prev.some((item) => item.url === current?.url) ? null : current));
+      return [];
+    });
+  };
+
+  const isFileDragEvent = (e: React.DragEvent) =>
+    Array.from(e.dataTransfer?.types || []).includes("Files") ||
+    (e.dataTransfer?.files?.length ?? 0) > 0;
+
+  const handleChatDragEnter = (e: React.DragEvent) => {
+    if (!activeRoom || !isFileDragEvent(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepthRef.current += 1;
+    setIsDraggingFiles(true);
+  };
+
+  const handleChatDragOver = (e: React.DragEvent) => {
+    if (!activeRoom || !isFileDragEvent(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+  };
+
+  const handleChatDragLeave = (e: React.DragEvent) => {
+    if (!activeRoom || !isFileDragEvent(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) {
+      setIsDraggingFiles(false);
+    }
+  };
+
+  const handleChatDrop = (e: React.DragEvent) => {
+    if (!activeRoom || !isFileDragEvent(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepthRef.current = 0;
+    setIsDraggingFiles(false);
+    const droppedFiles = Array.from(e.dataTransfer?.files || []);
+    if (droppedFiles.length > 0) {
+      stageSelectedFiles(droppedFiles);
+    }
   };
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
     e.target.value = "";
-    if (files.length === 0 || !activeRoom || uploadingFile) return;
-
-    const previews = files.map(file => {
-      const url = URL.createObjectURL(file);
-      localFiles.current.set(url, file);
-      return { url, name: file.name, type: file.type, size: file.size };
-    });
-
-    const currentReplyTo = replyingMessage;
-    const optimisticMsg: ChatMessage = {
-      _id: `upload-${crypto.randomUUID()}`,
-      roomId: activeRoom._id,
-      senderId: currentUserId,
-      senderName: userProfile?.displayName || "Bạn",
-      senderPhoto: userProfile?.photoURL || "",
-      content: "",
-      attachments: previews,
-      replyTo: currentReplyTo || undefined,
-      readBy: [currentUserId],
-      createdAt: new Date().toISOString(),
-    };
-
-    setReplyingMessage(null);
-    scrollToBottom("smooth");
-    void sendAttachmentMessage(optimisticMsg);
+    stageSelectedFiles(files);
   };
 
   const sendAttachmentMessage = async (message: ChatMessage) => {
-    if (fileUploadAbortRef.current) return;
+    if (fileUploadAbortControllersRef.current.has(message._id)) return;
     const controller = new AbortController();
-    fileUploadAbortRef.current = controller;
-    setUploadingFile(true);
+    fileUploadAbortControllersRef.current.set(message._id, controller);
     setOutbox(prev => ({ ...prev, [message._id]: { message } }));
     try {
       const uploaded = await uploadPendingAttachments(
         message.attachments || [], localFiles.current, uploadedFiles.current,
         (file, signal) => internalChatService.uploadAttachment(file, { signal }),
         controller.signal,
-        (attachment, index) => setUploadingFileInfo({ fileName: attachment.name, current: index + 1, total: message.attachments!.length }),
+        () => {},
       );
       const realMessage = await internalChatService.sendMessage(message.roomId, message.content, uploaded, message.replyTo?._id);
       if (activeRoomIdRef.current === message.roomId) {
@@ -1374,22 +1432,26 @@ export default function ChatTab() {
       }
     } catch (error: unknown) {
       const isAborted = controller.signal.aborted;
-      const baseDetail = isAborted ? "Bạn đã hủy quá trình gửi tệp này." : getChatUploadErrorMessage(error);
       const singleName = message.attachments?.length === 1 ? message.attachments[0].name : "";
+      setOutbox(prev => { const next = { ...prev }; delete next[message._id]; return next; });
+      setPreviewAttachment(current => message.attachments?.some(item => item.url === current?.url) ? null : current);
+      for (const attachment of message.attachments || []) {
+        if (localFiles.current.has(attachment.url)) URL.revokeObjectURL(attachment.url);
+        localFiles.current.delete(attachment.url);
+        uploadedFiles.current.delete(attachment.url);
+      }
+      if (isAborted) {
+        toast.info(singleName ? `Đã hủy tải lên "${singleName}".` : "Đã hủy tải tệp lên.");
+        return;
+      }
+      const baseDetail = getChatUploadErrorMessage(error);
       const detail =
-        !isAborted && singleName && !baseDetail.startsWith(`${singleName}: `)
+        singleName && !baseDetail.startsWith(`${singleName}: `)
           ? `${singleName}: ${baseDetail}`
           : baseDetail;
-      setOutbox(prev => ({ ...prev, [message._id]: { message, error: detail } }));
-      if (isAborted) {
-        toast.info(detail);
-      } else {
-        toast.error(detail);
-      }
+      toast.error(detail);
     } finally {
-      fileUploadAbortRef.current = null;
-      setUploadingFile(false);
-      setUploadingFileInfo(null);
+      fileUploadAbortControllersRef.current.delete(message._id);
     }
   };
 
@@ -1678,7 +1740,7 @@ export default function ChatTab() {
   // Send Message
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeRoom || uploadingFile) return;
+    if (!activeRoom) return;
 
     // Chế độ sửa tin nhắn
     if (editingMessage) {
@@ -1726,8 +1788,34 @@ export default function ChatTab() {
     const currentAttachments = [...attachments];
     const currentReplyTo = replyingMessage;
 
+    if (currentAttachments.length) {
+      setMessageInput("");
+      draftsRef.current[activeRoom._id] = ""; // xóa nháp sau khi gửi
+      setMention(null);
+      setAttachments([]);
+      setReplyingMessage(null);
+      scrollToBottom("smooth");
+      const baseTime = Date.now();
+      const optimisticMessages: ChatMessage[] = currentAttachments.map((att, index) => ({
+        _id: `upload-${crypto.randomUUID()}`,
+        roomId: activeRoom._id,
+        senderId: currentUserId,
+        senderName: userProfile?.displayName || "Bạn",
+        senderPhoto: userProfile?.photoURL || "",
+        content: index === 0 ? currentMsgContent : "",
+        attachments: [att],
+        replyTo: index === 0 && currentReplyTo ? currentReplyTo : undefined,
+        readBy: [currentUserId],
+        createdAt: new Date(baseTime + index).toISOString(),
+      }));
+      for (const msg of optimisticMessages) {
+        void sendAttachmentMessage(msg);
+      }
+      return;
+    }
+
     // Optimistic state update (append message instantly for premium UX)
-    const tempId = `${currentAttachments.length ? "upload" : "temp"}-${crypto.randomUUID()}`;
+    const tempId = `temp-${crypto.randomUUID()}`;
     const optimisticMsg: ChatMessage = {
       _id: tempId,
       roomId: activeRoom._id,
@@ -1741,18 +1829,13 @@ export default function ChatTab() {
       createdAt: new Date().toISOString(),
     };
 
-    if (!currentAttachments.length) setMessages((prev) => [...prev, optimisticMsg]);
+    setMessages((prev) => [...prev, optimisticMsg]);
     setMessageInput("");
     draftsRef.current[activeRoom._id] = ""; // xóa nháp sau khi gửi
     setMention(null);
     setAttachments([]);
     setReplyingMessage(null);
     scrollToBottom("smooth");
-
-    if (currentAttachments.length) {
-      void sendAttachmentMessage(optimisticMsg);
-      return;
-    }
 
     try {
       const realMessage = await internalChatService.sendMessage(
@@ -1860,10 +1943,10 @@ export default function ChatTab() {
     return member ? member.role : "member";
   };
 
-  // Hàm hiển thị nội dung tin nhắn dạng Thuần Text (tự động loại bỏ ký tự Markdown như **, *, #, `)
-  const formatMessageContent = (text: string, isMe: boolean) => {
+  // Hàm hiển thị nội dung tin nhắn dạng Thuần Text (loại bỏ Markdown và đồng bộ bộ ảnh Apple Emoji)
+  const formatMessageContent = (text: string, _isMe: boolean): React.ReactNode => {
     if (!text) return "";
-    return text
+    const cleaned = text
       .replace(/```[\s\S]*?```/g, (m) => m.replace(/```[a-zA-Z]*\n?/g, "").replace(/```/g, ""))
       .replace(/`([^`]+)`/g, "$1")
       .replace(/\*\*([^*]+)\*\*/g, "$1")
@@ -1875,6 +1958,10 @@ export default function ChatTab() {
       .replace(/\[([^\]]+)\]\(([^)]+)\)/g, "$1 ($2)")
       .replace(/^>\s+/gm, "")
       .replace(/[*_`]/g, "");
+    const emojiClass = isEmojiOnlyText(cleaned)
+      ? "size-7 mx-0.5 align-middle"
+      : "size-[1.25em] mx-[1px] align-[-0.22em]";
+    return renderTextWithAppleEmojis(cleaned, emojiClass);
   };
 
   // Rút gọn & làm sạch Markdown của nội dung tin nhắn cho phần xem trước
@@ -1894,19 +1981,20 @@ export default function ChatTab() {
       .replace(/\s+/g, " ")
       .trim();
 
-    if (cleaned.length > maxLen) {
-      return cleaned.substring(0, maxLen) + "...";
+    const chars = Array.from(cleaned);
+    if (chars.length > maxLen) {
+      return chars.slice(0, maxLen).join("") + "...";
     }
     return cleaned;
   };
 
-  const formatMessagePreview = (lastMessage?: ChatMessage) => {
+  const formatMessagePreview = (lastMessage?: ChatMessage): React.ReactNode => {
     if (!lastMessage) return "Chưa có tin nhắn nào";
     if (lastMessage.isDeleted) return "Tin nhắn đã bị xóa";
 
     const senderPrefix = lastMessage.senderId === currentUserId ? "Bạn: " : `${lastMessage.senderName}: `;
     const body = cleanMessagePreviewText(lastMessage.content, 55) || (lastMessage.attachments && lastMessage.attachments.length > 0 ? "[Tệp đính kèm]" : "");
-    return `${senderPrefix}${body}`;
+    return renderTextWithAppleEmojis(`${senderPrefix}${body}`, "size-4 mx-[1px] align-[-0.18em]");
   };
 
   return (
@@ -2186,7 +2274,23 @@ export default function ChatTab() {
 
 
       {/* RIGHT CHAT AREA (MIDDLE WORKSPACE) */}
-      <div className={`chat-main relative flex min-w-0 flex-1 flex-col bg-surface ${activeRoom ? "flex" : "hidden md:flex"}`} id="chat_box_area">
+      <div
+        className={`chat-main relative flex min-w-0 flex-1 flex-col bg-surface ${activeRoom ? "flex" : "hidden md:flex"}`}
+        id="chat_box_area"
+        onDragEnter={handleChatDragEnter}
+        onDragOver={handleChatDragOver}
+        onDragLeave={handleChatDragLeave}
+        onDrop={handleChatDrop}
+      >
+        {activeRoom && isDraggingFiles && (
+          <div className="pointer-events-none absolute inset-3 z-40 flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-primary bg-surface/90 text-center shadow-sm">
+            <span className="flex size-12 items-center justify-center rounded-full bg-primary/10 text-primary">
+              <Upload className="size-6" aria-hidden="true" />
+            </span>
+            <p className="text-sm font-semibold text-on-surface">Thả tệp vào đây để gửi</p>
+            <p className="text-xs text-on-surface-variant">Hỗ trợ ảnh, video và tài liệu</p>
+          </div>
+        )}
         {activeRoom ? (
           <>
             {/* CHAT HEADER BLOCK */}
@@ -2335,7 +2439,7 @@ export default function ChatTab() {
                         <span>Tin nhắn đã ghim {pinnedList.length > 1 && `(${idx + 1}/${pinnedList.length})`}</span>
                       </p>
                       <p className="text-[11px] text-amber-700 truncate mt-0.5">
-                        <strong>{senderName}:</strong> {contentText}
+                        <strong>{senderName}:</strong> {renderTextWithAppleEmojis(contentText, "size-4 mx-[1px] align-[-0.18em]")}
                       </p>
                     </div>
                   </div>
@@ -2634,7 +2738,7 @@ export default function ChatTab() {
                                       {typeof msg.replyTo === "object" ? msg.replyTo.senderName : "Tin nhắn cũ"}
                                     </p>
                                     <p className="mt-0.5 truncate text-on-surface-variant">
-                                      {typeof msg.replyTo === "object" ? msg.replyTo.content || "[Tệp đính kèm]" : "Xem tin nhắn gốc"}
+                                      {typeof msg.replyTo === "object" ? renderTextWithAppleEmojis(msg.replyTo.content || "[Tệp đính kèm]", "size-4 mx-[1px] align-[-0.18em]") : "Xem tin nhắn gốc"}
                                     </p>
                                   </div>
                                 )}
@@ -2722,39 +2826,84 @@ export default function ChatTab() {
                                       }
 
                                       const { Icon: AttachmentIcon, color: attachmentIconColor } = getFileIcon(file.type, file.name);
+                                      const isUploadingFileCard = Boolean(outbox[msg._id] && !outbox[msg._id].error);
 
                                       return (
-                                        <button
+                                        <div
                                           key={idx}
-                                          type="button"
-                                          onClick={(e) => {
-                                            e.preventDefault();
-                                            setPreviewAttachment(file);
-                                          }}
-                                          aria-label={`Xem trước ${file.name}`}
-                                          title={`Xem trước ${file.name}`}
-                                          className="flex w-full items-center gap-2.5 rounded-xl border border-outline-variant bg-surface px-3 py-2.5 text-left text-on-surface transition-colors hover:bg-surface-container-high focus-visible:outline focus-visible:outline-primary"
+                                          className={`flex w-[min(320px,calc(100vw-6rem))] max-w-full items-center gap-3 rounded-xl border border-outline-variant bg-surface-container-lowest px-3.5 py-2.5 text-left text-on-surface shadow-2xs transition-colors ${
+                                            isUploadingFileCard ? "" : "hover:bg-surface-container-high"
+                                          }`}
                                         >
-                                          <AttachmentIcon
-                                            aria-hidden="true"
-                                            className={`size-5 shrink-0 ${attachmentIconColor}`}
-                                          />
-                                          <div className="min-w-0 flex-1">
-                                            <p className="truncate text-xs font-semibold">{file.name}</p>
-                                            {Boolean(file.size) && (
-                                              <p className="text-xs tabular-nums text-on-surface-variant">
-                                                {formatBytes(file.size)}
+                                          <button
+                                            type="button"
+                                            onClick={(e) => {
+                                              e.preventDefault();
+                                              setPreviewAttachment(file);
+                                            }}
+                                            aria-label={`Xem trước ${file.name}`}
+                                            title={`Xem trước ${file.name}`}
+                                            className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left focus-visible:outline-2 focus-visible:outline-primary"
+                                          >
+                                            <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-surface">
+                                              <AttachmentIcon
+                                                aria-hidden="true"
+                                                className={`size-5 shrink-0 ${attachmentIconColor}`}
+                                              />
+                                            </span>
+                                            <div className="min-w-0 flex-1">
+                                              <p className="truncate text-xs font-semibold text-on-surface">{file.name}</p>
+                                              <p className="mt-0.5 text-[11px] tabular-nums text-on-surface-variant">
+                                                {Boolean(file.size) ? formatBytes(file.size) : ""}
+                                                {isUploadingFileCard ? (file.size ? " · Đang tải lên..." : "Đang tải lên...") : ""}
                                               </p>
-                                            )}
-                                          </div>
-                                        </button>
+                                              {isUploadingFileCard && (
+                                                <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-surface-container-high">
+                                                  <div className="h-full w-2/3 animate-pulse rounded-full bg-primary motion-reduce:animate-none" />
+                                                </div>
+                                              )}
+                                            </div>
+                                          </button>
+                                          {isUploadingFileCard && (
+                                            <div role="status" aria-label="Đang gửi tệp" className="relative flex size-8 shrink-0 items-center justify-center">
+                                              <span
+                                                aria-hidden="true"
+                                                className="pointer-events-none absolute inset-0 rounded-full border-2 border-primary/25 border-t-primary animate-spin motion-reduce:animate-none"
+                                              />
+                                              <button
+                                                type="button"
+                                                onClick={(e) => {
+                                                  e.stopPropagation();
+                                                  handleCancelFileUpload(msg._id);
+                                                }}
+                                                aria-label={`Hủy tải lên ${file.name}`}
+                                                title={`Hủy tải lên ${file.name}`}
+                                                className="relative z-10 flex size-6 cursor-pointer items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-error/10 hover:text-error focus-visible:outline-2 focus-visible:outline-primary"
+                                              >
+                                                <X className="size-3.5" aria-hidden="true" />
+                                              </button>
+                                            </div>
+                                          )}
+                                        </div>
                                       );
                                       })()}
-                                    {outbox[msg._id] && !outbox[msg._id].error && (
-                                      <div role="status" aria-label="Đang gửi tệp" className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-xl bg-surface/40">
+                                    {outbox[msg._id] && !outbox[msg._id].error && (file.type.startsWith("image/") || file.type.startsWith("video/") || file.type.startsWith("audio/")) && (
+                                      <div role="status" aria-label="Đang gửi tệp" className="absolute inset-0 flex items-center justify-center rounded-xl bg-surface/40">
                                         <span className="flex size-12 items-center justify-center rounded-full bg-surface-container-lowest text-primary shadow-sm">
                                           <Loader2 className="size-8 animate-spin motion-reduce:animate-none" aria-hidden="true" />
                                         </span>
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            handleCancelFileUpload(msg._id);
+                                          }}
+                                          aria-label={`Hủy tải lên ${file.name}`}
+                                          title={`Hủy tải lên ${file.name}`}
+                                          className="absolute top-2 right-2 flex size-7 cursor-pointer items-center justify-center rounded-full bg-surface-container-lowest/90 text-on-surface shadow-sm transition-colors hover:bg-error hover:text-white focus-visible:outline-2 focus-visible:outline-primary"
+                                        >
+                                          <X className="size-4" aria-hidden="true" />
+                                        </button>
                                       </div>
                                     )}
                                       </div>
@@ -2773,7 +2922,6 @@ export default function ChatTab() {
                                     <div className="mt-2 flex items-center gap-2 pl-5.5">
                                       <button
                                         type="button"
-                                        disabled={uploadingFile}
                                         onClick={() => void sendAttachmentMessage(msg)}
                                         className="cursor-pointer rounded-md bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary transition-colors hover:bg-primary/20 focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50"
                                       >
@@ -2781,7 +2929,6 @@ export default function ChatTab() {
                                       </button>
                                       <button
                                         type="button"
-                                        disabled={uploadingFile}
                                         onClick={() => dismissFailedOutboxMessage(msg)}
                                         className="cursor-pointer rounded-md px-2 py-1 text-xs font-medium text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50"
                                       >
@@ -3338,7 +3485,7 @@ export default function ChatTab() {
                               {/* Message text preview */}
                               {msg.content && (
                                 <p className="text-[11px] text-slate-500 leading-snug line-clamp-2 break-words">
-                                  {cleanMessagePreviewText(msg.content, 120)}
+                                  {renderTextWithAppleEmojis(cleanMessagePreviewText(msg.content, 120), "size-4 mx-[1px] align-[-0.18em]")}
                                 </p>
                               )}
 
@@ -3489,23 +3636,98 @@ export default function ChatTab() {
                     </div>
                   )}
 
-                  {/* Attachments preview list */}
+                  {/* Attachments preview tray (Zalo-style staging before send) */}
                   {attachments.length > 0 && (
-                    <div className="flex flex-wrap gap-2 px-3 pt-2">
-                      {attachments.map((file, idx) => (
-                        <div key={idx} className="flex items-center gap-2 rounded-lg border border-outline-variant bg-surface px-2.5 py-1.5 text-xs text-on-surface">
-                          <FileIcon className="size-3.5 text-primary" aria-hidden="true" />
-                          <span className="max-w-[140px] truncate font-medium">{file.name}</span>
-                          <button
-                            type="button"
-                            aria-label={`Bỏ tệp ${file.name}`}
-                            onClick={() => { URL.revokeObjectURL(file.url); localFiles.current.delete(file.url); setAttachments((prev) => prev.filter((_, i) => i !== idx)); }}
-                            className="text-on-surface-variant hover:text-on-surface"
-                          >
-                            <X className="size-3.5" aria-hidden="true" />
-                          </button>
-                        </div>
-                      ))}
+                    <div className="border-b border-outline-variant/60 bg-surface/60 px-3 py-2.5" aria-label="Danh sách tệp chờ gửi">
+                      <div className="mb-2 flex items-center justify-between gap-2">
+                        <span className="text-xs font-medium tabular-nums text-on-surface-variant">
+                          Đã chọn {attachments.length} tệp
+                        </span>
+                        <button
+                          type="button"
+                          onClick={clearStagedAttachments}
+                          className="cursor-pointer rounded px-1.5 py-0.5 text-xs font-medium text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary"
+                        >
+                          Xóa tất cả
+                        </button>
+                      </div>
+                      <div className="flex max-h-40 flex-wrap gap-2 overflow-y-auto pt-1 pr-1">
+                        {attachments.map((file, idx) => {
+                          const isImage = file.type?.startsWith("image/");
+                          const isVideo = file.type?.startsWith("video/");
+                          const { Icon: StagedIcon, color: stagedColor } = getFileIcon(file.type, file.name);
+                          return (
+                            <div
+                              key={`${file.url}-${idx}`}
+                              className={`group relative shrink-0 rounded-xl border border-outline-variant bg-surface-container-lowest ${
+                                isImage || isVideo ? "size-20" : "flex h-20 w-44 items-center gap-2.5 px-2.5 py-2"
+                              }`}
+                            >
+                              {isImage ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewAttachment(file)}
+                                  aria-label={`Xem trước ${file.name}`}
+                                  title={file.name}
+                                  className="block size-full cursor-pointer overflow-hidden rounded-[11px] focus-visible:outline-2 focus-visible:outline-primary"
+                                >
+                                  <img src={file.url} alt={file.name} className="size-full object-cover" />
+                                </button>
+                              ) : isVideo ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewAttachment(file)}
+                                  aria-label={`Xem trước ${file.name}`}
+                                  title={file.name}
+                                  className="relative block size-full cursor-pointer overflow-hidden rounded-[11px] bg-slate-900 focus-visible:outline-2 focus-visible:outline-primary"
+                                >
+                                  <video src={file.url} muted className="size-full object-cover opacity-90" />
+                                  <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/20 text-[10px] font-medium text-white">
+                                    Video
+                                  </span>
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewAttachment(file)}
+                                  aria-label={`Xem trước ${file.name}`}
+                                  title={file.name}
+                                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left focus-visible:outline-2 focus-visible:outline-primary"
+                                >
+                                  <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-surface">
+                                    <StagedIcon className={`size-4.5 ${stagedColor}`} aria-hidden="true" />
+                                  </span>
+                                  <span className="min-w-0 flex-1">
+                                    <span className="line-clamp-2 block text-xs font-medium leading-snug text-on-surface">{file.name}</span>
+                                    {Boolean(file.size) && (
+                                      <span className="mt-0.5 block text-[10px] tabular-nums text-on-surface-variant">{formatBytes(file.size)}</span>
+                                    )}
+                                  </span>
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                aria-label={`Bỏ tệp ${file.name}`}
+                                title={`Bỏ tệp ${file.name}`}
+                                onClick={() => removeStagedAttachment(idx)}
+                                className="absolute -top-1.5 -right-1.5 z-10 flex size-5 cursor-pointer items-center justify-center rounded-full border border-outline-variant bg-surface-container-lowest text-on-surface-variant shadow-xs transition-colors hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600 focus-visible:outline-2 focus-visible:outline-primary"
+                              >
+                                <X className="size-3" aria-hidden="true" />
+                              </button>
+                            </div>
+                          );
+                        })}
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          aria-label="Thêm tệp đính kèm"
+                          title="Thêm tệp đính kèm"
+                          className="flex size-20 shrink-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-outline-variant bg-surface-container-lowest text-on-surface-variant transition-colors hover:border-primary hover:bg-primary/5 hover:text-primary focus-visible:outline-2 focus-visible:outline-primary"
+                        >
+                          <Plus className="size-5" aria-hidden="true" />
+                          <span className="text-[10px] font-medium">Thêm</span>
+                        </button>
+                      </div>
                     </div>
                   )}
 
@@ -3557,33 +3779,6 @@ export default function ChatTab() {
                     </div>
                   )}
 
-                  {uploadingFile && (
-                    <div
-                      role="status"
-                      aria-live="polite"
-                      className="mx-3 mt-2 flex items-center justify-between gap-3 rounded-lg border border-outline-variant bg-surface px-3 py-2 text-xs text-on-surface"
-                    >
-                      <div className="flex min-w-0 items-center gap-2">
-                        <Loader2 className="size-4 shrink-0 animate-spin text-primary" aria-hidden="true" />
-                        <span className="truncate tabular-nums">
-                          {uploadingFileInfo
-                            ? uploadingFileInfo.total > 1
-                              ? `Đang tải tệp lên (${uploadingFileInfo.current}/${uploadingFileInfo.total}): ${uploadingFileInfo.fileName}`
-                              : `Đang tải tệp lên: ${uploadingFileInfo.fileName}`
-                            : "Đang tải tệp lên, vui lòng chờ trước khi gửi."}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={handleCancelFileUpload}
-                        className="inline-flex shrink-0 items-center gap-1 rounded-md border border-outline-variant bg-surface-container-lowest px-2 py-1 text-xs font-medium text-on-surface transition-colors hover:border-error/40 hover:bg-error-container/20 hover:text-error"
-                      >
-                        <X className="size-3.5" aria-hidden="true" />
-                        Hủy tải lên
-                      </button>
-                    </div>
-                  )}
-
                   <form onSubmit={handleSendMessage} className="flex flex-col">
                     <input
                       type="file"
@@ -3600,12 +3795,11 @@ export default function ChatTab() {
                         <button
                           type="button"
                           onClick={() => fileInputRef.current?.click()}
-                          disabled={uploadingFile}
-                          className="flex size-9 cursor-pointer items-center justify-center rounded-md text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface disabled:opacity-50"
+                          className="flex size-9 cursor-pointer items-center justify-center rounded-md text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface"
                           title="Đính kèm tài liệu, ảnh, video"
                           aria-label="Đính kèm tài liệu, ảnh, video"
                         >
-                          {uploadingFile ? <Loader2 className="size-5.5 animate-spin" aria-hidden="true" /> : <ChatAttachIcon className="size-5.5" />}
+                          <ChatAttachIcon className="size-5.5" />
                         </button>
 
                         <button
@@ -3653,6 +3847,13 @@ export default function ChatTab() {
                           placeholder={`Nhập @, tin nhắn tới ${getRoomName(activeRoom)}`}
                           value={messageInput}
                           onChange={handleInputChange}
+                          onPaste={(e) => {
+                            const pastedFiles = Array.from(e.clipboardData?.files || []);
+                            if (pastedFiles.length > 0) {
+                              e.preventDefault();
+                              stageSelectedFiles(pastedFiles);
+                            }
+                          }}
                           onKeyDown={(e) => {
                             if (e.key === "Enter" && !e.shiftKey) {
                               if (mention && mentionCandidates.length > 0) {
@@ -3715,7 +3916,7 @@ export default function ChatTab() {
                       ) : (
                         <button
                           type="submit"
-                          disabled={uploadingFile || (!messageInput.trim() && attachments.length === 0)}
+                          disabled={!messageInput.trim() && attachments.length === 0}
                           aria-label="Gửi tin nhắn"
                           title="Gửi tin nhắn"
                           className={`flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${

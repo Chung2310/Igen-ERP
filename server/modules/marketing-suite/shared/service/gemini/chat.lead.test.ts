@@ -20,7 +20,7 @@ const leadIntake = {
 };
 
 it("tells generation and review to summarize a partial telecom document without interviewing for absent columns", async () => {
-  vi.stubEnv("OPENROUTER_CHAT_MESSAGE_API_KEY", "test");
+  vi.stubEnv("OPENROUTER_API_KEY", "test");
   const corrected = "Ảnh có thông tin công việc của thuê bao SUBSCRIBER_001. Em đã cập nhật các thông tin đọc được vào hồ sơ này nhé.";
   vi.mocked(generateText)
     .mockResolvedValueOnce({ text: "Mã yêu cầu đấu nối trong ảnh là gì ạ?" } as never)
@@ -39,7 +39,7 @@ it("tells generation and review to summarize a partial telecom document without 
 });
 
 it("passes verified contact context to both generation and review without assuming a booking", async () => {
-  vi.stubEnv("OPENROUTER_CHAT_MESSAGE_API_KEY", "test");
+  vi.stubEnv("OPENROUTER_API_KEY", "test");
   const replyText = "Em nhận được số điện thoại của mình rồi ạ, mình đang cần bên em hỗ trợ gì để em tư vấn đúng hơn nhé?";
   vi.mocked(generateText)
     .mockResolvedValueOnce({ text: "Mình đang quan tâm gói khám nào ạ?" } as never)
@@ -59,7 +59,7 @@ it("passes verified contact context to both generation and review without assumi
 });
 
 it("answers the service question when the customer skips an optional field", async () => {
-  vi.stubEnv("OPENROUTER_CHAT_MESSAGE_API_KEY", "test");
+  vi.stubEnv("OPENROUTER_API_KEY", "test");
   const answer = "Phòng khám mở cửa đến 20h ạ";
   vi.mocked(generateText)
     .mockResolvedValueOnce({ text: `${answer}, mình cho em xin họ tên nhé?` } as never)
@@ -84,7 +84,7 @@ it("answers the service question when the customer skips an optional field", asy
 });
 
 it("uses the previous offer and Lead details when the customer's answer is just 'ok'", async () => {
-  vi.stubEnv("OPENROUTER_CHAT_MESSAGE_API_KEY", "test");
+  vi.stubEnv("OPENROUTER_API_KEY", "test");
   const text = "Lớp tối bắt đầu lúc 19h, mình muốn học ngày nào ạ?";
   vi.mocked(generateText)
     .mockResolvedValueOnce({ text } as never)
@@ -107,7 +107,7 @@ it("uses the previous offer and Lead details when the customer's answer is just 
 });
 
 it("provides the next configured booking question to generation and review after a short name", async () => {
-  vi.stubEnv("OPENROUTER_CHAT_MESSAGE_API_KEY", "test");
+  vi.stubEnv("OPENROUTER_API_KEY", "test");
   const question = "Cho em xin số liên hệ để lễ tân xác nhận lịch nhé?";
   const initial = "Dạ, gói Nam còn 1.420.000đ ạ.";
   const corrected = `Dạ, em ghi nhận tên Cường rồi ạ. ${question}`;
@@ -138,7 +138,7 @@ it.each(["[Sticker]", "1. [Sticker]\n2. [Sticker]"])("acknowledges a sticker wit
 });
 
 it.each(["ok", "được em", "đồng ý", "chốt giúp anh"])("uses the pending booking context for %s without requiring a phrase", async message => {
-  vi.stubEnv("OPENROUTER_CHAT_MESSAGE_API_KEY", "test");
+  vi.stubEnv("OPENROUTER_API_KEY", "test");
   vi.mocked(generateText).mockResolvedValueOnce({ text: "Dạ, em ghi nhận mình đồng ý với lịch dự kiến ạ." } as never);
   const history = [{ sender: "model", text: "Gói Nam, dự kiến 8h ngày 20. Anh xác nhận chốt lịch giúp em nhé?" }];
 
@@ -167,7 +167,7 @@ it("treats 'ok' after an informational booking message as a courtesy reply", asy
 });
 
 it("provides the next configured booking question to generation and review after a short name", async () => {
-  vi.stubEnv("OPENROUTER_CHAT_MESSAGE_API_KEY", "test");
+  vi.stubEnv("OPENROUTER_API_KEY", "test");
   const question = "Cho em xin số liên hệ để lễ tân xác nhận lịch nhé?";
   const initial = "Dạ, gói Nam còn 1.420.000đ ạ.";
   const corrected = `Dạ, em ghi nhận tên Cường rồi ạ. ${question}`;
@@ -198,7 +198,7 @@ it.each(["[Sticker]", "1. [Sticker]\n2. [Sticker]"])("acknowledges a sticker wit
 });
 
 it.each([" ", "```json\n{}\n```"])("fails a Lead generation with no usable reply text", async raw => {
-  vi.stubEnv("OPENROUTER_CHAT_MESSAGE_API_KEY", "test");
+  vi.stubEnv("OPENROUTER_API_KEY", "test");
   vi.mocked(generateText).mockResolvedValueOnce({ text: raw } as never);
   await expect(geminiChatService.chat("Em muốn đăng ký", [], { companyName: "Trung tâm" }, { leadIntake }))
     .rejects.toThrow("empty Lead intake reply");

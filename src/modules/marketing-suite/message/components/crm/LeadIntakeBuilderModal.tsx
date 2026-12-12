@@ -113,6 +113,7 @@ function LeadIntakeBuilderModalBody({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [goal, setGoal] = useState("");
+  const [aiPrompt, setAiPrompt] = useState("");
   const [completionMessage, setCompletionMessage] = useState("Cảm ơn anh/chị đã cung cấp thông tin, bên em sẽ tư vấn ngay ạ.");
   const [fields, setFields] = useState<EditableField[]>([]);
   const [needGroups, setNeedGroups] = useState<LeadNeedGroup[]>([]);
@@ -178,6 +179,7 @@ function LeadIntakeBuilderModalBody({
           pendingFocusTargetRef.current = true;
         }
         setGoal(base?.goal || "");
+        setAiPrompt("");
         setCompletionMessage(base?.completionMessage || "Cảm ơn anh/chị đã cung cấp thông tin, bên em sẽ tư vấn ngay ạ.");
         setSourceDocumentIds(base?.sourceDocumentIds || []);
         setFields(baseFields);
@@ -254,7 +256,8 @@ function LeadIntakeBuilderModalBody({
   }
 
   async function handleSuggest() {
-    if (!goal.trim()) {
+    const promptText = aiPrompt.trim() || goal.trim();
+    if (!promptText) {
       setError("Nhập mục tiêu thu thập để AI gợi ý cột.");
       return;
     }
@@ -264,8 +267,9 @@ function LeadIntakeBuilderModalBody({
     try {
       const suggested = await crmService.suggestLeadIntakeProfile({
         ...(selectedAccount ? { platform: selectedAccount.platform, accountId: selectedAccount.accountId } : {}),
-        goal: goal.trim(),
+        goal: promptText,
       });
+      if (aiPrompt.trim()) setGoal(aiPrompt.trim());
       const existingFields = fields.filter(field => field.label.trim() || field.key.trim());
       const existingKeys = new Set(existingFields.map(field => field.key));
       const existingLabels = new Set(existingFields.map(field => field.label.trim().toLocaleLowerCase()));
@@ -282,6 +286,7 @@ function LeadIntakeBuilderModalBody({
       }
       setFields([...existingFields, ...normalizeEditableFields(additions)]);
       setSourceDocumentIds(current => [...new Set([...current, ...(suggested.sourceDocumentIds || [])])].slice(0, 50));
+      setAiPrompt("");
       setShowAiPanel(false);
       setNotice(`Đã thêm ${additions.length} cột gợi ý. Xem lại trước khi áp dụng.`);
     } catch (cause) {
@@ -501,22 +506,22 @@ function LeadIntakeBuilderModalBody({
           <div className="flex flex-col gap-2 rounded-xl border border-outline-variant bg-surface-container-low p-2.5 sm:flex-row sm:items-center">
             <input
               aria-label="Mục tiêu thu thập của doanh nghiệp"
-              value={goal}
+              value={aiPrompt}
               disabled={Boolean(busy)}
-              onChange={(event) => setGoal(event.target.value)}
+              onChange={(event) => setAiPrompt(event.target.value)}
               onKeyDown={event => {
                 if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
                 event.preventDefault();
-                if (!cannotEdit && goal.trim()) void handleSuggest();
+                if (!cannotEdit && (aiPrompt.trim() || goal.trim())) void handleSuggest();
               }}
               placeholder="Ví dụ: Lấy nhu cầu và số liên hệ để tư vấn khóa học"
               className={fieldInputClass}
             />
             <button
               type="button"
-              disabled={Boolean(busy) || !goal.trim()}
+              disabled={Boolean(busy) || !(aiPrompt.trim() || goal.trim())}
               onClick={() => void handleSuggest()}
-              className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-primary px-3 text-xs font-medium text-on-primary hover:opacity-90 disabled:opacity-50"
+              className="inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-primary px-3 text-xs font-medium text-on-primary hover:opacity-90 disabled:opacity-50"
             >
               {busy === "suggest" ? <Loader2 aria-hidden="true" className="size-3.5 animate-spin" /> : <Sparkles aria-hidden="true" className="size-3.5" />}
               {busy === "suggest" ? "Đang gợi ý…" : "Gợi ý cột"}

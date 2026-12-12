@@ -18,6 +18,7 @@ import {
   Layers,
   Tag,
   GripVertical,
+  ArrowUp,
   ArrowDown,
   ArrowRight,
   ChevronDown,
@@ -1352,6 +1353,7 @@ function NewWorkflowWizard({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [expandedStageId, setExpandedStageId] = useState<string | null>(null);
   const [showStageBranches, setShowStageBranches] = useState(false);
+  const [showGuide, setShowGuide] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -1632,47 +1634,31 @@ function NewWorkflowWizard({
             >
               {/* Điều khiển sơ đồ */}
               <div className="absolute top-4 left-4 z-20 flex items-center gap-2">
-              <button
-                type="button"
-                draggable
-                onClick={addStage}
-                onDragStart={(e) => {
-                  e.dataTransfer.setData("text/plain", "new-step");
-                  e.dataTransfer.effectAllowed = "copy";
-                }}
-                className={`flex items-center gap-1.5 rounded-xl border border-dashed px-3 py-2 text-xs transition-colors shadow-sm cursor-grab active:cursor-grabbing ${isDark
-                  ? "bg-[#1f1f1f] border-zinc-700 text-sky-400 hover:bg-zinc-800"
-                  : "bg-white border-[#8edcff] text-[#008dcc] hover:bg-[#e8f7ff]"
-                  }`}
-                title="Bấm hoặc Kéo thả vào vùng làm việc để tạo giai đoạn mới"
-              >
-                <Plus className="h-4 w-4" /> Thêm giai đoạn
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowStageBranches((current) => !current)}
-                aria-label={showStageBranches ? "Ẩn chi tiết giai đoạn con" : "Xem chi tiết giai đoạn con"}
-                aria-pressed={showStageBranches}
-                title={showStageBranches ? "Ẩn giai đoạn con" : "Xem giai đoạn con"}
-                className={`flex h-9 w-9 items-center justify-center rounded-xl border shadow-sm transition-colors ${showStageBranches
-                  ? isDark ? "border-sky-500 bg-sky-950 text-sky-300" : "border-[#00adfc] bg-[#e8f7ff] text-[#008dcc]"
-                  : isDark ? "border-zinc-700 bg-[#1f1f1f] text-zinc-300 hover:text-sky-400" : "border-[#dce7f4] bg-white text-slate-500 hover:border-[#8edcff] hover:text-[#008dcc]"}`}
-              >
-                <Eye className="h-4 w-4" />
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setShowStageBranches((current) => !current)}
+                  aria-label={showStageBranches ? "Ẩn chi tiết giai đoạn con" : "Xem chi tiết giai đoạn con"}
+                  aria-pressed={showStageBranches}
+                  className={`flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border px-3 text-xs font-medium shadow-sm transition-colors focus-visible:outline-2 focus-visible:outline-primary ${showStageBranches
+                    ? isDark ? "border-sky-500 bg-sky-950 text-sky-300" : "border-primary bg-[#e8f7ff] text-[#007eb8]"
+                    : isDark ? "border-zinc-700 bg-[#1f1f1f] text-zinc-300 hover:border-sky-500/60 hover:text-sky-400" : "border-outline-variant bg-surface-container-lowest text-on-surface-variant hover:border-primary hover:text-primary"}`}
+                >
+                  <Eye className="size-4 shrink-0" aria-hidden="true" />
+                  <span>{showStageBranches ? "Ẩn giai đoạn con" : "Xem giai đoạn con"}</span>
+                </button>
               </div>
 
               {steps.length === 0 ? (
-                <div className={`text-center transition-colors ${isDark ? "text-zinc-550" : "text-slate-400"}`}>
-                  <WorkflowIcon className={`h-10 w-10 mx-auto mb-3 ${isDark ? "text-zinc-700" : "text-slate-300"}`} />
+                <div className={`text-center transition-colors ${isDark ? "text-zinc-400" : "text-slate-400"}`}>
+                  <WorkflowIcon className={`mx-auto mb-3 size-10 ${isDark ? "text-zinc-700" : "text-slate-300"}`} aria-hidden="true" />
                   <p className="text-xs font-medium">Chưa có giai đoạn nào</p>
-                  <p className={`text-[10px] mt-1 ${isDark ? "text-zinc-650" : "text-slate-400"}`}>
-                    Hãy thêm giai đoạn ở danh sách bên phải.
+                  <p className={`mt-1 text-[11px] ${isDark ? "text-zinc-500" : "text-slate-400"}`}>
+                    Nhấn “Thêm giai đoạn” ở danh sách bên phải để bắt đầu.
                   </p>
                 </div>
               ) : (
                 <div
-                  className="flex w-max min-w-max select-none flex-col p-16"
+                  className="flex w-max min-w-max select-none flex-col px-16 pb-16 pt-20"
                   style={{
                     transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
                     transformOrigin: "center center",
@@ -1699,8 +1685,11 @@ function NewWorkflowWizard({
                       }
                     }
 
+                    const EDIT_NODE_HEIGHT = 144;
+                    const EDIT_ROW_GAP = 64;
+
                     return rows.map((row, rowIndex) => (
-                      <div key={row.start} data-edit-flow-row data-direction={row.reverse ? "right-to-left" : "left-to-right"} className="relative" style={{ width: showStageBranches ? undefined : row.width, minHeight: 112, marginLeft: row.offset, marginBottom: rowIndex < rows.length - 1 ? 64 : 0 }}>
+                      <div key={row.start} data-edit-flow-row data-direction={row.reverse ? "right-to-left" : "left-to-right"} className="relative" style={{ width: showStageBranches ? undefined : row.width, minHeight: EDIT_NODE_HEIGHT, marginLeft: row.offset, marginBottom: rowIndex < rows.length - 1 ? EDIT_ROW_GAP : 0 }}>
                         <div className={`relative z-10 flex items-center ${row.reverse ? "flex-row-reverse" : ""}`}>
                         {steps.slice(row.start, row.end).map((s, cellIndex) => {
                           const idx = row.start + cellIndex;
@@ -1715,6 +1704,10 @@ function NewWorkflowWizard({
                               <div
                                 draggable
                                 onClick={() => setSelectedId(s.id)}
+                                onDoubleClick={() => {
+                                  setSelectedId(s.id);
+                                  setEditingStep(s);
+                                }}
                                 onDragStart={(e) => {
                                   e.dataTransfer.setData("text/plain", `workflow-step:${s.id}`);
                                   e.dataTransfer.effectAllowed = "move";
@@ -1742,19 +1735,18 @@ function NewWorkflowWizard({
                                   setDragId(null);
                                   setDropTargetId(null);
                                 }}
-                                className={`canvas-node relative min-h-28 w-48 shrink-0 cursor-grab rounded-2xl border p-4 text-left shadow-[0_8px_22px_rgba(35,67,113,0.10)] transition-all duration-200 active:cursor-grabbing ${dragId === s.id ? "opacity-50" : ""} ${dropTargetId === s.id ? "ring-2 ring-[#00adfc] ring-offset-2" : ""} ${
+                                title="Kéo thả để đổi thứ tự hoặc nhấp đúp để chỉnh sửa"
+                                className={`canvas-node relative flex h-36 w-48 shrink-0 cursor-grab flex-col justify-center overflow-hidden rounded-2xl border p-4 text-left shadow-sm transition-[border-color,box-shadow,opacity] duration-200 active:cursor-grabbing ${dragId === s.id ? "opacity-50" : ""} ${dropTargetId === s.id ? "ring-2 ring-primary ring-offset-2" : ""} ${
                                   isSelected
                                     ? isDark
                                       ? "border-sky-500 bg-sky-950/20 ring-2 ring-sky-500/20"
-                                      : "border-[#00adfc] bg-white ring-2 ring-[#00adfc]/15 shadow-[0_10px_26px_rgba(0,173,252,0.16)]"
+                                      : "border-primary bg-surface-container-lowest ring-2 ring-primary/15 shadow-md"
                                     : isDark
-                                      ? "border-zinc-750 bg-zinc-900/60 hover:bg-zinc-800/80 hover:border-zinc-500"
-                                      : "border-[#dce7f4] bg-white hover:border-[#8edcff] hover:shadow-[0_12px_26px_rgba(35,67,113,0.15)]"
+                                      ? "border-zinc-700 bg-zinc-900/70 hover:border-zinc-500 hover:bg-zinc-800/80"
+                                      : "border-outline-variant bg-surface-container-lowest hover:border-primary/60 hover:shadow-md"
                                 }`}
                               >
-                                <div className="flex items-center justify-between gap-2">
-                                  <span className={`text-[10px] ${isDark ? "text-sky-400" : "text-[#008dcc]"}`}>Bước {idx + 1}</span>
-                                </div>
+                                <span className={`text-[11px] font-medium leading-tight tabular-nums ${isDark ? "text-sky-400" : "text-[#008dcc]"}`}>Bước {idx + 1}</span>
 
                                 <h4
                                   className={`mt-1 line-clamp-2 text-sm font-medium leading-snug transition-colors ${
@@ -1764,24 +1756,28 @@ function NewWorkflowWizard({
                                         : "text-sky-700"
                                       : isDark
                                         ? "text-zinc-100"
-                                        : "text-slate-800"
+                                        : "text-on-surface"
                                   }`}
                                 >
                                   {s.title || "(Chưa đặt tên)"}
                                 </h4>
 
                                 {s.description && (
-                                  <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-slate-500">
+                                  <p className={`mt-1 line-clamp-2 text-pretty text-xs leading-snug ${isDark ? "text-zinc-400" : "text-on-surface-variant"}`}>
                                     {s.description}
                                   </p>
                                 )}
-                                {childStages.length > 0 && !isExpanded && <p className={`mt-2 text-[10px] ${isDark ? "text-zinc-400" : "text-slate-500"}`}>{childStages.length} giai đoạn con</p>}
+                                {childStages.length > 0 && !isExpanded && (
+                                  <span className={`mt-2 inline-flex w-fit items-center rounded-md px-1.5 py-0.5 text-[10px] font-medium leading-tight tabular-nums ${isDark ? "bg-sky-950/70 text-sky-300" : "bg-[#eff8ff] text-[#007eb8]"}`}>
+                                    {childStages.length} giai đoạn con
+                                  </span>
+                                )}
                               </div>
                               {isExpanded && childStages.length > 0 ? (
                                 <>
                                   <WorkflowStageBranch childStages={childStages} stageNumber={idx + 1} isDark={isDark} reverse={row.reverse} />
                                   {!hasNextInRow && (
-                                    <div className={`canvas-node flex min-h-28 w-48 shrink-0 items-center justify-center rounded-2xl border text-sm ${isDark ? "border-zinc-700 bg-zinc-900 text-zinc-200" : "border-[#dce7f4] bg-white text-slate-700"}`}>
+                                    <div className={`canvas-node flex h-36 w-48 shrink-0 items-center justify-center rounded-2xl border text-sm shadow-sm ${isDark ? "border-zinc-700 bg-zinc-900 text-zinc-200" : "border-outline-variant bg-surface-container-lowest text-on-surface-variant"}`}>
                                       Kết thúc
                                     </div>
                                   )}
@@ -1797,9 +1793,10 @@ function NewWorkflowWizard({
                         </div>
                         {rowIndex < rows.length - 1 && (() => {
                           const turnCenterX = row.reverse ? 96 : row.width - 96;
-                          const turnTargetY = 112 + 64 + 56 - 58;
-                          return <svg className="pointer-events-none absolute top-0 overflow-visible" style={{ left: turnCenterX - 6 }} width="12" height="233" viewBox={`${turnCenterX - 6} 0 12 233`} fill="none" aria-hidden="true">
-                            <path d={`M${turnCenterX} 112 V${turnTargetY}`} stroke={isDark ? "#38bdf8" : "#00adfc"} strokeWidth="1.8" strokeLinecap="round" />
+                          const turnTargetY = EDIT_NODE_HEIGHT + EDIT_ROW_GAP - 2;
+                          const turnSvgHeight = turnTargetY + 2;
+                          return <svg className="pointer-events-none absolute top-0 overflow-visible" style={{ left: turnCenterX - 6 }} width="12" height={turnSvgHeight} viewBox={`${turnCenterX - 6} 0 12 ${turnSvgHeight}`} fill="none" aria-hidden="true">
+                            <path d={`M${turnCenterX} ${EDIT_NODE_HEIGHT} V${turnTargetY}`} stroke={isDark ? "#38bdf8" : "#00adfc"} strokeWidth="1.8" strokeLinecap="round" />
                             <path d={`m${turnCenterX - 5} ${turnTargetY - 6} 5 6 5 -6`} stroke={isDark ? "#38bdf8" : "#00adfc"} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
                           </svg>;
                         })()}
@@ -1811,12 +1808,13 @@ function NewWorkflowWizard({
 
               {/* Zoom Controls */}
               {steps.length > 0 && (
-                <div className={`absolute right-4 top-4 z-20 flex items-center gap-1.5 rounded-xl border p-1 shadow-sm ${isDark ? "border-zinc-700 bg-[#1f1f1f]" : "border-[#dce7f4] bg-white"}`}>
+                <div className={`absolute right-4 top-4 z-20 flex items-center gap-1 rounded-xl border p-1 shadow-sm ${isDark ? "border-zinc-700 bg-[#1f1f1f]" : "border-outline-variant bg-surface-container-lowest"}`}>
                   <button
                     type="button"
                     onClick={() => handleZoom(0.85)}
-                    className={`h-8 w-8 flex items-center justify-center rounded-xl border shadow-3xs text-sm font-medium transition-all active:scale-90 cursor-pointer ${
-                      isDark ? "bg-[#1f1f1f] border-zinc-800 text-zinc-300 hover:bg-zinc-800" : "bg-white border-gray-200 text-slate-600 hover:bg-slate-50"
+                    aria-label="Thu nhỏ sơ đồ"
+                    className={`flex size-8 cursor-pointer items-center justify-center rounded-lg text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
+                      isDark ? "text-zinc-300 hover:bg-zinc-800" : "text-on-surface-variant hover:bg-slate-100 hover:text-on-surface"
                     }`}
                     title="Thu nhỏ"
                   >
@@ -1825,18 +1823,20 @@ function NewWorkflowWizard({
                   <button
                     type="button"
                     onClick={() => { setPan({ x: 0, y: 0 }); setZoom(1); }}
-                    className={`h-8 px-3 flex items-center justify-center rounded-xl border shadow-3xs text-[10px] font-medium tracking-wider transition-all active:scale-90 cursor-pointer ${
-                      isDark ? "bg-[#1f1f1f] border-zinc-800 text-zinc-300 hover:bg-zinc-800" : "bg-white border-gray-200 text-slate-600 hover:bg-slate-50"
+                    aria-label="Đặt lại tỷ lệ thu phóng 100%"
+                    className={`flex h-8 cursor-pointer items-center justify-center rounded-lg px-2.5 text-xs font-medium tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
+                      isDark ? "text-zinc-300 hover:bg-zinc-800" : "text-on-surface-variant hover:bg-slate-100 hover:text-on-surface"
                     }`}
-                    title="Đặt lại"
+                    title="Đặt lại 100%"
                   >
                     {Math.round(zoom * 100)}%
                   </button>
                   <button
                     type="button"
                     onClick={() => handleZoom(1.15)}
-                    className={`h-8 w-8 flex items-center justify-center rounded-xl border shadow-3xs text-sm font-medium transition-all active:scale-90 cursor-pointer ${
-                      isDark ? "bg-[#1f1f1f] border-zinc-800 text-zinc-300 hover:bg-zinc-800" : "bg-white border-gray-200 text-slate-600 hover:bg-slate-50"
+                    aria-label="Phóng to sơ đồ"
+                    className={`flex size-8 cursor-pointer items-center justify-center rounded-lg text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary ${
+                      isDark ? "text-zinc-300 hover:bg-zinc-800" : "text-on-surface-variant hover:bg-slate-100 hover:text-on-surface"
                     }`}
                     title="Phóng to"
                   >
@@ -1848,30 +1848,61 @@ function NewWorkflowWizard({
 
             {/* Sidebar list layout (Right Column) */}
             <div
-              className={`w-full md:w-[360px] flex flex-col border-l transition-colors duration-300 ${
-                isDark ? "bg-[#1a1a1a] border-zinc-800" : "bg-white border-[#dce7f4]"
+              className={`w-full md:w-[360px] flex flex-col border-l transition-colors duration-200 ${
+                isDark ? "bg-[#1a1a1a] border-zinc-800" : "bg-surface-container-lowest border-outline-variant"
               } ${activeTab === "list" ? "flex" : "hidden md:flex"}`}
             >
               <div
-                className={`px-4 py-3 border-b flex flex-wrap items-center justify-between gap-2 transition-colors duration-300 ${isDark ? "bg-[#1d1d1d] border-zinc-800/85" : "bg-white border-[#e4edf7]"
+                className={`flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3 transition-colors duration-200 ${isDark ? "bg-[#1d1d1d] border-zinc-800/85" : "bg-surface-container-lowest border-outline-variant"
                   }`}
               >
-                <h4 className={`text-sm font-semibold ${isDark ? "text-zinc-100" : "text-slate-900"}`}>Danh sách giai đoạn</h4>
+                <div className="flex items-center gap-1.5">
+                  <h4 className={`text-sm font-semibold ${isDark ? "text-zinc-100" : "text-on-surface"}`}>
+                    Danh sách giai đoạn <span className={`font-normal tabular-nums ${isDark ? "text-zinc-400" : "text-on-surface-variant"}`}>({steps.length})</span>
+                  </h4>
+                  <button
+                    type="button"
+                    onClick={() => setShowGuide((prev) => !prev)}
+                    aria-label={showGuide ? "Ẩn hướng dẫn thao tác" : "Xem hướng dẫn thao tác"}
+                    aria-expanded={showGuide}
+                    aria-controls="workflow-stage-guide"
+                    title="Hướng dẫn thao tác"
+                    className={`flex size-6 cursor-pointer items-center justify-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-primary ${showGuide
+                      ? isDark ? "bg-sky-950 text-sky-400" : "bg-[#e8f7ff] text-[#007eb8]"
+                      : isDark ? "text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200" : "text-on-surface-variant hover:bg-slate-100 hover:text-on-surface"}`}
+                  >
+                    <Info className="size-3.5" aria-hidden="true" />
+                  </button>
+                </div>
                 <button
                   type="button"
                   onClick={addStage}
-                  className="flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#00adfc] px-3 py-2 text-xs font-medium text-white shadow-sm transition-colors hover:bg-[#0097df]"
+                  className="flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#00adfc] px-3 py-2 text-xs font-medium text-white shadow-sm transition-colors hover:bg-[#0097df] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                 >
-                  <Plus className="h-4 w-4" /> Thêm giai đoạn
+                  <Plus className="size-4" aria-hidden="true" /> Thêm giai đoạn
                 </button>
               </div>
 
+              {showGuide && (
+                <div
+                  id="workflow-stage-guide"
+                  className={`border-b px-4 py-2.5 text-[11px] leading-relaxed ${isDark ? "border-zinc-800 bg-zinc-900/80 text-zinc-300" : "border-outline-variant bg-[#f1f8ff] text-slate-600"}`}
+                >
+                  <p>• Kéo thả hoặc dùng mũi tên lên/xuống để sắp xếp thứ tự giai đoạn.</p>
+                  <p>• Nhấp đúp vào thẻ trên sơ đồ hoặc bấm biểu tượng bút để chỉnh sửa.</p>
+                  <p>• Bấm vào giai đoạn hoặc bật “Xem giai đoạn con” để xem các nhánh con.</p>
+                </div>
+              )}
+
               {/* Sidebar scrollable list */}
-              <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-4">
+              <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3.5">
                 {steps.length === 0 ? (
-                  <p className={`rounded-2xl border border-dashed px-4 py-8 text-center text-xs ${isDark ? "border-zinc-700 text-zinc-400" : "border-[#dce7f4] text-slate-500"}`}>Chưa có giai đoạn. Nhấn “Thêm giai đoạn” để bắt đầu.</p>
+                  <p className={`rounded-2xl border border-dashed px-4 py-8 text-center text-xs ${isDark ? "border-zinc-700 text-zinc-400" : "border-outline-variant text-on-surface-variant"}`}>Chưa có giai đoạn. Nhấn “Thêm giai đoạn” để bắt đầu.</p>
                 ) : (
-                  steps.map((s, i) => (
+                  steps.map((s, i) => {
+                    const childCount = s.subTasks?.length || 0;
+                    const stageLabel = s.title || `Giai đoạn ${i + 1}`;
+                    return (
                     <React.Fragment key={s.id}>
                     <div
                       draggable
@@ -1883,13 +1914,13 @@ function NewWorkflowWizard({
                       onDragOver={(e) => e.preventDefault()}
                       onDrop={() => reorder(s.id)}
                       onDragEnd={() => setDragId(null)}
-                      className={`flex items-center gap-2 border p-3 rounded-2xl transition-all cursor-pointer shadow-sm ${selectedId === s.id
+                      className={`flex items-center gap-2 rounded-2xl border px-2.5 py-2.5 transition-colors cursor-pointer ${selectedId === s.id
                         ? isDark
-                          ? "border-sky-500/80 bg-sky-950/10"
-                          : "border-[#00adfc] bg-[#f2faff]"
+                          ? "border-sky-500/80 bg-sky-950/15"
+                          : "border-primary bg-[#f2faff]"
                         : isDark
-                          ? "bg-[#242424] hover:bg-[#2e2e2e] border-zinc-800"
-                          : "bg-white hover:bg-[#f8fbff] border-[#dce7f4]"
+                          ? "border-zinc-800 bg-[#242424] hover:bg-[#2e2e2e]"
+                          : "border-outline-variant bg-surface-container-lowest hover:bg-[#f8fbff]"
                         }`}
                       onClick={() => toggleStageDetails(s.id)}
                       role="button"
@@ -1903,103 +1934,108 @@ function NewWorkflowWizard({
                       }}
                     >
                       <GripVertical
-                        className={`h-4 w-4 shrink-0 cursor-grab transition-colors ${isDark ? "text-zinc-650 hover:text-zinc-450" : "text-slate-400 hover:text-slate-650"
-                          }`}
+                        aria-hidden="true"
+                        className={`size-4 shrink-0 cursor-grab transition-colors ${isDark ? "text-zinc-500 hover:text-zinc-300" : "text-slate-400 hover:text-slate-600"}`}
                       />
-                      <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-medium ${isDark ? "bg-zinc-700 text-zinc-200" : "bg-[#e9f0f8] text-slate-700"}`}>
+                      <span className={`flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-medium tabular-nums ${isDark ? "bg-zinc-700 text-zinc-200" : "bg-[#e9f0f8] text-slate-700"}`}>
                         {i + 1}
                       </span>
                       <div className="min-w-0 flex-1">
-                        <p className={`truncate text-xs font-medium ${isDark ? "text-zinc-200" : "text-slate-900"}`}>{s.title || "(Chưa đặt tên)"}</p>
-                        {s.description && <p className={`mt-0.5 truncate text-[10px] ${isDark ? "text-zinc-400" : "text-slate-500"}`}>{s.description}</p>}
+                        <div className="flex items-center gap-1.5">
+                          <p className={`truncate text-xs font-medium ${isDark ? "text-zinc-100" : "text-on-surface"}`}>{s.title || "(Chưa đặt tên)"}</p>
+                          {childCount > 0 && (
+                            <span className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-medium tabular-nums ${isDark ? "bg-sky-950/70 text-sky-300" : "bg-[#eff8ff] text-[#007eb8]"}`}>
+                              {childCount} con
+                            </span>
+                          )}
+                        </div>
+                        {s.description && <p className={`mt-0.5 truncate text-[11px] ${isDark ? "text-zinc-400" : "text-on-surface-variant"}`}>{s.description}</p>}
                       </div>
-                      <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
-                        <button
-                          type="button"
-                          onClick={() => toggleStageDetails(s.id)}
-                          className={`rounded-md p-1 transition-colors ${expandedStageId === s.id ? "text-[#008dcc]" : isDark ? "text-zinc-400 hover:text-sky-400" : "text-slate-400 hover:text-[#008dcc]"}`}
-                          aria-label={`${expandedStageId === s.id ? "Ẩn" : "Xem"} giai đoạn con của ${s.title}`}
-                          aria-expanded={expandedStageId === s.id}
-                          title={`${expandedStageId === s.id ? "Ẩn" : "Xem"} giai đoạn con`}
-                        >
-                          <ChevronDown className={`h-4 w-4 transition-transform ${expandedStageId === s.id ? "rotate-180" : ""}`} />
-                        </button>
+                      <div className="flex shrink-0 items-center gap-0.5" onClick={(e) => e.stopPropagation()}>
                         <button
                           type="button"
                           onClick={() => moveStep(s.id, -1)}
                           disabled={i === 0}
-                          className="p-1 text-slate-350 hover:text-slate-600 disabled:opacity-20 cursor-pointer"
+                          aria-label={`Chuyển ${stageLabel} lên`}
+                          className={`flex size-6 cursor-pointer items-center justify-center rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-25 ${isDark ? "text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100" : "text-slate-400 hover:bg-slate-100 hover:text-slate-700"}`}
                           title="Chuyển lên"
                         >
-                          <ChevronLeft className="h-3.5 w-3.5 rotate-90" />
+                          <ArrowUp className="size-3.5" aria-hidden="true" />
                         </button>
                         <button
                           type="button"
                           onClick={() => moveStep(s.id, 1)}
                           disabled={i === steps.length - 1}
-                          className="p-1 text-slate-350 hover:text-slate-600 disabled:opacity-20 cursor-pointer"
+                          aria-label={`Chuyển ${stageLabel} xuống`}
+                          className={`flex size-6 cursor-pointer items-center justify-center rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-25 ${isDark ? "text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100" : "text-slate-400 hover:bg-slate-100 hover:text-slate-700"}`}
                           title="Chuyển xuống"
                         >
-                          <ChevronRight className="h-3.5 w-3.5 rotate-90" />
+                          <ArrowDown className="size-3.5" aria-hidden="true" />
                         </button>
+                        <span className={`mx-0.5 h-3.5 w-px ${isDark ? "bg-zinc-700" : "bg-outline-variant"}`} aria-hidden="true" />
                         <button
                           type="button"
                           onClick={() => {
                             setSelectedId(s.id);
                             setEditingStep(s);
                           }}
-                          className={`p-1 rounded-md transition-colors cursor-pointer ${isDark
-                            ? "text-zinc-450 hover:bg-zinc-800 hover:text-sky-400"
+                          aria-label={`Sửa ${stageLabel}`}
+                          className={`flex size-6 cursor-pointer items-center justify-center rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-primary ${isDark
+                            ? "text-zinc-400 hover:bg-zinc-800 hover:text-sky-400"
                             : "text-slate-400 hover:bg-slate-100 hover:text-[#008dcc]"
                             }`}
                           title="Sửa giai đoạn"
                         >
-                          <Pencil className="h-3.5 w-3.5" />
+                          <Pencil className="size-3.5" aria-hidden="true" />
                         </button>
                         <button
                           type="button"
                           onClick={() => {
                             deleteStep(s.id);
                           }}
-                          className={`p-1 rounded-md transition-colors cursor-pointer ${isDark
-                            ? "text-zinc-450 hover:bg-zinc-800 hover:text-rose-455"
-                            : "text-slate-400 hover:bg-slate-100 hover:text-rose-650"
+                          aria-label={`Xóa ${stageLabel}`}
+                          className={`flex size-6 cursor-pointer items-center justify-center rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-primary ${isDark
+                            ? "text-zinc-400 hover:bg-zinc-800 hover:text-rose-400"
+                            : "text-slate-400 hover:bg-rose-50 hover:text-rose-600"
                             }`}
                           title="Xóa giai đoạn"
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
+                          <Trash2 className="size-3.5" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => toggleStageDetails(s.id)}
+                          className={`flex size-6 cursor-pointer items-center justify-center rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-primary ${expandedStageId === s.id ? "text-[#008dcc]" : isDark ? "text-zinc-400 hover:bg-zinc-800 hover:text-sky-400" : "text-slate-400 hover:bg-slate-100 hover:text-[#008dcc]"}`}
+                          aria-label={`${expandedStageId === s.id ? "Ẩn" : "Xem"} giai đoạn con của ${stageLabel}`}
+                          aria-expanded={expandedStageId === s.id}
+                          title={`${expandedStageId === s.id ? "Ẩn" : "Xem"} giai đoạn con`}
+                        >
+                          <ChevronDown className={`size-4 transition-transform ${expandedStageId === s.id ? "rotate-180" : ""}`} aria-hidden="true" />
                         </button>
                       </div>
                     </div>
                     {expandedStageId === s.id && (
                       <div className={`ml-5 space-y-2 border-l-2 pb-1 pl-4 ${isDark ? "border-sky-800" : "border-[#bceaff]"}`}>
-                        <p className={`text-[11px] ${isDark ? "text-zinc-400" : "text-slate-500"}`}>Giai đoạn con ({s.subTasks?.length || 0})</p>
+                        <p className={`text-[11px] tabular-nums ${isDark ? "text-zinc-400" : "text-on-surface-variant"}`}>Giai đoạn con ({childCount})</p>
                         {(s.subTasks || []).map((child, childIndex) => (
-                          <div key={child.id} className={`flex items-start gap-2 rounded-xl border px-3 py-2 text-xs ${isDark ? "border-zinc-700 bg-zinc-800/70 text-zinc-200" : "border-[#dce7f4] bg-[#f8fbff] text-slate-700"}`}>
-                            <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-[#00adfc]" />
+                          <div key={child.id} className={`flex items-start gap-2 rounded-xl border px-3 py-2 text-xs ${isDark ? "border-zinc-700 bg-zinc-800/70 text-zinc-200" : "border-outline-variant bg-[#f8fbff] text-on-surface"}`}>
+                            <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-[#00adfc]" aria-hidden="true" />
                             <span className="break-words">{i + 1}.{childIndex + 1} {child.title}</span>
                           </div>
                         ))}
                         <button
                           type="button"
                           onClick={() => setEditingStep(s)}
-                          className="flex items-center gap-1 text-xs text-[#008dcc] hover:text-[#0074aa]"
+                          className="flex cursor-pointer items-center gap-1 text-xs font-medium text-[#008dcc] hover:text-[#0074aa] focus-visible:outline-2 focus-visible:outline-primary"
                         >
-                          <Plus className="h-3.5 w-3.5" /> Thêm giai đoạn con
+                          <Plus className="size-3.5" aria-hidden="true" /> Thêm giai đoạn con
                         </button>
                       </div>
                     )}
                     </React.Fragment>
-                  ))
+                    );
+                  })
                 )}
-              </div>
-              <div className={`border-t p-4 ${isDark ? "border-zinc-800" : "border-[#e4edf7]"}`}>
-                <p className={`mb-2 text-xs font-medium ${isDark ? "text-zinc-200" : "text-slate-800"}`}>Hướng dẫn</p>
-                <div className={`space-y-1.5 rounded-xl px-3 py-2.5 text-[11px] ${isDark ? "bg-zinc-800/70 text-zinc-400" : "bg-[#f1f8ff] text-slate-600"}`}>
-                  <p>• Kéo thả để sắp xếp thứ tự giai đoạn.</p>
-                  <p>• Chọn giai đoạn trong danh sách hoặc dùng biểu tượng mắt cạnh “Thêm giai đoạn” để xem các nhánh con trên sơ đồ.</p>
-                  <p>• Dùng biểu tượng bút để sửa thông tin.</p>
-                </div>
               </div>
             </div>
           </div>
