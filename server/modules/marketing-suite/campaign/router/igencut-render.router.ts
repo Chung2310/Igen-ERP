@@ -1,9 +1,9 @@
 import express, { Router, type Request, type Response, type RequestHandler } from "express";
 import mongoose from "mongoose";
-import { createHash, createHmac, randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { RenderDevice, RenderTask, sourceBucket, ticketOwner } from "../service/igencut-render";
+import { RenderDevice, RenderTask, onlineRenderDevices, sourceBucket, ticketOwner } from "../service/igencut-render";
 import { MarketingCampaignSlotModel } from "../model/marketing-campaign-slot.model";
 import { cloudinaryService } from "../../shared/service/cloudinary.service";
 import type { AuthenticatedRequest } from "../../shared/middleware/auth";
@@ -18,17 +18,6 @@ const ownerScope = (req: Request) => {
   if (!user?.id || !user.companyCode) throw new Error("Thiếu thông tin người dùng.");
   return { owner: String(user.id), company: user.companyCode };
 };
-renderWeb.post("/pair-device", route(async (req,res) => {
-  const key = process.env.IGENCUT_WORKER_SECRET;
-  if (!key || key.length < 32) return res.status(503).json({message:"ERP chưa cấu hình ghép máy dựng."});
-  const {owner} = ownerScope(req);
-  const email = (req as AuthenticatedRequest).user?.email;
-  if (!email || !objectId.test(owner)) return res.sendStatus(403);
-  const expiresAt = Date.now() + 5 * 60_000;
-  const payload = Buffer.from(JSON.stringify({id:owner,email,expiresAt,nonce:randomUUID()})).toString("base64url");
-  const signature = createHmac("sha256",key).update("igencut-pair-v1:" + payload).digest("base64url");
-  return res.set("Cache-Control","no-store").json({data:{pairingToken:payload+"."+signature,expiresAt}});
-}));
 renderWeb.post("/render-sources", route(async (req,res) => {
   const scope = ownerScope(req);
   if (!req.is(["video/mp4","video/webm","video/quicktime"]) || Number(req.headers["content-length"]) > limit) return res.sendStatus(400);
@@ -50,7 +39,7 @@ renderWeb.post("/render-sources", route(async (req,res) => {
 }));
 renderWeb.get("/:id/render-tasks", route(async (req,res) => {
   const tasks = await RenderTask.find({ ...ownerScope(req), campaign: String(req.params.id) }).select("posts skippedPosts status progress error result delivering until").sort({ _id: 1 }).lean();
-  const devices = await RenderDevice.find({owner:ownerScope(req).owner,seen:{$gt:new Date(Date.now()-35000)}}).select("busy").lean();
+  const devices = await RenderDevice.find(onlineRenderDevices(ownerScope(req).owner)).select("busy").lean();
   const states = tasks.map(({until,...task}) => task.status === "running" && until && until <= new Date() ? {...task,status:"waiting",progress:0} : task);
   return res.json({ data: {tasks:states,online:devices.length,busy:devices.filter(device=>device.busy).length} });
 }));

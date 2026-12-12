@@ -15,34 +15,11 @@ export function renderInputs(rows: VideoDraft[], count: number) {
 }
 
 export function RenderForm({rows, change, count, busy, labels}: {labels:string[];rows:VideoDraft[];change:(rows:VideoDraft[])=>void;count:number;busy:boolean}) {
-  const [pairing,setPairing] = useState<{pairingToken:string;expiresAt:number} | null>(null);
-  const [pairBusy,setPairBusy] = useState(false);
-  const [copied,setCopied] = useState(false);
-  const [pairError,setPairError] = useState('');
-  useEffect(()=>{
-    if (!pairing) return;
-    const timer=setTimeout(()=>setPairing(null),Math.max(0,pairing.expiresAt-Date.now()));
-    return ()=>clearTimeout(timer);
-  },[pairing]);
-  async function pair() {
-    setPairBusy(true); setPairError(''); setCopied(false);
-    try { setPairing(await api.pairDevice()); }
-    catch (error) { setPairError(error instanceof Error ? error.message : 'Không tạo được mã ghép máy.'); }
-    finally { setPairBusy(false); }
-  }
   function patch(key:string, fields:Partial<VideoDraft>) { change(rows.map(row=>row.key===key ? {...row,...fields} : row)); }
   const field = 'block w-full rounded-lg border border-outline-variant bg-surface-container-lowest p-2 text-on-surface focus:border-primary';
   return <fieldset disabled={busy} className="min-w-0 space-y-3">
     <legend className="font-medium">Dựng video bằng iGenCut</legend>
-    <button type="button" className="block text-primary" disabled={pairBusy} onClick={()=>void pair()}>Ghép máy iGenCut</button>
-    {pairing && <label className="block">Mã ghép có hiệu lực 5 phút. Sao chép vào mục Tài khoản trên iGenCut.
-      <input className={field} readOnly value={pairing.pairingToken} onFocus={e=>e.currentTarget.select()}/>
-    </label>}
-    {pairing && <button type="button" className="text-primary" onClick={async()=>{
-      try { await navigator.clipboard.writeText(pairing.pairingToken); setCopied(true); setPairError(''); }
-      catch { setPairError('Chọn mã ở trên và sao chép thủ công.'); }
-    }}>{copied ? 'Đã sao chép mã' : 'Sao chép mã ghép'}</button>}
-    {pairError && <p role="alert">{pairError}</p>}
+    <p>Đăng nhập iGenCut bằng cùng tài khoản ERP. Nếu chưa có máy online, video sẽ được lưu để chờ máy.</p>
     {rows.length>0 && <details><summary>Thứ tự bài theo lịch chiến dịch</summary><ol className="max-h-48 list-decimal overflow-y-auto pl-6">{labels.map((label,index)=><li key={index}>{label}</li>)}</ol></details>}
     {rows.map((row,i)=><fieldset key={row.key} className="space-y-2 rounded-lg border border-outline-variant p-3"><legend>Video {i+1}</legend>
       <label className="block">Bài nhận video (1–{count}, ngăn cách bằng dấu phẩy)<input className={field} value={row.targets} onChange={e=>patch(row.key,{targets:e.target.value})}/></label>

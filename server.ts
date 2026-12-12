@@ -34,7 +34,7 @@ import { initSocketServer } from "./server/socket";
 import { buildDocumentTitle, getSeoForPath, resolveSeoUrl } from "./src/seo/seo-config";
 import { BRAND_NAME, BRAND_TAGLINE, BRAND_LOGO_URL, SERVICE_WEBSITE_URL } from "./src/config/brand";
 import { selectiveBodyParser } from "./server/middleware/body-limit";
-import { globalApiRateLimiter } from "./server/middleware/rate-limit";
+import { authRateLimiter, loginAccountRateLimiter, globalApiRateLimiter } from "./server/middleware/rate-limit";
 import { flushUserActivityQueue, userActivityMiddleware } from "./server/middleware/user-activity";
 import { requestContextMiddleware } from "./server/middleware/request-context";
 import { apiNotFound } from "./server/middleware/api-not-found";
@@ -278,6 +278,7 @@ async function startServer() {
   );
   app.use(cookieParser());
   app.use("/api/v1", requestContextMiddleware);
+  app.post("/api/v1/igencut-cloud/api/auth/erp/login", authRateLimiter, express.json({limit:"128kb"}), loginAccountRateLimiter);
   app.use("/api/v1/igencut-cloud", (req,res,next) => { void igenCutCloudApi(req,res).catch(next); });
   app.use(selectiveBodyParser);
 
