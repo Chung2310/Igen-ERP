@@ -19,7 +19,7 @@ export function RenderForm({rows, change, count, busy, labels}: {labels:string[]
   const field = 'block w-full rounded-lg border border-outline-variant bg-surface-container-lowest p-2 text-on-surface focus:border-primary';
   return <fieldset disabled={busy} className="min-w-0 space-y-3">
     <legend className="font-medium">Dựng video bằng iGenCut</legend>
-    <p>Đăng nhập iGenCut bằng cùng tài khoản ERP. Nếu chưa có máy online, video sẽ được lưu để chờ máy.</p>
+    <p className="text-pretty">Đăng nhập iGenCut bằng cùng tài khoản ERP. Nếu chưa có máy online, video sẽ được lưu để chờ máy.</p>
     {rows.length>0 && <details><summary>Thứ tự bài theo lịch chiến dịch</summary><ol className="max-h-48 list-decimal overflow-y-auto pl-6">{labels.map((label,index)=><li key={index}>{label}</li>)}</ol></details>}
     {rows.map((row,i)=><fieldset key={row.key} className="space-y-2 rounded-lg border border-outline-variant p-3"><legend>Video {i+1}</legend>
       <label className="block">Bài nhận video (1–{count}, ngăn cách bằng dấu phẩy)<input className={field} value={row.targets} onChange={e=>patch(row.key,{targets:e.target.value})}/></label>
@@ -57,7 +57,7 @@ export function RenderProgress({campaign}:{campaign:string}) {
     return ()=>{active=false;clearTimeout(timer);};
   },[campaign,reload]);
   if (online!==null && !rows.length && !error) return null;
-  return <section className="space-y-2"><h3 className="font-medium">Tiến độ dựng video</h3>{online!==null && <p>{online ? online+" máy iGenCut đang online"+(busy?" · "+busy+" máy đang bận":"") : "Chưa có máy iGenCut online bằng tài khoản của bạn."}</p>}{error && <p role="alert">{error}</p>}
+  return <section className="space-y-2"><h3 className="text-balance font-medium">Tiến độ dựng video</h3>{online!==null && <p className="text-pretty">{online ? online+" máy iGenCut đang online"+(busy?" · "+busy+" máy đang bận":"") : "Chưa có máy iGenCut online bằng tài khoản của bạn."}</p>}{error && <p role="alert" className="text-pretty">{error}</p>}
     {rows.map(r=><div key={r._id} className="flex flex-wrap items-center gap-2"><span>Bài {r.posts.join(', ')} · {r.status==='waiting'?'Đang chờ máy dựng của bạn':r.status==='running'?(r.delivering?'Đang gửi video về ERP':'Đang dựng '+r.progress+'%'):r.status==='done'?'Hoàn tất':r.error || 'Dựng thất bại'}</span>
       {r.result && <a href={r.result} target="_blank" rel="noreferrer" className="text-primary">Xem video bài {r.posts.join(', ')}</a>}
       {!!r.skippedPosts?.length && <span>Bài {r.skippedPosts.join(', ')} đã thay đổi hoặc bị xóa. Video dựng xong được lưu riêng.</span>}
