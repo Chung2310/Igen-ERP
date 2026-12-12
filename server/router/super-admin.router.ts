@@ -2,6 +2,7 @@ import { Router } from "express";
 import { getDeploymentEnv } from "../config/env";
 import { requireAuth, requirePermission } from "../middleware/auth";
 import { requirePrivilegedSession, requireRealSuperAdmin } from "../middleware/super-admin-auth";
+import { createSuperAdminIgenCutUpdateRouter } from "./super-admin-igencut.router";
 import { superAdminAuthService } from "../service/super-admin-auth.service";
 import { createTenantRouter } from "./super-admin-tenant.router";
 import { superAdminUserAccessRouter } from "./super-admin-user-access.router";
@@ -82,6 +83,7 @@ superAdminRouter.post(
 );
 
 superAdminRouter.use(requireAuth as any, requireRealSuperAdmin as any, requirePrivilegedSession as any, requirePermission("access:manage") as any);
+superAdminRouter.use("/igencut-updates", createSuperAdminIgenCutUpdateRouter());
 superAdminRouter.get("/environment", (_req, res) => res.json({ environment: getDeploymentEnv() }));
 superAdminRouter.get("/admins", async (_req, res) => res.json({ admins: await superAdminAccountService.list() }));
 superAdminRouter.post("/admins", validateRequest(createSuperAdminSchema), async (req: any, res) => {
