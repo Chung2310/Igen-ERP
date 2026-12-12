@@ -470,6 +470,49 @@ describe("LeadTable", () => {
     })));
     expect(onSave.mock.calls[0][0]).not.toHaveProperty("sourceConversationId");
   });
+
+  it("deduplicates overlapping custom and system fields in CreateLeadModal and updates system fields by default", async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const duplicateColumns: Parameters<typeof CreateLeadModal>[0]["columns"] = [
+      { key: "intake:so_dien_thoai", answerKey: "so_dien_thoai", label: "Số điện thoại", kind: "intake", type: "phone", editable: true, required: true, defaultWidth: 160 },
+      { key: "phone", label: "Số điện thoại", kind: "system", type: "phone", editable: true, required: false, defaultWidth: 160 },
+      { key: "intake:ho_va_ten", answerKey: "ho_va_ten", label: "Họ và tên", kind: "intake", type: "text", editable: true, required: true, defaultWidth: 160 },
+      { key: "customerName", label: "Họ tên", kind: "system", type: "text", editable: true, required: false, defaultWidth: 160 },
+      { key: "intake:dia_chi", answerKey: "dia_chi", label: "Địa chỉ", kind: "intake", type: "text", editable: true, required: false, defaultWidth: 160 },
+    ];
+    render(
+      <CreateLeadModal
+        columns={duplicateColumns}
+        accounts={accounts}
+        conversations={[]}
+        onSave={onSave}
+        onClose={vi.fn()}
+      />,
+    );
+    const form = within(screen.getByRole("dialog", { name: "Thêm Lead" }));
+    expect(form.getAllByLabelText("Số điện thoại")).toHaveLength(1);
+    expect(form.queryByLabelText("Họ và tên")).toBeNull();
+    expect(form.getByLabelText("Họ tên")).toBeTruthy();
+
+    fireEvent.change(form.getByLabelText("Họ tên"), { target: { value: "Nguyễn Văn An" } });
+    fireEvent.change(form.getByLabelText("Số điện thoại"), { target: { value: "0901234567" } });
+    fireEvent.change(form.getByLabelText("Địa chỉ"), { target: { value: "Hà Nội" } });
+    fireEvent.click(form.getByRole("button", { name: "Lưu Lead" }));
+
+    await waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith(
+        expect.objectContaining({
+          customerName: "Nguyễn Văn An",
+          phone: "0901234567",
+          answers: {
+            ho_va_ten: "Nguyễn Văn An",
+            so_dien_thoai: "0901234567",
+            dia_chi: "Hà Nội",
+          },
+        }),
+      ),
+    );
+  });
   it("prefills and activates the required contact columns without opening field details", async () => {
     vi.mocked(crmService.getLeadIntakeProfilesForAccount).mockResolvedValue({ profiles: [], fallbackProfiles: [] });
     render(<LeadIntakeBuilderModal isOpen accounts={accounts} initialAccountKey="zalo:zalo_01"
@@ -581,7 +624,12 @@ describe("LeadTable", () => {
     expect(screen.queryByText(/Nhập dữ liệu/)).toBeNull();
 
     fireEvent.click(screen.getByRole("option", { name: /Zalo Tư Vấn/ }));
-    expect(onSelectAccountScope).toHaveBeenCalledWith("zalo", "zalo_01");
+    expect(pageFilter.textContent).toContain("Đã chọn 2 Page");
+    expect(screen.getByRole("option", { name: /Zalo Tư Vấn/ }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("option", { name: /Spa Hoa Hồng/ }).getAttribute("aria-selected")).toBe("true");
+
+    fireEvent.click(screen.getByRole("option", { name: /Spa Hoa Hồng/ }));
+    expect(onSelectAccountScope).toHaveBeenLastCalledWith("zalo", "zalo_01");
   });
 
   it("supports inline cell editing for text, multi-select popover, and 1-tap checkbox toggle", async () => {

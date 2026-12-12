@@ -567,7 +567,7 @@ export interface CreateMarketingCampaignInput {
   postingTimes: string[];
   timezone: string;
   platforms: Array<'Facebook' | 'TikTok'>;
-  integrationIds: Partial<Record<'Facebook' | 'TikTok', string>>;
+  integrationIds: Partial<Record<'Facebook' | 'TikTok', string | string[]>>;
   candidateCount: number;
   qualityMode?: 'premium' | 'budget';
   publishMode?: 'auto' | 'manual';

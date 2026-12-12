@@ -53,6 +53,7 @@ import { startTwoWayVoice, type SpeechRecognitionInstance, type SpeechRecognitio
 import { hasSquareBracketPlaceholders, renderPromptWithPlaceholderHighlights } from "./assistantPromptPlaceholder";
 import { AssistantQuickHistoryDropdown } from "./AssistantQuickHistoryDropdown";
 import { AssistantConversationActionsMenu } from "./AssistantConversationActionsMenu";
+import { AssistantChatHeaderActions } from "./AssistantChatHeaderActions";
 import { AssistantMessageActions, AssistantUserMessageActions } from "./AssistantMessageActions";
 import { AssistantAnswerFeedback } from "./AssistantAnswerFeedback";
 
@@ -1261,6 +1262,14 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
     setInput(""); setLastReply(null); setRevealingReply(null); setSelectedReferences({}); setReferenceSearches({}); setReferenceSelectionError(""); setVoiceError("");
     await submitTurn({ conversationId, requestId: crypto.randomUUID(), mode: assistantMode, text, ...(!pendingFileName && assistantMode === "work" && lastReply?.status === "confirmation" && lastReply.action ? { previewId: lastReply.action.id } : {}), ...(assistantMode === "qa" ? { research: true } : {}), ...(pendingAttachment ? { attachment: pendingAttachment } : {}), ...(pendingFile ? { file: pendingFile } : {}), ...(pendingImages ? { files: pendingImages } : {}), ...(attachmentRefs.length ? { attachmentRefs } : {}) });
   };
+  const handleRegenerate = async (userMessage: Message) => {
+    const editableMessage = editableAssistantMessageContent(userMessage.content, userMessage.attachmentRefs);
+    const text = editableMessage.content.trim() || userMessage.content.trim();
+    if (isViewingHistory || !text || isLoading || !synced || isListening || isReadingAttachment || retryRef.current || attachmentPreparationRef.current) return;
+    stopReplySpeech();
+    setLastReply(null); setRevealingReply(null); setSelectedReferences({}); setReferenceSearches({}); setReferenceSelectionError(""); setVoiceError("");
+    await submitTurn({ conversationId, requestId: crypto.randomUUID(), mode: assistantMode, text, ...(assistantMode === "qa" ? { research: true } : {}) });
+  };
   const submitRecognizedVoice = async (recognizedText: string) => {
     const text = recognizedText.trim();
     if (isViewingHistory || !text || isLoading || !synced || isReadingAttachment || retryRef.current || attachmentPreparationRef.current) return;
@@ -1764,6 +1773,26 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
   const historyHasConversations = historyCategory === "qa" || historyCategory === "work";
   const currentConversationProject = projects.find(project => project.conversations.some(item => item.sourceConversationId === conversationId));
   const currentProjectConversation = currentConversationProject?.conversations.find(item => item.sourceConversationId === conversationId);
+  const currentConversationSummary: AssistantConversationSummary = (() => {
+    const existing = conversations.find(item => item.conversationId === conversationId);
+    const firstUserMessage = displayMessages.find(item => item.role === "user")?.content?.trim() || "";
+    const lastMessage = displayMessages[displayMessages.length - 1];
+    const title =
+      conversationPreferences[conversationId]?.title ||
+      currentProjectConversation?.title ||
+      existing?.title ||
+      firstUserMessage.slice(0, 100) ||
+      "Cuộc trò chuyện mới";
+    return {
+      conversationId,
+      mode: existing?.mode ?? assistantMode,
+      title,
+      preview: existing?.preview || lastMessage?.content?.slice(0, 200) || firstUserMessage.slice(0, 200) || "",
+      messageCount: existing?.messageCount ?? displayMessages.length,
+      updatedAt: existing?.updatedAt || lastMessage?.createdAt || new Date().toISOString(),
+    };
+  })();
+  const isCurrentConversationPinned = Boolean(conversationPreferences[conversationId]?.favorite);
   const historySearchTerm = historySearchQuery.trim();
   const visibleHistoryConversations = filterAssistantHistory(conversations, historyCategory);
   const historyCategoryLabel = assistantHistoryCategories.find(category => category.value === historyCategory)?.label ?? "Lịch sử";
@@ -2155,7 +2184,23 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
           <div className="assistant-content-panel relative flex min-h-0 min-w-0 flex-1 flex-col">
             {mode === "standalone" && (isSpeaking || view === "chat") && <div className="assistant-reference-top-actions flex items-center gap-1.5">
               {isSpeaking && <button type="button" aria-label="Dừng đọc câu trả lời" title="Dừng đọc câu trả lời" onClick={stopReplySpeech} className={cn("flex size-9 items-center justify-center rounded-full border border-outline-variant bg-surface-container-lowest text-on-surface-variant hover:border-primary hover:text-primary", focusClass)}><VolumeX className="size-4" aria-hidden="true" /></button>}
-              {view === "chat" && <button type="button" aria-label="Bắt đầu cuộc trò chuyện mới" title="Trò chuyện mới" disabled={isLoading || Boolean(retryRef.current) || messages.length <= 1} onClick={startNew} className={cn("flex size-9 items-center justify-center rounded-full border border-outline-variant bg-surface-container-lowest text-on-surface-variant transition-colors hover:border-primary hover:bg-surface-container-low hover:text-primary disabled:cursor-not-allowed disabled:opacity-45", focusClass)}><AssistantNewChatIcon /></button>}
+              {view === "chat" && <>
+                <AssistantChatHeaderActions
+                  conversation={currentConversationSummary}
+                  messages={displayMessages}
+                  branchId={branchId}
+                  projects={projects}
+                  projectsLocked={mode !== "standalone"}
+                  isPinned={isCurrentConversationPinned}
+                  disabled={isLoading || Boolean(retryRef.current) || Boolean(deletingConversationId)}
+                  onRename={renameAssistantConversation}
+                  onTogglePin={toggleConversationFavorite}
+                  onMoveToProject={moveConversationToProject}
+                  onOpenProjects={openProjectCreate}
+                  onDelete={requestConversationDelete}
+                />
+                <button type="button" aria-label="Bắt đầu cuộc trò chuyện mới" title="Trò chuyện mới" disabled={isLoading || Boolean(retryRef.current) || messages.length <= 1} onClick={startNew} className={cn("flex size-9 cursor-pointer items-center justify-center rounded-full border border-outline-variant bg-surface-container-lowest text-on-surface-variant transition-colors hover:border-primary hover:bg-surface-container-low hover:text-primary disabled:cursor-not-allowed disabled:opacity-45", focusClass)}><AssistantNewChatIcon /></button>
+              </>}
             </div>}
             {!quotationOnly && <nav aria-label="Chế độ trợ lý" className="assistant-mobile-mode-nav flex shrink-0 gap-1 overflow-x-auto border-b border-outline-variant bg-surface-container-lowest p-2">
               <button type="button" aria-pressed={isChatNavigationActive} onClick={() => openMode("qa")} className={cn("min-w-0 flex-1 rounded-xl px-2 py-2 text-sm", isChatNavigationActive && "bg-surface-container-high font-semibold", focusClass)}><span className="inline-flex items-center justify-center gap-1.5"><MessageSquare className="size-4 shrink-0" aria-hidden="true" />Trò chuyện</span></button>
@@ -2368,7 +2413,16 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
 
                             {message.files?.length ? <AssistantGeneratedFiles files={message.files} branchId={branchId} /> : null}
                             <div className="mt-1 flex flex-wrap items-center gap-1">
-                              <AssistantMessageActions content={message.content} />
+                              {(() => {
+                                const precedingUserMessage = [...displayMessages.slice(0, index)].reverse().find(item => item.role === "user");
+                                return <AssistantMessageActions
+                                  content={message.content}
+                                  currentUserId={userProfile?.uid}
+                                  currentUserEmail={userProfile?.email}
+                                  regenerateDisabled={isLoading || !synced || isViewingHistory || Boolean(retryRef.current) || !precedingUserMessage}
+                                  onRegenerate={precedingUserMessage ? () => void handleRegenerate(precedingUserMessage) : undefined}
+                                />;
+                              })()}
                               {assistantMode === "work" && message.createdAt && <AssistantAnswerFeedback
                                 key={`${conversationId}:${message.createdAt}`}
                                 conversationId={conversationId}

@@ -9,5 +9,5 @@ export const globalSearchIndex = [
   { label: 'Nhập / Xuất kho hàng', tab: 'KHO & SẢN PHẨM' as TabType, subTab: 'NHẬP / XUẤT KHO', keywords: 'nhap kho xuat kho phieu nhap phieu xuat chung tu' },
   { label: 'Dự báo AI & cảnh báo tồn kho', tab: 'KHO & SẢN PHẨM' as TabType, subTab: 'DỰ BÁO AI', keywords: 'ai forecast du bao nhu cau canh bao' },
   { label: 'Phễu Khách hàng', tab: 'SALES CRM' as TabType, subTab: 'PHỄU KHÁCH HÀNG', keywords: 'crm phieu khach hang lead cold warm hot' },
-  { label: 'Hộp thư đa kênh', tab: 'SALES CRM' as TabType, subTab: 'OMNI-INBOX CHAT', keywords: 'chat vip mailbox tro ly ai' },
+  { label: 'Chatbot', tab: 'SALES CRM' as TabType, subTab: 'OMNI-INBOX CHAT', keywords: 'chatbot hop thu da kenh chat vip mailbox tro ly ai' },
 ];

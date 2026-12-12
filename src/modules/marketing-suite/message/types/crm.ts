@@ -2,10 +2,17 @@ export type CRMSubTabType = "LEAD" | "OMNI-INBOX CHAT" | "AI COMMENT AUTO-REPLY"
 
 export interface ChatMessage {
   id: string;
+  providerMessageId?: string;
   sender: "user" | "ai" | "agent";
   text: string;
   timestamp: Date;
   status?: "sent" | "delivered" | "read";
+  isRecalled?: boolean;
+  replyTo?: {
+    messageId?: string;
+    senderLabel?: string;
+    text?: string;
+  };
   attachments?: Array<{
     type: string;
     url: string;
