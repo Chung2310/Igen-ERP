@@ -1,0 +1,39 @@
+import mongoose from "mongoose";
+import { createHmac, timingSafeEqual } from "node:crypto";
+
+export type RenderInput = { posts: number[]; sourceId: string; style: string; notes: string };
+export const renderStyles = ["amber-talk", "clean-os", "sale-promo", "review-bds", "phong-van"];
+export const RenderTask = mongoose.model("IGenCutRenderTask", new mongoose.Schema({
+  owner: { type: String, required: true, index: true }, company: String, campaign: { type: String, required: true, index: true },
+  slots: [String], posts: [Number], skippedPosts: [Number], sourceId: String, notes: String, style: String,
+  status: { type: String, default: "waiting" }, lease: String, until: Date, progress: { type: Number, default: 0 },
+  delivering: { type:Boolean, default:false }, generation: { type:Number, default:0 }, result: String, error: String,
+}, { timestamps: true }));
+const deviceSchema = new mongoose.Schema({ owner: {type:String,required:true}, device:{type:String,required:true}, busy:Boolean, seen:{type:Date,required:true,expires:90} });
+deviceSchema.index({owner:1,device:1},{unique:true});
+export const RenderDevice = mongoose.model("IGenCutRenderDevice",deviceSchema);
+export const sourceBucket = () => new mongoose.mongo.GridFSBucket(mongoose.connection.db!, { bucketName: "igencutSource" });
+
+export function ticketOwner(ticket: string, secret: string, now = Date.now()) {
+  const match = /^([a-f0-9]{24})\.(\d{10})\.([a-f0-9]{64})$/.exec(ticket);
+  if (!match || secret.length < 32 || Number(match[2]) <= now / 1000 || Number(match[2]) > now / 1000 + 95) return null;
+  const digest = createHmac("sha256", secret).update("igencut-render:" + match[1] + "." + match[2]).digest();
+  return timingSafeEqual(digest, Buffer.from(match[3], "hex")) ? match[1] : null;
+}
+
+export function validateAssignments(edits: RenderInput[], count: number) {
+  const assigned = new Set<number>();
+  for (const edit of edits) {
+    if (!edit.posts.length || !edit.notes.trim() || !renderStyles.includes(edit.style)) throw new Error("Thiếu thông tin dựng video.");
+    for (const post of edit.posts) {
+      if (!Number.isInteger(post) || post < 1 || post > count || assigned.has(post)) throw new Error("Mỗi bài chỉ được gán một video và phải nằm trong lịch chiến dịch.");
+      assigned.add(post);
+    }
+  }
+  return assigned;
+}
+
+export async function validateSources(inputs: RenderInput[], owner: string, company: string) {
+  const ids = [...new Set(inputs.map(input => input.sourceId))].map(id => new mongoose.mongo.ObjectId(id));
+  if (ids.length && (await sourceBucket().find({ _id: { $in: ids }, "metadata.owner": owner, "metadata.company": company }).toArray()).length !== ids.length) throw new Error("Không tìm thấy video nguồn thuộc tài khoản này.");
+}

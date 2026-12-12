@@ -4,6 +4,8 @@ import { IMarketingCampaign } from "../interface/marketing-campaign.interface.ts
 const MarketingCampaignSchema = new Schema<IMarketingCampaign>(
   {
     companyCode: { type: String, required: true, index: true },
+    renderCount: Number,
+    renderOnApproval: Boolean,
     createdBy: { type: String, required: true, index: true },
     title: { type: String, required: true },
     sourceBrief: { type: String, required: true },

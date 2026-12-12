@@ -28,6 +28,7 @@ import { startVbplSyncScheduler } from "./server/modules/legal-reference/service
 import { startQuotationWorker } from "./server/modules/quotation/jobs";
 import { startZbsWorker } from "./server/modules/marketing-suite/message/zbs/worker";
 import { apiRouter } from "./server/router";
+import { igenCutCloudApi } from "./server/modules/igencut/cloud-api";
 import { swaggerRouter } from "./server/swagger";
 import { initSocketServer } from "./server/socket";
 import { buildDocumentTitle, getSeoForPath, resolveSeoUrl } from "./src/seo/seo-config";
@@ -277,6 +278,7 @@ async function startServer() {
   );
   app.use(cookieParser());
   app.use("/api/v1", requestContextMiddleware);
+  app.use("/api/v1/igencut-cloud", (req,res,next) => { void igenCutCloudApi(req,res).catch(next); });
   app.use(selectiveBodyParser);
 
   // 1. Cấu hình CORS bảo mật sử dụng allowedOrigins từ biến môi trường LINK_COR

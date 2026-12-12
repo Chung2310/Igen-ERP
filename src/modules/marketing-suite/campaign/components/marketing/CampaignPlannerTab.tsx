@@ -7,6 +7,7 @@ import { StyledSelect, type StyledSelectOption } from '../../../../../components
 import { uploadEditorMedia } from '../../../shared/services/videoProjectMediaService';
 import { DateInput24, TimeInput24 } from '../../../../../components/common/TimeInput24';
 import CampaignPromptBox from './CampaignPromptBox';
+import { RenderForm, renderInputs, type VideoDraft } from './CampaignRenderVideos';
 import CampaignDetailModal, { CampaignSlot } from './CampaignDetailModal';
 import CampaignItem from './CampaignItem';
 import { SocialAccountMultiSelect } from './SocialAccountMultiSelect';
@@ -99,6 +100,8 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
   const [wizardStep, setWizardStep] = useState<1 | 2 | 3 | 4>(1);
   const [setupStep, setSetupStep] = useState<1 | 2 | 3>(1);
   const [showAdvancedSetup, setShowAdvancedSetup] = useState(false);
+  const [videoDrafts,setVideoDrafts] = useState<VideoDraft[]>([]);
+  const [renderError,setRenderError] = useState('');
   const [showSetup, setShowSetup] = useState(false);
   const [initialBrief, setInitialBrief] = useState('');
   const [chatCampaign, setChatCampaign] = useState<MarketingCampaignSummary | null>(null);
@@ -512,6 +515,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
   };
 
   const startNewConversation = () => {
+    setVideoDrafts([]); setRenderError('');
     setChatCampaign(null);
     setNewConversationSelected(true);
     setChatMessages([]);
@@ -623,6 +627,8 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
     return count;
   }, [allDatesInRange, customSchedule, postingTimes]);
 
+  const postLabels = allDatesInRange.flatMap(date => (customSchedule[date] || postingTimes).map(time => date + ' · ' + time))
+    .map((label,i) => label + ' · ' + (selectedPlatforms[i % selectedPlatforms.length] || ''));
   // Reset customSchedule page when dates range length changes
   const [previousScheduleDateCount, setPreviousScheduleDateCount] = useState(allDatesInRange.length);
   if (previousScheduleDateCount !== allDatesInRange.length) {
@@ -682,6 +688,13 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
 
     setLoading(true);
     try {
+      let renderVideos;
+      try {
+        renderVideos = renderInputs(videoDrafts,totalPosts);
+        if (videoDrafts.some(row => row.file!.size > 100 * 1024 * 1024)) throw new Error('Video nguồn vượt quá 100 MB.');
+        if (videoDrafts.length && uploadedTikTokVideo) throw new Error('Bỏ video TikTok hoàn chỉnh trước khi yêu cầu dựng.');
+        setRenderError('');
+      } catch (e) {setRenderError((e as Error).message);return;}
       const brief = buildSourceBriefContext(initialBrief);
       const imagesParam = imageMode === 'order' ? undefined : (uploadedImageBase64 ? [uploadedImageBase64] : undefined);
 
@@ -716,7 +729,14 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
         });
         return;
       }
-      const result = await marketingCampaignService.create(confirmedInput);
+      for (const [i,video] of renderVideos.entries()) {
+        if (!video.sourceId) {
+          const {id} = await marketingCampaignService.uploadRenderSource(videoDrafts[i].file!);
+          video.sourceId = id;
+          setVideoDrafts(rows => rows.map(row=>row.key===videoDrafts[i].key ? {...row,sourceId:id} : row));
+        }
+      }
+      const result = await marketingCampaignService.create({...confirmedInput, renderVideos});
       const immediatePreparationMessage = result.preparation.enqueued > 0
         ? 'Đã đưa tác vụ vào worker để chuẩn bị ngay.'
         : result.preparation.deferred > 0
@@ -726,12 +746,13 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
         ? `Đã tạo yêu cầu nội dung TikTok. ${immediatePreparationMessage} ${uploadedTikTokVideo ? 'Video đã tải sẽ được gắn vào bài trước khi duyệt đăng.' : 'Sau đó nhập video Drive và duyệt trước khi đăng.'}`
         : `Đã tạo bài và chuyển sang xử lý đăng ngay. ${immediatePreparationMessage}`;
       setCampaigns((current) => [result.campaign, ...current]);
-      if (!isSinglePost) setSelectedCampaignId(result.campaign._id);
+      if (!isSinglePost || renderVideos.length) setSelectedCampaignId(result.campaign._id);
+      setVideoDrafts([]);
       setChatCampaign(result.campaign);
       setNewConversationSelected(false);
       setChatMessages((current) => [...current, {
         role: 'assistant',
-        text: isSinglePost
+        text: renderVideos.length ? "Đã đưa video vào hàng chờ iGenCut. Xem tiến độ trong chi tiết chiến dịch." : isSinglePost
           ? singlePostSuccessMessage
           : 'Đã lập bản kế hoạch chiến dịch. Mở chi tiết để xem và điều chỉnh lịch bài trước khi khởi chạy.',
         campaignId: result.campaign._id,
@@ -746,7 +767,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
       setImageMode('order');
       setCustomSchedule({});
       setShowCustomSchedule(false);
-      toast.success(isSinglePost
+      toast.success(renderVideos.length ? "Đã tạo chiến dịch và đưa video vào hàng chờ iGenCut." : isSinglePost
         ? singlePostSuccessMessage
         : `Đã tạo bản kế hoạch “${result.campaign.title}”. Hãy phân công từng bài rồi xác nhận khởi chạy.`);
       void loadCampaigns(1);
@@ -1015,6 +1036,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
             </div>}
             </div>
 
+            {isFinalSetupStep && <><RenderForm labels={postLabels} rows={videoDrafts} change={setVideoDrafts} count={totalPosts} busy={loading}/>{renderError && <p role="alert">{renderError}</p>}</>}
             <div className="mt-6 flex items-center justify-between border-t border-outline-variant pt-4">
               <button type="button" onClick={() => currentSetupStepIndex === 0 ? closeSetup() : setSetupStep(activeSetupSteps[currentSetupStepIndex - 1])} className="rounded-lg border border-outline-variant px-4 py-2 text-sm font-medium text-on-surface hover:bg-surface-container-low">Quay lại</button>
               {!isFinalSetupStep ? <button type="button" onClick={() => { if (setupStep === 1 && !creationMode) return toast.warning('Vui lòng chọn một bài đăng hoặc chiến dịch nhiều bài.'); setSetupStep(activeSetupSteps[currentSetupStepIndex + 1]); }} className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary/90">Tiếp tục</button> : <button type="button" onClick={() => void handleCreateCampaign()} disabled={loading || uploadingTikTokVideo || !dayCount || totalPosts > 450} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-40">{loading && <Loader2 size={14} className="animate-spin" />}{isSinglePost ? (isTikTokCampaign ? 'Tạo nội dung & yêu cầu video' : 'Tạo và đăng ngay 1 bài') : 'Tạo kế hoạch'}</button>}
@@ -1651,6 +1673,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
           )}
         </div>
 
+        {wizardStep === 4 && <div><RenderForm labels={postLabels} rows={videoDrafts} change={setVideoDrafts} count={totalPosts} busy={loading}/>{renderError && <p role="alert">{renderError}</p>}</div>}
         {/* Wizard Footer Controls */}
         <div className="mt-6 pt-4 border-t border-outline-variant flex items-center justify-between gap-3">
           {wizardStep > 1 ? (

@@ -7,6 +7,7 @@ import { CampaignSlotDetail } from './CampaignSlotDetail';
 import { socketService } from '../../../../../services/socketService';
 import CampaignAssetOrderSheet from './CampaignAssetOrderSheet';
 import CampaignDriveImportPanel from './CampaignDriveImportPanel';
+import { RenderProgress } from './CampaignRenderVideos';
 import CampaignContentSheet from './CampaignContentSheet';
 import { openContentStudio } from '../../../shared/utils/contentStudioNavigation';
 import { CleanMarkdownView } from '../../../shared/components/common/CleanMarkdownView';
@@ -434,6 +435,7 @@ export default function CampaignDetailModal({
 
         {/* Modal Content Body */}
         <div className="flex-1 overflow-y-auto p-6 min-h-0">
+          {Boolean(campaignDetail?.campaign?.renderCount) && <RenderProgress key={campaignDetail!.campaign._id} campaign={campaignDetail!.campaign._id}/>}
           {loadingDetail ? (
             <div className="flex flex-col items-center justify-center py-20 space-y-3">
               <Loader2 className="h-8 w-8 animate-spin text-[#00adfc]" />
