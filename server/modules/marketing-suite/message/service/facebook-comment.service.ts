@@ -308,7 +308,6 @@ export const facebookCommentService = {
           channel: "facebook",
           pageId,
           topK: 5,
-          ...(aiConfig.scenarioDocumentId ? { documentId: aiConfig.scenarioDocumentId } : {}),
         }),
       ]);
 

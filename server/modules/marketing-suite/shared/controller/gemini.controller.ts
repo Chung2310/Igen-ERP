@@ -599,7 +599,6 @@ export const geminiController = {
         history,
         channel: "facebook",
         trainingKnowledge: aiConfig?.trainingKnowledge,
-        scenarioDocumentId: aiConfig?.scenarioDocumentId,
       });
       const result = await geminiService.chat(message, history, aiConfig, effectiveRagContext);
       await walletService.deductBalance(userId    , cost, "Chi phí sử dụng Trợ lý AI Chatbot");

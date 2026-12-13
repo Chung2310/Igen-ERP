@@ -74,7 +74,7 @@ export async function prepareChatReplyContext(input: {
   messages?: ChatSourceMessage[];
   imageUrls?: string[];
   uploadedImages?: string[];
-  aiConfig: { imageReplyEnabled?: boolean; trainingKnowledge?: string; scenarioDocumentId?: string };
+  aiConfig: { imageReplyEnabled?: boolean; trainingKnowledge?: string };
   deadlineAt?: number;
 }): Promise<PreparedChatReplyContext> {
   const timestamp = input.timestamp || new Date();
@@ -148,7 +148,6 @@ export async function prepareChatReplyContext(input: {
     aiKnowledgeService.prepareChatContext({
       companyCode: input.companyCode, message: retrievalMessage, history: input.history, channel: input.channel,
       pageId: input.platformId, trainingKnowledge: input.aiConfig.trainingKnowledge,
-      scenarioDocumentId: input.aiConfig.scenarioDocumentId,
     }),
     visualInput || (observation && isImagePriceInquiry(input.message))
         ? aiKnowledgeService.getFullPricingContext({ companyCode: input.companyCode, channel: input.channel,

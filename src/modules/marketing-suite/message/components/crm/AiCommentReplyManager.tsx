@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import { Bot, Check, Clock3, FileText, Image as ImageIcon, Upload, Zap } from "lucide-react";
+import { Bot, Check, Clock3, Image as ImageIcon, Zap } from "lucide-react";
 import { StyledSelect } from "../../../../../components/common/StyledSelect";
 import { cn } from "../../../../student-management/lib/utils";
 import { SocialPlatformIcon } from "./SocialPlatformIcon";
 import { toast } from "../../../../../pages/Toast";
 import { useAuth } from "../../../shared/context/AuthContext";
 import { getAccessToken } from "../../../shared/services/authService";
-import { companyKnowledgeService } from "../../../knowledge/services/companyKnowledgeService";
 import type { AIChatConfig } from "../../../shared/types/index";
 import type { SocialIntegration } from "../../../shared/services/socialIntegrationService";
 import { AI_REPLY_PRIMARY_MODEL } from "../../../../../../shared/marketing-suite/ai-reply-models";
@@ -84,11 +83,6 @@ function delayParts(delayHours: number) {
   return { value: delayHours, unit: "hours" as const };
 }
 
-function channelScope(platform: SocialIntegration["platform"]) {
-  return platform === "Facebook" ? "facebook" as const
-    : platform === "TikTok" ? "tiktok" as const : "zalo" as const;
-}
-
 function integrationConfig(account?: SocialIntegration) {
   return normalizeConfig(account?.aiAutoReplyConfig);
 }
@@ -118,7 +112,6 @@ export function AiCommentReplyManager({
   const [humanPauseInput, setHumanPauseInput] = useState("30");
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [uploading, setUploading] = useState(false);
   const [followUpAmount, setFollowUpAmount] = useState(2);
   const [followUpUnit, setFollowUpUnit] = useState<"hours" | "days" | "weeks">("hours");
 
@@ -196,35 +189,6 @@ export function AiCommentReplyManager({
     setTargetAccountIds([id]);
   };
 
-  const handleUploadScenario = async (file?: File) => {
-    if (!file || !activeAccount) return;
-    if (!hasPermission("company-knowledge:manage")) {
-      toast.error("Bạn chưa có quyền quản lý kho tri thức.");
-      return;
-    }
-    setUploading(true);
-    try {
-      const result = await companyKnowledgeService.upload(file, {
-        channelScope: [channelScope(activeAccount.platform)],
-        purposeScope: ["all"],
-        pageScope: "selected",
-        pageIds: [activeAccount.username],
-        documentType: "scenario",
-      });
-      if (!result.documentId) throw new Error("Không nhận được mã kịch bản sau khi tải lên.");
-      setConfig((previous) => ({
-        ...previous,
-        scenarioDocumentId: result.documentId,
-        customerServiceScriptFileName: result.title || file.name,
-      }));
-      toast.success("Đã tải kịch bản. Nhấn Lưu cấu hình để gắn với trang này.");
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Không tải được kịch bản.");
-    } finally {
-      setUploading(false);
-    }
-  };
-
   const handleSave = async () => {
     if (!activeAccount) return;
     const selectedIds = Array.from(new Set([...targetAccountIds, activeAccount._id]));
@@ -237,6 +201,10 @@ export function AiCommentReplyManager({
       autoFeedback: true,
       disabledAt: config.chatReplyEnabled || config.commentReplyEnabled || config.autoFollowUpEnabled ? null : new Date().toISOString(),
     };
+    const careSettings = { ...nextConfig };
+    delete careSettings.scenarioDocumentId;
+    delete careSettings.customerServiceScript;
+    delete careSettings.customerServiceScriptFileName;
     setSaving(true);
     let saved = 0;
     const failures: string[] = [];
@@ -244,29 +212,16 @@ export function AiCommentReplyManager({
       for (const id of selectedIds) {
         const target = accounts.find((item) => item._id === id);
         if (!target) continue;
-        let storedTargetConfig = target.aiAutoReplyConfig;
-        if (id !== activeAccount._id) {
-          const currentResponse = await fetch(`/api/v1/omni-inbox/accounts/${id}`, {
-            cache: "no-store",
-            headers: { Authorization: `Bearer ${getAccessToken()}` },
-          });
-          const currentResult = await currentResponse.json().catch(() => ({}));
-          if (currentResponse.ok && currentResult.data?.aiAutoReplyConfig) storedTargetConfig = currentResult.data.aiAutoReplyConfig;
-        }
-        const savedTargetConfig = normalizeConfig(storedTargetConfig);
         const targetCommentReplyEnabled = target.platform === "Facebook" && nextConfig.commentReplyEnabled;
         const targetAutoFollowUpEnabled = (target.platform === "Facebook" || target.platform === "Zalo") && nextConfig.autoFollowUpEnabled;
         const targetEnabled = Boolean(nextConfig.chatReplyEnabled || targetCommentReplyEnabled || targetAutoFollowUpEnabled);
         const targetConfig = {
-          ...nextConfig,
+          ...careSettings,
           commentReplyEnabled: targetCommentReplyEnabled,
           autoFollowUpEnabled: targetAutoFollowUpEnabled,
           followUpDelayHours: target.platform === "Facebook"
             ? Math.min(24, nextConfig.followUpDelayHours || 2)
             : nextConfig.followUpDelayHours,
-          // The uploaded script belongs to the active Page; retain each other Page's own script.
-          scenarioDocumentId: id === activeAccount._id ? nextConfig.scenarioDocumentId : savedTargetConfig.scenarioDocumentId,
-          customerServiceScriptFileName: id === activeAccount._id ? nextConfig.customerServiceScriptFileName : savedTargetConfig.customerServiceScriptFileName,
           enabled: targetEnabled,
           disabledAt: targetEnabled ? null : new Date().toISOString(),
         };
@@ -545,19 +500,8 @@ export function AiCommentReplyManager({
         </div>
       </section>
 
-      <section aria-labelledby="ai-care-scenario-title" className="rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 md:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h3 id="ai-care-scenario-title" className="flex items-center gap-2 text-balance text-sm font-semibold text-on-surface">
-            <FileText aria-hidden="true" className="size-4 text-primary" />
-            Kịch bản trong Kho tri thức
-          </h3>
-          <label className={cn("inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-xl border border-outline-variant bg-surface-container-lowest px-3 text-sm font-medium text-on-surface transition-colors hover:bg-surface-container-low focus-within:outline-2 focus-within:outline-primary", uploading && "opacity-60")}>
-            <Upload aria-hidden="true" className="size-4 text-primary" />
-            {uploading ? "Đang tải…" : "Tải kịch bản"}
-            <input type="file" accept=".pdf,.doc,.docx,.txt,.md" className="sr-only" disabled={uploading || loading || !hasPermission("company-knowledge:manage")} onChange={(event) => { void handleUploadScenario(event.target.files?.[0]); event.currentTarget.value = ""; }} />
-          </label>
-        </div>
-        <p className="mt-2 text-sm text-on-surface-variant text-pretty">{config.customerServiceScriptFileName || (config.scenarioDocumentId ? "Đã gắn kịch bản" : "Chưa có kịch bản")}</p>
+      <section aria-labelledby="ai-care-reply-settings-title" className="rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 md:p-5">
+        <h3 id="ai-care-reply-settings-title" className="mb-3.5 text-balance text-sm font-semibold text-on-surface">Cá nhân hóa câu trả lời</h3>
         <label htmlFor="ai-care-rules" className="mt-3 block text-sm font-medium text-on-surface">Quy tắc bổ sung</label>
         <textarea
           id="ai-care-rules"

@@ -1808,7 +1808,6 @@ export const aiAutoReplyService = {
               channel: "facebook",
               pageId: conv.pageId,
               topK: 5,
-              ...(owner.aiConfig?.scenarioDocumentId ? { documentId: owner.aiConfig.scenarioDocumentId } : {}),
             }),
           ]);
           const effectiveRagContext = aiKnowledgeService.buildEffectiveRagContext({
@@ -1932,7 +1931,6 @@ export const aiAutoReplyService = {
               channel: "zalo",
               pageId: conv.oaId,
               topK: 5,
-              ...(owner.aiConfig?.scenarioDocumentId ? { documentId: owner.aiConfig.scenarioDocumentId } : {}),
             }),
           ]);
           const effectiveRagContext = aiKnowledgeService.buildEffectiveRagContext({
