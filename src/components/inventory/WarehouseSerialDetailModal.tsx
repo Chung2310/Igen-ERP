@@ -119,7 +119,7 @@ export function WarehouseSerialDetailModal({ balance, onClose }: Props) {
         role="dialog"
         aria-modal="true"
         aria-labelledby="serial-modal-title"
-        className="flex max-h-[88vh] w-full max-w-4xl flex-col rounded-xl bg-white shadow-2xl border border-slate-200 overflow-hidden"
+        className="flex max-h-[88dvh] w-full max-w-5xl flex-col rounded-xl bg-white shadow-2xl border border-slate-200 overflow-hidden"
         onMouseDown={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -243,15 +243,15 @@ export function WarehouseSerialDetailModal({ balance, onClose }: Props) {
           )}
 
           {!loading && !error && filteredItems.length > 0 && (
-            <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+            <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-600">
                   <tr>
-                    <th className="w-12 px-3 py-3 text-center">#</th>
-                    <th className="w-48 px-4 py-3">Serial / IMEI chính</th>
-                    <th className="px-4 py-3">Mã vạch nội bộ</th>
-                    <th className="px-4 py-3">IMEI 1 / IMEI 2</th>
-                    <th className="w-40 px-4 py-3 text-center">Bảo hành NCC đến</th>
+                    <th className="w-12 px-3 py-3 text-center whitespace-nowrap">#</th>
+                    <th className="w-44 px-4 py-3 whitespace-nowrap">Serial / IMEI chính</th>
+                    <th className="px-4 py-3 whitespace-nowrap">Mã vạch nội bộ</th>
+                    <th className="px-4 py-3 whitespace-nowrap">IMEI 1 / IMEI 2</th>
+                    <th className="w-40 px-4 py-3 text-center whitespace-nowrap">Bảo hành NCC đến</th>
                     <th className="w-28 px-4 py-3 text-center whitespace-nowrap">Trạng thái</th>
                     <th className="w-20 px-3 py-3 text-center whitespace-nowrap">Thao tác</th>
                   </tr>

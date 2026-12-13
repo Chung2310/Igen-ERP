@@ -1818,7 +1818,7 @@ export default function CRMTab() {
           { key: "LEAD" as CRMSubTabType, label: "Quản lý Lead", icon: Users },
           { key: "OMNI-INBOX CHAT" as CRMSubTabType, label: "Chatbot", icon: MessageSquare },
           ...(isZaloConnected ? [{ key: "ZALO ZBS" as CRMSubTabType, label: "Zalo ZBS", icon: MessageSquare }] : []),
-          { key: "AI COMMENT AUTO-REPLY" as CRMSubTabType, label: "Chăm sóc AI", icon: Zap },
+          { key: "AI COMMENT AUTO-REPLY" as CRMSubTabType, label: "Chatbot & bình luận AI", icon: Zap },
         ].map(({ key, label, icon: Icon }) => <ModuleNavigationButton key={key} active={subTab === key} icon={<Icon />} onClick={() => { setShowUnifiedDropdown(false); setSubTab(key); }}>{label}</ModuleNavigationButton>)}
 
       </ModuleNavigation>

@@ -10,7 +10,19 @@ import { extractSpeechDocument } from "../assistant/studio-speech-document";
 import { extractWebpageText } from "../assistant/studio-webpage";
 import { chatNotebook, extractNotebookDocument, extractNotebookLink } from "../assistant/notebook";
 import { AssistantError } from "../assistant/policy";
-import { createAssistantAgentSchema, deleteUserAssistantAgent, listUserAssistantAgents, createUserAssistantAgent, setUserAssistantAgentFavorite, updateAssistantAgentFavoriteSchema, updateUserAssistantAgent, assistantAgentFieldsSchema } from "../assistant/agents";
+import {
+  assistantAgentFieldsSchema,
+  createAssistantAgentSchema,
+  createUserAssistantAgent,
+  deleteUserAssistantAgent,
+  listCompanyAgentShareTargets,
+  listUserAssistantAgents,
+  setUserAssistantAgentFavorite,
+  updateAssistantAgentFavoriteSchema,
+  updateAssistantAgentShareSchema,
+  updateUserAssistantAgent,
+  updateUserAssistantAgentSharing,
+} from "../assistant/agents";
 
 export const agentRouter = Router();
 agentRouter.use(requireAuth as RequestHandler, requirePermission("chat:read") as RequestHandler);
@@ -33,12 +45,14 @@ const agentApi = (handler: (req: AuthenticatedRequest) => Promise<unknown>): Req
 };
 
 agentRouter.get("/", agentApi(req => listUserAssistantAgents(req)));
+agentRouter.get("/share-targets", agentApi(req => listCompanyAgentShareTargets(req)));
 agentRouter.post("/", validateRequest({ body: createAssistantAgentSchema }), agentApi(req => {
   const { id, ...fields } = req.body;
   return createUserAssistantAgent(req, id, fields);
 }));
 agentRouter.put("/:agentId", validateRequest({ params: Joi.object({ agentId: agentRecordId }), body: assistantAgentFieldsSchema }), agentApi(req => updateUserAssistantAgent(req, req.params.agentId, req.body)));
 agentRouter.patch("/:agentId/favorite", validateRequest({ params: Joi.object({ agentId: agentRecordId }), body: updateAssistantAgentFavoriteSchema }), agentApi(req => setUserAssistantAgentFavorite(req, req.params.agentId, req.body.favorite)));
+agentRouter.patch("/:agentId/share", validateRequest({ params: Joi.object({ agentId: agentRecordId }), body: updateAssistantAgentShareSchema }), agentApi(req => updateUserAssistantAgentSharing(req, req.params.agentId, req.body)));
 agentRouter.delete("/:agentId", validateRequest({ params: Joi.object({ agentId: agentRecordId }) }), agentApi(req => deleteUserAssistantAgent(req, req.params.agentId)));
 
 agentRouter.post("/extract", (req, res, next) => documentUpload.single("file")(req, res, error => error ? res.status(error.code === "LIMIT_FILE_SIZE" ? 413 : 400).json({ success: false, message: "Chỉ hỗ trợ PDF, DOCX, TXT, CSV, XLS, XLSX tối đa 10 MB." }) : next()), async (req: AuthenticatedRequest, res) => {

@@ -7,6 +7,7 @@ vi.mock("./workflows", async () => {
 });
 import { ASSISTANT_OPERATIONS, defaultWorkflow, operationById } from "./catalog";
 import { interpretRequest } from "./interpreter";
+import { interpretRequest as interpretSemanticRequest } from "./semantic-interpreter";
 import { callOperation, lookupRecords, resolveReferences, UncertainExecutionError } from "./executor";
 import { completeAssistantOperation, hasAssistantUpdatePayload } from "./completion";
 import { collectValues } from "./policy";
@@ -24,6 +25,19 @@ beforeEach(() => provider.mockReset());
 afterEach(() => vi.unstubAllGlobals());
 
 describe("quotation assistant routing and contracts", () => {
+  it("uses the quotation workspace for a project brief even when the client is a labor partner", async () => {
+    const text = "Lắp đặt camera cho công trình của đối tác cung ứng lao động";
+    const plan = await interpretSemanticRequest(text, [defaultWorkflow(op("customer-quote.create"))], null, [],
+      "", [], "", ["quotation"], false, false, "quotation");
+    expect(plan).toMatchObject({ actionId: "quotation.customer-quote.create", values: { sourceRequirements: text } });
+    expect(provider).not.toHaveBeenCalled();
+  });
+  it("does not ask for HR filters in the quotation workspace", async () => {
+    const plan = await interpretSemanticRequest("Tỷ lệ chấm công hôm nay là bao nhiêu?", [defaultWorkflow(op("quote.list"))],
+      null, [], "", [], "", ["quotation"], false, false, "quotation");
+    expect(plan).toMatchObject({ actionId: null, intentType: "unsupported" });
+    expect(plan.clarification).toBeUndefined();
+  });
   it.each([
     ["Lập báo giá khách hàng cho An", "customer-quote.create"], ["tao du toan tu bao gia BG-2026-001", "estimate.from-customer"],
     ["Lập dự toán dựa trên báo giá BG-2026-001", "estimate.from-customer"],

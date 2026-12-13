@@ -92,9 +92,14 @@ const userAgentSchema = new Schema({
   favorite: { type: Boolean, default: false },
   openingQuestions: { type: [String], default: [] },
   knowledge: { type: [Schema.Types.Mixed], default: [] },
+  shareScope: { type: String, enum: ["private", "company", "users"], default: "private" },
+  sharedWithUserIds: { type: [String], default: [] },
+  ownerName: { type: String, default: "", maxlength: 120 },
 }, { timestamps: true });
 userAgentSchema.index({ companyCode: 1, userId: 1, agentId: 1 }, { unique: true });
 userAgentSchema.index({ companyCode: 1, userId: 1, updatedAt: -1 });
+userAgentSchema.index({ companyCode: 1, shareScope: 1, updatedAt: -1 });
+userAgentSchema.index({ companyCode: 1, sharedWithUserIds: 1, updatedAt: -1 });
 export const UserAssistantAgentModel = model("UserAssistantAgent", userAgentSchema);
 
 const documentFileSchema = new Schema({

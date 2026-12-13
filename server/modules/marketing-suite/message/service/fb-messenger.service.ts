@@ -6,6 +6,7 @@ import { AI_REPLY_PRIMARY_MODEL } from "../../../../../shared/marketing-suite/ai
 import { UserModel } from "../../../../model/user.model.ts";
 import { emitToMessengerAccount } from "../../shared/socket";
 import { aiAutoReplyService } from "./ai-auto-reply.service.ts";
+import { scheduleHumanAutoResume } from "./human-auto-resume";
 import { FACEBOOK_INBOUND_DISPATCH_LEASE_MS, MESSENGER_REPLY_RETRY_BASE_MS } from "./facebook-auto-reply-queue";
 import { facebookCommentService } from "./facebook-comment.service.ts";
 import { SocialIntegrationModel } from "../../shared/model/social-integration.model.ts";
@@ -366,14 +367,9 @@ export const fbMessengerService = {
       const sentAt = message.timestamp;
       const pauseUntil = await aiAutoReplyService.getHumanReplyPauseUntil?.("facebook", pageId, sentAt)
         || new Date(sentAt.getTime() + 30 * 60_000);
-      const paused = await FBConversationModel.findOneAndUpdate({
-        _id: conversation._id, pageId,
-        $or: [{ lastHumanReplyAt: null }, { lastHumanReplyAt: { $lt: sentAt } }],
-      }, {
-        $set: { lastHumanReplyAt: sentAt },
-        $max: { aiPausedUntil: pauseUntil },
-      }, { returnDocument: "after" });
-      if (paused) {
+      const resumeScheduled = await scheduleHumanAutoResume({ channel: "facebook", platformId: pageId,
+        conversationId: String(conversation._id), messageId, messageAt: sentAt, dueAt: pauseUntil });
+      if (resumeScheduled) {
         if (pauseUntil > new Date()) {
           aiAutoReplyService.cancelPendingReply(String(conversation._id), "human_reply");
         }
@@ -887,6 +883,20 @@ export const fbMessengerService = {
       if (!newMsg) {
         throw new Error(`Không thể lưu phản hồi Facebook messageId=${outboundMessageId}`);
       }
+      if (senderType === "human") {
+        const dueAt = await aiAutoReplyService.getHumanReplyPauseUntil?.("facebook", resolvedPageId, newMsg.timestamp)
+          || new Date(newMsg.timestamp.getTime() + 30 * 60_000);
+        const resumeScheduled = await scheduleHumanAutoResume({ channel: "facebook", platformId: resolvedPageId,
+          conversationId: String(conversation._id), messageId: newMsg.messageId, messageAt: newMsg.timestamp, dueAt });
+        if (resumeScheduled) {
+          conversation.lastHumanReplyAt = newMsg.timestamp;
+          conversation.aiPausedUntil = dueAt;
+          conversation.aiResumeStatus = "pending";
+          conversation.aiResumeAt = dueAt;
+          conversation.aiResumeSourceMessageId = newMsg.messageId;
+          conversation.aiResumeAttempts = 0;
+        }
+      }
       console.log(
         `[FB Service sendReply] Đã lưu outbound message: conversationId=${conversationId}, messageId=${newMsg.messageId}`
       );
@@ -988,6 +998,20 @@ export const fbMessengerService = {
       { upsert: true, new: true, setDefaultsOnInsert: true },
     );
     if (!newMsg) throw new Error(`Không thể lưu tệp Facebook messageId=${outboundMessageId}`);
+    if (!beforeSend) {
+      const dueAt = await aiAutoReplyService.getHumanReplyPauseUntil?.("facebook", resolvedPageId, newMsg.timestamp)
+        || new Date(newMsg.timestamp.getTime() + 30 * 60_000);
+      const resumeScheduled = await scheduleHumanAutoResume({ channel: "facebook", platformId: resolvedPageId,
+        conversationId: String(conversation._id), messageId: newMsg.messageId, messageAt: newMsg.timestamp, dueAt });
+      if (resumeScheduled) {
+        conversation.lastHumanReplyAt = newMsg.timestamp;
+        conversation.aiPausedUntil = dueAt;
+        conversation.aiResumeStatus = "pending";
+        conversation.aiResumeAt = dueAt;
+        conversation.aiResumeSourceMessageId = newMsg.messageId;
+        conversation.aiResumeAttempts = 0;
+      }
+    }
     await emitToMessengerAccount("facebook", resolvedPageId, "new_message", { message: newMsg, conversation })
       .catch((error) => console.error(`[FB Service sendAttachment] Outbound saved but realtime delivery failed: messageId=${outboundMessageId}`, error));
     await conversation.save().catch((error: unknown) => console.error(`[FB Service sendAttachment] Outbound saved but conversation summary failed: messageId=${outboundMessageId}`, error));

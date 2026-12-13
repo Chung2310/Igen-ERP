@@ -16,11 +16,13 @@ services:
       MARKETING_QUEUE_PREFIX: "${MARKETING_QUEUE_PREFIX:-${CONTAINER_NAME:-igen-erp}-marketing}"
       MARKETING_WORKERS_ENABLED: "true"
       MARKETING_WORKER_ROLE: "zbs"
+      IGENCUT_RELEASE_DIR: "/app/igencut-releases"
       ZBS_WORKER_HEARTBEAT_FILE: "/tmp/zbs-worker-heartbeat"
     volumes:
       - .env:/app/.env
       - ./logs:/app/logs
       - ai_settlement_journal:/app/server/cache/ai-settlements
+      - igencut_releases:/app/igencut-releases
     networks:
       - default_network
     extra_hosts:
@@ -63,6 +65,7 @@ services:
 
 volumes:
   ai_settlement_journal:
+  igencut_releases:
 
 networks:
   default_network:

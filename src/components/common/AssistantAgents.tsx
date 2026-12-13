@@ -1,12 +1,13 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ArrowLeft, ArrowRight, ArrowUpRight, AudioLines, CheckCircle2, ChevronDown, Copy, FileText, Lightbulb, Link2, LoaderCircle, Mic, MicOff, MoreVertical, Paperclip, Plus, Search, Send, Settings2, Star, Trash2, Upload, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUpRight, AudioLines, CheckCircle2, ChevronDown, Copy, FileText, Lightbulb, Link2, LoaderCircle, Mic, MicOff, MoreVertical, Paperclip, Plus, Search, Send, Settings2, Share2, Star, Trash2, Upload, X } from "lucide-react";
 import { assistantAgentService, type AgentChatMessage, type UserAssistantAgent, type UserAssistantAgentInput } from "../../services/assistantAgentService";
 import { cn } from "../../modules/student-management/lib/utils";
 import { HrEmptyIllustration } from "../hr/HrEmptyIllustration";
 import { primaryCreateButtonClass } from "./primaryCreateButton";
 import { assistantPageCreateButtonClass } from "./assistantPageCreateButton";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { AssistantAgentShareDialog } from "./AssistantAgentShareDialog";
 import { AssistantAgentTemplateDialog, assistantAgentTemplates, type AssistantAgentTemplate } from "./AssistantAgentTemplateDialog";
 import { startTwoWayVoice, type SpeechRecognitionConstructor } from "./assistant-two-way-voice";
 import { assistantService } from "../../services/assistantService";
@@ -56,8 +57,25 @@ function emptyDraft(sample?: Pick<AssistantAgentTemplate, "name" | "description"
 }
 
 function agentFields(agent: AgentDraft): UserAssistantAgentInput {
-  const { id: _id, ...fields } = agent;
-  return fields;
+  return {
+    name: agent.name,
+    description: agent.description,
+    instructions: agent.instructions,
+    avoid: agent.avoid,
+    tone: agent.tone,
+    avatar: agent.avatar,
+    favorite: agent.favorite,
+    openingQuestions: agent.openingQuestions,
+    knowledge: agent.knowledge,
+  };
+}
+
+function ownAgentSubtitle(agent: AgentDraft): string {
+  if (agent.shareScope === "company") return "Của tôi · Chia sẻ toàn công ty";
+  if (agent.shareScope === "users" && agent.sharedWithUserIds?.length) {
+    return `Của tôi · Chia sẻ với ${agent.sharedWithUserIds.length} người`;
+  }
+  return "Của tôi";
 }
 
 function readDrafts(key: string): AgentDraft[] {
@@ -328,6 +346,8 @@ export function AssistantAgents({ storageScope, creatorName }: { storageScope: s
   const chatKeyboardHelpId = useId();
   const storageKey = `igen_erp_agent_drafts:${storageScope}`;
   const [saved, setSaved] = useState<AgentDraft[]>([]);
+  const [sharedAgents, setSharedAgents] = useState<AgentDraft[]>([]);
+  const [shareTarget, setShareTarget] = useState<AgentDraft | null>(null);
   const [savedLoading, setSavedLoading] = useState(true);
   const [agentStorageError, setAgentStorageError] = useState("");
   const [draft, setDraft] = useState<AgentDraft | null>(null);
@@ -373,7 +393,11 @@ export function AssistantAgents({ storageScope, creatorName }: { storageScope: s
       setSavedLoading(true);
       setAgentStorageError("");
       try {
-        const remoteAgents = await assistantAgentService.listAgents();
+        const listed = typeof assistantAgentService.listAllAgents === "function"
+          ? await assistantAgentService.listAllAgents()
+          : { agents: await assistantAgentService.listAgents(), sharedAgents: [] };
+        const remoteAgents = listed.agents;
+        const remoteSharedAgents = listed.sharedAgents;
         const knownIds = new Set(remoteAgents.map(agent => agent.id));
         const migrated: AgentDraft[] = [];
         for (const legacyAgent of readDrafts(storageKey)) {
@@ -386,6 +410,7 @@ export function AssistantAgents({ storageScope, creatorName }: { storageScope: s
         if (!active) return;
         const byId = new Map([...migrated, ...remoteAgents].map(agent => [agent.id, agent]));
         setSaved([...byId.values()]);
+        setSharedAgents(remoteSharedAgents);
         try { localStorage.removeItem(storageKey); } catch { /* The database copy remains available. */ }
       } catch (loadError) {
         if (active) setAgentStorageError(loadError instanceof Error ? loadError.message : "Không thể tải danh sách trợ lý từ máy chủ.");
@@ -644,8 +669,20 @@ export function AssistantAgents({ storageScope, creatorName }: { storageScope: s
     }
   };
   const visibleSaved = saved.filter(item => `${item.name} ${item.description}`.toLocaleLowerCase("vi").includes(query.trim().toLocaleLowerCase("vi")));
+  const visibleShared = sharedAgents.filter(item => `${item.name} ${item.description} ${item.ownerName || ""}`.toLocaleLowerCase("vi").includes(query.trim().toLocaleLowerCase("vi")));
   const visibleSamples = assistantAgentTemplates.filter(item => `${item.name} ${item.description}`.toLocaleLowerCase("vi").includes(query.trim().toLocaleLowerCase("vi")));
   const activeChatIsSaved = chatAgent ? saved.some(item => item.id === chatAgent.id) : false;
+  const handleShareSaved = (updated: AgentDraft) => {
+    setSaved(current => current.map(item => item.id === updated.id ? updated : item));
+    setChatAgent(current => current?.id === updated.id ? updated : current);
+    setAgentNotice(
+      updated.shareScope === "company"
+        ? `Đã chia sẻ “${updated.name}” với toàn bộ công ty.`
+        : updated.shareScope === "users"
+          ? `Đã chia sẻ “${updated.name}” với ${updated.sharedWithUserIds?.length || 0} thành viên.`
+          : `Đã tắt chia sẻ cho “${updated.name}”.`,
+    );
+  };
 
   if (chatAgent) return <section ref={chatSectionRef} aria-label={`Trò chuyện với ${chatAgent.name}`} className="flex min-h-0 flex-1 flex-col bg-surface-container-lowest text-on-surface">
     <header className="flex shrink-0 items-center justify-between gap-3 border-b border-outline-variant px-4 py-3 sm:px-6">
@@ -660,17 +697,22 @@ export function AssistantAgents({ storageScope, creatorName }: { storageScope: s
         <div className="absolute left-0 top-full z-20 mt-2 max-h-72 w-72 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-outline-variant bg-surface-container-lowest p-2 shadow-lg">
           <p className="px-2 py-1 text-xs font-medium text-on-surface-variant">Trợ lý của tôi</p>
           {saved.map(agent => <button key={agent.id} type="button" disabled={chatBusy} onClick={event => { event.currentTarget.closest("details")?.removeAttribute("open"); openChat(agent); }} className={cn("flex min-h-11 w-full items-center gap-2 rounded-lg px-2 text-left text-sm hover:bg-surface-container-low disabled:opacity-45", focusClass)}><AgentAvatar avatar={agent.avatar} className="size-8" /><span className="min-w-0 flex-1 truncate">{agent.name}</span>{agent.id === chatAgent.id && <span className="text-xs text-primary">Đang mở</span>}</button>)}
+          {sharedAgents.length > 0 && <>
+            <p className="mt-1 border-t border-outline-variant px-2 pb-1 pt-2 text-xs font-medium text-on-surface-variant">Được chia sẻ với tôi</p>
+            {sharedAgents.map(agent => <button key={agent.id} type="button" disabled={chatBusy} onClick={event => { event.currentTarget.closest("details")?.removeAttribute("open"); openChat(agent); }} className={cn("flex min-h-11 w-full items-center gap-2 rounded-lg px-2 text-left text-sm hover:bg-surface-container-low disabled:opacity-45", focusClass)}><AgentAvatar avatar={agent.avatar} className="size-8" /><span className="min-w-0 flex-1 truncate">{agent.name}</span>{agent.id === chatAgent.id && <span className="text-xs text-primary">Đang mở</span>}</button>)}
+          </>}
           <button type="button" disabled={chatBusy} onClick={() => setChatAgent(null)} className={cn("mt-1 min-h-10 w-full rounded-lg border-t border-outline-variant px-2 pt-1 text-left text-sm text-primary disabled:opacity-45", focusClass)}>Tất cả trợ lý</button>
         </div>
       </details>
       </div>
       <div className="flex shrink-0 items-center gap-1">
         <button type="button" disabled={chatBusy || !activeChatIsSaved} title={!activeChatIsSaved ? "Lưu trợ lý trước khi thêm yêu thích" : undefined} aria-label={!activeChatIsSaved ? "Lưu trợ lý trước khi thêm yêu thích" : chatAgent.favorite ? `Bỏ yêu thích ${chatAgent.name}` : `Yêu thích ${chatAgent.name}`} aria-pressed={Boolean(chatAgent.favorite)} onClick={() => { void toggleFavorite(chatAgent.id); }} className={cn("grid size-10 place-items-center rounded-lg text-on-surface-variant hover:bg-surface-container-low disabled:opacity-45", chatAgent.favorite && "text-favorite", focusClass)}><Star className={cn("size-5", chatAgent.favorite && "fill-current")} aria-hidden="true" /></button>
-        {(!isSystemTemplateAgent(chatAgent) || activeChatIsSaved) && <details className="group relative">
+        {activeChatIsSaved && <details className="group relative">
           <summary aria-label={`Tùy chọn ${chatAgent.name}`} aria-disabled={chatBusy} onClick={event => { if (chatBusy) event.preventDefault(); }} className={cn("grid size-10 cursor-pointer list-none place-items-center rounded-lg text-on-surface-variant hover:bg-surface-container-low [&::-webkit-details-marker]:hidden", chatBusy && "pointer-events-none opacity-45", focusClass)}><MoreVertical className="size-5" aria-hidden="true" /></summary>
-          <div className="absolute right-0 z-20 mt-1 min-w-40 rounded-lg border border-outline-variant bg-surface-container-lowest p-1 shadow-md">
+          <div className="absolute right-0 z-20 mt-1 min-w-44 rounded-lg border border-outline-variant bg-surface-container-lowest p-1 shadow-md">
             {!isSystemTemplateAgent(chatAgent) && <button type="button" onClick={() => { setDraft(chatAgent); setEditorTab("general"); setChatAgent(null); }} className={cn("flex min-h-10 w-full items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-surface-container-low", focusClass)}><Settings2 className="size-4" aria-hidden="true" />Thiết lập trợ lý</button>}
-            {activeChatIsSaved && <button type="button" onClick={() => setDeleteTarget(chatAgent)} className={cn("flex min-h-10 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-error hover:bg-error/10", focusClass)}><Trash2 className="size-4" aria-hidden="true" />Xóa trợ lý</button>}
+            <button type="button" onClick={event => { event.currentTarget.closest("details")?.removeAttribute("open"); setShareTarget(chatAgent); }} className={cn("flex min-h-10 w-full items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-surface-container-low", focusClass)}><Share2 className="size-4" aria-hidden="true" />Chia sẻ</button>
+            <button type="button" onClick={() => setDeleteTarget(chatAgent)} className={cn("flex min-h-10 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-error hover:bg-error/10", focusClass)}><Trash2 className="size-4" aria-hidden="true" />Xóa trợ lý</button>
           </div>
         </details>}
       </div>
@@ -714,6 +756,7 @@ export function AssistantAgents({ storageScope, creatorName }: { storageScope: s
       {voiceMode !== "off" && <p role="status" className="sr-only">{voiceSpeaking ? "Trợ lý đang trả lời bằng giọng nói." : chatBusy ? "Trợ lý đang xử lý yêu cầu." : voiceListening ? "Micro đang nghe." : "Micro đang tạm dừng."}</p>}
     </form>
     <ConfirmDialog appearance="erp" native isOpen={Boolean(deleteTarget)} title="Xóa trợ lý?" description={`Trợ lý “${deleteTarget?.name || ""}” và lịch sử trò chuyện trên thiết bị sẽ bị xóa.`} confirmLabel="Xóa trợ lý" onClose={() => setDeleteTarget(null)} onConfirm={deleteAgent} />
+    <AssistantAgentShareDialog agent={shareTarget} onClose={() => setShareTarget(null)} onSaved={handleShareSaved} />
   </section>;
 
   if (draft) {
@@ -756,11 +799,18 @@ export function AssistantAgents({ storageScope, creatorName }: { storageScope: s
       <div className="mt-6 space-y-8">
         {tab !== "shared" && visibleSaved.length > 0 && <section aria-labelledby="my-agents-heading">
           <h4 id="my-agents-heading" className="mb-3 text-balance text-sm font-semibold">Trợ lý của tôi</h4>
-          <div className="grid gap-3 xl:grid-cols-2">{visibleSaved.map(item => <AgentCard key={item.id} name={item.name} avatar={item.avatar} subtitle="Của tôi" description={item.description || "Chưa có mô tả."} headerActions={<>
+          <div className="grid gap-3 xl:grid-cols-2">{visibleSaved.map(item => <AgentCard key={item.id} name={item.name} avatar={item.avatar} subtitle={ownAgentSubtitle(item)} description={item.description || "Chưa có mô tả."} headerActions={<>
             <button type="button" aria-label={item.favorite ? `Bỏ yêu thích ${item.name}` : `Yêu thích ${item.name}`} aria-pressed={Boolean(item.favorite)} onClick={() => { void toggleFavorite(item.id); }} className={cn("grid size-9 place-items-center rounded-lg text-on-surface-variant hover:bg-surface-container-low", item.favorite && "text-favorite", focusClass)}><Star className={cn("size-4", item.favorite && "fill-current")} aria-hidden="true" /></button>
-            <details className="group relative"><summary aria-label={`Tùy chọn ${item.name}`} className={cn("grid size-9 cursor-pointer list-none place-items-center rounded-lg text-on-surface-variant hover:bg-surface-container-low [&::-webkit-details-marker]:hidden", focusClass)}><MoreVertical className="size-4" aria-hidden="true" /></summary><div className="absolute right-0 z-10 mt-1 min-w-40 rounded-lg border border-outline-variant bg-surface-container-lowest p-1 shadow-md"><button type="button" onClick={event => { void cloneAgent(item, event.currentTarget); }} className={cn("flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-surface-container-low", focusClass)}><Copy className="size-4" aria-hidden="true" />Nhân bản</button><button type="button" onClick={() => setDeleteTarget(item)} className={cn("flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-error hover:bg-error/10", focusClass)}><Trash2 className="size-4" aria-hidden="true" />Xóa</button></div></details>
+            <details className="group relative"><summary aria-label={`Tùy chọn ${item.name}`} className={cn("grid size-9 cursor-pointer list-none place-items-center rounded-lg text-on-surface-variant hover:bg-surface-container-low [&::-webkit-details-marker]:hidden", focusClass)}><MoreVertical className="size-4" aria-hidden="true" /></summary><div className="absolute right-0 z-10 mt-1 min-w-40 rounded-lg border border-outline-variant bg-surface-container-lowest p-1 shadow-md"><button type="button" onClick={event => { event.currentTarget.closest("details")?.removeAttribute("open"); setShareTarget(item); }} className={cn("flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-surface-container-low", focusClass)}><Share2 className="size-4" aria-hidden="true" />Chia sẻ</button><button type="button" onClick={event => { void cloneAgent(item, event.currentTarget); }} className={cn("flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-surface-container-low", focusClass)}><Copy className="size-4" aria-hidden="true" />Nhân bản</button><button type="button" onClick={() => setDeleteTarget(item)} className={cn("flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-error hover:bg-error/10", focusClass)}><Trash2 className="size-4" aria-hidden="true" />Xóa</button></div></details>
           </>}>
             {!isSystemTemplateAgent(item) && <button type="button" onClick={() => { setDraft(item); setEditorTab("general"); setError(""); }} className={cn("inline-flex min-h-9 items-center gap-2 rounded-lg border border-outline-variant px-2.5 text-sm text-on-surface hover:bg-surface-container-low", focusClass)}><Settings2 className="size-4" aria-hidden="true" />Thiết lập trợ lý</button>}
+            <button type="button" onClick={() => openChat(item)} className={cn("inline-flex min-h-9 items-center gap-2 rounded-lg border border-primary px-2.5 text-sm text-primary hover:bg-primary/10", focusClass)}>Mở trò chuyện<ArrowUpRight className="size-4" aria-hidden="true" /></button>
+          </AgentCard>)}</div>
+        </section>}
+        {tab !== "mine" && visibleShared.length > 0 && <section aria-labelledby="shared-agents-heading">
+          <h4 id="shared-agents-heading" className="mb-3 text-balance text-sm font-semibold">Được chia sẻ với tôi</h4>
+          <div className="grid gap-3 xl:grid-cols-2">{visibleShared.map(item => <AgentCard key={item.id} name={item.name} avatar={item.avatar} subtitle={item.ownerName ? `Chia sẻ bởi ${item.ownerName}` : "Được chia sẻ trong công ty"} description={item.description || "Chưa có mô tả."}>
+            <button type="button" onClick={event => { void cloneAgent(item, event.currentTarget); }} className={cn("inline-flex min-h-9 items-center gap-2 rounded-lg border border-outline-variant px-2.5 text-sm text-on-surface hover:bg-surface-container-low", focusClass)}><Copy className="size-4" aria-hidden="true" />Nhân bản</button>
             <button type="button" onClick={() => openChat(item)} className={cn("inline-flex min-h-9 items-center gap-2 rounded-lg border border-primary px-2.5 text-sm text-primary hover:bg-primary/10", focusClass)}>Mở trò chuyện<ArrowUpRight className="size-4" aria-hidden="true" /></button>
           </AgentCard>)}</div>
         </section>}
@@ -771,7 +821,7 @@ export function AssistantAgents({ storageScope, creatorName }: { storageScope: s
             <button type="button" disabled={savedLoading} onClick={() => openSampleChat(item)} className={cn("inline-flex min-h-9 items-center gap-2 rounded-lg border border-primary px-2.5 text-sm text-primary hover:bg-primary/10 disabled:opacity-50", focusClass)}>Mở trò chuyện<ArrowUpRight className="size-4" aria-hidden="true" /></button>
           </AgentCard>)}</div>
         </section>}
-        {!savedLoading && !agentStorageError && (tab === "shared" || (tab === "mine" && !visibleSaved.length) || (tab === "all" && !visibleSaved.length && !visibleSamples.length)) && <div className="mx-auto flex max-w-md flex-col items-center rounded-xl border border-outline-variant bg-surface-container-low p-6 text-center"><HrEmptyIllustration kind="search" /><p className="mt-1 text-pretty text-sm text-on-surface-variant">{tab === "shared" ? "Chưa có trợ lý nào được chia sẻ với bạn." : query ? "Không tìm thấy trợ lý phù hợp." : "Bạn chưa có Trợ lý AI nào."}</p>{tab !== "shared" && <button type="button" onClick={() => { setQuery(""); start(); }} className={cn("mt-4 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-on-primary", focusClass)}>Tạo Trợ lý AI</button>}</div>}
+        {!savedLoading && !agentStorageError && ((tab === "shared" && !visibleShared.length) || (tab === "mine" && !visibleSaved.length) || (tab === "all" && !visibleSaved.length && !visibleShared.length && !visibleSamples.length)) && <div className="mx-auto flex max-w-md flex-col items-center rounded-xl border border-outline-variant bg-surface-container-low p-6 text-center"><HrEmptyIllustration kind="search" /><p className="mt-1 text-pretty text-sm text-on-surface-variant">{tab === "shared" ? (query ? "Không tìm thấy trợ lý được chia sẻ phù hợp." : "Chưa có trợ lý nào được chia sẻ với bạn.") : query ? "Không tìm thấy trợ lý phù hợp." : "Bạn chưa có Trợ lý AI nào."}</p>{tab !== "shared" && <button type="button" onClick={() => { setQuery(""); start(); }} className={cn("mt-4 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-on-primary", focusClass)}>Tạo Trợ lý AI</button>}</div>}
       </div>
     </div>
     <AssistantAgentTemplateDialog
@@ -783,5 +833,6 @@ export function AssistantAgents({ storageScope, creatorName }: { storageScope: s
       onUse={addTemplateAgent}
     />
     <ConfirmDialog appearance="erp" native isOpen={Boolean(deleteTarget)} title="Xóa trợ lý?" description={`Trợ lý “${deleteTarget?.name || ""}” và lịch sử trò chuyện trên thiết bị sẽ bị xóa.`} confirmLabel="Xóa trợ lý" onClose={() => setDeleteTarget(null)} onConfirm={deleteAgent} />
+    <AssistantAgentShareDialog agent={shareTarget} onClose={() => setShareTarget(null)} onSaved={handleShareSaved} />
   </section>;
 }

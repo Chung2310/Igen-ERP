@@ -1,5 +1,13 @@
 export type AgentChatMessage = { role: "user" | "assistant"; content: string; attachmentName?: string; attachmentText?: string };
 export type AgentKnowledge = { title: string; kind: "text" | "link" | "file"; content: string };
+export type AssistantAgentShareScope = "private" | "company" | "users";
+export type AssistantAgentShareTarget = {
+  id: string;
+  displayName: string;
+  email: string;
+  role?: string;
+  photoURL?: string;
+};
 export type UserAssistantAgent = {
   id: string;
   name: string;
@@ -11,8 +19,15 @@ export type UserAssistantAgent = {
   favorite: boolean;
   openingQuestions: string[];
   knowledge: Array<AgentKnowledge & { id: string; createdAt: string }>;
+  shareScope?: AssistantAgentShareScope;
+  sharedWithUserIds?: string[];
+  ownerName?: string;
+  isSharedWithMe?: boolean;
 };
-export type UserAssistantAgentInput = Omit<UserAssistantAgent, "id">;
+export type UserAssistantAgentInput = Pick<
+  UserAssistantAgent,
+  "name" | "description" | "instructions" | "avoid" | "tone" | "avatar" | "favorite" | "openingQuestions" | "knowledge"
+>;
 
 async function agentRequest<T>(path: string, init: RequestInit): Promise<T> {
   const token = localStorage.getItem("accessToken");
@@ -25,11 +40,35 @@ async function agentRequest<T>(path: string, init: RequestInit): Promise<T> {
   return result.data as T;
 }
 
+function toAgentFieldsPayload(agent: UserAssistantAgentInput): UserAssistantAgentInput {
+  return {
+    name: agent.name,
+    description: agent.description,
+    instructions: agent.instructions,
+    avoid: agent.avoid,
+    tone: agent.tone,
+    avatar: agent.avatar,
+    favorite: agent.favorite,
+    openingQuestions: agent.openingQuestions,
+    knowledge: agent.knowledge,
+  };
+}
+
 export const assistantAgentService = {
   listAgents: async () => (await agentRequest<{ agents: UserAssistantAgent[] }>("", { method: "GET" })).agents,
-  createAgent: async (agent: UserAssistantAgent) => agentRequest<UserAssistantAgent>("", { method: "POST", body: JSON.stringify(agent) }),
-  updateAgent: (id: string, agent: UserAssistantAgentInput) => agentRequest<UserAssistantAgent>(`/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(agent) }),
+  listAllAgents: async () => {
+    const data = await agentRequest<{ agents: UserAssistantAgent[]; sharedAgents?: UserAssistantAgent[] }>("", { method: "GET" });
+    return {
+      agents: Array.isArray(data.agents) ? data.agents : [],
+      sharedAgents: Array.isArray(data.sharedAgents) ? data.sharedAgents : [],
+    };
+  },
+  listShareTargets: async () => (await agentRequest<{ users: AssistantAgentShareTarget[] }>("/share-targets", { method: "GET" })).users,
+  createAgent: async (agent: UserAssistantAgent) => agentRequest<UserAssistantAgent>("", { method: "POST", body: JSON.stringify({ id: agent.id, ...toAgentFieldsPayload(agent) }) }),
+  updateAgent: (id: string, agent: UserAssistantAgentInput) => agentRequest<UserAssistantAgent>(`/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(toAgentFieldsPayload(agent)) }),
   setAgentFavorite: (id: string, favorite: boolean) => agentRequest<UserAssistantAgent>(`/${encodeURIComponent(id)}/favorite`, { method: "PATCH", body: JSON.stringify({ favorite }) }),
+  updateAgentSharing: (id: string, payload: { shareScope: AssistantAgentShareScope; sharedWithUserIds: string[] }) =>
+    agentRequest<UserAssistantAgent>(`/${encodeURIComponent(id)}/share`, { method: "PATCH", body: JSON.stringify(payload) }),
   deleteAgent: (id: string) => agentRequest<{ id: string }>(`/${encodeURIComponent(id)}`, { method: "DELETE" }),
   extractFile: (file: File) => {
     const form = new FormData();

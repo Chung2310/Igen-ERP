@@ -90,9 +90,15 @@ export function startZbsWorker() {
   const tick = () => {
     if (active || stopped) return;
     active = processNextZbsMessage().then(async () => {
-      if (Date.now() >= nextReconcile) { nextReconcile = Date.now() + 10000; await reconcileNextZbsBatch(); }
+      // Health tracks a successful outbox poll; Zalo status reconciliation is auxiliary.
       if (process.env.ZBS_WORKER_HEARTBEAT_FILE) await writeFile(process.env.ZBS_WORKER_HEARTBEAT_FILE, String(Date.now()));
-    }).catch(() => { console.error("[ZBS worker] Không thể xử lý hàng đợi."); }).finally(() => { active = undefined; });
+      if (Date.now() >= nextReconcile) { nextReconcile = Date.now() + 10000; await reconcileNextZbsBatch(); }
+    }).catch((error: unknown) => {
+      const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+      const safeMessage = message.replace(/(mongodb(?:\+srv)?:\/\/)[^\s@]+@/gi, (_match, scheme: string) => `${scheme}[redacted]@`)
+        .replace(/\bBearer\s+\S+/gi, "Bearer [redacted]").slice(0, 500);
+      console.error(`[ZBS worker] Queue polling or reconciliation failed: ${safeMessage}`);
+    }).finally(() => { active = undefined; });
   };
   const timer = setInterval(tick, 1000); timer.unref(); tick();
   stopWorker = async () => { stopped = true; clearInterval(timer); await active; stopWorker = undefined; };

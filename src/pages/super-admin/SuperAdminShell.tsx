@@ -13,6 +13,7 @@ import { UserManagementPanel } from "./users/UserManagementPanel";
 import { SuperAdminAccountsPage } from "./admins/SuperAdminAccountsPage";
 import AiSubscriptionsPage from "./subscriptions/AiSubscriptionsPage";
 import { SuperAdminAssistantFeedbackPage } from "./assistant-feedback/SuperAdminAssistantFeedbackPage";
+import { SuperAdminIgenCutUpdatesPage } from "./igencut/SuperAdminIgenCutUpdatesPage";
 import { LogOut, Menu, X } from "lucide-react";
 import { getSidebarArtworkIcon, type SidebarArtworkName } from "../../components/common/SidebarMenuIcon";
 import {
@@ -27,7 +28,7 @@ export default function SuperAdminShell() {
     localStorage.getItem("accessToken") ? "authenticated" : "password"
   );
   
-  const [activeTab, setActiveTab] = React.useState<"overview" | "activity" | "sessions" | "tenants" | "users" | "admins" | "subscriptions" | "assistant-feedback">("overview");
+  const [activeTab, setActiveTab] = React.useState<"overview" | "activity" | "sessions" | "tenants" | "users" | "admins" | "subscriptions" | "assistant-feedback" | "igencut-updates">("overview");
   const [selectedTenantCode, setSelectedTenantCode] = React.useState<string | null>(null);
   const [challenge, setChallenge] = React.useState(pendingChallenge?.challengeId || "");
   const [email, setEmail] = React.useState("");
@@ -170,6 +171,8 @@ export default function SuperAdminShell() {
         return <AiSubscriptionsPage />;
       case "assistant-feedback":
         return <SuperAdminAssistantFeedbackPage />;
+      case "igencut-updates":
+        return <SuperAdminIgenCutUpdatesPage />;
       case "overview":
       default:
         return <DashboardTab />;
@@ -183,6 +186,7 @@ export default function SuperAdminShell() {
     { id: "users" as const, label: "Quản trị tài khoản", artwork: "user" },
     { id: "admins" as const, label: "Tài khoản Super Admin", artwork: "shield" },
     { id: "tenants" as const, label: "Quản lý doanh nghiệp", artwork: "warehouse" },
+    { id: "igencut-updates" as const, label: "Bản cập nhật iGenCut", artwork: "device" },
     { id: "subscriptions" as const, label: "Gói cước & hạn mức", artwork: "package" },
     { id: "sessions" as const, label: "Quản lý phiên làm việc", artwork: "device" },
   ];
