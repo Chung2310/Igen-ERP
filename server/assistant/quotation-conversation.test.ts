@@ -53,6 +53,7 @@ vi.mock("./documents", () => ({ answerAssistantConversation: vi.fn() }));
 vi.mock("./session-memory", () => ({ SESSION_MEMORY_LIMIT: 2400, summarizeAssistantSession: async () => null }));
 import { inferCustomerQuoteMode, processTurn, resolvePendingReferenceSelectionAnswer } from "./service";
 import { operationById } from "./catalog";
+import { outsideQuotationModule } from "./module-scope";
 import type { AssistantReferenceSelection } from "../../src/shared/assistant-workflow";
 import { parseAssistantResultTable } from "../../src/shared/assistant-result-table";
 import { createElement } from "react";
@@ -74,6 +75,67 @@ const turn = async (input: any) => {
 };
 const interpreted = (action: string, values: Record<string, unknown>) => state.interpret.mockResolvedValueOnce({ actionId: `quotation.${action}`, values, intentType: "workflow", newRequest: false });
 const confirm = (reply: any) => turn({ decision: { id: reply.action.id, confirmed: true } });
+it.each([
+  "Cho mình hỏi bảng lương tháng này thế nào?",
+  "lap bao gia cho An roi kiem tra ton kho camera",
+  "Xóa phiếu chi hôm qua",
+  "Phân hệ quản lý học viên dùng thế nào?",
+  "“Xóa phiếu chi hôm qua”",
+  "Tạo hợp đồng cho An và duyệt đơn nghỉ phép",
+  "Gia hạn hợp đồng thử việc cho An",
+  "tai mau hop dong lao dong",
+  "Cập nhật bảng giá trên POS",
+  "Xuất báo giá cho phiếu sửa chữa SC-01",
+  "Xem ngân sách chiến dịch quảng cáo",
+  "Xóa sản phẩm trong kho",
+  "Đúng rồi, ký hợp đồng lao động",
+  "Cập nhật hồ sơ khách hàng trong CRM",
+  "Kiểm tra dự toán và nhập bảng giá vào kho",
+])("declines an outside quotation request without calling a business API: %s", async (text) => {
+  const result = await turn({ assistantScope: "quotation", text });
+  expect(result.reply).toBe("Mình chỉ hỗ trợ các nghiệp vụ trong phân hệ Báo giá.");
+  expect(result.status).toBe("unsupported");
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
+it.each(["Báo giá máy chấm công cho phòng nhân sự", "Lập dự toán phần mềm quản lý tồn kho", "Báo giá phần mềm tính lương và chấm công",
+  "Tạo báo giá máy POS cho cửa hàng", "Lập báo giá dịch vụ sửa chữa camera cho khách An",
+  "Sửa số lượng sản phẩm trên báo giá", "Tải mẫu hợp đồng thi công", "Giảm ngân sách của báo giá còn 15 triệu",
+])("keeps quotation descriptions in scope: %s", text => {
+  expect(outsideQuotationModule(text)).toBeUndefined();
+});
+it("defaults a repair-service quote to the quotation export and asks only for the source document", async () => {
+  const ask = (text: string) => turn({ assistantScope: "quotation", text });
+  interpreted("quote.export", {});
+  const exporting = await ask("Xuất báo giá sửa chữa");
+  expect(exporting.status).toBe("collecting");
+  expect(exporting.reply).not.toContain("phiếu sửa chữa");
+  expect(state.session.pending.actionId).toBe("quotation.quote.export");
+  expect(state.interpret.mock.calls[0][7]).toEqual(["quotation"]);
+  expect(state.interpret.mock.calls[0][10]).toBe("quotation");
+  fetcher.mockClear();
+  const clarified = await ask("Trên phiếu sửa chữa SC-01");
+  expect(clarified.reply).toBe("Mình chỉ hỗ trợ các nghiệp vụ trong phân hệ Báo giá.");
+  expect(fetcher).not.toHaveBeenCalled();
+  expect(state.session.pending.actionId).toBe("quotation.quote.export");
+});
+it.each([
+  { intentType: "workflow", actionId: "employee.list" },
+  { intentType: "workflow", actionId: "quotation.customer-quote.create", remainingRequests: ["Xem bảng lương tháng này"] },
+  { queryPlan: [{ actionId: "quotation.customer-quote.list" }, { actionId: "employee.list" }] },
+  { intentType: "ambiguous", suggestedActionIds: ["employee.list"] },
+  { intentType: "ambiguous", businessDiscovery: { actionIds: ["employee.list"] } },
+  { intentType: "ambiguous", clarificationModules: ["hr"] },
+])("rejects an outside part of an interpreted plan before any lookup, preview or write: %j", async plan => {
+  state.interpret.mockResolvedValueOnce({ actionId: null, values: {}, ...plan });
+  const result = await turn({ assistantScope: "quotation", text: "Giúp mình xử lý yêu cầu này" });
+  expect(result.reply).toBe("Mình chỉ hỗ trợ các nghiệp vụ trong phân hệ Báo giá.");
+  expect(result.status).toBe("unsupported");
+  expect(result.action).toBeUndefined();
+  expect(state.session.pending).toBeFalsy();
+  expect(state.session.remainingRequests || []).toEqual([]);
+  expect(fetcher).not.toHaveBeenCalled();
+});
 it.each(["ai", "manual"])("keeps the scope and replaces the previous budget in %s mode", mode => {
   const previous = { sourceRequirements: "Camera và Wi-Fi cho nhà 3 tầng, ngân sách 20 triệu", __assistantQuotationMode: mode };
   const op = operationById("quotation.customer-quote.create")!;
@@ -87,6 +149,15 @@ it("keeps the quotation preview through a contextual question and edit, then con
   interpreted("customer-quote.create", { customerName: "An", templateId: "Mẫu chuẩn", items: JSON.stringify([{ catalogItemId: "ML01", quantity: 1 }]) });
   const preview = await turn({ text: "Lập báo giá khách hàng An, máy lọc ML01, mẫu Mẫu chuẩn, ngân sách 2 triệu, chưa xuất file" });
   expect(preview.status).toBe("confirmation");
+  const redirected = await turn({ assistantScope: "quotation", previewId: preview.action!.id, text: "Đúng rồi, duyệt đơn nghỉ phép cho An" });
+  expect(redirected.reply).toBe("Mình chỉ hỗ trợ các nghiệp vụ trong phân hệ Báo giá.");
+  expect(redirected.status).toBe("confirmation");
+  expect(redirected.action).toEqual(preview.action);
+  state.provider.mockResolvedValueOnce({ text: JSON.stringify({ intent: "outside_quotation", answer: "Hướng dẫn ngoài phạm vi" }) });
+  const unrelated = await turn({ assistantScope: "quotation", previewId: preview.action!.id, text: "Những ai đã quẹt thẻ sáng nay?" });
+  expect(unrelated.reply).toBe("Mình chỉ hỗ trợ các nghiệp vụ trong phân hệ Báo giá.");
+  expect(unrelated.action).toEqual(preview.action);
+  expect(quotes).toHaveLength(0);
   state.provider.mockResolvedValueOnce({ text: JSON.stringify({ intent: "question", answer: "Báo giá đang đứng tên An." }) });
   const answer = await turn({ previewId: preview.action!.id, text: "Đang để tên ai vậy?" });
   expect(answer.action?.id).toBe(preview.action!.id);
@@ -1323,6 +1394,24 @@ it("asks again when a natural language choice matches multiple options", async (
   expect(state.interpret).toHaveBeenCalledTimes(1);
 });
 
+it("keeps the same quotation choices through an unrelated question and answers the next in-scope question", async () => {
+  const ask = (text: string) => turn({ assistantScope: "quotation", text });
+  interpreted("customer-quote.create", {});
+  const start = await ask("lập báo giá mới");
+  const draft = structuredClone(state.session.pending);
+  fetcher.mockClear();
+  state.provider.mockResolvedValueOnce({ text: JSON.stringify({ withinQuotation: false, answer: "Nội dung ngoài phân hệ" }) });
+  const outside = await ask("Giải thích cái này giúp tôi");
+  expect(outside.reply).toBe("Mình chỉ hỗ trợ các nghiệp vụ trong phân hệ Báo giá.");
+  expect(outside.referenceSelections).toEqual(start.referenceSelections);
+  expect(state.session.pending).toEqual(draft);
+  state.provider.mockResolvedValueOnce({ text: JSON.stringify({ withinQuotation: true, answer: "Bạn tự chọn sản phẩm trong bảng giá." }) });
+  const inside = await ask("Tự chọn sản phẩm là gì?");
+  expect(inside.reply).toContain("Bạn tự chọn sản phẩm trong bảng giá.");
+  expect(inside.referenceSelections).toEqual(start.referenceSelections);
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
 it.each(["general_question", "ambiguous", "unsupported"] as const)("keeps a pending choice after an unclear %s reply", async intentType => {
   interpreted("customer-quote.create", {});
   const startStep = await turn({ text: "tạo báo giá mới" });
@@ -1470,12 +1559,12 @@ it("does not mistake a customer-name-only reply for the AI requirement when both
 
 it("answers a quotation question without requiring a module keyword", async () => {
   state.interpret.mockResolvedValueOnce({ actionId: null, values: {}, intentType: "general_question" });
-  state.provider.mockResolvedValueOnce({ text: "Thời hạn hiệu lực là khoảng thời gian khách có thể chấp nhận mức giá đã gửi." });
+  state.provider.mockResolvedValueOnce({ text: JSON.stringify({ withinQuotation: true, answer: "Thời hạn hiệu lực là khoảng thời gian khách có thể chấp nhận mức giá đã gửi." }) });
   const reply = await turn({ assistantScope: "quotation", text: "Thời hạn hiệu lực nghĩa là gì?" });
   expect(reply.status).toBe("completed");
   expect(reply.reply).toContain("khách có thể chấp nhận");
   state.interpret.mockResolvedValueOnce({ actionId: null, values: {}, intentType: "general_question" });
-  state.provider.mockResolvedValueOnce({ text: "Khi hết thời hạn đó, bạn có thể lập lại báo giá." });
+  state.provider.mockResolvedValueOnce({ text: JSON.stringify({ withinQuotation: true, answer: "Khi hết thời hạn đó, bạn có thể lập lại báo giá." }) });
   const followUp = await turn({ assistantScope: "quotation", text: "Hết hạn thì sao?" });
   expect(followUp.reply).toContain("lập lại báo giá");
   expect(state.provider.mock.calls.at(-1)![0].messages).toEqual(expect.arrayContaining([

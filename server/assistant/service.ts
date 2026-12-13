@@ -1,5 +1,5 @@
 import { interpretPreviewReply } from "./preview-reply";
-import { interpretRequest } from "./semantic-interpreter";
+import { interpretRequest as interpretAssistantRequest } from "./semantic-interpreter";
 import { combineAssistantPlanResults } from "./plan-results";
 import { formatAssistantResultTable } from "../../src/shared/assistant-result-table";
 import { ExecutionBudget, PlanStoppedError, PlanCancelledError } from "./execution-budget";
@@ -35,6 +35,8 @@ import { formatQuotationResult, quotationResultLink, quotationValue } from "./qu
 import { customerQuoteBrief, quotationIntent } from "./quotation-intent";
 import { quotationBudget, readVietnameseAmount } from "../../src/shared/vietnamese-amount";
 import { quotationWorkflowInstructions } from "./quotation-catalog";
+import { outsideQuotationModule } from "./module-scope";
+import { quotationDocumentContext, quotationScopeNotice } from "./quotation-scope";
 import { formatAssistantTemporalValue } from "../../src/shared/assistant-date";
 import { completeAssistantOperation, hasAssistantUpdatePayload as hasUpdatePayload, type AssistantCompletion } from "./completion";
 import { collectAnalysisPages, renderListAnalysis, validateListAnalysis } from "./list-analysis";
@@ -2429,14 +2431,31 @@ export async function assistantTurnStatus(req: AuthenticatedRequest, requestId: 
 }
 
 export interface TurnExecutionControl { background?: boolean; cancelled?: () => Promise<boolean>; signal?: AbortSignal; readV2?: import("./read-v2-contract").ClientReadTurnV2; }
+class QuotationScopeError extends AssistantError {}
+
 export async function processTurn(req: AuthenticatedRequest, input: TurnInput, control: TurnExecutionControl = {}): Promise<AssistantReply> {
   input = { ...input };
   const budget = new ExecutionBudget(control.background);
   const scope = scopeOf(req);
   const assistantMode = input.assistantScope === "quotation" ? "work" : input.mode || "work";
+  const interpretRequest: typeof interpretAssistantRequest = async (...args) => {
+    if (input.assistantScope !== "quotation") return interpretAssistantRequest(...args);
+    const [text, workflows, draft, messages, instructions, memories, memory, , expanded, clarification] = args;
+    if (outsideQuotationModule(text)) throw new QuotationScopeError(quotationScopeNotice);
+    const plan = await interpretAssistantRequest(text, workflows.filter(workflow => workflow.module === "quotation"),
+      draft, messages, [instructions, quotationDocumentContext].filter(Boolean).join("\n"), memories, memory,
+      ["quotation"], expanded, clarification, "quotation");
+    const actions = [plan.actionId, ...(plan.queryPlan ?? []).map(query => query.actionId),
+      ...(plan.suggestedActionIds ?? []), ...(plan.businessDiscovery?.actionIds ?? [])];
+    if (plan.intentType === "unsupported" || plan.memoryProposal
+      || actions.some(id => id && operationById(id)?.module !== "quotation")
+      || plan.clarificationModules?.some(module => module !== "quotation")
+      || plan.remainingRequests?.some(request => outsideQuotationModule(request))) throw new QuotationScopeError(quotationScopeNotice);
+    return plan;
+  };
   await ensureAssistantIndexes();
   const projectInstructions = input.assistantScope === "quotation"
-    ? "Hội thoại này dành cho Báo giá. Hiểu câu ngắn theo câu hỏi và hồ sơ ở lượt trước. Khi người dùng hỏi cách làm hoặc ý nghĩa, chọn general_question. Khi họ muốn tra cứu số liệu hoặc thực hiện thao tác, chọn nghiệp vụ Báo giá phù hợp. Nếu thiếu thông tin để xác định yêu cầu, hỏi làm rõ."
+    ? "Hội thoại này dành cho Báo giá. Chỉ chọn general_question cho câu hỏi thuộc Báo giá. Nếu có yêu cầu tra cứu, hướng dẫn hoặc thao tác thuộc phân hệ khác, kể cả khi ghép với yêu cầu Báo giá, trả unsupported, không trích giá trị hay lập kế hoạch."
     : input.projectId ? await projectInstructionsForConversation(req, input.projectId, input.conversationId, input.text || "") : "";
   const fileDigestInput = input.conversationUpload ? {
     fileName: input.conversationUpload.fileName,
@@ -2525,6 +2544,18 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
   let fallbackModule: string | undefined;
   let fallbackReason: FallbackReason = "technical";
   let responseRules = "";
+  let hasQuotationScopeGuidance = false;
+  const quotationScopeReply = (): AssistantReply => {
+    hasQuotationScopeGuidance = true;
+    needsIntentClarification = true;
+    const hasDraft = Boolean(pending || activeWorkflowSelection);
+    return {
+      status: pending?.resolved && session.lastReply?.status === "confirmation" ? "confirmation" : hasDraft ? "collecting" : "unsupported",
+      reply: quotationScopeNotice,
+      ...(pending ? { action: pending.preview, referenceSelections: pending.referenceSelections, inputForm: session.lastReply?.inputForm, quotationAcceptanceForm: session.lastReply?.quotationAcceptanceForm } : {}),
+      ...(activeWorkflowSelection ? { workflowSelection: activeWorkflowSelection } : {}),
+    };
+  };
   const observeCompletedGoalStep = () => {
     if (!goalOrchestrationEnabled || !goalContext || !completion || reply.status !== "completed") return;
     const operation = completion.operation;
@@ -2537,6 +2568,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
   const shouldUseGoalContext = () => goalOrchestrationEnabled && Boolean(goalContext)
     && Boolean(remainingRequests.length || pending?.goalConfirmation || activeWorkflowSelection);
   const unsupportedReply = (text: string, module?: string): AssistantReply => {
+    if (input.assistantScope === "quotation" && module && module !== "quotation") return quotationScopeReply();
     needsIntentClarification = true;
     fallbackModule = module;
     if (fallbackReason !== "permission") fallbackReason = "unsupported";
@@ -2572,6 +2604,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
   const history = [...session.messages, { role: "user", content: historyContent, createdAt: new Date().toISOString(), ...(input.attachmentRefs?.length ? { attachmentRefs: input.attachmentRefs } : {}) }];
 
   const execute = async (op: AssistantOperation, workflow: AssistantWorkflow, values: Record<string, AssistantValue>, password?: string, reportConstraintText = input.text || pending?.intent || "", forceRawRead = false): Promise<AssistantReply> => {
+    if (input.assistantScope === "quotation" && op.module !== "quotation") return quotationScopeReply();
     fallbackOperation = op;
     const dispatch = async (resolved: Record<string, AssistantValue>, lookup?: () => Promise<any>) => {
       if (await control.cancelled?.()) throw new PlanCancelledError("Đã dừng theo yêu cầu. Các bước đã hoàn tất được giữ nguyên.");
@@ -2943,6 +2976,9 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
   };
 
   const prepare = async (actionId: string, provided: Record<string, unknown>, forceConfirmation = false, intent = input.text || "", selectedReferenceKeys: string[] = [], forceRawRead = false, requestReason?: string, skippedSelectionKeys: string[] = []): Promise<AssistantReply> => {
+    if (input.assistantScope === "quotation" && operationById(actionId)?.module !== "quotation") {
+      return quotationScopeReply();
+    }
     if (isBusinessExcelRequest(intent) && operationById(actionId)?.method !== "GET") {
       throw new AssistantError("Bạn cho mình biết danh sách và bộ lọc cần xuất Excel nhé. Chưa thực hiện thay đổi dữ liệu nào.", 422);
     }
@@ -3480,19 +3516,22 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
     const memoryAnswer = normalizeAssistantText(input.text || "").trim().replace(/[.!?]+$/, "");
     let previewReply: Awaited<ReturnType<typeof interpretPreviewReply>> | undefined;
     let documentEdit: ReturnType<typeof quotationPreviewEdit>;
+    const outsideModule = input.assistantScope === "quotation" && input.text && outsideQuotationModule(input.text);
     if (input.previewId) {
       if (!input.text || !pending?.resolved || pending.id !== input.previewId ||
           session.lastReply?.status !== "confirmation" || session.lastReply.action?.id !== pending.id) {
         throw new AssistantError("Bản xem trước đã thay đổi. Bạn mở lại bản hiện tại để kiểm tra nhé.", 409);
       }
-      budget.plan();
-      const previewOperation = operationById(pending.actionId);
-      if (previewOperation?.module === "quotation") {
-        documentEdit = quotationPreviewEdit(input.text, pending.resolved, previewOperation, session.lastReply.reply);
-      }
-      previewReply = documentEdit ? { intent: "edit" } : await interpretPreviewReply(input.text, pending.preview, session.lastReply.reply, session.messages);
-      if (previewReply.intent === "confirm" || previewReply.intent === "cancel") {
-        input.decision = { id: pending.id, confirmed: previewReply.intent === "confirm" };
+      if (!outsideModule) {
+        budget.plan();
+        const previewOperation = operationById(pending.actionId);
+        if (previewOperation?.module === "quotation") {
+          documentEdit = quotationPreviewEdit(input.text, pending.resolved, previewOperation, session.lastReply.reply);
+        }
+        previewReply = documentEdit ? { intent: "edit" } : await interpretPreviewReply(input.text, pending.preview, session.lastReply.reply, session.messages, undefined, input.assistantScope);
+        if (previewReply.intent === "confirm" || previewReply.intent === "cancel") {
+          input.decision = { id: pending.id, confirmed: previewReply.intent === "confirm" };
+        }
       }
     }
     const naturalWorkflowSelectionAnswer = activeWorkflowSelection && input.text && !input.workflowSelection
@@ -3515,7 +3554,9 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       && !input.attachment && !conversationFile && /^(?:giup (?:toi|minh) )?(?:(?:xac nhan|danh dau) (?:da )?)?ky hop dong (?:vua|moi) (?:tao|lap)(?: xong)?(?: di| nhe)?[.!]*$/.test(normalizeAssistantText(input.text || ""));
     const acceptCurrentContract = assistantMode === "work" && (input.assistantScope === "quotation" || input.moduleContext === "quotation")
       && !input.attachment && !conversationFile && /^(?:tao|lap) (?:bien ban )?nghiem thu (?:tu |cho )?hop dong (?:tren|nay|do|vua ky)(?: di| nhe)?[.!]*$/.test(normalizeAssistantText(input.text || ""));
-    if (acceptCurrentContract) {
+    if (outsideModule || previewReply?.intent === "outside_quotation") {
+      reply = quotationScopeReply();
+    } else if (acceptCurrentContract) {
       const previous = await latestCompletedAction(req, input.conversationId);
       const source = previous?.actionId === "quotation.contract.create" ? await lastCreatedContract(req, input.conversationId)
         : previous?.actionId?.startsWith("quotation.contract.") ? previous.payload : undefined;
@@ -3608,6 +3649,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
           ? "Mình chưa giải thích được rõ các phương án lúc này. Bạn nói rõ muốn hỏi phương án nào nhé."
           : "Mình chưa giải thích được câu trả lời trước lúc này. Bạn cho biết phần nào cần làm rõ nhé.";
       }
+      if (input.assistantScope === "quotation" && explanation === quotationScopeNotice) throw new QuotationScopeError(quotationScopeNotice);
       needsIntentClarification = true;
       const interactionStillPending = Boolean(pending || activeWorkflowSelection);
       reply = {
@@ -3749,7 +3791,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       const followUp = declined ? null : await createdRecordFollowUp(req, input.conversationId);
       reply = declined ? { status: "completed", reply: "Được nhé, mình giữ nguyên thông tin vừa tạo." }
         : followUp && (input.assistantScope !== "quotation" || operationById(followUp.actionId)?.module === "quotation") ? await prepare(followUp.actionId, followUp.values, false, "Bổ sung thông tin vừa tạo")
-        : followUp ? { status: "unsupported", reply: "Mình chỉ hỗ trợ phân hệ Báo giá trong tab này." } : { status: "collecting", reply: "Được nhé. Bạn gửi giúp mình mục muốn bổ sung và nội dung cụ thể. Mình sẽ chuẩn bị bản cập nhật để bạn kiểm tra trước khi lưu." };
+        : followUp ? quotationScopeReply() : { status: "collecting", reply: "Được nhé. Bạn gửi giúp mình mục muốn bổ sung và nội dung cụ thể. Mình sẽ chuẩn bị bản cập nhật để bạn kiểm tra trước khi lưu." };
     } else if (activeWorkflowSelection && naturalWorkflowSelectionAnswer?.ambiguousKeys.includes("workflowAction")) {
       needsIntentClarification = true;
       reply = {
@@ -3842,11 +3884,6 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         interpreted = { ...interpreted, newRequest: false };
       } else if (resumesQueuedGoal) {
         interpreted = { ...interpreted, newRequest: false };
-      }
-      if (input.assistantScope === "quotation" && interpreted.actionId && operationById(interpreted.actionId)?.module !== "quotation") {
-        interpreted = { actionId: null, values: {}, intentType: "unsupported", unsupportedModule: "quotation" };
-      } else if (input.assistantScope === "quotation" && interpreted.intentType === "unsupported") {
-        interpreted = { ...interpreted, unsupportedModule: "quotation" };
       }
       const normalizedPendingSupplement = normalizeAssistantText(effectiveInputText);
       const looksLikeFieldAnswer = Boolean(effectiveInputText)
@@ -4358,7 +4395,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
           reply = { status: "collecting", reply: `${courseChoice}${pending ? "\n\nYêu cầu trước vẫn được giữ." : ""}` };
         } else if (interpreted.intentType === "unsupported") {
           if (input.assistantScope === "quotation") {
-            reply = { status: "unsupported", reply: "Mình chỉ hỗ trợ phân hệ Báo giá: báo giá khách hàng, dự toán, bảng giá, ngân sách, mẫu tài liệu, hợp đồng và nghiệm thu. Bạn gửi yêu cầu thuộc một trong các mục này nhé." };
+            reply = quotationScopeReply();
           } else {
           const guidance = unsupportedReply(input.text || "", interpreted.unsupportedModule);
           if (pending?.referenceSelections?.length && !interpreted.newRequest) {
@@ -4383,7 +4420,8 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
             } : undefined),
             visualAttachments: conversationFile?.visualAttachments,
           });
-          if (pending) {
+          if (answer.trim() === quotationScopeNotice) reply = quotationScopeReply();
+          else if (pending) {
             needsIntentClarification = true;
             reply = { ...session.lastReply, status: session.lastReply?.status === "confirmation" ? "confirmation" : "collecting", reply: answer, action: pending.preview };
           } else reply = { status: "completed", reply: answer };
@@ -4467,7 +4505,9 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
     const uncertain = error instanceof UncertainExecutionError || (hasDispatched && !(error instanceof AssistantError));
     fallbackReason = uncertain ? "uncertain" : error instanceof AssistantInterpretationError ? "provider" : error instanceof AssistantError && error.status === 403 ? "permission"
       : error instanceof AssistantApiRejection && [400, 409, 422].includes(error.status) ? "validation" : "technical";
-    if (input.workflowSelection && activeWorkflowSelection
+    if (error instanceof QuotationScopeError) {
+      reply = quotationScopeReply();
+    } else if (input.workflowSelection && activeWorkflowSelection
       && (input.workflowSelection.id !== activeWorkflowSelection.id || !submittedWorkflowOption)
       && error instanceof AssistantError && error.status === 409) {
       needsIntentClarification = true;
@@ -4578,18 +4618,6 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         [settings.instructions || "", projectInstructions, ...(shouldUseGoalContext() ? [assistantGoalInterpretationInstructions] : [])].filter(Boolean).join("\n"),
         input.assistantScope === "quotation" ? [] : settings.memoryEnabled ? await assistantMemoryContext(req, nextRequest) : [],
         [sessionMemory, shouldUseGoalContext() ? assistantGoalModelContext(goalContext, remainingRequests, workflows) : ""].filter(Boolean).join("\n"));
-      if (input.assistantScope === "quotation" && next.actionId && operationById(next.actionId)?.module !== "quotation") {
-        needsIntentClarification = true;
-        remainingRequests = [];
-        reply = { status: "unsupported", reply: "Mình chỉ hỗ trợ phân hệ Báo giá trong tab này." };
-        break;
-      }
-      if (input.assistantScope === "quotation" && next.memoryProposal) {
-        needsIntentClarification = true;
-        remainingRequests = [];
-        reply = { status: "unsupported", reply: "Mình chỉ hỗ trợ các nghiệp vụ trong phân hệ Báo giá." };
-        break;
-      }
       if (!next.actionId || next.cancel || next.memoryProposal) {
         needsIntentClarification = true;
         const workflowSelection = !next.actionId && !next.cancel && !next.memoryProposal && next.intentType === "ambiguous"
@@ -4624,6 +4652,11 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       await AssistantSessionModel.updateOne(sessionFilter, { $set: { pending, remainingRequests } });
       await AssistantTurnModel.updateOne({ _id: turn._id }, { $set: { steps } });
     } catch (error) {
+      if (error instanceof QuotationScopeError) {
+        remainingRequests = [];
+        reply = quotationScopeReply();
+        break;
+      }
       const uncertain = error instanceof UncertainExecutionError || (!(error instanceof AssistantApiRejection)
         && steps.at(-1)?.requestId === stepRequestId && steps.at(-1)?.status === "executing");
       fallbackReason = uncertain ? "uncertain" : error instanceof AssistantInterpretationError ? "provider" : error instanceof AssistantError && error.status === 403 ? "permission"
@@ -4659,10 +4692,10 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
     reply = presentAssistantReply(reply, defaultedLabels);
     // Confirmation turns can dispatch before the intent-discovery branch loads workflows.
     // Keep fallback navigation scoped to the user's currently available modules.
-    if (!availableWorkflows.length && ["failed", "unsupported", "uncertain"].includes(reply.status)) {
+    if (!hasQuotationScopeGuidance && !availableWorkflows.length && ["failed", "unsupported", "uncertain"].includes(reply.status)) {
       try { availableWorkflows = await listWorkflows(req); } catch { /* Preserve the original failure. */ }
     }
-    reply = appendAssistantFallback(reply, {
+    if (!hasQuotationScopeGuidance) reply = appendAssistantFallback(reply, {
       operation: fallbackOperation,
       module: fallbackModule || manualGuidanceContext?.module,
       workflows: availableWorkflows,
