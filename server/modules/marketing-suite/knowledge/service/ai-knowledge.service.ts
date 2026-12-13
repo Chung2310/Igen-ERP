@@ -924,12 +924,8 @@ export const aiKnowledgeService = {
     channel?: "facebook" | "zalo" | "tiktok";
     pageId?: string;
     trainingKnowledge?: string;
-    scenarioDocumentId?: string;
   }) {
     const history = params.history || [];
-    const scenarioDocumentId = params.scenarioDocumentId && mongoose.isValidObjectId(params.scenarioDocumentId)
-      ? params.scenarioDocumentId
-      : undefined;
     const query = buildChatKnowledgeQuery(params.message, history);
     const scope = { companyCode: params.companyCode, channel: params.channel, pageId: params.pageId };
     const scenarioQuery = [...history.slice(-6).map((item) => item.text), params.message].join("\n").slice(-4000);
@@ -962,13 +958,7 @@ export const aiKnowledgeService = {
         ...scope, query, documentTypes, strictDocumentTypes: true, topK: 3,
         maxContextChars: Math.floor(7500 / groups.length),
       }))),
-      scenarioDocumentId
-        ? this.searchRelevantContext({
-            ...scope, query: scenarioQuery, documentTypes: ["scenario"], strictDocumentTypes: true,
-            preserveDocumentOrder: true, topK: 5, maxContextChars: 3500,
-            documentId: scenarioDocumentId,
-          })
-        : Promise.resolve({ contextText: "", matches: 0, items: [], bestScore: 0, productCandidateNames: [], shouldAskProductConfirmation: false, debugQueryTokens: [], debugRawQueryTokens: [] }),
+      this.searchScenarioContext({ ...scope, query: scenarioQuery, topK: 5 }),
       hasPurchaseIntent
         ? this.searchRelevantContext({
             ...scope,
@@ -1055,7 +1045,7 @@ export const aiKnowledgeService = {
     companyCode?: string;
     query: string;
     channel?: "facebook" | "zalo" | "tiktok";
-    purpose?: Exclude<PurposeScope, "all">;
+    purpose?: Exclude<PurposeScope, "all"> | readonly Exclude<PurposeScope, "all">[];
     topK?: number;
     pageId?: string;
     documentTypes?: KnowledgeDocumentType[];
@@ -1275,12 +1265,14 @@ export const aiKnowledgeService = {
     pageId?: string;
     topK?: number;
     documentId?: string;
+    purpose?: Exclude<PurposeScope, "all"> | readonly Exclude<PurposeScope, "all">[];
   }) {
-    if (!params.documentId || !mongoose.isValidObjectId(params.documentId)) {
-      return { contextText: "", matches: 0, items: [], bestScore: 0, productCandidateNames: [], shouldAskProductConfirmation: false, debugQueryTokens: [], debugRawQueryTokens: [] };
-    }
+    const { documentId, ...scope } = params;
+    const selectedDocumentId = documentId && mongoose.isValidObjectId(documentId) ? documentId : undefined;
     return this.searchRelevantContext({
-      ...params,
+      ...scope,
+      ...(selectedDocumentId ? { documentId: selectedDocumentId } : {}),
+      purpose: params.purpose || ["sales", "support"],
       topK: params.topK || 5,
       documentTypes: ["scenario"],
       strictDocumentTypes: true,
