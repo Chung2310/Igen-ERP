@@ -4,6 +4,7 @@ import { TikTokConversationModel, TikTokMessageModel } from "../model/tiktok-mes
 import { UserModel } from "../../../../model/user.model.ts";
 import { emitToMessengerAccount } from "../../shared/socket";
 import { aiAutoReplyService } from "./ai-auto-reply.service.ts";
+import { scheduleHumanAutoResume } from "./human-auto-resume";
 
 export const tiktokMessengerService = {
 
@@ -297,7 +298,7 @@ export const tiktokMessengerService = {
   /**
    * Gửi phản hồi tin nhắn cho khách hàng qua TikTok Business Messaging API
    */
-  async sendReply(businessAccountId: string, conversationId: string, text: string, senderType: "human" | "ai" = "human") {
+  async sendReply(businessAccountId: string, conversationId: string, text: string, senderType: "human" | "ai" = "human", beforeSend?: () => Promise<void>) {
     const conversation = await TikTokConversationModel.findOne({ _id: conversationId, businessAccountId });
     if (!conversation) {
       throw new Error("Không tìm thấy cuộc hội thoại TikTok để trả lời.");
@@ -360,6 +361,7 @@ export const tiktokMessengerService = {
     };
 
     try {
+      await beforeSend?.();
       const response = await (globalThis as any).fetch(url, {
         method: "POST",
         headers: {
@@ -392,8 +394,18 @@ export const tiktokMessengerService = {
     conversation.lastMessageAt = sentAt;
     conversation.unreadCount = 0;
     if (senderType === "human") {
-      conversation.aiPausedUntil = await aiAutoReplyService.getHumanReplyPauseUntil?.("tiktok", conversation.businessAccountId)
-        || new Date(Date.now() + 30 * 60 * 1000);
+      const dueAt = await aiAutoReplyService.getHumanReplyPauseUntil?.("tiktok", businessAccountId, sentAt)
+        || new Date(sentAt.getTime() + 30 * 60_000);
+      const resumeScheduled = await scheduleHumanAutoResume({ channel: "tiktok", platformId: businessAccountId,
+        conversationId: String(conversation._id), messageId: newMsg.messageId, messageAt: sentAt, dueAt });
+      if (resumeScheduled) {
+        conversation.lastHumanReplyAt = sentAt;
+        conversation.aiPausedUntil = dueAt;
+        conversation.aiResumeStatus = "pending";
+        conversation.aiResumeAt = dueAt;
+        conversation.aiResumeSourceMessageId = newMsg.messageId;
+        conversation.aiResumeAttempts = 0;
+      }
     }
     await conversation.save();
     newMsg.status = "delivered";

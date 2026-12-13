@@ -1,6 +1,7 @@
 import { ZaloConversationModel, ZaloMessageModel } from "../model/zalo-messenger.model";
 import { FacebookAutoReplyJobModel } from "../model/facebook-auto-reply-job.model";
 import { emitToMessengerAccount } from "../../shared/socket";
+import { scheduleHumanAutoResume } from "./human-auto-resume";
 
 export const ZALO_OA_MESSAGE_EVENTS = ["oa_send_text", "oa_send_image", "oa_send_gif", "oa_send_list", "oa_send_file", "oa_send_sticker"];
 export const ZALO_HUMAN_REPLY_EVENTS = ZALO_OA_MESSAGE_EVENTS.filter(event => event !== "oa_send_list");
@@ -41,11 +42,9 @@ export async function recordZaloHumanReply(input: {
   }, { upsert: true, returnDocument: "after" });
   if (!conversation) return;
   const conversationId = String(conversation._id);
-  const paused = await ZaloConversationModel.updateOne({
-    _id: conversation._id, oaId,
-    $or: [{ lastHumanReplyAt: null }, { lastHumanReplyAt: { $lt: timestamp } }],
-  }, { $set: { lastHumanReplyAt: timestamp }, $max: { aiPausedUntil: pauseUntil } });
-  if (paused.modifiedCount && pauseUntil > new Date()) {
+  const resumeScheduled = await scheduleHumanAutoResume({ channel: "zalo", platformId: oaId,
+    conversationId, messageId, messageAt: timestamp, dueAt: pauseUntil });
+  if (resumeScheduled && pauseUntil > new Date()) {
     aiAutoReplyService.cancelPendingReply(conversationId, "human_reply", "zalo");
     await FacebookAutoReplyJobModel.updateOne({ channel: "zalo", conversationId, status: { $in: ["pending", "processing"] } }, {
       $set: { status: "cancelled", lastError: "Cancelled after an OA administrator replied." },

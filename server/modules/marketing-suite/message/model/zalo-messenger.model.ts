@@ -15,6 +15,12 @@ export interface IZaloConversation extends Document {
   isVip: boolean;
   aiPausedUntil?: Date;
   lastHumanReplyAt?: Date;
+  aiResumeStatus?: "idle" | "pending" | "processing" | "resumed" | "cancelled" | "failed";
+  aiResumeAt?: Date;
+  aiResumeSourceMessageId?: string;
+  aiResumeAttempts?: number;
+  aiResumeLeaseToken?: string;
+  aiResumeLeaseUntil?: Date;
   lastSender?: "user" | "assistant";
   lastAssistantMessageAt?: Date;
   lastAssistantMessageId?: string;
@@ -32,6 +38,7 @@ export interface IZaloMessage extends Document {
   recipientId: string;    // User ID người nhận
   direction: "inbound" | "outbound"; // inbound: khách nhắn tới, outbound: mình gửi đi
   text: string;
+  ocrText?: string;
   attachments: Array<{
     type: string;
     url: string;
@@ -65,6 +72,12 @@ const ZaloConversationSchema: Schema = new Schema(
     isVip: { type: Boolean, default: false },
     aiPausedUntil: { type: Date, default: null },
     lastHumanReplyAt: { type: Date, default: null },
+    aiResumeStatus: { type: String, enum: ["idle", "pending", "processing", "resumed", "cancelled", "failed"], default: "idle", index: true },
+    aiResumeAt: { type: Date, default: null, index: true },
+    aiResumeSourceMessageId: { type: String, default: "" },
+    aiResumeAttempts: { type: Number, default: 0 },
+    aiResumeLeaseToken: { type: String },
+    aiResumeLeaseUntil: { type: Date },
     lastSender: { type: String, enum: ["user", "assistant"], default: "user" },
     lastAssistantMessageAt: { type: Date, default: null },
     lastAssistantMessageId: { type: String },
@@ -87,6 +100,7 @@ const ZaloMessageSchema: Schema = new Schema(
     recipientId: { type: String, required: true },
     direction: { type: String, enum: ["inbound", "outbound"], required: true },
     text: { type: String, default: "" },
+    ocrText: { type: String, default: "", maxlength: 5000, select: false },
     attachments: [
       {
         type: { type: String },
