@@ -15,9 +15,13 @@ export function mapActiveKnowledgeChunks<T extends ChunkSnapshot>(chunks: T[], d
     .map(chunk => ({ ...chunk, documentId: active.get(String(chunk.documentId))! }));
 }
 
-export function knowledgeUsageFilter(channel: IAIKnowledgeDocument["channelScope"][number], purpose: IAIKnowledgeDocument["purposeScope"][number], pageId?: string) {
+export function knowledgeUsageFilter(
+  channel: IAIKnowledgeDocument["channelScope"][number],
+  purpose: IAIKnowledgeDocument["purposeScope"][number] | readonly IAIKnowledgeDocument["purposeScope"][number][],
+  pageId?: string,
+) {
   const channels: IAIKnowledgeDocument["channelScope"] = ["all", channel];
-  const purposes: IAIKnowledgeDocument["purposeScope"] = ["all", purpose];
+  const purposes: IAIKnowledgeDocument["purposeScope"] = ["all", ...(Array.isArray(purpose) ? purpose : [purpose])];
   return { $and: [
     { $or: [{ channelScope: { $in: channels } }, { channelScope: { $exists: false } }] },
     { $or: [{ purposeScope: { $in: purposes } }, { purposeScope: { $exists: false } }] },
