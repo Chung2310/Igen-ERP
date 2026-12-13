@@ -11,6 +11,7 @@ import { SocialIntegrationModel } from "./model/social-integration.model";
 import { getMarketingAppUrl } from "./runtime-settings";
 import { protectMarketingSecrets } from "./secret-fields";
 import { zaloConfigError, zaloCredentialsForIntegration } from "./zalo-app-config";
+import { getNewPageAiCareConfig } from "./ai-care-defaults";
 
 const SESSION_AGE = 10 * 60_000;
 const CALLBACK_PATH = "/api/v1/zalo/oauth-callback";
@@ -199,7 +200,11 @@ zaloOAuthRouter.get("/zalo/oauth-callback", async (req, res) => {
           zaloTokenAppId: session.appId,
         },
         $inc: { zaloConnectionVersion: 1 },
-        $setOnInsert: { displayName: oa.oaName, createdBy: session.userId },
+        $setOnInsert: {
+          displayName: oa.oaName,
+          createdBy: session.userId,
+          aiAutoReplyConfig: getNewPageAiCareConfig("Zalo"),
+        },
       },
       { upsert: !existing, returnDocument: "after", runValidators: true, projection: { _id: 1 } },
     );

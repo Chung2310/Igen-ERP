@@ -3,6 +3,7 @@ import { broadcastEvent } from "../socket";
 import { MarketingContentModel } from "../../campaign/model/marketing-content.model.ts";
 import { MarketingCampaignSlotModel } from "../../campaign/model/marketing-campaign-slot.model.ts";
 import { SocialIntegrationModel } from "../model/social-integration.model.ts";
+import { getNewPageAiCareConfig } from "../ai-care-defaults.ts";
 import { UserModel } from "../../../../model/user.model.ts";
 import { telegramService } from "./telegram.service.ts";
 import { cloudinaryService } from "./cloudinary.service.ts";
@@ -770,6 +771,7 @@ async function saveCompanyTikTokOAuthIntegration(params: {
     },
     {
       $set: payload,
+      $setOnInsert: { aiAutoReplyConfig: getNewPageAiCareConfig("TikTok") },
     },
     {
       upsert: true,

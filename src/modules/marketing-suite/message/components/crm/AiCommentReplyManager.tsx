@@ -49,12 +49,10 @@ const DEFAULT_CONFIG: AIChatConfig = {
   advancedInstructions: "",
   customerAddressStyle: "",
   trainingKnowledge: "",
-  customerServiceScript: "",
   customerServiceScriptFileName: "",
   model: AI_REPLY_PRIMARY_MODEL,
   autoFollowUpEnabled: false,
   followUpDelayHours: 2,
-  followUpPrompt: "",
   businessIndustry: "general",
   scenarioDocumentId: "",
 };
@@ -542,14 +540,6 @@ export function AiCommentReplyManager({
                 />
               </div>
               {activeAccount?.platform === "Facebook" && <p className="text-pretty text-xs text-on-surface-variant">Facebook: tối đa 24 giờ từ tin khách.</p>}
-              <label htmlFor="ai-care-followup-prompt" className="text-sm font-medium text-on-surface">Kịch bản follow-up</label>
-              <textarea
-                id="ai-care-followup-prompt"
-                value={config.followUpPrompt || ""}
-                onChange={(event) => setConfig((previous) => ({ ...previous, followUpPrompt: event.target.value }))}
-                rows={2}
-                className="w-full rounded-xl border border-outline-variant bg-surface-container-lowest p-3 text-sm text-on-surface focus:border-primary focus:outline-none"
-              />
             </div>
           )}
         </div>
@@ -559,7 +549,7 @@ export function AiCommentReplyManager({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h3 id="ai-care-scenario-title" className="flex items-center gap-2 text-balance text-sm font-semibold text-on-surface">
             <FileText aria-hidden="true" className="size-4 text-primary" />
-            Kịch bản chăm sóc
+            Kịch bản trong Kho tri thức
           </h3>
           <label className={cn("inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-xl border border-outline-variant bg-surface-container-lowest px-3 text-sm font-medium text-on-surface transition-colors hover:bg-surface-container-low focus-within:outline-2 focus-within:outline-primary", uploading && "opacity-60")}>
             <Upload aria-hidden="true" className="size-4 text-primary" />
@@ -568,14 +558,6 @@ export function AiCommentReplyManager({
           </label>
         </div>
         <p className="mt-2 text-sm text-on-surface-variant text-pretty">{config.customerServiceScriptFileName || (config.scenarioDocumentId ? "Đã gắn kịch bản" : "Chưa có kịch bản")}</p>
-        <label htmlFor="ai-care-scenario-text" className="mt-3 block text-sm font-medium text-on-surface">Kịch bản trả lời</label>
-        <textarea
-          id="ai-care-scenario-text"
-          value={config.customerServiceScript || ""}
-          onChange={(event) => setConfig((previous) => ({ ...previous, customerServiceScript: event.target.value }))}
-          rows={4}
-          className="mt-1.5 w-full rounded-xl border border-outline-variant bg-surface-container-lowest p-3 text-sm text-on-surface focus:border-primary focus:outline-none"
-        />
         <label htmlFor="ai-care-rules" className="mt-3 block text-sm font-medium text-on-surface">Quy tắc bổ sung</label>
         <textarea
           id="ai-care-rules"

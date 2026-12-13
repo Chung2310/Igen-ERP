@@ -130,7 +130,17 @@ it("connects the verified OA with PKCE and stores encrypted tokens for the origi
         isConnected: true, accessToken: expect.stringMatching(/^v1\./), refreshToken: expect.stringMatching(/^v1\./),
         tokenExpiredAt: expect.any(Date),
       }),
-      $setOnInsert: expect.objectContaining({ displayName: "OA thử nghiệm", createdBy: session.userId }),
+      $setOnInsert: expect.objectContaining({
+        displayName: "OA thử nghiệm",
+        createdBy: session.userId,
+        aiAutoReplyConfig: expect.objectContaining({
+          enabled: true,
+          chatReplyEnabled: true,
+          commentReplyEnabled: false,
+          autoFollowUpEnabled: true,
+          humanReplyPauseMinutes: 30,
+        }),
+      }),
     }),
     expect.objectContaining({ upsert: true }),
   );

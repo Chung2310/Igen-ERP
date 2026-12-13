@@ -3,6 +3,7 @@ import { Request, Response } from "express";
 import { facebookPostService } from "../service/facebook-post.service.ts";
 import { FacebookWebhookSubscriptionError, requireFacebookWebhookSubscription } from "../service/facebook-webhook-subscription";
 import { SocialIntegrationModel } from "../model/social-integration.model.ts";
+import { getNewPageAiCareConfig } from "../ai-care-defaults.ts";
 import { UserDataDeletionModel } from "../model/user-data-deletion.model.ts";
 import { assertMarketingAccountOwnership } from "../account-ownership";
 import { MarketingContentModel } from "../../campaign/model/marketing-content.model.ts";
@@ -370,7 +371,8 @@ export const facebookPostController = {
                   facebookUserId: page.facebookUserId,
                   isMock: false,
                   connectedAt: new Date()
-                }
+                },
+                $setOnInsert: { aiAutoReplyConfig: getNewPageAiCareConfig("Facebook") },
               },
               { upsert: true, new: true }
             );
