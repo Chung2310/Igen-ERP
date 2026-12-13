@@ -2248,10 +2248,12 @@ function throwAssistantProviderFailure(error: unknown): never {
 }
 export async function interpretRequest(text: string, workflows: AssistantWorkflow[], pending: unknown, messages: {role: string; content: string}[], instructions = "", memories: string[] = [], sessionMemory = "", knownModules: string[] = [], expanded = false, clarificationContext = false, moduleContext?: string, functionRecoveryAttempted = false): Promise<AssistantInterpretation> {
   const latestUserReply = text;
+  const quotationOnly = moduleContext === "quotation" && knownModules.length === 1 && knownModules[0] === "quotation"
+    && workflows.every(workflow => workflow.module === "quotation");
   if (clarificationContext) {
     text = clarificationContinuationText(text, messages);
     instructions += "\nCâu hiện tại là trả lời cho câu hỏi làm rõ đang chờ. Giữ nguyên mục tiêu người dùng chưa hoàn tất ở các lượt trước và kết hợp câu trả lời hiện tại vào mục tiêu đó. Không coi câu trả lời ngắn là yêu cầu độc lập, không hỏi lại phần đã được trả lời; nếu vẫn thiếu thông tin thì hỏi đúng phần còn thiếu.";
-  } else text = retailContextContinuationText(text, messages);
+  } else if (!quotationOnly) text = retailContextContinuationText(text, messages);
   workflows = workflows.filter(workflow => workflow.enabled);
   const deterministicMarketingCampaigns = explicitMarketingCampaignLookupPlan(text, workflows);
   if (deterministicMarketingCampaigns) return deterministicMarketingCampaigns;
@@ -2278,7 +2280,7 @@ export async function interpretRequest(text: string, workflows: AssistantWorkflo
     text,
     ...(clarificationContext ? messages.filter(message => message.role === "user").slice(-6).map(message => message.content) : []),
   ];
-  const requestedPartnerModule = inferPartnerModule(text);
+  const requestedPartnerModule = quotationOnly ? undefined : inferPartnerModule(text);
   const requestedPartnerWorkflows = requestedPartnerModule
     ? workflows.filter(workflow => workflow.module === requestedPartnerModule)
     : workflows;
@@ -2294,7 +2296,7 @@ export async function interpretRequest(text: string, workflows: AssistantWorkflo
   const explicitlyTargetsCompanyAndProjectAttendance = /\b(?:van phong|nhan su cong ty|nhan vien cong ty)\b/.test(initialBusinessRequest)
     && /\b(?:cong trinh|du an)\b/.test(initialBusinessRequest)
     && /\b(?:nghi|vang|cham cong|khong toi|khong den)\b/.test(initialBusinessRequest);
-  const requestedWorkerModule = !requestedPartnerModule && !explicitlyTargetsCompanyAndProjectAttendance && explicitlyTargetsProjectLabor(text);
+  const requestedWorkerModule = !quotationOnly && !requestedPartnerModule && !explicitlyTargetsCompanyAndProjectAttendance && explicitlyTargetsProjectLabor(text);
   const requestedWorkerWorkflows = requestedWorkerModule
     ? workflows.filter(workflow => workflow.module === "worker")
     : workflows;
@@ -2322,12 +2324,11 @@ export async function interpretRequest(text: string, workflows: AssistantWorkflo
     && /\b(?:cham cong|attendance)\b/.test(initialRequest)
     && /\b(?:hom nay|today)\b/.test(initialRequest)
     && !/\b(?:toan cong ty|toan bo cong ty|toan bo nhan su|toan bo nhan vien|van phong|nhan su cong ty|nhan vien cong ty|du an|lao dong|cong nhan|nhan cong)\b/.test(initialRequest);
-  if (needsAttendanceRateScope) return {
-    actionId: null,
-    values: {},
-    intentType: "ambiguous",
-    clarification: "Bạn muốn tính tỷ lệ trên toàn bộ nhân sự trong chi nhánh hay chỉ những người được xếp lịch làm hôm nay? Báo cáo hiện chưa kèm danh sách người có lịch.",
-  };
+  if (needsAttendanceRateScope) {
+    if (quotationOnly) return { actionId: null, values: {}, intentType: "unsupported" };
+    return { actionId: null, values: {}, intentType: "ambiguous",
+      clarification: "Bạn muốn tính tỷ lệ trên toàn bộ nhân sự trong chi nhánh hay chỉ những người được xếp lịch làm hôm nay? Báo cáo hiện chưa kèm danh sách người có lịch." };
+  }
   if (quotationModuleContext) {
     instructions += "\nNgữ cảnh màn hình hiện tại là phân hệ Báo giá. Khi yêu cầu không nêu rõ một phân hệ khác, ưu tiên các chức năng Báo giá; ngữ cảnh này không phải dữ liệu để tự điền và không thay cho xác nhận thao tác.";
     const quoteCreate = allWorkflows.find(workflow => workflow.actionId === "quotation.customer-quote.create");

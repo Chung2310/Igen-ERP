@@ -35,6 +35,39 @@ export function explicitAssistantModules(text: string): string[] {
     return [];
   });
 }
+// Match the object of a request within its clause. A product or customer
+// description can contain these same terms inside a valid quotation.
+const outsideQuotationObjects = {
+  hr: "bang luong|luong nhan vien|cham cong|don (?:xin )?nghi phep|(?:mau )?hop dong (?:lao dong|thu viec)|ho so nhan vien",
+  inventory: "ton kho|phieu (?:nhap|xuat|chuyen) kho|(?:san pham|danh muc san pham|bang gia) (?:trong|tu|vao) kho",
+  customer: "(?:ho so |danh sach )?khach hang (?:trong|tren|tu|cua) crm",
+  finance: "phieu thu|phieu chi|so quy",
+  student: "hoc phi|danh sach hoc vien|ho so hoc vien",
+  healthcare: "lich kham|ho so benh nhan",
+  retail: "don ban le|ca ban hang|(?:bao gia|bang gia|danh muc san pham) (?:(?:cua|tren|tai|ben|trong) )?(?:pos|quay ban le)",
+  repair: "(?:tren |trong )?phieu (?:sua chua|bao hanh)|bao gia (?:sua chua )?(?:(?:cua|cho|tren|trong|tu) )?phieu (?:tiep nhan|sua chua|bao hanh)",
+  marketing: "chien dich marketing|ngan sach (?:cua )?(?:chien dich (?:quang cao|marketing)|quang cao)",
+};
+const requestVerbs = "tra cuu|kiem tra|cho xem|xem|tinh|tao|lap|duyet|sua|xoa|liet ke|thong ke|cap nhat|dat|gia han|xac nhan ky|ky|xuat|nhap|tai|doi|chinh sua";
+const clauseBoundary = new RegExp(`\\b(?:roi|sau do|dong thoi|va(?= (?:${requestVerbs})\\b))\\s+`);
+const outsideQuotationRequests = Object.entries(outsideQuotationObjects).map(([module, objects]) => ({
+  module,
+  pattern: new RegExp(`^(?:(?:ban|hay|vui long|lam on|giup toi|cho minh hoi|cho toi hoi|toi muon|minh muon|cach|lam sao de|huong dan|toi can) )*(?:(?:${requestVerbs}) (?:giup (?:toi|minh) )?)?(?:${objects})\\b`),
+}));
+
+export function outsideQuotationModule(text: string): string | undefined {
+  const message = text.trim().replace(/^["“]([^"”]+)["”]$/u, "$1");
+  const clauses = message.replace(/["“][^"”]+["”]/gu, " ").split(/[,;.!?\n]+/u)
+    .flatMap(part => normalize(part).split(clauseBoundary));
+  for (const clause of clauses) {
+    const explicit = /\b(?:phan he|module|man hinh|tab)\b/.test(clause)
+      && explicitAssistantModules(clause.replace(/\btab\b/g, "phan he")).find(module => module !== "quotation");
+    if (explicit) return explicit;
+    const match = outsideQuotationRequests.find(rule => rule.pattern.test(clause.trim()));
+    if (match) return match.module;
+  }
+}
+
 export function scopeAssistantWorkflows(text: string, workflows: readonly AssistantWorkflow[]) {
   const modules = explicitAssistantModules(text);
   return { modules, workflows: workflows.filter(workflow => workflow.enabled && (!modules.length || modules.some(module => operationWithinScope(operationById(workflow.actionId) || workflow, module)))) };
