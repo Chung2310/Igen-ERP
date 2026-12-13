@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Bot, Check, Clock3, FileText, Image as ImageIcon, Upload, Zap } from "lucide-react";
 import { StyledSelect } from "../../../../../components/common/StyledSelect";
+import { cn } from "../../../../student-management/lib/utils";
 import { SocialPlatformIcon } from "./SocialPlatformIcon";
 import { toast } from "../../../../../pages/Toast";
 import { useAuth } from "../../../shared/context/AuthContext";
@@ -46,12 +47,14 @@ const DEFAULT_CONFIG: AIChatConfig = {
   autoFeedback: false,
   replyDelay: 15,
   advancedInstructions: "",
+  customerAddressStyle: "",
   trainingKnowledge: "",
   customerServiceScript: "",
   customerServiceScriptFileName: "",
   model: AI_REPLY_PRIMARY_MODEL,
   autoFollowUpEnabled: false,
   followUpDelayHours: 2,
+  followUpPrompt: "",
   businessIndustry: "general",
   scenarioDocumentId: "",
 };
@@ -67,7 +70,7 @@ function normalizeConfig(value?: Record<string, unknown> | null): AIChatConfig {
       : typeof raw.enabled === "boolean" ? raw.enabled : true,
     commentReplyEnabled: Boolean(raw.commentReplyEnabled),
     imageReplyEnabled: true,
-    humanReplyPauseMinutes: Number(raw.humanReplyPauseMinutes) || 30,
+    humanReplyPauseMinutes: Math.min(240, Math.max(5, Number(raw.humanReplyPauseMinutes) || 30)),
     autoFollowUpEnabled: Boolean(raw.autoFollowUpEnabled),
     followUpDelayHours: Number(raw.followUpDelayHours) || 2,
     businessIndustry: INDUSTRIES.some((item) => item.value === raw.businessIndustry)
@@ -114,6 +117,7 @@ export function AiCommentReplyManager({
   const activeAccount = accounts.find((item) => item._id === activeAccountId) || initialAccount;
   const [targetAccountIds, setTargetAccountIds] = useState<string[]>([]);
   const [config, setConfig] = useState<AIChatConfig>(DEFAULT_CONFIG);
+  const [humanPauseInput, setHumanPauseInput] = useState("30");
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -132,6 +136,7 @@ export function AiCommentReplyManager({
   useEffect(() => {
     if (!activeAccount?._id) {
       setConfig(DEFAULT_CONFIG);
+      setHumanPauseInput("30");
       return;
     }
     let current = true;
@@ -145,15 +150,29 @@ export function AiCommentReplyManager({
         });
         const result = await response.json().catch(() => ({}));
         if (response.ok && result.data?.aiAutoReplyConfig) stored = result.data.aiAutoReplyConfig;
-        const next = normalizeConfig(stored);
+        const normalized = normalizeConfig(stored);
+        const next = activeAccount.platform === "Facebook" && normalized.followUpDelayHours > 24
+          ? { ...normalized, followUpDelayHours: 24 }
+          : normalized;
         if (!current) return;
         setConfig(next);
+        setHumanPauseInput(String(next.humanReplyPauseMinutes || 30));
         const parts = delayParts(next.followUpDelayHours || 2);
         setFollowUpAmount(parts.value);
         setFollowUpUnit(parts.unit);
       } catch (error) {
         console.error("[AiCareSettings] Could not load account configuration:", error);
-        if (current) setConfig(integrationConfig(activeAccount));
+        if (current) {
+          const normalizedFallback = integrationConfig(activeAccount);
+          const fallback = activeAccount.platform === "Facebook" && normalizedFallback.followUpDelayHours > 24
+            ? { ...normalizedFallback, followUpDelayHours: 24 }
+            : normalizedFallback;
+          setConfig(fallback);
+          setHumanPauseInput(String(fallback.humanReplyPauseMinutes || 30));
+          const parts = delayParts(fallback.followUpDelayHours || 2);
+          setFollowUpAmount(parts.value);
+          setFollowUpUnit(parts.unit);
+        }
       } finally {
         if (current) setLoading(false);
       }
@@ -163,12 +182,14 @@ export function AiCommentReplyManager({
   }, [activeAccount?._id]);
 
   const updateDelay = (amount: number, unit: "hours" | "days" | "weeks") => {
-    const max = unit === "weeks" ? 12 : unit === "days" ? 84 : 2016;
-    const min = unit === "hours" ? 0.5 : 1;
+    const selectedUnit = activeAccount?.platform === "Facebook" ? "hours" : unit;
+    const max = activeAccount?.platform === "Facebook" ? 24
+      : selectedUnit === "weeks" ? 12 : selectedUnit === "days" ? 84 : 2016;
+    const min = selectedUnit === "hours" ? 0.5 : 1;
     const safeAmount = Math.min(max, Math.max(min, amount));
     setFollowUpAmount(safeAmount);
-    setFollowUpUnit(unit);
-    const factor = unit === "weeks" ? 168 : unit === "days" ? 24 : 1;
+    setFollowUpUnit(selectedUnit);
+    const factor = selectedUnit === "weeks" ? 168 : selectedUnit === "days" ? 24 : 1;
     setConfig((previous) => ({ ...previous, followUpDelayHours: safeAmount * factor }));
   };
 
@@ -235,13 +256,21 @@ export function AiCommentReplyManager({
           if (currentResponse.ok && currentResult.data?.aiAutoReplyConfig) storedTargetConfig = currentResult.data.aiAutoReplyConfig;
         }
         const savedTargetConfig = normalizeConfig(storedTargetConfig);
+        const targetCommentReplyEnabled = target.platform === "Facebook" && nextConfig.commentReplyEnabled;
+        const targetAutoFollowUpEnabled = (target.platform === "Facebook" || target.platform === "Zalo") && nextConfig.autoFollowUpEnabled;
+        const targetEnabled = Boolean(nextConfig.chatReplyEnabled || targetCommentReplyEnabled || targetAutoFollowUpEnabled);
         const targetConfig = {
           ...nextConfig,
-          commentReplyEnabled: target.platform === "Facebook" && nextConfig.commentReplyEnabled,
-          autoFollowUpEnabled: (target.platform === "Facebook" || target.platform === "Zalo") && nextConfig.autoFollowUpEnabled,
+          commentReplyEnabled: targetCommentReplyEnabled,
+          autoFollowUpEnabled: targetAutoFollowUpEnabled,
+          followUpDelayHours: target.platform === "Facebook"
+            ? Math.min(24, nextConfig.followUpDelayHours || 2)
+            : nextConfig.followUpDelayHours,
           // The uploaded script belongs to the active Page; retain each other Page's own script.
           scenarioDocumentId: id === activeAccount._id ? nextConfig.scenarioDocumentId : savedTargetConfig.scenarioDocumentId,
           customerServiceScriptFileName: id === activeAccount._id ? nextConfig.customerServiceScriptFileName : savedTargetConfig.customerServiceScriptFileName,
+          enabled: targetEnabled,
+          disabledAt: targetEnabled ? null : new Date().toISOString(),
         };
         const response = await fetch(`/api/v1/omni-inbox/accounts/${id}/ai-config`, {
           method: "PATCH",
@@ -333,13 +362,14 @@ export function AiCommentReplyManager({
           <circle cx="136" cy="24" r="2.2" fill="#4db2fa" fillOpacity="0.7" />
           <circle cx="52" cy="90" r="2.5" fill="#2196f3" fillOpacity="0.35" />
         </svg>
-        <h2 className="text-base font-semibold text-on-surface">Chưa kết nối kênh mạng xã hội</h2>
-        <p className="mt-1.5 text-sm leading-relaxed text-on-surface-variant">Kết nối Facebook, Zalo hoặc TikTok để cấu hình chăm sóc AI.</p>
+        <h2 className="text-balance text-base font-semibold text-on-surface">Chưa kết nối kênh mạng xã hội</h2>
+        <p className="mt-1.5 text-pretty text-sm leading-relaxed text-on-surface-variant">Kết nối Facebook, Zalo hoặc TikTok để cấu hình chăm sóc AI.</p>
       </section>
     </div>;
   }
 
-  const followUpMax = followUpUnit === "weeks" ? 12 : followUpUnit === "days" ? 84 : 2016;
+  const followUpMax = activeAccount?.platform === "Facebook" ? 24
+    : followUpUnit === "weeks" ? 12 : followUpUnit === "days" ? 84 : 2016;
   const supportsComments = activeAccount?.platform === "Facebook";
   const supportsFollowUp = activeAccount?.platform === "Facebook" || activeAccount?.platform === "Zalo";
 
@@ -352,6 +382,7 @@ export function AiCommentReplyManager({
 
   return <div className="grid h-full w-full grid-cols-1 items-start gap-4 overflow-y-auto p-3 md:p-4 lg:grid-cols-[minmax(0,1fr)_360px]">
     <main className="space-y-4">
+      <h2 data-typography="page-title" className="text-balance text-lg font-semibold text-on-surface">Chatbot &amp; bình luận AI</h2>
       <section className="rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 md:p-5">
         <span className="mb-2 block text-sm font-medium text-on-surface">Trang đang cấu hình</span>
         <StyledSelect
@@ -369,14 +400,14 @@ export function AiCommentReplyManager({
       </section>
 
       <section aria-labelledby="ai-care-automation-title" className="rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 md:p-5">
-        <h3 id="ai-care-automation-title" className="mb-3.5 text-sm font-semibold text-on-surface">Tự động chăm sóc</h3>
+        <h3 id="ai-care-automation-title" className="mb-3.5 text-balance text-sm font-semibold text-on-surface">Tự động chăm sóc</h3>
         <div className="space-y-3">
           <label className="flex min-h-12 cursor-pointer items-center justify-between gap-4 rounded-xl border border-outline-variant bg-surface-container-lowest px-3.5 py-2.5 transition-colors hover:bg-surface-container-low/50">
             <span className="flex items-center gap-2.5 text-sm font-medium text-on-surface">
               <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
                 <Bot aria-hidden="true" className="size-4" />
               </span>
-              Tự trả lời tin nhắn
+                Chatbot trả lời theo kịch bản
             </span>
             <span className="relative inline-flex shrink-0 items-center">
               <input
@@ -414,7 +445,7 @@ export function AiCommentReplyManager({
               </span>
             </label>
           ) : (
-            <p className="rounded-xl border border-outline-variant bg-surface-container-low/40 px-3.5 py-2.5 text-xs text-on-surface-variant">
+            <p className="rounded-xl border border-outline-variant bg-surface-container-low/40 px-3.5 py-2.5 text-pretty text-xs text-on-surface-variant">
               Tự trả lời bình luận hiện khả dụng với Facebook Page.
             </p>
           )}
@@ -433,24 +464,31 @@ export function AiCommentReplyManager({
             </div>
 
             <div className="space-y-1.5">
-              <span className="block text-sm font-medium text-on-surface">Tạm dừng AI sau khi nhân viên trả lời</span>
-              <StyledSelect
-                ariaLabel="Thời gian tạm dừng chatbot sau khi nhân viên trả lời"
-                appearance="erp"
-                disabled={loading}
-                value={String(config.humanReplyPauseMinutes || 30)}
-                onChange={(next) => setConfig((previous) => ({ ...previous, humanReplyPauseMinutes: Number(next) }))}
-                options={[15, 30, 60, 120, 240].map((minutes) => ({
-                  value: String(minutes),
-                  label: minutes < 60 ? `${minutes} phút` : `${minutes / 60} giờ`,
-                  icon: <Clock3 aria-hidden="true" className="size-4 shrink-0 text-on-surface-variant" />,
-                }))}
-              />
-              <span className="block text-xs text-on-surface-variant">AI tiếp tục khi khách nhắn tin mới.</span>
+              <label htmlFor="ai-care-human-pause" className="block text-sm font-medium text-on-surface">Bật lại chatbot sau</label>
+              <div className="flex items-center gap-2">
+                <input
+                  id="ai-care-human-pause"
+                  type="number"
+                  min={5}
+                  max={240}
+                  step={1}
+                  disabled={loading}
+                  aria-label="Số phút chờ sau phản hồi của nhân viên"
+                  value={humanPauseInput}
+                  onChange={(event) => setHumanPauseInput(event.target.value)}
+                  onBlur={() => {
+                    const minutes = Math.min(240, Math.max(5, Number(humanPauseInput) || 30));
+                    setHumanPauseInput(String(minutes));
+                    setConfig((previous) => ({ ...previous, humanReplyPauseMinutes: minutes }));
+                  }}
+                  className="min-h-10 w-24 rounded-xl border border-outline-variant bg-surface-container-lowest px-3 text-sm tabular-nums text-on-surface focus:border-primary focus:outline-none"
+                />
+                <span className="text-sm text-on-surface-variant">phút · chờ khách nhắn mới trả lời</span>
+              </div>
             </div>
           </div>
 
-          <label className={`flex min-h-12 items-center justify-between gap-4 rounded-xl border border-outline-variant bg-surface-container-lowest px-3.5 py-2.5 transition-colors ${supportsFollowUp ? "cursor-pointer hover:bg-surface-container-low/50" : "opacity-60"}`}>
+          <label className={cn("flex min-h-12 items-center justify-between gap-4 rounded-xl border border-outline-variant bg-surface-container-lowest px-3.5 py-2.5 transition-colors", supportsFollowUp ? "cursor-pointer hover:bg-surface-container-low/50" : "opacity-60")}>
             <span className="flex items-center gap-2.5 text-sm font-medium text-on-surface">
               <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
                 <Clock3 aria-hidden="true" className="size-4" />
@@ -471,7 +509,7 @@ export function AiCommentReplyManager({
             </span>
           </label>
 
-          {!supportsFollowUp && <p className="text-xs text-on-surface-variant">Follow-up hiện khả dụng với Facebook và Zalo.</p>}
+          {!supportsFollowUp && <p className="text-pretty text-xs text-on-surface-variant">Follow-up hiện khả dụng với Facebook và Zalo.</p>}
           {config.autoFollowUpEnabled && (
             <div className="grid gap-2 rounded-xl border border-outline-variant bg-surface-container-low/40 p-3">
               <label htmlFor="ai-care-followup-amount" className="text-sm font-medium text-on-surface">Thời gian follow-up</label>
@@ -494,14 +532,24 @@ export function AiCommentReplyManager({
                   disabled={loading}
                   value={followUpUnit}
                   onChange={(next) => updateDelay(followUpAmount, next as typeof followUpUnit)}
-                  options={[
-                    { value: "hours", label: "giờ" },
-                    { value: "days", label: "ngày" },
-                    { value: "weeks", label: "tuần" },
-                  ]}
+                  options={activeAccount?.platform === "Facebook"
+                    ? [{ value: "hours", label: "giờ" }]
+                    : [
+                      { value: "hours", label: "giờ" },
+                      { value: "days", label: "ngày" },
+                      { value: "weeks", label: "tuần" },
+                    ]}
                 />
               </div>
-              <p className="text-xs text-on-surface-variant">Facebook tự bỏ qua follow-up sau 24 giờ từ tin nhắn gần nhất của khách.</p>
+              {activeAccount?.platform === "Facebook" && <p className="text-pretty text-xs text-on-surface-variant">Facebook: tối đa 24 giờ từ tin khách.</p>}
+              <label htmlFor="ai-care-followup-prompt" className="text-sm font-medium text-on-surface">Kịch bản follow-up</label>
+              <textarea
+                id="ai-care-followup-prompt"
+                value={config.followUpPrompt || ""}
+                onChange={(event) => setConfig((previous) => ({ ...previous, followUpPrompt: event.target.value }))}
+                rows={2}
+                className="w-full rounded-xl border border-outline-variant bg-surface-container-lowest p-3 text-sm text-on-surface focus:border-primary focus:outline-none"
+              />
             </div>
           )}
         </div>
@@ -509,18 +557,40 @@ export function AiCommentReplyManager({
 
       <section aria-labelledby="ai-care-scenario-title" className="rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 md:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h3 id="ai-care-scenario-title" className="flex items-center gap-2 text-sm font-semibold text-on-surface">
+          <h3 id="ai-care-scenario-title" className="flex items-center gap-2 text-balance text-sm font-semibold text-on-surface">
             <FileText aria-hidden="true" className="size-4 text-primary" />
             Kịch bản chăm sóc
           </h3>
-          <label className={`inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-xl border border-outline-variant bg-surface-container-lowest px-3 text-sm font-medium text-on-surface transition-colors hover:bg-surface-container-low focus-within:outline-2 focus-within:outline-primary ${uploading ? "opacity-60" : ""}`}>
+          <label className={cn("inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-xl border border-outline-variant bg-surface-container-lowest px-3 text-sm font-medium text-on-surface transition-colors hover:bg-surface-container-low focus-within:outline-2 focus-within:outline-primary", uploading && "opacity-60")}>
             <Upload aria-hidden="true" className="size-4 text-primary" />
             {uploading ? "Đang tải…" : "Tải kịch bản"}
             <input type="file" accept=".pdf,.doc,.docx,.txt,.md" className="sr-only" disabled={uploading || loading || !hasPermission("company-knowledge:manage")} onChange={(event) => { void handleUploadScenario(event.target.files?.[0]); event.currentTarget.value = ""; }} />
           </label>
         </div>
-        <p className="mt-2 text-sm text-on-surface-variant">{config.customerServiceScriptFileName || (config.scenarioDocumentId ? "Đã gắn kịch bản" : "Chưa có kịch bản")}</p>
-        <p className="mt-1 text-xs text-on-surface-variant">Kịch bản được gắn riêng với {activeAccount?.displayName || "trang đang chọn"}.</p>
+        <p className="mt-2 text-sm text-on-surface-variant text-pretty">{config.customerServiceScriptFileName || (config.scenarioDocumentId ? "Đã gắn kịch bản" : "Chưa có kịch bản")}</p>
+        <label htmlFor="ai-care-scenario-text" className="mt-3 block text-sm font-medium text-on-surface">Kịch bản trả lời</label>
+        <textarea
+          id="ai-care-scenario-text"
+          value={config.customerServiceScript || ""}
+          onChange={(event) => setConfig((previous) => ({ ...previous, customerServiceScript: event.target.value }))}
+          rows={4}
+          className="mt-1.5 w-full rounded-xl border border-outline-variant bg-surface-container-lowest p-3 text-sm text-on-surface focus:border-primary focus:outline-none"
+        />
+        <label htmlFor="ai-care-rules" className="mt-3 block text-sm font-medium text-on-surface">Quy tắc bổ sung</label>
+        <textarea
+          id="ai-care-rules"
+          value={config.advancedInstructions || ""}
+          onChange={(event) => setConfig((previous) => ({ ...previous, advancedInstructions: event.target.value }))}
+          rows={3}
+          className="mt-1.5 w-full rounded-xl border border-outline-variant bg-surface-container-lowest p-3 text-sm text-on-surface focus:border-primary focus:outline-none"
+        />
+        <label htmlFor="ai-care-address-style" className="mt-3 block text-sm font-medium text-on-surface">Cách xưng hô</label>
+        <input
+          id="ai-care-address-style"
+          value={config.customerAddressStyle || ""}
+          onChange={(event) => setConfig((previous) => ({ ...previous, customerAddressStyle: event.target.value }))}
+          className="mt-1.5 w-full rounded-xl border border-outline-variant bg-surface-container-lowest px-3 py-2 text-sm text-on-surface focus:border-primary focus:outline-none"
+        />
       </section>
 
       <div className="flex justify-end pb-4">
@@ -538,7 +608,7 @@ export function AiCommentReplyManager({
 
     <aside className="space-y-4">
       <section aria-labelledby="ai-care-targets-title" className="rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 md:p-5">
-        <h3 id="ai-care-targets-title" className="mb-3 text-sm font-semibold text-on-surface">Áp dụng cấu hình cho</h3>
+        <h3 id="ai-care-targets-title" className="mb-3 text-balance text-sm font-semibold text-on-surface">Áp dụng cấu hình cho</h3>
         <div className="max-h-80 space-y-1 overflow-y-auto">
           {accounts.map((account) => (
             <label key={account._id} className="flex min-h-10 cursor-pointer items-center gap-2.5 rounded-xl px-2.5 text-sm text-on-surface transition-colors hover:bg-surface-container-low">
@@ -570,11 +640,11 @@ export function AiCommentReplyManager({
             Tự động
           </span>
         </div>
-        <p className="mt-1.5 text-xs leading-relaxed text-on-surface-variant text-pretty">
-          AI tự đọc nội dung ảnh và dùng làm ngữ cảnh hội thoại.
+        <p className="mt-1.5 text-pretty text-xs leading-relaxed text-on-surface-variant">
+          OCR tự động · dùng làm ngữ cảnh hội thoại.
         </p>
       </section>
-      {loading && <p role="status" className="text-xs text-on-surface-variant">Đang tải cấu hình trang…</p>}
+      {loading && <p role="status" className="text-pretty text-xs text-on-surface-variant">Đang tải cấu hình trang…</p>}
     </aside>
   </div>;
 }

@@ -7,7 +7,7 @@ export const zaloMessageOrder = { timestamp: -1, _id: -1 } as const;
 export class ZaloReplyCancelledError extends Error {}
 
 export function readZaloFollowUpMessages(conversationId: string) {
-  return ZaloMessageModel.find({ conversationId }).sort(zaloMessageOrder).limit(10).lean()
+  return ZaloMessageModel.find({ conversationId }).select("+ocrText").sort(zaloMessageOrder).limit(10).lean()
     .then(messages => messages.reverse());
 }
 

@@ -16,6 +16,12 @@ export interface IFBConversation extends Document {
   isSimulation?: boolean;
   aiPausedUntil?: Date;
   lastHumanReplyAt?: Date;
+  aiResumeStatus?: "idle" | "pending" | "processing" | "resumed" | "cancelled" | "failed";
+  aiResumeAt?: Date;
+  aiResumeSourceMessageId?: string;
+  aiResumeAttempts?: number;
+  aiResumeLeaseToken?: string;
+  aiResumeLeaseUntil?: Date;
   lastSender?: "user" | "assistant";
   lastAssistantMessageAt?: Date;
   lastAssistantMessageId?: string;
@@ -44,6 +50,7 @@ export interface IFBMessage extends Document {
   recipientId: string;    // PSID người nhận
   direction: "inbound" | "outbound"; // inbound: khách nhắn tới, outbound: mình gửi đi
   text: string;
+  ocrText?: string;
   actionPayload?: string;
   attachments: Array<{
     type: string;
@@ -82,6 +89,12 @@ const FBConversationSchema: Schema = new Schema(
     isSimulation: { type: Boolean, default: false, index: true },
     aiPausedUntil: { type: Date, default: null },
     lastHumanReplyAt: { type: Date, default: null },
+    aiResumeStatus: { type: String, enum: ["idle", "pending", "processing", "resumed", "cancelled", "failed"], default: "idle", index: true },
+    aiResumeAt: { type: Date, default: null, index: true },
+    aiResumeSourceMessageId: { type: String, default: "" },
+    aiResumeAttempts: { type: Number, default: 0 },
+    aiResumeLeaseToken: { type: String },
+    aiResumeLeaseUntil: { type: Date },
     lastSender: { type: String, enum: ["user", "assistant"], default: "user" },
     lastAssistantMessageAt: { type: Date, default: null },
     lastAssistantMessageId: { type: String },
@@ -124,6 +137,7 @@ const FBMessageSchema: Schema = new Schema(
     recipientId: { type: String, required: true },
     direction: { type: String, enum: ["inbound", "outbound"], required: true },
     text: { type: String, default: "" },
+    ocrText: { type: String, default: "", maxlength: 5000, select: false },
     actionPayload: { type: String, default: "", trim: true },
     attachments: [
       {

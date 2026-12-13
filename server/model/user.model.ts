@@ -65,7 +65,7 @@ const GoogleDriveIntegrationSchema = new Schema(
 export const AiAutoReplyConfigSchema = new Schema(
   {
     imageReplyEnabled: { type: Boolean, default: true },
-    chatReplyEnabled: { type: Boolean },
+    chatReplyEnabled: { type: Boolean, default: true },
     humanReplyPauseMinutes: { type: Number, min: 5, max: 240, default: 30 },
     customerAddressStyle: { type: String, default: "" },
     customerServiceScript: { type: String, default: "" },

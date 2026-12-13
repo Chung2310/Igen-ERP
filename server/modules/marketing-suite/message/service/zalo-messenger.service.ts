@@ -8,6 +8,7 @@ import { zaloCredentialsForIntegration, zaloConfigError } from "../../shared/zal
 import { SocialIntegrationModel } from "../../shared/model/social-integration.model.ts";
 import { emitToMessengerAccount } from "../../shared/socket";
 import { aiAutoReplyService } from "./ai-auto-reply.service.ts";
+import { scheduleHumanAutoResume } from "./human-auto-resume";
 import { enqueueLeadContractOcr } from "./messenger-background-jobs";
 import { syncZaloNativeHandoff } from "./zalo-native-handoff";
 import { ZaloReplyCancelledError } from "./zalo-reply-context";
@@ -658,10 +659,10 @@ export const zaloMessengerService = {
         "pendingInboundMessageIds.0": { $exists: false },
       }, { $set: { lastMessageText: text, lastMessageAt: sentAt, unreadCount: 0 } });
       if (senderType === "human") {
-        await ZaloConversationModel.updateOne({ _id: conversation._id }, {
-          $set: { aiPausedUntil: await aiAutoReplyService.getHumanReplyPauseUntil?.("zalo", oaId)
-            || new Date(Date.now() + 30 * 60_000) },
-        });
+        const pauseUntil = await aiAutoReplyService.getHumanReplyPauseUntil?.("zalo", oaId, sentAt)
+          || new Date(sentAt.getTime() + 30 * 60_000);
+        await scheduleHumanAutoResume({ channel: "zalo", platformId: oaId, conversationId: String(conversation._id),
+          messageId: newMsg.messageId, messageAt: sentAt, dueAt: pauseUntil });
       }
       const currentConversation = await ZaloConversationModel.findById(conversation._id);
       emitToMessengerAccount("zalo", oaId, "new_message", {
@@ -901,11 +902,13 @@ export const zaloMessengerService = {
           lastMessageText: messageLabel,
           lastMessageAt: newMsg.timestamp,
           unreadCount: 0,
-          aiPausedUntil: (await aiAutoReplyService.getHumanReplyPauseUntil?.("zalo", oaId))
-            || new Date(Date.now() + 30 * 60_000),
         },
       },
     );
+    const pauseUntil = await aiAutoReplyService.getHumanReplyPauseUntil?.("zalo", oaId, newMsg.timestamp)
+      || new Date(newMsg.timestamp.getTime() + 30 * 60_000);
+    await scheduleHumanAutoResume({ channel: "zalo", platformId: oaId, conversationId: String(conversation._id),
+      messageId: newMsg.messageId, messageAt: newMsg.timestamp, dueAt: pauseUntil });
     const currentConversation = await ZaloConversationModel.findById(conversation._id);
     emitToMessengerAccount("zalo", oaId, "new_message", {
       message: newMsg,

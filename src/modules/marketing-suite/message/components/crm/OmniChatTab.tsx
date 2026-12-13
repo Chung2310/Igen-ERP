@@ -995,12 +995,12 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
                 {directChat?.headerActions}
                 {/* Collapsible toggle button */}
                 {(onOpenAiCareSettings || directChat) && <button type="button" onClick={() => {
-                  if (directChat) setShowConfig((open) => !open);
-                  else onOpenAiCareSettings?.();
+                  if (onOpenAiCareSettings) onOpenAiCareSettings();
+                  else if (directChat) setShowConfig((open) => !open);
                 }}
                   className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-outline-variant bg-surface-container-lowest px-3 text-xs font-medium text-on-surface hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary">
                   <Sliders aria-hidden="true" className="size-4 text-primary" />
-                  <span>{directChat && showConfig ? "Ẩn cấu hình chatbot" : directChat ? "Cấu hình chatbot" : "Cấu hình chăm sóc AI"}</span>
+                  <span>{onOpenAiCareSettings ? "Cấu hình AI" : directChat && showConfig ? "Ẩn cấu hình chatbot" : "Cấu hình chatbot"}</span>
                 </button>}
 
                 {directChat && <span className="flex items-center gap-1.5 rounded-md border border-[#bfdbfe] bg-[#e8f2fe] px-2.5 py-1 font-sans text-[12px] font-medium text-[#0068ff]">Hội thoại nội bộ</span>}
@@ -1473,7 +1473,7 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
         )}
       </div>
 
-      {directChat && showConfig && <AiAssistantConfigPanel
+      {directChat && showConfig && !onOpenAiCareSettings && <AiAssistantConfigPanel
         scopeLabel={directChat.configScopeLabel}
         onClose={() => setShowConfig(false)}
         localConfig={localConfig}
