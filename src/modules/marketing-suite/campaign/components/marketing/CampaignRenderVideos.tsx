@@ -3,7 +3,7 @@ import { ArrowRight, Check, ChevronRight, Monitor, Plus, Pause, Play, Film, Fold
 import { ErpModal } from '../../../../../components/common/ErpModal';
 import { cn } from '../../../../../modules/student-management/lib/utils';
 import { IGENCUT_RENDER_STYLE_LIBRARY } from '../../../../../../shared/marketing-suite/igencut-render-styles';
-import { marketingCampaignService as api, type RenderSourceMedia, type RenderVideoState } from '../../services/marketingCampaignService';
+import { marketingCampaignService as api, type RenderDeviceOption, type RenderSourceMedia, type RenderVideoState } from '../../services/marketingCampaignService';
 
 export type VideoDraft = {
   key: string;
@@ -13,6 +13,7 @@ export type VideoDraft = {
   sourceMedia?: RenderSourceMedia;
   clip?: File;
   clipId?: string;
+  machine?: Pick<RenderDeviceOption, 'device' | 'name'>;
   style: string;
   notes: string;
 };
@@ -25,12 +26,12 @@ export function renderInputs(rows: VideoDraft[], count: number) {
       throw new Error(`Video ${i + 1}: kiểm tra lại số thứ tự bài. Mỗi bài chỉ nhận một video.`);
     posts.forEach(n => used.add(n));
     if (row.file && row.file.size > 100 * 1024 * 1024) throw new Error(`Video ${i + 1} vượt quá 100 MB.`);
-    if ((!row.file && !row.sourceId && !row.sourceMedia) || !row.notes.trim())
-      throw new Error(`Video ${i + 1}: chọn video nguồn và nhập yêu cầu dựng.`);
+    if (!row.file && !row.sourceId && !row.sourceMedia)
+      throw new Error(`Video ${i + 1}: vui lòng chọn video nguồn.`);
     const style = IGENCUT_RENDER_STYLE_LIBRARY.find(item => item.id === row.style);
     if (style?.requiresClip && !row.clip) throw new Error(`Video ${i + 1}: hãy thêm video bổ sung cho mẫu ${style.name}.`);
     if (row.clip && (!row.clip.size || row.clip.size > 100 * 1024 * 1024)) throw new Error(`Video ${i + 1}: clip bổ sung phải có dung lượng từ 1 byte đến 100 MB.`);
-    return { posts, sourceId: row.sourceId || '', clipId: row.clipId, notes: row.notes.trim(), style: row.style };
+    return { posts, sourceId: row.sourceId || '', clipId: row.clipId, notes: row.notes.trim(), style: row.style, targetDevice: row.machine?.device };
   });
 }
 
@@ -106,6 +107,83 @@ function StylePreview({ style }: { style: RenderStyle }) {
 
 function normalizeSearch(value: string) {
   return value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
+}
+
+function RenderMachinePicker({ machine, select }: {
+  machine: VideoDraft['machine'];
+  select: (machine?: VideoDraft['machine']) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [devices, setDevices] = useState<RenderDeviceOption[] | null>(null);
+  const [error, setError] = useState(false);
+  const [reload, setReload] = useState(0);
+
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    async function refresh() {
+      try {
+        const result = await api.renderDevices(AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]));
+        if (controller.signal.aborted) return;
+        if (!Array.isArray(result)) throw new Error();
+        setDevices(result);
+        setError(false);
+      } catch {
+        if (controller.signal.aborted) return;
+        setError(true);
+      }
+      timer = setTimeout(refresh, 10000);
+    }
+    void refresh();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [open, reload]);
+
+  function choose(item?: RenderDeviceOption) {
+    select(item && { device: item.device, name: item.name });
+    setOpen(false);
+  }
+  const matches = devices?.filter(item => normalizeSearch(item.name).includes(normalizeSearch(query.trim()))) ?? [];
+  const option = 'flex w-full min-w-0 items-center gap-3 rounded-lg border border-outline-variant p-3 text-left text-sm hover:bg-surface-container-low aria-pressed:border-primary aria-pressed:bg-primary/5 focus-visible:outline-2 focus-visible:outline-primary';
+  return <div>
+    <span className="mb-1.5 block text-xs text-on-surface-variant">Máy dựng iGenCut</span>
+    <button type="button" aria-haspopup="dialog" aria-expanded={open} className={option}
+      onClick={() => { setDevices(null); setError(false); setQuery(''); setOpen(true); }}>
+      <Monitor size={18} className="shrink-0 text-primary" aria-hidden="true" />
+      <span className="min-w-0 flex-1 truncate font-medium">{machine?.name || 'Tự động'}</span>
+      <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-primary">
+        <Search size={14} aria-hidden="true" />{machine ? 'Đổi máy' : 'Tìm máy'}
+      </span>
+    </button>
+    <ErpModal native isOpen={open} title="Chọn máy dựng iGenCut" maxWidth="max-w-lg" onClose={() => setOpen(false)}>
+      <input type="search" aria-label="Tìm tên hoặc mã máy" placeholder="Tìm tên hoặc mã máy" value={query}
+        onChange={event => setQuery(event.target.value)}
+        className="w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-2 text-sm focus:border-primary focus:outline-none" />
+      <button type="button" className={option} aria-pressed={!machine} onClick={() => choose()}>
+        <span className="flex-1 font-medium">Tự động<span className="block text-xs font-normal text-on-surface-variant">Máy rảnh trong tài khoản của bạn sẽ nhận video.</span></span>
+        {!machine && <Check size={16} aria-hidden="true" />}
+      </button>
+      {error ? <div role="alert" className="space-y-2 text-sm">
+        <p className="text-pretty">Không tải được danh sách máy iGenCut.</p>
+        <button type="button" className="font-medium text-primary" onClick={() => { setDevices(null); setError(false); setReload(n => n + 1); }}>Thử lại</button>
+      </div> : !devices ? <p role="status" className="text-pretty text-sm">Đang tìm máy trực tuyến…</p> : <>
+        {machine && !devices.some(item => item.device === machine.device) &&
+          <p role="status" className="break-words text-pretty text-sm">{machine.name} đang ngoại tuyến. Hãy kết nối lại hoặc chọn máy khác.</p>}
+        {matches.length ? <ul className="space-y-2">
+          {matches.map(item => <li key={item.device}>
+            <button type="button" className={option} aria-pressed={machine?.device === item.device} onClick={() => choose(item)}>
+              <Monitor size={18} aria-hidden="true" className="shrink-0" />
+              <span className="min-w-0 flex-1 break-all font-medium">{item.name}</span>
+              <span className="shrink-0 text-xs text-on-surface-variant">{item.busy ? 'Đang bận' : 'Sẵn sàng'}</span>
+              {machine?.device === item.device && <Check size={16} aria-hidden="true" />}
+            </button>
+          </li>)}
+        </ul> : devices.length ? <p role="status" className="text-pretty text-sm">Không tìm thấy máy phù hợp. <button type="button" className="font-medium text-primary" onClick={() => setQuery('')}>Xóa tìm kiếm</button></p>
+          : <p role="status" className="text-pretty text-sm">Chưa có máy trực tuyến. Mở ứng dụng iGenCut trên máy tính và đăng nhập cùng tài khoản ERP. Danh sách tự cập nhật sau mỗi 10 giây.</p>}
+      </>}
+    </ErpModal>
+  </div>;
 }
 
 export function RenderForm({ rows, change, count, busy, labels }: {
@@ -260,6 +338,7 @@ export function RenderForm({ rows, change, count, busy, labels }: {
             </div>}
           </div>
 
+          <RenderMachinePicker machine={row.machine} select={machine => patch(row.key, { machine })} />
           <div>
             <span className="mb-1.5 block text-xs text-on-surface-variant">Phong cách</span>
             <button
@@ -293,10 +372,10 @@ export function RenderForm({ rows, change, count, busy, labels }: {
               }} />
           </label>}
           <div>
-            <label className="mb-1.5 flex justify-between gap-2" htmlFor={row.key + '-notes'}>Yêu cầu dựng
+            <label className="mb-1.5 flex justify-between gap-2" htmlFor={row.key + '-notes'}>Yêu cầu dựng (không bắt buộc)
               <span aria-hidden="true" className="tabular-nums">{row.notes.length}/3000</span>
             </label>
-            <textarea id={row.key + '-notes'} required rows={3} placeholder="Ví dụ: Cắt khoảng lặng, thêm phụ đề và nhấn mạnh từ khóa."
+            <textarea id={row.key + '-notes'} rows={3} placeholder="Ví dụ: Cắt khoảng lặng, thêm phụ đề và nhấn mạnh từ khóa."
               className={cn(field, 'resize-y')} maxLength={3000} value={row.notes} onChange={event => patch(row.key, { notes: event.target.value })} />
           </div>
         </fieldset>;
@@ -455,6 +534,7 @@ export function RenderProgress({ campaign }: { campaign: string }) {
     {online !== null && <p className="text-pretty">{online ? `${online} máy iGenCut đang online${busy ? ` · ${busy} máy đang bận` : ''}` : 'Chưa có máy iGenCut online bằng tài khoản của bạn.'}</p>}
     {error && <p role="alert" className="text-pretty">{error}</p>}
     {rows.map(row => <div key={row._id} className="flex flex-wrap items-center gap-2">
+      {row.targetDeviceName && <span className="break-all font-medium">{row.targetDeviceName}</span>}
       <span>Bài {row.posts.join(', ')} · {row.status === 'waiting' ? 'Đang chờ máy dựng của bạn' : row.status === 'running' ? (row.delivering ? 'Đang gửi video về ERP' : `Đang dựng ${row.progress}%`) : row.status === 'done' ? 'Hoàn tất' : row.error || 'Dựng thất bại'}</span>
       {row.result && <a href={row.result} target="_blank" rel="noreferrer" className="text-primary">Xem video bài {row.posts.join(', ')}</a>}
       {!!row.skippedPosts?.length && <span>Bài {row.skippedPosts.join(', ')} đã thay đổi hoặc bị xóa. Video dựng xong được lưu riêng.</span>}

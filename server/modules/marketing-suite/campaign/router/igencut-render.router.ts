@@ -4,7 +4,7 @@ import { createHash, createHmac, randomUUID } from "node:crypto";
 import { Transform } from "node:stream";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { RenderDevice, RenderTask, sourceBucket, ticketOwner } from "../service/igencut-render";
+import { listRenderDevices, RenderDevice, RenderTask, sourceBucket, ticketOwner } from "../service/igencut-render";
 import { MarketingCampaignSlotModel } from "../model/marketing-campaign-slot.model";
 import { cloudinaryService } from "../../shared/service/cloudinary.service";
 import { AIMediaModel } from "../../shared/model/ai-media.model.ts";
@@ -106,9 +106,13 @@ renderWeb.post("/render-sources/from-media/:mediaId", route(async (req,res) => {
     if (!res.headersSent) return res.status(400).json({message:"Không thể chuẩn bị video từ Media của bạn."});
   }
 }));
+renderWeb.get("/render-devices", route(async (req,res) => {
+  const devices = await listRenderDevices(ownerScope(req).owner);
+  return res.set("Cache-Control","no-store").json({data:devices});
+}));
 renderWeb.get("/:id/render-tasks", route(async (req,res) => {
-  const tasks = await RenderTask.find({ ...ownerScope(req), campaign: String(req.params.id) }).select("posts skippedPosts status progress error result delivering until").sort({ _id: 1 }).lean();
-  const devices = await RenderDevice.find({owner:ownerScope(req).owner,seen:{$gt:new Date(Date.now()-35000)}}).select("busy").lean();
+  const tasks = await RenderTask.find({ ...ownerScope(req), campaign: String(req.params.id) }).select("posts skippedPosts status progress error result delivering until targetDeviceName").sort({ _id: 1 }).lean();
+  const devices = await listRenderDevices(ownerScope(req).owner);
   const states = tasks.map(({until,...task}) => task.status === "running" && until && until <= new Date() ? {...task,status:"waiting",progress:0} : task);
   return res.json({ data: {tasks:states,online:devices.length,busy:devices.filter(device=>device.busy).length} });
 }));
@@ -124,16 +128,27 @@ renderWorker.use((req,res,next) => {
   next();
 });
 const leaseUntil = () => new Date(Date.now() + 120_000);
-async function markOnline(req: Request, owner: string, busy=true) {
+function workerDevice(req: Request) {
   const device = req.get("x-igencut-device");
-  if (device && /^[a-f0-9-]{36}$/i.test(device)) await RenderDevice.updateOne({owner,device},{ $set:{seen:new Date(),busy} },{upsert:true});
+  return device && /^[a-f0-9-]{36}$/i.test(device) ? device : null;
+}
+function deviceScope(req: Request) {
+  const device = workerDevice(req);
+  // A null target also matches older tasks with no device preference.
+  return {targetDevice: device ? {$in:[null, device]} : null};
+}
+async function markOnline(req: Request, owner: string, busy=true) {
+  const device = workerDevice(req);
+  if (!device) return;
+  const name = typeof req.body?.deviceName === "string" ? req.body.deviceName.trim().slice(0,100) : "";
+  await RenderDevice.updateOne({owner,device},{ $set:{seen:new Date(),busy,...(name ? {name} : {})} },{upsert:true});
 }
 renderWorker.post("/claim", route(async (req,res) => {
   const resume = req.body?.resume;
   await markOnline(req,res.locals.owner,Boolean(resume) || req.body?.ready !== true);
   if (resume) {
     if (!objectId.test(String(resume.id)) || typeof resume.lease !== "string" || !resume.lease) return res.sendStatus(400);
-    const identity = {_id:String(resume.id),owner:res.locals.owner,lease:resume.lease};
+    const identity = {_id:String(resume.id),owner:res.locals.owner,lease:resume.lease,...deviceScope(req)};
     const current = await RenderTask.findOneAndUpdate({...identity,status:"running"},{$set:{until:leaseUntil()}},{returnDocument:"after"});
     if (current) return res.json({id:current.id,lease:current.lease,style:current.style,notes:current.notes,posts:current.posts,generation:current.generation || 0});
     if (await RenderTask.exists({...identity,status:"done"})) return res.json({done:true});
@@ -141,12 +156,12 @@ renderWorker.post("/claim", route(async (req,res) => {
   }
   if (req.body?.ready !== true) return res.json(null);
   const lease = randomUUID();
-  const job = await RenderTask.findOneAndUpdate({ owner: res.locals.owner, $or: [{status:"waiting"}, {status:"running",until:{$lte:new Date()}}] },
+  const job = await RenderTask.findOneAndUpdate({ owner: res.locals.owner, ...deviceScope(req), $or: [{status:"waiting"}, {status:"running",until:{$lte:new Date()}}] },
     { $set: { status:"running", lease, until:leaseUntil(), progress:0, delivering:false } }, { sort:{ _id:1 },returnDocument:"after" });
   return res.json(job ? { id:job.id, lease, style:job.style, notes:job.notes, posts:job.posts,generation:job.generation || 0 } : null);
 }));
 function claim(req: Request,res: Response) {
-  return { _id: String(req.params.task), owner:res.locals.owner, status:"running", lease:req.get("x-render-lease") || "" };
+  return { _id: String(req.params.task), owner:res.locals.owner, ...deviceScope(req), status:"running", lease:req.get("x-render-lease") || "" };
 }
 renderWorker.use("/:task", (req,res,next) => { if (!objectId.test(String(req.params.task))) { res.sendStatus(400); return; } next(); });
 renderWorker.get(["/:task/source", "/:task/clip"], route(async (req,res) => {
@@ -167,7 +182,7 @@ renderWorker.post("/:task/progress", route(async (req,res) => {
   const progress = Number(req.body?.progress);
   if (!Number.isInteger(progress) || progress < 0 || progress > 99) return res.sendStatus(400);
   const failed = typeof req.body?.error === "string" && req.body.error.trim();
-  const update = await RenderTask.updateOne({_id:String(req.params.task),owner:res.locals.owner,status:"running",lease:req.get("x-render-lease") || ""}, { $max:{progress}, $set:failed ? {status:"failed",error:failed.slice(0,500)} : {until:leaseUntil(),...(req.body?.delivering === true ? {delivering:true} : {})} });
+  const update = await RenderTask.updateOne(claim(req,res), { $max:{progress}, $set:failed ? {status:"failed",error:failed.slice(0,500)} : {until:leaseUntil(),...(req.body?.delivering === true ? {delivering:true} : {})} });
   return res.sendStatus(update.matchedCount ? 200 : 409);
 }));
 renderWorker.post("/:task/result", route(async (req,res) => {
