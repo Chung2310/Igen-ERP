@@ -1,4 +1,5 @@
 import { InvalidErpCredentials, verifyErpPassword } from "../../service/auth.service"
+import { ddosConfig } from "../../config/ddos"
 import { UserModel } from "../../model/user.model"
 import { assertAccountUsable, AccountAccessError } from "../../security/account-access"
 import mongoose from 'mongoose'
@@ -31,7 +32,7 @@ type ApiError = Error & { status?: number }
 
 let db: Db
 let initialized: Promise<void> | undefined
-const rateBuckets = new Map<string, { count: number; resetAt: number }>()
+const rateBuckets = new Map<string, { count: number; failures: number; resetAt: number }>()
 
 const json = (response: ServerResponse, status: number, value: unknown) => {
   response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' })
@@ -151,10 +152,22 @@ function enforceRateLimit(request: IncomingMessage, route: string, max: number, 
   const ip = typeof forwarded === 'string' ? forwarded.split(',')[0].trim() : request.socket.remoteAddress || 'unknown'
   const key = `${route}:${ip}`
   const now = Date.now()
-  const current = rateBuckets.get(key)
-  if (!current || current.resetAt <= now) rateBuckets.set(key, { count: 1, resetAt: now + windowMs })
-  else if (++current.count > max) fail(429, 'Quá nhiều yêu cầu. Hãy thử lại sau ít phút.')
+  let current = rateBuckets.get(key)
+  if (!current || current.resetAt <= now) {
+    current = { count: 0, failures: 0, resetAt: now + windowMs }
+    rateBuckets.set(key, current)
+  }
+  if (++current.count > max) fail(429, 'Quá nhiều yêu cầu. Hãy thử lại sau ít phút.')
   if (rateBuckets.size > 10000) for (const [bucket, value] of rateBuckets) if (value.resetAt <= now) rateBuckets.delete(bucket)
+  return current
+}
+
+function enforceLoginLimit(request: IncomingMessage, response: ServerResponse, route: 'erp-login' | 'login') {
+  const bucket = enforceRateLimit(request, route, ddosConfig.authIpLimit, ddosConfig.authIpWindowMs)
+  if (bucket.failures >= 20) fail(429, 'Quá nhiều lần đăng nhập sai. Hãy thử lại sau ít phút.')
+  response.once('finish', () => {
+    if (response.statusCode === 401) bucket.failures++
+  })
 }
 
 async function register(response: ServerResponse, input: Record<string, unknown>) {
@@ -368,9 +381,19 @@ export async function igenCutCloudApi(request: IncomingMessage, response: Server
     if (request.method === 'GET' && path === '/api/updates/policy') { await checkUpdatePolicy(url, response); return }
     if (request.method === 'POST' && path === '/api/account/render-ticket') { await workerTicket(request, response); return }
     if (request.method === 'GET' && path === '/api/auth/providers') { json(response, 200, { erp: Boolean(erpOrigin(request) && (process.env.IGENCUT_WORKER_SECRET?.length || 0) >= 32), passwordLogin: true }); return }
-    if (request.method === 'POST' && path === '/api/auth/erp/login') { enforceRateLimit(request, 'erp-login', 20, 15 * 60 * 1000); const parsed = (request as IncomingMessage & {body?:Record<string,unknown>}).body; await loginErp(request, response, parsed ?? (await body(request)).value); return }
+    if (request.method === 'POST' && path === '/api/auth/erp/login') {
+      enforceLoginLimit(request, response, 'erp-login')
+      const parsed = (request as IncomingMessage & {body?:Record<string,unknown>}).body
+      await loginErp(request, response, parsed ?? (await body(request)).value)
+      return
+    }
     if (request.method === 'POST' && path === '/api/auth/register') { enforceRateLimit(request, 'register', 8, 15 * 60 * 1000); const { value } = await body(request); await register(response, value); return }
-    if (request.method === 'POST' && path === '/api/auth/login') { enforceRateLimit(request, 'login', 20, 15 * 60 * 1000); const { value } = await body(request); await login(response, value); return }
+    if (request.method === 'POST' && path === '/api/auth/login') {
+      enforceLoginLimit(request, response, 'login')
+      const { value } = await body(request)
+      await login(response, value)
+      return
+    }
     if (request.method === 'POST' && path === '/api/auth/logout') {
       const token = request.headers.authorization?.match(/^Bearer\s+(.+)$/i)?.[1]
       if (token) await collection('sessions').deleteOne({ tokenHash: sha256(token) })

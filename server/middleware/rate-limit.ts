@@ -21,6 +21,14 @@ const throttledRateLimitLogger = {
   warn: logStoreError,
 };
 
+// express-rate-limit refunds successful requests after the response has finished.
+// At that point Redis errors cannot be forwarded to the Express error handler.
+class LoginAccountStore extends RedisRateLimitStore {
+  override async decrement(key: string) {
+    await super.decrement(key).catch(logStoreError);
+  }
+}
+
 function redisLimiter(options: {
   prefix: string;
   windowMs: number;
@@ -93,21 +101,29 @@ export const authRateLimiter = rateLimit({
  * phòng NAT đăng nhập các tài khoản khác nhau không ảnh hưởng lẫn nhau, còn dò mật khẩu một tài khoản
  * vẫn bị chặn. Không xác định được email thì bỏ qua (để authRateLimiter theo IP lo).
  */
-export const loginAccountRateLimiter = rateLimit({
-  skip: (req) => shouldBypassRateLimits(req) || resolveLoginAccountKey(req) === null,
-  keyGenerator: (req) => resolveLoginAccountKey(req) as string,
-  windowMs: ddosConfig.loginAccountWindowMs,
-  limit: ddosConfig.loginAccountLimit,
-  standardHeaders: "draft-8",
-  legacyHeaders: false,
-  passOnStoreError: true,
-  logger: throttledRateLimitLogger,
-  store: new RedisRateLimitStore(redisClient, `${ddosConfig.redisKeyPrefix}http:login-account:`),
-  message: {
-    status: "error",
-    message: "Tài khoản này đã thử đăng nhập quá nhiều lần. Vui lòng đợi 15 phút rồi thử lại.",
-  },
-});
+function createLoginAccountLimiter(igenCut = false) {
+  return rateLimit({
+    skipSuccessfulRequests: igenCut,
+    // iGenCut issues a separate session per computer. Only charge credential failures.
+    requestWasSuccessful: (_req, res) => ![400, 401, 403, 429].includes(res.statusCode),
+    skip: (req) => shouldBypassRateLimits(req) || resolveLoginAccountKey(req) === null,
+    keyGenerator: (req) => resolveLoginAccountKey(req) as string,
+    windowMs: ddosConfig.loginAccountWindowMs,
+    limit: ddosConfig.loginAccountLimit,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    passOnStoreError: true,
+    logger: throttledRateLimitLogger,
+    store: new LoginAccountStore(redisClient, `${ddosConfig.redisKeyPrefix}http:login-account:`),
+    message: {
+      status: "error",
+      message: "Tài khoản này đã thử đăng nhập quá nhiều lần. Vui lòng đợi 15 phút rồi thử lại.",
+    },
+  });
+}
+
+export const loginAccountRateLimiter = createLoginAccountLimiter();
+export const igenCutLoginAccountRateLimiter = createLoginAccountLimiter(true);
 
 /**
  * Giới hạn rộng hơn cho refresh-token: mỗi phiên hoạt động gọi định kỳ (~15 phút/lần),
