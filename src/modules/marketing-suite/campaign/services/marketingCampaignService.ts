@@ -585,7 +585,8 @@ export interface CreateMarketingCampaignInput {
   apifySources?: string[];
 }
 
-export type RenderVideoInput = { posts: number[]; sourceId: string; clipId?: string; style: string; notes: string };
+export type RenderVideoInput = { posts: number[]; sourceId: string; clipId?: string; style: string; notes: string; targetDevice?: string };
+export type RenderDeviceOption = { device: string; name: string; busy: boolean };
 export type IGenCutPairing = { pairingToken: string; expiresAt: number };
 export type RenderSourceMedia = {
   _id: string;
@@ -594,8 +595,11 @@ export type RenderSourceMedia = {
   createdAt?: string;
   metadata?: { status?: string; title?: string; thumbnailUrl?: string };
 };
-export type RenderVideoState = { _id: string; posts: number[]; skippedPosts?:number[]; status: string; progress: number; delivering?: boolean; error?: string; result?: string };
+export type RenderVideoState = { _id: string; posts: number[]; skippedPosts?:number[]; status: string; progress: number; delivering?: boolean; error?: string; result?: string; targetDeviceName?: string };
 export const marketingCampaignService = {
+  renderDevices(signal: AbortSignal) {
+    return request<RenderDeviceOption[]>('/api/v1/marketing-campaigns/render-devices', { signal, cache: 'no-store' });
+  },
   pairDevice() {
     return request<IGenCutPairing>('/api/v1/marketing-campaigns/pair-device', { method:'POST' });
   },

@@ -3,7 +3,7 @@ import { randomUUID } from "crypto";
 import mongoose from "mongoose";
 import jwt from "jsonwebtoken";
 import { MarketingCampaignModel } from "../model/marketing-campaign.model.ts";
-import { RenderDevice, onlineRenderDevices, waitingRenderCampaigns, RenderTask, validateAssignments, validateSources, type RenderInput } from "./igencut-render";
+import { listRenderDevices, waitingRenderCampaigns, RenderTask, validateAssignments, validateSources, type RenderInput } from "./igencut-render";
 import { MarketingCampaignSlotModel } from "../model/marketing-campaign-slot.model.ts";
 import { SocialIntegrationModel } from "../../shared/model/social-integration.model.ts";
 import { MarketingContentModel } from "../model/marketing-content.model.ts";
@@ -263,6 +263,11 @@ export const marketingCampaignService = {
 
     const videoPosts = validateAssignments(edits, schedule.length);
     await validateSources(edits, createdBy, companyCode);
+    const devices = edits.length ? await listRenderDevices(createdBy) : [];
+    const deviceNames = new Map(devices.map(item => [item.device, item.name]));
+    if (edits.some(edit => edit.targetDevice && !deviceNames.has(edit.targetDevice))) {
+      throw new Error("Máy iGenCut đã chọn không còn trực tuyến. Hãy mở iGenCut hoặc chọn máy khác.");
+    }
     const minLeadTimeMs = 15 * 60 * 1000;
     if (!immediateSchedule) {
       const failingSlot = schedule.find((slot) => slot.scheduledAt.getTime() - now.getTime() < minLeadTimeMs);
@@ -467,11 +472,12 @@ export const marketingCampaignService = {
         };
       }));
 
-      const onlineDevices = edits.length ? await RenderDevice.countDocuments(onlineRenderDevices(createdBy)) : undefined;
+      const onlineDevices = edits.length ? devices.length : undefined;
       if (edits.length) {
         await mongoose.connection.transaction(async session => {
           await RenderTask.insertMany(edits.map(edit => ({
             ...edit, owner: createdBy, company: companyCode, campaign: String(campaign._id),
+            targetDeviceName: edit.targetDevice ? deviceNames.get(edit.targetDevice) : undefined,
             slots: edit.posts.map(post => String(slots[post - 1]._id)),
           })), { session });
         });
