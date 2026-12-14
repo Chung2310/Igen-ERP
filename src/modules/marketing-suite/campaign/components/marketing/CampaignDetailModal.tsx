@@ -435,7 +435,7 @@ export default function CampaignDetailModal({
 
         {/* Modal Content Body */}
         <div className="flex-1 overflow-y-auto p-6 min-h-0">
-          {Boolean(campaignDetail?.campaign?.renderCount) && <RenderProgress key={campaignDetail!.campaign._id} campaign={campaignDetail!.campaign._id}/>}
+          <RenderProgress key={campaignId} campaign={campaignDetail?.campaign.renderCount ? campaignId : undefined}>
           {loadingDetail ? (
             <div className="flex flex-col items-center justify-center py-20 space-y-3">
               <Loader2 className="h-8 w-8 animate-spin text-[#00adfc]" />
@@ -970,6 +970,7 @@ export default function CampaignDetailModal({
           ) : (
             <div className="text-center py-10 text-slate-400 font-sans">Không có thông tin chi tiết.</div>
           )}
+          </RenderProgress>
         </div>
 
         {/* Modal Footer */}

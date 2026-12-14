@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { CalendarClock, Loader2, Facebook, ExternalLink, AlertTriangle, RotateCcw, Check, Share2, Building2, Target, Ruler } from 'lucide-react';
 import { CampaignSlot } from './CampaignDetailModal';
+import { SlotRenderProgress } from './CampaignRenderVideos';
 import { MarketingCampaignSummary, marketingCampaignService } from '../../services/marketingCampaignService';
 import { toast } from '../../../../../pages/Toast';
 import TikTokBatchApprovalModal from './TikTokBatchApprovalModal';
@@ -743,6 +744,7 @@ export const CampaignSlotsTable: React.FC<CampaignSlotsTableProps> = ({
                             </span>
                           )}
                         </div>
+                        <SlotRenderProgress slotId={slot._id} />
                         <p className="text-slate-650 truncate leading-relaxed font-sans" title={slot.topicBrief}>
                           {slot.topicBrief}
                         </p>

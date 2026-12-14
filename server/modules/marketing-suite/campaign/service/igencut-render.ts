@@ -7,7 +7,7 @@ export const renderStyles = IGENCUT_RENDER_STYLE_LIBRARY.map(({ id }) => id);
 export const RenderTask = mongoose.model("IGenCutRenderTask", new mongoose.Schema({
   owner: { type: String, required: true, index: true }, company: String, campaign: { type: String, required: true, index: true },
   slots: [String], posts: [Number], skippedPosts: [Number], sourceId: String, clipId: String, notes: String, style: String,
-  targetDevice: String, targetDeviceName: String,
+  targetDevice: String, targetDeviceName: String, workerDeviceName: String,
   status: { type: String, default: "waiting" }, lease: String, until: Date, progress: { type: Number, default: 0 },
   delivering: { type:Boolean, default:false }, generation: { type:Number, default:0 }, result: String, error: String,
 }, { timestamps: true }));
@@ -26,10 +26,13 @@ export async function waitingRenderCampaigns(company: string, ids: string[]) {
 export function onlineRenderDevices(owner: string) {
   return {owner,seen:{$gt:new Date(Date.now()-35_000)}};
 }
+export function renderDeviceName(device: string, name?: string | null) {
+  return (name || "iGenCut") + " · " + device.slice(-6).toUpperCase();
+}
 export async function listRenderDevices(owner: string) {
   const devices = await RenderDevice.find(onlineRenderDevices(owner)).select("device name busy").sort({busy:1,name:1,device:1}).lean();
   return devices.map(({device, name, busy}) => ({
-    device, name: (name || "iGenCut") + " · " + device.slice(-6).toUpperCase(), busy: Boolean(busy),
+    device, name: renderDeviceName(device, name), busy: Boolean(busy),
   }));
 }
 export const sourceBucket = () => new mongoose.mongo.GridFSBucket(mongoose.connection.db!, { bucketName: "igencutSource" });
