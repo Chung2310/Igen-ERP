@@ -1,15 +1,17 @@
 import mongoose from "mongoose";
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { IGENCUT_RENDER_STYLE_LIBRARY } from "../../../../../shared/marketing-suite/igencut-render-styles";
 
-export type RenderInput = { posts: number[]; sourceId: string; style: string; notes: string };
-export const renderStyles = ["amber-talk", "clean-os", "sale-promo", "review-bds", "phong-van"];
+export type RenderInput = { posts: number[]; sourceId: string; clipId?: string; style: string; notes: string; targetDevice?: string };
+export const renderStyles = IGENCUT_RENDER_STYLE_LIBRARY.map(({ id }) => id);
 export const RenderTask = mongoose.model("IGenCutRenderTask", new mongoose.Schema({
   owner: { type: String, required: true, index: true }, company: String, campaign: { type: String, required: true, index: true },
-  slots: [String], posts: [Number], skippedPosts: [Number], sourceId: String, notes: String, style: String,
+  slots: [String], posts: [Number], skippedPosts: [Number], sourceId: String, clipId: String, notes: String, style: String,
+  targetDevice: String, targetDeviceName: String,
   status: { type: String, default: "waiting" }, lease: String, until: Date, progress: { type: Number, default: 0 },
   delivering: { type:Boolean, default:false }, generation: { type:Number, default:0 }, result: String, error: String,
 }, { timestamps: true }));
-const deviceSchema = new mongoose.Schema({ owner: {type:String,required:true}, device:{type:String,required:true}, busy:Boolean, seen:{type:Date,required:true,expires:90} });
+const deviceSchema = new mongoose.Schema({ owner: {type:String,required:true}, device:{type:String,required:true}, name:String, busy:Boolean, seen:{type:Date,required:true,expires:90} });
 deviceSchema.index({owner:1,device:1},{unique:true});
 export const RenderDevice = mongoose.model("IGenCutRenderDevice",deviceSchema);
 export async function waitingRenderCampaigns(company: string, ids: string[]) {
@@ -24,6 +26,12 @@ export async function waitingRenderCampaigns(company: string, ids: string[]) {
 export function onlineRenderDevices(owner: string) {
   return {owner,seen:{$gt:new Date(Date.now()-35_000)}};
 }
+export async function listRenderDevices(owner: string) {
+  const devices = await RenderDevice.find(onlineRenderDevices(owner)).select("device name busy").sort({busy:1,name:1,device:1}).lean();
+  return devices.map(({device, name, busy}) => ({
+    device, name: (name || "iGenCut") + " · " + device.slice(-6).toUpperCase(), busy: Boolean(busy),
+  }));
+}
 export const sourceBucket = () => new mongoose.mongo.GridFSBucket(mongoose.connection.db!, { bucketName: "igencutSource" });
 
 export function ticketOwner(ticket: string, secret: string, now = Date.now()) {
@@ -36,7 +44,9 @@ export function ticketOwner(ticket: string, secret: string, now = Date.now()) {
 export function validateAssignments(edits: RenderInput[], count: number) {
   const assigned = new Set<number>();
   for (const edit of edits) {
-    if (!edit.posts.length || !edit.notes.trim() || !renderStyles.includes(edit.style)) throw new Error("Thiếu thông tin dựng video.");
+    if (!edit.posts.length || !renderStyles.includes(edit.style)) throw new Error("Thiếu thông tin dựng video.");
+    const style = IGENCUT_RENDER_STYLE_LIBRARY.find(item => item.id === edit.style);
+    if (Boolean(style?.requiresClip) !== Boolean(edit.clipId)) throw new Error("Kiểm tra video bổ sung cho phong cách đã chọn.");
     for (const post of edit.posts) {
       if (!Number.isInteger(post) || post < 1 || post > count || assigned.has(post)) throw new Error("Mỗi bài chỉ được gán một video và phải nằm trong lịch chiến dịch.");
       assigned.add(post);
@@ -46,6 +56,6 @@ export function validateAssignments(edits: RenderInput[], count: number) {
 }
 
 export async function validateSources(inputs: RenderInput[], owner: string, company: string) {
-  const ids = [...new Set(inputs.map(input => input.sourceId))].map(id => new mongoose.mongo.ObjectId(id));
+  const ids = [...new Set(inputs.flatMap(input => input.clipId ? [input.sourceId, input.clipId] : [input.sourceId]))].map(id => new mongoose.mongo.ObjectId(id));
   if (ids.length && (await sourceBucket().find({ _id: { $in: ids }, "metadata.owner": owner, "metadata.company": company }).toArray()).length !== ids.length) throw new Error("Không tìm thấy video nguồn thuộc tài khoản này.");
 }

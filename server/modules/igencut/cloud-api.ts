@@ -180,17 +180,31 @@ async function login(response: ServerResponse, input: Record<string, unknown>) {
   await issueSession(response, user)
 }
 
-function erpOrigin() {
-  const configured = process.env.IGEN_ERP_ORIGIN?.trim()
-  if (!configured) return null
-  const url = new URL(configured)
-  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
-  if ((url.protocol !== 'https:' && !(local && url.protocol === 'http:')) || url.username || url.password || url.search || url.hash || url.pathname !== '/') throw new Error('IGEN_ERP_ORIGIN không hợp lệ.')
-  return url.origin
+function erpOrigin(request?: IncomingMessage) {
+  const configured = process.env.IGEN_ERP_ORIGIN?.trim();
+  let value = configured;
+  if (!value && request) {
+    const host = request.headers.host?.trim();
+    const forwardedProto = request.headers["x-forwarded-proto"];
+    const proto = (Array.isArray(forwardedProto) ? forwardedProto[0] : forwardedProto)?.split(",")[0]?.trim().toLowerCase();
+    const localHost = /^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(host || "");
+    const scheme = proto || (localHost ? "http" : "https");
+    if (!host || host.includes(",") || !/^[a-z0-9.[\]:-]+$/i.test(host)) return null;
+    value = `${scheme}://${host}`;
+  }
+  if (!value) return null;
+  const url = new URL(value);
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  const validProtocol = url.protocol === "https:" || (local && url.protocol === "http:");
+  if (!validProtocol || url.username || url.password || url.search || url.hash || url.pathname !== "/") {
+    if (!configured) return null;
+    throw new Error("IGEN_ERP_ORIGIN không hợp lệ.");
+  }
+  return url.origin;
 }
 
-async function loginErp(response: ServerResponse, input: Record<string, unknown>) {
-  const origin = erpOrigin()
+async function loginErp(request: IncomingMessage, response: ServerResponse, input: Record<string, unknown>) {
+  const origin = erpOrigin(request)
   if (!origin) fail(404, 'Máy chủ chưa bật đăng nhập IGen ERP.')
   const secret = process.env.IGENCUT_WORKER_SECRET
   if (!secret || secret.length < 32) fail(503,'Chưa cấu hình kết nối máy dựng.')
@@ -232,7 +246,7 @@ async function loginErp(response: ServerResponse, input: Record<string, unknown>
 
 async function workerTicket(request: IncomingMessage, response: ServerResponse) {
   const secret = process.env.IGENCUT_WORKER_SECRET
-  const origin = erpOrigin()
+  const origin = erpOrigin(request)
   if (!secret || secret.length < 32 || !origin) fail(503, 'Chưa cấu hình kết nối máy dựng.')
   const token = request.headers.authorization?.match(/^Bearer\s+(.+)$/i)?.[1]
   if (!token) fail(401, 'Vui lòng đăng nhập ERP.')
@@ -353,8 +367,8 @@ export async function igenCutCloudApi(request: IncomingMessage, response: Server
     }
     if (request.method === 'GET' && path === '/api/updates/policy') { await checkUpdatePolicy(url, response); return }
     if (request.method === 'POST' && path === '/api/account/render-ticket') { await workerTicket(request, response); return }
-    if (request.method === 'GET' && path === '/api/auth/providers') { json(response, 200, { erp: Boolean(erpOrigin() && (process.env.IGENCUT_WORKER_SECRET?.length || 0) >= 32), passwordLogin: true }); return }
-    if (request.method === 'POST' && path === '/api/auth/erp/login') { enforceRateLimit(request, 'erp-login', 20, 15 * 60 * 1000); const parsed = (request as IncomingMessage & {body?:Record<string,unknown>}).body; await loginErp(response, parsed ?? (await body(request)).value); return }
+    if (request.method === 'GET' && path === '/api/auth/providers') { json(response, 200, { erp: Boolean(erpOrigin(request) && (process.env.IGENCUT_WORKER_SECRET?.length || 0) >= 32), passwordLogin: true }); return }
+    if (request.method === 'POST' && path === '/api/auth/erp/login') { enforceRateLimit(request, 'erp-login', 20, 15 * 60 * 1000); const parsed = (request as IncomingMessage & {body?:Record<string,unknown>}).body; await loginErp(request, response, parsed ?? (await body(request)).value); return }
     if (request.method === 'POST' && path === '/api/auth/register') { enforceRateLimit(request, 'register', 8, 15 * 60 * 1000); const { value } = await body(request); await register(response, value); return }
     if (request.method === 'POST' && path === '/api/auth/login') { enforceRateLimit(request, 'login', 20, 15 * 60 * 1000); const { value } = await body(request); await login(response, value); return }
     if (request.method === 'POST' && path === '/api/auth/logout') {

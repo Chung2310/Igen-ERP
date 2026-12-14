@@ -37,8 +37,10 @@ const createSchema = {
     publishNow: Joi.boolean().default(false),
     renderVideos: Joi.array().max(450).items(Joi.object({
       posts: Joi.array().items(Joi.number().integer().min(1)).unique().min(1).max(450).required(),
-      style: Joi.string().valid(...renderStyles).required(), notes: Joi.string().trim().min(1).max(3000).required(),
+      style: Joi.string().valid(...renderStyles).required(), notes: Joi.string().trim().allow("").max(3000).default(""),
       sourceId: Joi.string().pattern(/^[a-f0-9]{24}$/i).required(),
+      clipId: Joi.string().pattern(/^[a-f0-9]{24}$/i).optional(),
+      targetDevice: Joi.string().guid().optional(),
     })).optional(),
     initialVideoUrl: Joi.string().uri({ scheme: ["https"] }).max(2048).optional(),
     googleDriveFolderUrl: Joi.string().allow("").optional(),
