@@ -1498,7 +1498,10 @@ export function HeyGenWorkspace({
         </div>
       </ErpModal>
       {isAvatarConsentOpen ? <HeyGenConsentDialog onClose={() => { setIsAvatarConsentOpen(false); void refreshAvatarConsentStatus(); }} onSetupAvatar={() => { setIsAvatarConsentOpen(false); void openAvatarSetupPayment(); }} /> : null}
-      {isResourceManagerOpen ? <HeyGenResourceManagerDialog onClose={() => setIsResourceManagerOpen(false)} onAvatarGroupsChanged={setAvatarGroups} onOpenConsentManager={() => {
+      {isResourceManagerOpen ? <HeyGenResourceManagerDialog avatars={avatars} voices={voices} personalVoices={personalVoices} onClose={() => setIsResourceManagerOpen(false)} onAvatarGroupsChanged={setAvatarGroups} onUseInVideo={(avatarId) => {
+        setSelectedAvatarId(avatarId);
+        setIsResourceManagerOpen(false);
+      }} onOpenConsentManager={() => {
         setIsResourceManagerOpen(false);
         setIsAvatarConsentOpen(true);
       }} onScenesChanged={(assets) => {
