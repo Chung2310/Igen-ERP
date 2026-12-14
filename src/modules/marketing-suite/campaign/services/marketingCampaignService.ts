@@ -585,11 +585,28 @@ export interface CreateMarketingCampaignInput {
   apifySources?: string[];
 }
 
-export type RenderVideoInput = { posts: number[]; sourceId: string; style: string; notes: string };
+export type RenderVideoInput = { posts: number[]; sourceId: string; clipId?: string; style: string; notes: string };
+export type IGenCutPairing = { pairingToken: string; expiresAt: number };
+export type RenderSourceMedia = {
+  _id: string;
+  url: string;
+  prompt?: string;
+  createdAt?: string;
+  metadata?: { status?: string; title?: string; thumbnailUrl?: string };
+};
 export type RenderVideoState = { _id: string; posts: number[]; skippedPosts?:number[]; status: string; progress: number; delivering?: boolean; error?: string; result?: string };
 export const marketingCampaignService = {
+  pairDevice() {
+    return request<IGenCutPairing>('/api/v1/marketing-campaigns/pair-device', { method:'POST' });
+  },
   uploadRenderSource(file: File) {
     return request<{id:string}>('/api/v1/marketing-campaigns/render-sources', { method:'POST', headers:{'Content-Type':file.type || 'video/mp4'}, body:file });
+  },
+  importRenderSourceFromMedia(mediaId: string) {
+    return request<{id:string}>(`/api/v1/marketing-campaigns/render-sources/from-media/${encodeURIComponent(mediaId)}`, { method:'POST' });
+  },
+  renderSourceMediaLibrary() {
+    return request<RenderSourceMedia[]>('/api/v1/marketing-campaigns/render-sources/media-library');
   },
   renderTasks(id: string) { return request<{tasks:RenderVideoState[];online:number;busy:number}>('/api/v1/marketing-campaigns/' + id + '/render-tasks'); },
   retryRender(id: string, task: string) { return request<boolean>('/api/v1/marketing-campaigns/' + id + '/render-tasks/' + task + '/retry', {method:'POST'}); },

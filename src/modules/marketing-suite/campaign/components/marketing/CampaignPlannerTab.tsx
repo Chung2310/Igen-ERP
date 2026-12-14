@@ -1,3 +1,6 @@
+import { ErpModal } from '../../../../../components/common/ErpModal';
+import { cn } from '../../../../student-management/lib/utils';
+import { Clapperboard } from 'lucide-react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarClock, Loader2, Sparkles, FolderOpen, Upload, Zap, Plus, X, Check, Rocket, ArrowRight } from 'lucide-react';
 import { socialIntegrationService, SocialIntegration } from '../../../shared/services/socialIntegrationService';
@@ -101,6 +104,8 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
   const [setupStep, setSetupStep] = useState<1 | 2 | 3>(1);
   const [showAdvancedSetup, setShowAdvancedSetup] = useState(false);
   const [videoDrafts,setVideoDrafts] = useState<VideoDraft[]>([]);
+  const [editingVideos, setEditingVideos] = useState<VideoDraft[] | null>(null);
+  const [videoError, setVideoError] = useState('');
   const [renderError,setRenderError] = useState('');
   const [showSetup, setShowSetup] = useState(false);
   const [initialBrief, setInitialBrief] = useState('');
@@ -691,12 +696,11 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
       let renderVideos;
       try {
         renderVideos = renderInputs(videoDrafts,totalPosts);
-        if (videoDrafts.some(row => row.file!.size > 100 * 1024 * 1024)) throw new Error('Video nguồn vượt quá 100 MB.');
         if (videoDrafts.length && uploadedTikTokVideo) throw new Error('Bỏ video TikTok hoàn chỉnh trước khi yêu cầu dựng.');
         setRenderError('');
       } catch (e) {setRenderError((e as Error).message);return;}
       const brief = buildSourceBriefContext(initialBrief);
-      const imagesParam = imageMode === 'order' ? undefined : (uploadedImageBase64 ? [uploadedImageBase64] : undefined);
+      const imagesParam = editingMode || isTikTokCampaign || imageMode === 'order' ? undefined : (uploadedImageBase64 ? [uploadedImageBase64] : undefined);
 
       const input: Parameters<typeof marketingCampaignService.create>[0] = {
         sourceBrief: brief,
@@ -712,7 +716,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
         qualityMode,
         publishMode: isTikTokOnly ? 'manual' : (isSinglePost ? 'auto' : publishMode),
         publishNow: isSinglePost,
-        imageMode,
+        imageMode: editingMode || isTikTokCampaign ? 'order' : imageMode,
         mediaPolicy: isTikTokOnly ? 'video' : 'auto',
         initialVideoUrl: isTikTokOnly && isSinglePost ? uploadedTikTokVideo?.url : undefined,
         images: imagesParam,
@@ -730,10 +734,22 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
         return;
       }
       for (const [i,video] of renderVideos.entries()) {
+        const draft = videoDrafts[i];
         if (!video.sourceId) {
-          const {id} = await marketingCampaignService.uploadRenderSource(videoDrafts[i].file!);
+          const uploaded = draft.file
+            ? await marketingCampaignService.uploadRenderSource(draft.file)
+            : draft.sourceMedia
+              ? await marketingCampaignService.importRenderSourceFromMedia(draft.sourceMedia._id)
+              : null;
+          if (!uploaded) throw new Error(`Video ${i + 1}: vui lòng chọn video nguồn.`);
+          const {id} = uploaded;
           video.sourceId = id;
-          setVideoDrafts(rows => rows.map(row=>row.key===videoDrafts[i].key ? {...row,sourceId:id} : row));
+          setVideoDrafts(rows => rows.map(row=>row.key===draft.key ? {...row,sourceId:id} : row));
+        }
+        if (draft.clip && !video.clipId) {
+          const { id } = await marketingCampaignService.uploadRenderSource(draft.clip);
+          video.clipId = id;
+          setVideoDrafts(rows => rows.map(row => row.key === draft.key ? { ...row, clipId: id } : row));
         }
       }
       const result = await marketingCampaignService.create({...confirmedInput, renderVideos});
@@ -819,11 +835,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
     'Bạn muốn chuẩn bị ảnh và video bằng cách nào?',
     'Lên lịch đăng bài',
   ];
-  const activeSetupSteps: Array<1 | 2 | 3> = isTikTokCampaign
-    ? [1, 3]
-    : isSinglePost
-      ? [1, 2]
-      : [1, 2, 3];
+  const activeSetupSteps: Array<1 | 2 | 3> = isSinglePost && !isTikTokCampaign ? [1, 2] : [1, 2, 3];
   const setupStepCount = activeSetupSteps.length;
   const currentSetupStepIndex = Math.max(0, activeSetupSteps.indexOf(setupStep));
   const displayedSetupStep = currentSetupStepIndex + 1;
@@ -872,6 +884,59 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
       },
     };
   };
+  const editingMode = videoDrafts.length > 0;
+  function openVideoEditor() {
+    setVideoError('');
+    setEditingVideos(editingMode ? videoDrafts : [
+      { key: crypto.randomUUID(), targets: '1', style: 'amber-talk', notes: '' },
+    ]);
+  }
+  function selectMedia(mode: 'ai' | 'order') {
+    setImageMode(mode);
+    setVideoDrafts([]);
+    setRenderError('');
+  }
+  function saveVideoEditor() {
+    if (!editingVideos) return;
+    try {
+      renderInputs(editingVideos, totalPosts);
+    } catch (error) {
+      setVideoError((error as Error).message);
+      return;
+    }
+    setVideoDrafts(editingVideos);
+    setUploadedTikTokVideo(null);
+    setImageMode('order');
+    setRenderError('');
+    setEditingVideos(null);
+  }
+  const mediaChoices = [
+    { mode: 'ai', icon: Sparkles, title: 'AI tạo ảnh', description: 'Tạo media khi chuẩn bị bài' },
+    { mode: 'order', icon: FolderOpen, title: 'Media của bạn', description: 'Nhập từ Drive hoặc tải lên sau' },
+    { mode: 'edit', icon: Clapperboard, title: 'Edit video', description: editingMode ? videoDrafts.length + ' video đã thiết lập' : 'Dựng video bằng iGenCut' },
+  ] as const;
+  const mediaPicker = (
+    <div className="grid w-full grid-cols-2 gap-3 sm:grid-cols-3">
+      {mediaChoices.map(({ mode, icon: Icon, title, description }) => {
+        const selected = mode === (editingMode ? 'edit' : isTikTokCampaign ? 'order' : imageMode);
+        return <button key={mode} type="button" aria-pressed={selected}
+          aria-haspopup={mode === 'edit' ? 'dialog' : undefined}
+          disabled={loading || uploadingTikTokVideo || (mode === 'ai' && isTikTokCampaign)}
+          onClick={() => mode === 'edit' ? openVideoEditor() : selectMedia(mode)}
+          className={cn('flex aspect-square w-full flex-col items-center justify-center gap-2 rounded-xl border p-2 text-center text-on-surface focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50',
+            selected ? 'border-primary bg-primary/5' : 'border-outline-variant enabled:hover:bg-surface-container-low')}>
+          <Icon size={26} aria-hidden="true" />
+          <span className="text-sm font-medium">{title}</span>
+          <span className="text-pretty text-xs text-on-surface-variant">{mode === 'ai' && isTikTokCampaign ? 'TikTok cần video' : description}</span>
+        </button>;
+      })}
+    </div>
+  );
+  const videoSummary = editingMode && <button type="button" aria-haspopup="dialog" disabled={loading}
+    onClick={openVideoEditor} className="my-2 block text-sm font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary">
+    Edit video · Chỉnh sửa {videoDrafts.length} video
+  </button>;
+
   const promptComposer = <CampaignPromptBox prompt={prompt} setPrompt={setPrompt} uploadedDocName={uploadedDocName} uploadedImageBase64={uploadedImageBase64} loadingDoc={loadingDoc} isDragging={isDragging} handleDragOver={handleDragOver} handleDragLeave={handleDragLeave} handleDrop={handleDrop} handleDocumentUpload={handleDocumentUpload} handleRemoveDocument={handleRemoveDocument} onClearAll={() => { setPrompt(''); setUploadedDocName(''); setUploadedDocText(''); setUploadedImageBase64(''); }} onSend={() => void sendChat()} sending={loading} allowAttachments variant={chatMessages.length === 0 ? 'landing' : 'conversation'} />;
 
   return (
@@ -927,6 +992,18 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
         </section>}
       </div>
 
+      {editingVideos && <ErpModal native title="Edit video bằng iGenCut" className="flex flex-col overflow-hidden rounded-xl" maxWidth="max-w-2xl" onClose={() => setEditingVideos(null)}>
+        <div className="min-h-0 overflow-y-auto overscroll-contain px-1 py-1">
+          <RenderForm labels={postLabels} rows={editingVideos} change={rows => { setEditingVideos(rows); setVideoError(''); }} count={totalPosts} busy={loading}/>
+        </div>
+        <div className="shrink-0 space-y-2 border-t border-outline-variant bg-surface-container-lowest pt-4">
+          {videoError && <p role="alert" className="text-pretty text-sm text-error">{videoError}</p>}
+          <div className="flex justify-end gap-3">
+            <button type="button" className="rounded-lg border border-outline-variant px-4 py-2 text-sm hover:bg-surface-container-low" onClick={() => setEditingVideos(null)}>Hủy</button>
+            <button type="button" className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:bg-primary/90" onClick={saveVideoEditor}>{editingVideos.length ? 'Lưu thiết lập' : 'Bỏ dựng video'}</button>
+          </div>
+        </div>
+      </ErpModal>}
       {showSetup && <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-on-surface/45 p-3 md:p-6"><div className={`my-auto w-full rounded-2xl border border-outline-variant bg-surface-container-lowest p-5 font-sans text-on-surface shadow-xl md:p-6 ${showAdvancedSetup ? 'max-w-5xl' : 'max-w-xl'}`}>
         {!showAdvancedSetup && (
           <div className="flex flex-col">
@@ -974,11 +1051,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
             </div>}
 
               {setupStep === 2 && <div className="flex min-h-full items-center">
-                <div className="grid w-full grid-cols-2 gap-3">
-                  <button type="button" onClick={() => setImageMode('ai')} className={`flex min-h-40 flex-col items-center justify-center gap-2 rounded-xl border p-4 text-center transition-colors ${imageMode === 'ai' ? 'border-primary bg-primary/5 text-on-surface' : 'border-outline-variant text-on-surface hover:bg-surface-container-low'}`}><Sparkles size={26} aria-hidden="true" /><b className="text-sm font-medium">AI tạo ảnh</b><span className="text-xs font-normal text-on-surface-variant">Tạo media khi chuẩn bị bài</span></button>
-                  <button type="button" onClick={() => setImageMode('order')} className={`flex min-h-40 flex-col items-center justify-center gap-2 rounded-xl border p-4 text-center transition-colors ${imageMode === 'order' ? 'border-primary bg-primary/5 text-on-surface' : 'border-outline-variant text-on-surface hover:bg-surface-container-low'}`}><FolderOpen size={26} aria-hidden="true" /><b className="text-sm font-medium">Media của bạn</b><span className="text-xs font-normal text-on-surface-variant">Nhập từ Drive hoặc tải lên sau</span></button>
-                  {isFinalSetupStep && isTikTokCampaign && <p className="col-span-2 rounded-xl bg-primary/5 px-4 py-3 text-sm text-on-surface">Một bài sẽ bắt đầu chuẩn bị sau khi xác nhận lượt AI. Cần có video và duyệt trước khi đăng TikTok.</p>}
-                </div>
+                {mediaPicker}
               </div>}
 
               {setupStep === 3 && <div className="space-y-4">
@@ -1034,12 +1107,13 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                 </div>
                 <label className="flex items-center gap-2 text-sm font-medium text-on-surface"><input type="checkbox" checked={publishMode === 'auto'} onChange={(event) => setPublishMode(event.target.checked ? 'auto' : 'manual')} className="accent-primary" /> Tự động đăng sau khi nội dung sẵn sàng</label>
               </>}
-              {isSinglePost && isTikTokCampaign && <div className="rounded-xl border border-outline-variant p-3"><input ref={tiktokVideoInputRef} type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void handleTikTokVideoUpload(file); }} /><button type="button" onClick={() => tiktokVideoInputRef.current?.click()} disabled={uploadingTikTokVideo} className="inline-flex items-center gap-2 text-sm font-medium text-primary"><Upload size={16} />{uploadingTikTokVideo ? `Đang tải video ${tiktokUploadProgress}%` : uploadedTikTokVideo ? uploadedTikTokVideo.name : 'Tải video TikTok lên (hoặc nhập sau từ Drive)'}</button></div>}
+              {!editingMode && isSinglePost && isTikTokCampaign && <div className="rounded-xl border border-outline-variant p-3"><input ref={tiktokVideoInputRef} type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void handleTikTokVideoUpload(file); }} /><button type="button" onClick={() => tiktokVideoInputRef.current?.click()} disabled={uploadingTikTokVideo} className="inline-flex items-center gap-2 text-sm font-medium text-primary"><Upload size={16} />{uploadingTikTokVideo ? `Đang tải video ${tiktokUploadProgress}%` : uploadedTikTokVideo ? uploadedTikTokVideo.name : 'Tải video TikTok lên (hoặc nhập sau từ Drive)'}</button></div>}
               <button type="button" onClick={() => { setWizardStep(4); setShowAdvancedSetup(true); }} className="text-sm font-medium text-primary hover:underline">Tùy chọn lịch chi tiết</button>
             </div>}
             </div>
 
-            {isFinalSetupStep && <><RenderForm labels={postLabels} rows={videoDrafts} change={setVideoDrafts} count={totalPosts} busy={loading}/>{renderError && <p role="alert">{renderError}</p>}</>}
+            {setupStep === 3 && videoSummary}
+            {renderError && <p role="alert" className="text-pretty text-error">{renderError}</p>}
             <div className="mt-6 flex items-center justify-between border-t border-outline-variant pt-4">
               <button type="button" onClick={() => currentSetupStepIndex === 0 ? closeSetup() : setSetupStep(activeSetupSteps[currentSetupStepIndex - 1])} className="rounded-lg border border-outline-variant px-4 py-2 text-sm font-medium text-on-surface hover:bg-surface-container-low">Quay lại</button>
               {!isFinalSetupStep ? <button type="button" onClick={() => { if (setupStep === 1 && !creationMode) return toast.warning('Vui lòng chọn một bài đăng hoặc chiến dịch nhiều bài.'); setSetupStep(activeSetupSteps[currentSetupStepIndex + 1]); }} className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary/90">Tiếp tục</button> : <button type="button" onClick={() => void handleCreateCampaign()} disabled={loading || uploadingTikTokVideo || !dayCount || totalPosts > 450} className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-40">{loading && <Loader2 size={14} className="animate-spin" />}{isSinglePost ? (isTikTokCampaign ? 'Tạo nội dung & yêu cầu video' : 'Tạo và đăng ngay 1 bài') : 'Tạo kế hoạch'}</button>}
@@ -1195,45 +1269,9 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                 <label className="mb-2 block text-sm font-medium text-on-surface">
                   {isTikTokCampaign ? 'Chọn nguồn video cho bài viết' : 'Chọn nguồn ảnh cho bài viết'}
                 </label>
-                <div className={`grid gap-3 ${isTikTokCampaign && isSinglePost ? 'grid-cols-1' : 'grid-cols-2'}`}>
-                  <button
-                    type="button"
-                    disabled={isTikTokCampaign}
-                    onClick={() => setImageMode('ai')}
-                    className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${imageMode === 'ai'
-                      ? 'border-primary bg-primary/5'
-                      : 'border-outline-variant bg-surface-container-lowest text-on-surface hover:bg-surface-container-low'
-                      }`}
-                  >
-                    <div className={`rounded-lg p-2 ${imageMode === 'ai' ? 'bg-primary/10 text-primary' : 'bg-surface-container-low text-on-surface-variant'}`}>
-                      <Sparkles size={16} />
-                    </div>
-                    <div>
-                      <span className="block text-sm font-medium text-on-surface">{isTikTokCampaign ? 'TikTok không nhận ảnh' : 'AI tự vẽ ảnh'}</span>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setImageMode('order');
-                      setUploadedTikTokVideo(null);
-                    }}
-                    className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3.5 text-left transition-colors ${imageMode === 'order'
-                      ? 'border-primary bg-primary/5'
-                      : 'border-outline-variant bg-surface-container-lowest text-on-surface hover:bg-surface-container-low'
-                      }`}
-                  >
-                    <div className={`rounded-lg p-2 ${imageMode === 'order' ? 'bg-primary/10 text-primary' : 'bg-surface-container-low text-on-surface-variant'}`}>
-                      <FolderOpen size={16} />
-                    </div>
-                    <div>
-                      <span className="block text-sm font-medium text-on-surface">{isTikTokCampaign ? 'Nhập video từ Drive' : 'Nhập ảnh, video từ Drive'}</span>
-                      <span className="mt-0.5 block text-xs text-on-surface-variant">{isTikTokCampaign ? 'Nhập video từ Google Drive trong chi tiết chiến dịch' : 'Nhập media từ Google Drive hoặc tải lên trong chi tiết chiến dịch'}</span>
-                    </div>
-                  </button>
-
-                  {isTikTokCampaign && isSinglePost && (
+                <div className="space-y-3">
+                  {mediaPicker}
+                  {!editingMode && isTikTokCampaign && isSinglePost && (
                     <div className={`rounded-xl border p-3.5 ${uploadedTikTokVideo ? 'border-emerald-400 bg-emerald-50/60' : 'border-outline-variant bg-surface-container-lowest'}`}>
                       <input
                         ref={tiktokVideoInputRef}
@@ -1676,7 +1714,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
           )}
         </div>
 
-        {wizardStep === 4 && <div><RenderForm labels={postLabels} rows={videoDrafts} change={setVideoDrafts} count={totalPosts} busy={loading}/>{renderError && <p role="alert">{renderError}</p>}</div>}
+        {wizardStep === 4 && <div>{videoSummary}{renderError && <p role="alert" className="text-pretty text-error">{renderError}</p>}</div>}
         {/* Wizard Footer Controls */}
         <div className="mt-6 pt-4 border-t border-outline-variant flex items-center justify-between gap-3">
           {wizardStep > 1 ? (
