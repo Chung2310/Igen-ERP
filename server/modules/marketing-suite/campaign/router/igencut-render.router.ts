@@ -4,7 +4,7 @@ import { createHash, createHmac, randomUUID } from "node:crypto";
 import { Transform } from "node:stream";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { listRenderDevices, RenderDevice, RenderTask, sourceBucket, ticketOwner } from "../service/igencut-render";
+import { listRenderDevices, renderDeviceName, RenderDevice, RenderTask, sourceBucket, ticketOwner } from "../service/igencut-render";
 import { MarketingCampaignSlotModel } from "../model/marketing-campaign-slot.model";
 import { cloudinaryService } from "../../shared/service/cloudinary.service";
 import { AIMediaModel } from "../../shared/model/ai-media.model.ts";
@@ -111,14 +111,15 @@ renderWeb.get("/render-devices", route(async (req,res) => {
   return res.set("Cache-Control","no-store").json({data:devices});
 }));
 renderWeb.get("/:id/render-tasks", route(async (req,res) => {
-  const tasks = await RenderTask.find({ ...ownerScope(req), campaign: String(req.params.id) }).select("posts skippedPosts status progress error result delivering until targetDeviceName").sort({ _id: 1 }).lean();
+  const tasks = await RenderTask.find({ ...ownerScope(req), campaign: String(req.params.id) }).select("slots posts skippedPosts status progress error result delivering until targetDeviceName workerDeviceName").sort({ _id: 1 }).lean();
   const devices = await listRenderDevices(ownerScope(req).owner);
-  const states = tasks.map(({until,...task}) => task.status === "running" && until && until <= new Date() ? {...task,status:"waiting",progress:0} : task);
+  const states = tasks.map(({until,...task}) => task.status === "running" && until && until <= new Date()
+    ? {...task,status:"waiting",progress:0,delivering:false,workerDeviceName:undefined} : task);
   return res.json({ data: {tasks:states,online:devices.length,busy:devices.filter(device=>device.busy).length} });
 }));
 renderWeb.post("/:id/render-tasks/:task/retry", route(async (req,res) => {
   if (!objectId.test(String(req.params.task))) return res.sendStatus(400);
-  const update = await RenderTask.updateOne({ ...ownerScope(req), campaign: String(req.params.id), _id: req.params.task, status: "failed" }, { $inc:{generation:1}, $set: { status: "waiting", progress: 0, error: "", delivering:false } });
+  const update = await RenderTask.updateOne({ ...ownerScope(req), campaign: String(req.params.id), _id: req.params.task, status: "failed" }, { $inc:{generation:1}, $unset:{workerDeviceName:1}, $set: { status: "waiting", progress: 0, error: "", delivering:false } });
   return update.modifiedCount ? res.json({ data: true }) : res.sendStatus(409);
 }));
 renderWorker.use((req,res,next) => {
@@ -139,17 +140,18 @@ function deviceScope(req: Request) {
 }
 async function markOnline(req: Request, owner: string, busy=true) {
   const device = workerDevice(req);
-  if (!device) return;
+  if (!device) return null;
   const name = typeof req.body?.deviceName === "string" ? req.body.deviceName.trim().slice(0,100) : "";
   await RenderDevice.updateOne({owner,device},{ $set:{seen:new Date(),busy,...(name ? {name} : {})} },{upsert:true});
+  return renderDeviceName(device,name);
 }
 renderWorker.post("/claim", route(async (req,res) => {
   const resume = req.body?.resume;
-  await markOnline(req,res.locals.owner,Boolean(resume) || req.body?.ready !== true);
+  const workerDeviceName = await markOnline(req,res.locals.owner,Boolean(resume) || req.body?.ready !== true);
   if (resume) {
     if (!objectId.test(String(resume.id)) || typeof resume.lease !== "string" || !resume.lease) return res.sendStatus(400);
     const identity = {_id:String(resume.id),owner:res.locals.owner,lease:resume.lease,...deviceScope(req)};
-    const current = await RenderTask.findOneAndUpdate({...identity,status:"running"},{$set:{until:leaseUntil()}},{returnDocument:"after"});
+    const current = await RenderTask.findOneAndUpdate({...identity,status:"running"},{$set:{until:leaseUntil(),workerDeviceName}},{returnDocument:"after"});
     if (current) return res.json({id:current.id,lease:current.lease,style:current.style,notes:current.notes,posts:current.posts,generation:current.generation || 0});
     if (await RenderTask.exists({...identity,status:"done"})) return res.json({done:true});
     return res.sendStatus(409);
@@ -157,7 +159,7 @@ renderWorker.post("/claim", route(async (req,res) => {
   if (req.body?.ready !== true) return res.json(null);
   const lease = randomUUID();
   const job = await RenderTask.findOneAndUpdate({ owner: res.locals.owner, ...deviceScope(req), $or: [{status:"waiting"}, {status:"running",until:{$lte:new Date()}}] },
-    { $set: { status:"running", lease, until:leaseUntil(), progress:0, delivering:false } }, { sort:{ _id:1 },returnDocument:"after" });
+    { $set: { status:"running", lease, until:leaseUntil(), progress:0, delivering:false, workerDeviceName } }, { sort:{ _id:1 },returnDocument:"after" });
   return res.json(job ? { id:job.id, lease, style:job.style, notes:job.notes, posts:job.posts,generation:job.generation || 0 } : null);
 }));
 function claim(req: Request,res: Response) {

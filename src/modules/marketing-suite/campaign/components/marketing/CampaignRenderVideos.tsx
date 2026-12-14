@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowRight, Check, ChevronRight, Monitor, Plus, Pause, Play, Film, FolderOpen, Search, Upload } from 'lucide-react';
 import { ErpModal } from '../../../../../components/common/ErpModal';
 import { cn } from '../../../../../modules/student-management/lib/utils';
@@ -505,19 +505,80 @@ export function RenderForm({ rows, change, count, busy, labels }: {
   </>;
 }
 
-export function RenderProgress({ campaign }: { campaign: string }) {
+const SlotRenders = createContext<{
+  bySlot: ReadonlyMap<string, RenderVideoState>;
+  preview: (id: string) => void;
+} | null>(null);
+
+function RenderedVideo({ src, posts, expanded = false }: { src: string; posts: number[]; expanded?: boolean }) {
+  const [failed, setFailed] = useState(false);
+  const label = 'Video đã dựng cho bài ' + posts.join(', ');
+  return <div className="space-y-2 text-xs">
+    {failed ? <div role="alert" className="flex flex-wrap items-center gap-2 text-pretty">
+      <span>Không phát được video đã dựng.</span>
+      <button type="button" onClick={() => setFailed(false)} className="font-semibold underline focus-visible:outline-2 focus-visible:outline-primary">Thử lại</button>
+    </div> : <video src={src} controls playsInline preload="metadata" aria-label={label}
+      onError={() => setFailed(true)}
+      className={cn('mx-auto block w-full rounded-lg bg-surface-container-low object-contain', expanded ? 'max-h-[65dvh]' : 'max-h-72')} />}
+    <a href={src} target="_blank" rel="noreferrer" aria-label={label + ' (mở trong tab mới)'}
+      className="inline-flex items-center gap-1 font-medium text-on-surface-variant underline underline-offset-2 hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary">
+      Mở video trong tab mới
+    </a>
+  </div>;
+}
+
+function renderStatus(row: RenderVideoState) {
+  if (row.status === 'waiting') return 'Chờ máy nhận lệnh';
+  if (row.status === 'running') return row.delivering ? 'Đang gửi video về ERP' : 'Đang dựng';
+  if (row.status === 'done') return 'Hoàn tất';
+  if (row.status === 'cancelled') return 'Đã hủy';
+  return row.error || 'Dựng thất bại';
+}
+
+function machineLabel(row: RenderVideoState) {
+  if (row.status === 'waiting') return row.targetDeviceName || 'Tự động chọn máy';
+  return row.workerDeviceName || row.targetDeviceName || 'iGenCut';
+}
+
+export function SlotRenderProgress({ slotId }: { slotId: string }) {
+  const renders = useContext(SlotRenders);
+  const row = renders?.bySlot.get(slotId);
+  if (!renders || !row) return null;
+  if (row.status === 'done') return <button type="button" aria-haspopup="dialog"
+    className="mb-1.5 inline-flex items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-2 py-2 text-left text-xs font-semibold text-on-surface hover:bg-primary/20 focus-visible:outline-2 focus-visible:outline-primary"
+    onClick={event => { event.stopPropagation(); renders.preview(row._id); }}>
+    <Play size={15} aria-hidden="true" className="shrink-0 text-primary" />Xem video đã dựng
+  </button>;
+  return <div className="mb-1.5 space-y-1 rounded-lg border border-primary/40 bg-primary/10 px-2 py-1.5 text-xs text-on-surface">
+    <div className="flex flex-wrap items-center justify-between gap-1 font-semibold">
+      <span>{renderStatus(row)}</span>
+      {row.status === 'running' && <span className="tabular-nums">{row.progress}%</span>}
+    </div>
+    <div className="flex items-center gap-1.5">
+      <Monitor size={14} className="shrink-0 text-primary" aria-hidden="true" />
+      <span className="min-w-0 break-all">{machineLabel(row)}</span>
+    </div>
+  </div>;
+}
+
+export function RenderProgress({ campaign, children }: { campaign?: string; children: ReactNode }) {
   const [rows, setRows] = useState<RenderVideoState[]>([]);
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  const previewRow = rows.find(row => row._id === previewId && row.status === 'done');
+  const summary = useRef<HTMLElement>(null);
   const [online, setOnline] = useState<number | null>(null);
   const [busy, setBusy] = useState(0);
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
 
   useEffect(() => {
+    if (!campaign) return;
+    const id = campaign;
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
     async function read() {
       try {
-        const result = await api.renderTasks(campaign);
+        const result = await api.renderTasks(id);
         if (active) { setRows(result.tasks); setOnline(result.online); setBusy(result.busy || 0); setError(''); }
       } catch {
         if (active) setError('Không tải được tiến độ dựng video.');
@@ -528,17 +589,46 @@ export function RenderProgress({ campaign }: { campaign: string }) {
     return () => { active = false; clearTimeout(timer); };
   }, [campaign, reload]);
 
-  if (online !== null && !rows.length && !error) return null;
-  return <section className="space-y-2">
-    <h3 className="text-balance font-medium">Tiến độ dựng video</h3>
-    {online !== null && <p className="text-pretty">{online ? `${online} máy iGenCut đang online${busy ? ` · ${busy} máy đang bận` : ''}` : 'Chưa có máy iGenCut online bằng tài khoản của bạn.'}</p>}
-    {error && <p role="alert" className="text-pretty">{error}</p>}
-    {rows.map(row => <div key={row._id} className="flex flex-wrap items-center gap-2">
-      {row.targetDeviceName && <span className="break-all font-medium">{row.targetDeviceName}</span>}
-      <span>Bài {row.posts.join(', ')} · {row.status === 'waiting' ? 'Đang chờ máy dựng của bạn' : row.status === 'running' ? (row.delivering ? 'Đang gửi video về ERP' : `Đang dựng ${row.progress}%`) : row.status === 'done' ? 'Hoàn tất' : row.error || 'Dựng thất bại'}</span>
-      {row.result && <a href={row.result} target="_blank" rel="noreferrer" className="text-primary">Xem video bài {row.posts.join(', ')}</a>}
+  const bySlot = new Map<string, RenderVideoState>();
+  for (const row of rows) {
+    if (row.status !== 'running' && row.status !== 'waiting' && !(row.status === 'done' && row.result)) continue;
+    row.slots?.forEach((id, index) => {
+      if (!row.skippedPosts?.includes(row.posts[index])) bySlot.set(id, row);
+    });
+  }
+  function preview(id: string) {
+    summary.current?.querySelectorAll('video').forEach(video => { if (!video.paused) video.pause(); });
+    setPreviewId(id);
+  }
+  return <SlotRenders.Provider value={{ bySlot, preview }}>
+    {campaign && (online === null || rows.length > 0 || error) && <section ref={summary} aria-label="Tiến độ dựng video" className="mb-5 space-y-3 rounded-xl border border-outline-variant bg-surface-container-lowest p-3 text-xs text-on-surface sm:p-4">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h3 className="flex items-center gap-2 text-balance text-sm font-semibold"><Film size={16} aria-hidden="true" className="text-primary" />Edit video · iGenCut</h3>
+      {online !== null && <p className="text-pretty text-on-surface-variant">{online ? `${online} máy trực tuyến · ${busy} máy đang bận` : 'Chưa có máy iGenCut trực tuyến.'}</p>}
+    </div>
+    {online === null && !error && <p role="status">Đang tải tiến độ dựng video…</p>}
+    {error && <p role="alert" className="text-pretty text-error">{error}</p>}
+    <div className={cn('grid gap-2', rows.length > 1 && 'md:grid-cols-2')}>
+    {rows.map(row => <div key={row._id} className={cn('min-w-0 space-y-2 rounded-lg border p-3', row.status === 'running' ? 'border-primary/50 bg-primary/10' : 'border-outline-variant bg-surface')}>
+      <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
+        <span className="break-words">Bài {row.posts.join(', ')}</span>
+        <span className="break-words tabular-nums">{renderStatus(row)}{row.status === 'running' && ' · ' + row.progress + '%'}</span>
+      </div>
+      {row.status === 'running' && <progress max={100} value={row.progress} aria-label={'Tiến độ dựng bài ' + row.posts.join(', ')} className="block h-2 w-full accent-primary" />}
+      <div className="flex items-center gap-2 text-on-surface-variant">
+        <Monitor size={15} className="shrink-0" aria-hidden="true" />
+        <span className="min-w-0 break-all font-medium">{machineLabel(row)}</span>
+      </div>
+      {row.status === 'done' && row.result && <RenderedVideo key={row.result} src={row.result} posts={row.posts} />}
       {!!row.skippedPosts?.length && <span>Bài {row.skippedPosts.join(', ')} đã thay đổi hoặc bị xóa. Video dựng xong được lưu riêng.</span>}
       {row.status === 'failed' && <button type="button" className="text-primary focus-visible:outline-2 focus-visible:outline-primary" onClick={() => void api.retryRender(campaign, row._id).then(() => setReload(value => value + 1)).catch(() => setError('Không thể thử lại video.'))}>Dựng lại bài {row.posts.join(', ')}</button>}
     </div>)}
-  </section>;
+    </div>
+  </section>}
+  {children}
+  {previewRow?.result && <ErpModal native isOpen title={'Video đã dựng · Bài ' + previewRow.posts.join(', ')}
+    maxWidth="max-w-3xl" onClose={() => setPreviewId(null)}>
+    <RenderedVideo key={previewRow.result} src={previewRow.result} posts={previewRow.posts} expanded />
+  </ErpModal>}
+  </SlotRenders.Provider>;
 }

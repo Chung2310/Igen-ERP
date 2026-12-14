@@ -1,3 +1,4 @@
+import { SlotRenderProgress } from './CampaignRenderVideos';
 import {
   AlertTriangle,
   ArrowUpDown,
@@ -893,7 +894,7 @@ export default function CampaignContentSheet({ campaignId }: CampaignContentShee
                       {rowIndex + 1}
                     </label>
                   </td>
-                  {columns.map((column) => {
+                  {columns.map((column, columnIndex) => {
                     const key = draftKey(row.slotId, column.key);
                     const value = currentValue(row, column);
                     const stored = row.fields[column.key];
@@ -912,6 +913,7 @@ export default function CampaignContentSheet({ campaignId }: CampaignContentShee
                         style={{ width: column.display.width || 180, minWidth: column.display.width || 180 }}
                         className="relative border-r border-slate-100 p-1 align-top"
                       >
+                        {columnIndex === 0 && <SlotRenderProgress slotId={row.slotId} />}
                         {editable ? (
                           <div className="group/cell relative">
                             {column.dataType === 'long_text' ? (
