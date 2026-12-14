@@ -595,7 +595,11 @@ export type RenderSourceMedia = {
   createdAt?: string;
   metadata?: { status?: string; title?: string; thumbnailUrl?: string };
 };
-export type RenderVideoState = { _id: string; posts: number[]; skippedPosts?:number[]; status: string; progress: number; delivering?: boolean; error?: string; result?: string; targetDeviceName?: string };
+export type RenderVideoState = {
+  _id: string; posts: number[]; slots?: string[]; skippedPosts?: number[];
+  status: string; progress: number; delivering?: boolean; error?: string; result?: string;
+  targetDeviceName?: string; workerDeviceName?: string | null;
+};
 export const marketingCampaignService = {
   renderDevices(signal: AbortSignal) {
     return request<RenderDeviceOption[]>('/api/v1/marketing-campaigns/render-devices', { signal, cache: 'no-store' });
