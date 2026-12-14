@@ -1,11 +1,13 @@
 import express, { Router, type Request, type Response, type RequestHandler } from "express";
 import mongoose from "mongoose";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import { Transform } from "node:stream";
+import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { RenderDevice, RenderTask, onlineRenderDevices, sourceBucket, ticketOwner } from "../service/igencut-render";
+import { RenderDevice, RenderTask, sourceBucket, ticketOwner } from "../service/igencut-render";
 import { MarketingCampaignSlotModel } from "../model/marketing-campaign-slot.model";
 import { cloudinaryService } from "../../shared/service/cloudinary.service";
+import { AIMediaModel } from "../../shared/model/ai-media.model.ts";
 import type { AuthenticatedRequest } from "../../shared/middleware/auth";
 
 export const renderWeb = Router();
@@ -18,6 +20,17 @@ const ownerScope = (req: Request) => {
   if (!user?.id || !user.companyCode) throw new Error("Thiếu thông tin người dùng.");
   return { owner: String(user.id), company: user.companyCode };
 };
+renderWeb.post("/pair-device", route(async (req,res) => {
+  const key = process.env.IGENCUT_WORKER_SECRET;
+  if (!key || key.length < 32) return res.status(503).json({message:"ERP chưa cấu hình ghép máy dựng."});
+  const {owner} = ownerScope(req);
+  const email = (req as AuthenticatedRequest).user?.email;
+  if (!email || !objectId.test(owner)) return res.sendStatus(403);
+  const expiresAt = Date.now() + 5 * 60_000;
+  const payload = Buffer.from(JSON.stringify({id:owner,email,expiresAt,nonce:randomUUID()})).toString("base64url");
+  const signature = createHmac("sha256",key).update("igencut-pair-v1:" + payload).digest("base64url");
+  return res.set("Cache-Control","no-store").json({data:{pairingToken:payload+"."+signature,expiresAt}});
+}));
 renderWeb.post("/render-sources", route(async (req,res) => {
   const scope = ownerScope(req);
   if (!req.is(["video/mp4","video/webm","video/quicktime"]) || Number(req.headers["content-length"]) > limit) return res.sendStatus(400);
@@ -37,9 +50,65 @@ renderWeb.post("/render-sources", route(async (req,res) => {
     if (!res.headersSent) res.status(400).json({ message: "Không tải được video (tối đa 100 MB)." });
   }
 }));
+renderWeb.get("/render-sources/media-library", route(async (req,res) => {
+  const {owner} = ownerScope(req);
+  const cloudName = String(process.env.CLOUDINARY_CLOUD_NAME || "").trim();
+  if (!cloudName) return res.json({data:[]});
+  const rows = await AIMediaModel.find({userId:owner,mediaType:"video","metadata.status":{$ne:"failed"}})
+    .select("url prompt createdAt metadata.title metadata.status metadata.thumbnailUrl")
+    .sort({createdAt:-1})
+    .limit(50)
+    .lean();
+  const media = rows.filter(row => {
+    try {
+      const url = new URL(row.url);
+      return url.protocol === "https:" && url.hostname === "res.cloudinary.com"
+        && url.pathname.startsWith(`/${cloudName}/video/upload/`);
+    } catch { return false; }
+  });
+  return res.json({data:media});
+}));
+renderWeb.post("/render-sources/from-media/:mediaId", route(async (req,res) => {
+  const {owner,company} = ownerScope(req);
+  const mediaId = String(req.params.mediaId);
+  if (!objectId.test(mediaId)) return res.sendStatus(400);
+  const media = await AIMediaModel.findOne({ _id:mediaId, userId:owner, mediaType:"video" })
+    .select("url")
+    .lean();
+  if (!media?.url || media.url.startsWith("Không tìm thấy video trong Media của bạn.")) return res.status(404).json({message:"KhÃ´ng tÃ¬m tháº¥y video trong Media cá»§a báº¡n."});
+
+  let sourceUrl: URL;
+  try { sourceUrl = new URL(media.url); } catch { return res.sendStatus(400); }
+  const cloudName = String(process.env.CLOUDINARY_CLOUD_NAME || "").trim();
+  if (sourceUrl.protocol !== "https:" || sourceUrl.hostname !== "res.cloudinary.com" || !cloudName
+    || !sourceUrl.pathname.startsWith(`/${cloudName}/video/upload/`)) return res.sendStatus(400);
+
+  const response = await fetch(sourceUrl, { redirect:"error", signal:AbortSignal.timeout(120_000) });
+  const mime = response.headers.get("content-type")?.split(";")[0].toLowerCase() || "";
+  const length = Number(response.headers.get("content-length") || 0);
+  if (!response.ok || !response.body || !mime.startsWith("video/") || (length && length > limit)) {
+    return res.status(400).json({message:"Video không hợp lệ hoặc vượt quá 100 MB."});
+  }
+
+  const bucket = sourceBucket();
+  const stream = bucket.openUploadStream("source", { metadata:{ owner, company, mime } });
+  let size = 0;
+  const bounded = new Transform({ transform(chunk, _encoding, done) {
+    size += chunk.length;
+    done(size > limit ? new Error("Video vượt quá 100 MB.") : null, chunk);
+  } });
+  try {
+    await pipeline(Readable.fromWeb(response.body as unknown as import("node:stream/web").ReadableStream), bounded, stream);
+    if (!size) throw new Error("Video trống.");
+    return res.status(201).json({data:{id:stream.id.toString()}});
+  } catch {
+    await bucket.delete(stream.id).catch(() => {});
+    if (!res.headersSent) return res.status(400).json({message:"Không thể chuẩn bị video từ Media của bạn."});
+  }
+}));
 renderWeb.get("/:id/render-tasks", route(async (req,res) => {
   const tasks = await RenderTask.find({ ...ownerScope(req), campaign: String(req.params.id) }).select("posts skippedPosts status progress error result delivering until").sort({ _id: 1 }).lean();
-  const devices = await RenderDevice.find(onlineRenderDevices(ownerScope(req).owner)).select("busy").lean();
+  const devices = await RenderDevice.find({owner:ownerScope(req).owner,seen:{$gt:new Date(Date.now()-35000)}}).select("busy").lean();
   const states = tasks.map(({until,...task}) => task.status === "running" && until && until <= new Date() ? {...task,status:"waiting",progress:0} : task);
   return res.json({ data: {tasks:states,online:devices.length,busy:devices.filter(device=>device.busy).length} });
 }));
@@ -80,11 +149,13 @@ function claim(req: Request,res: Response) {
   return { _id: String(req.params.task), owner:res.locals.owner, status:"running", lease:req.get("x-render-lease") || "" };
 }
 renderWorker.use("/:task", (req,res,next) => { if (!objectId.test(String(req.params.task))) { res.sendStatus(400); return; } next(); });
-renderWorker.get("/:task/source", route(async (req,res) => {
+renderWorker.get(["/:task/source", "/:task/clip"], route(async (req,res) => {
   const job = await RenderTask.findOne(claim(req,res));
   if (!job) return res.sendStatus(409);
   const bucket = sourceBucket();
-  const id = new mongoose.mongo.ObjectId(job.sourceId);
+  const sourceId = req.path.endsWith("/clip") ? job.clipId : job.sourceId;
+  if (!sourceId) return res.sendStatus(404);
+  const id = new mongoose.mongo.ObjectId(sourceId);
   const source = await bucket.find({ _id:id, "metadata.owner":job.owner, "metadata.company":job.company }).next();
   if (!source) return res.sendStatus(404);
   res.type(source.metadata?.mime || "video/mp4");
