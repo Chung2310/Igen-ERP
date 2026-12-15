@@ -635,4 +635,34 @@ describe("HeyGenResourceManagerDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Hoàn tất" }));
     expect(screen.getByRole("heading", { name: "Avatar của tôi" })).toBeTruthy();
   });
+
+  it("opens a preview popup when clicking a Diện mạo card and supports actions inside it", async () => {
+    const onUseInVideo = vi.fn();
+    vi.mocked(heygenApi.getAvatarGroups).mockResolvedValue([{
+      id: "group-chung",
+      name: "Chung",
+      previewImage: "/chung.jpg",
+      consentStatus: "not_submitted",
+      status: "completed",
+    }]);
+
+    render(
+      <HeyGenResourceManagerDialog
+        avatars={[{ id: "avatar-chung-look-1", groupId: "group-chung", name: "Chung", previewImage: "/chung.jpg" }]}
+        onClose={vi.fn()}
+        onUseInVideo={onUseInVideo}
+        onScenesChanged={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Chung" }));
+    fireEvent.click(screen.getByAltText("Diện mạo 1 của Chung").closest("button")!);
+
+    const previewImg = screen.getByRole("img", { name: "Xem trước diện mạo Chung" });
+    expect(previewImg.getAttribute("src")).toBe("/chung.jpg");
+    expect(screen.queryByRole("button", { name: "Đổi trang phục hoặc phông nền" })).toBeNull();
+    const previewDialog = previewImg.closest("dialog")!;
+    fireEvent.click(within(previewDialog).getByRole("button", { name: "Dùng trong video" }));
+    expect(onUseInVideo).toHaveBeenCalledWith("avatar-chung-look-1");
+  });
 });
