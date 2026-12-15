@@ -272,7 +272,22 @@ export function HeyGenWorkspace({
     };
   }, [avatarSetupOrder?.id, avatarSetupOrder?.status]);
 
-  const selectedAvatar = useMemo(() => avatars.find((avatar) => avatar.id === selectedAvatarId) || avatars[0] || null, [avatars, selectedAvatarId]);
+  const activeDraft = useMemo(
+    () => (activeDraftId ? videoDrafts.find((d) => d.id === activeDraftId) || null : null),
+    [activeDraftId, videoDrafts]
+  );
+  const selectedAvatar = useMemo(() => {
+    const matched = avatars.find((avatar) => avatar.id === selectedAvatarId);
+    if (matched) return matched;
+    if (!selectedAvatarId && activeDraft?.previewImage) {
+      return {
+        id: "",
+        name: activeDraft.title || "Video đang chỉnh sửa",
+        previewImage: activeDraft.previewImage,
+      } as any;
+    }
+    return avatars[0] || null;
+  }, [avatars, selectedAvatarId, activeDraft?.previewImage, activeDraft?.title]);
   const selectedAvatarDefaultSceneId = selectedAvatar?.groupId
     ? avatarGroups.find((group) => group.id === selectedAvatar.groupId)?.defaultSceneAssetId || ""
     : "";
@@ -1032,14 +1047,14 @@ export function HeyGenWorkspace({
     previewImage?: string;
   }) => {
     const now = new Date().toISOString();
-    const resolvedAvatarId = override?.avatarId ?? selectedAvatarId;
+    const resolvedAvatarId = override?.avatarId !== undefined ? override.avatarId : selectedAvatarId;
     const resolvedVoiceId = override?.voiceId ?? selectedHeyGenVoiceId;
     const resolvedScript = override?.script ?? "";
     const resolvedRatio = override?.aspectRatio ?? aspectRatio;
     const resolvedPreviewImage =
       override?.previewImage ??
       avatars.find((a) => a.id === resolvedAvatarId)?.previewImage ??
-      selectedAvatar?.previewImage ??
+      (resolvedAvatarId ? selectedAvatar?.previewImage : undefined) ??
       "";
     const trimmedScript = resolvedScript.trim();
     const newDraft: HeyGenVideoDraft = {
@@ -1066,7 +1081,7 @@ export function HeyGenWorkspace({
       return next;
     });
     setActiveDraftId(newDraft.id);
-    if (override?.avatarId) setSelectedAvatarId(override.avatarId);
+    if (override?.avatarId !== undefined) setSelectedAvatarId(override.avatarId);
     if (override?.voiceId) setSelectedHeyGenVoiceId(override.voiceId);
     if (override?.aspectRatio) setAspectRatio(override.aspectRatio);
     setAvatarThreeScript(resolvedScript);
@@ -1083,11 +1098,14 @@ export function HeyGenWorkspace({
     const rawRatio = item.aspectRatio || item.metadata?.aspectRatio;
     const resolvedRatio: "16:9" | "9:16" | "1:1" =
       rawRatio === "9:16" || rawRatio === "1:1" || rawRatio === "16:9" ? rawRatio : aspectRatio;
-    const itemAvatarId = item.avatarId || item.metadata?.heygenAvatarId || "";
-    const matchedAvatarId = itemAvatarId && avatars.some((a) => a.id === itemAvatarId) ? itemAvatarId : undefined;
+    const itemAvatarId = String(item.avatarId || item.metadata?.heygenAvatarId || "").trim();
+    const matchedAvatar = itemAvatarId
+      ? avatars.find((a) => a.id === itemAvatarId) || avatars.find((a) => a.groupId === itemAvatarId)
+      : undefined;
+    const resolvedAvatarId = matchedAvatar?.id ?? (avatars.length === 0 && itemAvatarId ? itemAvatarId : "");
     const itemVoiceId = item.voiceId || item.metadata?.heygenVoiceId || undefined;
     createDraftAndOpenEditor({
-      avatarId: matchedAvatarId,
+      avatarId: resolvedAvatarId,
       voiceId: itemVoiceId,
       script: cleanScript,
       aspectRatio: resolvedRatio,
@@ -1103,6 +1121,8 @@ export function HeyGenWorkspace({
     }
     if (draft.avatarId) {
       setSelectedAvatarId(draft.avatarId);
+    } else if (draft.previewImage) {
+      setSelectedAvatarId("");
     }
     if (draft.voiceId) {
       setSelectedHeyGenVoiceId(draft.voiceId);
@@ -1144,7 +1164,8 @@ export function HeyGenWorkspace({
     if (!activeDraftId || createSubView !== "editor") return;
     const trimmedScript = avatarThreeScript.trim();
     const derivedTitle = trimmedScript ? trimmedScript.slice(0, 60) : "Video không có tiêu đề";
-    const resolvedPreview = selectedAvatar?.previewImage || "";
+    const resolvedPreview =
+      (selectedAvatarId ? avatars.find((avatar) => avatar.id === selectedAvatarId)?.previewImage : "") || "";
     setVideoDrafts((current) => {
       const idx = current.findIndex((d) => d.id === activeDraftId);
       if (idx === -1) return current;

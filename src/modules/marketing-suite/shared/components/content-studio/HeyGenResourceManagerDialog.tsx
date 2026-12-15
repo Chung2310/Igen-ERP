@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { AlertCircle, ArrowLeft, ArrowLeftRight, ArrowRight, AudioLines, Check, ChevronLeft, ChevronRight, Copy, ExternalLink, Heart, History, Image, Layers, LayoutGrid, List, LoaderCircle, Mic, Pause, Play, Plus, RectangleHorizontal, RectangleVertical, RefreshCw, Search, ShieldCheck, Shirt, Sparkles, Square, Star, Trash2, Upload, UserPlus, UserRound, Video, Volume2, X } from "lucide-react";
+import { AlertCircle, ArrowLeft, ArrowLeftRight, ArrowRight, AudioLines, Check, ChevronLeft, ChevronRight, CloudUpload, Copy, ExternalLink, Heart, History, Image, Layers, LayoutGrid, List, LoaderCircle, Mic, Pause, Play, Plus, RectangleHorizontal, RectangleVertical, RefreshCw, Search, ShieldCheck, Shirt, Sparkles, Square, SquarePen, Star, Trash2, Upload, UserPlus, UserRound, Video, Volume2, WandSparkles, X } from "lucide-react";
 import { ErpModal } from "../../../../../components/common/ErpModal";
 import { ConfirmDialog } from "../../../../../components/common/ConfirmDialog";
 import { StyledSelect } from "../../../../../components/common/StyledSelect";
@@ -29,7 +29,26 @@ const fieldClass = "h-10 w-full rounded-md border border-outline-variant bg-surf
 const buttonClass = "inline-flex min-h-10 items-center justify-center gap-2 rounded-md border border-outline-variant bg-surface-container-lowest px-3 text-sm font-medium text-on-surface hover:bg-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-60";
 const primaryButtonClass = "inline-flex min-h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-semibold text-on-primary hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60";
 const FAVORITE_LOOKS_STORAGE_KEY = "heygen_favorite_look_ids";
+const FAVORITE_AVATAR_GROUPS_STORAGE_KEY = "heygen_favorite_avatar_group_ids";
 const DEFAULT_LOOKS_STORAGE_KEY = "heygen_default_look_by_group";
+
+function loadFavoriteAvatarGroupIds(): string[] {
+  try {
+    const raw = window.localStorage.getItem(FAVORITE_AVATAR_GROUPS_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveFavoriteAvatarGroupIds(ids: string[]) {
+  try {
+    window.localStorage.setItem(FAVORITE_AVATAR_GROUPS_STORAGE_KEY, JSON.stringify(ids));
+  } catch {
+    // Ignore storage quota or private mode errors
+  }
+}
 
 type LookCardItem = { id: string; name: string; previewImage: string; isVideo: boolean };
 type LookStudioVersion = {
@@ -381,9 +400,18 @@ export function HeyGenResourceManagerDialog({
   const [list, setList] = useState(false);
   const [looks, setLooks] = useState<HeyGenLibraryItem[] | null>(null);
   const [openLookMenuKey, setOpenLookMenuKey] = useState<string | null>(null);
+  const [openGroupMenuId, setOpenGroupMenuId] = useState<string | null>(null);
+  const [pendingGroupDelete, setPendingGroupDelete] = useState<HeyGenAvatarGroup | null>(null);
+  const [editingGroup, setEditingGroup] = useState<HeyGenAvatarGroup | null>(null);
+  const [editingGroupName, setEditingGroupName] = useState("");
+  const [editingGroupMainLookId, setEditingGroupMainLookId] = useState("");
+  const [editingGroupStep, setEditingGroupStep] = useState<"details" | "pick-look">("details");
+  const [newLookModalStep, setNewLookModalStep] = useState<"choose" | "upload">("choose");
+  const [newLookUploadPreviews, setNewLookUploadPreviews] = useState<Array<{ file: File; url: string }>>([]);
   const [copyToast, setCopyToast] = useState("");
   const copyToastTimerRef = useRef<number | null>(null);
   const [favoriteLookIds, setFavoriteLookIds] = useState<string[]>(() => loadFavoriteLookIds());
+  const [favoriteGroupIds, setFavoriteGroupIds] = useState<string[]>(() => loadFavoriteAvatarGroupIds());
   const [defaultLookByGroup, setDefaultLookByGroup] = useState<Record<string, string>>(() => loadDefaultLookByGroup());
   const [previewLookIndex, setPreviewLookIndex] = useState<number | null>(null);
   const [isEditingPreviewLook, setIsEditingPreviewLook] = useState(false);
@@ -556,7 +584,7 @@ export function HeyGenResourceManagerDialog({
     setIsEditingPreviewLook(startInEditMode);
     setSelectedEditPresetId("original");
   };
-  const handleChangeOutfitOrBackground = (look: LookCardItem) => {
+  const handleChangeOutfitOrBackground = (look: LookCardItem | null) => {
     setIsPreviewMenuOpen(false);
     setIsEditingPreviewLook(false);
     setLookStudioRefLook(look);
@@ -668,10 +696,30 @@ export function HeyGenResourceManagerDialog({
   const pendingVoiceAvatarGroup = groups.find((group) => group.id === pendingVoiceAvatarGroupId);
   const selectedAvatarGroup = groups.find((group) => group.id === avatarGroupId);
   const selectedVoiceAvatarGroup = detail ? selectedAvatarGroup : undefined;
-  const visibleGroups = groups.filter(group => group.name.toLocaleLowerCase("vi").includes(query.trim().toLocaleLowerCase("vi")));
+  const favoriteGroupSet = new Set(favoriteGroupIds);
+  const visibleGroups = groups
+    .filter(group => group.name.toLocaleLowerCase("vi").includes(query.trim().toLocaleLowerCase("vi")))
+    .sort((a, b) => {
+      const aFav = favoriteGroupSet.has(a.id);
+      const bFav = favoriteGroupSet.has(b.id);
+      if (aFav !== bFav) return aFav ? -1 : 1;
+      if (aFav && bFav) {
+        return favoriteGroupIds.indexOf(b.id) - favoriteGroupIds.indexOf(a.id);
+      }
+      return 0;
+    });
   const previews = new Map<string, Set<string>>();
-  for (const group of groups) previews.set(group.id, new Set(group.previewImage ? [group.previewImage] : []));
   const activeAvatarList = looks ?? avatars;
+  for (const group of groups) {
+    const preferredLookId = defaultLookByGroup[group.id];
+    const preferredLook = preferredLookId
+      ? activeAvatarList.find((look) => look.groupId === group.id && look.id === preferredLookId && look.previewImage)
+      : undefined;
+    const initial = new Set<string>();
+    if (preferredLook?.previewImage) initial.add(preferredLook.previewImage);
+    if (group.previewImage) initial.add(group.previewImage);
+    previews.set(group.id, initial);
+  }
   for (const look of activeAvatarList) {
     if (look.groupId && look.previewImage) previews.get(look.groupId)?.add(look.previewImage);
   }
@@ -892,6 +940,173 @@ export function HeyGenResourceManagerDialog({
       setError(loadError instanceof Error ? loadError.message : "Không thể tải dữ liệu HeyGen.");
     } finally {
       setIsLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!openGroupMenuId) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest("[data-avatar-group-menu]")) return;
+      setOpenGroupMenuId(null);
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpenGroupMenuId(null);
+    };
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [openGroupMenuId]);
+
+  function toggleFavoriteGroup(groupId: string) {
+    setFavoriteGroupIds((current) => {
+      const exists = current.includes(groupId);
+      const next = exists ? current.filter((id) => id !== groupId) : [...current, groupId];
+      saveFavoriteAvatarGroupIds(next);
+      return next;
+    });
+  }
+
+  useEffect(() => {
+    if (!detail || !isAddingLook || avatarFiles.length === 0) {
+      setNewLookUploadPreviews([]);
+      return;
+    }
+    const next = avatarFiles.map((file) => ({ file, url: URL.createObjectURL(file) }));
+    setNewLookUploadPreviews(next);
+    return () => {
+      next.forEach((item) => URL.revokeObjectURL(item.url));
+    };
+  }, [detail, isAddingLook, avatarFiles]);
+
+  function closeNewLookModal() {
+    setNewLookModalStep("choose");
+    setAvatarFiles([]);
+    setIsAddingLook(false);
+  }
+
+  function fileToDataUrl(file: File): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = () => reject(new Error("Không thể đọc tệp ảnh."));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function handleUploadNewLooks() {
+    if (!selectedAvatarGroup || avatarFiles.length === 0) return;
+    setIsWorking(true);
+    setError("");
+    try {
+      const lookName = selectedAvatarDisplayName || selectedAvatarGroup.name || "Diện mạo mới";
+      for (const file of avatarFiles) {
+        try {
+          const uploaded = await heygenApi.uploadAsset(file, "avatar_photo");
+          await heygenApi.createAvatar({
+            type: "photo",
+            name: lookName,
+            fileAssetId: uploaded.assetId,
+            avatarGroupId: selectedAvatarGroup.id,
+            idempotencyKey: makeIdempotencyKey(),
+          });
+        } catch (heygenErr) {
+          const msg = heygenErr instanceof Error ? heygenErr.message : "";
+          const isBillingOrCreditErr = /credit|quản trị viên|sự cố không mong muốn|402|insufficient/i.test(msg);
+          if (!isBillingOrCreditErr) throw heygenErr;
+          const imageDataUrl = await fileToDataUrl(file);
+          await heygenApi.saveErpLook({
+            groupId: selectedAvatarGroup.id,
+            name: lookName,
+            imageDataUrl,
+          });
+        }
+      }
+      closeNewLookModal();
+      await refreshData(true);
+      showToast(`Đã thêm ${avatarFiles.length} diện mạo mới`);
+    } catch (uploadError) {
+      setError(uploadError instanceof Error ? uploadError.message : "Không thể tải ảnh diện mạo lên.");
+    } finally {
+      setIsWorking(false);
+    }
+  }
+
+  function openEditGroupModal(group: HeyGenAvatarGroup) {
+    const groupLooks = activeAvatarList.filter((look) => look.groupId === group.id && look.previewImage);
+    const savedDefault = defaultLookByGroup[group.id];
+    const resolvedMainId =
+      (savedDefault && groupLooks.some((look) => look.id === savedDefault) ? savedDefault : groupLooks[0]?.id) ||
+      group.id;
+    setEditingGroup(group);
+    setEditingGroupName(group.name || "");
+    setEditingGroupMainLookId(resolvedMainId);
+    setEditingGroupStep("details");
+  }
+
+  async function handleSaveEditGroup() {
+    if (!editingGroup) return;
+    const trimmedName = editingGroupName.trim();
+    if (!trimmedName) {
+      setError("Tên avatar không được để trống.");
+      return;
+    }
+    const targetGroup = editingGroup;
+    const chosenLookId = editingGroupMainLookId;
+    setIsWorking(true);
+    setError("");
+    try {
+      if (trimmedName !== targetGroup.name) {
+        await heygenApi.updateAvatarGroup(targetGroup.id, { name: trimmedName });
+      }
+      if (chosenLookId) {
+        setDefaultLookByGroup((current) => {
+          const next = { ...current, [targetGroup.id]: chosenLookId };
+          try {
+            window.localStorage.setItem(DEFAULT_LOOKS_STORAGE_KEY, JSON.stringify(next));
+          } catch {
+            // ignore storage error
+          }
+          return next;
+        });
+      }
+      setEditingGroup(null);
+      setEditingGroupStep("details");
+      if (trimmedName !== targetGroup.name) {
+        await refreshData(true);
+      }
+      showToast("Đã cập nhật chi tiết avatar");
+    } catch (updateError) {
+      setError(updateError instanceof Error ? updateError.message : "Không thể cập nhật chi tiết avatar.");
+    } finally {
+      setIsWorking(false);
+    }
+  }
+
+  async function handleDeleteGroup() {
+    if (!pendingGroupDelete) return;
+    const groupToDelete = pendingGroupDelete;
+    setIsWorking(true);
+    setError("");
+    try {
+      await heygenApi.deleteAvatarGroup(groupToDelete.id);
+      setPendingGroupDelete(null);
+      setOpenGroupMenuId(null);
+      setFavoriteGroupIds((current) => {
+        if (!current.includes(groupToDelete.id)) return current;
+        const next = current.filter((id) => id !== groupToDelete.id);
+        saveFavoriteAvatarGroupIds(next);
+        return next;
+      });
+      await refreshData(true);
+      showToast(`Đã xóa avatar “${groupToDelete.name}”`);
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : "Không thể xóa avatar HeyGen.");
+    } finally {
+      setIsWorking(false);
     }
   }
 
@@ -1878,25 +2093,196 @@ export function HeyGenResourceManagerDialog({
           <ul className={cn("grid", list ? "divide-y divide-outline-variant" : "gap-x-6 gap-y-9 md:grid-cols-2 lg:grid-cols-3")}>
             {visibleGroups.map(group => {
               const images = Array.from(previews.get(group.id) ?? []);
-              return <li key={group.id} className="relative z-0 min-w-0 hover:z-20">
-                <button type="button" onClick={event => openAvatar(event.currentTarget, group)}
-                  className={cn("group w-full rounded-2xl text-left focus-visible:outline-2 focus-visible:outline-primary", list && "flex items-center gap-4 py-3 hover:bg-surface-container-low")}>
-                  <span className={cn("grid transform-gpu grid-cols-8 grid-rows-2 gap-1 overflow-hidden rounded-2xl will-change-transform transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none", list ? "w-28 shrink-0 aspect-4/3 group-hover:scale-[1.06] group-focus-visible:scale-[1.06] motion-reduce:group-hover:scale-100" : "aspect-4/3 w-full group-hover:scale-[1.05] group-hover:shadow-lg group-focus-visible:scale-[1.05] motion-reduce:group-hover:scale-100")}>
-                    {[0, 1, 2].map(index => (
-                      <span key={index} className={cn("relative grid place-items-center overflow-hidden bg-surface-container-low text-on-surface-variant", index ? "col-span-3" : "col-span-5 row-span-2")}>
-                        {images[index] ? <img loading="lazy" src={images[index]} alt="" className="absolute size-full object-cover object-top" /> : <UserRound aria-hidden="true" className="size-6" />}
-                        {index === 0 && canCreateAvatarConsent(group) && (
-                          <span className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-black/55 text-white">
-                            <AlertCircle aria-hidden="true" className={cn("stroke-[2]", list ? "size-5" : "size-8")} />
-                            <span className={cn("font-semibold", list ? "text-[11px]" : "text-sm")}>Xác minh</span>
-                          </span>
+              const groupLooks = activeAvatarList.filter((look) => look.groupId === group.id);
+              const lookCount = Math.max(groupLooks.length, images.length);
+              const primaryLookId =
+                (defaultLookByGroup[group.id] && groupLooks.some((look) => look.id === defaultLookByGroup[group.id])
+                  ? defaultLookByGroup[group.id]
+                  : groupLooks[0]?.id) || group.id;
+              const isFavoriteGroup = favoriteGroupSet.has(group.id);
+              const isMenuOpen = openGroupMenuId === group.id;
+              return (
+                <li
+                  key={group.id}
+                  className={cn(
+                    "group/card relative min-w-0",
+                    isMenuOpen ? "z-30" : "z-0 hover:z-20",
+                    list && "flex items-center justify-between gap-4 py-3 hover:bg-surface-container-low/60",
+                  )}
+                >
+                  <button
+                    type="button"
+                    aria-label={group.name}
+                    onClick={event => openAvatar(event.currentTarget, group)}
+                    className={cn(
+                      "group block rounded-2xl text-left focus-visible:outline-2 focus-visible:outline-primary",
+                      list ? "flex min-w-0 flex-1 items-center gap-4" : "w-full",
+                    )}
+                  >
+                    <span className={cn("grid transform-gpu grid-cols-8 grid-rows-2 gap-1 overflow-hidden rounded-2xl will-change-transform transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none", list ? "w-28 shrink-0 aspect-4/3 group-hover:scale-[1.06] group-focus-visible:scale-[1.06] motion-reduce:group-hover:scale-100" : "aspect-4/3 w-full group-hover:scale-[1.05] group-hover:shadow-lg group-focus-visible:scale-[1.05] motion-reduce:group-hover:scale-100")}>
+                      {[0, 1, 2].map(index => (
+                        <span key={index} className={cn("relative grid place-items-center overflow-hidden bg-surface-container-low text-on-surface-variant", index ? "col-span-3" : "col-span-5 row-span-2")}>
+                          {images[index] ? <img loading="lazy" src={images[index]} alt="" className="absolute size-full object-cover object-top" /> : <UserRound aria-hidden="true" className="size-6" />}
+                          {index === 0 && canCreateAvatarConsent(group) && (
+                            <span className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-black/55 text-white">
+                              <AlertCircle aria-hidden="true" className={cn("stroke-[2]", list ? "size-5" : "size-8")} />
+                              <span className={cn("font-semibold", list ? "text-[11px]" : "text-sm")}>Xác minh</span>
+                            </span>
+                          )}
+                        </span>
+                      ))}
+                    </span>
+                    <span className={cn("block min-w-0", list ? "flex-1" : "mt-3 px-1 pr-24")}>
+                      <span className="block truncate text-lg font-bold text-on-surface">{group.name}</span>
+                      {lookCount > 0 && (
+                        <span className="mt-0.5 block text-xs text-on-surface-variant">{lookCount} kiểu</span>
+                      )}
+                    </span>
+                  </button>
+
+                  <div
+                    data-avatar-group-menu
+                    className={cn(
+                      "flex shrink-0 items-center gap-1 transition-opacity duration-100",
+                      list ? "relative pr-2" : "absolute bottom-1 right-1",
+                      isMenuOpen || isFavoriteGroup
+                        ? "opacity-100"
+                        : "opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100",
+                    )}
+                  >
+                      {/* 1. 3-dot More menu */}
+                      <div className="relative">
+                        <button
+                          type="button"
+                          aria-label="Thêm"
+                          aria-haspopup="menu"
+                          aria-expanded={isMenuOpen}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setOpenGroupMenuId((current) => (current === group.id ? null : group.id));
+                          }}
+                          className={cn(
+                            "group/btn relative inline-flex size-7 cursor-pointer items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-surface-container-low hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary",
+                            isMenuOpen && "bg-surface-container-low text-on-surface",
+                            !isMenuOpen && isFavoriteGroup && "opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100",
+                          )}
+                        >
+                          <HeyGenMoreDotsIcon className="size-4" />
+                          {!isMenuOpen && (
+                            <span
+                              role="tooltip"
+                              className="pointer-events-none absolute bottom-full left-1/2 mb-1.5 -translate-x-1/2 whitespace-nowrap rounded-lg bg-neutral-900 px-2.5 py-1 text-[11px] font-medium text-white opacity-0 shadow-md transition-opacity duration-75 group-hover/btn:opacity-100"
+                            >
+                              Thêm
+                            </span>
+                          )}
+                        </button>
+
+                        {isMenuOpen && (
+                          <div
+                            role="menu"
+                            aria-label={`Tùy chọn cho ${group.name}`}
+                            className="absolute right-0 top-full z-40 mt-1.5 w-60 rounded-2xl border border-outline-variant/70 bg-surface-container-lowest p-1.5 text-sm text-on-surface shadow-xl"
+                          >
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                setOpenGroupMenuId(null);
+                                openEditGroupModal(group);
+                              }}
+                              className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium text-on-surface transition-colors hover:bg-surface-container-low"
+                            >
+                              <SquarePen aria-hidden="true" className="size-4 text-on-surface-variant" />
+                              <span>Chỉnh sửa</span>
+                            </button>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                setOpenGroupMenuId(null);
+                                setPendingGroupDelete(group);
+                              }}
+                              className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium text-on-surface transition-colors hover:bg-error/10 hover:text-error"
+                            >
+                              <Trash2 aria-hidden="true" className="size-4" />
+                              <span>Xóa</span>
+                            </button>
+                            <div className="my-1 border-t border-outline-variant/60" />
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={async (event) => {
+                                event.stopPropagation();
+                                setOpenGroupMenuId(null);
+                                try {
+                                  await navigator.clipboard.writeText(group.id);
+                                  showToast("Đã sao chép ID Avatar Identity");
+                                } catch {
+                                  showToast("Không thể sao chép ID Avatar Identity");
+                                }
+                              }}
+                              className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium text-on-surface transition-colors hover:bg-surface-container-low"
+                            >
+                              <Copy aria-hidden="true" className="size-4 text-on-surface-variant" />
+                              <span>Sao chép ID Avatar Identity</span>
+                            </button>
+                          </div>
                         )}
-                      </span>
-                    ))}
-                  </span>
-                  <span className={cn("block truncate px-1 text-lg font-bold", !list && "mt-3")}>{group.name}</span>
-                </button>
-              </li>;
+                      </div>
+
+                      {/* 2. Tạo video với avatar này */}
+                      {onUseInVideo && (
+                        <button
+                          type="button"
+                          aria-label="Tạo video với avatar này"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setOpenGroupMenuId(null);
+                            onUseInVideo(primaryLookId);
+                          }}
+                          className={cn(
+                            "group/btn relative inline-flex size-7 cursor-pointer items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-surface-container-low hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary",
+                            !isMenuOpen && isFavoriteGroup && "opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100",
+                          )}
+                        >
+                          <HeyGenCreateVideoIcon className="size-4" />
+                          <span
+                            role="tooltip"
+                            className="pointer-events-none absolute bottom-full left-1/2 mb-1.5 -translate-x-1/2 whitespace-nowrap rounded-lg bg-neutral-900 px-2.5 py-1 text-[11px] font-medium text-white opacity-0 shadow-md transition-opacity duration-75 group-hover/btn:opacity-100"
+                          >
+                            Tạo video với avatar này
+                          </span>
+                        </button>
+                      )}
+
+                      {/* 3. Yêu thích (tim) */}
+                      <button
+                        type="button"
+                        aria-label={isFavoriteGroup ? "Bỏ yêu thích" : "Yêu thích"}
+                        aria-pressed={isFavoriteGroup}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          toggleFavoriteGroup(group.id);
+                        }}
+                        className={cn(
+                          "group/btn relative inline-flex size-7 cursor-pointer items-center justify-center rounded-full transition-colors hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary",
+                          isFavoriteGroup ? "text-rose-500" : "text-on-surface-variant hover:text-on-surface",
+                        )}
+                      >
+                        <Heart aria-hidden="true" className={cn("size-4", isFavoriteGroup && "fill-current")} />
+                        <span
+                          role="tooltip"
+                          className="pointer-events-none absolute bottom-full right-0 mb-1.5 whitespace-nowrap rounded-lg bg-neutral-900 px-2.5 py-1 text-[11px] font-medium text-white opacity-0 shadow-md transition-opacity duration-75 group-hover/btn:opacity-100"
+                        >
+                          {isFavoriteGroup ? "Bỏ yêu thích" : "Yêu thích"}
+                        </span>
+                      </button>
+                  </div>
+                </li>
+              );
             })}
           </ul>
         ) : !error && <p role="status" className="py-10 text-center text-pretty text-on-surface-variant">{query ? "Không tìm thấy avatar. Hãy thử tên khác." : "Chưa có avatar. Chọn Avatar mới để bắt đầu."}</p>}
@@ -2499,10 +2885,15 @@ export function HeyGenResourceManagerDialog({
                           <li className="min-w-0">
                             <button
                               type="button"
+                              aria-haspopup="dialog"
                               aria-expanded={isAddingLook}
-                              aria-controls="heygen-new-look-panel"
                               disabled={locked}
-                              onClick={() => setIsAddingLook((open) => !open)}
+                              onClick={() => {
+                                setAvatarType("photo");
+                                setAvatarFiles([]);
+                                setNewLookModalStep("choose");
+                                setIsAddingLook(true);
+                              }}
                               className="heygen-new-look-card group relative flex aspect-[3/4] w-full flex-col items-center justify-center gap-2 overflow-hidden rounded-2xl text-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
                             >
                               {selectedAvatarPreview && (
@@ -2692,7 +3083,7 @@ export function HeyGenResourceManagerDialog({
                       </section>
                     )}
 
-                    {(!detail || isAddingLook) && (
+                    {!detail && (
                       <form
                         id={detail ? "heygen-new-look-panel" : undefined}
                         onSubmit={handleCreateAvatar}
@@ -2882,30 +3273,15 @@ export function HeyGenResourceManagerDialog({
                                 <ArrowLeftRight aria-hidden="true" className="size-4" />
                               </button>
                             </div>
-                            <div className="mt-1 flex items-center justify-center gap-2 text-xs text-on-surface-variant">
-                              <span>{hasDefaultVoice ? (defaultMeta || "Âm thanh gốc") : "Chưa gắn giọng nói"}</span>
-                              {hasDefaultVoice && (
-                                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-semibold text-primary">
-                                  Mặc định
+                            <div className="mt-2 flex items-center justify-center gap-2 text-xs text-on-surface-variant">
+                              {hasDefaultVoice ? (
+                                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/15 px-2.5 py-0.5 text-[11px] font-semibold text-primary">
+                                  Âm thanh gốc
                                 </span>
+                              ) : (
+                                <span>Chưa gắn giọng nói</span>
                               )}
                             </div>
-                            <button
-                              type="button"
-                              aria-label="Giọng nói mới"
-                              aria-haspopup="dialog"
-                              disabled={locked}
-                              onClick={() => {
-                                stopVoicePreview();
-                                setError("");
-                                setNotice("");
-                                setIsAddingVoice(true);
-                              }}
-                              className={cn(buttonClass, "mt-5 min-h-10 cursor-pointer rounded-full px-5 shadow-xs hover:border-primary")}
-                            >
-                              <Mic aria-hidden="true" className="size-4 text-primary" />
-                              <span>Giọng nói mới</span>
-                            </button>
                           </div>
                         </section>
                       );
@@ -3071,8 +3447,10 @@ export function HeyGenResourceManagerDialog({
       <ErpModal
         isOpen={detail && isVoiceLibraryOpen}
         native
+        hideHeader
         ariaLabel="Chọn giọng avatar"
-        maxWidth="max-w-2xl"
+        maxWidth="max-w-4xl"
+        className="flex h-[min(78dvh,640px)] flex-col overflow-hidden rounded-3xl p-6 sm:p-7"
         closeDisabled={isWorking}
         onClose={() => {
           if (isWorking) return;
@@ -3080,7 +3458,47 @@ export function HeyGenResourceManagerDialog({
           setIsVoiceLibraryOpen(false);
         }}
       >
-        <div className="space-y-4">
+        <div className="flex min-h-0 flex-1 flex-col gap-5">
+          <div className="flex shrink-0 items-center justify-between gap-3">
+            <h3 className="text-balance text-[28px]! leading-tight! font-bold! text-on-surface">Chọn giọng avatar</h3>
+            <button
+              type="button"
+              disabled={isWorking}
+              aria-label="Đóng"
+              title="Đóng"
+              onClick={() => {
+                if (isWorking) return;
+                stopVoicePreview();
+                setIsVoiceLibraryOpen(false);
+              }}
+              className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-surface-container-low hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <X aria-hidden="true" className="size-4" />
+            </button>
+          </div>
+
+          <div className="shrink-0">
+            <button
+              type="button"
+              aria-label="Tạo giọng HeyGen của bạn"
+              aria-haspopup="dialog"
+              disabled={locked}
+              onClick={() => {
+                stopVoicePreview();
+                setIsVoiceLibraryOpen(false);
+                setError("");
+                setNotice("");
+                setIsAddingVoice(true);
+              }}
+              className="inline-flex cursor-pointer items-center gap-3 rounded-full border border-outline-variant bg-surface-container-low/70 py-2.5 pl-3 pr-5 text-sm font-medium text-on-surface transition-colors hover:bg-surface-container focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <span className="flex size-9 items-center justify-center rounded-full bg-surface-container-lowest text-on-surface shadow-2xs">
+                <Mic aria-hidden="true" className="size-4 text-primary" />
+              </span>
+              <span>Tạo giọng HeyGen của bạn</span>
+            </button>
+          </div>
+
           <div
             role="tablist"
             aria-label="Thư viện giọng nói"
@@ -3096,7 +3514,7 @@ export function HeyGenResourceManagerDialog({
               setVoiceSubTab(nextSubTab);
               voiceSubTabRefs.current[nextSubTab]?.focus();
             }}
-            className="flex items-center gap-6 border-b border-outline-variant"
+            className="flex shrink-0 items-center gap-7"
           >
             {(
               [
@@ -3122,7 +3540,7 @@ export function HeyGenResourceManagerDialog({
                     setVoiceSubTab(value);
                   }}
                   className={cn(
-                    "-mb-px cursor-pointer border-b-[3px] border-transparent px-1 py-2 text-sm font-medium text-on-surface-variant transition-colors hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60",
+                    "cursor-pointer border-b-4 border-transparent px-0.5 pb-1 pt-1 text-sm font-medium text-on-surface-variant transition-colors hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60",
                     active && "border-primary font-semibold text-on-surface",
                   )}
                 >
@@ -3168,10 +3586,10 @@ export function HeyGenResourceManagerDialog({
                 id={`heygen-voice-subpanel-${voiceSubTab}`}
                 role="tabpanel"
                 aria-labelledby={`heygen-voice-subtab-${voiceSubTab}`}
-                className="space-y-3"
+                className="flex min-h-0 flex-1 flex-col gap-3"
               >
                 {currentVoices.length > 0 ? (
-                  <ul className="max-h-72 divide-y divide-outline-variant/60 overflow-y-auto rounded-xl border border-outline-variant/60">
+                  <ul className="min-h-0 flex-1 divide-y divide-outline-variant/40 overflow-y-auto">
                     {currentVoices.map((voice) => {
                       const isAssigned = selectedVoiceAvatarGroup?.defaultVoiceId === voice.id;
                       const isPicked = (selectedLibraryVoice?.id || selectedVoiceAvatarGroup?.defaultVoiceId) === voice.id;
@@ -3217,7 +3635,7 @@ export function HeyGenResourceManagerDialog({
                     })}
                   </ul>
                 ) : (
-                  <p className="rounded-xl border border-dashed border-outline-variant p-6 text-center text-sm text-on-surface-variant">
+                  <p className="flex flex-1 items-center justify-center rounded-2xl border border-dashed border-outline-variant p-6 text-center text-sm text-on-surface-variant">
                     {emptyText}
                   </p>
                 )}
@@ -3237,7 +3655,7 @@ export function HeyGenResourceManagerDialog({
             );
           })()}
 
-          <div className="flex items-center justify-end gap-2 border-t border-outline-variant pt-3">
+          <div className="mt-auto flex shrink-0 items-center justify-end gap-2 border-t border-outline-variant pt-3">
             <button
               type="button"
               disabled={isWorking}
@@ -3266,15 +3684,37 @@ export function HeyGenResourceManagerDialog({
       <ErpModal
         isOpen={detail && isAddingVoice}
         native
-        title="Tạo giọng nói mới"
-        maxWidth="max-w-2xl"
+        hideHeader
+        ariaLabel="Tạo giọng nói mới"
+        maxWidth="max-w-4xl"
+        className="flex h-[min(78dvh,640px)] flex-col overflow-hidden rounded-3xl p-6 sm:p-7"
         closeDisabled={locked}
         onClose={() => {
           stopVoicePreview();
           setIsAddingVoice(false);
         }}
       >
-        {renderCreateVoiceForm(true)}
+        <div className="flex min-h-0 flex-1 flex-col gap-5">
+          <div className="flex shrink-0 items-center justify-between gap-3">
+            <h3 className="text-balance text-[28px]! leading-tight! font-bold! text-on-surface">Tạo giọng nói mới</h3>
+            <button
+              type="button"
+              disabled={locked}
+              aria-label="Đóng"
+              title="Đóng"
+              onClick={() => {
+                stopVoicePreview();
+                setIsAddingVoice(false);
+              }}
+              className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-surface-container-low hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <X aria-hidden="true" className="size-4" />
+            </button>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+            {renderCreateVoiceForm(true)}
+          </div>
+        </div>
       </ErpModal>
       <ErpModal
         isOpen={isAddingScene}
@@ -3506,6 +3946,447 @@ export function HeyGenResourceManagerDialog({
           </div>
         )}
       </ErpModal>
+      {detail && isAddingLook && (
+        <ErpModal
+          isOpen
+          native
+          hideHeader
+          ariaLabel={newLookModalStep === "choose" ? "Tạo look mới" : "Tải lên ảnh"}
+          maxWidth={newLookModalStep === "upload" && avatarFiles.length > 0 ? "max-w-2xl" : "max-w-lg"}
+          className="rounded-3xl p-6 sm:p-7"
+          closeDisabled={isWorking}
+          onClose={() => {
+            if (!isWorking) closeNewLookModal();
+          }}
+        >
+          {newLookModalStep === "choose" ? (
+            <div className="space-y-5">
+              <div className="flex items-start justify-between gap-3">
+                <div className="space-y-1.5">
+                  <h3 className="text-balance text-[28px]! leading-tight! font-bold! text-on-surface">
+                    Tạo look mới
+                  </h3>
+                  <p className="text-sm text-on-surface-variant">
+                    Mỗi kiểu giữ nguyên diện mạo của {selectedAvatarDisplayName}. Bạn có thể thay đổi trang phục, tư thế hoặc bối cảnh
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={isWorking}
+                  aria-label="Thoát hộp thoại"
+                  onClick={() => {
+                    if (!isWorking) closeNewLookModal();
+                  }}
+                  className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-surface-container-low hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <X aria-hidden="true" className="size-4" />
+                </button>
+              </div>
+
+              <div className="space-y-3">
+                <button
+                  type="button"
+                  disabled={isWorking}
+                  onClick={() => {
+                    const fallbackLook = selectedAvatarLookItems[0] ?? (selectedAvatarGroup?.previewImage
+                      ? {
+                        id: selectedAvatarGroup.id,
+                        name: selectedAvatarDisplayName,
+                        previewImage: selectedAvatarGroup.previewImage,
+                        isVideo: Boolean(selectedAvatarGroup.hasDigitalTwin),
+                      }
+                      : null);
+                    closeNewLookModal();
+                    handleChangeOutfitOrBackground(fallbackLook);
+                  }}
+                  className="flex w-full cursor-pointer items-center gap-4 rounded-2xl border border-outline-variant/80 bg-surface-container-lowest p-4 text-left transition-colors hover:border-outline hover:bg-surface-container-low/70 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-surface-container-low text-on-surface">
+                    <WandSparkles aria-hidden="true" className="size-5" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-semibold text-on-surface">Tạo bằng AI</span>
+                    <span className="mt-0.5 block text-xs text-on-surface-variant">
+                      Mô tả trang phục hoặc bối cảnh, hoặc phối lại bằng mẫu
+                    </span>
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isWorking}
+                  onClick={() => {
+                    setAvatarFiles([]);
+                    setError("");
+                    setNewLookModalStep("upload");
+                  }}
+                  className="flex w-full cursor-pointer items-center gap-4 rounded-2xl border border-outline-variant/80 bg-surface-container-lowest p-4 text-left transition-colors hover:border-outline hover:bg-surface-container-low/70 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-surface-container-low text-on-surface">
+                    <CloudUpload aria-hidden="true" className="size-5" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-semibold text-on-surface">Tải ảnh lên</span>
+                    <span className="mt-0.5 block text-xs text-on-surface-variant">
+                      Tải ảnh mới từ máy tính của bạn
+                    </span>
+                  </span>
+                </button>
+              </div>
+            </div>
+          ) : avatarFiles.length > 0 ? (
+            <div className="space-y-6">
+              <div className="flex items-center justify-end">
+                <button
+                  type="button"
+                  disabled={isWorking}
+                  aria-label="Thoát hộp thoại"
+                  onClick={() => {
+                    if (!isWorking) closeNewLookModal();
+                  }}
+                  className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-surface-container-low hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <X aria-hidden="true" className="size-4" />
+                </button>
+              </div>
+
+              <div className="grid max-h-[54dvh] grid-cols-2 gap-3.5 overflow-y-auto sm:grid-cols-3">
+                {newLookUploadPreviews.map((item, idx) => (
+                  <div
+                    key={`${item.file.name}-${item.file.lastModified}-${idx}`}
+                    className="group relative aspect-[3/4] overflow-hidden rounded-2xl bg-surface-container-low"
+                  >
+                    <img
+                      src={item.url}
+                      alt={item.file.name}
+                      className="size-full object-cover object-top"
+                    />
+                    <button
+                      type="button"
+                      disabled={isWorking}
+                      aria-label={`Bỏ ảnh ${item.file.name}`}
+                      onClick={() => {
+                        setAvatarFiles((current) => current.filter((_, i) => i !== idx));
+                      }}
+                      className="absolute right-2 top-2 inline-flex size-6 cursor-pointer items-center justify-center rounded-full bg-black/65 text-white transition-colors hover:bg-black/85 focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50"
+                    >
+                      <X aria-hidden="true" className="size-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+                <label className="inline-flex h-11 min-w-36 cursor-pointer items-center justify-center rounded-full bg-neutral-900 px-6 text-sm! font-semibold! text-white! transition-colors hover:bg-neutral-800">
+                  <span className="text-sm! font-semibold! text-white!">Tải lên thêm</span>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    multiple
+                    disabled={isWorking}
+                    className="sr-only"
+                    onChange={(event) => {
+                      const picked = Array.from(event.target.files || []);
+                      event.target.value = "";
+                      if (picked.length) setAvatarFiles((current) => [...current, ...picked]);
+                    }}
+                  />
+                </label>
+                <button
+                  type="button"
+                  disabled={isWorking}
+                  onClick={() => void handleUploadNewLooks()}
+                  className="inline-flex h-11 min-w-36 cursor-pointer items-center justify-center gap-2 rounded-full border border-outline-variant/80 bg-surface-container-lowest px-6 text-sm font-semibold text-on-surface transition-colors hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {isWorking && <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />}
+                  <span>{isWorking ? "Đang tải lên..." : "Tiếp tục"}</span>
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-5">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    aria-label="Quay lại"
+                    disabled={isWorking}
+                    onClick={() => {
+                      setAvatarFiles([]);
+                      setNewLookModalStep("choose");
+                    }}
+                    className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-on-surface transition-colors hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary"
+                  >
+                    <ChevronLeft aria-hidden="true" className="size-5" />
+                  </button>
+                  <h3 className="text-balance text-[28px]! leading-tight! font-bold! text-on-surface">
+                    Tải lên ảnh
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  disabled={isWorking}
+                  aria-label="Thoát hộp thoại"
+                  onClick={() => {
+                    if (!isWorking) closeNewLookModal();
+                  }}
+                  className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-surface-container-low hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <X aria-hidden="true" className="size-4" />
+                </button>
+              </div>
+
+              <label
+                onDragOver={(event) => event.preventDefault()}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  const dropped = Array.from(event.dataTransfer.files || []).filter((file) => file.type.startsWith("image/"));
+                  if (dropped.length) setAvatarFiles((current) => [...current, ...dropped]);
+                }}
+                className="flex cursor-pointer flex-col items-center justify-center gap-2.5 rounded-2xl border border-primary/50 bg-surface-container-lowest px-6 py-11 text-center transition-colors hover:bg-primary/5"
+              >
+                <span className="inline-flex size-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+                  <CloudUpload aria-hidden="true" className="size-6" />
+                </span>
+                <span className="text-sm font-semibold text-on-surface">Chọn ảnh</span>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  multiple
+                  className="sr-only"
+                  onChange={(event) => {
+                    const picked = Array.from(event.target.files || []);
+                    event.target.value = "";
+                    if (picked.length) setAvatarFiles((current) => [...current, ...picked]);
+                  }}
+                />
+              </label>
+            </div>
+          )}
+        </ErpModal>
+      )}
+      {editingGroup && (() => {
+        const editingLooks: LookCardItem[] = [];
+        const seenEditImages = new Set<string>();
+        for (const look of activeAvatarList) {
+          if (look.groupId === editingGroup.id && look.previewImage && !seenEditImages.has(look.previewImage)) {
+            seenEditImages.add(look.previewImage);
+            const normalizedType = String(look.avatarType || "").trim().toLowerCase();
+            editingLooks.push({
+              id: look.id,
+              name: look.name || editingGroup.name,
+              previewImage: look.previewImage,
+              isVideo: ["digital_twin", "video", "instant_avatar"].includes(normalizedType),
+            });
+          }
+        }
+        if (editingLooks.length === 0 && editingGroup.previewImage) {
+          editingLooks.push({
+            id: editingGroup.id,
+            name: editingGroup.name,
+            previewImage: editingGroup.previewImage,
+            isVideo: Boolean(editingGroup.hasDigitalTwin),
+          });
+        }
+        const activeMainLook =
+          editingLooks.find((look) => look.id === editingGroupMainLookId) ?? editingLooks[0] ?? null;
+
+        return (
+          <ErpModal
+            isOpen
+            native
+            hideHeader
+            ariaLabel={editingGroupStep === "pick-look" ? "Chọn diện mạo chính" : "Chỉnh sửa chi tiết avatar"}
+            maxWidth={editingGroupStep === "pick-look" ? "max-w-3xl" : "max-w-lg"}
+            className="rounded-3xl p-6 sm:p-7"
+            closeDisabled={isWorking}
+            onClose={() => {
+              if (isWorking) return;
+              setEditingGroup(null);
+              setEditingGroupStep("details");
+            }}
+          >
+            {editingGroupStep === "details" ? (
+              <form
+                className="space-y-6"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void handleSaveEditGroup();
+                }}
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <h3 className="text-balance text-[28px]! leading-tight! font-bold! text-on-surface">
+                    Chỉnh sửa chi tiết avatar
+                  </h3>
+                  <button
+                    type="button"
+                    disabled={isWorking}
+                    aria-label="Thoát hộp thoại"
+                    onClick={() => {
+                      if (isWorking) return;
+                      setEditingGroup(null);
+                      setEditingGroupStep("details");
+                    }}
+                    className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-surface-container-low hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    <X aria-hidden="true" className="size-4" />
+                  </button>
+                </div>
+
+                <div className="flex justify-center">
+                  <div className="relative">
+                    <div className="size-36 overflow-hidden rounded-full bg-surface-container-low ring-1 ring-outline-variant/60">
+                      {activeMainLook?.previewImage ? (
+                        <img
+                          src={activeMainLook.previewImage}
+                          alt={editingGroup.name}
+                          className="size-full object-cover object-top"
+                        />
+                      ) : (
+                        <div className="grid size-full place-items-center text-on-surface-variant">
+                          <UserRound aria-hidden="true" className="size-12" />
+                        </div>
+                      )}
+                    </div>
+                    {editingLooks.length > 0 && (
+                      <button
+                        type="button"
+                        aria-label="Thay đổi diện mạo chính"
+                        onClick={() => setEditingGroupStep("pick-look")}
+                        className="group/mainlook absolute bottom-1 right-1 inline-flex size-9 cursor-pointer items-center justify-center rounded-full border border-outline-variant/80 bg-surface-container-lowest text-on-surface shadow-sm transition-colors hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary"
+                      >
+                        <HeyGenEditPhotoIcon className="size-4" />
+                        <span
+                          role="tooltip"
+                          className="pointer-events-none absolute bottom-full left-1/2 mb-2 -translate-x-1/2 whitespace-nowrap rounded-lg bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white opacity-0 shadow-md transition-opacity duration-75 group-hover/mainlook:opacity-100"
+                        >
+                          Thay đổi diện mạo chính
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label htmlFor="heygen-edit-group-name" className="block text-sm! font-medium! text-on-surface!">
+                    Tên
+                  </label>
+                  <input
+                    id="heygen-edit-group-name"
+                    type="text"
+                    value={editingGroupName}
+                    onChange={(event) => setEditingGroupName(event.target.value)}
+                    placeholder="Nhập tên avatar"
+                    maxLength={120}
+                    className={cn(fieldClass, "h-11 rounded-xl border-outline-variant/80 px-3.5 text-sm")}
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 pt-1">
+                  <button
+                    type="button"
+                    disabled={isWorking}
+                    onClick={() => {
+                      if (isWorking) return;
+                      setEditingGroup(null);
+                      setEditingGroupStep("details");
+                    }}
+                    className="inline-flex h-11 cursor-pointer items-center justify-center rounded-full border border-outline-variant/80 bg-surface-container-lowest px-5 text-sm font-semibold text-on-surface transition-colors hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    Hủy
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isWorking || !editingGroupName.trim()}
+                    className="inline-flex h-11 cursor-pointer items-center justify-center rounded-full bg-neutral-900 px-5 text-sm font-semibold text-white transition-opacity hover:bg-neutral-800 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {isWorking ? "Đang lưu..." : "Lưu"}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <div className="space-y-5">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      aria-label="Quay lại"
+                      onClick={() => setEditingGroupStep("details")}
+                      className="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full border border-outline-variant/80 bg-surface-container-lowest text-on-surface transition-colors hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary"
+                    >
+                      <ArrowLeft aria-hidden="true" className="size-4" />
+                    </button>
+                    <h3 className="text-balance text-[28px]! leading-tight! font-bold! text-on-surface">
+                      Chọn diện mạo chính
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Thoát hộp thoại"
+                    onClick={() => {
+                      setEditingGroup(null);
+                      setEditingGroupStep("details");
+                    }}
+                    className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-surface-container-low hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary"
+                  >
+                    <X aria-hidden="true" className="size-4" />
+                  </button>
+                </div>
+
+                <div className="grid max-h-[58dvh] grid-cols-2 gap-4 overflow-y-auto p-1 sm:grid-cols-3">
+                  {editingLooks.map((look) => {
+                    const isSelectedMain = activeMainLook?.id === look.id;
+                    return (
+                      <button
+                        key={look.id}
+                        type="button"
+                        onClick={() => {
+                          setEditingGroupMainLookId(look.id);
+                          setEditingGroupStep("details");
+                        }}
+                        className={cn(
+                          "group/pick relative aspect-[3/4] w-full cursor-pointer overflow-hidden rounded-2xl bg-surface-container-low text-left transition-all focus-visible:outline-2 focus-visible:outline-primary",
+                          isSelectedMain
+                            ? "ring-2 ring-primary ring-offset-2 ring-offset-surface-container-lowest"
+                            : "border border-outline-variant/70 hover:border-primary/60",
+                        )}
+                      >
+                        <img
+                          src={look.previewImage}
+                          alt={look.name}
+                          loading="lazy"
+                          className="size-full object-cover object-top transition-transform duration-200 group-hover/pick:scale-[1.03]"
+                        />
+                        <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/30 to-transparent p-3 pt-10 text-white">
+                          <div className="flex items-center gap-1.5">
+                            {isSelectedMain && (
+                              <HeyGenVerifiedBadgeIcon className="size-4 shrink-0 text-[#00ADFC]" />
+                            )}
+                            <span className="truncate text-xs font-semibold">{look.name}</span>
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </ErpModal>
+        );
+      })()}
+      <ConfirmDialog
+        appearance="erp"
+        native
+        isOpen={Boolean(pendingGroupDelete)}
+        title="Xóa avatar?"
+        description={`Avatar “${pendingGroupDelete?.name || ""}” và toàn bộ diện mạo bên trong sẽ bị xóa khỏi hệ thống.`}
+        confirmLabel="Xóa avatar"
+        isSubmitting={isWorking}
+        onClose={() => {
+          if (!isWorking) setPendingGroupDelete(null);
+        }}
+        onConfirm={handleDeleteGroup}
+      />
       <ConfirmDialog
         appearance="erp"
         native
