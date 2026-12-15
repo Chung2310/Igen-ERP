@@ -156,6 +156,7 @@ export function HeyGenResourceManagerDialog({
   const [libraryVoices, setLibraryVoices] = useState<HeyGenLibraryItem[] | null>(null);
   const [libraryPersonalVoices, setLibraryPersonalVoices] = useState<HeyGenLibraryItem[] | null>(null);
   const [isAddingLook, setIsAddingLook] = useState(false);
+  const [previewLook, setPreviewLook] = useState<{ id: string; name: string; previewImage: string; avatarId?: string } | null>(null);
   const [isAddingVoice, setIsAddingVoice] = useState(false);
   const [isAddingScene, setIsAddingScene] = useState(false);
   const [sceneUploadFile, setSceneUploadFile] = useState<File | null>(null);
@@ -224,7 +225,8 @@ export function HeyGenResourceManagerDialog({
     if (look.groupId && look.previewImage) previews.get(look.groupId)?.add(look.previewImage);
   }
   const selectedAvatarDisplayName = selectedAvatarGroup?.name ?? avatarName;
-  const selectedAvatarLookItems: Array<{ id: string; name: string; previewImage: string }> = [];
+  const selectedAvatarIdForVideo = activeAvatarList.find((look) => look.groupId === avatarGroupId)?.id ?? "";
+  const selectedAvatarLookItems: Array<{ id: string; name: string; previewImage: string; avatarId?: string }> = [];
   const seenLookImages = new Set<string>();
   for (const look of activeAvatarList) {
     if (look.groupId === avatarGroupId && look.previewImage && !seenLookImages.has(look.previewImage)) {
@@ -233,6 +235,7 @@ export function HeyGenResourceManagerDialog({
         id: look.id,
         name: look.name || selectedAvatarDisplayName,
         previewImage: look.previewImage,
+        avatarId: look.id,
       });
     }
   }
@@ -241,10 +244,10 @@ export function HeyGenResourceManagerDialog({
       id: selectedAvatarGroup.id,
       name: selectedAvatarGroup.name,
       previewImage: selectedAvatarGroup.previewImage,
+      avatarId: selectedAvatarIdForVideo || undefined,
     });
   }
   const selectedAvatarPreview = selectedAvatarLookItems[0]?.previewImage ?? selectedAvatarGroup?.previewImage;
-  const selectedAvatarIdForVideo = activeAvatarList.find((look) => look.groupId === avatarGroupId)?.id ?? "";
   const activePersonalVoices = libraryPersonalVoices ?? personalVoices;
   const activeAllVoices = libraryVoices ?? voices;
   const personalVoiceIds = new Set(activePersonalVoices.map((voice) => voice.id));
@@ -342,6 +345,7 @@ export function HeyGenResourceManagerDialog({
     clearSceneUpload();
     setPage("gallery");
     setIsAddingLook(false);
+    setPreviewLook(null);
     setIsAddingVoice(false);
     setIsAddingScene(false);
     setError("");
@@ -355,6 +359,7 @@ export function HeyGenResourceManagerDialog({
     trigger.current = button;
     setPage(group ? "detail" : "create");
     setIsAddingLook(false);
+    setPreviewLook(null);
     setIsAddingVoice(false);
     setIsAddingScene(false);
     setVoiceSubTab(group ? "avatar" : "account");
@@ -1819,19 +1824,24 @@ export function HeyGenResourceManagerDialog({
                           </li>
                           {selectedAvatarLookItems.map((look, index) => (
                             <li key={`${look.id}-${look.previewImage}`} className="min-w-0">
-                              <div className="relative aspect-4/3 w-full overflow-hidden rounded-2xl border border-outline-variant bg-surface-container-low">
+                              <button
+                                type="button"
+                                aria-haspopup="dialog"
+                                onClick={() => setPreviewLook(look)}
+                                className="group relative block aspect-4/3 w-full cursor-pointer overflow-hidden rounded-2xl border border-outline-variant bg-surface-container-low text-left hover:border-primary focus-visible:outline-2 focus-visible:outline-primary"
+                              >
                                 <img
                                   src={look.previewImage}
                                   alt={`Diện mạo ${index + 1} của ${selectedAvatarDisplayName}`}
                                   className="size-full object-cover"
                                 />
-                                <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-2 bg-black/55 px-3 py-2.5 text-white">
+                                <span className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-2 bg-black/55 px-3 py-2.5 text-white">
                                   <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary text-on-primary">
                                     <Check aria-hidden="true" className="size-3 stroke-[3]" />
                                   </span>
                                   <span className="truncate text-sm font-semibold">{look.name}</span>
-                                </div>
-                              </div>
+                                </span>
+                              </button>
                             </li>
                           ))}
                         </ul>
@@ -2481,6 +2491,42 @@ export function HeyGenResourceManagerDialog({
           </div>
         </div>
       )}
+      <ErpModal
+        isOpen={Boolean(detail && previewLook)}
+        native
+        title={previewLook?.name || selectedAvatarDisplayName}
+        maxWidth="max-w-3xl"
+        onClose={() => setPreviewLook(null)}
+      >
+        {previewLook && (
+          <div className="space-y-5">
+            <div className="overflow-hidden rounded-2xl border border-outline-variant bg-surface-container-low">
+              <img
+                src={previewLook.previewImage}
+                alt={`Xem trước diện mạo ${previewLook.name}`}
+                className="mx-auto max-h-[60dvh] w-full object-contain"
+              />
+            </div>
+            {onUseInVideo && (previewLook.avatarId || selectedAvatarIdForVideo) && (
+              <div className="flex justify-center">
+                <button
+                  type="button"
+                  disabled={locked}
+                  onClick={() => {
+                    const targetId = previewLook.avatarId || selectedAvatarIdForVideo;
+                    setPreviewLook(null);
+                    if (targetId) onUseInVideo(targetId);
+                  }}
+                  className={cn(primaryButtonClass, "min-h-11 w-full max-w-sm rounded-full bg-on-surface text-surface")}
+                >
+                  <Video aria-hidden="true" className="size-4" />
+                  Dùng trong video
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </ErpModal>
       <ErpModal
         isOpen={detail && isAddingVoice}
         native
