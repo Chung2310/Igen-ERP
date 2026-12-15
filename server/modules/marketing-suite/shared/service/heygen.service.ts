@@ -1087,6 +1087,147 @@ export const heygenService = {
     };
   },
 
+  async getAvatarLookPrompt(userId: string, lookId: string) {
+    const accessContext = await getHeyGenAccessContext(userId);
+    const apiKey = requireApiKey(accessContext.apiKey);
+    const payload = await requestHeyGenJson(`/v3/avatars/looks/${encodeURIComponent(lookId)}`, undefined, apiKey);
+    const item = payload?.data?.look || payload?.data?.avatar_look || payload?.data || payload;
+    const prompt = String(
+      item?.prompt
+      || item?.image_prompt
+      || item?.generation_prompt
+      || item?.motion_prompt
+      || item?.metadata?.prompt
+      || "",
+    ).trim();
+    return { status: "success", prompt };
+  },
+
+  async getAvatarLookImage(userId: string, lookId: string, fallbackUrl?: string) {
+    const accessContext = await getHeyGenAccessContext(userId);
+    const apiKey = requireApiKey(accessContext.apiKey);
+    let imageUrl = "";
+    try {
+      const payload = await requestHeyGenJson(`/v3/avatars/looks/${encodeURIComponent(lookId)}`, undefined, apiKey);
+      const item = payload?.data?.look || payload?.data?.avatar_look || payload?.data || payload;
+      imageUrl = String(item?.preview_image_url || item?.image_url || item?.preview_image || "").trim();
+    } catch {
+      imageUrl = "";
+    }
+    if (!imageUrl && fallbackUrl) imageUrl = String(fallbackUrl).trim();
+    if (!/^https?:\/\//i.test(imageUrl)) {
+      throw new HeyGenApiError("Không tìm thấy ảnh gốc của diện mạo này.", 404);
+    }
+    const response = await fetch(imageUrl);
+    if (!response.ok) {
+      throw new HeyGenApiError("Không thể tải ảnh diện mạo từ HeyGen.", 502);
+    }
+    const contentType = response.headers.get("content-type") || "image/jpeg";
+    const buffer = Buffer.from(await response.arrayBuffer());
+    return { buffer, contentType };
+  },
+
+  async deleteAvatarLook(userId: string, lookId: string) {
+    const accessContext = await getHeyGenAccessContext(userId);
+    const apiKey = requireApiKey(accessContext.apiKey);
+    await requestHeyGenJson(
+      `/v3/avatars/looks/${encodeURIComponent(lookId)}`,
+      { method: "DELETE" },
+      apiKey,
+    );
+    libraryCache.delete(`${apiKey}_library`);
+    return { status: "success", deletedLookId: lookId };
+  },
+
+  async moveAvatarLook(userId: string, lookId: string, input: {
+    targetGroupId?: string;
+    newAvatarName?: string;
+    imageUrl?: string;
+    lookName?: string;
+    idempotencyKey: string;
+  }) {
+    const accessContext = await getHeyGenAccessContext(userId);
+    const apiKey = requireApiKey(accessContext.apiKey);
+    if (!accessContext.companyCode) throw new HeyGenApiError("Không xác định được doanh nghiệp.", 403);
+    const targetGroupId = String(input.targetGroupId || "").trim();
+    const newAvatarName = String(input.newAvatarName || "").trim();
+    if (!targetGroupId && !newAvatarName) {
+      throw new HeyGenApiError("Hãy chọn nhóm avatar đích hoặc nhập tên avatar mới.", 400);
+    }
+
+    let sourceImageUrl = "";
+    let sourceLookName = String(input.lookName || "").trim();
+    try {
+      const lookPayload = await requestHeyGenJson(`/v3/avatars/looks/${encodeURIComponent(lookId)}`, undefined, apiKey);
+      const item = lookPayload?.data?.look || lookPayload?.data?.avatar_look || lookPayload?.data || lookPayload;
+      sourceImageUrl = String(item?.preview_image_url || item?.image_url || item?.preview_image || "").trim();
+      if (!sourceLookName) sourceLookName = String(item?.name || item?.avatar_name || "").trim();
+    } catch {
+      sourceImageUrl = "";
+    }
+    if (!sourceImageUrl && input.imageUrl) sourceImageUrl = String(input.imageUrl).trim();
+    if (!/^https?:\/\//i.test(sourceImageUrl)) {
+      throw new HeyGenApiError("Không tìm thấy ảnh nguồn của diện mạo để chuyển nhóm.", 400);
+    }
+
+    const imageResponse = await fetch(sourceImageUrl);
+    if (!imageResponse.ok) {
+      throw new HeyGenApiError("Không thể tải ảnh diện mạo từ HeyGen để chuyển nhóm.", 502);
+    }
+    const rawContentType = String(imageResponse.headers.get("content-type") || "image/jpeg").split(";")[0].trim().toLowerCase();
+    const mimeType = rawContentType === "image/png" ? "image/png" : "image/jpeg";
+    const ext = mimeType === "image/png" ? "png" : "jpg";
+    const imageBuffer = Buffer.from(await imageResponse.arrayBuffer());
+
+    const formData = new FormData();
+    formData.append("file", new Blob([new Uint8Array(imageBuffer)], { type: mimeType }), `look-move.${ext}`);
+    const uploadPayload = await requestHeyGenJson(
+      "/v3/assets",
+      { method: "POST", body: formData },
+      apiKey,
+      120_000,
+    );
+    const uploadData = uploadPayload?.data || uploadPayload;
+    const assetId = String(uploadData?.asset_id || uploadData?.id || "").trim();
+    if (!assetId) throw new HeyGenApiError("HeyGen không trả về mã tài nguyên khi chuyển diện mạo.", 502, uploadPayload);
+
+    const createBody: Record<string, unknown> = {
+      type: "photo",
+      name: newAvatarName || sourceLookName || "Avatar",
+      file: { type: "asset_id", asset_id: assetId },
+    };
+    if (targetGroupId) createBody.avatar_group_id = targetGroupId;
+
+    const createPayload = await requestHeyGenJson("/v3/avatars", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Idempotency-Key": input.idempotencyKey },
+      body: JSON.stringify(createBody),
+    }, apiKey);
+
+    let deletedSourceLook = false;
+    try {
+      await requestHeyGenJson(
+        `/v3/avatars/looks/${encodeURIComponent(lookId)}`,
+        { method: "DELETE" },
+        apiKey,
+      );
+      deletedSourceLook = true;
+    } catch (deleteError) {
+      console.warn(`[moveAvatarLook] Created look in target group but failed to delete source look ${lookId}:`, deleteError);
+    }
+
+    libraryCache.delete(`${apiKey}_library`);
+    const createData = createPayload?.data || createPayload;
+    return {
+      status: "success",
+      avatar: createData?.avatar_item || null,
+      group: createData?.avatar_group
+        ? { ...createData.avatar_group, consent_status: normalizeAvatarConsentStatus(createData.avatar_group.consent_status) }
+        : null,
+      deletedSourceLook,
+    };
+  },
+
   async createVoice(userId: string, input: {
     mode: "instant" | "professional";
     name: string;

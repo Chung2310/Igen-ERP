@@ -1016,7 +1016,10 @@ export function HeyGenWorkspace({
             onClose={() => setWorkspaceView("create")}
             onAvatarGroupsChanged={setAvatarGroups}
             onUseInVideo={(avatarId) => {
-              setSelectedAvatarId(avatarId);
+              const resolvedAvatarId = avatars.some((avatar) => avatar.id === avatarId)
+                ? avatarId
+                : (avatars.find((avatar) => avatar.groupId === avatarId)?.id ?? avatarId);
+              setSelectedAvatarId(resolvedAvatarId);
               setWorkspaceView("create");
             }}
             onOpenConsentManager={() => setIsAvatarConsentOpen(true)}

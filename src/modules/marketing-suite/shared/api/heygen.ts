@@ -1,4 +1,4 @@
-﻿/* eslint-disable @typescript-eslint/no-explicit-any */
+/* eslint-disable @typescript-eslint/no-explicit-any */
 export type HeyGenLibraryItem = {
   id: string;
   name: string;
@@ -166,7 +166,57 @@ export const heygenApi = {
       body: JSON.stringify(input),
     });
     const data = await parseJsonResponse(response, "Không thể tạo avatar HeyGen.");
+    heygenLibraryCache = null;
     return { avatar: data.avatar, group: data.group };
+  },
+
+  async getAvatarLookPrompt(lookId: string): Promise<string> {
+    const response = await fetch(`/api/v1/heygen/avatar-looks/${encodeURIComponent(lookId)}/prompt`, {
+      headers: getJwtHeaders(false),
+    });
+    const data = await parseJsonResponse(response, "Không thể lấy lời nhắc hình ảnh.");
+    return String(data?.prompt || "");
+  },
+
+  async fetchAvatarLookImageBlob(lookId: string, fallbackUrl?: string): Promise<Blob> {
+    const query = fallbackUrl ? `?url=${encodeURIComponent(fallbackUrl)}` : "";
+    const response = await fetch(`/api/v1/heygen/avatar-looks/${encodeURIComponent(lookId)}/image${query}`, {
+      headers: getJwtHeaders(false),
+    });
+    if (!response.ok) {
+      throw new Error("Không thể tải ảnh diện mạo để chỉnh sửa.");
+    }
+    return response.blob();
+  },
+
+  async deleteAvatarLook(lookId: string): Promise<void> {
+    const response = await fetch(`/api/v1/heygen/avatar-looks/${encodeURIComponent(lookId)}`, {
+      method: "DELETE",
+      headers: getJwtHeaders(false),
+    });
+    await parseJsonResponse(response, "Không thể xóa diện mạo HeyGen.");
+    heygenLibraryCache = null;
+  },
+
+  async moveAvatarLook(lookId: string, input: {
+    targetGroupId?: string;
+    newAvatarName?: string;
+    imageUrl?: string;
+    lookName?: string;
+    idempotencyKey: string;
+  }): Promise<{ avatar: any; group: any; deletedSourceLook: boolean }> {
+    const response = await fetch(`/api/v1/heygen/avatar-looks/${encodeURIComponent(lookId)}/move`, {
+      method: "POST",
+      headers: getJwtHeaders(true),
+      body: JSON.stringify(input),
+    });
+    const data = await parseJsonResponse(response, "Không thể chuyển diện mạo sang avatar khác.");
+    heygenLibraryCache = null;
+    return {
+      avatar: data.avatar,
+      group: data.group,
+      deletedSourceLook: Boolean(data.deletedSourceLook),
+    };
   },
 
   async createVoice(input: {

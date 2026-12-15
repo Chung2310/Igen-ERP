@@ -1,4 +1,4 @@
-﻿/* eslint-disable @typescript-eslint/no-explicit-any */
+/* eslint-disable @typescript-eslint/no-explicit-any */
 import { Router } from "express";
 import Joi from "joi";
 import multer from "multer";
@@ -177,11 +177,35 @@ const previewVoiceTtsSchema = {
   }),
 };
 
+const avatarLookIdParamSchema = {
+  params: Joi.object({ lookId: Joi.string().trim().min(1).max(200).required() }),
+};
+
+const avatarLookImageSchema = {
+  params: Joi.object({ lookId: Joi.string().trim().min(1).max(200).required() }),
+  query: Joi.object({ url: Joi.string().uri({ scheme: ["http", "https"] }).max(2000).optional() }),
+};
+
+const moveAvatarLookSchema = {
+  params: Joi.object({ lookId: Joi.string().trim().min(1).max(200).required() }),
+  body: Joi.object({
+    targetGroupId: Joi.string().trim().max(200).allow("").optional(),
+    newAvatarName: Joi.string().trim().max(120).allow("").optional(),
+    imageUrl: Joi.string().uri({ scheme: ["http", "https"] }).max(2000).optional(),
+    lookName: Joi.string().trim().max(120).allow("").optional(),
+    idempotencyKey: Joi.string().pattern(/^[A-Za-z0-9_:.\-]{1,255}$/).required(),
+  }).or("targetGroupId", "newAvatarName"),
+};
+
 heygenRouter.get("/library", requireAuth as any, requirePermission("marketing:read") as any, heygenController.getLibrary);
 heygenRouter.get("/assets", requireAuth as any, requirePermission("marketing:read") as any, validateRequest(heygenAssetKindQuerySchema), heygenController.listAssets);
 heygenRouter.post("/assets", requireAuth as any, requirePermission("marketing:manage") as any, heygenAssetUpload, validateRequest(heygenAssetSchema), heygenController.uploadAsset);
 heygenRouter.delete("/assets/:assetId", requireAuth as any, requirePermission("marketing:manage") as any, validateRequest(heygenAssetIdSchema), heygenController.deleteSceneAsset);
 heygenRouter.post("/avatars", requireAuth as any, requirePermission("marketing:manage") as any, validateRequest(createAvatarSchema), heygenController.createAvatar);
+heygenRouter.get("/avatar-looks/:lookId/prompt", requireAuth as any, requirePermission("marketing:read") as any, validateRequest(avatarLookIdParamSchema), heygenController.getAvatarLookPrompt);
+heygenRouter.get("/avatar-looks/:lookId/image", requireAuth as any, requirePermission("marketing:read") as any, validateRequest(avatarLookImageSchema), heygenController.getAvatarLookImage);
+heygenRouter.delete("/avatar-looks/:lookId", requireAuth as any, requirePermission("marketing:manage") as any, validateRequest(avatarLookIdParamSchema), heygenController.deleteAvatarLook);
+heygenRouter.post("/avatar-looks/:lookId/move", requireAuth as any, requirePermission("marketing:manage") as any, validateRequest(moveAvatarLookSchema), heygenController.moveAvatarLook);
 heygenRouter.post("/voices", requireAuth as any, requirePermission("marketing:manage") as any, validateRequest(createVoiceSchema), heygenController.createVoice);
 heygenRouter.get("/voices/:voiceId/status", requireAuth as any, requirePermission("marketing:read") as any, validateRequest(voiceIdParamSchema), heygenController.getVoiceStatus);
 heygenRouter.get("/avatar-groups", requireAuth as any, requirePermission("marketing:read") as any, heygenController.getAvatarGroups);

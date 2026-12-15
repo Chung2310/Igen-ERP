@@ -660,7 +660,7 @@ describe("HeyGenResourceManagerDialog", () => {
 
     const previewImg = screen.getByRole("img", { name: "Xem trước diện mạo Chung" });
     expect(previewImg.getAttribute("src")).toBe("/chung.jpg");
-    expect(screen.queryByRole("button", { name: "Đổi trang phục hoặc phông nền" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Đổi trang phục hoặc phông nền" })).toBeTruthy();
     const previewDialog = previewImg.closest("dialog")!;
     fireEvent.click(within(previewDialog).getByRole("button", { name: "Dùng trong video" }));
     expect(onUseInVideo).toHaveBeenCalledWith("avatar-chung-look-1");
