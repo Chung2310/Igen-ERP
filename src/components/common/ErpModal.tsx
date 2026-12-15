@@ -50,7 +50,7 @@ export function ErpModal({
     maxWidth,
     className,
   )}>
-    <div className={cn("flex items-center", title ? "justify-between border-b border-slate-100 pb-3" : "justify-end")}>
+    <div className={cn("flex shrink-0 items-center", title ? "justify-between border-b border-slate-100 pb-3" : "justify-end")}>
       {title && (
         <div className="flex items-center gap-2">
           <div className="h-4 w-1 shrink-0 rounded-full bg-[#00ADFC]" aria-hidden="true" />
