@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars, react-hooks/exhaustive-deps, react-refresh/only-export-components */
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { X, ChevronLeft, ChevronRight, Play, Download, Trash2, Pencil, LoaderCircle, CheckCircle2, ShieldCheck, Settings2 } from "lucide-react";
+import { X, ChevronLeft, ChevronRight, Play, Download, Trash2, Pencil, LoaderCircle, CheckCircle2, ShieldCheck } from "lucide-react";
 import { elevenlabsApi } from "../../api/elevenlabs";
 import { type HeyGenAvatarGroup, type HeyGenAvatarSetupOrder, type HeyGenCompanyAsset, type HeyGenLibraryItem, heygenApi } from "../../api/heygen";
 import type { ElevenLabsAudioRecord } from "./HeyGenPopovers";
@@ -157,7 +157,7 @@ export function HeyGenWorkspace({
   const [isAvatarSetupPaymentOpen, setIsAvatarSetupPaymentOpen] = useState(false);
   const [isAvatarSetupSuccessOpen, setIsAvatarSetupSuccessOpen] = useState(false);
   const [isAvatarConsentOpen, setIsAvatarConsentOpen] = useState(false);
-  const [isResourceManagerOpen, setIsResourceManagerOpen] = useState(false);
+  const [workspaceView, setWorkspaceView] = useState<"avatars" | "create">(cardId || autoTrigger ? "create" : "avatars");
   const [sceneAssets, setSceneAssets] = useState<HeyGenCompanyAsset[]>([]);
   const [backgroundAssetId, setBackgroundAssetId] = useState("");
   const [avatarGroups, setAvatarGroups] = useState<HeyGenAvatarGroup[]>([]);
@@ -970,14 +970,64 @@ export function HeyGenWorkspace({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">{headerLeading}</div>
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={() => setIsResourceManagerOpen(true)} className="inline-flex min-h-9 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold text-on-primary hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
-            <Settings2 className="size-4" aria-hidden="true" /> Quản lý tài nguyên
-          </button>
           <button type="button" onClick={() => setIsAvatarConsentOpen(true)} className="inline-flex min-h-9 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full border border-outline-variant bg-surface-container-lowest px-4 text-sm font-semibold text-on-surface hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
             <ShieldCheck className="size-4" aria-hidden="true" /> Quản lý consent
           </button>
         </div>
       </div>
+
+      <div role="tablist" aria-label="Chế độ tạo video người dẫn AI" className="flex items-center gap-6 border-b border-outline-variant">
+        {(
+          [
+            { id: "avatars", label: "Avatar của tôi" },
+            { id: "create", label: "Tạo video" },
+          ] as const
+        ).map((tab) => {
+          const active = workspaceView === tab.id;
+          return (
+            <button
+              key={tab.id}
+              id={`heygen-tab-${tab.id}`}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              aria-controls={`heygen-panel-${tab.id}`}
+              onClick={() => setWorkspaceView(tab.id)}
+              className={`-mb-px cursor-pointer border-b-2 px-1 py-2.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
+                active
+                  ? "border-primary font-semibold text-on-surface"
+                  : "border-transparent font-medium text-on-surface-variant hover:text-on-surface"
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {workspaceView === "avatars" ? (
+        <div id="heygen-panel-avatars" role="tabpanel" aria-labelledby="heygen-tab-avatars">
+          <HeyGenResourceManagerDialog
+            embedded
+            hideGalleryTitle
+            avatars={avatars}
+            voices={voices}
+            personalVoices={personalVoices}
+            onClose={() => setWorkspaceView("create")}
+            onAvatarGroupsChanged={setAvatarGroups}
+            onUseInVideo={(avatarId) => {
+              setSelectedAvatarId(avatarId);
+              setWorkspaceView("create");
+            }}
+            onOpenConsentManager={() => setIsAvatarConsentOpen(true)}
+            onScenesChanged={(assets) => {
+              setSceneAssets(assets);
+              setBackgroundAssetId((current) => assets.some((asset) => asset.assetId === current) ? current : "");
+            }}
+          />
+        </div>
+      ) : (
+      <div id="heygen-panel-create" role="tabpanel" aria-labelledby="heygen-tab-create" className="space-y-4">
       <div className={`flex w-full flex-col gap-3 rounded-2xl ${HEYGEN_THEME.workspaceBg} lg:h-[calc(100dvh-180px)] lg:min-h-[580px] lg:max-h-[780px] lg:flex-row`}>
         <HeyGenVideoPreview
           selectedAvatar={selectedAvatar}
@@ -1248,6 +1298,8 @@ export function HeyGenWorkspace({
           )}
         </div>
       </section>
+      </div>
+      )}
 
       {/* Detail Preview & Action Modal */}
       {previewItem ? (
@@ -1498,16 +1550,6 @@ export function HeyGenWorkspace({
         </div>
       </ErpModal>
       {isAvatarConsentOpen ? <HeyGenConsentDialog onClose={() => { setIsAvatarConsentOpen(false); void refreshAvatarConsentStatus(); }} onSetupAvatar={() => { setIsAvatarConsentOpen(false); void openAvatarSetupPayment(); }} /> : null}
-      {isResourceManagerOpen ? <HeyGenResourceManagerDialog avatars={avatars} voices={voices} personalVoices={personalVoices} onClose={() => setIsResourceManagerOpen(false)} onAvatarGroupsChanged={setAvatarGroups} onUseInVideo={(avatarId) => {
-        setSelectedAvatarId(avatarId);
-        setIsResourceManagerOpen(false);
-      }} onOpenConsentManager={() => {
-        setIsResourceManagerOpen(false);
-        setIsAvatarConsentOpen(true);
-      }} onScenesChanged={(assets) => {
-        setSceneAssets(assets);
-        setBackgroundAssetId((current) => assets.some((asset) => asset.assetId === current) ? current : "");
-      }} /> : null}
     </div>
   );
 }

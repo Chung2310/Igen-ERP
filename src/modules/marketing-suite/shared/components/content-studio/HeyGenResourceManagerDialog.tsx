@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, ArrowRight, AudioLines, Check, ChevronLeft, ChevronRight, ExternalLink, Image, Layers, LayoutGrid, List, LoaderCircle, Mic, Pause, Play, Plus, RefreshCw, Search, ShieldCheck, Sparkles, Square, Star, Trash2, Upload, UserPlus, UserRound, Video, Volume2, X } from "lucide-react";
+import { ArrowLeft, ArrowLeftRight, ArrowRight, AudioLines, Check, ChevronLeft, ChevronRight, ExternalLink, Image, Layers, LayoutGrid, List, LoaderCircle, Mic, Pause, Play, Plus, RefreshCw, Search, ShieldCheck, Sparkles, Square, Star, Trash2, Upload, UserPlus, UserRound, Video, Volume2, X } from "lucide-react";
 import { ErpModal } from "../../../../../components/common/ErpModal";
 import { ConfirmDialog } from "../../../../../components/common/ConfirmDialog";
 import { StyledSelect } from "../../../../../components/common/StyledSelect";
@@ -130,10 +130,82 @@ function SelectedImagePreviews({ files, label }: { files: File[]; label: string 
   );
 }
 
+function HeyGenVoiceWaveformArt({ active = false, muted = false }: { active?: boolean; muted?: boolean }) {
+  const bars = [14, 24, 18, 36, 52, 28, 44, 22, 34, 16];
+  return (
+    <div
+      aria-hidden="true"
+      className={cn(
+        "relative flex size-full items-center justify-center overflow-hidden rounded-3xl",
+        muted
+          ? "bg-[linear-gradient(135deg,#cbd5e1_0%,#94a3b8_55%,#818cf8_100%)] opacity-85"
+          : "bg-[linear-gradient(135deg,#2dd4ff_0%,#4cb8ff_48%,#7b84ff_100%)]",
+      )}
+    >
+      <div className="pointer-events-none absolute -left-6 -top-6 size-28 rounded-full bg-white/25 blur-xl" />
+      <div className="pointer-events-none absolute -bottom-8 -right-6 size-32 rounded-full bg-indigo-500/25 blur-xl" />
+      <svg viewBox="0 0 120 68" className="relative h-14 w-28 text-white drop-shadow-xs">
+        {bars.map((height, index) => {
+          const x = 8 + index * 11;
+          const y = (68 - height) / 2;
+          return (
+            <rect
+              key={index}
+              x={x}
+              y={y}
+              width="5"
+              height={height}
+              rx="2.5"
+              fill="currentColor"
+              className={cn(active && "animate-pulse motion-reduce:animate-none")}
+              style={active ? { animationDelay: `${index * 90}ms` } : undefined}
+            />
+          );
+        })}
+      </svg>
+    </div>
+  );
+}
+
+function HeyGenSceneBackdropIllustration() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 320 240"
+      preserveAspectRatio="xMidYMid slice"
+      className="pointer-events-none absolute inset-0 size-full"
+    >
+      <defs>
+        <linearGradient id="heygen-scene-sky" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#38d9ff" stopOpacity="0.28" />
+          <stop offset="52%" stopColor="#60a5fa" stopOpacity="0.2" />
+          <stop offset="100%" stopColor="#818cf8" stopOpacity="0.28" />
+        </linearGradient>
+        <linearGradient id="heygen-scene-hill-a" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#0ea5e9" stopOpacity="0.22" />
+          <stop offset="100%" stopColor="#6366f1" stopOpacity="0.26" />
+        </linearGradient>
+        <linearGradient id="heygen-scene-hill-b" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.18" />
+          <stop offset="100%" stopColor="#a5b4fc" stopOpacity="0.24" />
+        </linearGradient>
+      </defs>
+      <rect width="320" height="240" fill="url(#heygen-scene-sky)" />
+      <circle cx="242" cy="64" r="28" fill="#ffffff" fillOpacity="0.55" />
+      <circle cx="242" cy="64" r="16" fill="#38d9ff" fillOpacity="0.32" />
+      <path d="M0 176 Q76 118 156 164 T320 150 L320 240 L0 240 Z" fill="url(#heygen-scene-hill-b)" />
+      <path d="M0 198 Q112 146 210 186 T320 178 L320 240 L0 240 Z" fill="url(#heygen-scene-hill-a)" />
+      <rect x="26" y="24" width="268" height="192" rx="18" fill="none" stroke="#ffffff" strokeOpacity="0.45" strokeWidth="1.5" strokeDasharray="5 5" />
+    </svg>
+  );
+}
+
 export function HeyGenResourceManagerDialog({
   avatars = [],
   voices = [],
   personalVoices = [],
+  embedded = false,
+  hideGalleryTitle = false,
   onClose,
   onOpenConsentManager,
   onUseInVideo,
@@ -143,6 +215,8 @@ export function HeyGenResourceManagerDialog({
   avatars?: HeyGenLibraryItem[];
   voices?: HeyGenLibraryItem[];
   personalVoices?: HeyGenLibraryItem[];
+  embedded?: boolean;
+  hideGalleryTitle?: boolean;
   onClose: () => void;
   onOpenConsentManager?: () => void;
   onUseInVideo?: (avatarId: string) => void;
@@ -158,6 +232,8 @@ export function HeyGenResourceManagerDialog({
   const [isAddingLook, setIsAddingLook] = useState(false);
   const [previewLook, setPreviewLook] = useState<{ id: string; name: string; previewImage: string; avatarId?: string } | null>(null);
   const [isAddingVoice, setIsAddingVoice] = useState(false);
+  const [isVoiceLibraryOpen, setIsVoiceLibraryOpen] = useState(false);
+  const [selectedLibraryVoice, setSelectedLibraryVoice] = useState<HeyGenLibraryItem | null>(null);
   const [isAddingScene, setIsAddingScene] = useState(false);
   const [sceneUploadFile, setSceneUploadFile] = useState<File | null>(null);
   const [sceneUploadPreviewUrl, setSceneUploadPreviewUrl] = useState("");
@@ -1144,15 +1220,17 @@ export function HeyGenResourceManagerDialog({
     );
   }
 
-  return (
-    <ErpModal isOpen native onClose={onClose} title="Quản lý tài nguyên HeyGen" maxWidth="max-w-7xl" className="space-y-4">
+  const content = (
+    <>
       <div hidden={!gallery} className="space-y-5">
-        <div className="flex flex-wrap items-center gap-3">
-          <h3 className="border-b-4 border-primary px-1 py-2 text-balance text-lg font-bold">Avatar của tôi</h3>
-          <button type="button" className={cn(primaryButtonClass, "sm:ml-auto rounded-full bg-on-surface text-surface")} onClick={event => openAvatar(event.currentTarget)}>
-            <UserPlus aria-hidden="true" className="size-5" /> Avatar mới
-          </button>
-        </div>
+        {!hideGalleryTitle && (
+          <div className="flex flex-wrap items-center gap-3">
+            <h3 className="border-b-4 border-primary px-1 py-2 text-balance text-lg font-bold">Avatar của tôi</h3>
+            <button type="button" className={cn(primaryButtonClass, "sm:ml-auto rounded-full bg-on-surface text-surface")} onClick={event => openAvatar(event.currentTarget)}>
+              <UserPlus aria-hidden="true" className="size-5" /> Avatar mới
+            </button>
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-2">
           <label className="relative min-w-44 flex-1">
             <Search aria-hidden="true" className="absolute left-3 top-3 size-4 text-on-surface-variant" />
@@ -1168,8 +1246,11 @@ export function HeyGenResourceManagerDialog({
               </button>;
             })}
           </div>
-          <button type="button" aria-label="Làm mới" title="Làm mới" disabled={isLoading} className={buttonClass}
-            onClick={() => void refreshData(true)}><RefreshCw aria-hidden="true" className="size-4" /></button>
+          {hideGalleryTitle && (
+            <button type="button" className={cn(primaryButtonClass, "rounded-full bg-on-surface text-surface")} onClick={event => openAvatar(event.currentTarget)}>
+              <UserPlus aria-hidden="true" className="size-5" /> Avatar mới
+            </button>
+          )}
         </div>
         {isLoading ? <p role="status">Đang tải avatar…</p> : visibleGroups.length ? (
           <ul className={cn("grid", list ? "divide-y divide-outline-variant" : "gap-x-6 gap-y-9 md:grid-cols-2 lg:grid-cols-3")}>
@@ -1200,7 +1281,7 @@ export function HeyGenResourceManagerDialog({
         </div>
       )}
       {page === "create" && (
-        <div className="space-y-6 py-2">
+        <div className="space-y-7 py-3">
           <div className="flex items-center justify-between gap-3">
             <button
               type="button"
@@ -1208,7 +1289,7 @@ export function HeyGenResourceManagerDialog({
               aria-label="Quay lại"
               title="Quay lại"
               disabled={locked}
-              className={cn(buttonClass, "size-10 min-h-10 shrink-0 rounded-full p-0")}
+              className="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full border border-transparent bg-surface-container-low text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
               onClick={handleBackToGallery}
             >
               <ChevronLeft aria-hidden="true" className="size-4" />
@@ -1237,7 +1318,7 @@ export function HeyGenResourceManagerDialog({
                 return (
                   <div key={value} className="flex items-center gap-2 sm:gap-3">
                     {index > 0 && (
-                      <span aria-hidden="true" className="-mt-5 text-sm font-medium text-on-surface-variant">+</span>
+                      <span aria-hidden="true" className="-mt-4 text-xs font-medium text-on-surface-variant/60">+</span>
                     )}
                     <button
                       ref={(element) => { tabRefs.current[value] = element; }}
@@ -1249,26 +1330,26 @@ export function HeyGenResourceManagerDialog({
                       tabIndex={active ? 0 : -1}
                       disabled={locked}
                       onClick={() => setTab(value)}
-                      className="group flex flex-col items-center gap-1.5 rounded-xl px-1 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
+                      className="group flex cursor-pointer flex-col items-center gap-1.5 rounded-xl px-1 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       <span
                         className={cn(
-                          "relative flex size-11 items-center justify-center rounded-xl border border-dashed",
+                          "relative flex size-10 items-center justify-center rounded-xl border border-dashed transition-colors",
                           active
-                            ? "border-primary bg-primary/10 text-primary"
+                            ? "border-primary bg-primary/8 text-primary shadow-2xs"
                             : done
-                              ? "border-primary/60 bg-primary/5 text-primary"
-                              : "border-outline-variant bg-surface-container-low text-on-surface-variant group-hover:border-primary/60",
+                              ? "border-primary/50 bg-primary/5 text-primary"
+                              : "border-outline-variant/80 bg-surface-container-lowest text-on-surface-variant/75 group-hover:border-primary/60 group-hover:text-on-surface",
                         )}
                       >
-                        <StepIcon aria-hidden="true" className="size-5" />
+                        <StepIcon aria-hidden="true" className="size-4" />
                         {done && (
                           <span className="absolute -right-1 -top-1 flex size-4 items-center justify-center rounded-full bg-primary text-on-primary">
                             <Check aria-hidden="true" className="size-2.5 stroke-[3]" />
                           </span>
                         )}
                       </span>
-                      <span className={cn("text-xs", active ? "font-semibold text-on-surface" : "font-medium text-on-surface-variant")}>
+                      <span className={cn("text-[11px]", active ? "font-semibold text-on-surface" : "font-medium text-on-surface-variant/80")}>
                         {label}
                       </span>
                     </button>
@@ -1276,26 +1357,26 @@ export function HeyGenResourceManagerDialog({
                 );
               })}
               <div className="flex items-center gap-2 sm:gap-3">
-                <span aria-hidden="true" className="-mt-5 text-sm font-medium text-on-surface-variant">=</span>
+                <span aria-hidden="true" className="-mt-4 text-xs font-medium text-on-surface-variant/60">=</span>
                 <div className="flex flex-col items-center gap-1.5 px-1">
                   <span
                     className={cn(
-                      "flex size-11 items-center justify-center rounded-xl border border-dashed",
+                      "flex size-10 items-center justify-center rounded-xl border border-dashed",
                       createdAvatarId
-                        ? "border-primary bg-primary/10 text-primary"
-                        : "border-outline-variant bg-surface-container-low text-on-surface-variant",
+                        ? "border-primary bg-primary/8 text-primary"
+                        : "border-outline-variant/80 bg-surface-container-lowest text-on-surface-variant/75",
                     )}
                   >
-                    <Sparkles aria-hidden="true" className="size-5" />
+                    <Sparkles aria-hidden="true" className="size-4" />
                   </span>
-                  <span className="text-xs font-medium text-on-surface-variant">Avatar</span>
+                  <span className="text-[11px] font-medium text-on-surface-variant/80">Avatar</span>
                 </div>
               </div>
             </div>
-            <div aria-hidden="true" className="hidden size-10 shrink-0 sm:block" />
+            <div aria-hidden="true" className="hidden size-9 shrink-0 sm:block" />
           </div>
 
-          <div className="mx-auto w-full max-w-2xl space-y-5">
+          <div className="mx-auto w-full max-w-xl space-y-5">
             {!isAddingScene && error && (
               <p id="heygen-resource-error" role="alert" className="rounded-xl border border-error/40 bg-error/10 p-3 text-sm text-on-surface">
                 {error}
@@ -1316,46 +1397,14 @@ export function HeyGenResourceManagerDialog({
             <div id="heygen-create-panel-avatar" role="tabpanel" aria-labelledby="heygen-create-step-avatar" hidden={tab !== "avatar"}>
               {tab === "avatar" && (
                 <form onSubmit={handleCreateAvatar} aria-busy={isWorking} className="space-y-5">
-                  <div className="space-y-1 text-center">
-                    <h3 className="text-balance text-2xl font-bold text-on-surface sm:text-3xl">
+                  <div className="pt-2 text-center">
+                    <h3 className="text-balance text-2xl font-bold text-on-surface sm:text-[28px]">
                       Chọn diện mạo đầu tiên cho avatar
                     </h3>
                   </div>
 
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <label className="space-y-1.5 text-sm font-medium text-on-surface">
-                      Tên avatar
-                      <input
-                        className={fieldClass}
-                        value={avatarName}
-                        onChange={(event) => setAvatarName(event.target.value)}
-                        placeholder="VD: Minh — Người dẫn chương trình"
-                        required
-                        maxLength={120}
-                      />
-                    </label>
-                    <div className="space-y-1.5 text-sm font-medium text-on-surface">
-                      <span className="block">Cách tạo avatar</span>
-                      <StyledSelect
-                        ariaLabel="Cách tạo avatar"
-                        className="h-10"
-                        value={avatarType}
-                        options={[
-                          { value: "photo", label: "Từ ảnh" },
-                          { value: "digital_twin", label: "Digital twin từ video" },
-                          { value: "prompt", label: "Từ mô tả" },
-                        ]}
-                        onChange={(nextValue) => {
-                          setAvatarType(nextValue as typeof avatarType);
-                          setAvatarFiles([]);
-                          setAvatarReferenceFiles([]);
-                        }}
-                      />
-                    </div>
-                  </div>
-
                   {avatarType === "prompt" ? (
-                    <div className="space-y-4 rounded-2xl border border-primary/70 bg-surface-container-lowest p-5">
+                    <div className="space-y-4 rounded-2xl border border-primary/80 bg-surface-container-lowest p-5 shadow-[0_8px_28px_-12px_rgba(0,173,252,0.28)]">
                       <label className="block space-y-1.5 text-sm font-medium text-on-surface">
                         Mô tả avatar
                         <textarea
@@ -1404,12 +1453,12 @@ export function HeyGenResourceManagerDialog({
                           const dropped = Array.from(event.dataTransfer.files || []);
                           if (dropped.length > 0) setAvatarFiles(avatarType === "photo" ? dropped : [dropped[0]]);
                         }}
-                        className="flex cursor-pointer flex-col items-center justify-center gap-3 rounded-2xl border border-primary/70 bg-surface-container-lowest px-6 py-10 text-center hover:bg-primary/5 focus-within:outline-2 focus-within:outline-primary"
+                        className="flex cursor-pointer flex-col items-center justify-center gap-3.5 rounded-2xl border border-primary/80 bg-surface-container-lowest px-6 py-14 text-center shadow-[0_8px_28px_-12px_rgba(0,173,252,0.28)] transition-colors hover:border-primary hover:bg-primary/[0.03] focus-within:outline-2 focus-within:outline-primary"
                       >
-                        <span className="flex size-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-                          <Upload aria-hidden="true" className="size-6" />
+                        <span className="flex size-12 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                          <Upload aria-hidden="true" className="size-5" />
                         </span>
-                        <span className="text-base font-semibold text-on-surface">
+                        <span className="text-sm font-semibold text-on-surface">
                           {avatarType === "photo" ? "Tải lên ảnh ưa thích của bạn" : "Tải lên video training của bạn"}
                         </span>
                         {avatarFiles.length > 0 && (
@@ -1431,10 +1480,10 @@ export function HeyGenResourceManagerDialog({
                     </div>
                   )}
 
-                  <div className="flex items-center gap-3 text-xs text-on-surface-variant">
-                    <span className="h-px flex-1 bg-outline-variant" aria-hidden="true" />
+                  <div className="flex items-center gap-3 px-6 text-xs text-on-surface-variant/80">
+                    <span className="h-px flex-1 bg-outline-variant/70" aria-hidden="true" />
                     <span>Hoặc</span>
-                    <span className="h-px flex-1 bg-outline-variant" aria-hidden="true" />
+                    <span className="h-px flex-1 bg-outline-variant/70" aria-hidden="true" />
                   </div>
 
                   <div className="grid gap-3 sm:grid-cols-2">
@@ -1454,7 +1503,7 @@ export function HeyGenResourceManagerDialog({
                             setAvatarFiles([]);
                             setAvatarReferenceFiles([]);
                           }}
-                          className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-dashed border-outline-variant bg-surface-container-lowest px-4 text-sm font-medium text-on-surface hover:border-primary focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
+                          className="inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-outline-variant bg-surface-container-lowest px-4 text-xs font-medium text-on-surface transition-colors hover:border-primary hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
                         >
                           <OptionIcon aria-hidden="true" className="size-4 text-on-surface-variant" />
                           <span>{label}</span>
@@ -1462,25 +1511,59 @@ export function HeyGenResourceManagerDialog({
                       ))}
                   </div>
 
-                  <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
-                    <div className="space-y-1.5 text-sm font-medium text-on-surface">
-                      <span className="block">Nhóm avatar (không bắt buộc)</span>
-                      <StyledSelect
-                        ariaLabel="Nhóm avatar (không bắt buộc)"
-                        className="h-10"
-                        value={avatarGroupId}
-                        options={[
-                          { value: "", label: "Tạo nhóm mới" },
-                          ...groups.map((group) => ({ value: group.id, label: group.name })),
-                        ]}
-                        onChange={setAvatarGroupId}
-                      />
+                  <div className="space-y-3 rounded-2xl border border-outline-variant/70 bg-surface-container-low/40 p-4">
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <label className="space-y-1.5 text-xs font-medium text-on-surface">
+                        Tên avatar
+                        <input
+                          className={cn(fieldClass, "rounded-xl")}
+                          value={avatarName}
+                          onChange={(event) => setAvatarName(event.target.value)}
+                          placeholder="VD: Minh — Người dẫn chương trình"
+                          required
+                          maxLength={120}
+                        />
+                      </label>
+                      <div className="space-y-1.5 text-xs font-medium text-on-surface">
+                        <span className="block">Cách tạo avatar</span>
+                        <StyledSelect
+                          ariaLabel="Cách tạo avatar"
+                          className="h-10 rounded-xl"
+                          value={avatarType}
+                          options={[
+                            { value: "photo", label: "Từ ảnh" },
+                            { value: "digital_twin", label: "Digital twin từ video" },
+                            { value: "prompt", label: "Từ mô tả" },
+                          ]}
+                          onChange={(nextValue) => {
+                            setAvatarType(nextValue as typeof avatarType);
+                            setAvatarFiles([]);
+                            setAvatarReferenceFiles([]);
+                          }}
+                        />
+                      </div>
                     </div>
-                    {canRequestConsentForSelectedGroup && (
-                      <button type="button" className={buttonClass} disabled={isWorking || isLoading} onClick={() => void handleCreateConsent()}>
-                        Tạo link consent
-                      </button>
-                    )}
+
+                    <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+                      <div className="space-y-1.5 text-xs font-medium text-on-surface">
+                        <span className="block">Nhóm avatar (không bắt buộc)</span>
+                        <StyledSelect
+                          ariaLabel="Nhóm avatar (không bắt buộc)"
+                          className="h-10 rounded-xl"
+                          value={avatarGroupId}
+                          options={[
+                            { value: "", label: "Tạo nhóm mới" },
+                            ...groups.map((group) => ({ value: group.id, label: group.name })),
+                          ]}
+                          onChange={setAvatarGroupId}
+                        />
+                      </div>
+                      {canRequestConsentForSelectedGroup && (
+                        <button type="button" className={cn(buttonClass, "rounded-full px-4")} disabled={isWorking || isLoading} onClick={() => void handleCreateConsent()}>
+                          Tạo link consent
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   <p id="heygen-avatar-upload-help" className="text-center text-pretty text-xs text-on-surface-variant">
@@ -1553,7 +1636,7 @@ export function HeyGenResourceManagerDialog({
                       Tải bản ghi âm mẫu hoặc thu âm trực tiếp để tạo giọng nói riêng.
                     </p>
                   </div>
-                  <div className="rounded-2xl border border-primary/50 bg-surface-container-lowest p-5 sm:p-6">
+                  <div className="rounded-2xl border border-primary/80 bg-surface-container-lowest p-5 shadow-[0_8px_28px_-12px_rgba(0,173,252,0.22)] sm:p-6">
                     {renderCreateVoiceForm(false)}
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-3 border-t border-outline-variant pt-4">
@@ -1592,12 +1675,12 @@ export function HeyGenResourceManagerDialog({
                       setSetUploadedSceneAsDefault(false);
                       setIsAddingScene(true);
                     }}
-                    className="flex w-full flex-col items-center justify-center gap-3 rounded-2xl border border-primary/70 bg-surface-container-lowest px-6 py-10 text-center hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
+                    className="flex w-full cursor-pointer flex-col items-center justify-center gap-3.5 rounded-2xl border border-primary/80 bg-surface-container-lowest px-6 py-14 text-center shadow-[0_8px_28px_-12px_rgba(0,173,252,0.28)] transition-colors hover:border-primary hover:bg-primary/[0.03] focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
                   >
-                    <span className="flex size-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-                      <Upload aria-hidden="true" className="size-6" />
+                    <span className="flex size-12 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                      <Upload aria-hidden="true" className="size-5" />
                     </span>
-                    <span className="text-base font-semibold text-on-surface">Tải lên khung cảnh ưa thích của bạn</span>
+                    <span className="text-sm font-semibold text-on-surface">Tải lên khung cảnh ưa thích của bạn</span>
                     <span className="text-xs text-on-surface-variant">Hỗ trợ JPG, PNG, MP4, WEBM</span>
                   </button>
                   {sceneAssets.length > 0 && (
@@ -1688,10 +1771,10 @@ export function HeyGenResourceManagerDialog({
             </nav>
           </div>
 
-          <div className={cn(detail ? "grid gap-6 md:grid-cols-[15rem_minmax(0,1fr)] md:items-start" : "space-y-4")}>
+          <div className={cn(detail ? "grid gap-7 md:grid-cols-[15.5rem_minmax(0,1fr)] md:items-start" : "space-y-4")}>
             {detail && (
-              <aside aria-label="Thông tin avatar" className="flex flex-col items-center gap-4">
-                <div className="relative size-40 overflow-hidden rounded-full border border-outline-variant bg-surface-container-low sm:size-44">
+              <aside aria-label="Thông tin avatar" className="flex flex-col items-center gap-4 pt-1">
+                <div className="relative size-44 overflow-hidden rounded-full border border-outline-variant bg-surface-container-low shadow-xs sm:size-48">
                   {selectedAvatarPreview ? (
                     <img src={selectedAvatarPreview} alt="" className="size-full object-cover" />
                   ) : (
@@ -1700,7 +1783,7 @@ export function HeyGenResourceManagerDialog({
                     </div>
                   )}
                 </div>
-                <h3 className="w-full truncate text-balance text-center text-xl font-bold text-on-surface">
+                <h3 className="w-full truncate text-balance text-center text-2xl font-bold text-on-surface">
                   {selectedAvatarDisplayName}
                 </h3>
                 {onUseInVideo && selectedAvatarIdForVideo && (
@@ -1708,7 +1791,7 @@ export function HeyGenResourceManagerDialog({
                     type="button"
                     disabled={locked}
                     onClick={() => onUseInVideo(selectedAvatarIdForVideo)}
-                    className={cn(primaryButtonClass, "w-full rounded-full bg-on-surface text-surface")}
+                    className={cn(primaryButtonClass, "min-h-11 w-full rounded-full bg-on-surface text-surface shadow-xs")}
                   >
                     <Video aria-hidden="true" className="size-4" />
                     Dùng trong video
@@ -1761,7 +1844,7 @@ export function HeyGenResourceManagerDialog({
                     disabled={locked}
                     onClick={() => setTab(value)}
                     className={cn(
-                      "inline-flex min-h-12 shrink-0 items-center gap-2 border-b-2 border-transparent px-4 text-sm font-semibold text-on-surface-variant hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60 sm:px-6",
+                      "inline-flex min-h-12 flex-1 shrink-0 cursor-pointer items-center justify-center gap-2 border-b-[3px] border-transparent px-4 text-sm font-semibold text-on-surface-variant transition-colors hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60 sm:px-6",
                       tab === value && "border-primary text-on-surface",
                     )}
                   >
@@ -2009,330 +2092,83 @@ export function HeyGenResourceManagerDialog({
               <div id="heygen-resource-panel-voice" role="tabpanel" aria-labelledby="heygen-resource-tab-voice" tabIndex={0} hidden={tab !== "voice"}>
                 {tab === "voice" && (
                   <div className="space-y-5">
-                    <div className="space-y-4">
-                      <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div
-                          role="tablist"
-                          aria-label="Phân loại giọng nói"
-                          onKeyDown={(event) => {
-                            const currentIndex = voiceSubTabs.findIndex((item) => item.value === activeVoiceSubTab);
-                            const direction = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
-                            const targetIndex = event.key === "Home" ? 0 : event.key === "End" ? voiceSubTabs.length - 1 : direction ? (currentIndex + direction + voiceSubTabs.length) % voiceSubTabs.length : -1;
-                            if (targetIndex < 0) return;
-                            event.preventDefault();
-                            const nextSubTab = voiceSubTabs[targetIndex].value;
-                            stopVoicePreview();
-                            setVoiceSubTab(nextSubTab);
-                            voiceSubTabRefs.current[nextSubTab]?.focus();
-                          }}
-                          className="inline-flex flex-wrap items-center gap-1 rounded-full border border-outline-variant bg-surface-container-low p-1"
-                        >
-                          {voiceSubTabs.map(({ value, label, count }) => {
-                            const active = activeVoiceSubTab === value;
-                            return (
-                              <button
-                                key={value}
-                                ref={(element) => { voiceSubTabRefs.current[value] = element; }}
-                                id={`heygen-voice-subtab-${value}`}
-                                type="button"
-                                role="tab"
-                                aria-selected={active}
-                                aria-controls={`heygen-voice-subpanel-${value}`}
-                                tabIndex={active ? 0 : -1}
-                                disabled={locked}
-                                onClick={() => {
-                                  stopVoicePreview();
-                                  setVoiceSubTab(value);
-                                }}
-                                className={cn(
-                                  "inline-flex min-h-9 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold text-on-surface-variant hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60",
-                                  active && "bg-surface-container-lowest text-on-surface shadow-sm",
-                                )}
-                              >
-                                <span>{label}</span>
-                                <span className="tabular-nums text-on-surface-variant">{count}</span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                        {activeVoiceSubTab !== "avatar" && (
-                          <label className="relative min-w-44 flex-1 sm:max-w-xs">
-                            <Search aria-hidden="true" className="absolute left-3 top-3 size-4 text-on-surface-variant" />
-                            <input
-                              type="search"
-                              aria-label={activeVoiceSubTab === "account" ? "Tìm voice tài khoản" : "Tìm voice công khai"}
-                              placeholder={activeVoiceSubTab === "account" ? "Tìm voice tài khoản" : "Tìm voice công khai"}
-                              className={cn(fieldClass, "rounded-full pl-9")}
-                              value={voiceQuery}
-                              onChange={(event) => {
-                                setVoiceQuery(event.target.value);
-                                setPublicVoiceLimit(24);
-                              }}
-                            />
-                          </label>
-                        )}
-                      </div>
-
-                      {detail && activeVoiceSubTab === "avatar" && (
-                        <section
-                          id="heygen-voice-subpanel-avatar"
-                          role="tabpanel"
-                          aria-labelledby="heygen-voice-subtab-avatar"
-                          className="space-y-4"
-                        >
+                    {detail && (() => {
+                      const hasDefaultVoice = Boolean(selectedVoiceAvatarGroup?.defaultVoiceId);
+                      const defaultMeta = avatarDefaultVoiceItem
+                        ? [avatarDefaultVoiceItem.language, avatarDefaultVoiceItem.accent, avatarDefaultVoiceItem.gender].filter(Boolean).join(" · ")
+                        : "";
+                      const isPlayingDefault = Boolean(avatarDefaultVoiceItem && playingVoiceId === avatarDefaultVoiceItem.id);
+                      return (
+                        <section aria-label="Giọng nói của avatar" className="space-y-4">
                           <p className="text-pretty text-sm text-on-surface-variant">
-                            Giọng nói mặc định của {selectedAvatarDisplayName} trong video. Tạo bản sao giọng mới hoặc chọn từ tab Voice tài khoản / Voice công khai.
+                            Cách {selectedAvatarDisplayName} phát âm trong video. Bạn có thể tạo bản sao giọng mới hoặc chọn từ thư viện.
                           </p>
-                          <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                            <li className="min-w-0">
+                          <div className="flex flex-col items-center justify-center rounded-3xl border border-outline-variant/60 bg-surface-container-low/70 px-6 py-10 text-center">
+                            <div className="relative size-40 rounded-3xl shadow-md">
+                              <HeyGenVoiceWaveformArt active={isPlayingDefault} muted={!hasDefaultVoice} />
+                              {avatarDefaultVoiceItem?.previewAudioUrl && (
+                                <button
+                                  type="button"
+                                  aria-label={isPlayingDefault ? `Dừng nghe thử ${avatarDefaultVoiceItem.name}` : `Nghe thử ${avatarDefaultVoiceItem.name}`}
+                                  aria-pressed={isPlayingDefault}
+                                  onClick={() => toggleVoicePreview(avatarDefaultVoiceItem)}
+                                  className="absolute bottom-3 right-3 flex size-10 cursor-pointer items-center justify-center rounded-full bg-surface-container-lowest text-on-surface shadow-md transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                                >
+                                  {isPlayingDefault ? <Pause aria-hidden="true" className="size-4 fill-current" /> : <Play aria-hidden="true" className="ml-0.5 size-4 fill-current" />}
+                                </button>
+                              )}
+                            </div>
+                            <div className="mt-5 flex flex-wrap items-center justify-center gap-1.5">
+                              <p className="text-base font-bold text-on-surface" title={avatarDefaultVoiceItem?.name || (hasDefaultVoice ? "Giọng nói mặc định" : "Chưa có giọng nói mặc định")}>
+                                {avatarDefaultVoiceItem?.name || (hasDefaultVoice ? "Giọng nói mặc định" : "Chưa có giọng nói mặc định")}
+                              </p>
                               <button
                                 type="button"
-                                aria-label="Giọng nói mới"
+                                aria-label="Chọn giọng avatar"
+                                title="Đổi giọng nói"
                                 aria-haspopup="dialog"
                                 disabled={locked}
                                 onClick={() => {
                                   stopVoicePreview();
-                                  setError("");
-                                  setNotice("");
-                                  setIsAddingVoice(true);
+                                  setVoiceSubTab(hasDefaultVoice ? "avatar" : "account");
+                                  setSelectedLibraryVoice(avatarDefaultVoiceItem || null);
+                                  setVoiceQuery("");
+                                  setPublicVoiceLimit(24);
+                                  setIsVoiceLibraryOpen(true);
                                 }}
-                                className="flex min-h-20 w-full items-center gap-3.5 rounded-2xl border border-dashed border-outline-variant bg-surface-container-low px-4 py-3 text-left hover:border-primary hover:bg-surface-container-lowest focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
+                                className="inline-flex size-8 cursor-pointer items-center justify-center rounded-lg text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
                               >
-                                <span className="flex size-11 shrink-0 items-center justify-center rounded-full border border-outline-variant bg-surface-container-lowest text-on-surface">
-                                  <Plus aria-hidden="true" className="size-5" />
-                                </span>
-                                <span className="min-w-0 flex-1">
-                                  <span className="block truncate text-sm font-semibold text-on-surface">Giọng nói mới</span>
-                                  <span className="mt-0.5 block truncate text-xs text-on-surface-variant">Tải bản ghi âm hoặc thu âm trực tiếp</span>
-                                </span>
+                                <ArrowLeftRight aria-hidden="true" className="size-4" />
                               </button>
-                            </li>
-                            {selectedVoiceAvatarGroup?.defaultVoiceId && (() => {
-                              const defaultMeta = avatarDefaultVoiceItem
-                                ? [avatarDefaultVoiceItem.language, avatarDefaultVoiceItem.accent, avatarDefaultVoiceItem.gender].filter(Boolean).join(" · ")
-                                : "";
-                              const isPlayingDefault = Boolean(avatarDefaultVoiceItem && playingVoiceId === avatarDefaultVoiceItem.id);
-                              return (
-                                <li className="min-w-0">
-                                  <div className="flex min-h-20 w-full items-center gap-3.5 rounded-2xl border border-primary bg-primary/5 px-4 py-3">
-                                    {avatarDefaultVoiceItem?.previewAudioUrl ? (
-                                      <button
-                                        type="button"
-                                        aria-label={isPlayingDefault ? `Dừng nghe thử ${avatarDefaultVoiceItem.name}` : `Nghe thử ${avatarDefaultVoiceItem.name}`}
-                                        aria-pressed={isPlayingDefault}
-                                        onClick={() => toggleVoicePreview(avatarDefaultVoiceItem)}
-                                        className={cn(
-                                          "flex size-11 shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
-                                          isPlayingDefault ? "bg-primary text-on-primary" : "bg-surface-container-lowest text-primary hover:bg-primary hover:text-on-primary",
-                                        )}
-                                      >
-                                        {isPlayingDefault ? <Pause aria-hidden="true" className="size-5" /> : <Play aria-hidden="true" className="size-5" />}
-                                      </button>
-                                    ) : (
-                                      <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
-                                        <AudioLines aria-hidden="true" className="size-5" />
-                                      </span>
-                                    )}
-                                    <div className="min-w-0 flex-1">
-                                      <p className="truncate text-sm font-semibold text-on-surface" title={avatarDefaultVoiceItem?.name || "Giọng nói mặc định"}>
-                                        {avatarDefaultVoiceItem?.name || "Giọng nói mặc định"}
-                                      </p>
-                                      <p className="mt-0.5 truncate text-xs text-on-surface-variant">
-                                        {defaultMeta || selectedAvatarDisplayName}
-                                      </p>
-                                    </div>
-                                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/15 px-2.5 py-1 text-xs font-semibold text-primary">
-                                      <Check aria-hidden="true" className="size-3.5 stroke-[2.5]" />
-                                      Mặc định
-                                    </span>
-                                  </div>
-                                </li>
-                              );
-                            })()}
-                          </ul>
-                          {selectedVoiceAvatarGroup && (
-                            <p className="text-pretty text-xs text-on-surface-variant">
-                              Voice mới sẽ được gắn làm voice mặc định sau khi HeyGen xử lý xong{selectedVoiceAvatarGroup.defaultVoiceId ? " và thay voice hiện tại" : ""}.
-                            </p>
-                          )}
-                        </section>
-                      )}
-
-                      {activeVoiceSubTab === "account" && (
-                        <section
-                          id="heygen-voice-subpanel-account"
-                          role="tabpanel"
-                          aria-labelledby="heygen-voice-subtab-account"
-                          className="space-y-4"
-                        >
-                          <p className="text-pretty text-sm text-on-surface-variant">
-                            Các giọng nói riêng của tài khoản HeyGen, dùng chung cho mọi avatar.
-                          </p>
-                          <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                            {detail && (
-                              <li className="min-w-0">
-                                <button
-                                  type="button"
-                                  aria-label="Giọng nói mới"
-                                  aria-haspopup="dialog"
-                                  disabled={locked}
-                                  onClick={() => {
-                                    stopVoicePreview();
-                                    setError("");
-                                    setNotice("");
-                                    setIsAddingVoice(true);
-                                  }}
-                                  className="flex min-h-20 w-full items-center gap-3.5 rounded-2xl border border-dashed border-outline-variant bg-surface-container-low px-4 py-3 text-left hover:border-primary hover:bg-surface-container-lowest focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
-                                >
-                                  <span className="flex size-11 shrink-0 items-center justify-center rounded-full border border-outline-variant bg-surface-container-lowest text-on-surface">
-                                    <Plus aria-hidden="true" className="size-5" />
-                                  </span>
-                                  <span className="min-w-0 flex-1">
-                                    <span className="block truncate text-sm font-semibold text-on-surface">Giọng nói mới</span>
-                                    <span className="mt-0.5 block truncate text-xs text-on-surface-variant">Tải bản ghi âm hoặc thu âm trực tiếp</span>
-                                  </span>
-                                </button>
-                              </li>
-                            )}
-                            {filteredAccountVoices.map((voice) => {
-                              const isAssigned = detail && selectedVoiceAvatarGroup?.defaultVoiceId === voice.id;
-                              const isPlaying = playingVoiceId === voice.id;
-                              const meta = [voice.language, voice.accent, voice.gender].filter(Boolean).join(" · ");
-                              return (
-                                <li key={voice.id} className="min-w-0">
-                                  <div className={cn("flex min-h-20 w-full items-center gap-3.5 rounded-2xl border px-4 py-3", isAssigned ? "border-primary bg-primary/5" : "border-outline-variant bg-surface-container-lowest")}>
-                                    {voice.previewAudioUrl ? (
-                                      <button
-                                        type="button"
-                                        aria-label={isPlaying ? `Dừng nghe thử ${voice.name}` : `Nghe thử ${voice.name}`}
-                                        aria-pressed={isPlaying}
-                                        onClick={() => toggleVoicePreview(voice)}
-                                        className={cn(
-                                          "flex size-11 shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
-                                          isPlaying ? "bg-primary text-on-primary" : "bg-primary/10 text-primary hover:bg-primary hover:text-on-primary",
-                                        )}
-                                      >
-                                        {isPlaying ? <Pause aria-hidden="true" className="size-5" /> : <Play aria-hidden="true" className="size-5" />}
-                                      </button>
-                                    ) : (
-                                      <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-                                        <AudioLines aria-hidden="true" className="size-5" />
-                                      </span>
-                                    )}
-                                    <div className="min-w-0 flex-1">
-                                      <p className="truncate text-sm font-semibold text-on-surface" title={voice.name}>{voice.name}</p>
-                                      {meta && <p className="mt-0.5 truncate text-xs text-on-surface-variant">{meta}</p>}
-                                    </div>
-                                    {detail && (isAssigned ? (
-                                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/15 px-2.5 py-1 text-xs font-semibold text-primary">
-                                        <Check aria-hidden="true" className="size-3.5 stroke-[2.5]" />
-                                        Đang là mặc định
-                                      </span>
-                                    ) : (
-                                      <button
-                                        type="button"
-                                        disabled={locked}
-                                        onClick={() => void handleSelectDefaultVoice(voice)}
-                                        className={cn(buttonClass, "min-h-8 shrink-0 rounded-full px-3 text-xs")}
-                                      >
-                                        Đặt làm mặc định
-                                      </button>
-                                    ))}
-                                  </div>
-                                </li>
-                              );
-                            })}
-                          </ul>
-                          {filteredAccountVoices.length === 0 && (
-                            <p className="rounded-xl border border-dashed border-outline-variant p-5 text-center text-sm text-on-surface-variant">
-                              {normalizedVoiceQuery ? "Không tìm thấy giọng nói tài khoản phù hợp." : "Chưa có giọng nói riêng trong tài khoản."}
-                            </p>
-                          )}
-                        </section>
-                      )}
-
-                      {activeVoiceSubTab === "public" && (
-                        <section
-                          id="heygen-voice-subpanel-public"
-                          role="tabpanel"
-                          aria-labelledby="heygen-voice-subtab-public"
-                          className="space-y-4"
-                        >
-                          <p className="text-pretty text-sm text-on-surface-variant">
-                            Thư viện giọng nói công khai của HeyGen. Nghe thử và chọn làm giọng mặc định cho avatar.
-                          </p>
-                          {visiblePublicVoices.length > 0 ? (
-                            <>
-                              <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                                {visiblePublicVoices.map((voice) => {
-                                  const isAssigned = detail && selectedVoiceAvatarGroup?.defaultVoiceId === voice.id;
-                                  const isPlaying = playingVoiceId === voice.id;
-                                  const meta = [voice.language, voice.accent, voice.gender].filter(Boolean).join(" · ");
-                                  return (
-                                    <li key={voice.id} className="min-w-0">
-                                      <div className={cn("flex min-h-20 w-full items-center gap-3.5 rounded-2xl border px-4 py-3", isAssigned ? "border-primary bg-primary/5" : "border-outline-variant bg-surface-container-lowest")}>
-                                        {voice.previewAudioUrl ? (
-                                          <button
-                                            type="button"
-                                            aria-label={isPlaying ? `Dừng nghe thử ${voice.name}` : `Nghe thử ${voice.name}`}
-                                            aria-pressed={isPlaying}
-                                            onClick={() => toggleVoicePreview(voice)}
-                                            className={cn(
-                                              "flex size-11 shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
-                                              isPlaying ? "bg-primary text-on-primary" : "bg-surface-container-low text-on-surface hover:bg-primary/10 hover:text-primary",
-                                            )}
-                                          >
-                                            {isPlaying ? <Pause aria-hidden="true" className="size-5" /> : <Play aria-hidden="true" className="size-5" />}
-                                          </button>
-                                        ) : (
-                                          <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-surface-container-low text-on-surface-variant">
-                                            <Volume2 aria-hidden="true" className="size-5" />
-                                          </span>
-                                        )}
-                                        <div className="min-w-0 flex-1">
-                                          <p className="truncate text-sm font-semibold text-on-surface" title={voice.name}>{voice.name}</p>
-                                          {meta && <p className="mt-0.5 truncate text-xs text-on-surface-variant">{meta}</p>}
-                                        </div>
-                                        {detail && (isAssigned ? (
-                                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/15 px-2.5 py-1 text-xs font-semibold text-primary">
-                                            <Check aria-hidden="true" className="size-3.5 stroke-[2.5]" />
-                                            Đang là mặc định
-                                          </span>
-                                        ) : (
-                                          <button
-                                            type="button"
-                                            disabled={locked}
-                                            onClick={() => void handleSelectDefaultVoice(voice)}
-                                            className={cn(buttonClass, "min-h-8 shrink-0 rounded-full px-3 text-xs")}
-                                          >
-                                            Đặt làm mặc định
-                                          </button>
-                                        ))}
-                                      </div>
-                                    </li>
-                                  );
-                                })}
-                              </ul>
-                              {filteredPublicVoices.length > visiblePublicVoices.length && (
-                                <div className="flex justify-center">
-                                  <button
-                                    type="button"
-                                    className={cn(buttonClass, "rounded-full px-5")}
-                                    onClick={() => setPublicVoiceLimit((current) => current + 24)}
-                                  >
-                                    Xem thêm ({filteredPublicVoices.length - visiblePublicVoices.length} giọng nói)
-                                  </button>
-                                </div>
+                            </div>
+                            <div className="mt-1 flex items-center justify-center gap-2 text-xs text-on-surface-variant">
+                              <span>{hasDefaultVoice ? (defaultMeta || "Âm thanh gốc") : "Chưa gắn giọng nói"}</span>
+                              {hasDefaultVoice && (
+                                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-semibold text-primary">
+                                  Mặc định
+                                </span>
                               )}
-                            </>
-                          ) : (
-                            <p className="rounded-xl border border-dashed border-outline-variant p-5 text-center text-sm text-on-surface-variant">
-                              {normalizedVoiceQuery ? "Không tìm thấy giọng nói công khai phù hợp." : "Chưa có danh sách giọng nói công khai."}
-                            </p>
-                          )}
+                            </div>
+                            <button
+                              type="button"
+                              aria-label="Giọng nói mới"
+                              aria-haspopup="dialog"
+                              disabled={locked}
+                              onClick={() => {
+                                stopVoicePreview();
+                                setError("");
+                                setNotice("");
+                                setIsAddingVoice(true);
+                              }}
+                              className={cn(buttonClass, "mt-5 min-h-10 cursor-pointer rounded-full px-5 shadow-xs hover:border-primary")}
+                            >
+                              <Mic aria-hidden="true" className="size-4 text-primary" />
+                              <span>Giọng nói mới</span>
+                            </button>
+                          </div>
                         </section>
-                      )}
-                    </div>
+                      );
+                    })()}
 
                     {detail && !isAddingVoice && voiceStatus && (
                       <div className="space-y-3 rounded-2xl border border-outline-variant bg-surface-container-low p-4 text-sm">
@@ -2400,19 +2236,14 @@ export function HeyGenResourceManagerDialog({
                                 setSetUploadedSceneAsDefault(Boolean(detail && selectedAvatarGroup && !selectedAvatarGroup.defaultSceneAssetId));
                                 setIsAddingScene(true);
                               }}
-                              className="group relative flex aspect-4/3 w-full flex-col items-center justify-center gap-2 overflow-hidden rounded-2xl border border-outline-variant bg-surface-container-low text-center hover:border-primary focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
+                              className="group relative flex aspect-4/3 w-full cursor-pointer flex-col items-center justify-center gap-2 overflow-hidden rounded-2xl border border-outline-variant bg-surface-container-low text-center transition-colors hover:border-primary focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
                             >
-                              {selectedAvatarPreview && (
-                                <img
-                                  src={selectedAvatarPreview}
-                                  alt=""
-                                  aria-hidden="true"
-                                  className="pointer-events-none absolute inset-0 size-full scale-110 object-cover opacity-25 blur-md"
-                                />
-                              )}
-                              <span aria-hidden="true" className="pointer-events-none absolute inset-0 bg-surface-container-lowest/75" />
+                              <HeyGenSceneBackdropIllustration />
+                              <span aria-hidden="true" className="pointer-events-none absolute inset-0 bg-surface-container-lowest/45 transition-opacity group-hover:bg-surface-container-lowest/30" />
                               <span className="relative flex flex-col items-center justify-center gap-2 px-4 text-on-surface">
-                                <Plus aria-hidden="true" className="size-6 stroke-[1.75]" />
+                                <span className="flex size-11 items-center justify-center rounded-full bg-surface-container-lowest/90 shadow-xs transition-transform group-hover:scale-105">
+                                  <Plus aria-hidden="true" className="size-5 stroke-[2]" />
+                                </span>
                                 <span className="text-sm font-semibold">Khung cảnh mới</span>
                               </span>
                             </button>
@@ -2422,14 +2253,15 @@ export function HeyGenResourceManagerDialog({
                             const isVideoScene = Boolean(asset.url && asset.mimeType.startsWith("video/"));
                             return (
                               <li key={asset.assetId} className="min-w-0">
-                                <div className={cn("relative aspect-4/3 w-full overflow-hidden rounded-2xl border bg-surface-container-low", isDefaultScene ? "border-primary" : "border-outline-variant")}>
+                                <div className={cn("group relative aspect-4/3 w-full overflow-hidden rounded-2xl border bg-surface-container-low transition-shadow", isDefaultScene ? "border-primary ring-2 ring-primary/25" : "border-outline-variant hover:border-primary/50")}>
                                   {asset.url && asset.mimeType.startsWith("image/") ? (
                                     <img src={asset.url} alt={`Xem trước khung cảnh ${asset.name}`} loading="lazy" className="size-full object-cover" />
                                   ) : isVideoScene ? (
                                     <video src={asset.url} controls preload="metadata" aria-label={`Xem trước khung cảnh ${asset.name}`} className="size-full object-cover" />
                                   ) : (
-                                    <div className="flex size-full items-center justify-center text-on-surface-variant">
-                                      <Image aria-hidden="true" className="size-8" />
+                                    <div className="relative flex size-full items-center justify-center text-on-surface-variant">
+                                      <HeyGenSceneBackdropIllustration />
+                                      <Image aria-hidden="true" className="relative size-8 text-primary" />
                                     </div>
                                   )}
                                   <div className="absolute right-2.5 top-2.5 flex items-center gap-1.5">
@@ -2441,10 +2273,10 @@ export function HeyGenResourceManagerDialog({
                                         title={isDefaultScene ? "Bỏ khung cảnh mặc định" : "Đặt làm khung cảnh mặc định"}
                                         className={cn(
                                           buttonClass,
-                                          "size-9 min-h-9 rounded-full p-0 shadow-sm",
+                                          "size-9 min-h-9 cursor-pointer rounded-full p-0 shadow-sm backdrop-blur-xs",
                                           isDefaultScene
                                             ? "border-primary bg-primary text-on-primary hover:opacity-90"
-                                            : "bg-surface-container-lowest/90 text-on-surface-variant hover:text-primary",
+                                            : "bg-surface-container-lowest/85 text-on-surface-variant hover:text-primary",
                                         )}
                                         disabled={isWorking || isLoading}
                                         onClick={() => void saveAvatarDefaultScene(selectedAvatarGroup.id, isDefaultScene ? "" : asset.assetId)}
@@ -2456,7 +2288,7 @@ export function HeyGenResourceManagerDialog({
                                       type="button"
                                       aria-label={`Xóa khung cảnh ${asset.name}`}
                                       title={`Xóa ${asset.name}`}
-                                      className={cn(buttonClass, "size-9 min-h-9 rounded-full bg-surface-container-lowest/90 p-0 text-error shadow-sm")}
+                                      className={cn(buttonClass, "size-9 min-h-9 cursor-pointer rounded-full bg-surface-container-lowest/85 p-0 text-error shadow-sm backdrop-blur-xs")}
                                       disabled={isWorking}
                                       onClick={() => setPendingSceneDelete(asset)}
                                     >
@@ -2465,16 +2297,20 @@ export function HeyGenResourceManagerDialog({
                                   </div>
                                   <div
                                     className={cn(
-                                      "pointer-events-none absolute flex items-center gap-2 bg-black/55 px-3 py-2 text-white",
-                                      isVideoScene ? "left-2.5 top-2.5 max-w-[calc(100%-6.5rem)] rounded-full" : "inset-x-0 bottom-0",
+                                      "pointer-events-none absolute flex items-center gap-2 text-white",
+                                      isVideoScene
+                                        ? "left-2.5 top-2.5 max-w-[calc(100%-6.5rem)] rounded-full bg-black/60 px-3 py-1.5 backdrop-blur-xs"
+                                        : "inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/30 to-transparent px-3.5 pb-3 pt-8",
                                     )}
                                   >
                                     {isDefaultScene && (
-                                      <Star aria-hidden="true" className="size-3.5 shrink-0 fill-current text-primary" />
+                                      <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary text-on-primary shadow-xs">
+                                        <Check aria-hidden="true" className="size-3 stroke-[3]" />
+                                      </span>
                                     )}
-                                    <span className="truncate text-sm font-semibold">{asset.name}</span>
+                                    <span className="truncate text-sm font-semibold drop-shadow-xs">{asset.name}</span>
                                     {!isVideoScene && formatBytes(asset.sizeBytes) && (
-                                      <span className="ml-auto shrink-0 text-xs tabular-nums text-white/80">{formatBytes(asset.sizeBytes)}</span>
+                                      <span className="ml-auto shrink-0 text-xs tabular-nums text-white/85">{formatBytes(asset.sizeBytes)}</span>
                                     )}
                                   </div>
                                 </div>
@@ -2526,6 +2362,201 @@ export function HeyGenResourceManagerDialog({
             )}
           </div>
         )}
+      </ErpModal>
+      <ErpModal
+        isOpen={detail && isVoiceLibraryOpen}
+        native
+        ariaLabel="Chọn giọng avatar"
+        maxWidth="max-w-2xl"
+        closeDisabled={isWorking}
+        onClose={() => {
+          if (isWorking) return;
+          stopVoicePreview();
+          setIsVoiceLibraryOpen(false);
+        }}
+      >
+        <div className="space-y-4">
+          <div
+            role="tablist"
+            aria-label="Thư viện giọng nói"
+            onKeyDown={(event) => {
+              const libraryTabs: VoiceSubTab[] = ["avatar", "account", "public"];
+              const currentIndex = libraryTabs.indexOf(voiceSubTab);
+              const direction = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+              const targetIndex = event.key === "Home" ? 0 : event.key === "End" ? libraryTabs.length - 1 : direction ? (currentIndex + direction + libraryTabs.length) % libraryTabs.length : -1;
+              if (targetIndex < 0) return;
+              event.preventDefault();
+              const nextSubTab = libraryTabs[targetIndex];
+              stopVoicePreview();
+              setVoiceSubTab(nextSubTab);
+              voiceSubTabRefs.current[nextSubTab]?.focus();
+            }}
+            className="flex items-center gap-6 border-b border-outline-variant"
+          >
+            {(
+              [
+                { value: "avatar" as const, label: "Avatar này" },
+                { value: "account" as const, label: "Giọng của tôi" },
+                { value: "public" as const, label: "Giọng nói công khai" },
+              ]
+            ).map(({ value, label }) => {
+              const active = voiceSubTab === value;
+              return (
+                <button
+                  key={value}
+                  ref={(element) => { voiceSubTabRefs.current[value] = element; }}
+                  id={`heygen-voice-subtab-${value}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  aria-controls={`heygen-voice-subpanel-${value}`}
+                  tabIndex={active ? 0 : -1}
+                  disabled={locked}
+                  onClick={() => {
+                    stopVoicePreview();
+                    setVoiceSubTab(value);
+                  }}
+                  className={cn(
+                    "-mb-px cursor-pointer border-b-[3px] border-transparent px-1 py-2 text-sm font-medium text-on-surface-variant transition-colors hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60",
+                    active && "border-primary font-semibold text-on-surface",
+                  )}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+
+          {voiceSubTab !== "avatar" && (
+            <label className="relative block">
+              <Search aria-hidden="true" className="absolute left-3.5 top-3 size-4 text-on-surface-variant" />
+              <input
+                type="search"
+                aria-label="Tìm kiếm giọng nói"
+                placeholder="Tìm kiếm giọng nói..."
+                className={cn(fieldClass, "rounded-xl pl-10")}
+                value={voiceQuery}
+                onChange={(event) => {
+                  setVoiceQuery(event.target.value);
+                  setPublicVoiceLimit(24);
+                }}
+              />
+            </label>
+          )}
+
+          {(() => {
+            const currentVoices =
+              voiceSubTab === "avatar"
+                ? (avatarDefaultVoiceItem ? [avatarDefaultVoiceItem] : [])
+                : voiceSubTab === "account"
+                  ? filteredAccountVoices
+                  : visiblePublicVoices;
+            const emptyText =
+              voiceSubTab === "avatar"
+                ? "Avatar này chưa gắn giọng nói mặc định."
+                : voiceSubTab === "account"
+                  ? (normalizedVoiceQuery ? "Không tìm thấy giọng nói phù hợp." : "Chưa có giọng nói riêng trong tài khoản.")
+                  : (normalizedVoiceQuery ? "Không tìm thấy giọng nói công khai phù hợp." : "Chưa có danh sách giọng nói công khai.");
+
+            return (
+              <section
+                id={`heygen-voice-subpanel-${voiceSubTab}`}
+                role="tabpanel"
+                aria-labelledby={`heygen-voice-subtab-${voiceSubTab}`}
+                className="space-y-3"
+              >
+                {currentVoices.length > 0 ? (
+                  <ul className="max-h-72 divide-y divide-outline-variant/60 overflow-y-auto rounded-xl border border-outline-variant/60">
+                    {currentVoices.map((voice) => {
+                      const isAssigned = selectedVoiceAvatarGroup?.defaultVoiceId === voice.id;
+                      const isPicked = (selectedLibraryVoice?.id || selectedVoiceAvatarGroup?.defaultVoiceId) === voice.id;
+                      const isPlaying = playingVoiceId === voice.id;
+                      const meta = [voice.language, voice.accent, voice.gender].filter(Boolean).join(" · ");
+                      return (
+                        <li key={voice.id} className={cn("flex items-center gap-3 px-3.5 py-3 transition-colors", isPicked ? "bg-primary/10" : "bg-surface-container-lowest hover:bg-surface-container-low")}>
+                          {voice.previewAudioUrl ? (
+                            <button
+                              type="button"
+                              aria-label={isPlaying ? `Dừng nghe thử ${voice.name}` : `Nghe thử ${voice.name}`}
+                              aria-pressed={isPlaying}
+                              onClick={() => toggleVoicePreview(voice)}
+                              className={cn(
+                                "flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+                                isPlaying ? "bg-primary text-on-primary" : "text-on-surface hover:bg-surface-container",
+                              )}
+                            >
+                              {isPlaying ? <Pause aria-hidden="true" className="size-4 fill-current" /> : <Play aria-hidden="true" className="ml-0.5 size-4 fill-current" />}
+                            </button>
+                          ) : (
+                            <span className="flex size-9 shrink-0 items-center justify-center rounded-full text-on-surface-variant">
+                              <Play aria-hidden="true" className="ml-0.5 size-4" />
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setSelectedLibraryVoice(voice)}
+                            className="min-w-0 flex-1 cursor-pointer text-left focus-visible:outline-2 focus-visible:outline-primary"
+                          >
+                            <span className="flex items-center gap-2">
+                              <span className="truncate text-sm font-semibold text-on-surface">{voice.name}</span>
+                              {isAssigned && (
+                                <span className="inline-flex shrink-0 rounded bg-surface-container px-1.5 py-0.5 text-[11px] font-medium text-on-surface-variant">
+                                  Mặc định
+                                </span>
+                              )}
+                            </span>
+                            {meta && <span className="mt-0.5 block truncate text-xs text-on-surface-variant">{meta}</span>}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : (
+                  <p className="rounded-xl border border-dashed border-outline-variant p-6 text-center text-sm text-on-surface-variant">
+                    {emptyText}
+                  </p>
+                )}
+
+                {voiceSubTab === "public" && filteredPublicVoices.length > visiblePublicVoices.length && (
+                  <div className="flex justify-center">
+                    <button
+                      type="button"
+                      className={cn(buttonClass, "cursor-pointer rounded-full px-5")}
+                      onClick={() => setPublicVoiceLimit((current) => current + 24)}
+                    >
+                      Xem thêm ({filteredPublicVoices.length - visiblePublicVoices.length} giọng nói)
+                    </button>
+                  </div>
+                )}
+              </section>
+            );
+          })()}
+
+          <div className="flex items-center justify-end gap-2 border-t border-outline-variant pt-3">
+            <button
+              type="button"
+              disabled={isWorking}
+              onClick={() => {
+                stopVoicePreview();
+                setIsVoiceLibraryOpen(false);
+              }}
+              className={cn(buttonClass, "cursor-pointer rounded-full px-4")}
+            >
+              Hủy
+            </button>
+            <button
+              type="button"
+              disabled={isWorking || !selectedLibraryVoice || selectedLibraryVoice.id === selectedVoiceAvatarGroup?.defaultVoiceId}
+              onClick={() => {
+                if (!selectedLibraryVoice) return;
+                void handleSelectDefaultVoice(selectedLibraryVoice).then(() => setIsVoiceLibraryOpen(false));
+              }}
+              className={cn(primaryButtonClass, "cursor-pointer rounded-full px-5")}
+            >
+              Đặt mặc định
+            </button>
+          </div>
+        </div>
       </ErpModal>
       <ErpModal
         isOpen={detail && isAddingVoice}
@@ -2723,6 +2754,16 @@ export function HeyGenResourceManagerDialog({
         onClose={() => setPendingSceneDelete(null)}
         onConfirm={handleDeleteScene}
       />
+    </>
+  );
+
+  if (embedded) {
+    return <div className="space-y-4">{content}</div>;
+  }
+
+  return (
+    <ErpModal isOpen native onClose={onClose} title="Quản lý tài nguyên HeyGen" maxWidth="max-w-7xl" className="space-y-4">
+      {content}
     </ErpModal>
   );
 }
