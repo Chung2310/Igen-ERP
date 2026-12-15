@@ -1241,8 +1241,6 @@ export function HeyGenResourceManagerDialog({
               </button>;
             })}
           </div>
-          <button type="button" aria-label="Làm mới" title="Làm mới" disabled={isLoading} className={buttonClass}
-            onClick={() => void refreshData(true)}><RefreshCw aria-hidden="true" className="size-4" /></button>
           {hideGalleryTitle && (
             <button type="button" className={cn(primaryButtonClass, "rounded-full bg-on-surface text-surface")} onClick={event => openAvatar(event.currentTarget)}>
               <UserPlus aria-hidden="true" className="size-5" /> Avatar mới
@@ -1278,7 +1276,7 @@ export function HeyGenResourceManagerDialog({
         </div>
       )}
       {page === "create" && (
-        <div className="space-y-6 py-2">
+        <div className="space-y-7 py-3">
           <div className="flex items-center justify-between gap-3">
             <button
               type="button"
@@ -1286,7 +1284,7 @@ export function HeyGenResourceManagerDialog({
               aria-label="Quay lại"
               title="Quay lại"
               disabled={locked}
-              className={cn(buttonClass, "size-10 min-h-10 shrink-0 rounded-full p-0")}
+              className="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full border border-transparent bg-surface-container-low text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
               onClick={handleBackToGallery}
             >
               <ChevronLeft aria-hidden="true" className="size-4" />
@@ -1315,7 +1313,7 @@ export function HeyGenResourceManagerDialog({
                 return (
                   <div key={value} className="flex items-center gap-2 sm:gap-3">
                     {index > 0 && (
-                      <span aria-hidden="true" className="-mt-5 text-sm font-medium text-on-surface-variant">+</span>
+                      <span aria-hidden="true" className="-mt-4 text-xs font-medium text-on-surface-variant/60">+</span>
                     )}
                     <button
                       ref={(element) => { tabRefs.current[value] = element; }}
@@ -1327,26 +1325,26 @@ export function HeyGenResourceManagerDialog({
                       tabIndex={active ? 0 : -1}
                       disabled={locked}
                       onClick={() => setTab(value)}
-                      className="group flex flex-col items-center gap-1.5 rounded-xl px-1 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
+                      className="group flex cursor-pointer flex-col items-center gap-1.5 rounded-xl px-1 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       <span
                         className={cn(
-                          "relative flex size-11 items-center justify-center rounded-xl border border-dashed",
+                          "relative flex size-10 items-center justify-center rounded-xl border border-dashed transition-colors",
                           active
-                            ? "border-primary bg-primary/10 text-primary"
+                            ? "border-primary bg-primary/8 text-primary shadow-2xs"
                             : done
-                              ? "border-primary/60 bg-primary/5 text-primary"
-                              : "border-outline-variant bg-surface-container-low text-on-surface-variant group-hover:border-primary/60",
+                              ? "border-primary/50 bg-primary/5 text-primary"
+                              : "border-outline-variant/80 bg-surface-container-lowest text-on-surface-variant/75 group-hover:border-primary/60 group-hover:text-on-surface",
                         )}
                       >
-                        <StepIcon aria-hidden="true" className="size-5" />
+                        <StepIcon aria-hidden="true" className="size-4" />
                         {done && (
                           <span className="absolute -right-1 -top-1 flex size-4 items-center justify-center rounded-full bg-primary text-on-primary">
                             <Check aria-hidden="true" className="size-2.5 stroke-[3]" />
                           </span>
                         )}
                       </span>
-                      <span className={cn("text-xs", active ? "font-semibold text-on-surface" : "font-medium text-on-surface-variant")}>
+                      <span className={cn("text-[11px]", active ? "font-semibold text-on-surface" : "font-medium text-on-surface-variant/80")}>
                         {label}
                       </span>
                     </button>
@@ -1354,26 +1352,26 @@ export function HeyGenResourceManagerDialog({
                 );
               })}
               <div className="flex items-center gap-2 sm:gap-3">
-                <span aria-hidden="true" className="-mt-5 text-sm font-medium text-on-surface-variant">=</span>
+                <span aria-hidden="true" className="-mt-4 text-xs font-medium text-on-surface-variant/60">=</span>
                 <div className="flex flex-col items-center gap-1.5 px-1">
                   <span
                     className={cn(
-                      "flex size-11 items-center justify-center rounded-xl border border-dashed",
+                      "flex size-10 items-center justify-center rounded-xl border border-dashed",
                       createdAvatarId
-                        ? "border-primary bg-primary/10 text-primary"
-                        : "border-outline-variant bg-surface-container-low text-on-surface-variant",
+                        ? "border-primary bg-primary/8 text-primary"
+                        : "border-outline-variant/80 bg-surface-container-lowest text-on-surface-variant/75",
                     )}
                   >
-                    <Sparkles aria-hidden="true" className="size-5" />
+                    <Sparkles aria-hidden="true" className="size-4" />
                   </span>
-                  <span className="text-xs font-medium text-on-surface-variant">Avatar</span>
+                  <span className="text-[11px] font-medium text-on-surface-variant/80">Avatar</span>
                 </div>
               </div>
             </div>
-            <div aria-hidden="true" className="hidden size-10 shrink-0 sm:block" />
+            <div aria-hidden="true" className="hidden size-9 shrink-0 sm:block" />
           </div>
 
-          <div className="mx-auto w-full max-w-2xl space-y-5">
+          <div className="mx-auto w-full max-w-xl space-y-5">
             {!isAddingScene && error && (
               <p id="heygen-resource-error" role="alert" className="rounded-xl border border-error/40 bg-error/10 p-3 text-sm text-on-surface">
                 {error}
@@ -1394,46 +1392,14 @@ export function HeyGenResourceManagerDialog({
             <div id="heygen-create-panel-avatar" role="tabpanel" aria-labelledby="heygen-create-step-avatar" hidden={tab !== "avatar"}>
               {tab === "avatar" && (
                 <form onSubmit={handleCreateAvatar} aria-busy={isWorking} className="space-y-5">
-                  <div className="space-y-1 text-center">
-                    <h3 className="text-balance text-2xl font-bold text-on-surface sm:text-3xl">
+                  <div className="pt-2 text-center">
+                    <h3 className="text-balance text-2xl font-bold text-on-surface sm:text-[28px]">
                       Chọn diện mạo đầu tiên cho avatar
                     </h3>
                   </div>
 
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <label className="space-y-1.5 text-sm font-medium text-on-surface">
-                      Tên avatar
-                      <input
-                        className={fieldClass}
-                        value={avatarName}
-                        onChange={(event) => setAvatarName(event.target.value)}
-                        placeholder="VD: Minh — Người dẫn chương trình"
-                        required
-                        maxLength={120}
-                      />
-                    </label>
-                    <div className="space-y-1.5 text-sm font-medium text-on-surface">
-                      <span className="block">Cách tạo avatar</span>
-                      <StyledSelect
-                        ariaLabel="Cách tạo avatar"
-                        className="h-10"
-                        value={avatarType}
-                        options={[
-                          { value: "photo", label: "Từ ảnh" },
-                          { value: "digital_twin", label: "Digital twin từ video" },
-                          { value: "prompt", label: "Từ mô tả" },
-                        ]}
-                        onChange={(nextValue) => {
-                          setAvatarType(nextValue as typeof avatarType);
-                          setAvatarFiles([]);
-                          setAvatarReferenceFiles([]);
-                        }}
-                      />
-                    </div>
-                  </div>
-
                   {avatarType === "prompt" ? (
-                    <div className="space-y-4 rounded-2xl border border-primary/70 bg-surface-container-lowest p-5">
+                    <div className="space-y-4 rounded-2xl border border-primary/80 bg-surface-container-lowest p-5 shadow-[0_8px_28px_-12px_rgba(0,173,252,0.28)]">
                       <label className="block space-y-1.5 text-sm font-medium text-on-surface">
                         Mô tả avatar
                         <textarea
@@ -1482,12 +1448,12 @@ export function HeyGenResourceManagerDialog({
                           const dropped = Array.from(event.dataTransfer.files || []);
                           if (dropped.length > 0) setAvatarFiles(avatarType === "photo" ? dropped : [dropped[0]]);
                         }}
-                        className="flex cursor-pointer flex-col items-center justify-center gap-3 rounded-2xl border border-primary/70 bg-surface-container-lowest px-6 py-10 text-center hover:bg-primary/5 focus-within:outline-2 focus-within:outline-primary"
+                        className="flex cursor-pointer flex-col items-center justify-center gap-3.5 rounded-2xl border border-primary/80 bg-surface-container-lowest px-6 py-14 text-center shadow-[0_8px_28px_-12px_rgba(0,173,252,0.28)] transition-colors hover:border-primary hover:bg-primary/[0.03] focus-within:outline-2 focus-within:outline-primary"
                       >
-                        <span className="flex size-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-                          <Upload aria-hidden="true" className="size-6" />
+                        <span className="flex size-12 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                          <Upload aria-hidden="true" className="size-5" />
                         </span>
-                        <span className="text-base font-semibold text-on-surface">
+                        <span className="text-sm font-semibold text-on-surface">
                           {avatarType === "photo" ? "Tải lên ảnh ưa thích của bạn" : "Tải lên video training của bạn"}
                         </span>
                         {avatarFiles.length > 0 && (
@@ -1509,10 +1475,10 @@ export function HeyGenResourceManagerDialog({
                     </div>
                   )}
 
-                  <div className="flex items-center gap-3 text-xs text-on-surface-variant">
-                    <span className="h-px flex-1 bg-outline-variant" aria-hidden="true" />
+                  <div className="flex items-center gap-3 px-6 text-xs text-on-surface-variant/80">
+                    <span className="h-px flex-1 bg-outline-variant/70" aria-hidden="true" />
                     <span>Hoặc</span>
-                    <span className="h-px flex-1 bg-outline-variant" aria-hidden="true" />
+                    <span className="h-px flex-1 bg-outline-variant/70" aria-hidden="true" />
                   </div>
 
                   <div className="grid gap-3 sm:grid-cols-2">
@@ -1532,7 +1498,7 @@ export function HeyGenResourceManagerDialog({
                             setAvatarFiles([]);
                             setAvatarReferenceFiles([]);
                           }}
-                          className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-dashed border-outline-variant bg-surface-container-lowest px-4 text-sm font-medium text-on-surface hover:border-primary focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
+                          className="inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-outline-variant bg-surface-container-lowest px-4 text-xs font-medium text-on-surface transition-colors hover:border-primary hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
                         >
                           <OptionIcon aria-hidden="true" className="size-4 text-on-surface-variant" />
                           <span>{label}</span>
@@ -1540,25 +1506,59 @@ export function HeyGenResourceManagerDialog({
                       ))}
                   </div>
 
-                  <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
-                    <div className="space-y-1.5 text-sm font-medium text-on-surface">
-                      <span className="block">Nhóm avatar (không bắt buộc)</span>
-                      <StyledSelect
-                        ariaLabel="Nhóm avatar (không bắt buộc)"
-                        className="h-10"
-                        value={avatarGroupId}
-                        options={[
-                          { value: "", label: "Tạo nhóm mới" },
-                          ...groups.map((group) => ({ value: group.id, label: group.name })),
-                        ]}
-                        onChange={setAvatarGroupId}
-                      />
+                  <div className="space-y-3 rounded-2xl border border-outline-variant/70 bg-surface-container-low/40 p-4">
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <label className="space-y-1.5 text-xs font-medium text-on-surface">
+                        Tên avatar
+                        <input
+                          className={cn(fieldClass, "rounded-xl")}
+                          value={avatarName}
+                          onChange={(event) => setAvatarName(event.target.value)}
+                          placeholder="VD: Minh — Người dẫn chương trình"
+                          required
+                          maxLength={120}
+                        />
+                      </label>
+                      <div className="space-y-1.5 text-xs font-medium text-on-surface">
+                        <span className="block">Cách tạo avatar</span>
+                        <StyledSelect
+                          ariaLabel="Cách tạo avatar"
+                          className="h-10 rounded-xl"
+                          value={avatarType}
+                          options={[
+                            { value: "photo", label: "Từ ảnh" },
+                            { value: "digital_twin", label: "Digital twin từ video" },
+                            { value: "prompt", label: "Từ mô tả" },
+                          ]}
+                          onChange={(nextValue) => {
+                            setAvatarType(nextValue as typeof avatarType);
+                            setAvatarFiles([]);
+                            setAvatarReferenceFiles([]);
+                          }}
+                        />
+                      </div>
                     </div>
-                    {canRequestConsentForSelectedGroup && (
-                      <button type="button" className={buttonClass} disabled={isWorking || isLoading} onClick={() => void handleCreateConsent()}>
-                        Tạo link consent
-                      </button>
-                    )}
+
+                    <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+                      <div className="space-y-1.5 text-xs font-medium text-on-surface">
+                        <span className="block">Nhóm avatar (không bắt buộc)</span>
+                        <StyledSelect
+                          ariaLabel="Nhóm avatar (không bắt buộc)"
+                          className="h-10 rounded-xl"
+                          value={avatarGroupId}
+                          options={[
+                            { value: "", label: "Tạo nhóm mới" },
+                            ...groups.map((group) => ({ value: group.id, label: group.name })),
+                          ]}
+                          onChange={setAvatarGroupId}
+                        />
+                      </div>
+                      {canRequestConsentForSelectedGroup && (
+                        <button type="button" className={cn(buttonClass, "rounded-full px-4")} disabled={isWorking || isLoading} onClick={() => void handleCreateConsent()}>
+                          Tạo link consent
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   <p id="heygen-avatar-upload-help" className="text-center text-pretty text-xs text-on-surface-variant">
@@ -1631,7 +1631,7 @@ export function HeyGenResourceManagerDialog({
                       Tải bản ghi âm mẫu hoặc thu âm trực tiếp để tạo giọng nói riêng.
                     </p>
                   </div>
-                  <div className="rounded-2xl border border-primary/50 bg-surface-container-lowest p-5 sm:p-6">
+                  <div className="rounded-2xl border border-primary/80 bg-surface-container-lowest p-5 shadow-[0_8px_28px_-12px_rgba(0,173,252,0.22)] sm:p-6">
                     {renderCreateVoiceForm(false)}
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-3 border-t border-outline-variant pt-4">
@@ -1670,12 +1670,12 @@ export function HeyGenResourceManagerDialog({
                       setSetUploadedSceneAsDefault(false);
                       setIsAddingScene(true);
                     }}
-                    className="flex w-full flex-col items-center justify-center gap-3 rounded-2xl border border-primary/70 bg-surface-container-lowest px-6 py-10 text-center hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
+                    className="flex w-full cursor-pointer flex-col items-center justify-center gap-3.5 rounded-2xl border border-primary/80 bg-surface-container-lowest px-6 py-14 text-center shadow-[0_8px_28px_-12px_rgba(0,173,252,0.28)] transition-colors hover:border-primary hover:bg-primary/[0.03] focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
                   >
-                    <span className="flex size-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-                      <Upload aria-hidden="true" className="size-6" />
+                    <span className="flex size-12 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                      <Upload aria-hidden="true" className="size-5" />
                     </span>
-                    <span className="text-base font-semibold text-on-surface">Tải lên khung cảnh ưa thích của bạn</span>
+                    <span className="text-sm font-semibold text-on-surface">Tải lên khung cảnh ưa thích của bạn</span>
                     <span className="text-xs text-on-surface-variant">Hỗ trợ JPG, PNG, MP4, WEBM</span>
                   </button>
                   {sceneAssets.length > 0 && (
