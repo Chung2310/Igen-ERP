@@ -42,17 +42,20 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  # Campaign worker: prepare/media/verify/publish jobs and the campaign scheduler.
+  # The Zalo (zbs) worker already runs inside igen-erp, so this role must not be "all" or "zbs".
   marketing-worker:
     image: ghcr.io/chung2310/igen-erp:${IMAGE_TAG:-latest}
-    profiles: ["marketing"]
     restart: unless-stopped
+    stop_grace_period: 30s
+    mem_limit: 1024m
     command: ["node", "dist-server/marketing-worker.cjs"]
     env_file: [.env]
     volumes:
       - ai_settlement_journal:/app/server/cache/ai-settlements
     environment:
       MARKETING_WORKERS_ENABLED: "true"
-      MARKETING_WORKER_ROLE: ${MARKETING_WORKER_ROLE:-all}
+      MARKETING_WORKER_ROLE: "campaign"
       MARKETING_QUEUE_PREFIX: "${MARKETING_QUEUE_PREFIX:-${CONTAINER_NAME:-igen-erp}-marketing}"
     networks: [default_network]
     extra_hosts:
