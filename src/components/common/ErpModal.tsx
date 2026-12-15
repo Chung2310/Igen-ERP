@@ -14,6 +14,7 @@ export function ErpModal({
   className,
   native = false,
   closeDisabled = false,
+  hideHeader = false,
 }: {
   isOpen?: boolean;
   onClose: () => void;
@@ -26,6 +27,7 @@ export function ErpModal({
   className?: string;
   native?: boolean;
   closeDisabled?: boolean;
+  hideHeader?: boolean;
 }) {
   const titleId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -50,19 +52,21 @@ export function ErpModal({
     maxWidth,
     className,
   )}>
-    <div className={cn("flex items-center", title ? "justify-between border-b border-slate-100 pb-3" : "justify-end")}>
-      {title && (
-        <div className="flex items-center gap-2">
-          <div className="h-4 w-1 shrink-0 rounded-full bg-[#00ADFC]" aria-hidden="true" />
-          <h3 id={native ? titleId : undefined} ref={titleRef} tabIndex={native ? -1 : undefined}
-            className={cn("text-balance text-sm font-semibold normal-case text-on-surface sm:text-base", titleClassName)}>{title}</h3>
-        </div>
-      )}
-      <button type="button" onClick={onClose} disabled={closeDisabled} aria-label="Đóng" title="Đóng" data-erp-modal-close
-        className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full bg-rose-500 text-white shadow-xs hover:bg-rose-600 focus-visible:outline-2 focus-visible:outline-primary">
-        <X className="size-4 stroke-[2.5]" aria-hidden="true" />
-      </button>
-    </div>
+    {!hideHeader && (
+      <div className={cn("flex items-center", title ? "justify-between border-b border-slate-100 pb-3" : "justify-end")}>
+        {title && (
+          <div className="flex items-center gap-2">
+            <div className="h-4 w-1 shrink-0 rounded-full bg-[#00ADFC]" aria-hidden="true" />
+            <h3 id={native ? titleId : undefined} ref={titleRef} tabIndex={native ? -1 : undefined}
+              className={cn("text-balance text-sm font-semibold normal-case text-on-surface sm:text-base", titleClassName)}>{title}</h3>
+          </div>
+        )}
+        <button type="button" onClick={onClose} disabled={closeDisabled} aria-label="Đóng" title="Đóng" data-erp-modal-close
+          className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full bg-rose-500 text-white shadow-xs hover:bg-rose-600 focus-visible:outline-2 focus-visible:outline-primary">
+          <X className="size-4 stroke-[2.5]" aria-hidden="true" />
+        </button>
+      </div>
+    )}
     {children}
   </div>;
 
