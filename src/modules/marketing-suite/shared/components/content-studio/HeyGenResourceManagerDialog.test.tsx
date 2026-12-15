@@ -451,16 +451,16 @@ describe("HeyGenResourceManagerDialog", () => {
 
     const newLookCard = screen.getByRole("button", { name: "Diện mạo mới" });
     expect(newLookCard.getAttribute("aria-expanded")).toBe("false");
-    expect(screen.queryByRole("heading", { name: "Thêm diện mạo" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Tạo look mới" })).toBeNull();
     expect(screen.getByAltText("Diện mạo 1 của Chung").getAttribute("src")).toBe("/chung.jpg");
 
     fireEvent.click(newLookCard);
     expect(newLookCard.getAttribute("aria-expanded")).toBe("true");
-    expect(screen.getByRole("heading", { name: "Thêm diện mạo" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Tạo look mới" })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Đóng biểu mẫu thêm diện mạo" }));
+    fireEvent.click(screen.getByRole("button", { name: "Thoát hộp thoại" }));
     expect(newLookCard.getAttribute("aria-expanded")).toBe("false");
-    expect(screen.queryByRole("heading", { name: "Thêm diện mạo" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Tạo look mới" })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Dùng trong video" }));
     expect(onUseInVideo).toHaveBeenCalledWith("avatar-chung-1");

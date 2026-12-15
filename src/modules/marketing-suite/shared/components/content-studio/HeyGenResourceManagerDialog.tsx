@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { AlertCircle, ArrowLeft, ArrowLeftRight, ArrowRight, AudioLines, Check, ChevronLeft, ChevronRight, Copy, ExternalLink, Heart, History, Image, Layers, LayoutGrid, List, LoaderCircle, Mic, Pause, Play, Plus, RectangleHorizontal, RectangleVertical, RefreshCw, Search, ShieldCheck, Shirt, Sparkles, Square, SquarePen, Star, Trash2, Upload, UserPlus, UserRound, Video, Volume2, X } from "lucide-react";
+import { AlertCircle, ArrowLeft, ArrowLeftRight, ArrowRight, AudioLines, Check, ChevronLeft, ChevronRight, CloudUpload, Copy, ExternalLink, Heart, History, Image, Layers, LayoutGrid, List, LoaderCircle, Mic, Pause, Play, Plus, RectangleHorizontal, RectangleVertical, RefreshCw, Search, ShieldCheck, Shirt, Sparkles, Square, SquarePen, Star, Trash2, Upload, UserPlus, UserRound, Video, Volume2, WandSparkles, X } from "lucide-react";
 import { ErpModal } from "../../../../../components/common/ErpModal";
 import { ConfirmDialog } from "../../../../../components/common/ConfirmDialog";
 import { StyledSelect } from "../../../../../components/common/StyledSelect";
@@ -406,6 +406,8 @@ export function HeyGenResourceManagerDialog({
   const [editingGroupName, setEditingGroupName] = useState("");
   const [editingGroupMainLookId, setEditingGroupMainLookId] = useState("");
   const [editingGroupStep, setEditingGroupStep] = useState<"details" | "pick-look">("details");
+  const [newLookModalStep, setNewLookModalStep] = useState<"choose" | "upload">("choose");
+  const [newLookUploadPreviews, setNewLookUploadPreviews] = useState<Array<{ file: File; url: string }>>([]);
   const [copyToast, setCopyToast] = useState("");
   const copyToastTimerRef = useRef<number | null>(null);
   const [favoriteLookIds, setFavoriteLookIds] = useState<string[]>(() => loadFavoriteLookIds());
@@ -582,7 +584,7 @@ export function HeyGenResourceManagerDialog({
     setIsEditingPreviewLook(startInEditMode);
     setSelectedEditPresetId("original");
   };
-  const handleChangeOutfitOrBackground = (look: LookCardItem) => {
+  const handleChangeOutfitOrBackground = (look: LookCardItem | null) => {
     setIsPreviewMenuOpen(false);
     setIsEditingPreviewLook(false);
     setLookStudioRefLook(look);
@@ -966,6 +968,71 @@ export function HeyGenResourceManagerDialog({
       saveFavoriteAvatarGroupIds(next);
       return next;
     });
+  }
+
+  useEffect(() => {
+    if (!detail || !isAddingLook || avatarFiles.length === 0) {
+      setNewLookUploadPreviews([]);
+      return;
+    }
+    const next = avatarFiles.map((file) => ({ file, url: URL.createObjectURL(file) }));
+    setNewLookUploadPreviews(next);
+    return () => {
+      next.forEach((item) => URL.revokeObjectURL(item.url));
+    };
+  }, [detail, isAddingLook, avatarFiles]);
+
+  function closeNewLookModal() {
+    setNewLookModalStep("choose");
+    setAvatarFiles([]);
+    setIsAddingLook(false);
+  }
+
+  function fileToDataUrl(file: File): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = () => reject(new Error("Không thể đọc tệp ảnh."));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function handleUploadNewLooks() {
+    if (!selectedAvatarGroup || avatarFiles.length === 0) return;
+    setIsWorking(true);
+    setError("");
+    try {
+      const lookName = selectedAvatarDisplayName || selectedAvatarGroup.name || "Diện mạo mới";
+      for (const file of avatarFiles) {
+        try {
+          const uploaded = await heygenApi.uploadAsset(file, "avatar_photo");
+          await heygenApi.createAvatar({
+            type: "photo",
+            name: lookName,
+            fileAssetId: uploaded.assetId,
+            avatarGroupId: selectedAvatarGroup.id,
+            idempotencyKey: makeIdempotencyKey(),
+          });
+        } catch (heygenErr) {
+          const msg = heygenErr instanceof Error ? heygenErr.message : "";
+          const isBillingOrCreditErr = /credit|quản trị viên|sự cố không mong muốn|402|insufficient/i.test(msg);
+          if (!isBillingOrCreditErr) throw heygenErr;
+          const imageDataUrl = await fileToDataUrl(file);
+          await heygenApi.saveErpLook({
+            groupId: selectedAvatarGroup.id,
+            name: lookName,
+            imageDataUrl,
+          });
+        }
+      }
+      closeNewLookModal();
+      await refreshData(true);
+      showToast(`Đã thêm ${avatarFiles.length} diện mạo mới`);
+    } catch (uploadError) {
+      setError(uploadError instanceof Error ? uploadError.message : "Không thể tải ảnh diện mạo lên.");
+    } finally {
+      setIsWorking(false);
+    }
   }
 
   function openEditGroupModal(group: HeyGenAvatarGroup) {
@@ -2818,10 +2885,15 @@ export function HeyGenResourceManagerDialog({
                           <li className="min-w-0">
                             <button
                               type="button"
+                              aria-haspopup="dialog"
                               aria-expanded={isAddingLook}
-                              aria-controls="heygen-new-look-panel"
                               disabled={locked}
-                              onClick={() => setIsAddingLook((open) => !open)}
+                              onClick={() => {
+                                setAvatarType("photo");
+                                setAvatarFiles([]);
+                                setNewLookModalStep("choose");
+                                setIsAddingLook(true);
+                              }}
                               className="heygen-new-look-card group relative flex aspect-[3/4] w-full flex-col items-center justify-center gap-2 overflow-hidden rounded-2xl text-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
                             >
                               {selectedAvatarPreview && (
@@ -3011,7 +3083,7 @@ export function HeyGenResourceManagerDialog({
                       </section>
                     )}
 
-                    {(!detail || isAddingLook) && (
+                    {!detail && (
                       <form
                         id={detail ? "heygen-new-look-panel" : undefined}
                         onSubmit={handleCreateAvatar}
@@ -3874,6 +3946,225 @@ export function HeyGenResourceManagerDialog({
           </div>
         )}
       </ErpModal>
+      {detail && isAddingLook && (
+        <ErpModal
+          isOpen
+          native
+          hideHeader
+          ariaLabel={newLookModalStep === "choose" ? "Tạo look mới" : "Tải lên ảnh"}
+          maxWidth={newLookModalStep === "upload" && avatarFiles.length > 0 ? "max-w-2xl" : "max-w-lg"}
+          className="rounded-3xl p-6 sm:p-7"
+          closeDisabled={isWorking}
+          onClose={() => {
+            if (!isWorking) closeNewLookModal();
+          }}
+        >
+          {newLookModalStep === "choose" ? (
+            <div className="space-y-5">
+              <div className="flex items-start justify-between gap-3">
+                <div className="space-y-1.5">
+                  <h3 className="text-balance text-[28px]! leading-tight! font-bold! text-on-surface">
+                    Tạo look mới
+                  </h3>
+                  <p className="text-sm text-on-surface-variant">
+                    Mỗi kiểu giữ nguyên diện mạo của {selectedAvatarDisplayName}. Bạn có thể thay đổi trang phục, tư thế hoặc bối cảnh
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={isWorking}
+                  aria-label="Thoát hộp thoại"
+                  onClick={() => {
+                    if (!isWorking) closeNewLookModal();
+                  }}
+                  className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-surface-container-low hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <X aria-hidden="true" className="size-4" />
+                </button>
+              </div>
+
+              <div className="space-y-3">
+                <button
+                  type="button"
+                  disabled={isWorking}
+                  onClick={() => {
+                    const fallbackLook = selectedAvatarLookItems[0] ?? (selectedAvatarGroup?.previewImage
+                      ? {
+                        id: selectedAvatarGroup.id,
+                        name: selectedAvatarDisplayName,
+                        previewImage: selectedAvatarGroup.previewImage,
+                        isVideo: Boolean(selectedAvatarGroup.hasDigitalTwin),
+                      }
+                      : null);
+                    closeNewLookModal();
+                    handleChangeOutfitOrBackground(fallbackLook);
+                  }}
+                  className="flex w-full cursor-pointer items-center gap-4 rounded-2xl border border-outline-variant/80 bg-surface-container-lowest p-4 text-left transition-colors hover:border-outline hover:bg-surface-container-low/70 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-surface-container-low text-on-surface">
+                    <WandSparkles aria-hidden="true" className="size-5" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-semibold text-on-surface">Tạo bằng AI</span>
+                    <span className="mt-0.5 block text-xs text-on-surface-variant">
+                      Mô tả trang phục hoặc bối cảnh, hoặc phối lại bằng mẫu
+                    </span>
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isWorking}
+                  onClick={() => {
+                    setAvatarFiles([]);
+                    setError("");
+                    setNewLookModalStep("upload");
+                  }}
+                  className="flex w-full cursor-pointer items-center gap-4 rounded-2xl border border-outline-variant/80 bg-surface-container-lowest p-4 text-left transition-colors hover:border-outline hover:bg-surface-container-low/70 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-surface-container-low text-on-surface">
+                    <CloudUpload aria-hidden="true" className="size-5" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-semibold text-on-surface">Tải ảnh lên</span>
+                    <span className="mt-0.5 block text-xs text-on-surface-variant">
+                      Tải ảnh mới từ máy tính của bạn
+                    </span>
+                  </span>
+                </button>
+              </div>
+            </div>
+          ) : avatarFiles.length > 0 ? (
+            <div className="space-y-6">
+              <div className="flex items-center justify-end">
+                <button
+                  type="button"
+                  disabled={isWorking}
+                  aria-label="Thoát hộp thoại"
+                  onClick={() => {
+                    if (!isWorking) closeNewLookModal();
+                  }}
+                  className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-surface-container-low hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <X aria-hidden="true" className="size-4" />
+                </button>
+              </div>
+
+              <div className="grid max-h-[54dvh] grid-cols-2 gap-3.5 overflow-y-auto sm:grid-cols-3">
+                {newLookUploadPreviews.map((item, idx) => (
+                  <div
+                    key={`${item.file.name}-${item.file.lastModified}-${idx}`}
+                    className="group relative aspect-[3/4] overflow-hidden rounded-2xl bg-surface-container-low"
+                  >
+                    <img
+                      src={item.url}
+                      alt={item.file.name}
+                      className="size-full object-cover object-top"
+                    />
+                    <button
+                      type="button"
+                      disabled={isWorking}
+                      aria-label={`Bỏ ảnh ${item.file.name}`}
+                      onClick={() => {
+                        setAvatarFiles((current) => current.filter((_, i) => i !== idx));
+                      }}
+                      className="absolute right-2 top-2 inline-flex size-6 cursor-pointer items-center justify-center rounded-full bg-black/65 text-white transition-colors hover:bg-black/85 focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50"
+                    >
+                      <X aria-hidden="true" className="size-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+                <label className="inline-flex h-11 min-w-36 cursor-pointer items-center justify-center rounded-full bg-neutral-900 px-6 text-sm! font-semibold! text-white! transition-colors hover:bg-neutral-800">
+                  <span className="text-sm! font-semibold! text-white!">Tải lên thêm</span>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    multiple
+                    disabled={isWorking}
+                    className="sr-only"
+                    onChange={(event) => {
+                      const picked = Array.from(event.target.files || []);
+                      event.target.value = "";
+                      if (picked.length) setAvatarFiles((current) => [...current, ...picked]);
+                    }}
+                  />
+                </label>
+                <button
+                  type="button"
+                  disabled={isWorking}
+                  onClick={() => void handleUploadNewLooks()}
+                  className="inline-flex h-11 min-w-36 cursor-pointer items-center justify-center gap-2 rounded-full border border-outline-variant/80 bg-surface-container-lowest px-6 text-sm font-semibold text-on-surface transition-colors hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {isWorking && <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />}
+                  <span>{isWorking ? "Đang tải lên..." : "Tiếp tục"}</span>
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-5">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    aria-label="Quay lại"
+                    disabled={isWorking}
+                    onClick={() => {
+                      setAvatarFiles([]);
+                      setNewLookModalStep("choose");
+                    }}
+                    className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-on-surface transition-colors hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary"
+                  >
+                    <ChevronLeft aria-hidden="true" className="size-5" />
+                  </button>
+                  <h3 className="text-balance text-[28px]! leading-tight! font-bold! text-on-surface">
+                    Tải lên ảnh
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  disabled={isWorking}
+                  aria-label="Thoát hộp thoại"
+                  onClick={() => {
+                    if (!isWorking) closeNewLookModal();
+                  }}
+                  className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-surface-container-low hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <X aria-hidden="true" className="size-4" />
+                </button>
+              </div>
+
+              <label
+                onDragOver={(event) => event.preventDefault()}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  const dropped = Array.from(event.dataTransfer.files || []).filter((file) => file.type.startsWith("image/"));
+                  if (dropped.length) setAvatarFiles((current) => [...current, ...dropped]);
+                }}
+                className="flex cursor-pointer flex-col items-center justify-center gap-2.5 rounded-2xl border border-primary/50 bg-surface-container-lowest px-6 py-11 text-center transition-colors hover:bg-primary/5"
+              >
+                <span className="inline-flex size-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+                  <CloudUpload aria-hidden="true" className="size-6" />
+                </span>
+                <span className="text-sm font-semibold text-on-surface">Chọn ảnh</span>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  multiple
+                  className="sr-only"
+                  onChange={(event) => {
+                    const picked = Array.from(event.target.files || []);
+                    event.target.value = "";
+                    if (picked.length) setAvatarFiles((current) => [...current, ...picked]);
+                  }}
+                />
+              </label>
+            </div>
+          )}
+        </ErpModal>
+      )}
       {editingGroup && (() => {
         const editingLooks: LookCardItem[] = [];
         const seenEditImages = new Set<string>();
