@@ -10,6 +10,7 @@ import {
   Sparkles,
   Settings2,
   History,
+  Wand2,
 } from "lucide-react";
 import "../../shared/marketing-workspace.css";
 import { MarketingSubTabType, ContentApprovalCard } from "../../shared/types/index";
@@ -28,10 +29,14 @@ import TikTokPublishModal from "../components/marketing/TikTokPublishModal";
 import { openContentStudio } from "../../shared/utils/contentStudioNavigation";
 import { openVideoStudio } from "../../shared/utils/videoStudioNavigation";
 import { CAMPAIGN_MEDIA_EVENT, type CampaignMediaLaunch } from "../components/marketing/campaignMedia";
+import { useAssistantStudioToolFavorites } from "../../../../components/common/useAssistantStudioToolFavorites";
 
 // Lazy-loaded subcomponents
 const IdeationTab = lazy(() => import("../components/marketing/IdeationTab"));
 const CampaignPlannerTab = lazy(() => import("../components/marketing/CampaignPlannerTab"));
+const AssistantStudio = lazy(() =>
+  import("../../../../components/common/AssistantStudio").then((module) => ({ default: module.AssistantStudio })),
+);
 const ApprovalTab = lazy(() => import("../components/marketing/ApprovalTab"));
 const CalendarTab = lazy(() => import("../components/marketing/CalendarTab"));
 const CampaignMediaDialog = lazy(() => import("../components/marketing/CampaignMediaDialog"));
@@ -54,6 +59,7 @@ export default function MarketingTab() {
     || Boolean(userProfile?.permissions?.some((permission) => permission === "*" || permission === "marketing:manage"));
   const MARKETING_SUB_TAB_ROUTES = [
     { slug: "tao-chien-dich", value: "TẠO CHIẾN DỊCH" as MarketingSubTabType, label: "Tạo chiến dịch" },
+    { slug: "ai-studio", value: "AI STUDIO" as MarketingSubTabType, label: "AI Studio" },
     { slug: "lich-dang", value: "LỊCH ĐĂNG CONTENT" as MarketingSubTabType, label: "Lịch đăng content" },
     ...(isModuleEnabled(userProfile?.enabledModules, "marketing") ? [
       { slug: "cai-dat", value: "CÀI ĐẶT TỰ ĐỘNG" as MarketingSubTabType, label: "Cài đặt tự động" },
@@ -61,6 +67,22 @@ export default function MarketingTab() {
     ] : []),
   ] as const;
   const [subTab, setSubTab] = useSubTabRouter<MarketingSubTabType>(MARKETING_SUB_TAB_ROUTES as any, "TẠO CHIẾN DỊCH");
+  const { favoriteIds: favoriteStudioToolIds, toggleFavorite: toggleStudioToolFavorite } = useAssistantStudioToolFavorites();
+  const [studioToolRequest, setStudioToolRequest] = useState<{ toolId: string | null; requestId: number } | null>(() => {
+    const tool = new URLSearchParams(window.location.search).get("tool");
+    return tool ? { toolId: tool, requestId: 1 } : null;
+  });
+
+  useEffect(() => {
+    const syncToolParam = () => {
+      const tool = new URLSearchParams(window.location.search).get("tool");
+      if (tool) {
+        setStudioToolRequest((current) => ({ toolId: tool, requestId: (current?.requestId ?? 0) + 1 }));
+      }
+    };
+    window.addEventListener("popstate", syncToolParam);
+    return () => window.removeEventListener("popstate", syncToolParam);
+  }, []);
 
 
   useEffect(() => {
@@ -628,13 +650,13 @@ export default function MarketingTab() {
           }).catch((error) => { toast.error("Không thể lưu media vào bài chiến dịch."); throw error; });
         }} />
       </Suspense>}
-      <h1 className="sr-only">Chiến dịch Marketing - {subTab}</h1>
+      <h1 className="sr-only">Phòng Marketing AI - {subTab}</h1>
 
       {/* Sub Tabs control header switcher */}
-      <ModuleNavigation label="Chức năng chiến dịch Marketing" activeValue={subTab} className="mb-2 lg:mb-0" id="marketing_sub_tabs_switch">
+      <ModuleNavigation label="Chức năng Phòng Marketing AI" activeValue={subTab} className="mb-2 lg:mb-0" id="marketing_sub_tabs_switch">
         {MARKETING_SUB_TAB_ROUTES.map(tabRoute => {
           const tab = tabRoute.value;
-          const Icon = tab === "TẠO CHIẾN DỊCH" ? Sparkles : tab === "LỊCH ĐĂNG CONTENT" ? Calendar : tab === "CÀI ĐẶT TỰ ĐỘNG" ? Settings2 : History;
+          const Icon = tab === "TẠO CHIẾN DỊCH" ? Sparkles : tab === "AI STUDIO" ? Wand2 : tab === "LỊCH ĐĂNG CONTENT" ? Calendar : tab === "CÀI ĐẶT TỰ ĐỘNG" ? Settings2 : History;
           return <ModuleNavigationButton key={tab} active={subTab === tab} icon={<Icon />} aria-pressed={subTab === tab} aria-controls="marketing_tab_content" onClick={() => setSubTab(tab)}>{tabRoute.label}</ModuleNavigationButton>;
         })}
       </ModuleNavigation>
@@ -643,6 +665,8 @@ export default function MarketingTab() {
         className={
           subTab === "TẠO CHIẾN DỊCH"
             ? "flex min-h-0 flex-1 flex-col overflow-hidden"
+            : subTab === "AI STUDIO"
+              ? "flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-surface-container-lowest bg-surface-container-lowest"
             : subTab === "CÀI ĐẶT TỰ ĐỘNG" || subTab === "NHẬT KÝ GỬI"
               ? "min-h-0 flex-1 overflow-y-auto rounded-xl border border-surface-container-lowest bg-surface-container-lowest p-4 sm:p-6"
               : "min-h-0 flex-1 overflow-y-auto rounded-xl border border-surface-container-lowest bg-surface-container-lowest p-3 sm:p-4"
@@ -663,6 +687,15 @@ export default function MarketingTab() {
           {subTab === "TẠO CHIẾN DỊCH" && (
             <CampaignPlannerTab
               userProfile={userProfile}
+            />
+          )}
+
+          {subTab === "AI STUDIO" && (
+            <AssistantStudio
+              initialToolRequest={studioToolRequest}
+              favoriteToolIds={favoriteStudioToolIds}
+              onToggleToolFavorite={toggleStudioToolFavorite}
+              canUseMarketingTools={canManageAutomation}
             />
           )}
 
