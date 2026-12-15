@@ -690,6 +690,18 @@ export function HeyGenResourceManagerDialog({
       isVideo: Boolean(selectedAvatarGroup.hasDigitalTwin),
     });
   }
+  const favoriteLookSet = new Set(favoriteLookIds);
+  selectedAvatarLookItems.sort((a, b) => {
+    const aKey = a.id || a.previewImage;
+    const bKey = b.id || b.previewImage;
+    const aFav = favoriteLookSet.has(aKey);
+    const bFav = favoriteLookSet.has(bKey);
+    if (aFav !== bFav) return aFav ? -1 : 1;
+    if (aFav && bFav) {
+      return favoriteLookIds.indexOf(bKey) - favoriteLookIds.indexOf(aKey);
+    }
+    return 0;
+  });
   const preferredDefaultLookId = avatarGroupId ? defaultLookByGroup[avatarGroupId] : "";
   if (preferredDefaultLookId) {
     const defaultIndex = selectedAvatarLookItems.findIndex((item) => item.id === preferredDefaultLookId);
