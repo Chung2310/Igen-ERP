@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars, react-hooks/exhaustive-deps, react-refresh/only-export-components */
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { X, ChevronLeft, ChevronRight, Play, Download, Trash2, Pencil, LoaderCircle, CheckCircle2, ShieldCheck } from "lucide-react";
+import { X, ChevronLeft, ChevronRight, Play, Download, Trash2, Pencil, LoaderCircle, CheckCircle2 } from "lucide-react";
 import { elevenlabsApi } from "../../api/elevenlabs";
 import { type HeyGenAvatarGroup, type HeyGenAvatarSetupOrder, type HeyGenCompanyAsset, type HeyGenLibraryItem, heygenApi } from "../../api/heygen";
 import type { ElevenLabsAudioRecord } from "./HeyGenPopovers";
@@ -26,6 +26,28 @@ import { ConfirmDialog } from "../../../../../components/common/ConfirmDialog";
 import { ErpModal } from "../../../../../components/common/ErpModal";
 import { HeyGenConsentDialog } from "./HeyGenConsentDialog";
 import { HeyGenResourceManagerDialog } from "./HeyGenResourceManagerDialog";
+import { HeyGenVideoHub, type HeyGenHistoryRecord, type HeyGenVideoDraft } from "./HeyGenVideoHub";
+
+const HEYGEN_VIDEO_DRAFTS_STORAGE_KEY = "igen_heygen_video_drafts_v1";
+
+function loadStoredVideoDrafts(): HeyGenVideoDraft[] {
+  try {
+    const raw = window.localStorage.getItem(HEYGEN_VIDEO_DRAFTS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveStoredVideoDrafts(drafts: HeyGenVideoDraft[]) {
+  try {
+    window.localStorage.setItem(HEYGEN_VIDEO_DRAFTS_STORAGE_KEY, JSON.stringify(drafts.slice(0, 50)));
+  } catch {
+    // Ignore storage quota / private mode errors
+  }
+}
 
 const HeyGenOptionsDrawer = lazy(() =>
   import("./HeyGenOptionsDrawer").then((module) => ({ default: module.HeyGenOptionsDrawer }))
@@ -158,6 +180,9 @@ export function HeyGenWorkspace({
   const [isAvatarSetupSuccessOpen, setIsAvatarSetupSuccessOpen] = useState(false);
   const [isAvatarConsentOpen, setIsAvatarConsentOpen] = useState(false);
   const [workspaceView, setWorkspaceView] = useState<"avatars" | "create">(cardId || autoTrigger ? "create" : "avatars");
+  const [createSubView, setCreateSubView] = useState<"hub" | "editor" | "all">(cardId || autoTrigger ? "editor" : "hub");
+  const [videoDrafts, setVideoDrafts] = useState<HeyGenVideoDraft[]>(() => loadStoredVideoDrafts());
+  const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
   const [sceneAssets, setSceneAssets] = useState<HeyGenCompanyAsset[]>([]);
   const [backgroundAssetId, setBackgroundAssetId] = useState("");
   const [avatarGroups, setAvatarGroups] = useState<HeyGenAvatarGroup[]>([]);
@@ -474,6 +499,12 @@ export function HeyGenWorkspace({
   }, [hasLoadedHistory]);
 
   useEffect(() => {
+    if (workspaceView === "create" && !hasLoadedHistory && !isLoadingHistory) {
+      void loadHistoryData();
+    }
+  }, [workspaceView, hasLoadedHistory, isLoadingHistory]);
+
+  useEffect(() => {
     if (!hasLoadedHistory) return;
     const hasActiveJobs = history.some((item) => !TERMINAL_JOB_STATES.has(String(item.status || "").toLowerCase()));
     if (!hasActiveJobs) return;
@@ -491,14 +522,14 @@ export function HeyGenWorkspace({
   useEffect(() => {
     const unsubscribe = socketService.onVideoStatusUpdated((data) => {
       console.log("[HeyGenWorkspace] Real-time video update received:", data);
-      
+
       // Reload history so user sees the update instantly
       reloadHistoryData().catch((err) => console.error("Error reloading history on socket event:", err));
-      
+
       // Determine video title and status
       const videoTitle = data.updates?.[0]?.metadata?.title || "Video AI HeyGen";
       const statusText = String(data.status).toLowerCase();
-      
+
       if (statusText === "completed" || statusText === "success") {
         toast.success(`Video "${videoTitle}" đã tạo thành công!`);
       } else if (statusText === "failed" || statusText === "error") {
@@ -753,6 +784,14 @@ export function HeyGenWorkspace({
 
       const created = await heygenApi.createAvatarVideo(payload);
       console.log("[HeyGenWorkspace] createAvatarVideo result:", created);
+      if (activeDraftId) {
+        setVideoDrafts((current) => {
+          const next = current.filter((d) => d.id !== activeDraftId);
+          saveStoredVideoDrafts(next);
+          return next;
+        });
+        setActiveDraftId(null);
+      }
       setJobStatus(String(created.jobStatus || "processing").toLowerCase());
       const finalStatus = await pollVideoStatus(created.videoId, payload);
       console.log("[HeyGenWorkspace] finalStatus after polling:", finalStatus);
@@ -828,25 +867,45 @@ export function HeyGenWorkspace({
 
   const handleDownloadVideo = async (item: any) => {
     const downloadUrl = item.url || item.captionedVideoUrl || item.videoPageUrl || "";
-    if (!isPlayableVideoUrl(downloadUrl)) return;
+    const targetVideoId = String(item.videoId || item.id || item._id || "").trim();
+    if (!isPlayableVideoUrl(downloadUrl) && !targetVideoId) return;
+    const rawName = String(item.title || item.prompt || "heygen-video")
+      .trim()
+      .slice(0, 60)
+      .replace(/[\\/:*?"<>|]/g, "")
+      .trim();
+    const fileName = `${rawName || "heygen-video"}.mp4`;
     toast.info("Đang tải xuống video...");
     try {
-      const response = await fetch(downloadUrl);
-      if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
-      const blob = await response.blob();
+      let blob: Blob | null = null;
+      if (isPlayableVideoUrl(downloadUrl)) {
+        try {
+          const response = await fetch(downloadUrl);
+          if (response.ok) {
+            blob = await response.blob();
+          }
+        } catch {
+          // Direct CDN fetch may be blocked by CORS; fall back to backend proxy below.
+        }
+      }
+      if (!blob && targetVideoId) {
+        blob = await heygenApi.downloadVideoBlob(targetVideoId);
+      }
+      if (!blob) {
+        throw new Error("Không thể tải file video.");
+      }
       const blobUrl = window.URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = blobUrl;
-      a.download = `${item.prompt || "heygen-video"}.mp4`;
+      a.download = fileName;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       window.URL.revokeObjectURL(blobUrl);
       toast.success("Tải xuống video thành công!");
     } catch (error) {
-      console.error("Direct download failed, opening in new tab:", error);
-      window.open(downloadUrl, "_blank");
-      toast.warning("Mở video trong tab mới để tải về.");
+      console.error("Video download failed:", error);
+      toast.error(error instanceof Error ? error.message : "Không thể tải xuống video.");
     }
   };
 
@@ -965,16 +1024,191 @@ export function HeyGenWorkspace({
   const focusRingClass =
     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface";
 
+  const createDraftAndOpenEditor = (override?: {
+    avatarId?: string;
+    voiceId?: string;
+    script?: string;
+    aspectRatio?: "16:9" | "9:16" | "1:1";
+    previewImage?: string;
+  }) => {
+    const now = new Date().toISOString();
+    const resolvedAvatarId = override?.avatarId ?? selectedAvatarId;
+    const resolvedVoiceId = override?.voiceId ?? selectedHeyGenVoiceId;
+    const resolvedScript = override?.script ?? "";
+    const resolvedRatio = override?.aspectRatio ?? aspectRatio;
+    const resolvedPreviewImage =
+      override?.previewImage ??
+      avatars.find((a) => a.id === resolvedAvatarId)?.previewImage ??
+      selectedAvatar?.previewImage ??
+      "";
+    const trimmedScript = resolvedScript.trim();
+    const newDraft: HeyGenVideoDraft = {
+      id: `draft_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      status: "draft",
+      title: trimmedScript ? trimmedScript.slice(0, 60) : "Video không có tiêu đề",
+      script: resolvedScript,
+      aspectRatio: resolvedRatio,
+      avatarId: resolvedAvatarId,
+      voiceId: resolvedVoiceId,
+      avatarModel: selectedAvatarModel,
+      avatarBackground,
+      backgroundColor,
+      backgroundAssetId,
+      avatarLayout,
+      enableCaption,
+      previewImage: resolvedPreviewImage,
+      createdAt: now,
+      updatedAt: now,
+    };
+    setVideoDrafts((current) => {
+      const next = [newDraft, ...current];
+      saveStoredVideoDrafts(next);
+      return next;
+    });
+    setActiveDraftId(newDraft.id);
+    if (override?.avatarId) setSelectedAvatarId(override.avatarId);
+    if (override?.voiceId) setSelectedHeyGenVoiceId(override.voiceId);
+    if (override?.aspectRatio) setAspectRatio(override.aspectRatio);
+    setAvatarThreeScript(resolvedScript);
+    setPreviewVideoUrl("");
+    setJobVideoUrl("");
+    setJobStatus("");
+    setErrorMessage("");
+    setCreateSubView("editor");
+  };
+
+  const handleEditExistingVideo = (item: HeyGenHistoryRecord) => {
+    const rawScript = String(item.prompt || item.script || "").trim();
+    const cleanScript = rawScript === "HeyGen video" || rawScript === "Video người thật" ? "" : rawScript;
+    const rawRatio = item.aspectRatio || item.metadata?.aspectRatio;
+    const resolvedRatio: "16:9" | "9:16" | "1:1" =
+      rawRatio === "9:16" || rawRatio === "1:1" || rawRatio === "16:9" ? rawRatio : aspectRatio;
+    const itemAvatarId = item.avatarId || item.metadata?.heygenAvatarId || "";
+    const matchedAvatarId = itemAvatarId && avatars.some((a) => a.id === itemAvatarId) ? itemAvatarId : undefined;
+    const itemVoiceId = item.voiceId || item.metadata?.heygenVoiceId || undefined;
+    createDraftAndOpenEditor({
+      avatarId: matchedAvatarId,
+      voiceId: itemVoiceId,
+      script: cleanScript,
+      aspectRatio: resolvedRatio,
+      previewImage: item.thumbnailUrl || item.previewImage || undefined,
+    });
+  };
+
+  const handleOpenDraft = (draft: HeyGenVideoDraft) => {
+    setActiveDraftId(draft.id);
+    setAvatarThreeScript(draft.script || "");
+    if (draft.aspectRatio === "16:9" || draft.aspectRatio === "9:16" || draft.aspectRatio === "1:1") {
+      setAspectRatio(draft.aspectRatio);
+    }
+    if (draft.avatarId) {
+      setSelectedAvatarId(draft.avatarId);
+    }
+    if (draft.voiceId) {
+      setSelectedHeyGenVoiceId(draft.voiceId);
+    }
+    if (draft.avatarModel) {
+      setSelectedAvatarModel(draft.avatarModel as any);
+    }
+    if (draft.avatarBackground === "customize" || draft.avatarBackground === "remove" || draft.avatarBackground === "color") {
+      setAvatarBackground(draft.avatarBackground);
+    }
+    if (draft.backgroundColor) {
+      setBackgroundColor(draft.backgroundColor);
+    }
+    setBackgroundAssetId(draft.backgroundAssetId || "");
+    if (draft.avatarLayout === "original" || draft.avatarLayout === "circle") {
+      setAvatarLayout(draft.avatarLayout);
+    }
+    setEnableCaption(Boolean(draft.enableCaption));
+    setPreviewVideoUrl("");
+    setJobVideoUrl("");
+    setJobStatus("");
+    setErrorMessage("");
+    setCreateSubView("editor");
+  };
+
+  const handleDeleteDraft = (draftId: string) => {
+    setVideoDrafts((current) => {
+      const next = current.filter((d) => d.id !== draftId);
+      saveStoredVideoDrafts(next);
+      return next;
+    });
+    if (activeDraftId === draftId) {
+      setActiveDraftId(null);
+    }
+    toast.success("Đã xóa bản nháp.");
+  };
+
+  useEffect(() => {
+    if (!activeDraftId || createSubView !== "editor") return;
+    const trimmedScript = avatarThreeScript.trim();
+    const derivedTitle = trimmedScript ? trimmedScript.slice(0, 60) : "Video không có tiêu đề";
+    const resolvedPreview = selectedAvatar?.previewImage || "";
+    setVideoDrafts((current) => {
+      const idx = current.findIndex((d) => d.id === activeDraftId);
+      if (idx === -1) return current;
+      const existing = current[idx];
+      if (
+        existing.script === avatarThreeScript &&
+        existing.title === derivedTitle &&
+        existing.aspectRatio === aspectRatio &&
+        existing.avatarId === selectedAvatarId &&
+        existing.voiceId === selectedHeyGenVoiceId &&
+        existing.avatarModel === selectedAvatarModel &&
+        existing.avatarBackground === avatarBackground &&
+        existing.backgroundColor === backgroundColor &&
+        existing.backgroundAssetId === backgroundAssetId &&
+        existing.avatarLayout === avatarLayout &&
+        existing.enableCaption === enableCaption &&
+        existing.previewImage === (resolvedPreview || existing.previewImage)
+      ) {
+        return current;
+      }
+      const updated: HeyGenVideoDraft = {
+        ...existing,
+        title: derivedTitle,
+        script: avatarThreeScript,
+        aspectRatio,
+        avatarId: selectedAvatarId,
+        voiceId: selectedHeyGenVoiceId,
+        avatarModel: selectedAvatarModel,
+        avatarBackground,
+        backgroundColor,
+        backgroundAssetId,
+        avatarLayout,
+        enableCaption,
+        previewImage: resolvedPreview || existing.previewImage,
+        updatedAt: new Date().toISOString(),
+      };
+      const next = [...current];
+      next[idx] = updated;
+      saveStoredVideoDrafts(next);
+      return next;
+    });
+  }, [
+    activeDraftId,
+    createSubView,
+    avatarThreeScript,
+    aspectRatio,
+    selectedAvatarId,
+    selectedHeyGenVoiceId,
+    selectedAvatarModel,
+    avatarBackground,
+    backgroundColor,
+    backgroundAssetId,
+    avatarLayout,
+    enableCaption,
+    selectedAvatar?.previewImage,
+  ]);
+
   return (
     <div className="w-full space-y-3 pb-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0">{headerLeading}</div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={() => setIsAvatarConsentOpen(true)} className="inline-flex min-h-9 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full border border-outline-variant bg-surface-container-lowest px-4 text-sm font-semibold text-on-surface hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
-            <ShieldCheck className="size-4" aria-hidden="true" /> Quản lý consent
-          </button>
+      {headerLeading && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">{headerLeading}</div>
         </div>
-      </div>
+      )}
 
       <div role="tablist" aria-label="Chế độ tạo video người dẫn AI" className="flex items-center gap-6 border-b border-outline-variant">
         {(
@@ -992,12 +1226,14 @@ export function HeyGenWorkspace({
               role="tab"
               aria-selected={active}
               aria-controls={`heygen-panel-${tab.id}`}
-              onClick={() => setWorkspaceView(tab.id)}
-              className={`-mb-px cursor-pointer border-b-2 px-1 py-2.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
-                active
-                  ? "border-primary font-semibold text-on-surface"
-                  : "border-transparent font-medium text-on-surface-variant hover:text-on-surface"
-              }`}
+              onClick={() => {
+                setWorkspaceView(tab.id);
+                if (tab.id === "create") setCreateSubView("hub");
+              }}
+              className={`-mb-px cursor-pointer border-b-2 px-1 py-2.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${active
+                ? "border-primary font-semibold text-on-surface"
+                : "border-transparent font-medium text-on-surface-variant hover:text-on-surface"
+                }`}
             >
               {tab.label}
             </button>
@@ -1021,6 +1257,7 @@ export function HeyGenWorkspace({
                 : (avatars.find((avatar) => avatar.groupId === avatarId)?.id ?? avatarId);
               setSelectedAvatarId(resolvedAvatarId);
               setWorkspaceView("create");
+              createDraftAndOpenEditor({ avatarId: resolvedAvatarId });
             }}
             onOpenConsentManager={() => setIsAvatarConsentOpen(true)}
             onScenesChanged={(assets) => {
@@ -1029,279 +1266,307 @@ export function HeyGenWorkspace({
             }}
           />
         </div>
+      ) : createSubView !== "editor" ? (
+        <div id="heygen-panel-create" role="tabpanel" aria-labelledby="heygen-tab-create">
+          <HeyGenVideoHub
+            mode={createSubView}
+            history={history}
+            drafts={videoDrafts}
+            isLoading={isLoadingHistory || !hasLoadedHistory}
+            aspectRatio={aspectRatio}
+            onSelectAspectRatio={setAspectRatio}
+            onStartNewVideo={() => createDraftAndOpenEditor()}
+            onOpenAll={() => setCreateSubView("all")}
+            onBackToHub={() => setCreateSubView("hub")}
+            onPreview={(item) => setPreviewItem(item)}
+            onOpenDraft={handleOpenDraft}
+            onEditVideo={handleEditExistingVideo}
+            onDownload={handleDownloadVideo}
+            onDelete={(videoId) => setPendingDeleteVideoId(videoId)}
+            onDeleteDraft={handleDeleteDraft}
+          />
+        </div>
       ) : (
-      <div id="heygen-panel-create" role="tabpanel" aria-labelledby="heygen-tab-create" className="space-y-4">
-      <div className={`flex w-full flex-col gap-3 rounded-2xl ${HEYGEN_THEME.workspaceBg} lg:h-[calc(100dvh-180px)] lg:min-h-[580px] lg:max-h-[780px] lg:flex-row`}>
-        <HeyGenVideoPreview
-          selectedAvatar={selectedAvatar}
-          script={activeScript}
-          onScriptChange={setAvatarThreeScript}
-          selectedAvatarModel={selectedAvatarModel}
-          usePersonalVoiceMode={usePersonalVoiceMode}
-          enableCaption={enableCaption}
-          setEnableCaption={setEnableCaption}
-          captionPreset={captionPreset}
-          captionFontFamily={captionFontFamily}
-          captionFontSize={captionFontSize}
-          captionPrimaryColor={captionPrimaryColor}
-          captionSecondaryColor={captionSecondaryColor}
-          captionPosition={captionPosition}
-          captionOffset={captionOffset}
-          setCaptionOffset={setCaptionOffset}
-          avatarLayout={avatarLayout}
-          avatarBackground={avatarBackground}
-          backgroundColor={backgroundColor}
-          backgroundAssetUrl={sceneAssets.find((asset) => asset.assetId === backgroundAssetId)?.url || ""}
-          cutoutAvatarImage={selectedAvatarCutoutUrl}
-          isRemovingAvatarBg={isRemovingAvatarBg}
-          previewVideoUrl={previewVideoUrl || jobVideoUrl}
-          aspectRatio={aspectRatio}
-          voiceSettings={voiceSettings}
-          onOpenVoiceDelivery={handleOpenVoiceDelivery}
-          onPrependScriptKeyword={handlePrependScriptKeyword}
-        />
-
-        {isDrawerOpen ? (
-          <Suspense fallback={<DrawerFallback />}>
-            <HeyGenOptionsDrawer
-              activeTab={activeTab}
-              onClose={() => setIsDrawerOpen(false)}
+        <div id="heygen-panel-create" role="tabpanel" aria-labelledby="heygen-tab-create" className="space-y-4">
+          <div className="flex items-center">
+            <button
+              type="button"
+              onClick={() => setCreateSubView("hub")}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-on-surface-variant transition-colors hover:bg-surface-container-low hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary"
+            >
+              <ChevronLeft className="size-3.5" aria-hidden="true" />
+              <span>Quay lại danh sách video</span>
+            </button>
+          </div>
+          <div className={`flex w-full flex-col gap-3 rounded-2xl ${HEYGEN_THEME.workspaceBg} lg:h-[calc(100dvh-180px)] lg:min-h-[580px] lg:max-h-[780px] lg:flex-row`}>
+            <HeyGenVideoPreview
               selectedAvatar={selectedAvatar}
-              selectedAudio={selectedAudio}
-              selectedHeyGenVoice={selectedHeyGenVoice}
-              usePersonalVoiceMode={usePersonalVoiceMode}
-              isLoadingLibrary={isLoadingLibrary}
-              onOpenAvatarPicker={() => setIsAvatarPickerOpen(true)}
-              onManageConsent={() => setIsAvatarConsentOpen(true)}
-              consentBlockMessage={isSelectedAvatarConsentBlocked ? getAvatarConsentMessage(selectedAvatar) : ""}
-              onOpenVoicePicker={() => void handleOpenVoicePicker()}
-              onSelectAvatarModel={setSelectedAvatarModel}
+              script={activeScript}
+              onScriptChange={setAvatarThreeScript}
               selectedAvatarModel={selectedAvatarModel}
-              selectedAvatarModelIcon={selectedModel.icon}
-              selectedAvatarModelDescription={selectedModel.description}
-              expressiveMotion={expressiveMotion}
-              onExpressiveMotionChange={setExpressiveMotion}
-              motionText={motionText}
-              onMotionTextChange={setMotionText}
-              voiceSettings={voiceSettings}
-              onVoiceSettingsChange={handleVoiceSettingsChange}
-              onPrependScriptKeyword={handlePrependScriptKeyword}
-              onOpenEditVoiceModal={() => setIsEditVoiceModalOpen(true)}
-              onOpenDirectStyleModal={() => setIsDirectStyleModalOpen(true)}
-              onOpenVoiceMirrorModal={() => setIsVoiceMirrorModalOpen(true)}
-              voiceSubPanelRequest={voiceSubPanelRequest}
-              avatarBackground={avatarBackground}
-              setAvatarBackground={setAvatarBackground}
-              avatarLayout={avatarLayout}
-              setAvatarLayout={setAvatarLayout}
-              backgroundColor={backgroundColor}
-              setBackgroundColor={setBackgroundColor}
-              sceneAssets={sceneAssets}
-              onSceneAssetAdded={(asset) => {
-                setSceneAssets((current) => [asset, ...current.filter((item) => item.assetId !== asset.assetId)]);
-              }}
-              backgroundAssetId={backgroundAssetId}
-              setBackgroundAssetId={(assetId) => {
-                setBackgroundAssetId(assetId);
-                if (assetId) setAvatarBackground("customize");
-              }}
+              usePersonalVoiceMode={usePersonalVoiceMode}
               enableCaption={enableCaption}
               setEnableCaption={setEnableCaption}
               captionPreset={captionPreset}
-              setCaptionPreset={setCaptionPreset}
               captionFontFamily={captionFontFamily}
-              setCaptionFontFamily={setCaptionFontFamily}
               captionFontSize={captionFontSize}
-              setCaptionFontSize={setCaptionFontSize}
               captionPrimaryColor={captionPrimaryColor}
-              setCaptionPrimaryColor={setCaptionPrimaryColor}
               captionSecondaryColor={captionSecondaryColor}
-              setCaptionSecondaryColor={setCaptionSecondaryColor}
               captionPosition={captionPosition}
-              setCaptionPosition={(position) => {
-                setCaptionPosition(position);
-                setCaptionOffset(position === "top" ? { x: 50, y: 16 } : position === "middle" ? { x: 50, y: 50 } : { x: 50, y: 86 });
-              }}
-              isGenerating={isGenerating}
-              onRender={handleGenerate}
+              captionOffset={captionOffset}
+              setCaptionOffset={setCaptionOffset}
+              avatarLayout={avatarLayout}
+              avatarBackground={avatarBackground}
+              backgroundColor={backgroundColor}
+              backgroundAssetUrl={sceneAssets.find((asset) => asset.assetId === backgroundAssetId)?.url || ""}
+              cutoutAvatarImage={selectedAvatarCutoutUrl}
+              isRemovingAvatarBg={isRemovingAvatarBg}
+              previewVideoUrl={previewVideoUrl || jobVideoUrl}
               aspectRatio={aspectRatio}
-              onAspectRatioChange={setAspectRatio}
+              voiceSettings={voiceSettings}
+              onOpenVoiceDelivery={handleOpenVoiceDelivery}
+              onPrependScriptKeyword={handlePrependScriptKeyword}
             />
-          </Suspense>
-        ) : null}
 
-        <HeyGenVerticalToolbar
-          activeTab={activeTab}
-          isDrawerOpen={isDrawerOpen}
-          onChangeTab={(tab) => {
-            if (tab === activeTab) {
-              setIsDrawerOpen((prev) => !prev);
-            } else {
-              setActiveTab(tab);
-              setIsDrawerOpen(true);
-            }
-          }}
-        />
-      </div>
+            {isDrawerOpen ? (
+              <Suspense fallback={<DrawerFallback />}>
+                <HeyGenOptionsDrawer
+                  activeTab={activeTab}
+                  onClose={() => setIsDrawerOpen(false)}
+                  selectedAvatar={selectedAvatar}
+                  selectedAudio={selectedAudio}
+                  selectedHeyGenVoice={selectedHeyGenVoice}
+                  usePersonalVoiceMode={usePersonalVoiceMode}
+                  isLoadingLibrary={isLoadingLibrary}
+                  onOpenAvatarPicker={() => setIsAvatarPickerOpen(true)}
+                  onManageConsent={() => setIsAvatarConsentOpen(true)}
+                  consentBlockMessage={isSelectedAvatarConsentBlocked ? getAvatarConsentMessage(selectedAvatar) : ""}
+                  onOpenVoicePicker={() => void handleOpenVoicePicker()}
+                  onSelectAvatarModel={setSelectedAvatarModel}
+                  selectedAvatarModel={selectedAvatarModel}
+                  selectedAvatarModelIcon={selectedModel.icon}
+                  selectedAvatarModelDescription={selectedModel.description}
+                  expressiveMotion={expressiveMotion}
+                  onExpressiveMotionChange={setExpressiveMotion}
+                  motionText={motionText}
+                  onMotionTextChange={setMotionText}
+                  voiceSettings={voiceSettings}
+                  onVoiceSettingsChange={handleVoiceSettingsChange}
+                  onPrependScriptKeyword={handlePrependScriptKeyword}
+                  onOpenEditVoiceModal={() => setIsEditVoiceModalOpen(true)}
+                  onOpenDirectStyleModal={() => setIsDirectStyleModalOpen(true)}
+                  onOpenVoiceMirrorModal={() => setIsVoiceMirrorModalOpen(true)}
+                  voiceSubPanelRequest={voiceSubPanelRequest}
+                  avatarBackground={avatarBackground}
+                  setAvatarBackground={setAvatarBackground}
+                  avatarLayout={avatarLayout}
+                  setAvatarLayout={setAvatarLayout}
+                  backgroundColor={backgroundColor}
+                  setBackgroundColor={setBackgroundColor}
+                  sceneAssets={sceneAssets}
+                  onSceneAssetAdded={(asset) => {
+                    setSceneAssets((current) => [asset, ...current.filter((item) => item.assetId !== asset.assetId)]);
+                  }}
+                  backgroundAssetId={backgroundAssetId}
+                  setBackgroundAssetId={(assetId) => {
+                    setBackgroundAssetId(assetId);
+                    if (assetId) setAvatarBackground("customize");
+                  }}
+                  enableCaption={enableCaption}
+                  setEnableCaption={setEnableCaption}
+                  captionPreset={captionPreset}
+                  setCaptionPreset={setCaptionPreset}
+                  captionFontFamily={captionFontFamily}
+                  setCaptionFontFamily={setCaptionFontFamily}
+                  captionFontSize={captionFontSize}
+                  setCaptionFontSize={setCaptionFontSize}
+                  captionPrimaryColor={captionPrimaryColor}
+                  setCaptionPrimaryColor={setCaptionPrimaryColor}
+                  captionSecondaryColor={captionSecondaryColor}
+                  setCaptionSecondaryColor={setCaptionSecondaryColor}
+                  captionPosition={captionPosition}
+                  setCaptionPosition={(position) => {
+                    setCaptionPosition(position);
+                    setCaptionOffset(position === "top" ? { x: 50, y: 16 } : position === "middle" ? { x: 50, y: 50 } : { x: 50, y: 86 });
+                  }}
+                  isGenerating={isGenerating}
+                  onRender={handleGenerate}
+                  aspectRatio={aspectRatio}
+                  onAspectRatioChange={setAspectRatio}
+                />
+              </Suspense>
+            ) : null}
 
-      {isLoadingLibrary ? (
-        <div role="status" className="rounded-xl border border-primary/25 bg-primary/10 p-4 text-sm text-primary">
-          <p className="font-semibold">Đang tải thư viện AI…</p>
-          <p className="mt-0.5 text-xs text-on-surface-variant">Hệ thống đang đồng bộ avatar và tùy chọn chuyển động từ máy chủ.</p>
-        </div>
-      ) : null}
+            <HeyGenVerticalToolbar
+              activeTab={activeTab}
+              isDrawerOpen={isDrawerOpen}
+              onChangeTab={(tab) => {
+                if (tab === activeTab) {
+                  setIsDrawerOpen((prev) => !prev);
+                } else {
+                  setActiveTab(tab);
+                  setIsDrawerOpen(true);
+                }
+              }}
+            />
+          </div>
 
-      {(errorMessage || warnings.length > 0 || jobStatus) ? (
-        <div
-          role={errorMessage ? "alert" : "status"}
-          className={`rounded-xl border p-4 text-sm font-medium ${
-            errorMessage
-              ? "border-error/30 bg-error/10 text-error"
-              : "border-primary/25 bg-primary/10 text-primary"
-          }`}
-        >
-          {errorMessage ? <p>{errorMessage}</p> : null}
-          {!errorMessage && warnings.length > 0 ? <p>{warnings[0]}</p> : null}
-          {!errorMessage && !warnings.length && jobStatus ? <p>Trạng thái tạo video: {translateJobStatus(jobStatus)}</p> : null}
-        </div>
-      ) : null}
-
-      <section
-        ref={historySectionRef}
-        aria-label="Lịch sử tạo video"
-        className={`${HEYGEN_THEME.card} p-5`}
-      >
-        <div className="flex items-center justify-between gap-3 border-b border-outline-variant pb-3.5">
-          <h2 className="text-balance text-sm font-semibold text-on-surface">Lịch sử tạo video</h2>
-          <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium tabular-nums text-primary">
-            {history.slice(0, 20).length}/20
-          </span>
-        </div>
-
-        <div className="mt-4">
-          {!hasLoadedHistory ? (
-            <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-outline-variant bg-surface-container-low/50 py-8 text-on-surface-variant">
-              <p className="text-sm">Lịch sử sẽ được tải khi bạn cuộn xuống dưới cùng.</p>
+          {isLoadingLibrary ? (
+            <div role="status" className="rounded-xl border border-primary/25 bg-primary/10 p-4 text-sm text-primary">
+              <p className="font-semibold">Đang tải thư viện AI…</p>
+              <p className="mt-0.5 text-xs text-on-surface-variant">Hệ thống đang đồng bộ avatar và tùy chọn chuyển động từ máy chủ.</p>
             </div>
-          ) : isLoadingHistory && history.length === 0 ? (
-            <div role="status" className="flex flex-col items-center justify-center gap-2 py-8 text-on-surface-variant">
-              <LoaderCircle className="size-5 animate-spin text-primary motion-reduce:animate-none" aria-hidden="true" />
-              <p className="text-xs">Đang tải lịch sử video…</p>
+          ) : null}
+
+          {(errorMessage || warnings.length > 0 || jobStatus) ? (
+            <div
+              role={errorMessage ? "alert" : "status"}
+              className={`rounded-xl border p-4 text-sm font-medium ${errorMessage
+                ? "border-error/30 bg-error/10 text-error"
+                : "border-primary/25 bg-primary/10 text-primary"
+                }`}
+            >
+              {errorMessage ? <p>{errorMessage}</p> : null}
+              {!errorMessage && warnings.length > 0 ? <p>{warnings[0]}</p> : null}
+              {!errorMessage && !warnings.length && jobStatus ? <p>Trạng thái tạo video: {translateJobStatus(jobStatus)}</p> : null}
             </div>
-          ) : history.length > 0 ? (
-            <div className="relative flex items-center gap-2">
-              <button
-                type="button"
-                aria-label="Cuộn lịch sử sang trái"
-                onClick={() => scrollCarousel("left")}
-                className={`inline-flex size-8 shrink-0 items-center justify-center rounded-full border border-outline-variant bg-surface-container-lowest text-on-surface-variant transition-colors duration-150 hover:bg-surface-container-low hover:text-on-surface cursor-pointer ${focusRingClass}`}
-              >
-                <ChevronLeft className="size-4" aria-hidden="true" />
-              </button>
+          ) : null}
 
-              <div
-                ref={carouselRef}
-                className="flex flex-1 gap-4 overflow-x-auto scroll-smooth py-1 scrollbar-none"
-                style={{ scrollbarWidth: "none", msOverflowStyle: "none" }}
-              >
-                {history.slice(0, 20).map((item, index) => {
-                  const status = String(item.status || "").toLowerCase();
-                  const isCompleted = status === "completed";
-                  const isFailed = ["failed", "error", "canceled"].includes(status);
-                  const isProcessing = !isCompleted && !isFailed;
-                  const renderName = `Video ${history.length - index}`;
-                  const itemRatio = item.metadata?.aspectRatio || "16:9";
-                  const videoUrl = item.url || item.captionedVideoUrl || item.videoPageUrl || "";
-                  const hasVideoUrl = isPlayableVideoUrl(videoUrl);
+          <section
+            ref={historySectionRef}
+            aria-label="Lịch sử tạo video"
+            className={`${HEYGEN_THEME.card} p-5`}
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-outline-variant pb-3.5">
+              <h2 className="text-balance text-sm font-semibold text-on-surface">Lịch sử tạo video</h2>
+              <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium tabular-nums text-primary">
+                {history.slice(0, 20).length}/20
+              </span>
+            </div>
 
-                  return (
-                    <div
-                      key={item._id || item.id || index}
-                      className={`group/card relative aspect-[16/9] w-56 shrink-0 overflow-hidden rounded-xl border-2 bg-surface-container-low transition-colors duration-150 ${
-                        index === 0
-                          ? "border-primary"
-                          : "border-outline-variant hover:border-outline"
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        aria-label={`Xem chi tiết ${renderName}`}
-                        onClick={() => {
-                          if (isProcessing) {
-                            toast.info("Video đang trong quá trình xử lý, vui lòng chờ hoàn tất.");
-                            return;
-                          }
-                          setPreviewItem(item);
-                        }}
-                        title={item.prompt || item.title || renderName}
-                        className={`block size-full cursor-pointer text-left ${focusRingClass}`}
-                      >
-                        {isCompleted ? (
-                          <>
-                            <HistoryCardThumbnail
-                              thumbnailUrl={item.thumbnailUrl}
-                              videoUrl={hasVideoUrl ? videoUrl : ""}
-                              alt={renderName}
-                            />
-                            <span className="absolute inset-0 flex items-center justify-center bg-black/20 transition-opacity duration-150 group-hover/card:bg-black/30">
-                              <span className="flex size-10 items-center justify-center rounded-full bg-surface-container-lowest text-on-surface shadow-sm">
-                                <Play className="ml-0.5 size-4 fill-current" aria-hidden="true" />
-                              </span>
-                            </span>
-                          </>
-                        ) : isFailed ? (
-                          <div className="absolute inset-0 flex flex-col items-center justify-center bg-error/20 p-3 text-center text-white">
-                            <span className="text-xs font-semibold">Thất bại</span>
-                          </div>
-                        ) : (
-                          <div className="absolute inset-0 flex flex-col items-center justify-center bg-surface-container-low p-3 text-center text-primary">
-                            <LoaderCircle className="mb-1.5 size-5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-                            <span className="text-xs font-medium">Đang xử lý</span>
-                          </div>
-                        )}
-                      </button>
+            <div className="mt-4">
+              {!hasLoadedHistory ? (
+                <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-outline-variant bg-surface-container-low/50 py-8 text-on-surface-variant">
+                  <p className="text-sm">Lịch sử sẽ được tải khi bạn cuộn xuống dưới cùng.</p>
+                </div>
+              ) : isLoadingHistory && history.length === 0 ? (
+                <div role="status" className="flex flex-col items-center justify-center gap-2 py-8 text-on-surface-variant">
+                  <LoaderCircle className="size-5 animate-spin text-primary motion-reduce:animate-none" aria-hidden="true" />
+                  <p className="text-xs">Đang tải lịch sử video…</p>
+                </div>
+              ) : history.length > 0 ? (
+                <div className="relative flex items-center gap-2">
+                  <button
+                    type="button"
+                    aria-label="Cuộn lịch sử sang trái"
+                    onClick={() => scrollCarousel("left")}
+                    className={`inline-flex size-8 shrink-0 items-center justify-center rounded-full border border-outline-variant bg-surface-container-lowest text-on-surface-variant transition-colors duration-150 hover:bg-surface-container-low hover:text-on-surface cursor-pointer ${focusRingClass}`}
+                  >
+                    <ChevronLeft className="size-4" aria-hidden="true" />
+                  </button>
 
-                      {isCompleted ? (
-                        <button
-                          type="button"
-                          aria-label={`Tải ${renderName}`}
-                          onClick={async (e) => {
-                            e.stopPropagation();
-                            await handleDownloadVideo(item);
-                          }}
-                          className={`absolute right-2 top-2 z-20 inline-flex size-8 items-center justify-center rounded-full bg-black/65 text-white opacity-0 transition-opacity duration-150 hover:bg-primary focus-visible:opacity-100 group-hover/card:opacity-100 cursor-pointer ${focusRingClass}`}
-                          title="Tải video trực tiếp"
+                  <div
+                    ref={carouselRef}
+                    className="flex flex-1 gap-4 overflow-x-auto scroll-smooth py-1 scrollbar-none"
+                    style={{ scrollbarWidth: "none", msOverflowStyle: "none" }}
+                  >
+                    {history.slice(0, 20).map((item, index) => {
+                      const status = String(item.status || "").toLowerCase();
+                      const isCompleted = status === "completed";
+                      const isFailed = ["failed", "error", "canceled"].includes(status);
+                      const isProcessing = !isCompleted && !isFailed;
+                      const renderName = `Video ${history.length - index}`;
+                      const itemRatio = item.metadata?.aspectRatio || "16:9";
+                      const videoUrl = item.url || item.captionedVideoUrl || item.videoPageUrl || "";
+                      const hasVideoUrl = isPlayableVideoUrl(videoUrl);
+
+                      return (
+                        <div
+                          key={item._id || item.id || index}
+                          className={`group/card relative aspect-[16/9] w-56 shrink-0 overflow-hidden rounded-xl border-2 bg-surface-container-low transition-colors duration-150 ${index === 0
+                            ? "border-primary"
+                            : "border-outline-variant hover:border-outline"
+                            }`}
                         >
-                          <Download className="size-4" aria-hidden="true" />
-                        </button>
-                      ) : null}
+                          <button
+                            type="button"
+                            aria-label={`Xem chi tiết ${renderName}`}
+                            onClick={() => {
+                              if (isProcessing) {
+                                toast.info("Video đang trong quá trình xử lý, vui lòng chờ hoàn tất.");
+                                return;
+                              }
+                              setPreviewItem(item);
+                            }}
+                            title={item.prompt || item.title || renderName}
+                            className={`block size-full cursor-pointer text-left ${focusRingClass}`}
+                          >
+                            {isCompleted ? (
+                              <>
+                                <HistoryCardThumbnail
+                                  thumbnailUrl={item.thumbnailUrl}
+                                  videoUrl={hasVideoUrl ? videoUrl : ""}
+                                  alt={renderName}
+                                />
+                                <span className="absolute inset-0 flex items-center justify-center bg-black/20 transition-opacity duration-150 group-hover/card:bg-black/30">
+                                  <span className="flex size-10 items-center justify-center rounded-full bg-surface-container-lowest text-on-surface shadow-sm">
+                                    <Play className="ml-0.5 size-4 fill-current" aria-hidden="true" />
+                                  </span>
+                                </span>
+                              </>
+                            ) : isFailed ? (
+                              <div className="absolute inset-0 flex flex-col items-center justify-center bg-error/20 p-3 text-center text-white">
+                                <span className="text-xs font-semibold">Thất bại</span>
+                              </div>
+                            ) : (
+                              <div className="absolute inset-0 flex flex-col items-center justify-center bg-surface-container-low p-3 text-center text-primary">
+                                <LoaderCircle className="mb-1.5 size-5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                                <span className="text-xs font-medium">Đang xử lý</span>
+                              </div>
+                            )}
+                          </button>
 
-                      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-between bg-black/60 px-2.5 py-1.5 text-xs font-medium tabular-nums text-white">
-                        <span className="truncate">{renderName}</span>
-                        <span className="rounded bg-white/15 px-1.5 py-0.5 text-[11px]">{itemRatio}</span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+                          {isCompleted ? (
+                            <button
+                              type="button"
+                              aria-label={`Tải ${renderName}`}
+                              onClick={async (e) => {
+                                e.stopPropagation();
+                                await handleDownloadVideo(item);
+                              }}
+                              className={`absolute right-2 top-2 z-20 inline-flex size-8 items-center justify-center rounded-full bg-black/65 text-white opacity-0 transition-opacity duration-150 hover:bg-primary focus-visible:opacity-100 group-hover/card:opacity-100 cursor-pointer ${focusRingClass}`}
+                              title="Tải video trực tiếp"
+                            >
+                              <Download className="size-4" aria-hidden="true" />
+                            </button>
+                          ) : null}
 
-              <button
-                type="button"
-                aria-label="Cuộn lịch sử sang phải"
-                onClick={() => scrollCarousel("right")}
-                className={`inline-flex size-8 shrink-0 items-center justify-center rounded-full border border-outline-variant bg-surface-container-lowest text-on-surface-variant transition-colors duration-150 hover:bg-surface-container-low hover:text-on-surface cursor-pointer ${focusRingClass}`}
-              >
-                <ChevronRight className="size-4" aria-hidden="true" />
-              </button>
+                          <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-between bg-black/60 px-2.5 py-1.5 text-xs font-medium tabular-nums text-white">
+                            <span className="truncate">{renderName}</span>
+                            <span className="rounded bg-white/15 px-1.5 py-0.5 text-[11px]">{itemRatio}</span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <button
+                    type="button"
+                    aria-label="Cuộn lịch sử sang phải"
+                    onClick={() => scrollCarousel("right")}
+                    className={`inline-flex size-8 shrink-0 items-center justify-center rounded-full border border-outline-variant bg-surface-container-lowest text-on-surface-variant transition-colors duration-150 hover:bg-surface-container-low hover:text-on-surface cursor-pointer ${focusRingClass}`}
+                  >
+                    <ChevronRight className="size-4" aria-hidden="true" />
+                  </button>
+                </div>
+              ) : (
+                <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-outline-variant bg-surface-container-low/50 py-10 text-on-surface-variant">
+                  <p className="text-sm">Chưa có video người dẫn AI nào được tạo.</p>
+                </div>
+              )}
             </div>
-          ) : (
-            <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-outline-variant bg-surface-container-low/50 py-10 text-on-surface-variant">
-              <p className="text-sm">Chưa có video người dẫn AI nào được tạo.</p>
-            </div>
-          )}
+          </section>
         </div>
-      </section>
-      </div>
       )}
 
       {/* Detail Preview & Action Modal */}

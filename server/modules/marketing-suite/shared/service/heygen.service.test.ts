@@ -605,7 +605,7 @@ describe("HeyGen workflow scenarios", () => {
 
     await expect(heygenService.createAvatarVideo("user-workflow", {
       avatarId: "avatar-1", voiceId: "voice-1", inputText: "A short billing test.",
-    })).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining("API credits") });
+    })).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining("Có sự cố không mong muốn từ hệ thống") });
     expect(createSpy).not.toHaveBeenCalled();
   });
 

@@ -172,7 +172,7 @@ describe("HeyGenResourceManagerDialog", () => {
     await waitFor(() => expect(heygenApi.getAvatarGroups).toHaveBeenCalled());
     fireEvent.click(await screen.findByRole("button", { name: /Photo only/ }));
 
-    expect(screen.queryByRole("button", { name: "Tạo link consent" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Xác minh ngay" })).toBeNull();
     expect(screen.getByText(/Chỉ digital twin tạo từ video mới cần consent/)).toBeTruthy();
     expect(heygenApi.createAvatarConsent).not.toHaveBeenCalled();
   });
@@ -194,7 +194,7 @@ describe("HeyGenResourceManagerDialog", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Digital twin/ }));
 
     expect(screen.queryByText(/Trạng thái consent:/)).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Tạo link consent" }));
+    fireEvent.click(screen.getByRole("button", { name: "Xác minh ngay" }));
 
     await waitFor(() => expect(heygenApi.createAvatarConsent).toHaveBeenCalledWith("digital-twin-group", expect.any(String)));
     expect((await screen.findByRole("link", { name: /Mở trang xác nhận consent/ })).getAttribute("href")).toBe("https://app.heygen.com/consent/digital-twin-group");
@@ -216,7 +216,7 @@ describe("HeyGenResourceManagerDialog", () => {
 
     expect(await screen.findByRole("status", { name: "" })).toBeTruthy();
     expect(screen.getByText(/HeyGen đã nhận video xác nhận cho avatar “Người dẫn” và đang xác minh/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Tạo link consent" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Xác minh ngay" })).toBeNull();
   });
 
   it("lists all avatars, shows existing voices, and assigns a new voice to the selected avatar", async () => {
