@@ -204,7 +204,7 @@ function PostTargetDropdown({
           role="listbox"
           aria-multiselectable="true"
           aria-label="Danh sách bài nhận video theo thứ tự ngày"
-          className="absolute z-30 mt-1 max-h-60 w-full overflow-y-auto rounded-lg border border-outline-variant bg-surface-container-lowest p-1 shadow-md"
+          className="mt-1.5 max-h-56 w-full overflow-y-auto rounded-lg border border-outline-variant bg-surface-container-lowest p-1 shadow-sm"
         >
           {Array.from({ length: count }, (_, index) => {
             const postNumber = index + 1;
@@ -421,7 +421,7 @@ export function RenderForm({ rows, change, count, busy, labels }: {
   const mediaTarget = rows.find(row => row.key === mediaPickerFor);
 
   return <>
-    <fieldset disabled={busy} className="min-w-0 space-y-4 text-sm text-on-surface">
+    <fieldset disabled={busy} className="block w-full min-w-0 space-y-4 text-sm text-on-surface">
       <legend className="sr-only">Thiết lập video</legend>
       {rows.map((row, i) => {
         const style = IGENCUT_RENDER_STYLE_LIBRARY.find(item => item.id === row.style);
@@ -433,7 +433,7 @@ export function RenderForm({ rows, change, count, busy, labels }: {
             if (!usedByOther.has(postNumber)) usedByOther.set(postNumber, otherIndex);
           }
         });
-        return <fieldset key={row.key} className={cn('min-w-0 space-y-4', (showTargets || rows.length > 1) && 'rounded-xl border border-outline-variant p-3')}>
+        return <fieldset key={row.key} className={cn('block w-full min-w-0 space-y-4', (showTargets || rows.length > 1) && 'rounded-xl border border-outline-variant p-3')}>
           <legend className="sr-only">Video {i + 1}</legend>
           <div className="flex items-center justify-between gap-2">
             <span className="flex items-center gap-2 font-semibold"><Film size={17} aria-hidden="true" className="text-primary" />

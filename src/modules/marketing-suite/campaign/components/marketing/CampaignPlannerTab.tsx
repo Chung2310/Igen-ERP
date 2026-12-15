@@ -993,7 +993,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
       </div>
 
       {editingVideos && <ErpModal native title="Edit video bằng iGenCut" className="flex flex-col overflow-hidden rounded-xl" maxWidth="max-w-2xl" onClose={() => setEditingVideos(null)}>
-        <div className="min-h-0 overflow-y-auto overscroll-contain px-1 py-1">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1 py-1">
           <RenderForm labels={postLabels} rows={editingVideos} change={rows => { setEditingVideos(rows); setVideoError(''); }} count={totalPosts} busy={loading}/>
         </div>
         <div className="shrink-0 space-y-2 border-t border-outline-variant bg-surface-container-lowest pt-4">
