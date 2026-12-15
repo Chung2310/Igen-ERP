@@ -202,6 +202,26 @@ export const heygenApi = {
     heygenLibraryCache = null;
   },
 
+  async updateAvatarGroup(groupId: string, input: { name?: string }): Promise<{ id: string; name: string }> {
+    const response = await fetch(`/api/v1/heygen/avatar-groups/${encodeURIComponent(groupId)}`, {
+      method: "PATCH",
+      headers: getJwtHeaders(true),
+      body: JSON.stringify(input),
+    });
+    const data = await parseJsonResponse(response, "Không thể cập nhật chi tiết avatar.");
+    heygenLibraryCache = null;
+    return data.group;
+  },
+
+  async deleteAvatarGroup(groupId: string): Promise<void> {
+    const response = await fetch(`/api/v1/heygen/avatar-groups/${encodeURIComponent(groupId)}`, {
+      method: "DELETE",
+      headers: getJwtHeaders(false),
+    });
+    await parseJsonResponse(response, "Không thể xóa avatar.");
+    heygenLibraryCache = null;
+  },
+
   async moveAvatarLook(lookId: string, input: {
     targetGroupId?: string;
     newAvatarName?: string;

@@ -249,7 +249,8 @@ describe("HeyGenResourceManagerDialog", () => {
     const { container } = render(<HeyGenResourceManagerDialog onClose={vi.fn()} onScenesChanged={vi.fn()} />);
     fireEvent.click(await screen.findByRole("button", { name: /Avatar ảnh chưa có voice/ }));
     fireEvent.click(screen.getByRole("tab", { name: "Giọng nói" }));
-    fireEvent.click(screen.getByRole("button", { name: "Giọng nói mới" }));
+    fireEvent.click(screen.getByRole("button", { name: "Chọn giọng avatar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Tạo giọng HeyGen của bạn" }));
     fireEvent.change(screen.getByLabelText("Tên voice"), { target: { value: "Giọng Việt" } });
     const audioInput = container.querySelector<HTMLInputElement>('input[type="file"][accept="audio/mpeg,audio/wav,audio/mp4,audio/webm,.mp3,.wav,.m4a"]');
     expect(audioInput).toBeTruthy();
@@ -263,7 +264,7 @@ describe("HeyGenResourceManagerDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Làm mới trạng thái" }));
     await waitFor(() => expect(heygenApi.setAvatarDefaultVoice).toHaveBeenCalledWith("photo-needs-voice", "voice-new"));
     expect(await screen.findByText(/Voice “Giọng Việt” đã được gắn làm voice mặc định cho avatar “Avatar ảnh chưa có voice”/)).toBeTruthy();
-    expect(screen.getByText("Mặc định")).toBeTruthy();
+    expect(screen.getByText("Âm thanh gốc")).toBeTruthy();
   });
 
   it("assigns a default scene to an avatar from the ERP resource manager", async () => {
@@ -317,7 +318,9 @@ describe("HeyGenResourceManagerDialog", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Avatar có voice/ }));
     fireEvent.click(screen.getByRole("tab", { name: "Giọng nói" }));
     expect(screen.getByText("Giọng nói mặc định")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Giọng nói mới" }));
+    expect(screen.getByText("Âm thanh gốc")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Chọn giọng avatar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Tạo giọng HeyGen của bạn" }));
     fireEvent.change(screen.getByLabelText("Tên voice"), { target: { value: "Giọng mới" } });
     const audioInput = container.querySelector<HTMLInputElement>('input[type="file"][accept="audio/mpeg,audio/wav,audio/mp4,audio/webm,.mp3,.wav,.m4a"]');
     fireEvent.change(audioInput!, { target: { files: [new File(["audio"], "voice.mp3", { type: "audio/mpeg" })] } });
@@ -495,15 +498,17 @@ describe("HeyGenResourceManagerDialog", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Chung" }));
 
     fireEvent.click(screen.getByRole("tab", { name: "Giọng nói" }));
-    const newVoiceCard = screen.getByRole("button", { name: "Giọng nói mới" });
-    expect(newVoiceCard.getAttribute("aria-haspopup")).toBe("dialog");
     expect(screen.getByText("Giọng nói mặc định")).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: "Tạo giọng nói mới" })).toBeNull();
+    expect(screen.getByText("Âm thanh gốc")).toBeTruthy();
+    expect(screen.queryByRole("dialog", { name: "Tạo giọng nói mới" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Chọn giọng avatar" }));
+    const newVoiceCard = screen.getByRole("button", { name: "Tạo giọng HeyGen của bạn" });
+    expect(newVoiceCard.getAttribute("aria-haspopup")).toBe("dialog");
     fireEvent.click(newVoiceCard);
-    expect(screen.getByRole("heading", { name: "Tạo giọng nói mới" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Tạo giọng nói mới" })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Voice tức thì/, pressed: true })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Hủy" }));
-    expect(screen.queryByRole("heading", { name: "Tạo giọng nói mới" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Tạo giọng nói mới" })).toBeNull();
 
     fireEvent.click(screen.getByRole("tab", { name: "Khung cảnh" }));
     const newSceneCard = screen.getByRole("button", { name: "Khung cảnh mới" });

@@ -1,5 +1,25 @@
-import { useMemo, useState } from "react";
-import { ArrowLeft, ChevronRight, Download, LoaderCircle, Monitor, Pencil, Play, Plus, Search, Smartphone, Trash2, Video } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowUp,
+  ArrowUpDown,
+  Check,
+  ChevronRight,
+  Download,
+  Filter,
+  List,
+  LoaderCircle,
+  Monitor,
+  Pencil,
+  Play,
+  Plus,
+  Search,
+  Smartphone,
+  Trash2,
+  Video,
+  X,
+} from "lucide-react";
 import { cn } from "../../../../student-management/lib/utils";
 
 export type HeyGenVideoDraft = {
@@ -34,6 +54,7 @@ export type HeyGenHistoryRecord = {
   thumbnailUrl?: string;
   previewImage?: string;
   createdAt?: string | number | Date;
+  updatedAt?: string | number | Date;
   duration?: number;
   error?: string;
   avatarId?: string;
@@ -313,7 +334,41 @@ export function HeyGenVideoHub({
   onDeleteDraft?: (draftId: string) => void;
 }) {
   const [searchQuery, setSearchQuery] = useState("");
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<"all" | "completed" | "draft" | "processing" | "failed">("all");
+  const [viewMode, setViewMode] = useState<"grouped" | "grid" | "list">("grouped");
+  const [sortBy, setSortBy] = useState<"updatedAt" | "createdAt">("updatedAt");
+  const [sortOrder, setSortOrder] = useState<"desc" | "asc">("desc");
+  const [openMenu, setOpenMenu] = useState<"filter" | "view" | "sort" | null>(null);
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const isPortrait = aspectRatio === "9:16";
+
+  useEffect(() => {
+    if (!openMenu) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      if (toolbarRef.current && !toolbarRef.current.contains(event.target as Node)) {
+        setOpenMenu(null);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOpenMenu(null);
+      }
+    };
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [openMenu]);
+
+  useEffect(() => {
+    if (isSearchOpen) {
+      searchInputRef.current?.focus();
+    }
+  }, [isSearchOpen]);
 
   const combinedItems = useMemo<HeyGenHistoryRecord[]>(() => {
     const draftItems: HeyGenHistoryRecord[] = drafts.map((draft) => ({
@@ -322,30 +377,46 @@ export function HeyGenVideoHub({
       script: draft.script,
       status: "draft",
       previewImage: draft.previewImage,
-      createdAt: draft.updatedAt || draft.createdAt,
+      createdAt: draft.createdAt || draft.updatedAt,
+      updatedAt: draft.updatedAt || draft.createdAt,
       draft,
     }));
-    return [...draftItems, ...history].sort((a, b) => {
-      const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-      const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
-      return tb - ta;
+    const merged = [...draftItems, ...history];
+    return merged.sort((a, b) => {
+      const aVal = sortBy === "createdAt" ? a.createdAt : (a.updatedAt || a.createdAt);
+      const bVal = sortBy === "createdAt" ? b.createdAt : (b.updatedAt || b.createdAt);
+      const ta = aVal ? new Date(aVal).getTime() : 0;
+      const tb = bVal ? new Date(bVal).getTime() : 0;
+      return sortOrder === "asc" ? ta - tb : tb - ta;
     });
-  }, [drafts, history]);
+  }, [drafts, history, sortBy, sortOrder]);
 
   const filteredHistory = useMemo(() => {
     const q = searchQuery.trim().toLocaleLowerCase("vi");
-    if (!q) return combinedItems;
     return combinedItems.filter((item) => {
+      if (statusFilter !== "all") {
+        const status = String(item.status || "").toLowerCase();
+        const isDraft = status === "draft" || Boolean(item.draft);
+        const isCompleted = status === "completed";
+        const isFailed = status === "failed" || status === "error";
+        const isProcessing = !isDraft && !isCompleted && !isFailed;
+        if (statusFilter === "draft" && !isDraft) return false;
+        if (statusFilter === "completed" && !isCompleted) return false;
+        if (statusFilter === "failed" && !isFailed) return false;
+        if (statusFilter === "processing" && !isProcessing) return false;
+      }
+      if (!q) return true;
       const text = `${item.title || ""} ${item.script || ""}`.toLocaleLowerCase("vi");
       return text.includes(q);
     });
-  }, [combinedItems, searchQuery]);
+  }, [combinedItems, searchQuery, statusFilter]);
 
   const groupedByDate = useMemo(() => {
     const groups: Array<{ label: string; items: HeyGenHistoryRecord[] }> = [];
     const byLabel = new Map<string, HeyGenHistoryRecord[]>();
     for (const item of filteredHistory) {
-      const label = getDateGroupLabel(item.createdAt);
+      const dateValue = sortBy === "createdAt" ? item.createdAt : (item.updatedAt || item.createdAt);
+      const label = getDateGroupLabel(dateValue);
       const list = byLabel.get(label);
       if (list) {
         list.push(item);
@@ -356,47 +427,404 @@ export function HeyGenVideoHub({
       }
     }
     return groups;
-  }, [filteredHistory]);
+  }, [filteredHistory, sortBy]);
 
   if (mode === "all") {
-    return (
-      <div className="space-y-6 py-2">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              aria-label="Quay lại"
-              onClick={onBackToHub}
-              className="inline-flex size-9 cursor-pointer items-center justify-center rounded-full border border-outline-variant bg-surface-container-lowest text-on-surface transition-colors hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary"
-            >
-              <ArrowLeft aria-hidden="true" className="size-4" />
-            </button>
-            <div>
-              <h2 className="text-xl font-bold text-on-surface">Dự án</h2>
-              <p className="text-xs text-on-surface-variant">{combinedItems.length} video</p>
-            </div>
-          </div>
+    const filterOptions: Array<{ value: typeof statusFilter; label: string }> = [
+      { value: "all", label: "Tất cả" },
+      { value: "completed", label: "Hoàn thành" },
+      { value: "draft", label: "Bản nháp" },
+      { value: "processing", label: "Đang tạo" },
+      { value: "failed", label: "Thất bại" },
+    ];
+    const viewOptions: Array<{ value: typeof viewMode; label: string }> = [
+      { value: "grouped", label: "Chế độ xem theo ngày" },
+      { value: "grid", label: "Chế độ xem lưới" },
+      { value: "list", label: "Chế độ danh sách" },
+    ];
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <label className="relative min-w-52">
-              <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-on-surface-variant" />
-              <input
-                type="search"
-                aria-label="Tìm kiếm video"
-                placeholder="Tìm kiếm video..."
-                value={searchQuery}
-                onChange={(event) => setSearchQuery(event.target.value)}
-                className="h-9 w-full rounded-full border border-outline-variant bg-surface-container-lowest pl-9 pr-3 text-xs text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
-              />
-            </label>
+    const renderListRow = (item: HeyGenHistoryRecord) => {
+      const targetId = String(item.videoId || item.id || "");
+      const status = String(item.status || "").toLowerCase();
+      const isDraft = status === "draft" || Boolean(item.draft);
+      const isCompleted = status === "completed";
+      const isFailed = status === "failed" || status === "error";
+      const isProcessing = !isDraft && !isCompleted && !isFailed;
+      const playableUrl = item.url || item.captionedVideoUrl || item.videoPageUrl || "";
+      const thumbUrl = item.thumbnailUrl || item.previewImage || "";
+      const title = String(item.title || item.prompt || item.script || "Video người nói").trim();
+      const statusLabel = isDraft
+        ? "Bản nháp"
+        : isProcessing
+          ? "Đang tạo"
+          : isFailed
+            ? "Thất bại"
+            : "Hoàn thành";
+
+      return (
+        <div
+          key={item.id || item.videoId}
+          className="flex items-center justify-between gap-3 rounded-xl border border-outline-variant bg-surface-container-lowest p-2.5 transition-colors hover:bg-surface-container-low/60"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              if (isDraft && item.draft && onOpenDraft) {
+                onOpenDraft(item.draft);
+              } else {
+                onPreview(item);
+              }
+            }}
+            className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left focus-visible:outline-2 focus-visible:outline-primary"
+          >
+            <div className="relative h-12 w-16 shrink-0 overflow-hidden rounded-lg bg-surface-container-low">
+              {thumbUrl ? (
+                <img src={thumbUrl} alt={title} className="size-full object-cover" />
+              ) : (
+                <div className="flex size-full items-center justify-center text-on-surface-variant">
+                  {isProcessing ? (
+                    <LoaderCircle aria-hidden="true" className="size-4 animate-spin text-primary motion-reduce:animate-none" />
+                  ) : (
+                    <Video aria-hidden="true" className="size-4 opacity-60" />
+                  )}
+                </div>
+              )}
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-semibold text-on-surface">{title}</p>
+              <div className="mt-0.5 flex items-center gap-2 text-xs text-on-surface-variant">
+                <span>{formatRelativeVietnameseTime(item.updatedAt || item.createdAt)}</span>
+                <span>·</span>
+                <span>{statusLabel}</span>
+              </div>
+            </div>
+          </button>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            {!isDraft && onEditVideo && (
+              <button
+                type="button"
+                aria-label={`Chỉnh sửa ${title}`}
+                title="Chỉnh sửa video này"
+                onClick={() => onEditVideo(item)}
+                className="inline-flex size-8 cursor-pointer items-center justify-center rounded-full border border-outline-variant bg-surface-container-lowest text-on-surface transition-colors hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary"
+              >
+                <Pencil aria-hidden="true" className="size-3.5" />
+              </button>
+            )}
+            {isCompleted && playableUrl && (
+              <button
+                type="button"
+                aria-label={`Tải xuống ${title}`}
+                title="Tải xuống"
+                onClick={() => onDownload?.(item)}
+                className="inline-flex size-8 cursor-pointer items-center justify-center rounded-full border border-outline-variant bg-surface-container-lowest text-on-surface transition-colors hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary"
+              >
+                <Download aria-hidden="true" className="size-3.5" />
+              </button>
+            )}
             <button
               type="button"
-              onClick={onStartNewVideo}
-              className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full bg-on-surface px-4 text-xs font-semibold text-surface transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-primary"
+              aria-label={`Xóa ${title}`}
+              title={isDraft ? "Xóa bản nháp" : "Xóa video"}
+              onClick={() => {
+                if (isDraft && onDeleteDraft) {
+                  onDeleteDraft(item.id);
+                } else {
+                  onDelete(targetId);
+                }
+              }}
+              className="inline-flex size-8 cursor-pointer items-center justify-center rounded-full border border-outline-variant bg-surface-container-lowest text-error transition-colors hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary"
             >
-              <Plus aria-hidden="true" className="size-4" />
-              <span>Video mới</span>
+              <Trash2 aria-hidden="true" className="size-3.5" />
             </button>
+          </div>
+        </div>
+      );
+    };
+
+    return (
+      <div className="space-y-5 py-2">
+        <div ref={toolbarRef} className="flex flex-wrap items-center justify-between gap-3">
+          <button
+            type="button"
+            aria-label="Quay lại"
+            title="Quay lại"
+            onClick={onBackToHub}
+            className="inline-flex size-9 cursor-pointer items-center justify-center rounded-full border border-outline-variant bg-surface-container-lowest text-on-surface transition-colors hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary"
+          >
+            <ArrowLeft aria-hidden="true" className="size-4" />
+          </button>
+
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {isSearchOpen && (
+              <div className="relative flex items-center">
+                <Search aria-hidden="true" className="pointer-events-none absolute left-3 size-4 text-on-surface-variant" />
+                <input
+                  ref={searchInputRef}
+                  type="search"
+                  aria-label="Tìm kiếm video"
+                  placeholder="Tìm kiếm video..."
+                  value={searchQuery}
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") {
+                      setSearchQuery("");
+                      setIsSearchOpen(false);
+                    }
+                  }}
+                  className="h-9 w-52 rounded-full border border-outline-variant bg-surface-container-lowest pl-9 pr-8 text-xs text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
+                />
+                <button
+                  type="button"
+                  aria-label="Đóng tìm kiếm"
+                  onClick={() => {
+                    setSearchQuery("");
+                    setIsSearchOpen(false);
+                  }}
+                  className="absolute right-2 inline-flex size-5 cursor-pointer items-center justify-center rounded-full text-on-surface-variant hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary"
+                >
+                  <X aria-hidden="true" className="size-3.5" />
+                </button>
+              </div>
+            )}
+
+            <button
+              type="button"
+              aria-label="Tìm kiếm video"
+              aria-expanded={isSearchOpen}
+              title="Tìm kiếm"
+              onClick={() => setIsSearchOpen((prev) => !prev)}
+              className={cn(
+                "inline-flex size-9 cursor-pointer items-center justify-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-primary",
+                isSearchOpen || searchQuery
+                  ? "border-primary bg-primary/10 text-primary"
+                  : "border-outline-variant bg-surface-container-lowest text-on-surface hover:bg-surface-container-low",
+              )}
+            >
+              <Search aria-hidden="true" className="size-4" />
+            </button>
+
+            <div className="relative">
+              <button
+                type="button"
+                aria-label="Lọc video"
+                aria-haspopup="menu"
+                aria-expanded={openMenu === "filter"}
+                title="Bộ lọc"
+                onClick={() => setOpenMenu((prev) => (prev === "filter" ? null : "filter"))}
+                className={cn(
+                  "inline-flex size-9 cursor-pointer items-center justify-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-primary",
+                  openMenu === "filter" || statusFilter !== "all"
+                    ? "border-primary bg-primary/10 text-primary"
+                    : "border-outline-variant bg-surface-container-lowest text-on-surface hover:bg-surface-container-low",
+                )}
+              >
+                <Filter aria-hidden="true" className="size-4" />
+              </button>
+
+              {openMenu === "filter" && (
+                <div
+                  role="menu"
+                  aria-label="Bộ lọc trạng thái"
+                  className="absolute right-0 top-full z-20 mt-2 w-48 rounded-xl border border-outline-variant bg-surface-container-lowest p-1.5 shadow-lg"
+                >
+                  {filterOptions.map((opt) => {
+                    const active = statusFilter === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={active}
+                        onClick={() => {
+                          setStatusFilter(opt.value);
+                          setOpenMenu(null);
+                        }}
+                        className={cn(
+                          "flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-primary",
+                          active ? "bg-primary/10 text-primary" : "text-on-surface hover:bg-surface-container-low",
+                        )}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={cn(
+                            "flex size-4 shrink-0 items-center justify-center rounded-full border",
+                            active ? "border-primary bg-primary text-on-primary" : "border-outline-variant",
+                          )}
+                        >
+                          {active && <Check className="size-2.5 stroke-[2.5]" />}
+                        </span>
+                        <span className="truncate">{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="relative">
+              <button
+                type="button"
+                aria-label="Chế độ xem"
+                aria-haspopup="menu"
+                aria-expanded={openMenu === "view"}
+                title="Chế độ xem"
+                onClick={() => setOpenMenu((prev) => (prev === "view" ? null : "view"))}
+                className={cn(
+                  "inline-flex size-9 cursor-pointer items-center justify-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-primary",
+                  openMenu === "view"
+                    ? "border-primary bg-primary/10 text-primary"
+                    : "border-outline-variant bg-surface-container-lowest text-on-surface hover:bg-surface-container-low",
+                )}
+              >
+                <List aria-hidden="true" className="size-4" />
+              </button>
+
+              {openMenu === "view" && (
+                <div
+                  role="menu"
+                  aria-label="Chọn chế độ xem"
+                  className="absolute right-0 top-full z-20 mt-2 w-52 rounded-xl border border-outline-variant bg-surface-container-lowest p-1.5 shadow-lg"
+                >
+                  {viewOptions.map((opt) => {
+                    const active = viewMode === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={active}
+                        onClick={() => {
+                          setViewMode(opt.value);
+                          setOpenMenu(null);
+                        }}
+                        className={cn(
+                          "flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-primary",
+                          active ? "bg-primary/10 text-primary" : "text-on-surface hover:bg-surface-container-low",
+                        )}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={cn(
+                            "flex size-4 shrink-0 items-center justify-center rounded-full border",
+                            active ? "border-primary bg-primary text-on-primary" : "border-outline-variant",
+                          )}
+                        >
+                          {active && <Check className="size-2.5 stroke-[2.5]" />}
+                        </span>
+                        <span className="truncate">{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="relative">
+              <button
+                type="button"
+                aria-label="Sắp xếp"
+                aria-haspopup="menu"
+                aria-expanded={openMenu === "sort"}
+                title="Sắp xếp"
+                onClick={() => setOpenMenu((prev) => (prev === "sort" ? null : "sort"))}
+                className={cn(
+                  "inline-flex size-9 cursor-pointer items-center justify-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-primary",
+                  openMenu === "sort"
+                    ? "border-primary bg-primary/10 text-primary"
+                    : "border-outline-variant bg-surface-container-lowest text-on-surface hover:bg-surface-container-low",
+                )}
+              >
+                <ArrowUpDown aria-hidden="true" className="size-4" />
+              </button>
+
+              {openMenu === "sort" && (
+                <div
+                  role="menu"
+                  aria-label="Sắp xếp video"
+                  className="absolute right-0 top-full z-20 mt-2 w-56 rounded-xl border border-outline-variant bg-surface-container-lowest p-1.5 shadow-lg"
+                >
+                  {(
+                    [
+                      { value: "updatedAt", label: "Theo lần chỉnh sửa gần nhất" },
+                      { value: "createdAt", label: "Theo ngày tạo" },
+                    ] as const
+                  ).map((opt) => {
+                    const active = sortBy === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={active}
+                        onClick={() => {
+                          setSortBy(opt.value);
+                          setOpenMenu(null);
+                        }}
+                        className={cn(
+                          "flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-primary",
+                          active ? "bg-primary/10 text-primary" : "text-on-surface hover:bg-surface-container-low",
+                        )}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={cn(
+                            "flex size-4 shrink-0 items-center justify-center rounded-full border",
+                            active ? "border-primary bg-primary text-on-primary" : "border-outline-variant",
+                          )}
+                        >
+                          {active && <Check className="size-2.5 stroke-[2.5]" />}
+                        </span>
+                        <span className="truncate">{opt.label}</span>
+                      </button>
+                    );
+                  })}
+
+                  <div className="my-1 border-t border-outline-variant" />
+
+                  {(
+                    [
+                      { value: "desc", label: "Giảm dần", Icon: ArrowDown },
+                      { value: "asc", label: "Tăng dần", Icon: ArrowUp },
+                    ] as const
+                  ).map((opt) => {
+                    const active = sortOrder === opt.value;
+                    const DirectionIcon = opt.Icon;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={active}
+                        onClick={() => {
+                          setSortOrder(opt.value);
+                          setOpenMenu(null);
+                        }}
+                        className={cn(
+                          "flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-primary",
+                          active ? "bg-primary/10 text-primary" : "text-on-surface hover:bg-surface-container-low",
+                        )}
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <span
+                            aria-hidden="true"
+                            className={cn(
+                              "flex size-4 shrink-0 items-center justify-center rounded-full border",
+                              active ? "border-primary bg-primary text-on-primary" : "border-outline-variant",
+                            )}
+                          >
+                            {active && <Check className="size-2.5 stroke-[2.5]" />}
+                          </span>
+                          <span>{opt.label}</span>
+                        </span>
+                        <DirectionIcon aria-hidden="true" className="size-3.5 opacity-70" />
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
@@ -405,11 +833,11 @@ export function HeyGenVideoHub({
             <LoaderCircle aria-hidden="true" className="size-4 animate-spin text-primary motion-reduce:animate-none" />
             <span>Đang tải danh sách video...</span>
           </div>
-        ) : groupedByDate.length === 0 ? (
+        ) : filteredHistory.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-outline-variant bg-surface-container-low/40 py-16 text-center">
             <Video aria-hidden="true" className="size-8 text-on-surface-variant/60" />
             <p className="text-sm font-medium text-on-surface-variant">
-              {searchQuery ? "Không tìm thấy video phù hợp." : "Chưa có video nào được tạo."}
+              {searchQuery || statusFilter !== "all" ? "Không tìm thấy video phù hợp." : "Chưa có video nào được tạo."}
             </p>
             <button
               type="button"
@@ -419,6 +847,23 @@ export function HeyGenVideoHub({
               <Plus aria-hidden="true" className="size-4" />
               <span>Tạo video đầu tiên</span>
             </button>
+          </div>
+        ) : viewMode === "list" ? (
+          <div className="space-y-2.5">{filteredHistory.map(renderListRow)}</div>
+        ) : viewMode === "grid" ? (
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+            {filteredHistory.map((item) => (
+              <HeyGenVideoProjectCard
+                key={item.id || item.videoId}
+                item={item}
+                onPreview={onPreview}
+                onOpenDraft={onOpenDraft}
+                onEditVideo={onEditVideo}
+                onDownload={onDownload}
+                onDelete={onDelete}
+                onDeleteDraft={onDeleteDraft}
+              />
+            ))}
           </div>
         ) : (
           <div className="space-y-7">
@@ -453,11 +898,7 @@ export function HeyGenVideoHub({
 
   return (
     <div className="space-y-4 py-2">
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2 text-sm font-semibold text-on-surface">
-          <Play aria-hidden="true" className="size-4" />
-          <span>Bắt đầu</span>
-        </div>
+      <div className="flex items-center justify-end">
         <button
           type="button"
           onClick={onOpenAll}

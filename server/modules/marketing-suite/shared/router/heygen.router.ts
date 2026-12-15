@@ -141,6 +141,17 @@ const avatarSetupOrderSchema = {
   params: Joi.object({ orderId: Joi.string().hex().length(24).required() }),
 };
 
+const avatarGroupParamSchema = {
+  params: Joi.object({ groupId: Joi.string().trim().min(1).max(200).required() }),
+};
+
+const updateAvatarGroupSchema = {
+  params: Joi.object({ groupId: Joi.string().trim().min(1).max(200).required() }),
+  body: Joi.object({
+    name: Joi.string().trim().min(1).max(120).optional(),
+  }),
+};
+
 const createAvatarConsentSchema = {
   params: Joi.object({ groupId: Joi.string().trim().min(1).max(200).required() }),
   body: Joi.object({
@@ -233,6 +244,8 @@ heygenRouter.post("/erp-looks", requireAuth as any, requirePermission("marketing
 heygenRouter.post("/voices", requireAuth as any, requirePermission("marketing:manage") as any, validateRequest(createVoiceSchema), heygenController.createVoice);
 heygenRouter.get("/voices/:voiceId/status", requireAuth as any, requirePermission("marketing:read") as any, validateRequest(voiceIdParamSchema), heygenController.getVoiceStatus);
 heygenRouter.get("/avatar-groups", requireAuth as any, requirePermission("marketing:read") as any, heygenController.getAvatarGroups);
+heygenRouter.patch("/avatar-groups/:groupId", requireAuth as any, requirePermission("marketing:manage") as any, validateRequest(updateAvatarGroupSchema), heygenController.updateAvatarGroup);
+heygenRouter.delete("/avatar-groups/:groupId", requireAuth as any, requirePermission("marketing:manage") as any, validateRequest(avatarGroupParamSchema), heygenController.deleteAvatarGroup);
 heygenRouter.patch("/avatar-groups/:groupId/default-voice", requireAuth as any, requirePermission("marketing:manage") as any, validateRequest(avatarGroupDefaultVoiceSchema), heygenController.setAvatarDefaultVoice);
 heygenRouter.patch("/avatar-groups/:groupId/default-scene", requireAuth as any, requirePermission("marketing:manage") as any, validateRequest(avatarGroupDefaultSceneSchema), heygenController.setAvatarDefaultScene);
 heygenRouter.post("/avatar-groups/:groupId/consent", requireAuth as any, requirePermission("marketing:manage") as any, validateRequest(createAvatarConsentSchema), heygenController.createAvatarConsent);
