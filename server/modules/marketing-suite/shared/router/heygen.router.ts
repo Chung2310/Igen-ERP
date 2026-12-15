@@ -204,8 +204,32 @@ heygenRouter.delete("/assets/:assetId", requireAuth as any, requirePermission("m
 heygenRouter.post("/avatars", requireAuth as any, requirePermission("marketing:manage") as any, validateRequest(createAvatarSchema), heygenController.createAvatar);
 heygenRouter.get("/avatar-looks/:lookId/prompt", requireAuth as any, requirePermission("marketing:read") as any, validateRequest(avatarLookIdParamSchema), heygenController.getAvatarLookPrompt);
 heygenRouter.get("/avatar-looks/:lookId/image", requireAuth as any, requirePermission("marketing:read") as any, validateRequest(avatarLookImageSchema), heygenController.getAvatarLookImage);
+const generateLookStudioSchema = {
+  body: Joi.object({
+    prompt: Joi.string().trim().max(1500).allow("").optional(),
+    referenceImageUrl: Joi.string().uri({ scheme: ["http", "https"] }).max(2000).allow("").optional(),
+    referenceImageDataUrl: Joi.string().pattern(/^data:image\/(jpeg|jpg|png|webp);base64,/i).max(16_000_000).allow("").optional(),
+    outfitImageDataUrl: Joi.string().pattern(/^data:image\/(jpeg|jpg|png|webp);base64,/i).max(16_000_000).allow("").optional(),
+    backgroundImageDataUrl: Joi.string().pattern(/^data:image\/(jpeg|jpg|png|webp);base64,/i).max(16_000_000).allow("").optional(),
+    aspectRatio: Joi.string().valid("16:9", "9:16").optional(),
+    avatarName: Joi.string().trim().max(120).allow("").optional(),
+  }),
+};
+
 heygenRouter.delete("/avatar-looks/:lookId", requireAuth as any, requirePermission("marketing:manage") as any, validateRequest(avatarLookIdParamSchema), heygenController.deleteAvatarLook);
 heygenRouter.post("/avatar-looks/:lookId/move", requireAuth as any, requirePermission("marketing:manage") as any, validateRequest(moveAvatarLookSchema), heygenController.moveAvatarLook);
+const saveErpLookSchema = {
+  body: Joi.object({
+    groupId: Joi.string().trim().min(1).max(200).required(),
+    name: Joi.string().trim().min(1).max(120).required(),
+    imageDataUrl: Joi.string().pattern(/^data:image\/(jpeg|jpg|png|webp);base64,/i).max(16_000_000).allow("").optional(),
+    imageUrl: Joi.string().uri({ scheme: ["http", "https"] }).max(2000).allow("").optional(),
+    prompt: Joi.string().trim().max(1500).allow("").optional(),
+  }).or("imageDataUrl", "imageUrl"),
+};
+
+heygenRouter.post("/look-studio/generate", requireAuth as any, requirePermission("marketing:manage") as any, validateRequest(generateLookStudioSchema), heygenController.generateLookStudioImage);
+heygenRouter.post("/erp-looks", requireAuth as any, requirePermission("marketing:manage") as any, validateRequest(saveErpLookSchema), heygenController.saveErpLook);
 heygenRouter.post("/voices", requireAuth as any, requirePermission("marketing:manage") as any, validateRequest(createVoiceSchema), heygenController.createVoice);
 heygenRouter.get("/voices/:voiceId/status", requireAuth as any, requirePermission("marketing:read") as any, validateRequest(voiceIdParamSchema), heygenController.getVoiceStatus);
 heygenRouter.get("/avatar-groups", requireAuth as any, requirePermission("marketing:read") as any, heygenController.getAvatarGroups);
@@ -218,6 +242,7 @@ heygenRouter.post("/audio/tts", requireAuth as any, requirePermission("marketing
 heygenRouter.post("/webhook", heygenController.receiveWebhook);
 heygenRouter.post("/videos", requireAuth as any, requirePermission("marketing:manage") as any, validateRequest(createAvatarVideoSchema), heygenController.createAvatarVideo);
 heygenRouter.post("/videos/:videoId/status", requireAuth as any, requirePermission("marketing:read") as any, validateRequest(videoIdParamSchema), heygenController.getVideoStatus);
+heygenRouter.get("/videos/:videoId/download", requireAuth as any, requirePermission("marketing:read") as any, validateRequest(videoIdParamSchema), heygenController.downloadVideo);
 heygenRouter.get("/history", requireAuth as any, requirePermission("marketing:read") as any, heygenController.getVideoHistory);
 heygenRouter.delete("/history/:id", requireAuth as any, requirePermission("marketing:manage") as any, validateRequest(deleteHistorySchema), heygenController.deleteVideoHistory);
 heygenRouter.post("/avatar-setup/orders", requireAuth as any, requirePermission("marketing:manage") as any, heygenController.createAvatarSetupOrder);
