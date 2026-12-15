@@ -68,6 +68,54 @@ export const heygenController = {
     }
   },
 
+  async getAvatarLookPrompt(req: Request, res: Response) {
+    try {
+      const userId = (req as any).user?.id;
+      if (!userId) return res.status(401).json({ status: "error", message: "Yêu cầu đăng nhập" });
+      return res.status(200).json(await heygenService.getAvatarLookPrompt(userId, req.params.lookId));
+    } catch (error: any) {
+      console.error("[heygenController.getAvatarLookPrompt] Error:", error);
+      return res.status(getErrorStatus(error)).json({ status: "error", message: error.message || "Không thể lấy lời nhắc hình ảnh." });
+    }
+  },
+
+  async getAvatarLookImage(req: Request, res: Response) {
+    try {
+      const userId = (req as any).user?.id;
+      if (!userId) return res.status(401).json({ status: "error", message: "Yêu cầu đăng nhập" });
+      const fallbackUrl = typeof req.query.url === "string" ? req.query.url : undefined;
+      const { buffer, contentType } = await heygenService.getAvatarLookImage(userId, req.params.lookId, fallbackUrl);
+      res.setHeader("Content-Type", contentType);
+      res.setHeader("Cache-Control", "private, max-age=300");
+      return res.status(200).send(buffer);
+    } catch (error: any) {
+      console.error("[heygenController.getAvatarLookImage] Error:", error);
+      return res.status(getErrorStatus(error)).json({ status: "error", message: error.message || "Không thể tải ảnh diện mạo." });
+    }
+  },
+
+  async deleteAvatarLook(req: Request, res: Response) {
+    try {
+      const userId = (req as any).user?.id;
+      if (!userId) return res.status(401).json({ status: "error", message: "Yêu cầu đăng nhập" });
+      return res.status(200).json(await heygenService.deleteAvatarLook(userId, req.params.lookId));
+    } catch (error: any) {
+      console.error("[heygenController.deleteAvatarLook] Error:", error);
+      return res.status(getErrorStatus(error)).json({ status: "error", message: error.message || "Không thể xóa diện mạo HeyGen." });
+    }
+  },
+
+  async moveAvatarLook(req: Request, res: Response) {
+    try {
+      const userId = (req as any).user?.id;
+      if (!userId) return res.status(401).json({ status: "error", message: "Yêu cầu đăng nhập" });
+      return res.status(200).json(await heygenService.moveAvatarLook(userId, req.params.lookId, req.body));
+    } catch (error: any) {
+      console.error("[heygenController.moveAvatarLook] Error:", error);
+      return res.status(getErrorStatus(error)).json({ status: "error", message: error.message || "Không thể chuyển diện mạo sang avatar khác." });
+    }
+  },
+
   async createVoice(req: Request, res: Response) {
     try {
       const userId = (req as any).user?.id;
