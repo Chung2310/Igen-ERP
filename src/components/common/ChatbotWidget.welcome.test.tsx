@@ -217,21 +217,17 @@ describe("ChatbotWidget welcome", () => {
     expect(screen.queryByRole("heading", { name: "Dự án" })).toBeNull();
   });
 
-  it("mounts AI Studio on demand and preserves it when switching views", () => {
+  it("does not render AI Studio inside Assistant sidebar and routes studio shortcuts to Phòng Marketing AI", () => {
     localStorage.setItem("igen_erp_chatbot_mode:studio-switch-test:company", "qa");
     const { container } = render(<ChatbotWidget storageScope="studio-switch-test" mode="standalone" />);
 
     expect(container.querySelector('section[aria-label="AI Studio"]')).toBeNull();
-    const studioButton = container.querySelector<HTMLButtonElement>('nav[aria-label="Chế độ trợ lý"] button[aria-label="AI Studio"]')!;
-    const toolsButton = container.querySelector<HTMLButtonElement>('nav[aria-label="Chế độ trợ lý"] button[aria-label="Công cụ trợ lý"]')!;
-    fireEvent.click(studioButton);
-    const studio = container.querySelector('section[aria-label="AI Studio"]');
-    expect(studio).not.toBeNull();
+    expect(container.querySelector('nav[aria-label="Chế độ trợ lý"] button[aria-label="AI Studio"]')).toBeNull();
 
-    fireEvent.click(toolsButton);
-    expect(container.querySelector('section[aria-label="AI Studio"]')).toBe(studio);
-    fireEvent.click(studioButton);
-    expect(container.querySelector('section[aria-label="AI Studio"]')).toBe(studio);
+    const imageAction = screen.getByRole("button", { name: "Tạo hình ảnh" });
+    fireEvent.click(imageAction);
+    expect(window.location.pathname).toBe("/chien-dich-noi-dung");
+    expect(window.location.search).toBe("?sub=ai-studio&tool=create-image");
   });
 
   it("keeps the prompt library out of the compact popup composer", async () => {
