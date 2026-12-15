@@ -39,6 +39,34 @@ async function convertWebmBufferToWav(buffer: Buffer): Promise<Buffer> {
 import { AIMediaModel } from "../model/ai-media.model";
 import { CompanyHeyGenAssetModel, type HeyGenAssetKind } from "../model/company-heygen-asset.model";
 import { CompanyHeyGenAvatarPreferenceModel } from "../model/company-heygen-avatar-preference.model";
+import { CompanyHeyGenLookModel } from "../model/company-heygen-look.model";
+import { cloudinaryService } from "./cloudinary.service";
+import { openrouterGenerateImage } from "./openrouter.service";
+
+const ERP_LOOK_PREFIX = "erp_look_";
+
+function isErpLookId(id: string) {
+  return String(id || "").startsWith(ERP_LOOK_PREFIX);
+}
+
+async function listCompanyErpLooks(companyCode?: string): Promise<HeyGenLibraryItem[]> {
+  if (!companyCode) return [];
+  try {
+    const docs = await CompanyHeyGenLookModel.find({ companyCode: companyCode.toUpperCase() })
+      .sort({ createdAt: -1 })
+      .lean();
+    return (docs || []).map((doc: any) => ({
+      id: String(doc.lookId),
+      name: String(doc.name || "Diện mạo mới"),
+      previewImage: String(doc.imageUrl || ""),
+      isCustom: true,
+      avatarType: "photo_avatar",
+      groupId: String(doc.groupId || ""),
+    }));
+  } catch {
+    return [];
+  }
+}
 import { MarketingContentModel } from "../../campaign/model/marketing-content.model";
 import { UserModel } from "../../../../model/user.model";
 import { broadcastEvent } from "../socket";
@@ -115,6 +143,9 @@ type HeyGenRemoteVideo = {
   failureCode: string;
   failureMessage: string;
   model: string;
+  avatarId?: string;
+  voiceId?: string;
+  aspectRatio?: string;
 };
 
 export type CreateAvatarVideoInput = {
@@ -272,9 +303,14 @@ export async function parseHeyGenResponse(response: Response, fallbackMessage: s
   if (!response.ok) {
     const details = parsed?.error?.message || parsed?.message || raw || fallbackMessage;
     const providerMessage = String(details);
-    const message = /insufficient\s+credits?/i.test(providerMessage) && /\bapi\b/i.test(providerMessage)
-      ? "Tài khoản HeyGen đang dùng cho doanh nghiệp chưa đủ API credits để thực hiện thao tác này. Hãy nạp API credits cho tài khoản đó rồi thử lại. Credits của gói HeyGen trên web không thay thế API credits."
-      : providerMessage;
+    const isCreditOrBillingError =
+      response.status === 402
+      || /insufficient\s+credits?|not\s+enough\s+credits?|out\s+of\s+credits?|requires\s+['"]?api['"]?\s+credits?|credit\s+limit|quota\s+exceeded|payment\s+required/i.test(providerMessage);
+    const message = isCreditOrBillingError
+      ? "Có sự cố không mong muốn từ hệ thống. Vui lòng liên hệ quản trị viên để được hỗ trợ."
+      : /does not match any of the expected tags.*avatar_iv/i.test(providerMessage)
+        ? "Diện mạo tạo từ ảnh này chưa hỗ trợ chế độ đang chọn. Vui lòng chuyển Chế độ sang Tiêu chuẩn, Pro hoặc Avatar IV rồi thử lại."
+        : providerMessage;
     throw new HeyGenApiError(message, response.status, parsed || raw);
   }
 
@@ -858,11 +894,68 @@ function normalizeHeyGenVideo(video: any, localRecord?: any): HeyGenRemoteVideo 
     failureCode: String(video?.failure_code || ""),
     failureMessage: String(video?.failure_message || ""),
     model: String(localRecord?.metadata?.title || "Avatar V"),
+    avatarId: String(localRecord?.metadata?.heygenAvatarId || "").trim() || undefined,
+    voiceId: String(localRecord?.metadata?.heygenVoiceId || "").trim() || undefined,
+    aspectRatio: String(localRecord?.metadata?.aspectRatio || "").trim() || undefined,
   };
 }
 
 function isActiveLocalVideoStatus(status: any) {
   return ACTIVE_VIDEO_STATUSES.has(String(status || "").toLowerCase());
+}
+
+const HEYGEN_SIGNED_URL_MAX_AGE_MS = 6 * 24 * 60 * 60 * 1000;
+const HEYGEN_SIGNED_URL_EXPIRY_BUFFER_MS = 60 * 60 * 1000;
+
+function parseAmzDateToMs(value: string): number | null {
+  const match = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/i.exec(value.trim());
+  if (!match) return null;
+  const [, year, month, day, hour, minute, second] = match;
+  return Date.UTC(
+    Number(year),
+    Number(month) - 1,
+    Number(day),
+    Number(hour),
+    Number(minute),
+    Number(second)
+  );
+}
+
+function isHeyGenSignedUrlExpired(url?: string, fallbackTimestamp?: Date | string | number | null): boolean {
+  const raw = String(url || "").trim();
+  if (!raw || raw.startsWith("pending://")) return false;
+  try {
+    const parsed = new URL(raw);
+    const expiresParam = parsed.searchParams.get("Expires") || parsed.searchParams.get("expires");
+    if (expiresParam) {
+      const expiresSec = Number(expiresParam);
+      if (Number.isFinite(expiresSec) && expiresSec > 0) {
+        return expiresSec * 1000 <= Date.now() + HEYGEN_SIGNED_URL_EXPIRY_BUFFER_MS;
+      }
+    }
+
+    const amzDate = parsed.searchParams.get("X-Amz-Date");
+    const amzExpires = parsed.searchParams.get("X-Amz-Expires");
+    if (amzDate && amzExpires) {
+      const signedAtMs = parseAmzDateToMs(amzDate);
+      const ttlSec = Number(amzExpires);
+      if (signedAtMs && Number.isFinite(ttlSec) && ttlSec > 0) {
+        return signedAtMs + ttlSec * 1000 <= Date.now() + HEYGEN_SIGNED_URL_EXPIRY_BUFFER_MS;
+      }
+    }
+
+    const host = parsed.hostname.toLowerCase();
+    const isHeyGenHost = host.endsWith("heygen.ai") || host.endsWith("heygen.com") || host.includes("heygen");
+    if (isHeyGenHost && fallbackTimestamp) {
+      const ts = new Date(fallbackTimestamp).getTime();
+      if (!Number.isNaN(ts)) {
+        return Date.now() - ts >= HEYGEN_SIGNED_URL_MAX_AGE_MS;
+      }
+    }
+  } catch {
+    return false;
+  }
+  return false;
 }
 
 async function deleteLocalVideoRecord(userId: string, videoId: string) {
@@ -1089,6 +1182,14 @@ export const heygenService = {
 
   async getAvatarLookPrompt(userId: string, lookId: string) {
     const accessContext = await getHeyGenAccessContext(userId);
+    if (isErpLookId(lookId)) {
+      if (!accessContext.companyCode) throw new HeyGenApiError("Không xác định được doanh nghiệp.", 403);
+      const doc = await CompanyHeyGenLookModel.findOne({
+        companyCode: accessContext.companyCode.toUpperCase(),
+        lookId,
+      }).lean();
+      return { status: "success", prompt: String(doc?.prompt || "").trim() };
+    }
     const apiKey = requireApiKey(accessContext.apiKey);
     const payload = await requestHeyGenJson(`/v3/avatars/looks/${encodeURIComponent(lookId)}`, undefined, apiKey);
     const item = payload?.data?.look || payload?.data?.avatar_look || payload?.data || payload;
@@ -1105,14 +1206,24 @@ export const heygenService = {
 
   async getAvatarLookImage(userId: string, lookId: string, fallbackUrl?: string) {
     const accessContext = await getHeyGenAccessContext(userId);
-    const apiKey = requireApiKey(accessContext.apiKey);
     let imageUrl = "";
-    try {
-      const payload = await requestHeyGenJson(`/v3/avatars/looks/${encodeURIComponent(lookId)}`, undefined, apiKey);
-      const item = payload?.data?.look || payload?.data?.avatar_look || payload?.data || payload;
-      imageUrl = String(item?.preview_image_url || item?.image_url || item?.preview_image || "").trim();
-    } catch {
-      imageUrl = "";
+    if (isErpLookId(lookId)) {
+      if (accessContext.companyCode) {
+        const doc = await CompanyHeyGenLookModel.findOne({
+          companyCode: accessContext.companyCode.toUpperCase(),
+          lookId,
+        }).lean();
+        imageUrl = String(doc?.imageUrl || "").trim();
+      }
+    } else {
+      const apiKey = requireApiKey(accessContext.apiKey);
+      try {
+        const payload = await requestHeyGenJson(`/v3/avatars/looks/${encodeURIComponent(lookId)}`, undefined, apiKey);
+        const item = payload?.data?.look || payload?.data?.avatar_look || payload?.data || payload;
+        imageUrl = String(item?.preview_image_url || item?.image_url || item?.preview_image || "").trim();
+      } catch {
+        imageUrl = "";
+      }
     }
     if (!imageUrl && fallbackUrl) imageUrl = String(fallbackUrl).trim();
     if (!/^https?:\/\//i.test(imageUrl)) {
@@ -1120,7 +1231,7 @@ export const heygenService = {
     }
     const response = await fetch(imageUrl);
     if (!response.ok) {
-      throw new HeyGenApiError("Không thể tải ảnh diện mạo từ HeyGen.", 502);
+      throw new HeyGenApiError("Không thể tải ảnh diện mạo.", 502);
     }
     const contentType = response.headers.get("content-type") || "image/jpeg";
     const buffer = Buffer.from(await response.arrayBuffer());
@@ -1129,6 +1240,14 @@ export const heygenService = {
 
   async deleteAvatarLook(userId: string, lookId: string) {
     const accessContext = await getHeyGenAccessContext(userId);
+    if (isErpLookId(lookId)) {
+      if (!accessContext.companyCode) throw new HeyGenApiError("Không xác định được doanh nghiệp.", 403);
+      await CompanyHeyGenLookModel.deleteOne({
+        companyCode: accessContext.companyCode.toUpperCase(),
+        lookId,
+      });
+      return { status: "success", deletedLookId: lookId };
+    }
     const apiKey = requireApiKey(accessContext.apiKey);
     await requestHeyGenJson(
       `/v3/avatars/looks/${encodeURIComponent(lookId)}`,
@@ -1139,6 +1258,50 @@ export const heygenService = {
     return { status: "success", deletedLookId: lookId };
   },
 
+  async saveErpLook(userId: string, input: {
+    groupId: string;
+    name: string;
+    imageDataUrl?: string;
+    imageUrl?: string;
+    prompt?: string;
+  }) {
+    const accessContext = await getHeyGenAccessContext(userId);
+    if (!accessContext.companyCode) {
+      throw new HeyGenApiError("Không xác định được doanh nghiệp để lưu diện mạo.", 403);
+    }
+    const groupId = String(input.groupId || "").trim();
+    if (!groupId) throw new HeyGenApiError("Thiếu mã nhóm avatar để lưu diện mạo.", 400);
+    const source = String(input.imageDataUrl || input.imageUrl || "").trim();
+    if (!source) throw new HeyGenApiError("Thiếu dữ liệu ảnh để lưu diện mạo.", 400);
+
+    let finalImageUrl = source;
+    if (!/^https:\/\/res\.cloudinary\.com\//i.test(source)) {
+      finalImageUrl = await cloudinaryService.uploadMedia(source, "igen_erp/marketing/heygen_looks");
+    }
+    const lookId = `${ERP_LOOK_PREFIX}${randomUUID()}`;
+    const lookName = String(input.name || "Diện mạo mới").trim().slice(0, 120) || "Diện mạo mới";
+    await CompanyHeyGenLookModel.create({
+      companyCode: accessContext.companyCode.toUpperCase(),
+      lookId,
+      groupId,
+      name: lookName,
+      imageUrl: finalImageUrl,
+      prompt: String(input.prompt || "").trim().slice(0, 1500),
+      createdBy: userId,
+    });
+    return {
+      status: "success",
+      look: {
+        id: lookId,
+        name: lookName,
+        previewImage: finalImageUrl,
+        isCustom: true,
+        avatarType: "photo_avatar",
+        groupId,
+      } satisfies HeyGenLibraryItem,
+    };
+  },
+
   async moveAvatarLook(userId: string, lookId: string, input: {
     targetGroupId?: string;
     newAvatarName?: string;
@@ -1147,13 +1310,27 @@ export const heygenService = {
     idempotencyKey: string;
   }) {
     const accessContext = await getHeyGenAccessContext(userId);
-    const apiKey = requireApiKey(accessContext.apiKey);
     if (!accessContext.companyCode) throw new HeyGenApiError("Không xác định được doanh nghiệp.", 403);
     const targetGroupId = String(input.targetGroupId || "").trim();
     const newAvatarName = String(input.newAvatarName || "").trim();
     if (!targetGroupId && !newAvatarName) {
       throw new HeyGenApiError("Hãy chọn nhóm avatar đích hoặc nhập tên avatar mới.", 400);
     }
+    if (isErpLookId(lookId) && targetGroupId) {
+      const updated = await CompanyHeyGenLookModel.findOneAndUpdate(
+        { companyCode: accessContext.companyCode.toUpperCase(), lookId },
+        { $set: { groupId: targetGroupId } },
+        { new: true },
+      ).lean();
+      if (!updated) throw new HeyGenApiError("Không tìm thấy diện mạo trong doanh nghiệp này.", 404);
+      return {
+        status: "success",
+        avatar: { id: updated.lookId, name: updated.name, preview_image_url: updated.imageUrl },
+        group: null,
+        deletedSourceLook: true,
+      };
+    }
+    const apiKey = requireApiKey(accessContext.apiKey);
 
     let sourceImageUrl = "";
     let sourceLookName = String(input.lookName || "").trim();
@@ -1226,6 +1403,61 @@ export const heygenService = {
         : null,
       deletedSourceLook,
     };
+  },
+
+  async generateLookStudioImage(userId: string, input: {
+    prompt: string;
+    referenceImageUrl?: string;
+    referenceImageDataUrl?: string;
+    outfitImageDataUrl?: string;
+    backgroundImageDataUrl?: string;
+    aspectRatio?: "16:9" | "9:16";
+    avatarName?: string;
+  }) {
+    const trimmedPrompt = String(input.prompt || "").trim();
+    const referenceImages: string[] = [];
+    const referenceImageRoles: Array<"source" | "supporting" | "annotation"> = [];
+
+    const primaryRef = String(input.referenceImageDataUrl || input.referenceImageUrl || "").trim();
+    if (!primaryRef) {
+      throw new HeyGenApiError("Thiếu ảnh tham chiếu của nhân vật.", 400);
+    }
+    referenceImages.push(primaryRef);
+    referenceImageRoles.push("source");
+
+    const roleNotes: string[] = [
+      "REFERENCE IMAGE 1 is the exact person to preserve: keep their exact face, facial features, age, expression style, hairstyle, glasses (if any), and skin tone photorealistic and recognizable.",
+    ];
+    if (input.outfitImageDataUrl) {
+      referenceImages.push(input.outfitImageDataUrl);
+      referenceImageRoles.push("supporting");
+      roleNotes.push(`REFERENCE IMAGE ${referenceImages.length} is the target outfit/clothing: dress the person from REFERENCE IMAGE 1 in this exact outfit naturally with realistic folds, fit, and lighting.`);
+    }
+    if (input.backgroundImageDataUrl) {
+      referenceImages.push(input.backgroundImageDataUrl);
+      referenceImageRoles.push("supporting");
+      roleNotes.push(`REFERENCE IMAGE ${referenceImages.length} is the target background/environment: place the person from REFERENCE IMAGE 1 naturally into this setting with matching lighting and depth of field.`);
+    }
+
+    const composedPrompt = [
+      "GENERATION MODE: IMAGE EDIT",
+      ...roleNotes,
+      `USER REQUEST: ${trimmedPrompt || "Update the outfit and background naturally according to the reference images while keeping the exact same person."}`,
+      "Output a single clean, natural, photorealistic portrait photograph suitable for a video presenter avatar. No text overlays, no watermarks, no collages, no split frames.",
+    ].join("\n\n");
+
+    const generated = await openrouterGenerateImage({
+      model: "google/gemini-nano-banana-2.1",
+      useImagesApi: true,
+      prompt: composedPrompt,
+      aspectRatio: input.aspectRatio === "16:9" ? "16:9" : "9:16",
+      referenceImages,
+      referenceImageRoles,
+    });
+    if (!generated?.url) {
+      throw new HeyGenApiError("Không tạo được ảnh diện mạo mới. Vui lòng thử lại.", 502);
+    }
+    return { status: "success", imageUrl: generated.url, userId };
   },
 
   async createVoice(userId: string, input: {
@@ -1499,15 +1731,17 @@ export const heygenService = {
       libraryCache.delete(cacheKey);
     }
     const cached = libraryCache.get(cacheKey);
+    const erpLooks = await listCompanyErpLooks(accessContext.companyCode);
     if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
       const { avatars, voices, personalVoices, sources } = cached.data;
+      const filteredAvatars = filterLibraryByAccess(
+        avatars,
+        selectedAvatarIds,
+        accessContext.allowFullLibrary
+      );
       return {
         status: "success",
-        avatars: filterLibraryByAccess(
-          avatars,
-          selectedAvatarIds,
-          accessContext.allowFullLibrary
-        ),
+        avatars: [...erpLooks, ...filteredAvatars],
         voices,
         personalVoices: personalVoices || [],
         sources,
@@ -1572,13 +1806,14 @@ export const heygenService = {
       timestamp: Date.now(),
     });
 
+    const filteredAvatars = filterLibraryByAccess(
+      avatars,
+      selectedAvatarIds,
+      accessContext.allowFullLibrary
+    );
     return {
       status: "success",
-      avatars: filterLibraryByAccess(
-        avatars,
-        selectedAvatarIds,
-        accessContext.allowFullLibrary
-      ),
+      avatars: [...erpLooks, ...filteredAvatars],
       voices: voiceResult.items,
       personalVoices: personalVoiceResult.items,
       sources: dataToCache.sources,
@@ -1842,9 +2077,20 @@ export const heygenService = {
 
     const accessContext = await getHeyGenAccessContext(userId);
     const apiKey = requireApiKey(accessContext.apiKey);
-    await ensureDigitalTwinConsentIsAccepted(normalizedAvatarId, apiKey);
+    const erpLookDoc = isErpLookId(normalizedAvatarId)
+      ? await CompanyHeyGenLookModel.findOne({
+        companyCode: String(accessContext.companyCode || "").toUpperCase(),
+        lookId: normalizedAvatarId,
+      }).lean()
+      : null;
+    if (isErpLookId(normalizedAvatarId) && !erpLookDoc?.imageUrl) {
+      throw new HeyGenApiError("Không tìm thấy diện mạo này trong doanh nghiệp.", 404);
+    }
+    if (!erpLookDoc) {
+      await ensureDigitalTwinConsentIsAccepted(normalizedAvatarId, apiKey);
+    }
 
-    if (input.engineType === "avatar_iii") {
+    if (input.engineType === "avatar_iii" && !erpLookDoc) {
       return heygenLegacyService.generateLegacyVideo(userId, input);
     }
     const {
@@ -1882,7 +2128,7 @@ export const heygenService = {
       ? accessContext.avatarIds
       : (accessContext.avatarId ? [accessContext.avatarId] : []);
 
-    if (!accessContext.allowFullLibrary && !allowedAvatarIds.includes(avatarId)) {
+    if (!erpLookDoc && !accessContext.allowFullLibrary && !allowedAvatarIds.includes(avatarId)) {
       throw new HeyGenApiError("Avatar này không được cấp cho tài khoản hiện tại.", 403);
     }
 
@@ -1890,15 +2136,30 @@ export const heygenService = {
       throw new HeyGenApiError("Giọng đọc này không được cấp cho tài khoản hiện tại.", 403);
     }
 
-    const isAvatar6Engine = engineType === "heygen-avatar-6" || engineType === "heygen-avatar-6-turbo";
+    const supportedImageEngines = new Set(["avatar_iv", "heygen-avatar-6", "heygen-avatar-6-turbo"]);
+    if (erpLookDoc && engineType && !supportedImageEngines.has(engineType)) {
+      throw new HeyGenApiError(
+        "Diện mạo tạo từ ảnh này chưa hỗ trợ chế độ đang chọn. Vui lòng chuyển Chế độ sang Tiêu chuẩn, Pro hoặc Avatar IV rồi thử lại.",
+        400,
+      );
+    }
+    const effectiveEngineType = engineType;
+    const isAvatar6Engine = effectiveEngineType === "heygen-avatar-6" || effectiveEngineType === "heygen-avatar-6-turbo";
     const resolvedResolution = isAvatar6Engine ? "1080p" : (resolution || "720p");
 
-    const requestBody: Record<string, any> = {
-      type: "avatar",
-      avatar_id: avatarId,
-      aspect_ratio: aspectRatio || "16:9",
-      resolution: resolvedResolution,
-    };
+    const requestBody: Record<string, any> = erpLookDoc
+      ? {
+        type: "image",
+        image: { type: "url", url: String(erpLookDoc.imageUrl) },
+        aspect_ratio: aspectRatio || "16:9",
+        resolution: resolvedResolution,
+      }
+      : {
+        type: "avatar",
+        avatar_id: avatarId,
+        aspect_ratio: aspectRatio || "16:9",
+        resolution: resolvedResolution,
+      };
 
     if (backgroundAssetId) {
       const backgroundAsset = await CompanyHeyGenAssetModel.findOne({
@@ -2000,15 +2261,15 @@ export const heygenService = {
 
     const motionExpressiveness = expressiveMotion === false ? "less" : "default";
 
-    if (engineType === "heygen-avatar-6") {
+    if (effectiveEngineType === "heygen-avatar-6") {
       requestBody.engine = { type: "heygen-avatar-6", motion_expressiveness: motionExpressiveness };
-    } else if (engineType === "heygen-avatar-6-turbo") {
+    } else if (effectiveEngineType === "heygen-avatar-6-turbo") {
       requestBody.engine = { type: "heygen-avatar-6-turbo", motion_expressiveness: motionExpressiveness };
-    } else if (engineType === "avatar_v") {
+    } else if (effectiveEngineType === "avatar_v") {
       requestBody.engine = { type: "avatar_v" };
-    } else if (engineType === "avatar_iv") {
+    } else if (effectiveEngineType === "avatar_iv") {
       requestBody.engine = { type: "avatar_iv" };
-    } else if (engineType === "avatar_iii") {
+    } else if (effectiveEngineType === "avatar_iii") {
       requestBody.engine = { type: "avatar_iii" };
     }
 
@@ -2111,6 +2372,52 @@ export const heygenService = {
     };
   },
 
+  async getDownloadableVideoUrl(userId: string, videoId: string) {
+    const filters: any[] = [{ "metadata.heygenVideoId": videoId }];
+    if (mongoose.Types.ObjectId.isValid(videoId)) {
+      filters.push({ _id: videoId });
+    }
+    const record = await AIMediaModel.findOne({
+      userId,
+      mediaType: "video",
+      $or: filters,
+    }).lean();
+
+    if (!record) {
+      throw new Error("Không tìm thấy video cần tải xuống.");
+    }
+
+    let resolvedUrl = String(record.url || record.metadata?.captionedVideoUrl || "").trim();
+    const heygenVideoId = String(record.metadata?.heygenVideoId || "").trim();
+    const lastUpdated = (record as any).updatedAt || record.createdAt;
+
+    if (
+      heygenVideoId &&
+      (!resolvedUrl || resolvedUrl.startsWith("pending://") || isHeyGenSignedUrlExpired(resolvedUrl, lastUpdated))
+    ) {
+      try {
+        const refreshed = await this.getVideoStatus(userId, heygenVideoId);
+        if (refreshed?.videoUrl) {
+          resolvedUrl = String(refreshed.videoUrl).trim();
+        }
+      } catch (err) {
+        console.error(`[getDownloadableVideoUrl] Refresh failed for ${heygenVideoId}:`, err);
+      }
+    }
+
+    if (!resolvedUrl || resolvedUrl.startsWith("pending://")) {
+      throw new Error("Video chưa sẵn sàng để tải xuống.");
+    }
+
+    const baseTitle = String(record.metadata?.title || record.prompt || "heygen-video")
+      .trim()
+      .slice(0, 60)
+      .replace(/[\\/:*?"<>|]/g, "")
+      .trim();
+    const fileName = `${baseTitle || "heygen-video"}.mp4`;
+    return { url: resolvedUrl, fileName };
+  },
+
   async getVideoHistory(userId: string) {
     const localRecords = await AIMediaModel.find({
       userId,
@@ -2127,45 +2434,68 @@ export const heygenService = {
       r.metadata?.status && ACTIVE_VIDEO_STATUSES.has(String(r.metadata.status).toLowerCase())
     );
 
-    if (activeRecords.length > 0) {
+    const expiredCompletedRecords = localRecords.filter((r) => {
+      const videoId = String(r.metadata?.heygenVideoId || "").trim();
+      if (!videoId) return false;
+      const status = String(r.metadata?.status || "").toLowerCase();
+      if (ACTIVE_VIDEO_STATUSES.has(status) || status === "failed" || status === "error") {
+        return false;
+      }
+      const lastUpdated = (r as any).updatedAt || r.createdAt;
+      const thumbUrl = String(r.metadata?.thumbnailUrl || "").trim();
+      const videoUrl = String(r.url || "").trim();
+      return (
+        !thumbUrl ||
+        isHeyGenSignedUrlExpired(thumbUrl, lastUpdated) ||
+        isHeyGenSignedUrlExpired(videoUrl, lastUpdated)
+      );
+    });
+
+    const recordsToRefresh = [...activeRecords, ...expiredCompletedRecords.slice(0, 30)];
+
+    if (recordsToRefresh.length > 0) {
       try {
         const accessContext = await getHeyGenAccessContext(userId);
         const apiKey = accessContext.apiKey;
         if (apiKey) {
-          await Promise.allSettled(
-            activeRecords.map(async (record) => {
-              try {
-                const videoId = record.metadata.heygenVideoId;
-                if (!videoId) return;
-                let data: any = null;
+          const BATCH_SIZE = 5;
+          for (let i = 0; i < recordsToRefresh.length; i += BATCH_SIZE) {
+            const batch = recordsToRefresh.slice(i, i + BATCH_SIZE);
+            await Promise.allSettled(
+              batch.map(async (record) => {
                 try {
-                  data = await requestHeyGenJson(`/v3/videos/${encodeURIComponent(videoId)}`, undefined, apiKey);
-                } catch (v3Err) {
+                  const videoId = record.metadata?.heygenVideoId;
+                  if (!videoId) return;
+                  let data: any = null;
                   try {
-                    data = await heygenLegacyService.getLegacyStatus(videoId, apiKey);
-                  } catch (v1Err) {
-                    console.error(`[getVideoHistory] Status fetch failed for video ${videoId}:`, v1Err);
-                    throw v3Err;
+                    data = await requestHeyGenJson(`/v3/videos/${encodeURIComponent(videoId)}`, undefined, apiKey);
+                  } catch (v3Err) {
+                    try {
+                      data = await heygenLegacyService.getLegacyStatus(videoId, apiKey);
+                    } catch (v1Err) {
+                      console.error(`[getVideoHistory] Status fetch failed for video ${videoId}:`, v1Err);
+                      throw v3Err;
+                    }
                   }
+                  const normalized = normalizeStatusPayload(data);
+                  await upsertVideoRecord(userId, {
+                    videoId,
+                    videoUrl: normalized.videoUrl || undefined,
+                    captionedVideoUrl: normalized.captionedVideoUrl || undefined,
+                    subtitleUrl: normalized.subtitleUrl || undefined,
+                    thumbnailUrl: normalized.thumbnailUrl || undefined,
+                    script: record.prompt || "Video người thật",
+                    status: normalized.jobStatus || record.metadata?.status,
+                    aspectRatio: record.metadata?.aspectRatio,
+                    title: record.metadata?.title,
+                    description: record.metadata?.description,
+                  });
+                } catch (e) {
+                  console.error(`[getVideoHistory] Error polling live status for video ${record._id}:`, e);
                 }
-                const normalized = normalizeStatusPayload(data);
-                await upsertVideoRecord(userId, {
-                  videoId,
-                  videoUrl: normalized.videoUrl || undefined,
-                  captionedVideoUrl: normalized.captionedVideoUrl || undefined,
-                  subtitleUrl: normalized.subtitleUrl || undefined,
-                  thumbnailUrl: normalized.thumbnailUrl || undefined,
-                  script: record.prompt || "Video người thật",
-                  status: normalized.jobStatus,
-                  aspectRatio: record.metadata?.aspectRatio,
-                  title: record.metadata?.title,
-                  description: record.metadata?.description,
-                });
-              } catch (e) {
-                console.error(`[getVideoHistory] Error polling live status for video ${record._id}:`, e);
-              }
-            })
-          );
+              })
+            );
+          }
 
           // Refetch updated list from DB
           const updatedRecords = await AIMediaModel.find({

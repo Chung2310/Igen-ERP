@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import QRCode from "qrcode";
 
-export function HeyGenConsentQrCode({ url }: { url: string }) {
+export function HeyGenConsentQrCode({ url, hideCaption = false }: { url: string; hideCaption?: boolean }) {
   const [qrDataUrl, setQrDataUrl] = useState("");
   const [error, setError] = useState("");
 
@@ -32,9 +32,11 @@ export function HeyGenConsentQrCode({ url }: { url: string }) {
       ) : (
         <p role="status" aria-busy="true" className="flex size-48 items-center justify-center text-sm text-on-surface-variant">Đang tạo mã QR…</p>
       )}
-      <figcaption className="max-w-48 text-pretty text-xs text-on-surface-variant">
-        Quét mã để mở trang xác nhận. Hãy đọc đúng nguyên văn kịch bản và rõ tiếng. Nếu video chưa được chấp nhận, vui lòng xác thực lại bằng cách quay và gửi video mới.
-      </figcaption>
+      {!hideCaption && (
+        <figcaption className="max-w-48 text-pretty text-xs text-on-surface-variant">
+          Quét mã để mở trang xác nhận. Hãy đọc đúng nguyên văn kịch bản và rõ tiếng. Nếu video chưa được chấp nhận, vui lòng xác thực lại bằng cách quay và gửi video mới.
+        </figcaption>
+      )}
     </figure>
   );
 }

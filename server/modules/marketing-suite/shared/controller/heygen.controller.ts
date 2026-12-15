@@ -116,6 +116,29 @@ export const heygenController = {
     }
   },
 
+  async generateLookStudioImage(req: Request, res: Response) {
+    try {
+      const userId = (req as any).user?.id;
+      if (!userId) return res.status(401).json({ status: "error", message: "Yêu cầu đăng nhập" });
+      const result = await heygenService.generateLookStudioImage(userId, req.body);
+      return res.status(200).json({ status: "success", imageUrl: result.imageUrl });
+    } catch (error: any) {
+      console.error("[heygenController.generateLookStudioImage] Error:", error);
+      return res.status(getErrorStatus(error)).json({ status: "error", message: error.message || "Không thể tạo ảnh diện mạo mới." });
+    }
+  },
+
+  async saveErpLook(req: Request, res: Response) {
+    try {
+      const userId = (req as any).user?.id;
+      if (!userId) return res.status(401).json({ status: "error", message: "Yêu cầu đăng nhập" });
+      return res.status(201).json(await heygenService.saveErpLook(userId, req.body));
+    } catch (error: any) {
+      console.error("[heygenController.saveErpLook] Error:", error);
+      return res.status(getErrorStatus(error)).json({ status: "error", message: error.message || "Không thể lưu diện mạo mới." });
+    }
+  },
+
   async createVoice(req: Request, res: Response) {
     try {
       const userId = (req as any).user?.id;
@@ -319,6 +342,33 @@ export const heygenController = {
     } catch (error: any) {
       console.error("[heygenController.getVideoStatus] Error:", error);
       return res.status(getErrorStatus(error)).json({ status: "error", message: "Lỗi lấy trạng thái video", details: error.message });
+    }
+  },
+
+  async downloadVideo(req: Request, res: Response) {
+    try {
+      const userId = (req as any).user?.id;
+      if (!userId) {
+        return res.status(401).json({ status: "error", message: "Yêu cầu đăng nhập" });
+      }
+      const { url, fileName } = await heygenService.getDownloadableVideoUrl(userId, req.params.videoId);
+      const upstream = await fetch(url);
+      if (!upstream.ok) {
+        throw new Error(`Không thể tải video từ máy chủ (${upstream.status}).`);
+      }
+      const buffer = Buffer.from(await upstream.arrayBuffer());
+      const contentType = upstream.headers.get("content-type") || "video/mp4";
+      const safeAsciiName = fileName.replace(/[^a-zA-Z0-9._-]/g, "_") || "heygen-video.mp4";
+      res.setHeader("Content-Type", contentType);
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="${safeAsciiName}"; filename*=UTF-8''${encodeURIComponent(fileName)}`
+      );
+      res.setHeader("Content-Length", String(buffer.length));
+      return res.status(200).send(buffer);
+    } catch (error: any) {
+      console.error("[heygenController.downloadVideo] Error:", error);
+      return res.status(getErrorStatus(error)).json({ status: "error", message: "Không thể tải xuống video", details: error.message });
     }
   },
 

@@ -112,11 +112,15 @@ async function parseJsonResponse(response: Response, fallbackMessage: string) {
         parsed = null;
       }
     }
-    const detailMsg = parsed?.details || parsed?.message || fallbackMessage;
-    if (/Chưa cấu hình khóa API HeyGen/i.test(`${parsed?.message || ""} ${parsed?.details || ""}`)) {
+    const primaryMsg = String(parsed?.message || "").trim();
+    const detailText = String(parsed?.details || "").trim();
+    if (/Chưa cấu hình khóa API HeyGen/i.test(`${primaryMsg} ${detailText}`)) {
       throw new Error("Liên hệ Quản trị viên để mở khóa tính năng này");
     }
-    throw new Error(parsed?.message && parsed?.details ? `${parsed.message} (${parsed.details})` : detailMsg);
+    if (primaryMsg && detailText && primaryMsg !== detailText) {
+      throw new Error(`${primaryMsg} (${detailText})`);
+    }
+    throw new Error(primaryMsg || detailText || fallbackMessage);
   }
 
   if (!contentType.includes("application/json")) {
@@ -217,6 +221,41 @@ export const heygenApi = {
       group: data.group,
       deletedSourceLook: Boolean(data.deletedSourceLook),
     };
+  },
+
+  async generateLookStudioImage(input: {
+    prompt: string;
+    referenceImageUrl?: string;
+    referenceImageDataUrl?: string;
+    outfitImageDataUrl?: string;
+    backgroundImageDataUrl?: string;
+    aspectRatio?: "16:9" | "9:16";
+    avatarName?: string;
+  }): Promise<{ imageUrl: string }> {
+    const response = await fetch("/api/v1/heygen/look-studio/generate", {
+      method: "POST",
+      headers: getJwtHeaders(true),
+      body: JSON.stringify(input),
+    });
+    const data = await parseJsonResponse(response, "Không thể tạo ảnh diện mạo mới.");
+    return { imageUrl: String(data?.imageUrl || "") };
+  },
+
+  async saveErpLook(input: {
+    groupId: string;
+    name: string;
+    imageDataUrl?: string;
+    imageUrl?: string;
+    prompt?: string;
+  }): Promise<HeyGenLibraryItem> {
+    const response = await fetch("/api/v1/heygen/erp-looks", {
+      method: "POST",
+      headers: getJwtHeaders(true),
+      body: JSON.stringify(input),
+    });
+    const data = await parseJsonResponse(response, "Không thể lưu diện mạo mới.");
+    heygenLibraryCache = null;
+    return data.look as HeyGenLibraryItem;
   },
 
   async createVoice(input: {
@@ -456,6 +495,24 @@ export const heygenApi = {
       body: JSON.stringify(payload),
     });
     return parseJsonResponse(response, "Không thể tạo bản nghe thử giọng nói.");
+  },
+
+  async downloadVideoBlob(videoId: string): Promise<Blob> {
+    const response = await fetch(`/api/v1/heygen/videos/${encodeURIComponent(videoId)}/download`, {
+      method: "GET",
+      headers: getJwtHeaders(false),
+    });
+    if (!response.ok) {
+      let message = "Không thể tải xuống video.";
+      try {
+        const data = await response.json();
+        message = data?.details || data?.message || message;
+      } catch {
+        // ignore non-json error body
+      }
+      throw new Error(message);
+    }
+    return response.blob();
   },
 
   clearLibraryCache() {
