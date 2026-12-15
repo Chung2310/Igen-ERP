@@ -25,7 +25,7 @@ const MODULE_LABEL_ALIASES: Partial<Record<ModuleKey, string[]>> = {
   repair: ["Phiếu sửa chữa", "Sửa chữa bảo hành", "Bảo hành thiết bị"],
   finance: ["Thu chi tài chính", "Công nợ tài chính", "Kế toán doanh nghiệp"],
   marketing: ["Tự động hóa marketing", "Marketing tự động"],
-  "social-marketing": ["Chiến dịch nội dung", "Lịch nội dung mạng xã hội", "Bài đăng mạng xã hội"],
+  "social-marketing": ["Phòng Marketing AI", "AI Studio", "Chiến dịch nội dung", "Lịch nội dung mạng xã hội", "Bài đăng mạng xã hội"],
   "omni-inbox": ["Hộp thư đa kênh", "Inbox đa kênh", "Hội thoại khách hàng"],
   "company-knowledge": ["Kho tri thức công ty", "Cơ sở tri thức công ty"],
   "legal-reference": ["Văn bản pháp luật", "Tra cứu pháp lý", "Quy định pháp luật"],

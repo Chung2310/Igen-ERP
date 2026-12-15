@@ -104,7 +104,7 @@ export const TAB_SEO_MAP: Partial<Record<TabType, SeoMeta>> & Record<string, Seo
   "BÁO GIÁ": { title: "Báo giá", description: "Báo giá, dự toán và chứng từ thương mại", keywords: "", path: "/bao-gia", robots: "noindex, nofollow" },
   "QUẢN LÝ Y TẾ": { title: "Quản lý Hệ thống Y tế", description: "Bệnh nhân, lượt khám, lịch hẹn và chăm sóc", keywords: "", path: "/quan-ly-y-te", robots: "noindex, nofollow" },
   "GÓI AI & LƯỢT SỬ DỤNG": { title: "Gói AI & lượt sử dụng", description: "Gói AI và hạn mức sử dụng chung của doanh nghiệp", keywords: "", path: "/goi-ai", robots: "noindex, nofollow" },
-  "CHIẾN DỊCH NỘI DUNG": { title: "Chiến dịch nội dung", description: "Quản lý chiến dịch nội dung", keywords: "", path: "/chien-dich-noi-dung", robots: "noindex, nofollow" },
+  "CHIẾN DỊCH NỘI DUNG": { title: "Phòng Marketing AI", description: "Quản lý Phòng Marketing AI, chiến dịch nội dung và AI Studio", keywords: "", path: "/chien-dich-noi-dung", robots: "noindex, nofollow" },
   "MARKETING": { title: "Marketing tự động", description: "Cài đặt chăm sóc khách hàng tự động và nhật ký gửi", keywords: "", path: "/marketing", robots: "noindex, nofollow" },
   "OMNI INBOX": { title: "Hộp thư đa kênh", description: "Quản lý hội thoại khách hàng", keywords: "", path: "/omni-inbox", robots: "noindex, nofollow" },
   "ĐỐI SOÁT NHÀ MẠNG": { title: "Đối soát khách hàng nhà mạng", description: "Đối soát khách hàng nhà mạng từ bảng kê Excel và ảnh hợp đồng.", keywords: "", path: "/doi-soat-nha-mang", robots: "noindex, nofollow" },

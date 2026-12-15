@@ -1,8 +1,8 @@
 import { choiceReplyIntent, confirmsPreview } from "./assistant-choice-reply";
 import React, { useCallback, useEffect, useId, useRef, useState } from "react";
 import { animate, useReducedMotion } from "motion/react";
-import { Brain, ChartNoAxesCombined, ChevronDown, ChevronRight, FileAudio, FileImage, FileText, History, Image, Maximize2, MessageSquare, MessageSquarePlus, Mic, MicOff, Minimize2, Network, NotebookPen, Paperclip, Plus, Presentation, RefreshCw, Search, SendHorizontal, Settings2, Square, SquarePen, Star, Trash2, UserRound, Video, Volume2, VolumeX, WandSparkles, X, type LucideIcon } from "lucide-react";
-import { GlobalSidebarSearch, type SidebarSearchItem } from "./GlobalSidebarSearch";
+import { Brain, ChartNoAxesCombined, ChevronRight, FileAudio, FileImage, FileText, History, Image, Maximize2, MessageSquare, MessageSquarePlus, Mic, MicOff, Minimize2, Network, NotebookPen, Paperclip, Plus, Presentation, RefreshCw, Search, SendHorizontal, Settings2, Square, SquarePen, Star, Trash2, UserRound, Video, Volume2, VolumeX, WandSparkles, X, type LucideIcon } from "lucide-react";
+import { GlobalSidebarSearch } from "./GlobalSidebarSearch";
 import { assistantService, AssistantServiceError, type AssistantConversationCursor, type AssistantConversationSummary, type AssistantTurnInput } from "../../services/assistantService";
 import { pollAssistantTurnStatus, runAssistantTurnWithRecovery } from "../../shared/assistant-turn-recovery";
 import { readAssistantConversationAttachment, storeAssistantConversationAttachments } from "../../services/assistantConversationAttachments";
@@ -32,15 +32,12 @@ import { AssistantAgents } from "./AssistantAgents";
 import { AssistantProjectWorkspace } from "./AssistantProjectWorkspace";
 import { AssistantProjectIcon } from "./AssistantProjectIcon";
 import { moveAssistantConversationToProject, readAssistantProjects, saveAssistantProjects, type AssistantProject, type AssistantProjectConversation } from "./assistant-project-data";
-import { AssistantStudio, assistantStudioFavoriteTools } from "./AssistantStudio";
-import { useAssistantStudioToolFavorites } from "./useAssistantStudioToolFavorites";
 import { AssistantNotebook } from "./AssistantNotebook";
 import { AssistantMeetingNotes } from "./AssistantMeetingNotes";
 import { AssistantHistoryTabs } from "./AssistantHistoryTabs";
 import { AssistantStudioHistory } from "./AssistantStudioHistory";
 import { AssistantPromptLibrary, AssistantPromptLibraryAction } from "./AssistantPromptLibrary";
 import { assistantHistoryCategories, filterAssistantHistory, type AssistantHistoryCategory } from "./assistant-history";
-import type { AssistantStudioHistoryEntry } from "../../services/assistantStudioHistory";
 import { cn } from "../../modules/student-management/lib/utils";
 import { readAssistantTableFile } from "./assistant-table-file";
 import { AssistantTrainingContentForm } from "./AssistantTrainingContentForm";
@@ -88,7 +85,6 @@ function readAssistantConversationPreferences(key: string): AssistantConversatio
   } catch { return {}; }
 }
 const ASSISTANT_REQUEST_ID_CONFLICT = "Mã yêu cầu đã được dùng cho nội dung khác.";
-const MemoAssistantStudio = React.memo(AssistantStudio);
 const assistantHeaderOptions = [{ value: "qa", label: "Hỏi đáp" }, { value: "work", label: "Thao tác" }];
 const quotationQuickPrompts = ["Tạo báo giá cho khách hàng", "Tra cứu báo giá hoặc dự toán", "Thêm sản phẩm vào bảng giá"];
 const assistantQuickPrompts: Record<AssistantMode, readonly string[]> = {
@@ -350,11 +346,6 @@ function storedConversation(key: string): string {
 
 function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId, creatorName, mode, headerPanel, openRequest, quotationOnly, assistantMode, initialConversationId, onAssistantModeChange }: { storageScope: string; launcherStorageScope: string; branchId: string; deviceId?: string; creatorName?: string; mode: "popup" | "standalone"; headerPanel: boolean; openRequest: number; quotationOnly: boolean; assistantMode: AssistantMode; initialConversationId: string | null; onAssistantModeChange: (mode: AssistantMode, conversationId?: string) => void }) {
   const { userProfile } = useAuth();
-  const marketingPermissions = userProfile?.role === "admin" || userProfile?.role === "superadmin"
-    ? ["*"]
-    : userProfile?.permissions || [];
-  const canUseMarketingTools = (marketingPermissions.includes("*") || marketingPermissions.includes("marketing:manage"))
-    && Boolean(userProfile?.enabledModules?.includes("social-marketing"));
   const greetingName = userProfile?.displayName || "bạn";
   const isStandaloneChatHome = mode === "standalone" && assistantMode === "qa";
   const chatGreeting = `Chào ${greetingName}, tôi có thể giúp gì cho bạn?`;
@@ -403,9 +394,6 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
   const conversationPreferencesKey = `${storageBaseKey}:conversation-preferences`;
   const [conversationPreferences, setConversationPreferences] = useState<AssistantConversationPreferences>(() => readAssistantConversationPreferences(conversationPreferencesKey));
   const conversationPreferencesRef = useRef(conversationPreferences);
-  const { favoriteIds: favoriteStudioToolIds, toggleFavorite: toggleStudioToolFavorite } = useAssistantStudioToolFavorites();
-  const favoriteStudioTools = assistantStudioFavoriteTools.filter(tool => favoriteStudioToolIds.includes(tool.id) && (!tool.requiresMarketingAccess || canUseMarketingTools));
-  const [studioFavoritesExpanded, setStudioFavoritesExpanded] = useState(true);
   const projectsKey = `igen_ai_assistant_projects:${storageScope}`;
   const [projects, setProjectsState] = useState<AssistantProject[]>(() => readAssistantProjects(projectsKey));
   const projectsRef = useRef(projects);
@@ -488,8 +476,8 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
     return () => controller.abort();
   }, [settingsRetry]);
   const [password, setPassword] = useState("");
-  const [view, setView] = useState<"chat" | "history" | "studio" | "notebook" | "meeting" | "projects" | "tools" | "agents">("chat");
-  const [mountedViews, setMountedViews] = useState({ studio: false, notebook: false, meeting: false, projects: false, tools: false, agents: false });
+  const [view, setView] = useState<"chat" | "history" | "notebook" | "meeting" | "projects" | "tools" | "agents">("chat");
+  const [mountedViews, setMountedViews] = useState({ notebook: false, meeting: false, projects: false, tools: false, agents: false });
   const [promptLibraryOpen, setPromptLibraryOpen] = useState(false);
   const [deepResearchEnabled, setDeepResearchEnabled] = useState(false);
   const [isViewingHistory, setIsViewingHistory] = useState(Boolean(initialConversationId));
@@ -502,8 +490,6 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
   const [historySearchQuery, setHistorySearchQuery] = useState("");
   const historyScopeRef = useRef({ branchId, query: "" });
   const [historyCategory, setHistoryCategory] = useState<AssistantHistoryCategory>(assistantMode);
-  const [studioHistoryItem, setStudioHistoryItem] = useState<AssistantStudioHistoryEntry | null>(null);
-  const [studioToolRequest, setStudioToolRequest] = useState<{ toolId: string | null; requestId: number } | null>(null);
   const [pendingConversationDelete, setPendingConversationDelete] = useState<AssistantConversationSummary | null>(null);
   const [deletingConversationId, setDeletingConversationId] = useState<string | null>(null);
   const [lastReply, setLastReply] = useState<AssistantReply | null>(null);
@@ -1812,13 +1798,13 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
   const historySearchTerm = historySearchQuery.trim();
   const visibleHistoryConversations = filterAssistantHistory(conversations, historyCategory);
   const historyCategoryLabel = assistantHistoryCategories.find(category => category.value === historyCategory)?.label ?? "Lịch sử";
-  const changeView = (nextView: "chat" | "history" | "studio" | "notebook" | "meeting" | "projects" | "tools" | "agents") => {
+  const changeView = (nextView: "chat" | "history" | "notebook" | "meeting" | "projects" | "tools" | "agents") => {
     if (nextView === "projects") {
       setPendingProjectOpen(null);
       onAssistantModeChange("qa");
     }
     if (nextView !== "chat") { closeSpeech(); stopReplySpeech(); }
-    if (nextView === "studio" || nextView === "notebook" || nextView === "meeting" || nextView === "tools" || nextView === "projects" || nextView === "agents") {
+    if (nextView === "notebook" || nextView === "meeting" || nextView === "tools" || nextView === "projects" || nextView === "agents") {
       setMountedViews(current => current[nextView] ? current : { ...current, [nextView]: true });
     }
     setView(nextView);
@@ -1830,10 +1816,15 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
     if (currentConversationProject) setSelectedProjectId(currentConversationProject.id);
     changeView("projects");
   };
-  const openStudioTool = (toolId: string) => {
-    setStudioHistoryItem(null);
-    setStudioToolRequest(request => ({ toolId, requestId: (request?.requestId ?? 0) + 1 }));
-    changeView("studio");
+  const openStudioTool = (toolId?: string) => {
+    closeSpeech();
+    stopReplySpeech();
+    if (mode === "popup") setIsOpen(false);
+    const params = new URLSearchParams({ sub: "ai-studio" });
+    if (toolId) params.set("tool", toolId);
+    const nextUrl = `/chien-dich-noi-dung?${params.toString()}`;
+    window.history.pushState(null, "", nextUrl);
+    window.dispatchEvent(new PopStateEvent("popstate"));
   };
   const openProjectCreate = () => {
     setSelectedProjectId(null);
@@ -1912,7 +1903,6 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
     setPendingProjectPrompt(null);
     void handleSend(pendingProjectPrompt.text);
   }, [pendingProjectPrompt, assistantMode, conversationId, synced, isLoading, isViewingHistory]);
-  const closeStudioHistoryItem = useCallback(() => setStudioHistoryItem(null), []);
   const openChatFeature = (action: ChatFeatureAction) => {
     if ("view" in action) {
       changeView(action.view);
@@ -2174,12 +2164,6 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
               {!sidebarCollapsed && <GlobalSidebarSearch
                 items={[
                   { id: "assistant-chat", label: "Trò chuyện", keywords: "chat hoi dap qa", onSelect: () => openMode("qa") },
-                  { id: "assistant-studio", label: "AI Studio", keywords: "studio hinh anh video infographic slide audio bieu do mindmap", onSelect: () => changeView("studio") },
-                  ...favoriteStudioTools.map((tool): SidebarSearchItem => ({
-                    id: `assistant-studio-${tool.id}`,
-                    label: tool.title,
-                    onSelect: () => openStudioTool(tool.id),
-                  })),
                   { id: "assistant-notebook", label: "Notebook", keywords: "so tay ghi chu tai lieu", onSelect: () => changeView("notebook") },
                   { id: "assistant-meeting", label: "Ghi chép cuộc họp", keywords: "meeting bien ban cuoc hop", onSelect: () => changeView("meeting") },
                   { id: "assistant-igenai", label: "Trợ lý iGenAI", keywords: "igen ai thao tac cong viec", onSelect: openAssistantInput },
@@ -2193,16 +2177,6 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
             </div>
             <nav id="assistant-sidebar-navigation" className="assistant-sidebar-navigation flex flex-col gap-1 py-1" aria-label="Chế độ trợ lý">
               <button type="button" aria-label="Trò chuyện" data-sidebar-tooltip="Trò chuyện" aria-current={isChatNavigationActive ? "page" : undefined} onClick={() => openMode("qa")} className={cn("assistant-side-item", isChatNavigationActive && "is-active", focusClass)}><AssistantRailIcon name="chat" active={isChatNavigationActive} /><span className="assistant-side-label" aria-hidden={sidebarCollapsed}>Trò chuyện</span></button>
-              <div className="relative">
-                <button type="button" aria-label="AI Studio" data-sidebar-tooltip="AI Studio" aria-current={view === "studio" ? "page" : undefined} onClick={() => changeView("studio")} className={cn("assistant-side-item", favoriteStudioTools.length > 0 && "pr-10", view === "studio" && "is-active", focusClass)}><AssistantRailIcon name="studio" active={view === "studio"} /><span className="assistant-side-label" aria-hidden={sidebarCollapsed}>AI Studio</span></button>
-                {favoriteStudioTools.length > 0 && !sidebarCollapsed && <button type="button" aria-label={studioFavoritesExpanded ? "Thu gọn công cụ yêu thích AI Studio" : "Mở rộng công cụ yêu thích AI Studio"} aria-expanded={studioFavoritesExpanded} aria-controls="assistant-studio-favorites-navigation" onClick={() => setStudioFavoritesExpanded(value => !value)} className={cn("absolute right-1 top-1/2 flex size-8 -translate-y-1/2 items-center justify-center rounded-lg text-on-surface-variant hover:bg-surface-container-low", focusClass)}><ChevronDown className={cn("size-4", studioFavoritesExpanded && "rotate-180")} aria-hidden="true" /></button>}
-              </div>
-              {favoriteStudioTools.length > 0 && !sidebarCollapsed && <ul id="assistant-studio-favorites-navigation" aria-label="Công cụ AI Studio yêu thích" className={cn("ml-5 gap-0.5 border-l border-outline-variant py-1 pl-2", studioFavoritesExpanded ? "flex flex-col" : "hidden")}>
-                {favoriteStudioTools.map(tool => {
-                  const ToolIcon = tool.icon;
-                  return <li key={tool.id}><button type="button" aria-label={`Mở công cụ yêu thích: ${tool.title}`} onClick={() => openStudioTool(tool.id)} className={cn("flex min-h-9 w-full min-w-0 items-center gap-2 rounded-lg px-2 text-left text-xs text-on-surface-variant hover:bg-surface-container-low hover:text-primary", focusClass)}><ToolIcon className="size-4 shrink-0" aria-hidden="true" /><span className="truncate">{tool.title}</span></button></li>;
-                })}
-              </ul>}
               <button type="button" aria-label="Notebook" data-sidebar-tooltip="Notebook" aria-current={view === "notebook" ? "page" : undefined} onClick={() => changeView("notebook")} className={cn("assistant-side-item", view === "notebook" && "is-active", focusClass)}><AssistantRailIcon name="notebook" active={view === "notebook"} /><span className="assistant-side-label" aria-hidden={sidebarCollapsed}>Notebook</span></button>
               <button type="button" aria-label="Ghi chép cuộc họp" data-sidebar-tooltip="Ghi chép cuộc họp" aria-current={view === "meeting" ? "page" : undefined} onClick={() => changeView("meeting")} className={cn("assistant-side-item", view === "meeting" && "is-active", focusClass)}><AssistantRailIcon name="meeting" active={view === "meeting"} /><span className="assistant-side-label" aria-hidden={sidebarCollapsed}>Ghi chép cuộc họp</span></button>
               <button type="button" aria-label="Trợ lý iGenAI" data-sidebar-tooltip="Trợ lý iGenAI" aria-current={view === "chat" && assistantMode === "work" ? "page" : undefined} onClick={openAssistantInput} className={cn("assistant-side-item", view === "chat" && assistantMode === "work" && "is-active", focusClass)}><AssistantRailIcon name="assistant" active={view === "chat" && assistantMode === "work"} /><span className="assistant-side-label" aria-hidden={sidebarCollapsed}>Trợ lý iGenAI</span></button>
@@ -2211,7 +2185,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
               {mode === "standalone" && <button type="button" aria-label="Trợ lý AI" data-sidebar-tooltip="Trợ lý AI" aria-current={view === "agents" ? "page" : undefined} onClick={() => changeView("agents")} className={cn("assistant-side-item", view === "agents" && "is-active", focusClass)}><AssistantRailIcon name="agents" active={view === "agents"} /><span className="assistant-side-label" aria-hidden={sidebarCollapsed}>Trợ lý AI</span></button>}
               <div className="assistant-sidebar-history relative flex w-full items-center gap-0.5">
                 <button type="button" aria-label="Lịch sử trò chuyện" data-sidebar-tooltip="Lịch sử" aria-current={view === "history" ? "page" : undefined} onClick={() => { if (mode === "standalone" && view === "meeting") setHistoryCategory("meeting"); changeView("history"); }} className={cn("assistant-side-item min-w-0 flex-1", view === "history" && "is-active", focusClass)}><AssistantRailIcon name="history" active={view === "history"} /><span className="assistant-side-label" aria-hidden={sidebarCollapsed}>Lịch sử</span></button>
-                {!sidebarCollapsed && <AssistantQuickHistoryDropdown branchId={branchId} historyReload={historyReload} conversationPreferences={conversationPreferences} projects={projects} projectsLocked={mode !== "standalone"} onToggleFavorite={toggleConversationFavorite} onRenameConversation={renameAssistantConversation} onDeleteConversation={requestConversationDelete} onMoveConversation={moveConversationToProject} onOpenProjects={openProjectCreate} onOpenConversation={(conv) => { openPreviousConversation(conv); }} onOpenStudio={(item) => { setStudioHistoryItem(item); changeView("studio"); }} onOpenHistory={() => { setHistorySearchQuery(""); if (mode === "standalone" && view === "meeting") setHistoryCategory("meeting"); changeView("history"); }} />}
+                {!sidebarCollapsed && <AssistantQuickHistoryDropdown branchId={branchId} historyReload={historyReload} conversationPreferences={conversationPreferences} projects={projects} projectsLocked={mode !== "standalone"} onToggleFavorite={toggleConversationFavorite} onRenameConversation={renameAssistantConversation} onDeleteConversation={requestConversationDelete} onMoveConversation={moveConversationToProject} onOpenProjects={openProjectCreate} onOpenConversation={(conv) => { openPreviousConversation(conv); }} onOpenStudio={() => openStudioTool()} onOpenHistory={() => { setHistorySearchQuery(""); if (mode === "standalone" && view === "meeting") setHistoryCategory("meeting"); changeView("history"); }} />}
               </div>
             </nav>
             <div className="mt-auto border-t border-outline-variant pt-2"><button type="button" aria-label="Quản trị và thiết lập trợ lý" data-sidebar-tooltip="Quản trị và thiết lập" aria-haspopup="dialog" aria-controls="assistant-settings-dialog" aria-expanded={isSettingsDialogOpen} onClick={openSettings} className={cn("assistant-side-item", isSettingsDialogOpen && "is-active", focusClass)}><AssistantRailIcon name="settings" active={isSettingsDialogOpen} /><span className="assistant-side-label" aria-hidden={sidebarCollapsed}>Quản trị và thiết lập</span></button></div>
@@ -2239,7 +2213,6 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
             </div>}
             {!quotationOnly && <nav aria-label="Chế độ trợ lý" className="assistant-mobile-mode-nav flex shrink-0 gap-1 overflow-x-auto border-b border-outline-variant bg-surface-container-lowest p-2">
               <button type="button" aria-pressed={isChatNavigationActive} onClick={() => openMode("qa")} className={cn("min-w-0 flex-1 rounded-xl px-2 py-2 text-sm", isChatNavigationActive && "bg-surface-container-high font-semibold", focusClass)}><span className="inline-flex items-center justify-center gap-1.5"><MessageSquare className="size-4 shrink-0" aria-hidden="true" />Trò chuyện</span></button>
-              <button type="button" aria-pressed={view === "studio"} onClick={() => changeView("studio")} className={cn("min-w-0 flex-1 rounded-xl px-2 py-2 text-sm", view === "studio" && "bg-surface-container-high font-semibold", focusClass)}><span className="inline-flex items-center justify-center gap-1.5"><AssistantRailIcon name="studio" active={view === "studio"} />AI Studio</span></button>
               <button type="button" aria-pressed={view === "notebook"} onClick={() => changeView("notebook")} className={cn("min-w-0 flex-1 rounded-xl px-2 py-2 text-sm", view === "notebook" && "bg-surface-container-high font-semibold", focusClass)}><span className="inline-flex items-center justify-center gap-1.5"><AssistantRailIcon name="notebook" active={view === "notebook"} />Notebook</span></button>
               <button type="button" aria-pressed={view === "meeting"} onClick={() => changeView("meeting")} className={cn("min-w-0 flex-1 rounded-xl px-2 py-2 text-sm", view === "meeting" && "bg-surface-container-high font-semibold", focusClass)}><span className="inline-flex items-center justify-center gap-1.5"><AssistantRailIcon name="meeting" active={view === "meeting"} />Ghi chép cuộc họp</span></button>
               <button type="button" aria-pressed={view === "chat" && assistantMode === "work"} onClick={openAssistantInput} className={cn("min-w-0 flex-1 rounded-xl px-2 py-2 text-sm", view === "chat" && assistantMode === "work" && "bg-surface-container-high font-semibold", focusClass)}><span className="inline-flex items-center justify-center gap-1.5"><AssistantRailIcon name="assistant" active={view === "chat" && assistantMode === "work"} />Trợ lý iGenAI</span></button>
@@ -2249,9 +2222,6 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
               <button type="button" aria-pressed={view === "history"} onClick={() => { if (mode === "standalone" && view === "meeting") setHistoryCategory("meeting"); changeView("history"); }} className={cn("min-w-0 flex-1 rounded-xl px-2 py-2 text-sm", view === "history" && "bg-surface-container-high font-semibold", focusClass)}><span className="inline-flex items-center justify-center gap-1.5"><History className="size-4 shrink-0" aria-hidden="true" />Lịch sử</span></button>
               <button type="button" aria-haspopup="dialog" aria-expanded={isSettingsDialogOpen} aria-controls="assistant-settings-dialog" onClick={openSettings} className={cn("min-w-0 flex-1 rounded-xl px-1 py-2 text-sm", isSettingsDialogOpen && "bg-surface-container-high font-semibold", focusClass)}><span className="inline-flex items-center justify-center gap-1.5"><Settings2 className="size-4 shrink-0" aria-hidden="true" />Cài đặt</span></button>
             </nav>}
-            <div hidden={view !== "studio"} className={cn("min-h-0 flex-1 flex-col", view === "studio" && "flex")}>
-              <AssistantStudio historyItem={studioHistoryItem} initialToolRequest={studioToolRequest} onHistoryItemBack={() => setStudioHistoryItem(null)} favoriteToolIds={favoriteStudioToolIds} onToggleToolFavorite={toggleStudioToolFavorite} canUseMarketingTools={canUseMarketingTools} />
-            </div>
             <div hidden={view !== "notebook"} className={cn("min-h-0 flex-1 flex-col", view === "notebook" && "flex")}>
               <AssistantNotebook active={view === "notebook"} greetingName={creatorName} />
             </div>
@@ -2292,7 +2262,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
               </header>
               <AssistantHistoryTabs value={historyCategory} onChange={setHistoryCategory} showMeeting={mode === "standalone"} />
               <div aria-busy={historyHasConversations && historyLoading} className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain bg-surface-container-lowest px-4", !historyHasConversations && "flex flex-col")}>
-                {historyCategory === "studio" && <AssistantStudioHistory onOpen={(item) => { setStudioHistoryItem(item); changeView("studio"); }} onStart={() => { setStudioHistoryItem(null); changeView("studio"); }} />}
+                {historyCategory === "studio" && <AssistantStudioHistory onOpen={() => openStudioTool()} onStart={() => openStudioTool()} />}
                 {!historyHasConversations && historyCategory !== "studio" && <div className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center gap-5 px-4 py-8 text-center"><p className="text-pretty text-sm text-on-surface-variant">Lịch sử {historyCategoryLabel} sẽ xuất hiện khi tính năng này được kết nối.</p><button type="button" onClick={() => changeView(historyCategory === "notebook" || historyCategory === "meeting" || historyCategory === "tools" ? historyCategory : "chat")} className={cn("min-h-10 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:bg-primary/90", focusClass)}>Mở {historyCategoryLabel}</button></div>}
                 {historyHasConversations && historyLoading && <p role="status" className="p-3 text-sm text-on-surface/70">Đang tải lịch sử {historyCategoryLabel.toLowerCase()}…</p>}
                 {historyHasConversations && historyError && <div className="space-y-2 p-3"><p role="alert" className="text-pretty text-sm text-error">{historyError}</p><button type="button" onClick={() => setHistoryReload(value => value + 1)} className={cn("rounded-xl border border-outline-variant px-3 py-2 text-sm", focusClass)}>Thử tải lại</button></div>}

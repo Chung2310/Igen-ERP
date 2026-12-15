@@ -263,7 +263,7 @@ describe("HeyGenResourceManagerDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Làm mới trạng thái" }));
     await waitFor(() => expect(heygenApi.setAvatarDefaultVoice).toHaveBeenCalledWith("photo-needs-voice", "voice-new"));
     expect(await screen.findByText(/Voice “Giọng Việt” đã được gắn làm voice mặc định cho avatar “Avatar ảnh chưa có voice”/)).toBeTruthy();
-    expect(screen.getByText(/thay voice hiện tại/)).toBeTruthy();
+    expect(screen.getByText("Mặc định")).toBeTruthy();
   });
 
   it("assigns a default scene to an avatar from the ERP resource manager", async () => {
@@ -593,18 +593,22 @@ describe("HeyGenResourceManagerDialog", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Chung" }));
     fireEvent.click(screen.getByRole("tab", { name: "Giọng nói" }));
 
-    expect(screen.getByRole("tab", { name: /Voice của avatar/, selected: true })).toBeTruthy();
     expect(screen.getByText("Giọng Chung")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("tab", { name: /Voice tài khoản/ }));
-    expect(screen.getByText("Giọng Công ty")).toBeTruthy();
-    expect(screen.getByText("Đang là mặc định")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Chọn giọng avatar" }));
+    const libraryDialog = screen.getByRole("dialog", { name: "Chọn giọng avatar" });
+    expect(within(libraryDialog).getByRole("tab", { name: "Avatar này", selected: true })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("tab", { name: /Voice công khai/ }));
-    expect(screen.getByText("Minh Public")).toBeTruthy();
-    expect(screen.queryByText("Giọng Chung")).toBeNull();
+    fireEvent.click(within(libraryDialog).getByRole("tab", { name: "Giọng của tôi" }));
+    expect(within(libraryDialog).getByText("Giọng Công ty")).toBeTruthy();
+    expect(within(libraryDialog).getByText("Mặc định")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Đặt làm mặc định" }));
+    fireEvent.click(within(libraryDialog).getByRole("tab", { name: "Giọng nói công khai" }));
+    expect(within(libraryDialog).getByText("Minh Public")).toBeTruthy();
+    expect(within(libraryDialog).queryByText("Giọng Chung")).toBeNull();
+
+    fireEvent.click(within(libraryDialog).getByRole("button", { name: /^Minh Public/ }));
+    fireEvent.click(within(libraryDialog).getByRole("button", { name: "Đặt mặc định" }));
     await waitFor(() => expect(heygenApi.setAvatarDefaultVoice).toHaveBeenCalledWith("group-chung", "voice-public-1"));
     expect(await screen.findByText(/Voice “Minh Public” đã được gắn làm voice mặc định cho avatar “Chung”/)).toBeTruthy();
   });
@@ -630,5 +634,35 @@ describe("HeyGenResourceManagerDialog", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Hoàn tất" }));
     expect(screen.getByRole("heading", { name: "Avatar của tôi" })).toBeTruthy();
+  });
+
+  it("opens a preview popup when clicking a Diện mạo card and supports actions inside it", async () => {
+    const onUseInVideo = vi.fn();
+    vi.mocked(heygenApi.getAvatarGroups).mockResolvedValue([{
+      id: "group-chung",
+      name: "Chung",
+      previewImage: "/chung.jpg",
+      consentStatus: "not_submitted",
+      status: "completed",
+    }]);
+
+    render(
+      <HeyGenResourceManagerDialog
+        avatars={[{ id: "avatar-chung-look-1", groupId: "group-chung", name: "Chung", previewImage: "/chung.jpg" }]}
+        onClose={vi.fn()}
+        onUseInVideo={onUseInVideo}
+        onScenesChanged={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Chung" }));
+    fireEvent.click(screen.getByAltText("Diện mạo 1 của Chung").closest("button")!);
+
+    const previewImg = screen.getByRole("img", { name: "Xem trước diện mạo Chung" });
+    expect(previewImg.getAttribute("src")).toBe("/chung.jpg");
+    expect(screen.queryByRole("button", { name: "Đổi trang phục hoặc phông nền" })).toBeNull();
+    const previewDialog = previewImg.closest("dialog")!;
+    fireEvent.click(within(previewDialog).getByRole("button", { name: "Dùng trong video" }));
+    expect(onUseInVideo).toHaveBeenCalledWith("avatar-chung-look-1");
   });
 });

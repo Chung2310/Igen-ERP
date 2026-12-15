@@ -35,7 +35,7 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
   repair: "Sửa chữa & bảo hành",
   finance: "Tài chính",
   marketing: "Marketing tự động",
-  "social-marketing": "Chiến dịch nội dung",
+  "social-marketing": "Phòng Marketing AI",
   "omni-inbox": "Hộp thư đa kênh",
   "telecom-reconciliation": "Đối soát nhà mạng",
   "company-knowledge": "Kho tri thức",

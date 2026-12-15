@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
+import { useState } from 'react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { marketingCampaignService as api } from '../../services/marketingCampaignService';
-import { RenderProgress, SlotRenderProgress } from './CampaignRenderVideos';
+import { RenderForm, RenderProgress, SlotRenderProgress, type VideoDraft } from './CampaignRenderVideos';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
@@ -53,4 +54,39 @@ test('matches the actual worker to each assigned slot regardless of row order', 
   expect(screen.getByTestId('b').textContent).toContain('Chờ máy nhận lệnh');
   expect(screen.getByTestId('b').textContent).toContain('Studio B');
   expect(screen.getByTestId('other').textContent).toBe('');
+});
+
+test('selects multi-day campaign posts by STT dropdown, prevents duplicates, and auto-assigns next post', () => {
+  const labels = [
+    '2026-12-15 · 09:00 · Facebook',
+    '2026-12-16 · 09:00 · Facebook',
+    '2026-12-17 · 09:00 · Facebook',
+  ];
+  function Harness() {
+    const [rows, setRows] = useState<VideoDraft[]>([
+      { key: 'v1', targets: '1', notes: '', style: 'amber-talk' },
+    ]);
+    return <RenderForm rows={rows} change={setRows} count={3} busy={false} labels={labels} />;
+  }
+
+  render(<Harness />);
+
+  const firstDropdown = screen.getByRole('button', { name: 'Bài nhận video (chọn theo STT ngày đăng)' });
+  expect(firstDropdown.textContent).toContain('Bài 1 · 2026-12-15');
+  fireEvent.click(firstDropdown);
+  const listbox = screen.getByRole('listbox', { name: 'Danh sách bài nhận video theo thứ tự ngày' });
+  fireEvent.click(within(listbox).getByRole('button', { name: /Bài 3/ }));
+  expect(firstDropdown.textContent).toContain('Đã chọn 2 bài: Bài 1, Bài 3');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Thêm video cần dựng' }));
+  const dropdowns = screen.getAllByRole('button', { name: 'Bài nhận video (chọn theo STT ngày đăng)' });
+  expect(dropdowns[1].textContent).toContain('Bài 2 · 2026-12-16');
+  fireEvent.click(dropdowns[1]);
+  const listboxes = screen.getAllByRole('listbox', { name: 'Danh sách bài nhận video theo thứ tự ngày' });
+  const secondListbox = listboxes[listboxes.length - 1];
+  expect((within(secondListbox).getByRole('button', { name: /Bài 1/ }) as HTMLButtonElement).disabled).toBe(true);
+  expect((within(secondListbox).getByRole('button', { name: /Bài 3/ }) as HTMLButtonElement).disabled).toBe(true);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Bỏ chọn Bài 3' }));
+  expect(dropdowns[0].textContent).toContain('Bài 1 · 2026-12-15');
 });
