@@ -802,6 +802,7 @@ export function HeyGenResourceManagerDialog({
     clearSceneUpload();
     setPage("gallery");
     setIsAddingLook(false);
+    setPreviewLookIndex(null);
     setIsAddingVoice(false);
     setIsAddingScene(false);
     setError("");
@@ -815,6 +816,7 @@ export function HeyGenResourceManagerDialog({
     trigger.current = button;
     setPage(group ? "detail" : "create");
     setIsAddingLook(false);
+    setPreviewLookIndex(null);
     setIsAddingVoice(false);
     setIsAddingScene(false);
     setVoiceSubTab(group ? "avatar" : "account");
@@ -2527,6 +2529,7 @@ export function HeyGenResourceManagerDialog({
                                 <div className="group relative aspect-[3/4] w-full transform-gpu rounded-2xl border border-outline-variant bg-surface-container-low will-change-transform transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-[1.06] hover:border-primary/60 hover:shadow-xl motion-reduce:transition-none motion-reduce:hover:scale-100">
                                   <button
                                     type="button"
+                                    aria-haspopup="dialog"
                                     aria-label={`Xem chi tiết diện mạo ${look.name}`}
                                     onClick={() => openLookPreviewModal(index, false)}
                                     className="relative block size-full cursor-pointer overflow-hidden rounded-[inherit] text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
@@ -3579,7 +3582,7 @@ export function HeyGenResourceManagerDialog({
                 <div className="relative mx-auto aspect-[2/3] w-full max-w-[240px] overflow-hidden rounded-2xl border border-outline-variant/60 bg-surface-container-low shadow-sm">
                   <img
                     src={activePreviewLook.previewImage}
-                    alt={activePreviewLook.name}
+                    alt={`Xem trước diện mạo ${activePreviewLook.name}`}
                     style={{ filter: isEditingPreviewLook ? activeEditPreset.filter : "none" }}
                     className="size-full object-cover object-top transition-[filter] duration-200"
                   />

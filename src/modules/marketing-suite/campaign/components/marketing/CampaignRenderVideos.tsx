@@ -1,5 +1,5 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowRight, Check, ChevronRight, Monitor, Plus, Pause, Play, Film, FolderOpen, Search, Upload } from 'lucide-react';
+import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { ArrowRight, Check, ChevronDown, ChevronRight, Monitor, Plus, Pause, Play, Film, FolderOpen, Search, Upload, X } from 'lucide-react';
 import { ErpModal } from '../../../../../components/common/ErpModal';
 import { cn } from '../../../../../modules/student-management/lib/utils';
 import { IGENCUT_RENDER_STYLE_LIBRARY } from '../../../../../../shared/marketing-suite/igencut-render-styles';
@@ -107,6 +107,177 @@ function StylePreview({ style }: { style: RenderStyle }) {
 
 function normalizeSearch(value: string) {
   return value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
+}
+
+function parsePostTargets(value: string, count: number): number[] {
+  const unique = new Set<number>();
+  for (const part of value.split(',')) {
+    const num = Number(part.trim());
+    if (Number.isInteger(num) && num >= 1 && num <= count) unique.add(num);
+  }
+  return Array.from(unique).sort((a, b) => a - b);
+}
+
+function formatPostTargets(posts: number[]): string {
+  return [...new Set(posts)].sort((a, b) => a - b).join(', ');
+}
+
+function PostTargetDropdown({
+  id,
+  count,
+  labels,
+  value,
+  usedByOther,
+  disabled,
+  onChange,
+}: {
+  id: string;
+  count: number;
+  labels: string[];
+  value: string;
+  usedByOther: ReadonlyMap<number, number>;
+  disabled?: boolean;
+  onChange: (nextValue: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const menuId = useId();
+  const selected = parsePostTargets(value, count);
+  const selectedSet = new Set(selected);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (!containerRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        setOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [open]);
+
+  function togglePost(postNumber: number) {
+    if (usedByOther.has(postNumber)) return;
+    const next = selectedSet.has(postNumber)
+      ? selected.filter(num => num !== postNumber)
+      : [...selected, postNumber];
+    onChange(formatPostTargets(next));
+  }
+
+  const summaryText = selected.length === 0
+    ? 'Chọn ngày / bài nhận video'
+    : selected.length === 1
+      ? `Bài ${selected[0]}${labels[selected[0] - 1] ? ` · ${labels[selected[0] - 1]}` : ''}`
+      : `Đã chọn ${selected.length} bài: ${selected.map(num => `Bài ${num}`).join(', ')}`;
+
+  return (
+    <div ref={containerRef} className="relative space-y-2">
+      <button
+        id={id}
+        type="button"
+        disabled={disabled}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={menuId}
+        onClick={() => setOpen(current => !current)}
+        className={cn(
+          'flex min-h-10 w-full items-center justify-between gap-2 rounded-md border bg-surface-container-lowest px-3 py-2 text-left text-sm font-normal focus:border-primary focus:outline-none disabled:cursor-not-allowed disabled:opacity-60',
+          open ? 'border-primary' : 'border-outline-variant',
+          selected.length === 0 ? 'text-on-surface-variant' : 'text-on-surface',
+        )}
+      >
+        <span className="min-w-0 flex-1 truncate">{summaryText}</span>
+        <ChevronDown size={16} aria-hidden="true" className={cn('shrink-0 text-on-surface-variant', open && 'rotate-180')} />
+      </button>
+
+      {open && (
+        <ul
+          id={menuId}
+          role="listbox"
+          aria-multiselectable="true"
+          aria-label="Danh sách bài nhận video theo thứ tự ngày"
+          className="mt-1.5 max-h-56 w-full overflow-y-auto rounded-lg border border-outline-variant bg-surface-container-lowest p-1 shadow-sm"
+        >
+          {Array.from({ length: count }, (_, index) => {
+            const postNumber = index + 1;
+            const postLabel = labels[index] || `Bài ${postNumber}`;
+            const isSelected = selectedSet.has(postNumber);
+            const assignedVideoIndex = usedByOther.get(postNumber);
+            const isTaken = assignedVideoIndex !== undefined;
+            return (
+              <li key={postNumber} role="option" aria-selected={isSelected}>
+                <button
+                  type="button"
+                  disabled={isTaken}
+                  onClick={() => togglePost(postNumber)}
+                  className={cn(
+                    'flex min-h-9 w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm font-normal focus-visible:outline-2 focus-visible:outline-primary',
+                    isSelected
+                      ? 'bg-primary/10 text-primary'
+                      : isTaken
+                        ? 'cursor-not-allowed text-on-surface-variant opacity-50'
+                        : 'text-on-surface hover:bg-primary/5',
+                  )}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      'flex size-4 shrink-0 items-center justify-center rounded border',
+                      isSelected ? 'border-primary bg-primary text-on-primary' : 'border-outline-variant bg-surface-container-lowest',
+                    )}
+                  >
+                    {isSelected && <Check size={12} strokeWidth={3} />}
+                  </span>
+                  <span className="shrink-0 tabular-nums font-medium">Bài {postNumber}</span>
+                  <span className="min-w-0 flex-1 truncate text-xs text-on-surface-variant">{postLabel}</span>
+                  {isTaken && (
+                    <span className="shrink-0 rounded-full bg-surface-container-low px-2 py-0.5 text-xs text-on-surface-variant">
+                      Video {assignedVideoIndex + 1}
+                    </span>
+                  )}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {selected.length > 0 && (
+        <ul aria-label="Các bài đã chọn nhận video" className="flex flex-wrap gap-1.5">
+          {selected.map(postNumber => {
+            const postLabel = labels[postNumber - 1];
+            return (
+              <li
+                key={postNumber}
+                className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs text-on-surface"
+              >
+                <span className="truncate tabular-nums">
+                  Bài {postNumber}{postLabel ? ` · ${postLabel}` : ''}
+                </span>
+                <button
+                  type="button"
+                  disabled={disabled}
+                  aria-label={`Bỏ chọn Bài ${postNumber}`}
+                  onClick={() => togglePost(postNumber)}
+                  className="flex size-4 shrink-0 items-center justify-center rounded-full text-on-surface-variant hover:bg-surface-container-lowest hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50"
+                >
+                  <X size={12} aria-hidden="true" />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
 }
 
 function RenderMachinePicker({ machine, select }: {
@@ -250,16 +421,19 @@ export function RenderForm({ rows, change, count, busy, labels }: {
   const mediaTarget = rows.find(row => row.key === mediaPickerFor);
 
   return <>
-    <fieldset disabled={busy} className="min-w-0 space-y-4 text-sm text-on-surface">
+    <fieldset disabled={busy} className="block w-full min-w-0 space-y-4 text-sm text-on-surface">
       <legend className="sr-only">Thiết lập video</legend>
-      {count > 1 && <details>
-        <summary className="cursor-pointer font-medium focus-visible:outline-2 focus-visible:outline-primary">Xem thứ tự {count} bài trong lịch đăng</summary>
-        <ol className="max-h-48 list-decimal overflow-y-auto pl-6">{labels.map((label, index) => <li key={index}>{label}</li>)}</ol>
-      </details>}
       {rows.map((row, i) => {
         const style = IGENCUT_RENDER_STYLE_LIBRARY.find(item => item.id === row.style);
         const showTargets = count !== 1 || row.targets.trim() !== '1';
-        return <fieldset key={row.key} className={cn('min-w-0 space-y-4', (showTargets || rows.length > 1) && 'rounded-xl border border-outline-variant p-3')}>
+        const usedByOther = new Map<number, number>();
+        rows.forEach((other, otherIndex) => {
+          if (other.key === row.key) return;
+          for (const postNumber of parsePostTargets(other.targets, count)) {
+            if (!usedByOther.has(postNumber)) usedByOther.set(postNumber, otherIndex);
+          }
+        });
+        return <fieldset key={row.key} className={cn('block w-full min-w-0 space-y-4', (showTargets || rows.length > 1) && 'rounded-xl border border-outline-variant p-3')}>
           <legend className="sr-only">Video {i + 1}</legend>
           <div className="flex items-center justify-between gap-2">
             <span className="flex items-center gap-2 font-semibold"><Film size={17} aria-hidden="true" className="text-primary" />
@@ -269,8 +443,16 @@ export function RenderForm({ rows, change, count, busy, labels }: {
               aria-label={'Bỏ video ' + (i + 1)} onClick={() => change(rows.filter(item => item.key !== row.key))}>Bỏ video</button>
           </div>
           {showTargets && <div>
-            <label htmlFor={row.key + '-posts'} className="mb-1.5 block">Bài nhận video (1–{count}, ngăn cách bằng dấu phẩy)</label>
-            <input id={row.key + '-posts'} required className={field} value={row.targets} onChange={event => patch(row.key, { targets: event.target.value })} />
+            <label htmlFor={row.key + '-posts'} className="mb-1.5 block text-xs text-on-surface-variant">Bài nhận video (chọn theo STT ngày đăng)</label>
+            <PostTargetDropdown
+              id={row.key + '-posts'}
+              count={count}
+              labels={labels}
+              value={row.targets}
+              usedByOther={usedByOther}
+              disabled={busy}
+              onChange={nextValue => patch(row.key, { targets: nextValue })}
+            />
           </div>}
           <div>
             {showTargets && <span className="mb-1.5 block text-xs text-on-surface-variant">Video nguồn</span>}
@@ -381,7 +563,14 @@ export function RenderForm({ rows, change, count, busy, labels }: {
         </fieldset>;
       })}
       {rows.length < count && <button type="button" className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-outline-variant p-3 font-medium hover:border-primary hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-primary"
-        onClick={() => change([...rows, { key: crypto.randomUUID(), targets: count === 1 ? '1' : '', notes: '', style: 'amber-talk' }])}>
+        onClick={() => {
+          const used = new Set(rows.flatMap(item => parsePostTargets(item.targets, count)));
+          let nextPost = '';
+          for (let n = 1; n <= count; n += 1) {
+            if (!used.has(n)) { nextPost = String(n); break; }
+          }
+          change([...rows, { key: crypto.randomUUID(), targets: nextPost, notes: '', style: 'amber-talk' }]);
+        }}>
         <Plus size={16} aria-hidden="true" /> Thêm video cần dựng
       </button>}
       <details className="rounded-xl bg-surface-container-low p-3">
