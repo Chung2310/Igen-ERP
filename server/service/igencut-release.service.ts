@@ -4,8 +4,9 @@ import { mkdir, open, readFile, rename, stat, unlink, writeFile } from "node:fs/
 import { basename, join, resolve } from "node:path";
 import { parse, stringify } from "yaml";
 
-export type IgenCutPlatform = "win32" | "darwin";
-export type IgenCutArchitecture = "x64" | "arm64";
+// iGenCut ships only as a Windows NSIS installer; electron-updater runs the downloaded file directly.
+export type IgenCutPlatform = "win32";
+export type IgenCutArchitecture = "x64";
 
 export interface IgenCutReleaseInput {
   platform: IgenCutPlatform;
@@ -13,6 +14,7 @@ export interface IgenCutReleaseInput {
   version: string;
   releaseNotes: string;
   filePath: string;
+  blockmapPath?: string;
 }
 
 export interface IgenCutReleaseSummary {
@@ -23,6 +25,7 @@ export interface IgenCutReleaseSummary {
   releaseDate: string;
   fileName: string;
   size: number;
+  hasBlockmap: boolean;
 }
 
 export class IgenCutReleaseError extends Error {
@@ -33,18 +36,15 @@ export class IgenCutReleaseError extends Error {
 }
 
 const stableVersion = /^(0|[1-9]\d{0,7})\.(0|[1-9]\d{0,7})\.(0|[1-9]\d{0,7})$/;
-const targets: Array<{ platform: IgenCutPlatform; arch: IgenCutArchitecture }> = [
-  { platform: "win32", arch: "x64" },
-  { platform: "darwin", arch: "x64" },
-  { platform: "darwin", arch: "arm64" },
-];
+const target = { platform: "win32", arch: "x64" } as const;
+const metadataName = "latest.yml";
 
 export function getIgenCutReleaseRoot() {
   return resolve(process.env.IGENCUT_RELEASE_DIR || "igencut-releases");
 }
 
-function metadataName(platform: IgenCutPlatform) {
-  return platform === "win32" ? "latest.yml" : "latest-mac.yml";
+function releaseDirectory(root: string) {
+  return join(root, target.platform, target.arch);
 }
 
 function compareVersions(left: string, right: string) {
@@ -56,9 +56,18 @@ function compareVersions(left: string, right: string) {
   return 0;
 }
 
-async function readMetadata(directory: string, platform: IgenCutPlatform) {
+async function exists(path: string) {
   try {
-    const contents = await readFile(join(directory, metadataName(platform)), "utf8");
+    return (await stat(path)).isFile();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
+}
+
+async function readMetadata(directory: string) {
+  try {
+    const contents = await readFile(join(directory, metadataName), "utf8");
     const release = parse(contents);
     if (typeof release?.version !== "string" || !stableVersion.test(release.version) || !Array.isArray(release.files) || !release.files.length) {
       throw new IgenCutReleaseError("Metadata bản phát hành hiện tại không hợp lệ.", 503);
@@ -70,31 +79,28 @@ async function readMetadata(directory: string, platform: IgenCutPlatform) {
   }
 }
 
-function releaseSummary(platform: IgenCutPlatform, arch: IgenCutArchitecture, release: any): IgenCutReleaseSummary {
+async function releaseSummary(directory: string, release: any): Promise<IgenCutReleaseSummary> {
   const file = release.files[0];
   const fileName = typeof release.path === "string" ? release.path : typeof file?.url === "string" ? decodeURIComponent(file.url) : "";
   if (!fileName || basename(fileName) !== fileName || /[\\/:]/.test(fileName)) {
     throw new IgenCutReleaseError("Tên gói trong metadata bản phát hành không hợp lệ.", 503);
   }
   return {
-    platform,
-    arch,
+    platform: target.platform,
+    arch: target.arch,
     version: release.version,
     releaseNotes: typeof release.releaseNotes === "string" ? release.releaseNotes : "",
     releaseDate: typeof release.releaseDate === "string" ? release.releaseDate : "",
     fileName,
     size: Number.isFinite(file?.size) ? file.size : 0,
+    hasBlockmap: await exists(join(directory, `${fileName}.blockmap`)),
   };
 }
 
 export async function listIgenCutReleases(root = getIgenCutReleaseRoot()): Promise<IgenCutReleaseSummary[]> {
-  const releases: IgenCutReleaseSummary[] = [];
-  for (const target of targets) {
-    const directory = join(root, target.platform, target.arch);
-    const release = await readMetadata(directory, target.platform);
-    if (release) releases.push(releaseSummary(target.platform, target.arch, release));
-  }
-  return releases;
+  const directory = releaseDirectory(root);
+  const release = await readMetadata(directory);
+  return release ? [await releaseSummary(directory, release)] : [];
 }
 
 async function sha512File(filePath: string) {
@@ -103,43 +109,71 @@ async function sha512File(filePath: string) {
   return hash.digest("base64");
 }
 
-async function assertZipFile(filePath: string) {
+async function readSignature(filePath: string, length: number) {
   const handle = await open(filePath, "r");
   try {
-    const signature = Buffer.alloc(4);
-    const { bytesRead } = await handle.read(signature, 0, signature.length, 0);
-    const valid = bytesRead >= 4 && signature[0] === 0x50 && signature[1] === 0x4b
-      && ((signature[2] === 0x03 && signature[3] === 0x04)
-        || (signature[2] === 0x05 && signature[3] === 0x06)
-        || (signature[2] === 0x07 && signature[3] === 0x08));
-    if (!valid) throw new IgenCutReleaseError("Tệp tải lên không có định dạng ZIP hợp lệ.");
+    const signature = Buffer.alloc(length);
+    const { bytesRead } = await handle.read(signature, 0, length, 0);
+    return signature.subarray(0, bytesRead);
   } finally {
     await handle.close();
   }
 }
 
-export async function publishIgenCutRelease(input: IgenCutReleaseInput, root = getIgenCutReleaseRoot()): Promise<IgenCutReleaseSummary> {
+async function assertWindowsExecutable(filePath: string) {
+  const signature = await readSignature(filePath, 2);
+  if (signature.length < 2 || signature[0] !== 0x4d || signature[1] !== 0x5a) {
+    throw new IgenCutReleaseError("Tệp tải lên không phải bộ cài Windows (.exe) hợp lệ.");
+  }
+}
+
+async function assertBlockmap(filePath: string) {
+  const info = await stat(filePath);
+  const signature = await readSignature(filePath, 2);
+  // electron-builder writes blockmaps as gzip-compressed JSON.
+  if (!info.size || signature.length < 2 || signature[0] !== 0x1f || signature[1] !== 0x8b) {
+    throw new IgenCutReleaseError("Tệp .blockmap không hợp lệ.");
+  }
+}
+
+let publishQueue: Promise<unknown> = Promise.resolve();
+
+// Serialize publishes so two uploads cannot both pass the version check and overwrite each other.
+export function publishIgenCutRelease(input: IgenCutReleaseInput, root = getIgenCutReleaseRoot()): Promise<IgenCutReleaseSummary> {
+  const run = publishQueue.then(() => publish(input, root));
+  publishQueue = run.catch(() => undefined);
+  return run;
+}
+
+async function publish(input: IgenCutReleaseInput, root: string): Promise<IgenCutReleaseSummary> {
   if (!stableVersion.test(input.version)) throw new IgenCutReleaseError("Phiên bản phải theo dạng X.Y.Z.");
-  if (!targets.some(target => target.platform === input.platform && target.arch === input.arch)) {
-    throw new IgenCutReleaseError("Nền tảng hoặc kiến trúc iGenCut không được hỗ trợ.");
+  if (input.platform !== target.platform || input.arch !== target.arch) {
+    throw new IgenCutReleaseError("iGenCut chỉ phát hành cho Windows x64.");
   }
   if (input.releaseNotes.length > 20_000) throw new IgenCutReleaseError("Ghi chú phát hành không được vượt quá 20.000 ký tự.");
 
-  const directory = join(root, input.platform, input.arch);
-  const current = await readMetadata(directory, input.platform);
-  if (current && compareVersions(input.version, current.version) < 0) {
-    throw new IgenCutReleaseError(`Phiên bản ${current.version} đã được phát hành cho nền tảng này.`, 409);
+  const directory = releaseDirectory(root);
+  const current = await readMetadata(directory);
+  if (current && compareVersions(input.version, current.version) <= 0) {
+    throw new IgenCutReleaseError(`Phiên bản mới phải lớn hơn ${current.version} đang phát hành.`, 409);
   }
 
   const fileInfo = await stat(input.filePath);
-  if (!fileInfo.isFile() || !fileInfo.size) throw new IgenCutReleaseError("Tệp ZIP tải lên đang trống.");
-  await assertZipFile(input.filePath);
+  if (!fileInfo.isFile() || !fileInfo.size) throw new IgenCutReleaseError("Tệp bộ cài tải lên đang trống.");
+  await assertWindowsExecutable(input.filePath);
+  if (input.blockmapPath) await assertBlockmap(input.blockmapPath);
   const sha512 = await sha512File(input.filePath);
   await mkdir(directory, { recursive: true });
 
-  const fileName = `IgenCut-v${input.version}-${input.platform}-${input.arch}-${randomUUID().slice(0, 8)}.zip`;
+  // The version must appear in the file name: electron-updater derives the installed
+  // version's blockmap URL by replacing the new version with the old one.
+  const fileName = `IgenCut-Setup-${input.version}.exe`;
   const artifactPath = join(directory, fileName);
+  if (await exists(artifactPath)) {
+    throw new IgenCutReleaseError(`Bộ cài phiên bản ${input.version} đã tồn tại trên máy chủ.`, 409);
+  }
   await rename(input.filePath, artifactPath);
+  if (input.blockmapPath) await rename(input.blockmapPath, `${artifactPath}.blockmap`);
 
   const releaseDate = new Date().toISOString();
   const release = {
@@ -150,7 +184,7 @@ export async function publishIgenCutRelease(input: IgenCutReleaseInput, root = g
     releaseDate,
     releaseNotes: input.releaseNotes,
   };
-  const metadataPath = join(directory, metadataName(input.platform));
+  const metadataPath = join(directory, metadataName);
   const temporaryMetadataPath = `${metadataPath}.${randomUUID()}.tmp`;
   try {
     await writeFile(temporaryMetadataPath, stringify(release), { encoding: "utf8", flag: "wx" });
@@ -160,5 +194,5 @@ export async function publishIgenCutRelease(input: IgenCutReleaseInput, root = g
     throw error;
   }
 
-  return releaseSummary(input.platform, input.arch, release);
+  return releaseSummary(directory, release);
 }

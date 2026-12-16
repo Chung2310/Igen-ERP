@@ -216,6 +216,32 @@ export const heygenController = {
     }
   },
 
+  async updateAvatarGroup(req: Request, res: Response) {
+    try {
+      const userId = (req as any).user?.id;
+      if (!userId) {
+        return res.status(401).json({ status: "error", message: "Yêu cầu đăng nhập" });
+      }
+      return res.status(200).json(await heygenService.updateAvatarGroup(userId, req.params.groupId, req.body));
+    } catch (error: any) {
+      console.error("[heygenController.updateAvatarGroup] Error:", error);
+      return res.status(getErrorStatus(error)).json({ status: "error", message: error.message || "Không thể cập nhật chi tiết avatar" });
+    }
+  },
+
+  async deleteAvatarGroup(req: Request, res: Response) {
+    try {
+      const userId = (req as any).user?.id;
+      if (!userId) {
+        return res.status(401).json({ status: "error", message: "Yêu cầu đăng nhập" });
+      }
+      return res.status(200).json(await heygenService.deleteAvatarGroup(userId, req.params.groupId));
+    } catch (error: any) {
+      console.error("[heygenController.deleteAvatarGroup] Error:", error);
+      return res.status(getErrorStatus(error)).json({ status: "error", message: error.message || "Không thể xóa avatar" });
+    }
+  },
+
   async getLibrary(req: Request, res: Response) {
     try {
       const userId = (req as any).user?.id;

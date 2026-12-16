@@ -1258,6 +1258,40 @@ export const heygenService = {
     return { status: "success", deletedLookId: lookId };
   },
 
+  async deleteAvatarGroup(userId: string, groupId: string) {
+    const accessContext = await getHeyGenAccessContext(userId);
+    const apiKey = requireApiKey(accessContext.apiKey);
+    const safeGroupId = String(groupId || "").trim();
+    if (!safeGroupId) {
+      throw new HeyGenApiError("Thiếu mã avatar cần xóa.", 400);
+    }
+    try {
+      await requestHeyGenJson(
+        `/v3/avatars/${encodeURIComponent(safeGroupId)}`,
+        { method: "DELETE" },
+        apiKey,
+      );
+    } catch (v3Err) {
+      try {
+        await requestHeyGenJson(
+          `/v2/photo_avatar_group/${encodeURIComponent(safeGroupId)}`,
+          { method: "DELETE" },
+          apiKey,
+        );
+      } catch {
+        throw v3Err;
+      }
+    }
+    if (accessContext.companyCode) {
+      await CompanyHeyGenLookModel.deleteMany({
+        companyCode: accessContext.companyCode.toUpperCase(),
+        groupId: safeGroupId,
+      });
+    }
+    libraryCache.delete(`${apiKey}_library`);
+    return { status: "success", deletedGroupId: safeGroupId };
+  },
+
   async saveErpLook(userId: string, input: {
     groupId: string;
     name: string;
@@ -1623,6 +1657,30 @@ export const heygenService = {
           hasDigitalTwin: digitalTwinGroupIds.has(String(group.id)) || ["pending_consent", "in_review", "under_review", "reviewing", "verifying", "pending_review"].includes(String(group.status || "").trim().toLowerCase().replace(/[\s-]+/g, "_")),
           errorMessage: String(group.error?.message || ""),
         })),
+    };
+  },
+
+  async updateAvatarGroup(userId: string, groupId: string, input: { name?: string }) {
+    const accessContext = await getHeyGenAccessContext(userId);
+    const apiKey = requireApiKey(accessContext.apiKey);
+    const safeGroupId = String(groupId || "").trim();
+    const safeName = String(input?.name || "").trim();
+    if (!safeGroupId) throw new HeyGenApiError("Thiếu mã avatar cần cập nhật.", 400);
+    if (!safeName) throw new HeyGenApiError("Tên avatar không được để trống.", 400);
+
+    const payload = await requestHeyGenJson(`/v3/avatars/${encodeURIComponent(safeGroupId)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: safeName }),
+    }, apiKey);
+    libraryCache.delete(`${apiKey}_library`);
+    const data = payload?.data?.avatar_group || payload?.data || payload;
+    return {
+      status: "success",
+      group: {
+        id: String(data?.id || safeGroupId),
+        name: String(data?.name || safeName),
+      },
     };
   },
 
