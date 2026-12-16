@@ -1,102 +1,113 @@
-import { randomUUID } from "node:crypto";
-import { mkdir, unlink } from "node:fs/promises";
-import { join } from "node:path";
 import express, { type Request, type Response } from "express";
-import multer from "multer";
 import {
   getIgenCutReleaseRoot,
   IgenCutReleaseError,
   listIgenCutReleases,
-  publishIgenCutRelease,
 } from "../service/igencut-release.service";
+import {
+  completeIgenCutUpload,
+  createIgenCutUpload,
+  deleteIgenCutUpload,
+  getIgenCutUpload,
+  writeIgenCutUploadChunk,
+} from "../service/igencut-release-upload.service";
+import {
+  getIgenCutPublishJob,
+  getLatestIgenCutPublishJob,
+  startIgenCutPublishJob,
+} from "../service/igencut-release-job.service";
 
-const MAX_UPLOAD_BYTES = 1024 ** 3;
-const fileExtensions: Record<string, RegExp> = { file: /\.exe$/i, blockmap: /\.blockmap$/i };
-const fileTypeMessages: Record<string, string> = {
-  file: "Chỉ chấp nhận bộ cài Windows .exe.",
-  blockmap: "Tệp blockmap phải có đuôi .blockmap.",
-};
+function sendError(res: Response, error: unknown, fallback: string) {
+  const status = error instanceof IgenCutReleaseError ? error.statusCode : 500;
+  if (status >= 500) console.error("[iGenCut release]", error);
+  const message = error instanceof IgenCutReleaseError && status < 500 ? error.message : fallback;
+  if (!res.headersSent) res.status(status).json({ message });
+}
 
-class UploadTypeError extends Error {}
-
-type UploadedFiles = Record<string, Express.Multer.File[] | undefined>;
-
+/**
+ * Release flow: create an upload, PUT its chunks (each below Cloudflare's body limit),
+ * complete it, then start a publish job that runs in the background and is polled.
+ */
 export function createSuperAdminIgenCutUpdateRouter(root = getIgenCutReleaseRoot()) {
   const router = express.Router();
-  const stagingDirectory = join(root, ".incoming");
-  const upload = multer({
-    storage: multer.diskStorage({
-      destination: stagingDirectory,
-      filename: (_req, _file, callback) => callback(null, `${randomUUID()}.upload`),
-    }),
-    limits: { fileSize: MAX_UPLOAD_BYTES, files: 2, fields: 4, fieldSize: 80_000, parts: 6 },
-    fileFilter: (_req, file, callback) => {
-      const pattern = fileExtensions[file.fieldname];
-      if (!pattern || !pattern.test(file.originalname)) {
-        return callback(new UploadTypeError(fileTypeMessages[file.fieldname] || "Tệp tải lên không hợp lệ."));
-      }
-      callback(null, true);
-    },
-  }).fields([{ name: "file", maxCount: 1 }, { name: "blockmap", maxCount: 1 }]);
 
   router.get("/releases", async (_req, res) => {
     try {
-      return res.json({ releases: await listIgenCutReleases(root) });
+      const [releases, job] = await Promise.all([listIgenCutReleases(root), getLatestIgenCutPublishJob(root)]);
+      return res.json({ releases, job });
     } catch (error) {
-      const status = error instanceof IgenCutReleaseError ? error.statusCode : 500;
-      const message = status < 500 && error instanceof Error
-        ? error.message
-        : "Không thể đọc danh sách bản phát hành iGenCut.";
-      return res.status(status).json({ message });
+      return sendError(res, error, "Không thể đọc danh sách bản phát hành iGenCut.");
     }
   });
 
-  router.post("/releases", async (req: Request, res: Response) => {
+  router.post("/uploads", async (req, res) => {
     try {
-      await mkdir(stagingDirectory, { recursive: true });
-      await new Promise<void>((resolve, reject) => {
-        upload(req, res, error => error ? reject(error) : resolve());
-      });
-
-      const files = (req.files || {}) as UploadedFiles;
-      const installer = files.file?.[0];
-      const blockmap = files.blockmap?.[0];
-      if (!installer) return res.status(400).json({ message: "Vui lòng chọn bộ cài .exe." });
-      const { version } = req.body;
-      const releaseNotes = typeof req.body.releaseNotes === "string" ? req.body.releaseNotes : "";
-      if (typeof version !== "string") return res.status(400).json({ message: "Vui lòng nhập phiên bản." });
-
-      const release = await publishIgenCutRelease({
-        platform: "win32",
-        arch: "x64",
-        version: version.trim(),
-        releaseNotes: releaseNotes.trim(),
-        filePath: installer.path,
-        blockmapPath: blockmap?.path,
-      }, root);
-      return res.status(201).json({ release, message: `Đã phát hành iGenCut ${release.version} cho Windows x64.` });
+      const body = req.body || {};
+      return res.status(201).json({ upload: await createIgenCutUpload(root, { kind: body.kind, fileName: body.fileName, size: body.size }) });
     } catch (error) {
-      const status = error instanceof IgenCutReleaseError
-        ? error.statusCode
-        : error instanceof multer.MulterError
-          ? error.code === "LIMIT_FILE_SIZE" ? 413 : 400
-          : error instanceof UploadTypeError
-            ? 400
-            : 500;
-      const message = error instanceof IgenCutReleaseError
-        ? error.message
-        : error instanceof multer.MulterError
-          ? error.code === "LIMIT_FILE_SIZE" ? "Tệp tải lên không được lớn hơn 1 GB." : "Dữ liệu tải lên không hợp lệ."
-          : status < 500 && error instanceof Error
-          ? error.message
-          : "Không thể tải bản phát hành iGenCut lên.";
-      return res.status(status).json({ message });
-    } finally {
-      // Published files were moved out of staging; anything left here is an abandoned upload.
-      const files = (req.files || {}) as UploadedFiles;
-      for (const file of [...(files.file || []), ...(files.blockmap || [])]) {
-        await unlink(file.path).catch(() => undefined);
-      }
+      return sendError(res, error, "Không thể bắt đầu tải tệp lên.");
+    }
+  });
+
+  router.get("/uploads/:id", async (req, res) => {
+    try {
+      return res.json({ upload: await getIgenCutUpload(root, req.params.id) });
+    } catch (error) {
+      return sendError(res, error, "Không thể đọc trạng thái tải lên.");
+    }
+  });
+
+  router.put("/uploads/:id/chunks/:index", async (req: Request, res: Response) => {
+    if (!String(req.headers["content-type"] || "").startsWith("application/octet-stream")) {
+      return res.status(415).json({ message: "Phần tải lên phải gửi dạng application/octet-stream." });
+    }
+    try {
+      const upload = await writeIgenCutUploadChunk(root, req.params.id, req.params.index, req, req.headers["content-length"]);
+      return res.json({ upload });
+    } catch (error) {
+      // Drain an unread body so the connection can be reused for the client's retry.
+      if (!req.readableEnded) req.resume();
+      return sendError(res, error, "Không thể lưu phần tải lên.");
+    }
+  });
+
+  router.post("/uploads/:id/complete", async (req, res) => {
+    try {
+      return res.json({ upload: await completeIgenCutUpload(root, req.params.id) });
+    } catch (error) {
+      return sendError(res, error, "Không thể hoàn tất tệp tải lên.");
+    }
+  });
+
+  router.delete("/uploads/:id", async (req, res) => {
+    try {
+      await deleteIgenCutUpload(root, req.params.id);
+      return res.status(204).end();
+    } catch (error) {
+      return sendError(res, error, "Không thể huỷ tệp tải lên.");
+    }
+  });
+
+  router.post("/releases", async (req, res) => {
+    try {
+      const body = req.body || {};
+      const job = await startIgenCutPublishJob(root, {
+        version: body.version,
+        releaseNotes: body.releaseNotes,
+        installerUploadId: body.installerUploadId,
+        blockmapUploadId: body.blockmapUploadId,
+      });
+      return res.status(202).json({ job });
+    } catch (error) {
+      return sendError(res, error, "Không thể bắt đầu phát hành iGenCut.");
+    }
+  });
+
+  router.get("/releases/jobs/:id", async (req, res) => {
+    try {
+      return res.json({ job: await getIgenCutPublishJob(root, req.params.id) });
+    } catch (error) {
+      return sendError(res, error, "Không thể đọc trạng thái phát hành.");
     }
   });
 

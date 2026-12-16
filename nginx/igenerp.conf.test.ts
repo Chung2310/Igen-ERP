@@ -46,8 +46,8 @@ test("trusts CF-Connecting-IP only from every official Cloudflare network", () =
 
 test("overwrites client IP headers for every upstream location", () => {
   assert.doesNotMatch(siteConfig, /\$proxy_add_x_forwarded_for/);
-  assert.equal(siteConfig.match(/proxy_set_header X-Real-IP \$remote_addr;/g)?.length, 6);
-  assert.equal(siteConfig.match(/proxy_set_header X-Forwarded-For \$remote_addr;/g)?.length, 6);
+  assert.equal(siteConfig.match(/proxy_set_header X-Real-IP \$remote_addr;/g)?.length, 7);
+  assert.equal(siteConfig.match(/proxy_set_header X-Forwarded-For \$remote_addr;/g)?.length, 7);
 });
 
 test("logs normalized IP, original proxy peer, and Cloudflare request ID", () => {

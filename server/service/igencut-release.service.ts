@@ -145,18 +145,22 @@ export function publishIgenCutRelease(input: IgenCutReleaseInput, root = getIgen
   return run;
 }
 
+export async function assertIgenCutVersionIsNewer(version: string, root = getIgenCutReleaseRoot()) {
+  if (!stableVersion.test(version)) throw new IgenCutReleaseError("Phiên bản phải theo dạng X.Y.Z.");
+  const current = await readMetadata(releaseDirectory(root));
+  if (current && compareVersions(version, current.version) <= 0) {
+    throw new IgenCutReleaseError(`Phiên bản mới phải lớn hơn ${current.version} đang phát hành.`, 409);
+  }
+}
+
 async function publish(input: IgenCutReleaseInput, root: string): Promise<IgenCutReleaseSummary> {
-  if (!stableVersion.test(input.version)) throw new IgenCutReleaseError("Phiên bản phải theo dạng X.Y.Z.");
   if (input.platform !== target.platform || input.arch !== target.arch) {
     throw new IgenCutReleaseError("iGenCut chỉ phát hành cho Windows x64.");
   }
   if (input.releaseNotes.length > 20_000) throw new IgenCutReleaseError("Ghi chú phát hành không được vượt quá 20.000 ký tự.");
+  await assertIgenCutVersionIsNewer(input.version, root);
 
   const directory = releaseDirectory(root);
-  const current = await readMetadata(directory);
-  if (current && compareVersions(input.version, current.version) <= 0) {
-    throw new IgenCutReleaseError(`Phiên bản mới phải lớn hơn ${current.version} đang phát hành.`, 409);
-  }
 
   const fileInfo = await stat(input.filePath);
   if (!fileInfo.isFile() || !fileInfo.size) throw new IgenCutReleaseError("Tệp bộ cài tải lên đang trống.");
