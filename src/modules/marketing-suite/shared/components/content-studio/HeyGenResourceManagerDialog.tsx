@@ -2232,22 +2232,33 @@ export function HeyGenResourceManagerDialog({
         {isLoading ? (
           <div role="status" aria-label="Đang tải danh sách avatar">
             {list ? (
-              <ul className="divide-y divide-outline-variant/60">
+              <ul className="divide-y divide-outline-variant/45">
                 {[0, 1, 2, 3, 4].map((idx) => (
-                  <li key={idx} className="flex items-center gap-4 py-3.5">
-                    <span
-                      className="heygen-skeleton-shimmer size-14 shrink-0 rounded-2xl"
-                      style={{ animationDelay: `${idx * 90}ms` }}
-                    />
-                    <div className="min-w-0 flex-1 space-y-2">
+                  <li key={idx} className="flex items-center gap-5 py-4">
+                    <div className="flex w-64 shrink-0 items-center gap-4 sm:w-72">
                       <span
-                        className="heygen-skeleton-shimmer block h-4 w-40 rounded-full"
+                        className="heygen-skeleton-shimmer size-20 shrink-0 rounded-full"
                         style={{ animationDelay: `${idx * 90}ms` }}
                       />
-                      <span
-                        className="heygen-skeleton-shimmer block h-3 w-24 rounded-full"
-                        style={{ animationDelay: `${idx * 90 + 60}ms` }}
-                      />
+                      <div className="min-w-0 flex-1 space-y-2">
+                        <span
+                          className="heygen-skeleton-shimmer block h-4 w-36 rounded-full"
+                          style={{ animationDelay: `${idx * 90}ms` }}
+                        />
+                        <span
+                          className="heygen-skeleton-shimmer block h-3 w-16 rounded-full"
+                          style={{ animationDelay: `${idx * 90 + 60}ms` }}
+                        />
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2.5">
+                      {[0, 1, 2, 3].map((tile) => (
+                        <span
+                          key={tile}
+                          className="heygen-skeleton-shimmer size-20 shrink-0 rounded-2xl"
+                          style={{ animationDelay: `${idx * 90 + tile * 50}ms` }}
+                        />
+                      ))}
                     </div>
                   </li>
                 ))}
@@ -2293,38 +2304,109 @@ export function HeyGenResourceManagerDialog({
                   className={cn(
                     "group/card relative min-w-0",
                     isMenuOpen ? "z-30" : "z-0 hover:z-20",
-                    list && "flex items-center justify-between gap-4 py-3 hover:bg-surface-container-low/60",
+                    list && "flex items-center gap-5 py-4 transition-colors hover:bg-surface-container-low/35",
                   )}
                 >
-                  <button
-                    type="button"
-                    aria-label={group.name}
-                    onClick={event => openAvatar(event.currentTarget, group)}
-                    className={cn(
-                      "group block rounded-2xl text-left focus-visible:outline-2 focus-visible:outline-primary",
-                      list ? "flex min-w-0 flex-1 items-center gap-4" : "w-full",
-                    )}
-                  >
-                    <span className={cn("grid transform-gpu grid-cols-8 grid-rows-2 gap-1 overflow-hidden rounded-2xl will-change-transform transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none", list ? "w-28 shrink-0 aspect-4/3 group-hover:scale-[1.06] group-focus-visible:scale-[1.06] motion-reduce:group-hover:scale-100" : "aspect-4/3 w-full group-hover:scale-[1.05] group-hover:shadow-lg group-focus-visible:scale-[1.05] motion-reduce:group-hover:scale-100")}>
-                      {[0, 1, 2].map(index => (
-                        <span key={index} className={cn("relative grid place-items-center overflow-hidden bg-surface-container-low text-on-surface-variant", index ? "col-span-3" : "col-span-5 row-span-2")}>
-                          {images[index] ? <img loading="lazy" src={images[index]} alt="" className="absolute size-full object-cover object-top" /> : <UserRound aria-hidden="true" className="size-6" />}
-                          {index === 0 && canCreateAvatarConsent(group) && (
-                            <span className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-black/55 text-white">
-                              <AlertCircle aria-hidden="true" className={cn("stroke-[2]", list ? "size-5" : "size-8")} />
-                              <span className={cn("font-semibold", list ? "text-[11px]" : "text-sm")}>Xác minh</span>
+                  {list ? (
+                    <>
+                      {/* Left: circular avatar + bold name + look count */}
+                      <button
+                        type="button"
+                        aria-label={group.name}
+                        onClick={event => openAvatar(event.currentTarget, group)}
+                        className="group flex w-60 shrink-0 cursor-pointer items-center gap-4 rounded-2xl text-left focus-visible:outline-2 focus-visible:outline-primary sm:w-72"
+                      >
+                        <span className="relative size-20 shrink-0 overflow-hidden rounded-full bg-surface-container-low ring-1 ring-black/5">
+                          {images[0] || group.previewImage ? (
+                            <img
+                              loading="lazy"
+                              src={images[0] || group.previewImage}
+                              alt=""
+                              className="size-full object-cover object-top transition-transform duration-300 group-hover:scale-105"
+                            />
+                          ) : (
+                            <span className="grid size-full place-items-center text-on-surface-variant">
+                              <UserRound aria-hidden="true" className="size-7" />
                             </span>
                           )}
                         </span>
-                      ))}
-                    </span>
-                    <span className={cn("block min-w-0", list ? "flex-1" : "mt-3 px-1 pr-24")}>
-                      <span className="block truncate text-lg font-bold text-on-surface">{group.name}</span>
-                      {lookCount > 0 && (
-                        <span className="mt-0.5 block text-xs text-on-surface-variant">{lookCount} kiểu</span>
-                      )}
-                    </span>
-                  </button>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-base font-bold text-on-surface">{group.name}</span>
+                          {lookCount > 0 && (
+                            <span className="mt-0.5 block text-xs text-on-surface-variant">{lookCount} kiểu</span>
+                          )}
+                        </span>
+                      </button>
+
+                      {/* Middle/Right: "+" add-look square + horizontal strip of look thumbnails */}
+                      <div className="flex min-w-0 flex-1 items-center gap-2.5 overflow-x-auto py-0.5">
+                        <button
+                          type="button"
+                          aria-label={`Thêm diện mạo mới cho ${group.name}`}
+                          onClick={(event) => {
+                            openAvatar(event.currentTarget, group);
+                            setAvatarType("photo");
+                            setAvatarFiles([]);
+                            setNewLookModalStep("choose");
+                            setIsAddingLook(true);
+                          }}
+                          className="inline-flex size-20 shrink-0 cursor-pointer items-center justify-center rounded-2xl border border-outline-variant/65 bg-surface-container-lowest/80 text-on-surface-variant transition-colors hover:border-outline-variant hover:bg-surface-container-low hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary"
+                        >
+                          <Plus aria-hidden="true" className="size-5 stroke-[1.75]" />
+                        </button>
+
+                        {(images.length > 0 ? images : groupLooks.map((l) => l.previewImage).filter(Boolean)).map((imgUrl, idx) => (
+                          <button
+                            key={`${group.id}-tile-${idx}`}
+                            type="button"
+                            aria-label={`Xem diện mạo ${idx + 1} của ${group.name}`}
+                            onClick={event => openAvatar(event.currentTarget, group)}
+                            className="group/tile relative size-20 shrink-0 cursor-pointer overflow-hidden rounded-2xl bg-surface-container-low ring-1 ring-black/5 focus-visible:outline-2 focus-visible:outline-primary"
+                          >
+                            <img
+                              loading="lazy"
+                              src={imgUrl}
+                              alt=""
+                              className="size-full object-cover object-top transition-transform duration-200 group-hover/tile:scale-105"
+                            />
+                            {canCreateAvatarConsent(group) && (
+                              <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-black/55 text-white">
+                                <AlertCircle aria-hidden="true" className="size-5 stroke-[2]" />
+                                <span className="text-[11px] font-semibold">Xác minh</span>
+                              </span>
+                            )}
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      aria-label={group.name}
+                      onClick={event => openAvatar(event.currentTarget, group)}
+                      className="group block w-full rounded-2xl text-left focus-visible:outline-2 focus-visible:outline-primary"
+                    >
+                      <span className="grid aspect-4/3 w-full transform-gpu grid-cols-8 grid-rows-2 gap-1 overflow-hidden rounded-2xl will-change-transform transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.05] group-hover:shadow-lg group-focus-visible:scale-[1.05] motion-reduce:transition-none motion-reduce:group-hover:scale-100">
+                        {[0, 1, 2].map(index => (
+                          <span key={index} className={cn("relative grid place-items-center overflow-hidden bg-surface-container-low text-on-surface-variant", index ? "col-span-3" : "col-span-5 row-span-2")}>
+                            {images[index] ? <img loading="lazy" src={images[index]} alt="" className="absolute size-full object-cover object-top" /> : <UserRound aria-hidden="true" className="size-6" />}
+                            {index === 0 && canCreateAvatarConsent(group) && (
+                              <span className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-black/55 text-white">
+                                <AlertCircle aria-hidden="true" className="size-8 stroke-[2]" />
+                                <span className="text-sm font-semibold">Xác minh</span>
+                              </span>
+                            )}
+                          </span>
+                        ))}
+                      </span>
+                      <span className="mt-3 block min-w-0 px-1 pr-24">
+                        <span className="block truncate text-lg font-bold text-on-surface">{group.name}</span>
+                        {lookCount > 0 && (
+                          <span className="mt-0.5 block text-xs text-on-surface-variant">{lookCount} kiểu</span>
+                        )}
+                      </span>
+                    </button>
+                  )}
 
                   <div
                     data-avatar-group-menu
