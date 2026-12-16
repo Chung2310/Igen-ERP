@@ -42,6 +42,7 @@ const BLOCKED_KEYS = new Set(["__proto__", "prototype", "constructor"]);
 // This must match the bulk-AI eligibility query below.
 const READ_ONLY_SLOT_STATUSES = new Set(["published", "cancelled"]);
 const CONFIGURABLE_SLOT_STATUSES = new Set(["planned", "queued", "awaiting_assets", "retrying", "needs_attention", "failed"]);
+const RESCHEDULABLE_SLOT_STATUSES = new Set([...CONFIGURABLE_SLOT_STATUSES, "pending_approval"]);
 const EDITABLE_CANONICAL_FIELDS = new Set(["scheduledAt", "pillar", "objective", "topicBrief", "funnelStage", "platform", "mediaType", "mediaSource"]);
 
 
@@ -204,9 +205,9 @@ function normalizeValue(column: ICampaignSheetColumn, value: unknown) {
 }
 
 function parseCampaignScheduleValue(value: unknown, timezone: string) {
-  const match = String(value || "").trim().match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})$/);
+  const match = String(value || "").trim().match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::\d{2})?$/);
   if (!match) {
-    throw httpError("Schedule must use the YYYY-MM-DDTHH:mm format.", 400, "INVALID_SCHEDULE");
+    throw httpError("Giờ đăng phải theo định dạng YYYY-MM-DDTHH:mm.", 400, "INVALID_SCHEDULE");
   }
   const [, date, time] = match;
   try {
@@ -673,10 +674,14 @@ export const campaignContentSheetService = {
     }
 
     const hasScheduleChange = "scheduledAt" in canonicalUpdates;
-    const hasConfigurationChange = ["scheduledAt", "platform", "mediaType", "mediaSource"].some((key) => key in canonicalUpdates);
+    const hasNonScheduleConfigChange = ["platform", "mediaType", "mediaSource"].some((key) => key in canonicalUpdates);
+    const hasConfigurationChange = hasScheduleChange || hasNonScheduleConfigChange;
     if (hasConfigurationChange) {
-      if (!CONFIGURABLE_SLOT_STATUSES.has(slot.status)) {
-        throw httpError("Slot configuration is locked after approval or publishing begins.", 409, "SLOT_CONFIGURATION_LOCKED");
+      if (hasNonScheduleConfigChange && !CONFIGURABLE_SLOT_STATUSES.has(slot.status)) {
+        throw httpError("Cấu hình bài đăng đã bị khóa sau khi bắt đầu duyệt hoặc đăng.", 409, "SLOT_CONFIGURATION_LOCKED");
+      }
+      if (hasScheduleChange && !RESCHEDULABLE_SLOT_STATUSES.has(slot.status)) {
+        throw httpError("Không thể đổi giờ đăng sau khi bài đã duyệt hoặc đang đăng.", 409, "SLOT_CONFIGURATION_LOCKED");
       }
       const nextPlatform = String(canonicalUpdates.platform || slot.platform);
       const nextMediaType = String(canonicalUpdates.mediaType || slot.mediaType);

@@ -3512,7 +3512,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
     }
     const settings = await getSettings(req);
     responseRules = settings.responseRules || "";
-    const memories = input.assistantScope !== "quotation" && assistantMode === "work" && input.text && settings.memoryEnabled ? await assistantMemoryContext(req, input.text) : [];
+    const memories = input.assistantScope !== "quotation" && (assistantMode === "work" || assistantMode === "qa") && input.text && settings.memoryEnabled ? await assistantMemoryContext(req, input.text) : [];
     const memoryAnswer = normalizeAssistantText(input.text || "").trim().replace(/[.!?]+$/, "");
     let previewReply: Awaited<ReturnType<typeof interpretPreviewReply>> | undefined;
     let documentEdit: ReturnType<typeof quotationPreviewEdit>;
@@ -3590,6 +3590,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         messages: session.messages as { role: "user" | "assistant"; content: string }[],
         instructions: [settings?.instructions || "", projectInstructions].filter(Boolean).join("\n\nChỉ dẫn của dự án:\n"),
         responseRules,
+        memories,
         sessionMemory,
         explainPreviousAssistantReply: Boolean(session.lastReply?.reply && isAssistantReplyExplanationRequest(input.text)),
       };

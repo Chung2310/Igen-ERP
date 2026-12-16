@@ -2,7 +2,7 @@ import { ErpModal } from '../../../../../components/common/ErpModal';
 import { cn } from '../../../../student-management/lib/utils';
 import { Clapperboard } from 'lucide-react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarClock, Loader2, Sparkles, FolderOpen, Upload, Zap, Plus, X, Check, Rocket, ArrowRight } from 'lucide-react';
+import { CalendarClock, History, Loader2, Sparkles, FolderOpen, Upload, Zap, Plus, X, Check, Rocket, ArrowRight } from 'lucide-react';
 import { socialIntegrationService, SocialIntegration } from '../../../shared/services/socialIntegrationService';
 import { CampaignStatus, marketingCampaignService, MarketingCampaignSummary } from '../../services/marketingCampaignService';
 import { toast } from '../../../../../pages/Toast';
@@ -162,6 +162,8 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
   const [totalPages, setTotalPages] = useState(1);
   const [totalCampaigns, setTotalCampaigns] = useState(0);
   const [filterStatus, setFilterStatus] = useState<'all' | CampaignStatus>('all');
+  const [showHistoryDrawer, setShowHistoryDrawer] = useState(false);
+  const historyToggleRef = useRef<HTMLButtonElement>(null);
 
   // Detail Modal states
   const [selectedCampaignId, setSelectedCampaignId] = useState<string | null>(null);
@@ -182,6 +184,23 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
     message: '',
     onConfirm: () => { },
   });
+
+  const closeHistoryDrawer = () => {
+    setShowHistoryDrawer(false);
+    historyToggleRef.current?.focus();
+  };
+
+  useEffect(() => {
+    if (!showHistoryDrawer) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (selectedCampaignId || editingVideos || showSetup || confirmConfig.isOpen) return;
+      event.preventDefault();
+      closeHistoryDrawer();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showHistoryDrawer, selectedCampaignId, editingVideos, showSetup, confirmConfig.isOpen]);
 
   const filteredCampaigns = useMemo(() => {
     if (filterStatus === 'all') return campaigns;
@@ -940,10 +959,35 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
   const promptComposer = <CampaignPromptBox prompt={prompt} setPrompt={setPrompt} uploadedDocName={uploadedDocName} uploadedImageBase64={uploadedImageBase64} loadingDoc={loadingDoc} isDragging={isDragging} handleDragOver={handleDragOver} handleDragLeave={handleDragLeave} handleDrop={handleDrop} handleDocumentUpload={handleDocumentUpload} handleRemoveDocument={handleRemoveDocument} onClearAll={() => { setPrompt(''); setUploadedDocName(''); setUploadedDocText(''); setUploadedImageBase64(''); }} onSend={() => void sendChat()} sending={loading} allowAttachments variant={chatMessages.length === 0 ? 'landing' : 'conversation'} />;
 
   return (
-    <div className="grid h-full min-h-0 flex-1 grid-cols-1 gap-2 bg-surface font-sans text-on-surface lg:grid-cols-[248px_minmax(0,1fr)]">
-      <div className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-surface-container-lowest bg-surface-container-lowest lg:col-start-2 lg:row-start-1">
-        <section className={`relative flex min-h-0 min-w-0 flex-1 flex-col px-4 pb-4 pt-5 sm:px-8 sm:pb-5 sm:pt-6 ${chatMessages.length === 0 ? 'campaign-chat-home-canvas' : 'bg-surface-container-lowest'}`}>
-          <div className={`relative mx-auto min-h-0 w-full max-w-4xl flex-1 overflow-y-auto overscroll-contain ${chatMessages.length === 0 ? 'flex flex-col' : 'space-y-4 pb-5'}`} aria-live="polite">
+    <div className="relative flex h-full min-h-0 flex-1 gap-2 overflow-hidden bg-surface font-sans text-on-surface">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-surface-container-lowest bg-surface-container-lowest">
+        <section className={cn('relative flex min-h-0 min-w-0 flex-1 flex-col px-4 pb-4 pt-5 sm:px-8 sm:pb-5 sm:pt-6', chatMessages.length === 0 ? 'campaign-chat-home-canvas' : 'bg-surface-container-lowest')}>
+          <button
+            ref={historyToggleRef}
+            type="button"
+            onClick={() => setShowHistoryDrawer((prev) => !prev)}
+            aria-expanded={showHistoryDrawer}
+            aria-controls="campaign-history-panel"
+            aria-label="Lịch sử chiến dịch"
+            title="Lịch sử chiến dịch"
+            className={cn(
+              'absolute right-4 top-3 z-20 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium shadow-xs focus-visible:outline-2 focus-visible:outline-primary sm:right-6 sm:top-4',
+              showHistoryDrawer
+                ? 'border-primary bg-primary/10 text-primary'
+                : 'border-outline-variant bg-surface-container-lowest text-on-surface hover:bg-surface-container-low',
+            )}
+          >
+            <History size={15} aria-hidden="true" className="shrink-0" />
+            <span>Lịch sử</span>
+            {loadingCampaigns ? (
+              <Loader2 size={12} aria-hidden="true" className="animate-spin text-primary" />
+            ) : (
+              <span className="rounded-full bg-surface-container-low px-1.5 py-0.5 text-xs leading-none tabular-nums text-on-surface-variant">
+                {totalCampaigns}
+              </span>
+            )}
+          </button>
+          <div className={cn('relative mx-auto min-h-0 w-full max-w-4xl flex-1 overflow-y-auto overscroll-contain', chatMessages.length === 0 ? 'flex flex-col' : 'space-y-4 pb-5 pt-9')} aria-live="polite">
             {chatMessages.length === 0 && (
               <div className="relative mx-auto flex min-h-full w-full max-w-[840px] flex-1 flex-col items-center justify-center gap-[18px] py-12 text-center">
                 <h2 className="campaign-welcome-title relative text-balance text-on-surface">Bạn muốn tạo chiến dịch gì?</h2>
@@ -1761,73 +1805,113 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
       </>}
       </div></div>}
 
-      <aside className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-surface-container-lowest bg-surface-container-lowest p-2 lg:col-start-1 lg:row-start-1">
-        <button type="button" onClick={startNewConversation} aria-pressed={newConversationSelected} className={`campaign-side-item cursor-pointer ${newConversationSelected ? 'is-active' : ''}`}><Plus size={18} className="shrink-0" /><span className="campaign-side-label">Chiến dịch mới</span></button>
-        <div className="mt-4 flex items-center justify-between gap-2 px-3">
-          <h3 className="text-xs font-medium text-on-surface/65">Chiến dịch đã tạo</h3>
-          {loadingCampaigns ? <Loader2 size={14} className="animate-spin text-primary" /> : <span className="text-xs tabular-nums text-on-surface/55">{totalCampaigns}</span>}
-        </div>
+      {showHistoryDrawer && (
+        <>
+          <div
+            aria-hidden="true"
+            onClick={closeHistoryDrawer}
+            className="absolute inset-0 z-30 rounded-xl bg-on-surface/35 lg:hidden"
+          />
+          <aside
+            id="campaign-history-panel"
+            aria-label="Lịch sử chiến dịch"
+            className="absolute inset-y-0 right-0 z-40 flex w-80 max-w-full min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-outline-variant bg-surface-container-lowest p-3 shadow-lg lg:static lg:z-auto lg:h-full lg:w-72 lg:shrink-0 lg:shadow-none"
+          >
+            <div className="flex items-center justify-between gap-2 pb-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <h3 className="truncate text-balance text-sm font-semibold text-on-surface">Lịch sử chiến dịch</h3>
+                {loadingCampaigns ? (
+                  <Loader2 size={14} aria-hidden="true" className="shrink-0 animate-spin text-primary" />
+                ) : (
+                  <span className="rounded-full bg-surface-container-low px-2 py-0.5 text-xs tabular-nums text-on-surface-variant">
+                    {totalCampaigns}
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={closeHistoryDrawer}
+                aria-label="Đóng lịch sử chiến dịch"
+                className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary"
+              >
+                <X size={16} aria-hidden="true" />
+              </button>
+            </div>
 
-        {/* Filter Status Tabs */}
-        {campaigns.length > 0 && (
-          <div className="mx-2 mt-2.5">
-            <StyledSelect
-              ariaLabel="Lọc chiến dịch"
-              value={filterStatus}
-              options={statusFilterOptions}
-              onChange={(value) => setFilterStatus(value as 'all' | CampaignStatus)}
-              className="h-9"
-            />
-          </div>
-        )}
+            <button
+              type="button"
+              onClick={startNewConversation}
+              aria-pressed={newConversationSelected}
+              className={cn('campaign-side-item cursor-pointer', newConversationSelected && 'is-active')}
+            >
+              <Plus size={18} aria-hidden="true" className="shrink-0" />
+              <span className="campaign-side-label">Chiến dịch mới</span>
+            </button>
 
-        {!loadingCampaigns && campaigns.length === 0 ? (
-          <p className="px-3 py-8 text-center text-xs leading-relaxed text-on-surface/55">Chưa có chiến dịch nào. Nhập ý tưởng ở khung bên phải để bắt đầu.</p>
-        ) : !loadingCampaigns && filteredCampaigns.length === 0 ? (
-          <div className="px-3 py-6 text-center text-xs leading-relaxed text-on-surface/55">
-            Không tìm thấy chiến dịch nào với trạng thái này.
-          </div>
-        ) : (
-          <div className="mt-3 min-h-0 space-y-1 overflow-y-auto">
-            {filteredCampaigns.map((campaign) => (
-              <CampaignItem
-                key={campaign._id}
-                campaign={campaign}
-                statusLabel={statusLabel}
-                onOpenDetail={(campaignId) => setSelectedCampaignId(campaignId)}
-                onLifecycle={handleLifecycle}
-                compact
-                selected={chatCampaign?._id === campaign._id}
-              />
-            ))}
-
-            {/* Pagination Controls */}
-            {totalPages > 1 && (
-              <div className="mt-3 flex select-none items-center justify-center gap-2 border-t border-outline-variant pt-3">
-                <button
-                  type="button"
-                  onClick={() => void loadCampaigns(currentPage - 1)}
-                  disabled={currentPage === 1}
-                  className="cursor-pointer rounded-lg border border-outline-variant px-2 py-1 text-xs font-medium text-on-surface hover:bg-surface-container-low disabled:opacity-50"
-                >
-                  Trang trước
-                </button>
-                <span className="text-xs font-medium text-on-surface-variant">
-                  Trang {currentPage} / {totalPages}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => void loadCampaigns(currentPage + 1)}
-                  disabled={currentPage === totalPages}
-                  className="cursor-pointer rounded-lg border border-outline-variant px-2 py-1 text-xs font-medium text-on-surface hover:bg-surface-container-low disabled:opacity-50"
-                >
-                  Trang sau
-                </button>
+            {/* Filter Status Tabs */}
+            {campaigns.length > 0 && (
+              <div className="mt-2.5">
+                <StyledSelect
+                  ariaLabel="Lọc chiến dịch"
+                  value={filterStatus}
+                  options={statusFilterOptions}
+                  onChange={(value) => setFilterStatus(value as 'all' | CampaignStatus)}
+                  className="h-9"
+                />
               </div>
             )}
-          </div>
-        )}
-      </aside>
+
+            {!loadingCampaigns && campaigns.length === 0 ? (
+              <p className="px-3 py-8 text-center text-pretty text-xs leading-relaxed text-on-surface-variant">
+                Chưa có chiến dịch nào. Nhập ý tưởng ở khung tạo chiến dịch để bắt đầu.
+              </p>
+            ) : !loadingCampaigns && filteredCampaigns.length === 0 ? (
+              <div className="px-3 py-6 text-center text-pretty text-xs leading-relaxed text-on-surface-variant">
+                Không tìm thấy chiến dịch nào với trạng thái này.
+              </div>
+            ) : (
+              <div className="mt-3 min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain">
+                {filteredCampaigns.map((campaign) => (
+                  <CampaignItem
+                    key={campaign._id}
+                    campaign={campaign}
+                    statusLabel={statusLabel}
+                    onOpenDetail={(campaignId) => setSelectedCampaignId(campaignId)}
+                    onLifecycle={handleLifecycle}
+                    compact
+                    selected={chatCampaign?._id === campaign._id}
+                  />
+                ))}
+
+                {/* Pagination Controls */}
+                {totalPages > 1 && (
+                  <div className="mt-3 flex select-none items-center justify-center gap-2 border-t border-outline-variant pt-3">
+                    <button
+                      type="button"
+                      onClick={() => void loadCampaigns(currentPage - 1)}
+                      disabled={currentPage === 1}
+                      className="cursor-pointer rounded-lg border border-outline-variant px-2 py-1 text-xs font-medium text-on-surface hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50"
+                    >
+                      Trang trước
+                    </button>
+                    <span className="text-xs font-medium tabular-nums text-on-surface-variant">
+                      Trang {currentPage} / {totalPages}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void loadCampaigns(currentPage + 1)}
+                      disabled={currentPage === totalPages}
+                      className="cursor-pointer rounded-lg border border-outline-variant px-2 py-1 text-xs font-medium text-on-surface hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50"
+                    >
+                      Trang sau
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </aside>
+        </>
+      )}
 
       <CampaignDetailModal
         isOpen={Boolean(selectedCampaignId)}
