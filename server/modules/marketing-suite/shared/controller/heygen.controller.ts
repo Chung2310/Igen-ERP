@@ -3,6 +3,7 @@ import { Request, Response } from "express";
 import { HeyGenApiError, heygenService } from "../service/heygen.service";
 import { billAiCall } from "../service/ai-subscription.service";
 import { heygenAvatarSetupService } from "../service/heygen-avatar-setup.service";
+import { transcribeAudioToText } from "../../../../assistant/studio-transcription";
 
 function getErrorStatus(error: any) {
   // A rejected provider credential must not be interpreted as an expired ERP session.
@@ -113,6 +114,19 @@ export const heygenController = {
     } catch (error: any) {
       console.error("[heygenController.moveAvatarLook] Error:", error);
       return res.status(getErrorStatus(error)).json({ status: "error", message: error.message || "Không thể chuyển diện mạo sang avatar khác." });
+    }
+  },
+
+  async generateVideoScript(req: Request, res: Response) {
+    try {
+      const userId = (req as any).user?.id;
+      if (!userId) {
+        return res.status(401).json({ status: "error", message: "Yêu cầu đăng nhập" });
+      }
+      return res.status(200).json(await heygenService.generateVideoScript(userId, req.body));
+    } catch (error: any) {
+      console.error("[heygenController.generateVideoScript] Error:", error);
+      return res.status(getErrorStatus(error)).json({ status: "error", message: error.message || "Không thể tạo kịch bản tự động." });
     }
   },
 
@@ -368,6 +382,33 @@ export const heygenController = {
     } catch (error: any) {
       console.error("[heygenController.getVideoStatus] Error:", error);
       return res.status(getErrorStatus(error)).json({ status: "error", message: "Lỗi lấy trạng thái video", details: error.message });
+    }
+  },
+
+  async transcribeAudio(req: Request, res: Response) {
+    try {
+      const userId = String((req as any).user?.id || "");
+      const companyCode = String((req as any).user?.companyCode || "DEFAULT");
+      if (!userId) {
+        return res.status(401).json({ status: "error", message: "Yêu cầu đăng nhập" });
+      }
+      const file = (req as any).file as { buffer?: Buffer; originalname?: string } | undefined;
+      if (!file?.buffer || file.buffer.length === 0) {
+        return res.status(400).json({ status: "error", message: "Vui lòng gửi tệp âm thanh." });
+      }
+      const text = await transcribeAudioToText({
+        buffer: file.buffer,
+        fileName: file.originalname || "recording.wav",
+        companyCode,
+        userId,
+      });
+      return res.status(200).json({ status: "success", text });
+    } catch (error: any) {
+      console.error("[heygenController.transcribeAudio] Error:", error);
+      return res.status(getErrorStatus(error)).json({
+        status: "error",
+        message: error?.message || "Không thể chuyển âm thanh thành văn bản.",
+      });
     }
   },
 

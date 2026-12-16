@@ -27,6 +27,7 @@ import { ErpModal } from "../../../../../components/common/ErpModal";
 import { HeyGenConsentDialog } from "./HeyGenConsentDialog";
 import { HeyGenResourceManagerDialog } from "./HeyGenResourceManagerDialog";
 import { HeyGenVideoHub, type HeyGenHistoryRecord, type HeyGenVideoDraft } from "./HeyGenVideoHub";
+import { HeyGenQuickVideoWizard } from "./HeyGenQuickVideoWizard";
 
 const HEYGEN_VIDEO_DRAFTS_STORAGE_KEY = "igen_heygen_video_drafts_v1";
 
@@ -181,6 +182,7 @@ export function HeyGenWorkspace({
   const [isAvatarConsentOpen, setIsAvatarConsentOpen] = useState(false);
   const [workspaceView, setWorkspaceView] = useState<"avatars" | "create">(cardId || autoTrigger ? "create" : "avatars");
   const [createSubView, setCreateSubView] = useState<"hub" | "editor" | "all">(cardId || autoTrigger ? "editor" : "hub");
+  const [quickWizardAvatarId, setQuickWizardAvatarId] = useState<string | null>(null);
   const [videoDrafts, setVideoDrafts] = useState<HeyGenVideoDraft[]>(() => loadStoredVideoDrafts());
   const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
   const [sceneAssets, setSceneAssets] = useState<HeyGenCompanyAsset[]>([]);
@@ -302,7 +304,7 @@ export function HeyGenWorkspace({
   );
   const selectedAudio = useMemo(() => audioRecords.find((record) => record._id === selectedAudioRecordId) || audioRecords[0] || null, [audioRecords, selectedAudioRecordId]);
   const selectedModel = useMemo(
-    () => HEYGEN_MODEL_OPTIONS.find((item) => item.id === selectedAvatarModel) || HEYGEN_MODEL_OPTIONS.find((item) => item.id === "Avatar V") || HEYGEN_MODEL_OPTIONS[0],
+    () => HEYGEN_MODEL_OPTIONS.find((item) => item.id === selectedAvatarModel) || HEYGEN_MODEL_OPTIONS.find((item) => item.id === "Tiêu chuẩn") || HEYGEN_MODEL_OPTIONS[0],
     [selectedAvatarModel]
   );
   const selectedHeyGenVoice = useMemo(
@@ -407,7 +409,7 @@ export function HeyGenWorkspace({
               if (card.engineType) {
                 setSelectedAvatarModel(getHeyGenModelIdByEngineType(card.engineType));
               } else {
-                setSelectedAvatarModel("Avatar IV");
+                setSelectedAvatarModel("Tiêu chuẩn");
               }
               if (card.avatarId) {
                 setSelectedAvatarId(card.avatarId);
@@ -1128,7 +1130,8 @@ export function HeyGenWorkspace({
       setSelectedHeyGenVoiceId(draft.voiceId);
     }
     if (draft.avatarModel) {
-      setSelectedAvatarModel(draft.avatarModel as any);
+      const validModel = HEYGEN_MODEL_OPTIONS.find((item) => item.id === draft.avatarModel);
+      setSelectedAvatarModel(validModel ? validModel.id : "Tiêu chuẩn");
     }
     if (draft.avatarBackground === "customize" || draft.avatarBackground === "remove" || draft.avatarBackground === "color") {
       setAvatarBackground(draft.avatarBackground);
@@ -1223,8 +1226,46 @@ export function HeyGenWorkspace({
     selectedAvatar?.previewImage,
   ]);
 
+  if (quickWizardAvatarId) {
+    return (
+      <div data-heygen-studio className="w-full pb-6">
+        <HeyGenQuickVideoWizard
+          initialAvatarId={quickWizardAvatarId}
+          avatars={avatars}
+          avatarGroups={avatarGroups}
+          voices={voices}
+          personalVoices={personalVoices}
+          initialAspectRatio={aspectRatio}
+          onBackHome={() => {
+            setQuickWizardAvatarId(null);
+            void loadHistoryData();
+          }}
+          onEditAppearance={() => {
+            setQuickWizardAvatarId(null);
+            setWorkspaceView("avatars");
+          }}
+          onOpenFullEditor={(state) => {
+            setQuickWizardAvatarId(null);
+            setWorkspaceView("create");
+            setSelectedAvatarModel(state.modelId as any);
+            createDraftAndOpenEditor({
+              avatarId: state.avatarId,
+              script: state.script,
+              aspectRatio: state.aspectRatio,
+              voiceId: state.voiceId || undefined,
+            });
+          }}
+          onVideoCreated={() => {
+            void loadHistoryData();
+          }}
+          onDownloadVideo={(item) => handleDownloadVideo(item)}
+        />
+      </div>
+    );
+  }
+
   return (
-    <div className="w-full space-y-3 pb-6">
+    <div data-heygen-studio className="w-full space-y-3 pb-6">
       {headerLeading && (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0">{headerLeading}</div>
@@ -1277,8 +1318,7 @@ export function HeyGenWorkspace({
                 ? avatarId
                 : (avatars.find((avatar) => avatar.groupId === avatarId)?.id ?? avatarId);
               setSelectedAvatarId(resolvedAvatarId);
-              setWorkspaceView("create");
-              createDraftAndOpenEditor({ avatarId: resolvedAvatarId });
+              setQuickWizardAvatarId(resolvedAvatarId);
             }}
             onOpenConsentManager={() => setIsAvatarConsentOpen(true)}
             onScenesChanged={(assets) => {
@@ -1324,7 +1364,7 @@ export function HeyGenWorkspace({
               selectedAvatar={selectedAvatar}
               script={activeScript}
               onScriptChange={setAvatarThreeScript}
-              selectedAvatarModel={selectedAvatarModel}
+              selectedAvatarModel={selectedModel.id}
               usePersonalVoiceMode={usePersonalVoiceMode}
               enableCaption={enableCaption}
               setEnableCaption={setEnableCaption}
@@ -1364,7 +1404,7 @@ export function HeyGenWorkspace({
                   consentBlockMessage={isSelectedAvatarConsentBlocked ? getAvatarConsentMessage(selectedAvatar) : ""}
                   onOpenVoicePicker={() => void handleOpenVoicePicker()}
                   onSelectAvatarModel={setSelectedAvatarModel}
-                  selectedAvatarModel={selectedAvatarModel}
+                  selectedAvatarModel={selectedModel.id}
                   selectedAvatarModelIcon={selectedModel.icon}
                   selectedAvatarModelDescription={selectedModel.description}
                   expressiveMotion={expressiveMotion}

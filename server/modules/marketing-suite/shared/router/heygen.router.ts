@@ -215,6 +215,14 @@ heygenRouter.delete("/assets/:assetId", requireAuth as any, requirePermission("m
 heygenRouter.post("/avatars", requireAuth as any, requirePermission("marketing:manage") as any, validateRequest(createAvatarSchema), heygenController.createAvatar);
 heygenRouter.get("/avatar-looks/:lookId/prompt", requireAuth as any, requirePermission("marketing:read") as any, validateRequest(avatarLookIdParamSchema), heygenController.getAvatarLookPrompt);
 heygenRouter.get("/avatar-looks/:lookId/image", requireAuth as any, requirePermission("marketing:read") as any, validateRequest(avatarLookImageSchema), heygenController.getAvatarLookImage);
+const generateVideoScriptSchema = {
+  body: Joi.object({
+    topic: Joi.string().trim().min(2).max(1000).required(),
+    avatarName: Joi.string().trim().max(120).optional().allow(""),
+    existingScript: Joi.string().trim().max(3000).optional().allow(""),
+  }),
+};
+
 const generateLookStudioSchema = {
   body: Joi.object({
     prompt: Joi.string().trim().max(1500).allow("").optional(),
@@ -239,6 +247,7 @@ const saveErpLookSchema = {
   }).or("imageDataUrl", "imageUrl"),
 };
 
+heygenRouter.post("/scripts/generate", requireAuth as any, requirePermission("marketing:manage") as any, validateRequest(generateVideoScriptSchema), heygenController.generateVideoScript);
 heygenRouter.post("/look-studio/generate", requireAuth as any, requirePermission("marketing:manage") as any, validateRequest(generateLookStudioSchema), heygenController.generateLookStudioImage);
 heygenRouter.post("/erp-looks", requireAuth as any, requirePermission("marketing:manage") as any, validateRequest(saveErpLookSchema), heygenController.saveErpLook);
 heygenRouter.post("/voices", requireAuth as any, requirePermission("marketing:manage") as any, validateRequest(createVoiceSchema), heygenController.createVoice);
@@ -251,6 +260,7 @@ heygenRouter.patch("/avatar-groups/:groupId/default-scene", requireAuth as any, 
 heygenRouter.post("/avatar-groups/:groupId/consent", requireAuth as any, requirePermission("marketing:manage") as any, validateRequest(createAvatarConsentSchema), heygenController.createAvatarConsent);
 heygenRouter.post("/avatars/remove-background-preview", requireAuth as any, requirePermission("marketing:read") as any, validateRequest(removeBackgroundPreviewSchema), heygenController.removeAvatarBackgroundPreview);
 heygenRouter.post("/audio/speech-to-speech", requireAuth as any, requirePermission("marketing:manage") as any, uploadMirrorAudio.single("audio"), heygenController.speechToSpeech);
+heygenRouter.post("/audio/transcribe", requireAuth as any, requirePermission("marketing:manage") as any, uploadMirrorAudio.single("audio"), heygenController.transcribeAudio);
 heygenRouter.post("/audio/tts", requireAuth as any, requirePermission("marketing:manage") as any, validateRequest(previewVoiceTtsSchema), heygenController.previewVoiceTts);
 heygenRouter.post("/webhook", heygenController.receiveWebhook);
 heygenRouter.post("/videos", requireAuth as any, requirePermission("marketing:manage") as any, validateRequest(createAvatarVideoSchema), heygenController.createAvatarVideo);

@@ -10,6 +10,8 @@ const LARGE_BODY_ROUTES = [
   "/api/v1/resources/drive/upload",
   "/api/v1/integrations/google-drive/upload",
   "/api/v1/assignments/public/upload",
+  "/api/v1/heygen/erp-looks",
+  "/api/v1/heygen/look-studio/generate",
 ];
 
 export function isLargeBodyRoute(pathname: string): boolean {

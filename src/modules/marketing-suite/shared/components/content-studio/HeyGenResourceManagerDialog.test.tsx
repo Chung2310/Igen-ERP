@@ -463,6 +463,8 @@ describe("HeyGenResourceManagerDialog", () => {
     expect(screen.queryByRole("heading", { name: "Tạo look mới" })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Dùng trong video" }));
+    expect(screen.getByRole("heading", { name: "Chọn phong cách để dùng trong video" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Chọn kiểu/i }));
     expect(onUseInVideo).toHaveBeenCalledWith("avatar-chung-1");
   });
 
