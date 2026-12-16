@@ -10,7 +10,6 @@ import {
   Sparkles,
   Settings2,
   History,
-  Wand2,
 } from "lucide-react";
 import "../../shared/marketing-workspace.css";
 import { MarketingSubTabType, ContentApprovalCard } from "../../shared/types/index";
@@ -42,6 +41,18 @@ const CalendarTab = lazy(() => import("../components/marketing/CalendarTab"));
 const CampaignMediaDialog = lazy(() => import("../components/marketing/CampaignMediaDialog"));
 const MarketingAutomationSettingsPage = lazy(() => import("../../../marketing/pages/MarketingAutomationSettingsPage"));
 const MarketingDeliveriesPage = lazy(() => import("../../../marketing/pages/MarketingDeliveriesPage"));
+
+function SolidAiStudioWandIcon({ className }: { className?: string }) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" className={className}>
+      <path d="M13.65 6.82 3.44 17.03a1.9 1.9 0 0 0 0 2.69l.84.84a1.9 1.9 0 0 0 2.69 0l10.21-10.21-3.53-3.53Z" />
+      <path d="M20.56 4.28l-.84-.84a1.9 1.9 0 0 0-2.69 0l-2.25 2.25 3.53 3.53 2.25-2.25a1.9 1.9 0 0 0 0-2.69Z" />
+      <path d="M5.5 4.2 6.3 6.7 8.8 7.5 6.3 8.3 5.5 10.8 4.7 8.3 2.2 7.5 4.7 6.7 5.5 4.2Z" />
+      <path d="M10.2 1.8 10.75 3.45 12.4 4 10.75 4.55 10.2 6.2 9.65 4.55 8 4 9.65 3.45 10.2 1.8Z" />
+      <path d="M17.5 13.4 18.25 15.65 20.5 16.4 18.25 17.15 17.5 19.4 16.75 17.15 14.5 16.4 16.75 15.65 17.5 13.4Z" />
+    </svg>
+  );
+}
 
 export default function MarketingTab() {
   const { userProfile } = useAuth();
@@ -656,8 +667,8 @@ export default function MarketingTab() {
       <ModuleNavigation label="Chức năng Phòng Marketing AI" activeValue={subTab} className="mb-2 lg:mb-0" id="marketing_sub_tabs_switch">
         {MARKETING_SUB_TAB_ROUTES.map(tabRoute => {
           const tab = tabRoute.value;
-          const Icon = tab === "TẠO CHIẾN DỊCH" ? Sparkles : tab === "AI STUDIO" ? Wand2 : tab === "LỊCH ĐĂNG CONTENT" ? Calendar : tab === "CÀI ĐẶT TỰ ĐỘNG" ? Settings2 : History;
-          return <ModuleNavigationButton key={tab} active={subTab === tab} icon={<Icon />} aria-pressed={subTab === tab} aria-controls="marketing_tab_content" onClick={() => setSubTab(tab)}>{tabRoute.label}</ModuleNavigationButton>;
+          const Icon = tab === "TẠO CHIẾN DỊCH" ? Sparkles : tab === "AI STUDIO" ? SolidAiStudioWandIcon : tab === "LỊCH ĐĂNG CONTENT" ? Calendar : tab === "CÀI ĐẶT TỰ ĐỘNG" ? Settings2 : History;
+          return <ModuleNavigationButton key={tab} active={subTab === tab} icon={<Icon />} filledIcon={tab === "AI STUDIO" ? <SolidAiStudioWandIcon /> : undefined} aria-pressed={subTab === tab} aria-controls="marketing_tab_content" onClick={() => setSubTab(tab)}>{tabRoute.label}</ModuleNavigationButton>;
         })}
       </ModuleNavigation>
 

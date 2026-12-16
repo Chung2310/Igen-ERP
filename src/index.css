@@ -74,11 +74,15 @@ select:not([multiple]):not(.sr-only) option:checked {
 }
 
 @keyframes erp-page-fade-out {
-  to { opacity: 0; }
+  to {
+    opacity: 0;
+  }
 }
 
 @keyframes erp-page-fade-in {
-  from { opacity: 0; }
+  from {
+    opacity: 0;
+  }
 }
 
 ::view-transition-old(erp-module-page) {
@@ -90,6 +94,7 @@ select:not([multiple]):not(.sr-only) option:checked {
 }
 
 @media (prefers-reduced-motion: reduce) {
+
   ::view-transition-old(erp-module-page),
   ::view-transition-new(erp-module-page) {
     animation: none;
@@ -234,76 +239,68 @@ button[aria-haspopup="listbox"][aria-expanded="true"]:not([aria-invalid="true"])
   opacity: 0.5;
 }
 
-:is(button[data-erp-modal-close], :is(dialog, [role="dialog"], [role="alertdialog"], .fixed.inset-0) button:is([aria-label^="Đóng"], [aria-label^="Close"], [title^="Đóng"]):has(> svg)) > svg {
+:is(button[data-erp-modal-close], :is(dialog, [role="dialog"], [role="alertdialog"], .fixed.inset-0) button:is([aria-label^="Đóng"], [aria-label^="Close"], [title^="Đóng"]):has(> svg))>svg {
   width: 1rem;
   height: 1rem;
   stroke-width: 2.5;
 }
 
 /* Match the compact employee form across popup forms. */
-:is(dialog, [role="dialog"], [role="alertdialog"], .fixed.inset-0:not(#app_root_layout))
-  :is(input:not([type]), input[type="text"], input[type="email"], input[type="password"], input[type="tel"], input[type="number"], input[type="url"], select, textarea):not([data-erp-inline-input]) {
+:is(dialog, [role="dialog"], [role="alertdialog"], .fixed.inset-0:not(#app_root_layout)) :is(input:not([type]), input[type="text"], input[type="email"], input[type="password"], input[type="tel"], input[type="number"], input[type="url"], select, textarea):not([data-erp-inline-input]) {
   border-radius: 0.75rem;
   border-color: var(--color-outline-variant);
   font-size: 0.875rem;
 }
 
-:is(dialog, [role="dialog"], [role="alertdialog"], .fixed.inset-0:not(#app_root_layout))
-  :is(input:not([type]), input[type="text"], input[type="email"], input[type="password"], input[type="tel"], input[type="number"], input[type="url"], select):not(:disabled):not([readonly]):not([data-erp-inline-input]) {
+:is(dialog, [role="dialog"], [role="alertdialog"], .fixed.inset-0:not(#app_root_layout)) :is(input:not([type]), input[type="text"], input[type="email"], input[type="password"], input[type="tel"], input[type="number"], input[type="url"], select):not(:disabled):not([readonly]):not([data-erp-inline-input]) {
   height: 2.25rem;
   min-height: 2.25rem;
   background-color: var(--color-surface-container-lowest);
   color: var(--color-on-surface);
 }
 
-:is(dialog, [role="dialog"], [role="alertdialog"], .fixed.inset-0:not(#app_root_layout))
-  textarea:not(:disabled):not([readonly]) {
+:is(dialog, [role="dialog"], [role="alertdialog"], .fixed.inset-0:not(#app_root_layout)) textarea:not(:disabled):not([readonly]) {
   padding: 0.5rem 0.875rem;
   background-color: var(--color-surface-container-lowest);
   color: var(--color-on-surface);
 }
 
-:is(dialog, [role="dialog"], [role="alertdialog"], .fixed.inset-0:not(#app_root_layout))
-  label:not(:has(input[type="checkbox"], input[type="radio"])) {
+:is(dialog, [role="dialog"], [role="alertdialog"], .fixed.inset-0:not(#app_root_layout)) label:not(:has(input[type="checkbox"], input[type="radio"])) {
   color: var(--color-on-surface-variant);
   font-size: 0.75rem;
   font-weight: 400 !important;
 }
 
-:is(dialog, [role="dialog"], [role="alertdialog"], .fixed.inset-0:not(#app_root_layout))
-  label:not(:has(input[type="checkbox"], input[type="radio"])) > span:first-child:not([aria-hidden="true"]) {
+:is(dialog, [role="dialog"], [role="alertdialog"], .fixed.inset-0:not(#app_root_layout)) label:not(:has(input[type="checkbox"], input[type="radio"]))>span:first-child:not([aria-hidden="true"]) {
   font-size: inherit;
   font-weight: inherit;
   line-height: inherit;
 }
 
-:is(dialog, [role="dialog"], [role="alertdialog"], .fixed.inset-0:not(#app_root_layout))
-  label:has(+ :is(input:not([type="search"]), select, textarea)) {
+:is(dialog, [role="dialog"], [role="alertdialog"], .fixed.inset-0:not(#app_root_layout)) label:has(+ :is(input:not([type="search"]), select, textarea)) {
   margin-bottom: 0 !important;
 }
 
-:is(dialog, [role="dialog"], [role="alertdialog"], .fixed.inset-0:not(#app_root_layout))
-  :is(input:not([type]), input[type="text"], input[type="email"], input[type="password"], input[type="tel"], input[type="number"], input[type="url"], select)::placeholder,
+:is(dialog, [role="dialog"], [role="alertdialog"], .fixed.inset-0:not(#app_root_layout)) :is(input:not([type]), input[type="text"], input[type="email"], input[type="password"], input[type="tel"], input[type="number"], input[type="url"], select)::placeholder,
 :is(dialog, [role="dialog"], [role="alertdialog"], .fixed.inset-0:not(#app_root_layout)) textarea::placeholder {
   color: var(--color-on-surface-variant);
   opacity: 0.55;
 }
 
-:is(dialog, [role="dialog"], [role="alertdialog"], .fixed.inset-0:not(#app_root_layout))
-  label:has(> :is(input:not([type]), input[type="text"], input[type="email"], input[type="password"], input[type="tel"], input[type="number"], input[type="url"], select, textarea):not([data-erp-inline-input])) > :is(input:not([type]), input[type="text"], input[type="email"], input[type="password"], input[type="tel"], input[type="number"], input[type="url"], select, textarea):not([data-erp-inline-input]),
-:is(dialog, [role="dialog"], [role="alertdialog"], .fixed.inset-0:not(#app_root_layout))
-  label + :is(input:not([type="search"]), select, textarea):not([data-erp-inline-input]) {
+:is(dialog, [role="dialog"], [role="alertdialog"], .fixed.inset-0:not(#app_root_layout)) label:has(> :is(input:not([type]), input[type="text"], input[type="email"], input[type="password"], input[type="tel"], input[type="number"], input[type="url"], select, textarea):not([data-erp-inline-input]))> :is(input:not([type]), input[type="text"], input[type="email"], input[type="password"], input[type="tel"], input[type="number"], input[type="url"], select, textarea):not([data-erp-inline-input]),
+:is(dialog, [role="dialog"], [role="alertdialog"], .fixed.inset-0:not(#app_root_layout)) label+ :is(input:not([type="search"]), select, textarea):not([data-erp-inline-input]) {
   margin-top: 0.5rem !important;
 }
 
-:is(dialog, [role="dialog"], [role="alertdialog"], .fixed.inset-0:not(#app_root_layout))
-  :is(input:not([type]), input[type="text"], input[type="email"], input[type="password"], input[type="tel"], input[type="number"], input[type="url"], select, textarea):focus-visible {
+:is(dialog, [role="dialog"], [role="alertdialog"], .fixed.inset-0:not(#app_root_layout)) :is(input:not([type]), input[type="text"], input[type="email"], input[type="password"], input[type="tel"], input[type="number"], input[type="url"], select, textarea):focus-visible {
   border-color: var(--color-primary);
   outline-color: var(--color-primary);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :is(button[data-erp-modal-close], :is(dialog, [role="dialog"], [role="alertdialog"], .fixed.inset-0:not(#app_root_layout)) button:is([aria-label^="Đóng"], [aria-label^="Close"], [title^="Đóng"]):has(> svg)) { transition: none; }
+  :is(button[data-erp-modal-close], :is(dialog, [role="dialog"], [role="alertdialog"], .fixed.inset-0:not(#app_root_layout)) button:is([aria-label^="Đóng"], [aria-label^="Close"], [title^="Đóng"]):has(> svg)) {
+    transition: none;
+  }
 }
 
 /* Calendar sub-tabs: mouse clicks stay clean, keyboard focus uses brand blue. */
@@ -559,8 +556,7 @@ input[type="number"]::-webkit-outer-spin-button,
 }
 
 /* Keep inventory actions on the same iGen palette across its subpages and dialogs. */
-#inventory_tab_wrapper button:is(
-  [class~="bg-blue-500"],
+#inventory_tab_wrapper button:is([class~="bg-blue-500"],
   [class~="bg-blue-600"],
   [class~="bg-blue-700"],
   [class~="bg-cyan-500"],
@@ -575,8 +571,7 @@ input[type="number"]::-webkit-outer-spin-button,
   [class~="bg-violet-600"],
   [class~="bg-slate-800"],
   [class~="bg-slate-900"],
-  [class~="bg-[#0f172a]"]
-) {
+  [class~="bg-[#0f172a]"]) {
   background-color: var(--color-primary);
   border-color: var(--color-primary);
   border-radius: 0.75rem;
@@ -584,8 +579,7 @@ input[type="number"]::-webkit-outer-spin-button,
   box-shadow: 0 1px 2px rgb(0 113 173 / 12%);
 }
 
-#inventory_tab_wrapper button:is(
-  [class~="bg-blue-500"],
+#inventory_tab_wrapper button:is([class~="bg-blue-500"],
   [class~="bg-blue-600"],
   [class~="bg-blue-700"],
   [class~="bg-cyan-500"],
@@ -600,41 +594,35 @@ input[type="number"]::-webkit-outer-spin-button,
   [class~="bg-violet-600"],
   [class~="bg-slate-800"],
   [class~="bg-slate-900"],
-  [class~="bg-[#0f172a]"]
-):hover:not(:disabled) {
+  [class~="bg-[#0f172a]"]):hover:not(:disabled) {
   background-color: #0098e0;
   border-color: #0098e0;
 }
 
-#inventory_tab_wrapper button:is(
-  [class~="bg-blue-50"],
+#inventory_tab_wrapper button:is([class~="bg-blue-50"],
   [class~="bg-cyan-50"],
   [class~="bg-teal-50"],
   [class~="bg-emerald-50"],
   [class~="bg-violet-50"],
   [class~="bg-indigo-50"],
-  [class~="bg-sky-50"]
-) {
+  [class~="bg-sky-50"]) {
   background-color: var(--color-primary-container);
   border-color: var(--color-primary-fixed-dim);
   border-radius: 0.75rem;
   color: var(--color-on-primary-fixed-variant);
 }
 
-#inventory_tab_wrapper button:is(
-  [class~="bg-blue-50"],
+#inventory_tab_wrapper button:is([class~="bg-blue-50"],
   [class~="bg-cyan-50"],
   [class~="bg-teal-50"],
   [class~="bg-emerald-50"],
   [class~="bg-violet-50"],
   [class~="bg-indigo-50"],
-  [class~="bg-sky-50"]
-):hover:not(:disabled) {
+  [class~="bg-sky-50"]):hover:not(:disabled) {
   background-color: #d7f2ff;
 }
 
-#inventory_tab_wrapper button:is(
-  [class~="text-blue-700"],
+#inventory_tab_wrapper button:is([class~="text-blue-700"],
   [class~="text-blue-600"],
   [class~="text-cyan-700"],
   [class~="text-cyan-600"],
@@ -643,8 +631,7 @@ input[type="number"]::-webkit-outer-spin-button,
   [class~="text-emerald-700"],
   [class~="text-emerald-600"],
   [class~="text-indigo-700"],
-  [class~="text-sky-700"]
-) {
+  [class~="text-sky-700"]) {
   color: var(--color-on-primary-fixed-variant);
 }
 
@@ -675,8 +662,7 @@ html:not(.dark) #app_root_layout {
   color: #000;
 }
 
-html:not(.dark) #app_root_layout :is(
-  .text-black,
+html:not(.dark) #app_root_layout :is(.text-black,
   .text-slate-300, .text-slate-350, .text-slate-355,
   .text-slate-400, .text-slate-405, .text-slate-450,
   .text-slate-500, .text-slate-550, .text-slate-600,
@@ -691,8 +677,7 @@ html:not(.dark) #app_root_layout :is(
   .text-zinc-300, .text-zinc-350, .text-zinc-400,
   .text-zinc-450, .text-zinc-500, .text-zinc-550,
   .text-zinc-600, .text-zinc-650, .text-zinc-700,
-  .text-neutral-300, .text-neutral-400
-):not(svg):not([data-placeholder]) {
+  .text-neutral-300, .text-neutral-400):not(svg):not([data-placeholder]) {
   color: #000;
 }
 
@@ -712,8 +697,7 @@ html.dark #app_root_layout .assistant-workspace :is(input, textarea)::placeholde
 }
 
 /* Search hints share one muted treatment, including fields with local placeholder classes. */
-:is(
-  input[type="search"],
+:is(input[type="search"],
   input[role="searchbox"],
   input[placeholder^="Tìm"],
   input[placeholder^="Search"],
@@ -724,8 +708,7 @@ html.dark #app_root_layout .assistant-workspace :is(input, textarea)::placeholde
   input[aria-label^="Tra cứu"],
   input[aria-label^="Lọc"],
   input[data-erp-search],
-  :is(div, label):has(> svg.lucide-search) > input
-)::placeholder {
+  :is(div, label):has(> svg.lucide-search) > input)::placeholder {
   color: currentColor !important;
   opacity: 0.5 !important;
   font-weight: 400 !important;
@@ -904,14 +887,19 @@ body {
   color: var(--color-on-surface);
 }
 
-code, kbd, samp, pre {
+code,
+kbd,
+samp,
+pre {
   font-family: var(--font-sans) !important;
 }
 
 /* Keep scrolling available without forcing a visible scrollbar on dense ERP views. */
 * {
-  -ms-overflow-style: none;  /* IE and Edge */
-  scrollbar-width: none;  /* Firefox */
+  -ms-overflow-style: none;
+  /* IE and Edge */
+  scrollbar-width: none;
+  /* Firefox */
 }
 
 ::-webkit-scrollbar {
@@ -1037,6 +1025,7 @@ code, kbd, samp, pre {
     transform: translateX(120%);
     opacity: 0;
   }
+
   to {
     transform: translateX(0);
     opacity: 1;
@@ -1049,18 +1038,24 @@ code, kbd, samp, pre {
 
 /* Custom Premium UI Animations */
 @keyframes float {
-  0%, 100% {
+
+  0%,
+  100% {
     transform: translateY(0) scale(1);
   }
+
   50% {
     transform: translateY(-15px) scale(1.03);
   }
 }
 
 @keyframes float-reverse {
-  0%, 100% {
+
+  0%,
+  100% {
     transform: translateY(0) scale(1);
   }
+
   50% {
     transform: translateY(15px) scale(0.97);
   }
@@ -1071,6 +1066,7 @@ code, kbd, samp, pre {
     opacity: 0;
     transform: translateY(20px);
   }
+
   to {
     opacity: 1;
     transform: translateY(0);
@@ -1094,6 +1090,7 @@ code, kbd, samp, pre {
   from {
     transform: translateX(100%);
   }
+
   to {
     transform: translateX(0);
   }
@@ -1113,6 +1110,7 @@ code, kbd, samp, pre {
     transform: translateX(100%);
     opacity: 0;
   }
+
   to {
     transform: translateX(0);
     opacity: 1;
@@ -1128,6 +1126,7 @@ code, kbd, samp, pre {
     transform: scale(0.95);
     opacity: 0;
   }
+
   to {
     transform: scale(1);
     opacity: 1;
@@ -1142,6 +1141,7 @@ code, kbd, samp, pre {
   from {
     opacity: 0;
   }
+
   to {
     opacity: 1;
   }
@@ -1155,6 +1155,7 @@ code, kbd, samp, pre {
   from {
     transform: rotate(0deg);
   }
+
   to {
     transform: rotate(360deg);
   }
@@ -1165,9 +1166,12 @@ code, kbd, samp, pre {
 }
 
 @keyframes pulse-slow {
-  0%, 100% {
+
+  0%,
+  100% {
     opacity: 1;
   }
+
   50% {
     opacity: 0.6;
   }
@@ -1182,10 +1186,13 @@ code, kbd, samp, pre {
 
 
 @keyframes pulseGlow {
-  0%, 100% {
+
+  0%,
+  100% {
     box-shadow: 0 0 8px rgba(0, 173, 252, 0.15);
     border-color: rgba(0, 173, 252, 0.3);
   }
+
   50% {
     box-shadow: 0 0 24px rgba(0, 173, 252, 0.4);
     border-color: rgba(0, 173, 252, 0.7);
@@ -1193,28 +1200,37 @@ code, kbd, samp, pre {
 }
 
 @keyframes floatGentle {
-  0%, 100% {
+
+  0%,
+  100% {
     transform: translateY(0px);
   }
+
   50% {
     transform: translateY(-8px);
   }
 }
 
 @keyframes floatDelayed {
-  0%, 100% {
+
+  0%,
+  100% {
     transform: translateY(0px);
   }
+
   50% {
     transform: translateY(-12px);
   }
 }
 
 @keyframes brandPulse {
-  0%, 100% {
+
+  0%,
+  100% {
     opacity: 0.8;
     transform: scale(1);
   }
+
   50% {
     opacity: 1;
     transform: scale(1.05);
@@ -1264,16 +1280,14 @@ code, kbd, samp, pre {
 .landing-rainbow-border:is(:hover, :focus-visible, :active) {
   background:
     linear-gradient(var(--landing-cta-fill-hover), var(--landing-cta-fill-hover)) padding-box,
-    conic-gradient(
-      from var(--landing-rainbow-angle),
+    conic-gradient(from var(--landing-rainbow-angle),
       #ff57b3,
       #ff9d43,
       #ffe66d,
       #4ed9a2,
       #00adfc,
       #7567ff,
-      #ff57b3
-    ) border-box;
+      #ff57b3) border-box;
   animation: landing-rainbow-spin 2.2s linear infinite;
 }
 
@@ -1296,16 +1310,14 @@ code, kbd, samp, pre {
 .landing-rainbow-card:is(:hover, :focus-within, :active) {
   background:
     linear-gradient(var(--landing-card-bg, #fff), var(--landing-card-bg, #fff)) padding-box,
-    conic-gradient(
-      from var(--landing-rainbow-angle),
+    conic-gradient(from var(--landing-rainbow-angle),
       #ff57b3,
       #ff9d43,
       #ffe66d,
       #4ed9a2,
       #00adfc,
       #7567ff,
-      #ff57b3
-    ) border-box;
+      #ff57b3) border-box;
   animation: landing-rainbow-spin 2.2s linear infinite;
 }
 
@@ -1313,16 +1325,14 @@ code, kbd, samp, pre {
   border-color: transparent;
   background:
     linear-gradient(#fff, #fff) padding-box,
-    conic-gradient(
-      from var(--landing-rainbow-angle),
+    conic-gradient(from var(--landing-rainbow-angle),
       #ff57b3,
       #ff9d43,
       #ffe66d,
       #4ed9a2,
       #00adfc,
       #7567ff,
-      #ff57b3
-    ) border-box;
+      #ff57b3) border-box;
   animation: landing-rainbow-spin 2.2s linear infinite;
 }
 
@@ -1341,16 +1351,14 @@ code, kbd, samp, pre {
   border-color: transparent;
   background:
     linear-gradient(var(--color-surface-container-lowest), var(--color-surface-container-lowest)) padding-box,
-    conic-gradient(
-      from var(--landing-rainbow-angle),
+    conic-gradient(from var(--landing-rainbow-angle),
       #ff57b3,
       #ff9d43,
       #ffe66d,
       #4ed9a2,
       #00adfc,
       #7567ff,
-      #ff57b3
-    ) border-box;
+      #ff57b3) border-box;
   animation: landing-rainbow-spin 2.2s linear infinite;
 }
 
@@ -1383,7 +1391,7 @@ code, kbd, samp, pre {
   font-size: 11px;
 }
 
-.org-chart-detail-popup__details > div {
+.org-chart-detail-popup__details>div {
   min-width: 0;
   padding: 8px 10px;
   border: 1px solid #e7edf5;
@@ -1391,8 +1399,8 @@ code, kbd, samp, pre {
   background: #f8fafc;
 }
 
-.org-chart-detail-popup__details > div:first-child,
-.org-chart-detail-popup__details > div:last-child {
+.org-chart-detail-popup__details>div:first-child,
+.org-chart-detail-popup__details>div:last-child {
   grid-column: 1 / -1;
 }
 
@@ -1401,8 +1409,15 @@ code, kbd, samp, pre {
 }
 
 @keyframes landing-solution-enter {
-  from { opacity: 0; transform: translateY(10px); }
-  to { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .landing-solution-enter {
@@ -1430,13 +1445,29 @@ code, kbd, samp, pre {
 }
 
 @keyframes landing-hero-enter {
-  from { opacity: 0; transform: translateY(18px); filter: blur(5px); }
-  to { opacity: 1; transform: translateY(0); filter: blur(0); }
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+    filter: blur(5px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
 }
 
 @keyframes landing-hero-rule {
-  from { transform: scaleX(0); opacity: 0; }
-  to { transform: scaleX(1); opacity: 1; }
+  from {
+    transform: scaleX(0);
+    opacity: 0;
+  }
+
+  to {
+    transform: scaleX(1);
+    opacity: 1;
+  }
 }
 
 .landing-hero-line--intro {
@@ -1509,10 +1540,21 @@ code, kbd, samp, pre {
   background-repeat: no-repeat;
 }
 
-.landing-hero-worker--hrm .landing-hero-worker-art { background-position: 0 0; }
-.landing-hero-worker--pos .landing-hero-worker-art { background-position: 100% 0; }
-.landing-hero-worker--marketing .landing-hero-worker-art { background-position: 0 100%; }
-.landing-hero-worker--classroom .landing-hero-worker-art { background-position: 100% 100%; }
+.landing-hero-worker--hrm .landing-hero-worker-art {
+  background-position: 0 0;
+}
+
+.landing-hero-worker--pos .landing-hero-worker-art {
+  background-position: 100% 0;
+}
+
+.landing-hero-worker--marketing .landing-hero-worker-art {
+  background-position: 0 100%;
+}
+
+.landing-hero-worker--classroom .landing-hero-worker-art {
+  background-position: 100% 100%;
+}
 
 .landing-hero-worker figcaption {
   display: inline-block;
@@ -1542,10 +1584,25 @@ code, kbd, samp, pre {
     z-index: 1;
   }
 
-  .landing-hero-worker--hrm { left: 0; top: 4%; }
-  .landing-hero-worker--marketing { left: 0; bottom: 4%; }
-  .landing-hero-worker--pos { right: 0; top: 4%; }
-  .landing-hero-worker--classroom { right: 0; bottom: 4%; }
+  .landing-hero-worker--hrm {
+    left: 0;
+    top: 4%;
+  }
+
+  .landing-hero-worker--marketing {
+    left: 0;
+    bottom: 4%;
+  }
+
+  .landing-hero-worker--pos {
+    right: 0;
+    top: 4%;
+  }
+
+  .landing-hero-worker--classroom {
+    right: 0;
+    bottom: 4%;
+  }
 }
 
 .landing-hero-background {
@@ -1604,11 +1661,15 @@ code, kbd, samp, pre {
 }
 
 @keyframes landing-circuit-flow {
-  to { stroke-dashoffset: 0; }
+  to {
+    stroke-dashoffset: 0;
+  }
 }
 
 @keyframes landing-circuit-breathe {
-  50% { opacity: 0.9; }
+  50% {
+    opacity: 0.9;
+  }
 }
 
 .landing-hero-robot {
@@ -1624,8 +1685,15 @@ code, kbd, samp, pre {
 }
 
 @keyframes landing-robot-hover {
-  0%, 100% { transform: translateY(0) rotate(-0.4deg); }
-  50% { transform: translateY(-2.4%) rotate(0.6deg); }
+
+  0%,
+  100% {
+    transform: translateY(0) rotate(-0.4deg);
+  }
+
+  50% {
+    transform: translateY(-2.4%) rotate(0.6deg);
+  }
 }
 
 .landing-tiktok-illustration svg {
@@ -1652,13 +1720,29 @@ code, kbd, samp, pre {
 }
 
 @keyframes landing-tiktok-sync {
-  0%, 100% { transform: translateX(-28px); opacity: 0.3; }
-  50% { transform: translateX(28px); opacity: 1; }
+
+  0%,
+  100% {
+    transform: translateX(-28px);
+    opacity: 0.3;
+  }
+
+  50% {
+    transform: translateX(28px);
+    opacity: 1;
+  }
 }
 
 @keyframes landing-tiktok-card-float {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-5px); }
+
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+
+  50% {
+    transform: translateY(-5px);
+  }
 }
 
 @media (hover: hover) {
@@ -1670,22 +1754,31 @@ code, kbd, samp, pre {
 }
 
 @keyframes landing-cta-pointer-tap {
-  0%, 100% {
+
+  0%,
+  100% {
     transform: translate3d(0, 0, 0) scale(1);
   }
+
   45% {
     transform: translate3d(-5px, -5px, 0) scale(0.92);
   }
+
   60% {
     transform: translate3d(-2px, -2px, 0) scale(0.98);
   }
 }
 
 @keyframes landing-cta-pointer-spark {
-  0%, 32%, 75%, 100% {
+
+  0%,
+  32%,
+  75%,
+  100% {
     opacity: 0.25;
     transform: scale(0.85);
   }
+
   48% {
     opacity: 1;
     transform: scale(1.08);
@@ -1702,6 +1795,7 @@ code, kbd, samp, pre {
 }
 
 @media (prefers-reduced-motion: reduce) {
+
   .landing-hero-line,
   .landing-hero-features,
   .landing-hero-features::after,
@@ -1751,5 +1845,132 @@ code, kbd, samp, pre {
   .landing-hero-circuit-pulse {
     stroke-dasharray: none;
     opacity: 0.55;
+  }
+}
+
+/* Animated aurora glow for Look Studio image generation cards. */
+@keyframes heygen-aurora-orbit-a {
+  0% {
+    transform: translate3d(-24%, -18%, 0) scale(1);
+  }
+
+  33% {
+    transform: translate3d(26%, -10%, 0) scale(1.16);
+  }
+
+  66% {
+    transform: translate3d(14%, 24%, 0) scale(0.94);
+  }
+
+  100% {
+    transform: translate3d(-24%, -18%, 0) scale(1);
+  }
+}
+
+@keyframes heygen-aurora-orbit-b {
+  0% {
+    transform: translate3d(22%, 20%, 0) scale(1.06);
+  }
+
+  35% {
+    transform: translate3d(-24%, 14%, 0) scale(0.92);
+  }
+
+  70% {
+    transform: translate3d(-10%, -26%, 0) scale(1.18);
+  }
+
+  100% {
+    transform: translate3d(22%, 20%, 0) scale(1.06);
+  }
+}
+
+@keyframes heygen-aurora-orbit-c {
+  0% {
+    transform: translate3d(0%, -26%, 0) scale(0.95);
+  }
+
+  50% {
+    transform: translate3d(-18%, 22%, 0) scale(1.15);
+  }
+
+  100% {
+    transform: translate3d(0%, -26%, 0) scale(0.95);
+  }
+}
+
+@keyframes heygen-aurora-spin {
+  0% {
+    transform: rotate(0deg) scale(1.15);
+  }
+
+  100% {
+    transform: rotate(360deg) scale(1.15);
+  }
+}
+
+.heygen-aurora-blob-a {
+  animation: heygen-aurora-orbit-a 5.5s ease-in-out infinite;
+  will-change: transform;
+}
+
+.heygen-aurora-blob-b {
+  animation: heygen-aurora-orbit-b 6.8s ease-in-out infinite;
+  will-change: transform;
+}
+
+.heygen-aurora-blob-c {
+  animation: heygen-aurora-orbit-c 7.6s ease-in-out infinite;
+  will-change: transform;
+}
+
+.heygen-aurora-thumb {
+  animation: heygen-aurora-spin 4.5s linear infinite;
+  will-change: transform;
+}
+
+@keyframes heygen-step-in-forward {
+  from {
+    opacity: 0;
+    transform: translate3d(16px, 0, 0);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes heygen-step-in-back {
+  from {
+    opacity: 0;
+    transform: translate3d(-16px, 0, 0);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.heygen-step-forward {
+  animation: heygen-step-in-forward 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.heygen-step-back {
+  animation: heygen-step-in-back 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+  .heygen-aurora-blob-a,
+  .heygen-aurora-blob-b,
+  .heygen-aurora-blob-c,
+  .heygen-aurora-thumb,
+  .heygen-step-forward,
+  .heygen-step-back {
+    animation: none;
   }
 }

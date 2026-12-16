@@ -13,6 +13,7 @@ export type HeyGenLibraryItem = {
   groupId?: string;
   requiresConsent?: boolean;
   consentStatus?: string;
+  isAiGenerated?: boolean;
 };
 
 export type HeyGenAvatarSetupOrder = {

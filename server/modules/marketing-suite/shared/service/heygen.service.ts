@@ -62,6 +62,7 @@ async function listCompanyErpLooks(companyCode?: string): Promise<HeyGenLibraryI
       isCustom: true,
       avatarType: "photo_avatar",
       groupId: String(doc.groupId || ""),
+      isAiGenerated: Boolean(String(doc.prompt || "").trim()),
     }));
   } catch {
     return [];
@@ -90,6 +91,7 @@ type HeyGenLibraryItem = {
   isCustom?: boolean;
   avatarType?: string;
   groupId?: string;
+  isAiGenerated?: boolean;
 };
 
 type HeyGenAccessContext = {
@@ -1491,7 +1493,15 @@ export const heygenService = {
     if (!generated?.url) {
       throw new HeyGenApiError("Không tạo được ảnh diện mạo mới. Vui lòng thử lại.", 502);
     }
-    return { status: "success", imageUrl: generated.url, userId };
+    let finalImageUrl = generated.url;
+    if (!/^https:\/\/res\.cloudinary\.com\//i.test(finalImageUrl)) {
+      try {
+        finalImageUrl = await cloudinaryService.uploadMedia(finalImageUrl, "igen_erp/marketing/heygen_looks");
+      } catch (uploadErr) {
+        console.error("[generateLookStudioImage] Cloudinary upload failed, returning raw URL:", uploadErr);
+      }
+    }
+    return { status: "success", imageUrl: finalImageUrl, userId };
   },
 
   async createVoice(userId: string, input: {
