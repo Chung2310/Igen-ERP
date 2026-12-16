@@ -41,7 +41,7 @@ import { CompanyHeyGenAssetModel, type HeyGenAssetKind } from "../model/company-
 import { CompanyHeyGenAvatarPreferenceModel } from "../model/company-heygen-avatar-preference.model";
 import { CompanyHeyGenLookModel } from "../model/company-heygen-look.model";
 import { cloudinaryService } from "./cloudinary.service";
-import { openrouterGenerateImage } from "./openrouter.service";
+import { openrouterChat, openrouterGenerateImage } from "./openrouter.service";
 
 const ERP_LOOK_PREFIX = "erp_look_";
 
@@ -292,6 +292,20 @@ function requireApiKey(overrideApiKey?: string) {
   return apiKey;
 }
 
+function sanitizeHeyGenProviderMessage(rawMessage: string, statusCode?: number): string {
+  const providerMessage = String(rawMessage || "").trim();
+  const isCreditOrBillingError =
+    statusCode === 402
+    || /insufficient\s+credits?|not\s+enough\s+credits?|out\s+of\s+credits?|requires\s+['"]?api['"]?\s+credits?|credit\s+limit|quota\s+exceeded|payment\s+required/i.test(providerMessage);
+  if (isCreditOrBillingError) {
+    return "Có sự cố không mong muốn từ hệ thống. Vui lòng liên hệ quản trị viên để được hỗ trợ.";
+  }
+  if (/does not match any of the expected tags.*avatar_iv/i.test(providerMessage)) {
+    return "Diện mạo tạo từ ảnh này chưa hỗ trợ chế độ đang chọn. Vui lòng chuyển Mẫu avatar sang chế độ Tiêu chuẩn hoặc Pro rồi thử lại.";
+  }
+  return providerMessage;
+}
+
 export async function parseHeyGenResponse(response: Response, fallbackMessage: string) {
   const raw = await response.text();
   let parsed: any = null;
@@ -304,15 +318,7 @@ export async function parseHeyGenResponse(response: Response, fallbackMessage: s
 
   if (!response.ok) {
     const details = parsed?.error?.message || parsed?.message || raw || fallbackMessage;
-    const providerMessage = String(details);
-    const isCreditOrBillingError =
-      response.status === 402
-      || /insufficient\s+credits?|not\s+enough\s+credits?|out\s+of\s+credits?|requires\s+['"]?api['"]?\s+credits?|credit\s+limit|quota\s+exceeded|payment\s+required/i.test(providerMessage);
-    const message = isCreditOrBillingError
-      ? "Có sự cố không mong muốn từ hệ thống. Vui lòng liên hệ quản trị viên để được hỗ trợ."
-      : /does not match any of the expected tags.*avatar_iv/i.test(providerMessage)
-        ? "Diện mạo tạo từ ảnh này chưa hỗ trợ chế độ đang chọn. Vui lòng chuyển Chế độ sang Tiêu chuẩn, Pro hoặc Avatar IV rồi thử lại."
-        : providerMessage;
+    const message = sanitizeHeyGenProviderMessage(String(details), response.status);
     throw new HeyGenApiError(message, response.status, parsed || raw);
   }
 
@@ -804,7 +810,8 @@ function normalizeStatusPayload(data: any) {
     root?.download_url ||
     root?.video_page_url ||
     "";
-  const error = root?.failure_message || root?.error?.message || root?.error || "";
+  const rawError = root?.failure_message || root?.error?.message || (typeof root?.error === "string" ? root.error : "") || "";
+  const error = rawError ? sanitizeHeyGenProviderMessage(String(rawError)) : "";
   return {
     jobStatus: root?.status || root?.video_status || root?.state || (error ? "failed" : videoUrl ? "completed" : "processing"),
     videoUrl,
@@ -895,7 +902,7 @@ function normalizeHeyGenVideo(video: any, localRecord?: any): HeyGenRemoteVideo 
     outputLanguage: String(video?.output_language || ""),
     failureCode: String(video?.failure_code || ""),
     failureMessage: String(video?.failure_message || ""),
-    model: String(localRecord?.metadata?.title || "Avatar V"),
+    model: String(localRecord?.metadata?.title || "Avatar 6"),
     avatarId: String(localRecord?.metadata?.heygenAvatarId || "").trim() || undefined,
     voiceId: String(localRecord?.metadata?.heygenVoiceId || "").trim() || undefined,
     aspectRatio: String(localRecord?.metadata?.aspectRatio || "").trim() || undefined,
@@ -1439,6 +1446,40 @@ export const heygenService = {
         : null,
       deletedSourceLook,
     };
+  },
+
+  async generateVideoScript(_userId: string, input: {
+    topic: string;
+    avatarName?: string;
+    existingScript?: string;
+  }) {
+    const topic = String(input.topic || "").trim();
+    if (!topic) throw new HeyGenApiError("Hãy nhập chủ đề để AI viết kịch bản.", 400);
+    const presenterHint = input.avatarName ? `Người dẫn là ${input.avatarName}.` : "";
+    const existingHint = input.existingScript?.trim()
+      ? `\nKịch bản hiện có để tham khảo/cải thiện:\n${input.existingScript.trim()}`
+      : "";
+    const result = await openrouterChat({
+      model: "google/gemini-2.5-flash",
+      temperature: 0.7,
+      maxTokens: 600,
+      messages: [
+        {
+          role: "system",
+          content:
+            "Bạn là biên tập viên kịch bản video ngắn chuyên nghiệp cho người dẫn AI nói trước ống kính. " +
+            "Chỉ trả về đúng lời thoại tiếng Việt tự nhiên, ngắn gọn, dễ đọc thành tiếng (khoảng 35–90 từ, 15–35 giây). " +
+            "Tuyệt đối không thêm tiêu đề, không gạch đầu dòng, không ghi chú cảnh quay, không markdown, không dấu ngoặc vuông.",
+        },
+        {
+          role: "user",
+          content: `${presenterHint} Viết lời thoại video ngắn về chủ đề: ${topic}${existingHint}`.trim(),
+        },
+      ],
+    });
+    const script = String(result?.text || "").trim();
+    if (!script) throw new HeyGenApiError("AI chưa tạo được kịch bản. Vui lòng thử lại.", 502);
+    return { status: "success", script };
   },
 
   async generateLookStudioImage(userId: string, input: {
@@ -2207,7 +2248,7 @@ export const heygenService = {
     const supportedImageEngines = new Set(["avatar_iv", "heygen-avatar-6", "heygen-avatar-6-turbo"]);
     if (erpLookDoc && engineType && !supportedImageEngines.has(engineType)) {
       throw new HeyGenApiError(
-        "Diện mạo tạo từ ảnh này chưa hỗ trợ chế độ đang chọn. Vui lòng chuyển Chế độ sang Tiêu chuẩn, Pro hoặc Avatar IV rồi thử lại.",
+        "Diện mạo tạo từ ảnh này chưa hỗ trợ chế độ đang chọn. Vui lòng chuyển Mẫu avatar sang chế độ Tiêu chuẩn hoặc Pro rồi thử lại.",
         400,
       );
     }

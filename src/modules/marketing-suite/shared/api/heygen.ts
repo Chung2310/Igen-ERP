@@ -115,7 +115,14 @@ async function parseJsonResponse(response: Response, fallbackMessage: string) {
     }
     const primaryMsg = String(parsed?.message || "").trim();
     const detailText = String(parsed?.details || "").trim();
-    if (/Chưa cấu hình khóa API HeyGen/i.test(`${primaryMsg} ${detailText}`)) {
+    const combined = `${primaryMsg} ${detailText}`;
+    if (
+      response.status === 402
+      || /insufficient\s+credits?|not\s+enough\s+credits?|out\s+of\s+credits?|requires\s+['"]?api['"]?\s+credits?|credit\s+limit|quota\s+exceeded|payment\s+required/i.test(combined)
+    ) {
+      throw new Error("Có sự cố không mong muốn từ hệ thống. Vui lòng liên hệ quản trị viên để được hỗ trợ.");
+    }
+    if (/Chưa cấu hình khóa API HeyGen/i.test(combined)) {
       throw new Error("Liên hệ Quản trị viên để mở khóa tính năng này");
     }
     if (primaryMsg && detailText && primaryMsg !== detailText) {
@@ -129,7 +136,16 @@ async function parseJsonResponse(response: Response, fallbackMessage: string) {
   }
 
   try {
-    return JSON.parse(rawText);
+    const data = JSON.parse(rawText);
+    if (
+      data
+      && typeof data === "object"
+      && typeof data.error === "string"
+      && /insufficient\s+credits?|not\s+enough\s+credits?|out\s+of\s+credits?|requires\s+['"]?api['"]?\s+credits?|credit\s+limit|quota\s+exceeded|payment\s+required/i.test(data.error)
+    ) {
+      data.error = "Có sự cố không mong muốn từ hệ thống. Vui lòng liên hệ quản trị viên để được hỗ trợ.";
+    }
+    return data;
   } catch {
     throw new Error(fallbackMessage);
   }
@@ -244,6 +260,19 @@ export const heygenApi = {
     };
   },
 
+  async generateVideoScript(input: {
+    topic: string;
+    avatarName?: string;
+    existingScript?: string;
+  }): Promise<{ script: string }> {
+    const response = await fetch("/api/v1/heygen/scripts/generate", {
+      method: "POST",
+      headers: getJwtHeaders(true),
+      body: JSON.stringify(input),
+    });
+    return parseJsonResponse(response, "Không thể tạo kịch bản tự động.");
+  },
+
   async generateLookStudioImage(input: {
     prompt: string;
     referenceImageUrl?: string;
@@ -277,6 +306,18 @@ export const heygenApi = {
     const data = await parseJsonResponse(response, "Không thể lưu diện mạo mới.");
     heygenLibraryCache = null;
     return data.look as HeyGenLibraryItem;
+  },
+
+  async transcribeAudio(file: File): Promise<{ text: string }> {
+    const formData = new FormData();
+    formData.append("audio", file);
+    const response = await fetch("/api/v1/heygen/audio/transcribe", {
+      method: "POST",
+      headers: getJwtHeaders(false),
+      body: formData,
+    });
+    const data = await parseJsonResponse(response, "Không thể chuyển âm thanh thành văn bản.");
+    return { text: String(data?.text || "").trim() };
   },
 
   async createVoice(input: {

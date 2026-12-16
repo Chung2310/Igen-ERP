@@ -92,6 +92,7 @@ function saveFavoriteAvatarGroupIds(ids: string[]) {
 type LookCardItem = { id: string; name: string; previewImage: string; isVideo: boolean; isAiGenerated?: boolean };
 type LookStudioVersion = {
   key: string;
+  batchId?: string;
   lookId: string;
   prompt: string;
   status: "generating" | "ready" | "error";
@@ -461,6 +462,7 @@ export function HeyGenResourceManagerDialog({
   const [isCreatingMoveGroup, setIsCreatingMoveGroup] = useState(false);
   const [moveNewAvatarName, setMoveNewAvatarName] = useState("");
   const [isLookStudioOpen, setIsLookStudioOpen] = useState(false);
+  const [isUseInVideoModalOpen, setIsUseInVideoModalOpen] = useState(false);
   const [lookStudioRefLook, setLookStudioRefLook] = useState<LookCardItem | null>(null);
   const [lookStudioCustomRefFile, setLookStudioCustomRefFile] = useState<File | null>(null);
   const [lookStudioCustomRefUrl, setLookStudioCustomRefUrl] = useState("");
@@ -1304,22 +1306,25 @@ export function HeyGenResourceManagerDialog({
       "giữ nguyên khuôn mặt và ngoại hình của nhân vật.",
     ].filter(Boolean).join(", ");
 
-    const versionKey = `look-${Date.now()}`;
-    const pendingVersion: LookStudioVersion = {
-      key: versionKey,
+    const batchId = `batch-${Date.now()}`;
+    const baseName = selectedAvatarDisplayName || lookStudioRefLook?.name || "Diện mạo mới";
+    const pendingVariants: LookStudioVersion[] = [0, 1].map((idx) => ({
+      key: `${batchId}-v${idx + 1}`,
+      batchId,
       lookId: "",
       prompt: finalPrompt,
       status: "generating",
-      progress: 15,
+      progress: idx === 0 ? 12 : 16,
       previewImage: "",
-      name: selectedAvatarDisplayName || lookStudioRefLook?.name || "Diện mạo mới",
+      name: baseName,
       saved: false,
-    };
+    }));
 
     setIsWorking(true);
     setError("");
-    setLookStudioVersions((current) => [pendingVersion, ...current]);
-    setActiveLookStudioVersionKey(versionKey);
+    setLookStudioVersions((current) => [...pendingVariants, ...current]);
+    setActiveLookStudioVersionKey(pendingVariants[0].key);
+    setLookStudioTransitionDir("forward");
     setLookStudioView("result");
     setLookStudioUploadPopover(null);
     setIsLookStudioRefPickerOpen(false);
@@ -1335,29 +1340,54 @@ export function HeyGenResourceManagerDialog({
         ? (lookStudioRefLook?.previewImage || selectedAvatarPreview || "")
         : "";
 
-      const generated = await heygenApi.generateLookStudioImage({
+      const basePayload = {
         prompt: finalPrompt,
         referenceImageUrl: /^https?:\/\//i.test(refUrl) ? refUrl : undefined,
         referenceImageDataUrl: refDataUrl || (/^data:image\//i.test(refUrl) ? refUrl : undefined),
         outfitImageDataUrl: outfitDataUrl || undefined,
         backgroundImageDataUrl: bgDataUrl || undefined,
-        aspectRatio: lookStudioOrientation === "landscape" ? "16:9" : "9:16",
+        aspectRatio: (lookStudioOrientation === "landscape" ? "16:9" : "9:16") as "16:9" | "9:16",
         avatarName: selectedAvatarDisplayName || lookStudioRefLook?.name || "Avatar",
-      });
+      };
 
-      setLookStudioVersions((current) =>
-        current.map((item) =>
-          item.key === versionKey
-            ? { ...item, status: "ready", progress: 100, previewImage: generated.imageUrl }
-            : item,
-        ),
+      const variantHints = [
+        "",
+        " (subtle natural lighting and slightly relaxed camera framing variation)",
+      ];
+
+      await Promise.allSettled(
+        pendingVariants.map(async (variant, idx) => {
+          try {
+            const generated = await heygenApi.generateLookStudioImage({
+              ...basePayload,
+              prompt: `${finalPrompt}${variantHints[idx]}`,
+            });
+            setLookStudioVersions((current) =>
+              current.map((item) =>
+                item.key === variant.key
+                  ? { ...item, status: "ready", progress: 100, previewImage: generated.imageUrl }
+                  : item,
+              ),
+            );
+          } catch (studioError) {
+            const message =
+              studioError instanceof Error ? studioError.message : "Không thể tạo diện mạo mới từ Look Studio.";
+            setLookStudioVersions((current) =>
+              current.map((item) =>
+                item.key === variant.key
+                  ? { ...item, status: "error", progress: 0, errorMessage: message }
+                  : item,
+              ),
+            );
+          }
+        }),
       );
     } catch (studioError) {
       const message = studioError instanceof Error ? studioError.message : "Không thể tạo diện mạo mới từ Look Studio.";
       setError(message);
       setLookStudioVersions((current) =>
         current.map((item) =>
-          item.key === versionKey
+          item.batchId === batchId
             ? { ...item, status: "error", progress: 0, errorMessage: message }
             : item,
         ),
@@ -2199,7 +2229,53 @@ export function HeyGenResourceManagerDialog({
             </button>
           )}
         </div>
-        {isLoading ? <p role="status">Đang tải avatar…</p> : visibleGroups.length ? (
+        {isLoading ? (
+          <div role="status" aria-label="Đang tải danh sách avatar">
+            {list ? (
+              <ul className="divide-y divide-outline-variant/60">
+                {[0, 1, 2, 3, 4].map((idx) => (
+                  <li key={idx} className="flex items-center gap-4 py-3.5">
+                    <span
+                      className="heygen-skeleton-shimmer size-14 shrink-0 rounded-2xl"
+                      style={{ animationDelay: `${idx * 90}ms` }}
+                    />
+                    <div className="min-w-0 flex-1 space-y-2">
+                      <span
+                        className="heygen-skeleton-shimmer block h-4 w-40 rounded-full"
+                        style={{ animationDelay: `${idx * 90}ms` }}
+                      />
+                      <span
+                        className="heygen-skeleton-shimmer block h-3 w-24 rounded-full"
+                        style={{ animationDelay: `${idx * 90 + 60}ms` }}
+                      />
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <ul className="grid gap-x-6 gap-y-9 md:grid-cols-2 lg:grid-cols-3">
+                {[0, 1, 2, 3, 4, 5].map((idx) => (
+                  <li key={idx} className="space-y-3">
+                    <div
+                      className="heygen-skeleton-shimmer aspect-[16/10] w-full rounded-2xl"
+                      style={{ animationDelay: `${idx * 100}ms` }}
+                    />
+                    <div className="space-y-2 px-0.5">
+                      <span
+                        className="heygen-skeleton-shimmer block h-4 w-1/2 rounded-full"
+                        style={{ animationDelay: `${idx * 100 + 60}ms` }}
+                      />
+                      <span
+                        className="heygen-skeleton-shimmer block h-3 w-1/3 rounded-full"
+                        style={{ animationDelay: `${idx * 100 + 120}ms` }}
+                      />
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        ) : visibleGroups.length ? (
           <ul className={cn("grid", list ? "divide-y divide-outline-variant" : "gap-x-6 gap-y-9 md:grid-cols-2 lg:grid-cols-3")}>
             {visibleGroups.map(group => {
               const images = Array.from(previews.get(group.id) ?? []);
@@ -2292,7 +2368,7 @@ export function HeyGenResourceManagerDialog({
                           <div
                             role="menu"
                             aria-label={`Tùy chọn cho ${group.name}`}
-                            className="absolute right-0 top-full z-40 mt-1.5 w-60 rounded-2xl border border-outline-variant/70 bg-surface-container-lowest p-1.5 text-sm text-on-surface shadow-xl"
+                            className="absolute right-0 top-full z-40 mt-2 w-max min-w-56 rounded-2xl border border-outline-variant/60 bg-surface-container-lowest p-1.5 text-[13px] font-normal text-on-surface shadow-[0_12px_32px_-8px_rgba(15,23,42,0.18)]"
                           >
                             <button
                               type="button"
@@ -2302,9 +2378,9 @@ export function HeyGenResourceManagerDialog({
                                 setOpenGroupMenuId(null);
                                 openEditGroupModal(group);
                               }}
-                              className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium text-on-surface transition-colors hover:bg-surface-container-low"
+                              className="flex w-full cursor-pointer items-center gap-2.5 whitespace-nowrap rounded-xl px-3 py-2 text-left text-[13px] font-normal text-on-surface transition-colors hover:bg-surface-container-low"
                             >
-                              <SquarePen aria-hidden="true" className="size-4 text-on-surface-variant" />
+                              <SquarePen aria-hidden="true" className="size-4 shrink-0 stroke-[1.75] text-on-surface-variant" />
                               <span>Chỉnh sửa</span>
                             </button>
                             <button
@@ -2315,9 +2391,9 @@ export function HeyGenResourceManagerDialog({
                                 setOpenGroupMenuId(null);
                                 setPendingGroupDelete(group);
                               }}
-                              className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium text-on-surface transition-colors hover:bg-error/10 hover:text-error"
+                              className="flex w-full cursor-pointer items-center gap-2.5 whitespace-nowrap rounded-xl px-3 py-2 text-left text-[13px] font-normal text-on-surface transition-colors hover:bg-error/10 hover:text-error"
                             >
-                              <Trash2 aria-hidden="true" className="size-4" />
+                              <Trash2 aria-hidden="true" className="size-4 shrink-0 stroke-[1.75]" />
                               <span>Xóa</span>
                             </button>
                             <div className="my-1 border-t border-outline-variant/60" />
@@ -2334,9 +2410,9 @@ export function HeyGenResourceManagerDialog({
                                   showToast("Không thể sao chép ID Avatar Identity");
                                 }
                               }}
-                              className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium text-on-surface transition-colors hover:bg-surface-container-low"
+                              className="flex w-full cursor-pointer items-center gap-2.5 whitespace-nowrap rounded-xl px-3 py-2 text-left text-[13px] font-normal text-on-surface transition-colors hover:bg-surface-container-low"
                             >
-                              <Copy aria-hidden="true" className="size-4 text-on-surface-variant" />
+                              <Copy aria-hidden="true" className="size-4 shrink-0 stroke-[1.75] text-on-surface-variant" />
                               <span>Sao chép ID Avatar Identity</span>
                             </button>
                           </div>
@@ -2893,10 +2969,16 @@ export function HeyGenResourceManagerDialog({
                   <button
                     type="button"
                     disabled={locked}
-                    onClick={() => onUseInVideo(selectedAvatarIdForVideo)}
+                    onClick={() => {
+                      if (selectedAvatarLookItems.length > 0) {
+                        setIsUseInVideoModalOpen(true);
+                      } else {
+                        onUseInVideo(selectedAvatarIdForVideo);
+                      }
+                    }}
                     className={cn(primaryButtonClass, "min-h-11 w-full rounded-full bg-on-surface text-surface shadow-xs")}
                   >
-                    <Video aria-hidden="true" className="size-4" />
+                    <HeyGenCreateVideoIcon className="size-4" />
                     Dùng trong video
                   </button>
                 )}
@@ -4997,100 +5079,114 @@ export function HeyGenResourceManagerDialog({
                 className={lookStudioTransitionDir === "back" ? "heygen-step-back" : "heygen-step-forward"}
               >
               {lookStudioView === "result" && activeVersion ? (
+                (() => {
+                  const displayedVersions = activeVersion.batchId
+                    ? lookStudioVersions.filter((item) => item.batchId === activeVersion.batchId)
+                    : [activeVersion];
+                  const isAnyGenerating = displayedVersions.some((item) => item.status === "generating");
+                  const hasAnyReady = displayedVersions.some((item) => item.status === "ready");
+                  return (
                 <div className="flex flex-col">
                   <div className="flex flex-col items-center justify-center bg-surface-container-low/45 px-6 py-8">
-                    <div className="w-full max-w-[260px] overflow-hidden rounded-2xl border border-outline-variant/60 bg-surface-container-lowest shadow-sm">
-                      <div className="relative aspect-[3/4] w-full overflow-hidden bg-surface-container-lowest">
-                        {activeVersion.status === "ready" && activeVersion.previewImage ? (
-                          <img
-                            src={activeVersion.previewImage}
-                            alt={activeVersion.name}
-                            className="size-full object-cover object-top"
-                          />
-                        ) : activeVersion.status === "error" ? (
-                          <div className="flex size-full flex-col items-center justify-center gap-2 p-5 text-center">
-                            <p role="alert" className="text-xs text-error">
-                              {activeVersion.errorMessage || "Không thể tạo ảnh diện mạo mới."}
-                            </p>
-                          </div>
-                        ) : (
-                          <div className="relative flex size-full items-center justify-center overflow-hidden bg-surface-container-lowest">
-                            <span
-                              aria-hidden="true"
-                              className="heygen-aurora-blob-a pointer-events-none absolute size-44 rounded-full opacity-80 blur-2xl"
-                              style={{
-                                background: "radial-gradient(circle, #38bdf8 0%, #60a5fa 55%, transparent 75%)",
-                              }}
-                            />
-                            <span
-                              aria-hidden="true"
-                              className="heygen-aurora-blob-b pointer-events-none absolute size-40 rounded-full opacity-75 blur-2xl"
-                              style={{
-                                background: "radial-gradient(circle, #a78bfa 0%, #c084fc 52%, transparent 75%)",
-                              }}
-                            />
-                            <span
-                              aria-hidden="true"
-                              className="heygen-aurora-blob-c pointer-events-none absolute size-36 rounded-full opacity-70 blur-2xl"
-                              style={{
-                                background: "radial-gradient(circle, #2dd4bf 0%, #f472b6 58%, transparent 76%)",
-                              }}
-                            />
-                            <span className="relative z-10 text-sm font-semibold tabular-nums text-on-surface">
-                              {activeVersion.progress}%
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                      <div className="flex items-center justify-between gap-2 border-t border-outline-variant/60 bg-surface-container-lowest p-2.5">
-                        <button
-                          type="button"
-                          disabled={activeVersion.status !== "ready"}
-                          onClick={() => {
-                            setLookStudioRefLook({
-                              id: activeVersion.lookId,
-                              name: activeVersion.name,
-                              previewImage: activeVersion.previewImage,
-                              isVideo: false,
-                            });
-                            setLookStudioFile("ref", null);
-                            setLookStudioPrompt(activeVersion.prompt);
-                            setLookStudioTransitionDir("forward");
-                            setLookStudioReturnToResult(true);
-                            setLookStudioView("form");
-                          }}
-                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-on-surface-variant transition-colors hover:bg-surface-container-low hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+                    <div className="flex w-full flex-wrap items-start justify-center gap-5">
+                      {displayedVersions.map((versionItem) => (
+                        <div
+                          key={versionItem.key}
+                          className="w-full max-w-[260px] overflow-hidden rounded-2xl border border-outline-variant/60 bg-surface-container-lowest shadow-sm"
                         >
-                          <HeyGenEditPhotoIcon className="size-3.5" />
-                          <span>Tinh chỉnh</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={activeVersion.status !== "ready" || activeVersion.saved || isWorking}
-                          onClick={() => void handleSaveLookStudioVersion(activeVersion)}
-                          className={cn(
-                            "inline-flex min-h-8 cursor-pointer items-center justify-center gap-1.5 rounded-full px-4 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed",
-                            activeVersion.status === "ready"
-                              ? activeVersion.saved
-                                ? "bg-surface-container-low text-on-surface"
-                                : "bg-on-surface text-surface hover:opacity-90"
-                              : "bg-surface-container-low text-on-surface-variant/60",
-                          )}
-                        >
-                          {activeVersion.saved && (
-                            <Check aria-hidden="true" className="size-3.5 text-emerald-500 stroke-[2.5]" />
-                          )}
-                          <span>{activeVersion.saved ? "Đã lưu" : "Lưu look"}</span>
-                        </button>
-                      </div>
+                          <div className="relative aspect-[3/4] w-full overflow-hidden bg-surface-container-lowest">
+                            {versionItem.status === "ready" && versionItem.previewImage ? (
+                              <img
+                                src={versionItem.previewImage}
+                                alt={versionItem.name}
+                                className="size-full object-cover object-top"
+                              />
+                            ) : versionItem.status === "error" ? (
+                              <div className="flex size-full flex-col items-center justify-center gap-2 p-5 text-center">
+                                <p role="alert" className="text-xs text-error">
+                                  {versionItem.errorMessage || "Không thể tạo ảnh diện mạo mới."}
+                                </p>
+                              </div>
+                            ) : (
+                              <div className="relative flex size-full items-center justify-center overflow-hidden bg-surface-container-lowest">
+                                <span
+                                  aria-hidden="true"
+                                  className="heygen-aurora-blob-a pointer-events-none absolute size-44 rounded-full opacity-80 blur-2xl"
+                                  style={{
+                                    background: "radial-gradient(circle, #38bdf8 0%, #60a5fa 55%, transparent 75%)",
+                                  }}
+                                />
+                                <span
+                                  aria-hidden="true"
+                                  className="heygen-aurora-blob-b pointer-events-none absolute size-40 rounded-full opacity-75 blur-2xl"
+                                  style={{
+                                    background: "radial-gradient(circle, #a78bfa 0%, #c084fc 52%, transparent 75%)",
+                                  }}
+                                />
+                                <span
+                                  aria-hidden="true"
+                                  className="heygen-aurora-blob-c pointer-events-none absolute size-36 rounded-full opacity-70 blur-2xl"
+                                  style={{
+                                    background: "radial-gradient(circle, #2dd4bf 0%, #f472b6 58%, transparent 76%)",
+                                  }}
+                                />
+                                <span className="relative z-10 text-sm font-semibold tabular-nums text-on-surface">
+                                  {versionItem.progress}%
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                          <div className="flex items-center justify-between gap-2 border-t border-outline-variant/60 bg-surface-container-lowest p-2.5">
+                            <button
+                              type="button"
+                              disabled={versionItem.status !== "ready" || !versionItem.previewImage}
+                              onClick={() => {
+                                setLookStudioRefLook({
+                                  id: versionItem.lookId,
+                                  name: versionItem.name,
+                                  previewImage: versionItem.previewImage,
+                                  isVideo: false,
+                                });
+                                setLookStudioFile("ref", null);
+                                setLookStudioPrompt(versionItem.prompt);
+                                setLookStudioTransitionDir("forward");
+                                setLookStudioReturnToResult(true);
+                                setLookStudioView("form");
+                              }}
+                              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-on-surface-variant transition-colors hover:bg-surface-container-low hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                              <HeyGenEditPhotoIcon className="size-3.5" />
+                              <span>Tinh chỉnh</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={versionItem.status !== "ready" || versionItem.saved || isWorking}
+                              onClick={() => void handleSaveLookStudioVersion(versionItem)}
+                              className={cn(
+                                "inline-flex min-h-8 cursor-pointer items-center justify-center gap-1.5 rounded-full px-4 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed",
+                                versionItem.status === "ready"
+                                  ? versionItem.saved
+                                    ? "bg-surface-container-low text-on-surface"
+                                    : "bg-on-surface text-surface hover:opacity-90"
+                                  : "bg-surface-container-low text-on-surface-variant/60",
+                              )}
+                            >
+                              {versionItem.saved && (
+                                <Check aria-hidden="true" className="size-3.5 text-emerald-500 stroke-[2.5]" />
+                              )}
+                              <span>{versionItem.saved ? "Đã lưu" : "Lưu look"}</span>
+                            </button>
+                          </div>
+                        </div>
+                      ))}
                     </div>
 
-                    {activeVersion.status === "generating" && (
+                    {isAnyGenerating && (
                       <p className="mt-5 text-center text-xs text-on-surface-variant">
-                        Đang tạo ảnh diện mạo mới bằng AI... Bạn có thể tạo thêm trong lúc chờ.
+                        Đang tạo 2 biến thể ảnh diện mạo mới bằng AI... Bạn có thể chọn tấm giống mặt gốc nhất để lưu.
                       </p>
                     )}
-                    {error && activeVersion.status === "ready" && (
+                    {error && hasAnyReady && (
                       <p role="alert" className="mt-3 max-w-md rounded-xl border border-error/40 bg-error/10 px-3 py-2 text-center text-xs text-on-surface">
                         {error}
                       </p>
@@ -5122,6 +5218,8 @@ export function HeyGenResourceManagerDialog({
                     </button>
                   </div>
                 </div>
+                  );
+                })()
               ) : lookStudioView === "pick-ref" ? (
                 (() => {
                   const uploadedLooks = selectedAvatarLookItems.filter((item) => !item.isAiGenerated);
@@ -5595,16 +5693,73 @@ export function HeyGenResourceManagerDialog({
           );
         })()}
       </ErpModal>
+
+      <ErpModal
+        isOpen={isUseInVideoModalOpen}
+        native
+        onClose={() => setIsUseInVideoModalOpen(false)}
+        title="Chọn phong cách để dùng trong video"
+        maxWidth="max-w-3xl"
+        className="space-y-4"
+      >
+        <div className="min-h-[340px] py-1">
+          <ul className="grid grid-cols-2 gap-3.5 sm:grid-cols-3">
+            {selectedAvatarLookItems.map((look) => (
+              <li key={`pick-video-${look.id}-${look.previewImage}`}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsUseInVideoModalOpen(false);
+                    handleUseLookInVideo(look);
+                  }}
+                  className="group relative block aspect-[3/4] w-full cursor-pointer overflow-hidden rounded-2xl border border-outline-variant/60 bg-surface-container-low text-left transition-all duration-150 hover:border-transparent hover:ring-2 hover:ring-[#22B8CF] hover:shadow-md focus-visible:outline-2 focus-visible:outline-primary"
+                >
+                  {look.previewImage ? (
+                    <img
+                      src={look.previewImage}
+                      alt={look.name}
+                      className="size-full object-cover object-top transition-transform duration-300 group-hover:scale-[1.03]"
+                    />
+                  ) : (
+                    <div className="grid size-full place-items-center text-on-surface-variant">
+                      <UserRound aria-hidden="true" className="size-10" />
+                    </div>
+                  )}
+
+                  {/* Centered hover pill "Chọn kiểu" */}
+                  <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/0 transition-colors duration-150 group-hover:bg-black/15">
+                    <span className="scale-95 rounded-full bg-white px-4 py-1.5 text-xs font-semibold text-neutral-900 opacity-0 shadow-md transition-all duration-150 group-hover:scale-100 group-hover:opacity-100">
+                      Chọn kiểu
+                    </span>
+                  </div>
+
+                  {/* Bottom gradient & label */}
+                  <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col gap-1 bg-gradient-to-t from-black/75 via-black/30 to-transparent px-3 pb-3 pt-10 text-white">
+                    <span className="flex w-full items-center gap-1.5">
+                      {look.isVideo && !canRequestConsentForSelectedGroup && (
+                        <HeyGenVerifiedBadgeIcon className="size-4 shrink-0 text-primary drop-shadow-xs" />
+                      )}
+                      <span className="truncate text-xs font-semibold drop-shadow-xs">{look.name}</span>
+                    </span>
+                  </div>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </ErpModal>
     </>
   );
 
   if (embedded) {
-    return <div className="space-y-4">{content}</div>;
+    return <div data-heygen-studio className="space-y-4">{content}</div>;
   }
 
   return (
-    <ErpModal isOpen native onClose={onClose} title="Quản lý tài nguyên HeyGen" maxWidth="max-w-7xl" className="space-y-4">
-      {content}
-    </ErpModal>
+    <div data-heygen-studio>
+      <ErpModal isOpen native onClose={onClose} title="Quản lý tài nguyên HeyGen" maxWidth="max-w-7xl" className="space-y-4">
+        {content}
+      </ErpModal>
+    </div>
   );
 }

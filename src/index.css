@@ -245,6 +245,44 @@ button[aria-haspopup="listbox"][aria-expanded="true"]:not([aria-invalid="true"])
   stroke-width: 2.5;
 }
 
+/* HeyGen / Tạo video người dẫn AI popups use HeyGen's minimal grey X instead of the red ERP circle. */
+[data-heygen-studio] :is(button[data-erp-modal-close], :is(dialog, [role="dialog"], [role="alertdialog"], .fixed.inset-0) button:is([aria-label^="Đóng"], [aria-label^="Close"], [title^="Đóng"]):has(> svg)) {
+  width: 2rem !important;
+  height: 2rem !important;
+  background: transparent !important;
+  color: var(--color-on-surface-variant) !important;
+  box-shadow: none !important;
+}
+
+[data-heygen-studio] :is(button[data-erp-modal-close], :is(dialog, [role="dialog"], [role="alertdialog"], .fixed.inset-0) button:is([aria-label^="Đóng"], [aria-label^="Close"], [title^="Đóng"]):has(> svg)):hover:not(:disabled) {
+  background: var(--color-surface-container-low) !important;
+  color: var(--color-on-surface) !important;
+}
+
+[data-heygen-studio] :is(button[data-erp-modal-close], :is(dialog, [role="dialog"], [role="alertdialog"], .fixed.inset-0) button:is([aria-label^="Đóng"], [aria-label^="Close"], [title^="Đóng"]):has(> svg)):focus-visible {
+  outline: 2px solid var(--color-primary) !important;
+  outline-offset: 2px;
+}
+
+[data-heygen-studio] :is(button[data-erp-modal-close], :is(dialog, [role="dialog"], [role="alertdialog"], .fixed.inset-0) button:is([aria-label^="Đóng"], [aria-label^="Close"], [title^="Đóng"]):has(> svg))>svg {
+  width: 1.125rem;
+  height: 1.125rem;
+  stroke-width: 1.85;
+}
+
+/* HeyGen-style soft rounded modal & dropdown menus inside Tạo video người dẫn AI. */
+[data-heygen-studio] dialog > div {
+  border-radius: 1.5rem;
+}
+
+[data-heygen-studio] [role="menu"] {
+  border-radius: 1rem;
+}
+
+[data-heygen-studio] [role="menu"] [role="menuitem"] {
+  font-weight: 400;
+}
+
 /* Match the compact employee form across popup forms. */
 :is(dialog, [role="dialog"], [role="alertdialog"], .fixed.inset-0:not(#app_root_layout)) :is(input:not([type]), input[type="text"], input[type="email"], input[type="password"], input[type="tel"], input[type="number"], input[type="url"], select, textarea):not([data-erp-inline-input]) {
   border-radius: 0.75rem;
@@ -1963,6 +2001,99 @@ pre {
   will-change: transform, opacity;
 }
 
+/* HeyGen Quick Video Wizard: dotted canvas, folded paper sheet, and 3D rotating iridescent prism. */
+.heygen-wizard-canvas {
+  background-color: #f8fafc;
+  background-image: radial-gradient(rgba(148, 163, 184, 0.32) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.heygen-folded-paper {
+  position: relative;
+  border-radius: 1.5rem;
+  border-top-right-radius: 0.25rem;
+  background: #ffffff;
+  box-shadow: 0 20px 50px -18px rgba(15, 23, 42, 0.14), 0 1px 3px rgba(15, 23, 42, 0.05);
+  clip-path: polygon(0 0, calc(100% - 38px) 0, 100% 38px, 100% 100%, 0 100%);
+}
+
+.heygen-folded-paper::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 38px;
+  height: 38px;
+  background: linear-gradient(225deg, transparent 49%, #e2e8f0 50%, #f1f5f9 75%, #ffffff 100%);
+  border-bottom-left-radius: 10px;
+  box-shadow: -3px 3px 8px rgba(15, 23, 42, 0.08);
+  pointer-events: none;
+}
+
+@keyframes heygen-prism-tumble {
+  0% {
+    transform: perspective(650px) rotateX(12deg) rotateY(0deg) rotateZ(-6deg) scale(1);
+    filter: drop-shadow(0 12px 22px rgba(56, 189, 248, 0.38)) hue-rotate(0deg);
+  }
+  25% {
+    transform: perspective(650px) rotateX(-14deg) rotateY(90deg) rotateZ(4deg) scale(1.06);
+    filter: drop-shadow(0 14px 26px rgba(167, 139, 250, 0.45)) hue-rotate(18deg);
+  }
+  50% {
+    transform: perspective(650px) rotateX(10deg) rotateY(180deg) rotateZ(8deg) scale(1);
+    filter: drop-shadow(0 12px 24px rgba(45, 212, 191, 0.42)) hue-rotate(36deg);
+  }
+  75% {
+    transform: perspective(650px) rotateX(-12deg) rotateY(270deg) rotateZ(-4deg) scale(1.06);
+    filter: drop-shadow(0 14px 26px rgba(167, 139, 250, 0.45)) hue-rotate(18deg);
+  }
+  100% {
+    transform: perspective(650px) rotateX(12deg) rotateY(360deg) rotateZ(-6deg) scale(1);
+    filter: drop-shadow(0 12px 22px rgba(56, 189, 248, 0.38)) hue-rotate(0deg);
+  }
+}
+
+.heygen-3d-prism {
+  animation: heygen-prism-tumble 4.2s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+  transform-style: preserve-3d;
+  will-change: transform, filter;
+}
+
+@keyframes heygen-rec-wave {
+  0%, 100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.heygen-rec-wave-bar {
+  animation: heygen-rec-wave 0.9s ease-in-out infinite;
+  transform-origin: center;
+  will-change: transform;
+}
+
+@keyframes heygen-shimmer-sweep {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.heygen-skeleton-shimmer {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--color-surface-container-low) 92%, transparent) 25%,
+    color-mix(in srgb, var(--color-surface-container) 70%, white 30%) 50%,
+    color-mix(in srgb, var(--color-surface-container-low) 92%, transparent) 75%
+  );
+  background-size: 200% 100%;
+  animation: heygen-shimmer-sweep 1.6s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
 
   .heygen-aurora-blob-a,
@@ -1970,7 +2101,10 @@ pre {
   .heygen-aurora-blob-c,
   .heygen-aurora-thumb,
   .heygen-step-forward,
-  .heygen-step-back {
+  .heygen-step-back,
+  .heygen-3d-prism,
+  .heygen-rec-wave-bar,
+  .heygen-skeleton-shimmer {
     animation: none;
   }
 }
