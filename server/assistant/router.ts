@@ -38,7 +38,7 @@ import {
   submitStudioVideoGeneration,
 } from "./studio-videos";
 import { mergeStudioVideoJobs } from "./studio-video-merge";
-import { listStudioTranscripts, transcribeStudioAudio } from "./studio-transcription";
+import { getStudioTranscriptStatus, listStudioTranscripts, transcribeStudioAudio } from "./studio-transcription";
 import { downloadAssistantFile } from "./documents";
 import { extractSpeechDocument } from "./studio-speech-document";
 import { createStudioChart, deleteStudioChart, editStudioChart, getStudioChart, listStudioCharts, studioChartEditSchema, studioChartRequestSchema } from "./studio-charts";
@@ -181,6 +181,10 @@ assistantRouter.post("/studio/transcriptions", expensiveApiRateLimiter, (req, re
 assistantRouter.get("/studio/transcriptions", wrap(req => {
   if (!req.user?.companyCode || !req.user.id) throw new AssistantError("Cần chọn doanh nghiệp để xem bản chép lời.", 403);
   return listStudioTranscripts(req.user.companyCode, req.user.id);
+}));
+assistantRouter.get("/studio/transcriptions/:id", validateRequest({ params: Joi.object({ id: Joi.string().hex().length(24).required() }) }), wrap(req => {
+  if (!req.user?.companyCode || !req.user.id) throw new AssistantError("Cần chọn doanh nghiệp để xem bản chép lời.", 403);
+  return getStudioTranscriptStatus(req.params.id, req.user.companyCode, req.user.id);
 }));
 assistantRouter.post("/studio/images/optimize-prompt", expensiveApiRateLimiter, validateRequest({ body: Joi.object({ prompt: Joi.string().trim().min(3).max(2000).required() }) }), wrap(req => enhanceStudioImagePrompt(req.body.prompt)));
 assistantRouter.get("/studio/charts", wrap(req => {

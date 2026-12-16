@@ -135,8 +135,32 @@ export const assistantService = {
       body: form,
     });
     const result = await response.json().catch(() => ({}));
-    if (!response.ok || !result.success) throw new Error(assistantErrorMessage(result.message, "Không thể chuyển giọng nói thành văn bản."));
-    return result.data as AssistantStudioTranscript;
+    if (!response.ok || !result.success) {
+      throw new Error(
+        response.status >= 500 || response.status === 429
+          ? "Hệ thống đang quá tải, vui lòng thử lại sau."
+          : assistantErrorMessage(result.message, "Không thể chuyển giọng nói thành văn bản."),
+      );
+    }
+    const initial = result.data as AssistantStudioTranscript & { status?: "processing" | "completed" | "failed"; error?: string };
+    if (initial.status !== "processing" || !initial.id) return initial;
+
+    for (let attempt = 0; attempt < 200; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+      const latestToken = localStorage.getItem("accessToken") || token;
+      const pollRes = await fetch(`/api/v1/chatbot/assistant/studio/transcriptions/${encodeURIComponent(initial.id)}`, {
+        headers: latestToken ? { Authorization: `Bearer ${latestToken}` } : {},
+      }).catch(() => null);
+      if (!pollRes || !pollRes.ok) continue;
+      const pollJson = await pollRes.json().catch(() => ({}));
+      const item = pollJson?.data as (AssistantStudioTranscript & { status?: "processing" | "completed" | "failed"; error?: string }) | undefined;
+      if (!item) continue;
+      if (item.status === "completed" || (!item.status && item.text)) return item;
+      if (item.status === "failed") {
+        throw new Error(item.error || "Hệ thống đang quá tải, vui lòng thử lại sau.");
+      }
+    }
+    throw new Error("Hệ thống đang quá tải, vui lòng thử lại sau.");
   },
   settings: (signal?: AbortSignal) => request<AssistantSettings>("/settings", { signal }),
   saveSettings: (data: AssistantSettings) => request<AssistantSettings>("/settings", { method: "PATCH", body: JSON.stringify(data) }),
