@@ -37,20 +37,6 @@ export const HEYGEN_MODEL_OPTIONS = [
     resolution: "1080p" as const,
   },
   {
-    id: "Avatar V",
-    description: "Chuyển động tự nhiên theo nội dung.",
-    icon: "V",
-    engineType: "avatar_v" as const,
-    resolution: "720p" as const,
-  },
-  {
-    id: "Avatar IV",
-    description: "Chuyển động tiêu chuẩn, dễ dùng.",
-    icon: "IV",
-    engineType: "avatar_iv" as const,
-    resolution: "720p" as const,
-  },
-  {
     id: HEYGEN_LIP_SYNC_MODEL_ID,
     description: "Chỉ đồng bộ khẩu hình. Cử chỉ và biểu cảm không theo kịch bản",
     icon: "lipsync",
@@ -61,7 +47,7 @@ export const HEYGEN_MODEL_OPTIONS = [
 
 export function getHeyGenModelIdByEngineType(engineType?: string): string {
   const matched = HEYGEN_MODEL_OPTIONS.find((item) => item.engineType === engineType);
-  return matched?.id ?? "Avatar V";
+  return matched?.id ?? "Tiêu chuẩn";
 }
 
 export function isHeyGenLipSyncModel(modelId?: string): boolean {
@@ -98,10 +84,9 @@ export const ELEVENLABS_STABILITY_OPTIONS = [
   { id: "robust" as const, label: "Ổn định" },
 ] as const;
 
-export const HEYGEN_VOICE_ENGINES = [
-  { id: "heygen" as const, label: "HeyGen Voice" },
-  { id: "elevenlabs" as const, label: "ElevenLabs" },
-] as const;
+export const HEYGEN_VOICE_ENGINES: ReadonlyArray<{ id: HeyGenVoiceEngineId; label: string }> = [
+  { id: "heygen", label: "HeyGen Voice" },
+];
 
 export const HEYGEN_VOICE_MODELS: Record<HeyGenVoiceEngineId, ReadonlyArray<{ id: string; label: string }>> = {
   heygen: [

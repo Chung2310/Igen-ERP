@@ -1698,67 +1698,69 @@ function EditVoiceSubPanel({
         ref={menuContainerRef}
         className={cn("space-y-3 rounded-2xl border p-3", HEYGEN_THEME.border, HEYGEN_THEME.surfaceMuted)}
       >
-        <div className="relative space-y-1.5">
-          <p className="text-xs font-medium text-on-surface-variant">Bộ máy giọng nói</p>
-          <button
-            type="button"
-            aria-haspopup="listbox"
-            aria-expanded={openMenu === "engine"}
-            aria-controls={engineListId}
-            onClick={() => setOpenMenu((prev) => (prev === "engine" ? "none" : "engine"))}
-            className={cn(
-              "flex h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-xl border bg-surface-container-lowest px-3 text-left text-sm text-on-surface transition-colors duration-150 focus-visible:border-primary focus-visible:outline-none",
-              openMenu === "engine" ? "border-primary" : `${HEYGEN_THEME.border} hover:border-primary/60`,
-            )}
-          >
-            <span className="flex min-w-0 items-center gap-2">
-              {activeEngine.id === "elevenlabs" ? (
-                <ElevenLabsMarkIcon />
-              ) : (
-                <AudioLines className="size-4 shrink-0 text-on-surface" aria-hidden="true" />
+        {HEYGEN_VOICE_ENGINES.length > 1 ? (
+          <div className="relative space-y-1.5">
+            <p className="text-xs font-medium text-on-surface-variant">Bộ máy giọng nói</p>
+            <button
+              type="button"
+              aria-haspopup="listbox"
+              aria-expanded={openMenu === "engine"}
+              aria-controls={engineListId}
+              onClick={() => setOpenMenu((prev) => (prev === "engine" ? "none" : "engine"))}
+              className={cn(
+                "flex h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-xl border bg-surface-container-lowest px-3 text-left text-sm text-on-surface transition-colors duration-150 focus-visible:border-primary focus-visible:outline-none",
+                openMenu === "engine" ? "border-primary" : `${HEYGEN_THEME.border} hover:border-primary/60`,
               )}
-              <span className="truncate">{activeEngine.label}</span>
-            </span>
-            {openMenu === "engine" ? (
-              <ChevronUp className="size-4 shrink-0 text-on-surface-variant" aria-hidden="true" />
-            ) : (
-              <ChevronDown className="size-4 shrink-0 text-on-surface-variant" aria-hidden="true" />
-            )}
-          </button>
-
-          {openMenu === "engine" ? (
-            <div
-              id={engineListId}
-              role="listbox"
-              aria-label="Chọn bộ máy giọng nói"
-              className="absolute inset-x-0 top-full z-30 mt-1 space-y-1 rounded-xl border border-outline-variant bg-surface-container-lowest p-1.5 shadow-lg"
             >
-              {HEYGEN_VOICE_ENGINES.map((engine) => {
-                const selected = engine.id === voiceSettings.engine;
-                return (
-                  <button
-                    key={engine.id}
-                    type="button"
-                    role="option"
-                    aria-selected={selected}
-                    onClick={() => handleEngineSelect(engine.id)}
-                    className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
-                  >
-                    <span className="flex items-center gap-2">
-                      {engine.id === "elevenlabs" ? (
-                        <ElevenLabsMarkIcon />
-                      ) : (
-                        <AudioLines className="size-4 shrink-0 text-on-surface" aria-hidden="true" />
-                      )}
-                      <span>{engine.label}</span>
-                    </span>
-                    {selected ? <Check className="size-4 shrink-0 text-primary" aria-hidden="true" /> : null}
-                  </button>
-                );
-              })}
-            </div>
-          ) : null}
-        </div>
+              <span className="flex min-w-0 items-center gap-2">
+                {activeEngine.id === "elevenlabs" ? (
+                  <ElevenLabsMarkIcon />
+                ) : (
+                  <AudioLines className="size-4 shrink-0 text-on-surface" aria-hidden="true" />
+                )}
+                <span className="truncate">{activeEngine.label}</span>
+              </span>
+              {openMenu === "engine" ? (
+                <ChevronUp className="size-4 shrink-0 text-on-surface-variant" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="size-4 shrink-0 text-on-surface-variant" aria-hidden="true" />
+              )}
+            </button>
+
+            {openMenu === "engine" ? (
+              <div
+                id={engineListId}
+                role="listbox"
+                aria-label="Chọn bộ máy giọng nói"
+                className="absolute inset-x-0 top-full z-30 mt-1 space-y-1 rounded-xl border border-outline-variant bg-surface-container-lowest p-1.5 shadow-lg"
+              >
+                {HEYGEN_VOICE_ENGINES.map((engine) => {
+                  const selected = engine.id === voiceSettings.engine;
+                  return (
+                    <button
+                      key={engine.id}
+                      type="button"
+                      role="option"
+                      aria-selected={selected}
+                      onClick={() => handleEngineSelect(engine.id)}
+                      className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
+                    >
+                      <span className="flex items-center gap-2">
+                        {engine.id === "elevenlabs" ? (
+                          <ElevenLabsMarkIcon />
+                        ) : (
+                          <AudioLines className="size-4 shrink-0 text-on-surface" aria-hidden="true" />
+                        )}
+                        <span>{engine.label}</span>
+                      </span>
+                      {selected ? <Check className="size-4 shrink-0 text-primary" aria-hidden="true" /> : null}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
 
         <div className="relative space-y-1.5">
           <p className="text-xs font-medium text-on-surface-variant">Mẫu</p>
