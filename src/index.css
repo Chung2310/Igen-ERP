@@ -2003,9 +2003,15 @@ pre {
 
 /* HeyGen Quick Video Wizard: dotted canvas, folded paper sheet, and 3D rotating iridescent prism. */
 .heygen-wizard-canvas {
-  background-color: #f8fafc;
-  background-image: radial-gradient(rgba(148, 163, 184, 0.32) 1px, transparent 1px);
-  background-size: 20px 20px;
+  background-color: #f6f8fc;
+  background-image:
+    radial-gradient(rgba(148, 163, 184, 0.28) 1px, transparent 1px),
+    radial-gradient(ellipse 58% 54% at 10% 8%, rgba(238, 206, 255, 0.62) 0%, rgba(244, 218, 252, 0.28) 45%, transparent 75%),
+    radial-gradient(ellipse 62% 56% at 18% 92%, rgba(178, 238, 255, 0.62) 0%, rgba(196, 240, 255, 0.28) 48%, transparent 76%),
+    radial-gradient(ellipse 52% 48% at 55% 78%, rgba(205, 232, 255, 0.42) 0%, transparent 72%),
+    radial-gradient(ellipse 46% 44% at 88% 12%, rgba(226, 232, 255, 0.36) 0%, transparent 70%);
+  background-size: 20px 20px, 100% 100%, 100% 100%, 100% 100%, 100% 100%;
+  background-repeat: repeat, no-repeat, no-repeat, no-repeat, no-repeat;
 }
 
 .heygen-folded-paper {
