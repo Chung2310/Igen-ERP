@@ -497,14 +497,14 @@ export default function AssistantStudioAudio({ tool, onBack, historyItem }: { to
                   if (!navigator.clipboard) return setError("Trình duyệt không hỗ trợ sao chép tự động.");
                   navigator.clipboard.writeText(transcript.text).catch(() => setError("Không thể sao chép văn bản."));
                 }}
-                className="text-sm font-medium text-primary underline focus-visible:outline-2 focus-visible:outline-primary"
+                className="cursor-pointer text-sm font-medium text-primary transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-primary"
               >
                 Sao chép
               </button>
               <button
                 type="button"
                 onClick={() => downloadTranscript(transcript)}
-                className="text-sm font-medium text-primary underline focus-visible:outline-2 focus-visible:outline-primary"
+                className="cursor-pointer text-sm font-medium text-primary transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-primary"
               >
                 Tải TXT
               </button>

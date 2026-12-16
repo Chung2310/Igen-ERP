@@ -169,7 +169,10 @@ async function transcribeWithVbee(input: { buffer: Buffer; fileName: string; com
         headers: { Authorization: `Bearer ${token}`, "App-ID": appId },
         signal: AbortSignal.timeout(30_000),
       });
-      if (!pollResponse.ok) continue;
+      if (!pollResponse.ok) {
+        console.warn("[assistant stt] Vbee poll non-OK:", pollResponse.status, "attempt:", attempt + 1);
+        continue;
+      }
       const poll = await pollResponse.json() as {
         status?: string;
         transcript?: string;
