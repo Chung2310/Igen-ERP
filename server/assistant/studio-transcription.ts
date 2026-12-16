@@ -44,11 +44,46 @@ const transcriptSchema = new Schema({
   companyCode: { type: String, required: true, index: true },
   userId: { type: String, required: true, index: true },
   fileName: { type: String, required: true },
-  text: { type: String, required: true },
+  text: { type: String, default: "" },
+  status: { type: String, enum: ["processing", "completed", "failed"], default: "completed" },
+  provider: { type: String, default: "vbee" },
+  providerJobId: { type: String, default: "" },
+  error: { type: String, default: "" },
   createdAt: { type: Date, default: Date.now },
 });
 transcriptSchema.index({ companyCode: 1, userId: 1, createdAt: -1 });
 const Transcript = model("AssistantStudioTranscript", transcriptSchema);
+
+export type StudioTranscriptStatus = "processing" | "completed" | "failed";
+
+export interface StudioTranscriptDto {
+  id: string;
+  fileName: string;
+  text: string;
+  status: StudioTranscriptStatus;
+  error?: string;
+  createdAt: Date;
+}
+
+function toTranscriptDto(doc: {
+  _id: unknown;
+  fileName: string;
+  text?: string | null;
+  status?: string | null;
+  error?: string | null;
+  createdAt: Date;
+}): StudioTranscriptDto {
+  const status: StudioTranscriptStatus =
+    doc.status === "processing" || doc.status === "failed" ? doc.status : "completed";
+  return {
+    id: String(doc._id),
+    fileName: doc.fileName,
+    text: doc.text || "",
+    status,
+    ...(doc.error ? { error: doc.error } : {}),
+    createdAt: doc.createdAt,
+  };
+}
 
 export async function normalizeStudioAudio(input: Buffer, fileName = ""): Promise<Buffer> {
   if (!hasSupportedAudioSignature(input)) throw new AssistantError("Tệp không chứa âm thanh hợp lệ hoặc sai định dạng.", 422);
@@ -140,7 +175,11 @@ function convertAudioToWav(input: Buffer): Promise<Buffer> {
   });
 }
 
-async function transcribeWithVbee(input: { buffer: Buffer; fileName: string; companyCode: string; userId: string }, appId: string, token: string): Promise<string> {
+async function submitVbeeStt(
+  input: { buffer: Buffer; fileName: string; companyCode: string; userId: string },
+  appId: string,
+  token: string,
+): Promise<{ transcriptId?: string; transcript?: string }> {
   if (!hasSupportedAudioSignature(input.buffer)) throw new AssistantError("Tệp không chứa âm thanh hợp lệ hoặc sai định dạng.", 422);
   const wavBuffer = await convertAudioToWav(input.buffer);
   const wavFileName = input.fileName.replace(/\.[^.]+$/, "") + ".wav";
@@ -159,38 +198,75 @@ async function transcribeWithVbee(input: { buffer: Buffer; fileName: string; com
       throw new AssistantError(`Vbee STT trả về lỗi ${submitResponse.status}.`, submitResponse.status === 429 ? 429 : 502);
     }
     const submitted = await submitResponse.json() as { transcriptId?: string; status?: string; transcript?: string };
-    if (submitted.transcript?.trim()) return submitted.transcript.trim();
-    const transcriptId = submitted.transcriptId?.trim();
-    if (!transcriptId) throw new AssistantError("Vbee STT không trả về mã phiên nhận dạng.", 502);
-
-    for (let attempt = 0; attempt < 90; attempt += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 2000));
-      const pollResponse = await fetch(`https://api.vbee.vn/v1/stt/transcripts/${encodeURIComponent(transcriptId)}`, {
-        headers: { Authorization: `Bearer ${token}`, "App-ID": appId },
-        signal: AbortSignal.timeout(30_000),
-      });
-      if (!pollResponse.ok) {
-        console.warn("[assistant stt] Vbee poll non-OK:", pollResponse.status, "attempt:", attempt + 1);
-        continue;
-      }
-      const poll = await pollResponse.json() as {
-        status?: string;
-        transcript?: string;
-        utterances?: Array<{ text?: string }>;
-        error?: { message?: string };
-      };
-      const status = String(poll.status || "").toUpperCase();
-      if (status === "COMPLETED" || status === "SUCCESS") {
-        const text = poll.transcript?.trim() || poll.utterances?.map((u) => u.text?.trim()).filter(Boolean).join(" ").trim() || "";
-        if (!text) throw new AssistantError("Không nhận dạng được lời nói trong tệp âm thanh.", 422);
-        return text;
-      }
-      if (status === "FAILED" || status === "ERROR") {
-        throw new AssistantError(poll.error?.message || "Vbee STT không thể nhận dạng tệp âm thanh này.", 502);
-      }
-    }
-    throw new AssistantError("Nhận dạng âm thanh trên Vbee quá thời gian chờ.", 504);
+    return {
+      transcriptId: submitted.transcriptId?.trim() || undefined,
+      transcript: submitted.transcript?.trim() || undefined,
+    };
   }));
+}
+
+async function fetchVbeeSttResult(
+  transcriptId: string,
+  appId: string,
+  token: string,
+): Promise<{ status: StudioTranscriptStatus; text?: string; error?: string }> {
+  const pollResponse = await fetch(`https://api.vbee.vn/v1/stt/transcripts/${encodeURIComponent(transcriptId)}`, {
+    headers: { Authorization: `Bearer ${token}`, "App-ID": appId },
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!pollResponse.ok) {
+    console.warn("[assistant stt] Vbee poll non-OK:", pollResponse.status);
+    return { status: "processing" };
+  }
+  const poll = await pollResponse.json() as {
+    status?: string;
+    transcript?: string;
+    utterances?: Array<{ text?: string }>;
+    error?: { message?: string };
+  };
+  const status = String(poll.status || "").toUpperCase();
+  if (status === "COMPLETED" || status === "COMPLETE" || status === "SUCCESS" || status === "DONE") {
+    const text = poll.transcript?.trim() || poll.utterances?.map((u) => u.text?.trim()).filter(Boolean).join(" ").trim() || "";
+    if (!text) return { status: "failed", error: "Không nhận dạng được lời nói trong tệp âm thanh." };
+    return { status: "completed", text };
+  }
+  if (status === "FAILED" || status === "ERROR") {
+    return { status: "failed", error: poll.error?.message || "Không thể nhận dạng tệp âm thanh này." };
+  }
+  return { status: "processing" };
+}
+
+async function transcribeWithOpenRouter(
+  input: { buffer: Buffer; fileName: string; companyCode: string; userId: string },
+  key: string,
+): Promise<string> {
+  const { audio, format } = await prepareStudioAudioForProvider(input.buffer, input.fileName);
+  return withAiUsage({ companyCode: input.companyCode, userId: input.userId, creditOnly: true }, () => billAiCall("speech", modelName, async () => {
+    const response = await fetch("https://openrouter.ai/api/v1/audio/transcriptions", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ model: modelName, input_audio: { data: audio.toString("base64"), format }, language: "vi", response_format: "json" }),
+      signal: AbortSignal.timeout(300_000),
+    });
+    if (!response.ok) throw new AssistantError(response.status === 402 ? AI_PROVIDER_TEMPORARY_ERROR : `Dịch vụ nhận dạng âm thanh trả về lỗi ${response.status}.`, response.status === 429 ? 429 : 502);
+    const payload = await response.json() as { text?: string };
+    if (!payload.text?.trim()) throw new AssistantError("Không nhận dạng được lời nói trong tệp âm thanh.", 422);
+    return payload.text.trim();
+  }));
+}
+
+async function transcribeWithVbee(input: { buffer: Buffer; fileName: string; companyCode: string; userId: string }, appId: string, token: string): Promise<string> {
+  const submitted = await submitVbeeStt(input, appId, token);
+  if (submitted.transcript) return submitted.transcript;
+  if (!submitted.transcriptId) throw new AssistantError("Vbee STT không trả về mã phiên nhận dạng.", 502);
+
+  for (let attempt = 0; attempt < 90; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    const poll = await fetchVbeeSttResult(submitted.transcriptId, appId, token);
+    if (poll.status === "completed" && poll.text) return poll.text;
+    if (poll.status === "failed") throw new AssistantError(poll.error || "Vbee STT không thể nhận dạng tệp âm thanh này.", 502);
+  }
+  throw new AssistantError("Nhận dạng âm thanh trên Vbee quá thời gian chờ.", 504);
 }
 
 export async function transcribeAudioToText(input: { buffer: Buffer; fileName: string; companyCode: string; userId: string }): Promise<string> {
@@ -209,28 +285,111 @@ export async function transcribeAudioToText(input: { buffer: Buffer; fileName: s
     }
   }
   if (!key) throw new AssistantError("Chưa cấu hình OPENROUTER_API_KEY trên máy chủ.", 503);
-  const { audio, format } = await prepareStudioAudioForProvider(input.buffer, input.fileName);
-  return withAiUsage({ companyCode: input.companyCode, userId: input.userId, creditOnly: true }, () => billAiCall("speech", modelName, async () => {
-    const response = await fetch("https://openrouter.ai/api/v1/audio/transcriptions", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ model: modelName, input_audio: { data: audio.toString("base64"), format }, language: "vi", response_format: "json" }),
-      signal: AbortSignal.timeout(300_000),
+  return transcribeWithOpenRouter(input, key);
+}
+
+export async function transcribeStudioAudio(input: { buffer: Buffer; fileName: string; companyCode: string; userId: string }): Promise<StudioTranscriptDto> {
+  if (!hasSupportedAudioSignature(input.buffer)) {
+    throw new AssistantError("Tệp không chứa âm thanh hợp lệ hoặc sai định dạng.", 422);
+  }
+  const vbeeAppId = process.env.VBEE_APP_ID?.trim();
+  const vbeeToken = process.env.VBEE_API_TOKEN?.trim();
+  const key = process.env.OPENROUTER_API_KEY?.trim();
+
+  if (vbeeAppId && vbeeToken) {
+    try {
+      const submitted = await submitVbeeStt(input, vbeeAppId, vbeeToken);
+      if (submitted.transcript) {
+        const saved = await Transcript.create({
+          companyCode: input.companyCode,
+          userId: input.userId,
+          fileName: input.fileName,
+          text: submitted.transcript,
+          status: "completed",
+          provider: "vbee",
+          providerJobId: submitted.transcriptId || "",
+        });
+        return toTranscriptDto(saved);
+      }
+      if (!submitted.transcriptId) {
+        throw new AssistantError("Vbee STT không trả về mã phiên nhận dạng.", 502);
+      }
+      const saved = await Transcript.create({
+        companyCode: input.companyCode,
+        userId: input.userId,
+        fileName: input.fileName,
+        text: "",
+        status: "processing",
+        provider: "vbee",
+        providerJobId: submitted.transcriptId,
+      });
+      return toTranscriptDto(saved);
+    } catch (error) {
+      if (!key) throw error;
+      console.warn("[assistant stt] Vbee submit failed, falling back to async OpenRouter:", error instanceof Error ? error.message : error);
+    }
+  }
+
+  if (!key) throw new AssistantError("Chưa cấu hình OPENROUTER_API_KEY trên máy chủ.", 503);
+
+  const saved = await Transcript.create({
+    companyCode: input.companyCode,
+    userId: input.userId,
+    fileName: input.fileName,
+    text: "",
+    status: "processing",
+    provider: "openrouter",
+  });
+  const docId = saved._id;
+  void transcribeWithOpenRouter(input, key)
+    .then(async (text) => {
+      await Transcript.updateOne({ _id: docId }, { $set: { status: "completed", text, error: "" } });
+    })
+    .catch(async (error) => {
+      const message = error instanceof Error ? error.message : "Không thể nhận dạng tệp âm thanh này.";
+      await Transcript.updateOne({ _id: docId }, { $set: { status: "failed", error: message } });
     });
-    if (!response.ok) throw new AssistantError(response.status === 402 ? AI_PROVIDER_TEMPORARY_ERROR : `Dịch vụ nhận dạng âm thanh trả về lỗi ${response.status}.`, response.status === 429 ? 429 : 502);
-    const payload = await response.json() as { text?: string };
-    if (!payload.text?.trim()) throw new AssistantError("Không nhận dạng được lời nói trong tệp âm thanh.", 422);
-    return payload.text.trim();
-  }));
+  return toTranscriptDto(saved);
 }
 
-export async function transcribeStudioAudio(input: { buffer: Buffer; fileName: string; companyCode: string; userId: string }) {
-  const text = await transcribeAudioToText(input);
-  const saved = await Transcript.create({ companyCode: input.companyCode, userId: input.userId, fileName: input.fileName, text });
-  return { id: String(saved._id), fileName: saved.fileName, text: saved.text, createdAt: saved.createdAt };
+export async function getStudioTranscriptStatus(id: string, companyCode: string, userId: string): Promise<StudioTranscriptDto> {
+  const doc = await Transcript.findOne({ _id: id, companyCode, userId });
+  if (!doc) throw new AssistantError("Không tìm thấy phiên nhận dạng giọng nói.", 404);
+
+  if (doc.status === "processing" && doc.provider === "vbee" && doc.providerJobId) {
+    const vbeeAppId = process.env.VBEE_APP_ID?.trim();
+    const vbeeToken = process.env.VBEE_API_TOKEN?.trim();
+    if (vbeeAppId && vbeeToken) {
+      try {
+        const poll = await fetchVbeeSttResult(doc.providerJobId, vbeeAppId, vbeeToken);
+        if (poll.status === "completed" && poll.text) {
+          doc.status = "completed";
+          doc.text = poll.text;
+          doc.error = "";
+          await doc.save();
+        } else if (poll.status === "failed") {
+          doc.status = "failed";
+          doc.error = poll.error || "Không thể nhận dạng tệp âm thanh này.";
+          await doc.save();
+        }
+      } catch (error) {
+        console.warn("[assistant stt] Vbee status check error:", error instanceof Error ? error.message : error);
+      }
+    }
+  }
+
+  return toTranscriptDto(doc);
 }
 
-export async function listStudioTranscripts(companyCode: string, userId: string) {
-  const items = await Transcript.find({ companyCode, userId }).sort({ createdAt: -1 }).limit(30).select("fileName text createdAt").lean();
-  return items.map((item) => ({ id: String(item._id), fileName: item.fileName, text: item.text, createdAt: item.createdAt }));
+export async function listStudioTranscripts(companyCode: string, userId: string): Promise<StudioTranscriptDto[]> {
+  const items = await Transcript.find({
+    companyCode,
+    userId,
+    $or: [{ status: "completed" }, { status: { $exists: false } }],
+  })
+    .sort({ createdAt: -1 })
+    .limit(30)
+    .select("fileName text status error createdAt")
+    .lean();
+  return items.map((item) => toTranscriptDto(item));
 }
