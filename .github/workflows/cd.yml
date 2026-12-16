@@ -196,6 +196,9 @@ jobs:
             legacy_worker_ids=$(docker ps -aq --filter "label=com.docker.compose.project=$CONTAINER_NAME" --filter "label=com.docker.compose.service=zalo-worker")
             for legacy_worker_id in $legacy_worker_ids; do docker rm -f "$legacy_worker_id"; done
 
+            # Start the campaign worker on the same image and queue prefix as the API.
+            IMAGE_TAG="$IMAGE_TAG" CONTAINER_NAME="$CONTAINER_NAME" docker compose -f docker-compose.yml up -d --pull never --no-deps marketing-worker
+            docker compose -f docker-compose.yml ps marketing-worker
 
             # Giải phóng dung lượng ổ đĩa bằng cách xóa các image dangling/rác cũ và build cache
             docker image prune -f || echo "Warning: Docker image cleanup failed"
@@ -303,6 +306,10 @@ jobs:
             # Remove the legacy sidecar only after the in-process sender is healthy.
             legacy_worker_ids=$(docker ps -aq --filter "label=com.docker.compose.project=$CONTAINER_NAME" --filter "label=com.docker.compose.service=zalo-worker")
             for legacy_worker_id in $legacy_worker_ids; do docker rm -f "$legacy_worker_id"; done
+
+            # Start the campaign worker on the same image and queue prefix as the API.
+            IMAGE_TAG="$IMAGE_TAG" CONTAINER_NAME="$CONTAINER_NAME" docker compose -f docker-compose.yml up -d --pull never --no-deps marketing-worker
+            docker compose -f docker-compose.yml ps marketing-worker
 
             # Remove only the replaced image after the new API and database are healthy.
             if [ -n "$previous_image" ] && [ "$previous_image" != "$expected_image" ]; then

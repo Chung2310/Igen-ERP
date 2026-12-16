@@ -1,24 +1,21 @@
 import { superAdminRequest } from "./superAdminRequest";
 
-export type IgenCutPlatform = "win32" | "darwin";
-export type IgenCutArchitecture = "x64" | "arm64";
-
 export interface SuperAdminIgenCutRelease {
-  platform: IgenCutPlatform;
-  arch: IgenCutArchitecture;
+  platform: "win32";
+  arch: "x64";
   version: string;
   releaseNotes: string;
   releaseDate: string;
   fileName: string;
   size: number;
+  hasBlockmap: boolean;
 }
 
 export interface IgenCutReleaseUpload {
-  platform: IgenCutPlatform;
-  arch: IgenCutArchitecture;
   version: string;
   releaseNotes: string;
-  file: File;
+  installer: File;
+  blockmap?: File | null;
 }
 
 const root = "/api/v1/super-admin/igencut-updates";
@@ -31,11 +28,10 @@ export const superAdminIgenCutReleaseService = {
 
   async upload(input: IgenCutReleaseUpload): Promise<SuperAdminIgenCutRelease> {
     const body = new FormData();
-    body.set("platform", input.platform);
-    body.set("arch", input.arch);
     body.set("version", input.version);
     body.set("releaseNotes", input.releaseNotes);
-    body.set("file", input.file);
+    body.set("file", input.installer);
+    if (input.blockmap) body.set("blockmap", input.blockmap);
     const result = await superAdminRequest(`${root}/releases`, {
       method: "POST",
       body,
