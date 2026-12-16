@@ -420,6 +420,9 @@ async function startServer() {
 
   // Tạo HTTP Server bọc Express để hỗ trợ cả HTTP & Socket.IO
   const httpServer = createServer(app);
+  // Node cuts every request at 5 minutes by default, which aborts large iGenCut installer uploads.
+  // Match the 3600s body timeout nginx allows for that route; headersTimeout still guards slow headers.
+  httpServer.requestTimeout = 60 * 60 * 1000;
   await initSocketServer(httpServer);
   const stopMessengerBackgroundWorkers = startMessengerBackgroundWorkers();
   void startMarketingEventRelay().catch((error: unknown) => console.warn("[Marketing events] Subscriber unavailable", error instanceof Error ? error.message : "unknown"));
