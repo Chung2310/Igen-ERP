@@ -34,5 +34,11 @@ test("ERP announces a complete release only to older clients on the matching pla
     const download = await fetch(origin+policy.feedUrl+"Setup.exe",{headers:{Range:"bytes=1-2"}});
     assert.equal(download.status,206);
     assert.equal(await download.text(),"es");
+    assert.equal(download.headers.get("cache-control"),"private, no-store","Cloudflare must not cache update files");
+    // Multi-range requests get a full non-multipart body so electron-updater falls back to a normal download.
+    const multiRange = await fetch(origin+policy.feedUrl+"Setup.exe",{headers:{Range:"bytes=0-0,2-2"}});
+    assert.equal(multiRange.status,200);
+    assert.doesNotMatch(multiRange.headers.get("content-type") || "",/multipart/);
+    assert.equal(await multiRange.text(),"test");
   } finally { server.close();await rm(root,{recursive:true,force:true}); }
 });

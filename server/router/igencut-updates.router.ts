@@ -37,6 +37,11 @@ export function createIgenCutUpdateRouter(root = resolve(process.env.IGENCUT_REL
         notes:typeof release.releaseNotes === "string" ? release.releaseNotes : "",feedUrl:`/api/v1/igencut-updates/files/${platform}/${arch}/`});
     } catch { return res.sendStatus(503); }
   });
-  router.use("/files",express.static(root,{index:false,redirect:false,fallthrough:false}));
+  // Keep update files out of Cloudflare's cache: Cloudflare answers cached multi-range requests
+  // (electron-updater's differential download) with a multipart body that stalls mid-transfer,
+  // leaving clients stuck at 0%. The origin answers multi-range with a full 200, which makes
+  // electron-updater fall back to a normal download immediately.
+  router.use("/files",express.static(root,{index:false,redirect:false,fallthrough:false,cacheControl:false,
+    setHeaders:res=>res.setHeader("Cache-Control","private, no-store")}));
   return router;
 }
