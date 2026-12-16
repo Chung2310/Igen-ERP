@@ -279,10 +279,12 @@ export default function CampaignContentSheet({ campaignId }: CampaignContentShee
   async function saveCell(row: CampaignSheetRow, column: CampaignSheetColumn, value: unknown, locked?: boolean) {
     const key = draftKey(row.slotId, column.key);
     const previous = fieldValue(row, column);
+    const timezone = data?.campaign.timezone || 'Asia/Bangkok';
+    const normalizedValue = column.dataType === 'datetime' ? datetimeLocalValue(value, timezone) : value;
     const hasSameValue = column.dataType === 'datetime'
-      ? datetimeLocalValue(previous, data?.campaign.timezone || 'Asia/Bangkok') === value
-      : value === previous;
-    if (hasSameValue && locked === undefined) {
+      ? datetimeLocalValue(previous, timezone) === normalizedValue
+      : normalizedValue === previous;
+    if ((hasSameValue || (column.dataType === 'datetime' && !normalizedValue)) && locked === undefined) {
       setDrafts((current) => {
         const next = { ...current };
         delete next[key];
@@ -291,8 +293,8 @@ export default function CampaignContentSheet({ campaignId }: CampaignContentShee
       return;
     }
     setSavingCell(key);
-    const changes = [{ key: column.key, value, locked }];
-    if (column.key === 'mediaType' && value === 'video' && String(row.fields.mediaSource?.value ?? row.system.mediaSource) === 'ai') {
+    const changes = [{ key: column.key, value: normalizedValue, locked }];
+    if (column.key === 'mediaType' && normalizedValue === 'video' && String(row.fields.mediaSource?.value ?? row.system.mediaSource) === 'ai') {
       changes.push({ key: 'mediaSource', value: 'drive', locked: undefined });
     }
     try {
@@ -953,14 +955,14 @@ export default function CampaignContentSheet({ campaignId }: CampaignContentShee
                             ) : (
                               <input
                                 type={column.dataType === 'number' || column.dataType === 'currency' ? 'number' : column.dataType === 'date' ? 'date' : column.dataType === 'datetime' ? 'datetime-local' : 'text'}
-                                min={column.dataType === 'datetime' ? data.campaign.startDate : undefined}
-                                max={column.dataType === 'datetime' ? data.campaign.endDate : undefined}
+                                min={column.dataType === 'datetime' && data.campaign.startDate ? `${data.campaign.startDate}T00:00` : undefined}
+                                max={column.dataType === 'datetime' && data.campaign.endDate ? `${data.campaign.endDate}T23:59` : undefined}
                                 value={column.dataType === 'datetime'
                                   ? datetimeLocalValue(value, data.campaign.timezone)
                                   : String(value ?? '')}
                                 onChange={(event) => setDrafts((current) => ({ ...current, [key]: event.target.value }))}
                                 onPaste={(event) => void pasteCells(event, row, column)}
-                                onBlur={() => void saveCell(row, column, value)}
+                                onBlur={(event) => void saveCell(row, column, column.dataType === 'datetime' ? event.currentTarget.value : value)}
                                 className="w-full rounded-md border border-transparent bg-transparent px-2 py-1.5 text-xs text-slate-700 outline-none hover:border-sky-200 focus:border-sky-400 focus:bg-white focus:ring-2 focus:ring-sky-100"
                               />
                             )}

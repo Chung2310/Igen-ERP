@@ -343,4 +343,33 @@ describe("deep research image and link accuracy", () => {
     expect(result.illustrations?.[0].sourceUrl).toBe("https://baodanang.vn/du-lich/cau-rong-123.html");
     expect(result.illustrations?.[1].sourceUrl).toBe("https://vnexpress.net/du-lich-song-han-456.html");
   });
+
+  it("answers conceptual and coding questions directly without web search or empty JSON context messages", async () => {
+    for (const question of [
+      "Giải thích công thức tính ROI?",
+      "Hướng dẫn viết hàm debounce bằng TypeScript",
+      "Cách viết email xin nghỉ phép chuyên nghiệp?",
+    ]) {
+      state.openrouterChat.mockResolvedValueOnce({ text: "Câu trả lời trực tiếp." });
+      const result = await answerAssistantChatTurn({ question, messages: [] });
+      const request = state.openrouterChat.mock.calls.at(-1)?.[0];
+      expect(result.reply).toBe("Câu trả lời trực tiếp.");
+      expect(request?.webSearch).toBeUndefined();
+      expect(request?.messages).toHaveLength(2);
+      expect(request?.messages[0].role).toBe("system");
+      expect(request?.messages[1]).toEqual({ role: "user", content: question });
+    }
+  });
+
+  it("does not misclassify general science questions as live weather and falls back cleanly when non-live search fails", async () => {
+    expect(isCurrentInformationQuestion("Nhiệt độ sôi của nước là bao nhiêu?")).toBe(false);
+    expect(isCurrentInformationQuestion("Tại sao bầu trời có màu xanh?")).toBe(false);
+    expect(isCurrentInformationQuestion("Hôm nay Hà Nội có mưa không?")).toBe(true);
+
+    state.openrouterChat.mockRejectedValueOnce(new Error("Web search unavailable"));
+    state.openrouterChat.mockResolvedValueOnce({ text: "Lionel Messi là cầu thủ bóng đá người Argentina." });
+    const fallback = await answerAssistantChatTurn({ question: "messi là ai", messages: [] });
+    expect(fallback.reply).toContain("Lionel Messi");
+    expect(state.openrouterChat.mock.calls.at(-1)?.[0]?.webSearch).toBeUndefined();
+  });
 });
