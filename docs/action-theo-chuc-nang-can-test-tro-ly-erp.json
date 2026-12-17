@@ -33069,7 +33069,7 @@
           },
           {
             "file": "src/modules/legal-reference/LegalReferencePage.tsx",
-            "contains": "Đồng bộ VBPL ngay",
+            "contains": "Đồng bộ APIBox ngay",
             "kind": "procedure",
             "verified": true,
             "line": 300

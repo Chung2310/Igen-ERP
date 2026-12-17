@@ -73,7 +73,7 @@ export default function LegalReferencePage() {
   const [jurisdictionFilter, setJurisdictionFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [showCreateForm, setShowCreateForm] = useState(false);
-  const [syncPageLimit, setSyncPageLimit] = useState(2);
+  const [syncPageLimit, setSyncPageLimit] = useState(20);
   const [reviewDate, setReviewDate] = useState<Record<string, string>>({});
   const [reviewText, setReviewText] = useState<Record<string, string>>({});
   const [searchForm, setSearchForm] = useState({ query: "", asOf: new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }), jurisdiction: "", field: "", authority: "" });
@@ -203,7 +203,7 @@ export default function LegalReferencePage() {
       const result = await legalReferenceService.sync(syncPageLimit);
       setNotice(result.message);
       await loadData();
-    } catch (error) { setNotice(error instanceof Error ? error.message : "Không thể bắt đầu đồng bộ VBPL."); }
+    } catch (error) { setNotice(error instanceof Error ? error.message : "Không thể bắt đầu đồng bộ APIBox."); }
     finally { setBusy(false); }
   }
 
@@ -266,28 +266,28 @@ export default function LegalReferencePage() {
           ))}
         </section>
 
-        <aside className={cn(panelClass, "space-y-2.5 text-sm")} aria-label="Trạng thái đồng bộ VBPL">
+        <aside className={cn(panelClass, "space-y-2.5 text-sm")} aria-label="Trạng thái đồng bộ APIBox">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-balance text-sm font-semibold text-on-surface">Nguồn vbpl.vn</h2>
+              <h2 className="text-balance text-sm font-semibold text-on-surface">Nguồn APIBox</h2>
               {syncStatusBadge}
             </div>
-            <a className="inline-flex min-h-8 items-center gap-1.5 text-xs font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary" href="https://vbpl.moj.gov.vn" target="_blank" rel="noopener noreferrer">
-              <span>Cơ sở dữ liệu quốc gia về pháp luật</span>
+            <a className="inline-flex min-h-8 items-center gap-1.5 text-xs font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary" href="https://apibox.io.vn/vi/docs/vn-law-search/" target="_blank" rel="noopener noreferrer">
+              <span>Tài liệu APIBox</span>
               <ExternalLink className="size-3.5" aria-hidden="true" />
             </a>
           </div>
-          <p role="status" className="max-w-4xl text-pretty text-xs text-on-surface-variant">
+          <p role="status" className="max-w-4xl tabular-nums text-pretty text-xs text-on-surface-variant">
             {!health?.syncConfigured
               ? canManage
-                ? "Nguồn VBPL chưa kết nối; bạn vẫn có thể nạp PDF, DOCX hoặc TXT thủ công. Chưa cần tài khoản VBPL để sử dụng kho."
-                : "Nguồn VBPL chưa kết nối. Người có quyền quản lý văn bản có thể nạp tệp gốc PDF, DOCX hoặc TXT thủ công."
+                ? "Chưa kết nối APIBox. Bạn vẫn có thể nạp tệp PDF, DOCX hoặc TXT."
+                : "Nguồn APIBox chưa kết nối. Người có quyền quản lý văn bản có thể nạp tệp gốc PDF, DOCX hoặc TXT thủ công."
               : health.sync?.status === "running"
                 ? `Đang đồng bộ ${health.sync.documentsFound} văn bản qua ${health.sync.pagesScanned} trang. Có thể làm mới để xem tiến độ.`
                 : health.sync?.status === "failed"
                   ? `Lần đồng bộ gần nhất chưa hoàn tất: ${health.sync.lastError}`
                   : health.sync?.lastSuccessAt
-                    ? `Đồng bộ gần nhất: ${dateLabel(health.sync.lastSuccessAt)} · ${health.sync.documentsAdded} văn bản mới · ${health.sync.revisionsAdded} phiên bản cần rà soát.`
+                    ? `Đồng bộ gần nhất: ${dateLabel(health.sync.lastSuccessAt)} · ${health.sync.documentsAdded} văn bản mới · ${health.sync.revisionsAdded} phiên bản cần rà soát · ${health.sync.missingOriginal} văn bản thiếu toàn văn.`
                     : "Dịch vụ đã cấu hình; chờ lần đồng bộ đầu tiên."}
           </p>
           {canManage && health?.syncConfigured && (
@@ -297,9 +297,9 @@ export default function LegalReferencePage() {
                 <input id="legal-sync-page-limit" className={cn(inputClass, "w-36 tabular-nums")} type="number" min={1} max={100} step={1} value={syncPageLimit} aria-describedby="legal-sync-page-help" onChange={(event) => { const value = Number(event.target.value); if (Number.isInteger(value) && value >= 1 && value <= 100) setSyncPageLimit(value); }} />
               </label>
               <button type="button" onClick={() => void runSync()} disabled={busy || health.sync?.status === "running"} className={secondaryButtonClass}>
-                {health.sync?.status === "running" ? "Đang đồng bộ…" : "Đồng bộ VBPL ngay"}
+                {health.sync?.status === "running" ? "Đang đồng bộ…" : "Đồng bộ APIBox ngay"}
               </button>
-              <span id="legal-sync-page-help" className="basis-full text-xs text-on-surface-variant">Tối đa 100 trang mỗi lần; tăng để nạp kho ban đầu.</span>
+              <span id="legal-sync-page-help" className="basis-full text-xs text-on-surface-variant">Mỗi trang tìm kiếm và mỗi lần lấy toàn văn đều tính vào hạn mức APIBox.</span>
             </div>
           )}
         </aside>
@@ -585,8 +585,7 @@ export default function LegalReferencePage() {
             <Field label="Ngày hiệu lực"><input className={cn(inputClass, "tabular-nums")} type="date" name="effectiveDate" /></Field>
             <Field label="Ngày hết hiệu lực (nếu có)"><input className={cn(inputClass, "tabular-nums")} type="date" name="expiryDate" /></Field>
             <Field label="Trạng thái"><select className={inputClass} name="status" defaultValue="unknown">{Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></Field>
-            <Field label="URL nguồn"><input className={inputClass} type="url" name="sourceUrl" placeholder="https://vbpl.moj.gov.vn/..." /></Field>
-            <Field label="Nguồn dữ liệu"><select className={inputClass} name="sourceSystem" defaultValue="uploaded"><option value="vbpl">VBPL</option><option value="uploaded">Tệp do doanh nghiệp cung cấp</option></select></Field>
+            <Field label="URL nguồn"><input className={inputClass} type="url" name="sourceUrl" placeholder="https://..." /></Field>
             <Field label="Mã văn bản trên nguồn (nếu có)"><input className={inputClass} name="sourceDocumentId" maxLength={100} /></Field>
             <Field label="Bản gốc PDF, Word hoặc TXT"><input className={cn(inputClass, "py-1.5")} type="file" name="original" accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain" required /></Field>
             <Field label="Văn bản liên quan (số ký hiệu)"><input className={inputClass} name="relatedSymbol" maxLength={120} placeholder="Để trống nếu không có" /></Field>
