@@ -436,7 +436,7 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
       const stateStr = encodeURIComponent(stateData.state);
 
       const redirectUri = `${window.location.origin}/api/v1/facebook/oauth-callback`;
-      const oauthUrl = `https://www.facebook.com/v25.0/dialog/oauth?client_id=${stateData.appId}&redirect_uri=${encodeURIComponent(redirectUri)}&scope=pages_show_list,pages_read_engagement,pages_read_user_content,pages_manage_engagement,pages_messaging,pages_manage_metadata&state=${stateStr}`;
+      const oauthUrl = `https://www.facebook.com/v25.0/dialog/oauth?client_id=${stateData.appId}&redirect_uri=${encodeURIComponent(redirectUri)}&scope=pages_show_list,pages_read_engagement,pages_manage_posts,pages_read_user_content,pages_manage_engagement,pages_messaging,pages_manage_metadata&state=${stateStr}`;
 
       const width = 600;
       const height = 800;
