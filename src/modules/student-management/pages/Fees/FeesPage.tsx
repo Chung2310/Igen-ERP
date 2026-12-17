@@ -15,6 +15,7 @@ import { apiFetch } from '../../lib/api';
 import { RoadmapPicker } from '../../components/ui/RoadmapPicker';
 import { StudentEmptyIllustration } from '../../components/Erp/StudentEmptyIllustration';
 import { VietnameseDatePicker } from '../../components/Batches/VietnameseDatePicker';
+import { saveGeneratedBlobToDrive } from '../../../../services/generatedFileExport';
 
 type PaymentRecord = { studentId: string; studentName?: string; amount: number; date: string; method: string; paidOn?: string };
 
@@ -123,7 +124,7 @@ export function FeesPage({ onSelectStudent, selectedCenter }: FeesPageProps) {
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(50);
 
-  const handleExport = () => {
+  const handleExport = async () => {
     if (filteredStudents.length === 0) {
       toast.warning('Không có dữ liệu để xuất.');
       return;
@@ -160,10 +161,17 @@ export function FeesPage({ onSelectStudent, selectedCenter }: FeesPageProps) {
 
     // Create a blob and download link
     const blob = new Blob(['\ufeff' + csvContent], { type: 'text/csv;charset=utf-8;' });
+    const fileName = `bao_cao_hoc_phi_${appliedStartDate}_${appliedEndDate}.csv`;
+    try {
+      await saveGeneratedBlobToDrive(blob, fileName, 'Quản lý học viên');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Không thể lưu báo cáo vào iGen Drive.');
+      return;
+    }
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.setAttribute('download', `bao_cao_hoc_phi_${appliedStartDate}_${appliedEndDate}.csv`);
+    link.setAttribute('download', fileName);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);

@@ -3,6 +3,7 @@ import { AppWindow, ArrowLeft, ArrowRight, Check, Copy, DoorOpen, Download, Hist
 import { cn } from "../student-management/lib/utils";
 import type { ArchitectureFurniture, ArchitectureOpening, ArchitecturePlan, ArchitectureRoom } from "../../shared/architecture-assistant";
 import ArchitecturePlan3DViewer from "./ArchitecturePlan3DViewer";
+import { downloadGeneratedDataUrl } from "../../services/generatedFileExport";
 
 const fieldClass = "w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-2 text-sm text-on-surface focus:border-primary focus:outline-none disabled:opacity-60";
 const controlClass = "inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container-lowest px-2.5 text-xs font-medium text-on-surface hover:bg-surface-container focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50";
@@ -461,13 +462,13 @@ export default function FloorPlanEditor({ plan, onChange, disabled = false, floo
     clone.setAttribute("xmlns", "http://www.w3.org/2000/svg"); clone.setAttribute("width", "2048"); clone.setAttribute("height", "2048");
     const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)], { type: "image/svg+xml;charset=utf-8" }));
     const image = new Image();
-    image.onload = () => {
+    image.onload = async () => {
       try {
         const canvas = document.createElement("canvas"); canvas.width = 2048; canvas.height = 2048;
         const context = canvas.getContext("2d");
         if (!context) throw new Error("Không tạo được vùng xuất ảnh.");
         context.drawImage(image, 0, 0, canvas.width, canvas.height);
-        const link = document.createElement("a"); link.download = `mat-bang-tang-${floor}.png`; link.href = canvas.toDataURL("image/png"); link.click();
+        await downloadGeneratedDataUrl(canvas.toDataURL("image/png"), `mat-bang-tang-${floor}.png`, "Kiến trúc");
       } catch (error) {
         setExportError(error instanceof Error ? error.message : "Không thể xuất ảnh PNG.");
       } finally { URL.revokeObjectURL(url); }

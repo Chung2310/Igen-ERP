@@ -8,11 +8,12 @@ import { computeXAxisLayout, computeYAxisWidth } from "./assistant-chart-layout"
 import { createAssistantChartWorkbook } from "./assistant-studio-chart-excel";
 import { createAssistantChartSvg } from "./assistant-studio-chart-png";
 
-const { createStudioChart, editStudioChart, studioCharts, studioChart } = vi.hoisted(() => ({
+const { createStudioChart, editStudioChart, studioCharts, studioChart, saveStudioGeneratedFile } = vi.hoisted(() => ({
   createStudioChart: vi.fn(),
   editStudioChart: vi.fn(),
   studioCharts: vi.fn().mockResolvedValue([]),
   studioChart: vi.fn(),
+  saveStudioGeneratedFile: vi.fn().mockResolvedValue({ id: "drive-file" }),
 }));
 
 vi.mock("../../services/assistantService", () => ({
@@ -21,6 +22,7 @@ vi.mock("../../services/assistantService", () => ({
     editStudioChart,
     studioCharts,
     studioChart,
+    saveStudioGeneratedFile,
   },
 }));
 
@@ -251,7 +253,7 @@ describe("AssistantStudioChart", () => {
       fireEvent.click(screen.getByLabelText("Tải dữ liệu biểu đồ xuống"));
       fireEvent.click(screen.getByRole("button", { name: "Tải biểu đồ Excel" }));
 
-      expect(capturedBlob).toBeTruthy();
+      await waitFor(() => expect(capturedBlob).toBeTruthy());
       const buffer = await new Promise<ArrayBuffer>((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(reader.result as ArrayBuffer);

@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { Download, Rotate3D, Sparkles } from "lucide-react";
 import type { ArchitectureOpening, ArchitecturePlan, ArchitectureRoom } from "../../shared/architecture-assistant";
+import { downloadGeneratedDataUrl } from "../../services/generatedFileExport";
 
 type CameraPreset = "isometric" | "front" | "top" | "room";
 type RoomAspectRatio = "4:3" | "16:9" | "1:1";
@@ -398,9 +399,14 @@ export default function ArchitecturePlan3DViewer({ plan, floor, fallback, canGen
     if (preset === "room") positionRoomCamera();
   }, [plan, floor, roomViewId, roomCameraX, roomCameraY, roomRotation, roomFov, webglAvailable, preset]);
   const previewAspectClass = preset !== "room" && renderMode !== "floorplan" ? "aspect-video" : aspectRatio === "1:1" ? "aspect-square" : aspectRatio === "4:3" ? "aspect-[4/3]" : "aspect-video";
-  const download = () => {
+  const download = async () => {
     const renderer = viewerRef.current?.renderer; if (!renderer) return;
-    const link = document.createElement("a"); link.download = `mat-bang-3d-tang-${floor}.png`; link.href = renderer.domElement.toDataURL("image/png"); link.click();
+    try {
+      await downloadGeneratedDataUrl(renderer.domElement.toDataURL("image/png"), `mat-bang-3d-tang-${floor}.png`, "Kiến trúc");
+      setCaptureError("");
+    } catch (error) {
+      setCaptureError(error instanceof Error ? error.message : "KhÃ´ng thá»ƒ lÆ°u áº£nh 3D vÃ o iGen Drive.");
+    }
   };
   const captureRender = (mode: ThreeDRenderMode) => {
     const renderer = viewerRef.current?.renderer; if (!renderer || !onGenerateRender) return;

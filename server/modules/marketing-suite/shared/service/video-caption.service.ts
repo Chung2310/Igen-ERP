@@ -50,6 +50,7 @@ import {
 } from "./video-caption-subtitle.service.ts";
 import { createVideoCaptionRenderProvider } from "./video-caption-render.service.ts";
 import { videoCaptionContextService } from "./video-caption-context.service.ts";
+import { saveGeneratedFileUrlToIgenDrive } from "../../../../service/igen-drive-generated.service";
 
 const JOB_LEASE_MS = 2 * 60 * 1000;
 const MAX_TRANSITIONS = 100;
@@ -1762,6 +1763,15 @@ export const videoCaptionService = {
           style: project.style,
           preview,
           idempotencyKey: job.idempotencyKey,
+        });
+        await saveGeneratedFileUrlToIgenDrive({
+          companyCode: project.companyCode,
+          userId: project.createdBy,
+          sourceKey: `video-caption:${job._id}`,
+          sourceModule: "Marketing",
+          name: `${String(project.name || "Video-co-caption").replace(/[\\/:*?"<>|]/g, "-").slice(0, 180)}-${preview ? "xem-thu" : "hoan-chinh"}.mp4`,
+          mimeType: "video/mp4",
+          fileUrl: rendered.outputUrl,
         });
 
         const refreshedJob = await VideoCaptionJobModel.findById(job._id);

@@ -2542,6 +2542,29 @@
   padding-top: 16px;
 }
 
+.quotation-module .quote-creation-dialog[open]:has(.manual-estimate-actions),
+.quotation-module .quote-creation-body:has(> .manual-estimate-actions) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: clip;
+}
+
+.quotation-module .quote-creation-body:has(> .manual-estimate-actions) > .page-stack {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+}
+
+.quotation-module .manual-estimate-actions {
+  flex: none;
+  display: grid;
+  border-top: 1px solid var(--color-outline-variant);
+  padding-top: 12px;
+  background: var(--color-surface-container-lowest);
+}
+
 .quotation-module .quote-creation-dialog .settings-card-heading h2 {
   font-size: 22px;
   line-height: 1.35;
@@ -2562,6 +2585,27 @@
 
 .quotation-module .quote-creation-dialog .request-form {
   gap: 16px;
+}
+
+.quotation-module .quote-creation-dialog .request-form label.estimate-product-choice {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.quotation-module .quote-creation-dialog .request-form .estimate-product-choice input[type="checkbox"] {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  min-height: 0;
+  padding: 0;
+  accent-color: var(--color-primary);
+}
+
+.quotation-module .quote-creation-dialog .request-form .estimate-product-choice input:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
 }
 
 .quotation-module .quote-creation-dialog .quote-customer-fields {
@@ -2718,6 +2762,78 @@
 
   .quotation-module .quote-creation-dialog:not(:has(.analysis-card)) .request-form textarea {
     height: 112px;
+  }
+}
+
+.quotation-module .quote-creation-dialog[open]:has([data-product-editor="edit"]) {
+  width: min(1100px, calc(100vw - 32px));
+}
+
+.quotation-module .quote-creation-dialog[open] .request-form[data-product-editor="edit"] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px 16px;
+  padding-bottom: 12px;
+}
+
+.quotation-module .quote-creation-dialog .estimate-field-wide {
+  grid-column: 1 / -1;
+}
+
+.quotation-module .quote-creation-dialog[open] .request-form[data-product-editor="edit"][data-customer-product] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.quotation-module .quote-creation-dialog[open] .request-form[data-product-editor="edit"] > .request-field {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+
+.quotation-module .quote-creation-dialog[open] .request-form[data-product-editor="edit"] :is(.theme-select-trigger, .money-input) {
+  height: 36px;
+}
+
+.quotation-module .quote-creation-dialog[open] .request-form[data-product-editor="edit"] > :is(.request-field, label:not(.estimate-field-wide)) {
+  align-content: space-between;
+}
+
+.quotation-module .quote-creation-dialog[open] .request-form .estimate-field-wide textarea {
+  field-sizing: content;
+  height: auto;
+  min-height: 4.5rem;
+  padding: 10px 12px;
+  resize: vertical;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  color: var(--color-on-surface);
+  background: var(--color-surface-container-lowest);
+}
+
+.quotation-module .quote-creation-dialog[open] .request-form .estimate-field-wide textarea[rows="4"] {
+  min-height: 7rem;
+}
+
+@media (max-height: 680px), (max-width: 600px) {
+  .quotation-module .quote-creation-dialog[open] .request-form .estimate-field-wide textarea {
+    min-height: 3rem;
+  }
+
+  .quotation-module .quote-creation-dialog[open] .request-form[data-product-editor="edit"] {
+    row-gap: 8px;
+  }
+}
+
+@media (max-width: 600px) {
+  .quotation-module .quote-creation-dialog[open]:has([data-product-editor="edit"]) {
+    padding: 12px;
+  }
+
+  .quotation-module .quote-creation-dialog[open] .request-form[data-product-editor="edit"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .quotation-module .quote-creation-dialog [data-product-editor="edit"]:not([data-customer-product]) label:has(.money-input) {
+    grid-column: 1 / -1;
   }
 }
 

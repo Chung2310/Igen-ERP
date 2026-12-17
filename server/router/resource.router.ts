@@ -1,11 +1,22 @@
 import { Router } from "express";
 import Joi from "joi";
 import { resourceController } from "../controller/resource.controller";
+import multer from "multer";
 import { validateRequest } from "../middleware/validation";
 import { requireAuth, requirePermission } from "../middleware/auth";
 import { expensiveApiRateLimiter } from "../middleware/rate-limit";
 
 export const resourceRouter = Router();
+
+const generatedFileUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 120 * 1024 * 1024, files: 1 },
+  fileFilter: (_req, file, callback) => {
+    const mimeType = file.mimetype.split(";")[0].trim().toLowerCase();
+    const allowed = /^(image\/(png|jpeg|webp|gif|svg\+xml)|video\/(mp4|webm|quicktime)|audio\/(mpeg|wav|ogg|mp4|webm)|text\/(plain|csv|html|markdown)|application\/(pdf|json|zip|vnd\.openxmlformats-officedocument\.(wordprocessingml\.document|presentationml\.presentation|spreadsheetml\.sheet)|vnd\.ms-excel|vnd\.ms-powerpoint))$/i.test(mimeType);
+    callback(null, allowed);
+  },
+});
 
 const objectId = Joi.string().regex(/^[0-9a-fA-F]{24}$/);
 
@@ -63,6 +74,13 @@ const driveUploadSchema = {
   }),
 };
 
+const generatedFileSchema = {
+  body: Joi.object({
+    sourceKey: Joi.string().trim().min(10).max(100).pattern(/^[A-Za-z0-9-]+$/).required(),
+    sourceModule: Joi.string().trim().max(80).optional(),
+  }),
+};
+
 const renameSchema = {
   params: Joi.object({ id: objectId.required() }),
   body: Joi.object({ name: Joi.string().trim().min(1).max(300).required() }),
@@ -93,6 +111,9 @@ const sharesSchema = {
 
 // Google Drive dùng chung — đặt trước các route "/:id" để tránh trùng khớp
 resourceRouter.get("/drive/files", requireAuth as any, requirePermission("resource:read") as any, resourceController.driveList as any);
+resourceRouter.post("/generated", expensiveApiRateLimiter, requireAuth as any, (req, res, next) => generatedFileUpload.single("file")(req, res, error => error
+  ? res.status(error.code === "LIMIT_FILE_SIZE" ? 413 : 400).json({ success: false, message: error.code === "LIMIT_FILE_SIZE" ? "Tệp không được vượt quá 120 MB." : "Định dạng tệp chưa được hỗ trợ." })
+  : next()), validateRequest(generatedFileSchema), resourceController.saveGenerated as any);
 resourceRouter.post("/drive/upload", expensiveApiRateLimiter, requireAuth as any, requirePermission("resource:manage") as any, validateRequest(driveUploadSchema), resourceController.driveUpload as any);
 resourceRouter.delete("/drive/files/:fileId", requireAuth as any, requirePermission("resource:manage") as any, resourceController.driveDelete as any);
 

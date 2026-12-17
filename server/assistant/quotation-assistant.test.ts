@@ -1,3 +1,4 @@
+import { quotationSteps } from "./quotation-intent";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const provider = vi.hoisted(() => vi.fn());
 vi.mock("../service/openrouter.service", () => ({ openrouterChat: provider }));
@@ -40,8 +41,13 @@ describe("quotation assistant routing and contracts", () => {
   });
   it.each([
     ["Lập báo giá khách hàng cho An", "customer-quote.create"], ["tao du toan tu bao gia BG-2026-001", "estimate.from-customer"],
+    ["Tạo dự toán độc lập từ file đính kèm", "estimate.direct"], ["Lập dự toán không cần báo giá trước", "estimate.direct"],
     ["Lập dự toán dựa trên báo giá BG-2026-001", "estimate.from-customer"],
     ["Lập dự toán từ yêu cầu đã phân tích", "estimate.create"], ["Tạo yêu cầu lập dự toán", "request.create"], ["Phân tích yêu cầu dự toán", "request.analyze"],
+    ["Chuyển báo giá BG-01 đã duyệt về nháp", "quote.return-to-draft"], ["Hủy duyệt dự toán DT-02", "quote.return-to-draft"], ["dua DT-03 ve ban nhap", "quote.return-to-draft"],
+    ["Thêm sản phẩm vào báo giá BG-01", "quote.update"], ["Xóa sản phẩm khỏi dự toán DT-01", "quote.update"],
+    ["Xoa dong 2 trong DT-01", "quote.update"], ["Thêm sản phẩm ngoài bảng giá vào dự toán DT-01", "quote.update"],
+    ["Sửa tên bên bán trong hợp đồng HD-01", "contract.update"], ["Đổi tên khách trong nghiệm thu NT-01", "acceptance.update"],
     ["Duyệt báo giá BG-01", "quote.approve"], ["Gửi duyệt dự toán BG-02", "quote.submit-review"], ["Trả lại báo giá BG-03", "quote.reject"],
     ["Xem danh sách báo giá", "quote.list"], ["Xem chi tiết dự toán BG-03", "quote.detail"], ["Tính lại dự toán BG-03", "quote.recalculate"],
     ["Thêm sản phẩm vào bảng giá Báo giá", "catalog.create"], ["Nhập Excel vào bảng giá", "catalog.import"], ["Tăng giá hàng loạt trong bảng giá", "catalog.bulk"],
@@ -223,7 +229,8 @@ describe("quotation assistant execution, completion and output", () => {
   it("does not silently discard a requested quantity when creating a customer product list", async () => {
     vi.stubGlobal("fetch", vi.fn(async (_url: URL) => json({ items: [product] })));
     const resolved = await resolveReferences(req, op("customer-quote.create"), { targetBranch: branchId, customerName: "An", items: JSON.stringify([{ catalogItemId: "ML01", quantity: 10 }]) });
-    expect(resolved.errors.join(" ")).toContain("lập dự toán từ báo giá");
+    expect(resolved.errors).toEqual([]);
+    expect(JSON.parse(String(resolved.values.items))[0]).toMatchObject({ quantity: 10 });
   });
   it("downloads the completed customer quotation artifact and queues an explicit Excel draft correctly", async () => {
     const quote = { _id: id, quoteNumber: "BG-01", kind: "customer", updatedAt: product.updatedAt, template: { id: templateId } };
@@ -373,5 +380,32 @@ describe("quotation assistant execution, completion and output", () => {
     fetcher.mockClear().mockImplementation(async () => new Response(null, { status: 307, headers: { location: "https://outside.example/download" } }));
     await expect(callOperation(req, op("quote.pdf"), values)).rejects.toThrow("không hợp lệ");
     expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("quotation clauses", () => {
+  it.each([
+    ["Đưa DT-01 về nháp rồi sửa giá dòng 1 thành 50.000", ["Đưa DT-01 về nháp", "sửa giá dòng 1 thành 50.000"]],
+    ["cho BG-01 ve nhap, sau do them san pham camera", ["cho BG-01 ve nhap", "them san pham camera"]],
+    ["Xem DT-01 đồng thời xem HD-02", ["Xem DT-01", "xem HD-02"]],
+    ["Chỉnh giá DT-02 và đổi tên bên A trong HD-03", ["Chỉnh giá DT-02", "đổi tên bên A trong HD-03"]],
+    ["Sửa BG-01 thành tên An; xem DT-02; xuất hợp đồng HD-03", ["Sửa BG-01 thành tên An", "xem DT-02", "xuất hợp đồng HD-03"]],
+    ["Xem DT-01\nXem DT-02", ["Xem DT-01", "Xem DT-02"]],
+    ["Mình muốn sửa tên khách trong BG-01 rồi xuất báo giá BG-01", ["Mình muốn sửa tên khách trong BG-01", "xuất báo giá BG-01"]],
+  ] as const)("keeps exact steps in order for %s", (text, expected) => {
+    expect(quotationSteps(text)).toEqual(expected);
+  });
+  it.each([
+    "Đổi tên khách BG-01 thành An và cập nhật email an@example.com",
+    "Tạo dự toán cho An, thêm sản phẩm camera, cảm biến và dây điện",
+    "Đổi giá dòng 1 trong DT-01 thành 250.000, à nhầm, đổi thành 220.000",
+    "Nếu duyệt DT-01 rồi thì xuất báo giá BG-01",
+    "Sửa ghi chú BG-01 thành giao hàng rồi xuất hóa đơn",
+    "Xem DT-01 và đừng xóa dòng 2", "Xem DT-01 rồi xóa dòng 2 được không?",
+    "Sửa tên công trình HD-01 thành “Thêm sản phẩm và xuất báo giá BG-01”",
+    "Xóa dòng 1 và xóa dòng 3 trong DT-01", "Xóa dòng 1 trong DT-01 rồi sửa giá dòng 3 thành 20",
+    "Xem DT-01 hoặc xem DT-02", "Xem DT-01 rồi xem DT-01",
+  ])("keeps conditions, data and corrections together for %s", text => {
+    expect(quotationSteps(text)).toEqual([text]);
   });
 });

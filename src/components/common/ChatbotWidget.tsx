@@ -1,3 +1,5 @@
+import { AssistantQuotationRevision } from "./AssistantQuotationRevision";
+import { AssistantEstimatePreview } from "./AssistantEstimatePreview";
 import { choiceReplyIntent, confirmsPreview } from "./assistant-choice-reply";
 import { assistantRegenerationIndex, assistantRegenerationTarget, replaceAssistantAnswer } from "../../shared/assistant-regeneration";
 import React, { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -1245,8 +1247,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
   };
   const handleSend = async (textToSend = input) => {
     const rawText = textToSend.trim();
-    const quoteWorkflowActive = lastReply?.action?.id === "quotation.customer-quote.create"
-      || lastReply?.workflowSelection?.id === "quotation.customer-quote.create";
+    const quoteWorkflowActive = lastReply?.acceptsQuotationProducts;
     const readSpreadsheetForQuotation = assistantMode === "work" && tableOriginalFile
       && isSpreadsheetFileName(tableOriginalFile.name) && (isQuotationRequestText(rawText) || quoteWorkflowActive);
     const pendingAttachment = !readSpreadsheetForQuotation && attachment && (assistantMode === "qa" || !attachmentSubmitted) ? attachment : undefined;
@@ -1296,8 +1297,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
     const text = recognizedText.trim();
     if (isViewingHistory || !text || isLoading || !synced || isReadingAttachment || retryRef.current || attachmentPreparationRef.current) return;
     stopReplySpeech();
-    const quoteWorkflowActive = lastReply?.action?.id === "quotation.customer-quote.create"
-      || lastReply?.workflowSelection?.id === "quotation.customer-quote.create";
+    const quoteWorkflowActive = lastReply?.acceptsQuotationProducts;
     const readSpreadsheetForQuotation = assistantMode === "work" && tableOriginalFile
       && isSpreadsheetFileName(tableOriginalFile.name) && (isQuotationRequestText(text) || quoteWorkflowActive);
     const pendingAttachment = !readSpreadsheetForQuotation && attachment && (assistantMode === "qa" || !attachmentSubmitted) ? attachment : undefined;
@@ -1338,7 +1338,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
   const updateReferenceSearch = (key: string, value: string) => {
     setReferenceSearches(current => ({ ...current, [key]: value }));
   };
-  const submitReferenceSelections = async (values: Record<string, AssistantValue> = {}) => {
+  const submitReferenceSelections = async (values: Record<string, AssistantValue> = {}, quotationProducts?: AssistantTurnInput["quotationProducts"]) => {
     const groups = lastReply?.referenceSelections || [];
     const form = lastReply?.inputForm;
     if (isViewingHistory || (!groups.length && !form) || isLoading || !synced || retryRef.current) return;
@@ -1370,7 +1370,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
     setSelectedReferences({});
     setReferenceSearches({});
     setReferenceSelectionError("");
-    await submitTurn({ conversationId, requestId: crypto.randomUUID(), mode: assistantMode, ...(form ? { formValues: { id: form.id, values, referenceSelections, skipReferenceKeys } } : { referenceSelections, skipReferenceKeys }) });
+    await submitTurn({ conversationId, requestId: crypto.randomUUID(), mode: assistantMode, quotationProducts, ...(form ? { formValues: { id: form.id, values, referenceSelections, skipReferenceKeys } } : { referenceSelections, skipReferenceKeys }) });
   };
   const submitWorkflowSelection = async (value: string) => {
     const selection = lastReply?.workflowSelection;
@@ -1389,6 +1389,21 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
     setLastReply(null);
     await submitTurn({ conversationId, requestId: crypto.randomUUID(), mode: assistantMode, trainingContent });
   };
+  const submitQuotationRevision = async (quotationRevision: NonNullable<AssistantTurnInput["quotationRevision"]>) => {
+    if (lastReply?.action?.id !== quotationRevision.previewId || isViewingHistory || isLoading || !synced || retryRef.current) return;
+    stopReplySpeech();
+    saveHistory([...messages, { role: "user", content: quotationRevision.lines ? "Cập nhật khối lượng nghiệm thu." : "Cập nhật thông tin trong bản xem trước." }]);
+    setLastReply(null);
+    await submitTurn({ conversationId, requestId: crypto.randomUUID(), mode: assistantMode, quotationRevision });
+  };
+  const submitEstimateRevision = async (estimateRevision: NonNullable<AssistantTurnInput["estimateRevision"]>) => {
+    if (lastReply?.action?.id !== estimateRevision.previewId || isViewingHistory || isLoading || !synced || retryRef.current) return;
+    stopReplySpeech();
+    saveHistory([...messages, { role: "user", content: "Cập nhật bản xem trước với " + estimateRevision.rows.length + " dòng sản phẩm." }]);
+    setLastReply(null);
+    await submitTurn({ conversationId, requestId: crypto.randomUUID(), mode: assistantMode, estimateRevision });
+  };
+
   const submitAcceptanceLines = async (acceptanceLines: AssistantTurnInput["acceptanceLines"]) => {
     if (!acceptanceLines || !lastReply?.quotationAcceptanceForm || isViewingHistory || isLoading || !synced || retryRef.current) return;
     stopReplySpeech();
@@ -2478,7 +2493,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
                       onSelect={toggleReferenceSelection} onSearch={updateReferenceSearch}
                       disabled={isLoading || !synced || isViewingHistory || Boolean(retryRef.current)}
                       submitting={isLoading} error={referenceSelectionError}
-                      onSubmit={values => void submitReferenceSelections(values)}
+                      onSubmit={(values, products) => void submitReferenceSelections(values, products)}
                     /> : null}
                     {showReplyDetails && lastReply?.trainingContentForm && <AssistantTrainingContentForm
                       key={`training:${lastReply.action?.id || ""}`}
@@ -2505,7 +2520,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
                         {lastReply.status === "confirmation" && <span className="inline-flex shrink-0 items-center rounded-full border border-outline-variant bg-surface-container-lowest px-2.5 py-1 text-xs font-medium">Chờ xác nhận</span>}
                       </header>
                       {lastReply.action.values.some(item => !item.defaulted) && <dl className={cn("grid grid-cols-1 gap-2 p-3", (!headerPanel || fullscreen) && "sm:grid-cols-2")}>
-                        {formatActionPreviewValues(lastReply.action.values).map(item => <div key={item.label} className={cn("min-w-0 rounded-lg border border-outline-variant bg-surface-container-lowest p-2.5", (!headerPanel || fullscreen) && item.fullWidth && "sm:col-span-2")}>
+                        {formatActionPreviewValues(lastReply.action.values).filter(item => !lastReply.action?.estimateLines?.length || !["Sản phẩm dự toán", "Sản phẩm khách hàng cần báo giá", "Sản phẩm AI gợi ý", "Chưa có trong bảng giá"].includes(item.label)).map(item => <div key={item.label} className={cn("min-w-0 rounded-lg border border-outline-variant bg-surface-container-lowest p-2.5", (!headerPanel || fullscreen) && item.fullWidth && "sm:col-span-2")}>
                           <dt className="text-xs text-on-surface/70">{item.label}</dt>
                           <dd className={cn("mt-1 break-words text-pretty", item.productTable || item.resultTable ? "font-normal" : "whitespace-pre-line font-medium tabular-nums")}>
                             {item.productTable
@@ -2521,8 +2536,14 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
                           </dd>
                         </div>)}
                       </dl>}
+                      {!!lastReply.action.estimateLines?.length && <AssistantEstimatePreview
+                        key={lastReply.action.id} previewId={lastReply.action.id} customerQuote={lastReply.action.customerQuote} lines={lastReply.action.estimateLines}
+                        disabled={lastReply.status !== "confirmation" || isViewingHistory || isLoading || Boolean(retryRef.current) || !synced}
+                        onSubmit={revision => void submitEstimateRevision(revision)} />}
                       {lastReply.status === "confirmation" && <div className="space-y-2 border-t border-outline-variant px-3 py-2 sm:px-4">
                         <p className="text-pretty text-xs text-on-surface/70">Thao tác chưa được thực hiện. Kiểm tra lại thông tin rồi xác nhận để tiếp tục.</p>
+                        <AssistantQuotationRevision key={lastReply.action.id} action={lastReply.action} acceptance={lastReply.quotationAcceptanceForm}
+                          disabled={isViewingHistory || isLoading || Boolean(retryRef.current) || !synced} onSubmit={revision => void submitQuotationRevision(revision)} />
                         {lastReply.action.requiresPassword && <div className="space-y-1.5 text-sm"><label htmlFor="assistant-account-password" className="font-medium">Mật khẩu khởi tạo</label><input id="assistant-account-password" type="password" autoComplete="new-password" minLength={6} maxLength={128} value={password} onChange={event => setPassword(event.target.value)} aria-describedby="assistant-password-help" className={cn("min-h-10 w-full rounded-lg border border-outline-variant bg-surface px-2.5 py-1.5 text-sm text-on-surface sm:max-w-sm", focusClass)} /><span id="assistant-password-help" className="block text-xs text-on-surface/70">Tối thiểu 6 ký tự. Mật khẩu không lưu trong hội thoại và không gửi cho AI.</span></div>}
                         <div className="flex flex-wrap gap-2 pt-1">
                           <button type="button" disabled={isLoading || Boolean(retryRef.current) || (lastReply.action.requiresPassword && password.length < 6)} onClick={() => decide(true)} className={cn("min-h-10 rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-on-primary hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-40", focusClass)}>Xác nhận thực hiện</button>

@@ -159,6 +159,7 @@ export interface Contract {
 }
 
 export interface AcceptanceRecord {
+  documentInfo?: import("../../shared/quotation-document-info").DocumentInfo;
   _id: string;
   contractId: string;
   contractNumber: string;

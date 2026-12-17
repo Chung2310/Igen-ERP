@@ -27,6 +27,25 @@ async function parseError(res: Response, fallback: string): Promise<never> {
 }
 
 export const resourceService = {
+  /** Lưu tệp do công cụ tạo vào kho iGen Drive nội bộ. */
+  async saveGeneratedFile(file: Blob, fileName: string, sourceModule: string): Promise<ResourceItem> {
+    const form = new FormData();
+    const safeName = fileName.trim() || "tep-tao-moi";
+    const sourceKey = typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    form.append("file", file, safeName);
+    form.append("sourceKey", sourceKey);
+    form.append("sourceModule", sourceModule);
+    const res = await fetch("/api/v1/resources/generated", {
+      method: "POST",
+      headers: authHeaders(false),
+      body: form,
+    });
+    if (!res.ok) await parseError(res, "KhÃ´ng lÆ°u Ä‘Æ°á»£c tá»‡p vÃ o iGen Drive.");
+    return (await res.json()).item as ResourceItem;
+  },
+
   /** Liệt kê mục trong một thư mục (hoặc gốc). */
   async list(section: ResourceSection, parentId: string | null, ownerId?: string, roomId?: string): Promise<ResourceItem[]> {
     const params = new URLSearchParams({ section });

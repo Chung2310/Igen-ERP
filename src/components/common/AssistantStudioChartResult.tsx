@@ -7,6 +7,7 @@ import { chartTypes, type ChartType } from "./AssistantStudioChartTypes";
 import { StyledSelect } from "./StyledSelect";
 import { createAssistantChartWorkbook } from "./assistant-studio-chart-excel";
 import { createAssistantChartSvg } from "./assistant-studio-chart-png";
+import { assistantService } from "../../services/assistantService";
 import {
   DEFAULT_DOM_CHART_COLORS,
   chartNumericValues,
@@ -254,7 +255,8 @@ function downloadName(title: string, extension: string): string {
   return `${title.replace(/[^\p{L}\p{N}]+/gu, "_").slice(0, 80) || "bieu_do"}.${extension}`;
 }
 
-function saveBlob(blob: Blob, fileName: string): void {
+async function saveBlob(blob: Blob, fileName: string): Promise<void> {
+  await assistantService.saveStudioGeneratedFile(blob, fileName);
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
@@ -358,14 +360,19 @@ export function AssistantStudioChartResult({ chart, onEdit }: { chart: Assistant
     }
   }
 
-  function downloadCsv() {
+  async function downloadCsv() {
     const csv = `\uFEFF${csvRows.map((row) => row.map(escapeCsv).join(",")).join("\r\n")}`;
-    saveBlob(new Blob([csv], { type: "text/csv;charset=utf-8" }), downloadName(chart.title, "csv"));
+    try {
+      await saveBlob(new Blob([csv], { type: "text/csv;charset=utf-8" }), downloadName(chart.title, "csv"));
+      setExportStatus("Đã lưu CSV vào iGen Drive.");
+    } catch {
+      setExportStatus("Không lưu được CSV vào iGen Drive.");
+    }
   }
 
-  function downloadExcel() {
+  async function downloadExcel() {
     try {
-      saveBlob(createAssistantChartWorkbook(chart), downloadName(chart.title, "xlsx"));
+      await saveBlob(createAssistantChartWorkbook(chart), downloadName(chart.title, "xlsx"));
       setExportStatus("Đã tải file Excel có biểu đồ chỉnh sửa được và sheet dữ liệu.");
     } catch {
       setExportStatus("Không thể tạo file Excel. Hãy thử tải CSV.");
@@ -404,9 +411,7 @@ export function AssistantStudioChartResult({ chart, onEdit }: { chart: Assistant
             setPngExportBusy(false);
             return;
           }
-          saveBlob(blob, downloadName(chart.title, "png"));
-          setExportStatus("Đã tải ảnh biểu đồ.");
-          setPngExportBusy(false);
+          void saveBlob(blob, downloadName(chart.title, "png")).then(() => setExportStatus("Đã lưu PNG vào iGen Drive.")).catch(() => setExportStatus("Không lưu được PNG vào iGen Drive.")).finally(() => setPngExportBusy(false));
         }, "image/png");
       };
       image.onerror = () => {

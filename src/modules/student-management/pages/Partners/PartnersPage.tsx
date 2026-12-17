@@ -17,6 +17,7 @@ import { ImportPartnerModal } from './components/ImportPartnerModal';
 import { Pagination } from '../../components/ui/Pagination';
 import { Partner } from '../../types';
 import * as XLSX from 'xlsx';
+import { downloadGeneratedWorkbook } from '../../../../services/generatedFileExport';
 import { useEntityLabel } from '../../hooks/useEntityLabel';
 import { getWorkerOperationalCopy } from '../../config/workerRecruitmentCopy';
 import { getPartnerActionVisibility } from './partnerAccess';
@@ -119,7 +120,7 @@ export function PartnersPage({ selectedCenter, canManagePartners }: PartnersPage
     }
   };
 
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
     if (partners.length === 0) {
       toast.warning('Không có dữ liệu để xuất.');
       return;
@@ -164,7 +165,11 @@ export function PartnersPage({ selectedCenter, canManagePartners }: PartnersPage
     const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Partners');
-    XLSX.writeFile(wb, `danh_sach_doi_tac_${new Date().toLocaleDateString('vi-VN').replace(/\//g, '-')}.xlsx`);
+    try {
+      await downloadGeneratedWorkbook(wb, `danh_sach_doi_tac_${new Date().toLocaleDateString('vi-VN').replace(/\//g, '-')}.xlsx`, "Đối tác học viên");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Không lưu được file vào iGen Drive.");
+    }
   };
 
   // Compute total stats based on loaded partners list (reflects filters/search results)

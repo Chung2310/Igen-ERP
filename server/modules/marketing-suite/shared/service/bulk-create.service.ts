@@ -13,6 +13,7 @@ import {
   bulkCreateRendererService,
 } from "./bulk-create-renderer.service.ts";
 import { cloudinaryService } from "./cloudinary.service.ts";
+import { saveGeneratedFileBufferToIgenDrive } from "../../../../service/igen-drive-generated.service";
 import {
   importEmbeddedGoogleSheetImages,
   importUploadedWorkbookImages,
@@ -706,6 +707,15 @@ export const bulkCreateService = {
             return;
           }
           if (!await BulkRenderJobModel.exists({ _id: jobId, lockId, status: "processing", lockExpiresAt: { $gt: new Date() } })) return;
+          await saveGeneratedFileBufferToIgenDrive({
+            companyCode: job.companyCode,
+            userId: job.createdBy,
+            sourceKey: `bulk-create:${job._id}:${claimed._id}`,
+            sourceModule: "Marketing",
+            name: `${job.templateName.replace(/[\\/:*?"<>|]/g, "-").slice(0, 180)}-${String(claimed.rowIndex + 1).padStart(3, "0")}.png`,
+            mimeType: "image/png",
+            buffer: output,
+          });
           await BulkRenderItemModel.updateOne(
             { _id: claimed._id, status: "processing", lockId },
             {

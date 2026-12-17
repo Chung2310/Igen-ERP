@@ -19,6 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "../../../pages/Toast";
+import { downloadGeneratedWorkbook } from "../../../services/generatedFileExport";
 import { StyledSelect } from "../../../components/common/StyledSelect";
 import { DateInput24, TimeInput24 } from "../../../components/common/TimeInput24";
 import { useWorkerProjects } from "../hooks/useWorkerProjects";
@@ -1173,7 +1174,7 @@ function WorkerAttendanceHistory({ projectId, workers, projectName }: { projectI
     [logs, rowsOf, selectedDate],
   );
 
-  const exportExcel = () => {
+  const exportExcel = async () => {
     const exported = selectedDate ? dayRows : rowsOf(logs);
     const data = exported.map(({ log, worker }, index) => ({
       "STT": index + 1,
@@ -1193,7 +1194,7 @@ function WorkerAttendanceHistory({ projectId, workers, projectName }: { projectI
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, "Chấm công");
     const suffix = selectedDate || `${from || "all"}-${to || "all"}`;
-    XLSX.writeFile(workbook, `cham-cong-${projectName.replace(/[^a-zA-Z0-9À-ỹ]+/g, "-")}-${suffix}.xlsx`);
+    await downloadGeneratedWorkbook(workbook, `cham-cong-${projectName.replace(/[^a-zA-Z0-9À-ỹ]+/g, "-")}-${suffix}.xlsx`, "Lao động");
   };
 
   return <div className="space-y-3">

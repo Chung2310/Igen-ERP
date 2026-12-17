@@ -36,7 +36,7 @@ import { ConfirmDialog } from "../common/ConfirmDialog";
 import { DriveEmptyIllustration, type DriveEmptyKind } from "./DriveEmptyIllustration";
 // Lazy: modal xem trước kéo theo thư viện đọc Excel/Word nặng, chỉ tải khi người dùng mở xem trước
 const FilePreviewModal = React.lazy(() => import("./FilePreviewModal").then((m) => ({ default: m.FilePreviewModal })));
-import { formatBytes, formatDate, getFileIcon } from "./resourceHelpers";
+import { formatBytes, formatDate, getFileIcon, getPreviewKind } from "./resourceHelpers";
 import UploadProgressPanel from "./UploadProgressPanel";
 import { useUploadQueue } from "./useUploadQueue";
 import { useUploadManager } from "../../context/UploadManagerContext";
@@ -627,13 +627,13 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
           if (item.type !== "folder") return false;
           break;
         case "image":
-          if (item.type !== "file" || !mime.startsWith("image/")) return false;
+          if (item.type !== "file" || getPreviewKind(mime, item.name) !== "image") return false;
           break;
         case "audio":
           if (item.type !== "file" || !mime.startsWith("audio/")) return false;
           break;
         case "video":
-          if (item.type !== "file" || !mime.startsWith("video/")) return false;
+          if (item.type !== "file" || getPreviewKind(mime, item.name) !== "video") return false;
           break;
         case "pdf":
           if (item.type !== "file" || (mime !== "application/pdf" && !name.endsWith(".pdf"))) return false;
@@ -2433,6 +2433,8 @@ const ResourceCard: React.FC<{
 }) => {
   const isFolder = item.type === "folder";
   const canMutate = canMutateResourceItem(item);
+  const kind = getPreviewKind(item.mimeType, item.name);
+  const [failedUrl, setFailedUrl] = useState<string>();
   const { Icon, color } = isFolder ? { Icon: Folder, color: "text-primary" } : getFileIcon(item.mimeType, item.name);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const [menuCoords, setMenuCoords] = useState<{ top?: number; bottom?: number; left: number } | null>(null);
@@ -2663,9 +2665,12 @@ const ResourceCard: React.FC<{
           <GoogleDocsLogo className="w-16 h-16" />
         ) : item.mimeType === "application/vnd.google-apps.presentation" ? (
           <GoogleSlidesLogo className="w-16 h-16" />
-        ) : !isFolder && item.mimeType?.startsWith("image/") && item.fileUrl ? (
+        ) : !isFolder && kind === "video" && item.fileUrl && failedUrl !== item.fileUrl ? (
+          <video className="h-20 w-32 rounded-xl bg-surface-container-low object-cover" muted playsInline preload="metadata"
+            aria-label={item.name} src={item.fileUrl.split("#")[0] + "#t=0.1"} onError={() => setFailedUrl(item.fileUrl)} />
+        ) : !isFolder && kind === "image" && item.fileUrl && failedUrl !== item.fileUrl ? (
           <div className="relative w-32 h-20 flex items-center justify-center rounded-xl overflow-hidden bg-slate-50 border border-slate-100 shadow-inner group-hover:scale-105 transition-transform duration-300">
-            <img src={item.fileUrl} alt={item.name} className="h-full w-full object-cover" />
+            <img src={item.fileUrl} loading="lazy" alt={item.name} onError={() => setFailedUrl(item.fileUrl)} className="h-full w-full object-cover" />
             <div className="absolute bottom-1 left-1 bg-[#ff7b00] text-white p-0.5 rounded-xs shadow-xs">
               <svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z" />

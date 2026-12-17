@@ -17,9 +17,47 @@ function Harness({ value = form, choices = groups, disabled = false, submitting 
   const [searches, setSearches] = useState<Record<string, string>>({});
   return <AssistantMissingInfoForm form={value} groups={choices} selected={selected} searches={searches}
     onSelect={(key, next, checked, multiple) => setSelected(current => ({ ...current, [key]: multiple ? checked ? [...(current[key] || []), next] : (current[key] || []).filter(value => value !== next) : checked ? [next] : [] }))}
-    onSearch={(key, value) => setSearches(current => ({ ...current, [key]: value }))} disabled={disabled} submitting={submitting} onSubmit={values => submit(values, selected)} />;
+    onSearch={(key, value) => setSearches(current => ({ ...current, [key]: value }))} disabled={disabled} submitting={submitting} onSubmit={(values, products) => submit(products ? { ...values, products } : values, selected)} />;
 }
 describe("assistant missing information controls", () => {
+  it("shows only notes for customer quote products and clears them on deselection", async () => {
+    const user = userEvent.setup();
+    render(<Harness value={{ id: "quote", fields: [] }} choices={[{ key: "items", quotationProducts: true, hideProductQuantity: true,
+      required: true, multiple: true, label: "Sản phẩm", options: [{ label: "Máy lọc", value: "P1" }] }]} />);
+    const toggle = screen.getByRole("checkbox");
+    await user.click(toggle);
+    expect(screen.queryByRole("spinbutton")).toBeNull();
+    await user.type(screen.getByLabelText("Ghi chú Máy lọc"), "Bếp");
+    await user.click(toggle);
+    await user.click(toggle);
+    expect((screen.getByLabelText("Ghi chú Máy lọc") as HTMLInputElement).value).toBe("");
+  });
+  it("retains filtered product details and removes only unchecked rows", async () => {
+    const user = userEvent.setup();
+    const submit = vi.fn();
+    const options = Array.from({ length: 9 }, (_, i) => ({ label: "Máy " + i, value: "P" + i }));
+    render(<Harness value={{ id: "quote", fields: [] }} choices={[{ key: "items", quotationProducts: true, required: true, multiple: true, label: "Sản phẩm", options }]} submit={submit} />);
+    const first = () => screen.getByRole("checkbox", { name: "Máy 0" });
+    expect(screen.queryByRole("spinbutton")).toBeNull();
+    await user.click(first());
+    fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "0" } });
+    const next = screen.getByRole("button", { name: "Tiếp tục" }) as HTMLButtonElement;
+    expect(next.disabled).toBe(true);
+    fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "5" } });
+    await user.type(screen.getByLabelText("Ghi chú Máy 0"), "Xóa");
+    await user.click(screen.getByRole("checkbox", { name: "Máy 1" }));
+    fireEvent.change(screen.getByLabelText("Số lượng Máy 1"), { target: { value: "2.5" } });
+    await user.type(screen.getByLabelText("Ghi chú Máy 1"), " Giao sáng ");
+    await user.type(screen.getByRole("searchbox"), "Máy 0");
+    await user.click(first());
+    expect(screen.queryByRole("spinbutton")).toBeNull();
+    await user.click(first());
+    expect((screen.getByRole("spinbutton") as HTMLInputElement).value).toBe("1");
+    expect((screen.getByLabelText("Ghi chú Máy 0") as HTMLInputElement).value).toBe("");
+    await user.click(first());
+    await user.click(next);
+    expect(submit).toHaveBeenCalledWith({ products: [{ value: "P1", quantity: 2.5, note: "Giao sáng" }] }, { items: ["P1"] });
+  });
   it('asks for the module through the shared labeled dropdown, without selecting implicitly', async () => {
     const user = userEvent.setup(); const submit = vi.fn();
     render(<AssistantWorkflowSelectionForm selection={{ id: 'module-choice', kind: 'module', options: [

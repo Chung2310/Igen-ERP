@@ -3,6 +3,7 @@ import QRCode from "qrcode";
 import { Check, Copy, Loader2, QrCode, X } from "lucide-react";
 import { toast } from "../../../../pages/Toast";
 import { apiFetch } from "../../lib/api";
+import { downloadGeneratedDataUrl } from "../../../../services/generatedFileExport";
 
 interface RegisterQRModalProps {
   isOpen: boolean;
@@ -68,12 +69,13 @@ export function RegisterQRModal({
     }
   };
 
-  const handleDownload = () => {
+  const handleDownload = async () => {
     if (!qrDataUrl) return;
-    const link = document.createElement("a");
-    link.href = qrDataUrl;
-    link.download = "qr-dang-ky-hoc-vien.png";
-    link.click();
+    try {
+      await downloadGeneratedDataUrl(qrDataUrl, "qr-dang-ky-hoc-vien.png", "Quản lý học viên");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Không thể lưu mã QR vào iGen Drive.");
+    }
   };
 
   return (

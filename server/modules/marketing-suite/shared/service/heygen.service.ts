@@ -42,6 +42,7 @@ import { CompanyHeyGenAvatarPreferenceModel } from "../model/company-heygen-avat
 import { CompanyHeyGenLookModel } from "../model/company-heygen-look.model";
 import { cloudinaryService } from "./cloudinary.service";
 import { openrouterChat, openrouterGenerateImage } from "./openrouter.service";
+import { saveUserGeneratedFileUrlToIgenDrive } from "../../../../service/igen-drive-generated.service";
 
 const ERP_LOOK_PREFIX = "erp_look_";
 
@@ -787,16 +788,38 @@ export async function upsertVideoRecord(userId: string, payload: {
       { $set: updateFields },
       { new: true }
     );
-    return updated ? updated.toObject() : existing.toObject();
+    const result = updated ? updated.toObject() : existing.toObject();
+    if (payload.videoUrl && payload.videoUrl !== existing.url && isHeyGenVideoDownloadUrl(payload.videoUrl)) {
+      await saveUserGeneratedFileUrlToIgenDrive({
+        userId,
+        sourceKey: `ai-media:${existing._id}`,
+        sourceModule: "AI Studio",
+        name: `AI-Studio-HeyGen-${existing._id}.mp4`,
+        mimeType: "video/mp4",
+        fileUrl: payload.videoUrl,
+      });
+    }
+    return result;
   }
 
-  return AIMediaModel.create({
+  const created = await AIMediaModel.create({
     userId,
     mediaType: "video",
     url: fallbackUrl,
     prompt: payload.script,
     metadata: definedMetadata,
   });
+  if (isHeyGenVideoDownloadUrl(payload.videoUrl)) {
+    await saveUserGeneratedFileUrlToIgenDrive({
+      userId,
+      sourceKey: `ai-media:${created._id}`,
+      sourceModule: "AI Studio",
+      name: `AI-Studio-HeyGen-${created._id}.mp4`,
+      mimeType: "video/mp4",
+      fileUrl: payload.videoUrl,
+    });
+  }
+  return created;
 }
 
 function normalizeStatusPayload(data: any) {
@@ -821,6 +844,16 @@ function normalizeStatusPayload(data: any) {
     error,
     raw: data,
   };
+}
+
+function isHeyGenVideoDownloadUrl(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && /\.(?:mp4|m4v|mov|webm)$/i.test(url.pathname);
+  } catch {
+    return false;
+  }
 }
 
 function normalizeWebhookPayload(payload: HeyGenWebhookPayload) {
@@ -2718,6 +2751,19 @@ export const heygenService = {
         }
       }
       await AIMediaModel.findByIdAndUpdate(record._id, { $set: updateFields });
+      if (resolvedNormalized.videoUrl && record.url !== resolvedNormalized.videoUrl && isHeyGenVideoDownloadUrl(resolvedNormalized.videoUrl)) {
+        const userId = String(record.userId || "").trim();
+        if (userId) {
+          await saveUserGeneratedFileUrlToIgenDrive({
+            userId,
+            sourceKey: `ai-media:${record._id}`,
+            sourceModule: "AI Studio",
+            name: `AI-Studio-HeyGen-${record._id}.mp4`,
+            mimeType: "video/mp4",
+            fileUrl: resolvedNormalized.videoUrl,
+          });
+        }
+      }
       if (resolvedNormalized.videoUrl && record.metadata?.activeCardId) {
         await MarketingContentModel.findByIdAndUpdate(record.metadata.activeCardId, {
           $set: {

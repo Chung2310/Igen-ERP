@@ -6,6 +6,12 @@ export function isSupplementalQuestion(value: string) {
   return normalizedText(value).trim().startsWith("cau hoi bo sung:");
 }
 
+export function isCatalogMatchWarning(value: string) {
+  const text = normalizedText(value).trim();
+  return /^(?:khong (?:co|tim thay) ung vien phu hop|danh sach ung vien khong co)\b/.test(text)
+    && !/[;!?\n]|\.\s|\b(?:can|thieu|chua|xac nhan|kiem tra|yeu cau bo sung)\b/.test(text);
+}
+
 export function isGenericMissingPriceWarning(value: string) {
   const text = normalizedText(value);
   const saysPriceIsMissing = /\b(khong co|chua co|khong tim thay|khong xac dinh|thieu|missing|not found|no|without|unavailable)\b/.test(text) && /\b(don gia|gia|price|pricing)\b/.test(text);

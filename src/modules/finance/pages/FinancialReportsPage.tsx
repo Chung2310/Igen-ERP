@@ -6,6 +6,7 @@ import { useBranchOptional } from "../../../context/BranchContext";
 import { financialReportRequest as request } from "../api/financialReporting.api";
 import { Stats } from "../components/ManagementUI";
 import { FinanceEmptyState } from "../components/FinanceEmptyState";
+import { downloadGeneratedBlob } from "../../../services/generatedFileExport";
 import "../finance-workspace.css";
 
 const money = (n: number) => (n || 0).toLocaleString("vi-VN") + " ₫";
@@ -207,23 +208,15 @@ export function Table({ headers, rows }: { headers: string[]; rows: React.ReactN
   );
 }
 
-export function exportCsv(name: string, rows: unknown[][]) {
+export async function exportCsv(name: string, rows: unknown[][]): Promise<void> {
   const escape = (value: unknown) => {
     const str = String(value ?? "");
     return '"' + (/^[=+@\-\t\r]/.test(str) ? "'" : "") + str.replaceAll('"', '""') + '"';
   };
-  const url = URL.createObjectURL(
-    new Blob(["\uFEFF", rows.map((row) => row.map(escape).join(",")).join("\r\n")], {
-      type: "text/csv;charset=utf-8",
-    }),
-  );
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = name + ".csv";
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const blob = new Blob(["\uFEFF", rows.map((row) => row.map(escape).join(",")).join("\r\n")], {
+    type: "text/csv;charset=utf-8",
+  });
+  await downloadGeneratedBlob(blob, name + ".csv", "Tài chính");
 }
 
 export default function FinancialReportsPage({ permissions }: { permissions: readonly string[] }) {

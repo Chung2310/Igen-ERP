@@ -275,6 +275,7 @@
   margin-top: 6px;
 }
 
+.quotation-module .estimate-extra-row td input,
 .quotation-module .quote-supplement-product-table td input,
 .quotation-module .quote-supplement-product-table td select {
   box-sizing: border-box;
@@ -288,6 +289,18 @@
   color: var(--color-on-surface);
   font: inherit;
   font-size: 13px;
+}
+
+.quotation-module .estimate-extra-row .quote-supplement-unit-select .theme-select-trigger {
+  min-height: 36px;
+  height: auto;
+  gap: 4px;
+  padding: 6px 8px;
+}
+
+.quotation-module .estimate-extra-row .quote-supplement-unit-select .theme-select-trigger span {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .quotation-module .quote-supplement-product-table .quote-supplement-unit-select .theme-select-trigger {
@@ -307,6 +320,7 @@
   margin: 0;
 }
 
+.quotation-module .estimate-extra-row td input:focus,
 .quotation-module .quote-supplement-product-table td input:focus,
 .quotation-module .quote-supplement-product-table td select:focus {
   outline: 0;

@@ -1,4 +1,5 @@
 import { getWorkerAccessToken, workerApiFetch } from "../../api/client";
+import { saveGeneratedBlobToDrive } from "../../../../services/generatedFileExport";
 import type { WorkerScope } from "../../types";
 import type { CommissionPolicy, LaborPartner, LaborPartnerKpiRow, LaborPartnerOverview, LaborPartnerPayout, LaborPartnerReportSummary, LaborPartnerSettlement, SettlementDetail, SettlementFilters, WorkerReferral } from "../types";
 
@@ -40,7 +41,9 @@ export const laborPartnersApi = {
     Object.entries({ ...scopeParams(scope), partnerId: filters.partnerId, status: filters.status, scheme: filters.scheme, periodFrom: filters.periodStart, periodTo: filters.periodEnd }).forEach(([key, value]) => { if (value) url.searchParams.set(key, String(value)); });
     const token = getWorkerAccessToken(); const response = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
     if (!response.ok) throw new Error("Không thể xuất báo cáo hoa hồng.");
-    const objectUrl = URL.createObjectURL(await response.blob()); const anchor = document.createElement("a");
+    const blob = await response.blob();
+    await saveGeneratedBlobToDrive(blob, "bao-cao-hoa-hong-doi-tac-lao-dong.xlsx", "Đối tác lao động");
+    const objectUrl = URL.createObjectURL(blob); const anchor = document.createElement("a");
     anchor.href = objectUrl; anchor.download = "bao-cao-hoa-hong-doi-tac-lao-dong.xlsx"; anchor.click(); URL.revokeObjectURL(objectUrl);
   },
 };

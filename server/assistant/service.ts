@@ -1,3 +1,4 @@
+import { quotationPreviewFields } from "./quotation-preview";
 import { interpretPreviewReply } from "./preview-reply";
 import { regenerateAssistantAnswer } from "./regenerate-answer";
 import { interpretRequest as interpretAssistantRequest } from "./semantic-interpreter";
@@ -33,7 +34,7 @@ import { answerAssistantChatMessage, answerAssistantChatTurn, answerAssistantRes
 import { decorateHealthcareResult, healthcareAttachment } from "./healthcare-executor";
 import { formatHealthcareResult, healthcareValue } from "./healthcare-result";
 import { formatQuotationResult, quotationResultLink, quotationValue } from "./quotation-result";
-import { customerQuoteBrief, quotationIntent } from "./quotation-intent";
+import { customerQuoteBrief, quotationIntent, quotationSteps } from "./quotation-intent";
 import { quotationBudget, readVietnameseAmount } from "../../src/shared/vietnamese-amount";
 import { quotationWorkflowInstructions } from "./quotation-catalog";
 import { outsideQuotationModule } from "./module-scope";
@@ -56,7 +57,7 @@ import { derivePreviousMonthIssueRows, deriveRetailBusinessOverviewRows } from "
 import { assistantGoalInterpretationInstructions, assistantGoalModelContext, assistantGoalOrchestrationEnabled, isAssistantGoalContinuation, observeAssistantGoal, restoreAssistantGoalContext, startAssistantGoalContext } from "./goal-context";
 export { missingOptionalCreateFields } from "./completion";
 const ASSISTANT_TURN_RECOVERY_WINDOW_MS = 8 * 60_000;
-export interface TurnInput { regenerate?: import("../../src/shared/assistant-regeneration").AssistantRegenerationTarget; conversationId: string; requestId: string; previewId?: string; projectId?: string; moduleContext?: "quotation"; assistantScope?: "quotation"; mode?: "work" | "qa"; chatModel?: import("../../src/shared/assistant-chat-models").AssistantChatModelId; research?: boolean; deepResearch?: boolean; text?: string; attachment?: AssistantTableAttachment; conversationUpload?: { buffer: Buffer; fileName: string }; conversationUploads?: Array<{ buffer: Buffer; fileName: string }>; attachmentRefs?: Array<{ id: string; fileName: string }>; referenceSelections?: Record<string, string[]>; skipReferenceKeys?: string[]; workflowSelection?: { id: string; value: string }; trainingContent?: AssistantTrainingContentForm; acceptanceLines?: AssistantQuotationAcceptanceLinesInput; decision?: { id: string; confirmed: boolean; password?: string }; }
+export interface TurnInput { regenerate?: import("../../src/shared/assistant-regeneration").AssistantRegenerationTarget; conversationId: string; requestId: string; previewId?: string; projectId?: string; moduleContext?: "quotation"; assistantScope?: "quotation"; mode?: "work" | "qa"; chatModel?: import("../../src/shared/assistant-chat-models").AssistantChatModelId; research?: boolean; deepResearch?: boolean; text?: string; attachment?: AssistantTableAttachment; conversationUpload?: { buffer: Buffer; fileName: string }; conversationUploads?: Array<{ buffer: Buffer; fileName: string }>; attachmentRefs?: Array<{ id: string; fileName: string }>; quotationProducts?: import("../../src/shared/assistant-workflow").QuotationProductInput[]; referenceSelections?: Record<string, string[]>; skipReferenceKeys?: string[]; workflowSelection?: { id: string; value: string }; trainingContent?: AssistantTrainingContentForm; quotationRevision?: import("../../src/shared/assistant-workflow").QuotationRevision; estimateRevision?: import("../../src/shared/assistant-workflow").EstimateRevision; acceptanceLines?: AssistantQuotationAcceptanceLinesInput; decision?: { id: string; confirmed: boolean; password?: string }; }
 export interface PendingAction { id: string; actionId: string; provided: Record<string, unknown>; intent: string; resolved?: Record<string, AssistantValue>; readV2?: import("./read-v2-contract").PendingReadV2; productReadProof?: import("./product-read-prototype").ProductReadProofV1; selectedProductVariant?: { productId: string; variantId: string }; explicitReferenceKeys?: string[]; workflowVersion: number; preview: NonNullable<AssistantReply["action"]>; attachmentSummary?: { fieldKey: string; fileName: string; rowCount: number }; confirmationDetails?: Record<string, Array<{ label: string; value: string }>>; awaitingReferenceKeys?: string[]; awaitingReferenceLabels?: Record<string, string>; awaitingPathReferenceKeys?: string[]; skippedReferenceKeys?: string[]; referenceSelections?: AssistantReferenceSelection[]; defaultedKeys?: string[]; goalConfirmation?: boolean; }
 const legacyWorkerAssistantActionIds: Record<string, string> = {
   "api.get.b070dbb8162243a4": "worker.labor.contract.list",
@@ -752,7 +753,8 @@ const pendingAnswerFieldAliases: Record<string, string[]> = {
   projectName: ["Tên con trình"],
   deliveryTerms: ["Tiền độ bàn giao"],
 };
-const quotationDocumentCreates = new Set(["quotation.request.create", "quotation.estimate.create", "quotation.estimate.from-customer", "quotation.contract.create", "quotation.acceptance.create"]);
+const usesProductSelection = (id: string) => id === "quotation.customer-quote.create" || id === "quotation.estimate.direct";
+const quotationDocumentCreates = new Set(["quotation.estimate.direct", "quotation.request.create", "quotation.estimate.create", "quotation.estimate.from-customer", "quotation.contract.create", "quotation.acceptance.create"]);
 const acceptanceReceivedRow = /(?:^|[,;\n]\s*|\s+(?:và|va)\s+)((?:(?!\s+(?:và|va)\s+)[^,;\n]){1,160}?)\s+(?:(?:chỉ|chi)\s+)?(?:nhận|nhan)\s+(\d+(?:[.,]\d+)?)(?:\s+(?:cái|cai|bộ|bo|chiếc|chiec|mét|met|m|cặp|cap))?[.!]?(?=\s*(?:$|[,;\n]|\s+(?:và|va)\s+))/giu;
 function contractDepositFromText(value: string) {
   return readVietnameseAmount(value);
@@ -886,7 +888,7 @@ export function inferCustomerQuoteMode(
   previousMode?: unknown,
   previousValues?: Record<string, unknown>,
 ): Record<string, unknown> {
-  if (op.id !== "quotation.customer-quote.create") return values;
+  if (!usesProductSelection(op.id)) return values;
   const next: Record<string, unknown> = { ...values };
   const rawDetail = detailText.trim();
   const text = normalizeAssistantText(rawDetail);
@@ -979,8 +981,10 @@ export function inferCustomerQuoteMode(
   return next;
 }
 export function customerQuoteFollowUpQuestion(op: AssistantOperation, values: Record<string, unknown>, referenceSelections: AssistantReferenceSelection[]) {
-  if (op.id !== "quotation.customer-quote.create" || !isBlank(values.items) || !isBlank(values.sourceRequirements)) return "";
+  if (!usesProductSelection(op.id) || !isBlank(values.items) || !isBlank(values.sourceRequirements)) return "";
+  if (values.__assistantQuotationMode === "file") return "Bạn đính kèm tệp để AI đọc tên hoặc mã sản phẩm, số lượng và đơn vị tính nhé.";
   if (values.__assistantQuotationMode === "manual") {
+    if (op.id === "quotation.estimate.direct") return "Bạn chọn sản phẩm trong bảng giá hoặc nhập mã sản phẩm và số lượng để lập dự toán nhé.";
     return referenceSelections.some(selection => selection.key === "items")
       ? "Bạn chọn một hoặc nhiều sản phẩm từ bảng giá bên dưới (hoặc nhập tên/mã SKU sản phẩm) để lập báo giá nhé."
       : "Bạn gửi giúp mình tên hoặc mã SKU các sản phẩm trong bảng giá cần báo giá nhé.";
@@ -988,7 +992,7 @@ export function customerQuoteFollowUpQuestion(op: AssistantOperation, values: Re
   if (values.__assistantQuotationMode === "ai") {
     return "Bạn nhập mô tả yêu cầu của khách hàng (nhu cầu sử dụng, công suất, quy mô hoặc sản phẩm mong muốn) để AI gợi ý danh sách sản phẩm phù hợp nhé.";
   }
-  return "Bạn muốn tự chọn sản phẩm từ bảng giá hay để AI gợi ý sản phẩm theo yêu cầu? Bạn chọn phương thức bên dưới nhé.";
+  return "Bạn muốn tự chọn sản phẩm từ bảng giá hay để AI gợi ý sản phẩm theo yêu cầu? Bạn cũng có thể gửi tệp để AI trích xuất sản phẩm.";
 }
 const customWorkHoursFieldKeys = ["checkInLimit", "checkOutLimit", "lunchBreakStart", "lunchBreakEnd"] as const;
 export function missingCustomWorkHoursLabels(op: AssistantOperation, values: Record<string, unknown>) {
@@ -1867,27 +1871,28 @@ export async function missingReferencePrompts(
     prompts.push("Chọn một loại lao động áp dụng cho chính sách.");
   }
 
-  if (op.id === "quotation.customer-quote.create" && isBlank(values.items) && isBlank(values.sourceRequirements)) {
+  if (usesProductSelection(op.id) && isBlank(values.items) && isBlank(values.sourceRequirements)) {
     if (values.__assistantQuotationMode === "manual") {
-      const referenceField: AssistantField = { key: "items", label: "Sản phẩm khách hàng cần báo giá", type: "reference", reference: "quotation.catalog.list" };
+      const referenceField: AssistantField = { key: "items", label: op.id === "quotation.estimate.direct" ? "Sản phẩm dự toán" : "Sản phẩm khách hàng cần báo giá", type: "reference", reference: "quotation.catalog.list" };
       let options: string[] = [];
       try { options = await suggestOptions(req, op, referenceField, values); } catch { /* ignore lookup failure */ }
       if (options.length) {
         prompts.push(`Bạn chọn giúp mình ${referenceField.label} từ bảng giá: ${options.join("; ")}. Có thể chọn một hoặc nhiều sản phẩm.`);
-        referenceSelections.push({ key: "items", label: referenceField.label, required: true, multiple: true, options: assistantChoiceOptions(op, referenceField, options) });
+        referenceSelections.push({ quotationProducts: true, hideProductQuantity: op.id === "quotation.customer-quote.create", key: "items", label: referenceField.label, required: true, multiple: true, options: assistantChoiceOptions(op, referenceField, options) });
       }
-    } else if (values.__assistantQuotationMode !== "ai") {
+    } else if (values.__assistantQuotationMode !== "ai" && values.__assistantQuotationMode !== "file") {
       referenceSelections.push({
         key: "customerQuoteMode",
-        label: "Cách chọn sản phẩm báo giá",
+        label: op.id === "quotation.estimate.direct" ? "Cách chọn sản phẩm dự toán" : "Cách chọn sản phẩm báo giá",
         required: true,
         multiple: false,
         options: [
           { value: "manual", label: "Tự chọn sản phẩm từ bảng giá", aliases: ["tự chọn", "tự chọn sản phẩm", "chọn sản phẩm từ bảng giá", "sản phẩm từ bảng giá"] },
           { value: "ai", label: "Để AI gợi ý sản phẩm theo yêu cầu", aliases: ["AI gợi ý", "AI gợi ý sản phẩm", "để AI gợi ý", "gợi ý sản phẩm theo yêu cầu"] },
+          { value: "file", label: "Gửi tệp để AI đọc sản phẩm", aliases: ["gửi file", "gửi tệp", "đọc file"] },
         ],
       });
-      prompts.push("Chọn cách lập danh sách sản phẩm báo giá: tự chọn sản phẩm từ bảng giá hoặc để AI gợi ý sản phẩm theo yêu cầu.");
+      prompts.push("Chọn sản phẩm từ bảng giá, để AI gợi ý hoặc gửi tệp để AI đọc sản phẩm.");
     }
   }
 
@@ -1919,6 +1924,7 @@ export async function missingReferencePrompts(
         const key = nestedReferenceKey(field.key, path);
         const unresolved = unresolvedReferenceKeys.has(key);
         if (node !== undefined && node !== null && String(node).trim() && !unresolved) return;
+        if (usesProductSelection(op.id) && field.key === "items" && path.endsWith(".catalogItemId") && currentObject?.externalName) return;
         if (isCatalogProductCreate && field.key === "variant" && path === ".unitCode") return;
         if (skipped.has(key)) return;
         const parentValue = shape.referenceParentKey
@@ -2147,8 +2153,8 @@ function applyReferenceSelection(provided: Record<string, unknown>, operation: A
     }
     return;
   }
-  if (operation.id === "quotation.customer-quote.create" && selection.key === "customerQuoteMode") {
-    if (values.length !== 1 || !["manual", "ai"].includes(values[0])) throw new AssistantError("Bạn cần chọn một phương thức: tự chọn sản phẩm từ bảng giá hoặc để AI gợi ý sản phẩm.");
+  if (usesProductSelection(operation.id) && selection.key === "customerQuoteMode") {
+    if (values.length !== 1 || !["manual", "ai", "file"].includes(values[0])) throw new AssistantError("Bạn chọn một cách lấy sản phẩm từ bảng giá, gợi ý AI hoặc tệp đính kèm.");
     provided.__assistantQuotationMode = values[0];
     return;
   }
@@ -2156,7 +2162,7 @@ function applyReferenceSelection(provided: Record<string, unknown>, operation: A
     || selection.key.startsWith(`${candidate.key}.`) || selection.key.startsWith(`${candidate.key}[`));
   if (!field) throw new AssistantError("Một lựa chọn không còn thuộc thao tác đang chờ. Bạn tải lại lựa chọn giúp mình nhé.");
   if (selection.key === field.key) {
-    if (operation.id === "quotation.customer-quote.create" && field.key === "items") provided[field.key] = JSON.stringify(values.map(catalogItemId => ({ catalogItemId })));
+    if ((usesProductSelection(operation.id) && field.key === "items") || (operation.id === "quotation.quote.update" && field.key === "additions")) provided[field.key] = JSON.stringify(values.map(catalogItemId => ({ catalogItemId })));
     else if (field.structure?.type === "array" && (field.structure.items?.reference || field.structure.items?.options)) provided[field.key] = JSON.stringify(values);
     else if (field.structure?.reference) provided[field.key] = values[0];
     else if (!field.structure) provided[field.key] = values[0];
@@ -2444,7 +2450,10 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
     if (input.assistantScope !== "quotation") return interpretAssistantRequest(...args);
     const [text, workflows, draft, messages, instructions, memories, memory, , expanded, clarification] = args;
     if (outsideQuotationModule(text)) throw new QuotationScopeError(quotationScopeNotice);
-    const plan = await interpretAssistantRequest(text, workflows.filter(workflow => workflow.module === "quotation"),
+    const [current, ...later] = draft || input.attachment || input.conversationUpload || input.conversationUploads?.length
+      ? [text] : quotationSteps(text);
+    if (later.some(request => outsideQuotationModule(request))) throw new QuotationScopeError(quotationScopeNotice);
+    const plan = await interpretAssistantRequest(current, workflows.filter(workflow => workflow.module === "quotation"),
       draft, messages, [instructions, quotationDocumentContext].filter(Boolean).join("\n"), memories, memory,
       ["quotation"], expanded, clarification, "quotation");
     const actions = [plan.actionId, ...(plan.queryPlan ?? []).map(query => query.actionId),
@@ -2453,6 +2462,11 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       || actions.some(id => id && operationById(id)?.module !== "quotation")
       || plan.clarificationModules?.some(module => module !== "quotation")
       || plan.remainingRequests?.some(request => outsideQuotationModule(request))) throw new QuotationScopeError(quotationScopeNotice);
+    if (later.length && plan.actionId && !plan.cancel) {
+      const queue = [...(plan.remainingRequests ?? []), ...later];
+      if (queue.length > 40) throw new AssistantError("Có quá nhiều thao tác trong một tin nhắn. Bạn chia thành hai nhóm giúp mình nhé.");
+      return { ...plan, currentRequest: plan.currentRequest || current, remainingRequests: queue };
+    }
     return plan;
   };
   await ensureAssistantIndexes();
@@ -2467,7 +2481,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
     fileName: file.fileName,
     digest: Buffer.isBuffer(file.buffer) ? createHash("sha256").update(file.buffer).digest("hex") : "invalid",
   }));
-  const digest = createHash("sha256").update(JSON.stringify({ conversationId: input.conversationId, projectId: input.projectId || "", moduleContext: input.moduleContext || null, assistantScope: input.assistantScope || null, mode: assistantMode, chatModel: input.chatModel || DEFAULT_ASSISTANT_CHAT_MODEL, research: assistantMode === "qa", deepResearch: Boolean(input.deepResearch), text: input.text || "", ...(input.previewId ? { previewId: input.previewId } : {}), attachment: input.attachment || null, conversationFile: fileDigestInput, ...(conversationImageDigests?.length ? { conversationImages: conversationImageDigests } : {}), referenceSelections: input.referenceSelections || null, skipReferenceKeys: input.skipReferenceKeys || null, workflowSelection: input.workflowSelection || null, trainingContent: input.trainingContent || null, acceptanceLines: input.acceptanceLines || null, decision: input.decision ? { id: input.decision.id, confirmed: input.decision.confirmed } : null })).digest("hex");
+  const digest = createHash("sha256").update(JSON.stringify({ conversationId: input.conversationId, projectId: input.projectId || "", moduleContext: input.moduleContext || null, assistantScope: input.assistantScope || null, mode: assistantMode, chatModel: input.chatModel || DEFAULT_ASSISTANT_CHAT_MODEL, research: assistantMode === "qa", deepResearch: Boolean(input.deepResearch), text: input.text || "", ...(input.previewId ? { previewId: input.previewId } : {}), attachment: input.attachment || null, conversationFile: fileDigestInput, ...(conversationImageDigests?.length ? { conversationImages: conversationImageDigests } : {}), referenceSelections: input.referenceSelections || null, skipReferenceKeys: input.skipReferenceKeys || null, workflowSelection: input.workflowSelection || null, trainingContent: input.trainingContent || null, acceptanceLines: input.acceptanceLines || null, ...(input.quotationRevision ? { quotationRevision: input.quotationRevision } : {}), ...(input.estimateRevision ? { estimateRevision: input.estimateRevision } : {}), decision: input.decision ? { id: input.decision.id, confirmed: input.decision.confirmed } : null })).digest("hex");
   const requestFilter = { ...scope, requestId: input.requestId };
   let turn: any;
   try { turn = await AssistantTurnModel.create({ ...requestFilter, conversationId: input.conversationId, digest }); }
@@ -2588,6 +2602,10 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
   const trainingContentSummary = input.trainingContent
     ? `Đã gửi biểu mẫu với ${input.trainingContent.lessons.length} bài giảng và ${input.trainingContent.quizzes.length} câu hỏi trắc nghiệm.`
     : "";
+  const revisionSummary = input.estimateRevision
+    ? "Cập nhật bản xem trước với " + input.estimateRevision.rows.length + " dòng sản phẩm."
+    : input.quotationRevision?.lines ? "Cập nhật khối lượng nghiệm thu."
+    : input.quotationRevision ? "Cập nhật thông tin trong bản xem trước." : "";
   const acceptanceLinesSummary = input.acceptanceLines
     ? `Đã nhập khối lượng nghiệm thu cho ${input.acceptanceLines.lines.length} dòng hợp đồng.`
     : "";
@@ -2595,7 +2613,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
     ? `Đã đính kèm ${input.conversationUploads.length} ảnh: ${input.conversationUploads.map(file => file.fileName).join(", ")}.`
     : input.conversationUpload ? `Đã đính kèm tệp ${input.conversationUpload.fileName}.` : "";
   let conversationFile: AssistantConversationFileContext | undefined;
-  const userContent = [input.text || referenceSelectionSummary(pending, input.referenceSelections, input.skipReferenceKeys) || (submittedWorkflowOption ? `M\u00ecnh ch\u1ecdn: ${submittedWorkflowOption.label}.` : input.workflowSelection ? "M\u00ecnh g\u1eedi l\u1ef1a ch\u1ecdn thao t\u00e1c." : "") || trainingContentSummary || acceptanceLinesSummary || (input.decision?.confirmed ? "Xác nhận thực hiện thao tác đã xem trước." : "Hủy thao tác đã xem trước."), input.attachment ? `Đã đính kèm ${input.attachment.fileName} (${input.attachment.rows.length} dòng).` : "", uploadedFileSummary].filter(Boolean).join("\n");
+  const userContent = [input.text || referenceSelectionSummary(pending, input.referenceSelections, input.skipReferenceKeys) || (submittedWorkflowOption ? `M\u00ecnh ch\u1ecdn: ${submittedWorkflowOption.label}.` : input.workflowSelection ? "M\u00ecnh g\u1eedi l\u1ef1a ch\u1ecdn thao t\u00e1c." : "") || trainingContentSummary || acceptanceLinesSummary || revisionSummary || (input.decision?.confirmed ? "Xác nhận thực hiện thao tác đã xem trước." : "Hủy thao tác đã xem trước."), input.attachment ? `Đã đính kèm ${input.attachment.fileName} (${input.attachment.rows.length} dòng).` : "", uploadedFileSummary].filter(Boolean).join("\n");
   const memoryCommand = input.text ? parseExplicitMemoryCommand(input.text) : null;
   const forgetMemoryCommand = input.text ? parseExplicitMemoryForgetCommand(input.text) : null;
   const historyContent = forgetMemoryCommand
@@ -3170,7 +3188,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       return false;
     };
     const requiredReferenceNeedsChoice = op.fields.some(field => {
-      if (op.id === "quotation.customer-quote.create" && field.key === "items") {
+      if (usesProductSelection(op.id) && field.key === "items") {
         return selectedValues.__assistantQuotationMode === "manual"
           && Boolean(field.structure && shapeHasMissingRequiredReference(field.structure, selectedValues[field.key]));
       }
@@ -3187,7 +3205,9 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
     // Resolve references after core details are clear, except when an explicit
     // or required reference is needed to clarify the request. An empty update
     // must first specify what should change. Required values still block dispatch.
-    const canResolveReferences = !updateNeedsDetails
+    const choosingAdditions = op.id === "quotation.quote.update" && updateNeedsDetails
+      && /\bthem\b/.test(normalizeAssistantText(intent)) && !/\bngoai bang gia\b/.test(normalizeAssistantText(intent));
+    const canResolveReferences = (!updateNeedsDetails || choosingAdditions)
       && (!preflightHasMissingNonReference || requiredReferenceNeedsChoice || hasSuppliedReference);
     if (canResolveReferences) {
       Object.assign(selectedValues, await resolveNamedReferenceSelectors(req, op, selectedValues));
@@ -3291,7 +3311,11 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       }
       if (!hasSku) previewValues.push({ label: "SKU đầu tiên", value: "Mã tự sinh. Tên và đơn vị theo sản phẩm. Chế độ kho theo thể loại. Thông số tùy chọn để trống", defaulted: true });
     }
-    const preview = { id, requiresPassword: op.id === "employee.create", title: workflow.title, values: previewValues };
+    const preview: NonNullable<AssistantReply["action"]> = { id, requiresPassword: op.id === "employee.create", title: workflow.title, values: previewValues };
+    if (usesProductSelection(op.id) && typeof references.values.__assistantEstimateLines === "string" && !references.errors.length) {
+      if (op.id === "quotation.customer-quote.create") preview.customerQuote = true;
+      preview.estimateLines = JSON.parse(references.values.__assistantEstimateLines);
+    }
     if (op.id === "access.role-permissions.save" && typeof references.labels.permissions === "string") {
       try {
         const selectedNames = JSON.parse(references.labels.permissions);
@@ -3353,6 +3377,16 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       canResolveReferences ? undefined : async () => [],
       unresolvedReferenceKeys,
     );
+    if (choosingAdditions && references.values.__assistantQuotationRecord && !references.errors.length) {
+      const source = parseStructuredAssistantValue(references.values.__assistantQuotationRecord) as { kind?: string };
+      const field: AssistantField = { key: "additions", label: "Sản phẩm cần thêm", type: "reference", reference: "quotation.catalog.list" };
+      const options = await suggestReferenceOptions(req, op, field, references.values);
+      if (options.length) {
+        relationshipPrompts.prompts.push(field.label);
+        relationshipPrompts.referenceSelections.push({ key: field.key, label: field.label, quotationProducts: true,
+          hideProductQuantity: source.kind === "customer", required: true, multiple: true, options: assistantChoiceOptions(op, field, options) });
+      }
+    }
     const selectionLabels = new Set(relationshipPrompts.referenceSelections.map(selection => selection.label));
     if (relationshipPrompts.referenceSelections.some(selection => selection.key === "laborPolicyTypes")) {
       for (const key of ["official", "seasonal"]) {
@@ -3400,7 +3434,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       ? new Set(collected.missing.filter(label => /^items · Mục \d+ · (?:quantity|unitCost)$/u.test(label)))
       : new Set<string>();
     const customWorkHoursLabels = new Set(missingWorkHours);
-    const missingWithoutReferenceLabels = collected.missing.filter(label => label !== customerQuoteMissingProductLabel && !(acceptanceLinesNeedForm && label.startsWith(acceptanceLinesLabel)) && !trainingContentLabels.has(label) && !receiptScalarLabels.has(label) && !customWorkHoursLabels.has(label) && !selectionLabels.has(label) && !op.fields.some(field => field.reference && field.label === label && selectedValues[field.key] === undefined));
+    const missingWithoutReferenceLabels = collected.missing.filter(label => label !== customerQuoteMissingProductLabel && !(op.id === "quotation.estimate.direct" && label === "Sản phẩm dự toán") && !(acceptanceLinesNeedForm && label.startsWith(acceptanceLinesLabel)) && !trainingContentLabels.has(label) && !receiptScalarLabels.has(label) && !customWorkHoursLabels.has(label) && !selectionLabels.has(label) && !op.fields.some(field => field.reference && field.label === label && selectedValues[field.key] === undefined));
     pending = {
       id,
       actionId,
@@ -3431,7 +3465,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         ...(op.id === "payroll.reconciliation.schedule.update" && !collected.values.recurrence
           ? ["Lịch phát hành tự động hiện lặp hằng tháng, chưa hỗ trợ hẹn một lần vào ngày/tháng cụ thể. Bạn chọn Hằng tháng nếu muốn lặp vào ngày và giờ đã nêu nhé."] : []),
         ...(missingWithoutReferenceLabels.length ? [`Bạn bổ sung giúp mình các thông tin sau nhé:\n${missingWithoutReferenceLabels.map(label => `- ${label}`).join("\n")}`] : []),
-        ...(updateNeedsDetails ? [updateDetailsQuestion(op, intent, selectedValues)] : []),
+        ...(updateNeedsDetails && !choosingAdditions ? [updateDetailsQuestion(op, intent, selectedValues)] : []),
         ...(customerQuoteQuestion ? [customerQuoteQuestion] : []),
         ...(receiptQuestion ? [receiptQuestion] : []),
         ...(customWorkHoursQuestion ? [customWorkHoursQuestion] : []),
@@ -3444,6 +3478,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
           : []),
       ];
       return { status: "collecting", reply: lines.join("\n"), action: preview,
+        ...(usesProductSelection(op.id) ? { acceptsQuotationProducts: true } : {}),
         ...(relationshipPrompts.referenceSelections.length ? { referenceSelections: relationshipPrompts.referenceSelections } : {}),
         ...(trainingContentNeedsForm ? { trainingContentForm: trainingContentFormFromValues(selectedValues) } : {}),
         ...(acceptanceLinesNeedForm && acceptanceForm ? { quotationAcceptanceForm: acceptanceForm } : {}),
@@ -3465,6 +3500,8 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       if (question !== "Bạn muốn mình cập nhật những thông tin nào?") return { status: "collecting", reply: question, action: preview };
     }
     pending.resolved = references.values;
+    const editableFields = quotationPreviewFields(op, workflow, references.values, collected.defaulted);
+    if (editableFields.length) preview.quotationFields = editableFields;
     preview.values = workflow.fields.filter(f => references.values[f.key] !== undefined
       && !(op.id === "quotation.acceptance.create" && f.key === "lines")).map(f => {
       const rawValue = references.values[f.key];
@@ -3732,6 +3769,18 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       } else {
         const selections = input.referenceSelections || {};
         const applied = applyReferenceSelections(pending, operation, selections, input.skipReferenceKeys || []);
+        if (input.quotationProducts) {
+          const rows = input.quotationProducts;
+          const adding = operation.id === "quotation.quote.update";
+          const key = adding ? "additions" : "items";
+          const chosen = selections[key] || [];
+          if ((!adding && !usesProductSelection(operation.id)) || !chosen.length || rows.length !== chosen.length || new Set(chosen).size !== chosen.length
+            || rows.some((row, index) => row.value !== chosen[index] || !Number.isFinite(row.quantity) || row.quantity <= 0 || row.quantity > 1e6
+              || (row.note !== undefined && (typeof row.note !== "string" || row.note.length > 500)))) {
+            throw new AssistantError("Bạn kiểm tra lại sản phẩm, số lượng và ghi chú đã chọn nhé.");
+          }
+          applied.provided[key] = JSON.stringify(rows.map(({ value, quantity, note }) => ({ catalogItemId: value, quantity, ...(note?.trim() ? { note: note.trim() } : {}) })));
+        }
         for (const key of applied.skipped) if (operation.fields.some(field => field.key === key)) delete applied.provided[key];
         reply = await prepare(pending.actionId, applied.provided, false, pending.intent, Object.keys(selections), false, undefined, applied.skipped);
       }
@@ -3769,6 +3818,58 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         const provided = { ...applied.provided, ...(labeledValues || {}) };
         reply = await prepare(pending.actionId, provided, false, pending.intent, Object.keys(pendingOptionAnswer.selections));
       }
+    } else if (input.quotationRevision) {
+      const revision = input.quotationRevision;
+      if (!pending?.resolved || !pending.actionId.startsWith("quotation.") || pending.id !== revision.previewId
+        || session.lastReply?.status !== "confirmation") {
+        throw new AssistantError("Hãy mở bản xem trước mới nhất để chỉnh sửa.", 409);
+      }
+      const revised: Record<string, unknown> = { ...pending.provided };
+      if (revision.lines) {
+        const form = quotationAcceptanceFormFromValues(pending.resolved);
+        if (pending.actionId !== "quotation.acceptance.create" || !form || revision.lines.length !== form.lines.length
+          || revision.lines.some((row, i) => row.lineIndex !== form.lines[i].lineIndex || !Number.isFinite(row.acceptedQuantity)
+            || row.acceptedQuantity < 0 || row.acceptedQuantity > form.lines[i].contractQuantity)) {
+          throw new AssistantError("Kiểm tra lại khối lượng từng dòng hợp đồng.");
+        }
+        revised.lines = JSON.stringify(revision.lines);
+      } else {
+        for (const [key, value] of Object.entries(revision.changes ?? {})) {
+          const field = pending.preview.quotationFields?.find(f => f.key === key);
+          if (!field || (value === null ? field.required : typeof value !== (field.type === "number" || field.type === "boolean" ? field.type : "string"))) {
+            throw new AssistantError("Thông tin chỉnh sửa không hợp lệ.");
+          }
+          if (value === null) delete revised[key];
+          else revised[key] = value;
+        }
+      }
+      reply = await prepare(pending.actionId, revised, true, pending.intent);
+    } else if (input.estimateRevision) {
+      const revision = input.estimateRevision;
+      if (!pending?.resolved || !usesProductSelection(pending.actionId) || pending.id !== revision.previewId
+        || !pending.preview.estimateLines?.length || session.lastReply?.status !== "confirmation") {
+        throw new AssistantError("Danh sách sản phẩm đã thay đổi. Hãy mở bản xem trước mới nhất.", 409);
+      }
+      const lines = pending.preview.estimateLines;
+      const previous = pending.resolved.items ? JSON.parse(String(pending.resolved.items))
+        : JSON.parse(String(pending.resolved.__assistantQuotationSuggested || "{}")).items;
+      const items = revision.rows.map(row => {
+        const original = row.position === undefined ? undefined : previous?.[row.position];
+        if (row.position !== undefined && (!original?.catalogItemId || !lines[row.position] || lines[row.position].external)) {
+          throw new AssistantError("Hãy kiểm tra lại dòng sản phẩm đã chọn.");
+        }
+        if (pending.preview.customerQuote && row.externalName) {
+          if (!lines.some(line => line.external && line.name === row.externalName)) throw new AssistantError("Hãy chọn sản phẩm trong bảng giá.");
+          return { externalName: row.externalName };
+        }
+        const price = row.unitPrice ?? original?.unitPrice;
+        return {
+          ...(row.externalName ? { externalName: row.externalName, unit: row.unit } : { catalogItemId: original?.catalogItemId || row.lookup }),
+          quantity: pending.preview.customerQuote ? original?.quantity ?? 1 : row.quantity, ...(price !== undefined ? { unitPrice: price } : {}), ...(row.note?.trim() ? { note: row.note.trim() } : {}),
+        };
+      });
+      const revised = { ...pending.provided, items: JSON.stringify(items) };
+      reply = await prepare(pending.actionId, revised, true, pending.intent);
     } else if (input.acceptanceLines) {
       if (!pending || pending.actionId !== "quotation.acceptance.create") throw new AssistantError("Biểu mẫu khối lượng nghiệm thu đã hết hiệu lực. Gửi lại yêu cầu lập biên bản nghiệm thu giúp mình nhé.", 409);
       const provided = { ...pending.provided, lines: JSON.stringify(input.acceptanceLines.lines) };
@@ -3856,10 +3957,10 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       const pendingAnswerValues = pendingLabeledValues || pendingScalarValues;
       const normalizedAttachmentRequest = normalizeAssistantText(input.text || "");
       const explicitlyDeclinesAttachmentQuote = /\b(?:dung|khong|chua)\s+(?:(?:can|muon)\s+)?(?:tao|lap|them|len|soan)\b/.test(normalizedAttachmentRequest);
-      const attachmentQuoteActionId = assistantMode === "work" && !pending && conversationFile
-        && !explicitlyDeclinesAttachmentQuote && quotationIntent(input.text || "").actionId === "quotation.customer-quote.create"
-        && workflows.some(workflow => workflow.enabled && workflow.actionId === "quotation.customer-quote.create")
-        ? "quotation.customer-quote.create" : undefined;
+      const attachmentTarget = pending?.actionId || quotationIntent(input.text || "").actionId;
+      const attachmentQuoteActionId = assistantMode === "work" && conversationFile && !explicitlyDeclinesAttachmentQuote
+        && attachmentTarget && usesProductSelection(attachmentTarget) && (!pending || pending.provided?.__assistantQuotationMode === "file" || /^dinh kem\b/.test(normalizedAttachmentRequest))
+        && workflows.some(workflow => workflow.enabled && workflow.actionId === attachmentTarget) ? attachmentTarget : undefined;
       let interpreted: Awaited<ReturnType<typeof interpretRequest>> | undefined = pending && pendingAnswerValues ? {
         actionId: pending.actionId,
         values: pendingAnswerValues,
@@ -3869,7 +3970,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         actionId: attachmentQuoteActionId,
         values: {},
         intentType: "workflow" as const,
-        newRequest: true,
+        newRequest: !pending,
       } : undefined;
       if (!interpreted) {
         budget.plan();
@@ -3894,7 +3995,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         && !/\b(?:bao nhieu|o dau|tai sao|vi sao|cai nao|xem|tra cuu|thong ke|liet ke)\b/.test(normalizedPendingSupplement);
       const labeledPendingFieldAnswer = Boolean(pendingWorkflow && pending && input.text
         && isLabeledPendingFieldAnswer(pendingWorkflow, pending.provided as Record<string, AssistantValue>, input.text));
-      if (!pendingScalarValues && canContinuePending && pending && looksLikeFieldAnswer
+      if (!attachmentQuoteActionId && !pendingScalarValues && canContinuePending && pending && looksLikeFieldAnswer
         && (interpreted.actionId !== pending.actionId || !Object.keys(interpreted.values || {}).length || (labeledPendingFieldAnswer && interpreted.newRequest))
         && (!interpreted.newRequest || labeledPendingFieldAnswer) && !interpreted.cancel
         && interpreted.intentType !== "general_question" && interpreted.intentType !== "unsupported"
@@ -4025,15 +4126,25 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
             attachments: conversationFile.visualAttachments || [],
             ...(!conversationFile.visualAttachments?.length ? { documentContext: conversationFile.documentContext } : {}),
           });
-          if (selectedOperation.id === "quotation.customer-quote.create" && conversationFile.spreadsheetQuoteItems?.length) {
+          if (usesProductSelection(selectedOperation.id) && conversationFile.spreadsheetQuoteItems?.length) {
             if (conversationFile.spreadsheetQuoteItems.length > 100) throw new AssistantError("Một báo giá hỗ trợ tối đa 100 sản phẩm trong một lần.", 422);
-            attachmentValues.items = JSON.stringify(conversationFile.spreadsheetQuoteItems.map(item => ({
-              catalogItemId: item.catalogItemId,
-              ...(item.unit ? { unit: item.unit } : {}),
-            })));
+            const direct = selectedOperation.id === "quotation.estimate.direct";
+            const useCatalogPrices = /\b(?:dung|lay|theo) (?:gia |don gia )?(?:trong |tu |theo )?bang gia\b/.test(normalizeAssistantText(attachmentRequestText));
+            attachmentValues.items = JSON.stringify(conversationFile.spreadsheetQuoteItems.map((item, index) => {
+              const row = "Sản phẩm thứ " + (index + 1) + " (" + item.catalogItemId + ")";
+              if (direct && item.invalidQuantity) throw new AssistantError(row + " cần số lượng lớn hơn 0 và không vượt quá 1.000.000. Hãy kiểm tra tệp.", 422);
+              if (direct && item.invalidPrice && (item.external || !useCatalogPrices)) throw new AssistantError(row + " có đơn giá không hợp lệ. Hãy kiểm tra tệp.", 422);
+              if (item.external && !direct) throw new AssistantError(row + " nằm ngoài bảng giá. Hãy chọn sản phẩm trong bảng giá để lập báo giá khách.", 422);
+              return {
+                ...(item.external ? { externalName: item.name || item.catalogItemId } : { catalogItemId: item.catalogItemId }),
+                ...(direct && item.quantity !== undefined ? { quantity: item.quantity } : {}),
+                ...(direct && item.unitPrice !== undefined && (item.external || !useCatalogPrices) ? { unitPrice: item.unitPrice } : {}),
+                ...(item.note ? { note: item.note } : {}), ...(item.unit ? { unit: item.unit } : {}),
+              };
+            }));
           }
           for (const [key, value] of Object.entries(attachmentValues)) {
-            if (key === "items" && selectedOperation.id === "quotation.customer-quote.create" && conversationFile.spreadsheetQuoteItems?.length) {
+            if (key === "items" && usesProductSelection(selectedOperation.id) && conversationFile.spreadsheetQuoteItems?.length) {
               interpreted.values[key] = value;
             } else if (isBlank(interpreted.values[key])) interpreted.values[key] = value;
           }
@@ -4637,6 +4748,12 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       if (followUp?.actionId === next.actionId && operation.fields.every(field =>
         field.source !== "path" && field.key !== "id" || values[field.key] === undefined)) {
         Object.assign(values, { ...followUp.values, ...values });
+      }
+      if (input.assistantScope === "quotation" && previousCompletion.operation.path === "/quotation/quotes/:id/return-to-draft"
+        && next.actionId === "quotation.quote.update" && !values.path_id && !values.targetBranch
+        && !/\b(?:bg|dt|hd|nt)-|\b(?:khac|chi nhanh|bao gia|du toan)\b/.test(normalizeAssistantText(nextRequest))) {
+        values.path_id = previousCompletion.values.path_id;
+        values.targetBranch = previousCompletion.values.targetBranch;
       }
       const replayProtected = operation.contextBody?.includes("idempotencyKey")
         || operation.contextHeaders?.includes("idempotency-key");

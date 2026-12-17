@@ -1,4 +1,5 @@
 import * as XLSX from "xlsx";
+import { downloadGeneratedWorkbook } from "../services/generatedFileExport";
 
 export type AttendanceExportKind = "coeff" | "hours";
 
@@ -108,7 +109,7 @@ export function createAttendanceWorkbook(input: AttendanceExportInput): {
   return { workbook, fileName: model.fileName };
 }
 
-export function exportAttendanceExcel(input: AttendanceExportInput): void {
+export async function exportAttendanceExcel(input: AttendanceExportInput): Promise<void> {
   const { workbook, fileName } = createAttendanceWorkbook(input);
-  XLSX.writeFile(workbook, fileName);
+  await downloadGeneratedWorkbook(workbook, fileName, "Nhân sự");
 }

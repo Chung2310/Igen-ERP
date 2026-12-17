@@ -12,6 +12,7 @@ import { useBatches } from '../../hooks/useBatches';
 import { useCourses } from '../../hooks/useCourses';
 import { useCourseCategories, CourseCategoryItem } from '../../hooks/useCourseCategories';
 import { toast } from '../../../../pages/Toast';
+import { downloadGeneratedWorkbook } from '../../../../services/generatedFileExport';
 import { Student, Batch } from '../../types';
 import { apiFetch } from '../../lib/api';
 import { StudentLoadState } from '../../components/StudentLoadState';
@@ -453,7 +454,7 @@ export function StudentsPage({ onSelectStudent, onAddStudent, selectedCenter, ca
       XLSX.utils.book_append_sheet(wb, ws, entityLabel.listTitle);
       
       const fileName = `${operationalCopy.exportFilePrefix}_${new Date().toLocaleDateString('vi-VN').replace(/\//g, '-')}.xlsx`;
-      XLSX.writeFile(wb, fileName);
+      await downloadGeneratedWorkbook(wb, fileName, "Học viên");
       toast.success('Đã xuất file Excel thành công!');
     } catch (error) {
       console.error("Error exporting to Excel:", error);

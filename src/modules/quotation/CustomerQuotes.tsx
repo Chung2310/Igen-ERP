@@ -1,3 +1,4 @@
+import ProductDetails from "./ProductDetails";
 import { hasQuotationCapability } from "./api";
 import ErpCustomerPicker from "./ErpCustomerPicker";
 import QuotationEmptyIllustration from "./QuotationEmptyIllustration";
@@ -5,7 +6,7 @@ import ThemedSelect from "./ThemedSelect";
 import { catalogSelectionVersion, loadCatalogProducts } from "./catalog-api";
 import { userMessage } from "./user-message";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { ApiError, api } from "./api";
+import { ApiError, api, formatMoney } from "./api";
 import { TaskProgress } from "./Feedback";
 import { listCustomerQuoteTemplates, type CustomerQuoteTemplate } from "./customer-quote-templates";
 import type { CatalogItem, Quote, QuoteStatus } from "./types";
@@ -763,7 +764,15 @@ function CustomerQuoteDialog({
                 selectedRows.map((row) => (
                   <div key={row.catalogItemId} className="cq-selected-row">
                     <div className="cq-selected-left">
-                      <span className="cq-selected-name">{row.item.name}</span>
+                      <div className="grid min-w-0 justify-items-start gap-2">
+                        <span className="cq-selected-name">{row.item.name}</span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <ProductDetails name={row.item.name} sku={row.item.sku} description={row.item.description}
+                            catalogAttributes={row.item.attributes}
+                            pricing={{ unit: row.item.unit, price: formatMoney(row.item.price, row.item.currency) }} />
+                          <span className="text-sm tabular-nums">{formatMoney(row.item.price, row.item.currency)} / {row.item.unit}</span>
+                        </div>
+                      </div>
                     </div>
 
                     <div className="cq-selected-right">

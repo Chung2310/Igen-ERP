@@ -9,6 +9,7 @@ Object.assign(labels, { startTime: "Giờ bắt đầu", endTime: "Giờ kết t
 const createdQuotationRoutes: Record<string, { base: string; idParameter: "id" | "plan" }> = {
   "quotation.customer-quote.create": { base: "/bao-gia?sub=bao-gia-khach", idParameter: "id" },
   "quotation.estimate.create": { base: "/bao-gia?sub=du-toan", idParameter: "id" },
+  "quotation.estimate.direct": { base: "/bao-gia?sub=du-toan", idParameter: "id" },
   "quotation.estimate.from-customer": { base: "/bao-gia?sub=du-toan", idParameter: "id" },
   "quotation.budget.create": { base: "/bao-gia?sub=ngan-sach", idParameter: "plan" },
   "quotation.contract.create": { base: "/bao-gia?sub=chung-tu&view=hop-dong", idParameter: "id" },
@@ -58,7 +59,18 @@ export function quotationValue(key: string, value: any, depth = 0): string {
 export function formatQuotationResult(op: AssistantOperation, value: any): string {
   const rows = projectQuotationRecords(op, value);
   const records = rows.slice(0, 15).map(row => {
-    const record = Object.fromEntries(op.resultFields.filter(key => row[key] !== undefined && row[key] !== "").map(key => [labels[key] || key, quotationValue(key, row[key]).slice(0, 2000)]));
+    const record = Object.fromEntries(op.resultFields.filter(key => row[key] !== undefined && row[key] !== "").map(key => {
+      const value = row[key];
+      if (key === "lines" && Array.isArray(value) && ["quotation.quote.detail", "quotation.quote.update"].includes(op.id)) {
+        const products = value.map((line, index) => {
+          const amount = row.kind !== "customer" && line.quantity != null ? " × " + quotationValue("quantity", line.quantity) : "";
+          const price = line.priceUnavailable ? "Chưa có giá" : line.unitPrice != null ? quotationValue("unitPrice", line.unitPrice) + " " + (line.currency || row.currency || "") : "";
+          return [(index + 1) + ". " + line.name + amount, line.unit, price, line.description, line.attributes?.["Ghi chú"]].filter(Boolean).join(" · ");
+        });
+        return [labels[key], products.join("; ").slice(0, 2000)];
+      }
+      return [labels[key] || key, quotationValue(key, value).slice(0, 2000)];
+    }));
     return Object.keys(record).length ? record : { "Trạng thái": "Đã xử lý" };
   });
   const queued = rows.some(row => ["queued", "running"].includes(String(row.status)));

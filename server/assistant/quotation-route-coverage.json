@@ -1,5 +1,12 @@
 [
   {
+    "method": "POST",
+    "path": "/quotation/quotes/direct",
+    "operationId": "quotation.estimate.direct",
+    "file": "server/modules/quotation/router.ts",
+    "line": 1552
+  },
+  {
     "method": "GET",
     "path": "/quotation/overview",
     "operationId": "quotation.overview",
@@ -208,6 +215,13 @@
     "operationId": "quotation.quote.approve",
     "file": "server/modules/quotation/router.ts",
     "line": 2095
+  },
+  {
+    "method": "POST",
+    "path": "/quotation/quotes/:id/return-to-draft",
+    "operationId": "quotation.quote.return-to-draft",
+    "file": "server/modules/quotation/router.ts",
+    "line": 2146
   },
   {
     "method": "POST",

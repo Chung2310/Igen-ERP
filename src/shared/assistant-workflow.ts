@@ -78,7 +78,10 @@ export interface AssistantWorkflowUpdate {
   requireConfirmation: boolean;
   fields: { key: string; required: boolean; defaultValue?: AssistantValue }[];
 }
+export interface QuotationProductInput { value: string; quantity: number; note?: string }
 export interface AssistantReferenceSelection {
+  quotationProducts?: boolean;
+  hideProductQuantity?: boolean;
   key: string;
   label: string;
   required: boolean;
@@ -140,13 +143,41 @@ export interface AssistantQuotationAcceptanceForm {
 export interface AssistantQuotationAcceptanceLinesInput {
   lines: Array<{ lineIndex: number; acceptedQuantity: number; acceptedDetails?: string }>;
 }
+export interface EstimatePreviewLine {
+  name: string;
+  sku?: string;
+  external?: boolean;
+  unit: string;
+  quantity: number;
+  unitPrice?: number;
+  currency?: string;
+  note?: string;
+}
+export interface QuotationRevision {
+  previewId: string;
+  changes?: Record<string, AssistantValue | null>;
+  lines?: AssistantQuotationAcceptanceLinesInput["lines"];
+}
+export interface EstimateRevision {
+  previewId: string;
+  rows: Array<{
+    position?: number;
+    lookup?: string;
+    externalName?: string;
+    unit?: string;
+    quantity: number;
+    unitPrice?: number;
+    note?: string;
+  }>;
+}
 export interface AssistantReply {
+  acceptsQuotationProducts?: boolean;
   reply: string;
   files?: AssistantGeneratedFile[];
   sources?: AssistantSource[];
   illustrations?: AssistantIllustration[];
   status: "collecting" | "confirmation" | "completed" | "cancelled" | "unsupported" | "failed" | "processing" | "uncertain";
-  action?: { requiresPassword?: boolean; id: string; title: string; values: { label: string; value: AssistantValue; defaulted?: boolean }[] };
+  action?: { quotationFields?: AssistantInputField[]; customerQuote?: boolean; estimateLines?: EstimatePreviewLine[]; requiresPassword?: boolean; id: string; title: string; values: { label: string; value: AssistantValue; defaulted?: boolean }[] };
   referenceSelections?: AssistantReferenceSelection[];
   inputForm?: AssistantInputForm;
   workflowSelection?: AssistantWorkflowSelection;

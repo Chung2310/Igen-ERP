@@ -213,13 +213,15 @@ export const cloudinaryService = {
     await cloudinary.uploader.destroy(publicId, { resource_type: "raw", type: "upload", invalidate: true });
   },
 
-  createSignedImageUrl(publicId: string, expiresAt: Date): string {
+  createSignedImageUrl(publicId: string, expiresAt: Date, format?: string): string {
+    ensureConfigured();
     return cloudinary.url(publicId, {
       resource_type: "image",
       type: "authenticated",
       secure: true,
       sign_url: true,
       expires_at: Math.floor(expiresAt.getTime() / 1000),
+      ...(format ? { format } : {}),
     });
   },
 

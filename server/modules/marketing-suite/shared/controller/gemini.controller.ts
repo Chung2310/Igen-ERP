@@ -16,6 +16,7 @@ import * as XLSX from "xlsx";
 import AdmZip from "adm-zip";
 import { PDFParse } from "pdf-parse";
 import { openrouterChat } from "../service/openrouter.service.ts";
+import { saveUserGeneratedFileUrlToIgenDrive } from "../../../../service/igen-drive-generated.service";
 import { prepareChatPreview } from "../../message/service/chat-preview.service.ts";
 import { prepareChatReplyContext, buildChatConversationInstructions, describeChatVisualContext } from "../../message/service/chat-reply-context.service.ts";
 import { randomUUID } from "node:crypto";
@@ -982,6 +983,20 @@ export const geminiController = {
         imageAspectRatio,
         mediaPrompt,
       });
+      if (Array.isArray(result?.posts) && !result.isMock) {
+        await Promise.all(result.posts.map(async (post: any, index: number) => {
+          const imageUrl = String(post?.imageUrl || "");
+          if (!/^https:\/\//i.test(imageUrl) || imageUrl.includes("picsum.photos")) return;
+          await saveUserGeneratedFileUrlToIgenDrive({
+            userId,
+            sourceKey: `marketing-idea:${Date.now()}:${index}`,
+            sourceModule: "Marketing",
+            name: `Anh-y-tuong-marketing-${Date.now()}-${index + 1}.png`,
+            mimeType: "image/png",
+            fileUrl: imageUrl,
+          });
+        }));
+      }
       const elapsed = Date.now() - startTime;
       console.log(`[geminiController.developMarketingIdea] DONE | ${elapsed}ms (${(elapsed / 1000).toFixed(1)}s) | posts=${result?.posts?.length || 0} | isMock=${result?.isMock}`);
       await walletService.deductBalance(userId, API_COSTS.GEMINI_MARKETING, "Chi phí viết bài và lập dàn ý Marketing AI");

@@ -1,4 +1,5 @@
 import { ObjectId } from "mongodb";
+import { randomUUID } from "node:crypto";
 import sharp from "sharp";
 import AdmZip from "adm-zip";
 import sanitizeHtml from "sanitize-html";
@@ -9,6 +10,7 @@ import { ValidationError } from "../../errors/app-error";
 import { assertGymAdmin, tenantFilter, type GymActor } from "./access";
 import { getRecord, publicRecord, records, saveRecord } from "./store";
 import { publishKnowledge } from "./operations";
+import { saveUserGeneratedFileUrlToIgenDrive } from "../../service/igen-drive-generated.service";
 
 export async function uploadTrainerAvatar(actor: GymActor, file?: Express.Multer.File) {
   assertGymAdmin(actor);
@@ -63,6 +65,14 @@ export async function saveImage(
     );
     if (result.isMock) throw new Error("Không tạo được ảnh món ăn.");
     url = result.url;
+    await saveUserGeneratedFileUrlToIgenDrive({
+      userId: actor.userId,
+      sourceKey: `gym-food-image:${randomUUID()}`,
+      sourceModule: "Gym",
+      name: `Anh-mon-an-${Date.now()}.png`,
+      mimeType: "image/png",
+      fileUrl: url,
+    });
   } else {
     if (
       !file ||
@@ -222,6 +232,14 @@ export async function regenerateFoodImageAi(
     { companyCode: actor.companyCode, userId: actor.userId },
     () => geminiImageService.generateImage(fullPrompt, { aspectRatio: "4:3" }),
   );
+  await saveUserGeneratedFileUrlToIgenDrive({
+    userId: actor.userId,
+    sourceKey: `gym-food-image:${randomUUID()}`,
+    sourceModule: "Gym",
+    name: `Anh-mon-an-${existing._id}-${Date.now()}.png`,
+    mimeType: "image/png",
+    fileUrl: result.url,
+  });
   if (result.isMock) throw new Error("Không tạo được ảnh món ăn.");
   const now = new Date().toISOString();
   const updated = await records("food-images").findOneAndUpdate(

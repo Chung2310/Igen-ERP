@@ -3,6 +3,7 @@ import { AIMediaModel } from "../../model/ai-media.model.ts";
 import { cloudinaryService } from "../cloudinary.service.ts";
 import { openrouterVideoService } from "../openrouter-video.service.ts";
 import { safeParseJson } from "./core";
+import { saveUserGeneratedFileUrlToIgenDrive } from "../../../../../service/igen-drive-generated.service";
 
 export class GeminiVideoService {
 
@@ -74,6 +75,14 @@ export class GeminiVideoService {
             { url: cloudinaryUrl, "metadata.status": "completed", "metadata.progress": 100 },
             { new: true }
           );
+          await saveUserGeneratedFileUrlToIgenDrive({
+            userId,
+            sourceKey: `ai-media:${recordId}`,
+            sourceModule: "AI Studio",
+            name: `AI-Studio-video-${recordId}.mp4`,
+            mimeType: "video/mp4",
+            fileUrl: cloudinaryUrl,
+          });
 
           const activeCardId = record?.metadata?.activeCardId;
           if (activeCardId) {

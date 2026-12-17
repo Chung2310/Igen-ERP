@@ -13,6 +13,8 @@ import { countZbsRows, readableZbsReason, zbsResultLabel, zbsBatchLabels, zbsRow
 import { type ExtendedLeadCard } from "../../services/crmService";
 import { zbsService, type ZbsAccount } from "../../services/zbsService";
 import { secondaryBtnClass } from "../crm/crmFormStyles";
+import { downloadGeneratedBlob } from "../../../../../services/generatedFileExport";
+import { toast } from "../../../../../pages/Toast";
 
 const money = (value: number | null) => value == null ? "Chưa có đơn giá" : `${value.toLocaleString("vi-VN")} đ`;
 const time = (value?: string) => value ? formatAssistantTemporalValue(value) || "—" : "—";
@@ -148,12 +150,15 @@ function Rows({ batch, historyLeadId }: { batch: ZbsBatch; historyLeadId?: strin
     </div>
   </div>;
 }
-function exportBatch(batch: ZbsBatch) {
+async function exportBatch(batch: ZbsBatch) {
   const escape = (value: string) => `"${(/^[=+@\-\t\r]/.test(value) ? "'" + value : value).replaceAll('"', '""')}"`;
   const lines = [["Khách hàng", "Phương thức", "Người nhận", "Kết quả", "Chi tiết", "Thời điểm"],
     ...batch.rows.map(row => [row.name, row.method === "uid" ? "UID" : "SĐT", row.recipient, zbsRowLabels[row.status], displayZbsReason(row.reason), time(row.readAt || row.deliveredAt || row.sentAt)])];
-  const url = URL.createObjectURL(new Blob(["\uFEFF" + lines.map(line => line.map(escape).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" }));
-  const anchor = document.createElement("a"); anchor.href = url; anchor.download = `zalo-${batch.id}.csv`; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  try {
+    await downloadGeneratedBlob(new Blob(["\uFEFF" + lines.map(line => line.map(escape).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" }), `zalo-${batch.id}.csv`, "Marketing");
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : "Không thể lưu tệp xuất vào iGen Drive.");
+  }
 }
 
 function TemplateInformation({ template, compact = false, showMetadata = true }: { template: ZbsTemplate; compact?: boolean; showMetadata?: boolean }) {

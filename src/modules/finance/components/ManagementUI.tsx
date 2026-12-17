@@ -1,5 +1,6 @@
 import '../../../components/dashboard/overview-dashboard.css';
 import '../finance-workspace.css';
+import { downloadGeneratedBlob } from "../../../services/generatedFileExport";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode, type ElementType } from "react";
 import {
   X,
@@ -419,14 +420,9 @@ export function EntryForm({ title, fields, onSave, onClose }: {
     </dialog>
   );
 }
-export function exportCsv(name: string, headers: string[], rows: unknown[][]) {
+export async function exportCsv(name: string, headers: string[], rows: unknown[][]): Promise<void> {
     const escape = (value: unknown) => { let text = String(value ?? ""); if (/^[=+@-]/.test(text))
         text = `'${text}`; return `"${text.replace(/"/g, '""')}"`; };
     const blob = new Blob(["\uFEFF", [headers, ...rows].map(r => r.map(escape).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${name}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    await downloadGeneratedBlob(blob, `${name}.csv`, "Tài chính");
 }

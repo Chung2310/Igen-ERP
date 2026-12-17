@@ -15,6 +15,7 @@ import { ExcelImportPreviewModal, PreviewStudent, InvalidStudent } from './Excel
 import { CustomFieldDetails } from '../../../shared/custom-fields/CustomFieldDetails';
 import { useEntityLabel } from '../../hooks/useEntityLabel';
 import { authService } from '../../../../services/authService';
+import { downloadGeneratedWorkbook } from '../../../../services/generatedFileExport';
 import { RoadmapPicker } from '../ui/RoadmapPicker';
 
 const handleDownloadTemplate = (exam: ExamSession, students: DrivingStudent[]) => {
@@ -44,7 +45,7 @@ const handleDownloadTemplate = (exam: ExamSession, students: DrivingStudent[]) =
   }
 };
 
-const handleExportResults = (exam: ExamSession, students: DrivingStudent[], listTitle: string) => {
+const handleExportResults = async (exam: ExamSession, students: DrivingStudent[], listTitle: string) => {
   try {
     const headers = ['Họ và tên', 'Số điện thoại', 'Trạng thái học', 'Kết quả thi'];
     const data = students.map(s => {
@@ -59,7 +60,7 @@ const handleExportResults = (exam: ExamSession, students: DrivingStudent[], list
 
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, listTitle);
-    XLSX.writeFile(wb, `ket_qua_thi_${exam.name.replace(/\s+/g, '_')}.xlsx`);
+    await downloadGeneratedWorkbook(wb, `ket_qua_thi_${exam.name.replace(/\s+/g, '_')}.xlsx`, "Học viên");
   } catch (error) {
     console.error("Error exporting exam results:", error);
   }
@@ -380,7 +381,7 @@ export const ExamCard: React.FC<ExamCardProps> = ({
                   </button>
                   {assignedStudents.length > 0 && (
                     <button
-                      onClick={() => handleExportResults(exam, assignedStudents, entityLabel.listTitle)}
+                      onClick={() => void handleExportResults(exam, assignedStudents, entityLabel.listTitle)}
                       className="flex items-center gap-1 px-2 py-1 rounded-md bg-blue-50 hover:bg-blue-100 text-blue-700 text-[10px] font-bold transition-all border border-blue-100/50 cursor-pointer shadow-sm active:scale-95"
                     >
                       <Download className="w-3 h-3" />

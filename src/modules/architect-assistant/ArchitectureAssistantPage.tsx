@@ -7,6 +7,7 @@ import { useBranch } from "../../context/BranchContext";
 import { AVAILABLE_ARCHITECTURE_TOOLS, AVAILABLE_RENDERING_TOOLS, type ArchitecturePlan, type ArchitectureProject, type ArchitectureProjectInput, type ArchitectureToolId } from "../../shared/architecture-assistant";
 import { cn } from "../student-management/lib/utils";
 import { architectAssistantApi } from "./api";
+import { downloadGeneratedDataUrl } from "../../services/generatedFileExport";
 import { ARCHITECTURE_TOOL_NAV, ArchitectureCreativeTools } from "./ArchitectureCreativeTools";
 import ArchitectAssistantHome from "./ArchitectAssistantHome";
 import ArchitectSidebarIcon from "./ArchitectSidebarIcon";
@@ -182,10 +183,7 @@ function ArchitectureWorkspace({ branchId, canManage, canUseAi }: { branchId: st
     setError("");
     try {
       const image = await makePlanImage(planDraft, activeFloor);
-      const link = document.createElement("a");
-      link.href = image;
-      link.download = `${selected?.name || "mat-bang"}-tang-${activeFloor}.png`;
-      link.click();
+      await downloadGeneratedDataUrl(image, `${selected?.name || "mat-bang"}-tang-${activeFloor}.png`, "Kiến trúc");
     } catch (cause) { setError(apiMessage(cause, "Không xuất được bản vẽ mặt bằng.")); }
   };
   const generatePlan = async (instructions = "", outline?: NonNullable<ArchitecturePlan["outline"]>, projectSettings?: { floors: number; areaM2: number; style: string; requirements: string }) => {

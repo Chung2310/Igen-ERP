@@ -101,6 +101,7 @@ export function AssistantStudioSlideTool({ onBack, initialDeckId = null }: { onB
   const [activeIndex, setActiveIndex] = useState(0);
   const [view, setView] = useState<SlideToolView>("form");
   const [isGenerating, setIsGenerating] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isLoadingHistory, setIsLoadingHistory] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -130,7 +131,7 @@ export function AssistantStudioSlideTool({ onBack, initialDeckId = null }: { onB
       : activeIndex === 0 ? deck.coverTextStyles?.[selectedTextField] || {}
         : activeSlide?.textStyles?.[selectedTextField] || {};
   const pageItems = useMemo(() => deck ? Array.from({ length: deck.slides.length + 1 }, (_, index) => index) : [], [deck]);
-  const busy = isGenerating || isSaving || isLoadingHistory || Boolean(loadingDeckId);
+  const busy = isGenerating || isSaving || isExporting || isLoadingHistory || Boolean(loadingDeckId);
   const activeMetrics = activeSlide ? getSlideMetrics(activeSlide) : [];
   const selectedLayout = activeSlide?.layout || "auto";
   const analysis = deck?.analysis || {
@@ -188,6 +189,19 @@ export function AssistantStudioSlideTool({ onBack, initialDeckId = null }: { onB
       setError(cause instanceof Error ? cause.message : "Không thể tạo slide lúc này. Vui lòng thử lại.");
     } finally {
       setIsGenerating(false);
+    }
+  }
+
+  async function downloadDeck() {
+    if (!deck || isExporting) return;
+    setError("");
+    setIsExporting(true);
+    try {
+      await downloadAssistantSlideDeck(deck, assistantService.saveStudioGeneratedFile);
+    } catch (cause) {
+      setError(cause instanceof Error ? `Không lưu được PowerPoint vào iGen Drive: ${cause.message}` : "Không lưu được PowerPoint vào iGen Drive.");
+    } finally {
+      setIsExporting(false);
     }
   }
 
@@ -694,7 +708,7 @@ export function AssistantStudioSlideTool({ onBack, initialDeckId = null }: { onB
         <div className="min-w-0"><h1 className="truncate text-balance text-lg font-semibold text-on-surface">{deck.title}</h1><p className="mt-1 truncate text-xs text-on-surface-variant sm:text-sm">{deck.slides.length + 1} trang · Tạo lúc {slideDate(deck.createdAt)}{deck.sourceFileName ? " · Nguồn: " + deck.sourceFileName : ""}</p></div>
         <div className="flex flex-wrap items-center gap-2">
           {directEditing ? <><button type="button" onClick={cancelDirectEditing} className={cn("inline-flex min-h-10 items-center gap-2 rounded-lg border border-outline-variant px-3 text-sm font-medium text-on-surface hover:bg-surface-container-low", focusClass)}>Hủy</button><button type="button" disabled={busy || !hasDirectChanges} onClick={() => void saveDirectChanges()} className={cn("inline-flex min-h-10 items-center gap-2 rounded-lg bg-primary px-3 text-sm font-semibold text-on-primary hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50", focusClass)}><Save className="size-4" aria-hidden="true" />Lưu thay đổi</button></> : <button type="button" onClick={beginDirectEditing} className={cn("inline-flex min-h-10 items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 text-sm font-medium text-primary hover:bg-primary/10", focusClass)}><Type className="size-4" aria-hidden="true" />Sửa nội dung</button>}
-          <button type="button" disabled={busy} onClick={() => downloadAssistantSlideDeck(deck)} className={cn("inline-flex min-h-10 items-center gap-2 rounded-lg bg-primary px-3 text-sm font-semibold text-on-primary hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50 sm:px-4", focusClass)}><ArrowDownToLine className="size-4" aria-hidden="true" />Tải PowerPoint</button>
+          <button type="button" disabled={busy} onClick={() => void downloadDeck()} className={cn("inline-flex min-h-10 items-center gap-2 rounded-lg bg-primary px-3 text-sm font-semibold text-on-primary hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50 sm:px-4", focusClass)}><ArrowDownToLine className="size-4" aria-hidden="true" />{isExporting ? "Đang lưu và tải…" : "Tải PowerPoint"}</button>
         </div>
       </div>
 

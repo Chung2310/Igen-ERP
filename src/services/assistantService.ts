@@ -9,7 +9,7 @@ import type { AssistantPromptTemplate } from "../components/common/assistant-pro
 import type { AssistantProject, AssistantProjectFile } from "../components/common/assistant-project-data";
 import { AI_PROVIDER_TEMPORARY_ERROR, isAiProviderBillingError } from "../shared/ai-provider-error";
 import { runGlobalUploadTask } from "../utils/globalUploadBridge";
-export interface AssistantTurnInput { regenerate?: import("../shared/assistant-regeneration").AssistantRegenerationTarget; conversationId: string; requestId: string; previewId?: string; projectId?: string; moduleContext?: "quotation"; assistantScope?: "quotation"; mode?: "work" | "qa"; chatModel?: AssistantSettings["chatModel"]; research?: boolean; deepResearch?: boolean; text?: string; attachment?: AssistantTableAttachment; file?: File; files?: File[]; attachmentRefs?: AssistantChatAttachmentReference[]; referenceSelections?: Record<string, string[]>; skipReferenceKeys?: string[]; formValues?: AssistantFormSubmission; workflowSelection?: { id: string; value: string }; trainingContent?: AssistantTrainingContentForm; acceptanceLines?: AssistantQuotationAcceptanceLinesInput; decision?: { id: string; confirmed: boolean; password?: string }; }
+export interface AssistantTurnInput { regenerate?: import("../shared/assistant-regeneration").AssistantRegenerationTarget; conversationId: string; requestId: string; previewId?: string; projectId?: string; moduleContext?: "quotation"; assistantScope?: "quotation"; mode?: "work" | "qa"; chatModel?: AssistantSettings["chatModel"]; research?: boolean; deepResearch?: boolean; text?: string; attachment?: AssistantTableAttachment; file?: File; files?: File[]; attachmentRefs?: AssistantChatAttachmentReference[]; quotationProducts?: import("../shared/assistant-workflow").QuotationProductInput[]; referenceSelections?: Record<string, string[]>; skipReferenceKeys?: string[]; formValues?: AssistantFormSubmission; workflowSelection?: { id: string; value: string }; trainingContent?: AssistantTrainingContentForm; quotationRevision?: import("../shared/assistant-workflow").QuotationRevision; estimateRevision?: import("../shared/assistant-workflow").EstimateRevision; acceptanceLines?: AssistantQuotationAcceptanceLinesInput; decision?: { id: string; confirmed: boolean; password?: string }; }
 export interface AssistantConversationSummary { conversationId: string; mode?: "work" | "qa"; title: string; preview: string; messageCount: number; updatedAt: string; }
 export interface AssistantConversationCursor { before: string; beforeId: string; }
 export interface AssistantConversationPage { items: AssistantConversationSummary[]; nextCursor: AssistantConversationCursor | null; }
@@ -33,6 +33,12 @@ async function request<T>(path: string, init: RequestInit = {}, branchId?: strin
   return result.data;
 }
 export const assistantService = {
+  saveStudioGeneratedFile: async (file: Blob, fileName: string) => {
+    const form = new FormData();
+    form.append("file", file, fileName);
+    form.append("sourceKey", globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+    return request<{ id: string }>("/studio/files", { method: "POST", body: form });
+  },
   projects: (branchId?: string) => request<AssistantProject[]>("/projects", {}, branchId),
   saveProjects: (projects: AssistantProject[], branchId?: string) => request<AssistantProject[]>("/projects", { method: "PUT", body: JSON.stringify({ projects }) }, branchId),
   uploadProjectFile: (projectId: string, file: File, branchId?: string) =>

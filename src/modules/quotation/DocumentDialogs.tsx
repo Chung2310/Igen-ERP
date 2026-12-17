@@ -1,3 +1,4 @@
+import { documentInfoGroups, type DocumentInfo } from "../../shared/quotation-document-info";
 import { userMessage } from "./user-message";
 import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { api, createGeneratedExport, formatMoney, hasQuotationCapability } from "./api";
@@ -440,5 +441,70 @@ export function AcceptanceCreationDialog({ contract, onClose, onCreated, notify 
         <label>Ghi chú / tồn tại<textarea maxLength={4000} rows={3} value={notes} onChange={(event) => setNotes(event.target.value)} /></label>
         {!quantities.some((quantity) => quantity > 0) && <p className="document-dialog-note">Cần nghiệm thu ít nhất một hạng mục có khối lượng lớn hơn 0.</p>}
       </div><div className="document-dialog-actions"><button type="button" className="button button-soft" disabled={busy} onClick={onClose}>Hủy</button><button type="submit" className="button button-primary" disabled={busy || templatesLoading || Boolean(templateError) || contractLinesLoading || Boolean(contractLinesError) || !contractLines.length || !quantities.some((quantity) => quantity > 0)}>{busy ? "Đang tạo…" : "Tạo biên bản"}</button></div></form>
+  </DocumentDialog>;
+}
+
+export function DocumentInfoDialog({ info, acceptance, onSave, onClose }: {
+  info: Partial<DocumentInfo>;
+  acceptance: boolean;
+  onSave: (info: DocumentInfo) => Promise<void>;
+  onClose: () => void;
+}) {
+  const title = useId();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving) return;
+    const data = new FormData(event.currentTarget);
+    const values = {} as DocumentInfo;
+    for (const { fields } of documentInfoGroups) {
+      for (const [key, label, required] of fields) {
+        values[key] = String(data.get(key) ?? "").trim();
+        if (required && !values[key]) {
+          setError("Vui lòng nhập " + label.toLowerCase() + ".");
+          event.currentTarget.querySelector<HTMLInputElement>('input[name="' + key + '"]')?.focus();
+          return;
+        }
+      }
+    }
+    setSaving(true);
+    setError("");
+    try {
+      await onSave(values);
+      onClose();
+    } catch (reason) {
+      setError(userMessage(reason, "Không lưu được thông tin. Vui lòng thử lại."));
+      setSaving(false);
+    }
+  }
+
+  return <DocumentDialog labelledBy={title} busy={saving} onClose={onClose}>
+    <div className="document-dialog-head">
+      <div>
+        <h2 id={title}>{acceptance ? "Sửa thông tin nghiệm thu" : "Sửa thông tin hợp đồng"}</h2>
+        {acceptance && <p>Thay đổi chỉ áp dụng cho biên bản này và hồ sơ quyết toán. Hợp đồng đã ký được giữ nguyên.</p>}
+      </div>
+      <div className="document-dialog-head-actions"><button type="button" aria-label="Đóng" disabled={saving} onClick={onClose}>×</button></div>
+    </div>
+    <form onSubmit={submit}>
+      <div className="document-dialog-body">
+        {documentInfoGroups.map(({ title, fields }) => <section key={title}>
+          <h3>{title}</h3>
+          <div className="document-dialog-grid">
+            {fields.map(([key, label, required]) => <label key={key}>{label}{required && " *"}
+              <input name={key} type={key.endsWith("Email") ? "email" : key.endsWith("Phone") ? "tel" : "text"}
+                defaultValue={info[key] ?? ""} required={required} maxLength={250} disabled={saving} />
+            </label>)}
+          </div>
+        </section>)}
+      </div>
+      {error && <p role="alert" className="shrink-0 px-4 text-sm text-error">{error}</p>}
+      <div className="document-dialog-actions">
+        <button type="button" className="button button-soft" onClick={onClose} disabled={saving}>Hủy</button>
+        <button type="submit" className="button button-primary" disabled={saving}>{saving ? "Đang lưu…" : "Lưu thay đổi"}</button>
+      </div>
+    </form>
   </DocumentDialog>;
 }

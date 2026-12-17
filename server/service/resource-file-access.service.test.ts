@@ -30,4 +30,30 @@ describe("ResourceFileAccessService", () => {
 
     expect(service.withReadableFileUrl(original)).toEqual(original);
   });
+
+  it("includes the image format when signing authenticated image URLs", () => {
+    const signImage = vi.fn(() => "https://signed.test/private.png");
+    const service = createResourceFileAccessService({
+      signer: { signRaw: vi.fn(), signImage },
+      now: () => new Date("2026-08-08T00:00:00Z"),
+    });
+
+    const item = service.withReadableFileUrl({
+      _id: "resource-image",
+      name: "generated-image.png",
+      mimeType: "image/png",
+      fileUrl: "",
+      storageProvider: "cloudinary",
+      storagePublicId: "generated/private-image.png",
+      storageResourceType: "image",
+      storageAccess: "authenticated",
+    });
+
+    expect(item.fileUrl).toBe("https://signed.test/private.png");
+    expect(signImage).toHaveBeenCalledWith(
+      "generated/private-image.png",
+      new Date("2026-08-08T00:05:00Z"),
+      "png",
+    );
+  });
 });
