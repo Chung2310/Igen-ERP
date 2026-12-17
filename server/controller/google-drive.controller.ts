@@ -382,6 +382,9 @@ export const googleDriveController = {
    * Nhận file base64 và tải lên Google Drive của User
    */
   async uploadResource(req: AuthenticatedRequest, res: Response) {
+    const cancellation = new AbortController();
+    const abortOnClose = () => { if (!res.writableEnded) cancellation.abort(); };
+    res.once("close", abortOnClose);
     try {
       let userId = req.user?.id;
       const companyCode = req.user?.companyCode || "SYSTEM";
@@ -442,7 +445,8 @@ export const googleDriveController = {
         fileBuffer,
         name,
         mimeType,
-        parentFolderId
+        parentFolderId,
+        cancellation.signal,
       );
 
       // Lưu metadata vào MongoDB
@@ -457,6 +461,11 @@ export const googleDriveController = {
         thumbnailLink: driveFile.thumbnailLink || undefined,
         size: driveFile.size ? parseInt(String(driveFile.size), 10) : fileBuffer.length,
       });
+      if (cancellation.signal.aborted) {
+        await GoogleDriveService.deleteFile(authClient, driveFile.id!);
+        await ResourceModel.deleteOne({ _id: resource._id });
+        return;
+      }
 
       return res.status(200).json({
         status: "success",
@@ -464,13 +473,14 @@ export const googleDriveController = {
         data: resource,
       });
     } catch (error: any) {
+      if (cancellation.signal.aborted) return;
       console.error("[googleDriveController.uploadResource] Error:", error);
       return res.status(500).json({
         status: "error",
         message: "Tải tài nguyên lên thất bại.",
         details: error.message,
       });
-    }
+    } finally { res.off("close", abortOnClose); }
   },
 
   /**
@@ -650,6 +660,9 @@ export const googleDriveController = {
    * Tải tệp lên thư mục Google Drive của nhóm
    */
   async uploadGroupResource(req: AuthenticatedRequest, res: Response) {
+    const cancellation = new AbortController();
+    const abortOnClose = () => { if (!res.writableEnded) cancellation.abort(); };
+    res.once("close", abortOnClose);
     try {
       const userId = req.user?.id;
       const companyCode = req.user?.companyCode || "SYSTEM";
@@ -716,9 +729,11 @@ export const googleDriveController = {
           fileBuffer,
           name,
           mimeType,
-          actualParentId
+          actualParentId,
+          cancellation.signal,
         );
       } catch (uploadErr: any) {
+        cancellation.signal.throwIfAborted();
         const isPermissionOrNotFound = uploadErr.status === 403 || uploadErr.status === 404 || 
           (uploadErr.message && (uploadErr.message.includes("Insufficient permissions") || uploadErr.message.includes("not found")));
 
@@ -755,7 +770,8 @@ export const googleDriveController = {
               fileBuffer,
               name,
               mimeType,
-              actualParentId
+              actualParentId,
+              cancellation.signal,
             );
           } catch (recreateErr: any) {
             console.error("[uploadGroupResource] Khôi phục thư mục và upload lại thất bại:", recreateErr);
@@ -779,6 +795,11 @@ export const googleDriveController = {
         size: driveFile.size ? parseInt(String(driveFile.size), 10) : fileBuffer.length,
         chatRoomId: roomId
       });
+      if (cancellation.signal.aborted) {
+        await GoogleDriveService.deleteFile(authClient, driveFile.id!);
+        await ResourceModel.deleteOne({ _id: resource._id });
+        return;
+      }
 
       return res.status(200).json({
         status: "success",
@@ -786,13 +807,14 @@ export const googleDriveController = {
         data: resource
       });
     } catch (error: any) {
+      if (cancellation.signal.aborted) return;
       console.error("[googleDriveController.uploadGroupResource] Error:", error);
       return res.status(500).json({
         status: "error",
         message: "Tải tài nguyên lên nhóm thất bại.",
         details: error.message,
       });
-    }
+    } finally { res.off("close", abortOnClose); }
   },
 
   /**

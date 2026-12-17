@@ -21,6 +21,37 @@ function makeFile(name: string) {
 }
 
 describe("useUploadQueue", () => {
+  it("aborts active requests, drops waiting files and ignores late success after cancellation", async () => {
+    const first = createDeferred();
+    const upload = vi.fn((_file: File, _signal: AbortSignal) => first.promise);
+    const onSuccess = vi.fn(), onBatchComplete = vi.fn();
+    const { result } = renderHook(() => useUploadQueue({ concurrency: 1, onBatchComplete }));
+    act(() => result.current.enqueueFiles([makeFile("active.pdf"), makeFile("waiting.pdf")], { upload, onSuccess }));
+    const signal = upload.mock.calls[0][1];
+    act(() => result.current.cancelUploadQueue());
+    expect(signal.aborted).toBe(true);
+    expect(result.current.isUploading).toBe(false);
+    await act(async () => { first.resolve(); await first.promise; });
+    expect(upload).toHaveBeenCalledTimes(1);
+    expect(result.current.uploadQueue).toEqual([]);
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(onBatchComplete).not.toHaveBeenCalled();
+  });
+
+  it("keeps a new batch intact when a cancelled request rejects late", async () => {
+    const oldUpload = createDeferred(), newUpload = createDeferred();
+    const onBatchComplete = vi.fn();
+    const { result } = renderHook(() => useUploadQueue({ concurrency: 1, onBatchComplete }));
+    act(() => result.current.enqueueFiles([makeFile("old.pdf")], { upload: () => oldUpload.promise }));
+    act(() => result.current.cancelUploadQueue());
+    act(() => result.current.enqueueFiles([makeFile("new.pdf")], { upload: () => newUpload.promise }));
+    await act(async () => { oldUpload.reject(new DOMException("Cancelled", "AbortError")); await Promise.resolve(); });
+    expect(result.current.uploadQueue).toEqual([expect.objectContaining({ name: "new.pdf", status: "uploading" })]);
+    expect(onBatchComplete).not.toHaveBeenCalled();
+    await act(async () => { newUpload.resolve(); await newUpload.promise; });
+    expect(onBatchComplete).toHaveBeenCalledExactlyOnceWith({ succeeded: 1, failed: 0, total: 1 });
+  });
+
   it("cho phép thêm tệp mới khi tệp trước đang tải lên và tải song song", async () => {
     const first = createDeferred();
     const second = createDeferred();
@@ -175,6 +206,107 @@ describe("useUploadQueue", () => {
     });
     expect(result.current.uploadQueue).toHaveLength(0);
   });
+  it("cho phép hủy từng tệp đang tải hoặc đang chờ mà không ảnh hưởng các tệp còn lại", async () => {
+    const first = createDeferred();
+    const second = createDeferred();
+    const upload = vi.fn((file: File, _signal: AbortSignal) =>
+      file.name === "a.pdf" ? first.promise : second.promise
+    );
+    const onBatchComplete = vi.fn();
+
+    const { result } = renderHook(() => useUploadQueue({ concurrency: 1, onBatchComplete }));
+
+    act(() => {
+      result.current.enqueueFiles(
+        [makeFile("a.pdf"), makeFile("b.pdf"), makeFile("c.pdf")],
+        { upload }
+      );
+    });
+
+    const firstId = result.current.uploadQueue[0].id!;
+    const thirdId = result.current.uploadQueue[2].id!;
+    const firstSignal = upload.mock.calls[0][1];
+
+    // Hủy tệp đang chờ (c.pdf)
+    act(() => {
+      result.current.cancelUploadItem(thirdId);
+    });
+    expect(result.current.uploadQueue.map((item) => item.name)).toEqual(["a.pdf", "b.pdf"]);
+
+    // Hủy tệp đang tải (a.pdf) -> abort signal và tự động đẩy b.pdf lên tải
+    act(() => {
+      result.current.cancelUploadItem(firstId);
+    });
+    expect(firstSignal.aborted).toBe(true);
+    expect(result.current.uploadQueue).toEqual([
+      expect.objectContaining({ name: "b.pdf", status: "uploading" }),
+    ]);
+
+    // Tệp đã hủy reject muộn không làm lỗi hoặc ảnh hưởng batch
+    await act(async () => {
+      first.reject(new DOMException("Cancelled", "AbortError"));
+      await Promise.resolve();
+    });
+    expect(onBatchComplete).not.toHaveBeenCalled();
+
+    // Tệp còn lại hoàn tất
+    await act(async () => {
+      second.resolve();
+      await second.promise;
+    });
+    expect(onBatchComplete).toHaveBeenCalledExactlyOnceWith({ succeeded: 1, failed: 0, total: 1 });
+  });
+
+  it("xóa hàng đợi và không gọi onBatchComplete khi hủy tệp duy nhất đang tải", async () => {
+    const first = createDeferred();
+    const onBatchComplete = vi.fn();
+    const { result } = renderHook(() => useUploadQueue({ concurrency: 1, onBatchComplete }));
+
+    act(() => {
+      result.current.enqueueFiles([makeFile("only.pdf")], { upload: () => first.promise });
+    });
+
+    const onlyId = result.current.uploadQueue[0].id!;
+    act(() => {
+      result.current.cancelUploadItem(onlyId);
+    });
+
+    expect(result.current.uploadQueue).toEqual([]);
+    expect(result.current.isUploading).toBe(false);
+    await act(async () => {
+      first.resolve();
+      await first.promise;
+    });
+    expect(onBatchComplete).not.toHaveBeenCalled();
+  });
+
+  it("runUploadTask trả về kết quả và reject AbortError khi hủy riêng tệp", async () => {
+    const first = createDeferred<string>();
+    const second = createDeferred<string>();
+    const { result } = renderHook(() => useUploadQueue({ concurrency: 1 }));
+
+    let p1!: Promise<string>;
+    let p2!: Promise<string>;
+    act(() => {
+      p1 = result.current.runUploadTask(makeFile("doc1.pdf"), () => first.promise);
+      p2 = result.current.runUploadTask(makeFile("doc2.pdf"), () => second.promise);
+    });
+
+    const firstId = result.current.uploadQueue[0].id!;
+    act(() => {
+      result.current.cancelUploadItem(firstId);
+    });
+
+    await expect(p1).rejects.toMatchObject({ name: "AbortError" });
+    expect(result.current.uploadQueue).toEqual([
+      expect.objectContaining({ name: "doc2.pdf", status: "uploading" }),
+    ]);
+
+    await act(async () => {
+      second.resolve("https://cdn.example/doc2.pdf");
+      await expect(p2).resolves.toBe("https://cdn.example/doc2.pdf");
+    });
+  });
 });
 
 describe("UploadProgressPanel", () => {
@@ -247,5 +379,50 @@ describe("UploadProgressPanel", () => {
       expandBtn.click();
     });
     expect(view.getByText("video-demo.mp4")).toBeTruthy();
+  });
+
+  it("hiển thị nút hủy từng tệp cho mục đang tải hoặc đang chờ và gọi onCancelItem khi bấm", () => {
+    const onCancelItem = vi.fn();
+    render(
+      <UploadProgressPanel
+        queue={[
+          { id: "u1", name: "done.mp4", status: "done" },
+          { id: "u2", name: "active.png", status: "uploading" },
+          { id: "u3", name: "waiting.pdf", status: "pending" },
+        ]}
+        onClose={vi.fn()}
+        onCancel={vi.fn()}
+        onCancelItem={onCancelItem}
+      />
+    );
+
+    expect(screen.queryByRole("button", { name: "Hủy tải lên done.mp4" })).toBeNull();
+    const cancelActive = screen.getByRole("button", { name: "Hủy tải lên active.png" });
+    const cancelWaiting = screen.getByRole("button", { name: "Hủy tải lên waiting.pdf" });
+
+    act(() => {
+      cancelActive.click();
+      cancelWaiting.click();
+    });
+
+    expect(onCancelItem).toHaveBeenNthCalledWith(1, "u2");
+    expect(onCancelItem).toHaveBeenNthCalledWith(2, "u3");
+  });
+
+  it("cho phép bấm nút X đỏ ở mục lỗi để xóa mục đó khỏi danh sách", () => {
+    const onCancelItem = vi.fn();
+    render(
+      <UploadProgressPanel
+        queue={[{ id: "err-1", name: "big.pdf", status: "error", error: "Tệp quá lớn" }]}
+        onClose={vi.fn()}
+        onCancelItem={onCancelItem}
+      />
+    );
+
+    const dismissBtn = screen.getByRole("button", { name: "Xóa thông báo lỗi big.pdf" });
+    act(() => {
+      dismissBtn.click();
+    });
+    expect(onCancelItem).toHaveBeenCalledWith("err-1");
   });
 });

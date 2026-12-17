@@ -283,19 +283,10 @@ export function StockLogTable({
                         </div>
                       ) : (
                         <span
-                          className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-bold shadow-2xs ${getStatusTone(
+                          className={`inline-flex items-center whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-bold shadow-2xs ${getStatusTone(
                             status
                           )}`}
                         >
-                          <span
-                            className={`h-1.5 w-1.5 rounded-full ${
-                              status === "Hoàn thành"
-                                ? "bg-emerald-500"
-                                : status === "Đang xử lý"
-                                ? "bg-amber-500"
-                                : "bg-slate-400"
-                            }`}
-                          />
                           {status}
                         </span>
                       )}

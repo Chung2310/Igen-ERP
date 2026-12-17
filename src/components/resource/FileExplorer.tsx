@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   ChevronRight,
   ChevronLeft,
@@ -38,6 +39,7 @@ const FilePreviewModal = React.lazy(() => import("./FilePreviewModal").then((m) 
 import { formatBytes, formatDate, getFileIcon } from "./resourceHelpers";
 import UploadProgressPanel from "./UploadProgressPanel";
 import { useUploadQueue } from "./useUploadQueue";
+import { useUploadManager } from "../../context/UploadManagerContext";
 import { useAuth } from "../../context/AuthContext";
 import {
   SystemManagedResourceBadge,
@@ -131,13 +133,19 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
   const isInsideFixedFolder = breadcrumb.some((b) => b.isFixed);
   const [items, setItems] = useState<ResourceItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const { uploadQueue, enqueueFiles, clearUploadQueue, cancelUploadQueue } = useUploadQueue({
+  const globalUploadManager = useUploadManager();
+  const localUploadQueue = useUploadQueue({
     onBatchComplete: ({ succeeded, total }) => {
       if (succeeded > 0) {
         toast.success(`Đã tải lên ${succeeded}/${total} tệp.`);
       }
     },
   });
+  const uploadQueue = globalUploadManager ? globalUploadManager.uploadQueue : localUploadQueue.uploadQueue;
+  const enqueueFiles = globalUploadManager ? globalUploadManager.enqueueFiles : localUploadQueue.enqueueFiles;
+  const clearUploadQueue = globalUploadManager ? globalUploadManager.clearUploadQueue : localUploadQueue.clearUploadQueue;
+  const cancelUploadQueue = globalUploadManager ? globalUploadManager.cancelUploadQueue : localUploadQueue.cancelUploadQueue;
+  const cancelUploadItem = globalUploadManager ? globalUploadManager.cancelUploadItem : localUploadQueue.cancelUploadItem;
   const [isDragging, setIsDragging] = useState(false);
   const [infoItem, setInfoItem] = useState<ResourceItem | null>(null);
 
@@ -732,8 +740,8 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
       const targetRoomId = roomId;
 
       enqueueFiles(arr, {
-        upload: (file) =>
-          resourceService.uploadFile(file, targetFolder, targetOwnerId, targetRoomId).then(() => undefined),
+        upload: (file, signal) =>
+          resourceService.uploadFile(file, targetFolder, targetOwnerId, targetRoomId, signal).then(() => undefined),
         onSuccess: () => {
           void load(targetFolder);
         },
@@ -1591,7 +1599,9 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
       )}
 
       {/* Tiến trình tải lên nhiều tệp */}
-      {!onUploadFiles && <UploadProgressPanel queue={uploadQueue} onClose={clearUploadQueue} onCancel={cancelUploadQueue} />}
+      {!onUploadFiles && !globalUploadManager && (
+        <UploadProgressPanel queue={uploadQueue} onClose={clearUploadQueue} onCancel={cancelUploadQueue} onCancelItem={cancelUploadItem} />
+      )}
 
       {/* Modal gộp 2 tệp vào thư mục mới (kéo tệp thả vào tệp khác) */}
       {mergeDraft && (
@@ -2424,6 +2434,25 @@ const ResourceCard: React.FC<{
   const isFolder = item.type === "folder";
   const canMutate = canMutateResourceItem(item);
   const { Icon, color } = isFolder ? { Icon: Folder, color: "text-primary" } : getFileIcon(item.mimeType, item.name);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const [menuCoords, setMenuCoords] = useState<{ top?: number; bottom?: number; left: number } | null>(null);
+
+  useLayoutEffect(() => {
+    if (!menuOpen || !menuButtonRef.current) {
+      setMenuCoords(null);
+      return;
+    }
+    const rect = menuButtonRef.current.getBoundingClientRect();
+    const menuWidth = 240;
+    const estimatedHeight = showTrash ? 110 : 340;
+    const openUpward = rect.bottom + estimatedHeight > window.innerHeight - 16 && rect.top > estimatedHeight;
+    const left = Math.max(12, Math.min(rect.left + 8, window.innerWidth - menuWidth - 12));
+    setMenuCoords(
+      openUpward
+        ? { bottom: window.innerHeight - rect.top + 6, left }
+        : { top: rect.bottom + 6, left }
+    );
+  }, [menuOpen, showTrash]);
 
   return (
     <div
@@ -2452,14 +2481,16 @@ const ResourceCard: React.FC<{
       {/* Three-dot menu button */}
       <div className={`absolute top-2.5 right-2.5 z-10 transition-all duration-200 ${menuOpen ? "opacity-100 scale-100" : "opacity-0 scale-90 group-hover:opacity-100 group-hover:scale-100"}`}>
         <button
+          ref={menuButtonRef}
           onClick={onToggleMenu}
           className="w-7 h-7 rounded-full bg-white/80 hover:bg-white text-slate-400 hover:text-slate-700 flex items-center justify-center shadow-md border border-slate-100 transition duration-150 active:scale-90 cursor-pointer"
         >
           <MoreVertical className="w-3.5 h-3.5" />
         </button>
-        {menuOpen && (
+        {menuOpen && menuCoords && createPortal(
           <div
-            className="absolute left-2 top-9 z-[999] w-60 overflow-hidden rounded-xl border border-slate-200 bg-white py-1.5 shadow-xl text-left"
+            style={{ position: "fixed", ...menuCoords }}
+            className="z-[999] max-h-[calc(100dvh-24px)] w-60 overflow-y-auto rounded-xl border border-slate-200 bg-white py-1.5 shadow-xl text-left"
             onClick={(e) => e.stopPropagation()}
           >
             {showTrash ? (
@@ -2612,7 +2643,8 @@ const ResourceCard: React.FC<{
                 )}
               </>
             )}
-          </div>
+          </div>,
+          document.body
         )}
       </div>
 

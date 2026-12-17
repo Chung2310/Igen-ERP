@@ -1,4 +1,6 @@
 import { getAccessToken } from "./authService";
+import { readUploadFile } from "../utils/readUploadFile";
+import { validateMediaUploadSize } from "../utils/mediaUploadSize";
 import type { ResourceItem, ResourceSection, BreadcrumbEntry, DriveDocType, DriveApiFile } from "../types";
 
 function readAsDataURL(file: File): Promise<string> {
@@ -74,17 +76,15 @@ export const resourceService = {
   },
 
   /** Upload file lên Cloudinary rồi lưu metadata làm tài nguyên. */
-  async uploadFile(file: File, parentId: string | null, ownerId?: string, roomId?: string): Promise<ResourceItem> {
+  async uploadFile(file: File, parentId: string | null, ownerId?: string, roomId?: string, signal?: AbortSignal): Promise<ResourceItem> {
+    validateMediaUploadSize(file);
     // 1. Đọc file thành base64 data URL
-    const base64Data = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result as string);
-      reader.onerror = reject;
-      reader.readAsDataURL(file);
-    });
+    const base64Data = await readUploadFile(file, signal);
+    signal?.throwIfAborted();
 
     // 2. Đẩy lên Cloudinary qua media relay có sẵn
     const uploadRes = await fetch("/api/v1/media/upload", {
+      signal,
       method: "POST",
       headers: authHeaders(),
       body: JSON.stringify({
@@ -97,9 +97,11 @@ export const resourceService = {
     });
     if (!uploadRes.ok) await parseError(uploadRes, "Lỗi tải file. Vui lòng tải lại sau.");
     const { url } = await uploadRes.json();
+    signal?.throwIfAborted();
 
     // 3. Lưu bản ghi tài nguyên
     const res = await fetch("/api/v1/resources/file", {
+      signal,
       method: "POST",
       headers: authHeaders(),
       body: JSON.stringify({
