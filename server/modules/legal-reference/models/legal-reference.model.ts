@@ -5,7 +5,7 @@ export type LegalStatus = "effective" | "partially_effective" | "upcoming" | "ex
 
 export interface ILegalDocument extends Document {
   companyCode: string;
-  sourceSystem: "vbpl" | "uploaded";
+  sourceSystem: "apibox" | "vbpl" | "uploaded";
   sourceDocumentId?: string;
   symbol: string;
   title: string;
@@ -110,7 +110,7 @@ const relatedDocumentSchema = new Schema({
 
 const LegalDocumentSchema = new Schema<ILegalDocument>({
   companyCode: { type: String, required: true, uppercase: true, trim: true, index: true },
-  sourceSystem: { type: String, enum: ["vbpl", "uploaded"], required: true, default: "uploaded" },
+  sourceSystem: { type: String, enum: ["apibox", "vbpl", "uploaded"], required: true, default: "uploaded" },
   sourceDocumentId: { type: String, trim: true, default: "" },
   symbol: { type: String, required: true, trim: true },
   title: { type: String, required: true, trim: true },

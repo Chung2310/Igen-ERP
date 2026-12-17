@@ -3555,6 +3555,10 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
     const memoryAnswer = normalizeAssistantText(input.text || "").trim().replace(/[.!?]+$/, "");
     let previewReply: Awaited<ReturnType<typeof interpretPreviewReply>> | undefined;
     let documentEdit: ReturnType<typeof quotationPreviewEdit>;
+    const legalChatQuestion = assistantMode === "qa" && input.text && input.assistantScope !== "quotation"
+      && !input.attachment && !conversationFile && !input.decision && !input.referenceSelections && !input.trainingContent && !input.acceptanceLines
+      ? legalQuestionValues(input.text, session.messages, session.lastReply?.link, session.pending?.actionId === "legal.document.answer")
+      : null;
     const outsideModule = input.assistantScope === "quotation" && input.text && outsideQuotationModule(input.text);
     if (input.previewId) {
       if (!input.text || !pending?.resolved || pending.id !== input.previewId ||
@@ -3612,6 +3616,8 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       reply = await prepare("quotation.contract.sign", await lastCreatedContract(req, input.conversationId), true, input.text);
     } else if (retryCurrentFile?.actionId === "quotation.contract.export" && (!pending || !pending.provided.targetBranch || pending.provided.targetBranch === retryCurrentFile.values.targetBranch)) {
       reply = await prepare(retryCurrentFile.actionId, { ...pending?.provided, ...retryCurrentFile.values }, false, input.text);
+    } else if (legalChatQuestion) {
+      reply = await prepare("legal.document.answer", legalChatQuestion, false, input.text);
     } else if (assistantMode === "qa") {
       if (!input.text || input.decision || input.referenceSelections || input.trainingContent || input.acceptanceLines) {
         throw new AssistantError("Tab Trò chuyện cần có nội dung tin nhắn.");
