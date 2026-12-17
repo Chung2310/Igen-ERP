@@ -81,7 +81,7 @@ export async function api<T>(url: string, options: RequestInit = {}): Promise<T>
   const headers = new Headers(options.headers);
   if (options.body && !(options.body instanceof FormData) && !(options.body instanceof Blob) && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   const canonical = quotationEndpoint(url).split("?")[0];
-  if (["PATCH", "DELETE", "POST"].includes((options.method || "").toUpperCase()) && !headers.has("If-Unmodified-Since") && revisions.has(canonical.replace(/\/(?:approve|reject|submit-review|sign|complete)$/, ""))) headers.set("If-Unmodified-Since", revisions.get(canonical.replace(/\/(?:approve|reject|submit-review|sign|complete)$/, ""))!);
+  if (["PATCH", "DELETE", "POST"].includes((options.method || "").toUpperCase()) && !headers.has("If-Unmodified-Since") && revisions.has(canonical.replace(/\/(?:approve|reject|submit-review|return-to-draft|sign|complete)$/, ""))) headers.set("If-Unmodified-Since", revisions.get(canonical.replace(/\/(?:approve|reject|submit-review|return-to-draft|sign|complete)$/, ""))!);
   const routePath = new URL(clientUrl, window.location.origin).pathname;
   const startsCustomerQuoteExport = task && (routePath === "/api/customer-quotes" || /\/quotes\/[^/]+\/export\/retry$/.test(routePath));
   const response = startsCustomerQuoteExport

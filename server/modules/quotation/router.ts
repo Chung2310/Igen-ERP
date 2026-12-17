@@ -1,4 +1,5 @@
 import { quoteApprovalBlockers, quoteHasApprovalBlockers } from "./quote-approval";
+import { documentInfoGroups, type DocumentInfo } from "../../../src/shared/quotation-document-info.js";
 import { quoteCreatedRange } from "./created-range";
 import { acceptanceFinancials, settlementContractContext } from "./acceptance-export";
 import { publicErrorMessage } from "./public-errors";
@@ -47,7 +48,7 @@ import { downloadCompanyFile, uploadCompanyFile } from "./cloudinary.js";
 
 import { assertCatalogSelection, calculateQuote, recalculateSnapshot, roundMoney } from "./pricing.js";
 
-import { estimateFromCustomerQuote } from "./quote-from-customer.js";
+import { estimateFromCatalog, estimateFromCustomerQuote } from "./quote-from-customer.js";
 
 import { makeDocumentWord } from "./document-word.js";
 
@@ -58,7 +59,7 @@ import { resolveQuotationJobContext } from "./access";
 
 import { extractCatalogProducts, previewCatalogImport, type PriceListColumnRole, type PriceListSheetMapping } from "./price-list-import.js";
 
-import { cleanMissingInformation, extractQuoteTerms, isAnsweredQuoteChargeQuestion, isResolvedQuoteTermWarning, isShippingInformation, isSupplementalProductInformation, isTaxInformation } from "./quote-terms.js";
+import { cleanMissingInformation, extractQuoteTerms, isAnsweredQuoteChargeQuestion, isCatalogMatchWarning, isResolvedQuoteTermWarning, isShippingInformation, isSupplementalProductInformation, isTaxInformation } from "./quote-terms.js";
 
 import { budgetPlanAsQuote, makeBudgetPlanExcel, makeQuoteExcel } from "./quote-excel.js";
 
@@ -83,18 +84,20 @@ function sameProductLineName(first: string, second: string) {
 }
 
 
-function removeAnsweredSupplementalPriceQuestions(fields: string[], lines: Quote["lines"]) {
+function removeAnsweredSupplementalPriceQuestions(fields: string[], lines: Quote["lines"], suggestions: Quote["suggestedProducts"]) {
+  const priced = lines.filter(line => line.source === "supplemental" && !line.priceUnavailable
+    && line.name.trim() && line.unit.trim() && Number.isFinite(line.quantity) && line.quantity > 0
+    && Number.isFinite(line.unitPrice) && line.unitPrice >= 0);
+  const covered = new Set(priced.map(line => line.supplementalFor).filter(Boolean));
+  const priceFields = fields.filter(field => isSupplementalProductInformation(field) && !isCatalogMatchWarning(field));
+  const allMatched = (priceFields.length > 0 || Boolean(suggestions?.length)) && covered.size > 0 && priceFields.every(field => covered.has(field))
+    && (suggestions ?? []).every(product => product.informationField && covered.has(product.informationField));
   return fields.filter((field) => {
+    if (allMatched && isCatalogMatchWarning(field)) return false;
     const normalizedField = field.toLocaleLowerCase("vi").normalize("NFD")
       .replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d");
     if (!normalizedField.startsWith("cau hoi bo sung:") || !/\b(don gia|gia|price|pricing)\b/.test(normalizedField)) return true;
-    return !lines.some((line) => line.source === "supplemental"
-      && !line.priceUnavailable
-      && line.name.trim()
-      && line.unit.trim()
-      && Number.isFinite(line.quantity) && line.quantity > 0
-      && Number.isFinite(line.unitPrice) && line.unitPrice >= 0
-      && sameProductLineName(field, line.name));
+    return !priced.some(line => sameProductLineName(field, line.name));
   });
 }
 
@@ -103,7 +106,7 @@ function quoteForResponse(quote: Quote): Quote {
   const terms = { validityDays: quote.validityDays, completionDate: quote.completionDate };
   const information = cleanMissingInformation(quote.informationNeeded ?? [], quote.lines?.length > 0)
     .filter((field) => !isResolvedQuoteTermWarning(field, terms));
-  const informationNeeded = removeAnsweredSupplementalPriceQuestions(information, quote.lines ?? []);
+  const informationNeeded = removeAnsweredSupplementalPriceQuestions(information, quote.lines ?? [], quote.suggestedProducts);
   const taxRateConfirmed = quote.taxRateConfirmed ?? !information.some(isTaxInformation);
   const shippingFeeConfirmed = quote.shippingFeeConfirmed ?? (quote.shippingFee != null || !information.some(isShippingInformation));
   const confirmedInformationNeeded = informationNeeded.filter((field) =>
@@ -144,7 +147,7 @@ async function customerQuoteWithPrices(db: Db, quote: Quote): Promise<Quote> {
   return {
     ...quote,
     lines: quote.lines.map((line) => {
-      if (line.unitPrice !== 0) return line;
+      if (line.unitPrice !== 0 || line.customerPriceEdited) return line;
       const product = byId.get(line.catalogItemId) ?? bySku.get(line.sku);
       return product
         ? { ...line, unitPrice: product.price, priceFromCurrentCatalog: true }
@@ -441,6 +444,7 @@ async function ensureCustomerQuoteExport(db: Db, user: SessionUser, quote: Quote
     companyId: user.companyId,
     sourceId: quote._id.toHexString(),
     kind: "customer_quote",
+    ...(quote.customerProductsUpdatedAt && { createdAt: { $gte: quote.customerProductsUpdatedAt } }),
   }, { sort: { createdAt: -1 } });
   if (latestJob && latestJob.status !== "failed") return { jobId: latestJob._id!.toHexString(), status: latestJob.status };
   return queueCustomerQuoteExport(db, user, quote);
@@ -741,6 +745,23 @@ app.get("/generated-export-files/latest", async (request, response) => {
     sourceId: sourceId.toHexString(),
     kind,
   }, { sort: { createdAt: -1 } });
+  if (kind === "customer_quote") {
+    const source = await db.collection<Quote>("quotes").findOne({ _id: sourceId, companyId: user.companyId });
+    if (source?.customerProductsUpdatedAt && (!latestJob || latestJob.createdAt < source.customerProductsUpdatedAt)) {
+      return response.json({ file: null, job: null });
+    }
+  }
+  let infoUpdatedAt: Date | undefined;
+  if (kind === "contract" || kind === "acceptance" || kind === "settlement") {
+    const collection = kind === "contract" ? "contracts" : "acceptanceRecords";
+    const source = await db.collection<Contract | AcceptanceRecord>(collection).findOne(
+      { _id: sourceId, companyId: user.companyId }, { projection: { infoUpdatedAt: 1 } },
+    );
+    infoUpdatedAt = source?.infoUpdatedAt;
+    if (infoUpdatedAt && latestJob && latestJob.createdAt < infoUpdatedAt) {
+      return response.json({ file: null, job: null });
+    }
+  }
   const fileId = latestJob?.status === "completed" && latestJob.fileId ? asId(latestJob.fileId) : null;
   let file = fileId
     ? await db.collection<CompanyFile>("companyFiles").findOne({ _id: fileId, companyId: user.companyId })
@@ -770,6 +791,7 @@ app.get("/generated-export-files/latest", async (request, response) => {
       file = await db.collection<CompanyFile>("companyFiles").find({
         companyId: user.companyId,
         originalFilename: { $in: filenameCandidates },
+        ...(infoUpdatedAt ? { createdAt: { $gte: infoUpdatedAt } } : {}),
       }).sort({ createdAt: -1 }).limit(1).next();
     }
   }
@@ -1548,7 +1570,11 @@ app.post("/budget-plans/suggest", async (request, response) => {
 });
 
 
-app.post("/customer-quotes", async (request, response) => {
+app.post("/customer-quotes", (request, response) => createCatalogDocument(request, response, "customer"));
+app.post("/quotes/direct", (request, response) => createCatalogDocument(request, response, "estimate"));
+
+async function createCatalogDocument(request: express.Request, response: express.Response, kind: "customer" | "estimate") {
+  const direct = kind === "estimate";
   const user = userOf(request);
   const rawItems = request.body?.items;
   const rawMissingProducts = request.body?.missingProducts ?? [];
@@ -1564,34 +1590,66 @@ app.post("/customer-quotes", async (request, response) => {
   const quotes = db.collection<Quote>("quotes");
   const existing = await quotes.findOne({ companyId: user.companyId, idempotencyKey });
   if (existing) {
-    if (existing.kind === "customer" && request.body?.deferExport !== true) await ensureCustomerQuoteExport(db, user, existing);
+    if (existing.kind !== kind) return fail(response, "Yêu cầu đã được dùng cho chứng từ khác.", 409);
+    if (!direct && request.body?.deferExport !== true) await ensureCustomerQuoteExport(db, user, existing);
     return response.json({ quote: quoteForResponse(existing) });
   }
   const usage = await subscriptionUsage(db, user.companyId);
   if (usage.quotes.limit !== null && usage.quotes.used >= usage.quotes.limit) return fail(response, quoteQuotaMessage(usage.plan), 429);
-  const template = templateId ? await db.collection<QuoteTemplate>("quoteTemplates").findOne({ _id: templateId, companyId: user.companyId, deletedAt: { $exists: false }, category: { $in: ["quote", null] } }, { projection: { data: 0, fillPlanCache: 0, xlsxFillPlanCache: 0 } }) : null;
+  if (direct && rawItems.length + missingProducts.length > 100) return fail(response, "Dự toán hỗ trợ tối đa 100 sản phẩm.");
+  const template = await db.collection<QuoteTemplate>("quoteTemplates").findOne({ _id: templateId, companyId: user.companyId, deletedAt: { $exists: false }, category: direct ? "estimate" : { $in: ["quote", null] } }, { projection: { data: 0, fillPlanCache: 0, xlsxFillPlanCache: 0 } });
+  if (direct && !template) return fail(response, "Hãy chọn một mẫu dự toán còn hiệu lực.", 404);
   if (!template) return fail(response, "Hãy chọn một mẫu báo giá còn hiệu lực.", 404);
   if (!["docx", "xlsx", "pdf"].includes(template.extension)) return fail(response, "Mẫu báo giá chỉ hỗ trợ Word, Excel hoặc PDF.", 422);
-  const requested = [] as Array<{ catalogItemId: string; quantity: number; unit: string; attributes: Record<string, string> }>;
-  for (const raw of rawItems) {
-    if (!isRecord(raw) || typeof raw.catalogItemId !== "string" || !asId(raw.catalogItemId) || typeof raw.quantity !== "number" || typeof raw.unit !== "string") return fail(response, "Dòng hàng không hợp lệ.");
-    requested.push({ catalogItemId: raw.catalogItemId, quantity: 1, unit: raw.unit, attributes: {} });
+  const requested: Array<{ catalogItemId: string; quantity: number; unit: string; attributes: Record<string, string>; unitPrice?: number; catalogUpdatedAt?: unknown }> = [];
+  const external = new Map<number, Quote["lines"][number]>();
+  const externalNames = new Set<string>();
+  for (const [index, raw] of rawItems.entries()) {
+    if (!isRecord(raw)) return fail(response, "Dòng hàng không hợp lệ.", 422);
+    if (raw.unitPrice !== undefined && (typeof raw.unitPrice !== "number" || !Number.isFinite(raw.unitPrice) || raw.unitPrice < 0 || raw.unitPrice > 1e12)) {
+      return fail(response, "Đơn giá sản phẩm không hợp lệ.", 422);
+    }
+    if (direct && raw.externalName !== undefined) {
+      if (raw.catalogItemId !== undefined || typeof raw.externalName !== "string" || !validText(raw.externalName, 120)
+        || typeof raw.unit !== "string" || !validText(raw.unit, 50) || typeof raw.quantity !== "number" || !Number.isFinite(raw.quantity)
+        || raw.quantity <= 0 || raw.quantity > 1e6 || (raw.note !== undefined && (typeof raw.note !== "string" || raw.note.length > 500))) {
+        return fail(response, "Kiểm tra tên, đơn vị, số lượng và ghi chú của sản phẩm ngoài bảng giá.", 422);
+      }
+      const name = raw.externalName.trim();
+      if (externalNames.has(name.toLowerCase())) return fail(response, "Sản phẩm ngoài bảng giá bị trùng.", 422);
+      externalNames.add(name.toLowerCase());
+      if (externalNames.size + missingProducts.length > 30) return fail(response, "Dự toán hỗ trợ tối đa 30 sản phẩm ngoài bảng giá.", 422);
+      const note = typeof raw.note === "string" ? raw.note.trim() : "";
+      external.set(index, {
+        source: "supplemental", catalogItemId: "supplemental:" + randomUUID(), name, sku: "", description: "",
+        quantity: raw.quantity, unit: raw.unit.trim(), unitPrice: typeof raw.unitPrice === "number" ? raw.unitPrice : 0,
+        ...(raw.unitPrice === undefined ? { priceUnavailable: true } : {}), currency: config.currency,
+        catalogAttributes: {}, attributes: note ? { "Ghi chú": note } : {}, lineTotal: 0,
+      });
+      continue;
+    }
+    if (typeof raw.catalogItemId !== "string" || !asId(raw.catalogItemId) || typeof raw.quantity !== "number" || typeof raw.unit !== "string") return fail(response, "Dòng hàng không hợp lệ.");
+    if (!Number.isFinite(raw.quantity) || raw.quantity <= 0 || raw.quantity > 1_000_000) return fail(response, "Số lượng sản phẩm không hợp lệ.", 422);
+    if (raw.note !== undefined && (typeof raw.note !== "string" || raw.note.length > 500)) return fail(response, "Ghi chú sản phẩm không hợp lệ.", 422);
+    const note = typeof raw.note === "string" ? raw.note.trim() : "";
+    requested.push({ catalogItemId: raw.catalogItemId, quantity: raw.quantity, unit: raw.unit, catalogUpdatedAt: raw.catalogUpdatedAt, ...(typeof raw.unitPrice === "number" ? { unitPrice: raw.unitPrice } : {}), attributes: note ? { "Ghi chú": note } : {} });
   }
   if (new Set(requested.map((item) => item.catalogItemId)).size !== requested.length) return fail(response, "Sản phẩm bị trùng trong báo giá.");
   const catalogIds = requested.map((item) => asId(item.catalogItemId)!);
   const catalog = await db.collection<CatalogItem>("catalogItems").find({ _id: { $in: catalogIds }, ...currentCatalogFilter(user.companyId) }).toArray();
   const catalogById = new Map(catalog.map((item) => [String(item._id), item]));
   if (catalogById.size !== requested.length) return fail(response, "Một số sản phẩm không còn trong bảng giá.");
-  try { assertCatalogSelection(catalog, rawItems); }
+  try { assertCatalogSelection(catalog, requested); }
   catch (error) { return fail(response, (error as Error).message, (error as { statusCode: number }).statusCode); }
   if (new Set(catalog.map(item => item.currency)).size > 1) return fail(response, "Các sản phẩm trong một báo giá phải cùng tiền tệ.", 422);
   const totals = {
-    lines: requested.map(({ catalogItemId }) => {
+    lines: requested.map(({ catalogItemId, quantity, attributes, unitPrice }) => {
       const item = catalogById.get(catalogItemId)!;
       return {
         catalogItemId, source: "catalog" as const, sku: item.sku, name: item.name,
-        description: item.description, quantity: 1, unit: item.unit, unitPrice: item.price,
-        currency: item.currency, catalogAttributes: item.attributes ?? {}, attributes: {}, lineTotal: 0,
+        description: item.description, quantity, unit: item.unit, unitPrice: unitPrice ?? item.price,
+        ...(!direct && unitPrice !== undefined ? { customerPriceEdited: true } : {}),
+        currency: item.currency, catalogAttributes: item.attributes ?? {}, attributes, lineTotal: 0,
       };
     }),
     subtotal: 0, taxRate: 0, taxAmount: 0, total: 0, currency: catalog[0]?.currency ?? config.currency,
@@ -1609,12 +1667,21 @@ app.post("/customer-quotes", async (request, response) => {
     informationNeeded: [], additionalInformation: {}, suggestedProducts: [], informationConfirmed: true,
     status: "draft", createdBy: user.id, createdAt: now, updatedAt: now,
   };
+  if (direct) {
+    for (const [index, line] of external) quote.lines.splice(index, 0, { ...line, currency: quote.currency });
+    const estimate = estimateFromCatalog(quote, quote.template!, quote.quoteNumber, idempotencyKey, user.id, now);
+    estimate.fileCreationPending = true;
+    if (quote.sourceRequirements) estimate.sourceRequirements = quote.sourceRequirements;
+    const result = await quotes.insertOne(estimate);
+    await writeAudit(db, user, "estimate_created", "quote", result.insertedId.toHexString(), { quoteNumber: estimate.quoteNumber, productCount: estimate.lines.length });
+    return response.status(201).json({ quote: quoteForResponse({ ...estimate, _id: result.insertedId }) });
+  }
   const result = await quotes.insertOne(quote);
   quote._id = result.insertedId;
   await writeAudit(db, user, "customer_quote_created", "quote", result.insertedId.toHexString(), { quoteNumber: quote.quoteNumber, productCount: quote.lines.length });
   if (request.body?.deferExport !== true) await queueCustomerQuoteExport(db, user, quote);
   response.status(201).json({ quote: quoteForResponse(quote) });
-});
+}
 
 
 app.post("/quotes/from-customer", async (request, response) => {
@@ -1689,6 +1756,7 @@ app.post("/quotes", async (request, response) => {
     if (!isRecord(item) || typeof item.catalogItemId !== "string" || typeof item.quantity !== "number" || typeof item.unit !== "string") {
       return fail(response, "Dòng hàng không hợp lệ.");
     }
+    if (item.note !== undefined && (typeof item.note !== "string" || item.note.length > 500)) return fail(response, "Ghi chú sản phẩm không hợp lệ.", 422);
   }
   const catalogIds = [...new Set(requestedItems.map((item: { catalogItemId: string }) => asId(item.catalogItemId)).filter(Boolean))] as ObjectId[];
   const catalog = await db.collection<CatalogItem>("catalogItems").find({ _id: { $in: catalogIds }, ...currentCatalogFilter(user.companyId) }).toArray();
@@ -1697,11 +1765,11 @@ app.post("/quotes", async (request, response) => {
   let totals;
   try {
     const requestedAttributes = new Map(source.items.map((item) => [item.catalogItemId, item.attributes]));
-    const trustedRequestedItems = requestedItems.map((item: { catalogItemId: string; quantity: number; unit: string }) => ({
+    const trustedRequestedItems = requestedItems.map((item: { catalogItemId: string; quantity: number; unit: string; note?: string }) => ({
       catalogItemId: item.catalogItemId,
       quantity: item.quantity,
       unit: item.unit,
-      attributes: requestedAttributes.get(String(item.catalogItemId)) ?? {},
+      attributes: { ...requestedAttributes.get(String(item.catalogItemId)), ...(item.note?.trim() ? { "Ghi chú": item.note.trim() } : {}) },
     }));
     if (!trustedRequestedItems.length) {
       totals = { lines: [], subtotal: 0, taxRate: config.taxRate, taxAmount: 0, total: 0, currency: config.currency };
@@ -1915,20 +1983,151 @@ app.post("/quotes/:id/recalculate", async (request, response) => {
   response.json({ quote: quoteForResponse((await quotes.findOne({ _id: id, companyId: user.companyId }))!) });
 });
 
+function editedQuoteProduct(original: Quote["lines"][number], changes: unknown) {
+  if (!isRecord(changes)) return "Thông tin sản phẩm không hợp lệ.";
+  const line = { ...original, attributes: { ...original.attributes } };
+  for (const key of ["name", "unit", "description", "note"] as const) {
+    const value = changes[key];
+    if (value === undefined) continue;
+    if (typeof value !== "string" || value.length > ({ name: 250, unit: 50, description: 2000, note: 500 })[key]
+      || ((key === "name" || key === "unit") && !value.trim())) return "Kiểm tra tên, đơn vị, quy cách và ghi chú sản phẩm.";
+    if (key !== "note") line[key] = value.trim();
+    else if (value.trim()) line.attributes["Ghi chú"] = value.trim();
+    else delete line.attributes["Ghi chú"];
+  }
+  if (changes.unitPrice !== undefined) {
+    if (typeof changes.unitPrice !== "number" || !Number.isFinite(changes.unitPrice) || changes.unitPrice < 0 || changes.unitPrice > 1e12) return "Đơn giá sản phẩm không hợp lệ.";
+    line.unitPrice = changes.unitPrice;
+    delete line.priceUnavailable;
+    delete line.priceFromCurrentCatalog;
+  }
+  return line;
+}
+
 app.patch("/quotes/:id", async (request, response) => {
   const id = asId(request.params.id);
   const updates = request.body?.items;
-  if (!id || !Array.isArray(updates) || updates.length > 100) return fail(response, "Danh sách dòng hàng không hợp lệ.");
+  const { customerInfo, customerProduct } = request.body ?? {};
+  if (!id || (customerProduct === undefined && customerInfo === undefined && (!Array.isArray(updates) || updates.length > 100))) return fail(response, "Danh sách dòng hàng không hợp lệ.");
   const db = await connectDatabase();
   const user = userOf(request);
   const quotes = db.collection<Quote>("quotes");
   const quote = await quotes.findOne({ _id: id, companyId: user.companyId });
   if (!quote) return fail(response, "Không tìm thấy báo giá.", 404);
   if (quote.status !== "draft" && quote.status !== "needs_info" && quote.status !== "pending_review" && quote.status !== "rejected") return fail(response, "Chỉ có thể chỉnh sửa báo giá đang ở trạng thái nháp, chờ duyệt hoặc cần chỉnh sửa.", 409);
-  const catalogLines = quote.lines.filter((line) => line.source !== "supplemental");
+  const saveCustomerQuote = async (
+    changes: Pick<Quote, "lines"> | Pick<Quote, "customerName" | "customerEmail" | "customerPhone">,
+    action: string, details: Record<string, unknown>,
+  ) => {
+    const updatedAt = new Date(Math.max(Date.now(), quote.updatedAt.getTime() + 1));
+    const result = await quotes.updateOne({ _id: id, companyId: user.companyId, kind: "customer", status: "draft", updatedAt: quote.updatedAt }, {
+      $set: { ...changes, updatedAt, customerProductsUpdatedAt: updatedAt },
+      $unset: { templateFillPlan: "", xlsxTemplateFillPlan: "" },
+    });
+    if (!result.matchedCount) return fail(response, "Báo giá đã thay đổi. Vui lòng tải lại trang.", 409);
+    await writeAudit(db, user, action, "quote", id.toHexString(), details);
+    const updated = { ...quote, ...changes, updatedAt, customerProductsUpdatedAt: updatedAt, templateFillPlan: undefined, xlsxTemplateFillPlan: undefined };
+    return response.json({ quote: quoteForResponse(await customerQuoteWithPrices(db, updated)) });
+  };
+  if (customerInfo !== undefined) {
+    if (quote.kind !== "customer" || quote.status !== "draft") return fail(response, "Chỉ có thể sửa thông tin khi báo giá còn nháp.", 409);
+    if (!isRecord(customerInfo) || customerProduct !== undefined || updates !== undefined) return fail(response, "Thông tin báo giá không hợp lệ.", 422);
+    const { customerName, customerEmail, customerPhone } = customerInfo;
+    if (typeof customerName !== "string" || !validText(customerName, 250)) return fail(response, "Vui lòng nhập tên khách hàng (tối đa 250 ký tự).", 422);
+    if (typeof customerEmail !== "string" || customerEmail.length > 250 || (customerEmail.trim() && !validEmail(customerEmail.trim()))) return fail(response, "Email khách hàng không hợp lệ.", 422);
+    if (typeof customerPhone !== "string" || customerPhone.length > 50) return fail(response, "Số điện thoại không hợp lệ (tối đa 50 ký tự).", 422);
+    return saveCustomerQuote({
+      customerName: customerName.trim(), customerEmail: customerEmail.trim(),
+      customerPhone: customerPhone.trim(),
+    }, "customer_quote_info_updated", {});
+  }
+  if (customerProduct !== undefined) {
+    if (quote.kind !== "customer" || quote.status !== "draft") return fail(response, "Chỉ có thể sửa sản phẩm trong báo giá nháp.", 409);
+    if (!isRecord(customerProduct)) return fail(response, "Thông tin sản phẩm không hợp lệ.", 422);
+    const lines = [...quote.lines];
+    const { additions } = customerProduct;
+    if (additions !== undefined) {
+      assertQuotationPermission("quotation-price-book:read");
+      if (!Array.isArray(additions) || !additions.length || lines.length + additions.length > 100) {
+        return fail(response, "Hãy chọn sản phẩm để thêm. Báo giá có tối đa 100 sản phẩm.", 422);
+      }
+      const used = new Set(lines.map(line => line.catalogItemId));
+      const ids: ObjectId[] = [];
+      for (const row of additions) {
+        const productId = isRecord(row) && typeof row.catalogItemId === "string" ? asId(row.catalogItemId) : null;
+        if (!productId || (row.note !== undefined && (typeof row.note !== "string" || row.note.length > 500))) {
+          return fail(response, "Thông tin sản phẩm không hợp lệ.", 422);
+        }
+        if (used.has(String(productId))) return fail(response, "Sản phẩm đã có trong báo giá.", 409);
+        used.add(String(productId));
+        ids.push(productId);
+      }
+      const products = await db.collection<CatalogItem>("catalogItems").find({ _id: { $in: ids }, ...currentCatalogFilter(user.companyId) }).toArray();
+      try { assertCatalogSelection(products, additions); }
+      catch (error) { return fail(response, (error as Error).message, (error as { statusCode: number }).statusCode); }
+      const byId = new Map(products.map(product => [String(product._id), product]));
+      for (const row of additions) {
+        const product = byId.get(row.catalogItemId)!;
+        if (product.currency !== quote.currency) return fail(response, "Sản phẩm phải cùng tiền tệ với báo giá.", 422);
+        const note = row.note?.trim();
+        lines.push({
+          catalogItemId: row.catalogItemId, source: "catalog", name: product.name, sku: product.sku,
+          description: product.description, catalogAttributes: product.attributes ?? {}, unit: product.unit,
+          unitPrice: product.price, currency: product.currency, quantity: 1, lineTotal: 0,
+          attributes: note ? { "Ghi chú": note } : {},
+        });
+      }
+    } else {
+      if (typeof customerProduct.index !== "number" || !Number.isInteger(customerProduct.index)
+        || !isRecord(customerProduct.fields)) return fail(response, "Thông tin sản phẩm không hợp lệ.", 422);
+      const original = quote.lines[customerProduct.index];
+      if (!original || original.catalogItemId !== customerProduct.catalogItemId) return fail(response, "Danh sách sản phẩm đã thay đổi. Vui lòng tải lại trang.", 409);
+      const line = editedQuoteProduct(original, customerProduct.fields);
+      if (typeof line === "string") return fail(response, line, 422);
+      if (customerProduct.fields.unitPrice !== undefined) line.customerPriceEdited = true;
+
+      lines[customerProduct.index] = line;
+    }
+    return saveCustomerQuote({ lines }, additions ? "customer_quote_products_added" : "customer_quote_product_updated",
+      Array.isArray(additions) ? { productCount: additions.length } : { catalogItemId: customerProduct.catalogItemId });
+  }
+  let catalogLines = quote.lines.filter((line) => line.source !== "supplemental");
+  const editProducts = request.body?.editProducts === true;
+  if (editProducts && (!["draft", "needs_info"].includes(quote.status) || quote.kind === "customer" || quote.kind === "budget")) {
+    return fail(response, "Chỉ có thể sửa sản phẩm khi dự toán còn nháp hoặc cần bổ sung.", 409);
+  }
   const updateIds = updates.map((item: unknown) => isRecord(item) && typeof item.catalogItemId === "string" ? item.catalogItemId : "");
-  if (updates.length !== catalogLines.length || new Set(updateIds).size !== updateIds.length || updates.some((item: unknown) => !isRecord(item) || typeof item.catalogItemId !== "string" || !catalogLines.some((line) => line.catalogItemId === item.catalogItemId))) {
+  if (new Set(updateIds).size !== updateIds.length || updateIds.includes("") || (!editProducts && (updates.length !== catalogLines.length || updateIds.some(id => !catalogLines.some(line => line.catalogItemId === id))))) {
     return fail(response, "Danh sách sản phẩm trong báo giá đã thay đổi. Vui lòng tải lại trang rồi thử lại.");
+  }
+  if (editProducts) {
+    const byId = new Map(catalogLines.map(line => [line.catalogItemId, line]));
+    const additions = updates.filter(row => !byId.has(row.catalogItemId) || row.catalogUpdatedAt !== undefined);
+    if (additions.length) {
+      assertQuotationPermission("quotation-price-book:read");
+      const ids = additions.map(row => asId(row.catalogItemId));
+      if (ids.some(id => !id)) return fail(response, "Mã sản phẩm không hợp lệ.", 422);
+      const products = await db.collection<CatalogItem>("catalogItems").find({ _id: { $in: ids as ObjectId[] }, ...currentCatalogFilter(user.companyId) }).toArray();
+      try { assertCatalogSelection(products, additions); }
+      catch (error) { return fail(response, (error as Error).message, (error as { statusCode: number }).statusCode); }
+      for (const product of products) {
+        if (product.currency !== quote.currency) return fail(response, "Sản phẩm phải cùng tiền tệ với dự toán.", 422);
+        const catalogItemId = String(product._id);
+        byId.set(catalogItemId, {
+          catalogItemId, source: "catalog", name: product.name, sku: product.sku, description: product.description,
+          unit: product.unit, unitPrice: product.price, currency: product.currency, catalogAttributes: product.attributes ?? {},
+          quantity: 1, attributes: {}, lineTotal: product.price,
+        });
+      }
+    }
+    catalogLines = [];
+    for (const row of updates) {
+      const original = byId.get(row.catalogItemId);
+      if (!original || typeof row.quantity !== "number") return fail(response, "Dòng sản phẩm không hợp lệ.", 422);
+      const line = editedQuoteProduct(original, row.product === undefined ? {} : row.product);
+      if (typeof line === "string") return fail(response, line, 422);
+      catalogLines.push(line);
+    }
   }
   const body = isRecord(request.body) ? request.body : {};
   if (body.recalculateWithAi !== undefined && typeof body.recalculateWithAi !== "boolean") return fail(response, "Yêu cầu tính lại dự toán không hợp lệ.", 422);
@@ -1955,7 +2154,8 @@ app.patch("/quotes/:id", async (request, response) => {
     }
   }
   const existingSupplementalLines = quote.lines.filter((line) => line.source === "supplemental");
-  const rawSupplementalProducts = Object.prototype.hasOwnProperty.call(body, "supplementalProducts")
+  const keepSupplemental = editProducts && !Object.prototype.hasOwnProperty.call(body, "supplementalProducts");
+  const rawSupplementalProducts = keepSupplemental ? [] : Object.prototype.hasOwnProperty.call(body, "supplementalProducts")
     ? body.supplementalProducts
     : existingSupplementalLines.map((line) => ({
       id: line.catalogItemId, informationField: line.supplementalFor, name: line.name, description: line.description ?? "",
@@ -1964,7 +2164,7 @@ app.patch("/quotes/:id", async (request, response) => {
   if (!Array.isArray(rawSupplementalProducts) || rawSupplementalProducts.length > 30) return fail(response, "Báo giá chỉ được bổ sung tối đa 30 dòng sản phẩm.");
   const existingSupplementalById = new Map(existingSupplementalLines.map((line) => [line.catalogItemId, line]));
   const usedSupplementalIds = new Set<string>();
-  const supplementalLines: Quote["lines"] = [];
+  const supplementalLines: Quote["lines"] = keepSupplemental ? existingSupplementalLines : [];
   for (const rawProduct of rawSupplementalProducts) {
     if (!isRecord(rawProduct)) return fail(response, "Dòng sản phẩm bổ sung không hợp lệ.");
     const name = typeof rawProduct.name === "string" ? rawProduct.name.trim() : "";
@@ -1973,8 +2173,9 @@ app.patch("/quotes/:id", async (request, response) => {
     const unit = typeof rawProduct.unit === "string" ? rawProduct.unit.trim() : "";
     const quantity = rawProduct.quantity;
     const unitPrice = rawProduct.unitPrice;
-    const priceUnavailable = recalculateWithAi && rawProduct.priceUnavailable === true;
-    if (rawProduct.priceUnavailable !== undefined && (typeof rawProduct.priceUnavailable !== "boolean" || (rawProduct.priceUnavailable && !recalculateWithAi))) return fail(response, "Hãy nhập đơn giá trước khi lưu sản phẩm bổ sung.", 422);
+    const preserveMissing = editProducts && typeof rawProduct.id === "string" && existingSupplementalById.get(rawProduct.id)?.priceUnavailable === true;
+    const priceUnavailable = (recalculateWithAi || preserveMissing) && rawProduct.priceUnavailable === true;
+    if (rawProduct.priceUnavailable !== undefined && (typeof rawProduct.priceUnavailable !== "boolean" || (rawProduct.priceUnavailable && !priceUnavailable))) return fail(response, "Hãy nhập đơn giá trước khi lưu sản phẩm bổ sung.", 422);
     if (!validText(name, 250) || description.length > 2000 || !validText(unit, 50)) return fail(response, "Mỗi dòng bổ sung cần có tên sản phẩm và đơn vị tính hợp lệ.");
     if (typeof quantity !== "number" || !Number.isFinite(quantity) || quantity <= 0 || quantity > 1_000_000) return fail(response, "Số lượng sản phẩm bổ sung phải lớn hơn 0 và không vượt quá 1.000.000.");
     if (typeof unitPrice !== "number" || !Number.isFinite(unitPrice) || unitPrice < 0 || unitPrice > 1e12) return fail(response, "Đơn giá sản phẩm bổ sung phải là số tiền không âm.");
@@ -1990,10 +2191,16 @@ app.patch("/quotes/:id", async (request, response) => {
     if (informationField && existingLine?.supplementalFor !== informationField && (!currentQuote.informationNeeded.includes(informationField) || !isSupplementalProductInformation(informationField))) {
       return fail(response, "Mục thông tin cần bổ sung không khớp với sản phẩm.");
     }
+    const attributes = { ...existingLine?.attributes };
+    if (rawProduct.note !== undefined) {
+      if (typeof rawProduct.note !== "string" || rawProduct.note.length > 500) return fail(response, "Ghi chú sản phẩm không hợp lệ.", 422);
+      if (rawProduct.note.trim()) attributes["Ghi chú"] = rawProduct.note.trim();
+      else delete attributes["Ghi chú"];
+    }
     supplementalLines.push({
       catalogItemId: id, source: "supplemental", ...(informationField ? { supplementalFor: informationField } : {}),
       sku: "", name, description, quantity, unit, unitPrice: priceUnavailable ? 0 : unitPrice, currency: quote.currency,
-      catalogAttributes: existingLine?.catalogAttributes ?? {}, attributes: existingLine?.attributes ?? {},
+      catalogAttributes: existingLine?.catalogAttributes ?? {}, attributes,
       ...(priceUnavailable ? { priceUnavailable: true, supplementalFor: informationField ?? `Sản phẩm cần bổ sung giá: ${name}` } : {}),
       lineTotal: priceUnavailable ? 0 : roundMoney(quantity * unitPrice),
     });
@@ -2022,6 +2229,7 @@ app.patch("/quotes/:id", async (request, response) => {
       })), taxRateConfirmed ? taxRate : 0)
       : { lines: [], subtotal: 0, taxRate, taxAmount: 0, total: 0, currency: quote.currency };
     const lines = [...recalculated.lines, ...supplementalLines];
+    if (editProducts && !lines.length) return fail(response, "Dự toán cần ít nhất một sản phẩm.", 422);
     const subtotal = roundMoney(lines.reduce((sum, line) => sum + line.lineTotal, 0));
     const taxAmount = roundMoney(subtotal * (taxRateConfirmed ? taxRate : 0));
     totals = {
@@ -2039,11 +2247,12 @@ app.patch("/quotes/:id", async (request, response) => {
     return fail(response, error instanceof Error ? error.message : "Không thể tính lại báo giá.");
   }
   const informationConfirmed = request.body?.informationConfirmed === true || quote.informationConfirmed;
-  let informationNeeded = currentQuote.informationNeeded.filter((field) =>
+  let informationNeeded = cleanMissingInformation(currentQuote.informationNeeded, totals.lines.length > 0).filter((field) =>
+    !(totals.lines.length > 0 && field === "Chưa có sản phẩm trong báo giá.") &&
     !(taxRateConfirmed && isTaxInformation(field)) && !(shippingFeeConfirmed && isShippingInformation(field))
     && !isAnsweredQuoteChargeQuestion(field, { taxRate, taxRateConfirmed, shippingFee, shippingFeeConfirmed }),
   );
-  informationNeeded = removeAnsweredSupplementalPriceQuestions(informationNeeded, supplementalLines);
+  informationNeeded = removeAnsweredSupplementalPriceQuestions(informationNeeded, supplementalLines, quote.suggestedProducts);
   if (!taxRateConfirmed && !informationNeeded.some(isTaxInformation)) informationNeeded.push("VAT: cần xác nhận thuế suất.");
   if (!shippingFeeConfirmed && !informationNeeded.some(isShippingInformation)) informationNeeded.push("Phí vận chuyển: cần xác nhận số tiền hoặc xác nhận miễn phí.");
   const unresolved = informationNeeded.some((field) => isSupplementalProductInformation(field)
@@ -2064,7 +2273,7 @@ app.patch("/quotes/:id", async (request, response) => {
   let updatedQuote: Quote = {
     ...quote, ...totals, ...customer, informationNeeded, additionalInformation, validityDays, completionDate,
     revisionRequirements: revisionRequirements.trim(), informationConfirmed, status: nextStatus,
-    ...(additionalInformationBindingChanged ? { templateFillPlan: undefined, xlsxTemplateFillPlan: undefined } : {}),
+    ...(additionalInformationBindingChanged || editProducts ? { templateFillPlan: undefined, xlsxTemplateFillPlan: undefined } : {}),
   };
   if (quote.kind !== "customer" && quote.kind !== "budget" && additionalInformationBindingChanged) updatedQuote.requiresAiRecalculation = true;
   if (updatedQuote.requiresAiRecalculation) { updatedQuote.status = "needs_info"; updatedQuote.informationConfirmed = false; }
@@ -2139,6 +2348,33 @@ app.post("/quotes/:id/approve", async (request, response) => {
   );
   if (!result) return fail(response, "Chỉ có thể duyệt báo giá nháp hoặc đang chờ duyệt.", 409);
   await writeAudit(db, user, "quote_approved", "quote", id.toHexString());
+  response.json({ quote: result });
+});
+
+
+app.post("/quotes/:id/return-to-draft", async (request, response) => {
+  const id = asId(request.params.id);
+  if (!id) return fail(response, "Mã báo giá không hợp lệ.");
+  const db = await connectDatabase();
+  const user = userOf(request);
+  const quotes = db.collection<Quote>("quotes");
+  const current = await quotes.findOne({ _id: id, companyId: user.companyId });
+  if (!current) return fail(response, "Không tìm thấy báo giá.", 404);
+  if (current.status !== "approved") return fail(response, "Chỉ có thể chuyển báo giá đã duyệt về nháp.", 409);
+  if (current.kind !== "customer") {
+    const linkedContract = await db.collection<Contract>("contracts").findOne({ companyId: user.companyId, quoteId: id.toHexString() });
+    if (linkedContract) return fail(response, "Báo giá đã có hợp đồng liên kết nên không thể chuyển về nháp.", 409);
+  }
+  const result = await quotes.findOneAndUpdate(
+    { _id: id, companyId: user.companyId, status: "approved", updatedAt: current.updatedAt },
+    {
+      $set: { status: "draft", updatedAt: new Date() },
+      $unset: { approvedBy: "", approvedAt: "", rejectionReason: "" },
+    },
+    { returnDocument: "after" },
+  );
+  if (!result) return fail(response, "Báo giá đã thay đổi. Vui lòng tải lại rồi thử lại.", 409);
+  await writeAudit(db, user, "quote_returned_to_draft", "quote", id.toHexString());
   response.json({ quote: result });
 });
 
@@ -2409,6 +2645,20 @@ app.get(["/contracts/:id/docx", "/contracts/:id/file"], async (request, response
 });
 
 
+function parseDocumentInfo(raw: unknown): DocumentInfo | string {
+  if (!isRecord(raw)) return "Thông tin chứng từ không hợp lệ.";
+  const info = {} as DocumentInfo;
+  for (const group of documentInfoGroups) {
+    for (const [key, label, required] of group.fields) {
+      const value = raw[key];
+      if (typeof value !== "string" || value.length > 250 || (required && !value.trim())) return `${label} không hợp lệ.`;
+      if (key.endsWith("Email") && value.trim() && !validEmail(value.trim())) return `${label} không hợp lệ.`;
+      info[key] = value.trim();
+    }
+  }
+  return info;
+}
+
 app.patch("/contracts/:id", async (request, response) => {
   const id = asId(request.params.id);
   if (!id) return fail(response, "Mã hợp đồng không hợp lệ.");
@@ -2416,6 +2666,18 @@ app.patch("/contracts/:id", async (request, response) => {
   const user = userOf(request);
   const current = await db.collection<Contract>("contracts").findOne({ _id: id, companyId: user.companyId, status: "draft" });
   if (!current) return fail(response, "Chỉ có thể sửa hợp đồng nháp.", 409);
+  if (request.body?.documentInfo !== undefined) {
+    const info = parseDocumentInfo(request.body.documentInfo);
+    if (typeof info === "string") return fail(response, info, 422);
+    const now = new Date();
+    const contract = await db.collection<Contract>("contracts").findOneAndUpdate(
+      { _id: id, companyId: user.companyId, status: "draft", updatedAt: current.updatedAt },
+      { $set: { ...info, infoUpdatedAt: now, updatedAt: now } }, { returnDocument: "after" },
+    );
+    if (!contract) return fail(response, "Hợp đồng đã thay đổi, hãy tải lại.", 409);
+    await writeAudit(db, user, "contract_updated", "contract", id.toHexString());
+    return response.json({ contract: await contractWithSourceLines(db, contract) });
+  }
   const fields = ["scope", "paymentTerms", "deliveryTerms", "projectName", "projectAddress", "deliverables", "signingPlace"] as const;
   const updates: Record<string, string> = {};
   for (const field of fields) {
@@ -2579,8 +2841,9 @@ app.get(["/acceptance-records/:id/docx", "/acceptance-records/:id/file"], async 
   const db = await connectDatabase();
   const record = await db.collection<AcceptanceRecord>("acceptanceRecords").findOne({ _id: id, companyId: user.companyId });
   if (!record) return fail(response, "Không tìm thấy biên bản nghiệm thu.", 404);
-  const contract = await db.collection<Contract>("contracts").findOne({ _id: asId(record.contractId), companyId: user.companyId });
-  if (!contract) return fail(response, "Không tìm thấy hợp đồng liên kết.", 404);
+  const storedContract = await db.collection<Contract>("contracts").findOne({ _id: asId(record.contractId), companyId: user.companyId });
+  if (!storedContract) return fail(response, "Không tìm thấy hợp đồng liên kết.", 404);
+  const contract = { ...await contractWithSourceLines(db, storedContract), ...record.documentInfo };
   const overrideTemplateId = request.query.templateId === undefined ? null : asId(String(request.query.templateId));
   if (request.query.templateId !== undefined && !overrideTemplateId) return fail(response, "Mã mẫu nghiệm thu không hợp lệ.");
   const savedTemplateId = record.template?.id ? asId(record.template.id) : null;
@@ -2665,7 +2928,7 @@ app.get(["/acceptance-records/:id/settlement/file", "/acceptance-records/:id/set
   if (record.status !== "completed") return fail(response, "Hãy hoàn tất nghiệm thu trước khi xuất hồ sơ quyết toán.", 409);
   const storedContract = await db.collection<Contract>("contracts").findOne({ _id: asId(record.contractId), companyId: user.companyId });
   if (!storedContract) return fail(response, "Không tìm thấy hợp đồng liên kết.", 404);
-  const contract = await contractWithSourceLines(db, storedContract);
+  const contract = { ...await contractWithSourceLines(db, storedContract), ...record.documentInfo };
   const templateId = request.query.templateId === undefined ? null : asId(String(request.query.templateId));
   if (request.query.templateId !== undefined && !templateId) return fail(response, "Mã mẫu quyết toán không hợp lệ.");
   const templates = db.collection<QuoteTemplate>("quoteTemplates");
@@ -2730,20 +2993,33 @@ app.get(["/acceptance-records/:id/settlement/file", "/acceptance-records/:id/set
 
 app.patch("/acceptance-records/:id", async (request, response) => {
   const id = asId(request.params.id);
-  const acceptedDate = request.body?.acceptedDate;
-  const location = request.body?.location;
-  const result = request.body?.result;
-  const notes = request.body?.notes;
-  const lines = request.body?.lines;
-  if (!id || !validDocumentDate(acceptedDate) || !validText(location, 250) || !validText(result, 2000)
-    || typeof notes !== "string" || notes.length > 4000 || !Array.isArray(lines)) {
-    return fail(response, "Thông tin nghiệm thu không hợp lệ.");
-  }
+  if (!id) return fail(response, "Mã nghiệm thu không hợp lệ.");
   const db = await connectDatabase();
   const user = userOf(request);
   const current = await db.collection<AcceptanceRecord>("acceptanceRecords").findOne({ _id: id, companyId: user.companyId });
   if (!current) return fail(response, "Không tìm thấy biên bản nghiệm thu.", 404);
   if (current.status !== "draft") return fail(response, "Biên bản đã hoàn tất, không thể sửa.", 409);
+  if (request.body?.documentInfo !== undefined) {
+    const documentInfo = parseDocumentInfo(request.body.documentInfo);
+    if (typeof documentInfo === "string") return fail(response, documentInfo, 422);
+    const now = new Date();
+    const record = await db.collection<AcceptanceRecord>("acceptanceRecords").findOneAndUpdate(
+      { _id: id, companyId: user.companyId, status: "draft", updatedAt: current.updatedAt },
+      { $set: { documentInfo, infoUpdatedAt: now, updatedAt: now } }, { returnDocument: "after" },
+    );
+    if (!record) return fail(response, "Biên bản đã thay đổi, hãy tải lại.", 409);
+    await writeAudit(db, user, "acceptance_updated", "acceptanceRecord", id.toHexString());
+    return response.json({ record });
+  }
+  const acceptedDate = request.body?.acceptedDate;
+  const location = request.body?.location;
+  const result = request.body?.result;
+  const notes = request.body?.notes;
+  const lines = request.body?.lines;
+  if (!validDocumentDate(acceptedDate) || !validText(location, 250) || !validText(result, 2000)
+    || typeof notes !== "string" || notes.length > 4000 || !Array.isArray(lines)) {
+    return fail(response, "Thông tin nghiệm thu không hợp lệ.");
+  }
   const storedContract = await db.collection<Contract>("contracts").findOne({ _id: asId(current.contractId), companyId: user.companyId });
   if (!storedContract) return fail(response, "Không tìm thấy hợp đồng liên kết.", 404);
   const contract = await contractWithSourceLines(db, storedContract);
@@ -2803,6 +3079,7 @@ app.post("/quotes/:id/export/retry", async (request, response) => {
     companyId: user.companyId,
     sourceId: id.toHexString(),
     kind: "customer_quote",
+    ...(quote.customerProductsUpdatedAt && { createdAt: { $gte: quote.customerProductsUpdatedAt } }),
     status: { $in: ["queued", "running"] },
   }, { sort: { createdAt: -1 } });
   const job = latestJob
@@ -2960,6 +3237,7 @@ app.get("/quotes/:id/pdf", async (request, response) => {
       companyId: user.companyId,
       sourceId: id.toHexString(),
       kind: "customer_quote",
+      ...(quote.customerProductsUpdatedAt && { createdAt: { $gte: quote.customerProductsUpdatedAt } }),
     }, { sort: { createdAt: -1 } });
     if (!latestJob || latestJob.status !== "completed" || !latestJob.fileId) return fail(response, "File báo giá chính thức chưa được tạo và lưu xong trên Cloudinary.", 409);
     return response.redirect(307, `/files/${encodeURIComponent(latestJob.fileId)}/download`);

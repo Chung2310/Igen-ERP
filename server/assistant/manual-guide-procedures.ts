@@ -180,17 +180,24 @@ export const MANUAL_PROCEDURES: ManualProcedure[] = [
   procedure("quotation-import", "POST", /^\/quotation\/catalog\/import\/(preview|confirm)$/, "src/modules/quotation/PriceListPanel.tsx", ["Nhập Excel/CSV", "Xác nhận và nhập"], [
     "Chọn Nhập Excel/CSV trong Bảng giá, chọn tệp và sheet cần nhập. Chọn dòng tiêu đề và ghép các cột đúng ý nghĩa.", "Kiểm tra dữ liệu xem trước. Nếu chỉ muốn kiểm tra thì dừng tại đây. Khi muốn lưu, chọn Xác nhận và nhập, sau đó kiểm tra các sản phẩm đã nhập.",
   ]),
-  procedure("quotation-customer-create", "POST", /^\/quotation\/customer-quotes$/, "src/modules/quotation/CustomerQuotes.tsx", ["Tạo báo giá khách", "Tạo báo giá"], [
-    "Trong Báo giá khách, chọn Tạo báo giá khách. Chọn khách hàng, thêm sản phẩm từ bảng giá, nhập số lượng và kiểm tra giá.", "Chọn Tạo báo giá, mở lại báo giá để kiểm tra tổng tiền và thông tin khách.",
+  procedure("quotation-customer-create", "POST", /^\/quotation\/customer-quotes$/, "src/modules/quotation/CustomerQuotes.tsx", ["Tạo báo giá mới", "Tạo báo giá"], [
+    "Trong Báo giá khách, chọn Tạo báo giá mới. Nhập thông tin khách, chọn mẫu và sản phẩm, kiểm tra đơn giá.", "Chọn Tạo báo giá, mở lại báo giá để kiểm tra đơn giá và thông tin khách.",
+  ]),
+  procedure("quotation-estimate-direct", "POST", /^\/quotation\/quotes\/direct$/, "src/modules/quotation/App.tsx", ["Tạo dự toán mới", "Tự chọn sản phẩm"], [
+    "Mở Dự toán, chọn Tạo dự toán mới. Nhập thông tin khách hàng và chọn mẫu dự toán.",
+    "Chọn sản phẩm từ bảng giá, mô tả nhu cầu để nhận gợi ý hoặc đính kèm tệp. Kiểm tra số lượng, ghi chú và đơn giá rồi chọn Tạo dự toán.",
   ]),
   procedure("quotation-estimate-from-customer", "POST", /^\/quotation\/quotes\/from-customer$/, "src/modules/quotation/App.tsx", ["Tạo từ báo giá khách", "Tạo dự toán"], [
     "Trong Dự toán, chọn Tạo từ báo giá khách. Chọn đúng báo giá nguồn, bổ sung thông tin cần thiết rồi chọn Tạo dự toán.", "Kiểm tra dự toán đã tạo. Nếu bước tạo file bị gián đoạn, mở lại chứng từ để kiểm tra trước khi tạo thêm dự toán.",
   ]),
-  procedure("quotation-quote-update", "PATCH", /^\/quotation\/quotes\/:id$/, "src/modules/quotation/App.tsx", ["Lưu thay đổi", "Lưu thông tin bổ sung"], [
-    "Mở đúng dự toán hoặc báo giá, chỉnh thông tin khách hàng, số lượng hoặc phần bổ sung tương ứng với yêu cầu.", "Lưu thay đổi tại phần đang sửa. Đối chiếu tổng tiền, VAT và vận chuyển trước khi tạo hoặc tải lại file.",
+  procedure("quotation-quote-update", "PATCH", /^\/quotation\/quotes\/:id$/, "src/modules/quotation/App.tsx", ["Lưu thay đổi", "Sửa thông tin khách hàng"], [
+    "Mở chứng từ và chọn Sửa thông tin để cập nhật khách hàng. Với báo giá khách, thêm sản phẩm từ bảng giá hoặc chọn Sửa dưới tên hàng. Với dự toán, có thể thêm hàng ngoài bảng giá, sửa số lượng, đơn giá hoặc xóa dòng.", "Lưu thay đổi tại phần đang sửa. Đối chiếu tổng tiền, VAT và vận chuyển trước khi tạo hoặc tải lại file.",
   ]),
   procedure("quotation-approve", "POST", /^\/quotation\/quotes\/:id\/approve$/, "src/modules/quotation/App.tsx", ["Duyệt dự toán"], [
     "Mở đúng dự toán chờ duyệt, kiểm tra sản phẩm, số lượng, giá, VAT và điều kiện vận chuyển. Chọn Duyệt dự toán và đọc xác nhận trước khi đồng ý.",
+  ]),
+  procedure("quotation-return-to-draft", "POST", /^\/quotation\/quotes\/:id\/return-to-draft$/, "src/modules/quotation/App.tsx", ["Chuyển về nháp"], [
+    "Mở báo giá khách hoặc dự toán đã duyệt, chọn Chuyển về nháp và xác nhận đúng mã chứng từ. Dự toán đã có hợp đồng liên kết không thể chuyển về nháp.",
   ]),
   procedure("quotation-reject", "POST", /^\/quotation\/quotes\/:id\/reject$/, "src/modules/quotation/App.tsx", ["Gửi nhận xét trả lại"], [
     "Mở dự toán cần trả lại, điền rõ nhận xét và nội dung cần sửa. Chọn Gửi nhận xét trả lại rồi kiểm tra trạng thái dự toán.",
@@ -198,8 +205,8 @@ export const MANUAL_PROCEDURES: ManualProcedure[] = [
   procedure("quotation-contract-create", "POST", /^\/quotation\/contracts$/, "src/modules/quotation/ContractWorkflow.tsx", ["Tạo hợp đồng từ dự toán"], [
     "Trong Hợp đồng, chọn Tạo hợp đồng từ dự toán. Chọn dự toán đã duyệt, kiểm tra thông tin hai bên, điều khoản và mẫu hợp đồng trước khi lưu.",
   ]),
-  procedure("quotation-contract-update", "PATCH", /^\/quotation\/contracts\/:id$/, "src/modules/quotation/ContractWorkflow.tsx", ["Lưu nội dung hợp đồng"], [
-    "Mở hợp đồng còn ở trạng thái nháp. Cập nhật nội dung được phép sửa rồi chọn Lưu nội dung hợp đồng. Tạo file từ bản đã lưu nếu cần.",
+  procedure("quotation-contract-update", "PATCH", /^\/quotation\/contracts\/:id$/, "src/modules/quotation/ContractWorkflow.tsx", ["Sửa thông tin", "Lưu nội dung hợp đồng"], [
+    "Mở hợp đồng nháp. Chọn Sửa thông tin để cập nhật hai bên và công trình, rồi chọn Lưu thay đổi. Với điều khoản, chọn Lưu nội dung hợp đồng. Tạo file từ bản đã lưu nếu cần.",
   ]),
   procedure("quotation-contract-sign", "POST", /^\/quotation\/contracts\/:id\/sign$/, "src/modules/quotation/ContractWorkflow.tsx", ["Xác nhận đã ký"], [
     "Mở đúng hợp đồng và kiểm tra hợp đồng thực tế đã ký. Chọn Xác nhận đã ký, đọc hộp xác nhận rồi đồng ý. Kiểm tra trạng thái trước khi lập nghiệm thu.",
@@ -207,8 +214,8 @@ export const MANUAL_PROCEDURES: ManualProcedure[] = [
   procedure("quotation-acceptance-create", "POST", /^\/quotation\/acceptance-records$/, "src/modules/quotation/ContractWorkflow.tsx", ["Tạo nghiệm thu", "Lưu biên bản"], [
     "Mở hợp đồng đã ký, chọn Tạo nghiệm thu. Điền khối lượng và nội dung nghiệm thu theo từng dòng hợp đồng, kiểm tra phần còn lại rồi chọn Lưu biên bản.",
   ]),
-  procedure("quotation-acceptance-update", "PATCH", /^\/quotation\/acceptance-records\/:id$/, "src/modules/quotation/ContractWorkflow.tsx", ["Lưu biên bản"], [
-    "Mở biên bản nghiệm thu còn nháp, sửa đúng dòng khối lượng hoặc nội dung cần thay đổi. Chọn Lưu biên bản và kiểm tra lại số lượng, giá trị nghiệm thu.",
+  procedure("quotation-acceptance-update", "PATCH", /^\/quotation\/acceptance-records\/:id$/, "src/modules/quotation/ContractWorkflow.tsx", ["Sửa thông tin", "Lưu biên bản"], [
+    "Mở biên bản nghiệm thu nháp. Chọn Sửa thông tin để cập nhật hai bên và công trình riêng cho biên bản, rồi chọn Lưu thay đổi. Với khối lượng, sửa đúng dòng cần thay đổi. Chọn Lưu biên bản và kiểm tra lại số lượng, giá trị nghiệm thu.",
   ]),
   procedure("quotation-acceptance-complete", "POST", /^\/quotation\/acceptance-records\/:id\/complete$/, "src/modules/quotation/ContractWorkflow.tsx", ["Hoàn tất nghiệm thu"], [
     "Mở đúng biên bản, đối chiếu khối lượng đã nghiệm thu và giá trị với hợp đồng. Chọn Hoàn tất nghiệm thu, xác nhận rồi kiểm tra trạng thái chứng từ.",
@@ -216,7 +223,7 @@ export const MANUAL_PROCEDURES: ManualProcedure[] = [
   procedure("quotation-budget-create", "POST", /^\/quotation\/budget-plans\/suggest$/, "src/modules/quotation/BudgetPlanner.tsx", ["Tạo tư vấn ngân sách mới"], [
     "Trong Ngân sách, chọn Tạo tư vấn ngân sách mới. Nhập nhu cầu, ngân sách và dữ liệu dự án, kiểm tra hạn mức AI trước khi tạo phương án.", "Sau khi có kết quả, đọc các giả định và câu hỏi còn thiếu trước khi sử dụng phương án.",
   ]),
-  procedure("quotation-budget-update", "PATCH", /^\/quotation\/budget-plans\/:id$/, "src/modules/quotation/BudgetPlanner.tsx", ["Lưu câu trả lời và tính lại bằng AI", "Xác nhận giả định", "Lưu sửa đổi"], [
+  procedure("quotation-budget-update", "PATCH", /^\/quotation\/budget-plans\/:id$/, "src/modules/quotation/BudgetPlanner.tsx", ["Lưu đầy đủ câu trả lời và tính lại", "Xác nhận giả định", "Lưu sửa đổi"], [
     "Mở đúng phương án trong Ngân sách. Với số lượng, sửa đúng dòng và lưu sửa đổi. Với câu hỏi, nhập câu trả lời tại câu hỏi tương ứng. Với giả định, kiểm tra rồi chọn Xác nhận giả định.", "Nếu bổ sung hạng mục, dùng Thêm sản phẩm mới và kiểm tra dòng được thêm. Chỉ dùng thao tác tính lại bằng AI khi muốn tính lại và còn hạn mức. Đối chiếu tổng ngân sách sau khi lưu.",
   ]),
   procedure("repair-create", "POST", /^\/repair\/tickets$/, "src/modules/repair/GeneralRepairIntakeDialog.tsx", ["Tạo phiếu tiếp nhận"], [

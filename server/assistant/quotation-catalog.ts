@@ -1,3 +1,4 @@
+import { documentInfoKeys as documentKeys } from "../../src/shared/quotation-document-info";
 import type { AssistantDataShape, AssistantField } from "../../src/shared/assistant-workflow";
 import type { AssistantOperation } from "./catalog";
 import { quotationRoutePermissions } from "../modules/quotation/permissions";
@@ -31,13 +32,14 @@ const contractFields = [ref("quoteId", "Dự toán đã duyệt", "quote", true,
     if (["companyName", "companyAddress", "companyRepresentative", "depositAmount"].includes(field.key)) return { ...field, required: false, systemRequired: false };
     return { ...field, required: false, systemRequired: false, requiredWhen: { field: "quoteId", present: true } };
   });
-const editableContract = new Set(["scope", "paymentTerms", "deliveryTerms", "projectName", "projectAddress", "deliverables", "signingPlace", "bankDetails", "otherTerms", "signedDate", "depositAmount"]);
+const documentFields = optional(contractFields.filter(field => documentKeys.some(key => key === field.key))).map(({ requiredWhen, ...field }) => field);
+const editableContract = new Set([...documentKeys, "scope", "paymentTerms", "deliveryTerms", "projectName", "projectAddress", "deliverables", "signingPlace", "bankDetails", "otherTerms", "signedDate", "depositAmount"]);
 const contractOutputs = ["contractNumber", "quoteNumber", "customerName", "customerEmail", "customerPhone", "customerAddress", "customerTaxId", "customerRepresentative", "companyName", "companyAddress", "companyTaxId", "companyPhone", "companyEmail", "companyRepresentative", "status", "projectName", "projectAddress", "scope", "paymentTerms", "deliveryTerms", "deliverables", "depositAmount", "bankDetails", "otherTerms", "signingPlace", "signedDate", "total", "currency"];
 const acceptanceAmountFields = [number("settlementAmount", "Giá trị quyết toán", false), number("amountPaid", "Số tiền đã thanh toán", false)];
 const acceptanceFields = [ref("contractId", "Hợp đồng đã ký", "contract", true, { status: "signed" }), ref("templateId", "Mẫu nghiệm thu", "template", false, { category: "acceptance" }), date("acceptedDate", "Ngày nghiệm thu", true), text("location", "Địa điểm nghiệm thu", true), text("result", "Kết quả nghiệm thu", true, 2000), text("notes", "Ghi chú nghiệm thu", false, 4000),
   ...["startTime", "endTime"].map(key => ({ ...text(key, key === "startTime" ? "Giờ bắt đầu" : "Giờ kết thúc", true), pattern: "^([01]\\d|2[0-3]):[0-5]\\d$" })), text("handoverDetails", "Hồ sơ bàn giao thực tế", true, 4000), text("qualityAssessment", "Đánh giá chất lượng", true, 2000), { ...number("paymentDueDays", "Hạn thanh toán (ngày)", false, 3650), integer: true },
   json("lines", "Khối lượng nghiệm thu theo thứ tự dòng hợp đồng (từ 0)", rows({ lineIndex: { type: "number", label: "Vị trí dòng", required: true, min: 0, integer: true }, acceptedQuantity: { type: "number", label: "Khối lượng nghiệm thu", required: true, min: 0, max: 1e6 }, acceptedDetails: string("Thông tin nghiệm thu sản phẩm", false, 1000) }), true)];
-const acceptanceOutputs = ["acceptanceNumber", "contractNumber", "status", "acceptedDate", "startTime", "endTime", "location", "result", "notes", "handoverDetails", "qualityAssessment", "settlementAmount", "amountPaid", "paymentDueDays", "lines"];
+const acceptanceOutputs = [...documentKeys, "acceptanceNumber", "contractNumber", "status", "acceptedDate", "startTime", "endTime", "location", "result", "notes", "handoverDetails", "qualityAssessment", "settlementAmount", "amountPaid", "paymentDueDays", "lines"];
 export const QUOTATION_OPERATIONS: AssistantOperation[] = [];
 function add(id: string, title: string, path: string, method: AssistantOperation["method"], fields: AssistantField[] = [], resultFields: string[] = quoteFields, readOnly = method === "GET") {
   const permissions = quotationRoutePermissions(method, path);
@@ -73,13 +75,29 @@ QUOTATION_OPERATIONS.at(-1)!.fields.push(
 );
 QUOTATION_OPERATIONS.at(-1)!.description += " Lọc ngày lập bằng from/to theo ngày Việt Nam, bao gồm cả ngày cuối. Khi hỏi theo tháng phải có đủ khoảng ngày của tháng, không được bỏ kỳ. Danh sách có phân trang, không dùng một trang để kết luận tổng số hoặc tổng tiền toàn bộ.";
 add("quote.detail", "Xem chi tiết báo giá hoặc dự toán", "/quotes/:id", "GET", [target("quote", "Báo giá hoặc dự toán")], quoteDetailFields);
-add("customer-quote.create", "Lập báo giá khách hàng từ bảng giá", "/customer-quotes", "POST", [...contact, ref("templateId", "Mẫu báo giá khách hàng", "template", true, { category: "quote" }), { ...json("items", "Sản phẩm khách hàng cần báo giá", rows({ catalogItemId: product, unit: string("Đơn vị tính"), quantity: { ...quantity, required: false } }), true), alternativeField: "sourceRequirements" }, { ...text("sourceRequirements", "Yêu cầu khách hàng (để AI gợi ý sản phẩm)", false, 10000), alternativeField: "items" }]);
+add("customer-quote.create", "Lập báo giá khách hàng từ bảng giá", "/customer-quotes", "POST", [...contact, ref("templateId", "Mẫu báo giá khách hàng", "template", true, { category: "quote" }), { ...json("items", "Sản phẩm khách hàng cần báo giá", rows({ catalogItemId: { ...product, required: false }, externalName: string("Sản phẩm chưa có trong bảng giá", false, 120), unitPrice: { type: "number", label: "Đơn giá riêng cho báo giá", min: 0, max: 1e12 }, unit: string("Đơn vị tính"), quantity: { ...quantity, required: false }, note: string("Ghi chú", false, 500) }), true), alternativeField: "sourceRequirements" }, { ...text("sourceRequirements", "Yêu cầu khách hàng (để AI gợi ý sản phẩm)", false, 10000), alternativeField: "items" }]);
+QUOTATION_OPERATIONS.at(-1)!.completionUpdateId = "quotation.quote.update";
+add("estimate.direct", "Tạo dự toán độc lập từ sản phẩm, gợi ý AI hoặc tệp", "/quotes/direct", "POST", [...contact, ref("templateId", "Mẫu dự toán", "template", true, { category: "estimate" }), { ...json("items", "Sản phẩm dự toán", rows({
+  catalogItemId: { ...product, required: false }, externalName: string("Tên hàng ngoài bảng giá", false, 120),
+  unitPrice: { type: "number", label: "Đơn giá riêng cho dự toán", min: 0, max: 1e12 },
+  unit: string("Đơn vị tính", false, 50), quantity: { ...quantity, required: false }, note: string("Ghi chú", false, 500) }), true), alternativeField: "sourceRequirements" }, { ...text("sourceRequirements", "Yêu cầu khách hàng (để AI gợi ý sản phẩm)", false, 10000), alternativeField: "items" }]);
 QUOTATION_OPERATIONS.at(-1)!.completionUpdateId = "quotation.quote.update";
 add("estimate.create", "Lập dự toán từ yêu cầu đã phân tích", "/quotes", "POST", [ref("requestId", "Yêu cầu đã phân tích", "request"), items(), ...optional(contact), bool("informationConfirmed", "Xác nhận thông tin yêu cầu")]);
 QUOTATION_OPERATIONS.at(-1)!.completionUpdateId = "quotation.quote.update";
 add("estimate.from-customer", "Lập dự toán từ báo giá khách hàng", "/quotes/from-customer", "POST", [ref("sourceQuoteId", "Báo giá khách hàng nguồn", "quote", true, { kind: "customer" }), { ...ref("templateId", "Mẫu dự toán", "template", false, { category: "estimate" }), requiredWhen: { field: "sourceQuoteId", present: true } }, { ...text("sourceRequirements", "Yêu cầu cụ thể để tính dự toán", false, 10000), requiredWhen: { field: "sourceQuoteId", present: true } }]);
-const quoteUpdates = [...optional(contact), items(false), json("supplementalProducts", "Sản phẩm bổ sung và đơn giá", rows({ name: string("Tên sản phẩm", true), unit: string("Đơn vị tính", true, 50), quantity, unitPrice: { type: "number", label: "Đơn giá", required: true, min: 0, max: 1e12 }, description: string("Mô tả", false, 2000), informationField: string("Mục thông tin còn thiếu", false, 2000) })), text("revisionRequirements", "Yêu cầu chỉnh sửa dự toán", false, 10000), json("additionalInformation", "Thông tin bổ sung cho các mục còn thiếu", object()), number("taxRate", "Thuế suất VAT (tỷ lệ từ 0 đến 1)", false, 1), bool("taxRateConfirmed", "Xác nhận thuế suất"), number("shippingFee", "Phí vận chuyển"), bool("shippingFeeConfirmed", "Xác nhận phí vận chuyển"), bool("informationConfirmed", "Xác nhận thông tin"), number("validityDays", "Hiệu lực báo giá (ngày)", false, 3650), date("completionDate", "Hạn hoàn thành")];
-add("quote.update", "Cập nhật hoặc bổ sung báo giá, dự toán", "/quotes/:id", "PATCH", [target("quote", "Báo giá hoặc dự toán cần sửa"), ...quoteUpdates]);
+const productChanges = [
+  json("additions", "Thêm từ bảng giá", rows({ catalogItemId: product, unit: string("Đơn vị tính"), quantity: { ...quantity, required: false }, note: string("Ghi chú", false, 500) })),
+  json("productEdits", "Sửa sản phẩm trên chứng từ", rows({
+    product: string("Tên hiện tại, mã hàng hoặc dòng số mấy", true), name: string("Tên mới"), unit: string("Đơn vị tính", false, 50),
+    description: string("Quy cách", false, 2000), note: string("Ghi chú", false, 500),
+    quantity: { ...quantity, required: false }, unitPrice: { type: "number", label: "Đơn giá", min: 0, max: 1e12 },
+  })),
+  json("removeProducts", "Các dòng cần xóa khỏi dự toán", rows({ product: string("Tên, mã hàng hoặc dòng số mấy", true) })),
+  text("removeProduct", "Xóa sản phẩm khỏi dự toán (tên, mã hàng hoặc dòng số mấy)"),
+];
+const quoteUpdates = [...optional(contact), ...productChanges, items(false), json("supplementalProducts", "Sản phẩm bổ sung và đơn giá", rows({ name: string("Tên sản phẩm", true), unit: string("Đơn vị tính", true, 50), quantity, unitPrice: { type: "number", label: "Đơn giá", required: true, min: 0, max: 1e12 }, description: string("Mô tả", false, 2000), informationField: string("Mục thông tin còn thiếu", false, 2000) })), json("additionalInformation", "Thông tin bổ sung cho các mục còn thiếu", object()), number("taxRate", "Thuế suất VAT (tỷ lệ từ 0 đến 1)", false, 1), bool("taxRateConfirmed", "Xác nhận thuế suất"), number("shippingFee", "Phí vận chuyển"), bool("shippingFeeConfirmed", "Xác nhận phí vận chuyển"), bool("informationConfirmed", "Xác nhận thông tin"), number("validityDays", "Hiệu lực báo giá (ngày)", false, 3650), date("completionDate", "Hạn hoàn thành")];
+add("quote.update", "Cập nhật hoặc bổ sung báo giá, dự toán", "/quotes/:id", "PATCH", [target("quote", "Báo giá hoặc dự toán cần sửa"), ...quoteUpdates], quoteDetailFields);
+add("quote.return-to-draft", "Chuyển báo giá hoặc dự toán đã duyệt về nháp", "/quotes/:id/return-to-draft", "POST", [{ ...target("quote", "Báo giá hoặc dự toán đã duyệt"), referenceContext: { status: "approved" } }]);
 for (const [action, title] of [["submit-review", "Gửi duyệt"], ["approve", "Duyệt"], ["reject", "Trả lại"], ["recalculate", "Tính lại bằng AI"], ["export/retry", "Thử tạo lại file"]]) add(`quote.${action.replace("/", "-")}`, `${title} báo giá hoặc dự toán`, `/quotes/:id/${action}`, "POST", [target("quote", "Báo giá hoặc dự toán"), ...(action === "reject" ? [text("reason", "Lý do trả lại", true, 1000)] : [])], action === "export/retry" ? ["status", "filename", "error"] : quoteFields);
 add("quote.delete", "Xóa báo giá hoặc dự toán", "/quotes/:id", "DELETE", [target("quote", "Báo giá hoặc dự toán cần xóa")], ["deleted"]);
 add("budget.list", "Tra cứu phương án dự toán theo ngân sách", "/budget-plans", "GET", [], ["description", "budget", "area", "floors", "total", "questions", "assumptions", "missingProducts", "createdAt"]);
@@ -98,12 +116,12 @@ for (const [action, title, fields] of [
 add("contract.list", "Tra cứu hợp đồng trong Báo giá", "/contracts", "GET", [], contractOutputs);
 add("contract.detail", "Xem chi tiết hợp đồng Báo giá", "/contracts/:id", "GET", [target("contract", "Hợp đồng")], [...contractOutputs, "lines"]);
 add("contract.create", "Tạo hợp đồng từ dự toán đã duyệt", "/contracts", "POST", contractFields, contractOutputs);
-add("contract.update", "Cập nhật hợp đồng Báo giá đang nháp", "/contracts/:id", "PATCH", [target("contract", "Hợp đồng cần sửa"), ...optional(contractFields.filter(f => editableContract.has(f.key))).map(({ defaultValue: _default, ...field }) => field)], contractOutputs);
+add("contract.update", "Cập nhật hợp đồng Báo giá đang nháp", "/contracts/:id", "PATCH", [target("contract", "Hợp đồng cần sửa"), ...optional(contractFields.filter(f => editableContract.has(f.key))).map(({ defaultValue: _default, requiredWhen: _when, ...field }) => field)], contractOutputs);
 add("contract.sign", "Xác nhận đã ký hợp đồng Báo giá", "/contracts/:id/sign", "POST", [target("contract", "Hợp đồng cần xác nhận đã ký"), date("signedDate", "Ngày ký thực tế", true)], contractOutputs);
 add("acceptance.list", "Tra cứu biên bản nghiệm thu", "/acceptance-records", "GET", [], acceptanceOutputs);
 add("acceptance.detail", "Xem chi tiết biên bản nghiệm thu", "/acceptance-records/:id", "GET", [target("acceptance", "Biên bản nghiệm thu")], acceptanceOutputs);
 add("acceptance.create", "Lập biên bản nghiệm thu từ hợp đồng đã ký", "/acceptance-records", "POST", acceptanceFields, acceptanceOutputs);
-add("acceptance.update", "Cập nhật biên bản nghiệm thu đang nháp", "/acceptance-records/:id", "PATCH", [target("acceptance", "Biên bản nghiệm thu cần sửa"), ...optional(acceptanceFields.filter(f => !["contractId", "templateId"].includes(f.key))), ...acceptanceAmountFields], acceptanceOutputs);
+add("acceptance.update", "Cập nhật biên bản nghiệm thu đang nháp", "/acceptance-records/:id", "PATCH", [target("acceptance", "Biên bản nghiệm thu cần sửa"), ...optional(acceptanceFields.filter(f => !["contractId", "templateId"].includes(f.key))), ...acceptanceAmountFields, ...documentFields], acceptanceOutputs);
 add("acceptance.complete", "Hoàn tất biên bản nghiệm thu", "/acceptance-records/:id/complete", "POST", [target("acceptance", "Biên bản nghiệm thu")], acceptanceOutputs);
 for (const [id, title, path, entity] of [
   ["quote.export", "Xuất file báo giá hoặc dự toán theo mẫu", "/quotes/:id/export", "quote"], ["quote.pdf", "Xuất PDF báo giá đã duyệt", "/quotes/:id/pdf", "quote"],

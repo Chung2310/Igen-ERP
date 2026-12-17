@@ -1,10 +1,10 @@
 import { useId, useState, type Ref, type FormEvent } from "react";
-import type { AssistantInputForm, AssistantInputField, AssistantReferenceSelection, AssistantValue, AssistantWorkflowSelection } from "../../shared/assistant-workflow";
+import type { AssistantInputForm, AssistantInputField, AssistantReferenceSelection, AssistantValue, AssistantWorkflowSelection, QuotationProductInput } from "../../shared/assistant-workflow";
 import { cn } from "../../modules/student-management/lib/utils";
 import { StyledSelect } from "./StyledSelect";
 
-const inputClass = "min-h-10 w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-2 text-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none disabled:cursor-not-allowed disabled:opacity-50";
-const buttonClass = "min-h-10 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-on-primary hover:bg-primary/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50";
+export const inputClass = "min-h-10 w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-2 text-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none disabled:cursor-not-allowed disabled:opacity-50";
+export const buttonClass = "min-h-10 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-on-primary hover:bg-primary/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50";
 const normalize = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[đĐ]/g, "d").toLocaleLowerCase("vi");
 function initialValue(field: AssistantInputField) {
   if (field.value === undefined) return "";
@@ -43,13 +43,22 @@ interface Props {
   disabled: boolean;
   submitting: boolean;
   error?: string;
-  onSubmit: (values: Record<string, AssistantValue>) => void;
+  onSubmit: (values: Record<string, AssistantValue>, products?: QuotationProductInput[]) => void;
 }
 export function AssistantMissingInfoForm({ form, groups, selected, searches, onSelect, onSearch, disabled, submitting, error, onSubmit, continueRef }: Props) {
   const id = useId();
   const fields = form?.fields || [];
   const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(fields.map(field => [field.key, initialValue(field)])));
-  const missing = fields.some(field => field.required && !values[field.key]?.trim()) || groups.some(group => group.required && !selected[group.key]?.length);
+  const [details, setDetails] = useState(new Map<string, { quantity: string; note: string }>());
+  const productGroup = groups.find(group => group.quotationProducts);
+  const productKeys = productGroup ? selected[productGroup.key] || [] : [];
+  const products = productKeys.map(value => {
+    const row = details.get(value);
+    const note = row?.note.trim();
+    return { value, quantity: Number(row?.quantity ?? 1), ...(note ? { note } : {}) };
+  });
+  const invalidQuantity = products.some(row => !(row.quantity > 0 && row.quantity <= 1e6));
+  const missing = invalidQuantity || fields.some(field => field.required && !values[field.key]?.trim()) || groups.some(group => group.required && !selected[group.key]?.length);
   const unchangedError = fields.some(field => field.error && values[field.key] === initialValue(field));
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -60,7 +69,8 @@ export function AssistantMissingInfoForm({ form, groups, selected, searches, onS
       const value = field.type === "number" ? Number(raw) : field.type === "boolean" ? raw === "true" : field.type === "datetime" ? `${raw}${raw.length === 16 ? ":00" : ""}+07:00` : raw;
       return [[field.key, value]];
     }));
-    onSubmit(result);
+    if (products.length) onSubmit(result, products);
+    else onSubmit(result);
   };
   return <form aria-labelledby={`${id}-title`} aria-busy={submitting} className="max-w-4xl space-y-3 rounded-lg border border-outline-variant bg-surface-container-lowest p-3 text-sm text-on-surface sm:p-4" onSubmit={submit}>
     <header>
@@ -90,17 +100,41 @@ export function AssistantMissingInfoForm({ form, groups, selected, searches, onS
         {group.options.length > 8 && <label className="block space-y-1 text-xs text-on-surface-variant"><span>Tìm trong danh sách {group.label.toLocaleLowerCase("vi")}</span><input type="search" value={search} onChange={event => onSearch(group.key, event.target.value)} className={inputClass} placeholder="Nhập tên hoặc mã để lọc" /></label>}
         {!group.multiple ? <StyledSelect value={selected[group.key]?.[0] || ""} options={[...(!group.required ? [{ value: "", label: "Bỏ qua" }] : []), ...visible]} onChange={value => onSelect(group.key, value, Boolean(value), false)} ariaLabel={group.label} placeholder={`Chọn ${group.label.toLocaleLowerCase("vi")}`} required={group.required} disabled={disabled} describedBy={missing ? `${id}-help` : undefined} />
           : <ul className="grid max-h-56 grid-cols-1 gap-2 overflow-y-auto overscroll-contain sm:grid-cols-2">
-            {visible.map((option, optionIndex) => <li key={option.value}>
+            {visible.map((option, optionIndex) => {
+              const checked = Boolean(selected[group.key]?.includes(option.value));
+              const row = details.get(option.value) ?? { quantity: "1", note: "" };
+              const update = (patch: Partial<typeof row>) => setDetails(current => new Map(current).set(option.value, { ...row, ...patch }));
+              return <li key={option.value} className="min-w-0">
               <label htmlFor={`${id}-reference-${index}-${optionIndex}`} className={cn("flex min-h-10 items-center gap-2 rounded-lg border border-outline-variant bg-surface px-3 py-2 hover:bg-surface-container-low focus-within:border-primary", disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer")}>
-                <input id={`${id}-reference-${index}-${optionIndex}`} type="checkbox" checked={Boolean(selected[group.key]?.includes(option.value))} onChange={event => onSelect(group.key, option.value, event.target.checked, true)} className="size-4 shrink-0 accent-primary" aria-describedby={missing ? `${id}-help` : undefined} />
+                <input id={`${id}-reference-${index}-${optionIndex}`} type="checkbox" checked={checked} onChange={event => {
+                  if (group.quotationProducts && !event.target.checked) setDetails(current => {
+                    const next = new Map(current);
+                    next.delete(option.value);
+                    return next;
+                  });
+                  onSelect(group.key, option.value, event.target.checked, true);
+                }} className="size-4 shrink-0 accent-primary" aria-describedby={missing ? `${id}-help` : undefined} />
                 <span className="min-w-0 break-words text-pretty">{option.label}</span>
               </label>
-            </li>)}
+              {group.quotationProducts && checked && <div className="mt-2 flex flex-wrap gap-2 text-xs text-on-surface-variant">
+                {!group.hideProductQuantity && <label className="w-28 max-w-full space-y-1">Số lượng<span className="sr-only"> {option.label}</span>
+                  <input type="number" inputMode="decimal" required min="0" max={1e6} step="any" className={cn(inputClass, "tabular-nums")}
+                    aria-invalid={!(Number(row.quantity) > 0 && Number(row.quantity) <= 1e6)} aria-describedby={invalidQuantity ? `${id}-quantity-error` : undefined}
+                    value={row.quantity} onChange={event => update({ quantity: event.target.value })} />
+                </label>}
+                <label className="min-w-0 flex-1 basis-36 space-y-1">Ghi chú<span className="sr-only"> {option.label}</span>
+                  <input type="text" maxLength={500} placeholder="Tùy chọn" className={inputClass}
+                    value={row.note} onChange={event => update({ note: event.target.value })} />
+                </label>
+              </div>}
+            </li>;
+            })}
           </ul>}
         {search.trim() && <p role="status" className="text-pretty text-xs text-on-surface-variant">{visible.length ? `${visible.length} lựa chọn phù hợp.` : "Không tìm thấy lựa chọn. Thử tên hoặc mã khác nhé."}</p>}
         {labels.length > 0 && <p role="status" className="break-words text-pretty text-xs text-on-surface-variant">Đang chọn: {labels.join(", ")}</p>}
       </fieldset>;
     })}
+    {invalidQuantity && <p id={`${id}-quantity-error`} role="alert" className="text-pretty text-xs text-error">Số lượng mỗi sản phẩm phải lớn hơn 0 và không quá 1.000.000.</p>}
     {error && <p role="alert" className="rounded-md bg-error-container px-2 py-1 text-pretty text-sm text-on-error-container">{error}</p>}
     <p id={`${id}-help`} role="status" className="text-pretty text-xs text-on-surface-variant">{submitting ? "Đang kiểm tra thông tin…" : disabled ? "Biểu mẫu hiện chỉ để xem hoặc đang chờ kết nối." : unchangedError ? "Sửa thông tin đang báo lỗi để tiếp tục." : missing ? "Bổ sung các mục bắt buộc để tiếp tục." : "Thông tin sẽ được kiểm tra trước khi thực hiện."}</p>
     <button ref={continueRef} type="submit" disabled={disabled || missing || unchangedError} aria-describedby={`${id}-help`} className={buttonClass}>Tiếp tục</button>

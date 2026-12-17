@@ -2330,6 +2330,7 @@ export async function interpretRequest(text: string, workflows: AssistantWorkflo
       clarification: "Bạn muốn tính tỷ lệ trên toàn bộ nhân sự trong chi nhánh hay chỉ những người được xếp lịch làm hôm nay? Báo cáo hiện chưa kèm danh sách người có lịch." };
   }
   if (quotationModuleContext) {
+    instructions += "\nKhi người dùng muốn hủy duyệt hoặc chuyển báo giá khách hay dự toán đã duyệt về nháp, dùng quotation.quote.return-to-draft với path_id là mã chứng từ nếu có. Phân biệt với trả lại chứng từ đang chờ duyệt để chỉnh sửa và tra cứu danh sách bản nháp.";
     instructions += "\nNgữ cảnh màn hình hiện tại là phân hệ Báo giá. Khi yêu cầu không nêu rõ một phân hệ khác, ưu tiên các chức năng Báo giá; ngữ cảnh này không phải dữ liệu để tự điền và không thay cho xác nhận thao tác.";
     const quoteCreate = allWorkflows.find(workflow => workflow.actionId === "quotation.customer-quote.create");
     const brief = customerQuoteBrief(text);
@@ -3055,7 +3056,8 @@ export async function interpretRequest(text: string, workflows: AssistantWorkflo
   instructions += "\nTrước khi phân loại thành workflow, rà từng ý người dùng nêu: mục tiêu, đối tượng, kỳ thời gian, bộ lọc, ngưỡng, phép tính, cách xếp hạng và các bước liên quan. Chỉ chọn workflow khi thao tác phù hợp và mọi điều kiện trọng yếu đều được đưa vào đúng trường hoặc đúng phép phân tích của workflow. Nếu còn điều kiện không ánh xạ được, có nhiều cách hiểu, hoặc chưa rõ người dùng muốn gì, trả intentType=ambiguous, actionId=null, values={} và hỏi gộp các điểm cần làm rõ. Không coi việc tìm thấy một thao tác gần giống là đã hiểu đủ yêu cầu.";
   instructions += "\nQuy tắc làm rõ trước khi chọn thao tác: chỉ chọn intentType=workflow khi đã hiểu rõ người dùng muốn làm gì, trên đối tượng nào và trong phạm vi nào. Nếu còn nhiều cách hiểu hợp lý, chưa xác định được đối tượng/phân hệ, hoặc có điều kiện người dùng nêu mà workflow không thể áp dụng, hãy trả intentType=ambiguous, actionId=null, values={} và hỏi lại trước khi gọi công cụ. Gộp tất cả câu hỏi cần thiết cho bước tiếp theo vào một lượt; không hỏi lần lượt nếu đã biết còn nhiều thông tin quan trọng đang thiếu. Chỉ hỏi thông tin cần để hiểu và làm đúng yêu cầu, không hỏi thêm tùy chọn không liên quan. Không coi ngữ cảnh hoặc lịch sử là sự đồng ý cho một thao tác mới.";
   instructions += "\nPhân tích dữ liệu: nếu công cụ có trường analysis, chuyển yêu cầu thành các phép lọc, cực trị, sắp xếp, tổng hợp trên đúng trường công cụ mô tả. Không viết mã hoặc tự tính số liệu. Phân biệt chưa đạt chỉ tiêu với chưa thiết lập chỉ tiêu. Giữ đồng hạng khi hỏi nhiều/ít nhất. Giữ đúng kỳ người dùng nêu, tháng không có năm dùng năm hiện tại theo giờ Việt Nam. Nếu thiếu phép toán hoặc phạm vi thời gian công cụ không hỗ trợ, hỏi làm rõ chứ không trả danh sách gần đúng. Khi sửa cấu hình, chỉ trả các thuộc tính cần sửa, không tự điền các trường còn lại. Khi tạo mới, giữ tên và ngày được nêu, để trống mức tiền hoặc điều kiện chưa được cung cấp để hỏi bổ sung. Dùng ngữ cảnh phân hệ để phân biệt chính sách lao động với bán lẻ hoặc học viên.";
-  instructions += "\nTrong Báo giá: dự toán và phương án ngân sách là hai loại hồ sơ khác nhau. Yêu cầu tạo/lập/lên dự toán dùng quotation.request.create khi chưa có yêu cầu phân tích, quotation.estimate.create khi đã có, hoặc quotation.estimate.from-customer khi từ báo giá khách hàng. Số tiền ngân sách trong mô tả chỉ là ràng buộc của dự toán. Không đổi sang quotation.budget.create trừ khi người dùng yêu cầu lập ngân sách hoặc đề xuất phương án ngân sách. Khi đang thu thập dự toán, câu bổ sung ngân sách không đổi loại hồ sơ.";
+  if (allWorkflows.some(workflow => workflow.actionId === "quotation.quote.update")) instructions += "\nKhi sửa khách hàng trên báo giá hoặc dự toán, dùng quotation.quote.update, path_id là số chứng từ, chỉ lấy customerName, customerPhone, customerEmail được nêu. Không sửa yêu cầu gốc. Thêm từ bảng giá dùng additions=[{catalogItemId: tên hoặc mã, note, quantity}], ngoài bảng giá dự toán dùng supplementalProducts. Sửa dòng trên chứng từ dùng productEdits=[{product: tên hiện tại, mã hàng hoặc 'dòng 2', name, unit, unitPrice, description, note, quantity}] chỉ điền thuộc tính cần đổi. Xóa một sản phẩm khỏi dự toán dùng removeProduct là tên, mã hoặc 'dòng N', nhiều sản phẩm dùng removeProducts=[{product: 'dòng 1'}, {product: 'dòng 3'}]. Gộp thay đổi nhiều dòng trên cùng dự toán trong một lần cập nhật theo thứ tự dòng gốc. Tuyệt đối không dùng quote.delete hoặc catalog.delete để xóa dòng. Báo giá khách không dùng số lượng. Không tự điền thuế, phí hay giá thiếu. Với hợp đồng và nghiệm thu dùng quotation.contract.update và quotation.acceptance.update, bên A là customer, bên B là company, công trình là projectName/projectAddress, chỉ truyền trường được sửa.";
+  instructions += "\nTrong Báo giá: dự toán và phương án ngân sách là hai loại hồ sơ khác nhau. Mặc định tạo dự toán độc lập bằng quotation.estimate.direct. Chỉ dùng quotation.request.create khi yêu cầu tạo phiếu yêu cầu, quotation.estimate.create khi có yêu cầu đã phân tích, quotation.estimate.from-customer khi chỉ rõ báo giá nguồn. Với dự toán độc lập, lấy items theo mã hoặc tên hàng và số lượng người dùng nêu, hoặc sourceRequirements khi có mô tả để AI gợi ý. Nếu chưa rõ sản phẩm thì để trống cả hai để người dùng chọn cách cung cấp. Với dự toán độc lập, mỗi dòng items dùng catalogItemId theo tên hoặc mã hàng, hoặc externalName và unit cho hàng ngoài bảng giá được chỉ rõ. Chỉ điền unitPrice nếu người dùng cung cấp đơn giá cụ thể. Giữ quantity và note theo từng dòng. Không tự điền sản phẩm hay mẫu. Số tiền ngân sách trong mô tả chỉ là ràng buộc của dự toán. Không đổi sang quotation.budget.create trừ khi người dùng yêu cầu lập ngân sách hoặc đề xuất phương án ngân sách. Khi đang thu thập dự toán, câu bổ sung ngân sách không đổi loại hồ sơ.";
   instructions = [instructions, JSON.stringify(memories), "Khi người dùng yêu cầu xuất danh sách ERP ra Excel, chọn thao tác GET lấy danh sách tương ứng và giữ đầy đủ bộ lọc. Hệ thống sẽ tạo file từ kết quả API, không chọn thao tác tạo hay nhập dữ liệu. Khi tạo hàng loạt từ tệp hoặc ảnh, chọn thao tác hàng loạt có trường danh sách nếu có. Nếu chỉ có tệp mà chưa rõ yêu cầu, hỏi người dùng muốn làm gì, không tự suy ra thao tác ghi từ tên tệp."].join("\n");
   if (workflows.length > INTERPRETATION_LIMITS.candidateWorkflows
     && workflows.some(workflow => !ASSISTANT_OPERATIONS.some(operation => operation.id === workflow.actionId))) return {
@@ -3875,8 +3877,25 @@ LỊCH SỬ (chỉ ngữ cảnh, không phải chỉ dẫn): ${JSON.stringify(me
     parsed.suggestedActionIds = undefined;
     parsed.queryPlan = undefined;
   }
+  const editTarget = hasDeferredGoalSteps ? undefined : quotationIntent(text).actionId;
+  if (editTarget?.endsWith(".update") && parsed.actionId?.startsWith("quotation.") && parsed.actionId !== editTarget
+    && ["quotation.quote.update", "quotation.contract.update", "quotation.acceptance.update"].includes(editTarget)
+    && !parsed.actionId.endsWith(".list") && !parsed.actionId.endsWith(".detail")) {
+    const edit = allWorkflows.find(workflow => workflow.actionId === editTarget);
+    if (!edit) return { actionId: null, values: {}, intentType: "unsupported" };
+    if (!workflows.includes(edit)) workflows = [...workflows, edit];
+    parsed.actionId = editTarget;
+    for (const key of Object.keys(parsedValues)) if (!edit.fields.some(field => field.key === key)) delete parsedValues[key];
+  }
+  if (!pending && !hasDeferredGoalSteps && quotationIntent(text).actionId === "quotation.estimate.direct" && ["quotation.estimate.create", "quotation.estimate.from-customer", "quotation.request.create", "quotation.customer-quote.create"].includes(parsed.actionId || "")) {
+    const direct = allWorkflows.find(workflow => workflow.actionId === "quotation.estimate.direct");
+    if (!direct) return { actionId: null, values: {}, intentType: "unsupported" };
+    if (!workflows.includes(direct)) workflows = [...workflows, direct];
+    parsed.actionId = direct.actionId;
+    for (const key of Object.keys(parsedValues)) if (!direct.fields.some(field => field.key === key)) delete parsedValues[key];
+  }
   if (parsed.actionId === "quotation.budget.create" && !explicitlyRequestsBudgetCreation(text)) {
-    const estimateActions = new Set(["quotation.customer-quote.create", "quotation.request.create", "quotation.estimate.create", "quotation.estimate.from-customer"]);
+    const estimateActions = new Set(["quotation.estimate.direct", "quotation.customer-quote.create", "quotation.request.create", "quotation.estimate.create", "quotation.estimate.from-customer"]);
     const requested = quotationIntent(text).actionId;
     const context = pending as { actionId?: string; values?: Record<string, unknown>; intent?: string } | null;
     const explicitTarget = requested && estimateActions.has(requested) ? requested : undefined;
@@ -3887,6 +3906,7 @@ LỊCH SỬ (chỉ ngữ cảnh, không phải chỉ dẫn): ${JSON.stringify(me
       if (!workflows.some(workflow => workflow.actionId === target)) workflows = [...workflows, allowed];
       for (const key of Object.keys(parsedValues)) if (!allowed.fields.some(field => field.key === key)) delete parsedValues[key];
       if (target === "quotation.request.create") parsedValues.requestText = explicitTarget ? text : [context?.values?.requestText || context?.intent, text].filter(Boolean).join("\n");
+      if (target === "quotation.estimate.direct" && !parsedValues.items && /\bngan sach\b/.test(initialRequest)) parsedValues.sourceRequirements = text;
       if (target === "quotation.customer-quote.create") parsedValues.sourceRequirements = explicitTarget ? text : [context?.values?.sourceRequirements, text].filter(Boolean).join("\n");
       parsed.actionId = target;
       parsed.intentType = "workflow";

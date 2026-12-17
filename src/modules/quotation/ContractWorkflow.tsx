@@ -1,10 +1,10 @@
 import { hasQuotationCapability } from "./api";
 import { userMessage } from "./user-message";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, createGeneratedExport, downloadGeneratedFile, getLatestGeneratedFile, formatDate, formatMoney, type GeneratedExportStatus, type GeneratedFileRef } from "./api";
 import { formatVndInputValue, parseVndInputValue, updateVndInput } from "./money-input";
 import type { AcceptanceRecord, Contract, Quote } from "./types";
-import { AcceptanceCreationDialog, ApprovedEstimatePickerDialog, ContractCreationDialog } from "./DocumentDialogs";
+import { AcceptanceCreationDialog, ApprovedEstimatePickerDialog, ContractCreationDialog, DocumentInfoDialog } from "./DocumentDialogs";
 import VietnameseDatePicker from "./VietnameseDatePicker";
 import ThemedSelect from "./ThemedSelect";
 import { TaskProgress } from "./Feedback";
@@ -29,8 +29,12 @@ export default function ContractWorkflow({ view, id, navigate, openQuote, notify
 }) {
   const [contracts, setContracts] = useState<Contract[]>([]);
   const [records, setRecords] = useState<AcceptanceRecord[]>([]);
-  const [contract, setContract] = useState<Contract | null>(null);
+  const [sourceContract, setContract] = useState<Contract | null>(null);
   const [record, setRecord] = useState<AcceptanceRecord | null>(null);
+  const contract = sourceContract && view === "acceptances" && record?.documentInfo
+    ? { ...sourceContract, ...record.documentInfo } : sourceContract;
+  const [editingInfo, setEditingInfo] = useState(false);
+  const editTrigger = useRef<HTMLButtonElement>(null);
   const [scope, setScope] = useState("");
   const [projectName, setProjectName] = useState("");
   const [projectAddress, setProjectAddress] = useState("");
@@ -287,11 +291,14 @@ export default function ContractWorkflow({ view, id, navigate, openQuote, notify
       <span className="workflow-card-body"><span className="workflow-card-label">Khách hàng</span><strong className="workflow-card-title">{item.customerName}</strong><span className="workflow-card-contact">{[item.customerPhone, item.customerEmail].filter(Boolean).join(" · ") || "Chưa có thông tin liên hệ"}</span><span className="workflow-card-description">Từ dự toán {item.quoteNumber}{item.projectName ? ` · ${item.projectName}` : ""}</span></span>
       <span className="workflow-card-footer"><span className="workflow-card-total"><small>Giá trị hợp đồng</small><strong>{formatMoney(item.total, item.currency)}</strong></span><span className="workflow-card-open">Mở hồ sơ <span aria-hidden="true">→</span></span></span>
     </button>)}</div> : <div className="workflow-empty"><QuotationEmptyIllustration kind="contract" /><h2>Chưa có hợp đồng</h2><p>Chọn dự toán đã duyệt để bắt đầu tạo hợp đồng.</p></div>
-      : records.length ? <div className="workflow-cards-grid">{records.map((item) => <button className="workflow-card" key={item._id} onClick={() => navigate("acceptances", item._id)}>
-        <span className="workflow-card-header"><strong className="workflow-card-code">{item.acceptanceNumber}</strong><span className={`workflow-status ${item.status === "completed" ? "is-complete" : "is-draft"}`}>{item.status === "completed" ? "Hoàn tất" : "Bản nháp"}</span></span>
-        <span className="workflow-card-body"><span className="workflow-card-label">Khách hàng</span><strong className="workflow-card-title">{contracts.find((linkedContract) => linkedContract._id === item.contractId)?.customerName || item.contractNumber}</strong><span className="workflow-card-contact">{[contracts.find((linkedContract) => linkedContract._id === item.contractId)?.customerPhone, contracts.find((linkedContract) => linkedContract._id === item.contractId)?.customerEmail].filter(Boolean).join(" · ") || "Chưa có thông tin liên hệ"}</span><span className="workflow-card-description">Biên bản {item.acceptanceNumber} · Tạo ngày {formatDate(item.createdAt)}</span></span>
-        <span className="workflow-card-footer"><span className="workflow-card-total"><small>Mã biên bản</small><strong>{item.acceptanceNumber}</strong></span><span className="workflow-card-open">Mở hồ sơ <span aria-hidden="true">→</span></span></span>
-      </button>)}</div> : <div className="workflow-empty"><QuotationEmptyIllustration kind="acceptance" /><h2>Chưa có biên bản nghiệm thu</h2><p>Mở hợp đồng đã ký và chọn “Tạo nghiệm thu”.</p></div>}
+      : records.length ? <div className="workflow-cards-grid">{records.map((item) => {
+        const party = item.documentInfo ?? contracts.find((linkedContract) => linkedContract._id === item.contractId);
+        return <button className="workflow-card" key={item._id} onClick={() => navigate("acceptances", item._id)}>
+          <span className="workflow-card-header"><strong className="workflow-card-code">{item.acceptanceNumber}</strong><span className={`workflow-status ${item.status === "completed" ? "is-complete" : "is-draft"}`}>{item.status === "completed" ? "Hoàn tất" : "Bản nháp"}</span></span>
+          <span className="workflow-card-body"><span className="workflow-card-label">Khách hàng</span><strong className="workflow-card-title">{party?.customerName || item.contractNumber}</strong><span className="workflow-card-contact">{[party?.customerPhone, party?.customerEmail].filter(Boolean).join(" · ") || "Chưa có thông tin liên hệ"}</span><span className="workflow-card-description">Biên bản {item.acceptanceNumber} · Tạo ngày {formatDate(item.createdAt)}</span></span>
+          <span className="workflow-card-footer"><span className="workflow-card-total"><small>Mã biên bản</small><strong>{item.acceptanceNumber}</strong></span><span className="workflow-card-open">Mở hồ sơ <span aria-hidden="true">→</span></span></span>
+        </button>;
+      })}</div> : <div className="workflow-empty"><QuotationEmptyIllustration kind="acceptance" /><h2>Chưa có biên bản nghiệm thu</h2><p>Mở hợp đồng đã ký và chọn “Tạo nghiệm thu”.</p></div>}
     {showEstimatePicker && <ApprovedEstimatePickerDialog contracts={contracts} notify={notify} onClose={() => setShowEstimatePicker(false)} onSelect={(quote) => { setShowEstimatePicker(false); setContractSourceQuote(quote); }} />}
     {contractSourceQuote && <ContractCreationDialog quote={contractSourceQuote} notify={notify} onClose={() => setContractSourceQuote(null)} onCreated={(createdId, fileError) => {
       setContractSourceQuote(null);
@@ -304,10 +311,40 @@ export default function ContractWorkflow({ view, id, navigate, openQuote, notify
     return <div className="workflow-page">{sectionHeader}<div className="workflow-empty"><QuotationEmptyIllustration kind="search" /><p>Không tìm thấy chứng từ.</p><button className="button button-soft" onClick={() => navigate(view)}>Quay lại</button></div></div>;
   }
 
+  const editable = view === "contracts"
+    ? contract.status === "draft" && hasQuotationCapability("quotation-contract:manage")
+    : record?.status === "draft" && hasQuotationCapability("quotation-acceptance:manage");
+  const editAction = editable && <button type="button" className="button button-soft" ref={editTrigger}
+    aria-haspopup="dialog" disabled={busy || generatingFile || fileJobPending}
+    onClick={() => setEditingInfo(true)}>Sửa thông tin</button>;
+  const infoDialog = editable && editingInfo && <DocumentInfoDialog
+    info={view === "contracts" ? { ...contract, projectName, projectAddress } : contract}
+    acceptance={view === "acceptances"}
+    onClose={() => {
+      setEditingInfo(false);
+      requestAnimationFrame(() => editTrigger.current?.focus());
+    }}
+    onSave={async documentInfo => {
+      const options = { method: "PATCH", body: JSON.stringify({ documentInfo }) };
+      if (view === "contracts") {
+        const data = await api<{ contract: Contract }>("/api/contracts/" + contract._id, options);
+        setContract(data.contract);
+        setProjectName(data.contract.projectName);
+        setProjectAddress(data.contract.projectAddress);
+      } else if (record) {
+        const data = await api<{ record: AcceptanceRecord }>("/api/acceptance-records/" + record._id, options);
+        setRecord(data.record);
+      }
+      setSavedWordFile(null);
+      setSavedWordJob(null);
+      notify("Đã cập nhật thông tin.", "success");
+    }}
+  />;
+
   if (view === "contracts") {
-    const editable = contract.status === "draft" && hasQuotationCapability("quotation-contract:manage");
     const contractStatus = contract.status === "signed" ? "Đã ký" : "Bản nháp";
     return <div className="workflow-page workflow-detail-page workflow-contract-detail">
+      {infoDialog}
       <header className="workflow-header workflow-contract-header">
         <div className="workflow-header-copy">
           <span className="workflow-header-badge">HỒ SƠ HỢP ĐỒNG</span>
@@ -326,6 +363,7 @@ export default function ContractWorkflow({ view, id, navigate, openQuote, notify
       <div className="workflow-toolbar">
         <button className="button button-soft" onClick={() => navigate("contracts")}>← Danh sách hợp đồng</button>
         <div className="workflow-toolbar-actions">
+        {editAction}
           <div className="workflow-contract-file-actions">
             <button className="button button-primary" type="button" disabled={busy || downloading || generatingFile || loadingSavedFile || (!savedWordFile && !hasQuotationCapability("quotation-ai:manage"))} onClick={() => void (savedWordFile ? downloadSavedDocument(savedWordFile) : createContractFile(true))}>{loadingSavedFile ? "Đang kiểm tra file…" : downloading ? "Đang tải file…" : generatingFile ? "Đang tạo file…" : savedWordFile ? "Tải file" : "Tạo và tải file"}</button>
             {savedWordFile && hasQuotationCapability("quotation-ai:manage") && <ThemedSelect className="workflow-file-options" label="Tùy chọn file hợp đồng" value="" options={[{ value: "", label: "Tùy chọn file" }, { value: "regenerate", label: "Tạo lại file" }]} disabled={busy || downloading || generatingFile || loadingSavedFile} onChange={value => { if (value === "regenerate") void createContractFile(); }} />}
@@ -412,12 +450,12 @@ export default function ContractWorkflow({ view, id, navigate, openQuote, notify
   }
 
   const acceptance = record!;
-  const editable = acceptance.status === "draft" && hasQuotationCapability("quotation-acceptance:manage");
   const acceptedValue = contract.lines.reduce((sum, line, index) => sum + Math.round((quantities[index] ?? 0) * line.unitPrice * 100) / 100, 0);
   const selectedItemCount = quantities.filter((quantity) => quantity > 0).length;
   const outstandingAmount = Math.max(0, settlementAmount - amountPaid);
 
   return <div className="workflow-page workflow-detail-page workflow-acceptance-detail">
+    {infoDialog}
     <header className="workflow-header workflow-acceptance-header">
       <div className="workflow-header-copy">
         <span className="workflow-header-badge">BIÊN BẢN NGHIỆM THU</span>
@@ -436,6 +474,7 @@ export default function ContractWorkflow({ view, id, navigate, openQuote, notify
     <div className="workflow-toolbar">
       <button className="button button-soft" onClick={() => navigate("acceptances")}>← Danh sách nghiệm thu</button>
       <div className="workflow-toolbar-actions">
+        {editAction}
         <button className="button button-primary" type="button" disabled={downloading || !savedWordFile} onClick={() => void downloadSavedDocument(savedWordFile)}>Tải file</button>
         {hasQuotationCapability("quotation-ai:manage") && <button className="button button-soft" type="button" disabled={generatingFile || busy} onClick={() => void generateDocument()}>{generatingFile ? "Đang tạo file…" : "Tạo file từ bản đã lưu"}</button>}
         {hasQuotationCapability("quotation-contract:read") && <button className="button button-soft" onClick={() => navigate("contracts", contract._id)}>Xem hợp đồng</button>}
@@ -459,7 +498,7 @@ export default function ContractWorkflow({ view, id, navigate, openQuote, notify
       {acceptance.template && <p className="workflow-template-source">Mẫu nghiệm thu: {acceptance.template.name}</p>}
 
       <section className="workflow-acceptance-reference">
-        <div className="workflow-detail-section-heading"><h2>Hợp đồng được nghiệm thu</h2><span>{contract.status === "signed" ? "Đã ký " + (contract.signedDate ?? "") : "Bản nháp"}</span></div>
+        <div className="workflow-detail-section-heading"><h2>{acceptance.documentInfo ? "Thông tin trên biên bản nghiệm thu" : "Hợp đồng được nghiệm thu"}</h2><span>{contract.status === "signed" ? "Hợp đồng đã ký " + (contract.signedDate ?? "") : "Bản nháp"}</span></div>
         <div className="workflow-reference-grid">
           <div><small>Khách hàng</small><strong>{contract.customerName}</strong><span>{contract.customerEmail || "—"} · {contract.customerPhone || "—"}</span></div>
           <div><small>Công trình / dự án</small><strong>{contract.projectName || "—"}</strong><span>{contract.projectAddress || "—"}</span></div>
@@ -489,8 +528,8 @@ export default function ContractWorkflow({ view, id, navigate, openQuote, notify
       </section>
 
       <div className="workflow-parties workflow-acceptance-parties">
-        <div><h2>Bên A · Khách hàng</h2><p><b>{contract.customerName}</b></p><p>Đại diện: {contract.customerRepresentative || "—"}</p><p>Địa chỉ: {contract.customerAddress || "—"} · MST: {contract.customerTaxId || "—"}</p></div>
-        <div><h2>Bên B · Đơn vị thực hiện</h2><p><b>{contract.companyName || "—"}</b></p><p>Đại diện: {contract.companyRepresentative || "—"}</p><p>Địa chỉ: {contract.companyAddress || "—"} · MST: {contract.companyTaxId || "—"}</p></div>
+        <div><h2>Bên A · Khách hàng</h2><p><b>{contract.customerName}</b></p><p>Đại diện: {contract.customerRepresentative || "—"}</p><p>Địa chỉ: {contract.customerAddress || "—"} · MST: {contract.customerTaxId || "—"}</p><p>Email: {contract.customerEmail || "—"} · Điện thoại: {contract.customerPhone || "—"}</p></div>
+        <div><h2>Bên B · Đơn vị thực hiện</h2><p><b>{contract.companyName || "—"}</b></p><p>Đại diện: {contract.companyRepresentative || "—"}</p><p>Địa chỉ: {contract.companyAddress || "—"} · MST: {contract.companyTaxId || "—"}</p><p>Email: {contract.companyEmail || "—"} · Điện thoại: {contract.companyPhone || "—"}</p></div>
       </div>
 
       <form className="workflow-form workflow-acceptance-form" onSubmit={(event) => void saveAcceptance(event)}>

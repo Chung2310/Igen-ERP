@@ -3,9 +3,9 @@ export const QUOTATION_FEATURES = ["quotation", "quotation-approval", "quotation
 /** Source UI compatibility never grants authorization: every route is checked here. */
 export function quotationRoutePermissions(method: string, pathname: string): string[] {
   const read = method === "GET" || method === "HEAD";
-  const path = pathname.replace(/\?.*$/, "");
+  const path = pathname.replace(/\?.*$/, "").replace(/\/$/, "").toLowerCase();
   const permissions = ["quotation:read"];
-  if (/\/(?:approve|reject|submit-review)$/.test(path)) {
+  if (/\/(?:approve|reject|submit-review|return-to-draft)$/.test(path)) {
     permissions.push(path.endsWith("submit-review") ? "quotation:manage" : "quotation-approval:manage");
   } else if (/^\/(?:quote-template|quote-templates|document-templates|contract-templates|acceptance-templates|settlement-templates)(?:\/|$)/.test(path)) {
     permissions.push(`quotation-template:${read ? "read" : "manage"}`);

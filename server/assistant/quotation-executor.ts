@@ -1,3 +1,5 @@
+import { config as quotationConfig } from "../modules/quotation/config";
+import { acceptanceWithInfo, documentPatch, quotePatch } from "./quotation-edits";
 import { createHash, randomUUID } from "node:crypto";
 import type { AuthenticatedRequest } from "../middleware/auth";
 import type { AssistantField, AssistantValue } from "../../src/shared/assistant-workflow";
@@ -115,6 +117,7 @@ async function createAssistantQuotationFile(req: AuthenticatedRequest, input: Va
   try {
     const customerQuote = operationId === "quotation.customer-quote.create";
     const exportPath = ({
+      "quotation.estimate.direct": `/quotes/${sourceId}/export?draft=1&background=1`,
       "quotation.estimate.create": `/quotes/${sourceId}/export?draft=1&background=1`,
       "quotation.estimate.from-customer": `/quotes/${sourceId}/export?draft=1&background=1`,
       "quotation.budget.create": `/budget-plans/${sourceId}/export?background=1`,
@@ -177,7 +180,8 @@ async function createAssistantQuotationFile(req: AuthenticatedRequest, input: Va
 }
 
 export function quotationRecord(response: any): Row {
-  return response?.item ?? response?.quote ?? response?.contract ?? response?.record ?? response?.request ?? response?.settings ?? response?.job ?? response?.analysis ?? response;
+  if (response?.record) return acceptanceWithInfo(response.record, response.contract);
+  return response?.item ?? response?.quote ?? response?.contract ?? response?.request ?? response?.settings ?? response?.job ?? response?.analysis ?? response;
 }
 function rowsOf(response: any): Row[] {
   if (Array.isArray(response)) return response;
@@ -188,7 +192,8 @@ function rowsOf(response: any): Row[] {
   return row && typeof row === "object" && !Array.isArray(row) ? [row] : [];
 }
 export function projectQuotationRecords(op: AssistantOperation, response: any): AssistantRecord[] {
-  return rowsOf(response).map(raw => {
+  return rowsOf(response).map(source => {
+    const raw = source.acceptanceNumber ? acceptanceWithInfo(source) : source;
     const row = raw.input && raw.result ? { ...raw.input, ...raw.result, ...raw, total: raw.result.estimatedTotal ?? raw.result.total } : raw;
     const safe: AssistantRecord = {};
     for (const key of op.resultFields) if (row[key] !== undefined) safe[key] = redactAssistantResult(row[key]) as AssistantValue;
@@ -266,6 +271,13 @@ function pathFor(op: AssistantOperation, values: Values) {
 function privateRecord(values: Values): Row | undefined {
   try { return JSON.parse(String(values.__assistantQuotationRecord || "")); } catch { return undefined; }
 }
+function patchBody(op: AssistantOperation, existing: Row, changes: Row, values: Values) {
+  if (op.id === "quotation.quote.update") return quotePatch(existing, changes, JSON.parse(String(values.__assistantQuotationCatalogVersions || "{}")));
+  return documentPatch(existing, changes, op.fields.filter(field => field.source === "body").map(field => field.apiKey || field.key));
+}
+
+const editableDocuments = new Set(["quotation.quote.update", "quotation.contract.update", "quotation.acceptance.update"]);
+
 export async function callQuotationOperation(req: AuthenticatedRequest, op: AssistantOperation, input: Values, requestId?: string): Promise<any> {
   branch(req, input);
   if (op.id === "quotation.quote.list" && !input.kind) {
@@ -285,10 +297,11 @@ export async function callQuotationOperation(req: AuthenticatedRequest, op: Assi
   if (/^quotation\.(?:quote\.export|budget\.export|contract\.export|acceptance\.(?:export|settlement))$/.test(op.id)) query.set("background", "1");
   if (op.id === "quotation.quote.list" && input.search) query.set("page", String(input.page || 1));
   if (query.size) path += `?${query}`;
-  const body: Row = {};
+  let body: Row = {};
   for (const field of op.fields.filter(f => f.source === "body")) if (input[field.key] !== undefined) body[field.apiKey || field.key] = field.type === "json" ? JSON.parse(validateStructuredField(field, input[field.key])) : input[field.key];
   Object.assign(body, op.fixedBodyValues || {});
   const existing = privateRecord(input);
+  if (existing && editableDocuments.has(op.id)) body = patchBody(op, existing, body, input);
   if (op.id === "quotation.quote.export" && existing?.kind === "customer") {
     if (input.templateId && input.templateId !== existing.template?.id) throw new AssistantError("Báo giá khách dùng mẫu đã chọn lúc tạo. Hãy tải file đã lưu hoặc chỉnh mẫu tại màn hình Báo giá.");
     const exportResult = await createAssistantQuotationFile(req, input, "quotation.customer-quote.create", existing);
@@ -322,13 +335,17 @@ export async function callQuotationOperation(req: AuthenticatedRequest, op: Assi
     if (!preview?.previewHash || !Array.isArray(preview.selection)) throw new AssistantError("Cần xem trước từng sản phẩm và xác nhận trước khi cập nhật hàng loạt.", 409);
     body.selection = preview.selection; body.previewHash = preview.previewHash;
   }
-  if (op.id === "quotation.customer-quote.create" && !body.items) {
+  if (["quotation.customer-quote.create", "quotation.estimate.direct"].includes(op.id) && !body.items) {
     const suggested = JSON.parse(String(input.__assistantQuotationSuggested || "null"));
     if (!suggested || (!Array.isArray(suggested.items) && !Array.isArray(suggested.missingProducts))) throw new AssistantError("Cần chọn sản phẩm hoặc xem trước gợi ý AI trước khi lập báo giá.", 409);
     body.items = suggested.items || [];
     if (suggested.missingProducts?.length) body.missingProducts = suggested.missingProducts;
   }
-  if (["quotation.customer-quote.create", "quotation.estimate.create"].includes(op.id) && Array.isArray(body.items)) {
+  if (["quotation.customer-quote.create", "quotation.estimate.direct", "quotation.estimate.create"].includes(op.id) && Array.isArray(body.items)) {
+    if (op.id === "quotation.customer-quote.create" && body.items.some((item: Row) => item.externalName)) {
+      body.missingProducts = body.items.filter((item: Row) => item.externalName).map((item: Row) => item.externalName);
+      body.items = body.items.filter((item: Row) => !item.externalName);
+    }
     const catalogVersions = JSON.parse(String(input.__assistantQuotationCatalogVersions || "{}"));
     body.items = body.items.map((item: Row) => ({ ...item, ...(item.catalogUpdatedAt ? {} : catalogVersions[item.catalogItemId] ? { catalogUpdatedAt: catalogVersions[item.catalogItemId] } : {}) }));
   }
@@ -337,27 +354,10 @@ export async function callQuotationOperation(req: AuthenticatedRequest, op: Assi
     Object.assign(body, changes);
     if (op.id.endsWith("duplicate")) { body.active = input.active === undefined ? false : input.active; body.sourceUpdatedAt = new Date(version(existing!)).toISOString(); }
   }
-  if (["quotation.quote.update", "quotation.customer-quote.update", "quotation.estimate.update"].includes(op.id)) {
-    const catalogLines = existing!.lines.filter((line: Row) => line.source !== "supplemental");
-    if (body.items?.some((item: Row) => !catalogLines.some((line: Row) => line.catalogItemId === item.catalogItemId))) throw new AssistantError("Sản phẩm cần sửa không thuộc báo giá này. Hãy chọn đúng dòng hàng hiện có.");
-    body.items = catalogLines.map((line: Row) => ({ catalogItemId: line.catalogItemId, quantity: line.quantity, unit: line.unit, attributes: line.attributes || {}, ...body.items?.find((item: Row) => item.catalogItemId === line.catalogItemId) }));
-    if (body.supplementalProducts) {
-      const supplements = existing!.lines.filter((line: Row) => line.source === "supplemental").map((line: Row) => ({ id: line.catalogItemId, informationField: line.supplementalFor, name: line.name, description: line.description || "", unit: line.unit, quantity: line.quantity, unitPrice: line.unitPrice }));
-      for (const requested of body.supplementalProducts) {
-        const sameName = supplements.filter((line: Row) => normalize(line.name) === normalize(requested.name));
-        if (sameName.length > 1) throw new AssistantError("Có nhiều dòng sản phẩm bổ sung trùng tên. Hãy chỉnh dòng này ở màn hình Báo giá.");
-        if (sameName.length) Object.assign(sameName[0], requested); else supplements.push(requested);
-      }
-      body.supplementalProducts = supplements;
-    }
-    if (body.additionalInformation) body.additionalInformation = { ...(existing!.additionalInformation || {}), ...body.additionalInformation };
-    if (input.taxRate !== undefined) body.taxRateConfirmed = true;
-    if (input.shippingFee !== undefined) body.shippingFeeConfirmed = true;
-  }
   if (["quotation.contract.create", "quotation.acceptance.create"].includes(op.id)) {
     for (const field of op.fields.filter(f => f.source === "body" && !f.required && !f.reference && f.type !== "json")) if (body[field.key] === undefined) body[field.key] = field.type === "number" ? null : "";
   }
-  if (["quotation.contract.update", "quotation.acceptance.update", "quotation.settings.update"].includes(op.id)) for (const field of op.fields.filter(f => f.source === "body")) if (body[field.key] === undefined && existing?.[field.key] !== undefined) body[field.key] = existing[field.key];
+  if (op.id === "quotation.settings.update") for (const field of op.fields.filter(f => f.source === "body")) if (body[field.key] === undefined && existing?.[field.key] !== undefined) body[field.key] = existing[field.key];
   if (op.id === "quotation.contract.export" && existing) {
     return createAssistantQuotationFile(req, input, op.id, existing);
   }
@@ -367,7 +367,7 @@ export async function callQuotationOperation(req: AuthenticatedRequest, op: Assi
   // Expose created identity to the shared completion hook; public rendering uses approved fields only.
   const result = quotationRecord(response);
   if (input.__assistantDeferExport === true) return result;
-  if (["quotation.customer-quote.create", "quotation.estimate.create", "quotation.estimate.from-customer", "quotation.budget.create", "quotation.contract.create", "quotation.acceptance.create"].includes(op.id)) {
+  if (["quotation.customer-quote.create", "quotation.estimate.direct", "quotation.estimate.create", "quotation.estimate.from-customer", "quotation.budget.create", "quotation.contract.create", "quotation.acceptance.create"].includes(op.id)) {
     return { ...result, ...await createAssistantQuotationFile(req, input, op.id, result) };
   }
   return result;
@@ -375,6 +375,9 @@ export async function callQuotationOperation(req: AuthenticatedRequest, op: Assi
 
 export async function resolveQuotationReferences(req: AuthenticatedRequest, op: AssistantOperation, input: Values, lookup: Lookup, matches: Matches) {
   const values = { ...input };
+  const estimateLines: import("../../src/shared/assistant-workflow").EstimatePreviewLine[] = [];
+  const direct = op.id === "quotation.estimate.direct";
+  const previewProducts = direct || op.id === "quotation.customer-quote.create";
   const labels: Record<string, string> = {};
   const errors: string[] = [];
   const unresolvedReferenceErrors: Record<string, string> = {};
@@ -443,7 +446,32 @@ export async function resolveQuotationReferences(req: AuthenticatedRequest, op: 
       const seenCatalogIds = new Set<string>();
       const currencies = new Set<string>();
       for (const [index, item] of items.entries()) {
-        if (!item || typeof item.catalogItemId !== "string") continue;
+        if (!direct && previewProducts && item?.externalName) {
+          if (item.catalogItemId || item.unitPrice !== undefined || !item.externalName.trim()) {
+            fail(field.key, "Sản phẩm chưa có trong bảng giá chỉ cần tên."); continue;
+          }
+          estimateLines.push({ external: true, name: item.externalName, unit: "", quantity: 1 });
+          itemLabels.push(item.externalName);
+          deduplicatedItems.push(item);
+          continue;
+        }
+        if (direct && item?.externalName) {
+          if (item.catalogItemId || !item.unit?.trim()) {
+            fail(field.key, "Hàng ngoài bảng giá cần tên và đơn vị tính riêng."); continue;
+          }
+          if (estimateLines.some(line => line.external && normalize(line.name) === normalize(item.externalName))) {
+            fail(field.key, "Hàng ngoài bảng giá bị trùng. Hãy gộp số lượng."); continue;
+          }
+          item.quantity ??= 1;
+          estimateLines.push({ external: true, name: item.externalName, unit: item.unit, quantity: item.quantity, unitPrice: item.unitPrice, note: item.note });
+          itemLabels.push(item.externalName + " × " + item.quantity + " " + item.unit);
+          deduplicatedItems.push(item);
+          continue;
+        }
+        if (!item || typeof item.catalogItemId !== "string" || !item.catalogItemId.trim()) {
+          if (previewProducts) fail(field.key, "Hãy nêu tên sản phẩm hoặc mã hàng cho từng dòng.");
+          continue;
+        }
         const reference: AssistantField = { key: field.key, label: `Sản phẩm dòng ${index + 1}`, type: "reference", reference: "quotation.catalog.list" };
         const found = await resolve(reference, `${field.key}.${index}`, item.catalogItemId);
         if (!found) {
@@ -451,22 +479,31 @@ export async function resolveQuotationReferences(req: AuthenticatedRequest, op: 
           continue;
         }
         if (!isCatalogItemCurrent(found.raw)) { fail(field.key, `Sản phẩm ${found.raw.sku} không còn áp dụng.`); continue; }
-        if (op.id === "quotation.customer-quote.create" && item.quantity !== undefined && item.quantity !== 1) { fail(field.key, "Báo giá khách hàng lưu danh sách sản phẩm; khối lượng được lập ở bước dự toán. Hãy lập dự toán từ báo giá để ghi số lượng này."); continue; }
         const resolvedId = String(found.row.id);
-        if (seenCatalogIds.has(resolvedId)) continue;
+        if (seenCatalogIds.has(resolvedId)) {
+          if (op.id === "quotation.estimate.direct") fail(field.key, "Sản phẩm trùng trong dự toán. Hãy gộp số lượng thành một dòng cho mỗi sản phẩm.");
+          continue;
+        }
+        if (field.key === "additions" && privateRecord(values)?.currency && found.raw.currency !== privateRecord(values)?.currency) {
+          fail(field.key, "Sản phẩm cần cùng tiền tệ với chứng từ."); continue;
+        }
+        if (op.id === "quotation.estimate.direct" && item.unit && normalize(item.unit) !== normalize(found.raw.unit)) { fail(field.key, `Đơn vị của ${found.raw.sku} phải là ${found.raw.unit}.`); continue; }
         seenCatalogIds.add(resolvedId);
         if (found.raw.currency) currencies.add(String(found.raw.currency));
+        const amount = item.quantity == null || op.id === "quotation.customer-quote.create" || (field.key === "additions" && privateRecord(values)?.kind === "customer") ? "" : ` × ${item.quantity} ${found.raw.unit}`;
         item.catalogItemId = resolvedId; item.unit = found.raw.unit; item.quantity ??= 1;
         if (version(found.raw)) catalogVersions[item.catalogItemId] = new Date(version(found.raw)).toISOString();
+        if (previewProducts) estimateLines.push({ sku: found.raw.sku, name: found.raw.name, unit: found.raw.unit, quantity: item.quantity,
+          unitPrice: item.unitPrice ?? found.raw.price, currency: found.raw.currency, note: item.note });
         deduplicatedItems.push(item);
-        itemLabels.push(`${found.raw.sku} — ${found.raw.name}${op.id === "quotation.customer-quote.create" ? "" : ` × ${item.quantity} ${found.raw.unit}`}`);
+        itemLabels.push(`${found.raw.sku} — ${found.raw.name}${amount}${item.note ? ` (Ghi chú: ${item.note})` : ""}`);
       }
-      if (currencies.size > 1 && ["quotation.customer-quote.create", "quotation.estimate.create"].includes(op.id)) {
+      if (currencies.size > 1 && ["quotation.customer-quote.create", "quotation.estimate.direct", "quotation.estimate.create"].includes(op.id)) {
         fail(field.key, "Các sản phẩm trong một báo giá phải cùng tiền tệ.");
       }
       values[field.key] = JSON.stringify(deduplicatedItems); labels[field.key] = itemLabels.join("; ");
     }
-    if (op.id === "quotation.customer-quote.create" && !values.items && typeof values.sourceRequirements === "string" && values.sourceRequirements.trim()) {
+    if (["quotation.customer-quote.create", "quotation.estimate.direct"].includes(op.id) && !values.items && typeof values.sourceRequirements === "string" && values.sourceRequirements.trim()) {
       const prompt = values.sourceRequirements.trim();
       if (prompt.length > 3000) fail("sourceRequirements", "Yêu cầu khách hàng để AI gợi ý sản phẩm tối đa 3.000 ký tự.");
       else {
@@ -494,12 +531,15 @@ export async function resolveQuotationReferences(req: AuthenticatedRequest, op: 
           seenCatalogIds.add(resolvedId);
           const catalogUpdatedAt = version(found.raw) ? new Date(version(found.raw)).toISOString() : undefined;
           if (catalogUpdatedAt) catalogVersions[resolvedId] = catalogUpdatedAt;
-          resolvedItems.push({ catalogItemId: resolvedId, unit: found.raw.unit, quantity: 1, ...(catalogUpdatedAt ? { catalogUpdatedAt } : {}) });
-          itemLabels.push(`${found.raw.sku} — ${found.raw.name}`);
+          const quantity = op.id === "quotation.estimate.direct" ? item.quantity ?? 1 : 1;
+          if (previewProducts) estimateLines.push({ sku: found.raw.sku, name: found.raw.name, unit: found.raw.unit, quantity, unitPrice: found.raw.price, currency: found.raw.currency });
+          resolvedItems.push({ catalogItemId: resolvedId, unit: found.raw.unit, quantity, ...(catalogUpdatedAt ? { catalogUpdatedAt } : {}) });
+          itemLabels.push(`${found.raw.sku} — ${found.raw.name}${op.id === "quotation.estimate.direct" ? ` × ${quantity} ${found.raw.unit}` : ""}`);
         }
         if (!unresolvedReferenceErrors.sourceRequirements && !resolvedItems.length && !suggested.missingProducts.length) {
           fail("sourceRequirements", "AI chưa tìm thấy sản phẩm phù hợp trong bảng giá từ yêu cầu này. Hãy mô tả cụ thể hơn hoặc chọn trực tiếp sản phẩm từ bảng giá.");
         } else if (!unresolvedReferenceErrors.sourceRequirements) {
+          if (previewProducts) for (const name of suggested.missingProducts) estimateLines.push({ external: true, name, unit: direct ? "cái" : "", quantity: 1 });
           values.__assistantQuotationSuggested = JSON.stringify({ prompt, items: resolvedItems, missingProducts: suggested.missingProducts, notes: suggested.notes });
           confirmationDetails.sourceRequirements = [
             ...(Array.isArray(suggested.notes) ? suggested.notes.filter((note: unknown) => typeof note === "string").map((value: string) => ({ label: "Lưu ý", value })) : []),
@@ -509,7 +549,28 @@ export async function resolveQuotationReferences(req: AuthenticatedRequest, op: 
         }
       }
     }
+    if (previewProducts && estimateLines.length) {
+      if (direct && (estimateLines.length > 100 || estimateLines.filter(line => line.external).length > 30)) {
+        fail("items", "Dự toán hỗ trợ tối đa 100 sản phẩm, trong đó có tối đa 30 sản phẩm ngoài bảng giá.");
+      }
+      const currency = estimateLines.find(line => line.currency)?.currency || quotationConfig.currency;
+      values.__assistantEstimateLines = JSON.stringify(estimateLines.map(line => ({ ...line, currency })));
+    }
     if (Object.keys(catalogVersions).length) values.__assistantQuotationCatalogVersions = JSON.stringify(catalogVersions);
+    const existing = privateRecord(values);
+    if (existing && editableDocuments.has(op.id) && !errors.length) {
+      const changes: Row = {};
+      for (const field of op.fields.filter(field => field.source === "body")) {
+        const value = values[field.key];
+        if (value === undefined) continue;
+        try {
+          changes[field.apiKey || field.key] = field.type === "json" ? JSON.parse(validateStructuredField(field, value)) : value;
+        } catch (error) {
+          fail(field.key, error instanceof Error ? error.message : "Hãy kiểm tra lại thông tin cần sửa.");
+        }
+      }
+      if (!errors.length && Object.keys(changes).length) patchBody(op, existing, changes, values);
+    }
     if (op.id === "quotation.catalog.bulk" && typeof values.selection === "string") {
       const names = JSON.parse(values.selection);
       if (!Array.isArray(names) || names.length < 1 || names.length > 100) throw new AssistantError("Chọn rõ từ 1 đến 100 sản phẩm để cập nhật hàng loạt.");
@@ -555,9 +616,11 @@ export async function suggestQuotationReferences(req: AuthenticatedRequest, op: 
   if (field.key === "targetBranch") return (await lookup(req, "branch.list")).map(row => String(row.name || row.code)).slice(0, 8);
   if (!values.targetBranch && !req.user?.branchId) return [];
   const rows = await lookup(req, field.reference!, "", { targetBranch: values.targetBranch || req.user!.branchId || "", ...field.referenceContext });
+  const source = field.key === "additions" ? privateRecord(values) : undefined;
   const filtered = rows.filter(row => {
     const raw = (row as any).__assistantQuotationRecord as Row | undefined;
     if (field.reference === "quotation.catalog.list") {
+      if (source && (source.lines?.some((line: Row) => line.catalogItemId === row.id) || (source.currency && source.currency !== raw?.currency))) return false;
       if (op.id === "quotation.catalog.restore") return Boolean(raw?.deletedAt);
       if (op.id === "quotation.catalog.update" || op.id === "quotation.catalog.duplicate" || op.id === "quotation.catalog.delete" || op.id === "quotation.catalog.bulk") return !raw?.deletedAt;
       return isCatalogItemCurrent(raw);
@@ -565,6 +628,6 @@ export async function suggestQuotationReferences(req: AuthenticatedRequest, op: 
     if (op.id === "quotation.estimate.create" && field.key === "requestId") return Boolean(raw?.analyzedAt);
     return true;
   });
-  const limit = field.key === "items" || field.key === "selection" ? 20 : 8;
+  const limit = field.key === "items" || field.key === "additions" || field.key === "selection" ? 20 : 8;
   return filtered.slice(0, limit).map(row => String(row.displayName));
 }
