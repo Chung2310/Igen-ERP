@@ -4,6 +4,8 @@ import { HrEmptyIllustration } from "./HrEmptyIllustration";
 import { KanbanTaskProgress } from "./KanbanTaskProgress";
 import { cn } from "../../modules/student-management/lib/utils";
 import { primaryCreateButtonClass } from "../common/primaryCreateButton";
+import { runGlobalUploadTask } from "../../utils/globalUploadBridge";
+import { validateMediaUploadSize } from "../../utils/mediaUploadSize";
 import {
   Briefcase,
   MapPin,
@@ -37,7 +39,8 @@ import {
   Music,
   Video
 } from "lucide-react";
-import { EmployeeNode, UserProfile, HRTask, Project, TaskHistoryEntry, TaskAttachment } from "../../types";
+import { EmployeeNode, UserProfile, HRTask, Project, TaskHistoryEntry, TaskAttachment, ResourceItem } from "../../types";
+import { FilePreviewModal } from "../resource/FilePreviewModal";
 import { getAccessToken } from "../../services/authService";
 import { socketService } from "../../services/socketService";
 import { toast } from "../../pages/Toast";
@@ -129,8 +132,11 @@ const createAbortError = () => {
 const uploadToMediaRelay = async (
   file: File | Blob,
   fileName: string,
-  signal?: AbortSignal,
+  externalSignal?: AbortSignal,
 ): Promise<{ url: string; uploadToken: string }> => {
+  const targetFile = file instanceof File ? file : new File([file], fileName, { type: file.type || "application/octet-stream" });
+  return runGlobalUploadTask(targetFile, async (queuedFile, signal) => {
+  validateMediaUploadSize(queuedFile);
   if (signal?.aborted) throw createAbortError();
   const base64Data = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
@@ -152,7 +158,7 @@ const uploadToMediaRelay = async (
       cleanup();
       reject(createAbortError());
     };
-    reader.readAsDataURL(file);
+    reader.readAsDataURL(queuedFile);
   });
   if (signal?.aborted) throw createAbortError();
   const res = await fetch("/api/v1/media/upload", {
@@ -166,8 +172,8 @@ const uploadToMediaRelay = async (
       file: base64Data,
       sourceType: "hr.kanban",
       fileName,
-      mimeType: file.type,
-      size: file.size,
+      mimeType: queuedFile.type,
+      size: queuedFile.size,
     }),
   });
   if (!res.ok) {
@@ -179,6 +185,7 @@ const uploadToMediaRelay = async (
   if (!url) throw new Error(`Tải "${fileName}" lên lưu trữ thất bại.`);
   if (!uploadToken) throw new Error(`Upload token missing for "${fileName}".`);
   return { url, uploadToken };
+  }, externalSignal);
 };
 
 const ATTACHMENT_ICONS: Record<TaskAttachment["type"], React.ReactNode> = {
@@ -206,25 +213,16 @@ export function AttachmentEditor({
   const [recorder, setRecorder] = useState<MediaRecorder | null>(null);
   const [videoRecorder, setVideoRecorder] = useState<MediaRecorder | null>(null);
   const [linkDraft, setLinkDraft] = useState<string | null>(null);
+  const [previewAttachment, setPreviewAttachment] = useState<TaskAttachment | null>(null);
 
   useEffect(() => () => {
     uploadAbortRef.current?.abort();
     uploadAbortRef.current = null;
   }, []);
 
-  const cancelUpload = () => {
-    uploadAbortRef.current?.abort();
-    uploadAbortRef.current = null;
-  };
-
   const handleFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     const list = Array.from(files);
-    const oversize = list.find((f) => f.size > 25 * 1024 * 1024);
-    if (oversize) {
-      toast.warning(`File "${oversize.name}" vượt quá 25MB.`);
-      return;
-    }
     const controller = new AbortController();
     uploadAbortRef.current = controller;
     setUploading(true);
@@ -385,7 +383,7 @@ export function AttachmentEditor({
                   <span className="truncate text-slate-600 max-w-[40%]">{att.name}</span>
                   <audio src={att.url} controls className="h-7 flex-1 min-w-0" />
                 </div>
-              ) : (
+              ) : att.type === "link" ? (
                 <a
                   href={att.url}
                   target="_blank"
@@ -395,6 +393,15 @@ export function AttachmentEditor({
                 >
                   {att.name}
                 </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setPreviewAttachment(att)}
+                  className="flex-1 truncate text-left text-slate-600 hover:text-[#007EB8] hover:underline cursor-pointer"
+                  title={`Xem trước ${att.name}`}
+                >
+                  {att.name}
+                </button>
               )}
               {att.size ? (
                 <span className="shrink-0 text-[10px] text-slate-400">{formatBytes(att.size)}</span>
@@ -483,17 +490,34 @@ export function AttachmentEditor({
         >
           <Link2 className="h-3.5 w-3.5" /> Thêm link
         </button>
-        {uploading && (
-          <button
-            type="button"
-            onClick={cancelUpload}
-            className="flex cursor-pointer items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-normal text-rose-600 transition-colors hover:bg-rose-100 focus-visible:outline-2 focus-visible:outline-primary"
-            title="Hủy quá trình tải lên hiện tại"
-          >
-            <X className="size-3.5" aria-hidden="true" /> Hủy tải lên
-          </button>
-        )}
       </div>
+
+      <FilePreviewModal
+        item={
+          previewAttachment
+            ? {
+                _id: previewAttachment.id,
+                companyCode: "",
+                section: "local",
+                parentId: null,
+                name: previewAttachment.name,
+                type: "file",
+                fileUrl: previewAttachment.url,
+                size: previewAttachment.size,
+                mimeType:
+                  previewAttachment.type === "image"
+                    ? "image/*"
+                    : previewAttachment.type === "video"
+                      ? "video/*"
+                      : undefined,
+                createdAt: "",
+                updatedAt: "",
+              }
+            : null
+        }
+        onClose={() => setPreviewAttachment(null)}
+        hideShare
+      />
     </div>
   );
 }

@@ -1,9 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars, react-hooks/exhaustive-deps, react-refresh/only-export-components */
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { X, ChevronLeft, ChevronRight, Play, Download, Trash2, Pencil, LoaderCircle, CheckCircle2 } from "lucide-react";
+import { X, ChevronLeft, Download, Trash2, Pencil, LoaderCircle } from "lucide-react";
 import { elevenlabsApi } from "../../api/elevenlabs";
-import { type HeyGenAvatarGroup, type HeyGenAvatarSetupOrder, type HeyGenCompanyAsset, type HeyGenLibraryItem, heygenApi } from "../../api/heygen";
+import { type HeyGenAvatarGroup, type HeyGenCompanyAsset, type HeyGenLibraryItem, heygenApi } from "../../api/heygen";
 import type { ElevenLabsAudioRecord } from "./HeyGenPopovers";
 import { HeyGenVideoItem } from "./HeyGenVideoItem";
 import { HeyGenVideoPreview } from "./HeyGenVideoPreview";
@@ -23,7 +23,6 @@ import { marketingService } from "../../../campaign/services/marketingService";
 import { toast } from "../../../../../pages/Toast";
 import { socketService } from "../../../../../services/socketService";
 import { ConfirmDialog } from "../../../../../components/common/ConfirmDialog";
-import { ErpModal } from "../../../../../components/common/ErpModal";
 import { HeyGenConsentDialog } from "./HeyGenConsentDialog";
 import { HeyGenResourceManagerDialog } from "./HeyGenResourceManagerDialog";
 import { HeyGenVideoHub, type HeyGenHistoryRecord, type HeyGenVideoDraft } from "./HeyGenVideoHub";
@@ -176,9 +175,6 @@ export function HeyGenWorkspace({
   const [errorMessage, setErrorMessage] = useState("");
   const [warnings, setWarnings] = useState<string[]>([]);
   const [isAvatarPickerOpen, setIsAvatarPickerOpen] = useState(false);
-  const [avatarSetupOrder, setAvatarSetupOrder] = useState<HeyGenAvatarSetupOrder | null>(null);
-  const [isAvatarSetupPaymentOpen, setIsAvatarSetupPaymentOpen] = useState(false);
-  const [isAvatarSetupSuccessOpen, setIsAvatarSetupSuccessOpen] = useState(false);
   const [isAvatarConsentOpen, setIsAvatarConsentOpen] = useState(false);
   const [workspaceView, setWorkspaceView] = useState<"avatars" | "create">(cardId || autoTrigger ? "create" : "avatars");
   const [createSubView, setCreateSubView] = useState<"hub" | "editor" | "all">(cardId || autoTrigger ? "editor" : "hub");
@@ -189,8 +185,6 @@ export function HeyGenWorkspace({
   const [backgroundAssetId, setBackgroundAssetId] = useState("");
   const [avatarGroups, setAvatarGroups] = useState<HeyGenAvatarGroup[]>([]);
   const [avatarGroupsLoaded, setAvatarGroupsLoaded] = useState(false);
-  const [isCreatingAvatarSetupOrder, setIsCreatingAvatarSetupOrder] = useState(false);
-  const [avatarSetupOrderError, setAvatarSetupOrderError] = useState("");
   const [isAudioPickerOpen, setIsAudioPickerOpen] = useState(false);
   const [isModelPickerOpen, setIsModelPickerOpen] = useState(false);
   const [isCardAudioLoaded, setIsCardAudioLoaded] = useState(false);
@@ -202,7 +196,6 @@ export function HeyGenWorkspace({
   const [pendingDeleteVideoId, setPendingDeleteVideoId] = useState<string | null>(null);
   const [isDeletingHistory, setIsDeletingHistory] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
-  const carouselRef = useRef<HTMLDivElement | null>(null);
   const [previewVideoUrl, setPreviewVideoUrl] = useState("");
   const [activeTab, setActiveTab] = useState<HeyGenTab>("avatar");
   const [isDrawerOpen, setIsDrawerOpen] = useState(true);
@@ -227,52 +220,6 @@ export function HeyGenWorkspace({
   const [voiceSubPanelRequest, setVoiceSubPanelRequest] = useState<{ tab: "settings" | "delivery"; seq: number } | null>(null);
   const [cutoutByAvatarKey, setCutoutByAvatarKey] = useState<Record<string, string>>({});
   const [isRemovingAvatarBg, setIsRemovingAvatarBg] = useState(false);
-  const historySectionRef = useRef<HTMLDivElement | null>(null);
-
-  const openAvatarSetupPayment = async () => {
-    setIsAvatarPickerOpen(false);
-    setIsAvatarSetupPaymentOpen(true);
-    setAvatarSetupOrder(null);
-    setAvatarSetupOrderError("");
-    setIsCreatingAvatarSetupOrder(true);
-    try {
-      const order = await heygenApi.createAvatarSetupOrder();
-      setAvatarSetupOrder(order);
-    } catch (error) {
-      setAvatarSetupOrderError(error instanceof Error ? error.message : "Không thể tạo đơn setup avatar.");
-    } finally {
-      setIsCreatingAvatarSetupOrder(false);
-    }
-  };
-
-  useEffect(() => {
-    if (!avatarSetupOrder || avatarSetupOrder.status !== "pending") return;
-    let active = true;
-    let pending = false;
-    const checkPayment = async () => {
-      if (pending) return;
-      pending = true;
-      try {
-        const updated = await heygenApi.getAvatarSetupOrder(avatarSetupOrder.id);
-        if (!active) return;
-        setAvatarSetupOrder(updated);
-        if (updated.status === "paid") {
-          setIsAvatarSetupPaymentOpen(false);
-          setIsAvatarSetupSuccessOpen(true);
-        }
-      } catch {
-        // Keep polling so temporary network errors do not lose payment confirmation.
-      } finally {
-        pending = false;
-      }
-    };
-    const intervalId = window.setInterval(() => void checkPayment(), 4_000);
-    void checkPayment();
-    return () => {
-      active = false;
-      window.clearInterval(intervalId);
-    };
-  }, [avatarSetupOrder?.id, avatarSetupOrder?.status]);
 
   const activeDraft = useMemo(
     () => (activeDraftId ? videoDrafts.find((d) => d.id === activeDraftId) || null : null),
@@ -497,23 +444,6 @@ export function HeyGenWorkspace({
       setHistoryPage(totalHistoryPages);
     }
   }, [historyPage, totalHistoryPages]);
-
-  useEffect(() => {
-    if (!historySectionRef.current || hasLoadedHistory) return;
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const [entry] = entries;
-        if (!entry?.isIntersecting) return;
-        void loadHistoryData();
-        observer.disconnect();
-      },
-      { rootMargin: "240px 0px" }
-    );
-
-    observer.observe(historySectionRef.current);
-    return () => observer.disconnect();
-  }, [hasLoadedHistory]);
 
   useEffect(() => {
     if (workspaceView === "create" && !hasLoadedHistory && !isLoadingHistory) {
@@ -872,15 +802,6 @@ export function HeyGenWorkspace({
 
     setPreviewVideoUrl(editUrl);
   }
-
-  const scrollCarousel = (direction: "left" | "right") => {
-    if (carouselRef.current) {
-      const { scrollLeft, clientWidth } = carouselRef.current;
-      const scrollAmount = clientWidth * 0.75;
-      const scrollTo = direction === "left" ? scrollLeft - scrollAmount : scrollLeft + scrollAmount;
-      carouselRef.current.scrollTo({ left: scrollTo, behavior: "smooth" });
-    }
-  };
 
   const handleDownloadVideo = async (item: any) => {
     const downloadUrl = item.url || item.captionedVideoUrl || item.videoPageUrl || "";
@@ -1492,141 +1413,6 @@ export function HeyGenWorkspace({
               {!errorMessage && !warnings.length && jobStatus ? <p>Trạng thái tạo video: {translateJobStatus(jobStatus)}</p> : null}
             </div>
           ) : null}
-
-          <section
-            ref={historySectionRef}
-            aria-label="Lịch sử tạo video"
-            className={`${HEYGEN_THEME.card} p-5`}
-          >
-            <div className="flex items-center justify-between gap-3 border-b border-outline-variant pb-3.5">
-              <h2 className="text-balance text-sm font-semibold text-on-surface">Lịch sử tạo video</h2>
-              <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium tabular-nums text-primary">
-                {history.slice(0, 20).length}/20
-              </span>
-            </div>
-
-            <div className="mt-4">
-              {!hasLoadedHistory ? (
-                <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-outline-variant bg-surface-container-low/50 py-8 text-on-surface-variant">
-                  <p className="text-sm">Lịch sử sẽ được tải khi bạn cuộn xuống dưới cùng.</p>
-                </div>
-              ) : isLoadingHistory && history.length === 0 ? (
-                <div role="status" className="flex flex-col items-center justify-center gap-2 py-8 text-on-surface-variant">
-                  <LoaderCircle className="size-5 animate-spin text-primary motion-reduce:animate-none" aria-hidden="true" />
-                  <p className="text-xs">Đang tải lịch sử video…</p>
-                </div>
-              ) : history.length > 0 ? (
-                <div className="relative flex items-center gap-2">
-                  <button
-                    type="button"
-                    aria-label="Cuộn lịch sử sang trái"
-                    onClick={() => scrollCarousel("left")}
-                    className={`inline-flex size-8 shrink-0 items-center justify-center rounded-full border border-outline-variant bg-surface-container-lowest text-on-surface-variant transition-colors duration-150 hover:bg-surface-container-low hover:text-on-surface cursor-pointer ${focusRingClass}`}
-                  >
-                    <ChevronLeft className="size-4" aria-hidden="true" />
-                  </button>
-
-                  <div
-                    ref={carouselRef}
-                    className="flex flex-1 gap-4 overflow-x-auto scroll-smooth py-1 scrollbar-none"
-                    style={{ scrollbarWidth: "none", msOverflowStyle: "none" }}
-                  >
-                    {history.slice(0, 20).map((item, index) => {
-                      const status = String(item.status || "").toLowerCase();
-                      const isCompleted = status === "completed";
-                      const isFailed = ["failed", "error", "canceled"].includes(status);
-                      const isProcessing = !isCompleted && !isFailed;
-                      const renderName = `Video ${history.length - index}`;
-                      const itemRatio = item.metadata?.aspectRatio || "16:9";
-                      const videoUrl = item.url || item.captionedVideoUrl || item.videoPageUrl || "";
-                      const hasVideoUrl = isPlayableVideoUrl(videoUrl);
-
-                      return (
-                        <div
-                          key={item._id || item.id || index}
-                          className={`group/card relative aspect-[16/9] w-56 shrink-0 overflow-hidden rounded-xl border-2 bg-surface-container-low transition-colors duration-150 ${index === 0
-                            ? "border-primary"
-                            : "border-outline-variant hover:border-outline"
-                            }`}
-                        >
-                          <button
-                            type="button"
-                            aria-label={`Xem chi tiết ${renderName}`}
-                            onClick={() => {
-                              if (isProcessing) {
-                                toast.info("Video đang trong quá trình xử lý, vui lòng chờ hoàn tất.");
-                                return;
-                              }
-                              setPreviewItem(item);
-                            }}
-                            title={item.prompt || item.title || renderName}
-                            className={`block size-full cursor-pointer text-left ${focusRingClass}`}
-                          >
-                            {isCompleted ? (
-                              <>
-                                <HistoryCardThumbnail
-                                  thumbnailUrl={item.thumbnailUrl}
-                                  videoUrl={hasVideoUrl ? videoUrl : ""}
-                                  alt={renderName}
-                                />
-                                <span className="absolute inset-0 flex items-center justify-center bg-black/20 transition-opacity duration-150 group-hover/card:bg-black/30">
-                                  <span className="flex size-10 items-center justify-center rounded-full bg-surface-container-lowest text-on-surface shadow-sm">
-                                    <Play className="ml-0.5 size-4 fill-current" aria-hidden="true" />
-                                  </span>
-                                </span>
-                              </>
-                            ) : isFailed ? (
-                              <div className="absolute inset-0 flex flex-col items-center justify-center bg-error/20 p-3 text-center text-white">
-                                <span className="text-xs font-semibold">Thất bại</span>
-                              </div>
-                            ) : (
-                              <div className="absolute inset-0 flex flex-col items-center justify-center bg-surface-container-low p-3 text-center text-primary">
-                                <LoaderCircle className="mb-1.5 size-5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-                                <span className="text-xs font-medium">Đang xử lý</span>
-                              </div>
-                            )}
-                          </button>
-
-                          {isCompleted ? (
-                            <button
-                              type="button"
-                              aria-label={`Tải ${renderName}`}
-                              onClick={async (e) => {
-                                e.stopPropagation();
-                                await handleDownloadVideo(item);
-                              }}
-                              className={`absolute right-2 top-2 z-20 inline-flex size-8 items-center justify-center rounded-full bg-black/65 text-white opacity-0 transition-opacity duration-150 hover:bg-primary focus-visible:opacity-100 group-hover/card:opacity-100 cursor-pointer ${focusRingClass}`}
-                              title="Tải video trực tiếp"
-                            >
-                              <Download className="size-4" aria-hidden="true" />
-                            </button>
-                          ) : null}
-
-                          <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-between bg-black/60 px-2.5 py-1.5 text-xs font-medium tabular-nums text-white">
-                            <span className="truncate">{renderName}</span>
-                            <span className="rounded bg-white/15 px-1.5 py-0.5 text-[11px]">{itemRatio}</span>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  <button
-                    type="button"
-                    aria-label="Cuộn lịch sử sang phải"
-                    onClick={() => scrollCarousel("right")}
-                    className={`inline-flex size-8 shrink-0 items-center justify-center rounded-full border border-outline-variant bg-surface-container-lowest text-on-surface-variant transition-colors duration-150 hover:bg-surface-container-low hover:text-on-surface cursor-pointer ${focusRingClass}`}
-                  >
-                    <ChevronRight className="size-4" aria-hidden="true" />
-                  </button>
-                </div>
-              ) : (
-                <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-outline-variant bg-surface-container-low/50 py-10 text-on-surface-variant">
-                  <p className="text-sm">Chưa có video người dẫn AI nào được tạo.</p>
-                </div>
-              )}
-            </div>
-          </section>
         </div>
       )}
 
@@ -1752,7 +1538,7 @@ export function HeyGenWorkspace({
 
       {isAvatarPickerOpen ? (
         <Suspense fallback={<ModalFallback label="Đang tải danh sách avatar..." />}>
-          <PickerPopover title="Thay avatar" items={avatars} selectedId={selectedAvatarId} onClose={() => setIsAvatarPickerOpen(false)} onSelect={(item) => { setSelectedAvatarId(item.id); setIsAvatarPickerOpen(false); }} emptyLabel="Chưa có avatar nào được cấp cho tài khoản này." onSetupAvatar={() => void openAvatarSetupPayment()} isSettingUpAvatar={isCreatingAvatarSetupOrder} />
+          <PickerPopover title="Thay avatar" items={avatars} selectedId={selectedAvatarId} onClose={() => setIsAvatarPickerOpen(false)} onSelect={(item) => { setSelectedAvatarId(item.id); setIsAvatarPickerOpen(false); }} emptyLabel="Chưa có avatar nào được cấp cho tài khoản này." />
         </Suspense>
       ) : null}
       {isAudioPickerOpen ? (
@@ -1836,96 +1622,9 @@ export function HeyGenWorkspace({
           toast.success("Đã chuyển đổi phản chiếu giọng nói thành công!");
         }}
       />
-      <ErpModal
-        isOpen={isAvatarSetupPaymentOpen}
-        native
-        title="Thanh toán setup avatar"
-        onClose={() => setIsAvatarSetupPaymentOpen(false)}
-        maxWidth="max-w-2xl"
-      >
-        {isCreatingAvatarSetupOrder && <p role="status" aria-busy="true" className="flex items-center gap-2 text-sm text-on-surface-variant"><LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />Đang tạo mã thanh toán…</p>}
-        {avatarSetupOrderError && <div role="alert" className="space-y-3 rounded-lg border border-error/30 bg-error-container p-3 text-sm text-on-error-container"><p>{avatarSetupOrderError}</p><button type="button" onClick={() => void openAvatarSetupPayment()} className="min-h-9 rounded-full border border-outline-variant bg-surface-container-lowest px-3 font-semibold text-on-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">Thử lại</button></div>}
-        {avatarSetupOrder && (
-          <div className="grid items-start gap-5 sm:grid-cols-[1fr_auto]">
-            <div className="space-y-3">
-              <p className="text-sm text-on-surface-variant">Chuyển đúng số tiền và giữ nguyên mã thanh toán để xác nhận tự động.</p>
-              <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[max-content_1fr]">
-                <dt className="text-on-surface-variant">Phí setup</dt><dd className="font-semibold tabular-nums text-on-surface">${avatarSetupOrder.amountUsd} USD</dd>
-                <dt className="text-on-surface-variant">Tỷ giá cố định</dt><dd className="font-medium tabular-nums text-on-surface">{new Intl.NumberFormat("vi-VN").format(avatarSetupOrder.exchangeRateVndPerUsd)} ₫/USD</dd>
-                <dt className="text-on-surface-variant">Số tiền chuyển</dt><dd className="font-semibold tabular-nums text-on-surface">{new Intl.NumberFormat("vi-VN").format(avatarSetupOrder.amountVnd)} ₫</dd>
-                <dt className="text-on-surface-variant">Mã thanh toán</dt><dd className="font-semibold tabular-nums text-on-surface">{avatarSetupOrder.paymentCode}</dd>
-                <dt className="text-on-surface-variant">Tài khoản nhận</dt><dd className="font-medium text-on-surface">{avatarSetupOrder.accountName} · {avatarSetupOrder.accountNumber}</dd>
-              </dl>
-              <p role="status" aria-live="polite" className="flex items-center gap-2 text-sm font-medium text-on-surface-variant"><LoaderCircle className="size-4 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />Đang chờ SePay xác nhận giao dịch…</p>
-            </div>
-            {avatarSetupOrder.status === "pending" && avatarSetupOrder.qrUrl && <img className="mx-auto size-52 rounded-lg border border-outline-variant object-contain" src={avatarSetupOrder.qrUrl} alt={`Mã QR thanh toán ${new Intl.NumberFormat("vi-VN").format(avatarSetupOrder.amountVnd)} đồng`} />}
-          </div>
-        )}
-      </ErpModal>
-      <ErpModal
-        isOpen={isAvatarSetupSuccessOpen}
-        native
-        title="Thanh toán thành công"
-        onClose={() => setIsAvatarSetupSuccessOpen(false)}
-        maxWidth="max-w-md"
-      >
-        <div role="status" aria-live="polite" className="space-y-3 py-1 text-center">
-          <CheckCircle2 className="mx-auto size-10 text-primary" aria-hidden="true" />
-          <p className="text-sm font-semibold text-on-surface">Đã nhận thanh toán ${avatarSetupOrder?.amountUsd ?? 60} USD ({new Intl.NumberFormat("vi-VN").format(avatarSetupOrder?.amountVnd ?? 1_620_000)} ₫).</p>
-          <p className="text-sm text-on-surface-variant">Yêu cầu setup avatar đã được ghi nhận.</p>
-        </div>
-        <div className="flex justify-end">
-          <button type="button" onClick={() => setIsAvatarSetupSuccessOpen(false)} className="min-h-10 rounded-full bg-primary px-5 text-sm font-semibold text-on-primary hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">Đóng</button>
-        </div>
-      </ErpModal>
-      {isAvatarConsentOpen ? <HeyGenConsentDialog onClose={() => { setIsAvatarConsentOpen(false); void refreshAvatarConsentStatus(); }} onSetupAvatar={() => { setIsAvatarConsentOpen(false); void openAvatarSetupPayment(); }} /> : null}
+      {isAvatarConsentOpen ? <HeyGenConsentDialog onClose={() => { setIsAvatarConsentOpen(false); void refreshAvatarConsentStatus(); }} /> : null}
     </div>
   );
-}
-
-function HistoryCardThumbnail({
-  thumbnailUrl,
-  videoUrl,
-  alt,
-}: {
-  thumbnailUrl?: string;
-  videoUrl?: string;
-  alt: string;
-}) {
-  const [stage, setStage] = useState<"image" | "video" | "fallback">(
-    thumbnailUrl ? "image" : videoUrl ? "video" : "fallback"
-  );
-
-  useEffect(() => {
-    setStage(thumbnailUrl ? "image" : videoUrl ? "video" : "fallback");
-  }, [thumbnailUrl, videoUrl]);
-
-  if (stage === "image" && thumbnailUrl) {
-    return (
-      <img
-        src={thumbnailUrl}
-        alt={alt}
-        loading="lazy"
-        onError={() => setStage(videoUrl ? "video" : "fallback")}
-        className="absolute inset-0 size-full object-cover"
-      />
-    );
-  }
-
-  if (stage === "video" && videoUrl) {
-    return (
-      <video
-        src={videoUrl}
-        preload="metadata"
-        muted
-        playsInline
-        onError={() => setStage("fallback")}
-        className="absolute inset-0 size-full object-cover bg-surface-container-low"
-      />
-    );
-  }
-
-  return <div className="absolute inset-0 bg-surface-container-low" aria-hidden="true" />;
 }
 
 function PagerButton({ children, disabled, onClick }: { children: ReactNode; disabled: boolean; onClick: () => void }) {

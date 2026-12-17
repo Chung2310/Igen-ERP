@@ -7,6 +7,7 @@ import { useEntityLabel } from '../../../hooks/useEntityLabel';
 import { companyPaymentApi } from '../../../../../services/companyPaymentService';
 import { apiFetch } from '../../../lib/api';
 import { toast } from '../../../../../pages/Toast';
+import { downloadGeneratedBlob } from '../../../../../services/generatedFileExport';
 
 type PaymentHistoryItem = NonNullable<Student['paymentHistory']>[number];
 
@@ -162,18 +163,12 @@ export function TuitionTab({
   const handleDownloadQR = async () => {
     try {
       const response = await fetch(qrCodeUrl);
+      if (!response.ok) throw new Error('Không thể tải mã QR thanh toán.');
       const blob = await response.blob();
-      const url = window.URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `vietqr_${student.id}.png`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      window.URL.revokeObjectURL(url);
+      await downloadGeneratedBlob(blob, `vietqr_${student.id}.png`, 'Quản lý học viên');
     } catch (error) {
       console.error("Lỗi khi tải ảnh QR:", error);
-      window.open(qrCodeUrl, '_blank');
+      toast.error(error instanceof Error ? error.message : 'Không thể lưu mã QR vào iGen Drive.');
     }
   };
 

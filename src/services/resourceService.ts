@@ -1,4 +1,6 @@
 import { getAccessToken } from "./authService";
+import { readUploadFile } from "../utils/readUploadFile";
+import { validateMaxUploadSize, validateMediaUploadSize } from "../utils/mediaUploadSize";
 import type { ResourceItem, ResourceSection, BreadcrumbEntry, DriveDocType, DriveApiFile } from "../types";
 
 function readAsDataURL(file: File): Promise<string> {
@@ -25,6 +27,25 @@ async function parseError(res: Response, fallback: string): Promise<never> {
 }
 
 export const resourceService = {
+  /** Lưu tệp do công cụ tạo vào kho iGen Drive nội bộ. */
+  async saveGeneratedFile(file: Blob, fileName: string, sourceModule: string): Promise<ResourceItem> {
+    const form = new FormData();
+    const safeName = fileName.trim() || "tep-tao-moi";
+    const sourceKey = typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    form.append("file", file, safeName);
+    form.append("sourceKey", sourceKey);
+    form.append("sourceModule", sourceModule);
+    const res = await fetch("/api/v1/resources/generated", {
+      method: "POST",
+      headers: authHeaders(false),
+      body: form,
+    });
+    if (!res.ok) await parseError(res, "KhÃ´ng lÆ°u Ä‘Æ°á»£c tá»‡p vÃ o iGen Drive.");
+    return (await res.json()).item as ResourceItem;
+  },
+
   /** Liệt kê mục trong một thư mục (hoặc gốc). */
   async list(section: ResourceSection, parentId: string | null, ownerId?: string, roomId?: string): Promise<ResourceItem[]> {
     const params = new URLSearchParams({ section });
@@ -74,17 +95,15 @@ export const resourceService = {
   },
 
   /** Upload file lên Cloudinary rồi lưu metadata làm tài nguyên. */
-  async uploadFile(file: File, parentId: string | null, ownerId?: string, roomId?: string): Promise<ResourceItem> {
+  async uploadFile(file: File, parentId: string | null, ownerId?: string, roomId?: string, signal?: AbortSignal): Promise<ResourceItem> {
+    validateMediaUploadSize(file);
     // 1. Đọc file thành base64 data URL
-    const base64Data = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result as string);
-      reader.onerror = reject;
-      reader.readAsDataURL(file);
-    });
+    const base64Data = await readUploadFile(file, signal);
+    signal?.throwIfAborted();
 
     // 2. Đẩy lên Cloudinary qua media relay có sẵn
     const uploadRes = await fetch("/api/v1/media/upload", {
+      signal,
       method: "POST",
       headers: authHeaders(),
       body: JSON.stringify({
@@ -97,9 +116,11 @@ export const resourceService = {
     });
     if (!uploadRes.ok) await parseError(uploadRes, "Lỗi tải file. Vui lòng tải lại sau.");
     const { url } = await uploadRes.json();
+    signal?.throwIfAborted();
 
     // 3. Lưu bản ghi tài nguyên
     const res = await fetch("/api/v1/resources/file", {
+      signal,
       method: "POST",
       headers: authHeaders(),
       body: JSON.stringify({
@@ -211,6 +232,7 @@ export const resourceService = {
 
   /** Upload một file trực tiếp lên thư mục Google Drive chung. */
   async uploadToDrive(file: File): Promise<DriveApiFile> {
+    validateMaxUploadSize(file, 100 * 1024 * 1024, "Vui lòng nén tệp nhỏ hơn hoặc tải trực tiếp lên Google Drive.");
     const base64 = await readAsDataURL(file);
     const res = await fetch("/api/v1/resources/drive/upload", {
       method: "POST",

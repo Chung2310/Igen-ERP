@@ -111,6 +111,7 @@ describe("quotation ERP data boundaries", () => {
   });
   it("uses separate approval, commercial document and price-book permissions", () => {
     expect(quotationRoutePermissions("POST", "/quotes/a/approve")).toContain("quotation-approval:manage");
+    expect(quotationRoutePermissions("POST", "/quotes/a/return-to-draft")).toContain("quotation-approval:manage");
     expect(quotationRoutePermissions("GET", "/contracts/a")).toContain("quotation-contract:read");
     expect(quotationRoutePermissions("POST", "/price-list")).toContain("quotation-price-book:manage");
   });

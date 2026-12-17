@@ -1,11 +1,32 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { AssistantStudio } from "./AssistantStudio";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  window.history.replaceState(null, "", "/");
+});
 
 describe("AssistantStudio", () => {
+  it("returns to the AI Studio tool list when browser back is pressed inside a tool", async () => {
+    window.history.replaceState(null, "", "/marketing?sub=ai-studio");
+    render(<AssistantStudio />);
+
+    fireEvent.click(screen.getByRole("button", { name: /infographic/i }));
+    expect(new URLSearchParams(window.location.search).get("sub")).toBe("ai-studio");
+    expect(new URLSearchParams(window.location.search).get("tool")).toBe("infographic");
+    expect(screen.getByRole("form", { name: /infographic/i })).toBeTruthy();
+
+    window.history.back();
+
+    await waitFor(() => {
+      expect(new URLSearchParams(window.location.search).get("tool")).toBeNull();
+      expect(screen.queryByRole("form", { name: /infographic/i })).toBeNull();
+    });
+    expect(screen.getByRole("button", { name: /infographic/i })).toBeTruthy();
+  });
+
   it("opens the infographic workspace from the image tools", () => {
     render(<AssistantStudio />);
     fireEvent.click(screen.getByRole("button", { name: /Tạo infographic/ }));

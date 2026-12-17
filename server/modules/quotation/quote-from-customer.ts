@@ -6,6 +6,11 @@ export function estimateFromCustomerQuote(source: Quote, sourceId: string, templ
   if (source.kind !== "customer" || !source.lines.length && !source.missingProducts?.length) {
     throw new Error("Báo giá khách cần có ít nhất một sản phẩm để tạo dự toán.");
   }
+  return { ...estimateFromCatalog(source, template, quoteNumber, idempotencyKey, createdBy, now),
+    sourceQuote: { id: sourceId, quoteNumber: source.quoteNumber } };
+}
+
+export function estimateFromCatalog(source: Pick<Quote, "companyId" | "lines" | "missingProducts" | "currency" | "customerName" | "customerEmail" | "customerPhone">, template: QuoteTemplateSnapshot, quoteNumber: string, idempotencyKey: string, createdBy: string, now: Date): Quote {
   const informationNeeded: string[] = [];
   const lines: Quote["lines"] = source.lines.map((line) => {
     const quantity = Number.isFinite(line.quantity) && line.quantity > 0 ? line.quantity : 1;
@@ -28,7 +33,7 @@ export function estimateFromCustomerQuote(source: Quote, sourceId: string, templ
   }
   const subtotal = roundMoney(lines.reduce((sum, line) => sum + line.lineTotal, 0));
   return {
-    companyId: source.companyId, kind: "estimate", sourceQuote: { id: sourceId, quoteNumber: source.quoteNumber },
+    companyId: source.companyId, kind: "estimate",
     template, idempotencyKey, quoteNumber, requestId: "",
     customerName: source.customerName, customerEmail: source.customerEmail, customerPhone: source.customerPhone ?? "",
     lines, subtotal, taxRate: 0, taxRateConfirmed: true, taxAmount: 0,

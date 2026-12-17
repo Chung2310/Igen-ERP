@@ -23,6 +23,7 @@ import { StyledSelect } from "../../../../components/common/StyledSelect";
 import { primaryCreateButtonClass } from "../../../../components/common/primaryCreateButton";
 import { socialIntegrationService, SocialIntegration } from "../../shared/services/socialIntegrationService";
 import { resolveAiReplyScope } from "../../shared/utils/aiReplyScope";
+import { validateMediaUploadSize } from "../../../../utils/mediaUploadSize";
 import { AI_REPLY_PRIMARY_MODEL } from "../../../../../shared/marketing-suite/ai-reply-models";
 import type { LeadSheetColumn, LeadSocialPlatform } from "../components/crm/leadSheetUtils";
 import { CreateLeadModal } from "../components/crm/CreateLeadModal";
@@ -1312,14 +1313,24 @@ export default function CRMTab() {
   const handleAddAttachments = (fileList: FileList | File[], kind: "image" | "video" | "file") => {
     const incoming = Array.from(fileList);
     if (incoming.length === 0) return;
+    const validFiles: File[] = [];
+    for (const file of incoming) {
+      try {
+        validateMediaUploadSize(file);
+        validFiles.push(file);
+      } catch (err: unknown) {
+        toast.error(err instanceof Error ? err.message : `Tệp "${file.name}" vượt quá dung lượng cho phép.`);
+      }
+    }
+    if (validFiles.length === 0) return;
     setPendingAttachments((prev) => {
       const remainingSlots = Math.max(0, 10 - prev.length);
       if (remainingSlots === 0) {
         toast.warning("Tối đa 10 tệp đính kèm mỗi lần gửi.");
         return prev;
       }
-      const accepted = incoming.slice(0, remainingSlots);
-      if (incoming.length > remainingSlots) {
+      const accepted = validFiles.slice(0, remainingSlots);
+      if (validFiles.length > remainingSlots) {
         toast.warning("Chỉ thêm tối đa 10 tệp đính kèm mỗi lần gửi.");
       }
       const nextItems: PendingChatAttachment[] = accepted.map((file, idx) => ({

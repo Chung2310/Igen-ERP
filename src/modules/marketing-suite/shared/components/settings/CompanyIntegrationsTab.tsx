@@ -436,7 +436,7 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
       const stateStr = encodeURIComponent(stateData.state);
 
       const redirectUri = `${window.location.origin}/api/v1/facebook/oauth-callback`;
-      const oauthUrl = `https://www.facebook.com/v25.0/dialog/oauth?client_id=${stateData.appId}&redirect_uri=${encodeURIComponent(redirectUri)}&scope=pages_show_list,pages_read_engagement,pages_read_user_content,pages_manage_engagement,pages_messaging,pages_manage_metadata&state=${stateStr}`;
+      const oauthUrl = `https://www.facebook.com/v25.0/dialog/oauth?client_id=${stateData.appId}&redirect_uri=${encodeURIComponent(redirectUri)}&scope=pages_show_list,pages_read_engagement,pages_manage_posts,pages_read_user_content,pages_manage_engagement,pages_messaging,pages_manage_metadata&state=${stateStr}`;
 
       const width = 600;
       const height = 800;
@@ -756,47 +756,47 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
   };
 
   return (
-    <div className="py-2 sm:py-4">
-      <div className="mx-auto w-full max-w-2xl">
+    <div className="py-4 sm:py-6">
+      <div className="mx-auto w-full max-w-4xl">
         <div
           ref={integrationFormRef}
           tabIndex={-1}
-          className="space-y-5 rounded-2xl border border-outline-variant bg-surface-container-lowest p-5 shadow-xs outline-none sm:p-6"
+          className="space-y-6 rounded-2xl border border-outline-variant bg-surface-container-lowest p-6 shadow-xs outline-none sm:p-8"
         >
           {editingIntegrationId ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant pb-3">
-              <h4 className="text-balance text-base font-semibold text-on-surface">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant pb-4">
+              <h4 className="text-balance text-lg font-semibold text-on-surface">
                 Chỉnh sửa tài khoản liên kết
               </h4>
               <button
                 type="button"
                 onClick={resetCompForm}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-outline-variant bg-surface px-3 py-1.5 text-xs font-medium text-on-surface transition-colors hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary cursor-pointer"
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-outline-variant bg-surface px-3.5 py-2 text-xs font-medium text-on-surface transition-colors hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary cursor-pointer"
               >
-                <Plus className="size-3.5" aria-hidden="true" /> Hủy sửa & Thêm mới
+                <Plus className="size-4" aria-hidden="true" /> Hủy sửa &amp; Thêm mới
               </button>
             </div>
           ) : (
             <div className="text-center">
-              <h4 className="text-balance text-base font-semibold text-on-surface">
+              <h2 className="text-balance !text-2xl !leading-8 font-semibold text-on-surface">
                 Kết nối mạng xã hội
-              </h4>
-              <p className="mt-1 text-pretty text-xs text-on-surface-variant">
+              </h2>
+              <p className="mt-2 text-pretty text-base text-on-surface-variant">
                 Chọn nền tảng để kết nối hoặc quản lý các kênh đang hoạt động.
               </p>
             </div>
           )}
 
-          <form onSubmit={handleSaveCompanyIntegration} className="space-y-5 text-left">
+          <form onSubmit={handleSaveCompanyIntegration} className="space-y-6 text-left">
             {/* Centered Platform Select */}
-            <div className="space-y-2">
-              <span id="comp-platform-label" className="block text-center text-xs font-medium text-on-surface-variant">
+            <div className="space-y-2.5">
+              <span id="comp-platform-label" className="block text-center text-sm font-medium text-on-surface-variant">
                 Nền tảng *
               </span>
               <div
                 role="radiogroup"
                 aria-labelledby="comp-platform-label"
-                className="grid grid-cols-3 gap-2 rounded-xl border border-outline-variant bg-surface p-1.5"
+                className="grid grid-cols-3 gap-2.5 rounded-xl border border-outline-variant bg-surface p-1.5"
               >
                 {[
                   { value: "TikTok" as const, label: "TikTok" },
@@ -822,7 +822,7 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
                         className="sr-only peer"
                       />
                       <div
-                        className={`flex items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary ${
+                        className={`flex min-h-11 items-center justify-center gap-2 rounded-lg border px-4 py-2.5 text-sm font-semibold transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary ${
                           isActive
                             ? platformMeta[p.value].activeClass
                             : "border-transparent bg-transparent text-on-surface-variant hover:bg-surface-container-lowest hover:text-on-surface"
@@ -831,7 +831,7 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
                         <span>{p.label}</span>
                         {count > 0 && (
                           <span
-                            className={`rounded-full px-1.5 py-0.5 text-[10px] leading-none tabular-nums ${
+                            className={`rounded-full px-2 py-0.5 text-[11px] leading-none tabular-nums ${
                               isActive
                                 ? "bg-white/20 text-white"
                                 : "bg-primary/10 text-primary"
@@ -849,9 +849,9 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
 
             {/* Connected Channels for Active Platform */}
             {!editingIntegrationId && currentPlatformChannels.length > 0 && (
-              <div className="space-y-2.5">
+              <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <p className="text-xs font-medium text-on-surface-variant tabular-nums">
+                  <p className="text-sm font-medium text-on-surface-variant tabular-nums">
                     Kênh {compPlatform} đã kết nối ({currentPlatformChannels.length})
                   </p>
                   {compPlatform === "Facebook" && fbConnectMode === "oauth" && (
@@ -864,15 +864,15 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
                     </button>
                   )}
                 </div>
-                <ul className="space-y-2" aria-label={`Danh sách kênh ${compPlatform} đã kết nối`}>
+                <ul className="space-y-2.5" aria-label={`Danh sách kênh ${compPlatform} đã kết nối`}>
                   {currentPlatformChannels.map((item) => (
                     <li
                       key={item._id}
-                      className="flex items-center gap-3 rounded-xl border border-outline-variant bg-surface p-3"
+                      className="flex items-center gap-3.5 rounded-xl border border-outline-variant bg-surface p-3.5 sm:p-4"
                     >
                       <div
                         aria-hidden="true"
-                        className={`flex size-9 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white ${
+                        className={`flex size-10 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white ${
                           item.platform === "Facebook"
                             ? "bg-[#1877F2]"
                             : item.platform === "Zalo"
@@ -892,12 +892,12 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
                         <p className="truncate text-sm font-medium text-on-surface" title={item.displayName}>
                           {item.displayName}
                         </p>
-                        <p className="truncate font-mono text-xs tabular-nums text-on-surface-variant">
+                        <p className="mt-0.5 truncate font-mono text-xs tabular-nums text-on-surface-variant">
                           ID: {item.username || "—"}
                         </p>
                       </div>
                       <span
-                        className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                        className={`shrink-0 rounded-full px-3 py-1 text-xs font-medium ${
                           item.isConnected !== false
                             ? "bg-primary/10 text-primary"
                             : "border border-outline-variant bg-surface-container-lowest text-on-surface-variant"
@@ -905,23 +905,14 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
                       >
                         {item.isConnected !== false ? "Đã kết nối" : "Chưa kết nối"}
                       </span>
-                      <div className="flex shrink-0 items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => handleEditCompanyIntegration(item)}
-                          title="Sửa"
-                          aria-label={`Sửa ${item.displayName}`}
-                          className="flex size-8 items-center justify-center rounded-lg text-on-surface-variant transition-colors hover:bg-surface-container-lowest hover:text-primary focus-visible:outline-2 focus-visible:outline-primary cursor-pointer"
-                        >
-                          <FileEdit className="size-4" aria-hidden="true" />
-                        </button>
+                      <div className="flex shrink-0 items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() => item._id && handleDeleteCompanyIntegration(item._id)}
                           disabled={deletingId === item._id}
                           title="Xóa"
                           aria-label={`Xóa ${item.displayName}`}
-                          className="flex size-8 items-center justify-center rounded-lg text-on-surface-variant transition-colors hover:bg-surface-container-lowest hover:text-error focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50 cursor-pointer"
+                          className="flex size-9 items-center justify-center rounded-lg border border-outline-variant bg-surface-container-lowest text-on-surface-variant transition-colors hover:border-error/40 hover:text-error focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50 cursor-pointer"
                         >
                           <Trash2 className="size-4" aria-hidden="true" />
                         </button>
@@ -940,7 +931,7 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
                   </p>
                 )}
                 {isZaloOAuth && (
-                  <ZaloAppConnection onBusyChange={setConnectingZalo} />
+                  <ZaloAppConnection onBusyChange={setConnectingZalo} hasConnected={currentPlatformChannels.length > 0} />
                 )}
                 {SHOW_ADVANCED_INTEGRATION_SETTINGS && (
                   <button
@@ -975,15 +966,28 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
 
             {/* Conditional Facebook OAuth CTA when no Facebook pages connected yet */}
             {compPlatform === "Facebook" && fbConnectMode === "oauth" && !editingIntegrationId && currentPlatformChannels.length === 0 && (
-              <div className="pt-1">
-                <button
-                  type="button"
-                  onClick={handleFacebookOAuth}
-                  className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#1877F2] px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#166FE5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                >
-                  <Globe className="size-4" aria-hidden="true" />
-                  <span>Đăng nhập bằng Facebook</span>
-                </button>
+              <div className="rounded-xl border border-outline-variant bg-surface p-4 text-left text-on-surface sm:p-5">
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex items-center gap-3">
+                    <div aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#1877F2] text-sm font-bold text-white">
+                      f
+                    </div>
+                    <div className="min-w-0">
+                      <h4 className="text-balance !text-base font-semibold text-on-surface">Facebook OAuth</h4>
+                      <p className="mt-0.5 text-pretty text-xs text-on-surface-variant">
+                        Đăng nhập Facebook để liên kết Fanpage và quản lý bình luận, tin nhắn.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleFacebookOAuth}
+                    className="inline-flex min-h-10 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#1877F2] px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-[#166FE5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                  >
+                    <Globe className="size-4 shrink-0" aria-hidden="true" />
+                    <span>Đăng nhập bằng Facebook</span>
+                  </button>
+                </div>
               </div>
             )}
 
@@ -1036,39 +1040,42 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
               {!isZaloOAuth && !(compPlatform === "Facebook" && (fbConnectMode === "oauth" || fbConnectMode === "credentials")) && (
                 <>
                   {compPlatform === "TikTok" && !editingIntegrationId && (
-                    <div className="space-y-4 pt-2">
+                    <div className="space-y-4 pt-1">
                       {/* TikTok connection follows the same surface and type scale as other settings. */}
-                      <div className="rounded-md border border-outline-variant bg-surface-container-lowest p-4 text-left text-on-surface shadow-xs">
-                        <div className="flex flex-col gap-4">
-                          <div className="space-y-1">
-                            <div className="flex items-center gap-2">
-                              <div className="flex size-8 items-center justify-center rounded-md bg-primary/10 text-primary">
-                                <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
-                                  <path d="M12.53.02C13.84 0 15.14.01 16.44 0c.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.17-2.89-.6-4.09-1.51-.71-.53-1.3-1.22-1.77-1.97v7.08c0 1.28-.21 2.6-.9 3.67-.84 1.37-2.28 2.37-3.86 2.66-1.49.27-3.11.14-4.5-.48-1.57-.71-2.77-2.15-3.23-3.78-.54-1.87-.22-3.99.88-5.6 1.11-1.64 2.99-2.58 4.96-2.55.07 1.34.02 2.69.04 4.04-1.21-.05-2.5.47-3.14 1.5-.47.74-.52 1.69-.32 2.53.25.96.99 1.76 1.91 2.1 1 .37 2.16.21 3-.38.77-.54 1.16-1.45 1.15-2.39V.02z" />
-                                </svg>
-                              </div>
-                              <div>
-                                <h4 className="text-balance text-sm font-semibold text-on-surface">TikTok OAuth</h4>
-
-                              </div>
+                      <div className="rounded-xl border border-outline-variant bg-surface p-4 text-left text-on-surface sm:p-5">
+                        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                          <div className="flex items-center gap-3">
+                            <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                              <svg className="size-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                <path d="M12.53.02C13.84 0 15.14.01 16.44 0c.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.17-2.89-.6-4.09-1.51-.71-.53-1.3-1.22-1.77-1.97v7.08c0 1.28-.21 2.6-.9 3.67-.84 1.37-2.28 2.37-3.86 2.66-1.49.27-3.11.14-4.5-.48-1.57-.71-2.77-2.15-3.23-3.78-.54-1.87-.22-3.99.88-5.6 1.11-1.64 2.99-2.58 4.96-2.55.07 1.34.02 2.69.04 4.04-1.21-.05-2.5.47-3.14 1.5-.47.74-.52 1.69-.32 2.53.25.96.99 1.76 1.91 2.1 1 .37 2.16.21 3-.38.77-.54 1.16-1.45 1.15-2.39V.02z" />
+                              </svg>
                             </div>
-
+                            <div className="min-w-0">
+                              <h4 className="text-balance !text-base font-semibold text-on-surface">TikTok OAuth</h4>
+                              <p className="mt-0.5 text-pretty text-xs text-on-surface-variant">
+                                Kết nối tài khoản TikTok để đăng tải và quản lý nội dung.
+                              </p>
+                            </div>
                           </div>
 
                           <button
                             type="button"
                             onClick={() => handleTikTokOAuth()}
                             disabled={connectingTikTokOAuth || !canStartCompanyTikTokOAuth}
-                            className="inline-flex min-h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-md bg-primary px-4 py-2.5 text-sm font-semibold text-on-primary hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
+                            className="inline-flex min-h-10 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-on-primary shadow-xs transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
                           >
-                            <svg className="size-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                            <svg className="size-4 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                               <path d="M12.53.02C13.84 0 15.14.01 16.44 0c.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.17-2.89-.6-4.09-1.51-.71-.53-1.3-1.22-1.77-1.97v7.08c0 1.28-.21 2.6-.9 3.67-.84 1.37-2.28 2.37-3.86 2.66-1.49.27-3.11.14-4.5-.48-1.57-.71-2.77-2.15-3.23-3.78-.54-1.87-.22-3.99.88-5.6 1.11-1.64 2.99-2.58 4.96-2.55.07 1.34.02 2.69.04 4.04-1.21-.05-2.5.47-3.14 1.5-.47.74-.52 1.69-.32 2.53.25.96.99 1.76 1.91 2.1 1 .37 2.16.21 3-.38.77-.54 1.16-1.45 1.15-2.39V.02z" />
                             </svg>
-                            <span>{connectingTikTokOAuth ? "Đang kết nối..." : "Kết nối TikTok"}</span>
+                            <span>
+                              {connectingTikTokOAuth
+                                ? "Đang kết nối..."
+                                : currentPlatformChannels.length > 0
+                                  ? "Thêm tài khoản TikTok"
+                                  : "Kết nối TikTok"}
+                            </span>
                           </button>
                         </div>
-
-
                       </div>
 
                       {/* Toggle button for custom client application credentials */}

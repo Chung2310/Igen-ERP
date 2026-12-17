@@ -188,6 +188,7 @@ export interface QuoteLine {
   unit: string;
   unitPrice: number;
   priceFromCurrentCatalog?: boolean;
+  customerPriceEdited?: boolean;
   priceUnavailable?: boolean;
   currency: string;
   catalogAttributes?: Record<string, string>;
@@ -205,6 +206,7 @@ export interface Quote {
   requiresAiRecalculation?: boolean;
   aiAppliedInputs?: { revisionRequirements: string; additionalInformation: Record<string, string> };
   customerPricesCaptured?: boolean;
+  customerProductsUpdatedAt?: Date;
   missingProducts?: string[];
   priceList?: { id: string; originalFilename: string };
   requestFile?: { id: string; originalFilename: string };
@@ -269,6 +271,7 @@ export interface Quote {
 }
 
 export interface Contract {
+  infoUpdatedAt?: Date;
   _id?: ObjectId;
   companyId: string;
   quoteId: string;
@@ -312,6 +315,8 @@ export interface Contract {
 }
 
 export interface AcceptanceRecord {
+  documentInfo?: import("../../../src/shared/quotation-document-info.js").DocumentInfo;
+  infoUpdatedAt?: Date;
   _id?: ObjectId;
   companyId: string;
   contractId: string;

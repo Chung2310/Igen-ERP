@@ -5,6 +5,7 @@ import { Transform } from "node:stream";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { listRenderDevices, renderDeviceName, RenderDevice, RenderTask, sourceBucket, ticketOwner } from "../service/igencut-render";
+import { saveUserGeneratedFileUrlToIgenDrive } from "../../../../service/igen-drive-generated.service";
 import { MarketingCampaignSlotModel } from "../model/marketing-campaign-slot.model";
 import { cloudinaryService } from "../../shared/service/cloudinary.service";
 import { AIMediaModel } from "../../shared/model/ai-media.model.ts";
@@ -195,6 +196,14 @@ renderWorker.post("/:task/result", route(async (req,res) => {
   if (!Buffer.isBuffer(req.body) || req.body.toString("ascii",4,8) !== "ftyp") return res.sendStatus(400);
   const hash = createHash("sha256").update(req.body).digest("hex");
   const url = await cloudinaryService.uploadMediaBuffer(req.body, "igencut-results", [req.params.task,req.get("x-render-lease"),hash].join("-"));
+  await saveUserGeneratedFileUrlToIgenDrive({
+    userId: String(res.locals.owner),
+    sourceKey: `igencut:${req.params.task}`,
+    sourceModule: "Marketing",
+    name: `Video-IgenCut-${req.params.task}.mp4`,
+    mimeType: "video/mp4",
+    fileUrl: url,
+  });
   const accepted = await mongoose.connection.transaction(async session => {
     const job = await RenderTask.findOneAndUpdate(claim(req,res), { $set:{ status:"done",result:url,progress:100 } }, { session });
     if (!job) return false;

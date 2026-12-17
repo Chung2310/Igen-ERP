@@ -71,6 +71,12 @@ const focusClass = "focus-visible:outline-none focus-visible:ring-2 focus-visibl
 
 export const assistantStudioFavoriteTools = tools.filter(tool => !tool.comingSoon).map(({ id, title, icon, requiresMarketingAccess }) => ({ id, title, icon, requiresMarketingAccess }));
 
+function getStudioToolHistoryMarker(historyState: unknown) {
+  if (!historyState || typeof historyState !== "object") return null;
+  const toolId = (historyState as { assistantStudioToolId?: unknown }).assistantStudioToolId;
+  return typeof toolId === "string" ? toolId : null;
+}
+
 function ComingSoonBadge() {
   return <span className="assistant-studio-coming-soon-badge inline-flex shrink-0 rounded-full px-2 py-1 text-xs font-semibold leading-none text-white">Sắp ra mắt</span>;
 }
@@ -124,11 +130,33 @@ export function AssistantStudio({ historyItem, onHistoryItemBack, initialToolReq
     }
     const requestedTool = tools.find(tool => tool.id === initialToolRequest.toolId && !tool.comingSoon && (!tool.requiresMarketingAccess || canUseMarketingTools));
     if (!requestedTool) return;
+    const currentUrl = new URL(window.location.href);
+    if (currentUrl.searchParams.get("tool") === requestedTool.id && getStudioToolHistoryMarker(window.history.state) !== requestedTool.id) {
+      const homeUrl = new URL(currentUrl);
+      homeUrl.searchParams.set("sub", "ai-studio");
+      homeUrl.searchParams.delete("tool");
+      const existingState = window.history.state && typeof window.history.state === "object" ? { ...window.history.state } : {};
+      window.history.pushState({ ...existingState, assistantStudioHome: true }, "", homeUrl.toString());
+      window.history.pushState({ ...existingState, assistantStudioToolId: requestedTool.id }, "", currentUrl.toString());
+    }
     setSelectedId(requestedTool.id);
     setDraft("");
     setFile(null);
     setNotice("");
   }, [canUseMarketingTools, initialToolRequest?.requestId]);
+  useEffect(() => {
+    const syncSelectedToolFromHistory = () => {
+      const toolId = new URLSearchParams(window.location.search).get("tool");
+      const nextTool = tools.find(tool => tool.id === toolId && !tool.comingSoon && (!tool.requiresMarketingAccess || canUseMarketingTools));
+      setSelectedId(nextTool?.id ?? null);
+      setSelectedImageStyleId(null);
+      setDraft("");
+      setFile(null);
+      setNotice("");
+    };
+    window.addEventListener("popstate", syncSelectedToolFromHistory);
+    return () => window.removeEventListener("popstate", syncSelectedToolFromHistory);
+  }, [canUseMarketingTools]);
   const favoriteIds = useMemo(() => new Set(favoriteToolIds), [favoriteToolIds]);
   const filtered = useMemo(() => tools.filter(tool =>
     (category === "Tất cả" || category === "Yêu thích" || tool.category === category)
@@ -137,8 +165,38 @@ export function AssistantStudio({ historyItem, onHistoryItemBack, initialToolReq
   ), [category, favoriteIds, query]);
   const filteredFavorites = category === "Tất cả" ? filtered.filter(tool => favoriteIds.has(tool.id)) : [];
 
-  const backToStudioHome = () => { setSelectedId(null); setSelectedImageStyleId(null); onHistoryItemBack?.(); };
-  const openTool = (tool: StudioTool) => { if (tool.comingSoon || (tool.requiresMarketingAccess && !canUseMarketingTools)) return; setSelectedImageStyleId(null); setSelectedId(tool.id); setDraft(""); setFile(null); setNotice(""); };
+  const backToStudioHome = () => {
+    const toolId = getStudioToolHistoryMarker(window.history.state);
+    if (toolId && toolId === selectedId) {
+      window.history.back();
+      setSelectedId(null);
+    } else {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has("tool")) {
+        url.searchParams.delete("tool");
+        window.history.replaceState(window.history.state, "", url.toString());
+      }
+      setSelectedId(null);
+    }
+    setSelectedImageStyleId(null);
+    onHistoryItemBack?.();
+  };
+  const pushStudioToolEntry = (toolId: string) => {
+    const url = new URL(window.location.href);
+    url.searchParams.set("sub", "ai-studio");
+    url.searchParams.set("tool", toolId);
+    const existingState = window.history.state && typeof window.history.state === "object" ? { ...window.history.state } : {};
+    window.history.pushState({ ...existingState, assistantStudioToolId: toolId }, "", url.toString());
+  };
+  const openTool = (tool: StudioTool) => {
+    if (tool.comingSoon || (tool.requiresMarketingAccess && !canUseMarketingTools)) return;
+    pushStudioToolEntry(tool.id);
+    setSelectedImageStyleId(null);
+    setSelectedId(tool.id);
+    setDraft("");
+    setFile(null);
+    setNotice("");
+  };
   const prepareDraft = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setNotice("Nội dung đã sẵn sàng trên màn hình. Tính năng xử lý sẽ hoạt động khi dịch vụ AI được kết nối.");
@@ -220,7 +278,7 @@ export function AssistantStudio({ historyItem, onHistoryItemBack, initialToolReq
           samples={allStyleSamples}
           favoriteIds={favoriteImageStyleIds}
           onToggleFavorite={toggleImageStyleFavorite}
-          onSelect={sample => { setSelectedImageStyleId(sample.id); setSelectedId("create-image"); }}
+          onSelect={sample => { pushStudioToolEntry("create-image"); setSelectedImageStyleId(sample.id); setSelectedId("create-image"); }}
           fullWidth
         />}
         </>}

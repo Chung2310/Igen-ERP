@@ -1,6 +1,7 @@
 import { parseApiErrorResponse } from "../../../services/apiClientError";
 import { apiFetch, getAccessToken } from "../../shared/lib/apiFetch";
 import type { RetailInvoice, RetailScope } from "../types";
+import { saveGeneratedBlobToDrive } from "../../../services/generatedFileExport";
 
 const params = (scope: RetailScope) => ({ companyCode: scope.companyCode, branchId: scope.branchId });
 const safeFilename = (header: string | null) => {
@@ -34,10 +35,13 @@ export const retailInvoicesApi = {
     const query = new URLSearchParams(params(scope));
     const response = await fetch(`/api/v1/retail/invoices/${encodeURIComponent(id)}/pdf?${query.toString()}`, { headers: { Authorization: `Bearer ${getAccessToken()}` }, signal });
     if (!response.ok) throw await parseApiErrorResponse(response);
-    const objectUrl = URL.createObjectURL(await response.blob());
+    const blob = await response.blob();
+    const fileName = safeFilename(response.headers.get("Content-Disposition"));
+    await saveGeneratedBlobToDrive(blob, fileName, "Hóa đơn bán lẻ");
+    const objectUrl = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = objectUrl;
-    anchor.download = safeFilename(response.headers.get("Content-Disposition"));
+    anchor.download = fileName;
     anchor.style.display = "none";
     document.body.appendChild(anchor);
     try { anchor.click(); } finally { anchor.remove(); URL.revokeObjectURL(objectUrl); }
@@ -58,10 +62,13 @@ export const retailInvoicesApi = {
       signal,
     });
     if (!response.ok) throw await parseApiErrorResponse(response);
-    const objectUrl = URL.createObjectURL(await response.blob());
+    const blob = await response.blob();
+    const fileName = safeFilename(response.headers.get("Content-Disposition"));
+    await saveGeneratedBlobToDrive(blob, fileName, "Hóa đơn bán lẻ");
+    const objectUrl = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = objectUrl;
-    anchor.download = safeFilename(response.headers.get("Content-Disposition"));
+    anchor.download = fileName;
     anchor.style.display = "none";
     document.body.appendChild(anchor);
     try { anchor.click(); } finally { anchor.remove(); URL.revokeObjectURL(objectUrl); }

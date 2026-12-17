@@ -24,7 +24,7 @@ import { startMonthlyKpiScheduler } from "./server/service/kanban-monthly-kpi-sc
 import { startPayrollPublicationScheduler } from "./server/service/payroll-publication-scheduler.service";
 import { startDomainEventWorker } from "./server/integrations/shared/domain-event-worker";
 import { startHealthcareImportWorker } from "./server/modules/healthcare/import-worker";
-import { startVbplSyncScheduler } from "./server/modules/legal-reference/services/vbpl-sync.service";
+import { startApiBoxSyncScheduler } from "./server/modules/legal-reference/services/apibox-sync.service";
 import { startQuotationWorker } from "./server/modules/quotation/jobs";
 import { startZbsWorker } from "./server/modules/marketing-suite/message/zbs/worker";
 import { apiRouter } from "./server/router";
@@ -251,7 +251,7 @@ async function startServer() {
   facebookCommentService.startWorker();
   startDomainEventWorker();
   const stopHealthcareImportWorker = startHealthcareImportWorker();
-  const stopVbplSyncScheduler = startVbplSyncScheduler();
+  const stopApiBoxSyncScheduler = startApiBoxSyncScheduler();
   startCelebrationScheduler();
   startMarketingScheduler();
   startResourceRetentionScheduler();
@@ -439,7 +439,7 @@ async function startServer() {
     if (shuttingDown) return;
     shuttingDown = true;
     stopMessengerBackgroundWorkers();
-    stopVbplSyncScheduler();
+    stopApiBoxSyncScheduler();
     const stopZbsWorkerPromise = stopZbsWorker?.() ?? Promise.resolve();
     httpServer.close(async () => {
       await Promise.all([

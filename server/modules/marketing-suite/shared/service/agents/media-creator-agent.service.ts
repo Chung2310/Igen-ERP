@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { IMarketingCampaignSlot } from "../../../campaign/interface/marketing-campaign-slot.interface.ts";
 import { IMarketingCampaign } from "../../../campaign/interface/marketing-campaign.interface.ts";
 import { MarketingContentModel } from "../../../campaign/model/marketing-content.model.ts";
@@ -5,6 +6,7 @@ import { MarketingCampaignModel } from "../../../campaign/model/marketing-campai
 import { geminiService } from "../gemini.service.ts";
 import { API_COSTS, walletService } from "../wallet.service.ts";
 import { applyCampaignVideoCaption } from "../../../campaign/service/agents/campaign-caption.service.ts";
+import { saveUserGeneratedFileUrlToIgenDrive } from "../../../../../service/igen-drive-generated.service";
 
 export class MediaCreatorAgentService {
   public static async createMedia(
@@ -63,6 +65,15 @@ export class MediaCreatorAgentService {
         if (!/^https:\/\//i.test(image.url)) {
           throw new Error("AI không trả về URL ảnh HTTPS hợp lệ.");
         }
+
+        await saveUserGeneratedFileUrlToIgenDrive({
+          userId: campaign.createdBy,
+          sourceKey: `campaign-image:${campaign._id}:${slot._id}:${randomUUID()}`,
+          sourceModule: "Marketing",
+          name: `Anh-chien-dich-${slot._id}.png`,
+          mimeType: "image/png",
+          fileUrl: image.url,
+        });
 
         // Deduct balance
         const billing = await walletService.deductBalance(

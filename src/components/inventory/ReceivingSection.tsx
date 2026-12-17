@@ -69,7 +69,15 @@ function normalizeUnits(line: DraftLine, count: number): DraftLine {
 }
 const money = (value: number) => Number(value || 0).toLocaleString("vi-VN");
 
-export function ReceivingSection() {
+export type ReceivingPrefill = { sku: string; qty: number; seq: number };
+
+export function ReceivingSection({
+  prefill,
+  onPrefillConsumed,
+}: {
+  prefill?: ReceivingPrefill | null;
+  onPrefillConsumed?: () => void;
+} = {}) {
   const [receipts, setReceipts] = useState<GoodsReceipt[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -79,6 +87,7 @@ export function ReceivingSection() {
   const [statusFilter, setStatusFilter] = useState("all");
   const [dateFilter, setDateFilter] = useState<DatePeriodFilterValue>(emptyDatePeriodFilter);
   const [creatorOpen, setCreatorOpen] = useState(false);
+  const [activePrefill, setActivePrefill] = useState<ReceivingPrefill | null>(null);
   const [editingReceipt, setEditingReceipt] = useState<GoodsReceipt | null>(null);
   const [viewingReceipt, setViewingReceipt] = useState<GoodsReceipt | null>(null);
   const [loading, setLoading] = useState(true);
@@ -113,6 +122,14 @@ export function ReceivingSection() {
   }, [dateRange.from, dateRange.to, page, pageSize, statusFilter, debouncedSearch]);
 
   useEffect(() => { void load(); }, [load]);
+
+  useEffect(() => {
+    if (!prefill?.sku) return;
+    setEditingReceipt(null);
+    setActivePrefill(prefill);
+    setCreatorOpen(true);
+    onPrefillConsumed?.();
+  }, [prefill, onPrefillConsumed]);
 
   const handleSearchChange = (val: string) => {
     setSearchQuery(val);
@@ -420,7 +437,14 @@ export function ReceivingSection() {
         itemLabel="phiếu nhập"
       />
 
-      {creatorOpen && <ReceiptCreatorModal initialReceipt={editingReceipt} onClose={() => { setCreatorOpen(false); setEditingReceipt(null); }} onSaved={async () => { setCreatorOpen(false); setEditingReceipt(null); await load(); }} />}
+      {creatorOpen && (
+        <ReceiptCreatorModal
+          initialReceipt={editingReceipt}
+          prefill={activePrefill}
+          onClose={() => { setCreatorOpen(false); setEditingReceipt(null); setActivePrefill(null); }}
+          onSaved={async () => { setCreatorOpen(false); setEditingReceipt(null); setActivePrefill(null); await load(); }}
+        />
+      )}
       {viewingReceipt && <ReceiptDetailModal receipt={viewingReceipt} onClose={() => setViewingReceipt(null)} />}
     </section>
   );
@@ -434,7 +458,17 @@ function SearchableSelect({ options, value, onChange, onQueryChange, placeholder
   return <Dropdown value={value} onChange={onChange} options={options} onSearchChange={onQueryChange} placeholder={placeholder} aria-label={placeholder} disabled={disabled} searchable searchPlaceholder={placeholder} variant="form" className="w-full" />;
 }
 
-function ReceiptCreatorModal({ initialReceipt, onClose, onSaved }: { initialReceipt?: GoodsReceipt | null; onClose: () => void; onSaved: () => Promise<void> }) {
+function ReceiptCreatorModal({
+  initialReceipt,
+  prefill,
+  onClose,
+  onSaved,
+}: {
+  initialReceipt?: GoodsReceipt | null;
+  prefill?: ReceivingPrefill | null;
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
   const [suppliers, setSuppliers] = useState<SupplierPartnerOption[]>([]);
   const [supplierCreateOpen, setSupplierCreateOpen] = useState(false);
   const supplierCreateTriggerRef = useRef<HTMLButtonElement>(null);
@@ -446,15 +480,16 @@ function ReceiptCreatorModal({ initialReceipt, onClose, onSaved }: { initialRece
   const [productDetails, setProductDetails] = useState<Record<string, CatalogProductDetail>>({});
   const [supplierId, setSupplierId] = useState("");
   const [productId, setProductId] = useState("");
-  const [productSearch, setProductSearch] = useState("");
+  const [productSearch, setProductSearch] = useState(prefill?.sku || "");
   const [variantId, setVariantId] = useState("");
-  const [quantity, setQuantity] = useState("1");
+  const [quantity, setQuantity] = useState(prefill?.qty ? String(prefill.qty) : "1");
   const [unitCost, setUnitCost] = useState("0");
   const [notes, setNotes] = useState("");
   const [financeEnabled, setFinanceEnabled] = useState(!initialReceipt || Boolean(initialReceipt.financeTerms));
   const [financeTerms, setFinanceTerms] = useState(initialReceipt?.financeTerms || { dueOn: new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10), paidAmount: 0, paymentMethod: "cash" });
   const [lines, setLines] = useState<DraftLine[]>([]);
   const [saving, setSaving] = useState(false);
+  const prefillAppliedRef = useRef<number | null>(null);
   const closeSupplierCreate = () => {
     setSupplierCreateOpen(false);
     window.requestAnimationFrame(() => supplierCreateTriggerRef.current?.focus());
@@ -544,10 +579,13 @@ function ReceiptCreatorModal({ initialReceipt, onClose, onSaved }: { initialRece
     try {
       const [nextSuppliers, nextProducts] = await Promise.all([
         listSupplierPartners(),
-        productCatalogService.listProducts({ status: "active", limit: 20 }),
+        productCatalogService.listProducts({ status: "active", q: prefill?.sku || undefined, limit: 20 }),
       ]);
       setSuppliers(nextSuppliers);
       setProducts(nextProducts.items);
+      if (!initialReceipt && prefill?.sku && nextProducts.items.length > 0) {
+        setProductId(nextProducts.items[0]._id);
+      }
       if (initialReceipt) {
         setSupplierId(initialReceipt.supplierId);
         setNotes(initialReceipt.notes || "");
@@ -596,7 +634,44 @@ function ReceiptCreatorModal({ initialReceipt, onClose, onSaved }: { initialRece
     if (!productId || productDetails[productId]) return;
     void productCatalogService.getProduct(productId).then((detail) => setProductDetails((current) => ({ ...current, [productId]: detail }))).catch(() => undefined);
   }, [productId, productDetails]);
-  useEffect(() => { setVariantId(variants[0]?._id || ""); }, [productId, variants.length]);
+  useEffect(() => {
+    if (prefill?.sku) {
+      const matched = variants.find((v) => v.sku.toLowerCase() === prefill.sku.toLowerCase());
+      const targetVariant = matched || variants[0];
+      const product = products.find((p) => p._id === productId);
+      if (targetVariant && product && !initialReceipt && prefillAppliedRef.current !== prefill.seq) {
+        prefillAppliedRef.current = prefill.seq;
+        const parsedQuantity = Math.max(1, Number(prefill.qty || 1));
+        const parsedCost = Number((targetVariant as { costPrice?: number }).costPrice || 0);
+        const draft: DraftLine = {
+          key: `${targetVariant._id}-${Date.now()}`,
+          productId,
+          variantId: targetVariant._id,
+          sku: targetVariant.sku,
+          productName: product.name,
+          displayName: targetVariant.displayName || targetVariant.sku,
+          quantity: parsedQuantity,
+          unitCost: Number.isFinite(parsedCost) && parsedCost >= 0 ? parsedCost : 0,
+          trackingMode: targetVariant.trackingMode,
+          supplierWarrantyMonths: targetVariant.supplierWarrantyMonths,
+        };
+        const nextLine = unitTracked(draft.trackingMode)
+          ? normalizeUnits(draft, Math.max(1, Math.round(parsedQuantity)))
+          : draft;
+        setLines((current) => (current.some((l) => l.variantId === targetVariant._id) ? current : [...current, nextLine]));
+        setProductId("");
+        setVariantId("");
+        setQuantity("1");
+        setUnitCost("0");
+        return;
+      }
+      if (matched) {
+        setVariantId(matched._id);
+        return;
+      }
+    }
+    setVariantId(variants[0]?._id || "");
+  }, [productId, variants, products, initialReceipt, prefill]);
   const total = useMemo(() => lines.reduce((sum, line) => sum + line.quantity * line.unitCost, 0), [lines]);
 
   const addLine = () => {

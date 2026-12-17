@@ -579,6 +579,6 @@ architectAssistantRouter.delete("/projects/:projectId/assets/:assetId", manage, 
     renders: project.renders.filter(item => item.id !== asset.id),
   });
   let storageDeleted = false;
-  try { storageDeleted = await deleteArchitectureAsset(asset); } catch { /* the project no longer exposes the asset; report storage cleanup status */ }
+  try { storageDeleted = await deleteArchitectureAsset(asset, actor); } catch { /* the project no longer exposes the asset; report storage cleanup status */ }
   response.json({ project: updated, storageDeleted });
 }));

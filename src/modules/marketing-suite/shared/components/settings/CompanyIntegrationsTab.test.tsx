@@ -63,12 +63,22 @@ it("requires a new token when changing the account identity", async () => {
   expect(socialIntegrationService.updateIntegration).not.toHaveBeenCalled();
 });
 
-it("renders the new Facebook connection form without crashing", async () => {
+it("requests Page publishing alongside existing permissions on Facebook login", async () => {
   vi.mocked(socialIntegrationService.getIntegrations).mockResolvedValue([]);
   render(<CompanyIntegrationsTab userProfile={{ email: "user@erp.test", companyCode: "ERP", role: "admin" }} />);
   await waitFor(() => expect(socialIntegrationService.getIntegrations).toHaveBeenCalled());
   fireEvent.click(screen.getByRole("radio", { name: "Facebook" }));
-  expect(screen.getByRole("button", { name: /Đăng nhập bằng Facebook/i })).toBeTruthy();
+  vi.mocked(fetch).mockImplementation(async url => Response.json(
+    url === "/api/v1/facebook/oauth-session" ? { appId: "123", state: "test" } : { appId: "123" }
+  ));
+  const popup = vi.spyOn(window, "open").mockReturnValue(null);
+  fireEvent.click(screen.getByRole("button", { name: /Đăng nhập bằng Facebook/i }));
+  await waitFor(() => expect(popup).toHaveBeenCalledOnce());
+  const url = new URL(String(popup.mock.calls[0][0]));
+  expect(url.searchParams.get("scope")?.split(",")).toEqual(expect.arrayContaining([
+    "pages_manage_posts", "pages_show_list", "pages_read_engagement", "pages_read_user_content",
+    "pages_manage_engagement", "pages_messaging", "pages_manage_metadata",
+  ]));
 });
 
 it("switches Facebook and Zalo forms with existing connected accounts", async () => {

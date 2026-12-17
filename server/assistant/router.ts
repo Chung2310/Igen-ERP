@@ -1,4 +1,5 @@
 import { Router, type Response } from "express";
+import { randomUUID } from "node:crypto";
 import { withAssistantResponseCancellation } from "./execution-control";
 import { assistantReadV2Body } from "./read-v2-contract";
 import { processProductReadV2Turn } from "./read-v2-service";
@@ -38,7 +39,7 @@ import {
   submitStudioVideoGeneration,
 } from "./studio-videos";
 import { mergeStudioVideoJobs } from "./studio-video-merge";
-import { listStudioTranscripts, transcribeStudioAudio } from "./studio-transcription";
+import { getStudioTranscriptStatus, listStudioTranscripts, transcribeStudioAudio } from "./studio-transcription";
 import { downloadAssistantFile } from "./documents";
 import { extractSpeechDocument } from "./studio-speech-document";
 import { createStudioChart, deleteStudioChart, editStudioChart, getStudioChart, listStudioCharts, studioChartEditSchema, studioChartRequestSchema } from "./studio-charts";
@@ -48,6 +49,7 @@ import { createStudioMindmap, studioMindmapRequestSchema } from "./studio-mindma
 import { getAssistantProjectFile, listAssistantProjects, saveAssistantProjectCollection, saveAssistantProjectFile } from "./projects";
 import { assistantConversationFileFilter, isAssistantConversationFileAllowedForMode } from "./conversation-file";
 import { isAssistantConversationImageName, maxAssistantConversationImageBatchBytes, maxAssistantConversationImageCount, maxAssistantConversationImageFileBytes } from "../../src/shared/assistant-conversation-upload";
+import { saveGeneratedFileBufferToIgenDrive, saveGeneratedFileUrlToIgenDrive } from "../service/igen-drive-generated.service";
 import { saveAssistantAnswerFeedback } from "./feedback";
 import { ASSISTANT_CHAT_MODELS, DEFAULT_ASSISTANT_CHAT_MODEL, isAssistantChatModel } from "../../src/shared/assistant-chat-models";
 
@@ -145,7 +147,36 @@ assistantRouter.patch("/prompt-templates/:templateId/favorite", validateRequest(
   return setAssistantPromptTemplateFavorite({ companyCode: req.user.companyCode, userId: req.user.id }, req.params.templateId, req.body.favorite);
 }));
 const studioAudioUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024, files: 1 }, fileFilter: (_req, file, callback) => callback(null, /\.(mp3|wav|m4a|ogg|flac|webm)$/i.test(file.originalname)) });
+const studioGeneratedMimeTypes = new Set([
+  "image/png", "image/jpeg", "image/webp", "image/svg+xml", "video/mp4", "audio/mpeg", "text/plain", "text/csv",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+]);
+const studioGeneratedFileUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 120 * 1024 * 1024, files: 1 },
+  fileFilter: (_req, file, callback) => studioGeneratedMimeTypes.has(file.mimetype.split(";")[0].trim().toLowerCase())
+    ? callback(null, true)
+    : callback(new Error("Unsupported AI Studio export type")),
+});
 const studioChartUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024, files: 1 }, fileFilter: (_req, file, callback) => callback(null, /\.(pdf|xlsx|xls|docx|csv)$/i.test(file.originalname)) });
+assistantRouter.post("/studio/files", (req, res, next) => studioGeneratedFileUpload.single("file")(req, res, error => error
+  ? res.status(error.code === "LIMIT_FILE_SIZE" ? 413 : 400).json({ success: false, message: error.code === "LIMIT_FILE_SIZE" ? "Tệp xuất AI Studio không được vượt quá 120 MB." : "Định dạng tệp AI Studio không được hỗ trợ." })
+  : next()), validateRequest({ body: Joi.object({ sourceKey: Joi.string().trim().min(10).max(100).pattern(/^[A-Za-z0-9-]+$/).required() }) }), wrap(async req => {
+  if (!req.user?.companyCode || !req.user.id) throw new AssistantError("Cần chọn doanh nghiệp để lưu tệp vào iGen Drive.", 403);
+  if (!req.file) throw new AssistantError("Không nhận được tệp cần lưu.", 400);
+  const item = await saveGeneratedFileBufferToIgenDrive({
+    companyCode: req.user.companyCode,
+    userId: req.user.id,
+    userName: req.user.email,
+    sourceKey: `assistant-studio-export:${req.body.sourceKey}`,
+    sourceModule: "AI Studio",
+    name: decodeUploadFileName(req.file.originalname),
+    mimeType: req.file.mimetype,
+    buffer: req.file.buffer,
+  });
+  return { id: String((item as any)?._id || "") };
+}));
 const studioMindmapUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024, files: 1 }, fileFilter: (_req, file, callback) => callback(null, /\.(pdf|docx|pptx|txt)$/i.test(file.originalname)) });
 const studioSlideUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024, files: 1 }, fileFilter: (_req, file, callback) => /\.(pdf|docx|pptx|txt)$/i.test(file.originalname) ? callback(null, true) : callback(new Error("Unsupported slide source")) });
 const speechDocumentUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024, files: 1 }, fileFilter: (_req, file, callback) => callback(null, /\.(pdf|docx|txt)$/i.test(file.originalname)) });
@@ -182,6 +213,10 @@ assistantRouter.get("/studio/transcriptions", wrap(req => {
   if (!req.user?.companyCode || !req.user.id) throw new AssistantError("Cần chọn doanh nghiệp để xem bản chép lời.", 403);
   return listStudioTranscripts(req.user.companyCode, req.user.id);
 }));
+assistantRouter.get("/studio/transcriptions/:id", validateRequest({ params: Joi.object({ id: Joi.string().hex().length(24).required() }) }), wrap(req => {
+  if (!req.user?.companyCode || !req.user.id) throw new AssistantError("Cần chọn doanh nghiệp để xem bản chép lời.", 403);
+  return getStudioTranscriptStatus(req.params.id, req.user.companyCode, req.user.id);
+}));
 assistantRouter.post("/studio/images/optimize-prompt", expensiveApiRateLimiter, validateRequest({ body: Joi.object({ prompt: Joi.string().trim().min(3).max(2000).required() }) }), wrap(req => enhanceStudioImagePrompt(req.body.prompt)));
 assistantRouter.get("/studio/charts", wrap(req => {
   if (!req.user?.companyCode || !req.user.id) throw new AssistantError("Cần chọn doanh nghiệp để xem lịch sử biểu đồ.", 403);
@@ -212,14 +247,47 @@ assistantRouter.post("/studio/images/edit", expensiveApiRateLimiter, validateReq
     x: Joi.number().min(0).max(1).required(), y: Joi.number().min(0).max(1).required(),
     width: Joi.number().greater(0).max(1).required(), height: Joi.number().greater(0).max(1).required(),
   }).custom((value, helpers) => value.x + value.width <= 1.001 && value.y + value.height <= 1.001 ? value : helpers.error("any.invalid")),
-}) }), wrap(req => editStudioImage(req.body)));
+}) }), wrap(async req => {
+  const edited = await editStudioImage(req.body);
+  if (!req.user?.companyCode || !req.user.id) throw new AssistantError("Cần chọn doanh nghiệp để lưu ảnh vào iGen Drive.", 403);
+  const mimeType = /^data:(image\/[a-z0-9.+-]+);base64,/i.exec(edited.image.url)?.[1] || "image/png";
+  const saved = await saveGeneratedFileUrlToIgenDrive({
+    companyCode: req.user.companyCode,
+    userId: req.user.id,
+    userName: req.user.email,
+    sourceKey: `assistant-studio:image-edit:${randomUUID()}`,
+    sourceModule: "AI Studio",
+    name: `AI-Studio-chinh-sua-${Date.now()}.${mimeType === "image/jpeg" ? "jpg" : mimeType.split("/")[1] || "png"}`,
+    mimeType,
+    fileUrl: edited.image.url,
+  });
+  return { ...edited, image: { ...edited.image, url: (saved as any)?.fileUrl || edited.image.url } };
+}));
 assistantRouter.post("/studio/images", expensiveApiRateLimiter, validateRequest({ body: Joi.object({
   prompt: Joi.string().trim().min(3).max(2000).required(),
   aspectRatio: Joi.string().valid(...studioImageRatios).required(),
   count: Joi.number().integer().min(1).max(maxAssistantImageCount).required(),
   tier: Joi.string().valid(...assistantImageTiers),
   referenceImage: Joi.string().max(5_600_000).pattern(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/),
-}) }), wrap(req => generateStudioImages(req.body)));
+}) }), wrap(async req => {
+  const generated = await generateStudioImages(req.body);
+  if (!req.user?.companyCode || !req.user.id) throw new AssistantError("Cần chọn doanh nghiệp để lưu ảnh vào iGen Drive.", 403);
+  const images = await Promise.all(generated.images.map(async (image, index) => {
+    const mimeType = /^data:(image\/[a-z0-9.+-]+);base64,/i.exec(image.url)?.[1] || "image/png";
+    const saved = await saveGeneratedFileUrlToIgenDrive({
+      companyCode: req.user!.companyCode!,
+      userId: req.user!.id,
+      userName: req.user!.email,
+      sourceKey: `assistant-studio:image:${randomUUID()}`,
+      sourceModule: "AI Studio",
+      name: `AI-Studio-hinh-anh-${Date.now()}-${index + 1}.${mimeType === "image/jpeg" ? "jpg" : mimeType.split("/")[1] || "png"}`,
+      mimeType,
+      fileUrl: image.url,
+    });
+    return { ...image, url: (saved as any)?.fileUrl || image.url };
+  }));
+  return { ...generated, images };
+}));
 const studioVideoJobIdParam = Joi.string().trim().min(1).max(160).pattern(/^[A-Za-z0-9._:-]+$/).required();
 assistantRouter.post("/studio/videos/optimize-prompt", validateRequest({ body: Joi.object({
   prompt: Joi.string().trim().min(3).max(10000).required(),
@@ -245,6 +313,17 @@ assistantRouter.post("/studio/videos/merge", expensiveApiRateLimiter, validateRe
 }) }), async (req: any, res: any) => {
   try {
     const video = await mergeStudioVideoJobs(req.body.jobIds, req.body.resolution, req.body.aspectRatio);
+    if (!req.user?.companyCode || !req.user.id) throw new AssistantError("Cần chọn doanh nghiệp để lưu video vào iGen Drive.", 403);
+    await saveGeneratedFileBufferToIgenDrive({
+      companyCode: req.user.companyCode,
+      userId: req.user.id,
+      userName: req.user.email,
+      sourceKey: `assistant-studio:video-merge:${req.body.jobIds.join(":")}`,
+      sourceModule: "AI Studio",
+      name: `AI-Studio-ghep-video-${Date.now()}.mp4`,
+      mimeType: "video/mp4",
+      buffer: video,
+    });
     res.setHeader("Content-Type", "video/mp4");
     res.setHeader("Content-Disposition", `inline; filename="igen-ai-video-extended.mp4"`);
     res.setHeader("Cache-Control", "private, no-store");
@@ -263,6 +342,17 @@ assistantRouter.get("/studio/videos/:jobId/content", validateRequest({ params: J
   try {
     const index = typeof req.query.index === "number" ? req.query.index : Number(req.query.index || 0);
     const media = await fetchStudioVideoBinary(req.params.jobId, Number.isFinite(index) ? index : 0);
+    if (!req.user?.companyCode || !req.user.id) throw new AssistantError("Cần chọn doanh nghiệp để lưu video vào iGen Drive.", 403);
+    await saveGeneratedFileBufferToIgenDrive({
+      companyCode: req.user.companyCode,
+      userId: req.user.id,
+      userName: req.user.email,
+      sourceKey: `assistant-studio:video:${req.params.jobId}:${index}`,
+      sourceModule: "AI Studio",
+      name: `AI-Studio-video-${req.params.jobId}-${index + 1}.mp4`,
+      mimeType: media.contentType || "video/mp4",
+      buffer: media.buffer,
+    });
     res.setHeader("Content-Type", media.contentType);
     res.setHeader("Content-Disposition", `inline; filename="igen-ai-video.mp4"`);
     res.setHeader("Cache-Control", "private, max-age=3600");
@@ -392,6 +482,18 @@ const trainingContent = Joi.object({
     ? helpers.error("any.invalid")
     : quiz)).required(),
 });
+const estimateRevisionInput = Joi.object({
+  previewId: id.required(),
+  rows: Joi.array().min(1).max(100).required().items(Joi.object({
+    position: Joi.number().integer().min(0).max(99),
+    lookup: Joi.string().trim().min(1).max(300),
+    externalName: Joi.string().trim().min(1).max(120),
+    unit: Joi.string().trim().min(1).max(50),
+    quantity: Joi.number().positive().max(1e6).required(),
+    unitPrice: Joi.number().min(0).max(1e12),
+    note: Joi.string().trim().max(500).allow(""),
+  }).xor("position", "lookup", "externalName").unknown(false)),
+}).unknown(false);
 const acceptanceLinesInput = Joi.object({
   lines: Joi.array().min(1).max(100).items(Joi.object({
     lineIndex: Joi.number().integer().min(0).max(99).required(),
@@ -399,6 +501,13 @@ const acceptanceLinesInput = Joi.object({
     acceptedDetails: Joi.string().max(1000).allow(""),
   }).unknown(false)).required(),
 }).unknown(false);
+const quotationRevisionInput = Joi.object({
+  previewId: id,
+  changes: Joi.object().pattern(/^[a-zA-Z][a-zA-Z0-9]*$/, Joi.alternatives().try(
+    Joi.number().strict(), Joi.boolean().strict(), Joi.string().max(10000),
+  ).allow(null)).min(1).max(40),
+  lines: acceptanceLinesInput.extract("lines").optional(),
+}).xor("changes", "lines").unknown(false);
 const assistantFormSubmission = Joi.object({
   id,
   values: Joi.object().pattern(Joi.string().pattern(/^[A-Za-z0-9_-]+$/).max(160), Joi.alternatives().try(Joi.string().max(12000).allow(""), Joi.number(), Joi.boolean())).max(100).required(),
@@ -406,7 +515,7 @@ const assistantFormSubmission = Joi.object({
   skipReferenceKeys: Joi.array().items(Joi.string().pattern(/^[A-Za-z0-9_.\[\]-]+$/).max(160)).max(100),
 }).unknown(false);
 const assistantAttachmentReference = Joi.object({ id: Joi.string().guid().required(), fileName: Joi.string().trim().min(1).max(255).required() }).unknown(false);
-const assistantTurnBody = Joi.object({ previewId: id.optional(), conversationId: id, requestId: id, projectId: id.optional(), moduleContext: Joi.string().valid("quotation"), assistantScope: Joi.string().valid("quotation"), mode: Joi.string().valid("work", "qa"), chatModel: Joi.string().valid(...ASSISTANT_CHAT_MODELS.map(model => model.id)), research: Joi.boolean(), deepResearch: Joi.boolean(), text: Joi.string().trim().min(1).max(6000), attachment: tableAttachment, conversationUpload: Joi.any(), conversationUploads: Joi.array().min(1).max(maxAssistantConversationImageCount).items(Joi.object({ buffer: Joi.any().required(), fileName: Joi.string().trim().min(1).max(255).required() })), attachmentRefs: Joi.array().max(maxAssistantConversationImageCount).items(assistantAttachmentReference), referenceSelections: Joi.object().pattern(Joi.string().pattern(/^[A-Za-z0-9_.\[\]-]+$/).max(160), Joi.array().items(Joi.string().trim().min(1).max(300)).min(1).max(100)).max(100), skipReferenceKeys: Joi.array().items(Joi.string().pattern(/^[A-Za-z0-9_.\[\]-]+$/).max(160)).max(100), formValues: assistantFormSubmission, workflowSelection: Joi.object({ id, value: id }).unknown(false), trainingContent, acceptanceLines: acceptanceLinesInput, decision: Joi.object({ id, confirmed: Joi.boolean().required(), password: Joi.string().min(6).max(128) }) }).xor("text", "decision", "referenceSelections", "formValues", "workflowSelection", "trainingContent", "acceptanceLines").with("previewId", "text").with("skipReferenceKeys", "referenceSelections").with("attachment", "text").with("conversationUpload", "text").with("conversationUploads", "text").nand("conversationUpload", "conversationUploads").nand("attachment", "conversationUploads");
+const assistantTurnBody = Joi.object({ regenerate: Joi.object({ answer: Joi.string().min(1).max(100000).required(), occurrence: Joi.number().integer().min(0).max(39).required() }).unknown(false), quotationProducts: Joi.array().min(1).max(100).unique("value").items(Joi.object({ value: Joi.string().trim().max(300).required(), quantity: Joi.number().positive().max(1e6).required(), note: Joi.string().trim().max(500) }).unknown(false)), previewId: id.optional(), conversationId: id, requestId: id, projectId: id.optional(), moduleContext: Joi.string().valid("quotation"), assistantScope: Joi.string().valid("quotation"), mode: Joi.string().valid("work", "qa"), chatModel: Joi.string().valid(...ASSISTANT_CHAT_MODELS.map(model => model.id)), research: Joi.boolean(), deepResearch: Joi.boolean(), text: Joi.string().trim().min(1).max(6000), attachment: tableAttachment, conversationUpload: Joi.any(), conversationUploads: Joi.array().min(1).max(maxAssistantConversationImageCount).items(Joi.object({ buffer: Joi.any().required(), fileName: Joi.string().trim().min(1).max(255).required() })), attachmentRefs: Joi.array().max(maxAssistantConversationImageCount).items(assistantAttachmentReference), referenceSelections: Joi.object().pattern(Joi.string().pattern(/^[A-Za-z0-9_.\[\]-]+$/).max(160), Joi.array().items(Joi.string().trim().min(1).max(300)).min(1).max(100)).max(100), skipReferenceKeys: Joi.array().items(Joi.string().pattern(/^[A-Za-z0-9_.\[\]-]+$/).max(160)).max(100), formValues: assistantFormSubmission, workflowSelection: Joi.object({ id, value: id }).unknown(false), trainingContent, quotationRevision: quotationRevisionInput, estimateRevision: estimateRevisionInput, acceptanceLines: acceptanceLinesInput, decision: Joi.object({ id, confirmed: Joi.boolean().required(), password: Joi.string().min(6).max(128) }) }).xor("text", "decision", "referenceSelections", "formValues", "workflowSelection", "trainingContent", "acceptanceLines", "estimateRevision", "quotationRevision").with("regenerate", "text").with("previewId", "text").with("skipReferenceKeys", "referenceSelections").with("attachment", "text").with("conversationUpload", "text").with("conversationUploads", "text").nand("conversationUpload", "conversationUploads").nand("attachment", "conversationUploads");
 const validateAssistantTurn = (req: any, res: any, next: any) => validateRequest({ body: Object.prototype.hasOwnProperty.call(req.body || {}, "schemaVersion") ? assistantReadV2Body : assistantTurnBody })(req, res, next);
 assistantRouter.get("/turns/:requestId/status", validateRequest({ params: Joi.object({ requestId: id }) }), (req, res, next) => { res.setHeader("Cache-Control", "private, no-store"); next(); }, wrap(req => assistantTurnStatus(req, req.params.requestId)));
 assistantRouter.post("/turns/images", parseConversationImagesUpload, validateAssistantTurn, wrap(async (req, res) => {
@@ -442,6 +551,17 @@ assistantRouter.post("/speech", expensiveApiRateLimiter, validateRequest({ body:
   try {
     const audio = await synthesizeVietnameseSpeech(req.body.text, controller.signal, req.body.voice, req.body.controls);
     if (controller.signal.aborted) return;
+    if (!req.user?.companyCode || !req.user.id) throw new AssistantError("Cần chọn doanh nghiệp để lưu audio vào iGen Drive.", 403);
+    await saveGeneratedFileBufferToIgenDrive({
+      companyCode: req.user.companyCode,
+      userId: req.user.id,
+      userName: req.user.email,
+      sourceKey: `assistant-studio:speech:${randomUUID()}`,
+      sourceModule: "AI Studio",
+      name: `AI-Studio-audio-${Date.now()}.mp3`,
+      mimeType: "audio/mpeg",
+      buffer: audio,
+    });
     res.setHeader("Content-Type", "audio/mpeg");
     res.setHeader("Cache-Control", "no-store");
     return res.send(audio);

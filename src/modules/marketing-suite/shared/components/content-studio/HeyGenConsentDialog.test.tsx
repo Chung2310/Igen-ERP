@@ -41,7 +41,7 @@ describe("HeyGenConsentDialog", () => {
       consentUrl: "https://app.heygen.com/consent/anna",
       expiresAt: "2026-12-10T10:00:00.000Z",
     });
-    render(<HeyGenConsentDialog onClose={vi.fn()} onSetupAvatar={vi.fn()} />);
+    render(<HeyGenConsentDialog onClose={vi.fn()} />);
 
     fireEvent.click(await screen.findByRole("button", { name: /Anna/ }));
     fireEvent.click(screen.getByRole("button", { name: "Tạo link consent" }));
@@ -52,20 +52,19 @@ describe("HeyGenConsentDialog", () => {
     expect(screen.getByText(/Hết hạn:/)).toBeTruthy();
   });
 
-  it("offers avatar setup when the company has no avatar group", async () => {
-    const onSetupAvatar = vi.fn();
+  it("does not offer paid avatar setup when the company has no avatar group", async () => {
     vi.mocked(heygenApi.getAvatarGroups).mockResolvedValue([]);
-    render(<HeyGenConsentDialog onClose={vi.fn()} onSetupAvatar={onSetupAvatar} />);
+    render(<HeyGenConsentDialog onClose={vi.fn()} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Đăng ký setup avatar" }));
-    await waitFor(() => expect(onSetupAvatar).toHaveBeenCalledOnce());
+    expect(await screen.findByText(/avatar.*HeyGen/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /setup avatar/i })).toBeNull();
   });
 
   it("refreshes the consent status when the ERP tab regains focus", async () => {
     vi.mocked(heygenApi.getAvatarGroups)
       .mockResolvedValueOnce([group])
       .mockResolvedValueOnce([{ ...group, consentStatus: "accepted" }]);
-    render(<HeyGenConsentDialog onClose={vi.fn()} onSetupAvatar={vi.fn()} />);
+    render(<HeyGenConsentDialog onClose={vi.fn()} />);
 
     await screen.findByRole("button", { name: /Anna/ });
     window.dispatchEvent(new Event("focus"));
@@ -81,7 +80,7 @@ describe("HeyGenConsentDialog", () => {
       errorMessage: "Please follow the consent script and read it clearly.",
     }]);
 
-    render(<HeyGenConsentDialog onClose={vi.fn()} onSetupAvatar={vi.fn()} />);
+    render(<HeyGenConsentDialog onClose={vi.fn()} />);
 
     expect(await screen.findByText(/Video xác nhận chưa đạt yêu cầu/)).toBeTruthy();
     expect(screen.queryByText(/Please follow the consent script/)).toBeNull();
@@ -94,7 +93,7 @@ describe("HeyGenConsentDialog", () => {
       status: "processing",
     }]);
 
-    render(<HeyGenConsentDialog onClose={vi.fn()} onSetupAvatar={vi.fn()} />);
+    render(<HeyGenConsentDialog onClose={vi.fn()} />);
 
     expect(await screen.findByText("HeyGen đang xác minh video consent")).toBeTruthy();
     expect(screen.getByText(/HeyGen đã nhận video xác nhận cho Anna/)).toBeTruthy();
@@ -110,7 +109,7 @@ describe("HeyGenConsentDialog", () => {
       hasDigitalTwin: false,
     }]);
 
-    render(<HeyGenConsentDialog onClose={vi.fn()} onSetupAvatar={vi.fn()} />);
+    render(<HeyGenConsentDialog onClose={vi.fn()} />);
 
     expect(await screen.findByText("HeyGen đang xác minh video consent")).toBeTruthy();
     expect(screen.getByRole("button", { name: /HeyGen đang xác minh/ })).toBeTruthy();
@@ -122,7 +121,7 @@ describe("HeyGenConsentDialog", () => {
       consentStatus: "approved",
     }]);
 
-    render(<HeyGenConsentDialog onClose={vi.fn()} onSetupAvatar={vi.fn()} />);
+    render(<HeyGenConsentDialog onClose={vi.fn()} />);
 
     expect(await screen.findByRole("heading", { name: "Đã xác thực (1)" })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Đã xác thực/ })).toBeTruthy();
@@ -154,7 +153,7 @@ describe("HeyGenConsentDialog", () => {
       },
     ]);
 
-    render(<HeyGenConsentDialog onClose={vi.fn()} onSetupAvatar={vi.fn()} />);
+    render(<HeyGenConsentDialog onClose={vi.fn()} />);
 
     expect(await screen.findByRole("heading", { name: "Chưa xác thực (1)" })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Người dẫn chưa xác thực/ })).toBeTruthy();

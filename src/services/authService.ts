@@ -2,6 +2,9 @@ import { UserProfile, CompanyProfile, TelegramLinkStatus } from "../types";
 import { getSuperAdminDeviceId } from "./superAdminRequest";
 import { withRequestTimeout } from '../utils/requestTimeout';
 import { refreshAccessToken, wasTokenRefreshed } from './sessionRefresh';
+import { readUploadFile } from "../utils/readUploadFile";
+import { runGlobalUploadTask } from "../utils/globalUploadBridge";
+import { validateMediaUploadSize } from "../utils/mediaUploadSize";
 
 // Helper để lấy token từ localStorage
 export function getAccessToken(): string | null {
@@ -579,107 +582,104 @@ export const authService = {
 
   // Tải ảnh đại diện lên Cloudinary thông qua Relay API trên server
   async uploadAvatar(uid: string, file: File): Promise<{ url: string; uploadToken: string }> {
-    try {
-      const base64Data = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.readAsDataURL(file);
-        reader.onload = () => resolve(reader.result as string);
-        reader.onerror = (error) => reject(error);
-      });
+    return runGlobalUploadTask(file, async (targetFile, signal) => {
+      try {
+        validateMediaUploadSize(targetFile);
+        const base64Data = await readUploadFile(targetFile, signal);
 
-      const response = await fetch('/api/v1/media/upload', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${getAccessToken()}`
-        },
-        body: JSON.stringify({
-          file: base64Data,
-          sourceType: "settings.profile",
-          fileName: file.name,
-          mimeType: file.type,
-          size: file.size,
-        }),
-      });
+        const response = await fetch('/api/v1/media/upload', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${getAccessToken()}`
+          },
+          signal,
+          body: JSON.stringify({
+            file: base64Data,
+            sourceType: "settings.profile",
+            fileName: targetFile.name,
+            mimeType: targetFile.type,
+            size: targetFile.size,
+          }),
+        });
 
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.message || "Lỗi tải file. Vui lòng tải lại sau.");
+        if (!response.ok) {
+          const errorData = await response.json().catch(() => ({}));
+          throw new Error(errorData.message || "Lỗi tải file. Vui lòng tải lại sau.");
+        }
+
+        const data = await response.json();
+        if (!data.url || !data.uploadToken) throw new Error("Upload ảnh đại diện không trả về token quản lý tài nguyên.");
+        return { url: data.url, uploadToken: data.uploadToken };
+      } catch (e) {
+        console.error("[authService.uploadAvatar] Error:", e);
+        throw e;
       }
-
-      const data = await response.json();
-      if (!data.url || !data.uploadToken) throw new Error("Upload ảnh đại diện không trả về token quản lý tài nguyên.");
-      return { url: data.url, uploadToken: data.uploadToken };
-    } catch (e) {
-      console.error("[authService.uploadAvatar] Error:", e);
-      throw e;
-    }
+    });
   },
 
   // Tải file bất kỳ (mô tả công việc, tài liệu...) lên Cloudinary thông qua Relay API trên server
   async uploadFile(file: File, folder: string = "igen_erp/documents"): Promise<string> {
-    try {
-      const base64Data = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.readAsDataURL(file);
-        reader.onload = () => resolve(reader.result as string);
-        reader.onerror = (error) => reject(error);
-      });
+    return runGlobalUploadTask(file, async (targetFile, signal) => {
+      try {
+        validateMediaUploadSize(targetFile);
+        const base64Data = await readUploadFile(targetFile, signal);
 
-      const response = await fetch('/api/v1/media/upload', {
-        method: 'POST',
+        const response = await fetch('/api/v1/media/upload', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${getAccessToken()}`
+          },
+          signal,
+          body: JSON.stringify({
+            file: base64Data,
+            folder,
+          }),
+        });
+
+        if (!response.ok) {
+          const errorData = await response.json().catch(() => ({}));
+          throw new Error(errorData.message || "Lỗi tải file. Vui lòng tải lại sau.");
+        }
+
+        const data = await response.json();
+        return data.url;
+      } catch (e) {
+        console.error("[authService.uploadFile] Error:", e);
+        throw e;
+      }
+    });
+  },
+
+  async uploadManagedFile(file: File, sourceType: string, companyCode?: string): Promise<{ url: string; uploadToken: string }> {
+    return runGlobalUploadTask(file, async (targetFile, signal) => {
+      validateMediaUploadSize(targetFile);
+      const base64Data = await readUploadFile(targetFile, signal);
+      const response = await fetch("/api/v1/media/upload", {
+        method: "POST",
         headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${getAccessToken()}`
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${getAccessToken()}`,
         },
+        signal,
         body: JSON.stringify({
           file: base64Data,
-          folder,
+          sourceType,
+          fileName: targetFile.name,
+          mimeType: targetFile.type,
+          size: targetFile.size,
+          ...(companyCode ? { companyCode } : {}),
         }),
       });
-
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
         throw new Error(errorData.message || "Lỗi tải file. Vui lòng tải lại sau.");
       }
-
       const data = await response.json();
-      return data.url;
-    } catch (e) {
-      console.error("[authService.uploadFile] Error:", e);
-      throw e;
-    }
-  },
-
-  async uploadManagedFile(file: File, sourceType: string, companyCode?: string): Promise<{ url: string; uploadToken: string }> {
-    const base64Data = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.readAsDataURL(file);
-      reader.onload = () => resolve(reader.result as string);
-      reader.onerror = reject;
+      if (!data.url || !data.uploadToken) throw new Error("Upload không trả về token quản lý tài nguyên.");
+      return { url: data.url, uploadToken: data.uploadToken };
     });
-    const response = await fetch("/api/v1/media/upload", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${getAccessToken()}`,
-      },
-      body: JSON.stringify({
-        file: base64Data,
-        sourceType,
-        fileName: file.name,
-        mimeType: file.type,
-        size: file.size,
-        ...(companyCode ? { companyCode } : {}),
-      }),
-    });
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      throw new Error(errorData.message || "Lỗi tải file. Vui lòng tải lại sau.");
-    }
-    const data = await response.json();
-    if (!data.url || !data.uploadToken) throw new Error("Upload không trả về token quản lý tài nguyên.");
-    return { url: data.url, uploadToken: data.uploadToken };
   },
 
   async completeManagedImport(input: {

@@ -1000,7 +1000,7 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
                 }}
                   className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-outline-variant bg-surface-container-lowest px-3 text-xs font-medium text-on-surface hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary">
                   <Sliders aria-hidden="true" className="size-4 text-primary" />
-                  <span>{onOpenAiCareSettings ? "Cấu hình AI" : directChat && showConfig ? "Ẩn cấu hình chatbot" : "Cấu hình chatbot"}</span>
+                  <span>{onOpenAiCareSettings ? "Cấu hình chatbot" : directChat && showConfig ? "Ẩn cấu hình chatbot" : "Cấu hình chatbot"}</span>
                 </button>}
 
                 {directChat && <span className="flex items-center gap-1.5 rounded-md border border-[#bfdbfe] bg-[#e8f2fe] px-2.5 py-1 font-sans text-[12px] font-medium text-[#0068ff]">Hội thoại nội bộ</span>}
@@ -1040,6 +1040,7 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
                 {chatHistory.map((h, index) => {
                   const isMe = directChat ? h.sender === "user" : h.sender === "agent";
                   const isAI = h.sender === "ai";
+                  const isRightAligned = isMe || (!directChat && isAI);
                   const isSystem = h.text.includes("[AI AUTOMATION]");
                   const attachments = h.attachments || [];
                   const primaryAttachment = attachments[0];
@@ -1083,14 +1084,17 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
                         </div>
                       )}
                       <div
-                        className={`group flex flex-col ${isMe ? "items-end" : "items-start"} animate-fade-in-up`}
+                        className={`group flex flex-col ${isRightAligned ? "items-end" : "items-start"} animate-fade-in-up`}
                       >
-                        <div className={`flex items-center gap-2 max-w-[78%] relative ${isMe ? "flex-row-reverse" : ""}`}>
-                          {!isMe && (
+                        <div className={`flex items-center gap-2 max-w-[78%] relative ${isRightAligned ? "flex-row-reverse" : ""}`}>
+                          {(!isRightAligned || isAI) && (
                             <div className="shrink-0 self-start select-none mt-0.5">
                               {isAI ? (
-                                <span className="w-8 h-8 bg-white border border-[#e5e7eb] rounded-full flex items-center justify-center">
-                                  <Bot size={16} className="text-[#0068ff]" />
+                                <span
+                                  className="flex size-8 items-center justify-center rounded-full border border-primary/30 bg-surface-container-lowest text-primary"
+                                  title="Chatbot AI"
+                                >
+                                  <Bot size={16} aria-hidden="true" />
                                 </span>
                               ) : (
                                 renderCustomerAvatar(activeCustomer, "h-8 w-8")
@@ -1105,13 +1109,13 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
                               : isSystem
                                 ? "bg-[#ecfdf5] border border-[#bbf7d0] text-[#065f46] text-left font-sans text-[12.5px]"
                                 : isAI
-                                  ? "bg-white border border-[#eaedf2] text-[#111827] text-left font-sans text-[13.5px] shadow-[0_1px_1px_rgba(15,23,42,0.04)]"
+                                  ? "bg-surface-container-lowest border border-primary/40 text-on-surface text-left font-sans text-[13.5px] shadow-2xs"
                                   : "bg-white border border-[#eaedf2] text-[#111827] text-left font-sans text-[13.5px] shadow-[0_1px_1px_rgba(15,23,42,0.04)]"
                             }`}>
                             {isAI && !h.isRecalled && (
-                              <span className={`mb-1 flex items-center gap-1 font-sans text-[11px] font-medium ${isSystem ? "text-emerald-700" : "text-[#0068ff]"
+                              <span className={`mb-1 flex items-center gap-1 font-sans text-[11px] font-medium ${isSystem ? "text-emerald-700" : "text-primary"
                                 }`}>
-                                <Sparkles size={11} />{isSystem ? "Hệ thống AI tự động chốt sales" : "iGen AI Assistant (Trả lời tự động)"}
+                                <Sparkles size={11} aria-hidden="true" />{isSystem ? "Hệ thống AI tự động chốt sales" : "Chatbot AI (Trả lời tự động)"}
                               </span>
                             )}
                             {!h.isRecalled && h.replyTo && (
@@ -1237,8 +1241,8 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
                           )}
                         </div>
 
-                        <span className={`text-[11px] text-[#8c96a6] mt-1 select-none font-sans tabular-nums ${isMe ? "pr-0.5" : "pl-10"}`}>
-                          {isMe ? (directChat ? "Bạn • " : "") : isAI ? "Chatbot Page • " : ""}
+                        <span className={`text-[11px] text-[#8c96a6] mt-1 select-none font-sans tabular-nums ${isRightAligned ? (isAI ? "pr-10" : "pr-0.5") : "pl-10"}`}>
+                          {isMe ? (directChat ? "Bạn • " : "Nhân viên • ") : isAI ? "Chatbot AI • " : ""}
                           {new Date(h.timestamp).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}
                         </span>
                       </div>

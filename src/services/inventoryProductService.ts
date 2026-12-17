@@ -1,5 +1,8 @@
 import { getAccessToken } from "./authService";
 import { ProductItem } from "../types";
+import { readUploadFile } from "../utils/readUploadFile";
+import { runGlobalUploadTask } from "../utils/globalUploadBridge";
+import { validateMediaUploadSize } from "../utils/mediaUploadSize";
 
 type ProductInput = {
   sku: string;
@@ -24,35 +27,34 @@ type ProductMutationResult = {
 
 async function uploadProductImage(file: File, sku: string): Promise<{ url: string | null; uploadToken?: string; error?: string }> {
   try {
-    const base64Data = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.readAsDataURL(file);
-      reader.onload = () => resolve(reader.result as string);
-      reader.onerror = (error) => reject(error);
+    return await runGlobalUploadTask(file, async (targetFile, signal) => {
+      validateMediaUploadSize(targetFile);
+      const base64Data = await readUploadFile(targetFile, signal);
+
+      const response = await fetch('/api/v1/media/upload', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${getAccessToken()}`,
+        },
+        signal,
+        body: JSON.stringify({
+          file: base64Data,
+          sourceType: "inventory.product",
+          fileName: targetFile.name,
+          mimeType: targetFile.type,
+          size: targetFile.size,
+        }),
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.message || `Lỗi tải lên Cloudinary: ${response.statusText}`);
+      }
+
+      const data = await response.json();
+      return { url: data.url, uploadToken: data.uploadToken };
     });
-
-    const response = await fetch('/api/v1/media/upload', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${getAccessToken()}`,
-      },
-      body: JSON.stringify({
-        file: base64Data,
-        sourceType: "inventory.product",
-        fileName: file.name,
-        mimeType: file.type,
-        size: file.size,
-      }),
-    });
-
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      throw new Error(errorData.message || `Lỗi tải lên Cloudinary: ${response.statusText}`);
-    }
-
-    const data = await response.json();
-    return { url: data.url, uploadToken: data.uploadToken };
   } catch (error) {
     return {
       url: null,

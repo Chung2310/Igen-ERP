@@ -10,6 +10,7 @@ import { cn } from "../../lib/utils";
 import { useEntityLabel } from "../../hooks/useEntityLabel";
 import { getBatchPageCopy } from "../../config/workerRecruitmentCopy";
 import { ConfirmDialog } from "../../../../components/common/ConfirmDialog";
+import { downloadGeneratedDataUrl } from "../../../../services/generatedFileExport";
 
 interface QRAttendanceModalProps {
   isOpen: boolean;
@@ -151,12 +152,13 @@ export function QRAttendanceModal({
   }, [isOpen, batch.id, date, onClose]);
 
   /** Tải ảnh QR về máy để gửi vào nhóm chat của dự án. */
-  const handleDownloadQr = () => {
+  const handleDownloadQr = async () => {
     if (!qrDataUrl) return;
-    const link = document.createElement("a");
-    link.href = qrDataUrl;
-    link.download = `qr-cham-cong-${batch.code}-${date}.png`;
-    link.click();
+    try {
+      await downloadGeneratedDataUrl(qrDataUrl, `qr-cham-cong-${batch.code}-${date}.png`, "Quản lý học viên");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Không thể lưu mã QR vào iGen Drive.");
+    }
   };
 
   /** Sao chép đường dẫn chấm công cho ai không quét được ảnh QR. */

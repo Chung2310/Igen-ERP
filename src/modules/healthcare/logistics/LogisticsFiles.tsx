@@ -4,6 +4,7 @@ import { DateInput24 } from "../../../components/common/TimeInput24";
 import type { HealthcareApi } from "../api";
 import type { Attachment, LogisticsKind } from "../../../../shared/healthcare-logistics";
 import { buttonClass, Feedback, Field, messageOf } from "../ui";
+import { downloadGeneratedBlob } from "../../../services/generatedFileExport";
 
 const compactToolButtonClass =
   "inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container-lowest px-3 text-xs font-medium text-on-surface transition-colors hover:bg-surface-container focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50";
@@ -55,12 +56,7 @@ export function LogisticsFiles({
       const blob = await api.blob(
         `/logistics/files/${kind}/export${template ? "?template=true" : ""}`,
       );
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `${kind}.xlsx`;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      await downloadGeneratedBlob(blob, `${kind}.xlsx`, "Y tế");
     } catch (err) {
       setError(messageOf(err));
     } finally {

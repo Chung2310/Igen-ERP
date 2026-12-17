@@ -1690,10 +1690,6 @@ function EditVoiceSubPanel({
         </div>
       </div>
 
-      <p className="text-pretty text-[11px] leading-relaxed text-on-surface-variant">
-        Công cụ khả dụng phụ thuộc vào ngôn ngữ và giọng bạn chọn.
-      </p>
-
       <div
         ref={menuContainerRef}
         className={cn("space-y-3 rounded-2xl border p-3", HEYGEN_THEME.border, HEYGEN_THEME.surfaceMuted)}

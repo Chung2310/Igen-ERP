@@ -218,6 +218,8 @@ function isDuplicateKeyError(error: unknown): boolean {
 
 export function createResourceIndexingService(repository: ResourceIndexingRepository = mongooseRepository) {
   return {
+    upsertSystemFolder: (input: SystemFolderUpsertInput) => repository.upsertSystemFolder(input),
+
     async registerUploadedResource(rawInput: RegisterUploadedResourceInput): Promise<ResourceIndexingRecord> {
       const input = {
         ...rawInput,

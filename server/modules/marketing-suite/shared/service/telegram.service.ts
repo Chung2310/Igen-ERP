@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { ERP_LLM_MODEL } from "../../../../../shared/llm-model";
 import { getMarketingApprovalSecret, getMarketingAppUrl } from "../runtime-settings";
 import { companyModuleEnabled } from "../access";
@@ -26,6 +27,7 @@ import jwt from "jsonwebtoken";
 import { MarketingCampaignSlotModel } from "../../campaign/model/marketing-campaign-slot.model.ts";
 import { MarketingCampaignModel } from "../../campaign/model/marketing-campaign.model.ts";
 import { marketingCampaignService } from "../../campaign/service/marketing-campaign.service.ts";
+import { saveUserGeneratedFileUrlToIgenDrive } from "../../../../service/igen-drive-generated.service";
 
 try {
   dns.setDefaultResultOrder("ipv4first");
@@ -2531,6 +2533,16 @@ export const telegramService = {
           refImageUrl ? { existingImageUris: [refImageUrl] } : undefined
         );
         if (result && result.url) {
+          if (session?.userId) {
+            await saveUserGeneratedFileUrlToIgenDrive({
+              userId: String(session.userId),
+              sourceKey: `telegram-image:${randomUUID()}`,
+              sourceModule: "Marketing",
+              name: `Anh-telegram-${Date.now()}.png`,
+              mimeType: "image/png",
+              fileUrl: result.url,
+            });
+          }
           const sendRes = await this.sendPhoto(chatId, result.url, `🎨 <b>Ảnh được tạo thành công!</b>\nMô tả: <i>${args}</i>`);
           if (!sendRes || !sendRes.ok) {
             // Gửi tin nhắn dạng văn bản kèm liên kết nếu Telegram không hiển thị được ảnh trực tiếp
@@ -2577,6 +2589,16 @@ export const telegramService = {
               const taskId = result.url.replace("pending://openrouter/", "");
               await this.sendMessage(chatId, "⏳ <b>Video đang được render trên máy chủ AI...</b>\nBot sẽ tự gửi video khi hoàn tất.");
               const completedVideoUrl = await this.waitForOpenRouterVideo(taskId);
+              if (session?.userId) {
+                await saveUserGeneratedFileUrlToIgenDrive({
+                  userId: String(session.userId),
+                  sourceKey: `telegram-video:${randomUUID()}`,
+                  sourceModule: "Marketing",
+                  name: `Video-telegram-${Date.now()}.mp4`,
+                  mimeType: "video/mp4",
+                  fileUrl: completedVideoUrl,
+                });
+              }
               const sendRes = await this.sendVideo(chatId, completedVideoUrl, `🎬 <b>Video được tạo thành công!</b>\nMô tả: <i>${args}</i>`);
               if (!sendRes || !sendRes.ok) {
                 await this.sendMessage(
@@ -2585,6 +2607,16 @@ export const telegramService = {
                 );
               }
             } else {
+              if (session?.userId) {
+                await saveUserGeneratedFileUrlToIgenDrive({
+                  userId: String(session.userId),
+                  sourceKey: `telegram-video:${randomUUID()}`,
+                  sourceModule: "Marketing",
+                  name: `Video-telegram-${Date.now()}.mp4`,
+                  mimeType: "video/mp4",
+                  fileUrl: result.url,
+                });
+              }
               const sendRes = await this.sendVideo(chatId, result.url, `🎬 <b>Video được tạo thành công!</b>\nMô tả: <i>${args}</i>`);
               if (!sendRes || !sendRes.ok) {
                 await this.sendMessage(

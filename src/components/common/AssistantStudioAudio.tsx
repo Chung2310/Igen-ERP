@@ -13,6 +13,7 @@ import { assistantStudioTitleAccentClass, assistantStudioTitleClass } from "./as
 import AssistantSpeechVoicePicker from "./AssistantSpeechVoicePicker";
 import { assistantSpeechVoiceLabel, defaultAssistantSpeechVoice, type AssistantSpeechVoice } from "../../shared/assistant-speech-voices";
 import { defaultAssistantSpeechControls, type AssistantSpeechControls } from "../../shared/assistant-speech";
+import { downloadGeneratedBlob } from "../../services/generatedFileExport";
 
 export type AudioTool = "clone" | "speak" | "transcribe";
 type AssistantSpeechHistoryEntry = AssistantSpeechHistoryItem & { audioUrl: string };
@@ -249,11 +250,12 @@ export default function AssistantStudioAudio({ tool, onBack, historyItem }: { to
     finally { setBusy(false); }
   }
 
-  function downloadTranscript(item: AssistantStudioTranscript) {
-    const url = URL.createObjectURL(new Blob([item.text], { type: "text/plain;charset=utf-8" }));
-    const link = document.createElement("a");
-    link.href = url; link.download = `${item.fileName.replace(/\.[^.]+$/, "")}.txt`; link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  async function downloadTranscript(item: AssistantStudioTranscript) {
+    try {
+      await downloadGeneratedBlob(new Blob([item.text], { type: "text/plain;charset=utf-8" }), `${item.fileName.replace(/\.[^.]+$/, "")}.txt`, "AI Studio");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not save the transcript to iGen Drive.");
+    }
   }
 
   function reset() {
@@ -497,14 +499,14 @@ export default function AssistantStudioAudio({ tool, onBack, historyItem }: { to
                   if (!navigator.clipboard) return setError("Trình duyệt không hỗ trợ sao chép tự động.");
                   navigator.clipboard.writeText(transcript.text).catch(() => setError("Không thể sao chép văn bản."));
                 }}
-                className="text-sm font-medium text-primary underline focus-visible:outline-2 focus-visible:outline-primary"
+                className="cursor-pointer text-sm font-medium text-primary transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-primary"
               >
                 Sao chép
               </button>
               <button
                 type="button"
                 onClick={() => downloadTranscript(transcript)}
-                className="text-sm font-medium text-primary underline focus-visible:outline-2 focus-visible:outline-primary"
+                className="cursor-pointer text-sm font-medium text-primary transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-primary"
               >
                 Tải TXT
               </button>

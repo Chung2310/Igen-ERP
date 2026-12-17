@@ -8,7 +8,8 @@ import type { AssistantMindmapLocale, AssistantMindmapResult, AssistantMindmapSo
 import type { AssistantPromptTemplate } from "../components/common/assistant-prompt-library-data";
 import type { AssistantProject, AssistantProjectFile } from "../components/common/assistant-project-data";
 import { AI_PROVIDER_TEMPORARY_ERROR, isAiProviderBillingError } from "../shared/ai-provider-error";
-export interface AssistantTurnInput { conversationId: string; requestId: string; previewId?: string; projectId?: string; moduleContext?: "quotation"; assistantScope?: "quotation"; mode?: "work" | "qa"; chatModel?: AssistantSettings["chatModel"]; research?: boolean; deepResearch?: boolean; text?: string; attachment?: AssistantTableAttachment; file?: File; files?: File[]; attachmentRefs?: AssistantChatAttachmentReference[]; referenceSelections?: Record<string, string[]>; skipReferenceKeys?: string[]; formValues?: AssistantFormSubmission; workflowSelection?: { id: string; value: string }; trainingContent?: AssistantTrainingContentForm; acceptanceLines?: AssistantQuotationAcceptanceLinesInput; decision?: { id: string; confirmed: boolean; password?: string }; }
+import { runGlobalUploadTask } from "../utils/globalUploadBridge";
+export interface AssistantTurnInput { regenerate?: import("../shared/assistant-regeneration").AssistantRegenerationTarget; conversationId: string; requestId: string; previewId?: string; projectId?: string; moduleContext?: "quotation"; assistantScope?: "quotation"; mode?: "work" | "qa"; chatModel?: AssistantSettings["chatModel"]; research?: boolean; deepResearch?: boolean; text?: string; attachment?: AssistantTableAttachment; file?: File; files?: File[]; attachmentRefs?: AssistantChatAttachmentReference[]; quotationProducts?: import("../shared/assistant-workflow").QuotationProductInput[]; referenceSelections?: Record<string, string[]>; skipReferenceKeys?: string[]; formValues?: AssistantFormSubmission; workflowSelection?: { id: string; value: string }; trainingContent?: AssistantTrainingContentForm; quotationRevision?: import("../shared/assistant-workflow").QuotationRevision; estimateRevision?: import("../shared/assistant-workflow").EstimateRevision; acceptanceLines?: AssistantQuotationAcceptanceLinesInput; decision?: { id: string; confirmed: boolean; password?: string }; }
 export interface AssistantConversationSummary { conversationId: string; mode?: "work" | "qa"; title: string; preview: string; messageCount: number; updatedAt: string; }
 export interface AssistantConversationCursor { before: string; beforeId: string; }
 export interface AssistantConversationPage { items: AssistantConversationSummary[]; nextCursor: AssistantConversationCursor | null; }
@@ -32,13 +33,20 @@ async function request<T>(path: string, init: RequestInit = {}, branchId?: strin
   return result.data;
 }
 export const assistantService = {
+  saveStudioGeneratedFile: async (file: Blob, fileName: string) => {
+    const form = new FormData();
+    form.append("file", file, fileName);
+    form.append("sourceKey", globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+    return request<{ id: string }>("/studio/files", { method: "POST", body: form });
+  },
   projects: (branchId?: string) => request<AssistantProject[]>("/projects", {}, branchId),
   saveProjects: (projects: AssistantProject[], branchId?: string) => request<AssistantProject[]>("/projects", { method: "PUT", body: JSON.stringify({ projects }) }, branchId),
-  uploadProjectFile: (projectId: string, file: File, branchId?: string) => {
-    const form = new FormData();
-    form.append("file", file);
-    return request<AssistantProjectFile>(`/projects/${encodeURIComponent(projectId)}/files`, { method: "POST", body: form }, branchId);
-  },
+  uploadProjectFile: (projectId: string, file: File, branchId?: string) =>
+    runGlobalUploadTask(file, (targetFile, signal) => {
+      const form = new FormData();
+      form.append("file", targetFile);
+      return request<AssistantProjectFile>(`/projects/${encodeURIComponent(projectId)}/files`, { method: "POST", body: form, signal }, branchId);
+    }),
   downloadProjectFile: async (projectId: string, fileId: string, branchId?: string) => {
     const token = localStorage.getItem("accessToken");
     const response = await fetch(`/api/v1/chatbot/assistant/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}`, {
@@ -135,8 +143,32 @@ export const assistantService = {
       body: form,
     });
     const result = await response.json().catch(() => ({}));
-    if (!response.ok || !result.success) throw new Error(assistantErrorMessage(result.message, "Không thể chuyển giọng nói thành văn bản."));
-    return result.data as AssistantStudioTranscript;
+    if (!response.ok || !result.success) {
+      throw new Error(
+        response.status >= 500 || response.status === 429
+          ? "Hệ thống đang quá tải, vui lòng thử lại sau."
+          : assistantErrorMessage(result.message, "Không thể chuyển giọng nói thành văn bản."),
+      );
+    }
+    const initial = result.data as AssistantStudioTranscript & { status?: "processing" | "completed" | "failed"; error?: string };
+    if (initial.status !== "processing" || !initial.id) return initial;
+
+    for (let attempt = 0; attempt < 200; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+      const latestToken = localStorage.getItem("accessToken") || token;
+      const pollRes = await fetch(`/api/v1/chatbot/assistant/studio/transcriptions/${encodeURIComponent(initial.id)}`, {
+        headers: latestToken ? { Authorization: `Bearer ${latestToken}` } : {},
+      }).catch(() => null);
+      if (!pollRes || !pollRes.ok) continue;
+      const pollJson = await pollRes.json().catch(() => ({}));
+      const item = pollJson?.data as (AssistantStudioTranscript & { status?: "processing" | "completed" | "failed"; error?: string }) | undefined;
+      if (!item) continue;
+      if (item.status === "completed" || (!item.status && item.text)) return item;
+      if (item.status === "failed") {
+        throw new Error(item.error || "Hệ thống đang quá tải, vui lòng thử lại sau.");
+      }
+    }
+    throw new Error("Hệ thống đang quá tải, vui lòng thử lại sau.");
   },
   settings: (signal?: AbortSignal) => request<AssistantSettings>("/settings", { signal }),
   saveSettings: (data: AssistantSettings) => request<AssistantSettings>("/settings", { method: "PATCH", body: JSON.stringify(data) }),

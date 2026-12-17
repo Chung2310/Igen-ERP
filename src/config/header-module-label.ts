@@ -31,6 +31,6 @@ export const HEADER_MODULE_LABELS: Record<TabType, string> = {
   "TÀI NGUYÊN": "IGEN DRIVE",
   "TRÒ CHUYỆN": "TRÒ CHUYỆN",
   "PHÂN TÍCH & BÁO CÁO": "BÁO CÁO",
-  "QUẢN TRỊ USER": "HỆ THỐNG",
-  "CÀI ĐẶT": "HỆ THỐNG",
+  "QUẢN TRỊ USER": "CÀI ĐẶT CHUNG",
+  "CÀI ĐẶT": "CÀI ĐẶT CHUNG",
 };

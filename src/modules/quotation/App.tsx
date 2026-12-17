@@ -1,7 +1,12 @@
+import CustomerQuoteInfoDialog from "./CustomerQuoteInfoDialog";
+import Icon from "./QuotationIcon";
+import ProductDetails from "./ProductDetails";
 import ErpCustomerPicker from "./ErpCustomerPicker";
 import { ModuleNavigation, ModuleNavigationButton } from "../../components/common/ModuleNavigation";
 import QuotationSidebarIcon, { type QuotationSidebarIconName } from "./QuotationSidebarIcon";
 import QuotationEmptyIllustration from "./QuotationEmptyIllustration";
+import EstimateProductDialog, { type EstimateLine } from "./EstimateProductDialog";
+import ManualEstimateProducts, { createManualEstimate, validQuantity, type ManualProduct } from "./ManualEstimateProducts";
 import { catalogSelectionVersion } from "./catalog-api";
 import { createSavedDraftEstimateFile } from "./draft-export";
 import { quotationClientUser, hasQuotationCapability } from "./api";
@@ -9,7 +14,7 @@ import { quotationRoute, quotationUrl, quotationSectionPaths } from "./routing";
 import QuotationAssistantTab from "./QuotationAssistantTab";
 import QuotationSettings from "./QuotationSettings";
 import { userMessage } from "./user-message";
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 
 import { ApiError, api, apiUploadWithProgress, createGeneratedExport, downloadGeneratedFile, getLatestGeneratedFile, formatDate, formatMoney, type GeneratedExportStatus, type GeneratedFileRef } from "./api";
 
@@ -84,41 +89,6 @@ const emptyRegistration: RegistrationDraft = {
   companyName: "", taxId: "", address: "", phone: "", businessEmail: "", representativeName: "",
   password: "",
 };
-
-
-function Icon({ name, size = 18 }: { name: string; size?: number }) {
-  const paths: Record<string, ReactNode> = {
-    home: <><path d="m3 10 9-7 9 7" /><path d="M5 9v11h14V9M9 20v-6h6v6" /></>,
-    quote: <><path d="M7 3h7l5 5v13H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z" /><path d="M14 3v5h5M9 13h6M9 17h6" /></>,
-    check: <><path d="m5 12 4 4L19 6" /><circle cx="12" cy="12" r="9" /></>,
-    box: <><path d="m12 3 9 5-9 5-9-5 9-5Z" /><path d="m3 8 9 5 9-5M3 8v9l9 5 9-5V8M12 13v9" /></>,
-    plus: <><path d="M12 5v14M5 12h14" /></>,
-    search: <><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 5 5" /></>,
-    arrow: <><path d="M5 12h14M13 6l6 6-6 6" /></>,
-    download: <><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 19v2h16v-2" /></>,
-    spark: <><path d="m12 3 1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7L12 3Z" /><path d="m19 15 .8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z" /></>,
-    logout: <><path d="M10 17l5-5-5-5M15 12H3" /><path d="M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7" /></>,
-    file: <><path d="M7 3h7l5 5v13H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z" /><path d="M14 3v5h5" /></>,
-    template: <><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M3 9h18M9 9v12" /></>,
-    bell: <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></>,
-    settings: <><path d="M12 3.5 14 5l2.4-.3.8 2.3 2.2 1.1-.7 2.3 1.2 2-1.2 2 .7 2.3-2.2 1.1-.8 2.3L14 19l-2 1.5L10 19l-2.4.3-.8-2.3-2.2-1.1.7-2.3-1.2-2 1.2-2-.7-2.3 2.2-1.1.8-2.3L10 5Z" /><circle cx="12" cy="12" r="3" /></>,
-    bars: <><path d="M4 20V13M10 20V9M16 20V5M22 20V2" /></>,
-    close: <><path d="m6 6 12 12M18 6 6 18" /></>,
-    back: <><path d="m15 18-6-6 6-6" /><path d="M9 12h12" /></>,
-    user: <><circle cx="12" cy="8" r="4" /><path d="M5 21a7 7 0 0 1 14 0" /></>,
-    lock: <><rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></>,
-    eye: <><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" /><circle cx="12" cy="12" r="3" /></>,
-    eyeOff: <><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" /><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" /><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61" /><line x1="2" x2="22" y1="2" y2="22" /></>,
-    shield: <><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /><path d="m9 12 2 2 4-4" /></>,
-    phone: <><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" /></>,
-    mail: <><rect width="20" height="16" x="2" y="4" rx="2" /><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" /></>,
-    copy: <><rect width="14" height="14" x="8" y="8" rx="2" ry="2" /><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" /></>,
-    clock: <><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></>,
-    edit: <><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" /><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" /></>,
-    trash: <><path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6" /></>,
-  };
-  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name] ?? paths.file}</svg>;
-}
 
 
 function StatusPill({ status }: { status: QuoteStatus }) {
@@ -1160,7 +1130,11 @@ function NewQuoteDialog({ onClose, onCreated, canManageTemplate, onManageTemplat
 }
 
 
-function NewQuote({ options, onCreated, canManageTemplate, onManageTemplate, onBusyChange, onQuotaExceeded, onAiUsed, onFilePickerOpen, onFilePickerDismissed, onFileSelected }: { onBusyChange: (busy: boolean) => void; onManageTemplate: () => void; onQuotaExceeded: () => void; onAiUsed: () => void; onFilePickerOpen: () => void; onFilePickerDismissed: () => void; onFileSelected: () => void; canManageTemplate: boolean; options: QuoteOptions; onCreated: (id: string, fileError?: string | null) => void }) {
+export function NewQuote({ options, onCreated, canManageTemplate, onManageTemplate, onBusyChange, onQuotaExceeded, onAiUsed, onFilePickerOpen, onFilePickerDismissed, onFileSelected }: { onBusyChange: (busy: boolean) => void; onManageTemplate: () => void; onQuotaExceeded: () => void; onAiUsed: () => void; onFilePickerOpen: () => void; onFilePickerDismissed: () => void; onFileSelected: () => void; canManageTemplate: boolean; options: QuoteOptions; onCreated: (id: string, fileError?: string | null) => void }) {
+  const [manual, setManual] = useState(true);
+  const [extraRows, setExtraRows] = useState<ManualProduct[]>([]);
+  const [manualRows, setManualRows] = useState<ManualProduct[]>([]);
+  const formId = useId();
   const [catalog, setCatalog] = useState<CatalogItem[]>([]);
   const [templateId, setTemplateId] = useState(options.templates.find((entry) => entry.id === options.defaultTemplateId)?.id ?? options.templates[0]?.id ?? "");
   const [requestFile, setRequestFile] = useState<File | null>(null);
@@ -1170,6 +1144,7 @@ function NewQuote({ options, onCreated, canManageTemplate, onManageTemplate, onB
   const [customerEmail, setCustomerEmail] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [requestText, setRequestText] = useState("");
+  const manualReady = Boolean(templateId && customerName.trim() && manualRows.length && manualRows.every(row => validQuantity(row.quantity)));
   const [requestIdempotencyKey, setRequestIdempotencyKey] = useState(() => crypto.randomUUID());
   const [quoteIdempotencyKey, setQuoteIdempotencyKey] = useState(() => crypto.randomUUID());
   const [requestId, setRequestId] = useState("");
@@ -1193,7 +1168,7 @@ function NewQuote({ options, onCreated, canManageTemplate, onManageTemplate, onB
     };
     input.addEventListener("cancel", handlePickerCancel);
     return () => input.removeEventListener("cancel", handlePickerCancel);
-  }, [onFilePickerDismissed]);
+  }, [onFilePickerDismissed, manual]);
 
   const analyze = async (event: FormEvent) => {
     event.preventDefault();
@@ -1234,8 +1209,9 @@ function NewQuote({ options, onCreated, canManageTemplate, onManageTemplate, onB
       setCustomerEmail((current) => current.trim() ? current : result.customerEmail ?? "");
       setAnalysis(result);
       setSelected(result.items);
+      if (requestFile) return;
       analysisCompleted = true;
-      setTaskProgress({ label: "Đang tạo bản nháp báo giá", detail: "Đang tính toán các dòng hàng và lưu báo giá…" });
+      setTaskProgress({ label: "Đang tạo dự toán", detail: "Đang tính toán các dòng hàng và lưu dự toán…" });
       const { quote } = await api<{ quote: Quote }>("/api/quotes", {
         method: "POST",
         body: JSON.stringify({
@@ -1266,11 +1242,14 @@ function NewQuote({ options, onCreated, canManageTemplate, onManageTemplate, onB
   };
 
   const createQuote = async () => {
+    if (busy || (manual && !manualReady)) return;
     setBusy(true);
     setError("");
-    setTaskProgress({ label: "Đang tạo bản nháp báo giá", detail: "Đang tính toán các dòng hàng và lưu báo giá…" });
+    setTaskProgress({ label: "Đang tạo dự toán", detail: "Đang tính toán các dòng hàng và lưu dự toán…" });
     try {
-      const { quote } = await api<{ quote: Quote }>("/api/quotes", {
+      const { quote } = manual ? await createManualEstimate(manualRows, {
+        templateId, customerName: customerName.trim(), customerEmail, customerPhone, idempotencyKey: quoteIdempotencyKey,
+      }) : await api<{ quote: Quote }>("/api/quotes", {
         method: "POST",
         body: JSON.stringify({
           requestId,
@@ -1278,7 +1257,10 @@ function NewQuote({ options, onCreated, canManageTemplate, onManageTemplate, onB
           customerEmail,
           customerPhone,
           idempotencyKey: quoteIdempotencyKey,
-          items: selected.map(({ catalogItemId, quantity, unit, attributes }) => ({ catalogItemId, quantity, unit, attributes, catalogUpdatedAt: catalogSelectionVersion(catalog, catalogItemId) })),
+          items: [
+            ...selected.map(({ catalogItemId, quantity, unit }) => ({ catalogItemId, quantity, unit, catalogUpdatedAt: catalogSelectionVersion(catalog, catalogItemId) })),
+            ...extraRows.map(({ item, quantity, note }) => ({ catalogItemId: item._id, quantity: Number(quantity), unit: item.unit, catalogUpdatedAt: item.updatedAt || item.createdAt, note: note.trim() })),
+          ],
         }),
       });
       const fileError = await createSavedDraftEstimateFile(quote._id, () => setTaskProgress({ label: "AI đang điền file dự toán", detail: "Phần trăm là ước tính; file sẽ sẵn sàng khi tác vụ hoàn tất.", estimated: true, status: "running", startedAt: Date.now() }));
@@ -1286,7 +1268,7 @@ function NewQuote({ options, onCreated, canManageTemplate, onManageTemplate, onB
       onCreated(quote._id, fileError);
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 429) onQuotaExceeded();
-      setError(userMessage(cause, "Không thể tạo báo giá."));
+      setError(userMessage(cause, "Không thể tạo dự toán."));
     } finally {
       setBusy(false);
       setTaskProgress(null);
@@ -1294,7 +1276,7 @@ function NewQuote({ options, onCreated, canManageTemplate, onManageTemplate, onB
   };
 
   const editRequest = () => {
-    setRequestId(""); setAnalysis(null); setSelected([]); setCatalog([]); setError("");
+    setRequestId(""); setAnalysis(null); setSelected([]); setExtraRows([]); setCatalog([]); setError("");
     setRequestIdempotencyKey(crypto.randomUUID()); setQuoteIdempotencyKey(crypto.randomUUID());
   };
   const locked = busy || Boolean(requestId);
@@ -1308,11 +1290,12 @@ function NewQuote({ options, onCreated, canManageTemplate, onManageTemplate, onB
   const otherMissingFields = analysis?.missingFields.filter((field) => !suggestedProductFields.has(field)) ?? [];
 
   return (
+    <>
     <div className="page-stack">
       {inlineError && <p className="estimate-from-quote-error" role="alert">{inlineError}</p>}
       <div className="creation-layout">
         <section className="content-card form-card">
-          <form onSubmit={(event) => void analyze(event)} className="request-form">
+          <form id={formId} onSubmit={event => { event.preventDefault(); if (manual) void createQuote(); else if (!analysis) void analyze(event); }} className="request-form">
             {options.templates.length > 0 && <div className="template-setup">
               <div className="template-field"><span className="template-field-label">Mẫu dự toán</span><QuoteTemplateDropdown templates={options.templates} value={templateId} defaultTemplateId={options.defaultTemplateId} disabled={locked} onChange={setTemplateId} /></div>
               {templateId && <button type="button" className="text-button quote-template-preview" onClick={() => { const template = options.templates.find((entry) => entry.id === templateId); if (template) setPreviewFile({ name: template.originalFilename, url: `/api/quote-template/${template.id}/file?preview=1` }); }}>Xem trước mẫu</button>}
@@ -1320,23 +1303,29 @@ function NewQuote({ options, onCreated, canManageTemplate, onManageTemplate, onB
             {(!options.templates.length || !options.productsAvailable) && <div className="quote-setup-notice" role="status">
               <strong>Thiết lập dự toán</strong>
               {!options.templates.length && <div className="quote-setup-item"><span>Mẫu dự toán</span>{canManageTemplate ? <button type="button" className="text-button" onClick={onManageTemplate}>Thêm mẫu →</button> : <span>Liên hệ quản trị viên</span>}</div>}
-              {!options.productsAvailable && <div className="quote-setup-item"><span>Sản phẩm</span><span>Có thể bổ sung sau khi tạo bản nháp</span></div>}
+              {!options.productsAvailable && <div className="quote-setup-item"><span>Sản phẩm</span><span>{manual ? "Cần có sản phẩm trong bảng giá để tự chọn" : "Có thể bổ sung sau khi tạo bản nháp"}</span></div>}
             </div>}
             {!analysis && <div className="field-row quote-customer-fields">
-              <ErpCustomerPicker disabled={locked} onSelect={customer => { setCustomerName(customer.name); setCustomerEmail(customer.email || ""); setCustomerPhone(customer.phone); }} /><label>Tên khách hàng<input value={customerName} maxLength={250} disabled={locked} autoComplete="name" onChange={(event) => setCustomerName(event.target.value)} placeholder="Nhập tên khách hàng" /></label>
+              <ErpCustomerPicker disabled={locked} onSelect={customer => { setCustomerName(customer.name); setCustomerEmail(customer.email || ""); setCustomerPhone(customer.phone); }} /><label>Tên khách hàng<input value={customerName} required={manual} maxLength={250} disabled={locked} autoComplete="name" onChange={(event) => setCustomerName(event.target.value)} placeholder="Nhập tên khách hàng" /></label>
               <label>Email (không bắt buộc)<input type="email" value={customerEmail} maxLength={250} disabled={locked} autoComplete="email" onChange={(event) => setCustomerEmail(event.target.value)} placeholder="email@congty.vn" /></label><label>Số điện thoại (không bắt buộc)<input type="tel" autoComplete="tel" maxLength={50} value={customerPhone} disabled={locked} onChange={(event) => setCustomerPhone(event.target.value)} placeholder="Số điện thoại khách hàng" /></label>
             </div>}
+            {!analysis && <div role="group" aria-label="Cách chọn sản phẩm" className="col-span-full flex flex-wrap gap-2">
+              <button type="button" aria-pressed={manual} disabled={locked} className={manual ? "button button-primary" : "button button-soft"} onClick={() => { setManual(true); setError(""); }}>Tự chọn sản phẩm</button>
+              <button type="button" aria-pressed={!manual} disabled={locked} className={manual ? "button button-soft" : "button button-primary"} onClick={() => { setManual(false); setError(""); }}>AI gợi ý hoặc đọc tệp</button>
+            </div>}
+            {manual ? <ManualEstimateProducts rows={manualRows} onChange={setManualRows} disabled={busy} /> : <>
             <label className="request-text-label">Yêu cầu của khách hàng<textarea value={requestText} onChange={(event) => setRequestText(event.target.value)} placeholder="Mô tả sản phẩm, số lượng, quy cách khách hàng cần…" rows={4} maxLength={10000} required={!requestFile} disabled={locked} /></label>
             <label className="request-upload-label">Hoặc tải file yêu cầu<input className="request-file-input" ref={fileInput} type="file" accept=".pdf,.docx,.txt,.xlsx,.xls,.csv" disabled={locked} onClick={onFilePickerOpen} onChange={(event) => { onFileSelected(); setRequestFile(event.target.files?.[0] ?? null); uploadedFile.current = null; setError(""); }} /><span className="request-file-control"><span className="request-file-trigger">Chọn file</span><span className="request-file-name">{requestFile?.name ?? "Chưa chọn file"}</span></span><span className="field-hint">PDF, Word, TXT, Excel, CSV · Tối đa 10 MB</span></label>
             {requestFile && <div className="request-file-selection"><button type="button" className="text-button" onClick={() => setPreviewFile({ name: requestFile.name, file: requestFile })}>Xem trước file</button><button type="button" className="text-button" disabled={locked} onClick={() => { setRequestFile(null); uploadedFile.current = null; if (fileInput.current) fileInput.current.value = ""; }}>Bỏ file</button></div>}
-            {!analysis && <button className="button button-primary analyze-button" type="submit" disabled={busy || !templateId || (!requestText.trim() && !requestFile)}>{busy ? <span className="spinner" /> : <Icon name="spark" size={17} />}{busy ? "Đang phân tích…" : "Phân tích & tạo bản nháp"}<Icon name="arrow" size={16} /></button>}
+            {!analysis && <button className="button button-primary analyze-button" type="submit" disabled={busy || !templateId || (!requestText.trim() && !requestFile)}>{busy ? <span className="spinner" /> : <Icon name="spark" size={17} />}{busy ? "Đang phân tích…" : requestFile ? "Đọc tệp và xem sản phẩm" : "Phân tích & tạo bản nháp"}<Icon name="arrow" size={16} /></button>}
             {requestId && <button type="button" className="text-button" disabled={busy} onClick={editRequest}>Chỉnh sửa yêu cầu</button>}
+            </>}
           </form>
           {!analysis && taskProgress && <TaskProgress {...taskProgress} />}
         </section>
 
         {analysis && <section className="content-card analysis-card">
-          <div className="section-title"><span className="step-number step-number-ai"><Icon name="spark" size={17} /></span><div><h2>Gợi ý sản phẩm</h2></div></div>
+          <div className="section-title"><span className="step-number step-number-ai"><Icon name="spark" size={17} /></span><div><h2>{requestFile ? "Sản phẩm từ tệp" : "Gợi ý sản phẩm"}</h2></div></div>
           <div className="field-row quote-customer-review"><label>Tên khách hàng<input value={customerName} maxLength={250} disabled={busy} onChange={(event) => setCustomerName(event.target.value)} placeholder="Xác nhận tên khách hàng" required /></label><label>Email (không bắt buộc)<input type="email" value={customerEmail} maxLength={250} disabled={busy} onChange={(event) => setCustomerEmail(event.target.value)} placeholder="Email khách hàng" /></label><label>Số điện thoại (không bắt buộc)<input type="tel" autoComplete="tel" maxLength={50} value={customerPhone} disabled={busy} onChange={(event) => setCustomerPhone(event.target.value)} placeholder="Số điện thoại khách hàng" /></label></div>
           <div className={`analysis-banner ${analysis.status}`}>
             <span className="analysis-indicator" />
@@ -1350,36 +1339,49 @@ function NewQuote({ options, onCreated, canManageTemplate, onManageTemplate, onB
               const item = catalog.find((entry) => entry._id === line.catalogItemId);
               if (!item) return null;
               return <div className="selected-item" key={line.catalogItemId}>
-                <div className="selected-copy"><strong>{item.name}</strong><span>{item.sku} · {item.unit} · {formatMoney(item.price, item.currency)}</span>{item.description && <small className="quote-product-description">{item.description}</small>}{Object.keys(item.attributes ?? {}).length > 0 && <small className="quote-product-details">{Object.entries(item.attributes ?? {}).map(([key, value]) => `${key}: ${value}`).join(" · ")}</small>}{Object.keys(line.attributes ?? {}).length > 0 && <small className="quote-request-details">Khách yêu cầu: {Object.entries(line.attributes ?? {}).map(([key, value]) => `${key}: ${value}`).join(" · ")}</small>}{line.evidence && <small>“{line.evidence}”</small>}</div>
-                <label className="quantity-control"><span>Số lượng</span><input type="number" min="0.01" step="0.01" value={line.quantity} onChange={(event) => setSelected((rows) => rows.map((row) => row.catalogItemId === line.catalogItemId ? { ...row, quantity: Number(event.target.value) } : row))} /></label>
-                <button className="icon-button remove-button" aria-label="Bỏ sản phẩm" onClick={() => setSelected((rows) => rows.filter((row) => row.catalogItemId !== line.catalogItemId))}><Icon name="close" size={16} /></button>
+                <div className="selected-copy"><strong>{item.name}</strong><span>{item.unit} · {formatMoney(item.price, item.currency)}</span><ProductDetails name={item.name} sku={item.sku} description={item.description} catalogAttributes={item.attributes} attributes={line.attributes} evidence={line.evidence} /></div>
+                <label className="quantity-control"><span>Số lượng<span className="sr-only"> {item.name}</span></span><input type="number" min="0" max={1e6} step="any" disabled={busy} value={line.quantity} onChange={(event) => setSelected((rows) => rows.map((row) => row.catalogItemId === line.catalogItemId ? { ...row, quantity: Number(event.target.value) } : row))} /></label>
+                <button className="icon-button remove-button" disabled={busy} aria-label={"Bỏ sản phẩm " + item.name} onClick={() => setSelected((rows) => rows.filter((row) => row.catalogItemId !== line.catalogItemId))}><Icon name="close" size={16} /></button>
               </div>;
             })}
           </div>
 
-          <div className="catalog-search-wrap">
+          {requestFile ? <details className="request-form">
+            <summary className="button button-primary">Thêm sản phẩm từ bảng giá ({extraRows.length})</summary>
+            <ManualEstimateProducts rows={extraRows} onChange={setExtraRows} disabled={busy} exclude={selected.map(line => line.catalogItemId)}
+              currency={catalog.find(item => item._id === selected[0]?.catalogItemId)?.currency} />
+          </details> : <div className="catalog-search-wrap">
             <label className="search-field"><Icon name="search" size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Tìm thêm sản phẩm trong danh mục…" /></label>
             {query && <div className="search-results">{results.length ? results.map((item) => <button key={item._id} onClick={() => addCatalogItem(item)}><span><strong>{item.name}</strong><small>{item.sku} · {item.unit}</small>{Object.keys(item.attributes ?? {}).length > 0 && <small className="catalog-result-attributes">{Object.entries(item.attributes ?? {}).map(([key, value]) => `${key}: ${value}`).join(" · ")}</small>}</span><span className="result-price">{formatMoney(item.price, item.currency)}<Icon name="plus" size={15} /></span></button>) : <div className="search-empty"><QuotationEmptyIllustration kind="search" className="quotation-empty-art--compact" />Không tìm thấy sản phẩm đang hoạt động.</div>}</div>}
-          </div>
-          <div className="analysis-footer"><span>{selected.length + (analysis.suggestedProducts?.length ?? 0)} mặt hàng trong báo giá</span><button className="button button-primary" disabled={busy} onClick={() => void createQuote()}>{busy ? "Đang tạo bản nháp…" : "Thử tạo bản nháp"}{!busy && <Icon name="arrow" size={16} />}</button></div>
+          </div>}
           {busy && taskProgress && <TaskProgress {...taskProgress} />}
         </section>}
       </div>
       <FilePreview file={previewFile} onClose={() => setPreviewFile(null)} />
     </div>
+    {analysis && <div className="manual-estimate-actions">
+      <div className="analysis-footer flex-wrap"><span role="status">{selected.length + extraRows.length + (analysis.suggestedProducts?.length ?? 0)} sản phẩm</span>
+            <button type="button" className="button button-primary" disabled={busy || selected.some(line => !validQuantity(String(line.quantity))) || extraRows.some(row => !validQuantity(row.quantity))} onClick={() => void createQuote()}>
+              {busy ? "Đang tạo dự toán…" : "Tạo dự toán"}{!busy && <Icon name="arrow" size={16} />}
+            </button>
+          </div>
+    </div>}
+    {manual && <div className="manual-estimate-actions">
+      <button type="submit" form={formId} className="button button-primary analyze-button" disabled={busy || !manualReady}>{busy ? "Đang tạo dự toán…" : "Tạo dự toán"}</button>
+    </div>}
+    </>
   );
 }
 
-function QuoteDetail({ id, user, onBack, onChanged, onAiUsed, onToast, confirm, onDeleteQuote, onCreateContract }: { id: string; user: User; onBack: () => void; onChanged: () => void; onAiUsed: () => void; onToast: Notify; confirm: (options: ConfirmOptions) => Promise<boolean>; onDeleteQuote: (quote: Quote) => void; onCreateContract: (quote: Quote) => Promise<void> }) {
+export function QuoteDetail({ id, user, onBack, onChanged, onAiUsed, onToast, confirm, onDeleteQuote, onCreateContract }: { id: string; user: User; onBack: () => void; onChanged: () => void; onAiUsed: () => void; onToast: Notify; confirm: (options: ConfirmOptions) => Promise<boolean>; onDeleteQuote: (quote: Quote) => void; onCreateContract: (quote: Quote) => Promise<void> }) {
   const [quote, setQuote] = useState<Quote | null>(null);
-  const [quantities, setQuantities] = useState<Record<string, number>>({});
+  const [catalogLines, setCatalogLines] = useState<EstimateLine[]>([]);
+  const [productDialog, setProductDialog] = useState<EstimateLine | "add" | "supplemental" | null>(null);
   const [taxRateText, setTaxRateText] = useState("0");
   const [taxRateConfirmed, setTaxRateConfirmed] = useState(false);
   const [taxMode, setTaxMode] = useState<TaxMode>("unconfirmed");
   const [shippingFeeText, setShippingFeeText] = useState("");
   const [shippingMode, setShippingMode] = useState<ShippingMode>("unconfirmed");
-  const [additionalInformation, setAdditionalInformation] = useState<Record<string, string>>({});
-  const [revisionRequirements, setRevisionRequirements] = useState("");
   const [supplementalProducts, setSupplementalProducts] = useState<SupplementalProductDraft[]>([]);
   const [loadedSupplementalProducts, setLoadedSupplementalProducts] = useState<SupplementalProductDraft[]>([]);
   const [validityDaysText, setValidityDaysText] = useState("");
@@ -1390,10 +1392,8 @@ function QuoteDetail({ id, user, onBack, onChanged, onAiUsed, onToast, confirm, 
   const setError = (message: string) => { if (message) onToast(message, "error"); };
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState("");
-  const [customerName, setCustomerName] = useState("");
-  const [customerEmail, setCustomerEmail] = useState("");
-  const [customerPhone, setCustomerPhone] = useState("");
   const [editingCustomer, setEditingCustomer] = useState(false);
+  const customerEditButton = useRef<HTMLButtonElement>(null);
   const [savedEstimateFile, setSavedEstimateFile] = useState<GeneratedFileRef | null>(null);
   const [estimateExportJob, setEstimateExportJob] = useState<GeneratedExportStatus | null>(null);
   const [loadingSavedEstimateFile, setLoadingSavedEstimateFile] = useState(true);
@@ -1409,10 +1409,8 @@ function QuoteDetail({ id, user, onBack, onChanged, onAiUsed, onToast, confirm, 
     try {
       const { quote: value } = await api<{ quote: Quote }>(`/api/quotes/${id}`);
       setQuote(value);
-      setCustomerName(value.customerName);
-      setCustomerEmail(value.customerEmail);
-      setCustomerPhone(value.customerPhone ?? "");
-      setQuantities(Object.fromEntries(value.lines.map((line) => [line.catalogItemId, line.quantity])));
+      setCatalogLines(value.lines.filter(line => line.source !== "supplemental"));
+      setProductDialog(null);
       setTaxRateText(String(value.taxRate * 100));
       const loadedTaxConfirmed = value.taxRateConfirmed ?? !value.informationNeeded.some(isTaxMissingInformation);
       setTaxRateConfirmed(loadedTaxConfirmed);
@@ -1421,8 +1419,6 @@ function QuoteDetail({ id, user, onBack, onChanged, onAiUsed, onToast, confirm, 
       const loadedShippingFee = loadedShippingConfirmed ? value.shippingFee ?? 0 : null;
       setShippingFeeText(loadedShippingFee === null ? "" : String(loadedShippingFee));
       setShippingMode(loadedShippingFee === null ? "unconfirmed" : loadedShippingFee === 0 ? "free" : "paid");
-      setAdditionalInformation(value.additionalInformation ?? {});
-      setRevisionRequirements(value.revisionRequirements ?? "");
       const savedSupplemental = value.lines.filter((line) => line.source === "supplemental");
       const supplementalDrafts: SupplementalProductDraft[] = savedSupplemental.map((line) => ({
         id: line.catalogItemId,
@@ -1494,12 +1490,19 @@ function QuoteDetail({ id, user, onBack, onChanged, onAiUsed, onToast, confirm, 
       || product.description.length > 2000;
   });
 
-  const editPayload = (forAi = false) => ({
-    items: quote?.lines.filter((line) => line.source !== "supplemental").map((line) => ({
-      catalogItemId: line.catalogItemId,
-      quantity: Number(quantities[line.catalogItemId] ?? line.quantity),
-    })) ?? [],
-    supplementalProducts: supplementalProducts.filter(hasSupplementalProductContent).map((product) => ({
+  const draftProducts = canEdit && (quote?.status === "draft" || quote?.status === "needs_info") && (!quote.kind || quote.kind === "estimate");
+  const savedLines = quote?.lines.filter(line => line.source !== "supplemental") ?? [];
+  const productsChanged = catalogLines.length !== savedLines.length || catalogLines.some((line, index) =>
+    line.catalogItemId !== savedLines[index]?.catalogItemId || line.product || line.catalogUpdatedAt || line.quantity !== savedLines[index]?.quantity);
+  const supplementalChanged = JSON.stringify(supplementalProducts.filter(hasSupplementalProductContent).map(supplementalProductFields)) !== JSON.stringify(loadedSupplementalProducts.filter(hasSupplementalProductContent).map(supplementalProductFields));
+  const keepPendingRows = draftProducts && productsChanged && !supplementalChanged && hasIncompleteSupplementalProduct;
+  const productError = draftProducts && !catalogLines.length && !supplementalProducts.some(hasSupplementalProductContent)
+    ? "Dự toán cần ít nhất một sản phẩm." : catalogLines.some(line => !(line.quantity > 0 && line.quantity <= 1e6))
+      ? "Số lượng sản phẩm phải lớn hơn 0 và không quá 1.000.000." : "";
+  const editPayload = () => ({
+    ...(draftProducts && productsChanged ? { editProducts: true } : {}),
+    items: catalogLines.map(({ catalogItemId, quantity, product, catalogUpdatedAt }) => ({ catalogItemId, quantity, product, catalogUpdatedAt })),
+    supplementalProducts: keepPendingRows ? undefined : supplementalProducts.filter(hasSupplementalProductContent).map((product) => ({
       ...(product.id.startsWith("supplemental:") ? { id: product.id } : {}),
       ...(product.informationField ? { informationField: product.informationField } : {}),
       name: product.name,
@@ -1507,7 +1510,6 @@ function QuoteDetail({ id, user, onBack, onChanged, onAiUsed, onToast, confirm, 
       unit: product.unit,
       quantity: Number(product.quantity),
       unitPrice: Number(product.unitPrice),
-      ...(forAi && !product.unitPrice.trim() ? { priceUnavailable: true } : {}),
     })),
     taxRate: Number(taxRateText) / 100,
     taxRateConfirmed: taxMode !== "unconfirmed" && taxRateConfirmed && taxRateText.trim() !== "",
@@ -1515,11 +1517,6 @@ function QuoteDetail({ id, user, onBack, onChanged, onAiUsed, onToast, confirm, 
     shippingFeeConfirmed: shippingFeeIsConfirmed,
     validityDays: validityDaysText.trim() === "" ? null : Number(validityDaysText),
     completionDate: completionDateText || null,
-    additionalInformation,
-    revisionRequirements,
-    customerName,
-    customerEmail,
-    customerPhone,
   });
 
   const savedTaxRateConfirmed = quote
@@ -1535,30 +1532,24 @@ function QuoteDetail({ id, user, onBack, onChanged, onAiUsed, onToast, confirm, 
       ? 0
       : shippingFeeText.trim() === "" ? null : Number(shippingFeeText);
 
-  const hasOtherUnsavedChanges = Boolean(
+  const hasUnsavedChanges = Boolean(
     quote && (
-      quote.lines.some((line) => line.source !== "supplemental" && Number(quantities[line.catalogItemId]) !== line.quantity) ||
-      JSON.stringify(supplementalProducts.filter(hasSupplementalProductContent).map(supplementalProductFields)) !== JSON.stringify(loadedSupplementalProducts.filter(hasSupplementalProductContent).map(supplementalProductFields)) ||
+      productsChanged ||
+      supplementalChanged ||
       Number(taxRateText) / 100 !== quote.taxRate ||
       taxRateConfirmed !== savedTaxRateConfirmed ||
       shippingFeeIsConfirmed !== savedShippingFeeConfirmed ||
       currentShippingFee !== savedShippingFee ||
       (validityDaysText.trim() === "" ? null : Number(validityDaysText)) !== (quote.validityDays ?? null) ||
-      (completionDateText || null) !== (quote.completionDate ?? null) ||
-      revisionRequirements.trim() !== (quote.revisionRequirements ?? "") ||
-      customerName !== quote.customerName ||
-      customerEmail !== quote.customerEmail ||
-      customerPhone !== (quote.customerPhone ?? "")
+      (completionDateText || null) !== (quote.completionDate ?? null)
     )
   );
 
-  const hasUnsavedChanges = hasOtherUnsavedChanges || Boolean(quote && [...new Set([...Object.keys(quote.additionalInformation ?? {}), ...Object.keys(additionalInformation)])]
-    .some(field => (quote.additionalInformation?.[field] ?? "").trim() !== (additionalInformation[field] ?? "").trim()));
 
   const liveSubtotal = useMemo(() => {
     if (!quote) return 0;
-    const catalogSubtotal = quote.lines.filter((line) => line.source !== "supplemental").reduce((sum, line) => {
-      const qty = Number(quantities[line.catalogItemId] ?? line.quantity) || 0;
+    const catalogSubtotal = catalogLines.reduce((sum, line) => {
+      const qty = line.quantity > 0 ? line.quantity : 0;
       return sum + Math.round((qty * line.unitPrice + Number.EPSILON) * 100) / 100;
     }, 0);
     const supplementalSubtotal = supplementalProducts.reduce((sum, product) => {
@@ -1569,7 +1560,7 @@ function QuoteDetail({ id, user, onBack, onChanged, onAiUsed, onToast, confirm, 
         : 0);
     }, 0);
     return Math.round((catalogSubtotal + supplementalSubtotal + Number.EPSILON) * 100) / 100;
-  }, [quote, quantities, supplementalProducts]);
+  }, [quote, catalogLines, supplementalProducts]);
 
   const liveTaxAmount = useMemo(() => {
     if (!quote || !taxRateConfirmed || taxRateText.trim() === "") return 0;
@@ -1608,20 +1599,21 @@ function QuoteDetail({ id, user, onBack, onChanged, onAiUsed, onToast, confirm, 
     onToast(`Đã sao chép ${label}.`);
   };
 
-  const perform = async (url: string, body?: unknown, method = "POST", success = "Đã cập nhật dự toán.") => {
-    if (editable && hasIncompleteSupplementalProduct && !url.endsWith("/approve")) {
-      setError("Vui lòng nhập tên, đơn vị, số lượng hợp lệ và đơn giá cho mỗi dòng sản phẩm bổ sung.");
-      return;
+  const performOrThrow = async (url: string, body?: unknown, method = "POST", success = "Đã cập nhật dự toán.") => {
+    if (editable && productError && (method === "PATCH" || url.endsWith("/approve"))) throw new Error(productError);
+    if (editable && hasIncompleteSupplementalProduct && !keepPendingRows && !url.endsWith("/approve")) {
+      throw new Error("Vui lòng nhập tên, đơn vị, số lượng hợp lệ và đơn giá cho mỗi dòng sản phẩm bổ sung.");
     }
     if (quote) {
       let confirmation: ConfirmOptions | undefined;
       if (url.endsWith("/approve")) confirmation = { title: "Duyệt dự toán này?", message: `${quote.quoteNumber} · ${quote.customerName}\nTổng tiền: ${formatMoney(liveTotal, quote.currency)}\nSau khi duyệt, có thể tải file chính thức và gửi cho khách hàng.${hasUnsavedChanges && hasIncompleteSupplementalProduct ? "\nCác dòng bổ sung chưa đủ thông tin sẽ không được lưu." : ""}`, confirmLabel: "Duyệt dự toán" };
       else if (url.endsWith("/reject")) confirmation = { title: "Trả dự toán để chỉnh sửa?", message: `${quote.quoteNumber} sẽ chuyển về trạng thái cần chỉnh sửa.\nLý do: ${typeof body === "object" && body && "reason" in body ? String(body.reason) : ""}`, confirmLabel: "Trả lại", tone: "danger" };
+      else if (url.endsWith("/return-to-draft")) confirmation = { title: "Chuyển dự toán về nháp?", message: `${quote.quoteNumber} · ${quote.customerName}\nDự toán sẽ rời trạng thái đã duyệt và cần được duyệt lại trước khi sử dụng file chính thức.`, confirmLabel: "Chuyển về nháp" };
       if (confirmation && !await confirm(confirmation)) return;
     }
     setBusy(true);
     setError("");
-    const taskLabel = url.endsWith("/approve") ? "Đang duyệt dự toán" : "Đang lưu dự toán";
+    const taskLabel = url.endsWith("/approve") ? "Đang duyệt dự toán" : url.endsWith("/return-to-draft") ? "Đang chuyển dự toán về nháp" : "Đang lưu dự toán";
     setTaskProgress({ label: taskLabel, detail: "Đang lưu thay đổi…" });
     const saveBeforeApprove = url.endsWith("/approve") && editable && hasUnsavedChanges && !hasIncompleteSupplementalProduct;
     try {
@@ -1632,13 +1624,14 @@ function QuoteDetail({ id, user, onBack, onChanged, onAiUsed, onToast, confirm, 
       await load();
       onChanged();
       onToast(saveBeforeApprove ? "Đã lưu thay đổi và duyệt dự toán." : success);
-    } catch (cause) {
-      setError(userMessage(cause, "Không thể cập nhật dự toán."));
     } finally {
       setBusy(false);
       setTaskProgress(null);
     }
   };
+
+  const perform = (...args: Parameters<typeof performOrThrow>) =>
+    performOrThrow(...args).catch(cause => setError(userMessage(cause, "Không thể cập nhật dự toán.")));
 
   if (loading) return <Loading />;
   if (!quote) return <div className="empty-state"><QuotationEmptyIllustration kind="estimate" /><h2>Dự toán không khả dụng</h2><p>Vui lòng quay lại danh sách dự toán.</p><button className="button button-soft" onClick={onBack}>Quay lại</button></div>;
@@ -1653,30 +1646,22 @@ function QuoteDetail({ id, user, onBack, onChanged, onAiUsed, onToast, confirm, 
         return Number.isFinite(quantity) && quantity > 0 && product.unitPrice.trim() !== "" && Number.isFinite(unitPrice) && unitPrice >= 0;
       });
     }
-    return !canSupplementMissingInformation(field) || !additionalInformation[field]?.trim();
+    return !canSupplementMissingInformation(field) || !quote.additionalInformation?.[field]?.trim();
   });
-  const needsAiRecalculation = quote.requiresAiRecalculation === true
-    || revisionRequirements.trim() !== (quote.revisionRequirements ?? "")
-    || Object.entries(additionalInformation).some(([field, answer]) => answer.trim() !== (quote.additionalInformation?.[field] ?? "").trim())
-    || Object.keys(quote.additionalInformation ?? {}).some((field) => !(field in additionalInformation));
-  const hasUnresolvedInformation = unresolvedInformation.length > 0 || !taxRateConfirmed || taxRateText.trim() === "" || !shippingFeeIsConfirmed || needsAiRecalculation;
-  const hasApprovalBlockers = unresolvedInformation.some((field) => !isSupplementalQuestion(field))
-    || !taxRateConfirmed || taxRateText.trim() === "" || !shippingFeeIsConfirmed || needsAiRecalculation
-    || quote.lines.some((line) => line.priceUnavailable && line.source !== "supplemental");
-  const supplementalInformation = [...new Set([...quote.informationNeeded, ...Object.keys(quote.additionalInformation ?? {})])].filter((field) => !isTaxMissingInformation(field) && !isShippingMissingInformation(field) && !isSupplementalProductInformation(field));
-  const unresolvedProductNeeds = unresolvedInformation.filter(isSupplementalProductInformation).map((field) => ({
-    field,
-    suggestion: quote.suggestedProducts?.find((product) => product.informationField === field),
-    draft: supplementalProducts.find((product) => product.informationField === field),
-  }));
-  const unresolvedOtherInformation = unresolvedInformation.filter((field) => !isSupplementalProductInformation(field));
-  const hasUnresolvedProductInformation = unresolvedProductNeeds.length > 0;
+  const needsAiRecalculation = quote.requiresAiRecalculation === true;
   const missingSetupInformation = [
     ...(!shippingFeeIsConfirmed ? ["Phí vận chuyển"] : []),
     ...(!taxRateConfirmed || taxRateText.trim() === "" ? ["VAT"] : []),
   ];
-  const unresolvedItemCount = unresolvedOtherInformation.length + missingSetupInformation.length + unresolvedProductNeeds.length + (needsAiRecalculation ? 1 : 0);
-  const catalogLines = quote.lines.filter((line) => line.source !== "supplemental");
+  const approvalBlockers = [
+    productError,
+    ...unresolvedInformation.filter(field => !isSupplementalQuestion(field)),
+    ...catalogLines.filter(line => line.priceUnavailable).map(line => `Chưa có đơn giá cho ${line.name}.`),
+    missingSetupInformation.length ? `Chưa chốt ${missingSetupInformation.join(" và ")}.` : "",
+    needsAiRecalculation ? "Dự toán cần được tính lại sau khi thay đổi thông tin." : "",
+    hasIncompleteSupplementalProduct ? "Kiểm tra tên, đơn vị, số lượng và đơn giá của các sản phẩm ngoài bảng giá." : "",
+  ].filter(Boolean);
+  const hasApprovalBlockers = approvalBlockers.length > 0;
   const displaySupplementalProducts = supplementalProducts.filter(hasSupplementalProductContent);
   const visibleLineCount = catalogLines.length + displaySupplementalProducts.length;
   const save = () => perform(`/api/quotes/${quote._id}`, editPayload(), "PATCH", "Đã lưu thay đổi và tính lại giá.");
@@ -1686,31 +1671,6 @@ function QuoteDetail({ id, user, onBack, onChanged, onAiUsed, onToast, confirm, 
     ...await createGeneratedExport(`/api/quotes/${quote._id}/export?background=1${quote.status === "approved" ? "" : "&draft=1"}`),
     createdAt: new Date().toISOString(),
   });
-  const recalculate = async () => {
-    if (busy) return;
-    const invalidProduct = supplementalProducts.some((product) => hasSupplementalProductContent(product) && (
-      !product.name.trim() || !product.unit.trim() || !product.quantity.trim() || !Number.isFinite(Number(product.quantity)) || Number(product.quantity) <= 0
-      || (product.unitPrice.trim() !== "" && (!Number.isFinite(Number(product.unitPrice)) || Number(product.unitPrice) < 0))
-    ));
-    if (invalidProduct) { setError("Hãy nhập tên, đơn vị và số lượng hợp lệ cho sản phẩm bổ sung. Có thể để trống đơn giá chưa biết."); return; }
-    setBusy(true);
-    setTaskProgress({ label: "AI đang tính lại dự toán", detail: "Đang xử lý yêu cầu, câu trả lời bổ sung và thông tin sản phẩm mới nhất…" });
-    try {
-      await api(`/api/quotes/${quote._id}`, { method: "PATCH", body: JSON.stringify({ ...editPayload(true), recalculateWithAi: true }) });
-      await load();
-      onChanged();
-      setTaskProgress({ label: "Đang tạo file dự toán mới", detail: "Đang điền dữ liệu đã cập nhật vào mẫu tài liệu…", estimated: true, status: "running", startedAt: Date.now() });
-      try {
-        const file = await createEstimateFile();
-        setSavedEstimateFile(file);
-        onToast("Đã tính lại dự toán và tạo file mới theo thông tin bổ sung.", "success");
-      } catch (cause) {
-        setError(`Dự toán đã được tính lại. Chưa tạo được file mới: ${userMessage(cause, "Vui lòng bấm tạo lại file.")}`);
-      }
-    } catch (cause) { setError(userMessage(cause, "Chưa tính lại được dự toán. Nội dung đang nhập vẫn được giữ để thử lại.")); }
-    finally { setBusy(false); setTaskProgress(null); onChanged(); onAiUsed(); }
-  };
-
   const downloadSavedEstimate = async () => {
     if (busy || loadingSavedEstimateFile || hasUnsavedChanges || needsAiRecalculation) return;
     setBusy(true);
@@ -1786,7 +1746,7 @@ function QuoteDetail({ id, user, onBack, onChanged, onAiUsed, onToast, confirm, 
           <div className="quote-header-meta">
             <span className="quote-meta-item">
               <Icon name="user" size={13} />
-              <span>Khách hàng: <strong>{customerName || quote.customerName}</strong></span>
+              <span>Khách hàng: <strong>{quote.customerName}</strong></span>
             </span>
             <span className="dot-separator">·</span>
             <span className="quote-meta-item">
@@ -1804,15 +1764,16 @@ function QuoteDetail({ id, user, onBack, onChanged, onAiUsed, onToast, confirm, 
         </div>
 
         <div className="quote-header-actions">
-          {editable && <button type="button" className="button button-soft" disabled={busy} onClick={() => setEditingCustomer((current) => !current)}><Icon name="edit" size={15} />{editingCustomer ? "Đóng chỉnh sửa" : "Sửa thông tin khách"}</button>}
+          {editable && <button ref={customerEditButton} type="button" className="button button-soft" disabled={busy} aria-haspopup="dialog" onClick={() => setEditingCustomer(true)}><Icon name="edit" size={15} />Sửa thông tin khách</button>}
           {quote.status === "approved" && quote.kind !== "customer" && hasQuotationCapability("quotation-contract:manage") && <button type="button" className="button button-primary" disabled={busy} onClick={() => void onCreateContract(quote)}><Icon name="file" size={16} />Tạo / xem hợp đồng</button>}
+          {quote.status === "approved" && canApprove && <button type="button" className="button button-soft" disabled={busy} onClick={() => void perform(`/api/quotes/${quote._id}/return-to-draft`, {}, "POST", "Dự toán đã chuyển về nháp.")}><Icon name="edit" size={15} />Chuyển về nháp</button>}
           {editable && (
             <button
               type="button"
               className={`button ${hasUnsavedChanges ? "button-primary quote-save-pulse-btn" : "button-soft"}`}
-              disabled={busy || !hasUnsavedChanges}
+              disabled={busy || !hasUnsavedChanges || Boolean(productError)}
               onClick={() => void save()}
-              title="Lưu các thay đổi về số lượng và thông tin khách hàng"
+              title="Lưu thay đổi của dự toán"
             >
               <Icon name="check" size={16} />
               <span>{busy ? "Đang lưu…" : hasUnsavedChanges ? "Lưu thay đổi *" : "Đã lưu"}</span>
@@ -1823,7 +1784,7 @@ function QuoteDetail({ id, user, onBack, onChanged, onAiUsed, onToast, confirm, 
             type="button"
             className="button button-primary"
             disabled={busy || loadingSavedEstimateFile || estimateFilePending || hasUnsavedChanges || needsAiRecalculation || ((!savedEstimateFile || estimateFileOutdated) && !hasQuotationCapability("quotation-ai:manage"))}
-            title={needsAiRecalculation ? "Chạy lại AI để cập nhật dự toán theo thông tin mới" : hasUnsavedChanges ? "Lưu thay đổi trước khi tải file" : estimateFileOutdated ? "Tạo file theo dữ liệu mới nhất" : "Tải file đã lưu"}
+            title={needsAiRecalculation ? "Dự toán cần được tính lại trước khi tải file" : hasUnsavedChanges ? "Lưu thay đổi trước khi tải file" : estimateFileOutdated ? "Tạo file theo dữ liệu mới nhất" : "Tải file đã lưu"}
             onClick={() => void downloadSavedEstimate()}
           >
             <Icon name="download" size={16} />
@@ -1871,18 +1832,23 @@ function QuoteDetail({ id, user, onBack, onChanged, onAiUsed, onToast, confirm, 
         </div>
       </header>
 
-      {editingCustomer && editable && <section className="quote-customer-edit-inline">
-        <div><h2>Thông tin khách hàng</h2><p>Cập nhật thông tin sẽ lưu cùng dự toán.</p></div>
-        <form className="quote-customer-edit-form" onSubmit={(event) => { event.preventDefault(); void save(); setEditingCustomer(false); }}>
-          <label>Tên khách hàng<input required maxLength={250} value={customerName} disabled={busy} onChange={(event) => setCustomerName(event.target.value)} /></label>
-          <label>Email<input type="email" maxLength={250} value={customerEmail} disabled={busy} placeholder="email@example.com" onChange={(event) => setCustomerEmail(event.target.value)} /></label>
-          <label>Số điện thoại<input type="tel" maxLength={50} value={customerPhone} disabled={busy} placeholder="0912 345 678" onChange={(event) => setCustomerPhone(event.target.value)} /></label>
-          <div className="quote-edit-actions">
-            <button type="button" className="button button-soft" disabled={busy} onClick={() => { setCustomerName(quote.customerName); setCustomerEmail(quote.customerEmail); setCustomerPhone(quote.customerPhone ?? ""); setEditingCustomer(false); }}>Hủy</button>
-            <button type="submit" className="button button-primary" disabled={busy || !customerName.trim()}>Lưu thông tin khách</button>
-          </div>
-        </form>
-      </section>}
+      {editingCustomer && editable && <CustomerQuoteInfoDialog
+        heading="Sửa thông tin khách hàng" quote={quote}
+        onClose={() => {
+          setEditingCustomer(false);
+          requestAnimationFrame(() => customerEditButton.current?.focus());
+        }}
+        onSave={info => performOrThrow("/api/quotes/" + quote._id, { ...editPayload(), ...info }, "PATCH", "Đã lưu thông tin khách hàng.")}
+      />}
+
+      {hasApprovalBlockers && (quote.status === "needs_info" || quote.status === "draft" || quote.status === "pending_review") && (
+        <div className="quote-setup-notice" role="status">
+          <strong>Chưa thể duyệt dự toán</strong>
+          <ul className="list-disc pl-5">
+            {approvalBlockers.map(reason => <li key={reason}>{reason}</li>)}
+          </ul>
+        </div>
+      )}
 
       <section className="quote-overview-grid" aria-label="Tóm tắt dự toán">
         <div className="quote-overview-card quote-overview-card-total">
@@ -1890,7 +1856,6 @@ function QuoteDetail({ id, user, onBack, onChanged, onAiUsed, onToast, confirm, 
           <div className="quote-overview-copy">
             <span>Giá trị tạm tính</span>
             <strong>{formatMoney(liveTotal, quote.currency)}</strong>
-            <small>{hasUnresolvedInformation ? `Còn ${unresolvedItemCount} mục cần xác nhận` : "Các điều khoản đã được xác nhận"}</small>
           </div>
         </div>
         <div className="quote-overview-card">
@@ -1995,133 +1960,6 @@ function QuoteDetail({ id, user, onBack, onChanged, onAiUsed, onToast, confirm, 
         </div>
       )}
 
-      {/* Needs Info Banner (chỉ hiện khi có mục bắt buộc chặn duyệt; câu hỏi bổ sung đã có section riêng bên dưới) */}
-      {hasApprovalBlockers && (
-        <div className="quote-status-banner banner-needs-info">
-          <div className="banner-info-wrap">
-            <span className="banner-icon"><Icon name="spark" size={20} /></span>
-            <div className="banner-text-box">
-              <h3>Cần xác nhận thông tin trước khi duyệt</h3>
-              <p>{[
-                ...unresolvedOtherInformation,
-                ...missingSetupInformation.map((field) => `${field}: chưa xác nhận`),
-                ...(needsAiRecalculation ? ["Có thông tin bổ sung mới; cần chạy lại AI để cập nhật dự toán"] : []),
-              ].join(" · ") || "Cần hoàn tất các hạng mục bên dưới."}</p>
-            </div>
-          </div>
-          <p className="field-hint">{missingSetupInformation.length ? `Chưa chốt ${missingSetupInformation.join(" và ")}. Giá trị 0 chưa xác nhận không tự được hiểu là VAT 0% hoặc miễn phí vận chuyển. Hãy chọn rõ trong Chi phí & điều khoản.` : "Các thông tin bắt buộc cần được xác nhận trước khi duyệt. Câu hỏi bổ sung có thể để lại."}</p>
-          {editable && missingSetupInformation.length > 0 && <div className="banner-actions"><button type="button" className="button button-soft" onClick={() => {
-            document.querySelector(".quote-terms-panel")?.scrollIntoView({ behavior: "smooth", block: "center" });
-            const target = !taxRateConfirmed || taxRateText.trim() === "" ? "tax" : "shipping";
-            document.getElementById(`${target}-mode-${quote._id}`)?.focus({ preventScroll: true });
-          }}>Chốt VAT và vận chuyển</button></div>}
-          {hasUnresolvedProductInformation && <div className="quote-missing-product-list" aria-label="Hạng mục chưa ghép được">
-            {unresolvedProductNeeds.map(({ field, suggestion, draft }) => {
-              const name = draft ? draft.name.trim() : suggestion?.name?.trim() ?? "";
-              const label = name || suggestedNameFromMissingField(field) || field;
-              const unit = draft ? draft.unit.trim() : suggestion?.unit.trim() ?? "";
-              const quantity = draft ? Number(draft.quantity) : suggestion?.quantity ?? 0;
-              const quantityLabel = Number.isFinite(quantity) && quantity > 0 && unit
-                ? `${quantity} ${normalizedSupplementalUnit(unit)}`
-                : "Chưa có số lượng / đơn vị";
-              const unitPriceText = draft?.unitPrice ?? "";
-              const unitPrice = Number(unitPriceText);
-              const missingFields = [
-                ...(!name ? ["tên hạng mục"] : []),
-                ...(!unit ? ["đơn vị"] : []),
-                ...(!Number.isFinite(quantity) || quantity <= 0 ? ["số lượng"] : []),
-                ...(!unitPriceText.trim() || !Number.isFinite(unitPrice) || unitPrice < 0 ? ["đơn giá"] : []),
-              ];
-              return <div className="quote-missing-product" key={field}>
-                <div><strong>{label}</strong><span>{quantityLabel} · Bảng giá chưa có mã phù hợp; cần bổ sung: {missingFields.join(", ") || "thông tin xác nhận"}.</span></div>
-              </div>;
-            })}
-          </div>}
-        </div>
-      )}
-
-      {(editable || supplementalInformation.length > 0 || supplementalProducts.length > 0) && (
-        <section className="content-card quote-supplement-card">
-          <div className="section-title quote-terms-heading">
-            <div>
-              <h2 className="quote-supplement-title">
-                <span className="quote-supplement-title-icon" aria-hidden="true">
-                  <Icon name="edit" size={18} />
-                </span>
-                <span>Thông tin cần bổ sung</span>
-              </h2>
-            </div>
-          </div>
-          {supplementalInformation.length > 0 && <div className="quote-supplement-fields">
-            {supplementalInformation.map((field, index) => (
-              <div className="quote-supplement-field" key={field}>
-                <label className="quote-supplement-field-heading" htmlFor={`supplement-${quote._id}-${index}`}>
-                  {field}
-                  {isSupplementalProductInformation(field) ? <small>Nhập thành dòng sản phẩm bên dưới</small>
-                    : Boolean((quote.additionalInformation?.[field] ?? "").trim()) && (quote.additionalInformation?.[field] ?? "").trim() === (additionalInformation[field] ?? "").trim() && <small>Đã lưu</small>}
-                </label>
-                {isSupplementalProductInformation(field) ? (
-                  <small>Điền tên sản phẩm, quy cách, đơn vị, số lượng và đơn giá ở bảng sản phẩm bổ sung.</small>
-                ) : (
-                  <textarea id={`supplement-${quote._id}-${index}`} aria-describedby={`supplement-count-${quote._id}-${index}`} rows={2} maxLength={2000} value={additionalInformation[field] ?? ""} disabled={!editable || busy} placeholder="Nhập thông tin đã xác nhận…" onChange={(event) => setAdditionalInformation((current) => ({ ...current, [field]: event.target.value }))} />
-                )}
-                {!isSupplementalProductInformation(field) && <small id={`supplement-count-${quote._id}-${index}`}>{(additionalInformation[field] ?? "").length}/2.000 ký tự</small>}
-              </div>
-            ))}
-          </div>}
-
-          {(editable || quote.revisionRequirements) && <div className="quote-supplement-field">
-            <label htmlFor={`revision-${quote._id}`}>Yêu cầu cập nhật dự toán</label>
-            <textarea id={`revision-${quote._id}`} rows={3} maxLength={10000} value={revisionRequirements} disabled={!editable || busy}
-              placeholder="Ví dụ: Diện tích thực tế là 50 m², chỉ tính số bao tối thiểu; bỏ hạng mục không còn sử dụng…"
-              onChange={(event) => setRevisionRequirements(event.target.value)} />
-          </div>}
-
-          <div className="quote-supplement-products">
-            <div className="quote-supplement-products-heading">
-              <div><strong>Sản phẩm / hạng mục bổ sung</strong><small>Tổng dòng hàng được tính từ số lượng × đơn giá.</small></div>
-              {editable && <button type="button" className="button button-soft" disabled={busy} onClick={() => setSupplementalProducts((current) => [...current, createSupplementalProductDraft()])}><Icon name="plus" size={15} /> Thêm dòng</button>}
-            </div>
-            {supplementalProducts.length > 0 ? <div className="quote-supplement-product-wrap">
-              <table className="quote-supplement-product-table">
-                <thead><tr><th>Tên sản phẩm & quy cách</th><th>Đơn vị</th><th>Số lượng</th><th>Đơn giá ({quote.currency})</th><th>Thành tiền</th><th aria-label="Thao tác" /></tr></thead>
-                <tbody>{supplementalProducts.map((product) => {
-                  const quantity = Number(product.quantity);
-                  const unitPrice = Number(product.unitPrice);
-                  const hasUnitPrice = product.unitPrice.trim() !== "" && Number.isFinite(unitPrice) && unitPrice >= 0;
-                  const missingProductFields = [
-                    ...(!product.name.trim() ? ["tên hạng mục"] : []),
-                    ...(!product.unit.trim() ? ["đơn vị"] : []),
-                    ...(!product.quantity.trim() || !Number.isFinite(quantity) || quantity <= 0 ? ["số lượng"] : []),
-                    ...(!hasUnitPrice ? ["đơn giá"] : []),
-                  ];
-                  const lineTotal = Number.isFinite(quantity) && quantity > 0 && hasUnitPrice ? Math.round((quantity * unitPrice + Number.EPSILON) * 100) / 100 : 0;
-                  const unitOptions = supplementalUnitOptions.includes(product.unit) ? supplementalUnitOptions : [product.unit, ...supplementalUnitOptions];
-                  const updateProduct = (patch: Partial<SupplementalProductDraft>) => setSupplementalProducts((current) => current.map((row) => row.id === product.id ? { ...row, ...patch } : row));
-                  return <tr key={product.id}>
-                    <td><input value={product.name} maxLength={250} disabled={!editable || busy} placeholder="Tên sản phẩm / hạng mục" aria-label="Tên sản phẩm bổ sung" onChange={(event) => updateProduct({ name: event.target.value })} /><input value={product.description} maxLength={2000} disabled={!editable || busy} placeholder="Quy cách / mô tả" aria-label="Quy cách sản phẩm bổ sung" onChange={(event) => updateProduct({ description: event.target.value })} />{product.informationField && <small>Bổ sung cho: {product.informationField}</small>}{missingProductFields.length > 0 && <small className="quote-supplement-row-missing">Cần bổ sung: {missingProductFields.join(", ")}</small>}</td>
-                    <td><ThemedSelect className="quote-supplement-unit-select" label="Đơn vị tính" value={product.unit} disabled={!editable || busy} onChange={(unit) => updateProduct({ unit })} options={unitOptions.map((unit) => ({ value: unit, label: unit || "Chọn đơn vị" }))} /></td>
-                    <td><input type="number" min="0.01" step="any" value={product.quantity} disabled={!editable || busy} placeholder="0" aria-label="Số lượng" onChange={(event) => updateProduct({ quantity: event.target.value })} /></td>
-                    <td><MoneyInput value={product.unitPrice} currency={quote.currency} disabled={!editable || busy} placeholder="0" aria-label="Đơn giá" onChange={(unitPrice) => updateProduct({ unitPrice })} /></td>
-                    <td><strong>{hasUnitPrice ? formatMoney(lineTotal, quote.currency) : "—"}</strong></td>
-                    <td>{editable && <button type="button" className="icon-button remove-button" disabled={busy} aria-label="Xóa dòng bổ sung" onClick={() => setSupplementalProducts((current) => current.filter((row) => row.id !== product.id))}><Icon name="close" size={15} /></button>}</td>
-                  </tr>;
-                })}</tbody>
-              </table>
-            </div> : <div className="quote-supplement-empty"><QuotationEmptyIllustration kind="product" className="quotation-empty-art--compact" /><p>Chưa có dòng bổ sung. Bấm “Thêm dòng” để nhập hạng mục mới.</p></div>}
-          </div>
-          {editable && <div className="quote-supplement-actions">
-            {hasUnsavedChanges && <button type="button" className="button button-soft" disabled={busy || hasIncompleteSupplementalProduct} onClick={() => void save()}>
-              {busy ? "Đang lưu…" : "Lưu thông tin bổ sung"}
-            </button>}
-            <button type="button" className="button button-primary" disabled={busy || !hasQuotationCapability("quotation-ai:manage")} aria-describedby={!hasQuotationCapability("quotation-ai:manage") ? `recalculate-help-${quote._id}` : undefined} onClick={() => void recalculate()}>
-              <Icon name="spark" size={15} /> Lưu và chạy lại AI
-            </button>
-          </div>}
-          {editable && !hasQuotationCapability("quotation-ai:manage") && <p id={`recalculate-help-${quote._id}`} className="field-hint text-pretty">Bạn cần quyền sử dụng AI để chạy lại dự toán.</p>}
-        </section>
-      )}
-
       {/* Inline Reject Form */}
       {rejecting && (
         <div className="content-card reject-form">
@@ -2200,8 +2038,19 @@ function QuoteDetail({ id, user, onBack, onChanged, onAiUsed, onToast, confirm, 
 
           {/* Products & Pricing Table Card */}
           <section className="quote-products-card">
+            {productDialog && (productDialog === "supplemental" ? editable : draftProducts) && <EstimateProductDialog
+              line={typeof productDialog === "string" ? null : productDialog}
+              supplemental={productDialog === "supplemental" ? {
+                units: supplementalUnitOptions,
+                add: fields => {
+                  const product = { ...createSupplementalProductDraft(), ...fields };
+                  setSupplementalProducts(current => [...current, product]);
+                },
+              } : undefined}
+              lines={catalogLines} currency={quote.currency} onApply={setCatalogLines}
+              onClose={() => setProductDialog(null)} />}
             <div className="quote-products-header">
-              <div className="quote-products-title">
+              <div className="quote-products-title flex-wrap">
                 <h2>Chi tiết sản phẩm & đơn giá</h2>
                 <span className="quote-badge-count">{visibleLineCount} sản phẩm</span>
                 {hasUnsavedChanges && (
@@ -2210,24 +2059,32 @@ function QuoteDetail({ id, user, onBack, onChanged, onAiUsed, onToast, confirm, 
                   </span>
                 )}
               </div>
+              <div className="flex flex-wrap gap-2">
+              {editable && <button type="button" className="button button-soft" aria-haspopup="dialog" disabled={busy} onClick={() => setProductDialog("supplemental")}><Icon name="plus" size={15} /> Thêm ngoài bảng giá</button>}
+              {draftProducts && hasQuotationCapability("quotation-price-book:read") && (
+                <button type="button" className={hasUnsavedChanges ? "button button-soft" : "button button-primary"} disabled={busy || catalogLines.length >= 100}
+                  onClick={() => setProductDialog("add")}><Icon name="plus" size={18} />Thêm sản phẩm</button>
+              )}
               {editable && hasUnsavedChanges && (
                 <button
                   type="button"
-                  className="button button-primary button-compact"
-                  disabled={busy}
+                  className="button button-primary"
+                  disabled={busy || Boolean(productError) || (hasIncompleteSupplementalProduct && !keepPendingRows)}
                   onClick={() => void save()}
                 >
-                  Lưu thay đổi giá
+                  <Icon name="check" size={18} />Lưu thay đổi
                 </button>
               )}
+              </div>
             </div>
+            {productError && <p role="alert" className="px-4 py-2 text-pretty text-sm text-error">{productError}</p>}
 
             <div className="quote-table-wrapper">
               <table className="quote-modern-table">
                 <thead>
                   <tr>
                     <th>#</th>
-                    <th>Sản phẩm & Quy cách</th>
+                    <th>Sản phẩm</th>
                     <th className="col-unit">Đơn vị</th>
                     <th className="col-qty">Số lượng</th>
                     <th className="col-amount">Đơn giá</th>
@@ -2236,7 +2093,7 @@ function QuoteDetail({ id, user, onBack, onChanged, onAiUsed, onToast, confirm, 
                 </thead>
                 <tbody>
                   {catalogLines.map((line, index) => {
-                    const lineQty = Number(quantities[line.catalogItemId] ?? line.quantity);
+                    const lineQty = Math.max(0, line.quantity);
                     const lineTotal = lineQty * line.unitPrice;
                     return (
                       <tr key={line.catalogItemId}>
@@ -2244,26 +2101,19 @@ function QuoteDetail({ id, user, onBack, onChanged, onAiUsed, onToast, confirm, 
                         <td>
                           <div className="quote-item-details">
                             <div className="quote-item-title-row">
-                              <span className="quote-item-name">{line.name}</span>
-                              <span className="quote-item-sku">{line.sku}</span>
+                              <span className="quote-item-name min-w-0 basis-full wrap-anywhere">{line.name}</span>
+                              <ProductDetails name={line.name} sku={line.sku} description={line.description} catalogAttributes={line.catalogAttributes} attributes={line.attributes} />
+                              {draftProducts && <div role="group" aria-label={"Thao tác với " + line.name} className="flex shrink-0 gap-2">
+                                <button type="button" className="button button-soft button-compact" disabled={busy} aria-label={`Sửa ${line.name} ${line.sku}`}
+                                  onClick={() => setProductDialog(line)}><Icon name="edit" size={15} />Sửa</button>
+                                <button type="button" className="button button-soft button-compact quote-delete-action" disabled={busy} aria-label={`Xóa ${line.name} ${line.sku}`}
+                                  onClick={async () => {
+                                    if (await confirm({ title: "Xóa sản phẩm khỏi dự toán?", message: `${line.sku} · ${line.name}`, confirmLabel: "Xóa sản phẩm", tone: "danger" })) {
+                                      setCatalogLines(current => current.filter(row => row !== line));
+                                    }
+                                  }}><Icon name="trash" size={15} />Xóa</button>
+                              </div>}
                             </div>
-                            {line.description && (
-                              <span className="quote-item-desc">{line.description}</span>
-                            )}
-                            {Object.keys(line.catalogAttributes ?? {}).length > 0 && (
-                              <div className="quote-item-attributes">
-                                {Object.entries(line.catalogAttributes ?? {}).map(([key, value]) => (
-                                  <span key={key} className="quote-item-attr-chip">
-                                    <strong>{key}:</strong> {value}
-                                  </span>
-                                ))}
-                              </div>
-                            )}
-                            {Object.keys(line.attributes ?? {}).length > 0 && (
-                              <div className="quote-item-evidence">
-                                <Icon name="spark" size={13} /> Khách yêu cầu: {Object.entries(line.attributes ?? {}).map(([k, v]) => `${k}: ${v}`).join(" · ")}
-                              </div>
-                            )}
                           </div>
                         </td>
                         <td className="col-unit">
@@ -2277,13 +2127,13 @@ function QuoteDetail({ id, user, onBack, onChanged, onAiUsed, onToast, confirm, 
                                 min="0.01"
                                 step="any"
                                 className="quote-qty-input"
-                                value={quantities[line.catalogItemId] ?? line.quantity}
-                                onChange={(event) =>
-                                  setQuantities((prev) => ({
-                                    ...prev,
-                                    [line.catalogItemId]: Number(event.target.value),
-                                  }))
-                                }
+                                value={Number.isNaN(line.quantity) ? "" : line.quantity}
+                                disabled={busy}
+                                max={1e6}
+                                onChange={event => {
+                                  const quantity = event.target.valueAsNumber;
+                                  setCatalogLines(current => current.map(row => row === line ? { ...row, quantity } : row));
+                                }}
                                 aria-label={`Số lượng cho ${line.name}`}
                               />
                             ) : (
@@ -2300,7 +2150,7 @@ function QuoteDetail({ id, user, onBack, onChanged, onAiUsed, onToast, confirm, 
                       </tr>
                     );
                   })}
-                  {displaySupplementalProducts.map((product, index) => {
+                  {(editable ? supplementalProducts : displaySupplementalProducts).map((product, index) => {
                     const quantity = Number(product.quantity);
                     const unitPrice = Number(product.unitPrice);
                     const hasQuantity = product.quantity.trim() !== "" && Number.isFinite(quantity) && quantity > 0;
@@ -2308,6 +2158,33 @@ function QuoteDetail({ id, user, onBack, onChanged, onAiUsed, onToast, confirm, 
                     const lineTotal = hasQuantity && hasUnitPrice
                       ? Math.round((quantity * unitPrice + Number.EPSILON) * 100) / 100
                       : null;
+                    if (editable) {
+                      const missingProductFields = [
+                        ...(!product.name.trim() ? ["tên hạng mục"] : []),
+                        ...(!product.unit.trim() ? ["đơn vị"] : []),
+                        ...(!product.quantity.trim() || !Number.isFinite(quantity) || quantity <= 0 ? ["số lượng"] : []),
+                        ...(!hasUnitPrice ? ["đơn giá"] : []),
+                      ];
+                      const unitOptions = supplementalUnitOptions.includes(product.unit) ? supplementalUnitOptions : [product.unit, ...supplementalUnitOptions];
+                      const updateProduct = (patch: Partial<SupplementalProductDraft>) => setSupplementalProducts((current) => current.map((row) => row.id === product.id ? { ...row, ...patch } : row));
+                      const rowNumber = catalogLines.length + index + 1;
+                      return <tr key={product.id} className="estimate-extra-row">
+                        <td className="quote-item-index">{rowNumber}</td>
+                        <td><div className="quote-item-details">
+                          <div className="flex items-center gap-2">
+                            <input className="flex-1" aria-label={"Tên sản phẩm dòng " + rowNumber} placeholder="Tên sản phẩm" value={product.name} maxLength={250} disabled={busy} onChange={event => updateProduct({ name: event.target.value })} />
+                            <button type="button" className="button button-soft button-compact quote-delete-action shrink-0" disabled={busy} aria-label={"Xóa dòng " + rowNumber} onClick={() => setSupplementalProducts(current => current.filter(row => row.id !== product.id))}><Icon name="trash" size={15} />Xóa</button>
+                          </div>
+                          <div className="flex"><ProductDetails name={product.name.trim() || "Dòng " + rowNumber} description={product.description}
+                            evidence={product.informationField} onUpdate={busy ? undefined : description => updateProduct({ description })} /></div>
+                          {missingProductFields.length > 0 && <small className="text-error">Cần nhập {missingProductFields.join(", ")}.</small>}
+                        </div></td>
+                        <td className="col-unit"><ThemedSelect className="quote-supplement-unit-select" label={"Đơn vị dòng " + rowNumber} value={product.unit} disabled={busy} onChange={unit => updateProduct({ unit })} options={unitOptions.map(unit => ({ value: unit, label: unit || "Chọn đơn vị" }))} /></td>
+                        <td className="col-qty"><input type="number" min="0" step="any" aria-label={"Số lượng dòng " + rowNumber} value={product.quantity} disabled={busy} onChange={event => updateProduct({ quantity: event.target.value })} /></td>
+                        <td className="col-amount"><MoneyInput currency={quote.currency} aria-label={"Đơn giá dòng " + rowNumber} value={product.unitPrice} disabled={busy} onChange={unitPrice => updateProduct({ unitPrice })} /></td>
+                        <td className="col-amount"><strong className="quote-total-cell">{lineTotal === null ? "—" : formatMoney(lineTotal, quote.currency)}</strong></td>
+                      </tr>;
+                    }
                     return (
                       <tr key={`supplemental-${product.id}`}>
                         <td className="quote-item-index">{catalogLines.length + index + 1}</td>
@@ -2317,8 +2194,7 @@ function QuoteDetail({ id, user, onBack, onChanged, onAiUsed, onToast, confirm, 
                               <span className="quote-item-name">{product.name.trim() || "Chưa nhập tên"}</span>
                               <span className="quote-item-sku">Bổ sung</span>
                             </div>
-                            {product.description.trim() && <span className="quote-item-desc">{product.description}</span>}
-                            {product.informationField && <span className="quote-item-desc">Bổ sung cho: {product.informationField}</span>}
+                            <div className="flex"><ProductDetails name={product.name.trim() || "Chưa nhập tên"} description={product.description} evidence={product.informationField} /></div>
                           </div>
                         </td>
                         <td className="col-unit"><span className="quote-unit-label">{product.unit.trim() || "—"}</span></td>

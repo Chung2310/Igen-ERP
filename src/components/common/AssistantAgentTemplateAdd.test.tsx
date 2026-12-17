@@ -26,8 +26,9 @@ describe("AssistantAgents template quick add", () => {
   it("adds a template assistant immediately without opening the setup screen", async () => {
     render(<AssistantAgents storageScope="template-quick-add" />);
 
-    const exploreButton = screen.getByRole("button", { name: "Tìm trợ lý mẫu" });
+    const exploreButton = screen.getByRole("button", { name: "Khám phá trợ lý mẫu" });
     await waitFor(() => expect(exploreButton.hasAttribute("disabled")).toBe(false));
+    expect(screen.queryByRole("heading", { name: "Gợi ý trợ lý" })).toBeNull();
 
     fireEvent.click(exploreButton);
     const addButton = await screen.findByRole("button", { name: "Thêm Trợ lý Phân tích Đối thủ" });

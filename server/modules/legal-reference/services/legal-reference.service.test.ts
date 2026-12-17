@@ -34,7 +34,7 @@ describe("legal reference retrieval primitives", () => {
     expect(legalEmbeddingSimilarity(accented, embedLegalText("trách nhiệm cơ quan"))).toBeGreaterThan(0.4);
   });
 
-  it("extracts paragraph boundaries from VBPL HTML snapshots before legal chunking", async () => {
+  it("extracts paragraph boundaries from stored HTML snapshots before legal chunking", async () => {
     const { extractLegalText } = await import("./legal-reference.service");
     const text = await extractLegalText(Buffer.from("<p>CHƯƠNG I</p><p>Điều 1. Phạm vi</p><p>1. Áp dụng &amp; thực hiện.</p>"), "law.html");
     expect(text).toContain("Điều 1. Phạm vi");

@@ -142,19 +142,223 @@ describe("quotation routes use ERP scope and capability checks", () => {
     const product = { ...scope(), _id: new ObjectId(), sku: `USD-${new ObjectId()}`, name: "Dịch vụ USD", unit: "giờ", price: 10, currency: "USD", attributes: { "Quy cách": "QA" }, active: true, createdAt: new Date(1000), updatedAt: new Date(1000) };
     await collection("catalogItems").insertOne(product); return { template, product };
   };
+  it("updates draft customer information only and rejects stale, invalid and approved changes", async () => {
+    const source = await collection("quotes").findOne({ _id: quoteId });
+    const id = new ObjectId();
+    await collection("quotes").insertOne({ ...source, _id: id, quoteNumber: String(id), kind: "customer", status: "draft",
+      customerPhone: "0123", sourceRequirements: "Cũ", templateFillPlan: { old: true } });
+    const info = { customerName: "  Khách mới ", customerPhone: "", customerEmail: "test@example.org", sourceRequirements: "Giao sáng" };
+    const patch = (revision: string, customerInfo = info, actor = "manager") => request(`/quotes/${id}`, actor, {
+      method: "PATCH", headers: { "If-Unmodified-Since": revision }, body: JSON.stringify({ customerInfo }),
+    });
+    const revision = source!.updatedAt.toISOString();
+    expect((await patch(revision, info, "viewer")).status).toBe(403);
+    expect((await patch(revision, { ...info, customerName: " " })).status).toBe(422);
+    expect((await patch(revision, { ...info, customerEmail: "bad" })).status).toBe(422);
+    const result = await patch(revision);
+    expect(result.status).toBe(200);
+    const { quote } = await result.json();
+    expect(quote).toMatchObject({ ...info, customerName: "Khách mới", sourceRequirements: "Cũ" });
+    const saved = await collection("quotes").findOne({ _id: id });
+    expect(saved!.sourceRequirements).toBe("Cũ");
+    expect(saved!.lines).toEqual(source!.lines);
+    expect(saved!.templateFillPlan).toBeUndefined();
+    expect((await patch(revision)).status).toBe(409);
+    await collection("quotes").updateOne({ _id: id }, { $set: { status: "approved" } });
+    expect((await patch(quote.updatedAt)).status).toBe(409);
+  });
+  it("adds current catalog products once to a draft customer quote using their original prices and units", async () => {
+    const { product } = await seedProducts();
+    const source = await collection("quotes").findOne({ _id: quoteId });
+    const id = new ObjectId(), catalogItemId = String(product._id);
+    await collection("quotes").insertOne({ ...source, _id: id, quoteNumber: String(id), kind: "customer", status: "draft",
+      currency: "USD", subtotal: 0, total: 0, lines: [{ ...source!.lines[0], currency: "USD", lineTotal: 0 }] });
+    const item = { catalogItemId, catalogUpdatedAt: product.updatedAt.toISOString(), note: "Giao sáng", unit: "sai", unitPrice: 2 };
+    const add = (revision: string, additions: unknown[], actor = "manager") => request(`/quotes/${id}`, actor, {
+      method: "PATCH", headers: { "If-Unmodified-Since": revision }, body: JSON.stringify({ customerProduct: { additions } }),
+    });
+    const revision = source!.updatedAt.toISOString();
+    expect((await add(revision, [item], "editor")).status).toBe(403);
+    expect((await add(revision, [item, item])).status).toBe(409);
+    expect((await add(revision, [{ ...item, catalogUpdatedAt: "old" }])).status).toBe(409);
+    const result = await add(revision, [item]);
+    expect(result.status).toBe(200);
+    const { quote } = await result.json();
+    expect(quote.lines).toHaveLength(2);
+    expect(quote.lines[1]).toMatchObject({ catalogItemId, unit: "giờ", unitPrice: 10, lineTotal: 0, attributes: { "Ghi chú": "Giao sáng" } });
+    expect(quote.total).toBe(0);
+    expect((await add(quote.updatedAt, [item])).status).toBe(409);
+  });
+  it("edits one draft customer product without changing quantities, totals or catalog prices", async () => {
+    const { product } = await seedProducts();
+    const source = await collection("quotes").findOne({ _id: quoteId });
+    const id = new ObjectId(), catalogItemId = String(product._id);
+    await collection("quotes").insertOne({ ...source, _id: id, quoteNumber: String(id), kind: "customer", status: "draft",
+      subtotal: 0, total: 0, lines: [{ ...source!.lines[0], catalogItemId, quantity: 3, lineTotal: 0 }] });
+    const patch = (revision: string, unitPrice: number, actor = "manager") => request(`/quotes/${id}`, actor, {
+      method: "PATCH", headers: { "If-Unmodified-Since": revision },
+      body: JSON.stringify({ customerProduct: { index: 0, catalogItemId, fields: {
+        name: "Ống", unit: "m", unitPrice, description: "Ống dài", note: "Giao sáng", quantity: 99,
+      } } }),
+    });
+    const revision = source!.updatedAt.toISOString();
+    expect((await patch(revision, 0, "viewer")).status).toBe(403);
+    expect((await patch(revision, -1)).status).toBe(422);
+    await collection("generatedExportJobs").insertOne({ ...scope(), sourceId: String(id), kind: "customer_quote",
+      status: "completed", fileId: String(new ObjectId()), createdAt: new Date(1000) });
+    const result = await patch(revision, 0);
+    expect(result.status).toBe(200);
+    const { quote } = await result.json();
+    expect(quote).toMatchObject({ total: 0, lines: [{ name: "Ống", quantity: 3, unitPrice: 0, unit: "m",
+      description: "Ống dài", attributes: { "Ghi chú": "Giao sáng" } }] });
+    expect((await patch(revision, 20)).status).toBe(409);
+    const latest = await request(`/generated-export-files/latest?sourceId=${id}&kind=customer_quote`);
+    expect(await latest.json()).toEqual({ file: null, job: null });
+    await collection("quotes").updateOne({ _id: id }, { $set: { status: "approved" } });
+    expect((await patch(quote.updatedAt, 20)).status).toBe(409);
+    expect(await collection("catalogItems").findOne({ _id: product._id })).toMatchObject({ price: 10 });
+  });
+  it("edits only the draft snapshot, checks catalog additions, deletes lines and recalculates totals", async () => {
+    const { product } = await seedProducts();
+    const source = await collection("quotes").findOne({ _id: quoteId });
+    const id = new ObjectId();
+    await collection("quotes").insertOne({ ...source, _id: id, quoteNumber: String(id), currency: "USD",
+      lines: [{ ...source!.lines[0], currency: "USD", attributes: { Màu: "Đỏ" } }], templateFillPlan: { old: true } });
+    const existing = { catalogItemId: source!.lines[0].catalogItemId, quantity: 2, product: {
+      name: "Lắp đặt", description: "Ngoài trời", unit: "bộ", unitPrice: 25, note: "Giao sáng" } };
+    const added = { catalogItemId: String(product._id), catalogUpdatedAt: product.updatedAt.toISOString(), quantity: 3, product: { note: "Giao chiều" } };
+    let revision = source!.updatedAt.toISOString();
+    const patch = (items: unknown[], actor = "manager") => request(`/quotes/${id}`, actor, {
+      method: "PATCH", headers: { "If-Unmodified-Since": revision },
+      body: JSON.stringify({ items, editProducts: true, shippingFee: 2, shippingFeeConfirmed: true, taxRate: 0.1, taxRateConfirmed: true }),
+    });
+    expect((await patch([existing, added], "editor")).status).toBe(403);
+    expect((await patch([existing, { ...added, catalogUpdatedAt: new Date(0).toISOString() }])).status).toBe(409);
+    expect((await patch([existing, existing])).ok).toBe(false);
+    expect((await patch([])).ok).toBe(false);
+    expect((await patch([{ ...existing, product: { unitPrice: -1 } }])).ok).toBe(false);
+    const saved = await patch([existing, added]);
+    expect(saved.status, await saved.clone().text()).toBe(200);
+    const { quote } = await saved.json();
+    expect(quote).toMatchObject({ subtotal: 80, taxAmount: 8, total: 90, lines: [
+      { name: "Lắp đặt", description: "Ngoài trời", unit: "bộ", quantity: 2, unitPrice: 25, attributes: { Màu: "Đỏ", "Ghi chú": "Giao sáng" } },
+      { sku: product.sku, unitPrice: 10, lineTotal: 30, attributes: { "Ghi chú": "Giao chiều" } },
+    ] });
+    expect((await patch([added])).status).toBe(409);
+    revision = quote.updatedAt;
+    const removed = await patch([{ ...added, product: { note: "", unitPrice: 12 } }]);
+    expect((await removed.json()).quote).toMatchObject({ total: 41.6, lines: [{ unitPrice: 12, attributes: {} }] });
+    expect((await collection("catalogItems").findOne({ _id: product._id }))?.price).toBe(10);
+    const current = await collection("quotes").findOne({ _id: id });
+    expect(current?.templateFillPlan).toBeUndefined();
+    expect(current?.lines[0].attributes).not.toHaveProperty("Ghi chú");
+    revision = current!.updatedAt.toISOString();
+    for (const status of ["pending_review", "approved", "rejected"]) {
+      await collection("quotes").updateOne({ _id: id }, { $set: { status } });
+      expect((await patch([added])).status).toBe(409);
+    }
+  });
+  it("clears a failed catalog search only after every suggested line has a price", async () => {
+    const source = await collection("quotes").findOne({ _id: quoteId });
+    const id = new ObjectId();
+    const warning = "Không có ứng viên phù hợp với các đèn chiếu sáng cảnh quan và phụ kiện điện được yêu cầu.";
+    const products = ["Đèn", "Dây điện"].map((name, i) => ({
+      informationField: `Sản phẩm cần bổ sung giá #${i + 1}: ${name}`, name, unit: "bộ", quantity: 2, unitPrice: 100,
+    }));
+    const fields = [warning, ...products.map(row => row.informationField)];
+    await collection("quotes").insertOne({ ...source, _id: id, quoteNumber: String(id), status: "needs_info",
+      informationNeeded: fields, suggestedProducts: products });
+    const patch = (revision: string, supplementalProducts: typeof products) => request(`/quotes/${id}`, "manager", {
+      method: "PATCH", headers: { "If-Unmodified-Since": revision },
+      body: JSON.stringify({ items: source!.lines, supplementalProducts }),
+    });
+    const partial = await patch(source!.updatedAt.toISOString(), products.slice(0, 1));
+    const first = (await partial.json()).quote;
+    expect(first.status).toBe("needs_info");
+    expect(first.informationNeeded).toContain(warning);
+    const saved = await patch(first.updatedAt, products);
+    const { quote } = await saved.json();
+    expect(quote.status).toBe("draft");
+    expect(quote.informationNeeded).not.toContain(warning);
+    const other = "Cần xác nhận điện áp thực tế.";
+    await collection("quotes").updateOne({ _id: id }, { $set: { status: "needs_info", informationNeeded: [...fields, other] } });
+    const approve = () => request(`/quotes/${id}/approve`, "manager", { method: "POST", body: "{}", headers: { "If-Unmodified-Since": quote.updatedAt } });
+    expect((await approve()).status).toBe(409);
+    await collection("quotes").updateOne({ _id: id }, { $set: { informationNeeded: fields } });
+    const reopened = (await (await request(`/quotes/${id}`)).json()).quote;
+    expect(reopened.status).toBe("draft");
+    expect((await approve()).status).toBe(200);
+  });
+  it("adds products to an estimate from a file while preserving unpriced items and pending terms", async () => {
+    const { product } = await seedProducts();
+    const source = await collection("quotes").findOne({ _id: quoteId });
+    const id = new ObjectId();
+    const pending = { ...source!.lines[0], currency: "USD", source: "supplemental", catalogItemId: "supplemental:a", priceUnavailable: true, unitPrice: 0, lineTotal: 0 };
+    await collection("quotes").insertOne({ ...source, _id: id, quoteNumber: String(id), currency: "USD", status: "needs_info",
+      taxRateConfirmed: false, requestFile: { id: String(new ObjectId()), originalFilename: "hang.xlsx" }, lines: [pending] });
+    const added = { catalogItemId: String(product._id), catalogUpdatedAt: product.updatedAt.toISOString(), quantity: 4, product: { note: "Giao sáng" } };
+    const result = await request(`/quotes/${id}`, "manager", { method: "PATCH", headers: { "If-Unmodified-Since": source!.updatedAt.toISOString() },
+      body: JSON.stringify({ editProducts: true, items: [added] }) });
+    expect(result.status, await result.clone().text()).toBe(200);
+    const current = (await result.json()).quote;
+    expect(current).toMatchObject({ status: "needs_info", subtotal: 40, taxRateConfirmed: false, lines: [
+      { sku: product.sku, quantity: 4, attributes: { "Ghi chú": "Giao sáng" } }, pending,
+    ] });
+    const saved = await request("/quotes/" + id, "manager", { method: "PATCH", headers: { "If-Unmodified-Since": current.updatedAt },
+      body: JSON.stringify({ editProducts: true, items: [{ catalogItemId: added.catalogItemId, quantity: 4 }],
+        supplementalProducts: [{ id: pending.catalogItemId, name: pending.name, unit: pending.unit, quantity: 1, priceUnavailable: true, unitPrice: 0, note: "Chờ giá" },
+          { name: "Vận hành", unit: "giờ", quantity: 1, unitPrice: 20 }] }) });
+    expect(saved.status, await saved.clone().text()).toBe(200);
+    expect((await saved.json()).quote.lines[1]).toMatchObject({ priceUnavailable: true, attributes: { "Ghi chú": "Chờ giá" } });
+  });
+  it("prices revised and external items in one draft and keeps unpriced lines pending", async () => {
+    const { template, product } = await seedProducts();
+    const templateId = new ObjectId();
+    await collection("quoteTemplates").insertOne({ ...template, _id: templateId, category: "estimate" });
+    const post = (items: unknown[]) => request("/quotes/direct", "manager", { method: "POST", body: JSON.stringify({
+      customerName: "An", templateId: String(templateId), idempotencyKey: String(new ObjectId()), items,
+    }) });
+    const outside = { externalName: "Công lắp", unit: "giờ", quantity: 1.5, note: "Tầng 2" };
+    const catalog = { catalogItemId: String(product._id), catalogUpdatedAt: product.updatedAt.toISOString(), unit: product.unit, quantity: 2, unitPrice: 12 };
+    const saved = await post([{ ...outside, unitPrice: 30 }, catalog]);
+    expect(saved.status, await saved.clone().text()).toBe(201);
+    expect((await saved.json()).quote).toMatchObject({ total: 69, lines: [
+      { source: "supplemental", lineTotal: 45, attributes: { "Ghi chú": "Tầng 2" } }, { unitPrice: 12, lineTotal: 24 },
+    ] });
+    expect((await collection("catalogItems").findOne({ _id: product._id }))?.price).toBe(10);
+    expect((await (await post([outside])).json()).quote).toMatchObject({ status: "needs_info", lines: [{ priceUnavailable: true, quantity: 1.5 }] });
+    expect((await post([outside, outside])).status).toBe(422);
+    expect((await post([{ ...catalog, unitPrice: -1 }])).status).toBe(422);
+  });
+  it("prices a standalone estimate without creating a customer quote or request", async () => {
+    const { template, product } = await seedProducts();
+    const templateId = new ObjectId();
+    await collection("quoteTemplates").insertOne({ ...template, _id: templateId, category: "estimate" });
+    const body = { customerName: "An", templateId: String(templateId), idempotencyKey: String(new ObjectId()), items: [{ catalogItemId: String(product._id), quantity: 3, note: "Giao sáng", unit: product.unit, catalogUpdatedAt: product.updatedAt.toISOString() }] };
+    const post = (data = body) => request("/quotes/direct", "manager", { method: "POST", body: JSON.stringify(data) });
+    expect((await post({ ...body, templateId: String(template._id) })).status).toBe(404);
+    const created = await post();
+    expect(created.status, await created.clone().text()).toBe(201);
+    const { quote } = await created.json();
+    expect(quote).toMatchObject({ kind: "estimate", requestId: "", total: 30, lines: [{ quantity: 3, attributes: { "Ghi chú": "Giao sáng" }, unitPrice: 10, lineTotal: 30 }] });
+    expect(quote.sourceQuote).toBeUndefined();
+    expect((await (await post()).json()).quote._id).toBe(quote._id);
+    expect(await collection("quotes").countDocuments({ idempotencyKey: body.idempotencyKey })).toBe(1);
+  });
   it("saves the requirements once and defers export through a retry", async () => {
     const { template, product } = await seedProducts();
     const queue = vi.spyOn(quotationJobs, "queueQuotationExport");
     const idempotencyKey = String(new ObjectId());
     const sourceRequirements = "Camera cho nhà 3 tầng, ngân sách 20 triệu";
     const body = JSON.stringify({ customerName: "Anh Hiệp", templateId: String(template._id), idempotencyKey,
-      sourceRequirements, deferExport: true, items: [{ catalogItemId: String(product._id), quantity: 1, unit: product.unit, catalogUpdatedAt: product.updatedAt.toISOString() }] });
+      sourceRequirements, deferExport: true, items: [{ catalogItemId: String(product._id), quantity: 4, note: "Giao chiều", unitPrice: 15, unit: product.unit, catalogUpdatedAt: product.updatedAt.toISOString() }] });
     const create = () => request("/customer-quotes", "manager", { method: "POST", body });
     expect((await create()).status).toBe(201);
     expect((await create()).status).toBe(200);
     const saved = await collection("quotes").find({ ...scope(), idempotencyKey }).toArray();
     expect(saved).toHaveLength(1);
     expect(saved[0].sourceRequirements).toBe(sourceRequirements);
+    expect(saved[0].lines[0]).toMatchObject({ quantity: 4, unitPrice: 15, customerPriceEdited: true, attributes: { "Ghi chú": "Giao chiều" } });
     expect(queue).not.toHaveBeenCalled();
   });
   it("captures product currency and attributes and rejects stale or mixed-currency selection", async () => {
@@ -187,7 +391,8 @@ describe("quotation routes use ERP scope and capability checks", () => {
     const create = (items: unknown[]) => request("/quotes", "manager", { method: "POST", body: JSON.stringify({ requestId: String(source), customerName: "QA", idempotencyKey: String(new ObjectId()), items }) });
     const item = { catalogItemId: String(product._id), quantity: 2, unit: "giờ", catalogUpdatedAt: product.updatedAt.toISOString() };
     expect((await create([item, item])).status).toBe(400);
-    const response = await create([item]); expect(response.status).toBe(201); const saved = (await response.json()).quote;
+    const response = await create([{ ...item, note: "Giao chiều" }]); expect(response.status).toBe(201); const saved = (await response.json()).quote;
+    expect(saved.lines[0].attributes["Ghi chú"]).toBe("Giao chiều");
     expect(saved).toMatchObject({ currency: "USD", subtotal: 20 });
     await collection("catalogItems").updateOne({ _id: product._id }, { $set: { price: 100, updatedAt: new Date(2000) } });
     expect((await create([item])).status).toBe(409);
@@ -268,8 +473,15 @@ describe("quotation routes use ERP scope and capability checks", () => {
   it("rejects stale approval and keeps an approved quote for reference", async () => {
     expect((await request(`/quotes/${quoteId}/approve`, "manager", { method: "POST", body: "{}", headers: { "If-Unmodified-Since": new Date(0).toISOString() } })).status).toBe(409);
     const approved = await request(`/quotes/${quoteId}/approve`, "manager", { method: "POST", body: "{}", headers: { "If-Unmodified-Since": new Date(1000).toISOString() } });
-    expect(approved.status).toBe(200); expect((await approved.json()).quote.status).toBe("approved");
+    expect(approved.status).toBe(200); const approvedQuote = (await approved.json()).quote;
+    expect(approvedQuote.status).toBe("approved");
     expect((await request(`/quotes/${quoteId}`, "manager", { method: "DELETE" })).status).toBe(409);
+    expect((await request(`/quotes/${quoteId}/return-to-draft`, "editor", { method: "POST", body: "{}" })).status).toBe(403);
+    expect((await request(`/quotes/${quoteId}/return-to-draft`, "manager", { method: "POST", body: "{}", headers: { "If-Unmodified-Since": new Date(0).toISOString() } })).status).toBe(409);
+    const returned = await request(`/quotes/${quoteId}/return-to-draft`, "manager", { method: "POST", body: "{}", headers: { "If-Unmodified-Since": approvedQuote.updatedAt } });
+    expect(returned.status).toBe(200);
+    expect((await returned.json()).quote).toMatchObject({ status: "draft" });
+    expect(await collection("quotes").findOne({ _id: quoteId })).not.toHaveProperty("approvedBy");
   });
   it("returns success after saving an edited price-book row with the loaded revision", async () => {
     const id = new ObjectId(), revision = new Date(1000);
@@ -306,7 +518,12 @@ describe("quotation routes use ERP scope and capability checks", () => {
     const duplicate = await post("/contracts", values); expect(duplicate.status).toBe(200); expect((await duplicate.json()).contract._id).toBe(created._id);
     const acceptanceValues = { contractId: created._id, acceptedDate: "2026-11-06", location: "Hà Nội", result: "Đạt", notes: "", startTime: "09:00", endTime: "10:00", handoverDetails: "Hồ sơ", qualityAssessment: "Đạt", paymentDueDays: 7, lines: [{ lineIndex: 0, acceptedQuantity: 1, acceptedDetails: "Nghiệm thu nguyên vẹn" }] };
     expect((await post("/acceptance-records", acceptanceValues)).status).toBe(409);
-    const changedResponse = await post(`/contracts/${created._id}`, { ...values, scope: "Phạm vi đã sửa" }, created.updatedAt, "PATCH"); expect(changedResponse.status).toBe(200);
+    const documentInfo = { ...values, customerName: "Khách hợp đồng", scope: "Không sửa", status: "signed" };
+    const contractPath = "/contracts/" + created._id;
+    expect((await post(contractPath, { documentInfo: { ...documentInfo, customerEmail: "bad" } }, created.updatedAt, "PATCH")).status).toBe(422);
+    const updated = (await (await post(contractPath, { documentInfo }, created.updatedAt, "PATCH")).json()).contract;
+    expect(updated).toMatchObject({ customerName: "Khách hợp đồng", scope: values.scope, status: "draft" });
+    const changedResponse = await post(`/contracts/${created._id}`, { ...values, scope: "Phạm vi đã sửa" }, updated.updatedAt, "PATCH"); expect(changedResponse.status).toBe(200);
     const changed = (await changedResponse.json()).contract;
     expect((await post(`/contracts/${created._id}/sign`, { signedDate: "2026-11-06" }, created.updatedAt)).status).toBe(409);
     expect((await post(`/contracts/${created._id}/sign`, { signedDate: "2026-11-06" }, changed.updatedAt)).status).toBe(200);
@@ -316,16 +533,22 @@ describe("quotation routes use ERP scope and capability checks", () => {
     const acceptedResponse = await post("/acceptance-records", { ...acceptanceValues, settlementAmount: 1000, amountPaid: 1000 }); expect(acceptedResponse.status).toBe(201);
     const accepted = (await acceptedResponse.json()).record;
     expect(accepted).toMatchObject({ settlementAmount: created.total, amountPaid: created.depositAmount, lines: acceptanceValues.lines });
+    const acceptancePath = "/acceptance-records/" + accepted._id;
+    const acceptanceInfo = { documentInfo: { ...documentInfo, customerName: "Khách nghiệm thu" } };
+    const revised = (await (await post(acceptancePath, acceptanceInfo, accepted.updatedAt, "PATCH")).json()).record;
+    expect(revised.documentInfo.customerName).toBe("Khách nghiệm thu");
+    expect((await (await request(acceptancePath)).json()).contract.customerName).toBe("Khách hợp đồng");
     const acceptanceFileResponse = await request(`/acceptance-records/${accepted._id}/docx`);
     expect(acceptanceFileResponse.status).toBe(200);
     const acceptanceDocument = new PizZip(Buffer.from(await acceptanceFileResponse.arrayBuffer())).file("word/document.xml")?.asText() || "";
     const acceptanceDocumentText = acceptanceDocument.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
     expect(acceptanceDocumentText).toContain("Dịch vụ");
+    expect(acceptanceDocumentText).toContain("Khách nghiệm thu");
     expect(acceptanceDocumentText).toContain("1.5");
     expect(acceptanceDocumentText).toContain("Nghiệm thu nguyên vẹn");
     expect(acceptanceDocumentText).toContain(`${created.total.toLocaleString("vi-VN")} VND`);
     expect(acceptanceDocumentText).toContain(`${created.depositAmount.toLocaleString("vi-VN")} VND`);
-    const editedResponse = await post(`/acceptance-records/${accepted._id}`, { ...acceptanceValues, settlementAmount: accepted.settlementAmount, amountPaid: 30 }, accepted.updatedAt, "PATCH"); expect(editedResponse.status).toBe(200);
+    const editedResponse = await post(`/acceptance-records/${accepted._id}`, { ...acceptanceValues, settlementAmount: accepted.settlementAmount, amountPaid: 30 }, revised.updatedAt, "PATCH"); expect(editedResponse.status).toBe(200);
     const edited = (await editedResponse.json()).record;
     expect((await post(`/acceptance-records/${accepted._id}/complete`, {}, accepted.updatedAt)).status).toBe(409);
     expect((await post(`/acceptance-records/${accepted._id}/complete`, {}, edited.updatedAt)).status).toBe(200);

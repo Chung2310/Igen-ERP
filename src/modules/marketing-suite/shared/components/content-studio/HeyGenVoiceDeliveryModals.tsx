@@ -927,10 +927,6 @@ export function EditVoiceEngineModal({
               </div>
             </div>
 
-            <p className="text-pretty text-[11px] text-on-surface-variant">
-              Công cụ khả dụng phụ thuộc vào ngôn ngữ và giọng bạn chọn.
-            </p>
-
             <div className={cn("divide-y divide-outline-variant/60 overflow-hidden rounded-xl border bg-surface-container-lowest", HEYGEN_THEME.border)}>
               {HEYGEN_VOICE_ENGINES.map((engine) => {
                 const isSelected = draft.engine === engine.id;

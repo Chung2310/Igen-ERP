@@ -6,6 +6,7 @@ import {
   X
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
+import { downloadGeneratedWorkbook } from '../../../../services/generatedFileExport';
 import { cn } from '../../lib/utils';
 import { apiFetch } from '../../lib/api';
 import { useExams } from '../../hooks/useExams';
@@ -147,7 +148,7 @@ export function ExamsPage({ selectedCenter, canManage = true }: { selectedCenter
     setAssignModalExam(exam);
   };
 
-  const handleExport = () => {
+  const handleExport = async () => {
     if (filteredExams.length === 0) {
       toast.warning('Không có dữ liệu đợt thi để xuất.');
       return;
@@ -185,7 +186,7 @@ export function ExamsPage({ selectedCenter, canManage = true }: { selectedCenter
 
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, "Danh sách đợt thi");
-      XLSX.writeFile(wb, `danh_sach_lich_thi_${new Date().toLocaleDateString('vi-VN').replace(/\//g, '-')}.xlsx`);
+      await downloadGeneratedWorkbook(wb, `danh_sach_lich_thi_${new Date().toLocaleDateString('vi-VN').replace(/\//g, '-')}.xlsx`, "Học viên");
       toast.success('Xuất file Excel thành công.');
     } catch (error) {
       console.error('Error exporting exams to excel:', error);

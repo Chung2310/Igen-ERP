@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useBranch } from '../../context/BranchContext';
 import { cn } from '../../modules/student-management/lib/utils';
 import { inventoryReconciliationService, type AuditWarehouse, type InventoryAuditResult, type ReconciliationScope } from '../../services/inventoryReconciliationService';
+import { downloadGeneratedBlob } from '../../services/generatedFileExport';
 
 const field = 'min-h-11 w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-2 text-sm text-on-surface focus-visible:outline-2 focus-visible:outline-primary';
 const button = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-outline-variant px-4 text-sm font-medium text-on-surface focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50';
@@ -61,11 +62,10 @@ function AuditWorkspace({ scope }: { scope: ReconciliationScope }) {
     finally { if (readId === baselineRead.current) setReadingBaseline(false); }
   }
 
-  function download() {
+  async function download() {
     if (!result) return;
-    const url = URL.createObjectURL(new Blob([JSON.stringify(result, null, 2)], { type: 'application/json;charset=utf-8' }));
-    const link = document.createElement('a'); link.href = url; link.download = `doi-soat-kho-${scope.companyCode}-${result.checkedAt.slice(0, 10)}.json`; link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const blob = new Blob([JSON.stringify(result, null, 2)], { type: 'application/json;charset=utf-8' });
+    await downloadGeneratedBlob(blob, `doi-soat-kho-${scope.companyCode}-${result.checkedAt.slice(0, 10)}.json`, "Kho hàng");
   }
 
   const rows = result?.findings.filter((finding) => severity === 'all' || finding.severity === severity) || [];
@@ -75,7 +75,7 @@ function AuditWorkspace({ scope }: { scope: ReconciliationScope }) {
   return <section className="space-y-5 text-on-surface [--color-on-surface-variant:var(--color-slate-600)]" aria-labelledby="inventory-audit-title">
     <header className="flex flex-wrap items-start justify-between gap-3">
       <div><h2 id="inventory-audit-title" className="flex items-center gap-2 text-balance text-xl font-semibold"><ClipboardCheck className="size-5 text-primary" aria-hidden="true" />Đối soát tồn kho</h2><p className="mt-1 max-w-3xl text-pretty text-sm text-on-surface-variant">Kiểm tra số lượng, giá trị tồn, chứng từ và các đơn vị hàng được theo dõi riêng tại cùng một thời điểm. Báo cáo dùng chung cho các loại hàng hóa.</p></div>
-      {result && <button type="button" onClick={download} className={button}><Download className="size-4" aria-hidden="true" />Tải báo cáo</button>}
+    {result && <button type="button" onClick={() => void download()} className={button}><Download className="size-4" aria-hidden="true" />Tải báo cáo</button>}
     </header>
     <form onSubmit={(event) => void run(event)} className="space-y-4 rounded-xl border border-outline-variant bg-surface-container-lowest p-4 sm:p-6" aria-busy={running}>
       <label className="block max-w-xl text-sm font-medium">Phạm vi kiểm tra<select className={cn(field, 'mt-1.5')} value={warehouseId} disabled={loading || running} onChange={(event) => { setWarehouseId(event.target.value); setResult(null); }}><option value="">Tất cả kho trong chi nhánh</option>{warehouses.map((warehouse) => <option key={warehouse._id} value={warehouse._id}>{warehouse.name}{warehouse.kind === 'transit' ? ' · Đang vận chuyển' : ''}</option>)}</select></label>

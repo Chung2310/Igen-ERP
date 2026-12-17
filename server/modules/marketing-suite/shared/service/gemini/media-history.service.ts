@@ -2,6 +2,7 @@
 import { AIMediaModel } from "../../model/ai-media.model.ts";
 import { cloudinaryService } from "../cloudinary.service.ts";
 import { openrouterVideoService } from "../openrouter-video.service.ts";
+import { saveUserGeneratedFileUrlToIgenDrive } from "../../../../../service/igen-drive-generated.service";
 
 export class GeminiMediaHistoryService {
   /**
@@ -32,6 +33,14 @@ export class GeminiMediaHistoryService {
                     { _id: record._id },
                     { url: cloudinaryUrl, "metadata.status": "completed", "metadata.progress": 100 }
                   );
+                  await saveUserGeneratedFileUrlToIgenDrive({
+                    userId,
+                    sourceKey: `ai-media:${record._id}`,
+                    sourceModule: "AI Studio",
+                    name: `AI-Studio-video-${record._id}.mp4`,
+                    mimeType: "video/mp4",
+                    fileUrl: cloudinaryUrl,
+                  });
                   record.url = cloudinaryUrl;
                   record.metadata = { ...record.metadata, status: "completed", progress: 100 };
 
@@ -101,6 +110,17 @@ export class GeminiMediaHistoryService {
         prompt,
         metadata,
       });
+      if (finalUrl && !finalUrl.startsWith("pending://")) {
+        const extension = mediaType === "image" ? "png" : mediaType === "video" ? "mp4" : "mp3";
+        await saveUserGeneratedFileUrlToIgenDrive({
+          userId,
+          sourceKey: `ai-media:${record._id}`,
+          sourceModule: "AI Studio",
+          name: `AI-Studio-${mediaType}-${record._id}.${extension}`,
+          mimeType: mediaType === "image" ? "image/png" : mediaType === "video" ? "video/mp4" : "audio/mpeg",
+          fileUrl: finalUrl,
+        });
+      }
       return record;
     } catch (error: any) {
       console.error("[geminiService.saveGeneratedMediaRecord] Error:", error);

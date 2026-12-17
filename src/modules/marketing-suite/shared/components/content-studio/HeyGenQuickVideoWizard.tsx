@@ -1816,7 +1816,7 @@ export function HeyGenQuickVideoWizard({
                     </div>
 
                     {/* 3x2 Looks grid */}
-                    <div className="grid max-h-[340px] grid-cols-3 gap-3 overflow-y-auto p-0.5">
+                    <div className="grid max-h-[340px] grid-cols-3 gap-3 overflow-y-auto p-1.5">
                       {displayedGridLooks.map((look, index) => {
                         const isMoreTile = !showAllGroupLooks && index === 5 && extraLookCount > 0;
                         const isSelected = activeLook?.id === look.id;
@@ -2333,14 +2333,13 @@ export function HeyGenQuickVideoWizard({
                       })}
                     </div>
 
-                    {/* Selected style detail / custom prompt card */}
-                    <div className="rounded-2xl border border-outline-variant/65 bg-surface-container-lowest p-4">
-                      <div className="flex flex-wrap items-baseline gap-2">
-                        <span className="text-sm font-semibold text-on-surface">{draftGestureStyle.label}</span>
-                        <span className="text-xs text-on-surface-variant">{draftGestureStyle.subtitle}</span>
-                      </div>
-
-                      {draftGestureStyleId === "custom" ? (
+                    {/* Custom prompt card (only shown when "Tùy chỉnh" is selected) */}
+                    {draftGestureStyleId === "custom" && (
+                      <div className="rounded-2xl border border-outline-variant/65 bg-surface-container-lowest p-4">
+                        <div className="flex flex-wrap items-baseline gap-2">
+                          <span className="text-sm font-semibold text-on-surface">{draftGestureStyle.label}</span>
+                          <span className="text-xs text-on-surface-variant">{draftGestureStyle.subtitle}</span>
+                        </div>
                         <div className="mt-3 rounded-xl border border-primary bg-surface-container-lowest p-3">
                           <textarea
                             rows={3}
@@ -2350,16 +2349,8 @@ export function HeyGenQuickVideoWizard({
                             className="w-full resize-none border-0! bg-transparent text-xs leading-relaxed text-on-surface shadow-none! outline-none! ring-0! placeholder:text-on-surface-variant/55 focus:border-0! focus:outline-none! focus:ring-0!"
                           />
                         </div>
-                      ) : (
-                        <div className="mt-3 flex flex-col items-center justify-center rounded-xl bg-surface-container-low/80 px-4 py-8 text-center">
-                          <span className="text-xs font-medium text-on-surface-variant">
-                            {draftGestureStyleId === "none"
-                              ? "Giữ nguyên cử chỉ tự nhiên theo cảnh quay gốc"
-                              : `Áp dụng phong thái "${draftGestureStyle.label}" (${draftGestureIntensity === "strong" ? "biểu cảm mạnh" : "biểu cảm tinh tế"}) khi tạo video`}
-                          </span>
-                        </div>
-                      )}
-                    </div>
+                      </div>
+                    )}
                   </div>
                 )}
 

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import jwt from "jsonwebtoken";
+import { google } from "googleapis";
 import { GoogleDriveService } from "./personal-google-drive.service";
 
 const USER_ID = "507f1f77bcf86cd799439011";
@@ -11,11 +12,51 @@ const originalEnv = {
 };
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   for (const [key, value] of Object.entries(originalEnv)) {
     if (value === undefined) delete process.env[key];
     else process.env[key] = value;
   }
+});
+
+describe("Google Drive upload cancellation", () => {
+  it("does not start a cancelled upload", async () => {
+    const create = vi.fn();
+    vi.spyOn(google, "drive").mockReturnValue({ files: { create } } as any);
+    const controller = new AbortController();
+    controller.abort();
+    await expect(GoogleDriveService.uploadFile({}, Buffer.from("test"), "test.txt", "text/plain", "folder", controller.signal)).rejects.toMatchObject({ name: "AbortError" });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("cancels the Drive request and cleans up its reserved ID", async () => {
+    const controller = new AbortController();
+    const remove = vi.fn().mockResolvedValue({});
+    const create = vi.fn(async (params, options) => {
+      expect(params.requestBody.id).toBe("reserved-file");
+      expect(options.signal).toBe(controller.signal);
+      controller.abort();
+      throw controller.signal.reason;
+    });
+    const permissions = vi.fn();
+    vi.spyOn(google, "drive").mockReturnValue({ files: { generateIds: vi.fn().mockResolvedValue({ data: { ids: ["reserved-file"] } }), create, delete: remove }, permissions: { create: permissions } } as any);
+    await expect(GoogleDriveService.uploadFile({}, Buffer.from("test"), "test.txt", "text/plain", "folder", controller.signal)).rejects.toMatchObject({ name: "AbortError" });
+    expect(remove).toHaveBeenCalledWith({ fileId: "reserved-file" });
+    expect(permissions).not.toHaveBeenCalled();
+  });
+
+  it("removes a file if cancellation arrives with a late successful response", async () => {
+    const controller = new AbortController();
+    const remove = vi.fn().mockResolvedValue({});
+    vi.spyOn(google, "drive").mockReturnValue({ files: {
+      generateIds: vi.fn().mockResolvedValue({ data: { ids: ["late-file"] } }),
+      create: vi.fn(async () => { controller.abort(); return { data: { id: "late-file" } }; }),
+      delete: remove,
+    } } as any);
+    await expect(GoogleDriveService.uploadFile({}, Buffer.from("test"), "test.txt", "text/plain", "folder", controller.signal)).rejects.toMatchObject({ name: "AbortError" });
+    expect(remove).toHaveBeenCalledWith({ fileId: "late-file" });
+  });
 });
 
 describe("Google Drive OAuth state", () => {

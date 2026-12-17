@@ -220,7 +220,7 @@ it("uses precise limitations for retail partner data the database does not store
   expect(policy).toMatchObject({ actionId: "retail.partner.commission.policy.list", intentType: "workflow" });
 });
 describe("estimate versus budget routing", () => {
-  const workflows = ["quotation.budget.create", "quotation.request.create", "quotation.estimate.create", "quotation.estimate.from-customer"].map(id => defaultWorkflow(operationById(id)!));
+  const workflows = ["quotation.estimate.direct", "quotation.budget.create", "quotation.request.create", "quotation.estimate.create", "quotation.estimate.from-customer"].map(id => defaultWorkflow(operationById(id)!));
   it("keeps an order-value ranking when clarification says to ignore debt limits", async () => {
     const workflow = defaultWorkflow(operationById("retail.order.top-value")!);
     const result = await interpretRequest(
@@ -266,11 +266,11 @@ describe("estimate versus budget routing", () => {
     expect(result.intentType).toBe("workflow");
   });
   it.each([
-    ["Tạo dự toán", "quotation.request.create"],
-    ["Lập dự toán lắp camera, ngân sách 100 triệu", "quotation.request.create"],
-    ["len du toan cho toi ngan sach 100 trieu", "quotation.request.create"],
-    ["Tôi cần một dự toán cho công trình", "quotation.request.create"],
-    ["Tạo dự toán, không tạo ngân sách", "quotation.request.create"],
+    ["Tạo dự toán", "quotation.estimate.direct"],
+    ["Lập dự toán lắp camera, ngân sách 100 triệu", "quotation.estimate.direct"],
+    ["len du toan cho toi ngan sach 100 trieu", "quotation.estimate.direct"],
+    ["Tôi cần một dự toán cho công trình", "quotation.estimate.direct"],
+    ["Tạo dự toán, không tạo ngân sách", "quotation.estimate.direct"],
     ["Tạo dự toán từ báo giá BG-001 với ngân sách 100 triệu", "quotation.estimate.from-customer"],
     ["Lập dự toán dựa trên báo giá BG-2026-001", "quotation.estimate.from-customer"],
     ["Tạo dự toán căn cứ vào BG-2026-001", "quotation.estimate.from-customer"],
@@ -298,7 +298,7 @@ describe("estimate versus budget routing", () => {
   });
   it("does not substitute a budget when estimate permission is absent", async () => {
     provider.mockResolvedValue({ text: JSON.stringify({ actionId: "quotation.budget.create", values: {} }) });
-    expect((await interpretRequest("Tạo dự toán", workflows.slice(0, 1), null, [])).actionId).toBeNull();
+    expect((await interpretRequest("Tạo dự toán", workflows.filter(w => w.actionId === "quotation.budget.create"), null, [])).actionId).toBeNull();
   });
   it("preserves cancellation", async () => {
     provider.mockResolvedValue({ text: JSON.stringify({ actionId: "quotation.budget.create", values: {}, cancel: true }) });

@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-require-imports */
 import { randomUUID } from "node:crypto";
 import { TikTokConversationModel, TikTokMessageModel } from "../model/tiktok-messenger.model.ts";
+import { AIReplyLogModel } from "../model/ai-reply-log.model.ts";
 import { UserModel } from "../../../../model/user.model.ts";
 import { emitToMessengerAccount } from "../../shared/socket";
 import { aiAutoReplyService } from "./ai-auto-reply.service.ts";
@@ -253,6 +254,37 @@ export const tiktokMessengerService = {
     const orderedMessages = [...trimmedMessages].reverse();
     const oldestMessage = orderedMessages[0];
 
+    const legacyOutbound = orderedMessages.filter((msg) => msg.direction === "outbound" && !msg.senderType && msg.text?.trim());
+    if (legacyOutbound.length > 0) {
+      const minTime = Math.min(...legacyOutbound.map((m) => new Date(m.timestamp).getTime())) - 5 * 60_000;
+      const maxTime = Math.max(...legacyOutbound.map((m) => new Date(m.timestamp).getTime())) + 5 * 60_000;
+      const aiLogs = await AIReplyLogModel.find({
+        channel: "tiktok",
+        conversationId: String(conversation._id),
+        status: "sent",
+        createdAt: { $gte: new Date(minTime), $lte: new Date(maxTime) },
+      })
+        .select("aiResponse createdAt")
+        .lean();
+      if (aiLogs.length > 0) {
+        const normalize = (value: string) => value.replace(/\s+/g, " ").trim();
+        for (const msg of legacyOutbound) {
+          const msgText = normalize(msg.text || "");
+          if (!msgText) continue;
+          const msgTime = new Date(msg.timestamp).getTime();
+          const matched = aiLogs.some((log) => {
+            const logTime = new Date(log.createdAt).getTime();
+            if (Math.abs(logTime - msgTime) > 5 * 60_000) return false;
+            const responseText = normalize(log.aiResponse || "");
+            return responseText === msgText || responseText.includes(msgText);
+          });
+          if (matched) {
+            msg.senderType = "ai";
+          }
+        }
+      }
+    }
+
     return {
       messages: orderedMessages,
       pagination: {
@@ -327,6 +359,7 @@ export const tiktokMessengerService = {
       senderId: businessAccountId,
       recipientId: recipientOpenId,
       direction: "outbound",
+      senderType,
       text,
       attachments: [],
       messageId,

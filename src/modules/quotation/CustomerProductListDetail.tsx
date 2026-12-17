@@ -1,3 +1,7 @@
+import ProductDetails from "./ProductDetails";
+import CustomerQuoteInfoDialog from "./CustomerQuoteInfoDialog";
+import EstimateProductDialog from "./EstimateProductDialog";
+import Icon from "./QuotationIcon";
 import { hasQuotationCapability } from "./api";
 import { userMessage } from "./user-message";
 import { useEffect, useRef, useState } from "react";
@@ -29,6 +33,9 @@ export default function CustomerProductListDetail({
   const [quote, setQuote] = useState<Quote | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [editingInfo, setEditingInfo] = useState(false);
+  const [editingIndex, setEditingIndex] = useState<number | "add" | null>(null);
+  const editTrigger = useRef<HTMLButtonElement>(null);
   const [generatingFile, setGeneratingFile] = useState(false);
   const [savedExport, setSavedExport] = useState<GeneratedFileRef | null>(null);
   const [exportJob, setExportJob] = useState<GeneratedExportStatus | null>(null);
@@ -139,6 +146,19 @@ export default function CustomerProductListDetail({
       onToast("Đã duyệt danh sách sản phẩm thành công.", "success");
     });
 
+  const returnToDraft = () =>
+    void run(async () => {
+      if (!quote || !(await confirm({
+        title: "Chuyển báo giá về nháp?",
+        message: `${quote.quoteNumber} · ${quote.customerName}\nBáo giá sẽ rời trạng thái đã duyệt và cần được duyệt lại trước khi gửi khách hàng.`,
+        confirmLabel: "Chuyển về nháp",
+      }))) return;
+      await api(`/api/quotes/${id}/return-to-draft`, { method: "POST" });
+      await reload();
+      onChanged();
+      onToast("Báo giá đã chuyển về nháp.", "success");
+    });
+
   const downloadSavedExport = () => void run(async () => {
     if (!savedExport) throw new Error("Chưa có file báo giá được lưu. Hãy tạo file trước khi tải.");
     await downloadGeneratedFile(savedExport.id);
@@ -187,6 +207,9 @@ export default function CustomerProductListDetail({
 
   const totalItemsCount = quote.lines.length + (quote.missingProducts?.length ?? 0);
   const isApproved = quote.status === "approved";
+  const canEdit = quote.status === "draft" && hasQuotationCapability("quotation:manage");
+  const canAdd = canEdit && hasQuotationCapability("quotation-price-book:read");
+  const editingLine = typeof editingIndex === "number" ? quote.lines[editingIndex] : null;
   const exportIsRunning = exportJob?.status === "queued" || exportJob?.status === "running";
   const exportFailed = exportJob?.status === "failed";
   const needsGeneratedFile = !savedExport;
@@ -198,8 +221,34 @@ export default function CustomerProductListDetail({
         ? "Chưa có file đã lưu"
         : `Tải file đã lưu (${savedExport.filename})`;
 
+  const saveDraft = async (change: { customerInfo: object } | { customerProduct: object }, message: string) => {
+    const result = await api<{ quote: Quote }>(`/api/quotes/${id}`, {
+      method: "PATCH", headers: { "If-Unmodified-Since": quote.updatedAt },
+      body: JSON.stringify(change),
+    });
+    setQuote(result.quote);
+    setSavedExport(null);
+    setExportJob(null);
+    setExportRefresh(value => value + 1);
+    setError("");
+    onChanged();
+    onToast(message, "success");
+  };
+
   return (
     <div className="customer-detail-page">
+      {canEdit && editingInfo && <CustomerQuoteInfoDialog quote={quote}
+        onClose={() => { setEditingInfo(false); editTrigger.current?.focus(); }}
+        onSave={customerInfo => saveDraft({ customerInfo }, "Đã lưu thông tin báo giá.")} />}
+      {canEdit && (editingLine || (editingIndex === "add" && canAdd)) && <EstimateProductDialog
+        line={editingLine} lines={quote.lines} currency={editingLine?.currency || quote.currency}
+        onClose={() => {
+          setEditingIndex(null);
+          editTrigger.current?.focus();
+        }}
+        saveCustomerProduct={change => saveDraft({
+          customerProduct: editingLine ? { index: editingIndex, catalogItemId: editingLine.catalogItemId, ...change } : change,
+        }, editingLine ? "Đã lưu sản phẩm trong báo giá." : "Đã thêm sản phẩm vào báo giá.")} />}
       {/* Top Navigation Bar */}
       <div className="cqd-top-nav">
         <button type="button" className="cqd-back-btn" onClick={onBack}>
@@ -297,6 +346,10 @@ export default function CustomerProductListDetail({
 
           {/* Action Toolbar */}
           <div className="cqd-actions-toolbar">
+            {canEdit && <button type="button" className="button button-soft" aria-haspopup="dialog" disabled={busy}
+              onClick={event => { editTrigger.current = event.currentTarget; setEditingInfo(true); }}>
+              <Icon name="edit" size={15} />Sửa thông tin
+            </button>}
             <button
               type="button"
               className="button button-soft"
@@ -322,6 +375,12 @@ export default function CustomerProductListDetail({
                   <polyline points="20 6 9 17 4 12" />
                 </svg>
                 <span>Duyệt</span>
+              </button>
+            )}
+
+            {isApproved && hasQuotationCapability("quotation-approval:manage") && (
+              <button type="button" className="button button-soft" disabled={busy} onClick={returnToDraft}>
+                <span>Chuyển về nháp</span>
               </button>
             )}
 
@@ -396,9 +455,14 @@ export default function CustomerProductListDetail({
         </div>
       </section>
 
+      {quote.sourceRequirements && <details className="cqd-card">
+        <summary className="cursor-pointer font-semibold">Yêu cầu báo giá và ngân sách</summary>
+        <p className="mt-2 whitespace-pre-wrap wrap-anywhere">{quote.sourceRequirements}</p>
+      </details>}
+
       {/* Section 1: Products in catalog */}
       <section className="cqd-card">
-        <div className="cqd-card-header">
+        <div className="cqd-card-header flex-wrap gap-2">
           <div className="cqd-card-title">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#16a34a" strokeWidth="2.2">
               <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
@@ -406,9 +470,14 @@ export default function CustomerProductListDetail({
             </svg>
             <h2>Sản phẩm có trong danh mục</h2>
           </div>
-          <span className="cqd-card-title">
-            <span style={{ fontWeight: 700, color: "#16a34a" }}>{quote.lines.length} sản phẩm</span>
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-semibold tabular-nums">{quote.lines.length} sản phẩm</span>
+            {canAdd && <button type="button" className="button button-primary" aria-haspopup="dialog"
+              disabled={busy || quote.lines.length >= 100} onClick={event => {
+                editTrigger.current = event.currentTarget;
+                setEditingIndex("add");
+              }}><Icon name="plus" size={16} />Thêm sản phẩm</button>}
+          </div>
         </div>
 
         <div className="cqd-table-wrap">
@@ -417,9 +486,8 @@ export default function CustomerProductListDetail({
               <tr>
                 <th scope="col" style={{ width: 48, textAlign: "center" }}>STT</th>
                 <th scope="col">Tên sản phẩm / Dịch vụ</th>
-                <th scope="col">Mã SKU</th>
                 <th scope="col">ĐVT</th>
-                <th scope="col" style={{ textAlign: "right" }}>Đơn giá niêm yết</th>
+                <th scope="col" style={{ textAlign: "right" }}>Đơn giá</th>
               </tr>
             </thead>
             <tbody>
@@ -431,15 +499,20 @@ export default function CustomerProductListDetail({
                   <td>
                     <div className="cqd-product-cell">
                       <strong>{line.name}</strong>
-                      {line.description && <small>{line.description}</small>}
+                      <div className="flex flex-wrap gap-2">
+                        <ProductDetails name={line.name} sku={line.sku} description={line.description}
+                          catalogAttributes={line.catalogAttributes} attributes={line.attributes} pricing={{
+                            unit: line.unit,
+                            price: line.priceUnavailable ? "Chưa có giá" : formatMoney(line.unitPrice, line.currency || quote.currency || "VND"),
+                          }} />
+                        {canEdit && <button type="button" className="button button-soft button-compact"
+                          aria-haspopup="dialog" aria-label={`Sửa ${line.name} ${line.sku}`} disabled={busy}
+                          onClick={event => {
+                            editTrigger.current = event.currentTarget;
+                            setEditingIndex(index);
+                          }}><Icon name="edit" size={15} />Sửa</button>}
+                      </div>
                     </div>
-                  </td>
-                  <td>
-                    {line.sku ? (
-                      <span className="cqd-sku-tag">{line.sku}</span>
-                    ) : (
-                      <span style={{ color: "#94a3b8", fontSize: 12 }}>—</span>
-                    )}
                   </td>
                   <td>
                     <span style={{ fontWeight: 600, color: "#475569" }}>{line.unit || "—"}</span>

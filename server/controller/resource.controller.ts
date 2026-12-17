@@ -99,6 +99,31 @@ function sendError(res: Response, error: any, context: string) {
 }
 
 export const resourceController = {
+  /** POST /api/v1/resources/generated */
+  async saveGenerated(req: AuthenticatedRequest, res: Response) {
+    try {
+      if (!req.file) return res.status(400).json({ success: false, message: "Không nhận được tệp cần lưu." });
+      if (!req.user?.id || !req.user.companyCode) return res.status(403).json({ success: false, message: "Cần tài khoản thuộc doanh nghiệp để lưu vào iGen Drive." });
+      const { saveGeneratedFileBufferToIgenDrive } = await import("../service/igen-drive-generated.service");
+      const sourceKey = String(req.body?.sourceKey || "").trim();
+      if (!/^[A-Za-z0-9-]{10,100}$/.test(sourceKey)) return res.status(400).json({ success: false, message: "Mã tệp không hợp lệ." });
+      const sourceModule = String(req.body?.sourceModule || "ERP").trim().slice(0, 80) || "ERP";
+      const item = await saveGeneratedFileBufferToIgenDrive({
+        companyCode: req.user.companyCode,
+        userId: req.user.id,
+        userName: req.user.email,
+        sourceKey: `generated-export:${sourceKey}`,
+        sourceModule,
+        name: req.file.originalname,
+        mimeType: req.file.mimetype.split(";")[0].trim().toLowerCase() || "application/octet-stream",
+        buffer: req.file.buffer,
+      });
+      return res.status(201).json({ success: true, item });
+    } catch (error) {
+      return sendError(res, error, "saveGenerated");
+    }
+  },
+
   /** GET /api/v1/resources?section=&parentId= */
   async list(req: AuthenticatedRequest, res: Response) {
     try {

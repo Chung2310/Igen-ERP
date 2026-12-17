@@ -1,4 +1,5 @@
 import { getAccessToken } from './authService';
+import { downloadGeneratedBlob } from '../../../../services/generatedFileExport';
 
 export type BulkLayerType = 'text' | 'image';
 export type BulkLayerKind = 'text' | 'shape' | 'badge' | 'cta' | 'icon';
@@ -220,17 +221,6 @@ async function parse<T>(response: Response, fallback: string): Promise<T> {
     throw new Error(body.message || body.details || fallback);
   }
   return response.json() as Promise<T>;
-}
-
-function downloadBlob(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
 export const bulkCreateService = {
@@ -489,7 +479,7 @@ export const bulkCreateService = {
       const body = await response.json().catch(() => ({})) as { message?: string; details?: string };
       throw new Error(body.message || body.details || 'Không thể tải file ZIP.');
     }
-    downloadBlob(await response.blob(), `${filename || 'bulk-create'}.zip`);
+    await downloadGeneratedBlob(await response.blob(), `${filename || 'bulk-create'}.zip`, 'Marketing');
   },
 
   async downloadImage(url: string, filename: string) {
@@ -498,6 +488,6 @@ export const bulkCreateService = {
       { headers: headers(false) }
     );
     if (!response.ok) throw new Error('Không thể tải ảnh.');
-    downloadBlob(await response.blob(), filename);
+    await downloadGeneratedBlob(await response.blob(), filename, 'Marketing');
   },
 };

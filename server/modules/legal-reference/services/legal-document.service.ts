@@ -15,7 +15,7 @@ export type LegalDocumentInput = {
   expiryDate?: string;
   status?: LegalStatus;
   sourceUrl?: string;
-  sourceSystem?: "vbpl" | "uploaded";
+  sourceSystem?: "apibox" | "uploaded";
   sourceDocumentId?: string;
   sourceModifiedAt?: string;
   requiresRelationReview?: boolean;
@@ -90,13 +90,6 @@ function validateInput(input: LegalDocumentInput): string | undefined {
   if (input.sourceUrl?.trim()) {
     try { if (!["http:", "https:"].includes(new URL(input.sourceUrl).protocol)) return "Liên kết nguồn phải dùng HTTP hoặc HTTPS."; }
     catch { return "Liên kết nguồn không hợp lệ."; }
-  }
-  if (input.sourceSystem === "vbpl") {
-    if (!input.sourceUrl?.trim()) return "Nhập liên kết văn bản trên VBPL.";
-    try {
-      const hostname = new URL(input.sourceUrl).hostname.toLowerCase();
-      if (!(hostname === "vbpl.vn" || hostname.endsWith(".vbpl.vn") || hostname === "vbpl.moj.gov.vn" || hostname === "data.moj.gov.vn")) return "Nguồn VBPL cần dùng tên miền vbpl.vn hoặc data.moj.gov.vn.";
-    } catch { return "Liên kết nguồn không hợp lệ."; }
   }
   return undefined;
 }
@@ -277,7 +270,7 @@ export async function createLegalRevision(
       duplicate.sourceModifiedAt = modifiedAt;
     }
     await duplicate.save();
-    return { duplicate: true, versionNumber: duplicate.versionNumber, chunksCount: 0 };
+    return { duplicate: true, current: duplicate.lifecycleStatus === "current", versionNumber: duplicate.versionNumber, chunksCount: 0 };
   }
 
   const fileId = await storeLegalOriginal(file, companyCode, digest);

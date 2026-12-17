@@ -6,6 +6,7 @@ import { cloudinaryService } from "../service/cloudinary.service";
 import { walletService, API_COSTS } from "../service/wallet.service";
 import { billAiCall } from "../service/ai-subscription.service";
 import { broadcastEvent } from "../socket";
+import { saveUserGeneratedFileUrlToIgenDrive } from "../../../../service/igen-drive-generated.service";
 
 const DEFAULT_DURATION_S = 5;
 
@@ -28,6 +29,14 @@ async function pollKlingMotionBackground(recordId: string, taskId: string, userI
           url: cloudinaryUrl,
           "metadata.status": "completed",
           "metadata.progress": 100,
+        });
+        await saveUserGeneratedFileUrlToIgenDrive({
+          userId,
+          sourceKey: `ai-media:${recordId}`,
+          sourceModule: "AI Studio",
+          name: `AI-Studio-video-${recordId}.mp4`,
+          mimeType: "video/mp4",
+          fileUrl: cloudinaryUrl,
         });
 
         broadcastEvent("kling:motion-control:completed", { recordId, userId, url: cloudinaryUrl });

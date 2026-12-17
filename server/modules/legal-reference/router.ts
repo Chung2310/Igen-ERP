@@ -6,7 +6,7 @@ import { openrouterChat } from "../../service/openrouter.service";
 import { LegalChunkModel, LegalDocumentModel, LegalReviewTaskModel, LegalSyncStateModel, LegalVersionModel } from "./models/legal-reference.model";
 import { createLegalDocument, createLegalRevision, openLegalOriginal, replaceLegalReviewText, resolveLegalReview, type LegalDocumentInput, type LegalUpload } from "./services/legal-document.service";
 import { embedLegalText, isLegalChunkApplicable, legalEmbeddingSimilarity, MAX_LEGAL_FILE_BYTES, scoreLegalMatch } from "./services/legal-reference.service";
-import { isVbplSyncConfigured, startVbplSync } from "./services/vbpl-sync.service";
+import { isApiBoxSyncConfigured, startApiBoxSync } from "./services/apibox-sync.service";
 
 export const legalReferenceRouter = Router();
 const readPermission = requirePermission("legal-reference:read");
@@ -74,7 +74,7 @@ function documentInput(body: Record<string, unknown>): LegalDocumentInput {
     expiryDate: String(body.expiryDate || ""),
     status: String(body.status || "unknown") as LegalDocumentInput["status"],
     sourceUrl: String(body.sourceUrl || ""),
-    sourceSystem: body.sourceSystem === "vbpl" ? "vbpl" : "uploaded",
+    sourceSystem: "uploaded",
     sourceDocumentId: String(body.sourceDocumentId || ""),
     isConsolidated: body.isConsolidated === "true" || body.isConsolidated === true,
     relatedDocuments: parseRelatedDocuments(body.relatedDocuments),
@@ -91,19 +91,19 @@ legalReferenceRouter.get("/health", readPermission as never, async (request, res
       LegalVersionModel.findOne({ companyCode }).sort({ downloadedAt: -1 }).select("downloadedAt").lean(),
       LegalSyncStateModel.findOne({ companyCode }).select("status configuredScopes startedAt completedAt lastSuccessAt pagesScanned documentsFound documentsAdded revisionsAdded unchanged reviewRequired missingOriginal lastError").lean(),
     ]);
-    return response.json({ documents, chunks, pendingReviews, latestDownloadAt: latestVersion?.downloadedAt || null, syncConfigured: isVbplSyncConfigured(), sync: syncState || null });
+    return response.json({ documents, chunks, pendingReviews, latestDownloadAt: latestVersion?.downloadedAt || null, syncConfigured: isApiBoxSyncConfigured(), sync: syncState || null });
   } catch (error) { return fail(response, error, "Không thể tải tình trạng kho văn bản."); }
 });
 
 legalReferenceRouter.post("/sync", managePermission as never, async (request, response) => {
   try {
     const { companyCode, userId } = userScope(request as AuthenticatedRequest);
-    if (!isVbplSyncConfigured()) return response.status(503).json({ status: "error", message: "Chưa cấu hình kết nối VBPL. Liên hệ quản trị hệ thống để thiết lập nguồn đồng bộ." });
+    if (!isApiBoxSyncConfigured()) return response.status(503).json({ status: "error", message: "Chưa cấu hình kết nối APIBox. Liên hệ quản trị hệ thống để thiết lập nguồn đồng bộ." });
     const requestedPageLimit = Number(request.body?.pageLimit);
     const pageLimit = Number.isInteger(requestedPageLimit) && requestedPageLimit >= 1 && requestedPageLimit <= 100 ? requestedPageLimit : undefined;
-    if (!startVbplSync(companyCode, userId, pageLimit)) return response.status(409).json({ status: "error", message: "Một lần đồng bộ cho doanh nghiệp này đang chạy." });
+    if (!startApiBoxSync(companyCode, userId, pageLimit)) return response.status(409).json({ status: "error", message: "Một lần đồng bộ cho doanh nghiệp này đang chạy." });
     return response.status(202).json({ status: "accepted", message: "Đã bắt đầu đồng bộ. Kết quả sẽ hiện trong trạng thái kho." });
-  } catch (error) { return fail(response, error, "Không thể bắt đầu đồng bộ VBPL."); }
+  } catch (error) { return fail(response, error, "Không thể bắt đầu đồng bộ APIBox."); }
 });
 
 legalReferenceRouter.get("/documents", readPermission as never, async (request, response) => {

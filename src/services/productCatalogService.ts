@@ -1,5 +1,8 @@
 import { apiFetch } from "../modules/shared/lib/apiFetch";
 import type { CatalogBranchSummary, CatalogKind, CatalogWorkspaceSettings, InventoryWorkspaceMode } from "../../shared/inventory/catalog-workspace";
+import { readUploadFile } from "../utils/readUploadFile";
+import { runGlobalUploadTask } from "../utils/globalUploadBridge";
+import { validateMediaUploadSize } from "../utils/mediaUploadSize";
 
 export type ProductCatalogType = "physical" | "service" | "bundle";
 export type ProductCatalogStatus = "draft" | "active" | "inactive" | "archived";
@@ -188,36 +191,35 @@ function stripCatalogVariantPricing<T extends Record<string, any>>(variant: T): 
 
 export const productCatalogService = {
   async uploadMedia(file: File) {
-    const base64Data = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.readAsDataURL(file);
-      reader.onload = () => resolve(reader.result as string);
-      reader.onerror = (error) => reject(error);
+    return runGlobalUploadTask(file, async (targetFile, signal) => {
+      validateMediaUploadSize(targetFile);
+      const base64Data = await readUploadFile(targetFile, signal);
+
+      const response = await fetch("/api/v1/media/upload", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${getAccessToken()}`,
+        },
+        signal,
+        body: JSON.stringify({
+          file: base64Data,
+          // Catalog saves URL strings, without a managed-upload finalization token.
+          // Use permanent media storage so the pending-upload purge cannot delete saved images.
+          folder: "igen_erp/inventory/products",
+          fileName: targetFile.name,
+          mimeType: targetFile.type,
+          size: targetFile.size,
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error("Lỗi tải tệp lên server.");
+      }
+
+      const data = await response.json();
+      return data.url as string;
     });
-
-    const response = await fetch("/api/v1/media/upload", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${getAccessToken()}`,
-      },
-      body: JSON.stringify({
-        file: base64Data,
-        // Catalog saves URL strings, without a managed-upload finalization token.
-        // Use permanent media storage so the pending-upload purge cannot delete saved images.
-        folder: "igen_erp/inventory/products",
-        fileName: file.name,
-        mimeType: file.type,
-        size: file.size,
-      }),
-    });
-
-    if (!response.ok) {
-      throw new Error("Lỗi tải tệp lên server.");
-    }
-
-    const data = await response.json();
-    return data.url as string;
   },
 
   async getWorkspace(signal?: AbortSignal) {

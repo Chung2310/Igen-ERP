@@ -76,21 +76,25 @@ export async function api<T>(url: string, options: RequestInit = {}): Promise<T>
   if (url === "/api/auth/me") return { user: quotationClientUser() } as T;
   const clientUrl = quotationEndpoint(url).replace(/^\/api\/v1\/quotation/, "/api");
   const description = aiRequestDescription(clientUrl, options.method?.toUpperCase() ?? "GET", options.body);
-  const task = description ? backgroundExports.get(description.key ?? "")?.task ?? aiProgress.begin(description) : undefined;
+  const taskController = description ? new AbortController() : undefined;
+  const task = description ? backgroundExports.get(description.key ?? "")?.task ?? aiProgress.begin({ ...description, onCancel: () => taskController?.abort() }) : undefined;
   try {
   const headers = new Headers(options.headers);
   if (options.body && !(options.body instanceof FormData) && !(options.body instanceof Blob) && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   const canonical = quotationEndpoint(url).split("?")[0];
-  if (["PATCH", "DELETE", "POST"].includes((options.method || "").toUpperCase()) && !headers.has("If-Unmodified-Since") && revisions.has(canonical.replace(/\/(?:approve|reject|submit-review|sign|complete)$/, ""))) headers.set("If-Unmodified-Since", revisions.get(canonical.replace(/\/(?:approve|reject|submit-review|sign|complete)$/, ""))!);
+  if (["PATCH", "DELETE", "POST"].includes((options.method || "").toUpperCase()) && !headers.has("If-Unmodified-Since") && revisions.has(canonical.replace(/\/(?:approve|reject|submit-review|return-to-draft|sign|complete)$/, ""))) headers.set("If-Unmodified-Since", revisions.get(canonical.replace(/\/(?:approve|reject|submit-review|return-to-draft|sign|complete)$/, ""))!);
   const routePath = new URL(clientUrl, window.location.origin).pathname;
   const startsCustomerQuoteExport = task && (routePath === "/api/customer-quotes" || /\/quotes\/[^/]+\/export\/retry$/.test(routePath));
+  const combinedSignal = taskController
+    ? (options.signal ? AbortSignal.any([taskController.signal, options.signal]) : taskController.signal)
+    : options.signal;
   const response = startsCustomerQuoteExport
     ? await generatedExportRequest(currentScope(), Date.now() + generatedExportRequestTimeoutMs, "Máy chủ không phản hồi khi tiếp nhận yêu cầu tạo file báo giá. Hãy mở lại báo giá để kiểm tra kết quả.", (signal) => quotationFetch(url, {
       ...options,
       headers,
-      signal: options.signal ? AbortSignal.any([signal, options.signal]) : signal,
+      signal: combinedSignal ? AbortSignal.any([signal, combinedSignal]) : signal,
     }))
-    : await quotationFetch(url, { ...options, headers });
+    : await quotationFetch(url, { ...options, headers, signal: combinedSignal });
   if (!response.ok) throw await quotationApiError(response);
   if (response.status === 204) { task?.complete(); return undefined as T; }
   const payload = await response.json();
@@ -104,7 +108,11 @@ export async function api<T>(url: string, options: RequestInit = {}): Promise<T>
     watchCustomerQuoteExport(/\/quotes\/([^/]+)\//.exec(clientUrl)![1], task);
   } else task?.complete();
   return payload as T;
-  } catch (error) { task?.fail(error); throw error; }
+  } catch (error) {
+    if (taskController?.signal.aborted) throw error;
+    task?.fail(error);
+    throw error;
+  }
 }
 export type GeneratedFileRef = { id: string; filename: string; mimeType?: string; createdAt?: string };
 export type GeneratedExportStatus = { id: string; status: "queued" | "running" | "completed" | "failed"; error?: string; filename?: string; createdAt?: string; startedAt?: string; updatedAt?: string };
@@ -236,15 +244,21 @@ export async function apiUploadWithProgress<T>(url: string, file: Blob, headers:
   const clientUrl = quotationEndpoint(url).replace(/^\/api\/v1\/quotation/, "/api");
   const path = new URL(clientUrl, window.location.origin).pathname;
   const description = aiRequestDescription(clientUrl, "POST") ?? (path === "/api/quote-template" ? { label: "Đang tải và kiểm tra mẫu tài liệu" } : path === "/api/request-files" ? { label: "Đang tải file yêu cầu" } : path === "/api/price-list/preview" ? { label: "Đang đọc bảng giá" } : null);
-  const task = description ? aiProgress.begin({ ...description, detail: "Đang gửi file lên…" }) : undefined;
+  const taskController = description ? new AbortController() : undefined;
+  const task = description ? aiProgress.begin({ ...description, detail: "Đang gửi file lên…", onCancel: () => taskController?.abort() }) : undefined;
   try {
   const send = () => new Promise<{ status: number; body: Record<string, unknown> | undefined }>((resolve, reject) => {
     const request = new XMLHttpRequest(); request.open("POST", scopedEndpoint(url, scope));
     const token = localStorage.getItem("accessToken"); if (token) request.setRequestHeader("Authorization", `Bearer ${token}`);
     request.setRequestHeader("x-branch-id", scope.branchId);
     Object.entries(headers).forEach(([key, value]) => request.setRequestHeader(key, value));
-    const abort = () => request.abort(); scope.controller.signal.addEventListener("abort", abort, { once: true });
-    const cleanup = () => scope.controller.signal.removeEventListener("abort", abort);
+    const abort = () => request.abort();
+    scope.controller.signal.addEventListener("abort", abort, { once: true });
+    taskController?.signal.addEventListener("abort", abort, { once: true });
+    const cleanup = () => {
+      scope.controller.signal.removeEventListener("abort", abort);
+      taskController?.signal.removeEventListener("abort", abort);
+    };
     request.upload.addEventListener("progress", event => { if (event.lengthComputable && event.total > 0) {
       const progress = Math.min(100, Math.round(event.loaded * 100 / event.total));
       onProgress(progress);
@@ -271,7 +285,11 @@ export async function apiUploadWithProgress<T>(url: string, file: Blob, headers:
   if (task && !result.body && result.status !== 204) throw new ApiError("Chưa nhận được kết quả xử lý file. Vui lòng thử lại.", result.status);
   task?.complete();
   return result.body as T;
-  } catch (error) { task?.fail(error); throw error; }
+  } catch (error) {
+    if (taskController?.signal.aborted) throw error;
+    task?.fail(error);
+    throw error;
+  }
 }
 export async function responseBlobWithProgress(response: Response, onProgress: (percentage: number | null) => void) {
   const encoded = response.headers.get("content-encoding");

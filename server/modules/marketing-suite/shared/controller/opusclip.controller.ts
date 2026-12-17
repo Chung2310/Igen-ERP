@@ -5,6 +5,22 @@ import { OpusClipProjectModel } from "../model/opusclip-project.model";
 import { broadcastEvent } from "../socket";
 import { API_COSTS, walletService } from "../service/wallet.service";
 import { billAiCall } from "../service/ai-subscription.service";
+import { saveUserGeneratedFileUrlToIgenDrive } from "../../../../service/igen-drive-generated.service";
+
+async function persistOpusClipResults(projectId: string, userId: string, clips: any[]) {
+  await Promise.all(clips.map(async (clip, index) => {
+    if (!clip.videoUrl) return;
+    const clipKey = String(clip.clipId || index + 1).replace(/[^A-Za-z0-9._:-]/g, "-").slice(0, 100);
+    await saveUserGeneratedFileUrlToIgenDrive({
+      userId,
+      sourceKey: `opusclip:${projectId}:${clipKey}`,
+      sourceModule: "Marketing",
+      name: `OpusClip-${projectId}-${clipKey}.mp4`,
+      mimeType: "video/mp4",
+      fileUrl: clip.videoUrl,
+    });
+  }));
+}
 
 export const opusclipController = {
   /**
@@ -155,6 +171,7 @@ export const opusclipController = {
             }));
 
             project.status = "completed";
+            await persistOpusClipResults(projectId, String(project.userId), mappedClips);
             project.clips = mappedClips;
             await project.save();
           } else if (stage === "FAILED" || stage === "STALLED") {
@@ -239,6 +256,7 @@ export const opusclipController = {
         }));
 
         project.status = "completed";
+        await persistOpusClipResults(String(projectId), String(project.userId), mappedClips);
         project.clips = mappedClips;
         await project.save();
 
