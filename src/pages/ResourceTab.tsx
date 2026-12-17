@@ -16,6 +16,8 @@ import { getAccessToken, authService } from "../services/authService";
 import { FileExplorer } from "../components/resource/FileExplorer";
 import UploadProgressPanel from "../components/resource/UploadProgressPanel";
 import { useUploadQueue } from "../components/resource/useUploadQueue";
+import { useUploadManager } from "../context/UploadManagerContext";
+import { readUploadFile } from "../utils/readUploadFile";
 import { internalChatService } from "../services/internalChatService";
 import { resourceService } from "../services/resourceService";
 import { useSubTabRouter } from "../hooks/useSubTabRouter";
@@ -146,13 +148,19 @@ export default function ResourceTab() {
   const [activeTabId, setActiveTabId] = useState<string>("explorer");
   const [resources, setResources] = useState<Resource[]>([]);
   const [loading, setLoading] = useState(false);
-  const { uploadQueue, enqueueFiles, clearUploadQueue, cancelUploadQueue } = useUploadQueue({
+  const globalUploadManager = useUploadManager();
+  const localUploadQueue = useUploadQueue({
     onBatchComplete: ({ succeeded, total }) => {
       if (succeeded > 0) {
         toast.success(`Đã tải lên ${succeeded}/${total} tệp.`);
       }
     },
   });
+  const uploadQueue = globalUploadManager ? globalUploadManager.uploadQueue : localUploadQueue.uploadQueue;
+  const enqueueFiles = globalUploadManager ? globalUploadManager.enqueueFiles : localUploadQueue.enqueueFiles;
+  const clearUploadQueue = globalUploadManager ? globalUploadManager.clearUploadQueue : localUploadQueue.clearUploadQueue;
+  const cancelUploadQueue = globalUploadManager ? globalUploadManager.cancelUploadQueue : localUploadQueue.cancelUploadQueue;
+  const cancelUploadItem = globalUploadManager ? globalUploadManager.cancelUploadItem : localUploadQueue.cancelUploadItem;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const addMenuRef = useRef<HTMLDivElement>(null);
@@ -958,14 +966,11 @@ export default function ResourceTab() {
   /** Upload 1 tệp lên Google Drive; ném lỗi nếu thất bại. */
   const uploadDriveFile = async (
     file: File,
-    target: { space: string; folderId: string }
+    target: { space: string; folderId: string },
+    signal?: AbortSignal,
   ) => {
-    const base64String = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result as string);
-      reader.onerror = () => reject(new Error("Không đọc được tệp."));
-      reader.readAsDataURL(file);
-    });
+    const base64String = await readUploadFile(file, signal);
+    signal?.throwIfAborted();
 
     let url = "/api/v1/integrations/google-drive/upload";
     if (target.space !== "personal") {
@@ -973,6 +978,7 @@ export default function ResourceTab() {
     }
 
     const res = await fetch(url, {
+      signal,
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -993,9 +999,10 @@ export default function ResourceTab() {
   /** Upload 1 tệp vào kho tài liệu nội bộ; ném lỗi nếu thất bại. */
   const uploadLocalFile = async (
     file: File,
-    target: { folderId: string | null; ownerId?: string; roomId?: string }
+    target: { folderId: string | null; ownerId?: string; roomId?: string },
+    signal?: AbortSignal,
   ) => {
-    await resourceService.uploadFile(file, target.folderId, target.ownerId, target.roomId);
+    await resourceService.uploadFile(file, target.folderId, target.ownerId, target.roomId, signal);
   };
 
   /** Đưa nhiều tệp vào hàng đợi tải lên (cho phép thêm tệp mới khi đang tải). */
@@ -1018,8 +1025,8 @@ export default function ResourceTab() {
     };
 
     enqueueFiles(files, {
-      upload: (file) =>
-        isLocal ? uploadLocalFile(file, localTarget) : uploadDriveFile(file, driveTarget),
+      upload: (file, signal) =>
+        isLocal ? uploadLocalFile(file, localTarget, signal) : uploadDriveFile(file, driveTarget, signal),
       onSuccess: () => {
         if (isLocal) setRefreshTrigger((prev) => prev + 1);
         else void fetchResources();
@@ -2377,7 +2384,9 @@ export default function ResourceTab() {
                     />
 
                     {/* Tiến trình tải lên nhiều tệp */}
-                    <UploadProgressPanel queue={uploadQueue} onClose={clearUploadQueue} onCancel={cancelUploadQueue} />
+                    {!globalUploadManager && (
+                      <UploadProgressPanel queue={uploadQueue} onClose={clearUploadQueue} onCancel={cancelUploadQueue} onCancelItem={cancelUploadItem} />
+                    )}
 
                     {/* Reload/sync button */}
                     <ErpRefreshButton onClick={subTab === "TÀI LIỆU KHÁC" ? () => setRefreshTrigger(prev => prev + 1) : fetchResources} loading={loading} />

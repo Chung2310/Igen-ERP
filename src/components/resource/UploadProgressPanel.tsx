@@ -75,15 +75,39 @@ function DriveCircularSpinner() {
   );
 }
 
+/** Vòng tròn chờ kiểu Google Drive khi tệp chưa bắt đầu tải lên. */
+function DrivePendingRing() {
+  return (
+    <span
+      className="inline-flex size-6 shrink-0 items-center justify-center"
+      aria-label="Đang chờ tải lên"
+      title="Đang chờ"
+    >
+      <svg viewBox="0 0 24 24" className="size-6" fill="none" aria-hidden="true">
+        <circle
+          cx="12"
+          cy="12"
+          r="9"
+          stroke="currentColor"
+          strokeWidth="3"
+          className="text-outline-variant/75"
+        />
+      </svg>
+    </span>
+  );
+}
+
 /** Panel nổi góc phải dưới theo phong cách Google Drive hiển thị tiến trình tải lên tệp. */
 export default function UploadProgressPanel({
   queue,
   onClose,
   onCancel,
+  onCancelItem,
 }: {
   queue: UploadQueueItem[];
   onClose: () => void;
   onCancel?: () => void;
+  onCancelItem?: (id: string) => void;
 }) {
   const [collapsed, setCollapsed] = useState(false);
 
@@ -188,7 +212,7 @@ export default function UploadProgressPanel({
                 <li
                   key={f.id ?? `${f.name}-${idx}`}
                   className={cn(
-                    "flex gap-4 px-5 py-3.5 transition-colors hover:bg-surface/50",
+                    "group flex gap-4 px-5 py-3.5 transition-colors hover:bg-surface/50",
                     f.status === "error" ? "items-start" : "items-center"
                   )}
                 >
@@ -209,25 +233,30 @@ export default function UploadProgressPanel({
                       </p>
                     )}
                   </div>
-                  {f.status === "pending" && (
-                    <span
-                      className="inline-flex size-6 shrink-0 items-center justify-center"
-                      aria-label="Đang chờ tải lên"
-                      title="Đang chờ"
+                  {isInProgress && onCancelItem && f.id ? (
+                    <button
+                      type="button"
+                      onClick={() => onCancelItem(f.id!)}
+                      aria-label={`Hủy tải lên ${f.name}`}
+                      title="Hủy tải lên"
+                      className="relative inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-primary"
                     >
-                      <svg viewBox="0 0 24 24" className="size-6" fill="none" aria-hidden="true">
-                        <circle
-                          cx="12"
-                          cy="12"
-                          r="9"
-                          stroke="currentColor"
-                          strokeWidth="3"
-                          className="text-outline-variant/75"
-                        />
-                      </svg>
-                    </span>
+                      <span aria-hidden="true" className="inline-flex size-6 items-center justify-center transition-opacity duration-150 group-hover:opacity-0 group-focus-within:opacity-0 motion-reduce:transition-none">
+                        {f.status === "uploading" ? <DriveCircularSpinner /> : <DrivePendingRing />}
+                      </span>
+                      <span
+                        aria-hidden="true"
+                        className="absolute inset-0 flex items-center justify-center rounded-full bg-on-surface-variant text-surface-container-lowest opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100 motion-reduce:transition-none"
+                      >
+                        <X className="size-3.5 stroke-[2.5]" />
+                      </span>
+                    </button>
+                  ) : (
+                    <>
+                      {f.status === "pending" && <DrivePendingRing />}
+                      {f.status === "uploading" && <DriveCircularSpinner />}
+                    </>
                   )}
-                  {f.status === "uploading" && <DriveCircularSpinner />}
                   {f.status === "done" && (
                     <CheckCircle2
                       aria-hidden="true"
@@ -235,10 +264,22 @@ export default function UploadProgressPanel({
                     />
                   )}
                   {f.status === "error" && (
-                    <XCircle
-                      aria-hidden="true"
-                      className="mt-0.5 size-6 shrink-0 text-error"
-                    />
+                    onCancelItem && f.id ? (
+                      <button
+                        type="button"
+                        onClick={() => onCancelItem(f.id!)}
+                        aria-label={`Xóa thông báo lỗi ${f.name}`}
+                        title="Xóa khỏi danh sách"
+                        className="mt-0.5 inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-error transition-colors hover:bg-error/10 focus-visible:outline-2 focus-visible:outline-primary"
+                      >
+                        <XCircle aria-hidden="true" className="size-6" />
+                      </button>
+                    ) : (
+                      <XCircle
+                        aria-hidden="true"
+                        className="mt-0.5 size-6 shrink-0 text-error"
+                      />
+                    )
                   )}
                 </li>
               );

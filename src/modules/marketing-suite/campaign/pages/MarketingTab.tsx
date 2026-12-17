@@ -10,6 +10,7 @@ import {
   Sparkles,
   Settings2,
   History,
+  Share2,
 } from "lucide-react";
 import "../../shared/marketing-workspace.css";
 import { MarketingSubTabType, ContentApprovalCard } from "../../shared/types/index";
@@ -41,6 +42,7 @@ const CalendarTab = lazy(() => import("../components/marketing/CalendarTab"));
 const CampaignMediaDialog = lazy(() => import("../components/marketing/CampaignMediaDialog"));
 const MarketingAutomationSettingsPage = lazy(() => import("../../../marketing/pages/MarketingAutomationSettingsPage"));
 const MarketingDeliveriesPage = lazy(() => import("../../../marketing/pages/MarketingDeliveriesPage"));
+const CompanyIntegrationsTab = lazy(() => import("../../shared/components/settings/CompanyIntegrationsTab"));
 
 function SolidAiStudioWandIcon({ className }: { className?: string }) {
   return (
@@ -68,6 +70,8 @@ export default function MarketingTab() {
   const isUserRole = userProfile?.role === "user" || userProfile?.role === "manager";
   const canManageAutomation = userProfile?.role === "admin" || userProfile?.role === "superadmin"
     || Boolean(userProfile?.permissions?.some((permission) => permission === "*" || permission === "marketing:manage"));
+  const canAccessSocialIntegrations = userProfile?.role === "admin" || userProfile?.role === "superadmin"
+    || Boolean(userProfile?.permissions?.some((permission) => ["*", "social-integration:read", "social-integration:manage"].includes(permission)));
   const MARKETING_SUB_TAB_ROUTES = [
     { slug: "tao-chien-dich", value: "TẠO CHIẾN DỊCH" as MarketingSubTabType, label: "Tạo chiến dịch" },
     { slug: "ai-studio", value: "AI STUDIO" as MarketingSubTabType, label: "AI Studio" },
@@ -75,6 +79,9 @@ export default function MarketingTab() {
     ...(isModuleEnabled(userProfile?.enabledModules, "marketing") ? [
       { slug: "cai-dat", value: "CÀI ĐẶT TỰ ĐỘNG" as MarketingSubTabType, label: "Cài đặt tự động" },
       { slug: "nhat-ky", value: "NHẬT KÝ GỬI" as MarketingSubTabType, label: "Nhật ký gửi" },
+    ] : []),
+    ...(canAccessSocialIntegrations ? [
+      { slug: "ket-noi-mang-xa-hoi", value: "KẾT NỐI MẠNG XÃ HỘI" as MarketingSubTabType, label: "Kết nối mạng xã hội" },
     ] : []),
   ] as const;
   const [subTab, setSubTab] = useSubTabRouter<MarketingSubTabType>(MARKETING_SUB_TAB_ROUTES as any, "TẠO CHIẾN DỊCH");
@@ -667,7 +674,7 @@ export default function MarketingTab() {
       <ModuleNavigation label="Chức năng Phòng Marketing AI" activeValue={subTab} className="mb-2 lg:mb-0" id="marketing_sub_tabs_switch">
         {MARKETING_SUB_TAB_ROUTES.map(tabRoute => {
           const tab = tabRoute.value;
-          const Icon = tab === "TẠO CHIẾN DỊCH" ? Sparkles : tab === "AI STUDIO" ? SolidAiStudioWandIcon : tab === "LỊCH ĐĂNG CONTENT" ? Calendar : tab === "CÀI ĐẶT TỰ ĐỘNG" ? Settings2 : History;
+          const Icon = tab === "TẠO CHIẾN DỊCH" ? Sparkles : tab === "AI STUDIO" ? SolidAiStudioWandIcon : tab === "LỊCH ĐĂNG CONTENT" ? Calendar : tab === "CÀI ĐẶT TỰ ĐỘNG" ? Settings2 : tab === "KẾT NỐI MẠNG XÃ HỘI" ? Share2 : History;
           return <ModuleNavigationButton key={tab} active={subTab === tab} icon={<Icon />} filledIcon={tab === "AI STUDIO" ? <SolidAiStudioWandIcon /> : undefined} aria-pressed={subTab === tab} aria-controls="marketing_tab_content" onClick={() => setSubTab(tab)}>{tabRoute.label}</ModuleNavigationButton>;
         })}
       </ModuleNavigation>
@@ -680,7 +687,9 @@ export default function MarketingTab() {
               ? "flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-surface-container-lowest bg-surface-container-lowest"
             : subTab === "CÀI ĐẶT TỰ ĐỘNG" || subTab === "NHẬT KÝ GỬI"
               ? "min-h-0 flex-1 overflow-y-auto rounded-xl border border-surface-container-lowest bg-surface-container-lowest p-4 sm:p-6"
-              : "min-h-0 flex-1 overflow-y-auto rounded-xl border border-surface-container-lowest bg-surface-container-lowest p-3 sm:p-4"
+              : subTab === "KẾT NỐI MẠNG XÃ HỘI"
+                ? "min-h-0 flex-1 overflow-y-auto bg-surface p-2 sm:p-4"
+                : "min-h-0 flex-1 overflow-y-auto rounded-xl border border-surface-container-lowest bg-surface-container-lowest p-3 sm:p-4"
         }
         id="marketing_tab_content"
       >
@@ -756,6 +765,7 @@ export default function MarketingTab() {
 
           {subTab === "CÀI ĐẶT TỰ ĐỘNG" && <MarketingAutomationSettingsPage canManage={canManageAutomation} />}
           {subTab === "NHẬT KÝ GỬI" && <MarketingDeliveriesPage canManage={canManageAutomation} />}
+          {subTab === "KẾT NỐI MẠNG XÃ HỘI" && <CompanyIntegrationsTab userProfile={userProfile} />}
 
         </Suspense>
       </div>

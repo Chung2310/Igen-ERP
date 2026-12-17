@@ -5,6 +5,7 @@ import { ToastContainer } from "./pages/Toast";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { ChatUnreadProvider, useChatUnread } from "./context/ChatUnreadContext";
 import { BranchProvider, useBranch } from "./context/BranchContext";
+import { UploadManagerProvider } from "./context/UploadManagerContext";
 import type { TabType } from "./types";
 import { SEOHead } from "./seo/SEOHead";
 import { AUTH_SEO, getSeoForTab, tabToPath } from "./seo/seo-config";
@@ -489,7 +490,14 @@ export default function App() {
   }
 
   if (isSuperAdminPath(window.location.pathname)) {
-    return <AppErrorBoundary><Suspense fallback={<AuthLoader />}><SuperAdminShell /></Suspense><ToastContainer /></AppErrorBoundary>;
+    return (
+      <AppErrorBoundary>
+        <UploadManagerProvider>
+          <Suspense fallback={<AuthLoader />}><SuperAdminShell /></Suspense>
+        </UploadManagerProvider>
+        <ToastContainer />
+      </AppErrorBoundary>
+    );
   }
 
   return (
@@ -497,7 +505,9 @@ export default function App() {
       <AuthProvider>
         <ChatUnreadProvider>
           <BranchProvider>
-            <AppContent />
+            <UploadManagerProvider>
+              <AppContent />
+            </UploadManagerProvider>
           </BranchProvider>
           <ToastContainer />
         </ChatUnreadProvider>

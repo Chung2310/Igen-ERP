@@ -160,9 +160,18 @@ export class GoogleDriveService {
     buffer: Buffer,
     name: string,
     mimeType: string,
-    parentId: string
+    parentId: string,
+    signal?: AbortSignal,
   ) {
     const drive = google.drive({ version: "v3", auth });
+    signal?.throwIfAborted();
+    // Reserve the ID so cancellation can remove a file even if its response was lost.
+    const reservedId = signal
+      ? (await drive.files.generateIds({ count: 1, space: "drive" }, { signal })).data.ids?.[0]
+      : undefined;
+    signal?.throwIfAborted();
+    if (signal && !reservedId) throw new Error("Không tạo được mã tệp Google Drive.");
+    try {
     
     // Đọc buffer dưới dạng stream Readable
     const stream = new Readable();
@@ -170,6 +179,7 @@ export class GoogleDriveService {
     stream.push(null);
 
     const fileMetadata = {
+      ...(reservedId ? { id: reservedId } : {}),
       name,
       parents: [parentId],
     };
@@ -183,7 +193,8 @@ export class GoogleDriveService {
       requestBody: fileMetadata,
       media,
       fields: "id, name, mimeType, webViewLink, webContentLink, thumbnailLink, size",
-    });
+    }, { signal });
+    signal?.throwIfAborted();
 
     // Cấp quyền đọc cho tất cả mọi người để có thể lấy link thumbnail và download trực tiếp hiển thị trên ERP
     try {
@@ -193,12 +204,22 @@ export class GoogleDriveService {
           role: "reader",
           type: "anyone",
         },
-      });
+      }, { signal });
     } catch (err: any) {
       console.warn("Không thể thiết lập quyền công khai cho file:", err.message);
     }
 
+    signal?.throwIfAborted();
     return file.data;
+    } catch (error) {
+      if (signal?.aborted && reservedId) {
+        try { await drive.files.delete({ fileId: reservedId }); }
+        catch (cleanupError: any) {
+          if (cleanupError.code !== 404) console.error("Không thể dọn tệp tải lên đã hủy:", cleanupError);
+        }
+      }
+      throw error;
+    }
   }
 
   /**

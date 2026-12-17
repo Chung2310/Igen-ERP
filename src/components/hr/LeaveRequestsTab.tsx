@@ -2,6 +2,9 @@ import React, { useState, useEffect } from "react";
 import { HrEmptyIllustration } from "./HrEmptyIllustration";
 import { createPortal } from "react-dom";
 import { HrStatusBadge } from "./HrStatusBadge";
+import { readUploadFile } from "../../utils/readUploadFile";
+import { runGlobalUploadTask } from "../../utils/globalUploadBridge";
+import { validateMediaUploadSize } from "../../utils/mediaUploadSize";
 import {
   ChevronLeft,
   ChevronRight,
@@ -119,42 +122,41 @@ export default function LeaveRequestsTab({
   };
 
   const uploadFileToCloudinary = async (file: File): Promise<{ url: string; uploadToken: string }> => {
-    const reader = new FileReader();
-    const fileBase64 = await new Promise<string>((resolve, reject) => {
-      reader.onload = () => resolve(reader.result as string);
-      reader.onerror = (error) => reject(error);
-      reader.readAsDataURL(file);
-    });
+    return runGlobalUploadTask(file, async (targetFile, signal) => {
+      validateMediaUploadSize(targetFile);
+      const fileBase64 = await readUploadFile(targetFile, signal);
 
-    const res = await fetch("/api/v1/media/upload", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${getAccessToken()}`,
-      },
-      body: JSON.stringify({
-        file: fileBase64,
-        sourceType: "hr.leave",
-        fileName: file.name,
-        mimeType: file.type,
-        size: file.size,
-      }),
-    });
+      const res = await fetch("/api/v1/media/upload", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${getAccessToken()}`,
+        },
+        signal,
+        body: JSON.stringify({
+          file: fileBase64,
+          sourceType: "hr.leave",
+          fileName: targetFile.name,
+          mimeType: targetFile.type,
+          size: targetFile.size,
+        }),
+      });
 
-    if (!res.ok) {
-      const errorJson = await res.json().catch(() => ({}));
-      let details = "";
-      if (errorJson.errors) {
-        details = Object.entries(errorJson.errors)
-          .map(([key, msgs]: any) => `${key}: ${msgs.join(", ")}`)
-          .join("; ");
+      if (!res.ok) {
+        const errorJson = await res.json().catch(() => ({}));
+        let details = "";
+        if (errorJson.errors) {
+          details = Object.entries(errorJson.errors)
+            .map(([key, msgs]: any) => `${key}: ${msgs.join(", ")}`)
+            .join("; ");
+        }
+        throw new Error((errorJson.message || "Lỗi tải tệp lên máy chủ.") + (details ? ` [${details}]` : ""));
       }
-      throw new Error((errorJson.message || "Lỗi tải tệp lên máy chủ.") + (details ? ` [${details}]` : ""));
-    }
 
-    const json = await res.json();
-    if (!json.url || !json.uploadToken) throw new Error("Upload không trả về token quản lý tài nguyên.");
-    return { url: json.url, uploadToken: json.uploadToken };
+      const json = await res.json();
+      if (!json.url || !json.uploadToken) throw new Error("Upload không trả về token quản lý tài nguyên.");
+      return { url: json.url, uploadToken: json.uploadToken };
+    });
   };
 
   const fetchLeaveBalance = async (employeeId = appEmployeeId, leaveYear = Number(appStartDate.slice(0, 4))) => {

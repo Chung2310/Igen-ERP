@@ -75,6 +75,19 @@ export function createMediaController(dependencies: MediaControllerDependencies)
     async upload(req: AuthenticatedRequest, res: Response) {
       try {
         const { file, folder, sourceType, name, fileName, mimeType, size, companyCode } = req.body;
+        const gotBytes =
+          typeof size === "number" && Number.isFinite(size) && size > 0
+            ? size
+            : estimateBase64Bytes(file);
+        const inferredMaxBytes = isVideoUpload(mimeType, fileName || name, file)
+          ? 100 * 1024 * 1024
+          : 10 * 1024 * 1024;
+        if (gotBytes && gotBytes > inferredMaxBytes) {
+          return res.status(413).json({
+            status: "error",
+            message: `Tệp quá lớn (${formatMegabytes(gotBytes)}). Dung lượng tối đa cho loại tệp này là ${formatMegabytes(inferredMaxBytes)}. Vui lòng nén tệp nhỏ hơn.`,
+          });
+        }
         if (sourceType) {
           if (!req.user?.id || !req.user.companyCode) {
             return res.status(401).json({ status: "error", message: "Người dùng chưa xác thực." });

@@ -3,7 +3,7 @@ import { HrEmptyIllustration } from "./HrEmptyIllustration";
 import {
   BookOpen,
   CheckCircle2,
-  ExternalLink,
+  Download,
   Eye,
   Plus,
   Play,
@@ -1760,7 +1760,7 @@ export default function TrainingTab({
                                         rel="noopener noreferrer"
                                         className="text-[10px] font-bold text-[#007eb8] hover:text-[#006b9d] hover:underline flex items-center gap-1 font-sans"
                                       >
-                                        <ExternalLink className="size-3" aria-hidden="true" /> Tải về tài liệu
+                                        <Download className="size-3" aria-hidden="true" /> Tải về tài liệu
                                       </a>
                                     </div>
                                   </div>
@@ -2019,7 +2019,7 @@ export default function TrainingTab({
                     rel="noopener noreferrer"
                     className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container-lowest px-3 text-xs font-medium text-primary hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary"
                   >
-                    <ExternalLink className="size-3.5" aria-hidden="true" />
+                    <Download className="size-3.5" aria-hidden="true" />
                     Tải về tài liệu
                   </a>
                   <button
@@ -2057,7 +2057,7 @@ export default function TrainingTab({
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1.5 rounded-lg border border-outline-variant bg-surface px-3 py-1.5 text-xs font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary"
                     >
-                      <ExternalLink className="size-3.5" aria-hidden="true" />
+                      <Download className="size-3.5" aria-hidden="true" />
                       Tải về tài liệu
                     </a>
                   </div>

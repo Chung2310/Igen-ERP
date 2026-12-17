@@ -1,4 +1,5 @@
 import { getAccessToken } from "../../shared/services/authService";
+import { runGlobalUploadTask } from "../../../../utils/globalUploadBridge";
 
 export type KnowledgeChannelScope =
   | "facebook"
@@ -118,20 +119,21 @@ export const companyKnowledgeService = {
     file: File,
     scopes: KnowledgeScopes
   ) {
-    return requestJson<{
+    return runGlobalUploadTask(file, async (targetFile, signal) => requestJson<{
       status: "success";
       title: string;
       documentId: string;
       chunksCount: number;
     }>("/api/v1/company-knowledge/documents/upload", {
       method: "POST",
+      signal,
       body: JSON.stringify({
-        fileName: file.name,
-        fileBase64: await fileToBase64(file),
-        mimeType: file.type || "application/octet-stream",
+        fileName: targetFile.name,
+        fileBase64: await fileToBase64(targetFile),
+        mimeType: targetFile.type || "application/octet-stream",
         ...scopes,
       }),
-    });
+    }));
   },
 
   syncDrive(

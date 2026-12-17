@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { InventoryEmptyIllustration } from "./InventoryEmptyIllustration";
 import {
   AlertTriangle,
-  BrainCircuit,
+  Compass,
   Calendar,
   CheckCircle2,
   ChevronLeft,
@@ -121,8 +121,8 @@ function buildAreaPath(points: Array<{ x: number; y: number }>, baseline: number
 /** Biểu đồ trực quan nhu cầu thực tế 30 ngày + dự báo 30 ngày tới của SKU */
 function ForecastChart({ item }: { item: InventoryForecastItem }) {
   const width = 640;
-  const height = 220;
-  const padding = { top: 20, right: 24, bottom: 28, left: 24 };
+  const height = 176;
+  const padding = { top: 16, right: 20, bottom: 24, left: 20 };
   const chartHeight = height - padding.top - padding.bottom;
   const chartWidth = width - padding.left - padding.right;
 
@@ -160,27 +160,27 @@ function ForecastChart({ item }: { item: InventoryForecastItem }) {
   const splitX = padding.left + (history.length * chartWidth) / totalPoints;
 
   return (
-    <div className="relative overflow-hidden rounded-xl border border-slate-200/90 bg-gradient-to-b from-slate-50/60 to-white p-3 shadow-2xs">
+    <div className="relative overflow-hidden rounded-xl border border-slate-200/90 bg-white p-3">
       {/* Top Labels */}
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2 px-1 text-xs">
+      <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 px-1 text-xs">
         <div className="flex items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+          <span className="inline-flex items-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
+            <span className="size-1.5 rounded-full bg-emerald-500" />
             Thực xuất 30 ngày
           </span>
-          <span className="inline-flex items-center gap-1.5 rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
-            <span className="h-1.5 w-1.5 rounded-full bg-indigo-500" />
+          <span className="inline-flex items-center gap-1.5 rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700">
+            <span className="size-1.5 rounded-full bg-indigo-500" />
             Dự báo 30 ngày tới
           </span>
         </div>
-        <span className="font-mono text-[10px] font-medium text-slate-400">
+        <span className="font-mono text-[11px] font-medium tabular-nums text-on-surface-variant">
           Đỉnh: {maxValue} sp/ngày
         </span>
       </div>
 
       {/* SVG Canvas */}
       <svg
-        className="h-44 w-full"
+        className="h-36 w-full"
         viewBox={`0 0 ${width} ${height}`}
         preserveAspectRatio="none"
         role="img"
@@ -330,8 +330,9 @@ export function AiForecastPanel({
   const [filterLevel, setFilterLevel] = useState<"all" | "shortage" | "warning" | "excess" | "balanced">("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedSku, setSelectedSku] = useState<string | null>(null);
+  const [selectedRowKey, setSelectedRowKey] = useState<string | null>(null);
   const [page, setPage] = useState(1);
-  const pageSize = 8;
+  const pageSize = 10;
 
   useEffect(() => {
     let active = true;
@@ -629,28 +630,28 @@ export function AiForecastPanel({
       </div>
 
       {/* ── 3. Bố cục 2 Cột: Bảng Danh sách SKU (Trái) & Soi Chi tiết + Biểu đồ (Phải) ── */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 items-start">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 items-stretch">
         {/* Cột trái: Bảng danh sách SKU cần điều chỉnh (7 cols) */}
-        <div className="lg:col-span-7 flex flex-col rounded-2xl border border-slate-200/90 bg-white shadow-2xs overflow-hidden">
-          <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/50 px-4 py-3">
-            <div>
-              <h4 className="font-bold text-xs uppercase tracking-wide text-slate-800 flex items-center gap-1.5">
-                <Package className="h-4 w-4 text-teal-700" />
-                Danh mục điều chỉnh & Tồn kho khả dụng
+        <div className="lg:col-span-7 flex flex-col rounded-2xl border border-slate-200/90 bg-white shadow-xs overflow-hidden">
+          <div className="flex items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/60 px-4 py-3">
+            <div className="min-w-0">
+              <h4 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900 text-balance">
+                <Package className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                Danh mục điều chỉnh &amp; Tồn kho khả dụng
               </h4>
-              <p className="mt-0.5 text-[11px] text-slate-500">
-                Click chọn từng dòng để soi biểu đồ xu hướng và phân tích nhu cầu chi tiết
+              <p className="mt-0.5 text-xs text-slate-500 text-pretty">
+                Chọn từng dòng để xem biểu đồ xu hướng và phân tích nhu cầu chi tiết
               </p>
             </div>
-            <span className="text-xs font-semibold text-slate-400">
+            <span className="shrink-0 text-xs font-medium tabular-nums text-slate-500">
               {filteredItems.length} kết quả
             </span>
           </div>
 
           {/* Table Container */}
-          <div className="overflow-x-auto">
+          <div className="flex-1 overflow-x-auto">
             {warehouseForecastLoading && !effectiveForecast.items.length ? (
-              <div className="p-8 text-center text-xs font-semibold text-slate-500">
+              <div className="p-8 text-center text-xs font-medium text-slate-500">
                 Đang đồng bộ tồn kho và dữ liệu dự báo...
               </div>
             ) : filteredItems.length === 0 ? (
@@ -660,65 +661,69 @@ export function AiForecastPanel({
               </div>
             ) : (
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-100 bg-slate-50/80 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                <thead className="border-b border-slate-100 bg-slate-50/70 text-xs font-medium text-slate-500">
                   <tr>
-                    <th className="px-3.5 py-2.5">Sản phẩm / SKU</th>
-                    <th className="px-2.5 py-2.5 text-right">Tồn kho</th>
-                    <th className="px-2.5 py-2.5 text-right">Nhu cầu/ngày</th>
-                    <th className="px-2.5 py-2.5 text-right">Dự báo 30d</th>
-                    <th className="px-2.5 py-2.5 text-right">Đủ dùng</th>
-                    <th className="px-3 py-2.5">Định hướng</th>
+                    <th className="min-w-[180px] px-3.5 py-2.5">Sản phẩm / SKU</th>
+                    <th className="whitespace-nowrap px-2.5 py-2.5 text-right">Tồn kho</th>
+                    <th className="whitespace-nowrap px-2.5 py-2.5 text-right">Nhu cầu/ngày</th>
+                    <th className="whitespace-nowrap px-2.5 py-2.5 text-right">Dự báo 30d</th>
+                    <th className="whitespace-nowrap px-2.5 py-2.5 text-right">Đủ dùng</th>
+                    <th className="whitespace-nowrap px-3 py-2.5">Định hướng</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {paginatedItems.map(({ item, adjustment }) => {
-                    const isSelected = item.sku === selectedSku;
+                  {paginatedItems.map(({ item, adjustment }, index) => {
+                    const rowKey = `${item.productId || item.sku}::${(page - 1) * pageSize + index}`;
+                    const isSelected = selectedRowKey ? selectedRowKey === rowKey : index === 0 && item.sku === selectedSku;
                     return (
                       <tr
-                        key={item.productId || item.sku}
-                        onClick={() => setSelectedSku(item.sku)}
+                        key={rowKey}
+                        onClick={() => {
+                          setSelectedSku(item.sku);
+                          setSelectedRowKey(rowKey);
+                        }}
                         className={`transition-colors cursor-pointer select-none ${
                           isSelected
-                            ? "bg-teal-50/60 font-medium"
+                            ? "bg-slate-100/90 font-medium"
                             : "hover:bg-slate-50/80"
                         }`}
                       >
-                        <td className="px-3.5 py-3">
+                        <td className="px-3.5 py-2.5">
                           <p
-                            className={`font-semibold line-clamp-1 ${
-                              isSelected ? "text-teal-900" : "text-slate-800"
+                            className={`font-medium line-clamp-1 ${
+                              isSelected ? "text-slate-950" : "text-slate-800"
                             }`}
                             title={item.name}
                           >
                             {item.name}
                           </p>
-                          <div className="mt-0.5 flex items-center gap-1.5 font-mono text-[10px] text-slate-400">
+                          <div className="mt-0.5 flex items-center gap-1.5 font-mono text-[11px] text-slate-400">
                             <span>{item.sku}</span>
                             {item.category && <span>• {item.category}</span>}
                           </div>
                         </td>
 
-                        <td className="px-2.5 py-3 text-right font-bold tabular-nums text-slate-800">
+                        <td className="whitespace-nowrap px-2.5 py-2.5 text-right font-semibold tabular-nums text-slate-800">
                           {formatNumber(item.currentStock)}
                         </td>
 
-                        <td className="px-2.5 py-3 text-right font-medium tabular-nums text-slate-600">
+                        <td className="whitespace-nowrap px-2.5 py-2.5 text-right tabular-nums text-slate-600">
                           {formatDemand(item.averageDailyDemand)}
                         </td>
 
-                        <td className="px-2.5 py-3 text-right font-medium tabular-nums text-slate-600">
+                        <td className="whitespace-nowrap px-2.5 py-2.5 text-right tabular-nums text-slate-600">
                           {formatNumber(item.forecast30Days)}
                         </td>
 
-                        <td className="px-2.5 py-3 text-right font-medium tabular-nums text-slate-600">
+                        <td className="whitespace-nowrap px-2.5 py-2.5 text-right tabular-nums text-slate-600">
                           {item.daysOfCover === null
                             ? "—"
                             : `${formatDemand(item.daysOfCover)} ngày`}
                         </td>
 
-                        <td className="px-3 py-3">
+                        <td className="whitespace-nowrap px-3 py-2.5">
                           <span
-                            className={`inline-block rounded-full border px-2 py-0.5 text-[10px] font-bold ${adjustment.badgeClass}`}
+                            className={`inline-block rounded-full border px-2 py-0.5 text-[11px] font-medium ${adjustment.badgeClass}`}
                           >
                             {adjustment.label}
                           </span>
@@ -733,26 +738,28 @@ export function AiForecastPanel({
 
           {/* Pagination */}
           {totalPages > 1 && (
-            <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/60 px-4 py-2.5 text-xs text-slate-600">
+            <div className="mt-auto flex items-center justify-between border-t border-slate-100 bg-slate-50/60 px-4 py-2.5 text-xs text-slate-600 tabular-nums">
               <span>
                 Trang {page} / {totalPages}
               </span>
               <div className="flex items-center gap-1">
                 <button
                   type="button"
+                  aria-label="Trang trước"
                   disabled={page <= 1}
                   onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  className="rounded-lg border border-slate-200 bg-white p-1 hover:bg-slate-50 disabled:opacity-40 transition-colors cursor-pointer"
+                  className="rounded-lg border border-slate-200 bg-white p-1.5 hover:bg-slate-50 disabled:opacity-40 transition-colors cursor-pointer"
                 >
-                  <ChevronLeft className="h-4 w-4" />
+                  <ChevronLeft className="size-4" aria-hidden="true" />
                 </button>
                 <button
                   type="button"
+                  aria-label="Trang sau"
                   disabled={page >= totalPages}
                   onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  className="rounded-lg border border-slate-200 bg-white p-1 hover:bg-slate-50 disabled:opacity-40 transition-colors cursor-pointer"
+                  className="rounded-lg border border-slate-200 bg-white p-1.5 hover:bg-slate-50 disabled:opacity-40 transition-colors cursor-pointer"
                 >
-                  <ChevronRight className="h-4 w-4" />
+                  <ChevronRight className="size-4" aria-hidden="true" />
                 </button>
               </div>
             </div>
@@ -760,110 +767,112 @@ export function AiForecastPanel({
         </div>
 
         {/* Cột phải: Chi tiết & Kích hoạt Biểu đồ SVG dự báo (5 cols) */}
-        <div className="lg:col-span-5 flex flex-col rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs space-y-4">
+        <div className="lg:col-span-5 flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs space-y-3.5">
           {selectedItemData ? (
             <>
-              {/* Product Header & Quick Badges */}
-              <div className="border-b border-slate-100 pb-3">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-teal-700 bg-teal-50 px-2 py-0.5 rounded-md">
-                      Mã: {selectedItemData.item.sku}
+              <div className="space-y-3.5">
+                {/* Product Header & Quick Badges */}
+                <div className="border-b border-slate-100 pb-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <span className="inline-block rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-medium uppercase tracking-wider text-slate-600">
+                        Mã: {selectedItemData.item.sku}
+                      </span>
+                      <h3 className="mt-1.5 text-sm font-semibold text-slate-900 leading-snug text-balance">
+                        {selectedItemData.item.name}
+                      </h3>
+                    </div>
+                    <span
+                      className={`shrink-0 rounded-full border px-2.5 py-1 text-xs font-medium ${selectedItemData.adjustment.badgeClass}`}
+                    >
+                      {selectedItemData.adjustment.label}
                     </span>
-                    <h3 className="mt-1 font-bold text-sm text-slate-900 leading-snug">
-                      {selectedItemData.item.name}
-                    </h3>
                   </div>
-                  <span
-                    className={`rounded-full border px-2.5 py-1 text-xs font-bold shrink-0 ${selectedItemData.adjustment.badgeClass}`}
-                  >
-                    {selectedItemData.adjustment.label}
-                  </span>
-                </div>
-              </div>
-
-              {/* Forecast SVG Chart */}
-              <div>
-                <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wide flex items-center gap-1 mb-1.5">
-                  <TrendingUp className="h-3.5 w-3.5 text-teal-600" />
-                  Biểu đồ nhu cầu & Xu hướng 30 ngày tới
-                </p>
-                <ForecastChart item={selectedItemData.item} />
-              </div>
-
-              {/* 4 Detail Metric Cards */}
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5">
-                  <span className="text-[10px] uppercase font-bold text-slate-400 block">
-                    Tồn khả dụng
-                  </span>
-                  <span className="mt-0.5 text-base font-black tabular-nums text-slate-800 block">
-                    {formatNumber(selectedItemData.item.currentStock)}
-                  </span>
-                  <span className="text-[10px] text-slate-400">
-                    Báo động: {selectedItemData.item.minStockAlert} sp
-                  </span>
                 </div>
 
-                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5">
-                  <span className="text-[10px] uppercase font-bold text-slate-400 block">
-                    Tốc độ bán
-                  </span>
-                  <span className="mt-0.5 text-base font-black tabular-nums text-slate-800 block">
-                    {formatDemand(selectedItemData.item.averageDailyDemand)}{" "}
-                    <span className="text-[11px] font-semibold text-slate-500">sp/ngày</span>
-                  </span>
-                  <span className="text-[10px] text-slate-400">
-                    Xuất 30d: {selectedItemData.item.last30DaysDemand} sp
-                  </span>
+                {/* Forecast SVG Chart */}
+                <div>
+                  <p className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-slate-600">
+                    <TrendingUp className="size-3.5 text-primary" aria-hidden="true" />
+                    Biểu đồ nhu cầu &amp; Xu hướng 30 ngày tới
+                  </p>
+                  <ForecastChart item={selectedItemData.item} />
                 </div>
 
-                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5">
-                  <span className="text-[10px] uppercase font-bold text-slate-400 block">
-                    Độ phủ tồn kho
-                  </span>
-                  <span className="mt-0.5 text-base font-black tabular-nums text-slate-800 block">
-                    {selectedItemData.item.daysOfCover !== null
-                      ? `${formatDemand(selectedItemData.item.daysOfCover)} ngày`
-                      : "—"}
-                  </span>
-                  <span className="text-[10px] text-slate-400">
-                    Dự kiến đủ dùng
-                  </span>
+                {/* 4 Detail Metric Cards */}
+                <div className="grid grid-cols-2 gap-2.5 text-xs">
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5">
+                    <span className="block text-[11px] font-medium text-slate-500">
+                      Tồn khả dụng
+                    </span>
+                    <span className="mt-0.5 block text-base font-semibold tabular-nums text-slate-900">
+                      {formatNumber(selectedItemData.item.currentStock)}
+                    </span>
+                    <span className="text-[11px] tabular-nums text-slate-500">
+                      Báo động: {selectedItemData.item.minStockAlert} sp
+                    </span>
+                  </div>
+
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5">
+                    <span className="block text-[11px] font-medium text-slate-500">
+                      Tốc độ bán
+                    </span>
+                    <span className="mt-0.5 block text-base font-semibold tabular-nums text-slate-900">
+                      {formatDemand(selectedItemData.item.averageDailyDemand)}{" "}
+                      <span className="text-xs font-normal text-slate-500">sp/ngày</span>
+                    </span>
+                    <span className="text-[11px] tabular-nums text-slate-500">
+                      Xuất 30d: {selectedItemData.item.last30DaysDemand} sp
+                    </span>
+                  </div>
+
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5">
+                    <span className="block text-[11px] font-medium text-slate-500">
+                      Độ phủ tồn kho
+                    </span>
+                    <span className="mt-0.5 block text-base font-semibold tabular-nums text-slate-900">
+                      {selectedItemData.item.daysOfCover !== null
+                        ? `${formatDemand(selectedItemData.item.daysOfCover)} ngày`
+                        : "—"}
+                    </span>
+                    <span className="text-[11px] text-slate-500">
+                      Dự kiến đủ dùng
+                    </span>
+                  </div>
+
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5">
+                    <span className="block text-[11px] font-medium text-slate-500">
+                      {selectedItemData.item.suggestedReorderQty > 0
+                        ? "Đề xuất bổ sung"
+                        : "Dự báo 30 ngày"}
+                    </span>
+                    <span
+                      className={`mt-0.5 block text-base font-semibold tabular-nums ${
+                        selectedItemData.item.suggestedReorderQty > 0
+                          ? "text-rose-600"
+                          : "text-slate-900"
+                      }`}
+                    >
+                      {selectedItemData.item.suggestedReorderQty > 0
+                        ? `+${formatNumber(selectedItemData.item.suggestedReorderQty)} sp`
+                        : `${formatNumber(selectedItemData.item.forecast30Days)} sp`}
+                    </span>
+                    <span className="text-[11px] text-slate-500">
+                      {selectedItemData.item.suggestedReorderQty > 0
+                        ? "Để đạt mức an toàn"
+                        : "Nhu cầu tháng tới"}
+                    </span>
+                  </div>
                 </div>
 
-                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5">
-                  <span className="text-[10px] uppercase font-bold text-slate-400 block">
-                    {selectedItemData.item.suggestedReorderQty > 0
-                      ? "Đề xuất bổ sung"
-                      : "Dự báo 30 ngày"}
-                  </span>
-                  <span
-                    className={`mt-0.5 text-base font-black tabular-nums block ${
-                      selectedItemData.item.suggestedReorderQty > 0
-                        ? "text-rose-600"
-                        : "text-slate-800"
-                    }`}
-                  >
-                    {selectedItemData.item.suggestedReorderQty > 0
-                      ? `+${formatNumber(selectedItemData.item.suggestedReorderQty)} sp`
-                      : `${formatNumber(selectedItemData.item.forecast30Days)} sp`}
-                  </span>
-                  <span className="text-[10px] text-slate-400">
-                    {selectedItemData.item.suggestedReorderQty > 0
-                      ? "Để đạt mức an toàn"
-                      : "Nhu cầu tháng tới"}
-                  </span>
+                {/* Actionable Explanation Box */}
+                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs leading-relaxed text-slate-600 text-pretty">
+                  <div className="mb-1 flex items-center gap-1.5 font-semibold text-slate-900">
+                    <Compass className="size-4 text-primary" aria-hidden="true" />
+                    Định hướng
+                  </div>
+                  <p>{selectedItemData.adjustment.action}</p>
                 </div>
-              </div>
-
-              {/* Actionable Explanation Box */}
-              <div className="rounded-xl border border-slate-200/90 bg-slate-50/80 p-3 text-xs leading-relaxed text-slate-600">
-                <div className="flex items-center gap-1.5 font-bold text-slate-800 mb-1">
-                  <BrainCircuit className="h-4 w-4 text-teal-600" />
-                  Định hướng
-                </div>
-                <p>{selectedItemData.adjustment.action}</p>
               </div>
 
               {/* Action Buttons */}
@@ -878,9 +887,9 @@ export function AiForecastPanel({
                           selectedItemData.item.suggestedReorderQty
                         )
                       }
-                      className="flex-1 flex items-center justify-center gap-1.5 rounded-xl bg-teal-700 py-2.5 px-3 text-xs font-semibold text-white shadow-2xs hover:bg-teal-800 transition-colors cursor-pointer"
+                      className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-primary px-3 text-xs font-medium text-on-primary shadow-xs hover:bg-primary/90 transition-colors cursor-pointer"
                     >
-                      <PackagePlus className="h-3.5 w-3.5" />
+                      <PackagePlus className="size-4 shrink-0" aria-hidden="true" />
                       Tạo phiếu nhập (+{formatNumber(selectedItemData.item.suggestedReorderQty)} sp)
                     </button>
 
@@ -892,10 +901,10 @@ export function AiForecastPanel({
                           selectedItemData.item.suggestedReorderQty
                         )
                       }
-                      className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white py-2.5 px-3 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 transition-colors cursor-pointer"
+                      className="flex h-10 min-w-[112px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
                       title="Sao chép SKU và số lượng"
                     >
-                      <Copy className="h-3.5 w-3.5 text-slate-400" />
+                      <Copy className="size-3.5 text-slate-400" aria-hidden="true" />
                       Sao chép
                     </button>
                   </>
@@ -906,9 +915,9 @@ export function AiForecastPanel({
                       navigator.clipboard.writeText(selectedItemData.item.sku);
                       toast.success(`Đã sao chép mã SKU: ${selectedItemData.item.sku}`);
                     }}
-                    className="w-full flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white py-2.5 px-3 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 transition-colors cursor-pointer"
+                    className="flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
                   >
-                    <Copy className="h-3.5 w-3.5 text-slate-400" />
+                    <Copy className="size-3.5 text-slate-400" aria-hidden="true" />
                     Sao chép mã SKU
                   </button>
                 )}
@@ -916,7 +925,7 @@ export function AiForecastPanel({
             </>
           ) : (
             <div className="p-12 text-center text-xs text-slate-400">
-              <Package className="mx-auto h-8 w-8 text-slate-300 mb-2" />
+              <Package className="mx-auto mb-2 size-8 text-slate-300" aria-hidden="true" />
               Chọn một sản phẩm từ bảng danh sách bên trái để soi biểu đồ xu hướng.
             </div>
           )}
@@ -943,17 +952,15 @@ export function AiForecastPanel({
                 key={recommendation.id}
                 recommendation={recommendation}
                 onApply={() => {
-                  const target = allItemsWithAdjustment.find(
-                    (entry) => entry.item.sku === recommendation.sku
-                  );
-                  if (target) {
-                    setSelectedSku(target.item.sku);
-                    if (target.item.suggestedReorderQty > 0) {
-                      handleCreateInbound(target.item.sku, target.item.suggestedReorderQty);
-                    } else {
-                      toast.info(`Đã chọn SKU: ${target.item.sku}`);
-                    }
-                  }
+                  const baseId = recommendation.id.replace(/-(?:reorder|overstock|max-stock)$/, "");
+                  const target =
+                    allItemsWithAdjustment.find((entry) => entry.item.productId === baseId) ||
+                    allItemsWithAdjustment.find((entry) => entry.item.sku === recommendation.sku);
+                  if (target) setSelectedSku(target.item.sku);
+                  const qty = target?.item.suggestedReorderQty && target.item.suggestedReorderQty > 0
+                    ? target.item.suggestedReorderQty
+                    : 1;
+                  handleCreateInbound(recommendation.sku, qty);
                 }}
               />
             ))}
