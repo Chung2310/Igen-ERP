@@ -88,19 +88,89 @@ import { toast } from "./Toast";
 import { getApiErrorMessage } from "../utils/errorMessage";
 
 
+type OutboxEntry = { message: ChatMessage; error?: string };
+const FAILED_OUTBOX_STORAGE_PREFIX = "igen_chat_failed_outbox:";
+
+function readStoredFailedOutbox(storageKey: string): Record<string, OutboxEntry> {
+  if (!storageKey) return {};
+  try {
+    const raw = localStorage.getItem(storageKey);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const restored: Record<string, OutboxEntry> = {};
+    for (const [id, entry] of Object.entries(parsed as Record<string, unknown>)) {
+      if (!entry || typeof entry !== "object") continue;
+      const candidate = entry as Partial<OutboxEntry>;
+      if (!candidate.message || typeof candidate.error !== "string" || !candidate.error) continue;
+      const attachments = Array.isArray(candidate.message.attachments)
+        ? candidate.message.attachments.map((att) => ({
+            ...att,
+            url: typeof att.url === "string" && !att.url.startsWith("blob:") ? att.url : "",
+          }))
+        : [];
+      restored[id] = {
+        message: { ...candidate.message, attachments },
+        error: candidate.error,
+      };
+    }
+    return restored;
+  } catch {
+    return {};
+  }
+}
+
 export default function ChatTab() {
   const { userProfile } = useAuth();
   const { markRoomRead } = useChatUnread();
   const currentUserId = userProfile?.uid || "";
   const companyCode = userProfile?.companyCode || "SYSTEM";
+  const failedOutboxStorageKey = currentUserId ? `${FAILED_OUTBOX_STORAGE_PREFIX}${currentUserId}` : "";
 
   // State
   const [rooms, setRooms] = useState<ChatRoom[]>([]);
   const [activeRoom, setActiveRoom] = useState<ChatRoom | null>(null);
   const [serverMessages, setMessages] = useState<ChatMessage[]>([]);
-  const [outbox, setOutbox] = useState<Record<string, { message: ChatMessage; error?: string }>>({});
+  const [outbox, setOutbox] = useState<Record<string, OutboxEntry>>(() => readStoredFailedOutbox(failedOutboxStorageKey));
+  const hydratedOutboxKeyRef = useRef<string>(failedOutboxStorageKey);
   const localFiles = useRef(new Map<string, File>());
   const uploadedFiles = useRef(new Map<string, ChatAttachment>());
+
+  useEffect(() => {
+    if (!failedOutboxStorageKey || hydratedOutboxKeyRef.current === failedOutboxStorageKey) return;
+    hydratedOutboxKeyRef.current = failedOutboxStorageKey;
+    const restored = readStoredFailedOutbox(failedOutboxStorageKey);
+    if (Object.keys(restored).length > 0) {
+      setOutbox((prev) => ({ ...restored, ...prev }));
+    }
+  }, [failedOutboxStorageKey]);
+
+  useEffect(() => {
+    if (!failedOutboxStorageKey || hydratedOutboxKeyRef.current !== failedOutboxStorageKey) return;
+    const failedEntries: Record<string, OutboxEntry> = {};
+    for (const [id, entry] of Object.entries(outbox)) {
+      if (!entry.error) continue;
+      failedEntries[id] = {
+        message: {
+          ...entry.message,
+          attachments: (entry.message.attachments || []).map((att) => ({
+            ...att,
+            url: att.url.startsWith("blob:") ? "" : att.url,
+          })),
+        },
+        error: entry.error,
+      };
+    }
+    try {
+      if (Object.keys(failedEntries).length === 0) {
+        localStorage.removeItem(failedOutboxStorageKey);
+      } else {
+        localStorage.setItem(failedOutboxStorageKey, JSON.stringify(failedEntries));
+      }
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [outbox, failedOutboxStorageKey]);
   const activeRoomIdRef = useRef(activeRoom?._id);
   activeRoomIdRef.current = activeRoom?._id;
   const messages = useMemo(() => [...serverMessages.filter(message => !outbox[message._id]), ...Object.values(outbox)
@@ -2797,8 +2867,8 @@ export default function ChatTab() {
                                     {msg.attachments.map((file, idx) => (
                                       <div key={idx} className="relative">
                                       {(() => {
-                                      const isImage = file.type.startsWith("image/");
-                                      const isVideo = file.type.startsWith("video/");
+                                      const isImage = file.type.startsWith("image/") && Boolean(file.url);
+                                      const isVideo = file.type.startsWith("video/") && Boolean(file.url);
 
                                       if (isImage) {
                                         return (
@@ -2854,7 +2924,7 @@ export default function ChatTab() {
                                       }
 
                                       // Audio rendering
-                                      if (file.type.startsWith("audio/")) {
+                                      if (file.type.startsWith("audio/") && file.url) {
                                         return (
                                           <div
                                             key={idx}
@@ -2975,13 +3045,15 @@ export default function ChatTab() {
                                       <p className="min-w-0 flex-1 break-words text-pretty leading-relaxed">Chưa gửi được tệp. {outbox[msg._id].error}</p>
                                     </div>
                                     <div className="mt-2 flex items-center gap-2 pl-5.5">
-                                      <button
-                                        type="button"
-                                        onClick={() => void sendAttachmentMessage(msg)}
-                                        className="cursor-pointer rounded-md bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary transition-colors hover:bg-primary/20 focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50"
-                                      >
-                                        Thử lại
-                                      </button>
+                                      {(msg.attachments || []).every((att) => Boolean(att.url) && (!att.url.startsWith("blob:") || localFiles.current.has(att.url))) && (
+                                        <button
+                                          type="button"
+                                          onClick={() => void sendAttachmentMessage(msg)}
+                                          className="cursor-pointer rounded-md bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary transition-colors hover:bg-primary/20 focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50"
+                                        >
+                                          Thử lại
+                                        </button>
+                                      )}
                                       <button
                                         type="button"
                                         onClick={() => dismissFailedOutboxMessage(msg)}

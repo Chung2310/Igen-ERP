@@ -192,3 +192,38 @@ it("stages dropped files instead of inserting file paths into the message input"
   expect(screen.getByText("dropped-doc.pdf")).toBeTruthy();
   expect(textarea.value).toBe("");
 });
+
+it("persists failed attachments in localStorage across reload and allows deleting them", async () => {
+  const store = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: vi.fn((key: string, value: string) => { store.set(key, value); }),
+    removeItem: vi.fn((key: string) => { store.delete(key); }),
+  });
+  vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() });
+  Element.prototype.scrollIntoView = vi.fn();
+  URL.createObjectURL = vi.fn(() => "blob:persist-failed");
+  URL.revokeObjectURL = vi.fn();
+  mocks.upload.mockRejectedValueOnce(new Error("Mất kết nối"));
+
+  const firstRender = render(<ChatTab />);
+  fireEvent.change(await screen.findByLabelText("Chọn các tệp đính kèm"), {
+    target: { files: [new File(["pdf"], "persist-broken.pdf", { type: "application/pdf" })] },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Gửi tin nhắn" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("persist-broken.pdf: Mất kết nối mạng");
+  expect(store.get("igen_chat_failed_outbox:me")).toContain("persist-broken.pdf");
+
+  firstRender.unmount();
+
+  render(<ChatTab />);
+  expect(await screen.findByText("persist-broken.pdf")).toBeTruthy();
+  expect(screen.getByRole("alert").textContent).toContain("persist-broken.pdf: Mất kết nối mạng");
+  expect(screen.queryByRole("button", { name: "Thử lại" })).toBeNull();
+  const previewBtn = screen.getByRole("button", { name: "Không thể xem trước tệp lỗi persist-broken.pdf" }) as HTMLButtonElement;
+  expect(previewBtn.disabled).toBe(true);
+
+  fireEvent.click(screen.getByRole("button", { name: /^Xóa$/ }));
+  expect(screen.queryByText("persist-broken.pdf")).toBeNull();
+  expect(store.has("igen_chat_failed_outbox:me")).toBe(false);
+});
