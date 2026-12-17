@@ -33,14 +33,15 @@ function createMockApi() {
   return { api: { request } as unknown as GymApi, request };
 }
 
-test("ticking Điều chuyển hết khách hàng switches to batch mode, checks all customers, and submits transferAll", async () => {
+test("clicking Chọn tất cả in batch mode checks all customers and submits transferAll", async () => {
   const { api, request } = createMockApi();
   render(<TransfersPage api={api} admin />);
 
-  const toggleAll = await screen.findByRole("checkbox", { name: /Điều chuyển hết khách hàng \(2\)/ });
-  fireEvent.click(toggleAll);
+  fireEvent.click(screen.getByRole("button", { name: "Chuyển hàng loạt" }));
+  const selectAllBtn = await screen.findByRole("button", { name: "Chọn tất cả (2)" });
+  fireEvent.click(selectAllBtn);
 
-  expect((toggleAll as HTMLInputElement).checked).toBe(true);
+  expect(screen.getByRole("button", { name: "Bỏ chọn (2)" })).toBeTruthy();
   expect(screen.getByText(/Chọn khách hàng \(2 đã chọn\)/)).toBeTruthy();
 
   const customerCheckboxA = screen.getByRole("checkbox", { name: /Nguyễn Văn A/ }) as HTMLInputElement;
@@ -62,17 +63,18 @@ test("ticking Điều chuyển hết khách hàng switches to batch mode, checks
   );
 });
 
-test("unchecking one customer after ticking Điều chuyển hết khách hàng falls back to specific customerIds", async () => {
+test("unchecking one customer after Chọn tất cả falls back to specific customerIds", async () => {
   const { api, request } = createMockApi();
   render(<TransfersPage api={api} admin />);
 
-  const toggleAll = await screen.findByRole("checkbox", { name: /Điều chuyển hết khách hàng \(2\)/ });
-  fireEvent.click(toggleAll);
+  fireEvent.click(screen.getByRole("button", { name: "Chuyển hàng loạt" }));
+  const selectAllBtn = await screen.findByRole("button", { name: "Chọn tất cả (2)" });
+  fireEvent.click(selectAllBtn);
 
   const customerCheckboxA = screen.getByRole("checkbox", { name: /Nguyễn Văn A/ }) as HTMLInputElement;
   fireEvent.click(customerCheckboxA);
 
-  expect((toggleAll as HTMLInputElement).checked).toBe(false);
+  expect(screen.getByRole("button", { name: "Chọn tất cả (2)" })).toBeTruthy();
   expect(screen.getByText(/Chọn khách hàng \(1 đã chọn\)/)).toBeTruthy();
 
   fireEvent.click(screen.getByRole("button", { name: "Chọn huấn luyện viên tiếp nhận" }));
@@ -109,9 +111,8 @@ test("paginates batch customer picker cleanly and preserves selections across pa
   });
 
   render(<TransfersPage api={{ request } as unknown as GymApi} admin />);
-  await screen.findByRole("checkbox", { name: /Điều chuyển hết khách hàng \(12\)/ });
-
   fireEvent.click(screen.getByRole("button", { name: "Chuyển hàng loạt" }));
+  await screen.findByRole("button", { name: "Chọn tất cả (12)" });
 
   expect(screen.getByText("Hiển thị 1–9 / 12 khách hàng")).toBeTruthy();
   expect(screen.getByRole("checkbox", { name: /Khách hàng 1/ })).toBeTruthy();

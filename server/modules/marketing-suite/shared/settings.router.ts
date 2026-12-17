@@ -3,6 +3,7 @@ import { aiKnowledgeService } from "../knowledge/service/ai-knowledge.service";
 import { extractJsonPayload, generateReplyCompletion } from "../message/service/ai-reply-provider";
 import { PageChatFlowModel } from "../message/model/page-chat-flow.model";
 import { LeadIntakeProfileModel } from "../message/model/lead-intake-profile.model";
+import { CRMTicketModel } from "../message/model/crm-ticket.model";
 import { normalizeIntakeFields } from "../message/service/normalize-intake-fields";
 import { SocialIntegrationModel } from "./model/social-integration.model";
 import { UserModel, AiAutoReplyConfigSchema } from "../../../model/user.model";
@@ -265,6 +266,66 @@ function handleSuggestError(error: unknown, res: Parameters<RequestHandler>[1], 
   }
   return next(error);
 }
+
+marketingSettingsRouter.patch("/lead-intake-columns/:key", requirePermission("omni-inbox:manage") as RequestHandler, async (request, res, next) => {
+  try {
+    const req = request as AuthenticatedRequest;
+    const companyCode = req.user!.companyCode;
+    const key = String(req.params.key || "").trim();
+    if (!/^[a-zA-Z0-9_-]{1,80}$/.test(key)) {
+      return res.status(400).json({ status: "error", message: "Mã cột không hợp lệ." });
+    }
+    const label = typeof req.body?.label === "string" ? req.body.label.trim().slice(0, 100) : "";
+    if (!label) {
+      return res.status(400).json({ status: "error", message: "Tên cột không được để trống." });
+    }
+    const allowedTypes = new Set(["text", "long_text", "number", "currency", "date", "phone", "email", "single_select", "multi_select", "checkbox"]);
+    const type = typeof req.body?.type === "string" && allowedTypes.has(req.body.type) ? req.body.type : "text";
+    const required = Boolean(req.body?.required);
+    const options = Array.isArray(req.body?.options)
+      ? req.body.options.filter((opt: unknown): opt is string => typeof opt === "string" && opt.trim().length > 0).map((opt: string) => opt.trim().slice(0, 100)).slice(0, 30)
+      : [];
+    if ((type === "single_select" || type === "multi_select") && options.length < 2) {
+      return res.status(400).json({ status: "error", message: "Cột lựa chọn cần ít nhất 2 lựa chọn." });
+    }
+
+    const result = await CRMTicketModel.updateMany(
+      { companyCode, "intakeFields.key": key },
+      {
+        $set: {
+          "intakeFields.$[elem].label": label,
+          "intakeFields.$[elem].type": type,
+          "intakeFields.$[elem].required": required,
+          "intakeFields.$[elem].options": options,
+        },
+      },
+      { arrayFilters: [{ "elem.key": key }] },
+    );
+    broadcastEvent("crm_leads_updated", { companyCode });
+    return res.json({ status: "success", data: { key, label, type, required, options, modifiedCount: result.modifiedCount } });
+  } catch (error) { next(error); }
+});
+
+marketingSettingsRouter.delete("/lead-intake-columns/:key", requirePermission("omni-inbox:manage") as RequestHandler, async (request, res, next) => {
+  try {
+    const req = request as AuthenticatedRequest;
+    const companyCode = req.user!.companyCode;
+    const key = String(req.params.key || "").trim();
+    if (!/^[a-zA-Z0-9_-]{1,80}$/.test(key)) {
+      return res.status(400).json({ status: "error", message: "Mã cột không hợp lệ." });
+    }
+
+    const result = await CRMTicketModel.updateMany(
+      { companyCode, $or: [{ "intakeFields.key": key }, { [`answers.${key}`]: { $exists: true } }] },
+      {
+        $pull: { intakeFields: { key } },
+        $unset: { [`answers.${key}`]: "" },
+      },
+    );
+    broadcastEvent("crm_leads_updated", { companyCode });
+    return res.json({ status: "success", data: { key, modifiedCount: result.modifiedCount } });
+  } catch (error) { next(error); }
+});
 
 marketingSettingsRouter.post("/lead-intake-profiles/suggest", requirePermission("omni-inbox:manage") as RequestHandler, async (request, res, next) => {
   try {
