@@ -12,21 +12,21 @@ const mutation = /^(?:(?:hay|giup toi|giup minh|vui long)\s+)*(?:tao|them|sua|ca
 const applicationDate = /\b(?:tai ngay|vao ngay|ngay ap dung|ap dung ngay|tinh den ngay)\s+(?:(\d{4})-(\d{2})-(\d{2})|(\d{1,2})[/-](\d{1,2})[/-](\d{4}))\b/;
 
 /** Route knowledge questions only; record changes remain in the ERP interpreter. */
-export function legalQuestionValues(question: string, messages: Array<{ role: string; content: string }> = [], lastLink?: string, pendingLegalDate = false): Record<string, AssistantValue> | null {
+export function legalQuestionValues(question: string, messages: Array<{ role: string; content: string }> = [], lastLink?: string, pendingLegalDate = false, explicitLegalMode = false): Record<string, AssistantValue> | null {
   const text = normalize(question).trim();
   const task = text.replace(/^trong [^,]{1,100},\s*/, '');
   const repositoryStatus = /\b(?:xem|kiem tra|tra cuu|thong ke)\b.{0,50}\b(?:tinh trang|trang thai|suc khoe|so luong)\b.{0,40}\bkho van ban\b/.test(task);
-  if (!text || mutation.test(task) || repositoryStatus) return null;
+  if (!text || (!explicitLegalMode && (mutation.test(task) || repositoryStatus))) return null;
   const dateCorrection = pendingLegalDate && /^ngay\s+\d{1,4}[/-]\d{1,2}[/-]\d{1,4}$/.test(text);
   const followUp = dateCorrection || lastLink === "/van-ban-phap-luat"
     && /^(?:con\b|vay\b|the\b|neu\b|truong hop\b|giai thich\b|noi ro\b|chi tiet\b|ap dung\b|tai ngay\b|vao ngay\b)/.test(text);
-  if (!isLegalQuestion(text) && !followUp) return null;
-  const prior = followUp ? [...messages].reverse().find(message => message.role === "user" && isLegalQuestion(normalize(message.content)))?.content : undefined;
+  if (!explicitLegalMode && !isLegalQuestion(text) && !followUp) return null;
+  const prior = followUp ? [...messages].reverse().find(message => message.role === "user" && (explicitLegalMode || isLegalQuestion(normalize(message.content))))?.content : undefined;
   const query = prior ? `Câu hỏi trước: ${prior}\nCâu hỏi tiếp: ${question}` : question;
   // Do not silently truncate the user's question or its legal conditions.
   const values: Record<string, AssistantValue> = { query };
   const priorUserMessages = followUp ? [...messages].reverse().filter(message => message.role === "user") : [];
-  const topicIndex = priorUserMessages.findIndex(message => isLegalQuestion(normalize(message.content)));
+  const topicIndex = priorUserMessages.findIndex(message => explicitLegalMode || isLegalQuestion(normalize(message.content)));
   const date = (dateCorrection ? "tai " + text : text).match(applicationDate) || (topicIndex >= 0
     ? priorUserMessages.slice(0, topicIndex + 1).map(message => normalize(message.content).match(applicationDate)).find(Boolean)
     : null);

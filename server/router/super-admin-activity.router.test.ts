@@ -2,6 +2,10 @@ import express from "express";
 import { createServer } from "node:http";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+const backfill = vi.hoisted(() => vi.fn());
+vi.mock("../modules/legal-reference/services/apibox-backfill.service", () => ({
+  startBackfill: backfill, getBackfillStatus: async () => ({ status: "idle" }),
+}));
 const list = vi.hoisted(() => vi.fn());
 // Exercise the actual router ordering; only authentication identity lookup is stubbed.
 vi.mock("../middleware/auth", () => ({
@@ -40,4 +44,18 @@ describe("activity monitor route authorization", () => {
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(list).toHaveBeenCalledWith(expect.objectContaining({ companyCode: "ACME", userId: "abc" }));
   });
+});
+
+it("restricts legal backfill to privileged superadmins", async () => {
+  const endpoint = url.replace("/activity", "/legal-backfill");
+  for (const method of ["GET", "POST"]) {
+    expect((await fetch(endpoint, { method, headers: { "x-test-role": "admin", "x-test-privileged": "yes" } })).status).toBe(403);
+    expect((await fetch(endpoint, { method, headers: { "x-test-role": "superadmin" } })).status).toBe(401);
+  }
+  expect(backfill).not.toHaveBeenCalled();
+  backfill.mockResolvedValueOnce({ status: "running" });
+  const headers = { "x-test-role": "superadmin", "x-test-privileged": "yes" };
+  expect((await fetch(endpoint, { headers })).headers.get("cache-control")).toBe("no-store");
+  expect((await fetch(endpoint, { headers, method: "POST" })).status).toBe(202);
+  expect(backfill).toHaveBeenCalledTimes(1);
 });

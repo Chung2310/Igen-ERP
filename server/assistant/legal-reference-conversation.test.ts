@@ -142,3 +142,26 @@ it("retains an explicit application date in the next explanation", () => {
   ], "/van-ban-phap-luat");
   expect(values?.asOf).toBe("2025-07-01");
 });
+
+it("routes short questions in explicit legal mode through the legal repository", async () => {
+  const reply = await processTurn(req, { conversationId: "conversation", requestId: randomUUID(), mode: "qa", legalMode: true, text: "Nghỉ cưới mấy hôm?" });
+  expect(reply.status).toBe("completed");
+  expect(String(fetcher.mock.calls[0][0])).toContain("/legal-reference/answer");
+  expect(JSON.parse(fetcher.mock.calls[0][1].body).query).toBe("Nghỉ cưới mấy hôm?");
+  expect(reply.reply).toContain("VB-01");
+  expect(state.provider).not.toHaveBeenCalled();
+});
+
+it("does not fall back to chat if a company loses legal access", async () => {
+  vi.mocked(assertOperation).mockRejectedValueOnce(new AssistantError("Phân hệ chưa được bật.", 403));
+  const reply = await processTurn(req, { conversationId: "conversation", requestId: randomUUID(), mode: "qa", legalMode: true, text: "Được nghỉ mấy hôm?" });
+  expect(reply.status).toBe("failed");
+  expect(fetcher).not.toHaveBeenCalled();
+  expect(state.provider).not.toHaveBeenCalled();
+});
+
+it("keeps the prior short legal question when a user specifies a date", () => {
+  const values = legalQuestionValues("Còn tại ngày 01/04/2025?", [{ role: "user", content: "Nghỉ cưới mấy hôm?" }], "/van-ban-phap-luat", false, true);
+  expect(values?.query).toContain("Nghỉ cưới mấy hôm?");
+  expect(values?.asOf).toBe("2025-04-01");
+});

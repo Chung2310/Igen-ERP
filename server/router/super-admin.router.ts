@@ -1,3 +1,4 @@
+import { getBackfillStatus, startBackfill } from "../modules/legal-reference/services/apibox-backfill.service";
 import { Router } from "express";
 import { getDeploymentEnv } from "../config/env";
 import { requireAuth, requirePermission } from "../middleware/auth";
@@ -112,6 +113,19 @@ superAdminRouter.post("/auth/logout", async (req: any, res) => {
   await superAdminAuthService.revokeSession(req.user.sessionId, "logout");
   res.clearCookie("refreshToken");
   return res.json({ status: "ok" });
+});
+
+superAdminRouter.get("/legal-backfill", async (_req, res) => {
+  try {
+    res.setHeader("Cache-Control", "no-store");
+    return res.json(await getBackfillStatus());
+  } catch { return res.status(503).json({ message: "Không thể đọc tiến độ đồng bộ kho pháp luật." }); }
+});
+superAdminRouter.post("/legal-backfill", async (_req, res) => {
+  try {
+    const started = await startBackfill();
+    return res.status(started ? 202 : 200).json(started || await getBackfillStatus());
+  } catch { return res.status(503).json({ message: "Không thể khởi động đồng bộ kho pháp luật." }); }
 });
 
 // Dashboard & Audit endpoints
