@@ -1,4 +1,4 @@
-export type MarketingSubTabType = "LÊN Ý TƯỞNG AI" | "TẠO CHIẾN DỊCH" | "AI STUDIO" | "DUYỆT NỘI DUNG" | "LỊCH ĐĂNG CONTENT" | "XƯỞNG NỘI DUNG" | "HƯỚNG DẪN SỬ DỤNG" | "CÀI ĐẶT TỰ ĐỘNG" | "NHẬT KÝ GỬI";
+export type MarketingSubTabType = "LÊN Ý TƯỞNG AI" | "TẠO CHIẾN DỊCH" | "AI STUDIO" | "DUYỆT NỘI DUNG" | "LỊCH ĐĂNG CONTENT" | "XƯỞNG NỘI DUNG" | "HƯỚNG DẪN SỬ DỤNG" | "CÀI ĐẶT TỰ ĐỘNG" | "NHẬT KÝ GỬI" | "KẾT NỐI MẠNG XÃ HỘI";
 
 export interface MarketingConcept {
   title: string;

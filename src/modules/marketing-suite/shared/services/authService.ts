@@ -1,4 +1,5 @@
 import { authService as erpAuthService } from "../../../../services/authService";
+import { validateMediaUploadSize } from "../../../../utils/mediaUploadSize";
 import { UserProfile, CompanyProfile, TelegramLinkStatus, CompanyTelegramOrderConfig, CompanySepayConfig, CompanyProductCatalogConfig } from "../types";
 
 export function getAccessToken(): string | null {
@@ -495,6 +496,7 @@ const sourceAuthService = {
 
   async uploadAvatar(_uid: string, file: File): Promise<string> {
     try {
+      validateMediaUploadSize(file);
       const base64Data = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
         reader.readAsDataURL(file);

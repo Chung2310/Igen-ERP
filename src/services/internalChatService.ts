@@ -1,5 +1,7 @@
 import { getAccessToken } from "./authService";
 import { ChatUploadError } from "../utils/chatUploadError";
+import { runGlobalUploadTask } from "../utils/globalUploadBridge";
+import { validateMediaUploadSize } from "../utils/mediaUploadSize";
 
 export interface ChatAttachment {
   url: string;
@@ -298,7 +300,7 @@ export const internalChatService = {
     file: File,
     options?: { signal?: AbortSignal },
   ): Promise<ChatAttachment> {
-    const signal = options?.signal;
+    return runGlobalUploadTask(file, async (targetFile, signal) => {
     try {
     const createAbortError = () => {
       try {
@@ -316,6 +318,11 @@ export const internalChatService = {
 
     if (file.size === 0) {
       throw new ChatUploadError({ code: "CHAT_FILE_EMPTY" }, undefined, file.name);
+    }
+    try {
+      validateMediaUploadSize(targetFile);
+    } catch {
+      throw new ChatUploadError({ code: "CHAT_FILE_TOO_LARGE" }, 413, targetFile.name);
     }
 
     const base64Data = await new Promise<string>((resolve, reject) => {
@@ -393,6 +400,7 @@ export const internalChatService = {
       if (signal?.aborted || (error instanceof Error && error.name === "AbortError")) throw error;
       throw new ChatUploadError(error, undefined, file.name);
     }
+    }, options?.signal);
   },
 
   /**

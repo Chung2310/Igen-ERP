@@ -34,17 +34,25 @@ describe("ModuleLauncher", () => {
     expect(screen.getByRole("link", { name: "Học viên" }).getAttribute("href")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Lao động" }).getAttribute("href")).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Bán lẻ" })).toBeNull();
-    expect(screen.getByRole("link", { name: /^T.*Marketing$/ })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "CRM" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Phòng Marketing AI" }).getAttribute("href")).toBe("/chien-dich-noi-dung");
     expect(screen.queryByRole("link", { name: "Marketing tự động" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Gói AI & lượt sử dụng" })).toBeNull();
     expect(screen.getByRole("link", { name: "Nhân sự" }).querySelector('.module-launcher-icon-tile')?.className).not.toContain('bg-');
-    for (const name of ["iGen Drive", "Tài khoản", "Hệ thống", "Trò chuyện"]) {
+    for (const name of ["iGen Drive", "Cài đặt chung", "Trò chuyện"]) {
       expect(screen.getByRole("link", { name }).getAttribute("href")).toBeTruthy();
     }
     expect(Array.from(screen.getByRole("list", { name: "Danh sách phân hệ" }).querySelectorAll("[data-default] a")).map((link) => link.textContent)).toEqual([
-      "Tài khoản", "Trò chuyện", "Tổng quan", "Hệ thống", "iGen Drive",
+      "Trò chuyện", "Tổng quan", "Cài đặt chung", "iGen Drive",
     ]);
     expect(screen.getAllByRole("link").length).toBeGreaterThan(5);
+    expect(screen.queryByRole("link", { name: "Tài khoản" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Hệ thống" })).toBeNull();
+  });
+  it.each(["user", "admin", "superadmin"])("provides one shared settings entry for %s", (role) => {
+    const items = getAvailableMenuItems({ role, enabledModules: [] } as any, () => false);
+    expect(items.filter(item => item.group === "system").map(item => [item.label, item.title, item.locked])).toEqual([
+      ["CÀI ĐẶT", "Cài đặt chung", undefined],
+    ]);
   });
 });

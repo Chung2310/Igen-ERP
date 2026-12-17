@@ -30,7 +30,7 @@ import { DEFAULT_MODULE_KEYS, normalizeModuleKeys } from "../config/modules";
 import { DEFAULT_SYSTEM_PERMISSIONS, getPermissionLabel, getRoleDisplayName } from "../utils/permissionUtils";
 import { UserActivityTimeline } from "./super-admin/users/UserActivityTimeline";
 
-export default function UserAdminTab() {
+export default function UserAdminTab({ section }: { section?: "users" | "roles" } = {}) {
   const { userProfile } = useAuth();
   const { activeBranchId } = useBranch();
   const [usersList, setUsersList] = useState<UserProfile[]>([]);
@@ -134,7 +134,8 @@ export default function UserAdminTab() {
   };
 
   // Sub-tabs State
-  const [activeTab, setActiveTab] = useState<"users" | "roles">("users");
+  const [selectedTab, setActiveTab] = useState<"users" | "roles">("users");
+  const activeTab = section ?? selectedTab;
   const [openActionMenuId, setOpenActionMenuId] = useState<string | null>(null);
 
 
@@ -730,7 +731,7 @@ export default function UserAdminTab() {
         loading={loading}
       />
 
-      <UserAdminTabs activeTab={activeTab} onChange={setActiveTab} userProfile={userProfile} />
+      {!section && <UserAdminTabs activeTab={activeTab} onChange={setActiveTab} userProfile={userProfile} />}
       {activeTab === "users" ? (
         <>
           <UserFiltersBar

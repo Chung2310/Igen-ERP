@@ -8,6 +8,8 @@ import { resourceService } from "../../services/resourceService";
 import { toast } from "../../pages/Toast";
 import { getApiErrorMessage } from "../../utils/errorMessage";
 import { ConfirmDialog } from "../common/ConfirmDialog";
+import { useUploadManager } from "../../context/UploadManagerContext";
+import { runGlobalUploadTask } from "../../utils/globalUploadBridge";
 import { ErpRefreshButton } from "../common/ErpRefreshButton";
 import { formatDate } from "./resourceHelpers";
 import type { DriveApiFile } from "../../types";
@@ -65,15 +67,23 @@ export const DriveDocuments: React.FC = () => {
     load();
   }, [load]);
 
+  const uploadManager = useUploadManager();
   const uploadFiles = useCallback(
     async (fileList: FileList | File[]) => {
       const arr = Array.from(fileList);
       if (arr.length === 0) return;
+      if (uploadManager) {
+        uploadManager.enqueueFiles(arr, {
+          upload: (file) => resourceService.uploadToDrive(file).then(() => undefined),
+          onSuccess: () => load(),
+        });
+        return;
+      }
       setUploading(true);
       let ok = 0;
       for (const file of arr) {
         try {
-          await resourceService.uploadToDrive(file);
+          await runGlobalUploadTask(file, () => resourceService.uploadToDrive(file));
           ok += 1;
         } catch (e) {
           toast.error(`Lỗi tải "${file.name}": ${e instanceof Error ? e.message : "thất bại"}`);
@@ -83,7 +93,7 @@ export const DriveDocuments: React.FC = () => {
       setUploading(false);
       load();
     },
-    [load]
+    [load, uploadManager]
   );
 
   const handleFileInput = (e: React.ChangeEvent<HTMLInputElement>) => {

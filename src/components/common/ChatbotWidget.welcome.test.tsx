@@ -10,7 +10,9 @@ vi.mock("../../context/AuthContext", () => ({
   useAuth: () => ({ userProfile: { displayName: "An", companyCode: "MAIN", uid: "test" } }),
 }));
 vi.mock("../../context/BranchContext", () => ({ useBranchOptional: () => null }));
-vi.mock("../../services/assistantService", () => ({ assistantService: {
+vi.mock("../../services/assistantService", () => ({ AssistantServiceError: class AssistantServiceError extends Error {
+  constructor(message: string, public status: number) { super(message); }
+}, assistantService: {
   projects: () => Promise.resolve([]),
   saveProjects: (projects: unknown[]) => Promise.resolve(projects),
   settings: () => new Promise(() => undefined),
@@ -62,6 +64,66 @@ afterEach(() => {
 });
 
 describe("ChatbotWidget welcome", () => {
+  it("regenerates the selected older answer in place and preserves following turns after reload", async () => {
+    const scope = "regenerate-old-answer-test";
+    const messages = [
+      { role: "user" as const, content: "Viết lời chào khách hàng" },
+      { role: "assistant" as const, content: "Lời chào cũ", createdAt: "2026-01-01T00:00:01Z" },
+      { role: "user" as const, content: "Câu hỏi phía sau" },
+      { role: "assistant" as const, content: "Câu trả lời phía sau", createdAt: "2026-01-01T00:00:03Z" },
+    ];
+    localStorage.setItem(`igen_erp_chatbot_mode:${scope}:company`, "qa");
+    vi.mocked(assistantService.state).mockResolvedValue({ messages, lastReply: { status: "completed", reply: "Câu trả lời phía sau" }, busy: false, mode: "qa" });
+    vi.mocked(assistantService.turn).mockResolvedValue({ status: "completed", reply: "Lời chào mới" });
+    const view = render(<ChatbotWidget storageScope={scope} mode="standalone" />);
+    await screen.findByText("Lời chào cũ");
+    fireEvent.click(screen.getAllByRole("button", { name: "Tạo lại câu trả lời" })[0]);
+    expect(await screen.findByText("Lời chào mới")).toBeTruthy();
+    expect(screen.queryByText("Lời chào cũ")).toBeNull();
+    expect(screen.getAllByText("Viết lời chào khách hàng")).toHaveLength(1);
+    expect(screen.getAllByText("Câu trả lời phía sau")).toHaveLength(1);
+    expect(screen.getByText("Lời chào mới").compareDocumentPosition(screen.getByText("Câu trả lời phía sau")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(vi.mocked(assistantService.turn).mock.calls[0][0]).toMatchObject({ text: "Viết lời chào khách hàng", regenerate: { answer: "Lời chào cũ", occurrence: 0 } });
+    const saved = JSON.parse(localStorage.getItem(`igen_erp_chatbot_history:${scope}:company:qa`)!);
+    expect(saved.map((message: { content: string }) => message.content)).toEqual(["Viết lời chào khách hàng", "Lời chào mới", "Câu hỏi phía sau", "Câu trả lời phía sau"]);
+    view.unmount();
+    vi.mocked(assistantService.state).mockResolvedValue({ messages: saved, lastReply: { status: "completed", reply: "Câu trả lời phía sau" }, busy: false, mode: "qa" });
+    render(<ChatbotWidget storageScope={scope} mode="standalone" />);
+    expect(await screen.findByText("Lời chào mới")).toBeTruthy();
+    expect(screen.queryByText("Lời chào cũ")).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Tạo lại câu trả lời" })).toHaveLength(2);
+  });
+
+  it("keeps the existing answer when regeneration fails and allows generating again", async () => {
+    const scope = "regenerate-failure-test";
+    localStorage.setItem(`igen_erp_chatbot_mode:${scope}:company`, "qa");
+    vi.mocked(assistantService.state).mockResolvedValue({ messages: [{ role: "user", content: "Lời chào" }, { role: "assistant", content: "Câu trả lời đang có" }], lastReply: null, busy: false, mode: "qa" });
+    vi.mocked(assistantService.turn).mockResolvedValueOnce({ status: "failed", reply: "Chưa tạo lại được câu trả lời." }).mockResolvedValueOnce({ status: "completed", reply: "Câu trả lời mới" });
+    render(<ChatbotWidget storageScope={scope} mode="standalone" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Tạo lại câu trả lời" }));
+    await waitFor(() => expect(assistantService.turn).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText("Chưa tạo lại được câu trả lời.")).toBeTruthy();
+    expect(screen.getByText("Câu trả lời đang có")).toBeTruthy();
+    const button = screen.getByRole("button", { name: "Tạo lại câu trả lời" });
+    expect((button as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(button);
+    expect(await screen.findByText("Câu trả lời mới")).toBeTruthy();
+    expect(screen.queryByText("Câu trả lời đang có")).toBeNull();
+  });
+
+  it("reattaches the original file when regenerating an answer", async () => {
+    const scope = "regenerate-attachment-test";
+    const file = new File(["pdf"], "brief.pdf", { type: "application/pdf" });
+    localStorage.setItem(`igen_erp_chatbot_mode:${scope}:company`, "qa");
+    vi.mocked(readAssistantConversationAttachment).mockResolvedValue(file);
+    vi.mocked(assistantService.state).mockResolvedValue({ messages: [{ role: "user", content: "Tóm tắt tệp\nĐã đính kèm tệp brief.pdf.", attachmentRefs: [{ id: "original-file", fileName: "brief.pdf" }] }, { role: "assistant", content: "Bản tóm tắt cũ" }], lastReply: null, busy: false, mode: "qa" });
+    vi.mocked(assistantService.turn).mockResolvedValue({ status: "completed", reply: "Bản tóm tắt mới" });
+    render(<ChatbotWidget storageScope={scope} mode="standalone" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Tạo lại câu trả lời" }));
+    expect(await screen.findByText("Bản tóm tắt mới")).toBeTruthy();
+    expect(vi.mocked(assistantService.turn).mock.calls[0][0]).toMatchObject({ file, regenerate: { answer: "Bản tóm tắt cũ", occurrence: 0 } });
+  });
+
   it("reconciles a processing response through status reads without posting the turn again", async () => {
     const scope = "turn-status-reconciliation-test";
     const finalReply = "Yêu cầu đã hoàn tất.";

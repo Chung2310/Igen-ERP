@@ -6,9 +6,9 @@ vi.mock("./authService", () => ({ getAccessToken: () => "test" }));
 afterEach(() => vi.unstubAllGlobals());
 
 it.each([
-  [413, null, "Tệp quá lớn"],
-  [500, { message: "Upload failed", details: "Unsupported file type" }, "Định dạng tệp"],
-  [500, { details: "File size too large" }, "Tệp quá lớn"],
+  [413, null, "Tệp có dung lượng quá lớn"],
+  [500, { message: "Upload failed", details: "Unsupported file type" }, "Loại tệp này hiện chưa được hỗ trợ"],
+  [500, { details: "File size too large" }, "Tệp có dung lượng quá lớn"],
 ] as const)("handles upload response %s with the real cause and file name", async (status, body, expected) => {
   vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status, json: async () => {
     if (body === null) throw new SyntaxError("Unexpected token <");
@@ -19,7 +19,7 @@ it.each([
 
 it("explains a browser network failure", async () => {
   vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
-  await expect(internalChatService.uploadAttachment(new File(["x"], "report.pdf"))).rejects.toThrow("report.pdf: Kết nối mạng");
+  await expect(internalChatService.uploadAttachment(new File(["x"], "report.pdf"))).rejects.toThrow("report.pdf: Mất kết nối mạng");
 });
 
 it("keeps cancellation separate from an upload failure", async () => {

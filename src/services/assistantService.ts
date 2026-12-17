@@ -8,7 +8,8 @@ import type { AssistantMindmapLocale, AssistantMindmapResult, AssistantMindmapSo
 import type { AssistantPromptTemplate } from "../components/common/assistant-prompt-library-data";
 import type { AssistantProject, AssistantProjectFile } from "../components/common/assistant-project-data";
 import { AI_PROVIDER_TEMPORARY_ERROR, isAiProviderBillingError } from "../shared/ai-provider-error";
-export interface AssistantTurnInput { conversationId: string; requestId: string; previewId?: string; projectId?: string; moduleContext?: "quotation"; assistantScope?: "quotation"; mode?: "work" | "qa"; chatModel?: AssistantSettings["chatModel"]; research?: boolean; deepResearch?: boolean; text?: string; attachment?: AssistantTableAttachment; file?: File; files?: File[]; attachmentRefs?: AssistantChatAttachmentReference[]; quotationProducts?: import("../shared/assistant-workflow").QuotationProductInput[]; referenceSelections?: Record<string, string[]>; skipReferenceKeys?: string[]; formValues?: AssistantFormSubmission; workflowSelection?: { id: string; value: string }; trainingContent?: AssistantTrainingContentForm; quotationRevision?: import("../shared/assistant-workflow").QuotationRevision; estimateRevision?: import("../shared/assistant-workflow").EstimateRevision; acceptanceLines?: AssistantQuotationAcceptanceLinesInput; decision?: { id: string; confirmed: boolean; password?: string }; }
+import { runGlobalUploadTask } from "../utils/globalUploadBridge";
+export interface AssistantTurnInput { regenerate?: import("../shared/assistant-regeneration").AssistantRegenerationTarget; conversationId: string; requestId: string; previewId?: string; projectId?: string; moduleContext?: "quotation"; assistantScope?: "quotation"; mode?: "work" | "qa"; chatModel?: AssistantSettings["chatModel"]; research?: boolean; deepResearch?: boolean; text?: string; attachment?: AssistantTableAttachment; file?: File; files?: File[]; attachmentRefs?: AssistantChatAttachmentReference[]; quotationProducts?: import("../shared/assistant-workflow").QuotationProductInput[]; referenceSelections?: Record<string, string[]>; skipReferenceKeys?: string[]; formValues?: AssistantFormSubmission; workflowSelection?: { id: string; value: string }; trainingContent?: AssistantTrainingContentForm; quotationRevision?: import("../shared/assistant-workflow").QuotationRevision; estimateRevision?: import("../shared/assistant-workflow").EstimateRevision; acceptanceLines?: AssistantQuotationAcceptanceLinesInput; decision?: { id: string; confirmed: boolean; password?: string }; }
 export interface AssistantConversationSummary { conversationId: string; mode?: "work" | "qa"; title: string; preview: string; messageCount: number; updatedAt: string; }
 export interface AssistantConversationCursor { before: string; beforeId: string; }
 export interface AssistantConversationPage { items: AssistantConversationSummary[]; nextCursor: AssistantConversationCursor | null; }
@@ -40,11 +41,12 @@ export const assistantService = {
   },
   projects: (branchId?: string) => request<AssistantProject[]>("/projects", {}, branchId),
   saveProjects: (projects: AssistantProject[], branchId?: string) => request<AssistantProject[]>("/projects", { method: "PUT", body: JSON.stringify({ projects }) }, branchId),
-  uploadProjectFile: (projectId: string, file: File, branchId?: string) => {
-    const form = new FormData();
-    form.append("file", file);
-    return request<AssistantProjectFile>(`/projects/${encodeURIComponent(projectId)}/files`, { method: "POST", body: form }, branchId);
-  },
+  uploadProjectFile: (projectId: string, file: File, branchId?: string) =>
+    runGlobalUploadTask(file, (targetFile, signal) => {
+      const form = new FormData();
+      form.append("file", targetFile);
+      return request<AssistantProjectFile>(`/projects/${encodeURIComponent(projectId)}/files`, { method: "POST", body: form, signal }, branchId);
+    }),
   downloadProjectFile: async (projectId: string, fileId: string, branchId?: string) => {
     const token = localStorage.getItem("accessToken");
     const response = await fetch(`/api/v1/chatbot/assistant/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}`, {

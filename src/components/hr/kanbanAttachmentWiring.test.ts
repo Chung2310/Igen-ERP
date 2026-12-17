@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AttachmentEditor } from "./KanbanTab";
+import { UploadManagerProvider } from "../../context/UploadManagerContext";
 
 beforeEach(() => {
   vi.stubGlobal("localStorage", {
@@ -39,7 +40,7 @@ describe("Kanban attachment wiring", () => {
     expect(source).toContain("<AttachmentEditor attachments={newProjectAttachments} onChange={setNewProjectAttachments} />");
   });
 
-  it("replaces the uploading indicator with a cancel button that aborts the in-flight upload", async () => {
+  it("delegates upload cancellation to the bottom-right upload progress panel without an inline cancel button", async () => {
     let capturedSignal: AbortSignal | undefined;
     const fetchMock = vi.fn((_url: string, options?: RequestInit) => {
       capturedSignal = options?.signal ?? undefined;
@@ -54,20 +55,26 @@ describe("Kanban attachment wiring", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const onChange = vi.fn();
-    const { container } = render(React.createElement(AttachmentEditor, { attachments: [], onChange }));
+    const { container } = render(
+      React.createElement(
+        UploadManagerProvider,
+        null,
+        React.createElement(AttachmentEditor, { attachments: [], onChange })
+      )
+    );
 
     const fileInput = container.querySelector<HTMLInputElement>('input[type="file"]')!;
     const file = new File(["hello"], "sample.png", { type: "image/png" });
     fireEvent.change(fileInput, { target: { files: [file] } });
 
-    const cancelButton = await screen.findByRole("button", { name: "Hủy tải lên" });
-    expect(screen.queryByText(/Đang tải lên/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Hủy tải lên" })).toBeNull();
+    const panelCancelButton = await screen.findByRole("button", { name: "Hủy tải lên sample.png" });
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    fireEvent.click(cancelButton);
+    fireEvent.click(panelCancelButton);
 
     expect(capturedSignal?.aborted).toBe(true);
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Hủy tải lên" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Hủy tải lên sample.png" })).toBeNull());
     expect(onChange).not.toHaveBeenCalled();
   });
 });

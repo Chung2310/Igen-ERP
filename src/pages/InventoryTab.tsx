@@ -77,6 +77,7 @@ function InventoryWorkspace() {
   const { user, hasPermission } = useAuth();
   const { activeBranchId, activeBranch, branches, loading: branchLoading } = useBranch();
   const [subTab, setSubTab] = useSubTabRouter<InventorySubTabType>(INVENTORY_SUB_TAB_ROUTES, "SẢN PHẨM");
+  const [receivingPrefill, setReceivingPrefill] = useState<{ sku: string; qty: number; seq: number } | null>(null);
   const [workspace, setWorkspace] = useState<CatalogWorkspaceSettings>();
   const [workspaceError, setWorkspaceError] = useState(false);
   const workspaceRequest = useRef<AbortController | null>(null);
@@ -759,7 +760,12 @@ function InventoryWorkspace() {
 
         {workspace && showStock && <>
         {subTab === "KHO HÀNG" && <WarehouseSection />}
-        {subTab === "NHẬP HÀNG" && <ReceivingSection />}
+        {subTab === "NHẬP HÀNG" && (
+          <ReceivingSection
+            prefill={receivingPrefill}
+            onPrefillConsumed={() => setReceivingPrefill(null)}
+          />
+        )}
         {subTab === "ĐIỀU CHUYỂN" && activeBranchId && <InventoryTransferSection key={activeBranchId} branchId={activeBranchId} canManage={hasPermission?.("inventory:manage") || false} />}
         {subTab === "IMEI / SERIAL" && workspace.hasSerial && <SerialRegistrySection key={activeBranchId} onTransfers={() => setSubTab("ĐIỀU CHUYỂN")} />}
 
@@ -951,7 +957,11 @@ function InventoryWorkspace() {
               forecast={forecastSummary}
               stockLogs={stockLogs}
               onNavigateToReceiving={(sku, qty) => {
+                if (sku) {
+                  setReceivingPrefill({ sku, qty: Math.max(1, Number(qty || 1)), seq: Date.now() });
+                }
                 setSubTab("NHẬP HÀNG");
+                window.scrollTo({ top: 0, behavior: "smooth" });
                 if (sku) {
                   toast.info(`Chuyển sang Nhập hàng cho SKU: ${sku} (Đề xuất: ${qty || 1} sp)`);
                 }
