@@ -1,3 +1,4 @@
+import { LegalBackfillPanel } from "./LegalBackfillPanel";
 import React from "react";
 import { getApiErrorMessage } from "../../utils/errorMessage";
 import { ErpRefreshButton } from "../common/ErpRefreshButton";
@@ -205,6 +206,8 @@ export function DashboardTab() {
           <ErpRefreshButton onClick={fetchSummary} loading={loading} />
         </div>
       </div>
+
+      <LegalBackfillPanel />
 
       {/* Counts Grid */}
       {counts && (
