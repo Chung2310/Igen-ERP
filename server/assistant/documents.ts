@@ -18,6 +18,7 @@ import { isVietnamesePhoneNormalizationRequest, normalizeUploadedVietnamesePhone
 import { createAssistantVisualIllustration, createAssistantVisualIllustrations, recommendAssistantVisualCreation } from "./assistant-visual-creation";
 import { enhanceStudioImagePrompt } from "./studio-images";
 import { getAssistantImageGenerationRequest } from "../../src/shared/assistant-image-generation";
+import { saveGeneratedFileBufferToIgenDrive, saveGeneratedFileUrlToIgenDrive } from "../service/igen-drive-generated.service";
 
 const normalize = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[đĐ]/g, "d").toLowerCase();
 const formatPattern = /\b(?:xlsx|xls|excel|csv|docx|word|pdf|txt|markdown|md|json)\b/;
@@ -73,7 +74,8 @@ export async function downloadAssistantFile(req: AuthenticatedRequest, conversat
 }
 
 async function addRecommendedIllustration(
-  input: AssistantGeneralAnswerInput,
+  req: AuthenticatedRequest,
+  input: AssistantGeneralAnswerInput & { requestId: string },
   reply: AssistantReply,
 ): Promise<AssistantReply> {
   if (reply.status !== "completed" || reply.action || reply.files?.length || !reply.reply.trim()) return reply;
@@ -86,7 +88,18 @@ async function addRecommendedIllustration(
   try {
     const referenceImage = input.visualAttachments?.[0]?.dataUrl;
     const illustration = await createAssistantVisualIllustration(recommendation, referenceImage);
-    return { ...reply, illustrations: [...(reply.illustrations || []).slice(0, 3), illustration] };
+    if (!req.user?.companyCode || !req.user.id) throw new Error("Missing generated file owner.");
+    const saved = await saveGeneratedFileUrlToIgenDrive({
+      companyCode: req.user.companyCode,
+      userId: req.user.id,
+      userName: req.user.email,
+      sourceKey: `assistant-illustration:${input.requestId}:${randomUUID()}`,
+      sourceModule: "Trợ lý AI",
+      name: `Tro-ly-AI-minh-hoa-${Date.now()}.webp`,
+      mimeType: "image/webp",
+      fileUrl: illustration.url,
+    });
+    return { ...reply, illustrations: [...(reply.illustrations || []).slice(0, 3), { ...illustration, url: (saved as any)?.fileUrl || illustration.url }] };
   } catch {
     return reply;
   }
@@ -110,12 +123,26 @@ export async function answerAssistantConversation(req: AuthenticatedRequest, inp
     } catch {
       // Keep the user's wording if prompt interpretation is temporarily unavailable.
     }
-    const illustrations = await createAssistantVisualIllustrations({
+    const generatedIllustrations = await createAssistantVisualIllustrations({
       shouldGenerate: true,
       prompt: interpretedPrompt,
       alt: input.question.trim().slice(0, 240),
       aspectRatio: imageRequest.aspectRatio,
     }, input.visualAttachments?.[0]?.dataUrl, imageRequest.count);
+    if (!req.user?.companyCode || !req.user.id) throw new AssistantError("Cần chọn doanh nghiệp để lưu ảnh vào iGen Drive.", 403);
+    const illustrations = await Promise.all(generatedIllustrations.map(async (illustration, index) => {
+      const saved = await saveGeneratedFileUrlToIgenDrive({
+        companyCode: req.user!.companyCode!,
+        userId: req.user!.id,
+        userName: req.user!.email,
+        sourceKey: `assistant-image:${input.requestId}:${index}`,
+        sourceModule: "Trợ lý AI",
+        name: `Tro-ly-AI-hinh-anh-${Date.now()}-${index + 1}.webp`,
+        mimeType: "image/webp",
+        fileUrl: illustration.url,
+      });
+      return { ...illustration, url: (saved as any)?.fileUrl || illustration.url };
+    }));
     const reply = illustrations.length < imageRequest.count
       ? `Mình đã tạo được ${illustrations.length}/${imageRequest.count} ảnh. Một số ảnh chưa tạo thành công.`
       : imageRequest.count === 1
@@ -163,11 +190,11 @@ export async function answerAssistantConversation(req: AuthenticatedRequest, inp
     };
     if ((input.documentContext || input.visualAttachments?.length || gymKnowledgeHits.length > 0) && !currentInformation) {
       const reply: AssistantReply = { status: "completed", reply: await answerAssistantGeneralQuestion(answerInput) };
-      return addRecommendedIllustration(answerInput, reply);
+      return addRecommendedIllustration(req, answerInput, reply);
     }
     const mode = currentGoldPrices ? "gold-prices" : currentInformation ? "information" : "deep";
     const reply: AssistantReply = { status: "completed", ...await answerAssistantResearchQuestion(answerInput, mode) };
-    return addRecommendedIllustration(answerInput, reply);
+    return addRecommendedIllustration(req, answerInput, reply);
   }
   const alreadyCreated = previous.find(row => row.requestId === input.requestId);
   if (alreadyCreated) return { status: "completed", reply: `Tệp của “${alreadyCreated.title}” đã sẵn sàng (phiên bản ${alreadyCreated.version}).`, files: publicFiles(alreadyCreated) };
@@ -246,7 +273,19 @@ ${documentCreationRules(requestedDocumentFormats(pendingQuestion).length ? reque
     totalBytes += bytes.length;
     if (!bytes.length || totalBytes > 8 * 1024 * 1024) throw new AssistantError("Tệp đầu ra trống hoặc vượt giới hạn 8 MB. Bạn chia nhỏ yêu cầu nhé.", 422);
     await verifyAssistantExport(content, format, bytes);
-    files.push({ id: randomUUID(), fileName: documentFileName(content.title, version, format), format, mimeType: documentMimeTypes[format], size: bytes.length, bytes });
+    const fileId = randomUUID();
+    const fileName = documentFileName(content.title, version, format);
+    await saveGeneratedFileBufferToIgenDrive({
+      companyCode: req.user!.companyCode!,
+      userId: req.user!.id,
+      userName: req.user!.email,
+      sourceKey: `assistant-document:${input.conversationId}:${fileId}`,
+      sourceModule: "Trợ lý AI",
+      name: fileName,
+      mimeType: documentMimeTypes[format],
+      buffer: bytes,
+    });
+    files.push({ id: fileId, fileName, format, mimeType: documentMimeTypes[format], size: bytes.length, bytes });
   }
   const row = await AssistantDocumentModel.create({ ...scope, requestId: input.requestId, documentId, version, title: content.title, content, files, generationRulesVersion: DOCUMENT_RULES_VERSION });
   const reply = phoneNormalization && !("error" in phoneNormalization)

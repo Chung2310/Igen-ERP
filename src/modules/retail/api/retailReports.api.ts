@@ -1,6 +1,7 @@
 import { parseApiErrorResponse } from "../../../services/apiClientError";
 import { apiFetch, getAccessToken } from "../../shared/lib/apiFetch";
 import type { RetailReport, RetailReportFilters, RetailScope } from "../types";
+import { saveGeneratedBlobToDrive } from "../../../services/generatedFileExport";
 
 const DEFAULT_EXPORT_FILENAME = "bao-cao-ban-hang.xlsx";
 
@@ -82,10 +83,12 @@ export const retailReportsApi = {
 
     const blob = await response.blob();
     throwIfExportAborted(signal);
+    const filename = exportFilename(response.headers.get("Content-Disposition"));
+    await saveGeneratedBlobToDrive(blob, filename, "Báo cáo bán lẻ");
     const objectUrl = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = objectUrl;
-    anchor.download = exportFilename(response.headers.get("Content-Disposition"));
+    anchor.download = filename;
     anchor.style.display = "none";
     document.body.appendChild(anchor);
     try {

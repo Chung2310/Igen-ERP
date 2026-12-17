@@ -1,4 +1,5 @@
 import * as XLSX from "xlsx";
+import { downloadGeneratedWorkbook } from "../services/generatedFileExport";
 import { ProductItem, StockLog, StockLogItem, StockLogPurpose } from "../types";
 
 type SheetColumn<T> = {
@@ -71,10 +72,10 @@ function createWorksheet<T>(items: T[], columns: SheetColumn<T>[]) {
   return XLSX.utils.json_to_sheet(rows);
 }
 
-function createWorkbookWithSingleSheet<T>(sheetName: string, items: T[], columns: SheetColumn<T>[], fileName: string) {
+async function createWorkbookWithSingleSheet<T>(sheetName: string, items: T[], columns: SheetColumn<T>[], fileName: string) {
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, createWorksheet(items, columns), sheetName);
-  XLSX.writeFile(workbook, fileName);
+  await downloadGeneratedWorkbook(workbook, fileName, "Kho hàng");
 }
 
 async function readWorkbook(file: File) {
@@ -82,8 +83,8 @@ async function readWorkbook(file: File) {
   return XLSX.read(buffer, { type: "array" });
 }
 
-export function exportProductsToExcel(products: ProductItem[]) {
-  createWorkbookWithSingleSheet(
+export async function exportProductsToExcel(products: ProductItem[]): Promise<void> {
+  await createWorkbookWithSingleSheet(
     "SanPham",
     products,
     [
@@ -101,7 +102,7 @@ export function exportProductsToExcel(products: ProductItem[]) {
   );
 }
 
-export function exportStockLogsToExcel(stockLogs: StockLog[]) {
+export async function exportStockLogsToExcel(stockLogs: StockLog[]): Promise<void> {
   const normalizedLogs = stockLogs as ExtendedStockLog[];
 
   const headerRows: StockLogHeaderRow[] = normalizedLogs.map((log, index) => ({
@@ -153,7 +154,7 @@ export function exportStockLogsToExcel(stockLogs: StockLog[]) {
     ]),
     "Sản phẩm trong phiếu"
   );
-  XLSX.writeFile(workbook, `inventory-stock-logs-${Date.now()}.xlsx`);
+  await downloadGeneratedWorkbook(workbook, `inventory-stock-logs-${Date.now()}.xlsx`, "Kho hàng");
 }
 
 function getSheetByNameOrIndex(workbook: XLSX.WorkBook, names: string[], index: number) {

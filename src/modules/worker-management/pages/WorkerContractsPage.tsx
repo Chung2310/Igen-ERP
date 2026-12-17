@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "../../../pages/Toast";
+import { downloadGeneratedWorkbook } from "../../../services/generatedFileExport";
 import { useWorkerLaborContracts } from "../hooks/useWorkerLaborContracts";
 import { workerLaborContractApi } from "../api/workerLaborContracts.api";
 import { useWorkers } from "../hooks/useWorkers";
@@ -197,7 +198,7 @@ export default function WorkerContractsPage({
     }
   };
 
-  const handleExport = () => {
+  const handleExport = async () => {
     if (!filtered.length) {
       toast.warning("Không có hợp đồng để xuất.");
       return;
@@ -215,11 +216,12 @@ export default function WorkerContractsPage({
     }));
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(rows), "Hợp đồng");
-    XLSX.writeFile(
-      workbook,
-      `hop_dong_lao_dong_${new Date().toLocaleDateString("vi-VN").replace(/\//g, "-")}.xlsx`,
-    );
-    toast.success("Đã xuất file Excel thành công!");
+    try {
+      await downloadGeneratedWorkbook(workbook, `hop_dong_lao_dong_${new Date().toLocaleDateString("vi-VN").replace(/\//g, "-")}.xlsx`, "Lao động");
+      toast.success("Đã xuất file Excel thành công!");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Không lưu được file vào iGen Drive.");
+    }
   };
 
   if (!selectedCenter) {

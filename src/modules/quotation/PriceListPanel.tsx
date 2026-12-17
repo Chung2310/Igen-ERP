@@ -13,6 +13,7 @@ import type { CatalogItem } from "./types";
 import type { Notify } from "./Feedback";
 import { TaskProgress, type TaskProgressState } from "./Feedback";
 import { ErpRefreshButton } from "../../components/common/ErpRefreshButton";
+import { downloadGeneratedWorkbook } from "../../services/generatedFileExport";
 
 interface StoredPriceList { _id: string; originalFilename: string; bytes: number; updatedAt: string; productCount?: number; skippedRows?: number }
 type ImportColumnRole = "sku" | "name" | "unit" | "price" | "currency" | "description" | "effectiveFrom" | "effectiveTo" | "attribute" | "ignore";
@@ -342,7 +343,7 @@ export default function PriceListPanel({ onToast }: { onToast: Notify }) {
       XLSX.utils.book_append_sheet(workbook, sheet, "Bảng giá");
       const now = new Date();
       const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-      XLSX.writeFile(workbook, `bang-gia-${date}.xlsx`);
+      await downloadGeneratedWorkbook(workbook, `bang-gia-${date}.xlsx`, "Báo giá");
       onToast(`Đã xuất ${exportedProducts.length} sản phẩm ra Excel.`, "success");
     } catch (cause) {
       onToast(cause instanceof Error ? cause.message : "Không thể xuất bảng giá ra Excel.", "error");

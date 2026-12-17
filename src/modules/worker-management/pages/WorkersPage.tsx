@@ -14,6 +14,7 @@ import {
 import * as XLSX from "xlsx";
 import QRCode from "qrcode";
 import { toast } from "../../../pages/Toast";
+import { downloadGeneratedWorkbook } from "../../../services/generatedFileExport";
 import { AddWorkerModal } from "../components/AddWorkerModal";
 import { ImportWorkerModal } from "../components/ImportWorkerModal";
 import { WorkerDetailModal } from "../components/WorkerDetailModal";
@@ -334,7 +335,7 @@ export default function WorkersPage({
     }
   };
 
-  const handleExport = () => {
+  const handleExport = async () => {
     if (!filtered.length) {
       toast.warning("Không có dữ liệu để xuất.");
       return;
@@ -359,13 +360,12 @@ export default function WorkersPage({
       XLSX.utils.json_to_sheet(rows),
       "Lao động",
     );
-    XLSX.writeFile(
-      workbook,
-      `danh_sach_lao_dong_${new Date()
-        .toLocaleDateString("vi-VN")
-        .replace(/\//g, "-")}.xlsx`,
-    );
-    toast.success("Đã xuất file Excel thành công!");
+    try {
+      await downloadGeneratedWorkbook(workbook, `danh_sach_lao_dong_${new Date().toLocaleDateString("vi-VN").replace(/\//g, "-")}.xlsx`, "Lao động");
+      toast.success("Đã xuất file Excel thành công!");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Không lưu được file vào iGen Drive.");
+    }
   };
 
   const handlePrint = () => {

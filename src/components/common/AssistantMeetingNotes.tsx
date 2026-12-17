@@ -3,6 +3,7 @@ import { AudioLines, Download, History, Mic, Pause, Play, Square, Upload, X } fr
 import { cn } from "../../modules/student-management/lib/utils";
 import { assistantService } from "../../services/assistantService";
 import { assistantAgentService } from "../../services/assistantAgentService";
+import { downloadGeneratedBlob } from "../../services/generatedFileExport";
 import { AssistantMessageContent } from "./AssistantMessageContent";
 
 type Meeting = { id: string; title: string; notes: string; transcript: string; summary?: string; fileName: string; createdAt: string };
@@ -24,7 +25,7 @@ const formattedNotes = (value: string) => value.split(/(\*\*[^*]+\*\*|\*[^*]+\*|
   return part;
 });
 
-function downloadTranscript(entry: Meeting) {
+async function downloadTranscript(entry: Meeting): Promise<void> {
   const createdAt = new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" }).format(new Date(entry.createdAt));
   const contents = [`BẢN CHÉP LỜI CUỘC HỌP`, entry.title, `Tệp âm thanh: ${entry.fileName}`, `Thời gian: ${createdAt}`, "", entry.transcript].join("\n");
   const fileBase = (entry.title || entry.fileName.replace(/\.[^.]+$/, ""))
@@ -33,14 +34,7 @@ function downloadTranscript(entry: Meeting) {
     .trim()
     .replace(/[. ]+$/g, "")
     .slice(0, 100) || "ban-chep-loi-cuoc-hop";
-  const url = URL.createObjectURL(new Blob(["\uFEFF", contents], { type: "text/plain;charset=utf-8" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `${fileBase}-ban-chep-loi.txt`;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  await downloadGeneratedBlob(new Blob(["\uFEFF", contents], { type: "text/plain;charset=utf-8" }), `${fileBase}-ban-chep-loi.txt`, "AI Studio");
 }
 
 function recordingExtension(mimeType: string): string {
@@ -298,7 +292,7 @@ export function AssistantMeetingNotes({ standalone = true, storageScope = "brows
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant pb-3.5">
             <h3 id="meeting-analysis-title" className="text-balance text-base font-semibold text-on-surface">Phân tích và biên bản cuộc họp</h3>
             <div className="flex flex-wrap items-center gap-2">
-              <button type="button" onClick={() => downloadTranscript(selected)} className={cn("inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-outline-variant px-3 text-xs font-medium text-on-surface hover:bg-surface-container-low", focus)}><Download className="size-3.5 text-primary" aria-hidden="true" />Tải bản chép lời (.txt)</button>
+              <button type="button" onClick={() => void downloadTranscript(selected)} className={cn("inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-outline-variant px-3 text-xs font-medium text-on-surface hover:bg-surface-container-low", focus)}><Download className="size-3.5 text-primary" aria-hidden="true" />Tải bản chép lời (.txt)</button>
               <button type="button" disabled={summarizing} onClick={() => void summarize(selected)} className={cn("min-h-9 rounded-lg border border-primary/30 bg-primary/5 px-3 text-xs font-medium text-primary hover:bg-primary/10 disabled:opacity-50", focus)}>{selected.summary ? "Tạo lại phân tích" : "Phân tích cuộc họp"}</button>
             </div>
           </div>

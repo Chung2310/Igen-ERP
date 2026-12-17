@@ -233,13 +233,23 @@ export function buildAssistantSlideDeckPackage(deck: AssistantSlideDeck) {
   return zip;
 }
 
-export function downloadAssistantSlideDeck(deck: AssistantSlideDeck) {
+export function buildAssistantSlideDeckFile(deck: AssistantSlideDeck): { blob: Blob; fileName: string } {
   const zip = buildAssistantSlideDeckPackage(deck);
   const file = zip.generate({ type: "blob", mimeType: pptxMime, compression: "DEFLATE" }) as Blob;
+  const fileName = `${deck.title.trim().replace(/[^\p{L}\p{N}-]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 80) || "bai-thuyet-trinh"}.pptx`;
+  return { blob: file, fileName };
+}
+
+export async function downloadAssistantSlideDeck(
+  deck: AssistantSlideDeck,
+  beforeDownload?: (blob: Blob, fileName: string) => Promise<unknown>,
+) {
+  const { blob: file, fileName } = buildAssistantSlideDeckFile(deck);
+  if (beforeDownload) await beforeDownload(file, fileName);
   const url = URL.createObjectURL(file);
   const anchor = document.createElement("a");
   anchor.href = url;
-  anchor.download = `${deck.title.trim().replace(/[^\p{L}\p{N}-]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 80) || "bai-thuyet-trinh"}.pptx`;
+  anchor.download = fileName;
   document.body.append(anchor);
   anchor.click();
   anchor.remove();

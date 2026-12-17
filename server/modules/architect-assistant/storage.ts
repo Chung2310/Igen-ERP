@@ -5,6 +5,7 @@ import { deleteCompanyFile, downloadCompanyFile, uploadCompanyFile } from "../qu
 import { config } from "../quotation/config.js";
 import type { ArchitectureRenderAsset } from "../../../src/shared/architecture-assistant";
 import type { ArchitectureActor } from "./scope";
+import { generatedIgenDriveService, markGeneratedIgenDriveFileDeleted } from "../../service/igen-drive-generated.service";
 
 export type StoredArchitectureAsset = ArchitectureRenderAsset & {
   storageAssetId: string;
@@ -44,16 +45,32 @@ export async function storeArchitectureImage(
   if (!config.cloudinaryConfigured) throw new ConflictError("CONFLICT", "ERP chưa cấu hình kho ảnh Cloudinary.");
   const { bytes, mimeType } = await readProviderImage(url);
   const extension = mimeType === "image/jpeg" ? "jpg" : mimeType === "image/webp" ? "webp" : "png";
+  const id = randomUUID();
+  const filename = `Phoi-canh-kien-truc-${id}.${extension}`;
   const uploaded = await uploadCompanyFile(
     bytes,
-    `phoi-canh-${randomUUID()}.${extension}`,
+    filename,
     mimeType,
     actor.companyCode,
     config.cloudinary,
     `igen-erp/architect-assistant/${actor.companyCode}/${actor.branchId}`,
   );
+  await generatedIgenDriveService.register({
+    companyCode: actor.companyCode,
+    userId: actor.actorId,
+    sourceKey: `architecture:${id}`,
+    sourceModule: "Trợ lý kiến trúc",
+    name: filename,
+    mimeType,
+    size: bytes.length,
+    fileUrl: "",
+    storageProvider: "cloudinary",
+    storagePublicId: uploaded.publicId,
+    storageResourceType: uploaded.resourceType,
+    storageAccess: "authenticated",
+  });
   return {
-    id: randomUUID(),
+    id,
     storageAssetId: uploaded.assetId,
     storageResourceType: uploaded.resourceType,
     filename: `Phối cảnh kiến trúc.${extension}`,
@@ -70,16 +87,32 @@ export async function storeArchitectureImage(
 export async function storeArchitectureVideo(bytes: Buffer, actor: ArchitectureActor, model: string, prompt: string): Promise<StoredArchitectureAsset> {
   if (!config.cloudinaryConfigured) throw new ConflictError("CONFLICT", "ERP chÆ°a cáº¥u hÃ¬nh kho áº£nh Cloudinary.");
   if (!bytes.length || bytes.length > 120 * 1024 * 1024) throw new Error("Video rá»—ng hoáº·c vÆ°á»£t quÃ¡ 120 MB.");
+  const id = randomUUID();
+  const filename = `Video-kien-truc-${id}.mp4`;
   const uploaded = await uploadCompanyFile(
     bytes,
-    `video-kien-truc-${randomUUID()}.mp4`,
+    filename,
     "video/mp4",
     actor.companyCode,
     config.cloudinary,
     `igen-erp/architect-assistant/${actor.companyCode}/${actor.branchId}`,
   );
+  await generatedIgenDriveService.register({
+    companyCode: actor.companyCode,
+    userId: actor.actorId,
+    sourceKey: `architecture:${id}`,
+    sourceModule: "Trợ lý kiến trúc",
+    name: filename,
+    mimeType: "video/mp4",
+    size: bytes.length,
+    fileUrl: "",
+    storageProvider: "cloudinary",
+    storagePublicId: uploaded.publicId,
+    storageResourceType: uploaded.resourceType,
+    storageAccess: "authenticated",
+  });
   return {
-    id: randomUUID(),
+    id,
     storageAssetId: uploaded.assetId,
     storageResourceType: uploaded.resourceType,
     filename: "Video-kien-truc.mp4",
@@ -96,8 +129,9 @@ export async function downloadArchitectureImage(asset: StoredArchitectureAsset) 
   return downloadCompanyFile(asset.storageAssetId, config.cloudinary);
 }
 
-export async function deleteArchitectureAsset(asset: StoredArchitectureAsset) {
+export async function deleteArchitectureAsset(asset: StoredArchitectureAsset, actor: ArchitectureActor) {
   if (!asset.storageAssetId || !asset.storageResourceType) return false;
+  await markGeneratedIgenDriveFileDeleted(actor.companyCode, actor.actorId, `architecture:${asset.id}`);
   await deleteCompanyFile(asset.storageAssetId, asset.storageResourceType, config.cloudinary);
   return true;
 }

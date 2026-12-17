@@ -32,6 +32,12 @@ async function request<T>(path: string, init: RequestInit = {}, branchId?: strin
   return result.data;
 }
 export const assistantService = {
+  saveStudioGeneratedFile: async (file: Blob, fileName: string) => {
+    const form = new FormData();
+    form.append("file", file, fileName);
+    form.append("sourceKey", globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+    return request<{ id: string }>("/studio/files", { method: "POST", body: form });
+  },
   projects: (branchId?: string) => request<AssistantProject[]>("/projects", {}, branchId),
   saveProjects: (projects: AssistantProject[], branchId?: string) => request<AssistantProject[]>("/projects", { method: "PUT", body: JSON.stringify({ projects }) }, branchId),
   uploadProjectFile: (projectId: string, file: File, branchId?: string) => {

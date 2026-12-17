@@ -4,6 +4,7 @@ import { HrEmptyIllustration } from "./HrEmptyIllustration";
 import * as XLSX from "xlsx";
 import { toast } from "../../pages/Toast";
 import { payrollService } from "../../services/payrollService";
+import { downloadGeneratedBlob, downloadGeneratedWorkbook } from "../../services/generatedFileExport";
 import { buildPayrollDetails } from "./payrollDetails";
 import { PAYROLL_FORMULA_LIBRARY_ENABLED } from "../../config/payrollFeatureFlags";
 import { MonthPicker } from "../common/MonthPicker";
@@ -226,8 +227,8 @@ export default function PayrollTab({ canManage, canPublishPayslips = canManage, 
   useEffect(() => { void loadPolicies(); }, []);
   useEffect(() => { setSearch(""); setSortKey("employeeName"); setSortDir("asc"); clearLocalOverrideState(); }, [period]);
 
-  const exportCsv = () => { const rows = run?.lines || results; const csv = ["employeeId,adjustedBase,overtime,net", ...rows.map((line: any) => [line.employeeId, line.calculation?.adjustedBase || "", line.calculation?.overtime || "", line.calculation?.net || ""].join(","))].join("\\n"); const blob = new Blob([csv], { type: "text/csv;charset=utf-8" }); const url = URL.createObjectURL(blob); const anchor = document.createElement("a"); anchor.href = url; anchor.download = `payroll-${period}.csv`; anchor.click(); URL.revokeObjectURL(url); };
-  const exportExcel = () => {
+  const exportCsv = async () => { const rows = run?.lines || results; const csv = ["employeeId,adjustedBase,overtime,net", ...rows.map((line: any) => [line.employeeId, line.calculation?.adjustedBase || "", line.calculation?.overtime || "", line.calculation?.net || ""].join(","))].join("\\n"); const blob = new Blob([csv], { type: "text/csv;charset=utf-8" }); await downloadGeneratedBlob(blob, `payroll-${period}.csv`, "HR"); };
+  const exportExcel = async () => {
     const rows = run
       ? run.lines.map((line: any) => {
           const originalResult = results.find((r) => r.employeeId === line.employeeId);
@@ -251,7 +252,7 @@ export default function PayrollTab({ canManage, canPublishPayslips = canManage, 
     const worksheet = XLSX.utils.json_to_sheet(rows);
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, "BangLuong");
-    XLSX.writeFile(workbook, `bang-luong-${period}.xlsx`);
+    await downloadGeneratedWorkbook(workbook, `bang-luong-${period}.xlsx`, "HR");
   };
   const action = async (fn: () => Promise<unknown>, success: string, onSuccess?: () => void | Promise<void>) => {
     try {
@@ -384,10 +385,12 @@ export default function PayrollTab({ canManage, canPublishPayslips = canManage, 
     if (!run?._id) return;
     try {
       const blob = await payrollService.exportWorkbook(String(run._id), type);
+      const fileName = `payroll-${period}-${type}.xlsx`;
+      await downloadGeneratedBlob(blob, fileName, "HR");
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url;
-      anchor.download = `payroll-${period}-${type}.xlsx`;
+      anchor.download = fileName;
       anchor.click();
       URL.revokeObjectURL(url);
       toast.success("Đã tải báo cáo xuất bảng lương");

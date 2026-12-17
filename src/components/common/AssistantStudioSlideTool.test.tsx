@@ -3,11 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { AssistantStudioSlideTool } from "./AssistantStudioSlideTool";
 
-const { createDeck, listDecks, getDeck, updateDeck } = vi.hoisted(() => ({
+const { createDeck, listDecks, getDeck, updateDeck, saveStudioGeneratedFile } = vi.hoisted(() => ({
   createDeck: vi.fn(),
   listDecks: vi.fn(),
   getDeck: vi.fn(),
   updateDeck: vi.fn(),
+  saveStudioGeneratedFile: vi.fn().mockResolvedValue({ id: "drive-file" }),
 }));
 
 vi.mock("../../services/assistantService", () => ({
@@ -16,6 +17,7 @@ vi.mock("../../services/assistantService", () => ({
     studioSlideDecks: listDecks,
     studioSlideDeck: getDeck,
     updateStudioSlideDeck: updateDeck,
+    saveStudioGeneratedFile,
   },
 }));
 

@@ -44,6 +44,20 @@ describe("cloudinaryService private evidence", () => {
     process.env.CLOUDINARY_API_SECRET = "secret";
   });
 
+  it("initializes Cloudinary before signing authenticated image URLs", async () => {
+    vi.resetModules();
+    const { cloudinaryService: uninitializedService } = await import("./cloudinary.service");
+    const expiresAt = new Date("2026-07-20T12:00:00.000Z");
+
+    uninitializedService.createSignedImageUrl("igen-drive/image-1", expiresAt);
+
+    expect(mocks.config).toHaveBeenCalledWith({
+      cloud_name: "cloud",
+      api_key: "key",
+      api_secret: "secret",
+    });
+  });
+
   it("uploads image buffers as authenticated assets and preserves identifiers", async () => {
     mocks.uploadStream.mockImplementation((options, callback) => {
       expect(options).toMatchObject({
@@ -85,6 +99,7 @@ describe("cloudinaryService private evidence", () => {
     const result = cloudinaryService.createSignedImageUrl(
       "attendance/evidence/asset-1",
       expiresAt,
+      "png",
     );
     expect(result).toBe("https://signed.example/evidence");
     expect(mocks.url).toHaveBeenCalledWith("attendance/evidence/asset-1", {
@@ -93,6 +108,7 @@ describe("cloudinaryService private evidence", () => {
       secure: true,
       sign_url: true,
       expires_at: 1784548800,
+      format: "png",
     });
   });
 

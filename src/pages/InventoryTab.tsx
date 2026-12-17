@@ -299,7 +299,7 @@ function InventoryWorkspace() {
 
   const handleExportStockLogsExcel = async () => {
     const { exportStockLogsToExcel } = await import("../utils/inventoryExcel");
-    exportStockLogsToExcel(stockLogs);
+    await exportStockLogsToExcel(stockLogs);
     toast.success("Đã xuất phiếu nhập xuất kho ra Excel.");
   };
 

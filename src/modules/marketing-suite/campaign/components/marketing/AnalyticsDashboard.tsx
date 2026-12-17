@@ -40,6 +40,7 @@ import {
   AnalyticsResponse,
 } from "../../services/marketingAnalyticsService";
 import { toast } from "../../../../../pages/Toast";
+import { downloadGeneratedWorkbook } from "../../../../../services/generatedFileExport";
 import ReportFilterControls from "./ReportFilterControls";
 import "../../../shared/marketing-workspace.css";
 
@@ -303,7 +304,7 @@ export default function AnalyticsDashboard() {
       XLSX.utils.book_append_sheet(wb, wsErrors, "Lịch sử lỗi");
 
       // Viết file
-      XLSX.writeFile(wb, `Báo_cáo_kênh_marketing_${Date.now()}.xlsx`);
+      await downloadGeneratedWorkbook(wb, `Báo_cáo_kênh_marketing_${Date.now()}.xlsx`, "Marketing");
       toast.success("Đã xuất file báo cáo Excel thành công.");
     } catch (err: any) {
       console.error(err);

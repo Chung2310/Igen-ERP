@@ -1,6 +1,7 @@
 import type { LeadCollectionStatus, LeadIntakeFieldType } from "../../../../../../shared/marketing-suite/lead-intake";
 import { leadCustomerDestinationLabels } from "../../../../../../shared/marketing-suite/lead-customer-transfer";
 import type { ExtendedLeadCard, LeadFieldFilter } from "../../services/crmService";
+import { downloadGeneratedWorkbook } from "../../../../../services/generatedFileExport";
 
 export type LeadSocialPlatform = "facebook" | "zalo" | "tiktok";
 
@@ -193,7 +194,7 @@ export async function downloadLeadsExcel(leads: ExtendedLeadCard[], fields: Lead
   const sheet = XLSX.utils.aoa_to_sheet([headers, ...rows].map(row => row.map(safeExcelCell)));
   const book = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(book, sheet, "Leads");
-  XLSX.writeFile(book, `leads-${new Date().toISOString().slice(0, 10)}.xlsx`);
+  await downloadGeneratedWorkbook(book, `leads-${new Date().toISOString().slice(0, 10)}.xlsx`, "Marketing");
 }
 
 export const ZALO_UID_COLUMN_KEY = "zaloUid";

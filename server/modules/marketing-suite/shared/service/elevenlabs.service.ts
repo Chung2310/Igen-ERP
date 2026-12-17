@@ -1,9 +1,11 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { randomUUID } from "node:crypto";
 import { AIMediaModel } from "../model/ai-media.model.ts";
 import { cloudinaryService } from "./cloudinary.service.ts";
 import { UserModel } from "../../../../model/user.model.ts";
 import { CompanyModel } from "../../../../model/company.model.ts";
 import { billAiCall } from "./ai-subscription.service";
+import { saveGeneratedFileBufferToIgenDrive } from "../../../../service/igen-drive-generated.service";
 
 const ELEVENLABS_VOICE_MAP: Record<string, string> = {
   Sadaltager: "pNInz6obpgqjGQJe7v5C",
@@ -82,6 +84,7 @@ export const elevenlabsService = {
     } = input;
 
     let cloudinaryUrl = "";
+    let generatedAudio = Buffer.alloc(0);
     const apiKey = await getElevenLabsApiKey(userId);
 
     if (!apiKey || apiKey.trim() === "") {
@@ -91,7 +94,7 @@ export const elevenlabsService = {
     try {
       const targetVoice = mode === "multi" ? speakerA || "Aoede" : voiceName || "Aoede";
       const mappedVoiceId = resolveElevenLabsVoiceId(targetVoice);
-      const buffer = await billAiCall("voice", modelName || "eleven_v3", async () => {
+      generatedAudio = await billAiCall("voice", modelName || "eleven_v3", async () => {
       const response = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${mappedVoiceId}`, {
         method: "POST",
         signal: AbortSignal.timeout(120_000),
@@ -118,7 +121,7 @@ export const elevenlabsService = {
       const arrayBuffer = await response.arrayBuffer();
       return Buffer.from(arrayBuffer);
       });
-      cloudinaryUrl = await cloudinaryService.uploadMediaBuffer(buffer, "igen_erp/marketing/voice");
+      cloudinaryUrl = await cloudinaryService.uploadMediaBuffer(generatedAudio, "igen_erp/marketing/voice");
     } catch (err: any) {
       console.error("[elevenlabsService.generateVoice] Failed to generate voice via ElevenLabs API", err);
       throw err;
@@ -127,13 +130,22 @@ export const elevenlabsService = {
     const shouldSaveToHistory = saveToHistory !== false;
 
     if (!shouldSaveToHistory) {
+      await saveGeneratedFileBufferToIgenDrive({
+        companyCode: (await UserModel.findById(userId).select("companyCode").lean())?.companyCode || "",
+        userId,
+        sourceKey: `elevenlabs-preview:${randomUUID()}`,
+        sourceModule: "AI Studio",
+        name: `AI-Studio-giong-noi-${Date.now()}.mp3`,
+        mimeType: "audio/mpeg",
+        buffer: generatedAudio,
+      });
       return {
         url: cloudinaryUrl,
         preview: true,
       };
     }
 
-    return AIMediaModel.create({
+    const record = await AIMediaModel.create({
       userId,
       mediaType: "voice",
       url: cloudinaryUrl,
@@ -146,6 +158,17 @@ export const elevenlabsService = {
         description: description || undefined,
       },
     });
+    const owner = await UserModel.findById(userId).select("companyCode").lean();
+    await saveGeneratedFileBufferToIgenDrive({
+      companyCode: owner?.companyCode || "",
+      userId,
+      sourceKey: `ai-media:${record._id}`,
+      sourceModule: "AI Studio",
+      name: `AI-Studio-giong-noi-${record._id}.mp3`,
+      mimeType: "audio/mpeg",
+      buffer: generatedAudio,
+    });
+    return record;
   },
 
   async getVoices(userId?: string) {
@@ -321,6 +344,16 @@ export const elevenlabsService = {
       return { generatedVoiceId, buffer: Buffer.from(arrayBuffer) };
       });
       const mediaUrl = await cloudinaryService.uploadMediaBuffer(buffer, "igen_erp/marketing/voice_previews");
+      const owner = await UserModel.findById(userId).select("companyCode").lean();
+      await saveGeneratedFileBufferToIgenDrive({
+        companyCode: owner?.companyCode || "",
+        userId,
+        sourceKey: `elevenlabs-custom-voice-preview:${randomUUID()}`,
+        sourceModule: "AI Studio",
+        name: `AI-Studio-giong-noi-thu-${Date.now()}.mp3`,
+        mimeType: "audio/mpeg",
+        buffer,
+      });
       return { generatedVoiceId, url: mediaUrl };
     } catch (err: any) {
       console.error("[elevenlabsService.generateCustomVoicePreview] Failed to generate custom voice preview", err);

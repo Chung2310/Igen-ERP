@@ -2,6 +2,7 @@ import { useId, useRef, useState } from "react";
 import { Download } from "lucide-react";
 import type { AssistantMindmapNode, AssistantMindmapResult } from "../../shared/assistant-mindmap";
 import { cn } from "../../modules/student-management/lib/utils";
+import { assistantService } from "../../services/assistantService";
 
 const focusClass = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface";
 const svgNamespace = "http://www.w3.org/2000/svg";
@@ -116,7 +117,8 @@ function serializeSvg(source: SVGSVGElement): string {
   return new XMLSerializer().serializeToString(clone);
 }
 
-function downloadBlob(blob: Blob, fileName: string): void {
+async function downloadBlob(blob: Blob, fileName: string): Promise<void> {
+  await assistantService.saveStudioGeneratedFile(blob, fileName);
   const href = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = href;
@@ -125,8 +127,8 @@ function downloadBlob(blob: Blob, fileName: string): void {
   URL.revokeObjectURL(href);
 }
 
-function exportSvg(source: SVGSVGElement): void {
-  downloadBlob(new Blob([serializeSvg(source)], { type: "image/svg+xml;charset=utf-8" }), `${source.getAttribute("data-filename") || "mindmap"}.svg`);
+function exportSvg(source: SVGSVGElement): Promise<void> {
+  return downloadBlob(new Blob([serializeSvg(source)], { type: "image/svg+xml;charset=utf-8" }), `${source.getAttribute("data-filename") || "mindmap"}.svg`);
 }
 
 async function exportPng(source: SVGSVGElement): Promise<void> {
@@ -143,7 +145,7 @@ async function exportPng(source: SVGSVGElement): Promise<void> {
     if (!context) throw new Error("Không thể tạo ảnh PNG.");
     context.drawImage(image, 0, 0, canvas.width, canvas.height);
     const pngBlob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error("Không thể tạo ảnh PNG.")), "image/png"));
-    downloadBlob(pngBlob, `${source.getAttribute("data-filename") || "mindmap"}.png`);
+    await downloadBlob(pngBlob, `${source.getAttribute("data-filename") || "mindmap"}.png`);
   } finally {
     URL.revokeObjectURL(svgUrl);
   }
@@ -175,7 +177,7 @@ function MindmapCanvas({ map }: { map: AssistantMindmapResult }) {
       <div className="min-w-0"><h2 data-typography="section-title" className="text-balance text-lg font-semibold">{map.title}</h2>{map.subtitle && <p className="mt-1 text-pretty text-sm text-on-surface-variant">{map.subtitle}</p>}</div>
       <div className="flex flex-wrap gap-2">
         <button type="button" onClick={() => void downloadPng()} disabled={pngExporting} className={cn("inline-flex min-h-9 shrink-0 items-center gap-2 rounded-lg border border-outline-variant bg-surface-container-lowest px-3 text-sm font-medium text-on-surface hover:bg-surface-container-low disabled:cursor-not-allowed disabled:opacity-50", focusClass)}><Download className="size-4" aria-hidden="true" />{pngExporting ? "Đang tải PNG…" : "Tải PNG"}</button>
-        <button type="button" onClick={() => { if (svgRef.current) exportSvg(svgRef.current); }} className={cn("inline-flex min-h-9 shrink-0 items-center gap-2 rounded-lg border border-outline-variant bg-surface-container-lowest px-3 text-sm font-medium text-on-surface hover:bg-surface-container-low", focusClass)}><Download className="size-4" aria-hidden="true" />Tải SVG</button>
+        <button type="button" onClick={() => { if (svgRef.current) void exportSvg(svgRef.current).catch(() => setDownloadError("Không lưu được SVG vào iGen Drive.")); }} className={cn("inline-flex min-h-9 shrink-0 items-center gap-2 rounded-lg border border-outline-variant bg-surface-container-lowest px-3 text-sm font-medium text-on-surface hover:bg-surface-container-low", focusClass)}><Download className="size-4" aria-hidden="true" />Tải SVG</button>
       </div>
     </div>
     {downloadError && <p role="alert" className="mb-3 text-sm text-error">{downloadError}</p>}

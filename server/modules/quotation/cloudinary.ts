@@ -24,13 +24,14 @@ export async function uploadCompanyFile(
   companyId: string,
   settings: CloudinaryConfig,
   folder = `bao-gia/${companyId}/files`,
+  stablePublicId: string = randomUUID(),
 ): Promise<CloudinaryUploadResult> {
   if (!settings.cloudName || !settings.apiKey || !settings.apiSecret) {
     throw new Error("Cloudinary chưa được cấu hình trong biến môi trường của máy chủ.");
   }
   const resourceType = mimeType.startsWith("image/") ? "image" : "raw";
   const timestamp = String(Math.floor(Date.now() / 1000));
-  const publicId = randomUUID();
+  const publicId = stablePublicId;
   const parameters = {
     folder,
     public_id: publicId,

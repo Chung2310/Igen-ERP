@@ -717,7 +717,7 @@ export default function CalendarTab({
       }
     };
 
-    const handleAttendanceExcelExport = (kind: AttendanceExportKind) => {
+    const handleAttendanceExcelExport = async (kind: AttendanceExportKind) => {
       if (sidebarEmployees.length === 0) {
         toast.warning("Không có dữ liệu nhân viên phù hợp để xuất.");
         return;
@@ -733,7 +733,7 @@ export default function CalendarTab({
           };
         });
 
-        exportAttendanceExcel({
+        await exportAttendanceExcel({
           kind,
           month: selectedMonth,
           year: selectedYear,

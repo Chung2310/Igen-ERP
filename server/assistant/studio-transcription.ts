@@ -8,6 +8,7 @@ import { resolveMediaBinary } from "../modules/marketing-suite/shared/service/me
 import { billAiCall, withAiUsage } from "../modules/marketing-suite/shared/service/ai-subscription.service";
 import { AssistantError } from "./policy";
 import { AI_PROVIDER_TEMPORARY_ERROR } from "../../src/shared/ai-provider-error";
+import { saveGeneratedFileBufferToIgenDrive } from "../service/igen-drive-generated.service";
 
 const modelName = process.env.OPENROUTER_CAPTION_STT_MODEL?.trim() || "openai/whisper-large-v3";
 const maxProviderBytes = 20_000_000;
@@ -83,6 +84,19 @@ function toTranscriptDto(doc: {
     ...(doc.error ? { error: doc.error } : {}),
     createdAt: doc.createdAt,
   };
+}
+
+async function saveTranscriptToIgenDrive(doc: { _id: unknown; companyCode: string; userId: string; fileName: string; text: string }) {
+  const baseName = doc.fileName.replace(/\.[^.]+$/, "").replace(/[\\/:*?"<>|]/g, "-").slice(0, 180) || "ban-chep-loi";
+  return saveGeneratedFileBufferToIgenDrive({
+    companyCode: doc.companyCode,
+    userId: doc.userId,
+    sourceKey: `assistant-studio:transcript:${String(doc._id)}`,
+    sourceModule: "AI Studio",
+    name: `${baseName}.txt`,
+    mimeType: "text/plain; charset=utf-8",
+    buffer: Buffer.from(doc.text, "utf8"),
+  });
 }
 
 export async function normalizeStudioAudio(input: Buffer, fileName = ""): Promise<Buffer> {
@@ -309,6 +323,7 @@ export async function transcribeStudioAudio(input: { buffer: Buffer; fileName: s
           provider: "vbee",
           providerJobId: submitted.transcriptId || "",
         });
+        await saveTranscriptToIgenDrive({ ...saved.toObject(), _id: saved._id });
         return toTranscriptDto(saved);
       }
       if (!submitted.transcriptId) {
@@ -344,6 +359,7 @@ export async function transcribeStudioAudio(input: { buffer: Buffer; fileName: s
   void transcribeWithOpenRouter(input, key)
     .then(async (text) => {
       await Transcript.updateOne({ _id: docId }, { $set: { status: "completed", text, error: "" } });
+      await saveTranscriptToIgenDrive({ _id: docId, companyCode: input.companyCode, userId: input.userId, fileName: input.fileName, text });
     })
     .catch(async (error) => {
       const message = error instanceof Error ? error.message : "Không thể nhận dạng tệp âm thanh này.";
@@ -363,6 +379,7 @@ export async function getStudioTranscriptStatus(id: string, companyCode: string,
       try {
         const poll = await fetchVbeeSttResult(doc.providerJobId, vbeeAppId, vbeeToken);
         if (poll.status === "completed" && poll.text) {
+          await saveTranscriptToIgenDrive({ _id: doc._id, companyCode: doc.companyCode, userId: doc.userId, fileName: doc.fileName, text: poll.text });
           doc.status = "completed";
           doc.text = poll.text;
           doc.error = "";

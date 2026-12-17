@@ -71,7 +71,7 @@ function getGroupStatusLabel(status: string) {
   }
 }
 
-export function HeyGenConsentDialog({ onClose, onSetupAvatar }: { onClose: () => void; onSetupAvatar: () => void }) {
+export function HeyGenConsentDialog({ onClose }: { onClose: () => void }) {
   const [groups, setGroups] = useState<HeyGenAvatarGroup[]>([]);
   const [selectedGroupId, setSelectedGroupId] = useState("");
   const [consentLink, setConsentLink] = useState<HeyGenAvatarConsentLink | null>(null);
@@ -219,10 +219,6 @@ export function HeyGenConsentDialog({ onClose, onSetupAvatar }: { onClose: () =>
         ) : groups.length === 0 ? (
           <div className="space-y-3 rounded-lg border border-outline-variant bg-surface-container-low p-4 text-sm text-on-surface-variant">
             <p className="text-pretty">Chưa có avatar riêng trong tài khoản HeyGen của doanh nghiệp. Cần có avatar group trước khi gửi yêu cầu consent.</p>
-            <button type="button" onClick={onSetupAvatar} className="inline-flex min-h-9 items-center gap-2 rounded-full bg-primary px-3 font-semibold text-on-primary hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
-              <ShieldCheck className="size-4" aria-hidden="true" />
-              Đăng ký setup avatar
-            </button>
           </div>
         ) : digitalTwinGroups.length === 0 ? (
           <div className="rounded-lg border border-outline-variant bg-surface-container-low p-4 text-sm text-on-surface-variant">

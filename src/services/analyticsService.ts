@@ -1,4 +1,5 @@
 import { getAccessToken } from "./authService";
+import { saveGeneratedBlobToDrive } from "./generatedFileExport";
 
 export interface RevenueSourceStatus {
   key: "tuition" | "goods";
@@ -178,6 +179,7 @@ export const analyticsService = {
     const blob = await res.blob();
     const disposition = res.headers.get("Content-Disposition") || "";
     const filename = disposition.match(/filename=([^;]+)/i)?.[1]?.replace(/["']/g, "") || `analytics.${params.format}`;
+    await saveGeneratedBlobToDrive(blob, filename, "Báo cáo tổng hợp");
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;

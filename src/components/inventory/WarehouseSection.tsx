@@ -17,6 +17,7 @@ import { useBranch } from "../../context/BranchContext";
 import { getApiErrorMessage } from "../../utils/errorMessage";
 import { tiktokShopApi, type TikTokShopStatus } from "../../services/tiktokShopService";
 import TikTokProductPublishDialog from "../settings/TikTokProductPublishDialog";
+import { saveGeneratedBlobToDrive } from "../../services/generatedFileExport";
 
 const money = (value: number) => new Intl.NumberFormat("vi-VN").format(Math.round(value || 0)) + " ₫";
 const number = (value: number) => Number(value || 0).toLocaleString("vi-VN");
@@ -273,7 +274,7 @@ export function WarehouseSection() {
   };
 
   // Export to CSV
-  const handleExportCsv = () => {
+  const handleExportCsv = async () => {
     if (balances.length === 0) {
       toast.info("Không có dữ liệu tồn kho để xuất.");
       return;
@@ -306,12 +307,19 @@ export function WarehouseSection() {
     ]);
     const csvContent = "\uFEFF" + [headers.join(","), ...rows.map((r) => r.join(","))].join("\r\n");
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const fileName = `Bao_cao_ton_kho_${currentWarehouse?.code || "MAIN"}_${new Date().toISOString().slice(0, 10)}.csv`;
+    try {
+      await saveGeneratedBlobToDrive(blob, fileName, "Kho hàng");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Không thể lưu báo cáo vào iGen Drive.");
+      return;
+    }
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.setAttribute("href", url);
     link.setAttribute(
       "download",
-      `Bao_cao_ton_kho_${currentWarehouse?.code || "MAIN"}_${new Date().toISOString().slice(0, 10)}.csv`
+      fileName
     );
     document.body.appendChild(link);
     link.click();

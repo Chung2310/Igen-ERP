@@ -6,7 +6,7 @@ import { AssistantStudioMindmapResult } from "./AssistantStudioMindmapResult";
 import { assistantService } from "../../services/assistantService";
 import type { AssistantStudioCreationRecord } from "../../services/assistantStudioHistory";
 
-vi.mock("../../services/assistantService", () => ({ assistantService: { createStudioMindmap: vi.fn() } }));
+vi.mock("../../services/assistantService", () => ({ assistantService: { createStudioMindmap: vi.fn(), saveStudioGeneratedFile: vi.fn().mockResolvedValue({ id: "drive-file" }) } }));
 
 const { listCreationHistory, saveCreationHistory, getUserId } = vi.hoisted(() => ({
   listCreationHistory: vi.fn(),
