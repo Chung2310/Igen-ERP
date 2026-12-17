@@ -150,24 +150,7 @@ export default function TransfersPage({
   const filteredTransfers = transfers;
   const pendingCount = pendingQuery.data?.meta.total || 0;
   const totalCustomersCount = customersQuery.data?.meta.total ?? customers.length;
-  const allCustomersSelected =
-    mode === "batch" &&
-    totalCustomersCount > 0 &&
-    (transferAll || (customers.length === totalCustomersCount && batchIds.size === totalCustomersCount));
   const selectedBatchCount = transferAll ? totalCustomersCount : batchIds.size;
-
-  const handleToggleTransferAll = (checked: boolean) => {
-    setSubmitError("");
-    setSubmitSuccess("");
-    if (checked) {
-      setMode("batch");
-      setTransferAll(true);
-      setBatchIds(new Set(customers.map(c => c._id)));
-    } else {
-      setTransferAll(false);
-      setBatchIds(new Set());
-    }
-  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -465,26 +448,6 @@ export default function TransfersPage({
                       </button>
                     ))}
                   </div>
-                  <label
-                    className={cn(
-                      "inline-flex min-h-8 cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors focus-within:border-primary",
-                      allCustomersSelected
-                        ? "border-primary/50 bg-primary/5 text-primary"
-                        : "border-outline-variant bg-surface-container-lowest text-on-surface hover:border-primary/40",
-                      (totalCustomersCount === 0 || busy) && "cursor-not-allowed opacity-60",
-                    )}
-                  >
-                    <input
-                      type="checkbox"
-                      className="size-3.5 accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                      checked={allCustomersSelected}
-                      disabled={totalCustomersCount === 0 || busy}
-                      onChange={e => handleToggleTransferAll(e.target.checked)}
-                    />
-                    <span className="tabular-nums">
-                      Điều chuyển hết khách hàng{totalCustomersCount > 0 ? ` (${totalCustomersCount})` : ""}
-                    </span>
-                  </label>
                 </div>
               )}
             </div>

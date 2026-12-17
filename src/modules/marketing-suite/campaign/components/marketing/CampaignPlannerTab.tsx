@@ -1055,7 +1055,10 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
               <h3 className="text-balance text-lg font-semibold text-on-surface">{setupQuestions[setupStep - 1]}</h3>
               <button type="button" onClick={closeSetup} aria-label="Đóng thiết lập" className="rounded-lg p-1.5 text-on-surface-variant hover:bg-surface-container-low"><X size={18} aria-hidden="true" /></button>
             </div>
-            <div className="mt-5 flex gap-1.5" aria-hidden="true">{activeSetupSteps.map((step, index) => <span key={step} className={`h-1 flex-1 rounded-full ${index < displayedSetupStep ? 'bg-primary' : 'bg-outline-variant'}`} />)}</div>
+            <div className="mt-4 space-y-2">
+              <p className="text-xs font-medium tabular-nums text-on-surface-variant">Bước {displayedSetupStep}/{setupStepCount}</p>
+              <div className="flex gap-1.5" aria-hidden="true">{activeSetupSteps.map((step, index) => <span key={step} className={`h-1 flex-1 rounded-full transition-colors ${index < displayedSetupStep ? 'bg-primary' : 'bg-outline-variant'}`} />)}</div>
+            </div>
 
             <div className="mt-6 h-96 overflow-y-auto pr-1">
               {setupStep === 1 && <div className="space-y-5">

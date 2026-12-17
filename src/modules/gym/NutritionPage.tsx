@@ -773,54 +773,15 @@ export default function NutritionPage({
               <span className="h-4 w-1 shrink-0 rounded-full bg-primary" aria-hidden="true" />
               <h2 className="text-balance text-base font-semibold text-on-surface">Trợ lý dinh dưỡng &amp; thực đơn</h2>
             </div>
-            <div className="inline-flex gap-1 rounded-lg border border-outline-variant bg-surface p-1" role="tablist" aria-label="Chế độ tính dinh dưỡng">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={calculatorMode === "AI_EXPERT"}
-                onClick={() => setCalculatorMode("AI_EXPERT")}
-                className={cn(
-                  "cursor-pointer rounded-md px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-primary",
-                  calculatorMode === "AI_EXPERT"
-                    ? "bg-primary text-on-primary shadow-2xs"
-                    : "text-on-surface-variant hover:text-on-surface",
-                )}
-              >
-                Hỏi Chuyên Gia AI
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={calculatorMode === "FORMULA"}
-                onClick={() => setCalculatorMode("FORMULA")}
-                className={cn(
-                  "cursor-pointer rounded-md px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-primary",
-                  calculatorMode === "FORMULA"
-                    ? "bg-primary text-on-primary shadow-2xs"
-                    : "text-on-surface-variant hover:text-on-surface",
-                )}
-              >
-                Công thức
-              </button>
-            </div>
           </div>
 
           <div className="grid min-w-0 items-start gap-2.5 lg:grid-cols-12">
             {/* Cột trái: Thông số cơ thể + bối cảnh AI */}
             <div className="min-w-0 space-y-5 rounded-lg border border-outline-variant bg-surface-container-lowest p-4 shadow-2xs sm:p-5 lg:col-span-7">
               <div className="space-y-3.5">
-                {calculatorMode === "AI_EXPERT" && (
-                  <div className="flex justify-end">
-                    <button
-                      type="button"
-                      onClick={() => setQuickPreviewReady(true)}
-                      className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-primary/40 bg-primary/10 px-3 text-xs font-semibold text-primary transition-colors hover:bg-primary hover:text-on-primary focus-visible:outline-2 focus-visible:outline-primary"
-                    >
-                      <Calculator className="size-3.5" aria-hidden="true" />
-                      Tính Ngay
-                    </button>
-                  </div>
-                )}
+                <div className="flex items-center justify-between gap-3">
+                  <h3 data-typography="section-title" className="text-balance text-sm font-semibold text-on-surface">Chỉ số cơ thể</h3>
+                </div>
 
                 <div className={cn("grid gap-3", calculatorMode === "FORMULA" ? "grid-cols-2 sm:grid-cols-3" : "grid-cols-2 sm:grid-cols-6")}>
                   <div className={calculatorMode === "AI_EXPERT" ? "min-w-0 sm:col-span-2" : "min-w-0"}>
@@ -1083,7 +1044,7 @@ export default function NutritionPage({
                       Sẵn sàng tính BMR &amp; Macro
                     </p>
                     <p className="mt-1.5 max-w-xs text-pretty text-xs leading-relaxed text-on-surface-variant">
-                      Điền thể trạng, lịch sinh hoạt và thói quen ăn uống, rồi bấm “Tính Ngay” hoặc “Phân tích với AI” để nhận kết quả.
+                      Điền thể trạng, lịch sinh hoạt và thói quen ăn uống, rồi bấm “Phân tích với AI” để nhận kết quả.
                     </p>
                   </div>
                 </div>
@@ -1446,7 +1407,7 @@ export default function NutritionPage({
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant/60 pb-2.5">
             <h3 className="flex items-center gap-2 text-base font-bold text-on-surface">
               <Salad className="size-4 text-primary" aria-hidden="true" />
-              Danh Sách Kế Hoạch Thực Đơn Dinh Dưỡng
+              Tên thực đơn
             </h3>
           </div>
 
@@ -1615,31 +1576,6 @@ export default function NutritionPage({
                         <Pencil className="size-3.5" aria-hidden="true" />
                         {canWrite ? "Xem & Sửa Thực Đơn" : "Xem Thực Đơn"}
                       </button>
-                      {canWrite && (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          className={secondary}
-                          onClick={async () => {
-                            setBusy(true);
-                            setError("");
-                            try {
-                              await api.request(
-                                `/nutrition-plans/${row._id}/${isPub ? "unpublish" : "publish"}`,
-                                "PATCH",
-                                { revision: row.revision },
-                              );
-                              refresh();
-                            } catch (cause) {
-                              setError(messageOf(cause));
-                            } finally {
-                              setBusy(false);
-                            }
-                          }}
-                        >
-                          {isPub ? "Thu hồi" : "Công bố"}
-                        </button>
-                      )}
                       {canWrite && (
                         <button
                           type="button"
