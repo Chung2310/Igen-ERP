@@ -151,6 +151,7 @@ export default function ChatTab() {
   const [uploadingAudio, setUploadingAudio] = useState(false);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
+  const audioMimeTypeRef = useRef<string | undefined>(undefined);
   const recordingTimerRef = useRef<NodeJS.Timeout | null>(null);
 
   // Video Recording
@@ -1433,14 +1434,8 @@ export default function ChatTab() {
     } catch (error: unknown) {
       const isAborted = controller.signal.aborted;
       const singleName = message.attachments?.length === 1 ? message.attachments[0].name : "";
-      setOutbox(prev => { const next = { ...prev }; delete next[message._id]; return next; });
-      setPreviewAttachment(current => message.attachments?.some(item => item.url === current?.url) ? null : current);
-      for (const attachment of message.attachments || []) {
-        if (localFiles.current.has(attachment.url)) URL.revokeObjectURL(attachment.url);
-        localFiles.current.delete(attachment.url);
-        uploadedFiles.current.delete(attachment.url);
-      }
       if (isAborted) {
+        dismissFailedOutboxMessage(message);
         toast.info(singleName ? `Đã hủy tải lên "${singleName}".` : "Đã hủy tải tệp lên.");
         return;
       }
@@ -1449,6 +1444,8 @@ export default function ChatTab() {
         singleName && !baseDetail.startsWith(`${singleName}: `)
           ? `${singleName}: ${baseDetail}`
           : baseDetail;
+      setPreviewAttachment(current => message.attachments?.some(item => item.url === current?.url) ? null : current);
+      setOutbox(prev => ({ ...prev, [message._id]: { message, error: detail } }));
       toast.error(detail);
     } finally {
       fileUploadAbortControllersRef.current.delete(message._id);
@@ -1456,6 +1453,7 @@ export default function ChatTab() {
   };
 
   const dismissFailedOutboxMessage = (message: ChatMessage) => {
+    setPreviewAttachment(current => message.attachments?.some(item => item.url === current?.url) ? null : current);
     setOutbox((prev) => {
       const next = { ...prev };
       delete next[message._id];
@@ -1553,9 +1551,11 @@ export default function ChatTab() {
     if (!(await ensureMediaPermissions(["microphone"]))) return;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const selectedMime = pickRecorderMimeType(["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/aac"]);
+      audioMimeTypeRef.current = selectedMime;
       let recorder: MediaRecorder;
       try {
-        recorder = createRecorder(stream, ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"]);
+        recorder = selectedMime ? new MediaRecorder(stream, { mimeType: selectedMime }) : new MediaRecorder(stream);
       } catch (recorderError) {
         stream.getTracks().forEach((t) => t.stop());
         showMediaError(recorderError, "micro");
@@ -1565,10 +1565,14 @@ export default function ChatTab() {
       mediaRecorderRef.current = recorder;
 
       recorder.ondataavailable = (e) => {
-        if (e.data.size > 0) audioChunksRef.current.push(e.data);
+        if (e.data && e.data.size > 0) audioChunksRef.current.push(e.data);
       };
 
-      recorder.start();
+      try {
+        recorder.start(250);
+      } catch {
+        recorder.start();
+      }
       setIsRecording(true);
       setRecordingSeconds(0);
       recordingTimerRef.current = setInterval(() => {
@@ -1585,9 +1589,21 @@ export default function ChatTab() {
     if (!recorder || !activeRoom) return;
 
     recorder.onstop = async () => {
-      const audioType = recorder.mimeType || "audio/webm";
-      const audioExt = audioType.includes("mp4") ? "m4a" : "webm";
+      // Dừng track micro sau khi Safari/trình duyệt đã xả hết dữ liệu ghi âm vào ondataavailable
+      recorder.stream.getTracks().forEach((t) => t.stop());
+      const chunkMime = audioChunksRef.current.find((c) => c.type)?.type;
+      const rawMime = recorder.mimeType || audioMimeTypeRef.current || chunkMime || "audio/webm";
+      const audioType = rawMime.split(";")[0].trim() || "audio/webm";
+      const audioExt = audioType.includes("mp4") || audioType.includes("aac")
+        ? "m4a"
+        : audioType.includes("ogg")
+          ? "ogg"
+          : "webm";
       const audioBlob = new Blob(audioChunksRef.current, { type: audioType });
+      if (audioBlob.size === 0) {
+        toast.error("Không thu được dữ liệu âm thanh. Hãy kiểm tra micro hoặc giữ ghi âm lâu hơn một chút rồi thử lại.");
+        return;
+      }
       const audioFile = new File([audioBlob], `voice-${Date.now()}.${audioExt}`, { type: audioType });
       try {
         setUploadingAudio(true);
@@ -1601,8 +1617,14 @@ export default function ChatTab() {
       }
     };
 
-    recorder.stop();
-    recorder.stream.getTracks().forEach((t) => t.stop());
+    if (recorder.state === "recording") {
+      try {
+        recorder.requestData();
+      } catch {
+        // ignore if requestData is unsupported
+      }
+      recorder.stop();
+    }
     if (recordingTimerRef.current) clearInterval(recordingTimerRef.current);
     setIsRecording(false);
     setRecordingSeconds(0);
@@ -2766,8 +2788,12 @@ export default function ChatTab() {
                               </div>
                               )}
                                 {/* Attachments */}
-                                {msg.attachments && msg.attachments.length > 0 && (
-                                  <div className="relative mt-2 space-y-2" aria-busy={Boolean(outbox[msg._id] && !outbox[msg._id].error)}>
+                                {msg.attachments && msg.attachments.length > 0 && (() => {
+                                  const isOutboxUploading = Boolean(outbox[msg._id] && !outbox[msg._id].error);
+                                  const isUploadFailed = Boolean(outbox[msg._id]?.error);
+
+                                  return (
+                                  <div className="relative mt-2 space-y-2" aria-busy={isOutboxUploading}>
                                     {msg.attachments.map((file, idx) => (
                                       <div key={idx} className="relative">
                                       {(() => {
@@ -2779,11 +2805,19 @@ export default function ChatTab() {
                                           <button
                                             key={idx}
                                             type="button"
+                                            disabled={isUploadFailed}
                                             onClick={(e) => {
                                               e.preventDefault();
+                                              if (isUploadFailed) return;
                                               setPreviewAttachment(file);
                                             }}
-                                            className="block max-w-[360px] overflow-hidden rounded-xl border border-outline-variant/70 bg-surface-container-lowest shadow-xs transition-opacity hover:opacity-95 cursor-pointer text-left"
+                                            aria-label={isUploadFailed ? `Tệp tải lên lỗi: ${file.name}` : `Xem trước ${file.name}`}
+                                            title={isUploadFailed ? `Tệp tải lên lỗi: ${file.name}` : undefined}
+                                            className={`block max-w-[360px] overflow-hidden rounded-xl border text-left shadow-xs transition-opacity ${
+                                              isUploadFailed
+                                                ? "cursor-not-allowed border-outline-variant/50 bg-surface-container-high opacity-50 grayscale"
+                                                : "cursor-pointer border-outline-variant/70 bg-surface-container-lowest hover:opacity-95"
+                                            }`}
                                           >
                                             <img src={file.url} alt={file.name} className="max-h-72 w-full object-cover" />
                                           </button>
@@ -2795,15 +2829,23 @@ export default function ChatTab() {
                                           <button
                                             key={idx}
                                             type="button"
+                                            disabled={isUploadFailed}
                                             onClick={(e) => {
                                               e.preventDefault();
+                                              if (isUploadFailed) return;
                                               setPreviewAttachment(file);
                                             }}
-                                            className="relative block max-w-full rounded-lg overflow-hidden border border-gray-100 bg-black/5 hover:opacity-90 transition cursor-pointer text-left group"
+                                            aria-label={isUploadFailed ? `Tệp tải lên lỗi: ${file.name}` : `Xem trước ${file.name}`}
+                                            title={isUploadFailed ? `Tệp tải lên lỗi: ${file.name}` : undefined}
+                                            className={`group relative block max-w-full overflow-hidden rounded-lg border border-outline-variant/70 bg-black/5 text-left transition ${
+                                              isUploadFailed
+                                                ? "cursor-not-allowed opacity-50 grayscale"
+                                                : "cursor-pointer hover:opacity-90"
+                                            }`}
                                           >
                                             <video src={file.url} className="max-h-48 w-full object-cover pointer-events-none" />
-                                            <div className="absolute inset-0 flex items-center justify-center bg-black/30 group-hover:bg-black/45 transition">
-                                              <span className="flex size-10 items-center justify-center rounded-full bg-white/95 text-slate-800 shadow-md transition-transform group-hover:scale-110">
+                                            <div className={`absolute inset-0 flex items-center justify-center bg-black/30 transition ${isUploadFailed ? "" : "group-hover:bg-black/45"}`}>
+                                              <span className={`flex size-10 items-center justify-center rounded-full bg-white/95 text-slate-800 shadow-md transition-transform ${isUploadFailed ? "" : "group-hover:scale-110"}`}>
                                                 <ChatPlayIcon className="size-4 translate-x-0.5" />
                                               </span>
                                             </div>
@@ -2814,9 +2856,15 @@ export default function ChatTab() {
                                       // Audio rendering
                                       if (file.type.startsWith("audio/")) {
                                         return (
-                                          <div key={idx} className={`w-[min(280px,calc(100vw-7rem))] max-w-full rounded-xl overflow-hidden border bg-white ${isMe ? "border-indigo-500/30" : "border-slate-200"}`}>
+                                          <div
+                                            key={idx}
+                                            aria-disabled={isUploadFailed || undefined}
+                                            className={`w-[min(280px,calc(100vw-7rem))] max-w-full rounded-xl overflow-hidden border bg-surface-container-lowest ${
+                                              isMe ? "border-primary/30" : "border-outline-variant"
+                                            } ${isUploadFailed ? "pointer-events-none opacity-50 grayscale" : ""}`}
+                                          >
                                             <audio
-                                              controls
+                                              controls={!isUploadFailed}
                                               src={file.url}
                                               className="block h-10 w-full max-w-full"
                                               style={{ colorScheme: "normal" }}
@@ -2826,45 +2874,51 @@ export default function ChatTab() {
                                       }
 
                                       const { Icon: AttachmentIcon, color: attachmentIconColor } = getFileIcon(file.type, file.name);
-                                      const isUploadingFileCard = Boolean(outbox[msg._id] && !outbox[msg._id].error);
 
                                       return (
                                         <div
                                           key={idx}
-                                          className={`flex w-[min(320px,calc(100vw-6rem))] max-w-full items-center gap-3 rounded-xl border border-outline-variant bg-surface-container-lowest px-3.5 py-2.5 text-left text-on-surface shadow-2xs transition-colors ${
-                                            isUploadingFileCard ? "" : "hover:bg-surface-container-high"
+                                          className={`flex w-[min(320px,calc(100vw-6rem))] max-w-full items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left shadow-2xs transition-colors ${
+                                            isUploadFailed
+                                              ? "border-outline-variant/60 bg-surface-container-high text-on-surface-variant opacity-60 grayscale"
+                                              : `border-outline-variant bg-surface-container-lowest text-on-surface ${isOutboxUploading ? "" : "hover:bg-surface-container-high"}`
                                           }`}
                                         >
                                           <button
                                             type="button"
+                                            disabled={isUploadFailed}
                                             onClick={(e) => {
                                               e.preventDefault();
+                                              if (isUploadFailed) return;
                                               setPreviewAttachment(file);
                                             }}
-                                            aria-label={`Xem trước ${file.name}`}
-                                            title={`Xem trước ${file.name}`}
-                                            className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left focus-visible:outline-2 focus-visible:outline-primary"
+                                            aria-label={isUploadFailed ? `Không thể xem trước tệp lỗi ${file.name}` : `Xem trước ${file.name}`}
+                                            title={isUploadFailed ? `Tệp tải lên lỗi: ${file.name}` : `Xem trước ${file.name}`}
+                                            className={`flex min-w-0 flex-1 items-center gap-2.5 text-left focus-visible:outline-2 focus-visible:outline-primary ${
+                                              isUploadFailed ? "cursor-not-allowed" : "cursor-pointer"
+                                            }`}
                                           >
                                             <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-surface">
                                               <AttachmentIcon
                                                 aria-hidden="true"
-                                                className={`size-5 shrink-0 ${attachmentIconColor}`}
+                                                className={`size-5 shrink-0 ${isUploadFailed ? "text-on-surface-variant" : attachmentIconColor}`}
                                               />
                                             </span>
                                             <div className="min-w-0 flex-1">
-                                              <p className="truncate text-xs font-semibold text-on-surface">{file.name}</p>
+                                              <p className={`truncate text-xs font-semibold ${isUploadFailed ? "text-on-surface-variant" : "text-on-surface"}`}>{file.name}</p>
                                               <p className="mt-0.5 text-[11px] tabular-nums text-on-surface-variant">
                                                 {Boolean(file.size) ? formatBytes(file.size) : ""}
-                                                {isUploadingFileCard ? (file.size ? " · Đang tải lên..." : "Đang tải lên...") : ""}
+                                                {isOutboxUploading ? (file.size ? " · Đang tải lên..." : "Đang tải lên...") : ""}
+                                                {isUploadFailed ? (file.size ? " · Tải lên lỗi" : "Tải lên lỗi") : ""}
                                               </p>
-                                              {isUploadingFileCard && (
+                                              {isOutboxUploading && (
                                                 <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-surface-container-high">
                                                   <div className="h-full w-2/3 animate-pulse rounded-full bg-primary motion-reduce:animate-none" />
                                                 </div>
                                               )}
                                             </div>
                                           </button>
-                                          {isUploadingFileCard && (
+                                          {isOutboxUploading && (
                                             <div role="status" aria-label="Đang gửi tệp" className="relative flex size-8 shrink-0 items-center justify-center">
                                               <span
                                                 aria-hidden="true"
@@ -2887,7 +2941,7 @@ export default function ChatTab() {
                                         </div>
                                       );
                                       })()}
-                                    {outbox[msg._id] && !outbox[msg._id].error && (file.type.startsWith("image/") || file.type.startsWith("video/") || file.type.startsWith("audio/")) && (
+                                    {isOutboxUploading && (file.type.startsWith("image/") || file.type.startsWith("video/") || file.type.startsWith("audio/")) && (
                                       <div role="status" aria-label="Đang gửi tệp" className="absolute inset-0 flex items-center justify-center rounded-xl bg-surface/40">
                                         <span className="flex size-12 items-center justify-center rounded-full bg-surface-container-lowest text-primary shadow-sm">
                                           <Loader2 className="size-8 animate-spin motion-reduce:animate-none" aria-hidden="true" />
@@ -2909,7 +2963,8 @@ export default function ChatTab() {
                                       </div>
                                     ))}
                                   </div>
-                                )}
+                                  );
+                                })()}
                                 {outbox[msg._id]?.error && (
                                   <div
                                     role="alert"
@@ -2917,7 +2972,7 @@ export default function ChatTab() {
                                   >
                                     <div className="flex items-start gap-2">
                                       <AlertCircle className="mt-0.5 size-3.5 shrink-0 text-error" aria-hidden="true" />
-                                      <p className="min-w-0 flex-1 break-words leading-relaxed">{outbox[msg._id].error}</p>
+                                      <p className="min-w-0 flex-1 break-words text-pretty leading-relaxed">Chưa gửi được tệp. {outbox[msg._id].error}</p>
                                     </div>
                                     <div className="mt-2 flex items-center gap-2 pl-5.5">
                                       <button

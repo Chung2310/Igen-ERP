@@ -1,4 +1,5 @@
 import { interpretPreviewReply } from "./preview-reply";
+import { regenerateAssistantAnswer } from "./regenerate-answer";
 import { interpretRequest as interpretAssistantRequest } from "./semantic-interpreter";
 import { combineAssistantPlanResults } from "./plan-results";
 import { formatAssistantResultTable } from "../../src/shared/assistant-result-table";
@@ -55,7 +56,7 @@ import { derivePreviousMonthIssueRows, deriveRetailBusinessOverviewRows } from "
 import { assistantGoalInterpretationInstructions, assistantGoalModelContext, assistantGoalOrchestrationEnabled, isAssistantGoalContinuation, observeAssistantGoal, restoreAssistantGoalContext, startAssistantGoalContext } from "./goal-context";
 export { missingOptionalCreateFields } from "./completion";
 const ASSISTANT_TURN_RECOVERY_WINDOW_MS = 8 * 60_000;
-export interface TurnInput { conversationId: string; requestId: string; previewId?: string; projectId?: string; moduleContext?: "quotation"; assistantScope?: "quotation"; mode?: "work" | "qa"; chatModel?: import("../../src/shared/assistant-chat-models").AssistantChatModelId; research?: boolean; deepResearch?: boolean; text?: string; attachment?: AssistantTableAttachment; conversationUpload?: { buffer: Buffer; fileName: string }; conversationUploads?: Array<{ buffer: Buffer; fileName: string }>; attachmentRefs?: Array<{ id: string; fileName: string }>; referenceSelections?: Record<string, string[]>; skipReferenceKeys?: string[]; workflowSelection?: { id: string; value: string }; trainingContent?: AssistantTrainingContentForm; acceptanceLines?: AssistantQuotationAcceptanceLinesInput; decision?: { id: string; confirmed: boolean; password?: string }; }
+export interface TurnInput { regenerate?: import("../../src/shared/assistant-regeneration").AssistantRegenerationTarget; conversationId: string; requestId: string; previewId?: string; projectId?: string; moduleContext?: "quotation"; assistantScope?: "quotation"; mode?: "work" | "qa"; chatModel?: import("../../src/shared/assistant-chat-models").AssistantChatModelId; research?: boolean; deepResearch?: boolean; text?: string; attachment?: AssistantTableAttachment; conversationUpload?: { buffer: Buffer; fileName: string }; conversationUploads?: Array<{ buffer: Buffer; fileName: string }>; attachmentRefs?: Array<{ id: string; fileName: string }>; referenceSelections?: Record<string, string[]>; skipReferenceKeys?: string[]; workflowSelection?: { id: string; value: string }; trainingContent?: AssistantTrainingContentForm; acceptanceLines?: AssistantQuotationAcceptanceLinesInput; decision?: { id: string; confirmed: boolean; password?: string }; }
 export interface PendingAction { id: string; actionId: string; provided: Record<string, unknown>; intent: string; resolved?: Record<string, AssistantValue>; readV2?: import("./read-v2-contract").PendingReadV2; productReadProof?: import("./product-read-prototype").ProductReadProofV1; selectedProductVariant?: { productId: string; variantId: string }; explicitReferenceKeys?: string[]; workflowVersion: number; preview: NonNullable<AssistantReply["action"]>; attachmentSummary?: { fieldKey: string; fileName: string; rowCount: number }; confirmationDetails?: Record<string, Array<{ label: string; value: string }>>; awaitingReferenceKeys?: string[]; awaitingReferenceLabels?: Record<string, string>; awaitingPathReferenceKeys?: string[]; skippedReferenceKeys?: string[]; referenceSelections?: AssistantReferenceSelection[]; defaultedKeys?: string[]; goalConfirmation?: boolean; }
 const legacyWorkerAssistantActionIds: Record<string, string> = {
   "api.get.b070dbb8162243a4": "worker.labor.contract.list",
@@ -2434,6 +2435,7 @@ export interface TurnExecutionControl { background?: boolean; cancelled?: () => 
 class QuotationScopeError extends AssistantError {}
 
 export async function processTurn(req: AuthenticatedRequest, input: TurnInput, control: TurnExecutionControl = {}): Promise<AssistantReply> {
+  if (input.regenerate) return regenerateAssistantAnswer(req, input, control);
   input = { ...input };
   const budget = new ExecutionBudget(control.background);
   const scope = scopeOf(req);

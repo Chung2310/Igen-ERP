@@ -13,13 +13,24 @@ function isVideoFile(file: File): boolean {
 }
 
 /**
+ * Kiểm tra dung lượng tệp theo giới hạn tùy chọn trước khi đọc base64 và gửi lên server.
+ */
+export function validateMaxUploadSize(
+  file: File,
+  maxBytes: number,
+  suggestion = "Vui lòng nén tệp nhỏ hơn."
+): void {
+  if (file.size <= maxBytes) return;
+  throw new Error(
+    `Tệp quá lớn (${formatMegabytes(file.size)}). Dung lượng tối đa cho loại tệp này là ${formatMegabytes(maxBytes)}. ${suggestion}`
+  );
+}
+
+/**
  * Kiểm tra dung lượng tệp trước khi đọc base64 và gửi lên `/api/v1/media/upload`
  * để báo lỗi tức thì ở cả localhost lẫn staging/production.
  */
 export function validateMediaUploadSize(file: File): void {
   const maxBytes = isVideoFile(file) ? MAX_VIDEO_MEDIA_BYTES : MAX_STANDARD_MEDIA_BYTES;
-  if (file.size <= maxBytes) return;
-  throw new Error(
-    `Tệp quá lớn (${formatMegabytes(file.size)}). Dung lượng tối đa cho loại tệp này là ${formatMegabytes(maxBytes)}. Vui lòng nén tệp nhỏ hơn.`
-  );
+  validateMaxUploadSize(file, maxBytes);
 }

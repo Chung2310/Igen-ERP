@@ -1,6 +1,6 @@
 import { getAccessToken } from "./authService";
 import { readUploadFile } from "../utils/readUploadFile";
-import { validateMediaUploadSize } from "../utils/mediaUploadSize";
+import { validateMaxUploadSize, validateMediaUploadSize } from "../utils/mediaUploadSize";
 import type { ResourceItem, ResourceSection, BreadcrumbEntry, DriveDocType, DriveApiFile } from "../types";
 
 function readAsDataURL(file: File): Promise<string> {
@@ -213,6 +213,7 @@ export const resourceService = {
 
   /** Upload một file trực tiếp lên thư mục Google Drive chung. */
   async uploadToDrive(file: File): Promise<DriveApiFile> {
+    validateMaxUploadSize(file, 100 * 1024 * 1024, "Vui lòng nén tệp nhỏ hơn hoặc tải trực tiếp lên Google Drive.");
     const base64 = await readAsDataURL(file);
     const res = await fetch("/api/v1/resources/drive/upload", {
       method: "POST",

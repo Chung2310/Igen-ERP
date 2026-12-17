@@ -5,6 +5,7 @@ import { KanbanTaskProgress } from "./KanbanTaskProgress";
 import { cn } from "../../modules/student-management/lib/utils";
 import { primaryCreateButtonClass } from "../common/primaryCreateButton";
 import { runGlobalUploadTask } from "../../utils/globalUploadBridge";
+import { validateMediaUploadSize } from "../../utils/mediaUploadSize";
 import {
   Briefcase,
   MapPin,
@@ -135,6 +136,7 @@ const uploadToMediaRelay = async (
 ): Promise<{ url: string; uploadToken: string }> => {
   const targetFile = file instanceof File ? file : new File([file], fileName, { type: file.type || "application/octet-stream" });
   return runGlobalUploadTask(targetFile, async (queuedFile, signal) => {
+  validateMediaUploadSize(queuedFile);
   if (signal?.aborted) throw createAbortError();
   const base64Data = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
@@ -221,11 +223,6 @@ export function AttachmentEditor({
   const handleFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     const list = Array.from(files);
-    const oversize = list.find((f) => f.size > 25 * 1024 * 1024);
-    if (oversize) {
-      toast.warning(`File "${oversize.name}" vượt quá 25MB.`);
-      return;
-    }
     const controller = new AbortController();
     uploadAbortRef.current = controller;
     setUploading(true);
