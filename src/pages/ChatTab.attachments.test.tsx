@@ -227,3 +227,22 @@ it("persists failed attachments in localStorage across reload and allows deletin
   expect(screen.queryByText("persist-broken.pdf")).toBeNull();
   expect(store.has("igen_chat_failed_outbox:me")).toBe(false);
 });
+
+it("does not display a failed file card when an upload is cancelled externally", async () => {
+  vi.stubGlobal("localStorage", { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() });
+  vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() });
+  Element.prototype.scrollIntoView = vi.fn();
+  URL.createObjectURL = vi.fn(() => "blob:ext-cancelled");
+  URL.revokeObjectURL = vi.fn();
+  mocks.upload.mockRejectedValueOnce(new DOMException("Đã hủy tải tệp lên.", "AbortError"));
+
+  render(<ChatTab />);
+  fireEvent.change(await screen.findByLabelText("Chọn các tệp đính kèm"), {
+    target: { files: [new File(["pdf"], "cancelled.pdf", { type: "application/pdf" })] },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Gửi tin nhắn" }));
+
+  await waitFor(() => expect(screen.queryByText("cancelled.pdf")).toBeNull());
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(mocks.toastError).not.toHaveBeenCalled();
+});

@@ -37,6 +37,7 @@ export interface IZaloMessage extends Document {
   senderId: string;       // User ID người gửi
   recipientId: string;    // User ID người nhận
   direction: "inbound" | "outbound"; // inbound: khách nhắn tới, outbound: mình gửi đi
+  senderType?: "human" | "ai";
   text: string;
   ocrText?: string;
   attachments: Array<{
@@ -99,6 +100,7 @@ const ZaloMessageSchema: Schema = new Schema(
     senderId: { type: String, required: true },
     recipientId: { type: String, required: true },
     direction: { type: String, enum: ["inbound", "outbound"], required: true },
+    senderType: { type: String, enum: ["human", "ai"], default: undefined },
     text: { type: String, default: "" },
     ocrText: { type: String, default: "", maxlength: 5000, select: false },
     attachments: [

@@ -1502,14 +1502,19 @@ export default function ChatTab() {
         uploadedFiles.current.delete(attachment.url);
       }
     } catch (error: unknown) {
-      const isAborted = controller.signal.aborted;
+      const baseDetail = getChatUploadErrorMessage(error);
+      const isAborted =
+        controller.signal.aborted ||
+        (error instanceof Error && error.name === "AbortError") ||
+        (error instanceof DOMException && error.name === "AbortError") ||
+        (typeof error === "object" && error !== null && "code" in error && (error as { code?: unknown }).code === "CHAT_UPLOAD_ABORTED") ||
+        baseDetail.includes("Bạn đã hủy quá trình gửi tệp này.");
       const singleName = message.attachments?.length === 1 ? message.attachments[0].name : "";
       if (isAborted) {
         dismissFailedOutboxMessage(message);
         toast.info(singleName ? `Đã hủy tải lên "${singleName}".` : "Đã hủy tải tệp lên.");
         return;
       }
-      const baseDetail = getChatUploadErrorMessage(error);
       const detail =
         singleName && !baseDetail.startsWith(`${singleName}: `)
           ? `${singleName}: ${baseDetail}`
