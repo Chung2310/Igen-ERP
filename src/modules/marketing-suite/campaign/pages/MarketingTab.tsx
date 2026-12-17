@@ -10,8 +10,8 @@ import {
   Sparkles,
   Settings2,
   History,
-  Share2,
 } from "lucide-react";
+import { ShareNetworkIcon } from "@phosphor-icons/react/dist/csr/ShareNetwork";
 import "../../shared/marketing-workspace.css";
 import { MarketingSubTabType, ContentApprovalCard } from "../../shared/types/index";
 import { buildFaithfulMediaPrompt, marketingService, extractDraftContent, sanitizeVoiceScript, stripVoiceOutlineSections } from "../services/marketingService";
@@ -674,8 +674,9 @@ export default function MarketingTab() {
       <ModuleNavigation label="Chức năng Phòng Marketing AI" activeValue={subTab} className="mb-2 lg:mb-0" id="marketing_sub_tabs_switch">
         {MARKETING_SUB_TAB_ROUTES.map(tabRoute => {
           const tab = tabRoute.value;
-          const Icon = tab === "TẠO CHIẾN DỊCH" ? Sparkles : tab === "AI STUDIO" ? SolidAiStudioWandIcon : tab === "LỊCH ĐĂNG CONTENT" ? Calendar : tab === "CÀI ĐẶT TỰ ĐỘNG" ? Settings2 : tab === "KẾT NỐI MẠNG XÃ HỘI" ? Share2 : History;
-          return <ModuleNavigationButton key={tab} active={subTab === tab} icon={<Icon />} filledIcon={tab === "AI STUDIO" ? <SolidAiStudioWandIcon /> : undefined} aria-pressed={subTab === tab} aria-controls="marketing_tab_content" onClick={() => setSubTab(tab)}>{tabRoute.label}</ModuleNavigationButton>;
+          const Icon = tab === "TẠO CHIẾN DỊCH" ? Sparkles : tab === "AI STUDIO" ? SolidAiStudioWandIcon : tab === "LỊCH ĐĂNG CONTENT" ? Calendar : tab === "CÀI ĐẶT TỰ ĐỘNG" ? Settings2 : tab === "KẾT NỐI MẠNG XÃ HỘI" ? ShareNetworkIcon : History;
+          const filledIcon = tab === "AI STUDIO" ? <SolidAiStudioWandIcon /> : tab === "KẾT NỐI MẠNG XÃ HỘI" ? <ShareNetworkIcon weight="fill" /> : undefined;
+          return <ModuleNavigationButton key={tab} active={subTab === tab} icon={<Icon />} filledIcon={filledIcon} aria-pressed={subTab === tab} aria-controls="marketing_tab_content" onClick={() => setSubTab(tab)}>{tabRoute.label}</ModuleNavigationButton>;
         })}
       </ModuleNavigation>
 
