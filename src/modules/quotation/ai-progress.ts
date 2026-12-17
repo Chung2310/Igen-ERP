@@ -12,7 +12,7 @@ export type AiTask = {
   stageProgress: number;
   estimated: boolean;
 };
-export type AiTaskDescription = { label: string; detail?: string; key?: string };
+export type AiTaskDescription = { label: string; detail?: string; key?: string; onCancel?: () => void };
 export type AiTaskHandle = { update: (progress: number, detail: string) => void; complete: () => void; fail: (error: unknown) => void; active: () => boolean };
 
 export function createAiProgressStore(options: { now?: () => number; schedule?: (callback: () => void, delay: number) => () => void } = {}) {
@@ -24,6 +24,7 @@ export function createAiProgressStore(options: { now?: () => number; schedule?: 
   const listeners = new Set<() => void>();
   const resetListeners = new Set<() => void>();
   const completions = new Map<number, () => void>();
+  const cancelHandlers = new Map<number, () => void>();
   const notify = () => { listeners.forEach((listener) => listener()); };
   const publish = (next: AiTask[]) => {
     tasks = next;
@@ -33,18 +34,21 @@ export function createAiProgressStore(options: { now?: () => number; schedule?: 
   const remove = (id: number) => {
     completions.get(id)?.();
     completions.delete(id);
+    cancelHandlers.delete(id);
     publish(tasks.filter((task) => task.id !== id));
   };
   const begin = (description: AiTaskDescription): AiTaskHandle => {
     const existing = description.key ? tasks.find((task) => task.key === description.key && task.status === "running") : undefined;
     const id = existing?.id ?? ++nextId;
+    if (description.onCancel) cancelHandlers.set(id, description.onCancel);
     if (!existing) {
       if (!minimized) {
-        for (const task of tasks) if (task.status !== "running") { completions.get(task.id)?.(); completions.delete(task.id); }
+        for (const task of tasks) if (task.status !== "running") { completions.get(task.id)?.(); completions.delete(task.id); cancelHandlers.delete(task.id); }
       }
       const baseTasks = minimized ? tasks.slice(-9) : tasks.filter((task) => task.status === "running");
+      const { onCancel: _onCancel, ...taskMeta } = description;
       publish([...baseTasks, {
-        id, ...description, detail: description.detail ?? "Đang xử lý yêu cầu…", progress: 3, stageProgress: 3,
+        id, ...taskMeta, detail: description.detail ?? "Đang xử lý yêu cầu…", progress: 3, stageProgress: 3,
         startedAt: now(), stageStartedAt: now(), status: "running", estimated: true,
       }]);
     }
@@ -101,13 +105,30 @@ export function createAiProgressStore(options: { now?: () => number; schedule?: 
       if (changed) publish(next);
     },
     dismiss: (id: number) => { if (tasks.find((task) => task.id === id)?.status !== "running") remove(id); },
+    cancel: (id: number) => {
+      const target = tasks.find((task) => task.id === id);
+      if (!target) return;
+      if (target.status === "running") {
+        cancelHandlers.get(id)?.();
+      }
+      remove(id);
+    },
+    cancelAll: () => {
+      for (const task of tasks) {
+        if (task.status === "running") cancelHandlers.get(task.id)?.();
+        completions.get(task.id)?.();
+      }
+      completions.clear();
+      cancelHandlers.clear();
+      publish([]);
+    },
     clearFinished: () => {
       const runningOnly = tasks.filter((task) => task.status === "running");
-      for (const task of tasks) if (task.status !== "running") { completions.get(task.id)?.(); completions.delete(task.id); }
+      for (const task of tasks) if (task.status !== "running") { completions.get(task.id)?.(); completions.delete(task.id); cancelHandlers.delete(task.id); }
       publish(runningOnly);
     },
     onReset: (listener: () => void) => { resetListeners.add(listener); return () => { resetListeners.delete(listener); }; },
-    reset: () => { completions.forEach((cancel) => cancel()); completions.clear(); minimized = false; publish([]); resetListeners.forEach((listener) => listener()); },
+    reset: () => { completions.forEach((cancel) => cancel()); completions.clear(); cancelHandlers.clear(); minimized = false; publish([]); resetListeners.forEach((listener) => listener()); },
   };
 }
 

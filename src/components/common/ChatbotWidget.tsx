@@ -1,4 +1,5 @@
 import { choiceReplyIntent, confirmsPreview } from "./assistant-choice-reply";
+import { assistantRegenerationIndex, assistantRegenerationTarget, replaceAssistantAnswer } from "../../shared/assistant-regeneration";
 import React, { useCallback, useEffect, useId, useRef, useState } from "react";
 import { animate, useReducedMotion } from "motion/react";
 import { Brain, ChartNoAxesCombined, ChevronRight, FileAudio, FileImage, FileText, History, Image, Maximize2, MessageSquare, MessageSquarePlus, Mic, MicOff, Minimize2, Network, NotebookPen, Paperclip, Plus, Presentation, RefreshCw, Search, SendHorizontal, Settings2, Square, SquarePen, Star, Trash2, UserRound, Video, Volume2, VolumeX, WandSparkles, X, type LucideIcon } from "lucide-react";
@@ -841,7 +842,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
     retryRef.current = turnRequest;
     setTurnStatusPending(null);
     setRecoverableAttachmentError(false);
-    if (!checkStatusOnly && (turnRequest.file || turnRequest.files?.length || (turnRequest.attachment && turnRequest.mode === "qa"))) {
+    if (!checkStatusOnly && !turnRequest.regenerate && (turnRequest.file || turnRequest.files?.length || (turnRequest.attachment && turnRequest.mode === "qa"))) {
       setAttachment(null);
       setTableOriginalFile(null);
       setAttachmentSubmitted(false);
@@ -928,25 +929,25 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
         return;
       }
       if (controller.signal.aborted) return;
+      if (turnRequest.regenerate && result.status === "failed") throw new Error(result.reply);
       setTurnStatusPending(null);
       const turnIsActive = () => activeContextRef.current.assistantMode === turnMode && activeContextRef.current.conversationId === turnRequest.conversationId;
       const turnWelcomeMessage = turnMode === "qa" ? qaWelcomeMessage : welcomeMessage;
       if (turnIsActive()) {
-        setLastReply(result);
-        setSelectedReferences({});
-        setReferenceSearches({});
+        if (!turnRequest.regenerate || assistantRegenerationIndex(messages, turnRequest.regenerate) === messages.length - 1) setLastReply(result);
+        if (!turnRequest.regenerate) { setSelectedReferences({}); setReferenceSearches({}); }
         setReferenceSelectionError("");
         if (activeContextRef.current.view === "chat") speakReply(result.reply);
         setPassword("");
       }
-      if (turnMode === "work" && (result.status === "completed" || result.status === "cancelled") && turnIsActive()) {
+      if (!turnRequest.regenerate && turnMode === "work" && (result.status === "completed" || result.status === "cancelled") && turnIsActive()) {
         setAttachment(null);
         setTableOriginalFile(null);
         setAttachmentSubmitted(false);
         setFileAttachment(null);
         setImageAttachments([]);
         if (attachmentInputRef.current) attachmentInputRef.current.value = "";
-      } else if (turnMode === "work" && turnRequest.attachment && result.status !== "unsupported" && result.status !== "failed" && turnIsActive()) {
+      } else if (!turnRequest.regenerate && turnMode === "work" && turnRequest.attachment && result.status !== "unsupported" && result.status !== "failed" && turnIsActive()) {
         setAttachmentSubmitted(true);
       }
       if (turnMode === "work" && result.status === "completed" && turnRequest.decision?.confirmed && result.link === "/nhan-su") {
@@ -954,6 +955,12 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
       }
       if (turnIsActive()) setSynced(true);
       const appendReply = (current: Message[]): Message[] => {
+        if (turnRequest.regenerate) return replaceAssistantAnswer(current, turnRequest.regenerate, {
+          role: "assistant", content: result.reply,
+          ...(result.files?.length ? { files: result.files } : {}),
+          ...(result.sources?.length ? { sources: result.sources } : {}),
+          ...(result.illustrations?.length ? { illustrations: result.illustrations } : {}),
+        });
         const last = current[current.length - 1];
         const sameSources = JSON.stringify(last?.sources || []) === JSON.stringify(result.sources || []);
         const sameIllustrations = JSON.stringify(last?.illustrations || []) === JSON.stringify(result.illustrations || []);
@@ -961,7 +968,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
       };
       const storedMessages = appendReply(readHistory(turnStorageKey, turnWelcomeMessage));
       try { localStorage.setItem(turnStorageKey, JSON.stringify(storedMessages)); } catch { /* Keep the current session usable. */ }
-      if (turnIsActive() && (messages[messages.length - 1]?.role !== "assistant" || messages[messages.length - 1]?.content !== result.reply)) {
+      if (!turnRequest.regenerate && turnIsActive() && (messages[messages.length - 1]?.role !== "assistant" || messages[messages.length - 1]?.content !== result.reply)) {
         setRevealingReply({ requestId: turnRequest.requestId, content: result.reply });
       }
       if (turnIsActive()) setMessages(current => turnIsActive() ? appendReply(current) : current);
@@ -974,6 +981,10 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
         const turnIsActive = activeContextRef.current.assistantMode === turnMode && activeContextRef.current.conversationId === turnRequest.conversationId;
         if (turnIsActive) setError(message);
         else pendingTurnErrorsRef.current.set(`${turnMode}:${turnRequest.conversationId}`, message);
+        if (turnRequest.regenerate) {
+          retryRef.current = null;
+          try { localStorage.removeItem(turnRequestKey); } catch { /* Keep the old answer. */ }
+        }
         if (turnIsActive && cause instanceof AssistantServiceError && cause.status >= 400 && cause.status < 500 && (turnRequest.file || turnRequest.files?.length || turnRequest.attachment)) {
           retryRef.current = null;
           setFileAttachment(turnRequest.file || null);
@@ -1264,13 +1275,22 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
     setInput(""); setLastReply(null); setRevealingReply(null); setSelectedReferences({}); setReferenceSearches({}); setReferenceSelectionError(""); setVoiceError("");
     await submitTurn({ conversationId, requestId: crypto.randomUUID(), mode: assistantMode, text, ...(!pendingFileName && assistantMode === "work" && lastReply?.status === "confirmation" && lastReply.action ? { previewId: lastReply.action.id } : {}), ...(assistantMode === "qa" ? { research: true, ...(deepResearchEnabled ? { deepResearch: true } : {}) } : {}), ...(pendingAttachment ? { attachment: pendingAttachment } : {}), ...(pendingFile ? { file: pendingFile } : {}), ...(pendingImages ? { files: pendingImages } : {}), ...(attachmentRefs.length ? { attachmentRefs } : {}) });
   };
-  const handleRegenerate = async (userMessage: Message) => {
+  const handleRegenerate = async (userMessage: Message, answerMessage: Message) => {
     const editableMessage = editableAssistantMessageContent(userMessage.content, userMessage.attachmentRefs);
     const text = editableMessage.content.trim() || userMessage.content.trim();
     if (isViewingHistory || !text || isLoading || !synced || isListening || isReadingAttachment || retryRef.current || attachmentPreparationRef.current) return;
     stopReplySpeech();
-    setLastReply(null); setRevealingReply(null); setSelectedReferences({}); setReferenceSearches({}); setReferenceSelectionError(""); setVoiceError("");
-    await submitTurn({ conversationId, requestId: crypto.randomUUID(), mode: assistantMode, text, ...(assistantMode === "qa" ? { research: true, ...(deepResearchEnabled ? { deepResearch: true } : {}) } : {}) });
+    setRevealingReply(null); setReferenceSelectionError(""); setVoiceError("");
+    attachmentPreparationRef.current = true;
+    try {
+      const files = assistantMode === "qa" ? await getMessageAttachmentFiles(userMessage.attachmentRefs) : [];
+      await submitTurn({ conversationId, requestId: crypto.randomUUID(), mode: assistantMode, text,
+        regenerate: assistantRegenerationTarget(messages, answerMessage),
+        ...(assistantMode === "qa" ? { research: true, ...(deepResearchEnabled ? { deepResearch: true } : {}) } : {}),
+        ...(files.length > 1 ? { files } : files.length === 1 ? { file: files[0] } : {}),
+      });
+    } catch (cause) { setError((cause as Error).message); }
+    finally { attachmentPreparationRef.current = false; }
   };
   const submitRecognizedVoice = async (recognizedText: string) => {
     const text = recognizedText.trim();
@@ -2171,7 +2191,6 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
                   { id: "assistant-tools", label: "Công cụ", keywords: "tools tien ich", onSelect: () => changeView("tools") },
                   ...(mode === "standalone" ? [{ id: "assistant-agents", label: "Trợ lý AI", keywords: "agent bot", onSelect: () => changeView("agents") }] : []),
                   { id: "assistant-history", label: "Lịch sử", keywords: "history cuoc tro chuyen", onSelect: () => { if (mode === "standalone" && view === "meeting") setHistoryCategory("meeting"); changeView("history"); } },
-                  { id: "assistant-settings", label: "Quản trị và thiết lập", keywords: "cai dat settings", onSelect: openSettings },
                 ]}
               />}
             </div>
@@ -2188,7 +2207,6 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
                 {!sidebarCollapsed && <AssistantQuickHistoryDropdown branchId={branchId} historyReload={historyReload} conversationPreferences={conversationPreferences} projects={projects} projectsLocked={mode !== "standalone"} onToggleFavorite={toggleConversationFavorite} onRenameConversation={renameAssistantConversation} onDeleteConversation={requestConversationDelete} onMoveConversation={moveConversationToProject} onOpenProjects={openProjectCreate} onOpenConversation={(conv) => { openPreviousConversation(conv); }} onOpenStudio={() => openStudioTool()} onOpenHistory={() => { setHistorySearchQuery(""); if (mode === "standalone" && view === "meeting") setHistoryCategory("meeting"); changeView("history"); }} />}
               </div>
             </nav>
-            <div className="mt-auto border-t border-outline-variant pt-2"><button type="button" aria-label="Quản trị và thiết lập trợ lý" data-sidebar-tooltip="Quản trị và thiết lập" aria-haspopup="dialog" aria-controls="assistant-settings-dialog" aria-expanded={isSettingsDialogOpen} onClick={openSettings} className={cn("assistant-side-item", isSettingsDialogOpen && "is-active", focusClass)}><AssistantRailIcon name="settings" active={isSettingsDialogOpen} /><span className="assistant-side-label" aria-hidden={sidebarCollapsed}>Quản trị và thiết lập</span></button></div>
           </aside>}
           <div className="assistant-content-panel relative flex min-h-0 min-w-0 flex-1 flex-col">
             {mode === "standalone" && (isSpeaking || view === "chat") && <div className="assistant-reference-top-actions flex items-center gap-1.5">
@@ -2425,11 +2443,11 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
                                   currentUserId={userProfile?.uid}
                                   currentUserEmail={userProfile?.email}
                                   regenerateDisabled={isLoading || !synced || isViewingHistory || Boolean(retryRef.current) || !precedingUserMessage}
-                                  onRegenerate={precedingUserMessage ? () => void handleRegenerate(precedingUserMessage) : undefined}
+                                  onRegenerate={precedingUserMessage ? () => void handleRegenerate(precedingUserMessage, message) : undefined}
                                 />;
                               })()}
                               {assistantMode === "work" && message.createdAt && <AssistantAnswerFeedback
-                                key={`${conversationId}:${message.createdAt}`}
+                                key={`${conversationId}:${message.createdAt}:${message.content}`}
                                 conversationId={conversationId}
                                 answerAt={message.createdAt}
                                 branchId={branchId}

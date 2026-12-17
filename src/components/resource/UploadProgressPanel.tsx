@@ -9,6 +9,7 @@ import {
   Image as ImageIcon,
   Music,
   Presentation,
+  Sparkles,
   X,
   XCircle,
 } from "lucide-react";
@@ -17,6 +18,7 @@ import { cn } from "../../modules/student-management/lib/utils";
 export interface UploadQueueItem {
   id?: string;
   name: string;
+  detail?: string;
   status: "pending" | "uploading" | "done" | "error";
   error?: string;
 }
@@ -103,16 +105,19 @@ export default function UploadProgressPanel({
   onClose,
   onCancel,
   onCancelItem,
+  variant = "upload",
 }: {
   queue: UploadQueueItem[];
   onClose: () => void;
   onCancel?: () => void;
   onCancelItem?: (id: string) => void;
+  variant?: "upload" | "task";
 }) {
   const [collapsed, setCollapsed] = useState(false);
 
   if (queue.length === 0) return null;
 
+  const isTask = variant === "task";
   const done = queue.filter((q) => q.status === "done").length;
   const failed = queue.filter((q) => q.status === "error").length;
   const remaining = queue.length - done - failed;
@@ -130,9 +135,15 @@ export default function UploadProgressPanel({
         <span className="min-w-0 truncate text-base font-medium text-on-surface tabular-nums">
           {finished
             ? failed > 0
-              ? `Đã tải lên ${done}/${queue.length} mục (${failed} lỗi)`
-              : `Đã tải xong ${done} mục`
-            : `Đang tải ${remaining} mục lên`}
+              ? isTask
+                ? `Đã xử lý ${done}/${queue.length} mục (${failed} lỗi)`
+                : `Đã tải lên ${done}/${queue.length} mục (${failed} lỗi)`
+              : isTask
+                ? `Đã xử lý xong ${done} mục`
+                : `Đã tải xong ${done} mục`
+            : isTask
+              ? `Đang xử lý ${remaining} yêu cầu`
+              : `Đang tải ${remaining} mục lên`}
         </span>
         <div className="flex shrink-0 items-center gap-0.5">
           <button
@@ -140,7 +151,15 @@ export default function UploadProgressPanel({
             onClick={() => setCollapsed((prev) => !prev)}
             aria-expanded={!collapsed}
             aria-controls="upload-progress-list"
-            aria-label={collapsed ? "Mở rộng tiến trình tải lên" : "Thu gọn tiến trình tải lên"}
+            aria-label={
+              collapsed
+                ? isTask
+                  ? "Mở rộng danh sách chờ"
+                  : "Mở rộng tiến trình tải lên"
+                : isTask
+                  ? "Thu gọn danh sách chờ"
+                  : "Thu gọn tiến trình tải lên"
+            }
             title={collapsed ? "Mở rộng" : "Thu gọn"}
             className="flex size-9 cursor-pointer items-center justify-center rounded-full text-on-surface transition-colors hover:bg-outline-variant/35 focus-visible:outline-2 focus-visible:outline-primary"
           >
@@ -154,7 +173,7 @@ export default function UploadProgressPanel({
             <button
               type="button"
               onClick={finished ? onClose : onCancel}
-              aria-label="Đóng tiến trình tải lên"
+              aria-label={isTask ? "Đóng danh sách chờ" : "Đóng tiến trình tải lên"}
               title="Đóng"
               className="flex size-9 cursor-pointer items-center justify-center rounded-full text-on-surface transition-colors hover:bg-outline-variant/35 focus-visible:outline-2 focus-visible:outline-primary"
             >
@@ -180,11 +199,19 @@ export default function UploadProgressPanel({
             >
               {finished
                 ? failed > 0
-                  ? `${failed} mục tải lên thất bại`
-                  : "Hoàn tất tải lên"
+                  ? isTask
+                    ? `${failed} yêu cầu chưa hoàn tất`
+                    : `${failed} mục tải lên thất bại`
+                  : isTask
+                    ? "Hoàn tất xử lý"
+                    : "Hoàn tất tải lên"
                 : justStarted
-                  ? "Đang bắt đầu tải lên..."
-                  : "Còn chưa đầy một phút"}
+                  ? isTask
+                    ? "Đang bắt đầu xử lý..."
+                    : "Đang bắt đầu tải lên..."
+                  : isTask
+                    ? "Đang phân tích dữ liệu..."
+                    : "Còn chưa đầy một phút"}
             </span>
             {!finished && onCancel ? (
               <button
@@ -216,7 +243,17 @@ export default function UploadProgressPanel({
                     f.status === "error" ? "items-start" : "items-center"
                   )}
                 >
-                  {renderFileTypeIcon(f.name, isInProgress)}
+                  {isTask ? (
+                    <Sparkles
+                      aria-hidden="true"
+                      className={cn(
+                        "mt-0.5 size-5 shrink-0 text-primary transition-opacity",
+                        isInProgress && "opacity-75"
+                      )}
+                    />
+                  ) : (
+                    renderFileTypeIcon(f.name, isInProgress)
+                  )}
                   <div className="min-w-0 flex-1">
                     <p
                       className={cn(
@@ -227,6 +264,11 @@ export default function UploadProgressPanel({
                     >
                       {f.name}
                     </p>
+                    {f.status !== "error" && f.detail && (
+                      <p className="mt-0.5 truncate text-xs text-on-surface-variant tabular-nums">
+                        {f.detail}
+                      </p>
+                    )}
                     {f.status === "error" && f.error && (
                       <p className="mt-1 text-xs leading-relaxed text-error whitespace-normal break-words text-pretty">
                         {f.error}
@@ -237,8 +279,8 @@ export default function UploadProgressPanel({
                     <button
                       type="button"
                       onClick={() => onCancelItem(f.id!)}
-                      aria-label={`Hủy tải lên ${f.name}`}
-                      title="Hủy tải lên"
+                      aria-label={isTask ? `Hủy ${f.name}` : `Hủy tải lên ${f.name}`}
+                      title={isTask ? "Hủy yêu cầu" : "Hủy tải lên"}
                       className="relative inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-primary"
                     >
                       <span aria-hidden="true" className="inline-flex size-6 items-center justify-center transition-opacity duration-150 group-hover:opacity-0 group-focus-within:opacity-0 motion-reduce:transition-none">

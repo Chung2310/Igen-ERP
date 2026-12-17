@@ -1,6 +1,7 @@
 import { getAccessToken } from "./authService";
 import { ChatUploadError } from "../utils/chatUploadError";
 import { runGlobalUploadTask } from "../utils/globalUploadBridge";
+import { validateMediaUploadSize } from "../utils/mediaUploadSize";
 
 export interface ChatAttachment {
   url: string;
@@ -317,6 +318,11 @@ export const internalChatService = {
 
     if (file.size === 0) {
       throw new ChatUploadError({ code: "CHAT_FILE_EMPTY" }, undefined, file.name);
+    }
+    try {
+      validateMediaUploadSize(targetFile);
+    } catch {
+      throw new ChatUploadError({ code: "CHAT_FILE_TOO_LARGE" }, 413, targetFile.name);
     }
 
     const base64Data = await new Promise<string>((resolve, reject) => {

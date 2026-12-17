@@ -8,7 +8,6 @@ import {
   MessageSquare,
   Package,
   Settings,
-  Shield,
   Users,
   Lock,
   Handshake,
@@ -241,10 +240,7 @@ export function getAvailableMenuItems(userProfile: UserProfile | null, hasPermis
       return { ...item, locked: moduleDisabled || locked, lockReason: moduleDisabled ? "module" as const : locked ? "permission" as const : undefined };
     });
 
-  if (userProfile?.role === "superadmin" || userProfile?.role === "admin") {
-    menuItems.push({ label: "QUẢN TRỊ USER", title: "Tài khoản", icon: Shield, group: "system" });
-  }
-  menuItems.push({ label: "CÀI ĐẶT", title: "Hệ thống", icon: Settings, group: "system" });
+  menuItems.push({ label: "CÀI ĐẶT", title: "Cài đặt chung", icon: Settings, group: "system" });
   return menuItems;
 }
 

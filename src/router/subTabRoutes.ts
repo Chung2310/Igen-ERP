@@ -8,6 +8,8 @@ import type {
 
 export type SettingsSubTabType =
   | "profile"
+  | "users"
+  | "roles"
   | "erp";
 
 export type DashboardSubTabType =
@@ -81,6 +83,8 @@ export const RESOURCE_SUB_TAB_ROUTES: SubTabRouteMap<ResourceSubTabType> = [
 
 export const SETTINGS_SUB_TAB_ROUTES: SubTabRouteMap<SettingsSubTabType> = [
   { slug: "ho-so", value: "profile" },
+  { slug: "tai-khoan", value: "users" },
+  { slug: "phan-quyen", value: "roles" },
   { slug: "cau-hinh", value: "erp" },
 ];
 

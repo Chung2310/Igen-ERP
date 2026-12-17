@@ -3,6 +3,8 @@ import { useAuth } from "../context/AuthContext";
 import { getRoleDisplayName } from "../utils/permissionUtils";
 import {
   User,
+  Users,
+  ShieldCheck,
   Calendar,
   Image as ImageIcon,
   Sliders
@@ -17,8 +19,14 @@ import "./settings-tab.css";
 const ProfileTab = lazy(() => import("../components/settings/ProfileTab"));
 const SecurityTab = lazy(() => import("../components/settings/SecurityTab"));
 const ErpConfigTab = lazy(() => import("../components/settings/ErpConfigTab"));
+const UserAdminTab = lazy(() => import("./UserAdminTab"));
 
-export default function SettingsTab() {
+// Keep existing account-management links opening the corresponding settings section.
+export function LegacyAccountSettings() {
+  return <SettingsTab defaultSubTab="users" />;
+}
+
+export default function SettingsTab({ defaultSubTab = "profile" }: { defaultSubTab?: SettingsSubTabType } = {}) {
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const { userProfile, uploadAvatar } = useAuth();
   
@@ -27,7 +35,9 @@ export default function SettingsTab() {
   const [uploading, setUploading] = useState(false);
 
   // Sub-tabs in Settings
-  const [activeSubTab, setActiveSubTab] = useSubTabRouter<SettingsSubTabType>(SETTINGS_SUB_TAB_ROUTES, "profile");
+  const [activeSubTab, setActiveSubTab] = useSubTabRouter<SettingsSubTabType>(SETTINGS_SUB_TAB_ROUTES, defaultSubTab);
+  const canManageAccounts = userProfile?.role === "admin" || userProfile?.role === "superadmin";
+  const isAccountSection = activeSubTab === "users" || activeSubTab === "roles";
 
 
   // Synchronize display name and photo url from context if it updates
@@ -96,13 +106,29 @@ export default function SettingsTab() {
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-surface font-sans" id="settings_tab_container">
-      <ModuleNavigation label="Mục Cài đặt" activeValue={activeSubTab} className="mb-2 lg:mb-0">
+      <h1 className="sr-only text-balance">Cài đặt chung</h1>
+      <ModuleNavigation label="Mục Cài đặt chung" activeValue={activeSubTab} className="mb-2 lg:mb-0">
         {[
           { id: "profile", label: "Hồ sơ cá nhân", icon: User },
+          ...(canManageAccounts ? [
+            { id: "users", label: "Danh sách tài khoản", icon: Users },
+            { id: "roles", label: "Vai trò và phân quyền", icon: ShieldCheck },
+          ] : []),
           { id: "erp", label: "Cấu hình ERP", icon: Sliders },
         ].map(tab => <ModuleNavigationButton key={tab.id} active={activeSubTab === tab.id} icon={<tab.icon />} onClick={() => setActiveSubTab(tab.id as SettingsSubTabType)}>{tab.label}</ModuleNavigationButton>)}
       </ModuleNavigation>
 
+      {isAccountSection ? (
+        <div className="settings-workspace flex min-h-0 flex-1 flex-col overflow-hidden">
+          {canManageAccounts ? (
+            <Suspense fallback={<TabLoader label="Đang tải quản trị tài khoản..." />}>
+              <UserAdminTab section={activeSubTab} />
+            </Suspense>
+          ) : (
+            <p role="alert" className="p-4 text-pretty text-sm text-on-surface">Bạn không có quyền quản trị tài khoản và phân quyền.</p>
+          )}
+        </div>
+      ) : (
       <div className="settings-workspace min-h-0 flex-1 overflow-y-auto">
         <section className="settings-content-card min-h-full rounded-md border border-outline-variant bg-surface-container-lowest p-4 sm:p-5">
           {activeSubTab === "profile" ? (
@@ -177,6 +203,7 @@ export default function SettingsTab() {
           )}
         </section>
       </div>
+      )}
     </div>
   );
 }

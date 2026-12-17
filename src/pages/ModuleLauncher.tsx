@@ -10,7 +10,7 @@ import { getAvailableMenuItems } from "./Sidebar";
 import { getFeatureDisplayTitle } from "../config/featureDisplayTitle";
 import "./ModuleLauncher.css";
 
-const defaultLauncherTabs: TabType[] = ["QUẢN TRỊ USER", "TRÒ CHUYỆN", "TỔNG QUAN", "CÀI ĐẶT", "QUẢN LÝ TÀI NGUYÊN"];
+const defaultLauncherTabs: TabType[] = ["TRÒ CHUYỆN", "TỔNG QUAN", "CÀI ĐẶT", "QUẢN LÝ TÀI NGUYÊN"];
 
 export default function ModuleLauncher() {
   const { userProfile, hasPermission } = useAuth();

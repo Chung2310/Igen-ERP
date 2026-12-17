@@ -152,7 +152,7 @@ export const APP_ROUTES: AppRoute[] = [
   },
   {
     tab: "QUẢN TRỊ USER",
-    component: lazy(() => import("../pages/UserAdminTab")),
+    component: lazy(() => import("../pages/SettingsTab").then(module => ({ default: module.LegacyAccountSettings }))),
     canAccess: (userProfile) => userProfile.role === "superadmin" || userProfile.role === "admin",
   },
   {

@@ -73,33 +73,42 @@ describe("Quotation background waiting list & BudgetPlanner exit-to-queue", () =
     budgetPlanQueue.reset();
   });
 
-  it("allows minimizing AiProgressPopup to a non-blocking waiting list tray and keeps completed tasks visible until dismissed", () => {
+  it("renders AiProgressPopup as a non-blocking Drive-style queue panel with cancel and completion states", () => {
+    const onCancel = vi.fn();
     render(<AiProgressPopup />);
     let handle!: ReturnType<typeof aiProgress.begin>;
     act(() => {
       handle = aiProgress.begin({
         label: "AI đang lập phương án ngân sách",
         detail: "Đang lựa chọn sản phẩm...",
+        onCancel,
       });
     });
 
-    const dialog = document.querySelector("dialog.ai-progress-dialog") as HTMLDialogElement;
-    expect(dialog.open).toBe(true);
-
-    const closeToTrayBtn = screen.getByRole("button", { name: "Thu nhỏ vào danh sách chờ" });
-    fireEvent.click(closeToTrayBtn);
-
-    expect(dialog.open).toBe(false);
-    expect(screen.getByRole("complementary", { name: "Danh sách chờ xử lý AI" })).toBeTruthy();
-    expect(screen.getByText("Danh sách chờ")).toBeTruthy();
+    expect(document.querySelector("dialog.ai-progress-dialog")).toBeNull();
+    expect(screen.getByRole("status")).toBeTruthy();
+    expect(screen.getByText("Đang xử lý 1 yêu cầu")).toBeTruthy();
+    expect(screen.getByText("AI đang lập phương án ngân sách")).toBeTruthy();
 
     act(() => {
       handle.complete();
     });
 
-    expect(screen.getByText("Xong")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Xóa đã xong" }));
-    expect(screen.queryByRole("complementary", { name: "Danh sách chờ xử lý AI" })).toBeNull();
+    expect(screen.getByText("Đã xử lý xong 1 mục")).toBeTruthy();
+    expect(screen.getByText("Hoàn tất xử lý")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Đóng danh sách chờ" }));
+    expect(screen.queryByRole("status")).toBeNull();
+
+    act(() => {
+      aiProgress.begin({
+        label: "AI đang phân tích yêu cầu",
+        detail: "Đang đối chiếu...",
+        onCancel,
+      });
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Hủy AI đang phân tích yêu cầu" }));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("status")).toBeNull();
   });
 
   it("allows exiting the BudgetPlanner create modal while AI is running, tracks the job in the waiting list, and opens the finished plan", async () => {

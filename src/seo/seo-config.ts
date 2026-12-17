@@ -278,7 +278,7 @@ export const TAB_SEO_MAP: Partial<Record<TabType, SeoMeta>> & Record<string, Seo
     changeFrequency: "monthly",
   },
   "CÀI ĐẶT": {
-    title: "Cài đặt hệ thống - Hồ sơ, tích hợp và cấu hình nền tảng",
+    title: "Cài đặt chung - Hồ sơ, tài khoản, phân quyền và cấu hình ERP",
     description:
       "Thiết lập thông tin hồ sơ doanh nghiệp, cấu hình tùy chỉnh hiển thị, tích hợp AI Copilot và kết nối mạng xã hội.",
     keywords:

@@ -1,5 +1,6 @@
 import { getAccessToken } from "../../shared/services/authService";
 import { runGlobalUploadTask } from "../../../../utils/globalUploadBridge";
+import { validateMaxUploadSize } from "../../../../utils/mediaUploadSize";
 
 export type KnowledgeChannelScope =
   | "facebook"
@@ -119,7 +120,9 @@ export const companyKnowledgeService = {
     file: File,
     scopes: KnowledgeScopes
   ) {
-    return runGlobalUploadTask(file, async (targetFile, signal) => requestJson<{
+    return runGlobalUploadTask(file, async (targetFile, signal) => {
+      validateMaxUploadSize(targetFile, 20 * 1024 * 1024);
+      return requestJson<{
       status: "success";
       title: string;
       documentId: string;
@@ -133,7 +136,8 @@ export const companyKnowledgeService = {
         mimeType: targetFile.type || "application/octet-stream",
         ...scopes,
       }),
-    }));
+    });
+    });
   },
 
   syncDrive(

@@ -18,6 +18,7 @@ import UploadProgressPanel from "../components/resource/UploadProgressPanel";
 import { useUploadQueue } from "../components/resource/useUploadQueue";
 import { useUploadManager } from "../context/UploadManagerContext";
 import { readUploadFile } from "../utils/readUploadFile";
+import { validateMaxUploadSize } from "../utils/mediaUploadSize";
 import { internalChatService } from "../services/internalChatService";
 import { resourceService } from "../services/resourceService";
 import { useSubTabRouter } from "../hooks/useSubTabRouter";
@@ -969,6 +970,7 @@ export default function ResourceTab() {
     target: { space: string; folderId: string },
     signal?: AbortSignal,
   ) => {
+    validateMaxUploadSize(file, 100 * 1024 * 1024, "Vui lòng nén tệp nhỏ hơn hoặc tải trực tiếp lên Google Drive.");
     const base64String = await readUploadFile(file, signal);
     signal?.throwIfAborted();
 

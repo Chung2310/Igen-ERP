@@ -562,11 +562,6 @@ export function AssistantAgents({ storageScope, creatorName }: { storageScope: s
   };
   const updateDraft = (patch: Partial<AgentDraft>) => { setDraft(current => current ? { ...current, ...patch } : current); setError(""); };
   const start = (sample?: Pick<AssistantAgentTemplate, "name" | "description" | "instructions" | "tone" | "avatar">) => { setDraft(emptyDraft(sample)); setEditorTab("general"); setError(""); };
-  const openSampleChat = (sample: AssistantAgentTemplate) => {
-    const existing = saved.find(item => item.name === sample.name);
-    if (existing) { openChat(existing); return; }
-    openChat(emptyDraft(sample));
-  };
   const continueToKnowledge = () => {
     if (!draft) return;
     if (!draft.name.trim() || !draft.instructions.trim()) { setError("Nhập tên và chỉ dẫn trước khi tiếp tục."); return; }
@@ -670,7 +665,6 @@ export function AssistantAgents({ storageScope, creatorName }: { storageScope: s
   };
   const visibleSaved = saved.filter(item => `${item.name} ${item.description}`.toLocaleLowerCase("vi").includes(query.trim().toLocaleLowerCase("vi")));
   const visibleShared = sharedAgents.filter(item => `${item.name} ${item.description} ${item.ownerName || ""}`.toLocaleLowerCase("vi").includes(query.trim().toLocaleLowerCase("vi")));
-  const visibleSamples = assistantAgentTemplates.filter(item => `${item.name} ${item.description}`.toLocaleLowerCase("vi").includes(query.trim().toLocaleLowerCase("vi")));
   const activeChatIsSaved = chatAgent ? saved.some(item => item.id === chatAgent.id) : false;
   const handleShareSaved = (updated: AgentDraft) => {
     setSaved(current => current.map(item => item.id === updated.id ? updated : item));
@@ -788,7 +782,7 @@ export function AssistantAgents({ storageScope, creatorName }: { storageScope: s
   }
 
   return <section aria-label="Trợ lý AI" className="min-h-0 flex-1 overflow-y-auto bg-surface-container-lowest px-4 pt-4 pb-6 text-on-surface sm:px-6 lg:px-8">
-    <div className="flex justify-end gap-2"><button type="button" disabled={savedLoading} onClick={() => setTemplateDialogOpen(true)} className={cn("inline-flex min-h-10 items-center gap-2 rounded-lg border border-primary px-3 text-sm font-medium text-primary hover:bg-primary/10 disabled:cursor-wait disabled:opacity-50", focusClass)}><Search className="size-4" aria-hidden="true" />Tìm trợ lý mẫu</button><button type="button" disabled={savedLoading} onClick={() => start()} className={cn(assistantPageCreateButtonClass, focusClass)}><Plus className="size-4" aria-hidden="true" />Tạo Trợ lý AI</button></div>
+    <div className="flex justify-end gap-2"><button type="button" disabled={savedLoading} onClick={() => setTemplateDialogOpen(true)} className={cn("inline-flex min-h-10 items-center gap-2 rounded-lg border border-primary px-3 text-sm font-medium text-primary hover:bg-primary/10 disabled:cursor-wait disabled:opacity-50", focusClass)}><Search className="size-4" aria-hidden="true" />Khám phá trợ lý mẫu</button><button type="button" disabled={savedLoading} onClick={() => start()} className={cn(assistantPageCreateButtonClass, focusClass)}><Plus className="size-4" aria-hidden="true" />Tạo Trợ lý AI</button></div>
     {savedLoading && <p role="status" className="mt-3 text-right text-sm text-on-surface-variant">Đang tải trợ lý của bạn…</p>}
     {agentStorageError && <p role="alert" className="mt-3 rounded-lg border border-error/30 bg-error/5 px-3 py-2 text-sm text-error">{agentStorageError}</p>}
     <div className="mx-auto max-w-5xl">
@@ -814,14 +808,7 @@ export function AssistantAgents({ storageScope, creatorName }: { storageScope: s
             <button type="button" onClick={() => openChat(item)} className={cn("inline-flex min-h-9 items-center gap-2 rounded-lg border border-primary px-2.5 text-sm text-primary hover:bg-primary/10", focusClass)}>Mở trò chuyện<ArrowUpRight className="size-4" aria-hidden="true" /></button>
           </AgentCard>)}</div>
         </section>}
-        {tab === "all" && visibleSamples.length > 0 && <section aria-labelledby="sample-agents-heading">
-          <h4 id="sample-agents-heading" className="mb-1 text-balance text-sm font-semibold">Gợi ý trợ lý</h4>
-          <p className="mb-3 text-pretty text-xs text-on-surface-variant">Chọn một cấu hình gợi ý để bắt đầu tạo trợ lý của riêng bạn.</p>
-          <div className="grid gap-3 xl:grid-cols-2">{visibleSamples.map(item => <AgentCard key={item.name} name={item.name} avatar={item.avatar} subtitle="Cấu hình gợi ý" description={item.description}>
-            <button type="button" disabled={savedLoading} onClick={() => openSampleChat(item)} className={cn("inline-flex min-h-9 items-center gap-2 rounded-lg border border-primary px-2.5 text-sm text-primary hover:bg-primary/10 disabled:opacity-50", focusClass)}>Mở trò chuyện<ArrowUpRight className="size-4" aria-hidden="true" /></button>
-          </AgentCard>)}</div>
-        </section>}
-        {!savedLoading && !agentStorageError && ((tab === "shared" && !visibleShared.length) || (tab === "mine" && !visibleSaved.length) || (tab === "all" && !visibleSaved.length && !visibleShared.length && !visibleSamples.length)) && <div className="mx-auto flex max-w-md flex-col items-center rounded-xl border border-outline-variant bg-surface-container-low p-6 text-center"><HrEmptyIllustration kind="search" /><p className="mt-1 text-pretty text-sm text-on-surface-variant">{tab === "shared" ? (query ? "Không tìm thấy trợ lý được chia sẻ phù hợp." : "Chưa có trợ lý nào được chia sẻ với bạn.") : query ? "Không tìm thấy trợ lý phù hợp." : "Bạn chưa có Trợ lý AI nào."}</p>{tab !== "shared" && <button type="button" onClick={() => { setQuery(""); start(); }} className={cn("mt-4 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-on-primary", focusClass)}>Tạo Trợ lý AI</button>}</div>}
+        {!savedLoading && !agentStorageError && ((tab === "shared" && !visibleShared.length) || (tab === "mine" && !visibleSaved.length) || (tab === "all" && !visibleSaved.length && !visibleShared.length)) && <div className="mx-auto flex max-w-md flex-col items-center rounded-xl border border-outline-variant bg-surface-container-low p-6 text-center"><HrEmptyIllustration kind="search" /><p className="mt-1 text-pretty text-sm text-on-surface-variant">{tab === "shared" ? (query ? "Không tìm thấy trợ lý được chia sẻ phù hợp." : "Chưa có trợ lý nào được chia sẻ với bạn.") : query ? "Không tìm thấy trợ lý phù hợp." : "Bạn chưa có Trợ lý AI nào."}</p>{tab !== "shared" && <button type="button" onClick={() => { setQuery(""); start(); }} className={cn("mt-4 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-on-primary", focusClass)}>Tạo Trợ lý AI</button>}</div>}
       </div>
     </div>
     <AssistantAgentTemplateDialog
