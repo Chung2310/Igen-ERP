@@ -40,6 +40,7 @@ describe("quotation assistant routing and contracts", () => {
     expect(plan.clarification).toBeUndefined();
   });
   it.each([
+    ["Nhân bản báo giá của anh A cho anh C", "customer-quote.clone"], ["clone dự toán của chị B cho anh C", "estimate.clone"],
     ["Lập báo giá khách hàng cho An", "customer-quote.create"], ["tao du toan tu bao gia BG-2026-001", "estimate.from-customer"],
     ["Tạo dự toán độc lập từ file đính kèm", "estimate.direct"], ["Lập dự toán không cần báo giá trước", "estimate.direct"],
     ["Lập dự toán dựa trên báo giá BG-2026-001", "estimate.from-customer"],

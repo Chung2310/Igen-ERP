@@ -173,6 +173,7 @@ export interface EstimateRevision {
 export interface AssistantReply {
   acceptsQuotationProducts?: boolean;
   reply: string;
+  filePending?: boolean;
   files?: AssistantGeneratedFile[];
   sources?: AssistantSource[];
   illustrations?: AssistantIllustration[];

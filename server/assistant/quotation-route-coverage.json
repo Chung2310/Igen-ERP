@@ -1,4 +1,6 @@
 [
+  { "method": "POST", "path": "/quotation/customer-quotes/:id/clone", "operationId": "quotation.customer-quote.clone", "file": "server/modules/quotation/router.ts", "line": 1687 },
+  { "method": "POST", "path": "/quotation/quotes/:id/clone", "operationId": "quotation.estimate.clone", "file": "server/modules/quotation/router.ts", "line": 1688 },
   {
     "method": "POST",
     "path": "/quotation/quotes/direct",

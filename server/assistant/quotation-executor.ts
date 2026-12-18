@@ -111,12 +111,27 @@ async function request(req: AuthenticatedRequest, values: Values, path: string, 
   }
 }
 
-async function createAssistantQuotationFile(req: AuthenticatedRequest, input: Values, operationId: string, record: Row) {
+export async function readPendingQuotationFile(req: AuthenticatedRequest, targetBranch: string, jobId: string) {
+  if (!idPattern.test(jobId)) return { status: "failed" as const };
+  const values = { targetBranch };
+  const response = await request(req, values, `/export-jobs/${jobId}?current=1`).catch(error => {
+    if (error instanceof AssistantApiRejection && [403, 404, 410].includes(error.status)) return { status: "failed" };
+    throw error;
+  });
+  const job = quotationRecord(response);
+  if (job.status === "queued" || job.status === "running") return { status: "running" as const };
+  if (job.status !== "completed" || !idPattern.test(String(job.fileId))) return { status: "failed" as const };
+  const file = await request(req, values, `/files/${job.fileId}/download`);
+  return file.__assistantQuotationFile ? { status: "completed" as const, attachment: file.__assistantQuotationFile } : { status: "failed" as const };
+}
+
+async function createAssistantQuotationFile(req: AuthenticatedRequest, input: Values, operationId: string, record: Row, initialJob?: Row) {
   const sourceId = String(record?._id || record?.id || "");
   if (!idPattern.test(sourceId)) return { __assistantExportStatus: "failed", __assistantExportError: "Không xác định được hồ sơ vừa tạo để xuất file." };
   try {
-    const customerQuote = operationId === "quotation.customer-quote.create";
+    const customerQuote = operationId === "quotation.customer-quote.create" || operationId === "quotation.customer-quote.clone";
     const exportPath = ({
+      "quotation.estimate.clone": `/quotes/${sourceId}/export?draft=1&background=1`,
       "quotation.estimate.direct": `/quotes/${sourceId}/export?draft=1&background=1`,
       "quotation.estimate.create": `/quotes/${sourceId}/export?draft=1&background=1`,
       "quotation.estimate.from-customer": `/quotes/${sourceId}/export?draft=1&background=1`,
@@ -144,12 +159,12 @@ async function createAssistantQuotationFile(req: AuthenticatedRequest, input: Va
     // A failed background export is safe to retry: it requeues the same document
     // job and never repeats the business record creation.
     for (let attempt = 0; attempt < 2; attempt++) {
-      const job = await requestJob(attempt > 0);
+      const job = !attempt && initialJob ? initialJob : await requestJob(attempt > 0);
       if (job.__assistantCachedFile) return { __assistantExportStatus: "completed", __assistantQuotationFile: job.__assistantCachedFile };
       const jobId = String(job?.jobId || job?.id || "");
-      if (!idPattern.test(jobId)) return { __assistantExportStatus: "running" };
+      if (!idPattern.test(jobId)) return { __assistantExportStatus: "failed", __assistantExportError: "Chưa nhận được tác vụ tạo file hợp lệ." };
       let current = job;
-      const deadline = Date.now() + QUOTATION_EXPORT_WAIT_MS;
+      const deadline = Date.now() + (operationId.endsWith(".clone") ? 15_000 : QUOTATION_EXPORT_WAIT_MS);
       while (["queued", "running"].includes(String(current.status)) && Date.now() < deadline) {
         await new Promise(resolve => setTimeout(resolve, 1200));
         current = quotationRecord(await request(req, input, `/export-jobs/${jobId}`));
@@ -164,7 +179,7 @@ async function createAssistantQuotationFile(req: AuthenticatedRequest, input: Va
         continue;
       }
       if (current.status === "failed") return { __assistantExportStatus: "failed", __assistantExportError: String(current.error || "Không tạo được file theo mẫu sau hai lần thử.").slice(0, 500) };
-      return { __assistantExportStatus: "running" };
+      return { __assistantExportStatus: "running", __assistantExportJobId: jobId };
     }
     return { __assistantExportStatus: "failed", __assistantExportError: "Không tạo được file theo mẫu sau hai lần thử." };
   } catch (error) {
@@ -193,7 +208,8 @@ function rowsOf(response: any): Row[] {
 }
 export function projectQuotationRecords(op: AssistantOperation, response: any): AssistantRecord[] {
   return rowsOf(response).map(source => {
-    const raw = source.acceptanceNumber ? acceptanceWithInfo(source) : source;
+    const raw = source.acceptanceNumber ? acceptanceWithInfo(source)
+      : response?.cloneReview ? { ...source, cloneReview: response.cloneReview } : source;
     const row = raw.input && raw.result ? { ...raw.input, ...raw.result, ...raw, total: raw.result.estimatedTotal ?? raw.result.total } : raw;
     const safe: AssistantRecord = {};
     for (const key of op.resultFields) if (row[key] !== undefined) safe[key] = redactAssistantResult(row[key]) as AssistantValue;
@@ -227,9 +243,10 @@ export async function lookupQuotationRecords(req: AuthenticatedRequest, op: Assi
   const values: Values = { ...extra, targetBranch: extra.targetBranch || req.user?.branchId || "" };
   let response: any;
   const entity = op.id.split(".")[1];
+  const reviewQuery = entity === "quote" && values.clonePreview ? "?clonePreview=1" : "";
   const detailPath = ({ quote: "quotes", contract: "contracts", acceptance: "acceptance-records" } as Record<string, string>)[entity];
   if (idPattern.test(search) && detailPath) {
-    try { response = await request(req, values, `/${detailPath}/${search}`); }
+    try { response = await request(req, values, `/${detailPath}/${search}${reviewQuery}`); }
     catch (error) { if (error instanceof AssistantError && [403, 404].includes(error.status)) return []; throw error; }
   } else if (entity === "template") {
     const templates: Row[] = [];
@@ -246,6 +263,7 @@ export async function lookupQuotationRecords(req: AuthenticatedRequest, op: Assi
     response = { quotes: responses.flatMap(result => result.quotes) };
   } else {
     const listValues: Values = { ...values };
+    if (reviewQuery && search) listValues.search = search.split(" · ")[0];
     if (entity === "catalog") { listValues.includeDeleted = "all"; if (!idPattern.test(search)) listValues.q = search.split(" · ")[0]; }
     response = await callQuotationOperation(req, op, listValues);
   }
@@ -258,7 +276,7 @@ export async function lookupQuotationRecords(req: AuthenticatedRequest, op: Assi
   });
   // Confirmation must compare the same detail representation before and after selection by name.
   if (search && detailPath && !idPattern.test(search)) return (await Promise.all(selected.slice(0, 20).map(async row =>
-    projectQuotationRecords(op, await request(req, values, `/${detailPath}/${row.id}`))))).flat();
+    projectQuotationRecords(op, await request(req, values, `/${detailPath}/${row.id}${reviewQuery}`))))).flat();
   return selected;
 }
 
@@ -361,13 +379,30 @@ export async function callQuotationOperation(req: AuthenticatedRequest, op: Assi
   if (op.id === "quotation.contract.export" && existing) {
     return createAssistantQuotationFile(req, input, op.id, existing);
   }
+  if (op.id.endsWith(".clone") || (op.id === "quotation.quote.update" && existing?.clonedFromId)) {
+    // The assistant starts the export separately so it can deliver the result to this conversation.
+    body.deferExport = true;
+    if (op.id.endsWith(".clone") && body.useCurrentPrices) body.priceVersion = existing?.cloneReview?.version;
+  }
+  if (op.id === "quotation.quote.export-retry" && existing?.kind !== "customer" && existing) {
+    const exported = await createAssistantQuotationFile(req, input, "quotation.estimate.clone", existing);
+    return { status: exported.__assistantExportStatus, ...exported };
+  }
   if (input.__assistantDeferExport === true && op.id === "quotation.customer-quote.create") body.deferExport = true;
   const response = await request(req, input, path, op.method, op.method === "GET" || op.method === "DELETE" ? undefined : body, headers, !op.readOnly);
   if (op.id === "quotation.quote.pdf" && response.__assistantQuotationFile && response.__assistantQuotationFile.format !== "pdf") throw new AssistantError("File đã lưu đang dùng mẫu Word/Excel. Hãy chọn mẫu PDF tại màn hình Báo giá để tải đúng định dạng.");
   // Expose created identity to the shared completion hook; public rendering uses approved fields only.
   const result = quotationRecord(response);
   if (input.__assistantDeferExport === true) return result;
-  if (["quotation.customer-quote.create", "quotation.estimate.direct", "quotation.estimate.create", "quotation.estimate.from-customer", "quotation.budget.create", "quotation.contract.create", "quotation.acceptance.create"].includes(op.id)) {
+  if (op.id === "quotation.quote.export-retry" && existing) {
+    const exported = await createAssistantQuotationFile(req, input, "quotation.customer-quote.clone", existing, result);
+    return { ...result, status: exported.__assistantExportStatus || result.status, ...exported };
+  }
+  if (op.id === "quotation.quote.update" && result.clonedFromId) {
+    const action = result.kind === "customer" ? "quotation.customer-quote.clone" : "quotation.estimate.clone";
+    return { ...result, ...await createAssistantQuotationFile(req, input, action, result) };
+  }
+  if (["quotation.customer-quote.create", "quotation.customer-quote.clone", "quotation.estimate.clone", "quotation.estimate.direct", "quotation.estimate.create", "quotation.estimate.from-customer", "quotation.budget.create", "quotation.contract.create", "quotation.acceptance.create"].includes(op.id)) {
     return { ...result, ...await createAssistantQuotationFile(req, input, op.id, result) };
   }
   return result;
@@ -430,6 +465,21 @@ export async function resolveQuotationReferences(req: AuthenticatedRequest, op: 
           const inherited = found.raw[contact.key] || (matching.length === 1 ? matching[0][1] : undefined);
           if (typeof inherited === "string" && inherited.trim()) values[contact.key] = inherited.trim();
         }
+      }
+      if (field.source === "path" && op.id.endsWith(".clone")) {
+        const lines = Array.isArray(found.raw.lines) ? found.raw.lines : [];
+        const productNames = lines.map((line: Row) => op.id === "quotation.estimate.clone"
+          ? `${line.name} × ${line.quantity} ${line.unit}` : line.name);
+        const details = [{ label: "Sản phẩm nhân bản", value: [...productNames, ...(found.raw.missingProducts ?? [])].join("; ") }];
+        const review = found.raw.cloneReview;
+        if (review?.changes?.length) details.push({ label: "Đối chiếu bảng giá", value: review.changes.map((item: Row) =>
+          `${item.name} — ${item.oldPrice.toLocaleString("vi-VN")} → ${item.price == null ? "không có giá phù hợp, giữ giá cũ" : item.price.toLocaleString("vi-VN") + " " + item.currency}`).join("; ") });
+        if (lines.some((line: Row) => line.attributes?.["Ghi chú"])) details.push({ label: "Ghi chú sản phẩm",
+          value: values.copyNotes ? "Ghi chú có thể chứa thông tin khách cũ. Hãy kiểm tra trước khi xác nhận." : "Chỉ sao chép khi bạn yêu cầu giữ ghi chú." });
+        if (review?.templateMissing && found.raw.kind === "customer" && !values.templateId) fail("templateId", "Mẫu báo giá gốc không khả dụng. Hãy chọn mẫu thay thế.");
+        if (review?.templateMissing && !values.templateId) details.push({ label: "Mẫu gốc không khả dụng", value: found.raw.kind === "customer"
+          ? "Chưa thể tạo file báo giá với mẫu này." : "File dự toán sẽ dùng mẫu Excel mặc định." });
+        confirmationDetails[field.key] = details;
       }
       if (field.source === "path") { values.__assistantQuotationRecord = JSON.stringify(found.raw); values.__assistantQuotationSnapshot = snapshot(found.raw); }
       if (op.id === "quotation.acceptance.create" && field.key === "contractId") {
@@ -615,7 +665,8 @@ export async function resolveQuotationReferences(req: AuthenticatedRequest, op: 
 export async function suggestQuotationReferences(req: AuthenticatedRequest, op: AssistantOperation, field: AssistantField, values: Values, lookup: Lookup) {
   if (field.key === "targetBranch") return (await lookup(req, "branch.list")).map(row => String(row.name || row.code)).slice(0, 8);
   if (!values.targetBranch && !req.user?.branchId) return [];
-  const rows = await lookup(req, field.reference!, "", { targetBranch: values.targetBranch || req.user!.branchId || "", ...field.referenceContext });
+  const search = op.id.endsWith(".clone") && field.key === "path_id" ? String(values.__assistantReferenceSearch_path_id || "") : "";
+  const rows = await lookup(req, field.reference!, search, { targetBranch: values.targetBranch || req.user!.branchId || "", ...field.referenceContext });
   const source = field.key === "additions" ? privateRecord(values) : undefined;
   const filtered = rows.filter(row => {
     const raw = (row as any).__assistantQuotationRecord as Row | undefined;

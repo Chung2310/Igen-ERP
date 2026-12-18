@@ -1,4 +1,4 @@
-import CustomerQuoteInfoDialog from "./CustomerQuoteInfoDialog";
+import CustomerQuoteInfoDialog, { CloneQuoteButton } from "./CustomerQuoteInfoDialog";
 import Icon from "./QuotationIcon";
 import ProductDetails from "./ProductDetails";
 import ErpCustomerPicker from "./ErpCustomerPicker";
@@ -365,6 +365,13 @@ if (!user) return <p role="status">Phiên ERP đã thay đổi. Vui lòng mở l
     setQuoteId(id);
   };
 
+  const openClonedQuote = (copy: Quote, warning?: string) => {
+    refresh();
+    void loadUsage();
+    openQuote(copy._id, copy.kind === "customer" ? "customer" : "estimate");
+    notify(`Đã tạo ${copy.quoteNumber} cho ${copy.customerName}.${warning ? " " + warning : ""}`, warning ? "error" : "success");
+  };
+
   const openWorkflow = (view: "contracts" | "acceptances", id?: string) => {
     const slug = view === "contracts" ? "hop-dong" : "nghiem-thu";
     const target = quotationUrl("documents", id, view);
@@ -423,15 +430,15 @@ if (!user) return <p role="status">Phiên ERP đã thay đổi. Vui lòng mở l
       <main className="main-content">{!hasQuotationCapability(section === "documents" ? documentView === "contracts" ? "quotation-contract:read" : "quotation-acceptance:read" : section === "templates" ? "quotation-template:read" : section === "catalog" ? "quotation-price-book:read" : "quotation:read") ? <div className="empty-state" role="alert"><p>Bạn chưa có quyền xem mục này.</p><button type="button" className="button button-soft" onClick={() => navigateSection("quotes")}>Về dự toán</button></div> : section === "assistant" ? <QuotationAssistantTab /> : section === "documents" ?
         <ContractWorkflow key={`${documentView}-${quoteId ?? "list"}`} view={documentView} id={quoteId} navigate={openWorkflow} openQuote={(id) => openQuote(id)} notify={notify} confirm={confirm} />
         : quoteId && section === "customerQuotes" ?
-        <CustomerQuoteDetail key={quoteId} id={quoteId} onBack={closeQuote} onChanged={refresh} onToast={notify} onAiUsed={() => void loadUsage()} confirm={confirm} onDeleteQuote={removeQuote} onCreateEstimate={createEstimateFromCustomerQuote} />
+        <CustomerQuoteDetail onCloned={openClonedQuote} key={quoteId} id={quoteId} onBack={closeQuote} onChanged={refresh} onToast={notify} onAiUsed={() => void loadUsage()} confirm={confirm} onDeleteQuote={removeQuote} onCreateEstimate={createEstimateFromCustomerQuote} />
         : quoteId ?
-          <QuoteDetail key={quoteId} id={quoteId} user={user} onBack={closeQuote} onChanged={refresh} onAiUsed={() => void loadUsage()} onToast={notify} confirm={confirm} onDeleteQuote={removeQuote} onCreateContract={createContract} />
+          <QuoteDetail onCloned={openClonedQuote} key={quoteId} id={quoteId} user={user} onBack={closeQuote} onChanged={refresh} onAiUsed={() => void loadUsage()} onToast={notify} confirm={confirm} onDeleteQuote={removeQuote} onCreateContract={createContract} />
           : section === "quotes" ?
-              <QuoteWorkspace key={refreshKey} canCreate={canCreateQuote} usage={usage} quoteUsageLabel={quoteUsageLabel} createBlockedMessage={quoteBlockedMessage} onRefreshUsage={() => void loadUsage()} showUsageError={Boolean(usageError)} userName={user.name} onOpen={openQuote} onCreate={createQuote} onDeleteQuote={(quote) => void removeQuote(quote)} onNavigate={navigateSection} />
+              <QuoteWorkspace onCloned={openClonedQuote} key={refreshKey} canCreate={canCreateQuote} usage={usage} quoteUsageLabel={quoteUsageLabel} createBlockedMessage={quoteBlockedMessage} onRefreshUsage={() => void loadUsage()} showUsageError={Boolean(usageError)} userName={user.name} onOpen={openQuote} onCreate={createQuote} onDeleteQuote={(quote) => void removeQuote(quote)} onNavigate={navigateSection} />
               : section === "budgetPlanner" ?
                 <BudgetPlanner onAiUsed={() => void loadUsage()} />
                 : section === "customerQuotes" ?
-                  <CustomerQuotes onOpen={(id) => openQuote(id, "customer")} onCreated={refresh} onQuotaExceeded={() => void loadUsage()} onAiUsed={() => void loadUsage()} onManageTemplate={() => { navigateSection("templates"); setTemplateCategoryToOpen("quote"); }} />
+                  <CustomerQuotes onCloned={openClonedQuote} onOpen={(id) => openQuote(id, "customer")} onCreated={refresh} onQuotaExceeded={() => void loadUsage()} onAiUsed={() => void loadUsage()} onManageTemplate={() => { navigateSection("templates"); setTemplateCategoryToOpen("quote"); }} />
                   : section === "templates" ?
                     <QuoteTemplatePanel key={templateCategoryToOpen} initialCategory={templateCategoryToOpen} canManage={hasQuotationCapability("quotation-template:manage")} confirm={confirm} templateUsage={usage?.templates ?? null} usageLoading={usageLoading} usageError={Boolean(usageError)} onRefreshUsage={() => void loadUsage()} onUsageChanged={() => void loadUsage()} />
                     : section === "catalog" ?
@@ -604,6 +611,7 @@ interface QuoteListResponse { quotes: Quote[]; page: number; pageSize: number; t
 
 
 function QuoteWorkspace({
+  onCloned,
   onOpen,
   onCreate,
   canCreate,
@@ -618,6 +626,7 @@ function QuoteWorkspace({
 }: {
   onOpen: (id: string) => void;
   onCreate: () => void;
+  onCloned: (copy: Quote) => void;
   canCreate: boolean;
   usage?: SubscriptionUsage | null;
   quoteUsageLabel: string;
@@ -866,6 +875,7 @@ function QuoteWorkspace({
           </div>
         ) : (
           <QuoteCards
+            onCloned={onCloned}
             quotes={quotes}
             onOpen={onOpen}
             onDelete={onDeleteQuote}
@@ -1373,7 +1383,7 @@ export function NewQuote({ options, onCreated, canManageTemplate, onManageTempla
   );
 }
 
-export function QuoteDetail({ id, user, onBack, onChanged, onAiUsed, onToast, confirm, onDeleteQuote, onCreateContract }: { id: string; user: User; onBack: () => void; onChanged: () => void; onAiUsed: () => void; onToast: Notify; confirm: (options: ConfirmOptions) => Promise<boolean>; onDeleteQuote: (quote: Quote) => void; onCreateContract: (quote: Quote) => Promise<void> }) {
+export function QuoteDetail({ id, user, onCloned, onBack, onChanged, onAiUsed, onToast, confirm, onDeleteQuote, onCreateContract }: { id: string; user: User; onCloned?: (copy: Quote) => void; onBack: () => void; onChanged: () => void; onAiUsed: () => void; onToast: Notify; confirm: (options: ConfirmOptions) => Promise<boolean>; onDeleteQuote: (quote: Quote) => void; onCreateContract: (quote: Quote) => Promise<void> }) {
   const [quote, setQuote] = useState<Quote | null>(null);
   const [catalogLines, setCatalogLines] = useState<EstimateLine[]>([]);
   const [productDialog, setProductDialog] = useState<EstimateLine | "add" | "supplemental" | null>(null);
@@ -1764,6 +1774,7 @@ export function QuoteDetail({ id, user, onBack, onChanged, onAiUsed, onToast, co
         </div>
 
         <div className="quote-header-actions">
+          <CloneQuoteButton quote={quote} disabled={busy} onCloned={onCloned} />
           {editable && <button ref={customerEditButton} type="button" className="button button-soft" disabled={busy} aria-haspopup="dialog" onClick={() => setEditingCustomer(true)}><Icon name="edit" size={15} />Sửa thông tin khách</button>}
           {quote.status === "approved" && quote.kind !== "customer" && hasQuotationCapability("quotation-contract:manage") && <button type="button" className="button button-primary" disabled={busy} onClick={() => void onCreateContract(quote)}><Icon name="file" size={16} />Tạo / xem hợp đồng</button>}
           {quote.status === "approved" && canApprove && <button type="button" className="button button-soft" disabled={busy} onClick={() => void perform(`/api/quotes/${quote._id}/return-to-draft`, {}, "POST", "Dự toán đã chuyển về nháp.")}><Icon name="edit" size={15} />Chuyển về nháp</button>}
@@ -2300,7 +2311,8 @@ function getCustomerAvatarBg(name: string): string {
 }
 
 
-function QuoteCards({
+export function QuoteCards({
+  onCloned,
   quotes,
   onOpen,
   onDelete,
@@ -2309,6 +2321,7 @@ function QuoteCards({
 }: {
   quotes: Quote[];
   onOpen: (id: string) => void;
+  onCloned: (copy: Quote) => void;
   onDelete?: (quote: Quote) => void;
   emptyTitle: string;
   emptyText: string;
@@ -2325,14 +2338,8 @@ function QuoteCards({
           <div
             key={quote._id}
             className={`quote-card-item status-${quote.status}`}
-            onClick={() => onOpen(quote._id)}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                onOpen(quote._id);
-              }
+            onClick={event => {
+              if (!(event.target as Element).closest("button, dialog")) onOpen(quote._id);
             }}
           >
             {/* Header: Quote Number & Status */}
@@ -2387,7 +2394,7 @@ function QuoteCards({
             </div>
 
             {/* Card Footer: Total Amount & Actions */}
-            <div className="quote-card-footer">
+            <div className="quote-card-footer flex-wrap">
               <div className="quote-card-total">
                 <span className="quote-total-label">Tổng giá trị</span>
                 <strong className="quote-total-amount">
@@ -2395,7 +2402,8 @@ function QuoteCards({
                 </strong>
               </div>
 
-              <div className="quote-card-actions">
+              <div className="quote-card-actions ml-auto flex-wrap">
+                <CloneQuoteButton quote={quote} disabled={false} onCloned={onCloned} />
                 {onDelete && (
                   <button
                     type="button"
@@ -2410,10 +2418,10 @@ function QuoteCards({
                     <Icon name="trash" size={14} />
                   </button>
                 )}
-                <span className="quote-card-open-badge" title="Mở chi tiết báo giá">
+                <button type="button" className="quote-card-open-badge" aria-label={`Xem dự toán ${quote.quoteNumber}`} onClick={() => onOpen(quote._id)}>
                   <span>Xem</span>
                   <Icon name="arrow" size={13} />
-                </span>
+                </button>
               </div>
             </div>
           </div>

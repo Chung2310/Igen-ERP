@@ -7,6 +7,7 @@ import { requireAuth, requirePermission } from "../../shared/middleware/auth";
 import { validateRequest } from "../../../../middleware/validation";
 
 export const marketingCampaignRouter = Router();
+const postUrls = Joi.array().items(Joi.string().uri({ scheme: ["https"] }).max(2048)).min(1).max(10).unique().required();
 
 const createSchema = {
   body: Joi.object({
@@ -44,6 +45,9 @@ const createSchema = {
     })).optional(),
     initialVideoUrl: Joi.string().uri({ scheme: ["https"] }).max(2048).optional(),
     initialMediaUrls: Joi.array().max(450).items(Joi.string().uri({ scheme: ["https"] }).max(2048)).optional(),
+    postMedia: Joi.array().max(450).items(Joi.object({
+      post: Joi.number().integer().min(1).max(450).required(), urls: postUrls,
+    })).unique("post"),
     googleDriveFolderUrl: Joi.string().allow("").optional(),
     customSchedule: Joi.object().optional(),
     images: Joi.array().items(Joi.string()).optional(),
@@ -506,6 +510,9 @@ marketingCampaignRouter.get("/:id/monthly/:startDate/:endDate/share-link", marke
 marketingCampaignRouter.post("/:id/batch-prepare", marketingCampaignController.batchPrepare as never);
 marketingCampaignRouter.patch("/:id/slots/:slotId/content", validateRequest(updateContentSchema), marketingCampaignController.updateSlotContent as never);
 marketingCampaignRouter.post("/:id/slots/:slotId/replace-image", validateRequest(replaceImageSchema), marketingCampaignController.replaceSlotImage as never);
+marketingCampaignRouter.put("/:id/slots/:slotId/media", validateRequest({
+  body: Joi.object({ urls: postUrls, updatedAt: Joi.string().isoDate().required() }),
+}), marketingCampaignController.setPostMedia as never);
 marketingCampaignRouter.post("/:id/activate", marketingCampaignController.activate as never);
 marketingCampaignRouter.post("/:id/:action", (req, res, next) => {
   if (!["pause", "resume", "cancel"].includes(req.params.action)) {

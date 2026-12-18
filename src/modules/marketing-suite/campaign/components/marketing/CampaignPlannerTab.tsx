@@ -10,8 +10,7 @@ import { StyledSelect, type StyledSelectOption } from '../../../../../components
 import { uploadEditorMedia } from '../../../shared/services/videoProjectMediaService';
 import { DateInput24, TimeInput24 } from '../../../../../components/common/TimeInput24';
 import CampaignPromptBox from './CampaignPromptBox';
-import CampaignIgenDrive, { copyDriveMedia } from './CampaignIgenDrive';
-import type { ResourceItem } from '../../../../../types/resource';
+import { CampaignPostFiles, copyDriveMedia, fileType, type PostFiles } from './CampaignIgenDrive';
 import { RenderForm, renderInputs, type VideoDraft } from './CampaignRenderVideos';
 import CampaignDetailModal, { CampaignSlot } from './CampaignDetailModal';
 import CampaignItem from './CampaignItem';
@@ -91,10 +90,6 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
   const togglePlatform = (platform: 'Facebook' | 'TikTok') => {
     if (platform === 'TikTok' && !selectedPlatforms.includes('TikTok')) {
       setImageMode('order');
-      if (driveFiles.length) {
-        setDriveFiles([]);
-        toast.info('Hãy chọn lại video từ iGen Drive cho TikTok.');
-      }
     }
     setSelectedPlatforms((current) => {
       if (creationMode === 'single') return [platform];
@@ -162,7 +157,8 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
   const [loadingDoc, setLoadingDoc] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [uploadedTikTokVideo, setUploadedTikTokVideo] = useState<{ name: string; url: string } | null>(null);
-  const [driveFiles, setDriveFiles] = useState<ResourceItem[]>([]);
+  const [postFiles, setPostFiles] = useState<PostFiles>({});
+  const mediaCount = Object.values(postFiles).flat().length;
   const [uploadingTikTokVideo, setUploadingTikTokVideo] = useState(false);
   const [tiktokUploadProgress, setTiktokUploadProgress] = useState(0);
   const tiktokVideoInputRef = useRef<HTMLInputElement>(null);
@@ -561,7 +557,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
     setUploadedDocText('');
     setUploadedImageBase64('');
     setUploadedTikTokVideo(null);
-    setDriveFiles([]);
+    setPostFiles({});
     setShowSetup(false);
     setShowAdvancedSetup(false);
     setSetupStep(1);
@@ -681,8 +677,13 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
     if (!initialBrief.trim()) return toast.warning('Vui lòng nhập mục tiêu hoặc brief chiến dịch.');
     if (!dayCount || totalPosts > 450) return toast.warning('Chiến dịch phải có ngày hợp lệ và tối đa 450 bài.');
     if (uploadingTikTokVideo) return toast.warning('Vui lòng chờ video TikTok tải lên hoàn tất.');
-    if (driveFiles.length > (isSinglePost ? 1 : totalPosts)) return toast.warning('Số tệp iGen Drive vượt số bài. Hãy gỡ bớt tệp ở bước chọn media.');
-    if (driveFiles.length && (uploadedTikTokVideo || videoDrafts.length || imageMode !== 'order')) return toast.warning('Vui lòng chọn lại nguồn media cho chiến dịch.');
+    if (Object.keys(postFiles).some(key => Number(key) > (isSinglePost ? 1 : totalPosts))) return toast.warning('Có bài đã chọn tệp nằm ngoài lịch. Hãy kiểm tra lại bước chọn media.');
+    if (mediaCount && (uploadedTikTokVideo || videoDrafts.length || imageMode !== 'order')) return toast.warning('Vui lòng chọn lại nguồn media cho chiến dịch.');
+    for (const [key, files] of Object.entries(postFiles)) {
+      if (selectedPlatforms[(Number(key) - 1) % selectedPlatforms.length] === 'TikTok' && files.some(file => fileType(file) !== 'video')) {
+        return toast.warning('Bài ' + key + ' đăng lên TikTok. Hãy gỡ ảnh và chọn một video.');
+      }
+    }
     const hasPersonalFacebook = Boolean(userProfile?.facebookIntegration?.isConnected && userProfile?.facebookIntegration?.pageId);
     const selectedTikTokIds = (integrationIds.TikTok || []).filter((id) => id !== DEFAULT_ACCOUNT_OPTION_VALUE);
     const selectedFacebookValues = integrationIds.Facebook || [];
@@ -759,7 +760,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
         const estimate = await marketingCampaignService.estimateAi(input);
         setConfirmConfig({
           isOpen: true, title: 'Xác nhận lượt AI dự kiến',
-          message: `${driveFiles.length ? 'Sao chép ' + driveFiles.length + ' tệp từ iGen Drive theo thứ tự đã chọn.\n' : ''}${estimate.totalSlots} bài · dự kiến ${estimate.estimatedCalls} lượt AI.\n${estimate.planningCalls} lập kế hoạch + ${estimate.researchCalls} nghiên cứu + ${estimate.candidateCalls} tạo/chấm phương án + ${estimate.verificationCalls} kiểm duyệt + ${estimate.imageCalls} tạo ảnh + ${estimate.captionCalls} phụ đề.\n\nNếu cần thêm một vòng tạo/chấm phương án, dự kiến ${estimate.maximumCalls} lượt. Gói doanh nghiệp còn ${estimate.remaining} lượt.\n\nMỗi lần gọi thành công trừ 1 lượt; lần gọi lỗi không trừ. Không giữ trước toàn bộ lượt chiến dịch. Tác vụ theo lịch cần gói còn hiệu lực và còn lượt khi chạy. Chưa bao gồm chỉnh sửa hoặc bổ sung media sau này.`,
+          message: `${mediaCount ? 'Sao chép ' + mediaCount + ' tệp vào các bài đã chọn.\n' : ''}${estimate.totalSlots} bài · dự kiến ${estimate.estimatedCalls} lượt AI.\n${estimate.planningCalls} lập kế hoạch + ${estimate.researchCalls} nghiên cứu + ${estimate.candidateCalls} tạo/chấm phương án + ${estimate.verificationCalls} kiểm duyệt + ${estimate.imageCalls} tạo ảnh + ${estimate.captionCalls} phụ đề.\n\nNếu cần thêm một vòng tạo/chấm phương án, dự kiến ${estimate.maximumCalls} lượt. Gói doanh nghiệp còn ${estimate.remaining} lượt.\n\nMỗi lần gọi thành công trừ 1 lượt; lần gọi lỗi không trừ. Không giữ trước toàn bộ lượt chiến dịch. Tác vụ theo lịch cần gói còn hiệu lực và còn lượt khi chạy. Chưa bao gồm chỉnh sửa hoặc bổ sung media sau này.`,
           confirmText: 'Xác nhận tạo chiến dịch', cancelText: 'Quay lại', isDangerous: false,
           onConfirm: () => { setConfirmConfig((current) => ({ ...current, isOpen: false })); void handleCreateCampaign(input); },
         });
@@ -784,8 +785,13 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
           setVideoDrafts(rows => rows.map(row => row.key === draft.key ? { ...row, clipId: id } : row));
         }
       }
-      const initialMediaUrls = driveFiles.length ? await copyDriveMedia(driveFiles, isTikTokCampaign) : undefined;
-      const result = await marketingCampaignService.create({...confirmedInput, renderVideos, initialMediaUrls});
+      const postMedia = [];
+      for (const [key, files] of Object.entries(postFiles)) {
+        const post = Number(key);
+        const videoOnly = selectedPlatforms[(post - 1) % selectedPlatforms.length] === 'TikTok';
+        postMedia.push({ post, urls: await copyDriveMedia(files, videoOnly) });
+      }
+      const result = await marketingCampaignService.create({...confirmedInput, renderVideos, postMedia});
       const renderMessage = result.onlineDevices === 0
         ? 'Đã lưu chiến dịch — Chờ iGenCut. Không tìm thấy máy iGenCut online bằng tài khoản tạo chiến dịch.'
         : `Đã lưu chiến dịch và đưa video vào hàng chờ. Có ${result.onlineDevices} máy iGenCut online bằng tài khoản của bạn.`;
@@ -795,7 +801,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
           ? 'Tác vụ đang chờ worker trống để bắt đầu chuẩn bị.'
           : 'Tác vụ sẽ được worker tự nhận để chuẩn bị.';
       const singlePostSuccessMessage = isTikTokCampaign
-        ? `Đã tạo yêu cầu nội dung TikTok. ${immediatePreparationMessage} ${uploadedTikTokVideo || initialMediaUrls?.length ? 'Video đã tải sẽ được gắn vào bài trước khi duyệt đăng.' : 'Bổ sung video và duyệt trước khi đăng.'}`
+        ? `Đã tạo yêu cầu nội dung TikTok. ${immediatePreparationMessage} ${uploadedTikTokVideo || postMedia.length ? 'Video đã tải sẽ được gắn vào bài trước khi duyệt đăng.' : 'Bổ sung video và duyệt trước khi đăng.'}`
         : `Đã tạo bài và chuyển sang xử lý đăng ngay. ${immediatePreparationMessage}`;
       setCampaigns((current) => [result.campaign, ...current]);
       if (!isSinglePost || renderVideos.length) setSelectedCampaignId(result.campaign._id);
@@ -816,7 +822,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
       setUploadedDocText('');
       setUploadedImageBase64('');
       setUploadedTikTokVideo(null);
-      setDriveFiles([]);
+      setPostFiles({});
       setImageMode('order');
       setCustomSchedule({});
       setShowCustomSchedule(false);
@@ -926,7 +932,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
     ]);
   }
   function selectMedia(mode: 'ai' | 'order') {
-    if (mode !== 'order') setDriveFiles([]);
+    if (mode !== 'order') setPostFiles({});
     setImageMode(mode);
     setVideoDrafts([]);
     setRenderError('');
@@ -941,14 +947,14 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
     }
     setVideoDrafts(editingVideos);
     setUploadedTikTokVideo(null);
-    setDriveFiles([]);
+    setPostFiles({});
     setImageMode('order');
     setRenderError('');
     setEditingVideos(null);
   }
   const mediaChoices = [
     { mode: 'ai', icon: Sparkles, title: 'AI tạo ảnh', description: 'Tạo media khi chuẩn bị bài' },
-    { mode: 'order', icon: FolderOpen, title: 'Media của bạn', description: 'Chọn từ iGen Drive hoặc tải lên sau' },
+    { mode: 'order', icon: FolderOpen, title: 'Media của bạn', description: 'Chọn tệp riêng cho từng bài' },
     { mode: 'edit', icon: Clapperboard, title: 'Edit video', description: editingMode ? videoDrafts.length + ' video đã thiết lập' : 'Dựng video bằng iGenCut' },
   ] as const;
   const mediaPicker = (
@@ -968,9 +974,9 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
         </button>;
       })}
     </div>
-    {!editingMode && imageMode === 'order' && !uploadedTikTokVideo && <CampaignIgenDrive
-      files={driveFiles} change={setDriveFiles} limit={isSinglePost ? 1 : totalPosts}
-      videoOnly={isTikTokCampaign} disabled={loading || uploadingTikTokVideo}
+    {!editingMode && imageMode === 'order' && !uploadedTikTokVideo && <CampaignPostFiles
+      posts={isSinglePost ? ['Bài đăng'] : postLabels} platforms={selectedPlatforms}
+      value={postFiles} change={setPostFiles} disabled={loading || uploadingTikTokVideo}
     />}
     </div>
   );
@@ -1177,13 +1183,13 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                 </div>
                 <label className="flex items-center gap-2 text-sm font-medium text-on-surface"><input type="checkbox" checked={publishMode === 'auto'} onChange={(event) => setPublishMode(event.target.checked ? 'auto' : 'manual')} className="accent-primary" /> Tự động đăng sau khi nội dung sẵn sàng</label>
               </>}
-              {!driveFiles.length && !editingMode && isSinglePost && isTikTokCampaign && <div className="rounded-xl border border-outline-variant p-3"><input ref={tiktokVideoInputRef} type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void handleTikTokVideoUpload(file); }} /><button type="button" onClick={() => tiktokVideoInputRef.current?.click()} disabled={uploadingTikTokVideo} className="inline-flex items-center gap-2 text-sm font-medium text-primary"><Upload size={16} />{uploadingTikTokVideo ? `Đang tải video ${tiktokUploadProgress}%` : uploadedTikTokVideo ? uploadedTikTokVideo.name : 'Tải video TikTok từ thiết bị'}</button></div>}
+              {!mediaCount && !editingMode && isSinglePost && isTikTokCampaign && <div className="rounded-xl border border-outline-variant p-3"><input ref={tiktokVideoInputRef} type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void handleTikTokVideoUpload(file); }} /><button type="button" onClick={() => tiktokVideoInputRef.current?.click()} disabled={uploadingTikTokVideo} className="inline-flex items-center gap-2 text-sm font-medium text-primary"><Upload size={16} />{uploadingTikTokVideo ? `Đang tải video ${tiktokUploadProgress}%` : uploadedTikTokVideo ? uploadedTikTokVideo.name : 'Tải video TikTok từ thiết bị'}</button></div>}
               <button type="button" onClick={() => { setWizardStep(4); setShowAdvancedSetup(true); }} className="text-sm font-medium text-primary hover:underline">Tùy chọn lịch chi tiết</button>
             </div>}
             </div>
 
-            {setupStep === 3 && driveFiles.length > 0 && <p role="status" className="text-pretty text-sm text-on-surface-variant">
-              {driveFiles.length} tệp iGen Drive cho {totalPosts} bài. Quay lại bước chọn media để thay đổi.
+            {setupStep === 3 && mediaCount > 0 && <p role="status" className="text-pretty text-sm text-on-surface-variant">
+              {mediaCount} tệp cho các bài số {Object.keys(postFiles).join(', ')}. Quay lại bước chọn media để thay đổi.
             </p>}
             {setupStep === 3 && videoSummary}
             {renderError && <p role="alert" className="text-pretty text-error">{renderError}</p>}
@@ -1344,7 +1350,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                 </label>
                 <div className="space-y-3">
                   {mediaPicker}
-                  {!driveFiles.length && !editingMode && isTikTokCampaign && isSinglePost && (
+                  {!mediaCount && !editingMode && isTikTokCampaign && isSinglePost && (
                     <div className={`rounded-xl border p-3.5 ${uploadedTikTokVideo ? 'border-emerald-400 bg-emerald-50/60' : 'border-outline-variant bg-surface-container-lowest'}`}>
                       <input
                         ref={tiktokVideoInputRef}
@@ -1431,7 +1437,7 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
                     </div>
                     <p className="font-bold text-on-surface text-xs">
                       {isTikTokCampaign
-                        ? (uploadedTikTokVideo || driveFiles.length > 0
+                        ? (uploadedTikTokVideo || mediaCount > 0
                           ? 'Video đã tải sẽ được gắn vào bài này. Hệ thống tạo nội dung, kiểm tra video, sau đó chờ bạn xác nhận xuất bản TikTok.'
                           : 'Hệ thống sẽ tạo nội dung TikTok. Bạn cần bổ sung video và xác nhận trước khi đăng.')
                         : 'Sau khi bạn xác nhận, hệ thống sẽ tạo bài viết và đăng lên Facebook Page.'}

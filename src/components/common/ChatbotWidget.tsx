@@ -1,6 +1,7 @@
 import { AssistantQuotationRevision } from "./AssistantQuotationRevision";
 import { AssistantEstimatePreview } from "./AssistantEstimatePreview";
-import { choiceReplyIntent, confirmsPreview } from "./assistant-choice-reply";
+import { flushSync } from "react-dom";
+import { choiceReplyIntent, confirmsPreview, productTemplateReply } from "./assistant-choice-reply";
 import { assistantRegenerationIndex, assistantRegenerationTarget, replaceAssistantAnswer } from "../../shared/assistant-regeneration";
 import React, { useCallback, useEffect, useId, useRef, useState } from "react";
 import { animate, useReducedMotion } from "motion/react";
@@ -962,6 +963,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
       const appendReply = (current: Message[]): Message[] => {
         if (turnRequest.regenerate) return replaceAssistantAnswer(current, turnRequest.regenerate, {
           role: "assistant", content: result.reply,
+          ...(result.filePending && { filePending: true }),
           ...(result.files?.length ? { files: result.files } : {}),
           ...(result.sources?.length ? { sources: result.sources } : {}),
           ...(result.illustrations?.length ? { illustrations: result.illustrations } : {}),
@@ -969,7 +971,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
         const last = current[current.length - 1];
         const sameSources = JSON.stringify(last?.sources || []) === JSON.stringify(result.sources || []);
         const sameIllustrations = JSON.stringify(last?.illustrations || []) === JSON.stringify(result.illustrations || []);
-        return last?.role === "assistant" && last.content === result.reply && last.files?.[0]?.id === result.files?.[0]?.id && sameSources && sameIllustrations ? current : [...current, { role: "assistant", content: result.reply, createdAt: new Date().toISOString(), ...(result.files?.length ? { files: result.files } : {}), ...(result.sources?.length ? { sources: result.sources } : {}), ...(result.illustrations?.length ? { illustrations: result.illustrations } : {}) }];
+        return last?.role === "assistant" && last.content === result.reply && last.files?.[0]?.id === result.files?.[0]?.id && sameSources && sameIllustrations ? current : [...current, { role: "assistant", content: result.reply, createdAt: new Date().toISOString(), ...(result.filePending && { filePending: true }), ...(result.files?.length ? { files: result.files } : {}), ...(result.sources?.length ? { sources: result.sources } : {}), ...(result.illustrations?.length ? { illustrations: result.illustrations } : {}) }];
       };
       const storedMessages = appendReply(readHistory(turnStorageKey, turnWelcomeMessage));
       try { localStorage.setItem(turnStorageKey, JSON.stringify(storedMessages)); } catch { /* Keep the current session usable. */ }
@@ -1036,6 +1038,26 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
     }).catch(cause => { if (!controller.signal.aborted) { setError((cause as Error).message); if (!requestRef.current) setIsLoading(false); } });
     return () => controller.abort();
   }, [isOpen, synced, conversationId, isViewingHistory, branchId]);
+
+  useEffect(() => {
+    if (!isOpen || !synced || isLoading || !messages.some(message => message.filePending)) return;
+    const controller = new AbortController();
+    let timer: number;
+    const poll = async () => {
+      try {
+        const state = await assistantService.state(conversationId, controller.signal, branchId);
+        if (controller.signal.aborted || requestRef.current) return;
+        if (!state.busy && state.messages.filter(message => message.filePending).length < messages.filter(message => message.filePending).length) {
+          saveHistory(state.messages, !isViewingHistory);
+          if (!isViewingHistory) setLastReply(state.lastReply);
+          return;
+        }
+      } catch { /* A reconnect will resume the same file lookup. */ }
+      if (!controller.signal.aborted) timer = window.setTimeout(poll, 5000);
+    };
+    timer = window.setTimeout(poll, 3000);
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [messages, isOpen, synced, isLoading, conversationId, branchId, isViewingHistory]);
 
   useEffect(() => {
     if (view !== "history") return;
@@ -1232,7 +1254,24 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
     }
     const button = continueChoiceRef.current;
     if (!button || assistantMode !== "work" || lastReply?.status !== "collecting") return false;
-    const intent = choiceReplyIntent(text);
+    const groups = lastReply.referenceSelections ?? [];
+    const products = groups.find(group => group.quotationProducts && group.key === "items");
+    const template = groups.find(group => group.key === "templateId");
+    const templateReply = products && productTemplateReply(text, template?.options ?? []);
+    let selections = selectedReferences;
+    if (templateReply && template) {
+      if (!templateReply.value) {
+        setReferenceSelectionError("Bạn chọn lại mẫu trong danh sách nhé. Các sản phẩm, số lượng và ghi chú vẫn được giữ.");
+        return true;
+      }
+      selections = { ...selectedReferences, [template.key]: [templateReply.value] };
+      // Submit through the updated form so its local quantities and notes are included.
+      flushSync(() => {
+        setSelectedReferences(selections);
+        setReferenceSelectionError("");
+      });
+    }
+    const intent = templateReply && (template || templateReply.delegated) ? "continue" : choiceReplyIntent(text);
     if (!intent) return false;
     if (intent === "pause") {
       setInput("");
@@ -1241,10 +1280,16 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
       return true;
     }
     if (button.disabled) {
-      setError("Bạn kiểm tra các mục bắt buộc trong biểu mẫu rồi tiếp tục nhé.");
+      const missing = groups.find(group => group.required && !selections[group.key]?.length);
+      if (missing) {
+        setReferenceSelectionError(`Bạn chọn thêm ${missing.label} để tiếp tục nhé. Các mục đã chọn vẫn được giữ.`);
+      } else if (!button.form?.querySelector('[aria-invalid="true"]')) {
+        setError("Bạn kiểm tra các mục bắt buộc trong biểu mẫu rồi tiếp tục nhé.");
+      }
+      button.form?.querySelector<HTMLElement>('[aria-invalid="true"], :invalid')?.focus();
     } else if (button.form?.reportValidity()) {
       setInput("");
-      button.click();
+      button.form.requestSubmit(button);
     }
     return true;
   };

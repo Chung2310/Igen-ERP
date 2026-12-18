@@ -228,6 +228,7 @@ function projectSystemValues(slot: any, content: any) {
     topicBrief: slot.topicBrief || "",
     mediaType: slot.mediaType || "",
     mediaSource: slot.mediaSource || "",
+    awaitingIgenCut: Boolean(slot.awaitingIgenCut),
     status: slot.status,
     title: content?.title || "",
     bodyText: content?.bodyText || slot.customBodyText || "",
@@ -367,6 +368,8 @@ export const campaignContentSheetService = {
         const customFields = Object.fromEntries((row?.fields || []).map((field) => [field.key, field]));
         return {
           slotId: String(slot._id),
+          slotUpdatedAt: slot.updatedAt,
+          mediaUrls: slot.realImageDirectUrls || [],
           revision: row?.revision || 0,
           readOnly: READ_ONLY_SLOT_STATUSES.has(slot.status),
           system: projectSystemValues(slot, content || candidate),

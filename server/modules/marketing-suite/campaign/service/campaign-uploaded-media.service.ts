@@ -74,6 +74,9 @@ export async function assertUploadedSlotMediaInput(input: UploadedSlotMediaInput
   if (input.expectedUpdatedAt && Number(slot.updatedAt) !== Number(input.expectedUpdatedAt)) {
     throw error("Slot đã thay đổi. Hãy tải lại trước khi đổi media.", 409);
   }
+  if (input.expectedUpdatedAt && (slot.awaitingIgenCut || slot.status === "generating_media")) {
+    throw error("Bài đang xử lý media. Hãy chờ hoàn tất trước khi đổi tệp.", 409);
+  }
   if (input.contentId && slot.marketingContentId && String(slot.marketingContentId) !== input.contentId) {
     throw error("Bài đăng không khớp với slot chiến dịch.", 409);
   }

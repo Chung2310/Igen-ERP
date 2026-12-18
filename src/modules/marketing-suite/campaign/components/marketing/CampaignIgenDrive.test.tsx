@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { ResourceItem } from '../../../../../types/resource';
 import { resourceService } from '../../../../../services/resourceService';
 import { uploadEditorMedia } from '../../../shared/services/videoProjectMediaService';
-import CampaignIgenDrive, { copyDriveMedia } from './CampaignIgenDrive';
+import CampaignIgenDrive, { CampaignPostFiles, copyDriveMedia, type PostFiles, type MediaFile } from './CampaignIgenDrive';
 
 vi.mock('../../../../../services/resourceService', () => ({ resourceService: { list: vi.fn(), getDetail: vi.fn() } }));
 vi.mock('../../../shared/services/videoProjectMediaService', async importOriginal => ({
@@ -14,8 +14,36 @@ vi.mock('../../../shared/services/videoProjectMediaService', async importOrigina
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
 const photo = { _id: 'a', section: 'local', type: 'file', name: 'Ảnh.jpg', driveType: 'file', mimeType: 'image/jpeg' } as ResourceItem;
 const clip = { ...photo, _id: 'b', name: 'Clip.mp4', mimeType: 'video/mp4' };
+it('keeps the third post album when moving between posts and reordering photos', async () => {
+  function Posts() {
+    const [value, change] = useState<PostFiles>({});
+    return <CampaignPostFiles posts={['A', 'B', 'C']} platforms={['Facebook', 'TikTok']} value={value} change={change} disabled={false} />;
+  }
+  const other = { ...photo, _id: 'c', name: 'B.jpg' };
+  vi.mocked(resourceService.list).mockResolvedValue([photo, other, clip]);
+  render(<Posts />);
+  const select = async (number: number) => {
+    fireEvent.click(screen.getByLabelText('Chọn bài để gắn tệp'));
+    fireEvent.click(await screen.findByRole('option', { name: new RegExp('Bài ' + number) }));
+  };
+  await select(3);
+  fireEvent.click(screen.getByText('Chọn từ iGen Drive'));
+  fireEvent.click(await screen.findByText(photo.name));
+  fireEvent.click(screen.getByText(other.name));
+  fireEvent.click(screen.getByLabelText('Đưa lên B.jpg'));
+  expect(screen.getByText('1. B.jpg')).toBeTruthy();
+  expect(screen.getByText(clip.name).closest('button')?.disabled).toBe(true);
+  await select(1);
+  expect(screen.queryByText('1. B.jpg')).toBeNull();
+  await select(2);
+  expect(screen.queryByText(photo.name)).toBeNull();
+  fireEvent.click(screen.getByText(clip.name));
+  await select(3);
+  expect(screen.getByText('1. B.jpg')).toBeTruthy();
+  expect(screen.getByText('2. Ảnh.jpg')).toBeTruthy();
+});
 function Picker({ videoOnly = false }) {
-  const [files, change] = useState<ResourceItem[]>([]);
+  const [files, change] = useState<MediaFile[]>([]);
   return <CampaignIgenDrive files={files} change={change} limit={1} disabled={false} videoOnly={videoOnly} />;
 }
 it('opens folders, assigns files and enforces the post limit', async () => {
@@ -26,7 +54,7 @@ it('opens folders, assigns files and enforces the post limit', async () => {
   fireEvent.click(await screen.findByText('Ảnh chụp'));
   fireEvent.click(await screen.findByText(photo.name));
   expect(resourceService.list).toHaveBeenLastCalledWith('local', 'a');
-  expect(screen.getByText('Bài 1 · Ảnh.jpg')).toBeTruthy();
+  expect(screen.getByText('1. Ảnh.jpg')).toBeTruthy();
   expect(screen.getByText(clip.name).closest('button')?.disabled).toBe(true);
   fireEvent.click(screen.getByText('Gỡ'));
   expect(screen.getByText(clip.name).closest('button')?.disabled).toBe(false);

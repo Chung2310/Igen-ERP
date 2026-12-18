@@ -33,7 +33,8 @@ import { exportBusinessList, isBusinessExcelRequest, saveBusinessWorkbook } from
 import { answerAssistantChatMessage, answerAssistantChatTurn, answerAssistantResearchQuestion, normalizeAssistantReply } from "./general-answer";
 import { decorateHealthcareResult, healthcareAttachment } from "./healthcare-executor";
 import { formatHealthcareResult, healthcareValue } from "./healthcare-result";
-import { formatQuotationResult, quotationResultLink, quotationValue } from "./quotation-result";
+import { readPendingQuotationFile } from "./quotation-executor";
+import { formatQuotationResult, pendingQuotationFileNote, quotationResultLink, quotationValue } from "./quotation-result";
 import { customerQuoteBrief, quotationIntent, quotationSteps } from "./quotation-intent";
 import { quotationBudget, readVietnameseAmount } from "../../src/shared/vietnamese-amount";
 import { quotationWorkflowInstructions } from "./quotation-catalog";
@@ -523,7 +524,7 @@ export function resolvePendingReferenceSelectionAnswer(text: string, groups: Ass
   const results: Array<{ group: AssistantReferenceSelection; values: string[]; ambiguous: boolean; evidence: number[]; explicitLabel: boolean }> = [];
   const completeChoiceSegments = new Set<number>();
   const templateSegments = new Map<number, string>();
-  const anyTemplate = /^(?:bat k[iy]|(?:mau |cai )?nao cung (?:duoc|ok)|tuy (?:y|ban|em))$/u;
+  const anyTemplate = /^(?:ngau nhien|random|bat k[iy]|(?:mau |cai )?nao cung (?:duoc|ok)|tuy (?:y|ban|em))$/u;
   if (templateGroup) {
     segmentVariants.forEach((segment, index) => {
       const phrase = cleanSegment(segment).replace(/ (?:di|nhe|nha)$/u, "");
@@ -578,7 +579,7 @@ export function resolvePendingReferenceSelectionAnswer(text: string, groups: Ass
         const exact = named.filter(({ names }) => names.includes(templateQuery) || names.includes(variant.value));
         const matches = exact.length ? exact : named.filter(({ names }) => names.some(name => ` ${name} `.includes(` ${templateQuery} `)));
         const ordinal = selectionOrdinalIndex(templateQuery, group.options.length);
-        const choice = delegated ? group.options[0] : matches.length === 1 ? matches[0].option
+        const choice = delegated ? group.options[/^(?:ngau nhien|random)$/.test(templateQuery) ? Math.floor(Math.random() * group.options.length) : 0] : matches.length === 1 ? matches[0].option
           : !matches.length && ordinal >= 0 ? group.options[ordinal] : undefined;
         if (choice) {
           selected.add(choice.value);
@@ -881,6 +882,19 @@ export function inferCustomWorkHoursMode(op: AssistantOperation, values: Record<
   return requestsPrivateHours || suppliesCustomHours ? { ...merged, useCustom: true } : merged;
 }
 const customerQuoteMissingProductLabel = "Sản phẩm khách hàng cần báo giá (chọn sản phẩm từ bảng giá hoặc nhập Yêu cầu khách hàng để AI gợi ý)";
+// Only short, unambiguous answers bypass interpretation. Leave other clauses to the interpreter.
+function manualProductAnswer(text: string) {
+  const answer = text.trim().normalize("NFC");
+  const mode = answer.match(/(?:^|[,.;\n]\s*|\s+(?:và|va)\s+|\s+)(?:(?:để|de)\s+)?(?:(?:tôi|toi|mình|minh|em)\s+(?:sẽ|se|muốn|muon)?\s*)?(?:tự|tu)\s+(?:chọn|chon)(?:\s+(?:sản phẩm|san pham|sp))?(?:\s+(?:từ bảng giá|tu bang gia))?(?:\s+(?:nhé|nhe|nha))?[.!]*$/iu);
+  if (!mode) return;
+  const label = answer.slice(0, mode.index).trim().replace(/[,;.]+$/, "").trim();
+  if (!label) return { __assistantQuotationMode: "manual" };
+  const customer = label.match(/^(?:(?:tên|ten)\s+)?(?:khách|khach)(?:\s+(?:hàng|hang))?(?:\s+(?:tên|ten))?(?:\s+(?:là|la)|\s*:)\s*([\p{L}\p{M}\d &'’-]{1,100})$/iu);
+  if (customer && !/\b(?:va|doi|them|mau|san pham|email|sdt|khong|dung)\b/.test(normalizeAssistantText(customer[1]))) {
+    return { customerName: customer[1].trim(), __assistantQuotationMode: "manual" };
+  }
+}
+
 export function inferCustomerQuoteMode(
   op: AssistantOperation,
   values: Record<string, unknown>,
@@ -890,6 +904,9 @@ export function inferCustomerQuoteMode(
 ): Record<string, unknown> {
   if (!usesProductSelection(op.id)) return values;
   const next: Record<string, unknown> = { ...values };
+  // An empty list from the interpreter means the user has not picked products yet.
+  const items = parseStructuredAssistantValue(next.items);
+  if (Array.isArray(items) && !items.length) delete next.items;
   const rawDetail = detailText.trim();
   const text = normalizeAssistantText(rawDetail);
   const budget = quotationBudget(rawDetail);
@@ -915,7 +932,9 @@ export function inferCustomerQuoteMode(
   const explicitManual = /^(?:minh\s+chon\s+|chon\s+|phuong\s+thuc\s+|cach\s+chon\s+san\s+pham(?:\s+bao\s+gia)?\s*[:,-]?\s*)?(?:tu\s+chon(?:\s+san\s+pham(?:\s+tu\s+bang\s+gia)?)?|chon\s+truc\s+tiep(?:\s+san\s+pham)?|chon\s+san\s+pham(?:\s+tu\s+bang\s+gia)?)[.!? ]*$/.test(text)
     || /\b(?:san\s+pham(?:\s+thi)?\s+(?:toi|minh)\s+(?:se\s+)?tu\s+chon|(?:de\s+)?(?:toi|minh)\s+(?:se\s+)?tu\s+chon\s+san\s+pham)\b/.test(text);
   const explicitAi = /^(?:minh\s+chon\s+|chon\s+|phuong\s+thuc\s+|cach\s+chon\s+san\s+pham(?:\s+bao\s+gia)?\s*[:,-]?\s*)?(?:de\s+ai\s+goi\s+y(?:\s+san\s+pham(?:\s+theo\s+yeu\s+cau)?)?|ai\s+goi\s+y(?:\s+san\s+pham)?|goi\s+y\s+san\s+pham(?:\s+theo\s+yeu\s+cau)?|theo\s+prompt)[.!? ]*$/.test(text);
-  if (explicitManual) {
+  const manualAnswer = manualProductAnswer(rawDetail);
+  if (explicitManual || manualAnswer) {
+    if (manualAnswer?.customerName) next.customerName = manualAnswer.customerName;
     delete next.sourceRequirements;
     delete next.__assistantQuotationSuggested;
     return { ...next, __assistantQuotationMode: "manual" };
@@ -984,7 +1003,9 @@ export function customerQuoteFollowUpQuestion(op: AssistantOperation, values: Re
   if (!usesProductSelection(op.id) || !isBlank(values.items) || !isBlank(values.sourceRequirements)) return "";
   if (values.__assistantQuotationMode === "file") return "Bạn đính kèm tệp để AI đọc tên hoặc mã sản phẩm, số lượng và đơn vị tính nhé.";
   if (values.__assistantQuotationMode === "manual") {
-    if (op.id === "quotation.estimate.direct") return "Bạn chọn sản phẩm trong bảng giá hoặc nhập mã sản phẩm và số lượng để lập dự toán nhé.";
+    if (op.id === "quotation.estimate.direct") return referenceSelections.some(selection => selection.key === "items")
+      ? "Bạn tích chọn sản phẩm bên dưới, nhập số lượng và thêm ghi chú nếu cần nhé."
+      : "";
     return referenceSelections.some(selection => selection.key === "items")
       ? "Bạn chọn một hoặc nhiều sản phẩm từ bảng giá bên dưới (hoặc nhập tên/mã SKU sản phẩm) để lập báo giá nhé."
       : "Bạn gửi giúp mình tên hoặc mã SKU các sản phẩm trong bảng giá cần báo giá nhé.";
@@ -1361,6 +1382,11 @@ const isReferenceCorrectionReply = (text: string) => {
 };
 const isSkippingReference = (text: string) => /^(?:thoi\s+)?(?:bo qua|khong can|de trong|khong gan|khong lien ket|khong chon)(?:\s|$)/.test(normalizeAssistantText(text));
 function unavailableReferencePrompt(op: AssistantOperation, field: AssistantField, label: string, skipHint = "", lookupFailed = false) {
+  if (op.id === "quotation.estimate.direct" && field.key === "templateId") {
+    return lookupFailed
+      ? "Mình chưa tải được danh sách mẫu dự toán. Bạn kiểm tra quyền xem mẫu rồi nhắn “tải lại mẫu” nhé."
+      : "Chưa có mẫu dự toán để chọn. Bạn vào Báo giá → Mẫu tài liệu → Mẫu dự toán để thêm mẫu hoặc nhờ người có quyền thêm, rồi nhắn “tải lại mẫu”. Mình sẽ giữ thông tin bạn đã nhập.";
+  }
   if (op.id === "payroll.run.reconciliation.publish" && field.key === "path_id") {
     return lookupFailed
       ? "Mình chưa tải được danh sách lượt lương để kiểm tra. Bạn thử lại sau nhé."
@@ -1802,7 +1828,9 @@ export async function missingReferencePrompts(
     if (field.referenceParentKey && isBlank(values[field.referenceParentKey])) continue;
     if (field.alternativeField && !isBlank(values[field.alternativeField]) && isBlank(values[field.key])) continue;
     const configured = workflow.fields.find(item => item.key === field.key);
-    const required = Boolean(field.systemRequired || configured?.required || conditionApplies(field));
+    const replacementTemplate = op.module === "quotation" && op.id.endsWith(".clone") && field.key === "templateId";
+    if (replacementTemplate && !unresolvedReferenceKeys.has(field.key) && !configured?.required) continue;
+    const required = Boolean(replacementTemplate || field.systemRequired || configured?.required || conditionApplies(field));
     const healthcareRelationships: Record<string, RegExp> = {
       doctorId: /\bbac si\b/, roomId: /\bphong(?: kham)?\b/, serviceId: /\bdich vu\b/,
       assigneeId: /\b(?:nhan vien|nguoi phu trach|dieu duong|giao cho|phan cong)\b/,
@@ -1875,7 +1903,15 @@ export async function missingReferencePrompts(
     if (values.__assistantQuotationMode === "manual") {
       const referenceField: AssistantField = { key: "items", label: op.id === "quotation.estimate.direct" ? "Sản phẩm dự toán" : "Sản phẩm khách hàng cần báo giá", type: "reference", reference: "quotation.catalog.list" };
       let options: string[] = [];
-      try { options = await suggestOptions(req, op, referenceField, values); } catch { /* ignore lookup failure */ }
+      let lookupFailed = false;
+      try { options = await suggestOptions(req, op, referenceField, values); } catch { lookupFailed = true; }
+      if (!options.length && op.id === "quotation.estimate.direct") {
+        const message = lookupFailed
+          ? "Mình chưa tải được bảng giá. Bạn nhắn “tải lại sản phẩm” để thử lại nhé."
+          : "Chưa có sản phẩm còn hiệu lực trong bảng giá. Bạn có thể gửi tệp hoặc thêm sản phẩm vào bảng giá rồi nhắn “tải lại sản phẩm”.";
+        prompts.push(message);
+        textPrompts.push(message);
+      }
       if (options.length) {
         prompts.push(`Bạn chọn giúp mình ${referenceField.label} từ bảng giá: ${options.join("; ")}. Có thể chọn một hoặc nhiều sản phẩm.`);
         referenceSelections.push({ quotationProducts: true, hideProductQuantity: op.id === "quotation.customer-quote.create", key: "items", label: referenceField.label, required: true, multiple: true, options: assistantChoiceOptions(op, referenceField, options) });
@@ -2281,12 +2317,63 @@ const isPartnerDetailsIntent = (value: string) => {
     && !/\b(?:them|cap nhat|sua|xoa|tao|cau hinh|ghi nhan|thay doi|doi\s+(?:thong tin|tai khoan))\b/.test(intent);
 };
 
+// Resolve late files on the next authenticated session read, including after a reconnect.
+async function deliverPendingQuotationFiles(req: AuthenticatedRequest, session: {
+  _id: unknown; conversationId: string; branchId?: string; messages: any[]; lastReply?: any;
+}) {
+  const scope = { ...actorScope(req), branchId: session.branchId || "", conversationId: session.conversationId };
+  for (const [index, message] of session.messages.entries()) {
+    const requestId = message.pendingFileRequest;
+    if (!message.filePending || !requestId) continue;
+    const key = { ...scope, requestId };
+    const turn = await AssistantTurnModel.findOne(key).lean();
+    const pending = turn?.payload?.pendingExport;
+    if (!turn || !pending) continue;
+    try {
+      const result = await readPendingQuotationFile(req, pending.targetBranch, pending.jobId);
+      if (result.status === "running") continue;
+      let files: AssistantReply["files"];
+      if (result.status === "completed") {
+        const attachment = result.attachment;
+        const title = operationById(turn.actionId || "")?.title || "Tài liệu báo giá";
+        const doc = await AssistantDocumentModel.findOneAndUpdate(key, { $setOnInsert: {
+          ...key, documentId: randomUUID(), version: 1, title, content: { title },
+          files: [{ ...attachment, id: randomUUID(), size: attachment.bytes.length }],
+        } }, { upsert: true, new: true }).lean();
+        const file = doc?.files[0];
+        if (!file) continue;
+        files = [{ documentId: doc.documentId, conversationId: session.conversationId, version: doc.version,
+          id: file.id, fileName: file.fileName, size: file.size, mimeType: file.mimeType, format: attachment.format }];
+      }
+      const note = files ? "File đã được tạo theo mẫu và đính kèm bên dưới." : "Chưa thể đính kèm file. Hãy yêu cầu tạo lại file từ chứng từ đã lưu.";
+      const content = message.content.includes(pendingQuotationFileNote)
+        ? message.content.replace(pendingQuotationFileNote, note) : message.content + "\n\n" + note;
+      const updated = { ...message, content, filePending: false, ...(files && { files }) };
+      delete updated.pendingFileRequest;
+      const reply = { ...turn.result, reply: content, filePending: false, ...(files && { files }) };
+      const last = index === session.messages.length - 1;
+      const saved = await AssistantSessionModel.updateOne({ ...scope, _id: session._id, busy: false,
+        [`messages.${index}.pendingFileRequest`]: requestId, messages: { $size: session.messages.length } },
+        { $set: { [`messages.${index}`]: updated, ...(last && { lastReply: reply }) } });
+      if (!saved.matchedCount) continue;
+      session.messages[index] = updated;
+      if (last) session.lastReply = reply;
+      await AssistantTurnModel.updateOne({ _id: turn._id }, { $set: { result: reply } });
+    } catch {
+      // A temporary network or authentication failure can be retried on the next read.
+    }
+  }
+}
+
 export async function conversationState(req: AuthenticatedRequest, conversationId: string) {
   const scope = { ...conversationReadScope(req), conversationId };
   const session = await AssistantSessionModel.findOne(scope).lean();
+  if (session && !session.busy && session.messages.some(message => message.filePending)) {
+    await deliverPendingQuotationFiles(req, session);
+  }
   const turn = await AssistantTurnModel.findOne(scope).sort({ createdAt: -1 }).lean();
   const operation = operationById((session?.pending as PendingAction | undefined)?.actionId || turn?.actionId || "");
-  return { messages: session?.messages || [], lastReply: sanitizeReplyPreview(session?.lastReply as AssistantReply | null, operation, session?.mode === "qa" ? "qa" : "work") || null, busy: Boolean(session?.busy), mode: session?.mode === "qa" ? "qa" : "work", requestId: turn && ["processing", "executing"].includes(turn.status) ? turn.requestId : undefined };
+  return { messages: session?.messages.map(({ pendingFileRequest, ...message }) => message) || [], lastReply: sanitizeReplyPreview(session?.lastReply as AssistantReply | null, operation, session?.mode === "qa" ? "qa" : "work") || null, busy: Boolean(session?.busy), mode: session?.mode === "qa" ? "qa" : "work", requestId: turn && ["processing", "executing"].includes(turn.status) ? turn.requestId : undefined };
 }
 
 export async function conversationMemory(req: AuthenticatedRequest, conversationId: string) {
@@ -2556,6 +2643,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
   if (pending) pending.preview = sanitizeActionPreview(pending.preview, operationById(pending.actionId));
   let hasDispatched = false;
   let completion: AssistantCompletion | undefined;
+  let pendingExport: { jobId: string; targetBranch: string } | undefined;
   let readResultSynthesized = false;
   let reply: AssistantReply;
   let needsIntentClarification = false;
@@ -2655,7 +2743,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         }
       }
       completion = { operation: op, workflow, values: resolved, result, defaultedKeys };
-      let retryFollowUp = ["quotation.customer-quote.create", "quotation.contract.create"].includes(op.id) && result?.__assistantExportStatus === "failed"
+      let retryFollowUp = ["quotation.customer-quote.create", "quotation.customer-quote.clone", "quotation.estimate.clone", "quotation.contract.create", "quotation.quote.update"].includes(op.id) && result?.__assistantExportStatus === "failed"
         ? quotationFileRetryFollowUp(result?._id || result?.id, resolved.targetBranch, op.id === "quotation.contract.create" ? "quotation.contract.export" : "quotation.quote.export-retry")
         : ["quotation.quote.export-retry", "quotation.contract.export"].includes(op.id)
           ? quotationFileRetryFollowUp(resolved.path_id, resolved.targetBranch, op.id)
@@ -2786,6 +2874,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       const result = await dispatch(checked.values);
       pending = null;
       const resultLink = quotationResultLink(op, result);
+      if (result?.__assistantExportJobId) pendingExport = { jobId: result.__assistantExportJobId, targetBranch: String(checked.values.targetBranch || req.user?.branchId || "") };
       const attachment = result?.__assistantQuotationFile;
       if (attachment) {
         const documentId = randomUUID();
@@ -3602,8 +3691,14 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       && !input.attachment && !conversationFile && /^(?:giup (?:toi|minh) )?(?:(?:xac nhan|danh dau) (?:da )?)?ky hop dong (?:vua|moi) (?:tao|lap)(?: xong)?(?: di| nhe)?[.!]*$/.test(normalizeAssistantText(input.text || ""));
     const acceptCurrentContract = assistantMode === "work" && (input.assistantScope === "quotation" || input.moduleContext === "quotation")
       && !input.attachment && !conversationFile && /^(?:tao|lap) (?:bien ban )?nghiem thu (?:tu |cho )?hop dong (?:tren|nay|do|vua ky)(?: di| nhe)?[.!]*$/.test(normalizeAssistantText(input.text || ""));
+    const choosingProducts = assistantMode === "work" && pending && !pending.resolved && usesProductSelection(pending.actionId)
+      && input.text && !input.attachment && !conversationFile && !input.conversationUpload && !input.conversationUploads?.length;
+    const manualAnswer = choosingProducts && !pending?.referenceSelections?.some(group => group.key === "items")
+      ? manualProductAnswer(input.text!) : undefined;
     if (outsideModule || previewReply?.intent === "outside_quotation") {
       reply = quotationScopeReply();
+    } else if (pending && choosingProducts && (manualAnswer || /^(?:tai lai|thu lai|lam moi)(?: danh sach)? (?:mau(?: du toan)?|san pham|bang gia)[.!]*$/.test(normalizeAssistantText(input.text!)))) {
+      reply = await prepare(pending.actionId, { ...pending.provided, ...manualAnswer }, false, pending.intent);
     } else if (acceptCurrentContract) {
       const previous = await latestCompletedAction(req, input.conversationId);
       const source = previous?.actionId === "quotation.contract.create" ? await lastCreatedContract(req, input.conversationId)
@@ -4723,7 +4818,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
   const completedReplies: string[] = [];
   for (let step = 1; assistantMode === "work" && completion && reply.status === "completed"
     && !pending && remainingRequests.length && budget.canContinue()
-    && !reply.files?.length && !hasAssistantOptionalInformationPrompt(reply.reply); step += 1) {
+    && !pendingExport && !reply.files?.length && !hasAssistantOptionalInformationPrompt(reply.reply); step += 1) {
     const previousReply = reply;
     const previousCompletion = completion as AssistantCompletion;
     const nextRequest = remainingRequests[0];
@@ -4835,12 +4930,14 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
     });
   }
   try {
+    if (pendingExport) reply.filePending = true;
     await AssistantTurnModel.updateOne({ _id: turn._id }, { $set: {
+      ...(pendingExport ? { "payload.pendingExport": pendingExport } : {}),
       status: reply.status === "uncertain" ? "uncertain" : "completed", result: reply,
       ...(completion?.followUp ? { "payload.__assistantFollowUp": completion.followUp } : {}),
       ...(completion?.retryFollowUp ? { "payload.__assistantQuotationFileRetryFollowUp": completion.retryFollowUp } : {}),
     } });
-    const messagesWithReply = [...history, { role: "assistant", content: reply.reply, createdAt: new Date().toISOString(), ...(reply.files?.length ? { files: reply.files } : {}), ...(reply.sources?.length ? { sources: reply.sources } : {}), ...(reply.illustrations?.length ? { illustrations: reply.illustrations } : {}) }].slice(-40);
+    const messagesWithReply = [...history, { role: "assistant", content: reply.reply, ...(pendingExport ? { filePending: true, pendingFileRequest: input.requestId } : {}), createdAt: new Date().toISOString(), ...(reply.files?.length ? { files: reply.files } : {}), ...(reply.sources?.length ? { sources: reply.sources } : {}), ...(reply.illustrations?.length ? { illustrations: reply.illustrations } : {}) }].slice(-40);
     let retainedIllustrations = 0;
     const nextMessages = messagesWithReply.slice().reverse().map((message: any) => {
       if (!Array.isArray(message.illustrations) || !message.illustrations.length) return message;
