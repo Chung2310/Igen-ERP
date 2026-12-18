@@ -15,10 +15,11 @@ const schema = new Schema({
   audienceGroup: { type: String, default: "all" },
   title: { type: String, required: true }, content: { type: String, required: true },
   status: { type: String, enum: ["draft", "queued", "sending", "completed", "interrupted"], default: "draft" },
-  recipients: [recipient], expiresAt: Date,
+  recipients: [recipient], expiresAt: Date, sendAt: Date,
 }, { timestamps: true });
 schema.index({ companyCode: 1, createdBy: 1, requestKey: 1 }, { unique: true });
 schema.index({ status: 1, createdAt: 1 });
+schema.index({ status: 1, sendAt: 1, createdAt: 1 });
 schema.index({ expiresAt: 1 }, { expireAfterSeconds: 0, partialFilterExpression: { status: "draft" } });
 schema.index({ companyCode: 1, branchId: 1, source: 1, createdAt: -1 });
 export const MarketingBroadcastModel = model("MarketingBroadcast", schema);

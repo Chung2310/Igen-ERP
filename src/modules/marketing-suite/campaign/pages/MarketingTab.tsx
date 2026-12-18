@@ -8,7 +8,6 @@ import {
   Facebook,
   ChevronDown,
   Sparkles,
-  Settings2,
   History,
   Bell,
 } from "lucide-react";
@@ -675,9 +674,9 @@ export default function MarketingTab() {
 
       {/* Sub Tabs control header switcher */}
       <ModuleNavigation label="Chức năng Phòng Marketing AI" activeValue={subTab} className="mb-2 lg:mb-0" id="marketing_sub_tabs_switch">
-        {MARKETING_SUB_TAB_ROUTES.map(tabRoute => {
+        {MARKETING_SUB_TAB_ROUTES.filter(tabRoute => tabRoute.value !== "CÀI ĐẶT TỰ ĐỘNG").map(tabRoute => {
           const tab = tabRoute.value;
-          const Icon = tab === "THÔNG BÁO" ? Bell : tab === "TẠO CHIẾN DỊCH" ? Sparkles : tab === "AI STUDIO" ? SolidAiStudioWandIcon : tab === "LỊCH ĐĂNG CONTENT" ? Calendar : tab === "CÀI ĐẶT TỰ ĐỘNG" ? Settings2 : tab === "KẾT NỐI MẠNG XÃ HỘI" ? ShareNetworkIcon : History;
+          const Icon = tab === "THÔNG BÁO" ? Bell : tab === "TẠO CHIẾN DỊCH" ? Sparkles : tab === "AI STUDIO" ? SolidAiStudioWandIcon : tab === "LỊCH ĐĂNG CONTENT" ? Calendar : tab === "KẾT NỐI MẠNG XÃ HỘI" ? ShareNetworkIcon : History;
           const filledIcon = tab === "AI STUDIO" ? <SolidAiStudioWandIcon /> : tab === "KẾT NỐI MẠNG XÃ HỘI" ? <ShareNetworkIcon weight="fill" /> : undefined;
           return <ModuleNavigationButton key={tab} active={subTab === tab} icon={<Icon />} filledIcon={filledIcon} aria-pressed={subTab === tab} aria-controls="marketing_tab_content" onClick={() => setSubTab(tab)}>{tabRoute.label}</ModuleNavigationButton>;
         })}
