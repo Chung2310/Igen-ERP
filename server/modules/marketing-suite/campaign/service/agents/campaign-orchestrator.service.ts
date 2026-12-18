@@ -114,6 +114,7 @@ function resolveSlotMediaSource(
   slot: InstanceType<typeof MarketingCampaignSlotModel>,
   campaign: InstanceType<typeof MarketingCampaignModel>
 ) {
+  if (slot.mediaType === "video" && slot.mediaSource === "ai" && campaign.imageMode === "ai" && !(slot.realImageDirectUrls || []).some(Boolean)) return "ai";
   if (slot.mediaType === "video" || slot.mediaType === "human-video") {
     return slot.mediaSource && slot.mediaSource !== "ai" && slot.mediaSource !== "none" ? slot.mediaSource : "upload";
   }
@@ -656,7 +657,8 @@ export class CampaignOrchestratorService {
         ? "pending_approval"
         : "verifying";
 
-      if ((slot.mediaType === "video" || slot.mediaType === "human-video") && !(slot.realImageDirectUrls || []).some(Boolean)) {
+      const source = resolveSlotMediaSource(slot, campaign);
+      if (source !== "ai" && (slot.mediaType === "video" || slot.mediaType === "human-video") && !(slot.realImageDirectUrls || []).some(Boolean)) {
         const content = await MarketingContentModel.findOne({ _id: slot.marketingContentId, companyCode: slot.companyCode });
         if (content?.videoUrl && /^https:\/\//i.test(content.videoUrl)) {
           slot.realImageDirectUrls = [content.videoUrl];
@@ -672,7 +674,7 @@ export class CampaignOrchestratorService {
           return;
         }
       }
-      if (resolveSlotMediaSource(slot, campaign) !== "ai") {
+      if (source !== "ai") {
         await ingestRealMedia(slot, campaign);
         const content = await MarketingContentModel.findOne({
           _id: slot.marketingContentId,
@@ -751,7 +753,7 @@ export class CampaignOrchestratorService {
               transitions: {
                 from: "generating_media",
                 to: nextStatus,
-                reason: `Media Creator Agent đã tạo ảnh thành công. Chuyển sang bước: ${nextStatus}.`,
+                reason: `Đã tạo ${slot.mediaType === "video" ? "video" : "ảnh"} thành công. Chuyển sang bước: ${nextStatus}.`,
                 at: new Date(),
               },
             },

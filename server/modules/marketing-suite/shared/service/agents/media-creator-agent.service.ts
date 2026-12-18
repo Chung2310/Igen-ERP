@@ -3,6 +3,9 @@ import { IMarketingCampaignSlot } from "../../../campaign/interface/marketing-ca
 import { IMarketingCampaign } from "../../../campaign/interface/marketing-campaign.interface.ts";
 import { MarketingContentModel } from "../../../campaign/model/marketing-content.model.ts";
 import { MarketingCampaignModel } from "../../../campaign/model/marketing-campaign.model.ts";
+import { billAiCall } from "../ai-subscription.service";
+import { normalizeOpenRouterVideoModel, openrouterVideoService } from "../openrouter-video.service";
+import { cloudinaryService } from "../cloudinary.service";
 import { geminiService } from "../gemini.service.ts";
 import { API_COSTS, walletService } from "../wallet.service.ts";
 import { applyCampaignVideoCaption } from "../../../campaign/service/agents/campaign-caption.service.ts";
@@ -40,6 +43,31 @@ export class MediaCreatorAgentService {
         });
       }
       return content.imageUrl || "";
+    }
+
+    if (slot.mediaType === "video" && slot.mediaSource === "ai" && campaign.imageMode === "ai") {
+      const prompt = content.mediaPrompt?.trim() || slot.topicBrief?.trim() || content.bodyText?.trim();
+      if (!prompt) throw new Error("Thiếu mô tả để tạo video AI.");
+      const model = normalizeOpenRouterVideoModel();
+      const durationSeconds = 6;
+      const { buffer, jobId } = await billAiCall("video", model, () =>
+        openrouterVideoService.generateVideo(prompt, model, durationSeconds, { aspectRatio: "9:16" }),
+        { durationSeconds });
+      const url = await cloudinaryService.uploadMediaBuffer(buffer, "igen_erp/marketing/video", `openrouter_${jobId}`);
+      if (!/^https:\/\//i.test(url)) throw new Error("Không lưu được video AI.");
+      content.videoUrl = url;
+      content.mediaUrls = [url];
+      content.mediaType = "video";
+      await content.save();
+      await saveUserGeneratedFileUrlToIgenDrive({
+        userId: campaign.createdBy,
+        sourceKey: `campaign-video:${campaign._id}:${slot._id}:${jobId}`,
+        sourceModule: "Marketing",
+        name: `Video-chien-dich-${slot._id}.mp4`,
+        mimeType: "video/mp4",
+        fileUrl: url,
+      });
+      return applyCampaignVideoCaption({ campaign, slot, content, videoUrl: url });
     }
 
     const isBudget = campaign.qualityMode === "budget";
