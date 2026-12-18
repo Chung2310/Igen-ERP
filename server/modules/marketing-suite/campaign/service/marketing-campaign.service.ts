@@ -1,4 +1,4 @@
-import { resolveCampaignUploads } from "./campaign-initial-media";
+import { resolvePostMedia, type PostMedia } from "./campaign-initial-media";
 import { getMarketingApprovalSecret, getMarketingAppUrl } from "../../shared/runtime-settings";
 import { randomUUID } from "crypto";
 import mongoose from "mongoose";
@@ -51,6 +51,7 @@ interface CreateCampaignInput {
   renderVideos?: RenderInput[];
   initialVideoUrl?: string;
   initialMediaUrls?: string[];
+  postMedia?: PostMedia[];
   googleDriveFolderUrl?: string;
   customSchedule?: Record<string, string[]>;
   apifySources?: string[];
@@ -264,8 +265,9 @@ export const marketingCampaignService = {
     });
 
     const videoPosts = validateAssignments(edits, schedule.length);
-    const uploads = resolveCampaignUploads(companyCode, createdBy, input.initialMediaUrls ?? [], schedule.length,
-      input.imageMode === "order" && !initialVideoUrl && !edits.length, requiresTikTokVideo);
+    const entries = input.postMedia ?? input.initialMediaUrls?.map((url, index) => ({ post: index + 1, urls: [url] })) ?? [];
+    const uploads = resolvePostMedia(companyCode, createdBy, entries, schedule,
+      input.imageMode === "order" && !initialVideoUrl && !edits.length);
     await validateSources(edits, createdBy, companyCode);
     const devices = edits.length ? await listRenderDevices(createdBy) : [];
     const deviceNames = new Map(devices.map(item => [item.device, item.name]));
@@ -444,7 +446,7 @@ export const marketingCampaignService = {
         const isPastOrImmediate = activateImmediately || scheduledSlot.scheduledAt.getTime() <= Date.now();
         const finalScheduledAt = isPastOrImmediate ? new Date() : scheduledSlot.scheduledAt;
         const finalPrepareAt = isPastOrImmediate ? new Date() : scheduledSlot.prepareAt;
-        const upload = uploads[index];
+        const upload = uploads.get(index);
         const mediaType = upload ? upload.type : videoPosts.has(index + 1) ? "video" : scheduledSlot.platform === "TikTok" && !["video", "human-video"].includes(brief.mediaType)
           ? "video" as const
           : brief.mediaType;
@@ -465,7 +467,7 @@ export const marketingCampaignService = {
           mediaType,
           awaitingIgenCut: videoPosts.has(index + 1),
           mediaSource: !upload && !initialVideoUrl && mediaType === "image" && imageMode === "ai" ? "ai" : "upload",
-          realImageDirectUrls: upload ? [upload.url] : initialVideoUrl ? [initialVideoUrl] : [],
+          realImageDirectUrls: upload?.urls ?? (initialVideoUrl ? [initialVideoUrl] : []),
           status: "planned",
           attemptCount: 0,
           publishIdempotencyKey: `${campaign._id}:${slotId}:${scheduledSlot.platform}`,

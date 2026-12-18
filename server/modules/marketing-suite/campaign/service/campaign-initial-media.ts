@@ -1,5 +1,28 @@
 import { getCampaignMediaUploadFolder } from "../../shared/campaign-media-upload";
 
+export type PostMedia = { post: number; urls: string[] };
+
+export function resolvePostMedia(company: string, owner: string, entries: PostMedia[], schedule: { platform: string }[], allowed: boolean) {
+  const slots = new Map<number, { type: "image" | "video"; urls: string[] }>();
+  for (const { post, urls } of entries) {
+    const index = post - 1;
+    if (!Number.isInteger(post) || !schedule[index] || slots.has(index) || !urls.length || new Set(urls).size !== urls.length) {
+      throw new Error("Bài hoặc tệp đã chọn không hợp lệ. Hãy kiểm tra lại lịch đăng.");
+    }
+    if (!allowed) throw new Error("Vui lòng chọn một nguồn media cho bài viết.");
+    slots.set(index, validatePostFiles(company, owner, urls, schedule[index].platform === "TikTok"));
+  }
+  return slots;
+}
+
+export function validatePostFiles(company: string, owner: string, urls: string[], videoOnly = false) {
+  const files = resolveCampaignUploads(company, owner, urls, 10, true, videoOnly);
+  if (!files.length || (files.length > 1 && files.some(file => file.type === "video"))) {
+    throw new Error("Mỗi bài chỉ dùng một video hoặc tối đa 10 ảnh.");
+  }
+  return { type: files[0].type, urls };
+}
+
 export function resolveCampaignUploads(company: string, owner: string, urls: string[], count: number, allowed: boolean, videoOnly: boolean) {
   if (!urls.length) return [];
   if (!allowed || urls.length > count) throw new Error("Danh sách media không khớp với lịch đăng.");

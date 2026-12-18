@@ -1,4 +1,5 @@
 import { campaignMediaTools } from './campaignMedia';
+import PostMediaDialog, { canChooseMedia } from './PostMediaDialog';
 import { SlotRenderProgress } from './CampaignRenderVideos';
 import {
   AlertTriangle,
@@ -72,6 +73,7 @@ const DATA_TYPES: Array<{ id: CampaignSheetDataType; label: string }> = [
 ];
 
 function fieldValue(row: CampaignSheetRow, column: CampaignSheetColumn) {
+  if (column.key === 'mediaType' || column.key === 'mediaSource') return row.system[column.key] ?? '';
   const stored = row.fields[column.key];
   if (stored) return stored.value;
   return row.system[column.key] ?? '';
@@ -145,6 +147,8 @@ export default function CampaignContentSheet({ campaignId }: CampaignContentShee
   const [selectedRows, setSelectedRows] = useState<Set<string>>(new Set());
   const [runningJob, setRunningJob] = useState<CampaignSheetAIJob | null>(null);
   const [creatingBulkJob, setCreatingBulkJob] = useState(false);
+  const [mediaTarget, setMediaTarget] = useState<CampaignSheetRow | null>(null);
+  const [openingMedia, setOpeningMedia] = useState('');
   const [reverting, setReverting] = useState(false);
   const [showAddRow, setShowAddRow] = useState(false);
   const [addingRow, setAddingRow] = useState(false);
@@ -264,6 +268,27 @@ export default function CampaignContentSheet({ campaignId }: CampaignContentShee
     return Object.prototype.hasOwnProperty.call(drafts, key) ? drafts[key] : fieldValue(row, column);
   }
 
+  async function chooseMedia(row: CampaignSheetRow) {
+    if (row.slotUpdatedAt) {
+      setMediaTarget(row);
+      return;
+    }
+    // Editing a cell also changes the slot timestamp, independently of the sheet revision.
+    setOpeningMedia(row.slotId);
+    try {
+      const sheet = await marketingCampaignService.getSheet(campaignId);
+      const latest = sheet.rows.find(item => item.slotId === row.slotId);
+      if (!latest?.slotUpdatedAt || latest.readOnly || !canChooseMedia(String(latest.system.status)) || latest.system.awaitingIgenCut) {
+        throw new Error('Bài đã chuyển trạng thái. Hãy tải lại lịch để kiểm tra.');
+      }
+      setMediaTarget(latest);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Không mở được bài viết.');
+    } finally {
+      setOpeningMedia('');
+    }
+  }
+
   function patchLocalRow(slotId: string, patch: {
     revision: number;
     system: Record<string, unknown>;
@@ -272,7 +297,7 @@ export default function CampaignContentSheet({ campaignId }: CampaignContentShee
     setData((current) => current ? {
       ...current,
       rows: current.rows.map((row) => row.slotId === slotId
-        ? { ...row, revision: patch.revision, system: { ...row.system, ...patch.system }, fields: patch.fields }
+        ? { ...row, slotUpdatedAt: undefined, revision: patch.revision, system: { ...row.system, ...patch.system }, fields: patch.fields }
         : row),
     } : current);
   }
@@ -295,7 +320,7 @@ export default function CampaignContentSheet({ campaignId }: CampaignContentShee
     }
     setSavingCell(key);
     const changes = [{ key: column.key, value: normalizedValue, locked }];
-    if (column.key === 'mediaType' && normalizedValue === 'video' && String(row.fields.mediaSource?.value ?? row.system.mediaSource) === 'ai') {
+    if (column.key === 'mediaType' && normalizedValue === 'video' && String(row.system.mediaSource ?? row.fields.mediaSource?.value) === 'ai') {
       changes.push({ key: 'mediaSource', value: 'upload', locked: undefined });
     }
     try {
@@ -324,8 +349,8 @@ export default function CampaignContentSheet({ campaignId }: CampaignContentShee
     const currentPlatform = String(row.fields.platform?.value ?? row.system.platform ?? '');
     if (platform === currentPlatform) return;
 
-    const currentMediaType = String(row.fields.mediaType?.value ?? row.system.mediaType ?? 'image');
-    const currentMediaSource = String(row.fields.mediaSource?.value ?? row.system.mediaSource ?? 'upload');
+    const currentMediaType = String(row.system.mediaType ?? row.fields.mediaType?.value ?? 'image');
+    const currentMediaSource = String(row.system.mediaSource ?? row.fields.mediaSource?.value ?? 'upload');
     const requiresVideo = platform === 'TikTok' && !['video', 'human-video'].includes(currentMediaType);
     const requiresMediaSource = platform === 'TikTok' && currentMediaSource === 'none';
     const changes: Array<{ key: string; value: unknown }> = [{ key: 'platform', value: platform }];
@@ -638,6 +663,12 @@ export default function CampaignContentSheet({ campaignId }: CampaignContentShee
 
   return (
     <div className="space-y-4">
+      {mediaTarget?.slotUpdatedAt && <PostMediaDialog
+        campaignId={campaignId} slotId={mediaTarget.slotId} updatedAt={mediaTarget.slotUpdatedAt}
+        title={String(mediaTarget.system.title || mediaTarget.system.topicBrief || mediaTarget.system.platform)}
+        videoOnly={mediaTarget.system.platform === 'TikTok'} existing={mediaTarget.mediaUrls || []}
+        onClose={() => setMediaTarget(null)} onSaved={() => void loadSheet()}
+      />}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3">
         <div>
           <h3 className="text-sm font-extrabold text-slate-800">Order ảnh, video</h3>
@@ -896,6 +927,14 @@ export default function CampaignContentSheet({ campaignId }: CampaignContentShee
                       />
                       {rowIndex + 1}
                     </label>
+                    {!row.readOnly && !row.system.awaitingIgenCut && canChooseMedia(String(row.system.status)) && (
+                      <button type="button" aria-haspopup="dialog" aria-label={'Chọn tệp cho bài ' + (rowIndex + 1)}
+                        disabled={Boolean(openingMedia || savingCell)}
+                        onClick={() => void chooseMedia(row)}
+                        className="mt-1 whitespace-nowrap rounded-lg px-2 py-1.5 font-sans text-xs font-medium text-primary hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary">
+                        {openingMedia === row.slotId ? 'Đang mở…' : row.mediaUrls?.length ? row.mediaUrls.length + ' tệp' : 'Chọn tệp'}
+                      </button>
+                    )}
                   </td>
                   {columns.map((column, columnIndex) => {
                     const key = draftKey(row.slotId, column.key);
@@ -907,7 +946,7 @@ export default function CampaignContentSheet({ campaignId }: CampaignContentShee
                       : (column.options || []).filter((option) => {
                         if (column.key === 'mediaSource' && option === 'drive' && !campaignMediaTools.googleDrive) return false;
                         if (column.key === 'mediaType' && option === 'human-video') return false;
-                        const type = String(row.fields.mediaType?.value ?? row.system.mediaType);
+                        const type = String(row.system.mediaType ?? row.fields.mediaType?.value);
                         return !(column.key === 'mediaSource' && option === 'ai' && ['video', 'human-video'].includes(type));
                       });
                     const usesSelect = column.dataType === 'select' || column.key === 'platform';

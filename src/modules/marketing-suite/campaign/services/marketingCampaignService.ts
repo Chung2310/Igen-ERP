@@ -227,6 +227,8 @@ export interface CampaignSheetField {
 }
 
 export interface CampaignSheetRow {
+  slotUpdatedAt?: string;
+  mediaUrls?: string[];
   slotId: string;
   revision: number;
   readOnly: boolean;
@@ -578,6 +580,7 @@ export interface CreateMarketingCampaignInput {
   renderVideos?: RenderVideoInput[];
   initialVideoUrl?: string;
   initialMediaUrls?: string[];
+  postMedia?: { post: number; urls: string[] }[];
   googleDriveFolderUrl?: string;
   mediaPolicy: 'text' | 'image' | 'video' | 'auto';
   captionMode?: 'none' | 'speech' | 'context' | 'combined';
@@ -700,6 +703,12 @@ export const marketingCampaignService = {
     return request<unknown>(`/api/v1/marketing-campaigns/${campaignId}/slots/${slotId}/content`, {
       method: 'PATCH',
       body: JSON.stringify(updates),
+    });
+  },
+
+  setPostMedia(campaignId: string, slotId: string, urls: string[], updatedAt: string) {
+    return request<boolean>(`/api/v1/marketing-campaigns/${campaignId}/slots/${slotId}/media`, {
+      method: 'PUT', body: JSON.stringify({ urls, updatedAt }),
     });
   },
 

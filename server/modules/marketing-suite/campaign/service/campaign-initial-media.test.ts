@@ -1,5 +1,23 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { resolveCampaignUploads } from "./campaign-initial-media";
+import { resolveCampaignUploads, resolvePostMedia } from "./campaign-initial-media";
+
+it("assigns albums to explicit posts without shifting empty slots or applying TikTok restrictions to Facebook", () => {
+  vi.stubEnv("CLOUDINARY_CLOUD_NAME", "test");
+  const photo = "https://res.cloudinary.com/test/image/upload/v1/igen_erp/campaign-media/QUJD/me/photo.jpg";
+  const second = photo.replace("photo.jpg", "other.png");
+  const video = photo.replace("/image/", "/video/").replace("photo.jpg", "movie.mp4");
+  const schedule = ["Facebook", "TikTok", "Facebook", "TikTok"].map(platform => ({ platform }));
+  const resolve = (entries: { post: number; urls: string[] }[]) => resolvePostMedia("ABC", "me", entries, schedule, true);
+  const result = resolve([{ post: 3, urls: [second, photo] }, { post: 2, urls: [video] }]);
+  expect(result.has(0)).toBe(false);
+  expect(result.get(1)).toEqual({ type: "video", urls: [video] });
+  expect(result.get(2)).toEqual({ type: "image", urls: [second, photo] });
+  expect(result.has(3)).toBe(false);
+  expect(() => resolve([{ post: 2, urls: [photo] }])).toThrow();
+  expect(() => resolve([{ post: 1, urls: [photo, video] }])).toThrow();
+  expect(() => resolve([{ post: 5, urls: [photo] }])).toThrow();
+  expect(() => resolve([{ post: 1, urls: [photo] }, { post: 1, urls: [second] }])).toThrow();
+});
 
 afterEach(() => vi.unstubAllEnvs());
 it("assigns uploaded files in order and leaves remaining posts unassigned", () => {
