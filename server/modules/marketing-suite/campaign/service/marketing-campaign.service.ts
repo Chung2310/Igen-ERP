@@ -46,6 +46,7 @@ interface CreateCampaignInput {
   images?: string[];
   qualityMode?: "premium" | "budget";
   publishMode?: "auto" | "manual";
+  aiMediaTypes?: ("image" | "video")[];
   imageMode?: "ai" | "real" | "order";
   publishNow?: boolean;
   renderVideos?: RenderInput[];
@@ -228,7 +229,7 @@ export const marketingCampaignService = {
     const initialVideoUrl = input.initialVideoUrl?.trim() || "";
     if (requiresTikTokVideo && (
       input.mediaPolicy !== "video"
-      || input.imageMode === "ai"
+      || (input.imageMode === "ai" && !input.aiMediaTypes)
       || (input.images && input.images.length > 0)
     )) {
       throw new Error("Chiến dịch TikTok chỉ nhận video. Vui lòng chọn video từ iGen Drive hoặc tải video từ thiết bị.");
@@ -264,6 +265,7 @@ export const marketingCampaignService = {
       monthlyPreparationLeadDays,
     });
 
+    const aiEstimate = estimateCampaignAi(input);
     const videoPosts = validateAssignments(edits, schedule.length);
     const entries = input.postMedia ?? input.initialMediaUrls?.map((url, index) => ({ post: index + 1, urls: [url] })) ?? [];
     const uploads = resolvePostMedia(companyCode, createdBy, entries, schedule,
@@ -332,7 +334,6 @@ export const marketingCampaignService = {
     // New campaigns never bind Drive media before their content exists. Legacy
     // callers that still send "real" are migrated into the content-first order flow.
     const imageMode: "ai" | "order" = input.imageMode === "ai" ? "ai" : "order";
-    const aiEstimate = estimateCampaignAi(input);
     await aiSubscriptionService.available(companyCode, aiEstimate.estimatedCalls, createdBy);
     const researchReport = await geminiService.conductWebResearch(input.sourceBrief);
     const aiStrategy = await geminiService.generateScheduledCampaign({
@@ -355,7 +356,9 @@ export const marketingCampaignService = {
     const strategy = {
       campaignTitle: aiStrategy.campaignTitle,
       contentPillars: aiStrategy.contentPillars,
-      slots: requiresTikTokVideo
+      slots: input.aiMediaTypes
+        ? aiStrategy.slots.map((slot, index) => ({ ...slot, mediaType: input.aiMediaTypes![index] }))
+        : requiresTikTokVideo
         ? aiStrategy.slots.map((slot) => ({ ...slot, mediaType: "video" as const }))
         : imageMode === "order"
         ? aiStrategy.slots.map((slot) => ({
@@ -466,7 +469,7 @@ export const marketingCampaignService = {
           funnelStage,
           mediaType,
           awaitingIgenCut: videoPosts.has(index + 1),
-          mediaSource: !upload && !initialVideoUrl && mediaType === "image" && imageMode === "ai" ? "ai" : "upload",
+          mediaSource: !upload && !initialVideoUrl && (mediaType === "image" || !!input.aiMediaTypes) && imageMode === "ai" ? "ai" : "upload",
           realImageDirectUrls: upload?.urls ?? (initialVideoUrl ? [initialVideoUrl] : []),
           status: "planned",
           attemptCount: 0,

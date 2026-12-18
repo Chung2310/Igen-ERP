@@ -575,6 +575,7 @@ export interface CreateMarketingCampaignInput {
   candidateCount: number;
   qualityMode?: 'premium' | 'budget';
   publishMode?: 'auto' | 'manual';
+  aiMediaTypes?: ('image' | 'video')[];
   imageMode?: 'ai' | 'real' | 'order';
   publishNow?: boolean;
   renderVideos?: RenderVideoInput[];

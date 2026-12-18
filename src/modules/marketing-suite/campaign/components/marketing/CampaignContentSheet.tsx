@@ -947,7 +947,7 @@ export default function CampaignContentSheet({ campaignId }: CampaignContentShee
                         if (column.key === 'mediaSource' && option === 'drive' && !campaignMediaTools.googleDrive) return false;
                         if (column.key === 'mediaType' && option === 'human-video') return false;
                         const type = String(row.system.mediaType ?? row.fields.mediaType?.value);
-                        return !(column.key === 'mediaSource' && option === 'ai' && ['video', 'human-video'].includes(type));
+                        return !(column.key === 'mediaSource' && option === 'ai' && ['video', 'human-video'].includes(type) && value !== 'ai');
                       });
                     const usesSelect = column.dataType === 'select' || column.key === 'platform';
                     return (
