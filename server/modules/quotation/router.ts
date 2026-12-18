@@ -1,3 +1,4 @@
+import { prepareClone } from "./clone";
 import { quoteApprovalBlockers, quoteHasApprovalBlockers } from "./quote-approval";
 import { documentInfoGroups, type DocumentInfo } from "../../../src/shared/quotation-document-info.js";
 import { quoteCreatedRange } from "./created-range";
@@ -720,8 +721,8 @@ app.get("/export-jobs/:id", async (request, response) => {
     createdBy: user.id,
   });
   if (!job) return fail(response, "Không tìm thấy tác vụ xuất.", 404);
-  if (request.query.current === "1" && job.status === "completed" && job.sourceId && "sourceHash" in job && job.sourceHash &&
-    job.sourceHash !== await quotationSourceHash(job.kind, job.sourceId)) return response.json({ job: { status: "failed" } });
+  if (request.query.current === "1" && (job.status === "completed" || job.status === "failed") && job.sourceId && job.sourceHash &&
+    job.sourceHash !== await quotationSourceHash(job.kind, job.sourceId)) return response.json({ job: { status: "failed", stale: true } });
   response.json({ job: {
     id: job._id?.toHexString(),
     kind: job.kind,
@@ -853,6 +854,13 @@ app.get("/files/:id/download", async (request, response) => {
   if (!file) return fail(response, "Không tìm thấy tệp.", 404);
   try {
     const bytes = await downloadCompanyFile(file.assetId, config.cloudinary);
+    if (request.query.current === "1" && file.jobId && file.sourceId) {
+      const job = await (await connectDatabase()).collection<GeneratedExportJob>("generatedExportJobs").findOne({
+        _id: asId(file.jobId)!, sourceId: file.sourceId, fileId: String(id), companyId: user.companyId, status: "completed",
+      });
+      if (!job?.sourceHash || job.sourceHash !== await quotationSourceHash(job.kind, file.sourceId))
+        return fail(response, "Chứng từ đã thay đổi. Hãy tải file mới nhất.", 409);
+    }
     response.setHeader("Content-Type", file.mimeType)
       .setHeader("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(file.originalFilename)}`)
       .setHeader("X-Content-Type-Options", "nosniff")
@@ -1688,7 +1696,8 @@ async function createCatalogDocument(request: express.Request, response: express
 
 async function cloneReview(db: Db, source: Quote) {
   const ids = source.lines.map(line => asId(line.catalogItemId)).filter((id): id is ObjectId => !!id);
-  const catalog = ids.length && canQuotation("quotation-price-book:read")
+  const canReadPrices = canQuotation("quotation-price-book:read");
+  const catalog = ids.length && canReadPrices
     ? await db.collection<CatalogItem>("catalogItems").find({ ...currentCatalogFilter(source.companyId), _id: { $in: ids } }).toArray() : [];
   const products = new Map(catalog.map(item => [String(item._id), item]));
   const changes = source.lines.flatMap((line, index) => {
@@ -1704,7 +1713,7 @@ async function cloneReview(db: Db, source: Quote) {
     _id: templateId, companyId: source.companyId, deletedAt: { $exists: false },
     category: source.kind === "customer" ? { $in: ["quote", null] } : "estimate",
   }, { projection: { _id: 1 } }) : source.kind === "customer";
-  return { changes, templateMissing, version: createHash("sha256").update(JSON.stringify(changes)).digest("hex") };
+  return { changes, canReadPrices, templateMissing, version: createHash("sha256").update(JSON.stringify([canReadPrices, source.lines.map(line => line.unitPrice), changes])).digest("hex") };
 }
 
 async function queueSavedCopy(quote: Quote, defer: boolean) {
@@ -1733,9 +1742,11 @@ async function cloneQuotation(request: express.Request, response: express.Respon
   const db = await connectDatabase();
   const quotes = db.collection<Quote>("quotes");
   const companyId = user.companyId;
+  const sameRecipient = (saved: Quote) => saved.customerName === customerName.trim()
+    && (saved.customerEmail ?? "") === customerEmail.trim() && (saved.customerPhone ?? "") === customerPhone.trim();
   const existing = await quotes.findOne({ companyId, idempotencyKey });
   if (existing) {
-    if (existing.kind !== kind || existing.clonedFromId !== sourceId.toHexString() || existing.createdBy !== user.id) {
+    if (existing.kind !== kind || existing.clonedFromId !== sourceId.toHexString() || existing.createdBy !== user.id || !sameRecipient(existing)) {
       return fail(response, "Yêu cầu đã được dùng cho chứng từ khác.", 409);
     }
     return response.json({ quote: quoteForResponse(existing) });
@@ -1749,8 +1760,9 @@ async function cloneQuotation(request: express.Request, response: express.Respon
   const { useCurrentPrices = false, copyNotes = false, priceVersion } = request.body;
   if (typeof useCurrentPrices !== "boolean" || typeof copyNotes !== "boolean") return fail(response, "Lựa chọn nhân bản không hợp lệ.");
   const review = await cloneReview(db, source);
-  if (useCurrentPrices && priceVersion !== review.version) return fail(response, "Bảng giá đã thay đổi. Hãy mở lại phần nhân bản để kiểm tra giá.", 409);
-  const prices = new Map(review.changes.map(item => [item.index, item.price]));
+  if (useCurrentPrices && !review.canReadPrices) return fail(response, "Bạn chưa có quyền xem bảng giá.", 403);
+  if ((useCurrentPrices || priceVersion !== undefined) && priceVersion !== review.version) return fail(response, "Bảng giá đã thay đổi. Hãy mở lại phần nhân bản để kiểm tra giá.", 409);
+
   let template = review.templateMissing ? undefined : source.template;
   if (request.body.templateId) {
     const id = asId(request.body.templateId);
@@ -1762,30 +1774,16 @@ async function cloneQuotation(request: express.Request, response: express.Respon
   }
   if (source.template && !template && kind === "customer") return fail(response, "Mẫu gốc không còn hiệu lực. Hãy chọn lại mẫu báo giá.", 409);
   if (!source.lines.length && !source.missingProducts?.length) return fail(response, "Chứng từ gốc chưa có sản phẩm.", 422);
-  if (kind === "estimate" && source.lines.some(line => line.quantityUnknown || !Number.isFinite(line.quantity) || line.quantity <= 0)) {
-    return fail(response, "Hãy bổ sung số lượng còn thiếu trên dự toán gốc trước khi nhân bản.", 422);
-  }
+  let prepared: ReturnType<typeof prepareClone>;
+  try { prepared = prepareClone(source, request.body, review.changes); }
+  catch (error) { return fail(response, (error as Error).message, 422); }
+  const { lines, subtotal, taxAmount, shippingFee, shippingFeeConfirmed } = prepared;
   const usage = await subscriptionUsage(db, companyId);
   if (usage.quotes.limit !== null && usage.quotes.used >= usage.quotes.limit) return fail(response, quoteQuotaMessage(usage.plan), 429);
   const now = new Date();
   const year = now.getFullYear();
   const counter = await db.collection<{ _id: string; value: number }>("counters").findOneAndUpdate(
     { _id: `${companyId}:${year}` }, { $inc: { value: 1 } }, { upsert: true, returnDocument: "after" });
-  // Copy product snapshots, never the original request, file, approval or customer history.
-  const lines: Quote["lines"] = source.lines.map(({ supplementalFor, ...line }, index) => {
-    line.attributes = { ...line.attributes };
-    if (!copyNotes) delete line.attributes["Ghi chú"];
-    const price = prices.get(index);
-    if (useCurrentPrices && price != null) {
-      line.unitPrice = price;
-      line.lineTotal = kind === "customer" ? 0 : roundMoney(price * line.quantity);
-      delete line.priceUnavailable;
-      delete line.customerPriceEdited;
-      delete line.lineTotalUnknown;
-    }
-    return line;
-  });
-  const subtotal = useCurrentPrices && kind === "estimate" ? roundMoney(lines.reduce((sum, line) => sum + line.lineTotal, 0)) : source.subtotal;
   const missingPrices = lines.filter(line => line.priceUnavailable);
   const informationNeeded = missingPrices.map((line, index) => {
     const field = `Sản phẩm cần bổ sung giá #${index + 1}: ${line.name}`;
@@ -1798,9 +1796,9 @@ async function cloneQuotation(request: express.Request, response: express.Respon
     quoteNumber: `BG-${year}-${String(counter?.value ?? 1).padStart(5, "0")}`,
     customerName: customerName.trim(), customerEmail: customerEmail.trim(), customerPhone: customerPhone.trim(),
     requestId: "", template, lines, currency: source.currency,
-    ...(customer ? { customerPricesCaptured: true, missingProducts: source.missingProducts ?? [] } : { fileCreationPending: true }),
+    ...(customer ? { customerPricesCaptured: true, missingProducts: prepared.missingProducts } : { fileCreationPending: true }),
     subtotal, taxRate: source.taxRate, taxRateConfirmed: source.taxRateConfirmed,
-    taxAmount: useCurrentPrices && !customer ? roundMoney(subtotal * source.taxRate) : source.taxAmount, shippingFee: source.shippingFee, shippingFeeConfirmed: source.shippingFeeConfirmed,
+    taxAmount, shippingFee, shippingFeeConfirmed,
     validityDays: source.validityDays, total: source.total,
     informationNeeded, additionalInformation: {}, suggestedProducts: [], informationConfirmed: !informationNeeded.length,
     status: "draft", createdBy: user.id, createdAt: now, updatedAt: now,
@@ -1810,7 +1808,7 @@ async function cloneQuotation(request: express.Request, response: express.Respon
   } catch (error) {
     if ((error as { code?: number }).code !== 11000) throw error;
     const saved = await quotes.findOne({ companyId, idempotencyKey, kind, clonedFromId: sourceId.toHexString(), createdBy: user.id });
-    if (!saved) return fail(response, "Yêu cầu đã được dùng cho chứng từ khác.", 409);
+    if (!saved || !sameRecipient(saved)) return fail(response, "Yêu cầu đã được dùng cho chứng từ khác.", 409);
     return response.json({ quote: quoteForResponse(saved) });
   }
   await writeAudit(db, user, customer ? "customer_quote_created" : "estimate_created", "quote", copy._id.toHexString(),

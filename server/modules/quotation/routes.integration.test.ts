@@ -77,6 +77,9 @@ describe("quotation routes use ERP scope and capability checks", () => {
       for (const field of ["approvedAt", "approvedBy", "requestFile", "sourceRequirements", "sourceQuote"]) expect(quote[field]).toBeUndefined();
       expect(quote.quoteNumber).not.toBe(source.quoteNumber);
       expect((await (await post()).json()).quote._id).toBe(quote._id);
+      const changedRecipient = await request(path, "manager", { method: "POST", headers: { "If-Unmodified-Since": source.updatedAt.toISOString() },
+        body: JSON.stringify({ customerName: "Khách khác", idempotencyKey: key }) });
+      expect(changedRecipient.status).toBe(409);
       expect(await collection("quotes").findOne({ _id: id })).toEqual(source);
       if (kind === "estimate") expect(queue).toHaveBeenCalledWith("estimate_draft", quote._id);
     } finally {
@@ -103,12 +106,15 @@ describe("quotation routes use ERP scope and capability checks", () => {
       const kept = await (await post({})).json();
       expect(kept.quote.lines[0].unitPrice).toBe(100);
       expect(kept.quote.lines[0].attributes).toEqual({});
-      const options = { useCurrentPrices: true, priceVersion: cloneReview.version, copyNotes: true };
+      expect(kept.quote.shippingFee).toBeNull();
+      expect(kept.quote.status).toBe("needs_info");
+      const options = { useCurrentPrices: true, priceVersion: cloneReview.version, copyNotes: true, keepShippingFee: true };
       const fresh = await (await post(options)).json();
       expect(fresh.quote).toMatchObject({ subtotal: 300, taxAmount: 30, total: 335,
         lines: [{ attributes: line.attributes, unitPrice: 200, lineTotal: 300 }] });
       await collection("catalogItems").updateOne({ _id: productId }, { $set: { price: 250 } });
       expect((await post(options)).status).toBe(409);
+      expect((await post({ priceVersion: cloneReview.version })).status).toBe(409);
       expect(queue).toHaveBeenCalledTimes(2);
     } finally {
       queue.mockRestore();

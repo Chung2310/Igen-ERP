@@ -1042,6 +1042,85 @@ it("lets the user skip optional data without another API write", async () => {
   expect(fetcher).toHaveBeenCalledTimes(before); expect(products).toHaveLength(1);
 });
 
+it("asks for a row number before cloning an ambiguous product and makes no writes", async () => {
+  quotes.push({ _id: quoteId, kind: "customer", quoteNumber: "BG-01", customerName: "Anh A",
+    status: "approved", updatedAt: "2026-02-01", currency: "VND",
+    lines: [100000, 200000].map(unitPrice => ({ name: "Camera", unitPrice, quantity: 1 })) });
+  interpreted("customer-quote.clone", { path_id: "BG-01", customerName: "Chị B", keepProducts: '[{"product":"Camera"}]' });
+  const reply = await turn({ assistantScope: "quotation", text: "Clone báo giá BG-01 cho chị B, chỉ lấy Camera" });
+  expect(reply.status, reply.reply).toBe("collecting");
+  expect(reply.reply).toContain("1 hoặc 2");
+  expect(fetcher.mock.calls.some(([url]) => String(url).includes("/clone"))).toBe(false);
+  expect(quotes).toHaveLength(1);
+});
+
+it("keeps the subset and other line edits when correcting a clone before confirmation", async () => {
+  quotes.push({ _id: quoteId, kind: "estimate", quoteNumber: "DT-01", customerName: "Anh A",
+    status: "approved", updatedAt: "2026-02-01", shippingFee: 0, currency: "VND",
+    lines: ["Camera", "Dây điện", "Cáp"].map(name => ({ name, quantity: 2, unit: "bộ", unitPrice: 100000, lineTotal: 200000 })) });
+  interpreted("estimate.clone", { path_id: "DT-01", customerName: "Chị B", discountPercent: 10 });
+  const preview = await turn({ assistantScope: "quotation", text: "Clone dự toán DT-01 cho chị B, chỉ giữ dòng 1 và 3, dòng 1 tăng thêm 2, dòng 3 giảm 10%" });
+  expect(preview.status, preview.reply).toBe("confirmation");
+  expect(JSON.stringify(preview.action)).toContain("Camera × 4 bộ · 100.000");
+  expect(JSON.stringify(preview.action)).toContain("Cáp × 2 bộ · 90.000");
+  expect(JSON.stringify(preview.action)).not.toContain("Dây điện");
+  state.provider.mockResolvedValueOnce({ text: JSON.stringify({ intent: "edit", answer: "" }) });
+  interpreted("estimate.clone", { productEdits: '[{"product":"dòng 1","quantity":7}]' });
+  const corrected = await turn({ previewId: preview.action!.id, assistantScope: "quotation", text: "Sửa dòng 1 số lượng 7" });
+  expect(corrected.status, corrected.reply).toBe("confirmation");
+  expect(JSON.stringify(corrected.action)).toContain("Camera × 7 bộ · 100.000");
+  expect(JSON.stringify(corrected.action)).toContain("Cáp × 2 bộ · 90.000");
+  expect(JSON.stringify(corrected.action)).not.toContain("Dây điện");
+  const restored = await turn({ previewId: corrected.action!.id, assistantScope: "quotation",
+    text: "Them lai dong 2, khoi phuc so luong dong 1 va bo giam gia dong 3" });
+  expect(restored.status, restored.reply).toBe("confirmation");
+  const content = JSON.stringify(restored.action);
+  expect(content).toContain("Dây điện × 2 bộ");
+  expect(content).toContain("Camera × 2 bộ");
+  expect(content).toContain("Cáp × 2 bộ · 100.000");
+  const reduced = await turn({ previewId: restored.action!.id, assistantScope: "quotation", text: "Bỏ dòng 1 và bỏ thêm dòng 2" });
+  expect(reduced.status, reduced.reply).toBe("confirmation");
+  expect(JSON.stringify(reduced.action)).not.toContain("Camera");
+  expect(JSON.stringify(reduced.action)).not.toContain("Dây điện");
+  const empty = await turn({ previewId: reduced.action!.id, assistantScope: "quotation", text: "Xóa dòng cuối" });
+  expect(empty.reply).toContain("ít nhất một sản phẩm");
+  expect(empty.action?.id).toBe(reduced.action!.id);
+  expect(quotes).toHaveLength(1);
+});
+
+it("previews the newest matching estimate with exclusions, multiplied quantities and discount applied together", async () => {
+  for (const [id, date] of [[quoteId, "2026-01-01"], [secondProductId, "2026-02-01"]]) {
+    quotes.push({ _id: id, kind: "estimate", quoteNumber: id === quoteId ? "DT-OLD" : "DT-NEW", customerName: "Anh A",
+      status: "approved", createdAt: date, updatedAt: date, shippingFee: 0, currency: "VND",
+      lines: ["Camera", "Dây điện", "Cáp"].map(name => ({ name, quantity: 2, unit: "bộ", unitPrice: 100000, lineTotal: 200000 })) });
+  }
+  const original = fetcher.getMockImplementation() as (url: URL, init?: RequestInit) => Promise<Response>;
+  fetcher.mockImplementation(async (url, init) => {
+    const row = quotes.find(q => new URL(String(url)).pathname.endsWith("/quotes/" + q._id));
+    return row ? json({ quote: row }) : original(url, init);
+  });
+  interpreted("estimate.clone", { path_id: "Anh A", customerName: "Chị B" });
+  const preview = await turn({ assistantScope: "quotation", text: "Clone dự toán gần nhất của Anh A cho Chị B, nhân số lượng gấp đôi, giảm giá 5%, bỏ sản phẩm thứ 3" });
+  expect(preview.status, preview.reply).toBe("confirmation");
+  const content = JSON.stringify(preview.action);
+  expect(content).toContain("DT-NEW");
+  expect(content).toContain("Camera × 4 bộ");
+  expect(content).toContain("95.000");
+  expect(content).not.toContain("Cáp");
+  expect(quotes).toHaveLength(2);
+});
+
+it("splits copies for distinct customers into separately confirmed requests", async () => {
+  quotes.push({ _id: quoteId, kind: "customer", quoteNumber: "BG-01", customerName: "Anh A", status: "approved",
+    updatedAt: "2026-01-01", lines: [{ name: "Camera", unitPrice: 100000, quantity: 1 }] });
+  interpreted("customer-quote.clone", { path_id: "Anh A", customerName: "Anh C" });
+  const preview = await turn({ assistantScope: "quotation", text: "Tạo cho anh C và chị D mỗi người một báo giá giống anh A" });
+  expect(preview.status, preview.reply).toBe("confirmation");
+  expect(JSON.stringify(preview.action)).toContain("Anh C");
+  expect(state.session.remainingRequests).toEqual(["Tạo cho chị D báo giá giống anh A"]);
+  expect(quotes).toHaveLength(1);
+});
+
 it("asks which source to copy when the same customer has two estimates", async () => {
   for (const [id, name, code] of [[quoteId, "Anh A", "DT-1"], [secondProductId, "Anh A", "DT-2"], [productId, "Anh B", "DT-3"]]) {
     quotes.push({ _id: id, kind: "estimate", customerName: name, quoteNumber: code, status: "approved", lines: [] });
