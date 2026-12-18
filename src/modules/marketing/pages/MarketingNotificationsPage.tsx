@@ -8,7 +8,7 @@ import { NotificationHistory } from "../components/NotificationHistory";
 import { cn } from "../../student-management/lib/utils";
 import { ApiClientError } from "../../../services/apiClientError";
 import { isModuleEnabled } from "../../../config/modules";
-import { broadcastApi, type Broadcast, type BroadcastSource, type LegacyBroadcast, type BroadcastAudience } from "../api/broadcast.api";
+import { broadcastApi, type Broadcast, type BroadcastSource, type BroadcastAudience } from "../api/broadcast.api";
 
 const sources: Array<{ value: BroadcastSource; label: string }> = [
   { value: "retail", label: "Khách hàng bán lẻ" }, { value: "student", label: "Học viên" }, { value: "worker", label: "Lao động" },
@@ -78,12 +78,10 @@ export function NotificationComposer({ source, branchId, canManage }: { source: 
   const [preview, setPreview] = useState<Broadcast>();
   const [sample, setSample] = useState(0);
   const [history, setHistory] = useState<Broadcast[]>([]);
-  const [legacy, setLegacy] = useState<LegacyBroadcast[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [historyError, setHistoryError] = useState("");
-  const [legacyError, setLegacyError] = useState("");
   const [notice, setNotice] = useState("");
   const [confirm, setConfirm] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -103,11 +101,6 @@ export function NotificationComposer({ source, branchId, canManage }: { source: 
   }, [source, branchId, group, search, revision]);
   useEffect(() => {
     let active = true;
-    void broadcastApi.legacy(source, branchId).then(rows => { if (active) { setLegacy(rows); setLegacyError(""); } }).catch(reason => { if (active) setLegacyError(reason instanceof Error ? reason.message : "Không tải được lịch sử cũ."); });
-    return () => { active = false; };
-  }, [source, branchId, revision]);
-  useEffect(() => {
-    let active = true;
     let pending = false;
     const load = async () => {
       if (pending) return;
@@ -124,7 +117,7 @@ export function NotificationComposer({ source, branchId, canManage }: { source: 
     if (lock.current) return;
     lock.current = true; setBusy(true); setError("");
     requestKey.current ||= crypto.randomUUID();
-    try { setPreview(await broadcastApi.preview(source, branchId, { ...input, requestKey: requestKey.current })); setSample(0); }
+    try { setPreview(await broadcastApi.preview(source, branchId, { ...input, requestKey: requestKey.current })); setSample(0); setConfirm(true); }
     catch (reason) { setError(reason instanceof Error ? reason.message : "Không tạo được bản xem trước."); }
     finally { lock.current = false; setBusy(false); }
   };
@@ -147,8 +140,8 @@ export function NotificationComposer({ source, branchId, canManage }: { source: 
   return <div className={cn("grid min-w-0 items-start gap-4", canManage && "lg:grid-cols-2")}>
     {canManage && <NotificationForm source={source} title={title} content={content} search={search} group={group} templates={templates[source]} busy={busy} error={error} notice={notice} audience={audience} audienceLoading={audienceLoading} audienceError={audienceError} preview={preview} sample={sample}
       onTitle={value => { invalidate(); setTitle(value); }} onContent={value => { invalidate(); setContent(value); }} onSearch={value => { invalidate(); setSearch(value); }} onGroup={value => { invalidate(); setGroup(value); }}
-      onTemplate={template => { invalidate(); setTitle(template.title); setContent(template.content); if (source === "student" && template.label === "Nhắc phí") setGroup("debt"); }} onSample={setSample} onPrepare={() => void prepare()} onConfirm={() => setConfirm(true)} />}
-    <NotificationHistory history={history} legacy={legacy} loading={loading} error={[historyError, legacyError].filter(Boolean).join(" ")} onRefresh={() => setRevision(value => value + 1)} />
+      onTemplate={template => { invalidate(); setTitle(template.title); setContent(template.content); if (source === "student" && template.label === "Nhắc phí") setGroup("debt"); }} onSample={setSample} onPrepare={() => void prepare()} />}
+    <NotificationHistory history={history} loading={loading} error={historyError} onRefresh={() => setRevision(value => value + 1)} />
     <ConfirmDialog appearance="erp" native isOpen={confirm} isSubmitting={busy} title="Xác nhận gửi thông báo" description={`Gửi email đến ${sendable} địa chỉ hợp lệ trong chi nhánh đã chọn. ${recipients.length - sendable} hồ sơ sẽ được bỏ qua. Thư đã gửi không thể thu hồi.`} confirmLabel="Xác nhận gửi" icon="question" error={error} onClose={() => { if (!busy) setConfirm(false); }} onConfirm={send} />
   </div>;
 }

@@ -16,7 +16,7 @@ type Props = {
   preview?: Broadcast; sample: number;
   onTitle(value: string): void; onContent(value: string): void; onSearch(value: string): void; onGroup(value: string): void;
   onTemplate(template: Props["templates"][number]): void; onSample(value: number): void;
-  onPrepare(): void; onConfirm(): void;
+  onPrepare(): void;
 };
 export function NotificationForm(props: Props) {
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -60,7 +60,7 @@ export function NotificationForm(props: Props) {
       </div>}
       <footer className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-outline-variant pt-3">
         <div className="space-y-1" role="status"><p className="rounded-lg bg-primary/5 px-3 py-2 text-xs tabular-nums text-primary">{props.preview ? `Sẽ gửi đến: ${sendable} địa chỉ email` : props.audienceLoading ? "Đang đếm người nhận…" : props.audience ? `Sẽ gửi đến: ${props.audience.sendable} địa chỉ email` : "Chưa xác định số người nhận"}</p>{props.audience && props.audience.skipped > 0 && <p className="text-xs text-on-surface-variant">{props.audience.skipped} hồ sơ thiếu email hợp lệ hoặc trùng địa chỉ</p>}</div>
-        {props.preview ? <button type="button" className={cn(primaryCreateButtonClass, "h-10 rounded-lg text-sm")} disabled={props.busy || !sendable} onClick={props.onConfirm}><Send className="size-4" aria-hidden="true" />Gửi thông báo</button> : <button type="submit" className={cn(primaryCreateButtonClass, "h-10 rounded-lg text-sm")} disabled={props.busy}><Eye className="size-4" aria-hidden="true" />{props.busy ? "Đang xử lý…" : "Xem trước người nhận"}</button>}
+        <button type="submit" className={cn(primaryCreateButtonClass, "h-10 rounded-lg text-sm")} disabled={props.busy}><Send className="size-4" aria-hidden="true" />{props.busy ? "Đang kiểm tra…" : "Gửi thông báo"}</button>
       </footer>
     </form>
   </section>;
