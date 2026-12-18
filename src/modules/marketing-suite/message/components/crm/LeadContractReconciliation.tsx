@@ -3,12 +3,14 @@ import { FileSpreadsheet, UploadCloud } from "lucide-react";
 import type { LeadContractPhoto, LeadContractReport, LeadContractStatus, LeadReconciliationScope, TelecomCustomerInfo } from "../../../../../../shared/marketing-suite/telecom-invoice";
 import { ErpModal } from "../../../../../components/common/ErpModal";
 import { TablePagination } from "../../../../../components/common/TablePagination";
+import { StyledSelect } from "../../../../../components/common/StyledSelect";
 import { primaryCreateButtonClass } from "../../../../../components/common/primaryCreateButton";
 import { crmService, type ExtendedLeadCard } from "../../services/crmService";
 import { LeadContractPhotos } from "./LeadContractPhotos";
 import { cn } from "../../../../student-management/lib/utils";
+import { VietnameseDatePicker } from "../../../../student-management/components/Batches/VietnameseDatePicker";
 
-const fieldClass = "min-h-9 w-full rounded-md border border-outline-variant bg-surface-container-lowest px-3 text-sm text-on-surface outline-none focus:border-primary disabled:cursor-not-allowed disabled:opacity-60";
+const fieldClass = "min-h-10 min-w-0 w-full rounded-md border border-outline-variant bg-surface-container-lowest px-3 text-sm tabular-nums text-on-surface outline-none focus:border-primary disabled:cursor-not-allowed disabled:opacity-60";
 const linkClass = "rounded text-left text-sm font-medium text-primary underline focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50";
 const secondaryClass = "inline-flex min-h-9 items-center justify-center gap-2 rounded-md border border-outline-variant bg-surface-container-lowest px-3 text-sm font-medium text-on-surface hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50";
 const statuses: Record<LeadContractStatus, string> = {
@@ -47,21 +49,17 @@ export function LeadContractReconciliation({
 }: LeadContractReconciliationProps) {
   const [view, setView] = useState<"excel" | "review">("excel");
   const content = <>
-    <div className="flex flex-wrap gap-2" role="group" aria-label="Nội dung đối soát">
+    <div className="flex flex-wrap gap-4 border-b border-outline-variant" role="group" aria-label="Nội dung đối soát">
       {([["excel", "Bảng kê Excel"], ["review", "Ảnh chờ kiểm tra"]] as const).map(([value, label]) =>
         <button type="button" key={value} aria-pressed={view === value} onClick={() => setView(value)}
-          className="min-h-9 rounded-md border border-outline-variant px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-primary aria-pressed:border-primary aria-pressed:bg-primary/10 aria-pressed:text-primary">
+          className="min-h-10 border-b-2 border-transparent px-1 py-2 text-sm font-medium text-on-surface-variant hover:text-primary focus-visible:outline-2 focus-visible:outline-primary aria-pressed:border-primary aria-pressed:text-primary">
           {label}
         </button>)}
     </div>
     <div hidden={view !== "excel"}><ExcelComparison onOpenLead={onOpenLead} /></div>
     {view === "review" && <LeadContractPhotos onOpenSource={onOpenSource} onSaved={onSaved} />}
   </>;
-  if (presentation === "page") return <section aria-labelledby="telecom-reconciliation-title" className="mx-auto w-full max-w-7xl space-y-4">
-    <header className="space-y-1">
-      <h1 id="telecom-reconciliation-title" data-typography="page-title" className="text-balance text-lg font-semibold text-on-surface">Đối soát nhà mạng</h1>
-      <p className="text-pretty text-sm text-on-surface-variant">Đối chiếu bảng kê với hồ sơ khách hàng trên ERP hoặc kiểm tra ảnh hợp đồng đang chờ xử lý.</p>
-    </header>
+  if (presentation === "page") return <section aria-label="Đối soát nhà mạng" className="mx-auto w-full max-w-7xl space-y-3 text-on-surface">
     {content}
   </section>;
   return <ErpModal native maxWidth="max-w-6xl" title="Đối soát nhà mạng" onClose={onClose}>
@@ -177,29 +175,33 @@ function ExcelComparison({ onOpenLead }: { onOpenLead: (lead: ExtendedLeadCard) 
   </div>;
 
   return <div className="space-y-3">
-    <form onSubmit={submit} className="space-y-4" aria-busy={working}>
-      <div className="grid gap-4 lg:grid-cols-2">
-        <section aria-label="Phạm vi khách hàng trên ERP" className="space-y-4 rounded-xl border border-outline-variant bg-surface-container-low p-4">
-          <h3 className="text-balance text-sm font-semibold leading-5">Hồ sơ khách hàng trên ERP</h3>
-          <label className="block space-y-1.5 text-sm"><span>Nhà mạng</span>
-            <select className={fieldClass} value={provider} disabled={working || counting} onChange={event => { setProvider(event.target.value); setReport(undefined); }}>
-              {providers.map(item => <option key={item}>{item}</option>)}
-            </select>
-          </label>
+    <form onSubmit={submit} className="space-y-3" aria-busy={working}>
+      <div className="grid items-stretch gap-3 lg:grid-cols-2">
+        <section aria-label="Phạm vi khách hàng trên ERP" className="min-w-0 space-y-4 rounded-md border border-outline-variant bg-surface-container-lowest p-4 sm:p-5">
+          <h2 className="border-b border-outline-variant pb-3 text-balance text-sm font-semibold leading-5">Hồ sơ khách hàng trên ERP</h2>
+          <div className="space-y-1.5 text-sm"><span>Nhà mạng</span>
+            <StyledSelect ariaLabel="Nhà mạng" className="min-h-10" value={provider} disabled={working || counting}
+              options={providers.map(item => ({ value: item, label: item }))}
+              onChange={value => { setProvider(value); setReport(undefined); }} />
+          </div>
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="space-y-1.5 text-sm"><span>Từ ngày tạo hồ sơ</span>
-              <input type="date" required disabled={working || counting} min="2000-01-01" max={to || "2100-12-31"} value={from} className={fieldClass}
-                aria-invalid={Boolean(scopeError)} aria-describedby={`${rangeHintId}${scopeError ? ` ${scopeErrorId}` : ""}`}
-                onChange={event => { setFrom(event.target.value); setScopeError(""); setReport(undefined); }} />
-            </label>
-            <label className="space-y-1.5 text-sm"><span>Đến ngày tạo hồ sơ</span>
-              <input type="date" required disabled={working || counting} min={from || "2000-01-01"} max="2100-12-31" value={to} className={fieldClass}
-                aria-invalid={Boolean(scopeError)} aria-describedby={`${rangeHintId}${scopeError ? ` ${scopeErrorId}` : ""}`}
-                onChange={event => { setTo(event.target.value); setScopeError(""); setReport(undefined); }} />
-            </label>
+            <div className="min-w-0 space-y-1.5 text-sm"><span>Từ ngày tạo hồ sơ</span>
+              <VietnameseDatePicker ariaLabel="Từ ngày tạo hồ sơ" required disabled={working || counting} min="2000-01-01" max={to || "2100-12-31"} value={from}
+                variant="filter" className={cn(fieldClass, "pr-10 focus-visible:ring-0")}
+                ariaInvalid={Boolean(scopeError)} ariaDescribedBy={`${rangeHintId}${scopeError ? ` ${scopeErrorId}` : ""}`}
+                portalTarget={() => fileInput.current?.closest<HTMLElement>("dialog") || document.body}
+                onChange={value => { setFrom(value); setScopeError(""); setReport(undefined); }} />
+            </div>
+            <div className="min-w-0 space-y-1.5 text-sm"><span>Đến ngày tạo hồ sơ</span>
+              <VietnameseDatePicker ariaLabel="Đến ngày tạo hồ sơ" required disabled={working || counting} min={from || "2000-01-01"} max="2100-12-31" value={to}
+                variant="filter" className={cn(fieldClass, "pr-10 focus-visible:ring-0")}
+                ariaInvalid={Boolean(scopeError)} ariaDescribedBy={`${rangeHintId}${scopeError ? ` ${scopeErrorId}` : ""}`}
+                portalTarget={() => fileInput.current?.closest<HTMLElement>("dialog") || document.body}
+                onChange={value => { setTo(value); setScopeError(""); setReport(undefined); }} />
+            </div>
           </div>
           <p id={rangeHintId} className="text-pretty text-xs text-on-surface-variant">Phạm vi dùng ngày tạo hồ sơ, tính đủ hai đầu ngày theo giờ Việt Nam.</p>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-3 border-t border-outline-variant pt-3">
             <button type="button" disabled={working || counting} className={secondaryClass} onClick={() => void previewScope()}>{counting ? "Đang đếm hồ sơ…" : "Đếm hồ sơ ERP"}</button>
             <span className="text-xs text-on-surface-variant">Xem trước, không bắt buộc</span>
           </div>
@@ -210,21 +212,21 @@ function ExcelComparison({ onOpenLead }: { onOpenLead: (lead: ExtendedLeadCard) 
             {scope.missingDateCount > 0 && <p className="text-pretty text-error">{scope.missingDateCount} hồ sơ thiếu ngày tạo, chưa thể xác định phạm vi.</p>}
           </div>}
         </section>
-        <section aria-label="Bảng kê nhà mạng" className="space-y-4 rounded-xl border border-outline-variant bg-surface-container-low p-4">
-          <h3 className="text-balance text-sm font-semibold leading-5">Bảng kê nhà mạng</h3>
+        <section aria-label="Bảng kê nhà mạng" className="min-w-0 space-y-4 rounded-md border border-outline-variant bg-surface-container-lowest p-4 sm:p-5">
+          <h2 className="border-b border-outline-variant pb-3 text-balance text-sm font-semibold leading-5">Bảng kê nhà mạng</h2>
           <p className="text-pretty text-xs text-on-surface-variant">Chọn kỳ trên bảng kê rồi tải tệp để so với hồ sơ ERP.</p>
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="space-y-1.5 text-sm"><span>Quý</span>
-              <select className={fieldClass} value={quarter} disabled={working} onChange={event => { setQuarter(event.target.value); setReport(undefined); }}>
-                {[1, 2, 3, 4].map(item => <option key={item} value={item}>Quý {item}</option>)}
-              </select>
-            </label>
-            <label className="space-y-1.5 text-sm"><span>Năm</span>
+            <div className="space-y-1.5 text-sm"><span>Quý</span>
+              <StyledSelect ariaLabel="Quý" className="min-h-10" value={quarter} disabled={working}
+                options={[1, 2, 3, 4].map(item => ({ value: String(item), label: `Quý ${item}` }))}
+                onChange={value => { setQuarter(value); setReport(undefined); }} />
+            </div>
+            <label className="block min-w-0 space-y-1.5 text-sm"><span>Năm</span>
               <input type="number" className={fieldClass} value={year} min={2000} max={2100} required disabled={working}
                 onChange={event => { setYear(event.target.value); setReport(undefined); }} />
             </label>
           </div>
-          <div role="group" aria-label="Vùng kéo thả Excel" className={cn("flex min-h-40 flex-col items-center justify-center gap-2 rounded-xl border border-dashed p-4 text-center", dragging ? "border-primary bg-primary/10" : "border-outline-variant bg-surface-container-low")}
+          <div role="group" aria-label="Vùng kéo thả Excel" className={cn("flex min-h-40 flex-col items-center justify-center gap-3 rounded-md border border-dashed p-4 text-center", dragging ? "border-primary bg-primary/10" : "border-outline-variant bg-surface")}
             onDragOver={event => { event.preventDefault(); if (!working) setDragging(true); }}
             onDragLeave={event => { if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setDragging(false); }}
             onDrop={event => { event.preventDefault(); setDragging(false); selectFile(Array.from(event.dataTransfer.files)); }}>
@@ -240,13 +242,13 @@ function ExcelComparison({ onOpenLead }: { onOpenLead: (lead: ExtendedLeadCard) 
           {fileError && <p id={fileErrorId} role="alert" className="text-pretty text-sm text-error">{fileError}</p>}
         </section>
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-outline-variant pt-4">
+      <div className="flex flex-col gap-3 rounded-md border border-outline-variant bg-surface-container-lowest p-4 sm:flex-row sm:items-center sm:justify-between">
         <p className="max-w-xl text-pretty text-xs text-on-surface-variant">So tên, địa chỉ, dịch vụ và mốc thời gian. Giữ nguyên các dòng Excel lặp, không đối chiếu tiền.</p>
-        <button type="submit" className={primaryCreateButtonClass} disabled={working || !file}>{working ? "Đang đối soát…" : "Đối soát bảng kê"}</button>
+        <button type="submit" className={cn(primaryCreateButtonClass, "min-h-10 shrink-0 rounded-md")} disabled={working || !file}>{working ? "Đang đối soát…" : "Đối soát bảng kê"}</button>
       </div>
     </form>
     {error && <p id={errorId} role="alert" className="text-pretty text-sm text-error">{error}</p>}
-    {report && <section aria-label="Kết quả đối soát" className="space-y-2">
+    {report && <section aria-label="Kết quả đối soát" className="space-y-3 rounded-md border border-outline-variant bg-surface-container-lowest p-4">
       <p role="status" className="text-pretty text-sm tabular-nums">
         {report.excelCount} mã trong Excel · {report.sourceRowCount ?? report.excelCount} dòng · {report.duplicates} dòng có thông tin lặp (vẫn giữ đủ)
       </p>
@@ -255,15 +257,13 @@ function ExcelComparison({ onOpenLead }: { onOpenLead: (lead: ExtendedLeadCard) 
       {report.invalidRows.length > 0 && <p className="text-pretty text-sm text-error">
         {report.invalidRows.length} dòng thiếu mã hoặc mã sai định dạng (dòng {report.invalidRows.slice(0, 12).join(", ")}{report.invalidRows.length > 12 ? "…" : ""}).
       </p>}
-      <label className="block max-w-xs space-y-1 text-sm">
+      <div className="max-w-xs space-y-1.5 text-sm">
         <span>Lọc kết quả</span>
-        <select className={fieldClass} value={filter} onChange={event => { setFilter(event.target.value as typeof filter); setPage(1); }}>
-          <option value="all">Tất cả ({comparisonRows.length})</option>
-          {Object.entries(statuses).map(([value, label]) => <option key={value} value={value}>
-            {label} ({comparisonRows.filter(row => row.status === value).length})
-          </option>)}
-        </select>
-      </label>
+        <StyledSelect ariaLabel="Lọc kết quả" className="min-h-10" value={filter}
+          options={[{ value: "all", label: `Tất cả (${comparisonRows.length})` },
+            ...Object.entries(statuses).map(([value, label]) => ({ value, label: `${label} (${comparisonRows.filter(row => row.status === value).length})` }))]}
+          onChange={value => { setFilter(value as typeof filter); setPage(1); }} />
+      </div>
       {visible.length ? <div className="overflow-hidden rounded-md border border-outline-variant bg-surface-container-lowest">
         <div role="region" aria-label="Bảng kết quả đối soát, có thể cuộn ngang" tabIndex={0}
           className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">

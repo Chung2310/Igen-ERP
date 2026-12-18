@@ -18,12 +18,22 @@ beforeEach(() => {
     from, to, dateField: "createdAt", leadCount: 2, missingDateCount: 0, invalidCodeCount: 0,
   }));
 });
+function enterDate(label: string, value: string) {
+  const input = screen.getByLabelText(label);
+  fireEvent.change(input, { target: { value } });
+  fireEvent.blur(input);
+}
 async function previewRange() {
   await screen.findByLabelText("File bảng kê (.xlsx)");
-  fireEvent.change(screen.getByLabelText("Từ ngày tạo hồ sơ"), { target: { value: "2026-01-01" } });
-  fireEvent.change(screen.getByLabelText("Đến ngày tạo hồ sơ"), { target: { value: "2026-03-31" } });
+  enterDate("Từ ngày tạo hồ sơ", "01/01/2026");
+  enterDate("Đến ngày tạo hồ sơ", "31/03/2026");
   fireEvent.click(screen.getByRole("button", { name: "Đếm hồ sơ ERP" }));
   await screen.findByText("2 hồ sơ khách hàng trong phạm vi 01/01/2026 – 31/03/2026.");
+}
+
+function chooseOption(label: string, option: string) {
+  fireEvent.click(screen.getByRole("button", { name: label }));
+  fireEvent.click(screen.getByRole("option", { name: option }));
 }
 
 it("previews the selected Lead creation dates and invalidates the preview and report when dates change", async () => {
@@ -41,7 +51,7 @@ it("previews the selected Lead creation dates and invalidates the preview and re
   fireEvent.change(upload, { target: { files: [new File(["file"], "scope.xlsx")] } });
   fireEvent.submit(screen.getByRole("button", { name: "Đối soát bảng kê" }).closest("form")!);
   expect(await screen.findByText("SCOPED")).toBeTruthy();
-  fireEvent.change(screen.getByLabelText("Từ ngày tạo hồ sơ"), { target: { value: "2026-02-01" } });
+  enterDate("Từ ngày tạo hồ sơ", "01/02/2026");
   expect(screen.queryByText("SCOPED")).toBeNull();
   expect(upload.disabled).toBe(false);
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Đối soát bảng kê" }).disabled).toBe(false);
@@ -53,10 +63,10 @@ it("selects and submits an Excel file without first running the optional Lead pr
   vi.mocked(crmService.reconcileLeadContracts).mockResolvedValue({ excelCount: 1, duplicates: 0, invalidRows: [], rows: [] });
   render(<LeadContractReconciliation onClose={vi.fn()} onOpenLead={vi.fn()} onOpenSource={vi.fn()} onSaved={vi.fn()} />);
   const upload = await screen.findByLabelText<HTMLInputElement>("File bảng kê (.xlsx)");
-  fireEvent.change(screen.getByLabelText("Từ ngày tạo hồ sơ"), { target: { value: "2026-01-01" } });
-  fireEvent.change(screen.getByLabelText("Đến ngày tạo hồ sơ"), { target: { value: "2026-03-31" } });
+  enterDate("Từ ngày tạo hồ sơ", "01/01/2026");
+  enterDate("Đến ngày tạo hồ sơ", "31/03/2026");
   fireEvent.change(screen.getByLabelText("Năm"), { target: { value: "2026" } });
-  fireEvent.change(screen.getByLabelText("Quý"), { target: { value: "1" } });
+  chooseOption("Quý", "Quý 1");
   const file = new File(["xlsx"], "bang-ke.xlsx");
   fireEvent.change(upload, { target: { files: [file] } });
   expect(screen.getByText("bang-ke.xlsx")).toBeTruthy();
@@ -81,17 +91,17 @@ it("accepts drag-and-drop and rejects invalid or oversized Excel files before se
   expect(crmService.reconcileLeadContracts).not.toHaveBeenCalled();
 });
 
-it("rejects reversed dates and allows a failed preview to be retried", async () => {
+it("rejects missing dates and allows a failed preview to be retried", async () => {
   vi.mocked(crmService.getLeadContractProviders).mockResolvedValue(["FPT"]);
   render(<LeadContractReconciliation onClose={vi.fn()} onOpenLead={vi.fn()} onOpenSource={vi.fn()} onSaved={vi.fn()} />);
   await screen.findByLabelText("File bảng kê (.xlsx)");
-  fireEvent.change(screen.getByLabelText("Từ ngày tạo hồ sơ"), { target: { value: "2026-04-01" } });
-  fireEvent.change(screen.getByLabelText("Đến ngày tạo hồ sơ"), { target: { value: "2026-03-01" } });
+  enterDate("Từ ngày tạo hồ sơ", "");
+  enterDate("Đến ngày tạo hồ sơ", "01/03/2026");
   fireEvent.click(screen.getByRole("button", { name: "Đếm hồ sơ ERP" }));
   expect((await screen.findByRole("alert")).textContent).toContain("Từ ngày không được sau Đến ngày");
   expect(crmService.getLeadReconciliationScope).not.toHaveBeenCalled();
   vi.mocked(crmService.getLeadReconciliationScope).mockRejectedValueOnce(new Error("Không kết nối được dữ liệu"));
-  fireEvent.change(screen.getByLabelText("Từ ngày tạo hồ sơ"), { target: { value: "2026-01-01" } });
+  enterDate("Từ ngày tạo hồ sơ", "01/01/2026");
   fireEvent.click(screen.getByRole("button", { name: "Đếm hồ sơ ERP" }));
   expect((await screen.findByRole("alert")).textContent).toContain("Không kết nối được dữ liệu");
   fireEvent.click(screen.getByRole("button", { name: "Đếm hồ sơ ERP" }));
@@ -125,7 +135,7 @@ it("shows missing field reasons, date warnings and outside-range results without
   expect(screen.getByText("Địa chỉ: hồ sơ ERP chưa có dữ liệu.")).toBeTruthy();
   expect(screen.getByText("Tên khách hàng: cả bảng kê và hồ sơ ERP đều thiếu dữ liệu.")).toBeTruthy();
   expect(screen.getByText("Thiếu mã đối soát")).toBeTruthy();
-  fireEvent.change(screen.getByLabelText("Lọc kết quả"), { target: { value: "out_of_scope" } });
+  chooseOption("Lọc kết quả", "Ngoài phạm vi ngày tạo hồ sơ ERP (1)");
   const table = screen.getByRole<HTMLTableElement>("table", { name: "Đối soát theo từng dòng Excel" });
   expect(table.tBodies[0].rows).toHaveLength(1);
   expect(table.tBodies[0].rows[0].cells[1].textContent).toBe("OLD");
@@ -159,7 +169,7 @@ it("renders repeated Excel lines in their original order with adjacent customer 
   expect(rows[0].cells[0].textContent).toContain("Dòng 8");
   expect(rows[2].cells[0].textContent).toContain("Dòng 10");
   expect(rows[4].cells[0].textContent).toContain("Ngoài Excel");
-  fireEvent.change(screen.getByLabelText("Lọc kết quả"), { target: { value: "matched" } });
+  chooseOption("Lọc kết quả", "Đầy đủ, khớp thông tin (4)");
   expect(table.tBodies[0].rows).toHaveLength(4);
 });
 
@@ -175,9 +185,10 @@ it("shows VNPT customer differences side by side without requiring OCR setup or 
   });
   render(<LeadContractReconciliation onClose={vi.fn()} onOpenLead={vi.fn()} onOpenSource={vi.fn()} onSaved={vi.fn()} />);
   const file = new File(["workbook"], "vnpt.xlsx");
-  fireEvent.change(await screen.findByLabelText("Nhà mạng"), { target: { value: "VNPT" } });
+  await screen.findByLabelText("Nhà mạng");
+  chooseOption("Nhà mạng", "VNPT");
   fireEvent.change(screen.getByLabelText("Năm"), { target: { value: "2026" } });
-  fireEvent.change(screen.getByLabelText("Quý"), { target: { value: "1" } });
+  chooseOption("Quý", "Quý 1");
   await previewRange();
   fireEvent.change(screen.getByLabelText("File bảng kê (.xlsx)"), { target: { files: [file] } });
   fireEvent.submit(screen.getByRole("button", { name: "Đối soát bảng kê" }).closest("form")!);
@@ -252,11 +263,11 @@ it("submits the selected period and file and filters the results by contract sta
   await previewRange();
   fireEvent.change(await screen.findByLabelText("File bảng kê (.xlsx)"), { target: { files: [file] } });
   fireEvent.change(screen.getByLabelText("Năm"), { target: { value: "2026" } });
-  fireEvent.change(screen.getByLabelText("Quý"), { target: { value: "1" } });
+  chooseOption("Quý", "Quý 1");
   fireEvent.submit(screen.getByRole("button", { name: "Đối soát bảng kê" }).closest("form")!);
   expect(await screen.findByText("2 mã trong Excel · 2 dòng · 4 dòng có thông tin lặp (vẫn giữ đủ)")).toBeTruthy();
   expect(crmService.reconcileLeadContracts).toHaveBeenCalledWith(file, "FPT", 2026, 1, { from: "2026-01-01", to: "2026-03-31" }, expect.any(AbortSignal));
-  fireEvent.change(screen.getByLabelText("Lọc kết quả"), { target: { value: "excel_only" } });
+  chooseOption("Lọc kết quả", "Chỉ có trong Excel (1)");
   expect(screen.queryByText("001")).toBeNull();
   expect(screen.getByText("002")).toBeTruthy();
 });
