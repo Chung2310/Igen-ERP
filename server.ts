@@ -14,6 +14,7 @@ import { facebookCommentService } from "./server/modules/marketing-suite/message
 import { startMessengerBackgroundWorkers } from "./server/modules/marketing-suite/message/service/messenger-background-jobs";
 import { startCelebrationScheduler } from "./server/service/celebration-scheduler.service";
 import { startMarketingScheduler } from "./server/modules/marketing/services/marketing-scan.service";
+import { startBroadcastQueue } from "./server/modules/marketing/services/marketing-broadcast.service";
 import { startResourceRetentionScheduler } from "./server/service/resource-retention.service";
 import { startRetailDebtReminderScheduler } from "./server/modules/retail/services/retail-debt-reminder.service";
 import { startRetailReminderRetryScheduler } from "./server/modules/retail/services/retail-reminder-retry.service";
@@ -258,6 +259,7 @@ async function startServer() {
   const stopApiBoxSyncScheduler = startApiBoxSyncScheduler();
   startCelebrationScheduler();
   startMarketingScheduler();
+  startBroadcastQueue();
   startResourceRetentionScheduler();
   startRetailDebtReminderScheduler();
   startRetailReminderRetryScheduler();

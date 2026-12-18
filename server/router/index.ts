@@ -58,6 +58,7 @@ import { repairFeedbackRoutes } from "../modules/repair/repair-feedback.routes";
 import { financeRouter } from "../modules/finance/router";
 import { customerRouter } from "../modules/customer-management/router";
 import { marketingRouter } from "../modules/marketing/router";
+import { broadcastRouter } from "../modules/marketing/broadcast.router";
 import { heygenController } from "../modules/marketing-suite/shared/controller/heygen.controller";
 import { opusclipController } from "../modules/marketing-suite/shared/controller/opusclip.controller";
 export const apiRouter = Router();
@@ -171,6 +172,7 @@ apiRouter.use("/customers", requireAuth as any, requireModule("customer"), custo
 apiRouter.use("/retail", requireAuth as any, requireModule("retail"));
 apiRouter.use("/", retailRouter);
 apiRouter.use("/finance", requireAuth as any, requireModule("finance"), financeRouter);
+apiRouter.use("/marketing/notifications", requireAuth as any, broadcastRouter);
 apiRouter.use("/marketing", requireAuth as any, requireModule("marketing"), marketingRouter);
 
 

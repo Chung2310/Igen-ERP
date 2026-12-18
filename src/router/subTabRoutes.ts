@@ -98,7 +98,6 @@ export const STUDENT_SUB_TAB_ROUTES: SubTabRouteMap<string> = [
   { slug: "lich-thi", value: "LỊCH THI" },
   { slug: "phong-hoc", value: "PHÒNG HỌC" },
   { slug: "tai-nguyen", value: "TÀI NGUYÊN" },
-  { slug: "thong-bao", value: "THÔNG BÁO" },
   { slug: "bao-luu-hoc-lai", value: "BAO_LUU_HOC_LAI" },
   { slug: "lo-trinh-va-cho-lop", value: "LO_TRINH_CHO_LOP" },
 ];

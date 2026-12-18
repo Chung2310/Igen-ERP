@@ -11,7 +11,6 @@ const ORDERED_TABS = [
   ["lich-thi", "exam"],
   ["phong-hoc", "classroom"],
   ["tai-nguyen", "student-resource"],
-  ["thong-bao", "student-notification"],
 ] as const;
 
 export function getAllowedStudentTabSlugs(
@@ -30,7 +29,6 @@ export function getAllowedStudentTabSlugs(
       "hoc-vien",
       "lich-thi",
       "tai-nguyen",
-      "thong-bao",
     ].includes(slug)) return [];
     if (preset !== "student" && ["lop-hoc", "chat-luong-hoc-vien", "lo-trinh-va-cho-lop", "hoc-phi", "lich-thi", "tai-nguyen", "phong-hoc"].includes(slug)) return [];
     const effectiveArea = preset === "worker" && slug === "khoa-hoc" ? "batch" : area;
