@@ -705,7 +705,8 @@ export const campaignContentSheetService = {
       if (nextPlatform === "TikTok" && !["video", "human-video"].includes(nextMediaType)) {
         throw httpError("TikTok chỉ nhận video.", 400, "TIKTOK_VIDEO_ONLY");
       }
-      if (["video", "human-video"].includes(nextMediaType) && nextMediaSource === "ai") {
+      if (["video", "human-video"].includes(nextMediaType) && nextMediaSource === "ai"
+          && !(slot.mediaType === "video" && nextMediaType === "video" && slot.mediaSource === "ai" && campaign.imageMode === "ai")) {
         throw httpError("Vui lòng tải video lên cho bài viết.", 400, "VIDEO_UPLOAD_REQUIRED");
       }
       if (nextMediaType === "text" && nextMediaSource !== "none") {

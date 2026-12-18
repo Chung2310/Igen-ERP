@@ -34,6 +34,7 @@ const createSchema = {
       .default("none"),
     qualityMode: Joi.string().valid("premium", "budget").default("premium"),
     publishMode: Joi.string().valid("auto", "manual").default("manual"),
+    aiMediaTypes: Joi.array().items(Joi.string().valid("image", "video")).min(1).max(450).optional(),
     imageMode: Joi.string().valid("ai", "real", "order").default("ai"),
     publishNow: Joi.boolean().default(false),
     renderVideos: Joi.array().max(450).items(Joi.object({
