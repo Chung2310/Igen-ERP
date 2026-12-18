@@ -53,7 +53,10 @@ const allowedExport = /^\/(?:quotes\/[a-f\d]{24}\/export|budget-plans\/[a-f\d]{2
 export async function queueQuotationExport(kind: string, sourceId: string) {
   const context = quotationContext();
   assertQuotationPermission("quotation-ai:manage");
-  const command = kind === "customer_quote" ? { path: `/quotes/${sourceId}/export`, query: {} } : context.command;
+  const command = kind === "customer_quote" ? { path: `/quotes/${sourceId}/export`, query: {} }
+    : kind === "estimate_draft" && !context.command?.path.endsWith("/export")
+      ? { path: `/quotes/${sourceId}/export`, query: { draft: "1" } }
+      : context.command;
   if (!command || !allowedExport.test(command.path)) throw new Error("Tác vụ xuất không thuộc lệnh Báo giá đã đăng ký.");
   const query = { ...command.query }; delete query.background;
   const sourceHash = await quotationSourceHash(kind, sourceId);
@@ -96,7 +99,7 @@ export async function queueQuotationExport(kind: string, sourceId: string) {
       fallbackTimer.unref();
     }
   }
-  return { jobId: String(job._id), status: job.status };
+  return { jobId: String(job._id), status: job.status, ...(job.status === "completed" && job.fileId ? { fileId: job.fileId } : {}) };
 }
 
 export async function enqueueQuotationJob(id: string) {

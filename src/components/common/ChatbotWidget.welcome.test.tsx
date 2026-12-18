@@ -66,6 +66,20 @@ afterEach(() => {
 });
 
 describe("ChatbotWidget welcome", () => {
+  it("refreshes a pending quotation attachment without submitting the creation again", async () => {
+    vi.useFakeTimers();
+    const pending = { role: "assistant" as const, content: "Đang tạo file", filePending: true };
+    const ready = { ...pending, content: "Đã tạo file báo giá", filePending: false,
+      files: [{ fileName: "BG-COPY.xlsx", format: "xlsx" as const, size: 300, mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        id: "file", conversationId: "conversation", documentId: "document", version: 1 }] };
+    vi.mocked(assistantService.state).mockResolvedValueOnce({ messages: [pending], lastReply: null, busy: false, mode: "work" })
+      .mockResolvedValue({ messages: [ready], lastReply: null, busy: false, mode: "work" });
+    await act(async () => { render(<ChatbotWidget storageScope="late-copy" mode="standalone" />); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(3100); });
+    expect(screen.getByText(/BG-COPY\.xlsx/)).toBeTruthy();
+    expect(assistantService.turn).not.toHaveBeenCalled();
+  });
+
   it("regenerates the selected older answer in place and preserves following turns after reload", async () => {
     const scope = "regenerate-old-answer-test";
     const messages = [
@@ -702,6 +716,76 @@ it("keeps a single optional template form while editing acceptance quantities an
   } finally { errors.mockRestore(); }
 });
 
+it.each([
+  "chọn xong rồi đó. mẫu thì chọn ngẫu nhiên đi",
+  "đã chọn xong tạo đi. mẫu thì chọn ngẫu nhiên",
+  "dùng mẫu BG-2026-00002-nhap(2)",
+  "mau thi chon ngau nhien, xong roi day",
+])("keeps checked products while choosing a template for %s", async phrase => {
+  vi.mocked(assistantService.state).mockResolvedValue({
+    mode: "work", busy: false,
+    messages: [{ role: "user", content: "Tạo dự toán", createdAt: new Date().toISOString() }],
+    lastReply: { status: "collecting", reply: "Chọn mẫu và sản phẩm", referenceSelections: [
+      { key: "templateId", label: "Mẫu dự toán", required: true, multiple: false, options: [{ value: "T1", label: "BG-2026-00002-nhap (2).xlsx · BG 2026 00002 nhap (2)" }] },
+      { key: "items", label: "Sản phẩm", required: true, multiple: true, quotationProducts: true, options: [{ value: "SP01", label: "Máy lọc" }] },
+    ] },
+  });
+  const { container } = render(<ChatbotWidget storageScope="estimate-missing" mode="standalone" quotationOnly />);
+  const product = await screen.findByRole("checkbox", { name: "Máy lọc" }) as HTMLInputElement;
+  fireEvent.click(product);
+  const input = container.querySelector<HTMLTextAreaElement>("#erp-chatbot-input")!;
+  fireEvent.change(input, { target: { value: "xong rồi đấy" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(screen.getByText(/Bạn chọn thêm Mẫu dự toán/)).toBeTruthy();
+  expect(product.checked).toBe(true);
+  expect(assistantService.turn).not.toHaveBeenCalled();
+  vi.mocked(assistantService.turn).mockResolvedValue({ status: "collecting", reply: "Đã nhận" });
+  fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "3" } });
+  fireEvent.change(screen.getByLabelText(/Ghi chú.*Máy lọc/), { target: { value: "Tầng 2" } });
+  fireEvent.change(input, { target: { value: "dùng mẫu không tồn tại" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(screen.getByText(/Bạn chọn lại mẫu/)).toBeTruthy();
+  expect(assistantService.turn).not.toHaveBeenCalled();
+  fireEvent.change(input, { target: { value: phrase } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  await waitFor(() => expect(assistantService.turn).toHaveBeenCalledTimes(1));
+  const payload = vi.mocked(assistantService.turn).mock.calls[0][0];
+  expect(payload.referenceSelections).toEqual({ templateId: ["T1"], items: ["SP01"] });
+  expect(payload.quotationProducts).toEqual([{ value: "SP01", quantity: 3, note: "Tầng 2" }]);
+  expect(payload.decision).toBeUndefined();
+  expect(payload.text).toBeUndefined();
+});
+
+it.each(["đủ rồi", "đã chọn xong", "xong rồi đấy", "Tôi đã chọn xong sản phẩm rồi nhé!", "minh tich xong roi nha", "chọn xong rồi, tiếp tục giúp mình"])("continues the estimate with product details on Enter for %s", async phrase => {
+  vi.mocked(assistantService.state).mockResolvedValue({
+    mode: "work", busy: false,
+    messages: [{ role: "user", content: "Tạo dự toán", createdAt: new Date().toISOString() }],
+    lastReply: { status: "collecting", reply: "Chọn sản phẩm", acceptsQuotationProducts: true,
+      action: { id: "estimate", title: "Tạo dự toán", values: [] },
+      referenceSelections: [
+        { key: "items", label: "Sản phẩm dự toán", required: true, multiple: true, quotationProducts: true,
+          options: [{ value: "SP01", label: "Máy lọc" }, { value: "SP02", label: "Vòi nước" }] },
+      ] },
+  });
+  vi.mocked(assistantService.turn).mockResolvedValue({ status: "collecting", reply: "Chọn mẫu dự toán" });
+  const { container } = render(<ChatbotWidget storageScope="estimate-continue" mode="standalone" quotationOnly />);
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Máy lọc" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Vòi nước" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Vòi nước" }));
+  const quantity = screen.getByRole("spinbutton", { name: /Số lượng.*Máy lọc/ });
+  fireEvent.change(quantity, { target: { value: "2.5" } });
+  fireEvent.change(screen.getByLabelText(/Ghi chú.*Máy lọc/), { target: { value: "Giao sáng" } });
+  const input = container.querySelector<HTMLTextAreaElement>("#erp-chatbot-input")!;
+  fireEvent.change(input, { target: { value: phrase } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  await waitFor(() => expect(assistantService.turn).toHaveBeenCalledTimes(1));
+  const payload = vi.mocked(assistantService.turn).mock.calls[0][0];
+  expect(payload.referenceSelections).toEqual({ items: ["SP01"] });
+  expect(payload.quotationProducts).toEqual([{ value: "SP01", quantity: 2.5, note: "Giao sáng" }]);
+  expect(payload.decision).toBeUndefined();
+  expect(payload.text).toBeUndefined();
+});
+
 it.each(["Đồng ý nhé!", "du san pham roi day tao di", "chọn xong rồi", "Đủ sản phẩm rồi đấy, tạo báo giá đi!"])("submits checked quotation products for %s", async phrase => {
   vi.mocked(assistantService.state).mockResolvedValue({
     mode: "work", busy: false,
@@ -728,7 +812,7 @@ it.each(["Đồng ý nhé!", "du san pham roi day tao di", "chọn xong rồi", 
 });
 
 it.each([
-  ["đúng rồi", true], ["Mình xác nhận nhé!", true], ["dung roi", true],
+  ["đã chọn xong", false], ["xong rồi đấy", false], ["đúng rồi", true], ["Mình xác nhận nhé!", true], ["dung roi", true],
   ["đủ rồi đấy tạo đi", true], ["du san pham roi day tao di", true], ["Chọn xong rồi, lập báo giá giúp mình nhé!", true],
   ["đủ rồi đấy, chưa tạo nhé", false], ["đủ rồi đấy tạo đi nhưng đổi số lượng", false], ["tạo báo giá được chưa?", false],
   ["dung tao", false],

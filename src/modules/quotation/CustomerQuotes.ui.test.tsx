@@ -29,6 +29,8 @@ vi.mock("./customer-quote-templates", () => ({
   }),
 }));
 
+import { QuoteCards } from "./App";
+import type { Quote } from "./types";
 import CustomerQuotes from "./CustomerQuotes";
 import CustomerProductListDetail from "./CustomerProductListDetail";
 
@@ -56,6 +58,40 @@ describe("CustomerQuotes create dialog UI and labels", () => {
       }
       return Promise.resolve({});
     });
+  });
+
+  it.each(["estimate", "customer"] as const)("creates a %s copy using only the new customer's name", async kind => {
+    const source = { kind, _id: "origin", quoteNumber: "BG-01", status: "approved", customerName: "Anh A",
+      customerPhone: "0999999999", customerEmail: "old@example.com", lines: [{ name: "Máy lọc" }], updatedAt: "2026-11-01T00:00:00.000Z" } as Quote;
+    const onCloned = vi.fn();
+    const onOpen = vi.fn();
+    if (kind === "customer") {
+      state.api.mockResolvedValueOnce({ quotes: [source] });
+      render(<CustomerQuotes onOpen={onOpen} onCloned={onCloned} onCreated={vi.fn()} onQuotaExceeded={vi.fn()} onAiUsed={vi.fn()} onManageTemplate={vi.fn()} />);
+    } else {
+      render(<QuoteCards quotes={[source]} onOpen={onOpen} onCloned={onCloned} emptyTitle="" emptyText="" />);
+    }
+    const clone = await screen.findByRole("button", { name: "Nhân bản" });
+    const preview = { quote: source, cloneReview: { changes: [{ index: 0, name: "Máy lọc", oldPrice: 10, price: 20, currency: "VND" }], version: "v1" } };
+    state.api.mockResolvedValueOnce(preview).mockResolvedValueOnce(preview).mockResolvedValueOnce({ quote: { _id: "new", customerName: "Anh C" } });
+    fireEvent.click(clone);
+    fireEvent.click(screen.getByLabelText("Tên khách hàng"));
+    fireEvent.click(screen.getByRole("button", { name: "Hủy" }));
+    expect(onOpen).not.toHaveBeenCalled();
+    fireEvent.click(clone);
+    expect((screen.getByLabelText("Email") as HTMLInputElement).value).toBe("");
+    expect((screen.getByLabelText("Số điện thoại") as HTMLInputElement).value).toBe("");
+    const submit = screen.getByRole("button", { name: "Tạo bản sao" }) as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Tên khách hàng"), { target: { value: "Anh C" } });
+    const pricing = await screen.findByLabelText("Cập nhật các đơn giá khớp bảng giá");
+    if (kind === "estimate") fireEvent.click(pricing);
+    fireEvent.click(submit);
+    await waitFor(() => expect(onCloned).toHaveBeenCalledWith({ _id: "new", customerName: "Anh C" }, undefined));
+    expect(onOpen).not.toHaveBeenCalled();
+    const [url, options] = state.api.mock.calls.at(-1)!;
+    expect(url).toBe("/api/" + (kind === "customer" ? "customer-quotes" : "quotes") + "/origin/clone");
+    expect(JSON.parse(options.body)).toEqual({ customerName: "Anh C", customerEmail: "", customerPhone: "", idempotencyKey: expect.any(String), ...(kind === "estimate" && { useCurrentPrices: true, priceVersion: "v1" }) });
   });
 
   afterEach(() => {

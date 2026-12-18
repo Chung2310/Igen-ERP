@@ -17,6 +17,8 @@ import { MarketingDialog } from '../../../shared/components/common/MarketingDial
 const DETAIL_LIST_ITEMS_PER_PAGE = 8;
 
 export interface CampaignSlot {
+  updatedAt?: string;
+  awaitingIgenCut?: boolean;
   _id: string;
   aiCallsUsed?: number;
   pillar: string;

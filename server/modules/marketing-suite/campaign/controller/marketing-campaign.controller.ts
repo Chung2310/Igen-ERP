@@ -1,4 +1,6 @@
 import { Response } from "express";
+import { validatePostFiles } from "../service/campaign-initial-media";
+import { syncUploadedSlotMedia } from "../service/campaign-uploaded-media.service";
 import { AuthenticatedRequest } from "../../shared/middleware/auth";
 import { marketingCampaignService } from "../service/marketing-campaign.service.ts";
 import { CampaignActivationValidationError } from "../service/marketing-campaign-activation.service.ts";
@@ -83,6 +85,21 @@ export const marketingCampaignController = {
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : "Publish worker thất bại.";
       return res.status(message.includes("token") ? 401 : 500).json({ status: "error", message });
+    }
+  },
+
+  async setPostMedia(req: AuthenticatedRequest, res: Response) {
+    try {
+      const { userId, companyCode } = getIdentity(req);
+      const { urls, updatedAt } = req.body;
+      const file = validatePostFiles(companyCode, userId, urls);
+      await syncUploadedSlotMedia({
+        companyCode, campaignId: req.params.id, slotId: req.params.slotId, urls, mediaType: file.type,
+        expectedUpdatedAt: new Date(updatedAt),
+      });
+      return res.json({ status: "success", data: true });
+    } catch (error) {
+      return res.status((error as { statusCode?: number }).statusCode || 400).json({ status: "error", message: (error as Error).message });
     }
   },
 

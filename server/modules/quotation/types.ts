@@ -198,6 +198,7 @@ export interface QuoteLine {
 }
 
 export interface Quote {
+  clonedFromId?: string;
   fileCreationPending?: boolean;
   kind?: "estimate" | "customer" | "budget";
   sourceQuote?: { id: string; quoteNumber: string };

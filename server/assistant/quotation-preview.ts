@@ -4,7 +4,7 @@ import type { AssistantOperation } from "./catalog";
 
 const editable = new Set([
   "settings.update", "catalog.create", "catalog.update", "catalog.duplicate", "template.update",
-  "customer-quote.create", "estimate.direct", "estimate.create", "estimate.from-customer",
+  "customer-quote.create", "customer-quote.clone", "estimate.clone", "estimate.direct", "estimate.create", "estimate.from-customer",
   "quote.update", "quote.reject", "contract.create", "contract.update", "contract.sign",
   "acceptance.create", "acceptance.update", "budget.create", "budget.quantity", "budget.answer",
   "budget.assumption", "budget.missing", "request.create",

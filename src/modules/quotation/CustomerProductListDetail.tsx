@@ -1,5 +1,5 @@
 import ProductDetails from "./ProductDetails";
-import CustomerQuoteInfoDialog from "./CustomerQuoteInfoDialog";
+import CustomerQuoteInfoDialog, { CloneQuoteButton } from "./CustomerQuoteInfoDialog";
 import EstimateProductDialog from "./EstimateProductDialog";
 import Icon from "./QuotationIcon";
 import { hasQuotationCapability } from "./api";
@@ -19,6 +19,7 @@ export default function CustomerProductListDetail({
   onAiUsed,
   confirm,
   onDeleteQuote,
+  onCloned,
   onCreateEstimate,
 }: {
   id: string;
@@ -28,6 +29,7 @@ export default function CustomerProductListDetail({
   onAiUsed: () => void;
   confirm: (options: ConfirmOptions) => Promise<boolean>;
   onDeleteQuote: (quote: Quote) => void;
+  onCloned?: (copy: Quote) => void;
   onCreateEstimate: (quote: Quote) => void;
 }) {
   const [quote, setQuote] = useState<Quote | null>(null);
@@ -103,7 +105,7 @@ export default function CustomerProductListDetail({
       active = false;
       if (timer !== undefined) window.clearTimeout(timer);
     };
-  }, [id, quote?.status, exportRefresh]);
+  }, [id, quote?.status, quote?.updatedAt, exportRefresh]);
 
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
@@ -346,6 +348,7 @@ export default function CustomerProductListDetail({
 
           {/* Action Toolbar */}
           <div className="cqd-actions-toolbar">
+            <CloneQuoteButton quote={quote} disabled={busy} onCloned={onCloned} />
             {canEdit && <button type="button" className="button button-soft" aria-haspopup="dialog" disabled={busy}
               onClick={event => { editTrigger.current = event.currentTarget; setEditingInfo(true); }}>
               <Icon name="edit" size={15} />Sửa thông tin

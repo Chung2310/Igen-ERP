@@ -38,6 +38,11 @@ export function quotationIntent(text: string): { domain: boolean; actionId?: str
   if (/\b(?:sua chua|bao hanh|phieu sua|pos|ca ban hang|don ban le|lao dong|nhan su)\b/.test(t)) return { domain: false };
   const domain = /\bhop dong\b/.test(t) && /\b(?:ben a|ben b|ben ban|khach hang|cong trinh|du an|ten khach)\b/.test(t) || /\bhd-[\w-]+|\bhop dong (?:bao gia|thi cong|dich vu)\b/.test(t) || /\b(?:bao gia|du toan|bang gia|nghiem thu|quyet toan)\b/.test(t) || /\b(?:bg|dt|nt)-[\w-]+/i.test(t);
   if (!domain || /\b(?:la gi|huong dan|cach (?:tao|lap|su dung))\b/.test(t)) return { domain: false };
+  if (/\b(?:clone|nhan ban|sao chep|copy|tao ban sao|lam ban sao)\b/.test(t)
+    && !/\b(?:hop dong|nghiem thu|bang gia|mau bao gia|mau du toan)\b/.test(t)) {
+    if (/\bdu toan\b/.test(t)) return { domain: true, actionId: "quotation.estimate.clone" };
+    if (/\bbao gia\b/.test(t)) return { domain: true, actionId: "quotation.customer-quote.clone" };
+  }
   const create = /\b(?:tao|lap|them|nhap moi|len|soan|lam)\b/.test(t) || /\b(?:can|muon)\s+(?:mot\s+|ban\s+)?du toan\b/.test(t);
   const explicitEstimate = create && /\bdu toan\b/.test(t) && !explicitlyRequestsBudgetCreation(text);
   const estimateFromQuote = /\b(?:(?:tu|theo|dua tren|dua vao|can cu(?: vao)?)\s+(?:bao gia|bg-[\w-]+))\b/.test(t);

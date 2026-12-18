@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X, Loader2, AlertTriangle, RotateCcw, Check, Upload, Image, Video, Zap, Lightbulb, Music2, Globe2, ThumbsUp, MessageCircle, Share2, Megaphone, Eye, Settings2, Clock3, CircleCheck, Facebook } from 'lucide-react';
 import { CampaignSlot } from './CampaignDetailModal';
+import PostMediaDialog, { canChooseMedia } from './PostMediaDialog';
 import { MarketingCampaignSummary, marketingCampaignService, type TikTokCampaignPublishOptions } from '../../services/marketingCampaignService';
 import { toast } from '../../../../../pages/Toast';
 import TikTokPublishModal from './TikTokPublishModal';
@@ -75,6 +76,7 @@ export const CampaignSlotDetail: React.FC<CampaignSlotDetailProps> = ({
   const [isRejecting, setIsRejecting] = useState(false);
   const [isSavingContent, setIsSavingContent] = useState(false);
   const [isReplacingImage, setIsReplacingImage] = useState(false);
+  const [mediaTarget, setMediaTarget] = useState<CampaignSlot | null>(null);
   const [retryingSlotId, setRetryingSlotId] = useState<string | null>(null);
   const [tiktokAction, setTiktokAction] = useState<'approve' | 'publish' | null>(null);
 
@@ -338,12 +340,25 @@ export const CampaignSlotDetail: React.FC<CampaignSlotDetailProps> = ({
         <button
           type="button"
           onClick={onCloseDetail}
+          aria-label="Đóng chi tiết bài viết"
           className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition cursor-pointer"
         >
           <X size={16} />
         </button>
       </div>
 
+      {activeSlot.updatedAt && !activeSlot.awaitingIgenCut && canChooseMedia(activeSlot.status) && (
+        <button type="button" aria-haspopup="dialog" onClick={() => setMediaTarget(activeSlot)}
+          className="rounded-lg border border-outline-variant px-4 py-2 text-sm font-medium text-primary hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary">
+          Chọn tệp cho bài viết
+        </button>
+      )}
+      {mediaTarget?.updatedAt && mediaTarget._id === activeSlot._id && <PostMediaDialog
+        campaignId={campaign._id} slotId={mediaTarget._id} updatedAt={mediaTarget.updatedAt}
+        title={mediaTarget.content?.title || mediaTarget.topicBrief || dateFormatted} videoOnly={mediaTarget.platform === 'TikTok'}
+        existing={mediaTarget.realImageDirectUrls?.length ? mediaTarget.realImageDirectUrls : mediaTarget.content?.mediaUrls || []}
+        onClose={() => setMediaTarget(null)} onSaved={() => void onRefresh?.()}
+      />}
       {/* Status & Actions Box */}
       <div className="flex flex-col gap-3 bg-white p-3 rounded-xl border border-slate-100 shadow-xs">
         <div className="flex items-center justify-between w-full">

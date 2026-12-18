@@ -14,11 +14,11 @@ import { assertQuotationPermission } from "./context";
 import { quotationContext } from "./context";
 import { aiSubscriptionService } from "../../service/ai-usage.service";
 import { runQuotationAi } from "./ai-transport";
-import { queueQuotationExport } from "./jobs";
+import { queueQuotationExport, quotationSourceHash } from "./jobs";
 import { storeQuotationExport } from "./storage";
 import express from "express";
 
-import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 
 import { createRequire } from "node:module";
 
@@ -720,6 +720,8 @@ app.get("/export-jobs/:id", async (request, response) => {
     createdBy: user.id,
   });
   if (!job) return fail(response, "Không tìm thấy tác vụ xuất.", 404);
+  if (request.query.current === "1" && job.status === "completed" && job.sourceId && "sourceHash" in job && job.sourceHash &&
+    job.sourceHash !== await quotationSourceHash(job.kind, job.sourceId)) return response.json({ job: { status: "failed" } });
   response.json({ job: {
     id: job._id?.toHexString(),
     kind: job.kind,
@@ -1684,6 +1686,138 @@ async function createCatalogDocument(request: express.Request, response: express
 }
 
 
+async function cloneReview(db: Db, source: Quote) {
+  const ids = source.lines.map(line => asId(line.catalogItemId)).filter((id): id is ObjectId => !!id);
+  const catalog = ids.length && canQuotation("quotation-price-book:read")
+    ? await db.collection<CatalogItem>("catalogItems").find({ ...currentCatalogFilter(source.companyId), _id: { $in: ids } }).toArray() : [];
+  const products = new Map(catalog.map(item => [String(item._id), item]));
+  const changes = source.lines.flatMap((line, index) => {
+    if (!asId(line.catalogItemId) || line.source === "supplemental") return [];
+    const item = products.get(line.catalogItemId);
+    const price = item && item.unit === line.unit && item.currency === line.currency && Number.isFinite(item.price)
+      && item.price >= 0 ? item.price : null;
+    if (price === line.unitPrice && !line.priceUnavailable) return [];
+    return [{ index, name: line.name, currency: line.currency, oldPrice: line.unitPrice, price }];
+  });
+  const templateId = source.template && asId(source.template.id);
+  const templateMissing = templateId ? !await db.collection("quoteTemplates").findOne({
+    _id: templateId, companyId: source.companyId, deletedAt: { $exists: false },
+    category: source.kind === "customer" ? { $in: ["quote", null] } : "estimate",
+  }, { projection: { _id: 1 } }) : source.kind === "customer";
+  return { changes, templateMissing, version: createHash("sha256").update(JSON.stringify(changes)).digest("hex") };
+}
+
+async function queueSavedCopy(quote: Quote, defer: boolean) {
+  if (defer || !quote._id || !quote.clonedFromId) return {};
+  if (!canQuotation("quotation-ai:manage")) return { exportWarning: "Bạn chưa có quyền tạo file bằng AI." };
+  if (quote.kind === "customer" && !quote.template) return { exportWarning: "Báo giá chưa có mẫu file." };
+  try {
+    return { exportJob: await queueQuotationExport(quote.kind === "customer" ? "customer_quote" : "estimate_draft", String(quote._id)) };
+  } catch {
+    return { exportWarning: "Chưa đưa được file vào hàng đợi. Hãy thử tạo lại trên trang chi tiết." };
+  }
+}
+
+app.post("/customer-quotes/:id/clone", (request, response) => cloneQuotation(request, response, "customer"));
+app.post("/quotes/:id/clone", (request, response) => cloneQuotation(request, response, "estimate"));
+
+async function cloneQuotation(request: express.Request, response: express.Response, kind: "customer" | "estimate") {
+  const user = userOf(request);
+  const sourceId = asId(String(request.params.id));
+  const { customerName, customerPhone = "", customerEmail = "", idempotencyKey } = request.body ?? {};
+  if (!sourceId || !validText(customerName, 250) || !validText(idempotencyKey, 100)
+    || typeof customerPhone !== "string" || customerPhone.length > 50 || typeof customerEmail !== "string"
+    || customerEmail.length > 250 || (customerEmail.trim() && !validEmail(customerEmail.trim()))) {
+    return fail(response, "Hãy kiểm tra chứng từ gốc và thông tin khách hàng mới.");
+  }
+  const db = await connectDatabase();
+  const quotes = db.collection<Quote>("quotes");
+  const companyId = user.companyId;
+  const existing = await quotes.findOne({ companyId, idempotencyKey });
+  if (existing) {
+    if (existing.kind !== kind || existing.clonedFromId !== sourceId.toHexString() || existing.createdBy !== user.id) {
+      return fail(response, "Yêu cầu đã được dùng cho chứng từ khác.", 409);
+    }
+    return response.json({ quote: quoteForResponse(existing) });
+  }
+  const raw = await quotes.findOne({ _id: sourceId, companyId });
+  if (!raw || (raw.kind ?? "estimate") !== kind || raw.settlement) return fail(response, "Không tìm thấy chứng từ gốc.", 404);
+  if (quotationContext().expectedVersion !== raw.updatedAt.toISOString()) {
+    return fail(response, "Chứng từ gốc đã thay đổi. Hãy tải lại trước khi nhân bản.", 409);
+  }
+  const source = quoteForResponse(await customerQuoteWithPrices(db, raw));
+  const { useCurrentPrices = false, copyNotes = false, priceVersion } = request.body;
+  if (typeof useCurrentPrices !== "boolean" || typeof copyNotes !== "boolean") return fail(response, "Lựa chọn nhân bản không hợp lệ.");
+  const review = await cloneReview(db, source);
+  if (useCurrentPrices && priceVersion !== review.version) return fail(response, "Bảng giá đã thay đổi. Hãy mở lại phần nhân bản để kiểm tra giá.", 409);
+  const prices = new Map(review.changes.map(item => [item.index, item.price]));
+  let template = review.templateMissing ? undefined : source.template;
+  if (request.body.templateId) {
+    const id = asId(request.body.templateId);
+    const replacement = id && await db.collection<QuoteTemplate>("quoteTemplates").findOne({
+      _id: id, companyId, deletedAt: { $exists: false }, category: kind === "customer" ? { $in: ["quote", null] } : "estimate",
+    }, { projection: { originalFilename: 1, name: 1 } });
+    if (!replacement) return fail(response, "Hãy chọn lại mẫu file còn hiệu lực.", 409);
+    template = { id: String(id), name: replacement.name || replacement.originalFilename, originalFilename: replacement.originalFilename };
+  }
+  if (source.template && !template && kind === "customer") return fail(response, "Mẫu gốc không còn hiệu lực. Hãy chọn lại mẫu báo giá.", 409);
+  if (!source.lines.length && !source.missingProducts?.length) return fail(response, "Chứng từ gốc chưa có sản phẩm.", 422);
+  if (kind === "estimate" && source.lines.some(line => line.quantityUnknown || !Number.isFinite(line.quantity) || line.quantity <= 0)) {
+    return fail(response, "Hãy bổ sung số lượng còn thiếu trên dự toán gốc trước khi nhân bản.", 422);
+  }
+  const usage = await subscriptionUsage(db, companyId);
+  if (usage.quotes.limit !== null && usage.quotes.used >= usage.quotes.limit) return fail(response, quoteQuotaMessage(usage.plan), 429);
+  const now = new Date();
+  const year = now.getFullYear();
+  const counter = await db.collection<{ _id: string; value: number }>("counters").findOneAndUpdate(
+    { _id: `${companyId}:${year}` }, { $inc: { value: 1 } }, { upsert: true, returnDocument: "after" });
+  // Copy product snapshots, never the original request, file, approval or customer history.
+  const lines: Quote["lines"] = source.lines.map(({ supplementalFor, ...line }, index) => {
+    line.attributes = { ...line.attributes };
+    if (!copyNotes) delete line.attributes["Ghi chú"];
+    const price = prices.get(index);
+    if (useCurrentPrices && price != null) {
+      line.unitPrice = price;
+      line.lineTotal = kind === "customer" ? 0 : roundMoney(price * line.quantity);
+      delete line.priceUnavailable;
+      delete line.customerPriceEdited;
+      delete line.lineTotalUnknown;
+    }
+    return line;
+  });
+  const subtotal = useCurrentPrices && kind === "estimate" ? roundMoney(lines.reduce((sum, line) => sum + line.lineTotal, 0)) : source.subtotal;
+  const missingPrices = lines.filter(line => line.priceUnavailable);
+  const informationNeeded = missingPrices.map((line, index) => {
+    const field = `Sản phẩm cần bổ sung giá #${index + 1}: ${line.name}`;
+    line.supplementalFor = field;
+    return field;
+  });
+  const customer = kind === "customer";
+  const copy = quoteForResponse({
+    companyId, kind, clonedFromId: sourceId.toHexString(), idempotencyKey,
+    quoteNumber: `BG-${year}-${String(counter?.value ?? 1).padStart(5, "0")}`,
+    customerName: customerName.trim(), customerEmail: customerEmail.trim(), customerPhone: customerPhone.trim(),
+    requestId: "", template, lines, currency: source.currency,
+    ...(customer ? { customerPricesCaptured: true, missingProducts: source.missingProducts ?? [] } : { fileCreationPending: true }),
+    subtotal, taxRate: source.taxRate, taxRateConfirmed: source.taxRateConfirmed,
+    taxAmount: useCurrentPrices && !customer ? roundMoney(subtotal * source.taxRate) : source.taxAmount, shippingFee: source.shippingFee, shippingFeeConfirmed: source.shippingFeeConfirmed,
+    validityDays: source.validityDays, total: source.total,
+    informationNeeded, additionalInformation: {}, suggestedProducts: [], informationConfirmed: !informationNeeded.length,
+    status: "draft", createdBy: user.id, createdAt: now, updatedAt: now,
+  });
+  try {
+    copy._id = (await quotes.insertOne(copy)).insertedId;
+  } catch (error) {
+    if ((error as { code?: number }).code !== 11000) throw error;
+    const saved = await quotes.findOne({ companyId, idempotencyKey, kind, clonedFromId: sourceId.toHexString(), createdBy: user.id });
+    if (!saved) return fail(response, "Yêu cầu đã được dùng cho chứng từ khác.", 409);
+    return response.json({ quote: quoteForResponse(saved) });
+  }
+  await writeAudit(db, user, customer ? "customer_quote_created" : "estimate_created", "quote", copy._id.toHexString(),
+    { quoteNumber: copy.quoteNumber, clonedFrom: source.quoteNumber, productCount: lines.length });
+  return response.status(201).json({ quote: copy, ...await queueSavedCopy(copy, request.body.deferExport === true) });
+}
+
 app.post("/quotes/from-customer", async (request, response) => {
   const sourceId = asId(String(request.body?.sourceQuoteId ?? ""));
   const templateId = asId(String(request.body?.templateId ?? ""));
@@ -1903,7 +2037,9 @@ app.get("/quotes/:id", async (request, response) => {
     }
     quoteResponse = repairedQuote;
   }
-  response.json({ quote: { ...quoteResponse, requestText: quote.sourceRequirements || source?.requestText || "" } });
+  const review = request.query.clonePreview === "1" && canQuotation("quotation:manage")
+    ? { cloneReview: await cloneReview(db, quoteResponse) } : {};
+  response.json({ ...review, quote: { ...quoteResponse, requestText: quote.sourceRequirements || source?.requestText || "" } });
 });
 
 
@@ -2027,7 +2163,7 @@ app.patch("/quotes/:id", async (request, response) => {
     if (!result.matchedCount) return fail(response, "Báo giá đã thay đổi. Vui lòng tải lại trang.", 409);
     await writeAudit(db, user, action, "quote", id.toHexString(), details);
     const updated = { ...quote, ...changes, updatedAt, customerProductsUpdatedAt: updatedAt, templateFillPlan: undefined, xlsxTemplateFillPlan: undefined };
-    return response.json({ quote: quoteForResponse(await customerQuoteWithPrices(db, updated)) });
+    return response.json({ quote: quoteForResponse(await customerQuoteWithPrices(db, updated)), ...await queueSavedCopy(updated, request.body.deferExport === true) });
   };
   if (customerInfo !== undefined) {
     if (quote.kind !== "customer" || quote.status !== "draft") return fail(response, "Chỉ có thể sửa thông tin khi báo giá còn nháp.", 409);
@@ -2273,7 +2409,7 @@ app.patch("/quotes/:id", async (request, response) => {
   let updatedQuote: Quote = {
     ...quote, ...totals, ...customer, informationNeeded, additionalInformation, validityDays, completionDate,
     revisionRequirements: revisionRequirements.trim(), informationConfirmed, status: nextStatus,
-    ...(additionalInformationBindingChanged || editProducts ? { templateFillPlan: undefined, xlsxTemplateFillPlan: undefined } : {}),
+    ...(quote.clonedFromId || additionalInformationBindingChanged || editProducts ? { templateFillPlan: undefined, xlsxTemplateFillPlan: undefined } : {}),
   };
   if (quote.kind !== "customer" && quote.kind !== "budget" && additionalInformationBindingChanged) updatedQuote.requiresAiRecalculation = true;
   if (updatedQuote.requiresAiRecalculation) { updatedQuote.status = "needs_info"; updatedQuote.informationConfirmed = false; }
@@ -2304,7 +2440,7 @@ app.patch("/quotes/:id", async (request, response) => {
   }
   await writeAudit(db, user, recalculateWithAi ? "estimate_recalculated_with_ai" : "quote_recalculated", "quote", id.toHexString(), { total: updatedQuote.total, productCount: updatedQuote.lines.length });
   const updated = await quotes.findOne({ _id: id, companyId: user.companyId });
-  response.json({ quote: updated ? quoteForResponse(updated) : null });
+  response.json({ quote: updated ? quoteForResponse(updated) : null, ...(updated && await queueSavedCopy(updated, body.deferExport === true)) });
 });
 
 

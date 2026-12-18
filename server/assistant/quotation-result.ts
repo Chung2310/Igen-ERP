@@ -7,6 +7,8 @@ const labels: Record<string, string> = { quoteNumber: "Số báo giá", kind: "L
 const states: Record<string, string> = { customer: "Báo giá khách hàng", estimate: "Dự toán", budget: "Phương án ngân sách", contract: "Hợp đồng", acceptance: "Nghiệm thu", settlement: "Quyết toán", quote: "Báo giá", draft: "Nháp", needs_info: "Cần bổ sung", pending_review: "Chờ duyệt", approved: "Đã duyệt", rejected: "Trả lại", signed: "Đã ký", completed: "Hoàn tất", queued: "Đang chờ xử lý", running: "Đang xử lý", failed: "Thất bại", not_found: "Chưa phân tích", matched: "Đã đối chiếu", partial: "Cần bổ sung" };
 Object.assign(labels, { startTime: "Giờ bắt đầu", endTime: "Giờ kết thúc", customerAddress: "Địa chỉ khách hàng", customerTaxId: "Mã số thuế khách hàng", customerRepresentative: "Đại diện khách hàng", companyName: "Bên bán", companyAddress: "Địa chỉ bên bán", companyTaxId: "Mã số thuế bên bán", companyPhone: "Điện thoại bên bán", companyEmail: "Email bên bán", companyRepresentative: "Đại diện bên bán", bankDetails: "Thông tin thanh toán", signingPlace: "Địa điểm ký", byStatus: "Theo trạng thái", byKind: "Theo loại", values: "Giá trị", customer: "Báo giá khách hàng", estimate: "Dự toán", approvedCustomer: "Báo giá khách hàng đã duyệt", approvedEstimate: "Dự toán đã duyệt", needs_info: "Cần bổ sung", pending_review: "Chờ duyệt", rejected: "Trả lại" });
 const createdQuotationRoutes: Record<string, { base: string; idParameter: "id" | "plan" }> = {
+  "quotation.customer-quote.clone": { base: "/bao-gia?sub=bao-gia-khach", idParameter: "id" },
+  "quotation.estimate.clone": { base: "/bao-gia?sub=du-toan", idParameter: "id" },
   "quotation.customer-quote.create": { base: "/bao-gia?sub=bao-gia-khach", idParameter: "id" },
   "quotation.estimate.create": { base: "/bao-gia?sub=du-toan", idParameter: "id" },
   "quotation.estimate.direct": { base: "/bao-gia?sub=du-toan", idParameter: "id" },
@@ -56,6 +58,7 @@ export function quotationValue(key: string, value: any, depth = 0): string {
   const optionLabels: Record<string, string> = { active: "Đang áp dụng", inactive: "Ngừng áp dụng", all: "Tất cả", deleted: "Đã xóa", upcoming: "Sắp hiệu lực", expired: "Hết hiệu lực", activate: "Áp dụng", deactivate: "Ngừng áp dụng", delete: "Xóa", restore: "Khôi phục", price: "Điều chỉnh giá", amount: "Theo số tiền", percent: "Theo phần trăm" };
   return (["status", "kind", "category", "action", "mode"].includes(key) ? states[String(value)] || optionLabels[String(value)] : undefined) || String(value).slice(0, 2000);
 }
+export const pendingQuotationFileNote = "Hồ sơ đã lưu. File đang được tạo và sẽ xuất hiện tại đây khi hoàn tất.";
 export function formatQuotationResult(op: AssistantOperation, value: any): string {
   const rows = projectQuotationRecords(op, value);
   const records = rows.slice(0, 15).map(row => {
@@ -76,16 +79,17 @@ export function formatQuotationResult(op: AssistantOperation, value: any): strin
   const queued = rows.some(row => ["queued", "running"].includes(String(row.status)));
   const exportStatus = value && typeof value === "object" ? String(value.__assistantExportStatus || "") : "";
   const exportNeedsLogin = value && typeof value === "object" && value.__assistantExportNeedsLogin === true;
+  const customerQuote = op.id === "quotation.customer-quote.create" || op.id === "quotation.customer-quote.clone";
   const exportNote = exportStatus === "completed"
     ? ["File đã được tạo theo mẫu và đính kèm bên dưới."]
     : exportStatus === "failed"
-      ? [exportNeedsLogin && op.id === "quotation.customer-quote.create"
+      ? [exportNeedsLogin && customerQuote
         ? "Hồ sơ đã được lưu. Phiên đăng nhập đã hết hạn nên chưa lấy được file. Đăng nhập lại rồi nói “thử tạo lại file báo giá này”; mình sẽ dùng hồ sơ đã lưu."
-        : op.id === "quotation.customer-quote.create"
+        : customerQuote
           ? `Hồ sơ đã được lưu nhưng chưa tạo được file theo mẫu: ${String(value.__assistantExportError || "Bạn có thể yêu cầu thử tạo lại file báo giá đã lưu.").slice(0, 500)} Bạn có thể yêu cầu mình thử tạo lại file trên hồ sơ này.`
           : `Hồ sơ đã được lưu nhưng chưa tạo được file theo mẫu: ${String(value.__assistantExportError || "Hãy thử tạo lại file trong phân hệ Báo giá.").slice(0, 500)}`]
       : exportStatus === "running"
-        ? ["Hồ sơ đã được lưu. File vẫn đang được tạo theo mẫu nên chưa có tệp đính kèm. Bạn có thể yêu cầu kiểm tra tiến độ để lấy file khi tác vụ hoàn tất."]
+        ? [pendingQuotationFileNote]
         : [];
   const notes = exportNote.length ? exportNote : queued ? ["File đang được xử lý. Bạn có thể yêu cầu xem tiến độ hoặc tải file khi hoàn tất."] : rows.length > 15 ? ["Đang hiển thị 15 kết quả. Hãy lọc theo mã hoặc tên để xem cụ thể hơn."] : [];
   return formatAssistantResultTable("Kết quả", records, notes);
