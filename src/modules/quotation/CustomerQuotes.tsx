@@ -1,3 +1,4 @@
+import { CloneQuoteButton } from "./CustomerQuoteInfoDialog";
 import ProductDetails from "./ProductDetails";
 import { hasQuotationCapability } from "./api";
 import ErpCustomerPicker from "./ErpCustomerPicker";
@@ -32,12 +33,14 @@ const statusStyles: Record<QuoteStatus, string> = {
 
 export default function CustomerQuotes({
   onOpen,
+  onCloned,
   onCreated,
   onQuotaExceeded,
   onAiUsed,
   onManageTemplate,
 }: {
   onOpen: (id: string) => void;
+  onCloned?: (copy: Quote) => void;
   onCreated: () => void;
   onQuotaExceeded: () => void;
   onAiUsed: () => void;
@@ -281,7 +284,9 @@ export default function CustomerQuotes({
                       .join("")
                     : "KH";
                   return (
-                    <tr key={quote._id} onClick={() => onOpen(quote._id)}>
+                    <tr key={quote._id} onClick={event => {
+                      if (!(event.target as Element).closest("button, dialog")) onOpen(quote._id);
+                    }}>
                       <td>
                         <span className="cq-number-badge">
                           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
@@ -332,17 +337,13 @@ export default function CustomerQuotes({
                       </td>
 
                       <td className="cq-action-cell">
-                        <button
-                          type="button"
-                          className="cq-view-btn"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onOpen(quote._id);
-                          }}
-                        >
-                          <span>Xem chi tiết</span>
-                          <span aria-hidden="true">→</span>
-                        </button>
+                        <div className="flex flex-wrap items-center justify-end gap-1 whitespace-normal">
+                          <CloneQuoteButton quote={quote} disabled={false} onCloned={onCloned} />
+                          <button type="button" className="cq-view-btn" onClick={() => onOpen(quote._id)}>
+                            <span>Xem chi tiết</span>
+                            <span aria-hidden="true">→</span>
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );

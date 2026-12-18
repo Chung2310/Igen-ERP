@@ -40,6 +40,7 @@ export interface AssistantChatMessage {
     comment?: string;
     submittedAt?: string;
   };
+  filePending?: boolean;
   files?: AssistantGeneratedFile[];
   sources?: AssistantSource[];
   illustrations?: AssistantIllustration[];

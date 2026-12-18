@@ -53,6 +53,70 @@ describe("quotation routes use ERP scope and capability checks", () => {
   const request = (path: string, actor = "manager", init: RequestInit = {}) => fetch(`${base}${path}`, { ...init, headers: { "Content-Type": "application/json", "x-test-actor": actor, ...init.headers } });
   const scope = () => ({ companyCode, branchId: branch, companyId: quotationScopeId(companyCode, branch) });
   const collection = (name: string) => mongoose.connection.db!.collection(quotationCollectionName(name));
+  it.each(["customer", "estimate"])("clones an approved %s into an independent draft for a new customer", async kind => {
+    const original = await collection("quotes").findOne({ _id: quoteId });
+    const queue = vi.spyOn(quotationJobs, "queueQuotationExport").mockResolvedValue({ jobId: String(new ObjectId()), status: "queued" } as never);
+    const id = new ObjectId(), key = String(new ObjectId());
+    const source = { ...original!, _id: id, kind, status: "approved", approvedAt: new Date(), approvedBy: manager,
+      customerPhone: "0999999999", customerEmail: "old@example.org", sourceRequirements: "Riêng cho khách A",
+      requestId: "old-request", requestFile: { id: "old-file" }, quoteNumber: "BG-" + id, updatedAt: new Date() };
+    await collection("quotes").insertOne(source);
+    const path = "/" + (kind === "customer" ? "customer-quotes" : "quotes") + "/" + id + "/clone";
+    const post = (actor = "manager", version = source.updatedAt.toISOString()) => request(path, actor, {
+      method: "POST", headers: { "If-Unmodified-Since": version },
+      body: JSON.stringify({ customerName: "Anh C", idempotencyKey: key, status: "approved", lines: [] }),
+    });
+    try {
+      expect((await post("viewer")).status).toBe(403);
+      expect((await post("manager", new Date(0).toISOString())).status).toBe(409);
+      const response = await post();
+      expect(response.status, await response.clone().text()).toBe(201);
+      const { quote } = await response.json();
+      expect(quote).toMatchObject({ kind, customerName: "Anh C", customerEmail: "", customerPhone: "", status: "draft",
+        lines: original!.lines, total: original!.total, requestId: "" });
+      for (const field of ["approvedAt", "approvedBy", "requestFile", "sourceRequirements", "sourceQuote"]) expect(quote[field]).toBeUndefined();
+      expect(quote.quoteNumber).not.toBe(source.quoteNumber);
+      expect((await (await post()).json()).quote._id).toBe(quote._id);
+      expect(await collection("quotes").findOne({ _id: id })).toEqual(source);
+      if (kind === "estimate") expect(queue).toHaveBeenCalledWith("estimate_draft", quote._id);
+    } finally {
+      queue.mockRestore();
+      await collection("quotes").deleteMany({ $or: [{ _id: id }, { idempotencyKey: key }] });
+    }
+  });
+
+  it("reviews prices before copying, strips notes by default and recalculates draft totals only after opt-in", async () => {
+    const queue = vi.spyOn(quotationJobs, "queueQuotationExport").mockResolvedValue({ jobId: String(new ObjectId()), status: "queued" } as never);
+    const original = await collection("quotes").findOne({ _id: quoteId });
+    const productId = new ObjectId(), id = new ObjectId(), updatedAt = new Date();
+    const line = { ...original!.lines[0], catalogItemId: String(productId), attributes: { "Ghi chú": "Riêng cho A" } };
+    const source = { ...original!, _id: id, quoteNumber: "BG-CHECK-PRICE", updatedAt, lines: [line], taxRate: 0.1, taxAmount: 15, shippingFee: 5, total: 170 };
+    await collection("quotes").insertOne(source);
+    await collection("catalogItems").insertOne({ ...scope(), _id: productId, active: true, sku: "DV-COPY", unit: line.unit, currency: line.currency, price: 200 });
+    const post = (options: object) => request(`/quotes/${id}/clone`, "manager", {
+      method: "POST", headers: { "If-Unmodified-Since": updatedAt.toISOString() },
+      body: JSON.stringify({ customerName: "C", idempotencyKey: String(new ObjectId()), ...options }),
+    });
+    try {
+      const { cloneReview } = await (await request(`/quotes/${id}?clonePreview=1`, "manager")).json();
+      expect(cloneReview.changes).toMatchObject([{ oldPrice: 100, price: 200 }]);
+      const kept = await (await post({})).json();
+      expect(kept.quote.lines[0].unitPrice).toBe(100);
+      expect(kept.quote.lines[0].attributes).toEqual({});
+      const options = { useCurrentPrices: true, priceVersion: cloneReview.version, copyNotes: true };
+      const fresh = await (await post(options)).json();
+      expect(fresh.quote).toMatchObject({ subtotal: 300, taxAmount: 30, total: 335,
+        lines: [{ attributes: line.attributes, unitPrice: 200, lineTotal: 300 }] });
+      await collection("catalogItems").updateOne({ _id: productId }, { $set: { price: 250 } });
+      expect((await post(options)).status).toBe(409);
+      expect(queue).toHaveBeenCalledTimes(2);
+    } finally {
+      queue.mockRestore();
+      await collection("quotes").deleteMany({ $or: [{ _id: id }, { clonedFromId: String(id) }] });
+      await collection("catalogItems").deleteOne({ _id: productId });
+    }
+  });
+
   it("filters quote lists and statistics by Vietnamese creation dates without crossing branches", async () => {
     const source = await collection("quotes").findOne({ _id: quoteId });
     const ids = [new ObjectId(), new ObjectId(), new ObjectId(), new ObjectId()];
