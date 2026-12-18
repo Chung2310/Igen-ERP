@@ -1,3 +1,4 @@
+import { MarketingDialog } from "../../../shared/components/common/MarketingDialog";
 import React, { useEffect, useState } from "react";
 import {
   AlertTriangle, CheckCircle2, Info, Loader2, MessageSquare,
@@ -40,7 +41,6 @@ const PRIVACY_LABELS: Record<TikTokPrivacyLevel, string> = {
 };
 
 type TikTokPublishPreset = {
-  privacyLevel?: TikTokPrivacyLevel;
   allowComment?: boolean;
   allowDuet?: boolean;
   allowStitch?: boolean;
@@ -76,7 +76,6 @@ export default function TikTokPublishModal({
 
   useEffect(() => {
     if (!isOpen || !activeCardId) return;
-    let cancelled = false;
     let preset: TikTokPublishPreset = {};
     try {
       const saved = window.localStorage.getItem(getPreferenceKey(tiktokAccount?.integrationId));
@@ -87,7 +86,7 @@ export default function TikTokPublishModal({
 
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Reset the legacy approval form, media validation and consent for the newly opened post/account.
     setCaption(initialCaption);
-    setPrivacyLevel(preset.privacyLevel || "");
+    setPrivacyLevel("");
     setAllowComment(Boolean(preset.allowComment));
     setAllowDuet(Boolean(preset.allowDuet));
     setAllowStitch(Boolean(preset.allowStitch));
@@ -98,6 +97,11 @@ export default function TikTokPublishModal({
     setConsentAccepted(false);
     setVideoDurationSeconds(null);
     setVideoMetadataError("");
+  }, [isOpen, activeCardId, initialCaption, tiktokAccount?.integrationId]);
+
+  useEffect(() => {
+    if (!isOpen || !activeCardId) return;
+    let cancelled = false;
     setCreatorInfo(null);
     setCreatorError("");
     setLoadingCreator(true);
@@ -106,8 +110,11 @@ export default function TikTokPublishModal({
       .then((info) => {
         if (cancelled) return;
         if (!info.creatorNickname || !info.maxVideoPostDurationSec || info.privacyLevelOptions.length === 0) {
-          throw new Error("Tài khoản TikTok hiện chưa thể đăng thêm bài. Vui lòng thử lại sau.");
+          throw new Error("TikTok chưa trả đủ thông tin để đăng video. Vui lòng thử lại.");
         }
+        if (info.commentDisabled) setAllowComment(false);
+        if (info.duetDisabled) setAllowDuet(false);
+        if (info.stitchDisabled) setAllowStitch(false);
         setCreatorInfo(info);
       })
       .catch((error: unknown) => {
@@ -118,7 +125,7 @@ export default function TikTokPublishModal({
       });
 
     return () => { cancelled = true; };
-  }, [isOpen, activeCardId, initialCaption, tiktokAccount?.integrationId, reloadCreatorKey]);
+  }, [isOpen, activeCardId, tiktokAccount?.integrationId, reloadCreatorKey]);
 
   if (!isOpen || !card) return null;
 
@@ -133,7 +140,7 @@ export default function TikTokPublishModal({
       ? "Your video will be labeled as 'Promotional content'"
       : "";
   const canPublish = Boolean(
-    creatorInfo && privacyLevel && consentAccepted && videoDurationSeconds && !videoMetadataError &&
+    creatorInfo && privacyLevel && creatorInfo.privacyLevelOptions.includes(privacyLevel) && consentAccepted && videoDurationSeconds && !videoMetadataError &&
     !captionTooLong && !durationTooLong && !commercialSelectionMissing && !brandedPrivate && !isPublishing
   );
 
@@ -146,7 +153,6 @@ export default function TikTokPublishModal({
       consentAccepted: true,
     };
     window.localStorage.setItem(getPreferenceKey(tiktokAccount?.integrationId), JSON.stringify({
-      privacyLevel,
       allowComment,
       allowDuet,
       allowStitch,
@@ -171,37 +177,36 @@ export default function TikTokPublishModal({
   };
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-4 backdrop-blur-md">
-      <div className="flex max-h-[94vh] w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-slate-800 bg-[#121212] text-white shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-800 bg-[#161823] px-6 py-4">
+    <MarketingDialog open labelledBy="tiktok-publish-title" onClose={() => { if (!isPublishing) onClose(); }} className="p-2 sm:p-4">
+      <div className="flex max-h-full [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-primary w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-outline-variant bg-surface-container-lowest text-on-surface shadow-2xl">
+        <div className="flex shrink-0 items-center justify-between border-b border-outline-variant bg-surface-container-lowest px-6 py-4">
           <div>
             <div className="flex items-center gap-2">
-              <h3 className="text-base font-extrabold">Share to TikTok</h3>
-              <span className="rounded-md border border-emerald-400/25 bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-emerald-300">Production API</span>
+              <h3 id="tiktok-publish-title" className="text-base font-extrabold">Share to TikTok</h3>
             </div>
-            <p className="mt-1 text-xs text-slate-400">Ứng dụng TikTok đã được duyệt · Xác nhận trước khi gửi video</p>
+            <p className="mt-1 text-xs text-on-surface-variant">Kiểm tra tài khoản và xác nhận trước khi gửi video.</p>
           </div>
-          <button type="button" onClick={onClose} disabled={isPublishing} className="rounded-xl bg-slate-800 p-2 text-slate-300 hover:text-white disabled:opacity-50"><X className="h-5 w-5" /></button>
+          <button type="button" onClick={onClose} aria-label="Đóng cửa sổ đăng TikTok" disabled={isPublishing} className="rounded-xl bg-surface-container p-2 text-on-surface-variant hover:text-on-surface disabled:opacity-50"><X className="h-5 w-5" /></button>
         </div>
 
-        <form onSubmit={handleSubmit} className="flex-1 space-y-5 overflow-y-auto p-6">
+        <form onSubmit={handleSubmit} className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4 sm:p-6">
           {loadingCreator ? (
-            <div className="flex items-center gap-3 rounded-2xl border border-cyan-500/20 bg-cyan-500/10 p-4 text-sm text-cyan-100"><Loader2 className="h-5 w-5 animate-spin" />Đang lấy quyền đăng mới nhất từ TikTok...</div>
+            <div role="status" className="flex items-center gap-3 rounded-2xl border border-primary/20 bg-primary/10 p-4 text-sm text-primary"><Loader2 className="h-5 w-5 animate-spin" />Đang lấy quyền đăng mới nhất từ TikTok...</div>
           ) : creatorError ? (
-            <div className="rounded-2xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-100">
+            <div role="alert" className="rounded-2xl border border-error/30 bg-error/10 p-4 text-sm text-error">
               <div className="flex items-start gap-2"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /><span>{creatorError}</span></div>
-              <button type="button" onClick={() => setReloadCreatorKey((value) => value + 1)} className="mt-3 rounded-lg bg-red-500/20 px-3 py-1.5 text-xs font-bold hover:bg-red-500/30">Thử lại</button>
+              <button type="button" onClick={() => setReloadCreatorKey((value) => value + 1)} className="mt-3 rounded-lg bg-error/20 px-3 py-1.5 text-xs font-bold hover:bg-error/30">Thử lại</button>
             </div>
           ) : creatorInfo ? (
-            <div className="flex items-center gap-3 rounded-2xl border border-slate-700 bg-[#18181c] p-4">
-              {creatorInfo.creatorAvatarUrl ? <img src={creatorInfo.creatorAvatarUrl} alt="" className="h-11 w-11 rounded-full object-cover" /> : <div className="flex h-11 w-11 items-center justify-center rounded-full bg-slate-700 text-white"><Music size={20} /></div>}
-              <div><p className="text-xs text-slate-400">Đăng vào tài khoản / Posting to TikTok Account:</p><p className="font-extrabold text-sm text-white">{creatorInfo.creatorNickname}</p><p className="text-xs text-slate-400">@{creatorInfo.creatorUsername}</p></div>
+            <div className="flex items-center gap-3 rounded-2xl border border-outline-variant bg-surface-container-lowest p-4">
+              {creatorInfo.creatorAvatarUrl ? <img src={creatorInfo.creatorAvatarUrl} alt="" className="h-11 w-11 rounded-full object-cover" /> : <div className="flex h-11 w-11 items-center justify-center rounded-full bg-surface-container text-on-surface"><Music size={20} /></div>}
+              <div><p className="text-xs text-on-surface-variant">Đăng vào tài khoản / Posting to TikTok Account:</p><p className="font-extrabold text-sm text-on-surface">{creatorInfo.creatorNickname}</p><p className="text-xs text-on-surface-variant">@{creatorInfo.creatorUsername}</p></div>
             </div>
           ) : null}
 
           <div className="grid gap-6 md:grid-cols-[260px_1fr]">
             <div>
-              <div className="aspect-[9/16] overflow-hidden rounded-[28px] border-4 border-slate-700 bg-black">
+              <div className="mx-auto aspect-[9/16] max-w-64 overflow-hidden rounded-2xl border-4 border-outline-variant bg-inverse-surface">
                 <video src={card.videoUrl || ""} controls muted className="h-full w-full object-contain"
                   onLoadedMetadata={(event) => {
                     const duration = event.currentTarget.duration;
@@ -213,26 +218,26 @@ export default function TikTokPublishModal({
                   onError={() => setVideoMetadataError("Không thể tải video preview. Vui lòng upload lại video.")}
                 />
               </div>
-              <div className={`mt-2 rounded-xl border p-2 text-center text-[11px] ${durationTooLong || videoMetadataError ? "border-red-500/30 bg-red-500/10 text-red-200" : "border-slate-700 bg-slate-800 text-slate-300"}`}>
+              <div className={`mt-2 rounded-xl border p-2 text-center text-xs ${durationTooLong || videoMetadataError ? "border-error/30 bg-error/10 text-error" : "border-outline-variant bg-surface-container text-on-surface-variant"}`}>
                 {videoMetadataError || (videoDurationSeconds ? `${Math.ceil(videoDurationSeconds)}s / Max ${maxDuration || "..."}s allowed (max_video_post_duration_sec)` : "Đang kiểm tra thời lượng video...")}
               </div>
             </div>
 
             <div className="space-y-5">
               <div className="space-y-2">
-                <div className="flex items-center justify-between"><label htmlFor="tiktok-post-title" className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider"><Tag className="h-4 w-4 text-cyan-300" />Tiêu đề / Caption và hashtag</label><span className={`text-[10px] ${captionTooLong ? "font-bold text-red-300" : "text-slate-400"}`}>{caption.length}/2200</span></div>
-                <textarea id="tiktok-post-title" value={caption} onChange={(event) => setCaption(event.target.value)} maxLength={2200} rows={5} className="w-full resize-none rounded-2xl border border-slate-700 bg-[#18181c] p-3.5 text-xs outline-none focus:border-cyan-400" />
-                {captionTooLong && <p className="text-[11px] text-red-300">Caption đang vượt 2.200 ký tự. Hãy rút gọn trước khi đăng; hệ thống không tự cắt nội dung.</p>}
+                <div className="flex items-center justify-between"><label htmlFor="tiktok-post-title" className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider"><Tag className="h-4 w-4 text-primary" />Tiêu đề / Caption và hashtag</label><span className={`text-xs ${captionTooLong ? "font-bold text-error" : "text-on-surface-variant"}`}>{caption.length}/2200</span></div>
+                <textarea id="tiktok-post-title" value={caption} onChange={(event) => setCaption(event.target.value)} maxLength={2200} rows={5} className="w-full resize-none rounded-2xl border border-outline-variant bg-surface-container-lowest p-3.5 text-xs focus-visible:outline-2 focus-visible:outline-primary" />
+                {captionTooLong && <p className="text-xs text-error">Caption đang vượt 2.200 ký tự. Hãy rút gọn trước khi đăng; hệ thống không tự cắt nội dung.</p>}
               </div>
 
               <div className="space-y-2">
                 <label htmlFor="tiktok-privacy-level" className="text-xs font-extrabold uppercase tracking-wider">Quyền riêng tư / Privacy Status *</label>
-                <p className="text-[11px] text-slate-400">Chọn quyền riêng tư từ danh sách TikTok / Select from creator_info options (No default value).</p>
+                <p className="text-xs text-on-surface-variant">Chọn một trong các chế độ TikTok cho phép.</p>
                 <select
-                  id="tiktok-privacy-level"
+                  id="tiktok-privacy-level" required disabled={!creatorInfo}
                   value={privacyLevel}
                   onChange={(event) => setPrivacyLevel(event.target.value as TikTokPrivacyLevel | "")}
-                  className="w-full rounded-2xl border border-slate-700 bg-[#18181c] p-3.5 text-xs text-white outline-none focus:border-cyan-400"
+                  className="w-full rounded-2xl border border-outline-variant bg-surface-container-lowest h-10 px-3 py-1 text-sm text-on-surface focus-visible:outline-2 focus-visible:outline-primary"
                 >
                   <option value="">Chọn quyền riêng tư</option>
                   {(creatorInfo?.privacyLevelOptions || []).map((option) => (
@@ -241,53 +246,53 @@ export default function TikTokPublishModal({
                     </option>
                   ))}
                 </select>
-                {brandContent && <p className="text-[11px] text-amber-200">Branded content visibility cannot be set to private.</p>}
+                {brandContent && <p className="text-xs text-error">Branded content visibility cannot be set to private.</p>}
               </div>
             </div>
           </div>
 
-          <div className="space-y-3 rounded-2xl border border-slate-800 bg-[#18181c] p-4">
+          <div className="space-y-3 rounded-2xl border border-outline-variant bg-surface-container-lowest p-4">
             <h4 className="text-xs font-extrabold uppercase tracking-wider">Cho phép tương tác / Interaction Settings</h4>
-            <p className="text-[11px] text-slate-400">Tắt theo mặc định / Turned off by default. Tùy chọn bị TikTok vô hiệu hóa sẽ bị khóa.</p>
+            <p className="text-xs text-on-surface-variant">Tắt theo mặc định / Turned off by default. Tùy chọn bị TikTok vô hiệu hóa sẽ bị khóa.</p>
             <div className="grid gap-2 sm:grid-cols-3">
               {[
                 { label: "Bình luận (Comment)", icon: <MessageSquare className="h-4 w-4" />, checked: allowComment, disabled: creatorInfo?.commentDisabled, set: setAllowComment },
                 { label: "Duet", icon: <Repeat className="h-4 w-4" />, checked: allowDuet, disabled: creatorInfo?.duetDisabled, set: setAllowDuet },
                 { label: "Stitch", icon: <Scissors className="h-4 w-4" />, checked: allowStitch, disabled: creatorInfo?.stitchDisabled, set: setAllowStitch },
-              ].map((item) => <label key={item.label} className={`flex items-center justify-between rounded-xl border border-slate-700 bg-[#121212] p-3 text-xs ${item.disabled ? "cursor-not-allowed opacity-35" : "cursor-pointer"}`}><span className="flex items-center gap-2">{item.icon}{item.label}</span><input type="checkbox" checked={item.checked} disabled={item.disabled} onChange={(event) => item.set(event.target.checked)} className="h-4 w-4 accent-[#FE2C55]" /></label>)}
+              ].map((item) => <label key={item.label} className={`flex items-center justify-between rounded-xl border border-outline-variant bg-surface-container-lowest p-3 text-xs ${item.disabled ? "cursor-not-allowed opacity-35" : "cursor-pointer"}`}><span className="flex items-center gap-2">{item.icon}{item.label}</span><input type="checkbox" checked={Boolean(creatorInfo && !item.disabled && item.checked)} disabled={!creatorInfo || item.disabled} onChange={(event) => item.set(event.target.checked)} className="h-4 w-4 accent-primary" /></label>)}
             </div>
           </div>
 
-          <div className="space-y-3 rounded-2xl border border-slate-800 bg-[#18181c] p-4">
+          <div className="space-y-3 rounded-2xl border border-outline-variant bg-surface-container-lowest p-4">
             <label className="flex cursor-pointer items-center justify-between gap-4">
-              <span><span className="flex items-center gap-1.5 text-xs font-bold"><Info className="h-4 w-4 text-amber-300" />Nội dung thương mại / Commercial Content Disclosure</span><span className="mt-1 block text-[11px] text-slate-400">Quảng bá bản thân hoặc thương hiệu / Promotes yourself, a brand, product or service (Off by default)</span></span>
-              <input type="checkbox" checked={brandContentToggle} onChange={(event) => toggleCommercialDisclosure(event.target.checked)} className="h-4 w-4 accent-[#FE2C55]" />
+              <span><span className="flex items-center gap-1.5 text-xs font-bold"><Info className="h-4 w-4 text-error" />Nội dung thương mại / Commercial Content Disclosure</span><span className="mt-1 block text-xs text-on-surface-variant">Quảng bá bản thân hoặc thương hiệu / Promotes yourself, a brand, product or service (Off by default)</span></span>
+              <input type="checkbox" checked={brandContentToggle} onChange={(event) => toggleCommercialDisclosure(event.target.checked)} className="h-4 w-4 accent-primary" />
             </label>
-            {brandContentToggle && <div className="grid gap-2 border-t border-slate-700 pt-3 sm:grid-cols-2">
-              <label className="cursor-pointer rounded-xl border border-slate-700 bg-[#121212] p-3 text-xs"><span className="flex items-center gap-2 font-bold"><input type="checkbox" checked={brandOrganic} onChange={(event) => setBrandOrganic(event.target.checked)} className="accent-[#FE2C55]" />Your Brand</span><span className="mt-1 block text-[10px] text-slate-400">Promoting yourself or your own business</span></label>
-              <label title={privacyLevel === "SELF_ONLY" ? "Branded content visibility cannot be set to private." : undefined} className={`rounded-xl border border-slate-700 bg-[#121212] p-3 text-xs ${privacyLevel === "SELF_ONLY" ? "cursor-not-allowed opacity-35" : "cursor-pointer"}`}><span className="flex items-center gap-2 font-bold"><input type="checkbox" checked={brandContent} disabled={privacyLevel === "SELF_ONLY"} onChange={(event) => setBrandedContent(event.target.checked)} className="accent-[#FE2C55]" />Branded Content</span><span className="mt-1 block text-[10px] text-slate-400">Promoting another brand or a third party</span></label>
+            {brandContentToggle && <div className="grid gap-2 border-t border-outline-variant pt-3 sm:grid-cols-2">
+              <label className="cursor-pointer rounded-xl border border-outline-variant bg-surface-container-lowest p-3 text-xs"><span className="flex items-center gap-2 font-bold"><input type="checkbox" checked={brandOrganic} onChange={(event) => setBrandOrganic(event.target.checked)} className="accent-primary" />Your Brand</span><span className="mt-1 block text-xs text-on-surface-variant">Promoting yourself or your own business</span></label>
+              <label title={privacyLevel === "SELF_ONLY" ? "Branded content visibility cannot be set to private." : undefined} className={`rounded-xl border border-outline-variant bg-surface-container-lowest p-3 text-xs ${privacyLevel === "SELF_ONLY" ? "cursor-not-allowed opacity-35" : "cursor-pointer"}`}><span className="flex items-center gap-2 font-bold"><input type="checkbox" checked={brandContent} disabled={privacyLevel === "SELF_ONLY"} onChange={(event) => setBrandedContent(event.target.checked)} className="accent-primary" />Branded Content</span><span className="mt-1 block text-xs text-on-surface-variant">Promoting another brand or a third party</span></label>
             </div>}
-            {commercialLabel && <p className="text-[11px] text-amber-200">{commercialLabel}</p>}
-            {commercialSelectionMissing && <p className="text-[11px] text-red-300">You need to indicate if your content promotes yourself, a third party, or both.</p>}
+            {commercialLabel && <p className="text-xs text-error">{commercialLabel}</p>}
+            {commercialSelectionMissing && <p className="text-xs text-error">You need to indicate if your content promotes yourself, a third party, or both.</p>}
           </div>
 
-          <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-slate-800 bg-[#18181c] p-4">
-            <input type="checkbox" checked={isAigc} onChange={(event) => setIsAigc(event.target.checked)} className="mt-0.5 h-4 w-4 accent-[#FE2C55]" />
-            <span><span className="block text-xs font-bold">Nội dung do AI tạo</span><span className="mt-1 block text-[11px] text-slate-400">Bật nếu video được tạo hoặc chỉnh sửa đáng kể bằng AI để TikTok gắn nhãn phù hợp.</span></span>
+          <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-outline-variant bg-surface-container-lowest p-4">
+            <input type="checkbox" checked={isAigc} onChange={(event) => setIsAigc(event.target.checked)} className="mt-0.5 h-4 w-4 accent-primary" />
+            <span><span className="block text-xs font-bold">Nội dung do AI tạo</span><span className="mt-1 block text-xs text-on-surface-variant">Bật nếu video được tạo hoặc chỉnh sửa đáng kể bằng AI để TikTok gắn nhãn phù hợp.</span></span>
           </label>
 
-          <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-cyan-500/20 bg-cyan-500/5 p-4 text-[11px] leading-relaxed text-slate-300">
-            <input type="checkbox" checked={consentAccepted} onChange={(event) => setConsentAccepted(event.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-[#FE2C55]" />
-            <span><ShieldCheck className="mr-1 inline h-4 w-4 text-cyan-300" />{brandContent ? <>By posting, you agree to TikTok&apos;s <a className="text-cyan-300 underline" href="https://www.tiktok.com/legal/page/global/bc-policy/en" target="_blank" rel="noreferrer">Branded Content Policy</a> and <a className="text-cyan-300 underline" href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank" rel="noreferrer">Music Usage Confirmation</a>.</> : <>By posting, you agree to TikTok&apos;s <a className="text-cyan-300 underline" href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank" rel="noreferrer">Music Usage Confirmation</a>.</>}</span>
+          <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-primary/20 bg-primary/5 p-4 text-xs leading-relaxed text-on-surface-variant">
+            <input type="checkbox" checked={consentAccepted} onChange={(event) => setConsentAccepted(event.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-primary" />
+            <span><ShieldCheck className="mr-1 inline h-4 w-4 text-primary" />{brandContent ? <>By posting, you agree to TikTok&apos;s <a className="text-primary underline" href="https://www.tiktok.com/legal/page/global/bc-policy/en" target="_blank" rel="noreferrer">Branded Content Policy</a> and <a className="text-primary underline" href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank" rel="noreferrer">Music Usage Confirmation</a>.</> : <>By posting, you agree to TikTok&apos;s <a className="text-primary underline" href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank" rel="noreferrer">Music Usage Confirmation</a>.</>}</span>
           </label>
 
-          <div className="flex items-center gap-2 rounded-xl bg-slate-800/70 p-3 text-[11px] text-slate-300"><Music className="h-4 w-4 shrink-0 text-cyan-300" />Sau khi đăng, TikTok có thể cần vài phút để xử lý và hiển thị video trên hồ sơ.</div>
-          <div className="flex items-center justify-between gap-3 border-t border-slate-800 pt-4">
-            <span className="flex items-center gap-1.5 text-xs text-slate-400">{canPublish ? <CheckCircle2 className="h-4 w-4 text-emerald-400" /> : <AlertTriangle className="h-4 w-4 text-amber-400" />}{canPublish ? "Sẵn sàng đăng" : "Hoàn tất các mục bắt buộc"}</span>
-            <div className="flex gap-2"><button type="button" onClick={onClose} disabled={isPublishing} className="rounded-xl bg-slate-800 px-4 py-2.5 text-xs font-bold disabled:opacity-50">Hủy</button><span title={commercialSelectionMissing ? "You need to indicate if your content promotes yourself, a third party, or both." : undefined}><button type="submit" disabled={!canPublish} className="flex items-center gap-2 rounded-xl bg-[#FE2C55] px-6 py-2.5 text-xs font-extrabold text-white disabled:cursor-not-allowed disabled:opacity-40">{isPublishing ? <><Loader2 className="h-4 w-4 animate-spin" />Đang gửi...</> : "Share to TikTok"}</button></span></div>
+          <div className="flex items-center gap-2 rounded-xl bg-surface-container p-3 text-xs text-on-surface-variant"><Music className="h-4 w-4 shrink-0 text-primary" />Sau khi đăng, TikTok có thể cần vài phút để xử lý và hiển thị video trên hồ sơ.</div>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-outline-variant pt-4">
+            <span className="flex items-center gap-1.5 text-xs text-on-surface-variant">{canPublish ? <CheckCircle2 className="h-4 w-4 text-primary" /> : <AlertTriangle className="h-4 w-4 text-error" />}{canPublish ? "Sẵn sàng đăng" : "Hoàn tất các mục bắt buộc"}</span>
+            <div className="flex gap-2"><button type="button" onClick={onClose} disabled={isPublishing} className="rounded-xl bg-surface-container px-4 py-2.5 text-xs font-bold disabled:opacity-50">Hủy</button><span title={commercialSelectionMissing ? "You need to indicate if your content promotes yourself, a third party, or both." : undefined}><button type="submit" disabled={!canPublish} className="flex items-center gap-2 rounded-xl bg-primary px-6 py-2.5 text-xs font-extrabold text-on-primary disabled:cursor-not-allowed disabled:opacity-40">{isPublishing ? <><Loader2 className="h-4 w-4 animate-spin" />Đang gửi...</> : "Share to TikTok"}</button></span></div>
           </div>
         </form>
       </div>
-    </div>
+    </MarketingDialog>
   );
 }

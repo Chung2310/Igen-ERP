@@ -233,6 +233,10 @@ function translateTikTokError(errorMsg: string, errorCode?: string): string {
   const code = String(errorCode || "").trim().toLowerCase();
   const msg = String(errorMsg || "").toLowerCase();
 
+  if (code === "spam_risk_too_many_posts") return "Tài khoản đã đạt giới hạn đăng bài trong ngày của TikTok. Vui lòng thử lại sau.";
+  if (code === "spam_risk_user_banned_from_posting") return "TikTok đang chặn tài khoản này đăng bài. Vui lòng kiểm tra trạng thái tài khoản trên TikTok.";
+  if (code === "scope_not_authorized") return "Thiếu quyền đăng video (video.publish). Vào Marketing → Tích hợp Marketing → MXH Doanh nghiệp, kết nối lại TikTok và cấp quyền đăng video.";
+
   if (code === "unaudited_client_can_only_post_to_private_accounts" || msg.includes("unaudited_client_can_only_post_to_private_accounts") || msg.includes("private accounts")) {
     return "Ứng dụng TikTok chưa được cấp quyền đăng công khai cho tài khoản này. Hãy kiểm tra lại sản phẩm Content Posting API, scope video.publish và trạng thái phê duyệt trên TikTok Developer Console.";
   }
@@ -245,7 +249,7 @@ function translateTikTokError(errorMsg: string, errorCode?: string): string {
     return "Liên kết kết nối với tài khoản TikTok của bạn đã hết hạn, bị thu hồi hoặc không hợp lệ. Vui lòng truy cập Cài đặt -> Liên kết MXH trên hệ thống ERP để hủy kết nối cũ và liên kết lại tài khoản TikTok của bạn.";
   }
 
-  if (code === "scope_not_authorized" || msg.includes("scope_not_authorized") || msg.includes("scope")) {
+  if (msg.includes("scope_not_authorized") || msg.includes("scope")) {
     return "Tài khoản TikTok của bạn chưa cấp quyền đăng video (thiếu scope video.publish). Vui lòng truy cập Cài đặt -> Liên kết MXH, hủy liên kết cũ và thực hiện liên kết lại tài khoản TikTok, đồng thời tích chọn đầy đủ các quyền yêu cầu trên màn hình ủy quyền của TikTok.";
   }
 
@@ -822,7 +826,7 @@ export const tiktokService = {
     const query = new URLSearchParams({
       client_key: clientKey,
       response_type: "code",
-      scope: "user.info.basic",
+      scope: "user.info.basic,video.publish",
       redirect_uri: redirectUri,
       state,
     });
@@ -1029,13 +1033,9 @@ export const tiktokService = {
     }
 
     const credentials = await resolveDirectCredentials(integrationId, companyCode, accessToken, username, userId);
-    const creatorInfo = await this.getCreatorInfo(credentials.accessToken);
+    const creatorInfo = await this.getPublishingInfo(credentials.accessToken);
     const availablePrivacy = creatorInfo.data.privacyLevelOptions || [];
     const maxDuration = Number(creatorInfo.data.maxVideoPostDurationSec || 0);
-
-    if (!creatorInfo.data.creatorNickname || availablePrivacy.length === 0 || maxDuration <= 0) {
-      throw new Error("Tài khoản TikTok hiện chưa thể đăng thêm bài. Vui lòng thử lại sau.");
-    }
 
     if (!availablePrivacy.includes(privacyLevel)) {
       throw new Error("Quyền riêng tư đã chọn không còn khả dụng. Vui lòng mở lại màn đăng TikTok và chọn lại.");
@@ -1565,6 +1565,46 @@ export const tiktokService = {
     };
   },
 
+  // Login Kit profiles do not include Direct Post permissions.
+  async getPublishingInfo(accessToken: string) {
+    if (!accessToken) throw new Error("Vui lòng kết nối lại tài khoản TikTok.");
+    const response = await fetch(`${TIKTOK_API_BASE}/v2/post/publish/creator_info/query/`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json; charset=UTF-8",
+      },
+      body: "{}",
+    });
+    const result = await response.json().catch(() => null);
+    const code = result?.error?.code;
+    if (!response.ok || code !== "ok") {
+      throw new Error(translateTikTokError(result?.error?.message || "Không thể lấy quyền đăng từ TikTok. Vui lòng thử lại.", code));
+    }
+    const info = result.data;
+    const duration = Number(info?.max_video_post_duration_sec);
+    const options: string[] = Array.isArray(info?.privacy_level_options)
+      ? info.privacy_level_options.filter((option: unknown) => typeof option === "string" &&
+          ["PUBLIC_TO_EVERYONE", "MUTUAL_FOLLOW_FRIENDS", "FOLLOWER_OF_CREATOR", "SELF_ONLY"].includes(option))
+      : [];
+    if (!info?.creator_nickname || !Number.isFinite(duration) || duration <= 0 || !options.length) {
+      throw new Error("TikTok chưa trả đủ thông tin tài khoản, quyền riêng tư hoặc thời lượng video. Vui lòng thử lại.");
+    }
+    return {
+      status: "success",
+      data: {
+        creatorNickname: info.creator_nickname,
+        creatorUsername: info.creator_username || "",
+        creatorAvatarUrl: info.creator_avatar_url || "",
+        privacyLevelOptions: options,
+        maxVideoPostDurationSec: duration,
+        commentDisabled: info.comment_disabled !== false,
+        duetDisabled: info.duet_disabled !== false,
+        stitchDisabled: info.stitch_disabled !== false,
+      },
+    };
+  },
+
   async getCreatorInfo(accessToken: string) {
     if (!accessToken) {
       throw new Error("TikTok access token is required.");
@@ -1627,7 +1667,7 @@ export const tiktokService = {
       undefined,
       params.userId
     );
-    return this.getCreatorInfo(credentials.accessToken);
+    return this.getPublishingInfo(credentials.accessToken);
   },
 
   async validateToken(username: string, accessToken: string) {

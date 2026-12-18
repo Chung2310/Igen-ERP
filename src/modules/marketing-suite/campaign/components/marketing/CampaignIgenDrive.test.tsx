@@ -5,7 +5,11 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { ResourceItem } from '../../../../../types/resource';
 import { resourceService } from '../../../../../services/resourceService';
 import { uploadEditorMedia } from '../../../shared/services/videoProjectMediaService';
-import CampaignIgenDrive, { CampaignPostFiles, copyDriveMedia, type PostFiles, type MediaFile } from './CampaignIgenDrive';
+import { CampaignPostFiles } from './CampaignIgenDrive';
+import { CampaignMediaPicker } from './CampaignMediaPicker';
+import { copyDriveMedia, type PostFiles } from './campaignMediaFiles';
+
+vi.mock('../../../shared/components/common/MarketingDialog', () => ({ MarketingDialog: ({ children }: React.PropsWithChildren) => <div role="dialog">{children}</div> }));
 
 vi.mock('../../../../../services/resourceService', () => ({ resourceService: { list: vi.fn(), getDetail: vi.fn() } }));
 vi.mock('../../../shared/services/videoProjectMediaService', async importOriginal => ({
@@ -27,42 +31,44 @@ it('keeps the third post album when moving between posts and reordering photos',
     fireEvent.click(await screen.findByRole('option', { name: new RegExp('Bài ' + number) }));
   };
   await select(3);
-  fireEvent.click(screen.getByText('Chọn từ iGen Drive'));
+  fireEvent.click(screen.getByText('Chọn tệp hoặc tải lên'));
   fireEvent.click(await screen.findByText(photo.name));
   fireEvent.click(screen.getByText(other.name));
   fireEvent.click(screen.getByLabelText('Đưa lên B.jpg'));
   expect(screen.getByText('1. B.jpg')).toBeTruthy();
   expect(screen.getByText(clip.name).closest('button')?.disabled).toBe(true);
+  fireEvent.click(screen.getByText('Xác nhận'));
+  await screen.findByText('Sửa tệp đã chọn (2)');
   await select(1);
   expect(screen.queryByText('1. B.jpg')).toBeNull();
   await select(2);
   expect(screen.queryByText(photo.name)).toBeNull();
-  fireEvent.click(screen.getByText(clip.name));
+  fireEvent.click(screen.getByText('Chọn tệp hoặc tải lên'));
+  fireEvent.click(await screen.findByText(clip.name));
+  fireEvent.click(screen.getByText('Hủy'));
+  expect(screen.getByText('Chọn tệp hoặc tải lên')).toBeTruthy();
   await select(3);
+  fireEvent.click(screen.getByText('Sửa tệp đã chọn (2)'));
   expect(screen.getByText('1. B.jpg')).toBeTruthy();
   expect(screen.getByText('2. Ảnh.jpg')).toBeTruthy();
 });
 function Picker({ videoOnly = false }) {
-  const [files, change] = useState<MediaFile[]>([]);
-  return <CampaignIgenDrive files={files} change={change} limit={1} disabled={false} videoOnly={videoOnly} />;
+  return <CampaignMediaPicker title="Bài 1" onClose={vi.fn()} onConfirm={vi.fn()} videoOnly={videoOnly} />;
 }
 it('opens folders, assigns files and enforces the post limit', async () => {
   vi.mocked(resourceService.list).mockResolvedValueOnce([{ ...photo, name: 'Ảnh chụp', type: 'folder' }]).mockResolvedValueOnce([photo, clip]);
   render(<Picker />);
-  expect(resourceService.list).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText('Chọn từ iGen Drive'));
   fireEvent.click(await screen.findByText('Ảnh chụp'));
   fireEvent.click(await screen.findByText(photo.name));
   expect(resourceService.list).toHaveBeenLastCalledWith('local', 'a');
   expect(screen.getByText('1. Ảnh.jpg')).toBeTruthy();
   expect(screen.getByText(clip.name).closest('button')?.disabled).toBe(true);
-  fireEvent.click(screen.getByText('Gỡ'));
+  fireEvent.click(screen.getByLabelText('Gỡ Ảnh.jpg'));
   expect(screen.getByText(clip.name).closest('button')?.disabled).toBe(false);
 });
 it('allows retry after failure and hides images for TikTok', async () => {
   vi.mocked(resourceService.list).mockRejectedValueOnce(new Error()).mockResolvedValueOnce([photo, clip]);
   render(<Picker videoOnly />);
-  fireEvent.click(screen.getByText('Chọn từ iGen Drive'));
   fireEvent.click(await screen.findByText('Thử lại'));
   expect(await screen.findByText(clip.name)).toBeTruthy();
   expect(screen.queryByText(photo.name)).toBeNull();
