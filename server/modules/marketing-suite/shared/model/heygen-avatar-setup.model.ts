@@ -12,6 +12,7 @@ export interface HeyGenAvatarSetupOrderRecord {
   bankId: string;
   accountName: string;
   paymentCode: string;
+  legacyPaymentCode?: string;
   paymentProvider: "sepay";
   status: HeyGenAvatarSetupStatus;
   sepayTransactionId?: string;
@@ -31,6 +32,7 @@ const HeyGenAvatarSetupOrderSchema = new Schema<HeyGenAvatarSetupOrderRecord>({
   bankId: { type: String, required: true },
   accountName: { type: String, required: true },
   paymentCode: { type: String, required: true, maxlength: 25, trim: true, uppercase: true },
+  legacyPaymentCode: { type: String, default: "", maxlength: 25, trim: true, uppercase: true },
   paymentProvider: { type: String, enum: ["sepay"], default: "sepay" },
   status: { type: String, enum: ["pending", "paid", "cancelled"], default: "pending", index: true },
   sepayTransactionId: { type: String, trim: true },
@@ -39,6 +41,7 @@ const HeyGenAvatarSetupOrderSchema = new Schema<HeyGenAvatarSetupOrderRecord>({
 }, { timestamps: true });
 
 HeyGenAvatarSetupOrderSchema.index({ paymentCode: 1 }, { unique: true });
+HeyGenAvatarSetupOrderSchema.index({ legacyPaymentCode: 1 }, { sparse: true });
 HeyGenAvatarSetupOrderSchema.index({ paymentProvider: 1, sepayTransactionId: 1 }, {
   unique: true,
   partialFilterExpression: { sepayTransactionId: { $type: "string" } },
