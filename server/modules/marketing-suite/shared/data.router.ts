@@ -28,6 +28,7 @@ import { chatTestRouter } from "../message/router/chat-test.router";
 import { resetCompanyChat } from "../message/service/company-chat-reset.service";
 import { readLeadDestinationSettings, resolveLeadDestination, saveLeadDestination } from "../message/service/lead-module-destination.service";
 import { withLeadZaloIdentities } from "../message/service/lead-zalo-identity.service";
+import { LeadChatSummaryError, summarizeLeadConversation } from "../message/service/lead-chat-summary.service";
 import { requireFacebookWebhookSubscription } from "./service/facebook-webhook-subscription";
 import { broadcastEvent } from "./socket";
 
@@ -376,6 +377,26 @@ suiteDataRouter.get("/omni-inbox/leads/:id/telecom-invoices", requirePermission(
     }),
     ...(invoices.length > limit ? { before: String(items[limit - 1]._id) } : {}),
   } });
+}));
+
+suiteDataRouter.post("/omni-inbox/leads/:id/summarize-chat", requirePermission(["omni-inbox:read", "omni-inbox:manage"]), run(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(400).json({ status: "error", message: "ID Lead không hợp lệ." });
+  }
+  const data = payload(req.body);
+  try {
+    const result = await summarizeLeadConversation({
+      companyCode: req.user!.companyCode!,
+      leadId: String(req.params.id),
+      force: data.force === true,
+    });
+    return res.json({ status: "success", data: result.summary, cached: result.cached });
+  } catch (error) {
+    if (error instanceof LeadChatSummaryError) {
+      return res.status(error.status).json({ status: "error", message: error.message });
+    }
+    throw error;
+  }
 }));
 
 suiteDataRouter.get("/omni-inbox/leads/:id", requirePermission(["omni-inbox:read", "omni-inbox:manage"]), run(async (req, res) => {

@@ -4,8 +4,9 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { CSSProperties, DragEvent, PointerEvent } from "react";
 import { ChevronDown, ChevronUp, LoaderCircle, Maximize2, Minus, Pause, Play, Plus, Volume2, VolumeX } from "lucide-react";
 import { cn } from "../../../../student-management/lib/utils";
-import { HEYGEN_THEME, isHeyGenLipSyncModel, type HeyGenVoiceSettings } from "./heygenTheme";
+import { getHeyGenCaptionStyleById, HEYGEN_THEME, isHeyGenLipSyncModel, type HeyGenVoiceSettings } from "./heygenTheme";
 import { HeyGenLegacyScriptInput } from "./HeyGenLegacyScriptInput";
+import { HeyGenCustomSelect } from "./HeyGenOptionsDrawer";
 
 interface HeyGenVideoPreviewProps {
   selectedAvatar?: any;
@@ -15,7 +16,7 @@ interface HeyGenVideoPreviewProps {
   usePersonalVoiceMode?: boolean;
   enableCaption: boolean;
   setEnableCaption: (value: boolean) => void;
-  captionPreset?: "brand" | "clean" | "outline" | "highlight";
+  captionPreset?: string;
   captionFontFamily?: string;
   captionFontSize?: number;
   captionPrimaryColor?: string;
@@ -172,25 +173,41 @@ export function HeyGenVideoPreview({
   }
 
   function renderCaption(captionText: string) {
-    const baseStyle: CSSProperties = { fontFamily: captionFontFamily, fontSize: `${captionFontSize}px`, lineHeight: 1.15 };
-    if (captionPreset === "clean") {
-      return <span style={{ ...baseStyle, color: "#3f3f46", backgroundColor: "rgba(255,255,255,0.92)", padding: "10px 16px", borderRadius: "10px", fontWeight: 500 }}>{captionText}</span>;
-    }
-    if (captionPreset === "outline") {
-      return <span style={{ ...baseStyle, color: captionSecondaryColor, fontWeight: 800, textTransform: "uppercase", textShadow: "-1px -1px 0 #111827, 1px -1px 0 #111827, -1px 1px 0 #111827, 1px 1px 0 #111827, 0 0 12px rgba(0,0,0,0.16)" }}>{captionText}</span>;
-    }
-    if (captionPreset === "highlight") {
-      return <span style={{ ...baseStyle, color: "#111827", background: "linear-gradient(90deg, rgba(56,189,248,0.95) 0%, rgba(255,255,255,0.92) 45%, rgba(255,255,255,0.92) 100%)", padding: "8px 14px", borderRadius: "6px", fontWeight: 700 }}>{captionText}</span>;
-    }
+    const def = getHeyGenCaptionStyleById(captionPreset);
+    const primary = captionPrimaryColor || def.primaryColor;
+    const secondary = captionSecondaryColor || def.secondaryColor;
+    const displayText = def.uppercase ? captionText.toUpperCase() : captionText;
+    const words = displayText.split(/\s+/).filter(Boolean);
+    const hasAccent = secondary.toLowerCase() !== primary.toLowerCase() && words.length >= 2;
+    const isBox = def.borderStyle === 3 && def.backgroundOpacity > 0;
+    const outlinePx = Math.max(1, Math.min(3, def.outlineWidth));
+    const outlineShadow = isBox
+      ? "0 2px 10px rgba(0,0,0,0.16)"
+      : `-${outlinePx}px -${outlinePx}px 0 ${def.outlineColor}, ${outlinePx}px -${outlinePx}px 0 ${def.outlineColor}, -${outlinePx}px ${outlinePx}px 0 ${def.outlineColor}, ${outlinePx}px ${outlinePx}px 0 ${def.outlineColor}, 0 3px 12px rgba(0,0,0,0.32)`;
 
-    const words = captionText.split(" ");
-    const splitIndex = Math.max(1, Math.ceil(words.length / 2));
-    return (
-      <span style={{ ...baseStyle, color: captionSecondaryColor, fontWeight: 800, fontStyle: "italic", textShadow: "0 2px 12px rgba(0,0,0,0.25)" }}>
-        <span style={{ color: captionPrimaryColor }}>{words.slice(0, splitIndex).join(" ")}</span>{" "}
-        <span style={{ color: captionSecondaryColor }}>{words.slice(splitIndex).join(" ")}</span>
-      </span>
-    );
+    const baseStyle: CSSProperties = {
+      fontFamily: captionFontFamily || def.fontFamily,
+      fontSize: `${captionFontSize}px`,
+      lineHeight: 1.2,
+      fontWeight: def.bold ? 800 : 500,
+      fontStyle: def.italic ? "italic" : "normal",
+      color: primary,
+      backgroundColor: isBox ? def.backgroundColor : undefined,
+      padding: isBox ? "8px 16px" : "2px 6px",
+      borderRadius: isBox ? (def.id === "chat-pill" ? "9999px" : "8px") : undefined,
+      textShadow: outlineShadow,
+      display: "inline-block",
+    };
+
+    if (hasAccent) {
+      return (
+        <span style={baseStyle}>
+          <span style={{ color: primary }}>{words.slice(0, -1).join(" ")}</span>{" "}
+          <span style={{ color: secondary }}>{words[words.length - 1]}</span>
+        </span>
+      );
+    }
+    return <span style={baseStyle}>{displayText}</span>;
   }
 
   function handleCaptionPointerDown(event: PointerEvent<HTMLDivElement>) {
@@ -280,7 +297,7 @@ export function HeyGenVideoPreview({
       ) : null}
 
       <div className="order-1 flex min-h-0 min-w-0 flex-1 flex-col gap-3 lg:order-2">
-        <div className="relative flex min-h-72 flex-1 items-center justify-center overflow-hidden rounded-2xl bg-surface-container-lowest p-3 sm:p-5">
+        <div className="relative flex min-h-72 flex-1 items-center justify-center overflow-hidden rounded-2xl bg-[#F4F5F7] p-3 sm:p-5">
           <div
             ref={stageRef}
             onDragOver={handlePreviewDragOver}
@@ -428,21 +445,21 @@ export function HeyGenVideoPreview({
                 <span className="text-on-surface-variant"> / {formatTime(MOCK_DURATION)}</span>
               </span>
 
-              <select
-                id="heygen-playback-speed"
-                aria-label="Tốc độ phát"
-                value={playbackSpeed}
-                onChange={(e) => setPlaybackSpeed(parseFloat(e.target.value))}
-                className={cn(
-                  "h-7 rounded-full border bg-surface-container-lowest px-2.5 text-xs font-medium text-on-surface focus:border-primary focus:outline-none",
-                  HEYGEN_THEME.border,
-                )}
-              >
-                <option value="1">1x</option>
-                <option value="1.25">1.25x</option>
-                <option value="1.5">1.5x</option>
-                <option value="2">2x</option>
-              </select>
+              <HeyGenCustomSelect
+                ariaLabel="Tốc độ phát"
+                value={String(playbackSpeed)}
+                onChange={(next) => setPlaybackSpeed(parseFloat(next))}
+                pill
+                placement="top"
+                className="w-[70px]"
+                menuClassName="w-24"
+                options={[
+                  { value: "1", label: "1x" },
+                  { value: "1.25", label: "1.25x" },
+                  { value: "1.5", label: "1.5x" },
+                  { value: "2", label: "2x" },
+                ]}
+              />
 
               <div className="flex items-center gap-1.5">
                 <button
@@ -518,12 +535,18 @@ export function HeyGenVideoPreview({
                         Chưa chọn avatar
                       </div>
                     )}
-                    <span className="absolute bottom-1.5 left-1.5 rounded bg-surface-container-lowest/90 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-on-surface shadow-2xs">
+                    <span className="absolute bottom-1 left-1 rounded bg-surface-container-lowest/90 px-1 py-0.5 text-[10px] font-semibold tabular-nums text-on-surface shadow-2xs">
                       1
                     </span>
-                    <span className="absolute right-1.5 bottom-1.5 rounded bg-surface-container-lowest/90 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-on-surface shadow-2xs">
-                      {MOCK_DURATION}.0s
-                    </span>
+                    {!script.trim() ? (
+                      <span className="absolute inset-x-1 bottom-1 ml-4 truncate rounded-full bg-[#FEE2E2]/95 px-1.5 py-0.5 text-center text-[9.5px] font-medium text-[#DC2626] shadow-2xs">
+                        Không có kịch bản
+                      </span>
+                    ) : (
+                      <span className="absolute right-1.5 bottom-1.5 rounded bg-surface-container-lowest/90 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-on-surface shadow-2xs">
+                        {MOCK_DURATION}.0s
+                      </span>
+                    )}
                   </div>
                 </div>
 

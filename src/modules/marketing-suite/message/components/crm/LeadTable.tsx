@@ -2624,10 +2624,14 @@ export const LeadTable: React.FC<LeadTableProps> = ({
         lead={leads.find(lead => lead.id === detailLead?.id) ?? detailLead}
         configuredFields={scopedProfile?.fields || []}
         sharedFields={companyWideApplied ? companyProfile?.fields : undefined}
+        visibleColumnKeys={visibleColumns.map((col) => (col.kind === "intake" && col.answerKey ? col.answerKey : col.key))}
         onClose={closeDetailLead}
         onUpdated={(updated) => {
           setLeads(current => current.map(item => (item.id === updated.id ? updated : item)));
           toast.success("Đã lưu thay đổi Lead.");
+        }}
+        onSummaryUpdated={(leadId, chatSummary) => {
+          setLeads(current => current.map(item => (item.id === leadId ? { ...item, chatSummary } : item)));
         }}
         onOpenChat={(lead) => {
           setDetailLead(null);

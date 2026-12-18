@@ -1,9 +1,10 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars */
 import { useEffect, useId, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
-import { ArrowLeft, ArrowLeftRight, AudioLines, Check, ChevronDown, ChevronRight, ChevronUp, Grip, LoaderCircle, Megaphone, Pause, Play, Plus, ShieldCheck, SlidersHorizontal, Sparkles, Trash2, Tv, Volume2, Wand2, X } from "lucide-react";
+import { ArrowLeft, ArrowLeftRight, AudioLines, Check, ChevronDown, ChevronRight, ChevronUp, Grip, LoaderCircle, Megaphone, Pause, Play, Plus, Search, ShieldCheck, SlidersHorizontal, Sparkles, Trash2, Tv, Volume2, Wand2, X } from "lucide-react";
 import { cn } from "../../../../student-management/lib/utils";
 import { type HeyGenTab } from "./HeyGenVerticalToolbar";
 import {
+  HEYGEN_CAPTION_CATEGORIES,
   HEYGEN_CAPTION_FONTS,
   HEYGEN_CAPTION_STYLES,
   HEYGEN_MODEL_OPTIONS,
@@ -12,6 +13,8 @@ import {
   HEYGEN_VOICE_ENHANCE_KEYWORDS,
   HEYGEN_VOICE_MODELS,
   isHeyGenLipSyncModel,
+  type HeyGenCaptionCategory,
+  type HeyGenCaptionStyleDefinition,
   type HeyGenVoiceEngineId,
   type HeyGenVoiceSettings,
 } from "./heygenTheme";
@@ -58,8 +61,8 @@ interface HeyGenOptionsDrawerProps {
   setBackgroundAssetId: (assetId: string) => void;
   enableCaption: boolean;
   setEnableCaption: (val: boolean) => void;
-  captionPreset: "brand" | "clean" | "outline" | "highlight";
-  setCaptionPreset: (preset: "brand" | "clean" | "outline" | "highlight") => void;
+  captionPreset: string;
+  setCaptionPreset: (preset: string) => void;
   captionFontFamily: string;
   setCaptionFontFamily: (font: string) => void;
   captionFontSize: number;
@@ -138,6 +141,9 @@ export function HeyGenOptionsDrawer(props: HeyGenOptionsDrawerProps) {
   const [activeSubPanel, setActiveSubPanel] = useState<"none" | "motion" | "color" | "voice" | "background">("none");
   const [voiceInitialTab, setVoiceInitialTab] = useState<"settings" | "delivery">("settings");
   const [motionPresetTab, setMotionPresetTab] = useState<"expression" | "gesture" | "gaze">("expression");
+  const [captionSearch, setCaptionSearch] = useState("");
+  const [captionCategory, setCaptionCategory] = useState<HeyGenCaptionCategory>("all");
+  const [isCaptionFilterOpen, setIsCaptionFilterOpen] = useState(false);
   const modelDropdownRef = useRef<HTMLDivElement>(null);
   const modelListboxId = useId();
   const isLipSyncSelected = isHeyGenLipSyncModel(selectedAvatarModel);
@@ -259,7 +265,7 @@ export function HeyGenOptionsDrawer(props: HeyGenOptionsDrawerProps) {
               <ArrowLeft className="size-4" aria-hidden="true" />
             </button>
           ) : null}
-          <h3 className="text-balance truncate text-sm font-semibold text-on-surface">
+          <h3 className="truncate whitespace-nowrap text-[12.5px] font-semibold text-on-surface">
             {showMotionSubPanel
               ? "Cảnh 1 - Đặt Kiểu Chuyển Động"
               : showColorSubPanel
@@ -270,17 +276,29 @@ export function HeyGenOptionsDrawer(props: HeyGenOptionsDrawerProps) {
                     ? "Chỉnh Sửa Giọng Nói"
                     : activeTab === "avatar"
                       ? "Avatar & Giọng nói"
-                      : "Phụ đề & Văn bản"}
+                      : "Phụ Đề"}
           </h3>
         </div>
-        <button
-          type="button"
-          aria-label="Thu gọn bảng tùy chỉnh"
-          onClick={onClose}
-          className="rounded-lg p-1.5 text-on-surface-variant transition-colors duration-150 hover:bg-surface-container-low hover:text-on-surface cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
-        >
-          <X className="size-4" aria-hidden="true" />
-        </button>
+        <div className="flex items-center gap-1">
+          {activeTab === "captions" && !hasActiveSubPanel ? (
+            <button
+              type="button"
+              onClick={() => setEnableCaption(false)}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-on-surface-variant transition-colors hover:bg-surface-container-low hover:text-on-surface"
+            >
+              <Trash2 className="size-3.5" aria-hidden="true" />
+              <span>Gỡ bỏ tất cả</span>
+            </button>
+          ) : null}
+          <button
+            type="button"
+            aria-label="Thu gọn bảng tùy chỉnh"
+            onClick={onClose}
+            className="rounded-lg p-1.5 text-on-surface-variant transition-colors duration-150 hover:bg-surface-container-low hover:text-on-surface cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+          >
+            <X className="size-4" aria-hidden="true" />
+          </button>
+        </div>
       </div>
 
       <div className="flex-1 space-y-3.5 overflow-y-auto px-4 py-3">
@@ -344,7 +362,7 @@ export function HeyGenOptionsDrawer(props: HeyGenOptionsDrawerProps) {
                 onClick={() => onExpressiveMotionChange(!expressiveMotion)}
                 className={cn(
                   "relative inline-flex h-7 w-14 shrink-0 cursor-pointer items-center rounded-full px-1.5 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface",
-                  expressiveMotion ? "bg-primary text-on-primary" : "bg-surface-container text-on-surface-variant",
+                  expressiveMotion ? "bg-[#00A3C4] text-white" : "bg-surface-container text-on-surface-variant",
                 )}
               >
                 <span
@@ -374,26 +392,24 @@ export function HeyGenOptionsDrawer(props: HeyGenOptionsDrawerProps) {
                 rows={4}
                 value={motionText}
                 onChange={(e) => onMotionTextChange(e.target.value)}
-                placeholder="Ví dụ: giữ giao tiếp bằng mắt trực tiếp với máy quay..."
-                className={cn(
-                  "w-full resize-y rounded-xl border bg-surface-container-lowest p-3 text-sm leading-relaxed text-on-surface placeholder:text-on-surface-variant/60 focus:border-primary focus:outline-none",
-                  HEYGEN_THEME.border,
-                )}
+                placeholder="Ví dụ: nghiêng người, nhìn vào camera, giơ ngón cái ở cuối..."
+                className="w-full resize-y rounded-xl border border-[#22B8CF] bg-surface-container-lowest p-3 text-sm leading-relaxed text-on-surface placeholder:text-on-surface-variant/60 focus:border-[#00A3C4] focus:outline-none focus:ring-0"
               />
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  onClick={() => onMotionTextChange("")}
-                  disabled={!motionText.trim()}
-                  className="cursor-pointer rounded-md px-2 py-1 text-xs font-medium text-on-surface-variant transition-colors hover:bg-surface-container-low hover:text-on-surface disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                >
-                  Xóa
-                </button>
-              </div>
+              {motionText.trim() ? (
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => onMotionTextChange("")}
+                    className="cursor-pointer rounded-md px-2 py-1 text-xs font-medium text-on-surface-variant transition-colors hover:bg-surface-container-low hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  >
+                    Xóa
+                  </button>
+                </div>
+              ) : null}
             </div>
 
-            <div className="space-y-3">
-              <div role="tablist" aria-label="Nhóm gợi ý chuyển động" className="flex items-center gap-4 border-b border-outline-variant/60">
+            <div className="space-y-3 pt-1">
+              <div role="tablist" aria-label="Nhóm gợi ý chuyển động" className="flex items-center gap-5">
                 {(
                   [
                     { id: "expression", label: "Biểu cảm" },
@@ -410,10 +426,10 @@ export function HeyGenOptionsDrawer(props: HeyGenOptionsDrawerProps) {
                       aria-selected={active}
                       onClick={() => setMotionPresetTab(tab.id)}
                       className={cn(
-                        "cursor-pointer border-b-2 pb-2 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                        "cursor-pointer border-b-2 pb-1.5 text-[13px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
                         active
-                          ? "border-primary text-on-surface"
-                          : "border-transparent text-on-surface-variant hover:text-on-surface",
+                          ? "border-[#00A3C4] font-semibold text-on-surface"
+                          : "border-transparent font-medium text-on-surface-variant hover:text-on-surface",
                       )}
                     >
                       {tab.label}
@@ -432,10 +448,10 @@ export function HeyGenOptionsDrawer(props: HeyGenOptionsDrawerProps) {
                       aria-pressed={active}
                       onClick={() => toggleMotionPreset(preset.prompt)}
                       className={cn(
-                        "cursor-pointer rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                        "cursor-pointer rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
                         active
-                          ? "border-primary bg-primary/10 text-primary"
-                          : `${HEYGEN_THEME.border} bg-surface-container-lowest text-on-surface hover:bg-surface-container-low`,
+                          ? "border-[#00A3C4] bg-[#EBF8FB] font-semibold text-on-surface"
+                          : "border-outline-variant/65 bg-surface-container-lowest text-on-surface hover:bg-surface-container-low",
                       )}
                     >
                       {preset.label}
@@ -525,7 +541,7 @@ export function HeyGenOptionsDrawer(props: HeyGenOptionsDrawerProps) {
                   onClick={() => setIsModelDropdownOpen((prev) => !prev)}
                   disabled={isLoadingLibrary}
                   className={cn(
-                    "flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-2.5 rounded-xl border bg-surface-container-lowest px-3 py-2.5 text-left transition-colors duration-150 disabled:cursor-wait disabled:opacity-70 focus-visible:border-primary focus-visible:outline-none",
+                    "flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-2.5 rounded-full border bg-surface-container-lowest px-3.5 py-2 text-left transition-colors duration-150 disabled:cursor-wait disabled:opacity-70 focus-visible:border-primary focus-visible:outline-none",
                     isModelDropdownOpen ? "border-primary" : `${HEYGEN_THEME.border} hover:border-primary/60`,
                   )}
                 >
@@ -566,7 +582,21 @@ export function HeyGenOptionsDrawer(props: HeyGenOptionsDrawerProps) {
                     Boolean(motionText.trim()) && !isLipSyncSelected && "border-primary/60 text-primary",
                   )}
                 >
-                  <SlidersHorizontal className="size-4" aria-hidden="true" />
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 24 24"
+                    className="size-[18px] text-on-surface"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <line x1="4" y1="8.5" x2="14" y2="8.5" />
+                    <circle cx="17.5" cy="8.5" r="2.75" />
+                    <circle cx="6.5" cy="15.5" r="2.75" />
+                    <line x1="10" y1="15.5" x2="20" y2="15.5" />
+                  </svg>
                 </button>
               </div>
 
@@ -717,102 +747,193 @@ export function HeyGenOptionsDrawer(props: HeyGenOptionsDrawerProps) {
           </>
         )}
 
-        {activeTab === "captions" && (
-          <div className="space-y-4">
-            <div className={`rounded-xl border ${HEYGEN_THEME.border} ${HEYGEN_THEME.surfaceMuted} p-3.5`}>
-              <div className="flex items-center justify-between gap-3">
-                <p className="text-sm font-medium text-on-surface">Phụ đề tự động</p>
-                <label className="relative inline-flex cursor-pointer items-center">
-                  <input type="checkbox" aria-label="Bật phụ đề tự động" checked={enableCaption} onChange={(e) => setEnableCaption(e.target.checked)} className="peer sr-only" />
-                  <div className="peer h-6 w-11 rounded-full bg-outline-variant after:absolute after:left-[2px] after:top-[2px] after:size-5 after:rounded-full after:bg-white after:shadow-xs after:transition-transform after:content-[''] peer-checked:bg-primary peer-checked:after:translate-x-5" />
-                </label>
-              </div>
-            </div>
+        {activeTab === "captions" && (() => {
+          const featuredBrand = HEYGEN_CAPTION_STYLES[0];
+          const query = captionSearch.trim().toLowerCase();
+          const gridStyles = HEYGEN_CAPTION_STYLES.slice(1).filter((style) => {
+            if (captionCategory !== "all" && style.category !== captionCategory) return false;
+            if (query && !style.label.toLowerCase().includes(query)) return false;
+            return true;
+          });
 
-            <div
-              draggable
-              onDragStart={(event) => {
-                event.dataTransfer.setData("application/x-heygen-caption", "caption");
-                event.dataTransfer.effectAllowed = "move";
-              }}
-              className="cursor-grab rounded-xl border border-dashed border-primary/40 bg-primary/5 p-3.5 transition-colors duration-150 hover:border-primary hover:bg-primary/10 active:cursor-grabbing"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-xs font-medium text-primary">Kéo vào khung xem trước</p>
+          const handleSelectCaptionStyle = (style: HeyGenCaptionStyleDefinition) => {
+            setEnableCaption(true);
+            setCaptionPreset(style.id);
+            setCaptionFontFamily(style.fontFamily);
+            setCaptionFontSize(style.fontSize);
+            setCaptionPrimaryColor(style.primaryColor);
+            setCaptionSecondaryColor(style.secondaryColor);
+          };
+
+          const renderCardSample = (style: HeyGenCaptionStyleDefinition, large = false) => {
+            const text = style.uppercase ? style.sample.toUpperCase() : style.sample;
+            const words = text.split(/\s+/);
+            const accentLower = style.accentWord?.toLowerCase();
+            const isBox = style.borderStyle === 3 && style.backgroundOpacity > 0 && style.backgroundColor.toLowerCase() !== style.cardBg.toLowerCase();
+
+            return (
+              <span
+                className={cn(
+                  "inline-block max-w-full leading-tight",
+                  large ? "text-[17px]" : "text-[11px]",
+                )}
+                style={{
+                  fontFamily: style.fontFamily,
+                  fontWeight: style.bold ? 800 : 500,
+                  fontStyle: style.italic ? "italic" : "normal",
+                  color: style.primaryColor,
+                  backgroundColor: isBox ? style.backgroundColor : undefined,
+                  padding: isBox ? (large ? "4px 10px" : "2px 6px") : undefined,
+                  borderRadius: isBox ? (style.id === "chat-pill" ? "9999px" : "5px") : undefined,
+                  textShadow:
+                    style.borderStyle === 1 && style.cardBg !== "#FFFFFF"
+                      ? `0 1px 4px ${style.outlineColor}`
+                      : undefined,
+                }}
+              >
+                {words.map((word, idx) => {
+                  const isAccent = Boolean(accentLower && word.toLowerCase() === accentLower);
+                  return (
+                    <span
+                      key={`${word}-${idx}`}
+                      style={isAccent ? { color: style.secondaryColor } : undefined}
+                    >
+                      {idx > 0 ? " " : ""}
+                      {word}
+                    </span>
+                  );
+                })}
+              </span>
+            );
+          };
+
+          return (
+            <div className="space-y-3">
+              {/* Featured Brand card */}
+              <button
+                type="button"
+                onClick={() => handleSelectCaptionStyle(featuredBrand)}
+                className={cn(
+                  "relative flex h-24 w-full cursor-pointer items-center justify-center overflow-hidden rounded-2xl px-4 text-center transition-all",
+                  enableCaption && captionPreset === featuredBrand.id
+                    ? "ring-2 ring-[#00A3C4] ring-offset-2 ring-offset-surface-container-lowest"
+                    : "hover:opacity-95",
+                )}
+                style={{ backgroundColor: featuredBrand.cardBg }}
+              >
+                <span className="absolute right-2.5 top-2.5 rounded-full bg-white px-2.5 py-0.5 text-[10px] font-semibold text-neutral-900 shadow-xs">
+                  {featuredBrand.label}
+                </span>
+                {renderCardSample(featuredBrand, true)}
+              </button>
+
+              {/* Search bar */}
+              <div className="relative">
+                <Search
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-3.5 top-1/2 size-3.5 -translate-y-1/2 text-on-surface-variant"
+                />
+                <input
+                  type="text"
+                  value={captionSearch}
+                  onChange={(e) => setCaptionSearch(e.target.value)}
+                  placeholder="Tìm kiểu"
+                  className="h-9 w-full rounded-full border border-outline-variant/75 bg-surface-container-lowest pl-9 pr-3 text-xs text-on-surface placeholder:text-on-surface-variant/60 focus:border-[#00A3C4] focus:outline-none"
+                />
+              </div>
+
+              {/* Count + Filter row */}
+              <div className="relative flex items-center gap-2">
+                <span className="inline-flex items-center gap-1 text-xs font-medium text-on-surface">
+                  <span>Tất cả</span>
+                  <span className="tabular-nums text-on-surface-variant">{gridStyles.length + 1}</span>
+                </span>
                 <button
                   type="button"
-                  onClick={() => setEnableCaption(false)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-error/25 bg-surface-container-lowest px-2 py-1 text-xs font-medium text-error transition-colors hover:bg-error/10 cursor-pointer"
+                  onClick={() => setIsCaptionFilterOpen((v) => !v)}
+                  className={cn(
+                    "inline-flex h-7 cursor-pointer items-center gap-1 rounded-full border px-2.5 text-xs font-medium transition-colors",
+                    captionCategory !== "all"
+                      ? "border-[#00A3C4] bg-[#EBF8FB] text-on-surface"
+                      : "border-outline-variant/75 bg-surface-container-lowest text-on-surface hover:bg-surface-container-low",
+                  )}
                 >
-                  <Trash2 className="size-3" aria-hidden="true" />
-                  Xóa phụ đề
+                  <span>
+                    {captionCategory === "all"
+                      ? "Bộ lọc"
+                      : HEYGEN_CAPTION_CATEGORIES.find((c) => c.id === captionCategory)?.label}
+                  </span>
+                  <ChevronDown className="size-3 text-on-surface-variant" aria-hidden="true" />
                 </button>
-              </div>
-              <div className={`mt-2.5 flex min-h-14 items-center justify-center rounded-xl border ${HEYGEN_THEME.border} bg-surface-container-lowest px-3 py-2 text-center`}>
-                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-on-surface">
-                  <Grip className="size-3.5 text-primary" aria-hidden="true" />
-                  Khối phụ đề
-                </span>
-              </div>
-            </div>
 
-            <div className="space-y-2">
-              <p className="text-xs font-medium text-on-surface-variant">Kiểu phụ đề</p>
-              <div className="grid grid-cols-1 gap-2.5">
-                {HEYGEN_CAPTION_STYLES.map((style) => {
-                  const isActive = captionPreset === style.id;
+                {isCaptionFilterOpen ? (
+                  <div className="absolute left-0 top-full z-30 mt-1.5 flex flex-wrap gap-1.5 rounded-2xl border border-outline-variant/80 bg-surface-container-lowest p-2 shadow-lg">
+                    {HEYGEN_CAPTION_CATEGORIES.map((cat) => (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => {
+                          setCaptionCategory(cat.id);
+                          setIsCaptionFilterOpen(false);
+                        }}
+                        className={cn(
+                          "cursor-pointer rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors",
+                          captionCategory === cat.id
+                            ? "border-[#00A3C4] bg-[#EBF8FB] text-on-surface"
+                            : "border-outline-variant/70 bg-surface-container-lowest text-on-surface-variant hover:text-on-surface",
+                        )}
+                      >
+                        {cat.label}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+
+              {/* 2-column HeyGen caption styles grid */}
+              <div className="grid grid-cols-2 gap-2.5">
+                {gridStyles.map((style) => {
+                  const isActive = enableCaption && captionPreset === style.id;
                   return (
-                    <button key={style.id} type="button" onClick={() => setCaptionPreset(style.id)} className={`rounded-xl border p-3 text-left transition-colors duration-150 cursor-pointer ${isActive ? "border-primary bg-primary/10" : `${HEYGEN_THEME.border} ${HEYGEN_THEME.surfaceMuted} hover:bg-surface-container-lowest`}`}>
-                      <p className="mb-2 text-xs font-medium text-on-surface-variant">{style.label}</p>
-                      <div className="flex min-h-16 items-center justify-center rounded-lg bg-slate-900 px-3 text-center">
-                        <span
-                          className={`${style.id === "outline" ? "font-bold text-white [text-shadow:-1px_-1px_0_#111,1px_-1px_0_#111,-1px_1px_0_#111,1px_1px_0_#111]" : style.id === "clean" ? "rounded-md bg-white px-3 py-1.5 font-medium text-zinc-800" : style.id === "highlight" ? "rounded-md bg-white px-3 py-1.5 font-semibold text-zinc-900" : "font-semibold italic"}`}
-                          style={{ fontFamily: captionFontFamily, fontSize: style.id === "outline" ? "17px" : "16px", color: style.id === "brand" ? captionSecondaryColor : undefined }}
-                        >
-                          {style.id === "brand" ? <><span style={{ color: captionPrimaryColor }}>Bring your</span>{" "}<span style={{ color: captionSecondaryColor }}>story to life</span></> : style.sample}
-                        </span>
+                    <button
+                      key={style.id}
+                      type="button"
+                      onClick={() => handleSelectCaptionStyle(style)}
+                      className={cn(
+                        "group relative flex h-24 cursor-pointer flex-col items-center justify-end overflow-hidden rounded-2xl border px-2 pb-3 pt-8 text-center transition-all",
+                        isActive
+                          ? "border-[#00A3C4] ring-2 ring-[#00A3C4]"
+                          : "border-outline-variant/65 hover:border-[#00A3C4]/60",
+                      )}
+                      style={{ backgroundColor: style.cardBg }}
+                    >
+                      <span className="absolute right-1.5 top-1.5 max-w-[calc(100%-12px)] truncate rounded-md bg-white/95 px-2 py-0.5 text-[10px] font-medium text-neutral-900 shadow-2xs">
+                        {style.label}
+                      </span>
+                      <div className="flex flex-1 items-center justify-center">
+                        {renderCardSample(style, false)}
                       </div>
                     </button>
                   );
                 })}
               </div>
             </div>
-
-            <Panel title="Văn bản">
-              <select
-                aria-label="Phông chữ phụ đề"
-                value={captionFontFamily}
-                onChange={(e) => setCaptionFontFamily(e.target.value)}
-                className={`h-9 w-full rounded-xl border ${HEYGEN_THEME.border} bg-surface-container-lowest px-3 text-sm text-on-surface focus:border-primary focus:outline-none`}
-              >
-                {HEYGEN_CAPTION_FONTS.map((font) => <option key={font} value={font}>{font.replaceAll("\"", "")}</option>)}
-              </select>
-              <div className="mt-2.5 flex items-center gap-3">
-                <input type="range" aria-label="Cỡ chữ phụ đề" min="18" max="56" step="1" value={captionFontSize} onChange={(e) => setCaptionFontSize(parseInt(e.target.value, 10))} className="flex-1 accent-primary" />
-                <span className="w-10 text-right text-sm font-medium tabular-nums text-on-surface">{captionFontSize}</span>
-              </div>
-            </Panel>
-
-            <Panel title="Màu sắc">
-              <div className="flex items-center gap-4">
-                <ColorField label="Màu chính" value={captionPrimaryColor} onChange={setCaptionPrimaryColor} />
-                <ColorField label="Màu phụ" value={captionSecondaryColor} onChange={setCaptionSecondaryColor} />
-              </div>
-            </Panel>
-          </div>
-        )}
+          );
+        })()}
       </div>
 
-      <div className={`border-t ${HEYGEN_THEME.border} ${HEYGEN_THEME.surface} p-3.5`}>
-        <button
-          type="button"
-          onClick={onRender}
-          disabled={isGenerating || Boolean(consentBlockMessage)}
-          className={`flex min-h-10 w-full items-center justify-center gap-2 rounded-full ${HEYGEN_THEME.accentSolid} px-4 py-2 text-sm font-medium text-on-primary shadow-xs transition-colors duration-150 ${HEYGEN_THEME.accentSolidHover} cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface`}
-        >
-          {isGenerating ? <><LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />Đang tạo video…</> : <><SlidersHorizontal className="size-4" aria-hidden="true" />Tạo video</>}
-        </button>
-      </div>
+      {!hasActiveSubPanel ? (
+        <div className={`border-t ${HEYGEN_THEME.border} ${HEYGEN_THEME.surface} p-3.5`}>
+          <button
+            type="button"
+            onClick={onRender}
+            disabled={isGenerating || Boolean(consentBlockMessage)}
+            className={`flex min-h-10 w-full items-center justify-center gap-2 rounded-full ${HEYGEN_THEME.accentSolid} px-4 py-2 text-sm font-medium text-on-primary shadow-xs transition-colors duration-150 ${HEYGEN_THEME.accentSolidHover} cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface`}
+          >
+            {isGenerating ? <><LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />Đang tạo video…</> : <><SlidersHorizontal className="size-4" aria-hidden="true" />Tạo video</>}
+          </button>
+        </div>
+      ) : null}
     </aside>
   );
 }
@@ -823,11 +944,10 @@ function OptionCard({ children, onClick, disabled = false, selected = false }: {
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className={`flex w-full items-center justify-between gap-2 rounded-xl border p-2.5 text-left transition-colors duration-150 cursor-pointer disabled:cursor-wait disabled:opacity-70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface ${
-        selected
-          ? "border-primary/70 bg-surface-container-lowest hover:border-primary hover:bg-primary/5"
-          : `${HEYGEN_THEME.border} ${HEYGEN_THEME.surface} hover:border-primary/60 hover:bg-surface-container-low/60`
-      }`}
+      className={`flex w-full items-center justify-between gap-2 rounded-xl border p-2.5 text-left transition-colors duration-150 cursor-pointer disabled:cursor-wait disabled:opacity-70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface ${selected
+        ? "border-primary/70 bg-surface-container-lowest hover:border-primary hover:bg-primary/5"
+        : `${HEYGEN_THEME.border} ${HEYGEN_THEME.surface} hover:border-primary/60 hover:bg-surface-container-low/60`
+        }`}
     >
       {children}
     </button>
@@ -889,11 +1009,10 @@ function ToggleCard({ active, onClick, label, icon }: { active: boolean; onClick
       className="group flex flex-col items-center gap-1.5 rounded-xl py-1 text-xs font-medium transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
     >
       <span
-        className={`flex size-11 items-center justify-center rounded-xl border transition-colors duration-150 ${
-          active
-            ? "border-primary bg-primary/10 text-primary"
-            : `${HEYGEN_THEME.border} ${HEYGEN_THEME.surface} text-on-surface-variant group-hover:border-outline group-hover:text-on-surface`
-        }`}
+        className={`flex size-11 items-center justify-center rounded-xl border transition-colors duration-150 ${active
+          ? "border-primary bg-primary/10 text-primary"
+          : `${HEYGEN_THEME.border} ${HEYGEN_THEME.surface} text-on-surface-variant group-hover:border-outline group-hover:text-on-surface`
+          }`}
       >
         {icon}
       </span>
@@ -908,11 +1027,10 @@ function SegmentButton({ active, onClick, label }: { active: boolean; onClick: (
       type="button"
       aria-pressed={active}
       onClick={onClick}
-      className={`rounded-xl border px-3 py-2 text-xs font-medium transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface ${
-        active
-          ? "border-primary/60 bg-primary/10 text-primary"
-          : `${HEYGEN_THEME.border} ${HEYGEN_THEME.surface} text-on-surface hover:bg-surface-container-low`
-      }`}
+      className={`rounded-xl border px-3 py-2 text-xs font-medium transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface ${active
+        ? "border-primary/60 bg-primary/10 text-primary"
+        : `${HEYGEN_THEME.border} ${HEYGEN_THEME.surface} text-on-surface hover:bg-surface-container-low`
+        }`}
     >
       {label}
     </button>
@@ -1614,223 +1732,202 @@ function EditVoiceSubPanel({
       ) : (
         <>
 
-      <div className="grid grid-cols-2 gap-3">
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-xs">
-            <label htmlFor="heygen-voice-speed" className="font-medium text-on-surface-variant">Tốc độ</label>
-            <span className="tabular-nums text-on-surface">{voiceSettings.speed.toFixed(2)}x</span>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <label htmlFor="heygen-voice-speed" className="font-medium text-on-surface-variant">Tốc độ</label>
+                <span className="tabular-nums text-on-surface">{voiceSettings.speed.toFixed(2)}x</span>
+              </div>
+              <input
+                id="heygen-voice-speed"
+                type="range"
+                min="0.5"
+                max="1.5"
+                step="0.05"
+                value={voiceSettings.speed}
+                onChange={(e) => onChange({ ...voiceSettings, speed: parseFloat(e.target.value) })}
+                className="h-1.5 w-full cursor-pointer appearance-none rounded-lg bg-outline-variant accent-primary"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <label htmlFor="heygen-voice-volume" className="font-medium text-on-surface-variant">Âm lượng</label>
+                <span className="tabular-nums text-on-surface">{voiceSettings.volume}%</span>
+              </div>
+              <input
+                id="heygen-voice-volume"
+                type="range"
+                min="0"
+                max="100"
+                step="1"
+                value={voiceSettings.volume}
+                onChange={(e) => onChange({ ...voiceSettings, volume: parseInt(e.target.value, 10) })}
+                className="h-1.5 w-full cursor-pointer appearance-none rounded-lg bg-outline-variant accent-primary"
+              />
+            </div>
           </div>
-          <input
-            id="heygen-voice-speed"
-            type="range"
-            min="0.5"
-            max="1.5"
-            step="0.05"
-            value={voiceSettings.speed}
-            onChange={(e) => onChange({ ...voiceSettings, speed: parseFloat(e.target.value) })}
-            className="h-1.5 w-full cursor-pointer appearance-none rounded-lg bg-outline-variant accent-primary"
-          />
-        </div>
 
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-xs">
-            <label htmlFor="heygen-voice-volume" className="font-medium text-on-surface-variant">Âm lượng</label>
-            <span className="tabular-nums text-on-surface">{voiceSettings.volume}%</span>
-          </div>
-          <input
-            id="heygen-voice-volume"
-            type="range"
-            min="0"
-            max="100"
-            step="1"
-            value={voiceSettings.volume}
-            onChange={(e) => onChange({ ...voiceSettings, volume: parseInt(e.target.value, 10) })}
-            className="h-1.5 w-full cursor-pointer appearance-none rounded-lg bg-outline-variant accent-primary"
-          />
-        </div>
-      </div>
-
-      <div className="grid grid-cols-2 gap-2.5">
-        <div className="space-y-1">
-          <label htmlFor="heygen-voice-language" className="block text-xs font-medium text-on-surface-variant">
-            Ngôn ngữ
-          </label>
-          <select
-            id="heygen-voice-language"
-            value={voiceSettings.language}
-            onChange={(e) => onChange({ ...voiceSettings, language: e.target.value })}
-            className={cn(
-              "h-9 w-full rounded-xl border bg-surface-container-lowest px-2.5 text-xs text-on-surface focus:border-primary focus:outline-none",
-              HEYGEN_THEME.border,
-            )}
-          >
-            {VOICE_LANGUAGE_OPTIONS.map((lang) => (
-              <option key={lang} value={lang}>
-                {lang}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="space-y-1">
-          <label htmlFor="heygen-voice-accent" className="block text-xs font-medium text-on-surface-variant">
-            Giọng nói
-          </label>
-          <select
-            id="heygen-voice-accent"
-            value={voiceSettings.accent}
-            onChange={(e) => onChange({ ...voiceSettings, accent: e.target.value })}
-            className={cn(
-              "h-9 w-full rounded-xl border bg-surface-container-lowest px-2.5 text-xs text-on-surface focus:border-primary focus:outline-none",
-              HEYGEN_THEME.border,
-            )}
-          >
-            <option value="original">Giọng gốc</option>
-          </select>
-        </div>
-      </div>
-
-      <div
-        ref={menuContainerRef}
-        className={cn("space-y-3 rounded-2xl border p-3", HEYGEN_THEME.border, HEYGEN_THEME.surfaceMuted)}
-      >
-        {HEYGEN_VOICE_ENGINES.length > 1 ? (
-          <div className="relative space-y-1.5">
-            <p className="text-xs font-medium text-on-surface-variant">Bộ máy giọng nói</p>
-            <button
-              type="button"
-              aria-haspopup="listbox"
-              aria-expanded={openMenu === "engine"}
-              aria-controls={engineListId}
-              onClick={() => setOpenMenu((prev) => (prev === "engine" ? "none" : "engine"))}
-              className={cn(
-                "flex h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-xl border bg-surface-container-lowest px-3 text-left text-sm text-on-surface transition-colors duration-150 focus-visible:border-primary focus-visible:outline-none",
-                openMenu === "engine" ? "border-primary" : `${HEYGEN_THEME.border} hover:border-primary/60`,
-              )}
-            >
-              <span className="flex min-w-0 items-center gap-2">
-                {activeEngine.id === "elevenlabs" ? (
-                  <ElevenLabsMarkIcon />
-                ) : (
-                  <AudioLines className="size-4 shrink-0 text-on-surface" aria-hidden="true" />
-                )}
-                <span className="truncate">{activeEngine.label}</span>
+          <div className="grid grid-cols-2 gap-2.5">
+            <div className="space-y-1">
+              <span className="block text-xs font-medium text-on-surface-variant">
+                Ngôn ngữ
               </span>
-              {openMenu === "engine" ? (
-                <ChevronUp className="size-4 shrink-0 text-on-surface-variant" aria-hidden="true" />
-              ) : (
-                <ChevronDown className="size-4 shrink-0 text-on-surface-variant" aria-hidden="true" />
-              )}
-            </button>
+              <HeyGenCustomSelect
+                ariaLabel="Ngôn ngữ"
+                value={voiceSettings.language}
+                onChange={(val) => onChange({ ...voiceSettings, language: val })}
+                options={VOICE_LANGUAGE_OPTIONS.map((lang) => ({ value: lang, label: lang }))}
+              />
+            </div>
 
-            {openMenu === "engine" ? (
-              <div
-                id={engineListId}
-                role="listbox"
-                aria-label="Chọn bộ máy giọng nói"
-                className="absolute inset-x-0 top-full z-30 mt-1 space-y-1 rounded-xl border border-outline-variant bg-surface-container-lowest p-1.5 shadow-lg"
-              >
-                {HEYGEN_VOICE_ENGINES.map((engine) => {
-                  const selected = engine.id === voiceSettings.engine;
-                  return (
-                    <button
-                      key={engine.id}
-                      type="button"
-                      role="option"
-                      aria-selected={selected}
-                      onClick={() => handleEngineSelect(engine.id)}
-                      className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
-                    >
-                      <span className="flex items-center gap-2">
-                        {engine.id === "elevenlabs" ? (
-                          <ElevenLabsMarkIcon />
-                        ) : (
-                          <AudioLines className="size-4 shrink-0 text-on-surface" aria-hidden="true" />
-                        )}
-                        <span>{engine.label}</span>
-                      </span>
-                      {selected ? <Check className="size-4 shrink-0 text-primary" aria-hidden="true" /> : null}
-                    </button>
-                  );
-                })}
+            <div className="space-y-1">
+              <span className="block text-xs font-medium text-on-surface-variant">
+                Giọng nói
+              </span>
+              <HeyGenCustomSelect
+                ariaLabel="Giọng nói"
+                value={voiceSettings.accent}
+                onChange={(val) => onChange({ ...voiceSettings, accent: val })}
+                options={[{ value: "original", label: "Giọng gốc" }]}
+              />
+            </div>
+          </div>
+
+          <div
+            ref={menuContainerRef}
+            className={cn("space-y-3 rounded-2xl border p-3", HEYGEN_THEME.border, HEYGEN_THEME.surfaceMuted)}
+          >
+            {voiceSettings.engine === "heygen" ? (
+              <div className="space-y-1.5">
+                <p className="text-xs font-medium text-on-surface-variant">Mức tương đồng</p>
+                <input
+                  type="range"
+                  aria-label="Mức tương đồng giọng nói"
+                  min="0"
+                  max="3"
+                  step="1"
+                  value={voiceSettings.similarity}
+                  onChange={(e) => onChange({ ...voiceSettings, similarity: parseInt(e.target.value, 10) })}
+                  className="h-1.5 w-full cursor-pointer appearance-none rounded-lg bg-outline-variant accent-primary"
+                />
+                <div className="flex items-center justify-between text-[11px] text-on-surface-variant">
+                  <span>Tự nhiên hơn</span>
+                  <span>Gần với bản gốc hơn</span>
+                </div>
               </div>
             ) : null}
           </div>
-        ) : null}
-
-        <div className="relative space-y-1.5">
-          <p className="text-xs font-medium text-on-surface-variant">Mẫu</p>
-          <button
-            type="button"
-            aria-haspopup="listbox"
-            aria-expanded={openMenu === "model"}
-            aria-controls={modelListId}
-            onClick={() => setOpenMenu((prev) => (prev === "model" ? "none" : "model"))}
-            className={cn(
-              "flex h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-xl border bg-surface-container-lowest px-3 text-left text-sm text-on-surface transition-colors duration-150 focus-visible:border-primary focus-visible:outline-none",
-              openMenu === "model" ? "border-primary" : `${HEYGEN_THEME.border} hover:border-primary/60`,
-            )}
-          >
-            <span className="truncate">{activeModel.label}</span>
-            {openMenu === "model" ? (
-              <ChevronUp className="size-4 shrink-0 text-on-surface-variant" aria-hidden="true" />
-            ) : (
-              <ChevronDown className="size-4 shrink-0 text-on-surface-variant" aria-hidden="true" />
-            )}
-          </button>
-
-          {openMenu === "model" ? (
-            <div
-              id={modelListId}
-              role="listbox"
-              aria-label="Chọn mẫu giọng nói"
-              className="absolute inset-x-0 top-full z-30 mt-1 space-y-1 rounded-xl border border-outline-variant bg-surface-container-lowest p-1.5 shadow-lg"
-            >
-              {availableModels.map((model) => {
-                const selected = model.id === activeModel.id;
-                return (
-                  <button
-                    key={model.id}
-                    type="button"
-                    role="option"
-                    aria-selected={selected}
-                    onClick={() => {
-                      onChange({ ...voiceSettings, model: model.id });
-                      setOpenMenu("none");
-                    }}
-                    className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary"
-                  >
-                    <span className="truncate">{model.label}</span>
-                    {selected ? <Check className="size-4 shrink-0 text-primary" aria-hidden="true" /> : null}
-                  </button>
-                );
-              })}
-            </div>
-          ) : null}
-        </div>
-
-        {voiceSettings.engine === "heygen" ? (
-          <div className="space-y-1.5 pt-1">
-            <p className="text-xs font-medium text-on-surface-variant">Mức tương đồng</p>
-            <input
-              type="range"
-              aria-label="Mức tương đồng giọng nói"
-              min="0"
-              max="3"
-              step="1"
-              value={voiceSettings.similarity}
-              onChange={(e) => onChange({ ...voiceSettings, similarity: parseInt(e.target.value, 10) })}
-              className="h-1.5 w-full cursor-pointer appearance-none rounded-lg bg-outline-variant accent-primary"
-            />
-            <div className="flex items-center justify-between text-[11px] text-on-surface-variant">
-              <span>Tự nhiên hơn</span>
-              <span>Gần với bản gốc hơn</span>
-            </div>
-          </div>
-        ) : null}
-      </div>
         </>
-      )}
+      )
+      }
+    </div >
+  );
+}
+
+export function HeyGenCustomSelect({
+  ariaLabel,
+  value,
+  onChange,
+  options,
+  pill = false,
+  placement = "bottom",
+  className,
+  menuClassName,
+}: {
+  ariaLabel: string;
+  value: string;
+  onChange: (value: string) => void;
+  options: ReadonlyArray<{ value: string; label: string }>;
+  pill?: boolean;
+  placement?: "bottom" | "top";
+  className?: string;
+  menuClassName?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const listId = useId();
+
+  useEffect(() => {
+    if (!open) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [open]);
+
+  const activeOption = options.find((opt) => opt.value === value) ?? options[0];
+
+  return (
+    <div ref={rootRef} className={cn("relative", className)}>
+      <button
+        type="button"
+        aria-label={ariaLabel}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={listId}
+        onClick={() => setOpen((prev) => !prev)}
+        className={cn(
+          "flex w-full cursor-pointer items-center justify-between gap-2 border bg-surface-container-lowest px-3 text-left text-xs font-medium text-on-surface transition-colors duration-150 focus-visible:outline-none",
+          pill ? "h-8 rounded-full" : "h-9 rounded-xl",
+          open ? "border-[#00A3C4] ring-1 ring-[#00A3C4]/25" : "border-outline-variant/80 hover:border-[#00A3C4]/60",
+        )}
+      >
+        <span className="truncate">{activeOption?.label ?? value}</span>
+        {open ? (
+          <ChevronUp className="size-3.5 shrink-0 text-on-surface-variant" aria-hidden="true" />
+        ) : (
+          <ChevronDown className="size-3.5 shrink-0 text-on-surface-variant" aria-hidden="true" />
+        )}
+      </button>
+
+      {open ? (
+        <div
+          id={listId}
+          role="listbox"
+          aria-label={ariaLabel}
+          className={cn(
+            "absolute z-50 max-h-52 space-y-0.5 overflow-y-auto rounded-2xl border border-outline-variant/75 bg-surface-container-lowest p-1.5 shadow-[0_12px_32px_-8px_rgba(15,23,42,0.18)]",
+            placement === "top" ? "bottom-full mb-1.5" : "top-full mt-1.5",
+            menuClassName ?? "inset-x-0",
+          )}
+        >
+          {options.map((opt) => {
+            const selected = opt.value === value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                onClick={() => {
+                  onChange(opt.value);
+                  setOpen(false);
+                }}
+                className={cn(
+                  "flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-xs transition-colors",
+                  selected
+                    ? "bg-[#EBF8FB] font-semibold text-on-surface"
+                    : "font-normal text-on-surface hover:bg-surface-container-low",
+                )}
+              >
+                <span className="truncate">{opt.label}</span>
+                {selected ? <Check className="size-3.5 shrink-0 text-[#00A3C4]" aria-hidden="true" /> : null}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
     </div>
   );
 }

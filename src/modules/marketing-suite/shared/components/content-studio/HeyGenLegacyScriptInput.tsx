@@ -119,7 +119,7 @@ export function HeyGenLegacyScriptInput({
               value={scriptBody}
               onChange={(e) => handleBodyChange(e.target.value)}
               placeholder={placeholder}
-              className="min-h-32 flex-1 resize-none bg-transparent text-sm leading-relaxed text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none"
+              className="min-h-32 flex-1 resize-none border-0! bg-transparent text-sm leading-relaxed text-on-surface shadow-none! outline-none! ring-0! placeholder:text-on-surface-variant/60 focus:border-0! focus:outline-none! focus:ring-0!"
             />
           </div>
         </div>

@@ -25,7 +25,6 @@ type StudentSubTab =
   | "CHẤT LƯỢNG HỌC VIÊN"
   | "LỊCH THI"
   | "HỌC PHÍ"
-  | "THÔNG BÁO"
   | "PHÒNG HỌC"
   | "TÀI NGUYÊN";
 
@@ -37,7 +36,6 @@ const EnrollmentLifecyclePage = lazy(() => import("./pages/EnrollmentLifecycle/E
 const LearningRoadmapPage = lazy(() => import("./pages/LearningRoadmap/LearningRoadmapPage").then((m) => ({ default: m.LearningRoadmapPage })));
 const ExamsPage = lazy(() => import("./pages/Exams/ExamsPage").then((m) => ({ default: m.ExamsPage })));
 const FeesPage = lazy(() => import("./pages/Fees/FeesPage").then((m) => ({ default: m.FeesPage })));
-const NotificationsPage = lazy(() => import("./pages/Notifications/NotificationsPage").then((m) => ({ default: m.NotificationsPage })));
 const ResourcesPage = lazy(() => import("./pages/Resources/ResourcesPage").then((m) => ({ default: m.ResourcesPage })));
 const ClassroomsPage = lazy(() => import("./pages/Classrooms/ClassroomsPage").then((m) => ({ default: m.ClassroomsPage })));
 const AddStudentModal = lazy(() => import("./components/Student/AddStudentModal").then((m) => ({ default: m.AddStudentModal })));
@@ -52,7 +50,6 @@ const SUB_TAB_ROUTES = [
   { slug: "lich-thi", value: "LỊCH THI" as const, label: "Lịch thi" },
   { slug: "phong-hoc", value: "PHÒNG HỌC" as const, label: "Phòng học" },
   { slug: "tai-nguyen", value: "TÀI NGUYÊN" as const, label: "Thiết bị" },
-  { slug: "thong-bao", value: "THÔNG BÁO" as const, label: "Thông báo" },
   { slug: "bao-luu-hoc-lai", value: "BAO_LUU_HOC_LAI" as const, label: "Bảo lưu & học lại" },
   { slug: "lo-trinh-va-cho-lop", value: "LO_TRINH_CHO_LOP" as const, label: "Lộ trình & chờ lớp" },
 ];
@@ -165,8 +162,6 @@ export default function StudentManagementTab() {
         return <ExamsPage selectedCenter={selectedCenter} canManage={canManage("exam")} />;
       case "HỌC PHÍ":
         return <FeesPage onSelectStudent={handleOpenStudent} selectedCenter={selectedCenter} />;
-      case "THÔNG BÁO":
-        return <NotificationsPage canManage={canManage("student-notification")} />;
       case "PHÒNG HỌC":
         return <ClassroomsPage canManage={canManage("classroom")} />;
       case "TÀI NGUYÊN":
