@@ -88,22 +88,22 @@ export function HeyGenVerticalToolbar({
               className={cn(
                 "group flex shrink-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl px-2 py-1.5 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface lg:w-full lg:px-1",
                 isActive
-                  ? "text-primary"
+                  ? "text-on-surface"
                   : "text-on-surface hover:bg-surface-container-low",
               )}
               title={item.label}
             >
               <span
                 className={cn(
-                  "flex size-8 items-center justify-center rounded-xl transition-colors duration-150",
+                  "flex size-9 items-center justify-center rounded-full transition-colors duration-150",
                   isActive
-                    ? "bg-primary/10 text-primary"
+                    ? "bg-neutral-900 text-white shadow-xs"
                     : "bg-transparent text-on-surface group-hover:bg-surface-container",
                 )}
               >
                 <Icon className="size-4.5" strokeWidth={1.75} aria-hidden="true" />
               </span>
-              <span className={cn("max-w-16 text-center text-[10px] leading-tight", isActive ? "font-semibold" : "font-medium")}>
+              <span className={cn("max-w-16 text-center text-[10px] leading-tight", isActive ? "font-semibold text-on-surface" : "font-medium text-on-surface-variant")}>
                 {item.label}
               </span>
             </button>

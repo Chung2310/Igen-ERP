@@ -172,12 +172,34 @@ function defaultWidthForType(type: LeadIntakeFieldType): number {
   return 164;
 }
 
+function normalizeColumnLabel(value: string): string {
+  return value.trim().toLocaleLowerCase("vi").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d");
+}
+
 function readCellValue(lead: ExtendedLeadCard, col: LeadSheetColumn, useSharedFields: boolean): string {
   if (col.kind === "intake") {
-    if (!useSharedFields && !leadHasIntakeField(lead, col)) return "";
+    const isCompanyOrShared = useSharedFields || !col.accountId;
+    if (!isCompanyOrShared && !leadHasIntakeField(lead, col)) return "";
     const key = col.answerKey || col.key;
-    const fallbackName = useSharedFields && isNameField({ key, label: col.label }) ? lead.customerName : "";
-    return lead.answers?.[key] || fallbackName;
+    const directAnswer = lead.answers?.[key];
+    if (directAnswer) return directAnswer;
+
+    if (isCompanyOrShared) {
+      if (isNameField({ key, label: col.label }) && lead.customerName) return lead.customerName;
+      if ((col.type === "phone" || key === "phone" || key === "so_dien_thoai") && lead.phone) return lead.phone;
+      if ((col.type === "email" || key === "email") && lead.email) return lead.email;
+      if ((key === "company" || key === "doanh_nghiep" || key === "cong_ty") && lead.company) return lead.company;
+      if ((key === "nhu_cau" || key === "need" || key === "productOfChoice") && lead.productOfChoice) return lead.productOfChoice;
+
+      const targetLabel = normalizeColumnLabel(col.label);
+      if (targetLabel && lead.intakeFields?.length && lead.answers) {
+        const matchedSnapshot = lead.intakeFields.find((snapshot) => normalizeColumnLabel(snapshot.label) === targetLabel);
+        if (matchedSnapshot && lead.answers[matchedSnapshot.key]) {
+          return lead.answers[matchedSnapshot.key];
+        }
+      }
+    }
+    return "";
   }
   switch (col.key) {
     case "customerName":
@@ -225,6 +247,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
   const [sortField, setSortField] = useState<string>("updatedAt");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [profiles, setProfiles] = useState<ActiveLeadIntakeProfile[]>([]);
+  const [pendingAppliedFieldKeys, setPendingAppliedFieldKeys] = useState<string[] | null>(null);
   const [columnMenuOpen, setColumnMenuOpen] = useState(false);
 
   const [builderState, setBuilderState] = useState<{
@@ -236,6 +259,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
 
   // Clean ErpModal for adding 1 column straight from the table header
   const [quickColModalOpen, setQuickColModalOpen] = useState(false);
+  const [editingQuickCol, setEditingQuickCol] = useState<LeadSheetColumn | null>(null);
   const [quickColLabel, setQuickColLabel] = useState("");
   const [quickColType, setQuickColType] = useState<LeadIntakeFieldType>("text");
   const [quickColOptions, setQuickColOptions] = useState("Lựa chọn 1, Lựa chọn 2");
@@ -487,8 +511,10 @@ export const LeadTable: React.FC<LeadTableProps> = ({
     try {
       const activeProfiles = await crmService.getActiveLeadIntakeProfiles();
       setProfiles(activeProfiles);
+      return activeProfiles;
     } catch {
       // Do not fail sheet rendering if optional profiles fail to load.
+      return null;
     }
   }, []);
 
@@ -668,6 +694,36 @@ export const LeadTable: React.FC<LeadTableProps> = ({
     return [...anchorNameCol, ...excelContactColumns.map(col => ({ ...col, visibleForExcel: true })),
       ...intakeColumns, ...optionalSystemColumns.filter(col => !excelContactColumns.includes(col))];
   }, [activeChannel, accountId, scopedProfile, profiles, leads, companyProfile, companyWideApplied]);
+
+  useEffect(() => {
+    if (!pendingAppliedFieldKeys || pendingAppliedFieldKeys.length === 0) return;
+    const allSavedPresent = pendingAppliedFieldKeys.every((fieldKey) =>
+      allColumns.some((col) => col.kind === "intake" && col.answerKey === fieldKey),
+    );
+    if (!allSavedPresent) return;
+
+    const savedKeySet = new Set(pendingAppliedFieldKeys);
+    const matchedIntakeKeys = allColumns
+      .filter((col) => col.kind === "intake" && col.answerKey && savedKeySet.has(col.answerKey))
+      .map((col) => col.key);
+    const matchedSet = new Set(matchedIntakeKeys);
+    const nextHiddenKeys = Array.from(
+      new Set([
+        ...DEFAULT_HIDDEN_SYSTEM_COLUMNS,
+        "createdAt",
+        "customerName",
+        ...allColumns.filter((col) => !matchedSet.has(col.key)).map((col) => col.key),
+      ]),
+    ).filter((key) => key !== "showSystemName" && !matchedSet.has(key));
+    const nextExcelHiddenKeys = ["customerName", "phone", "email", "company"];
+
+    setLayoutPrefs((current) => ({
+      ...current,
+      hiddenKeys: nextHiddenKeys,
+      excelHiddenKeys: nextExcelHiddenKeys,
+    }));
+    setPendingAppliedFieldKeys(null);
+  }, [pendingAppliedFieldKeys, allColumns]);
 
   const visibleColumns = useMemo(() => {
     const hidden = new Set(layoutPrefs.hiddenKeys);
@@ -1195,6 +1251,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
   }
 
   function openQuickAddColumnModal() {
+    setEditingQuickCol(null);
     setQuickColLabel("");
     setQuickColType("text");
     setQuickColOptions("Lựa chọn 1, Lựa chọn 2");
@@ -1203,13 +1260,93 @@ export const LeadTable: React.FC<LeadTableProps> = ({
     setQuickColModalOpen(true);
   }
 
+  function openQuickEditColumnModal(col: LeadSheetColumn) {
+    setEditingQuickCol(col);
+    setQuickColLabel(col.label);
+    setQuickColType(col.type || "text");
+    setQuickColOptions(col.options?.length ? col.options.join(", ") : "Lựa chọn 1, Lựa chọn 2");
+    setQuickColRequired(Boolean(col.required));
+    setQuickColError("");
+    setQuickColModalOpen(true);
+  }
+
   async function handleQuickAddColumn(event: React.FormEvent) {
     event.preventDefault();
     const label = quickColLabel.trim();
     if (!label || quickColBusy) {
-      if (!label) setQuickColError("Nhập tên cột mới.");
+      if (!label) setQuickColError(editingQuickCol ? "Nhập tên cột." : "Nhập tên cột mới.");
       return;
     }
+    const options = (quickColType === "single_select" || quickColType === "multi_select")
+      ? quickColOptions.split(",").map(opt => opt.trim()).filter(Boolean)
+      : [];
+    if ((quickColType === "single_select" || quickColType === "multi_select") && options.length < 2) {
+      setQuickColError("Cột lựa chọn cần ít nhất 2 lựa chọn (ngăn cách bằng dấu phẩy).");
+      return;
+    }
+
+    if (editingQuickCol && editingQuickCol.answerKey) {
+      const targetPlatform = editingQuickCol.platform;
+      const targetAccountId = editingQuickCol.accountId;
+      const isExcelColumn = editingQuickCol.answerKey.startsWith("excel_");
+      const targetProfile = targetPlatform && targetAccountId
+        ? profiles.find(p => p.platform === targetPlatform && p.accountId === targetAccountId) || scopedProfile
+        : companyProfile || scopedProfile;
+      const existsInProfile = Boolean(targetProfile?.fields.some(field => field.key === editingQuickCol.answerKey));
+      if (!isExcelColumn && !targetProfile) {
+        setQuickColError("Không tìm thấy bộ trường chứa cột này.");
+        return;
+      }
+      setQuickColBusy(true);
+      setQuickColError("");
+      try {
+        if (isExcelColumn) {
+          await crmService.updateLeadIntakeColumn(editingQuickCol.answerKey, {
+            label: label.slice(0, 100),
+            type: quickColType,
+            required: quickColRequired,
+            options: options.slice(0, 30),
+          });
+        }
+        if (targetProfile && existsInProfile) {
+          const updatedFields = targetProfile.fields.map(field =>
+            field.key === editingQuickCol.answerKey
+              ? {
+                  ...field,
+                  label: label.slice(0, 100),
+                  type: quickColType,
+                  required: quickColRequired,
+                  options: options.slice(0, 30),
+                  question: field.question || defaultBotQuestion(label, quickColType).slice(0, 300),
+                }
+              : field,
+          );
+          const scope = targetPlatform && targetAccountId
+            ? { platform: targetPlatform, accountId: targetAccountId }
+            : undefined;
+          await crmService.saveAndActivateLeadIntakeProfile({
+            ...scope,
+            ...(targetProfile.applyToAllAccounts ? { applyToAllAccounts: true } : {}),
+            goal: targetProfile.goal || "Thu thập thông tin khách hàng tiềm năng",
+            completionMessage: targetProfile.completionMessage || "Cảm ơn anh/chị đã cung cấp thông tin, bên em sẽ tư vấn ngay ạ.",
+            fields: updatedFields,
+            needGroups: targetProfile.needGroups,
+            sourceDocumentIds: targetProfile.sourceDocumentIds || [],
+          });
+        }
+        setQuickColModalOpen(false);
+        setEditingQuickCol(null);
+        toast.success(`Đã cập nhật cột "${label}".`);
+        await loadProfiles();
+        void loadLeads();
+      } catch (cause) {
+        setQuickColError(cause instanceof Error ? cause.message : "Không thể cập nhật cột.");
+      } finally {
+        setQuickColBusy(false);
+      }
+      return;
+    }
+
     const baseProfile = scopedProfile;
     const existingFields = baseProfile?.fields || [];
     if (existingFields.length >= 30) {
@@ -1218,13 +1355,6 @@ export const LeadTable: React.FC<LeadTableProps> = ({
     }
     const usedKeys = new Set(existingFields.map(field => field.key));
     const key = toIntakeFieldKey(label, usedKeys);
-    const options = (quickColType === "single_select" || quickColType === "multi_select")
-      ? quickColOptions.split(",").map(opt => opt.trim()).filter(Boolean)
-      : [];
-    if ((quickColType === "single_select" || quickColType === "multi_select") && options.length < 2) {
-      setQuickColError("Cột lựa chọn cần ít nhất 2 lựa chọn (ngăn cách bằng dấu phẩy).");
-      return;
-    }
 
     const nextField: LeadIntakeField = {
       key,
@@ -1263,34 +1393,41 @@ export const LeadTable: React.FC<LeadTableProps> = ({
     if (!deleteColumnTarget || deletingColumn || !deleteColumnTarget.answerKey) return;
     const targetPlatform = deleteColumnTarget.platform;
     const targetAccountId = deleteColumnTarget.accountId;
+    const isExcelColumn = deleteColumnTarget.answerKey.startsWith("excel_");
     const targetProfile = targetPlatform && targetAccountId
       ? profiles.find(p => p.platform === targetPlatform && p.accountId === targetAccountId) || scopedProfile
       : companyProfile || scopedProfile;
-    if (!targetProfile) {
+    const existsInProfile = Boolean(targetProfile?.fields.some(field => field.key === deleteColumnTarget.answerKey));
+    if (!isExcelColumn && !targetProfile) {
       setDeleteColumnTarget(null);
       return;
     }
 
     setDeletingColumn(true);
     try {
-      const remaining = targetProfile.fields.filter(field => field.key !== deleteColumnTarget.answerKey);
-      const scope = targetPlatform && targetAccountId
-        ? { platform: targetPlatform, accountId: targetAccountId }
-        : undefined;
-      if (remaining.length === 0) {
-        await crmService.archiveLeadIntakeProfile(scope);
-      } else {
-        await crmService.saveAndActivateLeadIntakeProfile({
-          ...scope,
-          goal: targetProfile.goal || "Thu thập thông tin khách hàng tiềm năng",
-          completionMessage: targetProfile.completionMessage || "Cảm ơn anh/chị đã cung cấp thông tin, bên em sẽ tư vấn ngay ạ.",
-          fields: remaining,
-          applyToAllAccounts: targetProfile.applyToAllAccounts,
-          needGroups: targetProfile.needGroups?.map(group => ({
-            ...group, fieldKeys: group.fieldKeys.filter(key => key !== deleteColumnTarget.answerKey),
-          })),
-          sourceDocumentIds: targetProfile.sourceDocumentIds || [],
-        });
+      if (isExcelColumn) {
+        await crmService.deleteLeadIntakeColumn(deleteColumnTarget.answerKey);
+      }
+      if (targetProfile && existsInProfile) {
+        const remaining = targetProfile.fields.filter(field => field.key !== deleteColumnTarget.answerKey);
+        const scope = targetPlatform && targetAccountId
+          ? { platform: targetPlatform, accountId: targetAccountId }
+          : undefined;
+        if (remaining.length === 0) {
+          await crmService.archiveLeadIntakeProfile(scope);
+        } else {
+          await crmService.saveAndActivateLeadIntakeProfile({
+            ...scope,
+            goal: targetProfile.goal || "Thu thập thông tin khách hàng tiềm năng",
+            completionMessage: targetProfile.completionMessage || "Cảm ơn anh/chị đã cung cấp thông tin, bên em sẽ tư vấn ngay ạ.",
+            fields: remaining,
+            applyToAllAccounts: targetProfile.applyToAllAccounts,
+            needGroups: targetProfile.needGroups?.map(group => ({
+              ...group, fieldKeys: group.fieldKeys.filter(key => key !== deleteColumnTarget.answerKey),
+            })),
+            sourceDocumentIds: targetProfile.sourceDocumentIds || [],
+          });
+        }
       }
       toast.success(`Đã xóa cột "${deleteColumnTarget.label}" khỏi Sheet.`);
       setDeleteColumnTarget(null);
@@ -1994,16 +2131,13 @@ export const LeadTable: React.FC<LeadTableProps> = ({
                           </span>
                         )}
 
-                        {col.kind === "intake" && col.answerKey && !col.answerKey.startsWith("excel_") && (
+                        {col.kind === "intake" && col.answerKey && (
                           <div className="flex shrink-0 items-center gap-0.5">
                             <button
                               type="button"
                               aria-label={`Sửa cột ${col.label}`}
                               title={`Sửa cột ${col.label}`}
-                              onClick={() => {
-                                const targetAccountKey = col.platform && col.accountId ? `${col.platform}:${col.accountId}` : "company";
-                                setBuilderState({ open: true, addColumn: false, accountKey: targetAccountKey, focusFieldKey: col.answerKey });
-                              }}
+                              onClick={() => openQuickEditColumnModal(col)}
                               className="inline-flex size-5 items-center justify-center rounded text-on-surface-variant opacity-70 hover:bg-surface-container hover:text-primary hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-1 focus-visible:outline-primary"
                             >
                               <Pencil aria-hidden="true" className="size-3" />
@@ -2177,7 +2311,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
                           );
                         }
 
-                        const intakeApplicable = col.kind !== "intake" || companyWideApplied || activeChannel !== "all" || leadHasIntakeField(lead, col);
+                        const intakeApplicable = col.kind !== "intake" || companyWideApplied || !col.accountId || activeChannel !== "all" || leadHasIntakeField(lead, col);
                         const cellValue = readCellValue(lead, col, companyWideApplied);
 
                         return (
@@ -2319,19 +2453,32 @@ export const LeadTable: React.FC<LeadTableProps> = ({
         )}
       </div>
 
-      {/* Simple Quick Add Column Modal using standard ErpModal + StyledSelect */}
+      {/* Simple Quick Add / Edit Column Modal using standard ErpModal + StyledSelect */}
       <ErpModal
         isOpen={quickColModalOpen}
-        title={companyWideApplied ? "Thêm cột chung cho mọi Page/OA" : activeAccount ? `Thêm cột mới (${activeAccount.displayName})` : "Thêm cột mới vào Lead Sheet"}
+        title={
+          editingQuickCol
+            ? `Sửa cột "${editingQuickCol.label}"`
+            : companyWideApplied
+              ? "Thêm cột chung cho mọi Page/OA"
+              : activeAccount
+                ? `Thêm cột mới (${activeAccount.displayName})`
+                : "Thêm cột mới vào Lead Sheet"
+        }
         maxWidth="max-w-sm"
         closeDisabled={quickColBusy}
         onClose={() => {
-          if (!quickColBusy) setQuickColModalOpen(false);
+          if (!quickColBusy) {
+            setQuickColModalOpen(false);
+            setEditingQuickCol(null);
+          }
         }}
       >
         <form onSubmit={(event) => void handleQuickAddColumn(event)} className="space-y-3">
           <div className="space-y-1">
-            <label htmlFor="quick-col-label" className="block text-xs text-on-surface-variant">Tên cột mới</label>
+            <label htmlFor="quick-col-label" className="block text-xs text-on-surface-variant">
+              {editingQuickCol ? "Tên cột" : "Tên cột mới"}
+            </label>
             <input
               id="quick-col-label"
               autoFocus
@@ -2397,14 +2544,17 @@ export const LeadTable: React.FC<LeadTableProps> = ({
               <button
                 type="button"
                 disabled={quickColBusy}
-                onClick={() => setQuickColModalOpen(false)}
+                onClick={() => {
+                  setQuickColModalOpen(false);
+                  setEditingQuickCol(null);
+                }}
                 className={secondaryBtnClass}
               >
                 Hủy
               </button>
               <button type="submit" disabled={quickColBusy || !quickColLabel.trim()} className={primaryCreateButtonClass}>
                 {quickColBusy && <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />}
-                Thêm cột
+                {editingQuickCol ? "Lưu thay đổi" : "Thêm cột"}
               </button>
             </div>
           </div>
@@ -2447,7 +2597,16 @@ export const LeadTable: React.FC<LeadTableProps> = ({
           } else {
             toast.success(appliesToAll ? "Đã áp dụng bộ trường Lead cho mọi Page/OA." : "Đã áp dụng cấu hình Lead mặc định.");
           }
-          void loadProfiles();
+          void loadProfiles().then((activeProfiles) => {
+            if (!activeProfiles) return;
+            const targetProfile = savedAccount
+              ? activeProfiles.find((p) => p.platform === savedAccount.platform && p.accountId === savedAccount.accountId)
+              : activeProfiles.find((p) => !p.platform && !p.accountId);
+            const savedFieldKeys = (targetProfile?.fields || []).map((field) => field.key);
+            if (savedFieldKeys.length > 0) {
+              setPendingAppliedFieldKeys(savedFieldKeys);
+            }
+          });
           void loadLeads();
         }}
       />
@@ -2465,10 +2624,14 @@ export const LeadTable: React.FC<LeadTableProps> = ({
         lead={leads.find(lead => lead.id === detailLead?.id) ?? detailLead}
         configuredFields={scopedProfile?.fields || []}
         sharedFields={companyWideApplied ? companyProfile?.fields : undefined}
+        visibleColumnKeys={visibleColumns.map((col) => (col.kind === "intake" && col.answerKey ? col.answerKey : col.key))}
         onClose={closeDetailLead}
         onUpdated={(updated) => {
           setLeads(current => current.map(item => (item.id === updated.id ? updated : item)));
           toast.success("Đã lưu thay đổi Lead.");
+        }}
+        onSummaryUpdated={(leadId, chatSummary) => {
+          setLeads(current => current.map(item => (item.id === leadId ? { ...item, chatSummary } : item)));
         }}
         onOpenChat={(lead) => {
           setDetailLead(null);

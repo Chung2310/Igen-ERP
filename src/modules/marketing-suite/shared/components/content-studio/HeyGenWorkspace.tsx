@@ -11,6 +11,7 @@ import { HeyGenVerticalToolbar, type HeyGenTab } from "./HeyGenVerticalToolbar";
 import { DirectVoiceStyleModal, EditVoiceEngineModal, VoiceMirrorModal } from "./HeyGenVoiceDeliveryModals";
 import {
   DEFAULT_HEYGEN_VOICE_SETTINGS,
+  getHeyGenCaptionStyleById,
   getHeyGenModelIdByEngineType,
   HEYGEN_LIP_SYNC_MODEL_ID,
   HEYGEN_MODEL_OPTIONS,
@@ -200,11 +201,11 @@ export function HeyGenWorkspace({
   const [activeTab, setActiveTab] = useState<HeyGenTab>("avatar");
   const [isDrawerOpen, setIsDrawerOpen] = useState(true);
   const [enableCaption, setEnableCaption] = useState(false);
-  const [captionPreset, setCaptionPreset] = useState<"brand" | "clean" | "outline" | "highlight">("brand");
-  const [captionFontFamily, setCaptionFontFamily] = useState('"Be Vietnam Pro", Inter, sans-serif');
-  const [captionFontSize, setCaptionFontSize] = useState(28);
-  const [captionPrimaryColor, setCaptionPrimaryColor] = useState("#9bff4f");
-  const [captionSecondaryColor, setCaptionSecondaryColor] = useState("#ffffff");
+  const [captionPreset, setCaptionPreset] = useState<string>("brand");
+  const [captionFontFamily, setCaptionFontFamily] = useState('Georgia, "Times New Roman", serif');
+  const [captionFontSize, setCaptionFontSize] = useState(30);
+  const [captionPrimaryColor, setCaptionPrimaryColor] = useState("#FFFFFF");
+  const [captionSecondaryColor, setCaptionSecondaryColor] = useState("#7C6CF6");
   const [captionPosition, setCaptionPosition] = useState<"top" | "middle" | "bottom">("bottom");
   const [captionOffset, setCaptionOffset] = useState({ x: 50, y: 86 });
   const [avatarBackground, setAvatarBackground] = useState<"customize" | "remove" | "color">("customize");
@@ -698,9 +699,31 @@ export function HeyGenWorkspace({
     setJobVideoUrl("");
 
     try {
+      const selectedCaptionDef = getHeyGenCaptionStyleById(captionPreset);
+      const captionStylePayload = enableCaption
+        ? {
+            presetId: selectedCaptionDef.id,
+            fontFamily: captionFontFamily || selectedCaptionDef.fontFamily,
+            fontSize: captionFontSize || selectedCaptionDef.fontSize,
+            primaryColor: captionPrimaryColor || selectedCaptionDef.primaryColor,
+            secondaryColor: captionSecondaryColor || selectedCaptionDef.secondaryColor,
+            backgroundColor: selectedCaptionDef.backgroundColor,
+            backgroundOpacity: selectedCaptionDef.backgroundOpacity,
+            outlineColor: selectedCaptionDef.outlineColor,
+            outlineWidth: selectedCaptionDef.outlineWidth,
+            uppercase: selectedCaptionDef.uppercase,
+            italic: selectedCaptionDef.italic,
+            bold: selectedCaptionDef.bold,
+            borderStyle: selectedCaptionDef.borderStyle,
+            positionX: captionOffset.x,
+            positionY: captionOffset.y,
+          }
+        : undefined;
+
       const payload: any = {
         avatarId: selectedAvatarId,
         enableCaption,
+        captionStyle: captionStylePayload,
         aspectRatio,
         resolution: selectedModel.resolution,
         engineType: selectedModel.engineType,

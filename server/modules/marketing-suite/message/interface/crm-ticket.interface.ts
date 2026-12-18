@@ -1,6 +1,7 @@
 import { Document } from "mongoose";
 import type { LeadNeed, LeadTargetModule } from "../../../../../shared/marketing-suite/lead-intake";
 import type { LeadCustomerTransfer } from "../../../../../shared/marketing-suite/lead-customer-transfer";
+import type { LeadChatSummary } from "../../../../../shared/marketing-suite/lead-chat-summary";
 import type { TelecomInvoicePlatform } from "../../../../../shared/marketing-suite/telecom-invoice";
 
 export interface ILeadProductSelection {
@@ -59,5 +60,6 @@ export interface ICRMTicket extends Document {
   telecomPlatform?: TelecomInvoicePlatform;
   customerTransfer?: LeadCustomerTransfer<Date>;
   needs?: LeadNeed[];
+  chatSummary?: LeadChatSummary;
   moduleSync?: { targetModule: LeadTargetModule; targetRecordId: string; syncedAt: Date; syncedBy: string };
 }

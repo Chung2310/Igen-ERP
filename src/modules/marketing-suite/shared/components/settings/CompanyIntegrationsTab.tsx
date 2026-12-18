@@ -5,6 +5,7 @@ import {
   Trash2, FileEdit, CheckCircle, Copy, Globe, RefreshCw, X, Search, Music2
 } from "lucide-react";
 import { toast } from "../../../../../pages/Toast";
+import { ConfirmDialog } from "../../../../../components/common/ConfirmDialog";
 import { socialIntegrationService, SocialIntegration } from "../../services/socialIntegrationService";
 import { getAccessToken } from "../../services/authService";
 import OrderSheetConfigCard from "./OrderSheetConfigCard";
@@ -35,6 +36,8 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
   const [loadingIntegrations, setLoadingIntegrations] = useState(false);
   const [submittingIntegration, setSubmittingIntegration] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<SocialIntegration | null>(null);
+  const [deleteError, setDeleteError] = useState("");
   const [editingIntegrationId, setEditingIntegrationId] = useState<string | null>(null);
   const [showAccounts, setShowAccounts] = useState(false);
   const [accountSearch, setAccountSearch] = useState("");
@@ -664,20 +667,20 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
   };
 
   const handleDeleteCompanyIntegration = async (id: string) => {
-    if (!window.confirm("Bạn có chắc chắn muốn xóa liên kết tài khoản mạng xã hội này? Hành động này không thể hoàn tác.")) {
-      return;
-    }
+    if (deletingId) return;
+    setDeleteError("");
     setDeletingId(id);
     try {
       await socialIntegrationService.deleteIntegration(id);
       toast.success("Xóa liên kết thành công!");
+      setDeleteTarget(null);
       fetchCompanyIntegrations();
       if (editingIntegrationId === id) {
         resetCompForm();
       }
     } catch (err: any) {
       console.error(err);
-      toast.error(err.message || "Lỗi khi xóa liên kết");
+      setDeleteError(err.message || "Lỗi khi xóa liên kết");
     } finally {
       setDeletingId(null);
     }
@@ -757,6 +760,24 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
 
   return (
     <div className="py-4 sm:py-6">
+      <ConfirmDialog
+        native
+        appearance="erp"
+        tone="danger"
+        isOpen={Boolean(deleteTarget)}
+        isSubmitting={Boolean(deletingId)}
+        title="Xóa liên kết mạng xã hội?"
+        description={`Bạn có chắc chắn muốn xóa liên kết tài khoản ${deleteTarget?.displayName || ""}? Hành động này không thể hoàn tác.`}
+        confirmLabel="Xóa liên kết"
+        cancelLabel="Hủy"
+        error={deleteError}
+        onClose={() => {
+          if (deletingId) return;
+          setDeleteTarget(null);
+          setDeleteError("");
+        }}
+        onConfirm={() => deleteTarget?._id ? handleDeleteCompanyIntegration(deleteTarget._id) : undefined}
+      />
       <div className="mx-auto w-full max-w-4xl">
         <div
           ref={integrationFormRef}
@@ -908,7 +929,7 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
                       <div className="flex shrink-0 items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() => item._id && handleDeleteCompanyIntegration(item._id)}
+                          onClick={(event) => { event.currentTarget.focus(); setDeleteError(""); setDeleteTarget(item); }}
                           disabled={deletingId === item._id}
                           title="Xóa"
                           aria-label={`Xóa ${item.displayName}`}
@@ -1603,7 +1624,7 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
                         <FileEdit className="h-3.5 w-3.5" /> Sửa
                       </button>
                       <button
-                        onClick={() => item._id && handleDeleteCompanyIntegration(item._id)}
+                        onClick={(event) => { event.currentTarget.focus(); setDeleteError(""); setDeleteTarget(item); }}
                         disabled={deletingId === item._id}
                         className="flex-1 flex items-center justify-center gap-1 py-1.5 bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 rounded-xl text-[10px] font-bold transition-all cursor-pointer disabled:opacity-50"
                       >

@@ -5,7 +5,7 @@ export type LegalStatus = "effective" | "partially_effective" | "upcoming" | "ex
 
 export interface ILegalDocument extends Document {
   companyCode: string;
-  sourceSystem: "vbpl" | "uploaded";
+  sourceSystem: "apibox" | "vbpl" | "uploaded";
   sourceDocumentId?: string;
   symbol: string;
   title: string;
@@ -51,6 +51,7 @@ export interface ILegalVersion extends Document {
 }
 
 export interface ILegalChunk extends Document {
+  publicApiBoxId?: string;
   companyCode: string;
   documentId: mongoose.Types.ObjectId;
   versionId: mongoose.Types.ObjectId;
@@ -110,7 +111,7 @@ const relatedDocumentSchema = new Schema({
 
 const LegalDocumentSchema = new Schema<ILegalDocument>({
   companyCode: { type: String, required: true, uppercase: true, trim: true, index: true },
-  sourceSystem: { type: String, enum: ["vbpl", "uploaded"], required: true, default: "uploaded" },
+  sourceSystem: { type: String, enum: ["apibox", "vbpl", "uploaded"], required: true, default: "uploaded" },
   sourceDocumentId: { type: String, trim: true, default: "" },
   symbol: { type: String, required: true, trim: true },
   title: { type: String, required: true, trim: true },
@@ -163,6 +164,7 @@ LegalVersionSchema.index({ companyCode: 1, documentId: 1, versionNumber: 1 }, { 
 LegalVersionSchema.index({ companyCode: 1, documentId: 1, sha256: 1 });
 
 const LegalChunkSchema = new Schema<ILegalChunk>({
+  publicApiBoxId: { type: String, index: true, sparse: true },
   companyCode: { type: String, required: true, uppercase: true, trim: true, index: true },
   documentId: { type: Schema.Types.ObjectId, ref: "LegalReferenceDocument", required: true, index: true },
   versionId: { type: Schema.Types.ObjectId, ref: "LegalReferenceVersion", required: true, index: true },

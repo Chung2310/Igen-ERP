@@ -445,7 +445,7 @@ export async function saveRecord(
         version: Number(previous?.version || 0) + 1,
       } : {}),
       ...(entity === "workout-templates" ? { version: Number(previous?.version || 0) + 1 } : {}),
-      ...(entity === "nutrition-plans" ? { status: "DRAFT", publishedAt: null, version: Number(previous?.version || 0) + 1 } : {}),
+      ...(entity === "nutrition-plans" ? { status: "PUBLISHED", publishedAt: previous?.publishedAt || now, version: Number(previous?.version || 0) + 1 } : {}),
       ...(entity === "measurements" ? { status: "DRAFT", publishedAt: null } : {}),
       ...(entity === "progress-reports" ? { status: "DRAFT", publishedAt: null, version: Number(previous?.version || 0) + 1 } : {}),
       ...(entity === "packages" ? {

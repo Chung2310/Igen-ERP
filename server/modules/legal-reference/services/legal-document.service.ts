@@ -15,7 +15,7 @@ export type LegalDocumentInput = {
   expiryDate?: string;
   status?: LegalStatus;
   sourceUrl?: string;
-  sourceSystem?: "vbpl" | "uploaded";
+  sourceSystem?: "apibox" | "uploaded";
   sourceDocumentId?: string;
   sourceModifiedAt?: string;
   requiresRelationReview?: boolean;
@@ -91,17 +91,11 @@ function validateInput(input: LegalDocumentInput): string | undefined {
     try { if (!["http:", "https:"].includes(new URL(input.sourceUrl).protocol)) return "Liên kết nguồn phải dùng HTTP hoặc HTTPS."; }
     catch { return "Liên kết nguồn không hợp lệ."; }
   }
-  if (input.sourceSystem === "vbpl") {
-    if (!input.sourceUrl?.trim()) return "Nhập liên kết văn bản trên VBPL.";
-    try {
-      const hostname = new URL(input.sourceUrl).hostname.toLowerCase();
-      if (!(hostname === "vbpl.vn" || hostname.endsWith(".vbpl.vn") || hostname === "vbpl.moj.gov.vn" || hostname === "data.moj.gov.vn")) return "Nguồn VBPL cần dùng tên miền vbpl.vn hoặc data.moj.gov.vn.";
-    } catch { return "Liên kết nguồn không hợp lệ."; }
-  }
   return undefined;
 }
 
 async function indexVersion(input: {
+  publicApiBoxId?: string;
   companyCode: string;
   documentId: Types.ObjectId;
   versionId: Types.ObjectId;
@@ -118,6 +112,7 @@ async function indexVersion(input: {
     versionId: input.versionId,
     chunkIndex,
     ...chunk,
+    publicApiBoxId: input.publicApiBoxId,
     embedding: embedLegalText(chunk.text),
     issuingAuthority: input.metadata.issuingAuthority,
     field: input.metadata.field || "",
@@ -196,6 +191,7 @@ export async function createLegalDocument(companyCodeInput: string, userId: stri
       text: extractedText,
       effectiveFrom: parsedDate(input.effectiveDate),
       effectiveTo: parsedDate(input.expiryDate),
+      publicApiBoxId: input.sourceSystem === "apibox" ? input.sourceDocumentId : undefined,
       metadata: { issuingAuthority: input.issuingAuthority.trim(), field: input.field, status: input.status || "unknown", sourceUrl: input.sourceUrl },
     }) : 0;
     if (indexedCount > 0) document.currentVersionId = version._id as Types.ObjectId;
@@ -249,7 +245,7 @@ export async function createLegalRevision(
   file: LegalUpload,
   sourceUrl = "",
   sourceModifiedAt?: string,
-  sourceMetadata?: { status?: LegalStatus; effectiveDate?: string; expiryDate?: string },
+  sourceMetadata?: { publicApiBoxId?: string; status?: LegalStatus; effectiveDate?: string; expiryDate?: string },
 ) {
   if (!Types.ObjectId.isValid(documentIdInput)) throw Object.assign(new Error("Mã văn bản không hợp lệ."), { status: 400 });
   const companyCode = companyCodeInput.trim().toUpperCase();
@@ -277,7 +273,7 @@ export async function createLegalRevision(
       duplicate.sourceModifiedAt = modifiedAt;
     }
     await duplicate.save();
-    return { duplicate: true, versionNumber: duplicate.versionNumber, chunksCount: 0 };
+    return { duplicate: true, current: duplicate.lifecycleStatus === "current", versionNumber: duplicate.versionNumber, chunksCount: 0 };
   }
 
   const fileId = await storeLegalOriginal(file, companyCode, digest);
@@ -319,6 +315,7 @@ export async function createLegalRevision(
     documentId: document._id as Types.ObjectId,
     versionId: version._id as Types.ObjectId,
     text: extractedText,
+    publicApiBoxId: sourceMetadata?.publicApiBoxId,
     metadata: { issuingAuthority: document.issuingAuthority, field: document.field, status: document.status, sourceUrl: version.sourceUrl },
   }) : 0;
   document.reviewRequired = true;
@@ -429,4 +426,40 @@ export async function replaceLegalReviewText(companyCodeInput: string, userId: s
   task.details = { ...task.details, structuralChunks: count, correctedBy: userId };
   await task.save();
   return { chunksCount: count };
+}
+
+/** Only original, automatically imported first editions can be verified retrospectively. */
+export async function shareExistingApiBoxChunks() {
+  const docs = LegalDocumentModel.find({ companyCode: { $not: /^@APIBOX:/ }, sourceSystem: "apibox", sourceDocumentId: /^\d+$/ })
+    .select("_id companyCode sourceDocumentId").lean().cursor();
+  for await (const doc of docs) {
+    const scope = { companyCode: doc.companyCode, documentId: doc._id };
+    const version = await LegalVersionModel.findOne({
+      ...scope, versionNumber: 1, originalFilename: "apibox-" + doc.sourceDocumentId + ".txt",
+      extractionStatus: "indexed", lifecycleStatus: { $in: ["current", "superseded"] },
+    }).select("_id originalFileId originalFilename sha256").lean();
+    if (!version) continue;
+    const filter = { ...scope, versionId: version._id, publicApiBoxId: { $exists: false } };
+    if (!await LegalChunkModel.exists(filter)) continue;
+    try {
+      const file = await openLegalOriginal(String(version.originalFileId), doc.companyCode);
+      if (!file) continue;
+      const blocks: Buffer[] = [];
+      for await (const block of file.stream) blocks.push(Buffer.from(block));
+      const bytes = Buffer.concat(blocks);
+      if (sha256(bytes) !== version.sha256) continue;
+      const original = splitLegalStructure(await extractLegalText(bytes, version.originalFilename));
+      const chunks = await LegalChunkModel.find(filter).sort({ chunkIndex: 1 }).lean();
+      if (chunks.length !== original.length || !chunks.every((chunk, index) => {
+        const source = original[index];
+        return chunk.chunkIndex === index && chunk.text === source.text && chunk.article === source.article
+          && chunk.clause === source.clause && chunk.point === source.point && chunk.chapter === source.chapter;
+      })) continue;
+      // Corrections replace chunks with new IDs, even if a review races this check.
+      await LegalChunkModel.updateMany({ ...filter, _id: { $in: chunks.map(chunk => chunk._id) } },
+        { $set: { publicApiBoxId: doc.sourceDocumentId } });
+    } catch {
+      console.warn("[LegalReference] Could not verify APIBox original", doc.sourceDocumentId);
+    }
+  }
 }

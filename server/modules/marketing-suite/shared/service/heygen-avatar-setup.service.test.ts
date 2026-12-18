@@ -82,6 +82,35 @@ test("returns the QR image again while the order is pending", async () => {
   expect(current.qrUrl).toContain("addInfo=IGERPABCDEF123456");
 });
 
+test("replaces a pending legacy AVTR code and keeps it usable for an in-flight transfer", async () => {
+  const legacyOrder = { ...order, paymentCode: "AVTR02BF887F43F3" };
+  let migratedOrder = legacyOrder;
+  models.query.lean.mockResolvedValue(legacyOrder);
+  models.findOneAndUpdate.mockImplementationOnce(async (_filter, update) => {
+    migratedOrder = { ...legacyOrder, ...(update as { $set: Record<string, unknown> }).$set };
+    return migratedOrder;
+  });
+
+  const current = await heygenAvatarSetupService.getOrder("igen", "user-1", "order-1");
+
+  expect(current.paymentCode).toMatch(/^IGERP[A-F0-9]{12}$/);
+  expect(current.qrUrl).toContain(`addInfo=${current.paymentCode}`);
+  expect(models.findOneAndUpdate).toHaveBeenCalledWith(
+    { _id: legacyOrder._id, status: "pending", paymentCode: legacyOrder.paymentCode },
+    { $set: { paymentCode: current.paymentCode, legacyPaymentCode: legacyOrder.paymentCode } },
+    { returnDocument: "after" },
+  );
+
+  models.query.lean.mockResolvedValue(migratedOrder);
+  const paid = await heygenAvatarSetupService.processSePayPayment({
+    accountNumber: order.accountNumber,
+    paymentCode: legacyOrder.paymentCode,
+    transactionId: "tx-legacy-avatar-code",
+    transferAmount: 1_620_000,
+  });
+  expect(paid).toMatchObject({ matched: true, status: "paid", orderId: "order-1" });
+});
+
 test("marks an exact SePay transfer paid and rejects an amount mismatch", async () => {
   models.query.lean.mockResolvedValue(order);
 

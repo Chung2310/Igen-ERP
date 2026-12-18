@@ -5,7 +5,7 @@ import { choiceReplyIntent, confirmsPreview, productTemplateReply } from "./assi
 import { assistantRegenerationIndex, assistantRegenerationTarget, replaceAssistantAnswer } from "../../shared/assistant-regeneration";
 import React, { useCallback, useEffect, useId, useRef, useState } from "react";
 import { animate, useReducedMotion } from "motion/react";
-import { Brain, ChartNoAxesCombined, ChevronRight, FileAudio, FileImage, FileText, History, Image, Maximize2, MessageSquare, MessageSquarePlus, Mic, MicOff, Minimize2, Network, NotebookPen, Paperclip, Plus, Presentation, RefreshCw, Search, SendHorizontal, Settings2, Square, SquarePen, Star, Trash2, UserRound, Video, Volume2, VolumeX, WandSparkles, X, type LucideIcon } from "lucide-react";
+import { Scale, Brain, ChartNoAxesCombined, ChevronRight, FileAudio, FileImage, FileText, History, Image, Maximize2, MessageSquare, MessageSquarePlus, Mic, MicOff, Minimize2, Network, NotebookPen, Paperclip, Plus, Presentation, RefreshCw, Search, SendHorizontal, Settings2, Square, SquarePen, Star, Trash2, UserRound, Video, Volume2, VolumeX, WandSparkles, X, type LucideIcon } from "lucide-react";
 import { GlobalSidebarSearch } from "./GlobalSidebarSearch";
 import { assistantService, AssistantServiceError, type AssistantConversationCursor, type AssistantConversationSummary, type AssistantTurnInput } from "../../services/assistantService";
 import { pollAssistantTurnStatus, runAssistantTurnWithRecovery } from "../../shared/assistant-turn-recovery";
@@ -349,7 +349,7 @@ function storedConversation(key: string): string {
 }
 
 function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId, creatorName, mode, headerPanel, openRequest, quotationOnly, assistantMode, initialConversationId, onAssistantModeChange }: { storageScope: string; launcherStorageScope: string; branchId: string; deviceId?: string; creatorName?: string; mode: "popup" | "standalone"; headerPanel: boolean; openRequest: number; quotationOnly: boolean; assistantMode: AssistantMode; initialConversationId: string | null; onAssistantModeChange: (mode: AssistantMode, conversationId?: string) => void }) {
-  const { userProfile } = useAuth();
+  const { userProfile, isModuleEnabled, hasPermission } = useAuth();
   const greetingName = userProfile?.displayName || "bạn";
   const isStandaloneChatHome = mode === "standalone" && assistantMode === "qa";
   const chatGreeting = `Chào ${greetingName}, tôi có thể giúp gì cho bạn?`;
@@ -484,6 +484,9 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
   const [mountedViews, setMountedViews] = useState({ notebook: false, meeting: false, projects: false, tools: false, agents: false });
   const [promptLibraryOpen, setPromptLibraryOpen] = useState(false);
   const [deepResearchEnabled, setDeepResearchEnabled] = useState(false);
+  const [legalConversation, setLegalConversation] = useState<string | null>(null);
+  const canAskLegal = assistantMode === "qa" && !quotationOnly && Boolean(isModuleEnabled?.("legal-reference") && hasPermission?.("legal-reference:read"));
+  const legalMode = canAskLegal && legalConversation === conversationId;
   const [isViewingHistory, setIsViewingHistory] = useState(Boolean(initialConversationId));
   const [conversations, setConversations] = useState<AssistantConversationSummary[]>([]);
   const [historyCursor, setHistoryCursor] = useState<AssistantConversationCursor | null>(null);
@@ -839,7 +842,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
     const turnStorageKey = turnMode === "work" ? storageBaseKey : `${storageBaseKey}:qa`;
     const turnRequestKey = `${turnStorageKey}:request`;
     const moduleContext = quotationOnly || window.location.pathname === "/bao-gia" ? "quotation" as const : request.moduleContext;
-    let turnRequest: AssistantTurnInput = checkStatusOnly ? request : { ...request, ...(moduleContext ? { moduleContext } : {}), assistantScope: quotationOnly ? "quotation" : request.assistantScope, mode: quotationOnly ? "work" : turnMode, chatModel: settings.chatModel, ...(owningProject && !quotationOnly ? { projectId: owningProject.id } : {}) };
+    let turnRequest: AssistantTurnInput = checkStatusOnly ? request : { ...request, ...(turnMode === "qa" ? { legalMode } : {}), ...(moduleContext ? { moduleContext } : {}), assistantScope: quotationOnly ? "quotation" : request.assistantScope, mode: quotationOnly ? "work" : turnMode, chatModel: settings.chatModel, ...(owningProject && !quotationOnly ? { projectId: owningProject.id } : {}) };
     const controller = new AbortController();
     requestRef.current = controller;
     retryRef.current = turnRequest;
@@ -1302,6 +1305,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
     const text = rawText || (pendingFileName ? `Đính kèm ${pendingFileName}` : "");
     if (isViewingHistory || !text || isLoading || !synced || isListening || isReadingAttachment || retryRef.current || attachmentPreparationRef.current) return;
     stopReplySpeech();
+    if (legalMode && pendingFileName) { setAttachmentError("Gỡ tệp để hỏi về pháp luật."); return; }
     if (!pendingFileName && handlePendingReply(rawText)) return;
     if (assistantMode === "qa" && projectsRef.current.some(project => project.conversations.some(item => item.sourceConversationId === conversationId))) {
       const projectUpdatedAt = new Date().toISOString();
@@ -1349,6 +1353,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
     const pendingFile = fileAttachment || (readSpreadsheetForQuotation ? tableOriginalFile : undefined);
     const pendingImages = assistantMode === "qa" && imageAttachments.length ? imageAttachments : undefined;
     const pendingFileName = pendingAttachment?.fileName || pendingFile?.name || (pendingImages ? `${pendingImages.length} ảnh` : "");
+    if (legalMode && pendingFileName) { setAttachmentError("Gỡ tệp để hỏi về pháp luật."); return; }
     if (!pendingFileName && handlePendingReply(text)) return;
     if (view === "projects" && selectedProjectId) {
       startProjectConversation(selectedProjectId, text);
@@ -2025,7 +2030,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
     const compactConversationComposer = placement === "conversation" && ((headerPanel && !fullscreen) || mode === "standalone");
     const compactPopupComposer = mode === "popup" && headerPanel && !fullscreen;
     const stackedLandingComposer = placement === "landing" && mode === "standalone" && !isStandaloneChatHome;
-    const attachmentButton = <button ref={attachmentButtonRef} type="button" aria-label="Đính kèm tệp" aria-describedby={`erp-chatbot-file-help${attachmentError ? " erp-chatbot-file-error" : ""}`} disabled={isLoading || !synced || isReadingAttachment || Boolean(retryRef.current)} onClick={() => attachmentInputRef.current?.click()} title="Tải tệp lên" className={cn("assistant-composer-tool flex size-9 shrink-0 items-center justify-center rounded-full border-0 bg-transparent hover:bg-surface-container-low disabled:cursor-not-allowed disabled:opacity-40", focusClass)}>
+    const attachmentButton = <button ref={attachmentButtonRef} type="button" aria-label="Đính kèm tệp" aria-describedby={`erp-chatbot-file-help${attachmentError ? " erp-chatbot-file-error" : ""}`} disabled={legalMode || isLoading || !synced || isReadingAttachment || Boolean(retryRef.current)} onClick={() => attachmentInputRef.current?.click()} title="Tải tệp lên" className={cn("assistant-composer-tool flex size-9 shrink-0 items-center justify-center rounded-full border-0 bg-transparent hover:bg-surface-container-low disabled:cursor-not-allowed disabled:opacity-40", focusClass)}>
       <Plus className="size-5" aria-hidden="true" />
     </button>;
     const chatComposerActions = showChatComposerActions && <div role="group" aria-label="Công cụ trò chuyện" className="flex min-w-0 items-center gap-1">
@@ -2038,6 +2043,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
         title={deepResearchEnabled ? "Nghiên cứu sâu: Đang bật" : "Nghiên cứu sâu"}
         aria-label={deepResearchEnabled ? "Tắt chế độ nghiên cứu sâu" : "Bật chế độ nghiên cứu sâu"}
         onClick={() => {
+          setLegalConversation(null);
           setDeepResearchEnabled(current => !current);
           if (assistantMode !== "qa") onAssistantModeChange("qa");
         }}
@@ -2062,7 +2068,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
         <p id="erp-chatbot-error" role="alert" className="text-pretty text-sm text-error">{error}</p>
         {!recoverableAttachmentError && <button type="button" onClick={() => { if (retryRef.current) void submitTurn(retryRef.current, true); else { setSynced(false); if (mode === "popup") { setIsOpen(false); document.getElementById("erp-chatbot-panel")?.hidePopover(); } } }} className={cn("rounded px-2 py-1 text-sm font-medium text-primary underline", focusClass)}>{retryRef.current ? "Kiểm tra lại yêu cầu" : mode === "popup" ? "Đóng và mở lại để tải" : "Thử tải lại"}</button>}
       </div>}
-      <form data-has-attachment={Boolean(currentAttachmentName || imageAttachments.length || attachmentError || isReadingAttachment)} onSubmit={(event) => { event.preventDefault(); if (projectId) sendProjectPrompt(projectId); else void handleSend(); }} className={cn("border border-outline-variant bg-surface-container-lowest", placement === "landing" ? isStandaloneChatHome ? "assistant-landing-composer flex flex-col rounded-3xl p-3 shadow-sm sm:p-4" : stackedLandingComposer ? "assistant-landing-composer flex flex-col rounded-2xl px-3 py-2 shadow-sm" : "assistant-landing-composer flex flex-col rounded-3xl p-2.5 shadow-sm sm:p-3" : currentAttachmentName || imageAttachments.length || attachmentError || isReadingAttachment || compactConversationComposer ? "assistant-conversation-composer flex flex-col items-stretch gap-1 rounded-2xl px-3 py-2 shadow-sm" : "assistant-conversation-composer flex items-center gap-1.5 rounded-full px-3 py-1.5 shadow-sm")}>
+      <form data-has-attachment={Boolean(currentAttachmentName || imageAttachments.length || attachmentError || isReadingAttachment)} onSubmit={(event) => { event.preventDefault(); if (projectId) sendProjectPrompt(projectId); else void handleSend(); }} className={cn("border border-outline-variant bg-surface-container-lowest", placement === "landing" ? isStandaloneChatHome ? "assistant-landing-composer flex flex-col rounded-3xl p-3 shadow-sm sm:p-4" : stackedLandingComposer ? "assistant-landing-composer flex flex-col rounded-2xl px-3 py-2 shadow-sm" : "assistant-landing-composer flex flex-col rounded-3xl p-2.5 shadow-sm sm:p-3" : currentAttachmentName || imageAttachments.length || attachmentError || isReadingAttachment || compactConversationComposer || canAskLegal ? "assistant-conversation-composer flex flex-col items-stretch gap-1 rounded-2xl px-3 py-2 shadow-sm" : "assistant-conversation-composer flex items-center gap-1.5 rounded-full px-3 py-1.5 shadow-sm")}>
         {imageAttachments.length > 0 && <div className="mb-2 min-w-0">
           <div className="mb-1.5 flex items-center justify-between gap-2 px-1">
             <p role="status" aria-live="polite" className="text-xs font-medium tabular-nums text-on-surface-variant">Ảnh đính kèm ({imageAttachments.length}/{maxAssistantConversationImageCount})</p>
@@ -2110,13 +2116,28 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
             </div>
           </details>}
         </div>}
+        {canAskLegal && <div className="flex w-full flex-wrap items-center gap-2">
+          <button type="button" aria-pressed={legalMode} disabled={isLoading || Boolean(retryRef.current) || Boolean(currentAttachmentName) || imageAttachments.length > 0 || isReadingAttachment}
+            onClick={() => {
+              setDeepResearchEnabled(false);
+              setLegalConversation(legalMode ? null : conversationId);
+              inputRef.current?.focus();
+            }}
+            className={cn("inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50",
+              legalMode ? "bg-primary text-on-primary" : "bg-surface-container-low text-on-surface-variant hover:text-primary", focusClass)}>
+            <Scale className="size-4" aria-hidden="true" />Hỏi về pháp luật
+          </button>
+          <span role="status" className="text-pretty text-xs text-on-surface-variant">
+            {legalMode ? "Tra cứu kho chung và văn bản riêng của doanh nghiệp." : currentAttachmentName || imageAttachments.length ? "Gỡ tệp để bật tra cứu pháp luật." : ""}
+          </span>
+        </div>}
         {attachmentError && <p id="erp-chatbot-file-error" role="alert" className="text-pretty text-sm text-error">{attachmentError}</p>}
         {isReadingAttachment && <p role="status" className="text-sm text-on-surface/70">Đang đọc tệp…</p>}
         {showChatComposerActions && placement === "conversation" && !compactConversationComposer && chatComposerActions}
         <label className="sr-only" htmlFor="erp-chatbot-input">Tin nhắn cho trợ lý ảo</label>
         <div className={cn("relative min-w-0 order-2", compactConversationComposer || stackedLandingComposer ? "w-full flex-none" : "flex-1")}>
           {hasPlaceholderHighlights && <div ref={inputHighlightRef} aria-hidden="true" className={cn("assistant-placeholder-highlight pointer-events-none absolute inset-0 select-none overflow-hidden whitespace-pre-wrap break-words px-2.5 py-1.5", inputTypographyClass)}>{renderPromptWithPlaceholderHighlights(input, { backgroundOnly: true })}</div>}
-          <textarea ref={inputRef} id="erp-chatbot-input" rows={placement === "landing" ? isStandaloneChatHome ? 2 : 1 : 1} spellCheck={false} autoFocus={mode !== "standalone"} onKeyDown={event => { if ((Boolean(projectId) || placement === "conversation" || settings.enterToSend) && event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} onScroll={event => { if (inputHighlightRef.current) inputHighlightRef.current.scrollTop = event.currentTarget.scrollTop; }} value={input} onChange={(event) => setInput(event.target.value)} placeholder={headerPanel && !fullscreen ? "" : placement === "landing" && isStandaloneChatHome ? "Hỏi tôi bất cứ điều gì" : promptPlaceholder} aria-describedby={["erp-chatbot-voice-help", (placement === "conversation" || Boolean(projectId)) && "erp-chatbot-keyboard-help", error && "erp-chatbot-error", voiceError && "erp-chatbot-voice-error"].filter(Boolean).join(" ")} className={cn("relative z-10 block w-full min-w-0 resize-none border-0 bg-transparent px-2.5 py-1.5 text-on-surface placeholder:text-on-surface/60 focus-visible:outline-none focus-visible:ring-0", hasPlaceholderHighlights && "assistant-placeholder-textarea", inputTypographyClass)} />
+          <textarea ref={inputRef} id="erp-chatbot-input" rows={placement === "landing" ? isStandaloneChatHome ? 2 : 1 : 1} spellCheck={false} autoFocus={mode !== "standalone"} onKeyDown={event => { if ((Boolean(projectId) || placement === "conversation" || settings.enterToSend) && event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} onScroll={event => { if (inputHighlightRef.current) inputHighlightRef.current.scrollTop = event.currentTarget.scrollTop; }} value={input} onChange={(event) => setInput(event.target.value)} placeholder={legalMode ? "Đặt câu hỏi về pháp luật…" : headerPanel && !fullscreen ? "" : placement === "landing" && isStandaloneChatHome ? "Hỏi tôi bất cứ điều gì" : promptPlaceholder} aria-describedby={["erp-chatbot-voice-help", (placement === "conversation" || Boolean(projectId)) && "erp-chatbot-keyboard-help", error && "erp-chatbot-error", voiceError && "erp-chatbot-voice-error"].filter(Boolean).join(" ")} className={cn("relative z-10 block w-full min-w-0 resize-none border-0 bg-transparent px-2.5 py-1.5 text-on-surface placeholder:text-on-surface/60 focus-visible:outline-none focus-visible:ring-0", hasPlaceholderHighlights && "assistant-placeholder-textarea", inputTypographyClass)} />
         </div>
         <input ref={attachmentInputRef} className="sr-only" type="file" accept={attachmentAccept} multiple={assistantMode === "qa"} aria-label={assistantMode === "qa" ? "Chọn tệp đính kèm, có thể chọn nhiều ảnh" : "Chọn tệp đính kèm"} aria-describedby={`erp-chatbot-file-help${attachmentError ? " erp-chatbot-file-error" : ""}`} aria-invalid={Boolean(attachmentError)} tabIndex={-1} onChange={event => { void selectAttachment(event.currentTarget.files || undefined); event.currentTarget.value = ""; }} />
         <div className={cn("assistant-composer-toolbar", placement === "landing" && (isStandaloneChatHome || mode === "popup" || stackedLandingComposer) ? cn("flex w-full items-center gap-1", isStandaloneChatHome ? "justify-between pt-2" : "justify-end pt-1") : compactConversationComposer ? "order-3 flex w-full items-center justify-between gap-1" : "order-3 flex items-center gap-1 shrink-0")}>
@@ -2502,7 +2523,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
                                   content={message.content}
                                   currentUserId={userProfile?.uid}
                                   currentUserEmail={userProfile?.email}
-                                  regenerateDisabled={isLoading || !synced || isViewingHistory || Boolean(retryRef.current) || !precedingUserMessage}
+                                  regenerateDisabled={legalMode || isLoading || !synced || isViewingHistory || Boolean(retryRef.current) || !precedingUserMessage}
                                   onRegenerate={precedingUserMessage ? () => void handleRegenerate(precedingUserMessage, message) : undefined}
                                 />;
                               })()}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   ArrowRightLeft,
   Calendar,
@@ -358,9 +358,13 @@ export default function NutritionPlanStudio({
   const [generatingAllMealIdx, setGeneratingAllMealIdx] = useState<number | null>(null);
 
   // 3S MealAiConfigStudio state
-  const [showConfigStudio, setShowConfigStudio] = useState(
-    initialMode === "ai" && !isEditingExistingPlan && !hasPrefilledMeals,
-  );
+  const configId = useId();
+  // The parent keys each new editor session. Collapsing the AI panel stays in that session's AI flow.
+  const [studioView, setStudioView] = useState<"manual" | "ai-expanded" | "ai-collapsed">(() => {
+    if (initialMode !== "ai") return "manual";
+    return isEditingExistingPlan || hasPrefilledMeals ? "ai-collapsed" : "ai-expanded";
+  });
+  const showConfigStudio = studioView === "ai-expanded";
   const [aiMealCount, setAiMealCount] = useState(4);
   const [aiDietStyle, setAiDietStyle] = useState<string>(DIET_STYLES[0].id);
   const [aiBudget, setAiBudget] = useState("STANDARD");
@@ -808,7 +812,7 @@ export default function NutritionPlanStudio({
           normalizeDays(undefined, generated, startDate, nextCount, false),
         );
         setActiveDay(1);
-        setShowConfigStudio(false);
+        setStudioView("ai-collapsed");
       });
     } catch (cause) {
       setError(messageOf(cause));
@@ -1003,11 +1007,13 @@ export default function NutritionPlanStudio({
             <span className="inline-flex items-center rounded-full border border-outline-variant bg-surface-container-low px-3 py-1 text-xs font-normal tabular-nums text-on-surface-variant">
               Áp dụng {durationDays} ngày: Từ {formatDisplayDate(startDate)} đến {formatDisplayDate(endDate)}
             </span>
-            {(initialMode === "ai" || isEditingExistingPlan) && (
+            {(studioView !== "manual" || isEditingExistingPlan) && (
               <button
                 type="button"
-                aria-expanded={showConfigStudio}
-                onClick={() => setShowConfigStudio((v) => !v)}
+                disabled={aiBusy}
+                aria-expanded={showConfigStudio && !aiBusy}
+                aria-controls={showConfigStudio && !aiBusy ? configId : undefined}
+                onClick={() => setStudioView(view => view === "ai-expanded" ? "ai-collapsed" : "ai-expanded")}
                 className={cn(
                   "inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary",
                   showConfigStudio
@@ -1095,7 +1101,7 @@ export default function NutritionPlanStudio({
 
       {/* 3. AI Configuration Studio (3S MealAiConfigStudio) */}
       {showConfigStudio && !aiBusy && (
-        <section className="space-y-4 rounded-xl border border-outline-variant bg-surface-container-lowest p-5 shadow-2xs">
+        <section id={configId} className="space-y-4 rounded-xl border border-outline-variant bg-surface-container-lowest p-5 shadow-2xs">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant/60 pb-3">
             <div className="flex items-center gap-2.5">
               <span className="inline-flex size-8 items-center justify-center rounded-lg bg-primary text-on-primary">
@@ -1346,12 +1352,12 @@ export default function NutritionPlanStudio({
               )}
               {aiBusy ? "AI đang thiết kế thực đơn..." : "Tạo thực đơn bằng AI"}
             </button>
-            {!hasAnyMeals && initialMode !== "ai" && (
+            {!hasAnyMeals && isEditingExistingPlan && (
               <button
                 type="button"
                 disabled={aiBusy}
                 onClick={() => {
-                  setShowConfigStudio(false);
+                  setStudioView("manual");
                   handleAddMealBlock();
                 }}
                 className={cn(secondary, "min-h-11 rounded-xl px-4 text-sm")}
@@ -1544,15 +1550,15 @@ export default function NutritionPlanStudio({
           <span className="inline-flex size-12 items-center justify-center rounded-full bg-primary/10 text-primary">
             <Salad className="size-6" aria-hidden="true" />
           </span>
-          <h3 className="text-base font-bold text-on-surface">
+          <h3 className="text-balance text-base font-bold text-on-surface">
             {effectiveCustomerName
               ? `Chưa có thực đơn cho ${effectiveCustomerName}`
-              : initialMode === "ai"
+              : studioView === "ai-collapsed"
                 ? "Sẵn sàng thiết kế thực đơn bằng AI"
                 : "Chưa có bữa ăn nào"}
           </h3>
           <div className="mt-1 flex flex-wrap justify-center gap-2.5">
-            {initialMode === "ai" && (
+            {studioView === "ai-collapsed" ? (
               <button
                 type="button"
                 disabled={aiBusy}
@@ -1562,8 +1568,7 @@ export default function NutritionPlanStudio({
                 <Wand2 className="size-4" aria-hidden="true" />
                 AI Sinh Thực Đơn Ngay
               </button>
-            )}
-            {initialMode !== "ai" && (
+            ) : (
               <button
                 type="button"
                 onClick={handleAddMealBlock}

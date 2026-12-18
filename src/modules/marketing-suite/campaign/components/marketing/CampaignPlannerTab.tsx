@@ -1069,7 +1069,9 @@ export default function CampaignPlannerTab({ userProfile }: CampaignPlannerTabPr
         <section className="flex max-h-full w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-outline-variant bg-surface-container-lowest text-on-surface shadow-xl [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-primary">
           <header className="shrink-0 space-y-4 border-b border-outline-variant p-4 sm:px-6">
             <div className="flex items-center justify-between gap-3">
-              <h2 id="campaign-setup-title" className="text-balance text-lg font-semibold">{isSinglePost ? 'Tạo bài đăng' : 'Tạo chiến dịch'}</h2>
+              <h2 id="campaign-setup-title" className="flex flex-wrap items-center gap-x-3 text-balance text-lg font-semibold">{isSinglePost ? 'Tạo bài đăng' : 'Tạo chiến dịch'}
+                <span aria-live="polite" className="text-xs font-medium tabular-nums text-on-surface-variant">Bước {currentSetupStepIndex + 1}/{activeSetupSteps.length}</span>
+              </h2>
               <button type="button" onClick={closeSetup} disabled={loading} aria-label="Đóng thiết lập" className="rounded-lg p-2 text-on-surface-variant hover:bg-surface-container"><X size={18} aria-hidden="true" /></button>
             </div>
             <ol aria-label="Các bước thiết lập" className="flex gap-2">
