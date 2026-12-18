@@ -1112,10 +1112,10 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
                                   ? "bg-surface-container-lowest border border-primary/40 text-on-surface text-left font-sans text-[13.5px] shadow-2xs"
                                   : "bg-white border border-[#eaedf2] text-[#111827] text-left font-sans text-[13.5px] shadow-[0_1px_1px_rgba(15,23,42,0.04)]"
                             }`}>
-                            {isAI && !h.isRecalled && (
+                            {isAI && isSystem && !h.isRecalled && (
                               <span className={`mb-1 flex items-center gap-1 font-sans text-[11px] font-medium ${isSystem ? "text-emerald-700" : "text-primary"
                                 }`}>
-                                {isSystem ? "Hệ thống AI tự động chốt sales" : "Chatbot"}
+                                Hệ thống AI tự động chốt sales
                               </span>
                             )}
                             {!h.isRecalled && h.replyTo && (
