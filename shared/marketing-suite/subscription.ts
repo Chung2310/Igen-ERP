@@ -75,6 +75,7 @@ export interface CampaignAiEstimate {
   verificationCalls: number;
   candidateCalls: number;
   imageCalls: number;
+  videoCalls: number;
   captionCalls: number;
   estimatedCalls: number;
   maximumCalls: number;

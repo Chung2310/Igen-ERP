@@ -8,7 +8,10 @@ import { NotificationHistory } from "../components/NotificationHistory";
 import { cn } from "../../student-management/lib/utils";
 import { ApiClientError } from "../../../services/apiClientError";
 import { isModuleEnabled } from "../../../config/modules";
-import { broadcastApi, type Broadcast, type BroadcastSource, type LegacyBroadcast, type BroadcastAudience } from "../api/broadcast.api";
+import { broadcastApi, type Broadcast, type BroadcastSource, type BroadcastAudience } from "../api/broadcast.api";
+import { broadcastScheduledAt, broadcastVietnamDay } from "../../../../shared/marketing-broadcast";
+import { formatAssistantTemporalValue } from "../../../shared/assistant-date";
+import { RetailInvoiceAutomation } from "../components/RetailInvoiceAutomation";
 
 const sources: Array<{ value: BroadcastSource; label: string }> = [
   { value: "retail", label: "Khách hàng bán lẻ" }, { value: "student", label: "Học viên" }, { value: "worker", label: "Lao động" },
@@ -17,6 +20,10 @@ const templates: Record<BroadcastSource, Array<{ label: string; title: string; c
   retail: [
     { label: "Thông báo chung", title: "Thông báo dành cho {ten}", content: "Xin chào {ten},\nChúng tôi xin gửi đến bạn thông báo sau:\n" },
     { label: "Ưu đãi", title: "Ưu đãi dành cho {ten}", content: "Xin chào {ten},\nCửa hàng xin giới thiệu chương trình ưu đãi mới:\n" },
+    { label: "Cảm ơn sau hóa đơn", title: "Cảm ơn {ten} đã mua hàng", content: "Chào {ten},\nCửa hàng cảm ơn quý khách đã tin tưởng mua hàng.\nRất mong được phục vụ quý khách lần sau!" },
+    { label: "Chúc mừng sinh nhật", title: "Chúc mừng sinh nhật {ten}!", content: "Chào {ten},\nCửa hàng kính chúc quý khách một ngày sinh nhật thật vui vẻ và hạnh phúc.\nCảm ơn quý khách đã đồng hành cùng chúng tôi!" },
+    { label: "Lễ Tết", title: "Lời chúc dành cho {ten}", content: "Chào {ten},\nNhân dịp lễ Tết, cửa hàng kính chúc quý khách và gia đình thật nhiều sức khỏe và may mắn." },
+    { label: "Nhắc khách cũ", title: "Cửa hàng nhớ {ten}!", content: "Chào {ten},\nĐã lâu quý khách chưa ghé cửa hàng. Chúng tôi rất mong được phục vụ quý khách trở lại.\nVui lòng liên hệ cửa hàng để biết thêm các chương trình ưu đãi hiện có." },
   ],
   student: [
     { label: "Nhắc phí", title: "Nhắc học phí — {ten}", content: "Xin chào {ten},\nHọc phí còn lại của bạn là {sotien}.\n{nhac_dong_phi}\nVui lòng liên hệ bộ phận học vụ nếu cần hỗ trợ." },
@@ -63,33 +70,38 @@ export default function MarketingNotificationsPage({ initialSource }: { initialS
       url.searchParams.set("source", value);
       window.history.replaceState(null, "", url.toString());
     }} /></div>
-    {!branchId ? <p role="status" className="text-pretty text-sm">Vui lòng chọn chi nhánh trên thanh đầu trang để xem và gửi thông báo.</p> : <NotificationComposer key={`${userProfile?.companyCode}:${source}:${branchId}`} source={source} branchId={branchId} canManage={canManage} />}
+    {!branchId ? <p role="status" className="text-pretty text-sm">Vui lòng chọn chi nhánh trên thanh đầu trang để xem và gửi thông báo.</p> : <NotificationComposer key={`${userProfile?.companyCode}:${source}:${branchId}`} source={source} branchId={branchId} canManage={canManage}
+      invoiceAutomationAccess={source === "retail" && (userProfile?.role === "superadmin" || isModuleEnabled(userProfile?.enabledModules, "marketing")) && has("marketing:read", "marketing:manage") ? { canManage: has("marketing:manage") } : undefined} />}
   </div>;
 }
 
-export function NotificationComposer({ source, branchId, canManage }: { source: BroadcastSource; branchId: string; canManage: boolean }) {
+export function NotificationComposer({ source, branchId, canManage, invoiceAutomationAccess }: { source: BroadcastSource; branchId: string; canManage: boolean; invoiceAutomationAccess?: { canManage: boolean } }) {
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
   const [search, setSearch] = useState("");
   const [group, setGroup] = useState("all");
+  const [selectedTemplate, setSelectedTemplate] = useState("");
+  const [invoiceOpened, setInvoiceOpened] = useState(false);
+  const [scheduled, setScheduled] = useState(false);
+  const [sendDay, setSendDay] = useState(() => broadcastVietnamDay());
+  const [sendTime, setSendTime] = useState("08:00");
   const [audience, setAudience] = useState<BroadcastAudience>();
   const [audienceLoading, setAudienceLoading] = useState(true);
   const [audienceError, setAudienceError] = useState("");
   const [preview, setPreview] = useState<Broadcast>();
   const [sample, setSample] = useState(0);
   const [history, setHistory] = useState<Broadcast[]>([]);
-  const [legacy, setLegacy] = useState<LegacyBroadcast[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [historyError, setHistoryError] = useState("");
-  const [legacyError, setLegacyError] = useState("");
   const [notice, setNotice] = useState("");
   const [confirm, setConfirm] = useState(false);
   const [revision, setRevision] = useState(0);
   const requestKey = useRef("");
   const lock = useRef(false);
-  const input = { title, content, search, group };
+  const sendAt = scheduled ? broadcastScheduledAt(sendDay, sendTime) : null;
+  const input = { title, content, search, group, sendAt };
   const invalidate = () => { setPreview(undefined); setSample(0); requestKey.current = ""; setNotice(""); setError(""); };
   useEffect(() => {
     let active = true;
@@ -101,11 +113,6 @@ export function NotificationComposer({ source, branchId, canManage }: { source: 
     }, 250);
     return () => { active = false; clearTimeout(timer); };
   }, [source, branchId, group, search, revision]);
-  useEffect(() => {
-    let active = true;
-    void broadcastApi.legacy(source, branchId).then(rows => { if (active) { setLegacy(rows); setLegacyError(""); } }).catch(reason => { if (active) setLegacyError(reason instanceof Error ? reason.message : "Không tải được lịch sử cũ."); });
-    return () => { active = false; };
-  }, [source, branchId, revision]);
   useEffect(() => {
     let active = true;
     let pending = false;
@@ -122,9 +129,10 @@ export function NotificationComposer({ source, branchId, canManage }: { source: 
   }, [source, branchId, revision]);
   const prepare = async () => {
     if (lock.current) return;
+    if (scheduled && (!sendAt || new Date(sendAt).valueOf() <= Date.now())) { setError("Vui lòng chọn ngày và giờ gửi ở tương lai (giờ Việt Nam)."); return; }
     lock.current = true; setBusy(true); setError("");
     requestKey.current ||= crypto.randomUUID();
-    try { setPreview(await broadcastApi.preview(source, branchId, { ...input, requestKey: requestKey.current })); setSample(0); }
+    try { setPreview(await broadcastApi.preview(source, branchId, { ...input, requestKey: requestKey.current })); setSample(0); setConfirm(true); }
     catch (reason) { setError(reason instanceof Error ? reason.message : "Không tạo được bản xem trước."); }
     finally { lock.current = false; setBusy(false); }
   };
@@ -134,7 +142,8 @@ export function NotificationComposer({ source, branchId, canManage }: { source: 
     try {
       await broadcastApi.send(source, branchId, preview._id);
       setConfirm(false); setPreview(undefined); setTitle(""); setContent(""); requestKey.current = "";
-      setNotice("Đã tiếp nhận đợt gửi. Hệ thống tiếp tục gửi khi bạn đóng trang; xem kết quả từng người trong lịch sử.");
+      setNotice(preview.sendAt ? `Đã hẹn gửi lúc ${formatAssistantTemporalValue(preview.sendAt)} (giờ Việt Nam). Hệ thống tự gửi khi đến giờ, kể cả khi bạn đóng trang.` : "Đã tiếp nhận đợt gửi. Hệ thống tiếp tục gửi khi bạn đóng trang; xem kết quả từng người trong lịch sử.");
+      setScheduled(false);
       setRevision(value => value + 1);
     } catch (reason) {
       if (reason instanceof ApiClientError && [404, 409].includes(reason.status)) { setPreview(undefined); requestKey.current = ""; setConfirm(false); }
@@ -146,9 +155,13 @@ export function NotificationComposer({ source, branchId, canManage }: { source: 
   const sendable = recipients.filter(person => person.status === "queued").length;
   return <div className={cn("grid min-w-0 items-start gap-4", canManage && "lg:grid-cols-2")}>
     {canManage && <NotificationForm source={source} title={title} content={content} search={search} group={group} templates={templates[source]} busy={busy} error={error} notice={notice} audience={audience} audienceLoading={audienceLoading} audienceError={audienceError} preview={preview} sample={sample}
+      selectedTemplate={selectedTemplate}
+      invoiceAutomation={source === "retail" && invoiceOpened && invoiceAutomationAccess ? <div hidden={selectedTemplate !== "Cảm ơn sau hóa đơn"}><RetailInvoiceAutomation canManage={invoiceAutomationAccess.canManage} /></div> : undefined}
+      scheduled={scheduled} sendDay={sendDay} sendTime={sendTime}
+      onScheduled={value => { invalidate(); setScheduled(value); }} onSendDay={value => { invalidate(); setSendDay(value); }} onSendTime={value => { invalidate(); setSendTime(value); }}
       onTitle={value => { invalidate(); setTitle(value); }} onContent={value => { invalidate(); setContent(value); }} onSearch={value => { invalidate(); setSearch(value); }} onGroup={value => { invalidate(); setGroup(value); }}
-      onTemplate={template => { invalidate(); setTitle(template.title); setContent(template.content); if (source === "student" && template.label === "Nhắc phí") setGroup("debt"); }} onSample={setSample} onPrepare={() => void prepare()} onConfirm={() => setConfirm(true)} />}
-    <NotificationHistory history={history} legacy={legacy} loading={loading} error={[historyError, legacyError].filter(Boolean).join(" ")} onRefresh={() => setRevision(value => value + 1)} />
-    <ConfirmDialog appearance="erp" native isOpen={confirm} isSubmitting={busy} title="Xác nhận gửi thông báo" description={`Gửi email đến ${sendable} địa chỉ hợp lệ trong chi nhánh đã chọn. ${recipients.length - sendable} hồ sơ sẽ được bỏ qua. Thư đã gửi không thể thu hồi.`} confirmLabel="Xác nhận gửi" icon="question" error={error} onClose={() => { if (!busy) setConfirm(false); }} onConfirm={send} />
+      onTemplate={template => { invalidate(); setSelectedTemplate(template.label); if (source === "retail" && template.label === "Cảm ơn sau hóa đơn") setInvoiceOpened(true); setTitle(template.title); setContent(template.content); if (source === "student" && template.label === "Nhắc phí") setGroup("debt"); }} onSample={setSample} onPrepare={() => void prepare()} />}
+    <NotificationHistory history={history} loading={loading} error={historyError} onRefresh={() => setRevision(value => value + 1)} />
+    <ConfirmDialog appearance="erp" native isOpen={confirm} isSubmitting={busy} title="Xác nhận gửi thông báo" description={`${preview?.sendAt ? `Hẹn gửi lúc ${formatAssistantTemporalValue(preview.sendAt)} (giờ Việt Nam)` : "Gửi email"} đến ${sendable} địa chỉ hợp lệ trong chi nhánh đã chọn. ${recipients.length - sendable} hồ sơ sẽ được bỏ qua. Thư đã gửi không thể thu hồi.`} confirmLabel={preview?.sendAt ? "Xác nhận hẹn gửi" : "Xác nhận gửi"} icon="question" error={error} onClose={() => { if (!busy) setConfirm(false); }} onConfirm={send} />
   </div>;
 }

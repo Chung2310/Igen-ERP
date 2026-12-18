@@ -1,4 +1,14 @@
 export type BroadcastSource = "retail" | "student" | "worker";
+export function broadcastVietnamDay(now = new Date()) {
+  const parts = new Intl.DateTimeFormat("en", { timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(now);
+  return ["year", "month", "day"].map(key => parts.find(part => part.type === key)!.value).join("-");
+}
+export function broadcastScheduledAt(day: string, time: string): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return null;
+  const date = new Date(`${day}T00:00:00Z`);
+  if (!Number.isFinite(date.valueOf()) || date.toISOString().slice(0, 10) !== day) return null;
+  return new Date(`${day}T${time}:00+07:00`).toISOString();
+}
 export const BROADCAST_GROUPS: Record<BroadcastSource, Array<{ value: string; label: string }>> = {
   retail: [
     { value: "all", label: "Tất cả khách hàng đang hoạt động" },

@@ -3,6 +3,13 @@ import type { IMarketingCampaignSlot } from "../../../campaign/interface/marketi
 import type { IMarketingCampaign } from "../../../campaign/interface/marketing-campaign.interface";
 import { MediaCreatorAgentService } from "./media-creator-agent.service";
 
+const video = vi.hoisted(() => ({ generate: vi.fn(), upload: vi.fn(), archive: vi.fn(), bill: vi.fn() }));
+vi.mock("../openrouter-video.service", () => ({
+  openrouterVideoService: { generateVideo: video.generate }, normalizeOpenRouterVideoModel: () => "model",
+}));
+vi.mock("../cloudinary.service", () => ({ cloudinaryService: { uploadMediaBuffer: video.upload } }));
+vi.mock("../../../../../service/igen-drive-generated.service", () => ({ saveUserGeneratedFileUrlToIgenDrive: video.archive }));
+vi.mock("../ai-subscription.service", () => ({ billAiCall: video.bill }));
 const mocks = vi.hoisted(() => ({ find: vi.fn(), image: vi.fn(), balance: vi.fn() }));
 vi.mock("../../../campaign/model/marketing-content.model.ts", () => ({ MarketingContentModel: { findOne: mocks.find } }));
 vi.mock("../../../campaign/model/marketing-campaign.model.ts", () => ({ MarketingCampaignModel: {} }));
@@ -27,6 +34,31 @@ it.each([false, true])("only permits an image-to-text downgrade when explicitly 
     expect(slot.save).not.toHaveBeenCalled();
   }
 });
+it("generates and saves a vertical video once and reuses it on retry", async () => {
+  const content = { mediaPrompt: "Product", save: vi.fn(), videoUrl: "" };
+  mocks.find.mockResolvedValue(content);
+  video.bill.mockImplementation((_kind, _model, action) => action());
+  video.generate.mockResolvedValue({ buffer: Buffer.from("video"), jobId: "job" });
+  video.upload.mockResolvedValue("https://example.test/video.mp4");
+  const slot = { mediaType: "video", mediaSource: "ai", platform: "TikTok" } as IMarketingCampaignSlot;
+  const campaign = { imageMode: "ai" } as IMarketingCampaign;
+  await MediaCreatorAgentService.createMedia(slot, campaign);
+  await MediaCreatorAgentService.createMedia(slot, campaign);
+  expect(video.bill).toHaveBeenCalledOnce();
+  expect(video.generate).toHaveBeenCalledExactlyOnceWith("Product", "model", 6, { aspectRatio: "9:16" });
+  expect(content.videoUrl).toBe("https://example.test/video.mp4");
+  expect(content.save).toHaveBeenCalledOnce();
+  expect(video.archive).toHaveBeenCalledOnce();
+  expect(mocks.image).not.toHaveBeenCalled();
+});
+
+it("does not generate videos for upload slots", async () => {
+  mocks.find.mockResolvedValue({ mediaPrompt: "Product" });
+  await expect(MediaCreatorAgentService.createMedia({ mediaType: "video", mediaSource: "upload" } as IMarketingCampaignSlot,
+    { imageMode: "ai" } as IMarketingCampaign)).rejects.toThrow("tải lên");
+  expect(video.generate).not.toHaveBeenCalled();
+});
+
 it("never hides exhausted AI quota behind text fallback", async () => {
   mocks.find.mockResolvedValue({ mediaPrompt: "Product" });
   mocks.balance.mockRejectedValue(Object.assign(new Error("quota"), { code: "AI_SUBSCRIPTION_LIMIT" }));
