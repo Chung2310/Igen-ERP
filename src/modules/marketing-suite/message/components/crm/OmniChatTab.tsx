@@ -1,7 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars, react-hooks/exhaustive-deps */
 import React, { useRef, useEffect, useLayoutEffect, useState } from "react";
-import { Search, Send, Sliders, Zap, FileText, DollarSign, MessageSquare, ChevronDown, Facebook, Clock3, Plus, Sparkles, Image as ImageIcon, SquarePlay, Paperclip, X, Loader2, Quote, MoreHorizontal, Copy, RotateCcw } from "lucide-react";
-import { AiAssistantIcon } from "../../../../../components/common/HeaderShortcutIcons";
+import { Search, Send, Sliders, Zap, FileText, DollarSign, MessageSquare, ChevronDown, Facebook, Clock3, Plus, Bot, Image as ImageIcon, SquarePlay, Paperclip, X, Loader2, Quote, MoreHorizontal, Copy, RotateCcw } from "lucide-react";
 import { CustomerInbox, ChatMessage, AIChatConfig, ChatPagination } from "../../../shared/types/index";
 import { toast } from "../../../../../pages/Toast";
 import { geminiApi } from "../../../shared/api/gemini";
@@ -1093,9 +1092,9 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
                               {isAI ? (
                                 <span
                                   className="flex size-8 items-center justify-center rounded-full border border-primary/25 bg-primary/8 text-primary shadow-2xs"
-                                  title="Chatbot AI"
+                                  title="Chatbot"
                                 >
-                                  <AiAssistantIcon className="size-4.5" gradientId={`crm-bot-avatar-${h.id}`} />
+                                  <Bot className="size-4.5" aria-hidden="true" />
                                 </span>
                               ) : (
                                 renderCustomerAvatar(activeCustomer, "h-8 w-8")
@@ -1116,7 +1115,7 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
                             {isAI && !h.isRecalled && (
                               <span className={`mb-1 flex items-center gap-1 font-sans text-[11px] font-medium ${isSystem ? "text-emerald-700" : "text-primary"
                                 }`}>
-                                <Sparkles size={11} aria-hidden="true" />{isSystem ? "Hệ thống AI tự động chốt sales" : "Chatbot AI (Trả lời tự động)"}
+                                {isSystem ? "Hệ thống AI tự động chốt sales" : "Chatbot"}
                               </span>
                             )}
                             {!h.isRecalled && h.replyTo && (
@@ -1243,7 +1242,7 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
                         </div>
 
                         <span className={`text-[11px] text-[#8c96a6] mt-1 select-none font-sans tabular-nums ${isRightAligned ? (isAI ? "pr-10" : "pr-0.5") : "pl-10"}`}>
-                          {isMe ? (directChat ? "Bạn • " : "Nhân viên • ") : isAI ? "Chatbot AI • " : ""}
+                          {isMe ? (directChat ? "Bạn • " : "Nhân viên • ") : isAI ? "Chatbot • " : ""}
                           {new Date(h.timestamp).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}
                         </span>
                       </div>
@@ -1255,7 +1254,7 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
                 {aiWaiting && (
                   <div className="flex items-start gap-2 animate-pulse" id="ai_thinking_marker">
                     <span className="flex size-8 shrink-0 items-center justify-center rounded-full border border-primary/25 bg-primary/8 text-primary shadow-2xs">
-                      <AiAssistantIcon className="size-4.5" gradientId="crm-bot-thinking-grad" />
+                      <Bot className="size-4.5" aria-hidden="true" />
                     </span>
                     <div className="px-3.5 py-2.5 bg-white border border-[#e5e7eb] rounded-[10px] text-left">
                       <span className="text-[11px] font-sans block text-[#6b7280] font-medium mb-1">Chatbot Page đang soạn câu trả lời...</span>
@@ -1293,7 +1292,7 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
                     <span className="relative inline-flex rounded-full h-2 w-2 bg-[#0068ff]"></span>
                   </span>
                   <span className="flex items-center gap-1.5 text-[12px] font-normal font-sans">
-                    <AiAssistantIcon className="size-3.5 shrink-0" />Chatbot đang tạm dừng phản hồi để bạn chat (tự động bật lại sau <strong>{aiCountdownText}</strong>)
+                    <Bot className="size-3.5 shrink-0" aria-hidden="true" />Chatbot đang tạm dừng phản hồi để bạn chat (tự động bật lại sau <strong>{aiCountdownText}</strong>)
                   </span>
                 </div>
                 {onResumeAI && (
