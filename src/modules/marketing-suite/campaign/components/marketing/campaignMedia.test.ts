@@ -30,9 +30,9 @@ it("opens customer video upload inside the campaign card", () => {
   expect(launches).toEqual([expect.objectContaining({ kind: "video", cardId: "card" })]);
   expect(window.location.pathname).toBe("/chien-dich-noi-dung");
 });
-it("requires campaign context for bulk media creation", () => {
+it("keeps bulk design paused even with a campaign context", () => {
   openContentStudio({ tab: "template", campaignId: "campaign" });
-  expect(launches).toEqual([expect.objectContaining({ kind: "bulk", campaignId: "campaign" })]);
+  expect(launches).toEqual([]);
 });
 it("refuses launching media tools without a campaign or card", () => {
   openContentStudio();

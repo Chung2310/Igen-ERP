@@ -65,6 +65,21 @@ const CRMTicketSchema = new Schema<ICRMTicket>({
     default: undefined,
   },
   needs: { type: [{ _id: false, id: String, groupKey: String, groupLabel: String, title: String, answers: Schema.Types.Mixed }], default: undefined },
+  chatSummary: {
+    type: new Schema({
+      shortSummary: { type: String, default: "" },
+      needs: { type: [String], default: [] },
+      botAdvised: { type: [String], default: [] },
+      staffNotes: { type: [String], default: [] },
+      objections: { type: [String], default: [] },
+      nextAction: { type: String, default: "" },
+      lastMessageId: { type: String, default: undefined },
+      lastMessageAt: { type: String, default: undefined },
+      messageCount: { type: Number, default: 0 },
+      updatedAt: { type: String, default: "" },
+    }, { _id: false }),
+    default: undefined,
+  },
   moduleSync: {
     targetModule: { type: String, enum: ["students", "healthcare", "workers"] },
     targetRecordId: { type: String, maxlength: 100 },

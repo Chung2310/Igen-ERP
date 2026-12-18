@@ -577,6 +577,7 @@ export interface CreateMarketingCampaignInput {
   publishNow?: boolean;
   renderVideos?: RenderVideoInput[];
   initialVideoUrl?: string;
+  initialMediaUrls?: string[];
   googleDriveFolderUrl?: string;
   mediaPolicy: 'text' | 'image' | 'video' | 'auto';
   captionMode?: 'none' | 'speech' | 'context' | 'combined';

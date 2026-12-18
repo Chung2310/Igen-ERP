@@ -51,6 +51,7 @@ export interface ILegalVersion extends Document {
 }
 
 export interface ILegalChunk extends Document {
+  publicApiBoxId?: string;
   companyCode: string;
   documentId: mongoose.Types.ObjectId;
   versionId: mongoose.Types.ObjectId;
@@ -163,6 +164,7 @@ LegalVersionSchema.index({ companyCode: 1, documentId: 1, versionNumber: 1 }, { 
 LegalVersionSchema.index({ companyCode: 1, documentId: 1, sha256: 1 });
 
 const LegalChunkSchema = new Schema<ILegalChunk>({
+  publicApiBoxId: { type: String, index: true, sparse: true },
   companyCode: { type: String, required: true, uppercase: true, trim: true, index: true },
   documentId: { type: Schema.Types.ObjectId, ref: "LegalReferenceDocument", required: true, index: true },
   versionId: { type: Schema.Types.ObjectId, ref: "LegalReferenceVersion", required: true, index: true },

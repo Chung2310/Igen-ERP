@@ -412,6 +412,8 @@ export const heygenApi = {
     engineType?: "heygen-avatar-6" | "heygen-avatar-6-turbo" | "avatar_v" | "avatar_iv" | "avatar_iii";
     title?: string;
     description?: string;
+    enableCaption?: boolean;
+    captionStyle?: Record<string, any>;
     inputText?: string;
     usePersonalVoice?: boolean;
     avatarBackground?: "customize" | "remove" | "color";
@@ -456,6 +458,8 @@ export const heygenApi = {
     aspectRatio?: string;
     title?: string;
     description?: string;
+    enableCaption?: boolean;
+    captionStyle?: Record<string, any>;
   }): Promise<any> {
     const response = await fetch(`/api/v1/heygen/videos/${videoId}/status`, {
       method: "POST",

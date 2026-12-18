@@ -43,6 +43,7 @@ const createSchema = {
       targetDevice: Joi.string().guid().optional(),
     })).optional(),
     initialVideoUrl: Joi.string().uri({ scheme: ["https"] }).max(2048).optional(),
+    initialMediaUrls: Joi.array().max(450).items(Joi.string().uri({ scheme: ["https"] }).max(2048)).optional(),
     googleDriveFolderUrl: Joi.string().allow("").optional(),
     customSchedule: Joi.object().optional(),
     images: Joi.array().items(Joi.string()).optional(),

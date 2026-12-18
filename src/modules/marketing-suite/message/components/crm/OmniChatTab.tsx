@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars, react-hooks/exhaustive-deps */
 import React, { useRef, useEffect, useLayoutEffect, useState } from "react";
-import { Search, Send, Sliders, Zap, FileText, DollarSign, MessageSquare, ChevronDown, Facebook, Clock3, Plus, Bot, Sparkles, Image as ImageIcon, SquarePlay, Paperclip, X, Loader2, Quote, MoreHorizontal, Copy, RotateCcw } from "lucide-react";
+import { Search, Send, Sliders, Zap, FileText, DollarSign, MessageSquare, ChevronDown, Facebook, Clock3, Plus, Sparkles, Image as ImageIcon, SquarePlay, Paperclip, X, Loader2, Quote, MoreHorizontal, Copy, RotateCcw } from "lucide-react";
+import { AiAssistantIcon } from "../../../../../components/common/HeaderShortcutIcons";
 import { CustomerInbox, ChatMessage, AIChatConfig, ChatPagination } from "../../../shared/types/index";
 import { toast } from "../../../../../pages/Toast";
 import { geminiApi } from "../../../shared/api/gemini";
@@ -1091,10 +1092,10 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
                             <div className="shrink-0 self-start select-none mt-0.5">
                               {isAI ? (
                                 <span
-                                  className="flex size-8 items-center justify-center rounded-full border border-primary/30 bg-surface-container-lowest text-primary"
+                                  className="flex size-8 items-center justify-center rounded-full border border-primary/25 bg-primary/8 text-primary shadow-2xs"
                                   title="Chatbot AI"
                                 >
-                                  <Bot size={16} aria-hidden="true" />
+                                  <AiAssistantIcon className="size-4.5" gradientId={`crm-bot-avatar-${h.id}`} />
                                 </span>
                               ) : (
                                 renderCustomerAvatar(activeCustomer, "h-8 w-8")
@@ -1253,7 +1254,9 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
                 {/* Pulsing Loading active thinking response from AI */}
                 {aiWaiting && (
                   <div className="flex items-start gap-2 animate-pulse" id="ai_thinking_marker">
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#e5e7eb] bg-white text-[#0068ff]"><Bot size={16} /></span>
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-full border border-primary/25 bg-primary/8 text-primary shadow-2xs">
+                      <AiAssistantIcon className="size-4.5" gradientId="crm-bot-thinking-grad" />
+                    </span>
                     <div className="px-3.5 py-2.5 bg-white border border-[#e5e7eb] rounded-[10px] text-left">
                       <span className="text-[11px] font-sans block text-[#6b7280] font-medium mb-1">Chatbot Page đang soạn câu trả lời...</span>
                       <div className="flex gap-1.5 justify-center py-1">
@@ -1290,7 +1293,7 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
                     <span className="relative inline-flex rounded-full h-2 w-2 bg-[#0068ff]"></span>
                   </span>
                   <span className="flex items-center gap-1.5 text-[12px] font-normal font-sans">
-                    <Bot size={13} />Chatbot đang tạm dừng phản hồi để bạn chat (tự động bật lại sau <strong>{aiCountdownText}</strong>)
+                    <AiAssistantIcon className="size-3.5 shrink-0" />Chatbot đang tạm dừng phản hồi để bạn chat (tự động bật lại sau <strong>{aiCountdownText}</strong>)
                   </span>
                 </div>
                 {onResumeAI && (

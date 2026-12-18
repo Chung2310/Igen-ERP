@@ -8,6 +8,7 @@ import { getIntakeStandardField, normalizeIntakeText } from "./normalize-intake-
 import { isTelecomStaffField } from "./telecom-invoice-profile";
 import { LeadContractModel } from "../model/lead-contract.model";
 import { contractDocumentKey, type ContractLeadIdentity } from "./telecom-document-identity";
+import { scheduleAutoLeadChatSummary } from "./lead-chat-summary.service";
 
 type IntakePlatform = "facebook" | "zalo" | "tiktok";
 
@@ -222,6 +223,12 @@ export async function upsertLeadFromIntake(input: LeadIntakeIdentity & {
       ).lean();
       if (result) {
         broadcastEvent("crm_leads_changed", { companyCode: identity.companyCode });
+        const becameReadyForSummary =
+          (collectionStatus === "complete" || collectionStatus === "needs_human")
+          && current?.collectionStatus !== collectionStatus;
+        if (becameReadyForSummary && result._id) {
+          scheduleAutoLeadChatSummary(identity.companyCode, String(result._id));
+        }
         return result;
       }
     } catch (error) {

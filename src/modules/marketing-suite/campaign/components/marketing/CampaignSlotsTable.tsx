@@ -905,7 +905,7 @@ export const CampaignSlotsTable: React.FC<CampaignSlotsTableProps> = ({
                           if (slot.status === 'awaiting_assets') {
                             return (
                               <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-700">
-                                Chờ nhập Drive
+                                Chờ bổ sung media
                               </span>
                             );
                           }

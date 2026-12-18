@@ -10,6 +10,7 @@ import {
   Sparkles,
   Settings2,
   History,
+  Bell,
 } from "lucide-react";
 import { ShareNetworkIcon } from "@phosphor-icons/react/dist/csr/ShareNetwork";
 import "../../shared/marketing-workspace.css";
@@ -42,6 +43,7 @@ const CalendarTab = lazy(() => import("../components/marketing/CalendarTab"));
 const CampaignMediaDialog = lazy(() => import("../components/marketing/CampaignMediaDialog"));
 const MarketingAutomationSettingsPage = lazy(() => import("../../../marketing/pages/MarketingAutomationSettingsPage"));
 const MarketingDeliveriesPage = lazy(() => import("../../../marketing/pages/MarketingDeliveriesPage"));
+const MarketingNotificationsPage = lazy(() => import("../../../marketing/pages/MarketingNotificationsPage"));
 const CompanyIntegrationsTab = lazy(() => import("../../shared/components/settings/CompanyIntegrationsTab"));
 
 function SolidAiStudioWandIcon({ className }: { className?: string }) {
@@ -76,6 +78,7 @@ export default function MarketingTab() {
     { slug: "tao-chien-dich", value: "TẠO CHIẾN DỊCH" as MarketingSubTabType, label: "Tạo chiến dịch" },
     { slug: "ai-studio", value: "AI STUDIO" as MarketingSubTabType, label: "AI Studio" },
     { slug: "lich-dang", value: "LỊCH ĐĂNG CONTENT" as MarketingSubTabType, label: "Lịch đăng content" },
+    { slug: "thong-bao", value: "THÔNG BÁO" as MarketingSubTabType, label: "Thông báo" },
     ...(isModuleEnabled(userProfile?.enabledModules, "marketing") ? [
       { slug: "cai-dat", value: "CÀI ĐẶT TỰ ĐỘNG" as MarketingSubTabType, label: "Cài đặt tự động" },
       { slug: "nhat-ky", value: "NHẬT KÝ GỬI" as MarketingSubTabType, label: "Nhật ký gửi" },
@@ -674,7 +677,7 @@ export default function MarketingTab() {
       <ModuleNavigation label="Chức năng Phòng Marketing AI" activeValue={subTab} className="mb-2 lg:mb-0" id="marketing_sub_tabs_switch">
         {MARKETING_SUB_TAB_ROUTES.map(tabRoute => {
           const tab = tabRoute.value;
-          const Icon = tab === "TẠO CHIẾN DỊCH" ? Sparkles : tab === "AI STUDIO" ? SolidAiStudioWandIcon : tab === "LỊCH ĐĂNG CONTENT" ? Calendar : tab === "CÀI ĐẶT TỰ ĐỘNG" ? Settings2 : tab === "KẾT NỐI MẠNG XÃ HỘI" ? ShareNetworkIcon : History;
+          const Icon = tab === "THÔNG BÁO" ? Bell : tab === "TẠO CHIẾN DỊCH" ? Sparkles : tab === "AI STUDIO" ? SolidAiStudioWandIcon : tab === "LỊCH ĐĂNG CONTENT" ? Calendar : tab === "CÀI ĐẶT TỰ ĐỘNG" ? Settings2 : tab === "KẾT NỐI MẠNG XÃ HỘI" ? ShareNetworkIcon : History;
           const filledIcon = tab === "AI STUDIO" ? <SolidAiStudioWandIcon /> : tab === "KẾT NỐI MẠNG XÃ HỘI" ? <ShareNetworkIcon weight="fill" /> : undefined;
           return <ModuleNavigationButton key={tab} active={subTab === tab} icon={<Icon />} filledIcon={filledIcon} aria-pressed={subTab === tab} aria-controls="marketing_tab_content" onClick={() => setSubTab(tab)}>{tabRoute.label}</ModuleNavigationButton>;
         })}
@@ -765,6 +768,7 @@ export default function MarketingTab() {
           )}
 
           {subTab === "CÀI ĐẶT TỰ ĐỘNG" && <MarketingAutomationSettingsPage canManage={canManageAutomation} />}
+          {subTab === "THÔNG BÁO" && <MarketingNotificationsPage />}
           {subTab === "NHẬT KÝ GỬI" && <MarketingDeliveriesPage canManage={canManageAutomation} />}
           {subTab === "KẾT NỐI MẠNG XÃ HỘI" && <CompanyIntegrationsTab userProfile={userProfile} />}
 

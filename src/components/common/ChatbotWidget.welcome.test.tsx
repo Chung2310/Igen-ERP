@@ -6,8 +6,9 @@ import { AssistantQuickPromptSuggestions, ChatbotWidget } from "./ChatbotWidget"
 import { assistantService } from "../../services/assistantService";
 import { readAssistantConversationAttachment, storeAssistantConversationAttachments } from "../../services/assistantConversationAttachments";
 
+const legalAccess = vi.hoisted(() => ({ enabled: false, read: false }));
 vi.mock("../../context/AuthContext", () => ({
-  useAuth: () => ({ userProfile: { displayName: "An", companyCode: "MAIN", uid: "test" } }),
+  useAuth: () => ({ isModuleEnabled: (name: string) => name === "legal-reference" && legalAccess.enabled, hasPermission: (name: string) => name === "legal-reference:read" && legalAccess.read, userProfile: { displayName: "An", companyCode: "MAIN", uid: "test" } }),
 }));
 vi.mock("../../context/BranchContext", () => ({ useBranchOptional: () => null }));
 vi.mock("../../services/assistantService", () => ({ AssistantServiceError: class AssistantServiceError extends Error {
@@ -48,6 +49,7 @@ const originalCreateObjectURL = Object.getOwnPropertyDescriptor(URL, "createObje
 const originalRevokeObjectURL = Object.getOwnPropertyDescriptor(URL, "revokeObjectURL");
 
 afterEach(() => {
+  legalAccess.enabled = legalAccess.read = false;
   vi.useRealTimers();
   cleanup(); localStorage.clear();
   window.history.replaceState({}, "", "/");
@@ -749,4 +751,29 @@ it.each([
   expect(payload.decision).toEqual(confirms ? { id: "preview-123", confirmed: true } : undefined);
   expect(payload.text).toBe(confirms ? undefined : phrase);
   expect(payload.previewId).toBe(confirms ? undefined : "preview-123");
+});
+
+it("offers legal mode only to enabled readers and sends the selected mode", async () => {
+  const scope = "legal-mode-test";
+  localStorage.setItem("igen_erp_chatbot_mode:" + scope + ":company", "qa");
+  vi.mocked(assistantService.state).mockResolvedValue({ messages: [], lastReply: null, busy: false, mode: "qa" });
+  vi.mocked(assistantService.turn).mockResolvedValue({ status: "completed", reply: "Kết quả tra cứu" });
+  const widget = () => <ChatbotWidget storageScope={scope} mode="standalone" />;
+  const { container, rerender } = render(widget());
+  const toggle = () => screen.queryByRole("button", { name: "Hỏi về pháp luật" });
+  await waitFor(() => expect((screen.getByRole("button", { name: "Đính kèm tệp" }) as HTMLButtonElement).disabled).toBe(false));
+  expect(toggle()).toBeNull();
+  legalAccess.enabled = true;
+  rerender(widget());
+  expect(toggle()).toBeNull();
+  legalAccess.read = true;
+  rerender(widget());
+  fireEvent.click(toggle()!);
+  expect(toggle()?.getAttribute("aria-pressed")).toBe("true");
+  fireEvent.change(container.querySelector("#erp-chatbot-input")!, { target: { value: "Nghỉ cưới mấy hôm?" } });
+  fireEvent.click(container.querySelector('button[type="submit"]')!);
+  await screen.findByText("Kết quả tra cứu");
+  expect(vi.mocked(assistantService.turn).mock.calls.at(-1)?.[0]).toMatchObject({ legalMode: true, mode: "qa" });
+  fireEvent.click(toggle()!);
+  expect(toggle()?.getAttribute("aria-pressed")).toBe("false");
 });

@@ -35,7 +35,7 @@ const DEFAULT_SLOT_STATUS_LABEL: Record<string, string> = {
   researching: 'Đang nghiên cứu web',
   writing: 'Đang viết bài',
   scoring: 'Đang chấm điểm AI',
-  awaiting_assets: 'Chờ media từ Drive',
+  awaiting_assets: 'Chờ bổ sung media',
   generating_media: 'Đang kiểm tra media',
   verifying: 'Đang kiểm duyệt',
   pending_approval: 'Chờ duyệt',
@@ -546,7 +546,7 @@ export const CampaignSlotDetail: React.FC<CampaignSlotDetailProps> = ({
                         <div className="flex max-w-[250px] flex-col items-center gap-2 px-5 text-center text-slate-400">
                           <Video size={28} className="text-slate-500" />
                           <span className="text-xs font-bold">Chưa có video TikTok</span>
-                          <span className="text-[10px] leading-relaxed">Tải video trực tiếp hoặc nhập từ Google Drive để xem trước.</span>
+                          <span className="text-[10px] leading-relaxed">Tải video từ thiết bị để xem trước.</span>
                         </div>
                       )}
                     </div>
@@ -754,7 +754,7 @@ export const CampaignSlotDetail: React.FC<CampaignSlotDetailProps> = ({
                   <div className="flex max-w-[190px] flex-col items-center gap-2 px-5 text-center text-slate-400">
                     <Video size={30} className="text-slate-500" />
                     <span className="text-xs font-bold">Đang chờ video TikTok</span>
-                    <span className="text-[10px] leading-relaxed">Tải video trực tiếp hoặc nhập từ Google Drive để xem tại đây.</span>
+                    <span className="text-[10px] leading-relaxed">Tải video từ thiết bị để xem tại đây.</span>
                   </div>
                 )}
               </div>

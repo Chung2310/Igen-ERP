@@ -5,6 +5,7 @@ import { createInboxRefreshQueue } from "./inboxRefreshQueue";
 import { LeadCard } from "../../shared/types/index";
 import type { LeadCollectionStatus, LeadIntakeField, LeadNeed, LeadNeedGroup, LeadTargetModule, ZaloLeadIdentity } from "../../../../../shared/marketing-suite/lead-intake";
 import type { LeadCustomerTransfer } from "../../../../../shared/marketing-suite/lead-customer-transfer";
+import type { LeadChatSummary } from "../../../../../shared/marketing-suite/lead-chat-summary";
 import type { ConfirmedTelecomInvoice, LeadContractPhoto, LeadContractReport, LeadReconciliationRange, LeadReconciliationScope, TelecomInvoicePlatform, TelecomInvoiceSettings, TelecomInvoiceSettingsInput } from "../../../../../shared/marketing-suite/telecom-invoice";
 
 export interface LeadProductSelection {
@@ -39,6 +40,7 @@ export interface ExtendedLeadCard extends LeadCard {
   telecomPageId?: string;
   telecomPlatform?: TelecomInvoicePlatform;
   needs?: LeadNeed[];
+  chatSummary?: LeadChatSummary;
   moduleSync?: { targetModule: LeadTargetModule; targetRecordId: string; syncedAt: string; syncedBy: string };
 }
 
@@ -463,6 +465,28 @@ export const crmService = {
     if (!response.ok) throw new Error(result.message || "Không thể gỡ bộ cột tùy chỉnh.");
   },
 
+  async updateLeadIntakeColumn(
+    key: string,
+    input: { label: string; type: LeadIntakeField["type"]; required: boolean; options: string[] },
+  ): Promise<void> {
+    const response = await fetch(`/api/v1/marketing-settings/lead-intake-columns/${encodeURIComponent(key)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${getAccessToken()}` },
+      body: JSON.stringify(input),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.message || "Không thể cập nhật cột.");
+  },
+
+  async deleteLeadIntakeColumn(key: string): Promise<void> {
+    const response = await fetch(`/api/v1/marketing-settings/lead-intake-columns/${encodeURIComponent(key)}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${getAccessToken()}` },
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.message || "Không thể xóa cột.");
+  },
+
   async getAllLeadRows(options: Omit<LeadPageQueryOptions, "page" | "limit">): Promise<ExtendedLeadCard[]> {
     const result = new Map<string, ExtendedLeadCard>();
     let page = 1;
@@ -553,6 +577,25 @@ export const crmService = {
     logCrmTiming("update", startedAt, { id, fields: Object.keys(lead) });
     notifyLocalLeadChange();
     return normalizedItem;
+  },
+
+  async summarizeLeadChat(id: string, force = false): Promise<{ summary: LeadChatSummary; cached: boolean }> {
+    const res = await fetch(`/api/v1/omni-inbox/leads/${encodeURIComponent(id)}/summarize-chat`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${getAccessToken()}`,
+      },
+      body: JSON.stringify({ force }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(json.message || "Không thể tóm tắt cuộc hội thoại.");
+    }
+    return {
+      summary: json.data as LeadChatSummary,
+      cached: Boolean(json.cached),
+    };
   },
 
   async deleteLead(id: string): Promise<void> {

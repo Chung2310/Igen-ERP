@@ -508,7 +508,7 @@ export const campaignContentSheetService = {
     if (duplicate) throw httpError("Đã có bài viết cùng nền tảng tại thời điểm này.", 409);
     if (input.mediaType === "human-video") throw httpError("Chỉ hỗ trợ video khách hàng tải lên.", 400, "VIDEO_UPLOAD_REQUIRED");
     const resolvedMediaType = input.platform === "TikTok" && input.mediaType === "text" ? "video" : input.mediaType;
-    const resolvedMediaSource = resolvedMediaType === "text" ? "none" : input.mediaSource || (resolvedMediaType === "video" ? "drive" : campaign.imageMode === "ai" ? "ai" : "drive");
+    const resolvedMediaSource = resolvedMediaType === "text" ? "none" : input.mediaSource || (resolvedMediaType === "video" ? "upload" : campaign.imageMode === "ai" ? "ai" : "upload");
     if (input.platform === "TikTok" && resolvedMediaType !== "video") {
       throw httpError("TikTok chỉ nhận video.", 400, "TIKTOK_VIDEO_ONLY");
     }
@@ -516,7 +516,7 @@ export const campaignContentSheetService = {
       throw httpError("Posts with media must select a valid media source.", 400, "INVALID_MEDIA_SOURCE");
     }
     if ((resolvedMediaType === "video") && resolvedMediaSource === "ai") {
-      throw httpError("Video chiến dịch phải dùng file khách hàng tải lên hoặc cung cấp từ Drive.", 400, "VIDEO_UPLOAD_REQUIRED");
+      throw httpError("Vui lòng tải video lên cho bài viết.", 400, "VIDEO_UPLOAD_REQUIRED");
     }
     const slotId = new mongoose.Types.ObjectId();
     const slot = await MarketingCampaignSlotModel.create({
@@ -685,7 +685,7 @@ export const campaignContentSheetService = {
       }
       const nextPlatform = String(canonicalUpdates.platform || slot.platform);
       const nextMediaType = String(canonicalUpdates.mediaType || slot.mediaType);
-      const nextMediaSource = String(canonicalUpdates.mediaSource || slot.mediaSource || "drive");
+      const nextMediaSource = String(canonicalUpdates.mediaSource || slot.mediaSource || "upload");
       const schedule = hasScheduleChange
         ? parseCampaignScheduleValue(canonicalUpdates.scheduledAt, campaign.timezone)
         : null;
@@ -703,7 +703,7 @@ export const campaignContentSheetService = {
         throw httpError("TikTok chỉ nhận video.", 400, "TIKTOK_VIDEO_ONLY");
       }
       if (["video", "human-video"].includes(nextMediaType) && nextMediaSource === "ai") {
-        throw httpError("Video chiến dịch phải dùng file khách hàng tải lên hoặc cung cấp từ Drive.", 400, "VIDEO_UPLOAD_REQUIRED");
+        throw httpError("Vui lòng tải video lên cho bài viết.", 400, "VIDEO_UPLOAD_REQUIRED");
       }
       if (nextMediaType === "text" && nextMediaSource !== "none") {
         throw httpError("Text-only posts must use media source none.", 400, "INVALID_MEDIA_SOURCE");

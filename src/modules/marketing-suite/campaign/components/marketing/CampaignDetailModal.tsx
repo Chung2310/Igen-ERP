@@ -7,6 +7,7 @@ import { CampaignSlotDetail } from './CampaignSlotDetail';
 import { socketService } from '../../../../../services/socketService';
 import CampaignAssetOrderSheet from './CampaignAssetOrderSheet';
 import CampaignDriveImportPanel from './CampaignDriveImportPanel';
+import { campaignMediaTools } from './campaignMedia';
 import { RenderProgress } from './CampaignRenderVideos';
 import CampaignContentSheet from './CampaignContentSheet';
 import { openContentStudio } from '../../../shared/utils/contentStudioNavigation';
@@ -885,13 +886,13 @@ export default function CampaignDetailModal({
                   <div className="flex flex-col gap-6 lg:flex-row">
                     {/* Left Column: Slots Table */}
                     <div className="space-y-6 flex-1 min-w-0 transition-all duration-300">
-                      {!isCampaignAllCompleted && (
+                      {campaignMediaTools.googleDrive && !isCampaignAllCompleted && (
                         <CampaignDriveImportPanel
                           campaignId={campaignDetail.campaign._id}
                           mediaKind={campaignDetail.campaign.platforms.length > 1
                             ? 'mixed'
                             : campaignDetail.campaign.platforms.includes('TikTok') ? 'video' : 'image'}
-                          allowBulkCreate={campaignDetail.campaign.status === 'active'
+                          allowBulkCreate={campaignMediaTools.bulkDesign && campaignDetail.campaign.status === 'active'
                             && campaignDetail.campaign.platforms.includes('Facebook')
                             && !campaignDetail.campaign.platforms.includes('TikTok')}
                           awaitingAssetCount={campaignDetail.slots.filter((slot) => slot.status === 'awaiting_assets').length}

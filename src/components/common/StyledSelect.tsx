@@ -174,7 +174,7 @@ export function StyledSelect({
       >
         <span className="flex min-w-0 items-center gap-2">
           {selectedOption?.icon}
-          <span className={cn("min-w-0 truncate", showingPlaceholder && "text-on-surface-variant/60")}>
+          <span data-placeholder={showingPlaceholder || undefined} className={cn("min-w-0 truncate", showingPlaceholder && "text-on-surface-variant/60")}>
             {selectedOption?.label ?? placeholder}
           </span>
         </span>

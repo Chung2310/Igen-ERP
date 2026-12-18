@@ -30,7 +30,7 @@ export const companyEmailService = {
     const company: any = await CompanyModel.findOne({ code: companyCode }).select("+smtpConfig.passwordEncrypted").lean();
     const smtp = company?.smtpConfig;
     if (!smtp?.passwordEncrypted) throw new Error("SMTP chua duoc cau hinh");
-    const transporter = nodemailer.createTransport({ host: smtp.host, port: smtp.port, secure: smtp.secure, auth: { user: smtp.user, pass: decryptSecret(smtp.passwordEncrypted) } });
+    const transporter = nodemailer.createTransport({ host: smtp.host, port: smtp.port, secure: smtp.secure, connectionTimeout: 15_000, greetingTimeout: 15_000, socketTimeout: 60_000, auth: { user: smtp.user, pass: decryptSecret(smtp.passwordEncrypted) } });
     const info = await transporter.sendMail({ from: `"${smtp.fromName}" <${smtp.fromEmail}>`, ...message });
     return { messageId: info.messageId };
   },

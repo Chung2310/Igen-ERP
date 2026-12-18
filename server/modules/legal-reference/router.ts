@@ -37,7 +37,7 @@ function fail(response: Response, error: unknown, fallback: string) {
 
 function userScope(request: AuthenticatedRequest) {
   const companyCode = request.user?.companyCode?.trim().toUpperCase();
-  if (!companyCode) throw Object.assign(new Error("Không xác định được doanh nghiệp."), { status: 403 });
+  if (!companyCode || companyCode.startsWith("@APIBOX:")) throw Object.assign(new Error("Không xác định được doanh nghiệp."), { status: 403 });
   return { companyCode, userId: request.user?.id || "" };
 }
 
@@ -241,28 +241,47 @@ type LegalMatch = {
   point?: string; versionNumber: number; sourceUrl: string;
 };
 
-async function findLegalMatches(companyCode: string, queryText: string, asOf: Date, filters: LegalSearchFilters): Promise<LegalMatch[]> {
-  const docQuery: Record<string, unknown> = { companyCode };
+export async function findLegalMatches(companyCode: string, queryText: string, asOf: Date, filters: LegalSearchFilters): Promise<LegalMatch[]> {
+  // Only the APIBox ingestion path marks public chunks. Manual revisions and
+  // re-extracted text on the very same document remain tenant-private.
+  const chunks = await LegalChunkModel.find({
+    $text: { $search: queryText },
+    $or: [{ companyCode }, { publicApiBoxId: { $exists: true } }],
+  }).sort({ score: { $meta: "textScore" } }).limit(5_000).lean();
+  if (!chunks.length) return [];
+  const docQuery: Record<string, unknown> = {
+    _id: { $in: chunks.map(chunk => chunk.documentId) },
+    $or: [{ companyCode }, { sourceSystem: "apibox" }],
+  };
   if (filters.jurisdiction && ["central", "ministry", "local"].includes(filters.jurisdiction)) docQuery.jurisdiction = filters.jurisdiction;
   if (filters.field) docQuery.field = { $regex: escapeRegexLiteral(filters.field.slice(0, 80)), $options: "i" };
   if (filters.authority) docQuery.issuingAuthority = { $regex: escapeRegexLiteral(filters.authority.slice(0, 100)), $options: "i" };
-  const documents = await LegalDocumentModel.find(docQuery).select("_id symbol title issuingAuthority sourceUrl field status currentVersionId").limit(500).lean();
+  const documents = await LegalDocumentModel.find(docQuery).select("_id companyCode sourceSystem sourceDocumentId symbol title issuingAuthority sourceUrl field status currentVersionId").lean();
   const usableDocuments = documents.filter((document) => Boolean(document.currentVersionId));
   const versions = await LegalVersionModel.find({
-    companyCode,
+    _id: { $in: chunks.map(chunk => chunk.versionId) },
     documentId: { $in: usableDocuments.map((document) => document._id) },
     lifecycleStatus: { $in: ["current", "superseded"] },
-  }).select("_id documentId versionNumber effectiveFrom effectiveTo lifecycleStatus extractionStatus").lean();
+  }).select("_id companyCode documentId versionNumber effectiveFrom effectiveTo lifecycleStatus extractionStatus").lean();
   const versionMap = new Map(versions.map((version) => [String(version._id), version]));
-  const versionIds = versions.map((version) => version._id);
-  const chunks = await LegalChunkModel.find({ companyCode, versionId: { $in: versionIds }, $text: { $search: queryText } }).sort({ score: { $meta: "textScore" } }).limit(5_000).lean();
   const documentMap = new Map(usableDocuments.map((document) => [String(document._id), document]));
   const queryEmbedding = embedLegalText(queryText);
+  const seen = new Set<string>();
   return chunks.flatMap((chunk) => {
     const document = documentMap.get(String(chunk.documentId));
     const version = versionMap.get(String(chunk.versionId));
     if (!document || !version || version.extractionStatus !== "indexed") return [];
+    if (document.companyCode !== chunk.companyCode || version.companyCode !== chunk.companyCode
+      || String(version.documentId) !== String(document._id)) return [];
+    const shared = document.sourceSystem === "apibox" && Boolean(chunk.publicApiBoxId) && chunk.publicApiBoxId === document.sourceDocumentId;
+    if (!shared && chunk.companyCode !== companyCode) return [];
+    if (version.lifecycleStatus === "superseded" && !version.effectiveTo) return [];
     if (!isLegalChunkApplicable({ status: chunk.status, effectiveFrom: version.effectiveFrom || chunk.effectiveFrom, effectiveTo: version.effectiveTo || chunk.effectiveTo }, asOf)) return [];
+    if (shared) {
+      const key = JSON.stringify([chunk.publicApiBoxId, chunk.chunkIndex, chunk.text]);
+      if (seen.has(key)) return [];
+      seen.add(key);
+    }
     const keywordScore = scoreLegalMatch(queryText, chunk.text, `${document.symbol} ${document.title} ${chunk.article} ${chunk.clause}`);
     const embeddingScore = legalEmbeddingSimilarity(queryEmbedding, chunk.embedding || embedLegalText(chunk.text));
     const score = keywordScore + Math.max(0, embeddingScore) * 0.25;
@@ -270,7 +289,7 @@ async function findLegalMatches(companyCode: string, queryText: string, asOf: Da
       score, keywordScore, embeddingScore, text: chunk.text, symbol: document.symbol, title: document.title,
       issuingAuthority: document.issuingAuthority, field: document.field, status: chunk.status, article: chunk.article,
       clause: chunk.clause, point: chunk.point, chapter: chunk.chapter, versionNumber: version.versionNumber,
-      sourceUrl: document.sourceUrl || chunk.sourceUrl,
+      sourceUrl: shared ? chunk.sourceUrl : document.sourceUrl || chunk.sourceUrl,
     }] : [];
   }).sort((left, right) => right.score - left.score).slice(0, 20);
 }

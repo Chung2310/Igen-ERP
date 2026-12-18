@@ -1,3 +1,4 @@
+import { resolveCampaignUploads } from "./campaign-initial-media";
 import { getMarketingApprovalSecret, getMarketingAppUrl } from "../../shared/runtime-settings";
 import { randomUUID } from "crypto";
 import mongoose from "mongoose";
@@ -49,6 +50,7 @@ interface CreateCampaignInput {
   publishNow?: boolean;
   renderVideos?: RenderInput[];
   initialVideoUrl?: string;
+  initialMediaUrls?: string[];
   googleDriveFolderUrl?: string;
   customSchedule?: Record<string, string[]>;
   apifySources?: string[];
@@ -228,7 +230,7 @@ export const marketingCampaignService = {
       || input.imageMode === "ai"
       || (input.images && input.images.length > 0)
     )) {
-      throw new Error("Chiến dịch TikTok chỉ nhận video. Vui lòng tải video trực tiếp cho một bài hoặc nhập video từ Google Drive và không đính kèm ảnh.");
+      throw new Error("Chiến dịch TikTok chỉ nhận video. Vui lòng chọn video từ iGen Drive hoặc tải video từ thiết bị.");
     }
     if (requiresTikTokVideo && input.publishMode === "auto") {
       throw new Error("TikTok cần duyệt thủ công để chọn quyền riêng tư, thời lượng video và xác nhận điều khoản trước khi đăng.");
@@ -262,6 +264,8 @@ export const marketingCampaignService = {
     });
 
     const videoPosts = validateAssignments(edits, schedule.length);
+    const uploads = resolveCampaignUploads(companyCode, createdBy, input.initialMediaUrls ?? [], schedule.length,
+      input.imageMode === "order" && !initialVideoUrl && !edits.length, requiresTikTokVideo);
     await validateSources(edits, createdBy, companyCode);
     const devices = edits.length ? await listRenderDevices(createdBy) : [];
     const deviceNames = new Map(devices.map(item => [item.device, item.name]));
@@ -440,7 +444,8 @@ export const marketingCampaignService = {
         const isPastOrImmediate = activateImmediately || scheduledSlot.scheduledAt.getTime() <= Date.now();
         const finalScheduledAt = isPastOrImmediate ? new Date() : scheduledSlot.scheduledAt;
         const finalPrepareAt = isPastOrImmediate ? new Date() : scheduledSlot.prepareAt;
-        const mediaType = videoPosts.has(index + 1) ? "video" : scheduledSlot.platform === "TikTok" && !["video", "human-video"].includes(brief.mediaType)
+        const upload = uploads[index];
+        const mediaType = upload ? upload.type : videoPosts.has(index + 1) ? "video" : scheduledSlot.platform === "TikTok" && !["video", "human-video"].includes(brief.mediaType)
           ? "video" as const
           : brief.mediaType;
 
@@ -459,8 +464,8 @@ export const marketingCampaignService = {
           funnelStage,
           mediaType,
           awaitingIgenCut: videoPosts.has(index + 1),
-          mediaSource: initialVideoUrl && scheduledSlot.platform === "TikTok" ? "upload" : (mediaType === "video" || mediaType === "human-video" ? "drive" : imageMode === "ai" ? "ai" : "drive"),
-          realImageDirectUrls: initialVideoUrl && scheduledSlot.platform === "TikTok" ? [initialVideoUrl] : [],
+          mediaSource: !upload && !initialVideoUrl && mediaType === "image" && imageMode === "ai" ? "ai" : "upload",
+          realImageDirectUrls: upload ? [upload.url] : initialVideoUrl ? [initialVideoUrl] : [],
           status: "planned",
           attemptCount: 0,
           publishIdempotencyKey: `${campaign._id}:${slotId}:${scheduledSlot.platform}`,

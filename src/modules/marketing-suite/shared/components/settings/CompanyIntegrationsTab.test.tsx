@@ -7,7 +7,7 @@ import { socialIntegrationService, type SocialIntegration } from "../../services
 
 vi.mock("../../services/socialIntegrationService", async importOriginal => ({ socialIntegrationService: {
   ...(await importOriginal<typeof import("../../services/socialIntegrationService")>()).socialIntegrationService,
-  getIntegrations: vi.fn(), updateIntegration: vi.fn(), createIntegration: vi.fn(),
+  getIntegrations: vi.fn(), updateIntegration: vi.fn(), createIntegration: vi.fn(), deleteIntegration: vi.fn(),
   validateFacebookIntegration: vi.fn(), validateZaloIntegration: vi.fn(), validateTikTokIntegration: vi.fn(),
 } }));
 vi.mock("../../services/authService", () => ({ getAccessToken: () => "test-session" }));
@@ -42,6 +42,29 @@ async function editAccount(platform: SocialIntegration["platform"]) {
   fireEvent.click(await screen.findByRole("button", { name: "Sửa Original name" }));
   return screen.getByRole("button", { name: "Cập nhật" }).closest("form")!;
 }
+
+it("confirms unlinking in an ERP popup, supports cancel and retries a failed deletion", async () => {
+  vi.mocked(socialIntegrationService.getIntegrations).mockResolvedValue([{
+    _id: "account", platform: "Facebook", displayName: "Fanpage A", createdBy: "admin", isConnected: true,
+  }]);
+  vi.mocked(socialIntegrationService.deleteIntegration)
+    .mockRejectedValueOnce(new Error("Chưa thể xóa liên kết"))
+    .mockResolvedValueOnce(undefined);
+  render(<CompanyIntegrationsTab userProfile={{ companyCode: "ERP", role: "admin" }} />);
+  fireEvent.click(screen.getByRole("radio", { name: "Facebook" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Xóa Fanpage A" }));
+  expect(screen.getByRole("alertdialog").textContent).toContain("Fanpage A");
+  expect(socialIntegrationService.deleteIntegration).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Hủy" }));
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(socialIntegrationService.deleteIntegration).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Xóa Fanpage A" }));
+  fireEvent.click(screen.getByRole("button", { name: "Xóa liên kết" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("Chưa thể xóa liên kết");
+  fireEvent.click(screen.getByRole("button", { name: "Xóa liên kết" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(vi.mocked(socialIntegrationService.deleteIntegration).mock.calls).toEqual([["account"], ["account"]]);
+});
 
 it.each(["Facebook", "Zalo", "TikTok"] as const)("edits %s metadata while preserving the hidden token", async (platform) => {
   const form = await editAccount(platform);

@@ -14,6 +14,7 @@ import { facebookCommentService } from "./server/modules/marketing-suite/message
 import { startMessengerBackgroundWorkers } from "./server/modules/marketing-suite/message/service/messenger-background-jobs";
 import { startCelebrationScheduler } from "./server/service/celebration-scheduler.service";
 import { startMarketingScheduler } from "./server/modules/marketing/services/marketing-scan.service";
+import { startBroadcastQueue } from "./server/modules/marketing/services/marketing-broadcast.service";
 import { startResourceRetentionScheduler } from "./server/service/resource-retention.service";
 import { startRetailDebtReminderScheduler } from "./server/modules/retail/services/retail-debt-reminder.service";
 import { startRetailReminderRetryScheduler } from "./server/modules/retail/services/retail-reminder-retry.service";
@@ -24,6 +25,8 @@ import { startMonthlyKpiScheduler } from "./server/service/kanban-monthly-kpi-sc
 import { startPayrollPublicationScheduler } from "./server/service/payroll-publication-scheduler.service";
 import { startDomainEventWorker } from "./server/integrations/shared/domain-event-worker";
 import { startHealthcareImportWorker } from "./server/modules/healthcare/import-worker";
+import { shareExistingApiBoxChunks } from "./server/modules/legal-reference/services/legal-document.service";
+import { watchBackfill } from "./server/modules/legal-reference/services/apibox-backfill.service";
 import { startApiBoxSyncScheduler } from "./server/modules/legal-reference/services/apibox-sync.service";
 import { startQuotationWorker } from "./server/modules/quotation/jobs";
 import { startZbsWorker } from "./server/modules/marketing-suite/message/zbs/worker";
@@ -251,9 +254,12 @@ async function startServer() {
   facebookCommentService.startWorker();
   startDomainEventWorker();
   const stopHealthcareImportWorker = startHealthcareImportWorker();
+  void shareExistingApiBoxChunks().catch(() => console.error("[LegalReference] APIBox index verification failed"));
+  const stopBackfillWatcher = watchBackfill();
   const stopApiBoxSyncScheduler = startApiBoxSyncScheduler();
   startCelebrationScheduler();
   startMarketingScheduler();
+  startBroadcastQueue();
   startResourceRetentionScheduler();
   startRetailDebtReminderScheduler();
   startRetailReminderRetryScheduler();
@@ -439,6 +445,7 @@ async function startServer() {
     if (shuttingDown) return;
     shuttingDown = true;
     stopMessengerBackgroundWorkers();
+    stopBackfillWatcher();
     stopApiBoxSyncScheduler();
     const stopZbsWorkerPromise = stopZbsWorker?.() ?? Promise.resolve();
     httpServer.close(async () => {

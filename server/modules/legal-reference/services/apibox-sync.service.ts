@@ -15,7 +15,7 @@ export type ApiBoxSyncStats = {
 
 type JsonRecord = Record<string, unknown>;
 
-const emptyStats = (): ApiBoxSyncStats => ({ pagesScanned: 0, documentsFound: 0, documentsAdded: 0, revisionsAdded: 0, unchanged: 0, reviewRequired: 0, missingOriginal: 0 });
+export const emptyStats = (): ApiBoxSyncStats => ({ pagesScanned: 0, documentsFound: 0, documentsAdded: 0, revisionsAdded: 0, unchanged: 0, reviewRequired: 0, missingOriginal: 0 });
 const activeSyncs = new Set<string>();
 
 function boundedInteger(value: string | undefined, fallback: number, min: number, max: number): number {
@@ -27,15 +27,21 @@ export function isApiBoxSyncConfigured(env = process.env) {
   return Boolean(env.APIBOX_API_KEY?.trim());
 }
 
-async function requestApiBox(path: string, apiKey: string, fetchImpl: typeof fetch): Promise<JsonRecord> {
+export class ApiBoxHttpError extends Error {
+  constructor(public status: number, message: string, public retryAfter?: string | null) {
+    super(message);
+  }
+}
+
+export async function requestApiBox(path: string, apiKey: string, fetchImpl: typeof fetch): Promise<JsonRecord> {
   const response = await fetchImpl("https://apibox.io.vn/v1/vn-law-" + path, {
     headers: { Authorization: "Bearer " + apiKey },
     redirect: "error",
     signal: AbortSignal.timeout(30000),
   });
-  if (response.status === 429) throw new Error("Đã đạt giới hạn yêu cầu APIBox. Hãy thử lại sau.");
-  if ([401, 403].includes(response.status)) throw new Error("Kiểm tra khóa và quyền truy cập APIBox.");
-  if (!response.ok) throw new Error(`APIBox trả về lỗi HTTP ${response.status}.`);
+  if (response.status === 429) throw new ApiBoxHttpError(429, "Đã đạt giới hạn yêu cầu APIBox.", response.headers.get("retry-after"));
+  if ([401, 403].includes(response.status)) throw new ApiBoxHttpError(response.status, "Kiểm tra khóa và quyền truy cập APIBox.");
+  if (!response.ok) throw new ApiBoxHttpError(response.status, `APIBox trả về lỗi HTTP ${response.status}.`);
   const data = await response.json();
   if (!data || typeof data !== "object" || data.error) throw new Error("Phản hồi APIBox không hợp lệ.");
   return data;
@@ -82,8 +88,9 @@ export function normalizeApiBoxDocument(detail: JsonRecord): LegalDocumentInput 
   };
 }
 
-async function storeDocument(companyCode: string, actorId: string, detail: JsonRecord, stats: ApiBoxSyncStats) {
+export async function storeDocument(companyCode: string, actorId: string, detail: JsonRecord, stats: ApiBoxSyncStats, scope: "tw" | "dp" = "tw") {
   const source = normalizeApiBoxDocument(detail);
+  if (scope === "dp") source.jurisdiction = "local";
   if (detail.hasContent === false || typeof detail.content !== "string" || !detail.content.trim()) {
     stats.missingOriginal++;
     return;
@@ -110,6 +117,7 @@ async function storeDocument(companyCode: string, actorId: string, detail: JsonR
     return;
   }
   const revision = await createLegalRevision(companyCode, actorId, String(existing._id), file, source.sourceUrl, source.sourceModifiedAt, {
+    publicApiBoxId: source.sourceDocumentId,
     status: source.status,
     effectiveDate: source.effectiveDate,
     expiryDate: source.expiryDate,

@@ -1,7 +1,6 @@
 import React, { Suspense, lazy } from "react";
 import { ModuleNavigation, ModuleNavigationButton } from "../../components/common/ModuleNavigation";
 import {
-  Bell,
   BriefcaseBusiness,
   FileSignature,
   Users,
@@ -47,7 +46,7 @@ const WORKER_PROFILE_FIELD_KEYS: WorkerProfileFieldKey[] = [
 const isWorkerProfileFieldKey = (key: string): key is WorkerProfileFieldKey =>
   WORKER_PROFILE_FIELD_KEYS.includes(key as WorkerProfileFieldKey);
 
-type WorkerSubTab = "DỰ ÁN" | "LAO ĐỘNG" | "HỢP ĐỒNG" | "THÔNG BÁO";
+type WorkerSubTab = "DỰ ÁN" | "LAO ĐỘNG" | "HỢP ĐỒNG";
 
 const WorkerProjectsPage = lazy(() =>
   import("./pages/WorkerProjectsPage").then((module) => ({
@@ -55,7 +54,6 @@ const WorkerProjectsPage = lazy(() =>
   })),
 );
 const WorkerContractsPage = lazy(() => import("./pages/WorkerContractsPage"));
-const NotificationsPage = lazy(() => import("./pages/WorkerNotificationsPage").then((module) => ({ default: module.WorkerNotificationsPage })));
 
 const SUB_TABS = [
   {
@@ -75,12 +73,6 @@ const SUB_TABS = [
     value: "HỢP ĐỒNG" as const,
     label: "Hợp đồng",
     icon: FileSignature,
-  },
-  {
-    slug: "thong-bao",
-    value: "THÔNG BÁO" as const,
-    label: "Thông báo",
-    icon: Bell,
   },
 ];
 
@@ -237,17 +229,11 @@ export default function WorkerWorkspace() {
         branchId={branchId}
         canManage={canManage("worker-profile")}
       />
-    ) : activeTab === "DỰ ÁN" ? (
+    ) : (
       <WorkerProjectsPage
         selectedCenter={center}
         branchId={branchId}
         canManage={canManage("project")}
-      />
-    ) : (
-      <NotificationsPage
-        canManage={canManage("notification")}
-        scope={scope}
-        projects={projects}
       />
     );
 

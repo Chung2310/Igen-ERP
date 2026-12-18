@@ -1,0 +1,43 @@
+import { describe, expect, it, vi } from "vitest";
+import { findLegalMatches } from "../router";
+
+const data = vi.hoisted(() => ({ documents: vi.fn(), versions: vi.fn(), chunks: vi.fn() }));
+vi.mock("../../../middleware/auth", () => ({ requirePermission: () => () => {} }));
+vi.mock("../../../service/openrouter.service", () => ({ openrouterChat: vi.fn() }));
+vi.mock("./apibox-sync.service", () => ({}));
+vi.mock("../models/legal-reference.model", () => ({
+  LegalDocumentModel: { find: data.documents },
+  LegalVersionModel: { find: data.versions },
+  LegalChunkModel: { find: data.chunks },
+  LegalReviewTaskModel: {}, LegalSyncStateModel: {},
+}));
+
+describe("shared legal retrieval", () => {
+  it("shares indexed APIBox text once and isolates manual content, including revisions of public documents", async () => {
+    const records = [
+      ["A", "uploaded", "", "Nghỉ phép riêng A"],
+      ["B", "uploaded", "", "Nghỉ phép riêng B"],
+      ["B", "apibox", "99", "Nghỉ phép chung"],
+      ["C", "apibox", "99", "Nghỉ phép chung"],
+      ["B", "apibox", "", "Nghỉ phép sửa riêng"],
+      ["B", "apibox", "77", "Nghỉ phép chưa hiệu lực"],
+      ["B", "apibox", "88", "Nghỉ phép chưa xác minh"],
+    ];
+    const chain = (values: unknown[]) => ({ select: () => ({ lean: () => values }) });
+    data.documents.mockReturnValue(chain(records.map(([companyCode, sourceSystem, sourceDocumentId], i) => ({
+      companyCode, _id: i, sourceSystem, sourceDocumentId: sourceDocumentId || "99", currentVersionId: "v" + i,
+      title: "Văn bản", symbol: "VB", sourceUrl: "https://private.example",
+    }))));
+    data.versions.mockReturnValue(chain(records.map(([companyCode], i) => ({
+      companyCode, _id: "v" + i, documentId: i, extractionStatus: i === 6 ? "needs_review" : "indexed",
+      lifecycleStatus: "current", effectiveFrom: new Date(i === 5 ? "2030-01-01" : "2020-01-01"),
+    }))));
+    data.chunks.mockReturnValue({ sort: () => ({ limit: () => ({ lean: () => records.map(([companyCode, , publicApiBoxId, text], i) => ({
+      companyCode, publicApiBoxId, text, documentId: i, versionId: "v" + i, chunkIndex: 0, status: "effective", sourceUrl: "https://apibox.io.vn/",
+    })) }) }) });
+    const matches = await findLegalMatches("A", "Nghỉ phép", new Date("2026-01-01"), {});
+    expect(data.chunks).toHaveBeenCalledWith(expect.objectContaining({ $or: [{ companyCode: "A" }, { publicApiBoxId: { $exists: true } }] }));
+    expect(matches.map(match => match.text).sort()).toEqual(["Nghỉ phép chung", "Nghỉ phép riêng A"]);
+    expect(matches.find(match => match.text === "Nghỉ phép chung")?.sourceUrl).toBe("https://apibox.io.vn/");
+  });
+});

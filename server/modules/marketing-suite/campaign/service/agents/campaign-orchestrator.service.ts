@@ -80,7 +80,7 @@ async function ingestRealMedia(
 ): Promise<string[]> {
   const sourceUrls = (slot.realImageDirectUrls || []).filter(Boolean);
   if (sourceUrls.length === 0) {
-    throw new Error("Slot ảnh thật không có media Google Drive để xử lý.");
+    throw new Error("Bài viết chưa có tệp media để xử lý.");
   }
 
   const fingerprint = createHash("sha256").update(JSON.stringify(sourceUrls)).digest("hex");
@@ -118,7 +118,7 @@ function resolveSlotMediaSource(
     return slot.mediaSource && slot.mediaSource !== "ai" && slot.mediaSource !== "none" ? slot.mediaSource : "upload";
   }
   if (slot.mediaSource) return slot.mediaSource;
-  return campaign.imageMode === "ai" ? "ai" : "drive";
+  return campaign.imageMode === "ai" ? "ai" : "upload";
 }
 
 async function billCampaignOperation(
@@ -367,7 +367,7 @@ export class CampaignOrchestratorService {
             title: sheetInput.titleOverride || slot.topicBrief || "Bài đăng chiến dịch",
             bodyText: manualBodyText,
             outline: "Nội dung được người dùng khóa trong Campaign Content Sheet",
-            mediaPrompt: "Sử dụng ảnh thật Google Drive",
+            mediaPrompt: "Sử dụng ảnh đã cung cấp",
             voiceScript: manualBodyText,
           };
         } else {

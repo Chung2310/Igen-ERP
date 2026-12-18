@@ -1,0 +1,6 @@
+/* Hints stay muted even when the ERP shell makes body copy black. */
+.notification-text-field::placeholder,
+.marketing-notification-form [data-placeholder] {
+  color: var(--color-on-surface);
+  opacity: 0.55;
+}
