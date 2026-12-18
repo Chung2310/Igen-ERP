@@ -121,4 +121,22 @@ describe("sendThankYouForOrder invoice attachment", () => {
     await expect(sendThankYouForOrder(event)).rejects.toThrow("MARKETING_INVOICE_ATTACHMENT_NOT_READY");
     expect(mocks.queueAndSend).not.toHaveBeenCalled();
   });
+
+  it("không gửi khi tắt tự động và chỉ dùng sự kiện xác nhận đơn có khách hàng", async () => {
+    mocks.getMarketingSettings.mockResolvedValueOnce({ thank_you: { enabled: false } });
+    await sendThankYouForOrder(event);
+    expect(mocks.customerFindOne).not.toHaveBeenCalled();
+    expect(mocks.queueAndSend).not.toHaveBeenCalled();
+    await sendThankYouForOrder({ ...event, payload: { ...event.payload, customerId: "" } });
+    expect(mocks.queueAndSend).not.toHaveBeenCalled();
+  });
+
+  it("điền thông tin đơn và giữ khóa chống trùng theo đơn, doanh nghiệp và kênh email", async () => {
+    mocks.resolveMarketingAttachments.mockResolvedValue([{ filename: "HD-001.pdf", content: Buffer.from("pdf") }]);
+    await sendThankYouForOrder(event);
+    expect(mocks.queueAndSend).toHaveBeenCalledWith(expect.objectContaining({
+      companyCode: "igen", automationType: "thank_you", idempotencyKey: "IGEN:thank_you:order-1:email",
+      variables: expect.objectContaining({ customerName: "Khách A", companyName: "Igen Tech", orderCode: "HD-001", orderTotal: "100.000 ₫" }),
+    }));
+  });
 });

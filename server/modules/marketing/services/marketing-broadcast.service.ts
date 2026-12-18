@@ -49,7 +49,7 @@ export async function processBroadcastQueue() {
   await MarketingBroadcastModel.updateMany({ status: "sending", updatedAt: { $lt: stale } }, {
     $set: { status: "interrupted", "recipients.$[pending].status": "failed", "recipients.$[pending].error": "Tiến trình bị gián đoạn. Kiểm tra thư đã gửi trước khi tạo đợt mới để tránh trùng." },
   }, { arrayFilters: [{ "pending.status": { $in: ["queued", "sending"] } }] });
-  const job: any = await MarketingBroadcastModel.findOneAndUpdate({ status: "queued" }, { $set: { status: "sending" } }, { sort: { createdAt: 1 }, returnDocument: "after" }).lean();
+  const job: any = await MarketingBroadcastModel.findOneAndUpdate({ status: "queued", $or: [{ sendAt: null }, { sendAt: { $lte: new Date() } }] }, { $set: { status: "sending" } }, { sort: { createdAt: 1 }, returnDocument: "after" }).lean();
   if (!job) return;
   for (const person of job.recipients) {
     if (person.status !== "queued") continue;

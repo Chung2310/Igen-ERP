@@ -49,6 +49,42 @@ beforeEach(async () => {
   ].map((person, index) => ({ ...person, customerCode: `KH${index}` })));
 });
 describe("marketing notifications", () => {
+  it("persists a schedule, skips it before the due time and sends it once across concurrent workers when due", async () => {
+    const sendAt = new Date(Date.now() + 120_000).toISOString();
+    const input = { ...body(), sendAt };
+    const preview = await call("/preview", input);
+    expect(preview.status).toBe(200);
+    expect(preview.data.sendAt).toBe(sendAt);
+    expect((await call("/preview", input)).data._id).toBe(preview.data._id);
+    expect((await call("/preview", { ...input, sendAt: new Date(Date.now() + 240_000).toISOString() })).status).toBe(409);
+    await Promise.all([call(`/${preview.data._id}/send`, {}), call(`/${preview.data._id}/send`, {})]);
+    await processBroadcastQueue();
+    expect(mocks.send).not.toHaveBeenCalled();
+    expect((await call("")).data[0].status).toBe("queued");
+    // An immediate job must not be blocked behind the future scheduled job.
+    const immediate = await call("/preview", body()); await call(`/${immediate.data._id}/send`, {});
+    await processBroadcastQueue();
+    expect(mocks.send).toHaveBeenCalledTimes(1);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date(new Date(sendAt).valueOf() + 1));
+      await Promise.all([processBroadcastQueue(), processBroadcastQueue()]);
+      expect(mocks.send).toHaveBeenCalledTimes(2);
+      await processBroadcastQueue();
+      expect(mocks.send).toHaveBeenCalledTimes(2);
+    } finally { vi.useRealTimers(); }
+    expect((await call("")).data.find((job: any) => job._id === preview.data._id).status).toBe("completed");
+  });
+  it("rejects invalid and past schedules and refuses confirmation after the scheduled time has passed", async () => {
+    for (const sendAt of ["invalid", "2020-01-01T00:00:00Z", "2090-01-01T08:00:00", "2090-02-30T08:00:00Z"]) {
+      expect((await call("/preview", { ...body(), sendAt })).status).toBe(400);
+    }
+    const preview = await call("/preview", { ...body(), sendAt: new Date(Date.now() + 120_000).toISOString() });
+    await MarketingBroadcastModel.updateOne({ _id: preview.data._id }, { $set: { sendAt: new Date(0) } });
+    expect((await call(`/${preview.data._id}/send`, {})).status).toBe(409);
+    await processBroadcastQueue();
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
   it("previews, confirms twice, sends once and records each recipient accurately", async () => {
     const input = body();
     const preview = await call("/preview", input);

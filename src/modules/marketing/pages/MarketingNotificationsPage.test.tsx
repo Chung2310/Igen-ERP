@@ -92,3 +92,44 @@ test("the tuition reminder selects only students with outstanding fees", async (
   fireEvent.click(screen.getByRole("button", { name: "Gửi thông báo" }));
   await waitFor(() => expect(broadcastApi.preview).toHaveBeenCalledWith("student", "b1", expect.objectContaining({ group: "debt" })));
 });
+
+test.each(["Cảm ơn sau hóa đơn", "Chúc mừng sinh nhật", "Lễ Tết", "Nhắc khách cũ"])("uses the retail %s template without unsupported automation variables", async label => {
+  render(<NotificationComposer source="retail" branchId="b1" canManage />);
+  fireEvent.click(screen.getByRole("button", { name: label }));
+  const content = (screen.getByLabelText("Nội dung") as HTMLTextAreaElement).value;
+  expect(content).toContain("{ten}");
+  expect(content).not.toContain("{{");
+  fireEvent.click(screen.getByRole("button", { name: "Gửi thông báo" }));
+  await waitFor(() => expect(broadcastApi.preview).toHaveBeenCalledWith("retail", "b1", expect.objectContaining({ content, sendAt: null })));
+});
+
+test("confirms the Vietnam schedule, persists it and invalidates it when the time changes", async () => {
+  vi.mocked(broadcastApi.preview).mockImplementation(async (_source, _branch, input) => ({ ...draft, sendAt: input.sendAt }));
+  setup();
+  fireEvent.click(screen.getByLabelText("Hẹn giờ gửi"));
+  const day = screen.getByLabelText("Ngày gửi");
+  fireEvent.change(day, { target: { value: "02/01/2090" } }); fireEvent.blur(day);
+  fireEvent.change(screen.getByLabelText("Giờ gửi"), { target: { value: "09:30" } });
+  fireEvent.click(screen.getByRole("button", { name: "Hẹn gửi thông báo" }));
+  await screen.findByRole("alertdialog");
+  expect(broadcastApi.preview).toHaveBeenCalledWith("retail", "b1", expect.objectContaining({ sendAt: "2090-01-02T02:30:00.000Z" }));
+  expect(screen.getByRole("alertdialog").textContent).toContain("09:30, 02/01/2090");
+  expect(broadcastApi.send).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Hủy" }));
+  fireEvent.change(screen.getByLabelText("Giờ gửi"), { target: { value: "10:00" } });
+  fireEvent.click(screen.getByRole("button", { name: "Hẹn gửi thông báo" }));
+  await screen.findByRole("alertdialog");
+  expect(broadcastApi.preview).toHaveBeenLastCalledWith("retail", "b1", expect.objectContaining({ sendAt: "2090-01-02T03:00:00.000Z" }));
+  fireEvent.click(screen.getByRole("button", { name: "Xác nhận hẹn gửi" }));
+  await screen.findByText(/Đã hẹn gửi lúc 10:00, 02\/01\/2090/);
+  expect(broadcastApi.send).toHaveBeenCalledTimes(1);
+});
+
+test("rejects a past scheduled time before creating a recipient snapshot", async () => {
+  setup(); fireEvent.click(screen.getByLabelText("Hẹn giờ gửi"));
+  vi.spyOn(Date, "now").mockReturnValue(Date.now() + 2 * 86_400_000);
+  fireEvent.submit(screen.getByRole("button", { name: "Hẹn gửi thông báo" }).closest("form")!);
+  expect(await screen.findByText(/chọn ngày và giờ gửi ở tương lai/)).toBeTruthy();
+  expect(broadcastApi.preview).not.toHaveBeenCalled();
+  expect(broadcastApi.send).not.toHaveBeenCalled();
+});
