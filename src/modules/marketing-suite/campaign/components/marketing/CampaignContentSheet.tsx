@@ -1,3 +1,4 @@
+import { campaignMediaTools } from './campaignMedia';
 import { SlotRenderProgress } from './CampaignRenderVideos';
 import {
   AlertTriangle,
@@ -162,7 +163,7 @@ export default function CampaignContentSheet({ campaignId }: CampaignContentShee
     topicBrief: '',
     funnelStage: 'MOFU' as 'TOFU' | 'MOFU' | 'BOFU',
     mediaType: 'image' as 'text' | 'image' | 'video' | 'human-video',
-    mediaSource: 'drive' as 'drive' | 'ai' | 'upload' | 'production_order' | 'none',
+    mediaSource: 'upload' as 'drive' | 'ai' | 'upload' | 'production_order' | 'none',
   });
 
   const loadSheet = useCallback(async () => {
@@ -295,7 +296,7 @@ export default function CampaignContentSheet({ campaignId }: CampaignContentShee
     setSavingCell(key);
     const changes = [{ key: column.key, value: normalizedValue, locked }];
     if (column.key === 'mediaType' && normalizedValue === 'video' && String(row.fields.mediaSource?.value ?? row.system.mediaSource) === 'ai') {
-      changes.push({ key: 'mediaSource', value: 'drive', locked: undefined });
+      changes.push({ key: 'mediaSource', value: 'upload', locked: undefined });
     }
     try {
       const result = await marketingCampaignService.updateSheetRow(campaignId, row.slotId, {
@@ -324,12 +325,12 @@ export default function CampaignContentSheet({ campaignId }: CampaignContentShee
     if (platform === currentPlatform) return;
 
     const currentMediaType = String(row.fields.mediaType?.value ?? row.system.mediaType ?? 'image');
-    const currentMediaSource = String(row.fields.mediaSource?.value ?? row.system.mediaSource ?? 'drive');
+    const currentMediaSource = String(row.fields.mediaSource?.value ?? row.system.mediaSource ?? 'upload');
     const requiresVideo = platform === 'TikTok' && !['video', 'human-video'].includes(currentMediaType);
     const requiresMediaSource = platform === 'TikTok' && currentMediaSource === 'none';
     const changes: Array<{ key: string; value: unknown }> = [{ key: 'platform', value: platform }];
     if (requiresVideo) changes.push({ key: 'mediaType', value: 'video' });
-    if (requiresMediaSource) changes.push({ key: 'mediaSource', value: 'drive' });
+    if (requiresMediaSource) changes.push({ key: 'mediaSource', value: 'upload' });
 
     setSavingCell(platformKey);
     try {
@@ -393,7 +394,7 @@ export default function CampaignContentSheet({ campaignId }: CampaignContentShee
       date: data?.campaign.startDate || new Date().toISOString().slice(0, 10),
       platform,
       mediaType: platform === 'TikTok' ? 'video' : 'image',
-      mediaSource: 'drive',
+      mediaSource: 'upload',
       topicBrief: '',
     }));
     setShowAddRow(true);
@@ -641,7 +642,7 @@ export default function CampaignContentSheet({ campaignId }: CampaignContentShee
         <div>
           <h3 className="text-sm font-extrabold text-slate-800">Order ảnh, video</h3>
           <p className="mt-0.5 text-[11px] text-slate-500">
-            Mỗi dòng là một yêu cầu sản xuất để chuẩn bị dữ liệu cho Tạo hàng loạt.
+            Mỗi dòng tương ứng với một yêu cầu sản xuất.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -904,6 +905,7 @@ export default function CampaignContentSheet({ campaignId }: CampaignContentShee
                     const selectOptions = column.key === 'platform'
                       ? data.campaign.platforms
                       : (column.options || []).filter((option) => {
+                        if (column.key === 'mediaSource' && option === 'drive' && !campaignMediaTools.googleDrive) return false;
                         if (column.key === 'mediaType' && option === 'human-video') return false;
                         const type = String(row.fields.mediaType?.value ?? row.system.mediaType);
                         return !(column.key === 'mediaSource' && option === 'ai' && ['video', 'human-video'].includes(type));
@@ -939,7 +941,8 @@ export default function CampaignContentSheet({ campaignId }: CampaignContentShee
                                   className="w-full appearance-none rounded-md border border-transparent bg-transparent px-2 py-1.5 pr-6 text-xs outline-none hover:border-sky-200 focus:border-sky-400 focus:bg-white focus:ring-2 focus:ring-sky-100"
                                 >
                                   <option value="">—</option>
-                                  {selectOptions.map((option) => <option key={option} value={option}>{option}</option>)}
+                                  {column.key === 'mediaSource' && value === 'drive' && !campaignMediaTools.googleDrive && <option value="drive" disabled hidden>Nguồn cũ</option>}
+                                  {selectOptions.map((option) => <option key={option} value={option}>{column.key === 'mediaSource' && option === 'upload' ? 'Tải lên' : option}</option>)}
                                 </select>
                                 <ChevronDown className="pointer-events-none absolute right-1.5 top-2 h-3 w-3 text-slate-400" />
                               </div>
@@ -1138,7 +1141,7 @@ export default function CampaignContentSheet({ campaignId }: CampaignContentShee
                   value={rowForm.platform}
                   onChange={(event) => {
                     const platform = event.target.value as 'Facebook' | 'TikTok';
-                    setRowForm((current) => ({ ...current, platform, mediaType: platform === 'TikTok' ? 'video' : current.mediaType, mediaSource: platform === 'TikTok' && current.mediaSource === 'none' ? 'drive' : current.mediaSource }));
+                    setRowForm((current) => ({ ...current, platform, mediaType: platform === 'TikTok' ? 'video' : current.mediaType, mediaSource: platform === 'TikTok' && current.mediaSource === 'none' ? 'upload' : current.mediaSource }));
                   }}
                   className="w-full appearance-none rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 pr-10 text-sm font-normal text-slate-800 outline-none transition hover:border-sky-300 focus:ring-4 focus:ring-sky-100"
                 >
@@ -1152,7 +1155,7 @@ export default function CampaignContentSheet({ campaignId }: CampaignContentShee
                 <span className="relative mt-1.5 block">
                 <select
                   value={rowForm.mediaType}
-                  onChange={(event) => setRowForm((current) => ({ ...current, mediaType: event.target.value as typeof current.mediaType, mediaSource: event.target.value === 'text' ? 'none' : current.mediaSource === 'none' || (event.target.value === 'video' && current.mediaSource === 'ai') ? 'drive' : current.mediaSource }))}
+                  onChange={(event) => setRowForm((current) => ({ ...current, mediaType: event.target.value as typeof current.mediaType, mediaSource: event.target.value === 'text' ? 'none' : current.mediaSource === 'none' || (event.target.value === 'video' && current.mediaSource === 'ai') ? 'upload' : current.mediaSource }))}
                   className="w-full appearance-none rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 pr-10 text-sm font-normal text-slate-800 outline-none transition hover:border-sky-300 focus:ring-4 focus:ring-sky-100"
                 >
                   {rowForm.platform === 'Facebook' && <option value="text">Chỉ văn bản</option>}
@@ -1174,9 +1177,9 @@ export default function CampaignContentSheet({ campaignId }: CampaignContentShee
                     <option value="none">No media</option>
                   ) : (
                     <>
-                      <option value="drive">Google Drive</option>
+                      {campaignMediaTools.googleDrive && <option value="drive">Google Drive</option>}
                       {rowForm.mediaType === "image" && <option value="ai">AI generate</option>}
-                      <option value="upload">Upload</option>
+                      <option value="upload">Tải lên</option>
                       <option value="production_order">Production order</option>
                     </>
                   )}
