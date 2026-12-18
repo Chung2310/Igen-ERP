@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { campaignMediaTools } from './campaignMedia';
 import {
   ChevronDown,
   FileImage,
@@ -188,6 +189,7 @@ export default function CampaignAssetOrders({ campaignId }: CampaignAssetOrdersP
   }, [campaignId]);
 
   useEffect(() => {
+    if (!campaignMediaTools.bulkDesign) return;
     let active = true;
     setLoadingTemplates(true);
     void bulkCreateService.listTemplates()
@@ -535,7 +537,7 @@ export default function CampaignAssetOrders({ campaignId }: CampaignAssetOrdersP
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
         <div>
           <h3 className="text-sm font-extrabold text-slate-800">Order ảnh, video</h3>
-          <p className="mt-1 text-xs text-slate-500">Order tách riêng với bài đăng; chỉ khi bạn đưa sang Tạo hàng loạt mới tạo đầu ra.</p>
+          <p className="mt-1 text-pretty text-xs text-on-surface-variant">Gắn ảnh hoặc video nguồn cho từng yêu cầu sản xuất.</p>
         </div>
         <div className="flex items-center gap-2">
           <button hidden type="button" onClick={() => void loadOrders()} className="rounded-lg border border-slate-200 p-2 text-slate-500 hover:bg-slate-50" title="Tải lại">
@@ -623,12 +625,12 @@ export default function CampaignAssetOrders({ campaignId }: CampaignAssetOrdersP
               {draft.aiProposal && <div className="mt-3 rounded-lg border border-violet-100 bg-white p-3"><div className="grid gap-2 text-xs sm:grid-cols-2"><p><span className="font-bold text-slate-500">Chữ chính:</span> {draft.aiProposal.headline || '—'}</p><p><span className="font-bold text-slate-500">Chữ phụ:</span> {draft.aiProposal.subheadline || '—'}</p><p><span className="font-bold text-slate-500">CTA:</span> {draft.aiProposal.cta || '—'}</p><p><span className="font-bold text-slate-500">Brief:</span> {draft.aiProposal.visualBrief || '—'}</p></div>{draft.aiProposal.warnings.length > 0 && <p className="mt-2 text-[11px] text-amber-700">{draft.aiProposal.warnings.join(' · ')}</p>}<div className="mt-3 flex items-center justify-between gap-3"><span className="text-[10px] text-slate-500">{draft.aiProposal.references.length ? `Có ${draft.aiProposal.references.length / 2} nguồn RAG tham chiếu` : 'Không có nguồn RAG phù hợp'}</span><button type="button" disabled={applyingAI || generatingAI} onClick={() => void applyAiBrief()} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-violet-200 bg-violet-50 px-3 text-xs font-bold text-violet-700 hover:bg-violet-100 disabled:opacity-50">{applyingAI && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Áp dụng đề xuất</button></div></div>}
             </div>
 
-            <div className="mt-5 rounded-xl border border-blue-200 bg-blue-50 p-4">
+            {campaignMediaTools.bulkDesign && <div className="mt-5 rounded-xl border border-blue-200 bg-blue-50 p-4">
               <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-sm font-extrabold text-blue-900">Đưa sang Tạo hàng loạt</p><p className="mt-1 text-xs text-blue-700">Hệ thống map chữ và từng ảnh vào layer của template trước khi tạo job.</p></div>{draft.status === 'bulk_queued' && <button type="button" onClick={() => void syncBulk()} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-blue-200 bg-white px-3 text-xs font-bold text-blue-700"><RefreshCw className="h-3.5 w-3.5" /> Cập nhật kết quả</button>}</div>
               <div className="mt-3 flex flex-col gap-2 sm:flex-row"><select value={draft.templateId || ''} onChange={(event) => { updateDraft('templateId', event.target.value || undefined); setBulkPreview(null); }} className="h-10 min-w-0 flex-1 rounded-lg border border-blue-200 bg-white px-3 text-sm outline-none focus:border-blue-500"><option value="">{loadingTemplates ? 'Đang tải template…' : 'Chọn template Tạo hàng loạt'}</option>{templates.map((template) => <option key={template._id} value={template._id}>{template.name} · {template.canvas.width}×{template.canvas.height}</option>)}</select><button type="button" disabled={!draft.templateId || creatingBulk} onClick={() => void previewBulk()} className="h-10 rounded-lg border border-blue-200 bg-white px-3 text-xs font-bold text-blue-700 disabled:opacity-50">Kiểm tra map</button></div>
               {bulkPreview && <div className="mt-3 rounded-lg border border-blue-100 bg-white p-3"><p className="text-xs font-bold text-slate-700">{bulkPreview.template.name} · {bulkPreview.ready ? 'Đã đủ dữ liệu' : `Thiếu ${bulkPreview.missing.length} layer`}</p><div className="mt-2 max-h-32 space-y-1 overflow-y-auto text-[11px]">{bulkPreview.mapping.map((item) => <p key={item.layerId} className={item.value ? 'text-slate-600' : 'text-rose-600'}><span className="font-bold">{item.fieldName}:</span> {item.source || 'Chưa map'}</p>)}</div>{bulkPreview.missing.length > 0 && <p className="mt-2 text-[11px] text-rose-600">Cần bổ sung: {bulkPreview.missing.map((item) => item.fieldName).join(', ')}</p>}<div className="mt-3 flex justify-end"><button type="button" disabled={!bulkPreview.ready || creatingBulk} onClick={() => void createBulk()} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-blue-600 px-3 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-50">{creatingBulk && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Tạo ảnh</button></div></div>}
-              {draft.outputUrls.length > 0 && <div className="mt-3 flex flex-wrap gap-2">{draft.outputUrls.map((url, index) => <button type="button" key={url} onClick={() => { void downloadCampaignMedia(url, `${draft.title || 'order'}-${index + 1}.png`).catch((error: unknown) => toast.error(error instanceof Error ? error.message : 'Không thể tải media.')); }} className="rounded-lg border border-emerald-200 bg-white px-3 py-2 text-xs font-bold text-emerald-700">Tải ảnh {index + 1}</button>)}</div>}
-            </div>
+            </div>}
+            {draft.outputUrls.length > 0 && <div className="mt-3 flex flex-wrap gap-2">{draft.outputUrls.map((url, index) => <button type="button" key={url} onClick={() => { void downloadCampaignMedia(url, `${draft.title || 'order'}-${index + 1}.png`).catch((error: unknown) => toast.error(error instanceof Error ? error.message : 'Không thể tải media.')); }} className="rounded-lg border border-emerald-200 bg-white px-3 py-2 text-xs font-bold text-emerald-700">Tải ảnh {index + 1}</button>)}</div>}
 
             <div className="mt-6 border-t border-slate-100 pt-5">
               <div className="flex flex-wrap items-center justify-between gap-2"><div><h4 className="text-sm font-extrabold text-slate-800">Tài nguyên nguồn</h4><p className="mt-1 text-xs text-slate-500">Có thể thêm nhiều ảnh: ảnh chính, ảnh phụ, logo hoặc video.</p></div><span className="text-xs font-bold text-slate-400">{draft.assets.length}/20</span></div>
@@ -640,10 +642,10 @@ export default function CampaignAssetOrders({ campaignId }: CampaignAssetOrdersP
               <div className="mt-3 space-y-2">{draft.assets.map((asset, index) => <div key={`${asset.sourceUrl}-${index}`} className="flex min-w-0 items-center gap-3 rounded-lg border border-slate-200 bg-slate-50 p-2.5"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-white text-slate-500">{asset.role === 'video' ? <Video className="h-4 w-4" /> : <FileImage className="h-4 w-4" />}</span><div className="min-w-0 flex-1"><p className="text-xs font-bold text-slate-700">{asset.originalName || asset.role}</p><p className="truncate text-[11px] text-slate-500">{asset.sourceUrl}</p></div><button type="button" onClick={() => removeAsset(index)} className="rounded p-1.5 text-rose-500 hover:bg-rose-50" title="Xóa tài nguyên"><Trash2 className="h-4 w-4" /></button></div>)}</div>
             </div>
 
-            <details className="mt-5 rounded-xl border border-slate-200 bg-slate-50">
+            {campaignMediaTools.googleDrive && <details className="mt-5 rounded-xl border border-slate-200 bg-slate-50">
               <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-sm font-bold text-slate-700"><FolderOpen className="h-4 w-4 text-amber-600" /> Lấy ảnh/video từ Google Drive</summary>
               <div className="border-t border-slate-200 p-4"><div className="flex gap-2"><input value={driveUrl} onChange={(event) => setDriveUrl(event.target.value)} placeholder="Dán link thư mục Google Drive" className="h-10 min-w-0 flex-1 rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-teal-500" /><button type="button" onClick={() => void previewDrive()} disabled={loadingDrive || !driveUrl.trim()} className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-slate-800 px-3 text-xs font-bold text-white disabled:opacity-50">{loadingDrive ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FolderOpen className="h-3.5 w-3.5" />} Đọc Drive</button></div><p className="mt-2 text-[11px] leading-relaxed text-slate-500">Drive là thư viện nguồn. Khi cần ghép đúng nhiều dòng, hãy dùng Sheet/Excel có cột mã và các cột Ảnh 1, Ảnh 2…</p>{driveFiles.length > 0 && <div className="mt-3 grid gap-2 sm:grid-cols-2">{driveFiles.slice(0, 30).map((file) => <button key={file.id} type="button" onClick={() => addAsset(file.directUrl, file.name, 'drive', file.isVideo ? 'video' : assetRole)} className="flex min-w-0 items-center gap-2 rounded-lg border border-slate-200 bg-white p-2 text-left hover:border-teal-300"><span className="text-slate-500">{file.isVideo ? <Video className="h-4 w-4" /> : <FileImage className="h-4 w-4" />}</span><span className="truncate text-xs font-semibold text-slate-700">{file.name}</span><Plus className="ml-auto h-3.5 w-3.5 text-teal-600" /></button>)}</div>}</div>
-            </details>
+            </details>}
           </section>
         )}
       </div>

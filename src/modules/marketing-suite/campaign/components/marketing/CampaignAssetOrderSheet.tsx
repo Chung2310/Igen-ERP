@@ -616,8 +616,8 @@ export default function CampaignAssetOrderSheet({ campaignId }: CampaignAssetOrd
       <section className="rounded-xl border border-slate-200 bg-slate-50 p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h4 className="text-sm font-extrabold text-slate-700">Nguồn ảnh, video & tạo hàng loạt</h4>
-            <p className="mt-1 text-xs text-slate-500">Mở phần chi tiết để gắn file nguồn; công cụ tạo hàng loạt có thể nhập toàn bộ yêu cầu media của chiến dịch.</p>
+            <h4 className="text-balance text-sm font-semibold text-on-surface">Ảnh và video nguồn</h4>
+            <p className="mt-1 text-pretty text-xs text-on-surface-variant">Mở chi tiết để gắn tệp cho từng yêu cầu sản xuất.</p>
           </div>
           <button
             type="button"
