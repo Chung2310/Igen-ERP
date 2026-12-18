@@ -568,7 +568,7 @@ describe("LeadTable", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Thao tác cho Nguyễn Minh Anh" }));
     fireEvent.click(screen.getByRole("button", { name: "Xem chi tiết" }));
     expect(screen.getByLabelText("Mã khách chung")).toBeTruthy();
-    expect(screen.getByLabelText("Dịch vụ quan tâm")).toBeTruthy();
+    expect(screen.queryByLabelText("Dịch vụ quan tâm")).toBeNull();
     fireEvent.click(within(screen.getByRole("dialog")).getByText("Đóng"));
     rerender(<LeadTable {...props} activeChannel="facebook" accountId="page_spa_01" />);
     expect(screen.getByRole("button", { name: "Mã khách chung" })).toBeTruthy();
@@ -804,13 +804,14 @@ describe("LeadTable", () => {
     fireEvent.click(screen.getByRole("button", { name: "Xem chi tiết" }));
     const drawer = await screen.findByRole("dialog");
     expect(within(drawer).getByText("Thông tin Lead theo bộ cột của bạn")).toBeTruthy();
-    fireEvent.change(within(drawer).getByLabelText("Doanh nghiệp"), { target: { value: "Công ty ABC" } });
+    expect(within(drawer).queryByLabelText("Doanh nghiệp")).toBeNull();
+    fireEvent.change(within(drawer).getByLabelText("Họ và tên *"), { target: { value: "Nguyễn Minh Anh VIP" } });
     fireEvent.click(within(drawer).getByRole("button", { name: "Lưu thay đổi" }));
 
     await waitFor(() => {
       expect(crmService.updateLead).toHaveBeenCalledWith(
         "lead-1",
-        expect.objectContaining({ company: "Công ty ABC" }),
+        expect.objectContaining({ customerName: "Nguyễn Minh Anh VIP" }),
       );
     });
 

@@ -11,6 +11,8 @@ import { LeadActionMenu, leadActionItemClass, leadDangerActionClass } from "./Le
 import { LeadTelecomInvoices } from "./LeadTelecomInvoices";
 import { LeadContractPhotos } from "./LeadContractPhotos";
 import { LeadExcelHistory } from "./LeadExcelHistory";
+import { LeadChatSummaryBox } from "./LeadChatSummaryBox";
+import type { LeadChatSummary } from "../../../../../../shared/marketing-suite/lead-chat-summary";
 import { COLLECTION_STATUS_META, isNameField, LEAD_STATUS_META, parseMultiSelectValue, PLATFORM_LABELS, type LeadSocialPlatform } from "./leadSheetUtils";
 
 type BuiltinSystemFieldKey = "customerName" | "phone" | "email" | "company";
@@ -47,8 +49,10 @@ interface LeadDetailDrawerProps {
   lead: ExtendedLeadCard | null;
   configuredFields?: LeadIntakeField[];
   sharedFields?: LeadIntakeField[];
+  visibleColumnKeys?: string[];
   onClose: () => void;
   onUpdated: (updated: ExtendedLeadCard) => void;
+  onSummaryUpdated?: (leadId: string, summary: LeadChatSummary) => void;
   onOpenChat: (lead: ExtendedLeadCard) => void;
   onOpenModuleSync: (lead: ExtendedLeadCard) => void;
   onRequestDelete: (lead: ExtendedLeadCard) => void;
@@ -82,8 +86,10 @@ function LeadDetailDrawerPanel({
   lead,
   configuredFields = [],
   sharedFields,
+  visibleColumnKeys,
   onClose,
   onUpdated,
+  onSummaryUpdated,
   onOpenChat,
   onOpenModuleSync,
   onRequestDelete,
@@ -128,10 +134,16 @@ function LeadDetailDrawerPanel({
   if (!lead) return null;
 
   const snapshotFields = lead.intakeFields || [];
-  const sharedKeys = new Set(sharedFields?.map(field => field.key));
-  const rawFieldList = sharedFields
-    ? [...sharedFields, ...snapshotFields.filter(field => !sharedKeys.has(field.key))]
-    : snapshotFields.length > 0 ? snapshotFields : configuredFields;
+  const visibleColumnKeySet = visibleColumnKeys ? new Set(visibleColumnKeys) : null;
+  const hasActiveTableSchema = sharedFields !== undefined || configuredFields.length > 0;
+  const baseFieldList = sharedFields !== undefined
+    ? sharedFields
+    : configuredFields.length > 0
+      ? configuredFields
+      : snapshotFields;
+  const rawFieldList = visibleColumnKeySet
+    ? baseFieldList.filter((field) => visibleColumnKeySet.has(field.key))
+    : baseFieldList;
   const linkedKeysBySystem = new Map<BuiltinSystemFieldKey, string[]>();
   const fieldList: LeadIntakeField[] = [];
   for (const field of rawFieldList) {
@@ -145,7 +157,36 @@ function LeadDetailDrawerPanel({
     fieldList.push(field);
   }
   const allKnownFieldKeySet = new Set(rawFieldList.map(field => field.key));
-  const extraAnswerKeys = Object.keys(answers).filter(key => !key.startsWith("__") && !allKnownFieldKeySet.has(key) && Boolean(answers[key]?.trim()));
+  const extraAnswerKeys = hasActiveTableSchema || visibleColumnKeySet
+    ? []
+    : Object.keys(answers).filter(key => !key.startsWith("__") && !allKnownFieldKeySet.has(key) && Boolean(answers[key]?.trim()));
+
+  const showSystemCustomerName = !visibleColumnKeySet || visibleColumnKeySet.has("customerName") || linkedKeysBySystem.has("customerName");
+  const showSystemPhone = !visibleColumnKeySet || visibleColumnKeySet.has("phone") || linkedKeysBySystem.has("phone");
+  const showSystemEmail = !visibleColumnKeySet || visibleColumnKeySet.has("email") || linkedKeysBySystem.has("email");
+  const showSystemCompany = !visibleColumnKeySet || visibleColumnKeySet.has("company") || linkedKeysBySystem.has("company");
+  const showSystemStatus = !visibleColumnKeySet || visibleColumnKeySet.has("status");
+  const showSystemValue = !visibleColumnKeySet || visibleColumnKeySet.has("value");
+  const showSystemProduct = !visibleColumnKeySet || visibleColumnKeySet.has("productOfChoice");
+  const showSystemCollectionStatus = !visibleColumnKeySet || visibleColumnKeySet.has("collectionStatus");
+  const hasVisibleSystemFields =
+    showSystemCustomerName ||
+    showSystemPhone ||
+    showSystemEmail ||
+    showSystemCompany ||
+    showSystemStatus ||
+    showSystemValue ||
+    showSystemProduct ||
+    showSystemCollectionStatus;
+
+  const excelSourceLabel = lead.excelImportSource?.trim();
+  const sourceCaption = excelSourceLabel
+    ? excelSourceLabel.toLowerCase() === "excel"
+      ? "Excel"
+      : `Excel · ${excelSourceLabel}`
+    : lead.sourcePlatform
+      ? PLATFORM_LABELS[lead.sourcePlatform as LeadSocialPlatform]
+      : "Tạo thủ công";
 
   async function handleSave(event: React.FormEvent) {
     event.preventDefault();
@@ -212,7 +253,7 @@ function LeadDetailDrawerPanel({
                 {lead.customerName}
               </h3>
               <p className="text-xs text-on-surface-variant">
-                {lead.excelImportSource ? `Excel · ${lead.excelImportSource}` : lead.sourcePlatform ? PLATFORM_LABELS[lead.sourcePlatform as LeadSocialPlatform] : "Tạo thủ công"}
+                {sourceCaption}
               </p>
             </div>
           </div>
@@ -262,6 +303,13 @@ function LeadDetailDrawerPanel({
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-5">
             {error && <p role="alert" className="rounded-xl border border-error/30 bg-error-container px-3 py-2 text-xs text-on-error-container">{error}</p>}
 
+            <LeadChatSummaryBox
+              leadId={lead.id}
+              initialSummary={lead.chatSummary}
+              hasConversation={Boolean(lead.sourceConversationId || lead.telecomConversationId)}
+              onSummaryUpdated={(summary) => onSummaryUpdated?.(lead.id, summary)}
+            />
+
             {lead.telecomSubscriberCode && <LeadTelecomInvoices leadId={lead.id} subscriberCode={lead.telecomSubscriberCode}
               onOpenSource={invoice => onOpenChat({ ...lead, sourceConversationId: invoice.conversationId, sourceAccountId: invoice.pageId, sourcePlatform: invoice.platform })} />}
             {lead.hasContractPhotos && <section className="space-y-2">
@@ -277,14 +325,15 @@ function LeadDetailDrawerPanel({
                 {Object.entries(need.answers || {}).map(([key, answer]) => <p key={key} className="text-on-surface-variant">{fieldList.find(field => field.key === key)?.label || key} · {answer}</p>)}
               </li>)}</ul>
             </section>}
-            <section className="space-y-3">
-              <h4 className="text-xs font-semibold text-on-surface-variant">Thông tin Lead theo bộ cột của bạn</h4>
+            {(fieldList.length > 0 || extraAnswerKeys.length > 0 || !hasVisibleSystemFields) && (
+              <section className="space-y-3">
+                <h4 className="text-xs font-semibold text-on-surface-variant">Thông tin Lead theo bộ cột của bạn</h4>
 
-              {fieldList.length === 0 && extraAnswerKeys.length === 0 ? (
-                <p className="rounded-xl border border-outline-variant bg-surface-container-low p-3 text-xs text-on-surface-variant text-pretty">
-                  Chưa có cột tùy chỉnh nào cho Lead này. Bấm <strong>+ Thêm cột</strong> ngay trên bảng để tự đưa các trường bạn cần vào.
-                </p>
-              ) : (
+                {fieldList.length === 0 && extraAnswerKeys.length === 0 ? (
+                  <p className="rounded-xl border border-outline-variant bg-surface-container-low p-3 text-xs text-on-surface-variant text-pretty">
+                    Chưa có cột tùy chỉnh nào cho Lead này. Bấm <strong>+ Thêm cột</strong> ngay trên bảng để tự đưa các trường bạn cần vào.
+                  </p>
+                ) : (
                 <div className="space-y-3">
                   {fieldList.map(field => {
                     const currentVal = answers[field.key] || "";
@@ -399,62 +448,81 @@ function LeadDetailDrawerPanel({
                   })}
                 </div>
               )}
-            </section>
+              </section>
+            )}
 
-            <section className="space-y-3 border-t border-outline-variant pt-4">
-              <h4 className="text-xs font-semibold text-on-surface-variant">Thông tin CRM hệ thống (tùy chọn)</h4>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="space-y-1">
-                  <label htmlFor={`${baseId}-name`} className="block text-xs text-on-surface-variant">Họ và tên *</label>
-                  <input id={`${baseId}-name`} value={customerName} onChange={(event) => setCustomerName(event.target.value)} className={fieldInputClass} />
+            {hasVisibleSystemFields && (
+              <section className={`space-y-3 ${fieldList.length > 0 || extraAnswerKeys.length > 0 ? "border-t border-outline-variant pt-4" : ""}`}>
+                <h4 className="text-xs font-semibold text-on-surface-variant">Thông tin CRM hệ thống</h4>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {showSystemCustomerName && (
+                    <div className="space-y-1">
+                      <label htmlFor={`${baseId}-name`} className="block text-xs text-on-surface-variant">Họ và tên *</label>
+                      <input id={`${baseId}-name`} value={customerName} onChange={(event) => setCustomerName(event.target.value)} className={fieldInputClass} />
+                    </div>
+                  )}
+                  {showSystemPhone && (
+                    <div className="space-y-1">
+                      <label htmlFor={`${baseId}-phone`} className="block text-xs text-on-surface-variant">Số điện thoại</label>
+                      <input id={`${baseId}-phone`} type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} className={fieldInputClass} />
+                    </div>
+                  )}
+                  {showSystemEmail && (
+                    <div className="space-y-1">
+                      <label htmlFor={`${baseId}-email`} className="block text-xs text-on-surface-variant">Email</label>
+                      <input id={`${baseId}-email`} type="email" value={email} onChange={(event) => setEmail(event.target.value)} className={fieldInputClass} />
+                    </div>
+                  )}
+                  {showSystemCompany && (
+                    <div className="space-y-1">
+                      <label htmlFor={`${baseId}-company`} className="block text-xs text-on-surface-variant">Doanh nghiệp</label>
+                      <input id={`${baseId}-company`} value={company} onChange={(event) => setCompany(event.target.value)} className={fieldInputClass} />
+                    </div>
+                  )}
+                  {showSystemStatus && (
+                    <div className="space-y-1">
+                      <span className="block text-xs text-on-surface-variant">Trạng thái xử lý</span>
+                      <StyledSelect
+                        ariaLabel="Trạng thái xử lý"
+                        value={status}
+                        options={statusSelectOptions}
+                        onChange={(next) => setStatus(next as ExtendedLeadCard["status"])}
+                        className="h-9 rounded-xl"
+                      />
+                    </div>
+                  )}
+                  {showSystemValue && (
+                    <div className="space-y-1">
+                      <label htmlFor={`${baseId}-value`} className="block text-xs text-on-surface-variant">Giá trị dự kiến (VNĐ)</label>
+                      <CurrencyInput
+                        id={`${baseId}-value`}
+                        value={value}
+                        onChange={(nextVal) => setValue(nextVal)}
+                        className={`${fieldInputClass} tabular-nums`}
+                      />
+                    </div>
+                  )}
+                  {showSystemProduct && (
+                    <div className="space-y-1">
+                      <label htmlFor={`${baseId}-product`} className="block text-xs text-on-surface-variant">Nhu cầu / Sản phẩm chính</label>
+                      <input id={`${baseId}-product`} value={productOfChoice} onChange={(event) => setProductOfChoice(event.target.value)} className={fieldInputClass} />
+                    </div>
+                  )}
+                  {showSystemCollectionStatus && (
+                    <div className="space-y-1">
+                      <span className="block text-xs text-on-surface-variant">Tình trạng thu thập</span>
+                      <StyledSelect
+                        ariaLabel="Tình trạng thu thập"
+                        value={collectionStatus}
+                        options={collectionSelectOptions}
+                        onChange={(next) => setCollectionStatus(next as LeadCollectionStatus | "")}
+                        className="h-9 rounded-xl"
+                      />
+                    </div>
+                  )}
                 </div>
-                <div className="space-y-1">
-                  <label htmlFor={`${baseId}-phone`} className="block text-xs text-on-surface-variant">Số điện thoại</label>
-                  <input id={`${baseId}-phone`} type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} className={fieldInputClass} />
-                </div>
-                <div className="space-y-1">
-                  <label htmlFor={`${baseId}-email`} className="block text-xs text-on-surface-variant">Email</label>
-                  <input id={`${baseId}-email`} type="email" value={email} onChange={(event) => setEmail(event.target.value)} className={fieldInputClass} />
-                </div>
-                <div className="space-y-1">
-                  <label htmlFor={`${baseId}-company`} className="block text-xs text-on-surface-variant">Doanh nghiệp</label>
-                  <input id={`${baseId}-company`} value={company} onChange={(event) => setCompany(event.target.value)} className={fieldInputClass} />
-                </div>
-                <div className="space-y-1">
-                  <span className="block text-xs text-on-surface-variant">Trạng thái xử lý</span>
-                  <StyledSelect
-                    ariaLabel="Trạng thái xử lý"
-                    value={status}
-                    options={statusSelectOptions}
-                    onChange={(next) => setStatus(next as ExtendedLeadCard["status"])}
-                    className="h-9 rounded-xl"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label htmlFor={`${baseId}-value`} className="block text-xs text-on-surface-variant">Giá trị dự kiến (VNĐ)</label>
-                  <CurrencyInput
-                    id={`${baseId}-value`}
-                    value={value}
-                    onChange={(nextVal) => setValue(nextVal)}
-                    className={`${fieldInputClass} tabular-nums`}
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label htmlFor={`${baseId}-product`} className="block text-xs text-on-surface-variant">Nhu cầu / Sản phẩm chính</label>
-                  <input id={`${baseId}-product`} value={productOfChoice} onChange={(event) => setProductOfChoice(event.target.value)} className={fieldInputClass} />
-                </div>
-                <div className="space-y-1">
-                  <span className="block text-xs text-on-surface-variant">Tình trạng thu thập</span>
-                  <StyledSelect
-                    ariaLabel="Tình trạng thu thập"
-                    value={collectionStatus}
-                    options={collectionSelectOptions}
-                    onChange={(next) => setCollectionStatus(next as LeadCollectionStatus | "")}
-                    className="h-9 rounded-xl"
-                  />
-                </div>
-              </div>
-            </section>
+              </section>
+            )}
           </div>
 
           <footer className="flex shrink-0 items-center justify-end gap-2 border-t border-outline-variant bg-surface-container-lowest px-4 py-3 sm:px-5">

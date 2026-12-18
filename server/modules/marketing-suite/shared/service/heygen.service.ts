@@ -73,6 +73,7 @@ import { MarketingContentModel } from "../../campaign/model/marketing-content.mo
 import { UserModel } from "../../../../model/user.model";
 import { broadcastEvent } from "../socket";
 import { heygenLegacyService } from "./heygen-legacy.service";
+import { burnHeyGenCaptionVideo, type HeyGenBurnCaptionStyle } from "./heygen-caption-burn.service";
 import { fetchHeyGen } from "./heygen-http";
 import { editStudioImage } from "../../../../assistant/studio-image-edit";
 
@@ -182,6 +183,7 @@ export type CreateAvatarVideoInput = {
   title?: string;
   description?: string;
   enableCaption?: boolean;
+  captionStyle?: HeyGenBurnCaptionStyle;
   inputText?: string;
   avatarBackground?: "customize" | "remove" | "color";
   backgroundColor?: string;
@@ -734,6 +736,8 @@ export async function upsertVideoRecord(userId: string, payload: {
   description?: string;
   videoUrl?: string;
   captionedVideoUrl?: string;
+  burnedCaptionedVideoUrl?: string;
+  captionStyle?: HeyGenBurnCaptionStyle;
   subtitleUrl?: string;
   thumbnailUrl?: string;
   cardId?: string;
@@ -760,6 +764,8 @@ export async function upsertVideoRecord(userId: string, payload: {
     heygenAudioUrl: payload.audioUrl,
     heygenAudioRecordId: payload.audioRecordId,
     captionedVideoUrl: payload.captionedVideoUrl,
+    burnedCaptionedVideoUrl: payload.burnedCaptionedVideoUrl,
+    captionStyle: payload.captionStyle,
     subtitleUrl: payload.subtitleUrl,
     thumbnailUrl: payload.thumbnailUrl,
     activeCardId: payload.cardId,
@@ -1145,15 +1151,21 @@ export const heygenService = {
     const asset = await CompanyHeyGenAssetModel.findOne({
       companyCode: accessContext.companyCode,
       assetId,
-      kind: "scene",
+      kind: { $in: ["scene", "voice_recording"] },
     }).lean();
-    if (!asset) throw new HeyGenApiError("Không tìm thấy khung cảnh trong doanh nghiệp này.", 404);
-    await requestHeyGenJson(`/v3/assets/${encodeURIComponent(assetId)}`, { method: "DELETE" }, apiKey);
+    if (!asset) throw new HeyGenApiError("Không tìm thấy tài nguyên trong doanh nghiệp này.", 404);
+    try {
+      await requestHeyGenJson(`/v3/assets/${encodeURIComponent(assetId)}`, { method: "DELETE" }, apiKey);
+    } catch (error: any) {
+      if (error?.status !== 404) throw error;
+    }
     await CompanyHeyGenAssetModel.deleteOne({ _id: asset._id });
-    await CompanyHeyGenAvatarPreferenceModel.deleteMany({
-      companyCode: accessContext.companyCode,
-      defaultSceneAssetId: asset.assetId,
-    });
+    if (asset.kind === "scene") {
+      await CompanyHeyGenAvatarPreferenceModel.deleteMany({
+        companyCode: accessContext.companyCode,
+        defaultSceneAssetId: asset.assetId,
+      });
+    }
     return { status: "success" };
   },
 
@@ -2441,6 +2453,7 @@ export const heygenService = {
       audioUrl: audioUrl || undefined,
       audioRecordId,
       aspectRatio,
+      captionStyle: input.enableCaption ? input.captionStyle : undefined,
       status: data?.data?.status || data?.status || "processing",
       title,
       description,
@@ -2483,7 +2496,7 @@ export const heygenService = {
       error: normalized.error || "",
     });
 
-    const record = await upsertVideoRecord(userId, {
+    let record = await upsertVideoRecord(userId, {
       videoId,
       videoUrl: normalized.videoUrl || undefined,
       captionedVideoUrl: normalized.captionedVideoUrl || undefined,
@@ -2496,17 +2509,54 @@ export const heygenService = {
       audioUrl: context?.audioUrl,
       audioRecordId: context?.audioRecordId,
       aspectRatio: context?.aspectRatio,
+      captionStyle: context?.captionStyle,
       status: normalized.jobStatus,
       title: context?.title,
       description: context?.description,
       cardId: context?.cardId,
     });
 
+    const recordMeta = (record?.metadata ?? {}) as Record<string, any>;
+    const effectiveCaptionStyle = context?.captionStyle || recordMeta.captionStyle;
+    const existingBurnedUrl = String(recordMeta.burnedCaptionedVideoUrl || "").trim();
+    let finalVideoUrl = existingBurnedUrl || normalized.videoUrl;
+    const statusLower = String(normalized.jobStatus || "").toLowerCase();
+    const isCompleted = statusLower === "completed" || statusLower === "success";
+
+    if (
+      isCompleted
+      && !existingBurnedUrl
+      && effectiveCaptionStyle
+      && normalized.subtitleUrl
+      && normalized.videoUrl
+    ) {
+      const burnedUrl = await burnHeyGenCaptionVideo({
+        videoId,
+        sourceVideoUrl: normalized.videoUrl,
+        subtitleUrl: normalized.subtitleUrl,
+        captionStyle: effectiveCaptionStyle,
+        aspectRatio: context?.aspectRatio || recordMeta.aspectRatio,
+      });
+      if (burnedUrl) {
+        finalVideoUrl = burnedUrl;
+        record = await upsertVideoRecord(userId, {
+          videoId,
+          script: record?.prompt || context?.title || "Video người thật",
+          videoUrl: burnedUrl,
+          captionedVideoUrl: burnedUrl,
+          burnedCaptionedVideoUrl: burnedUrl,
+          subtitleUrl: normalized.subtitleUrl || undefined,
+          thumbnailUrl: normalized.thumbnailUrl || undefined,
+          status: normalized.jobStatus,
+        });
+      }
+    }
+
     return {
       status: "success",
       videoId,
       jobStatus: normalized.jobStatus,
-      videoUrl: normalized.videoUrl,
+      videoUrl: finalVideoUrl,
       thumbnailUrl: normalized.thumbnailUrl,
       error: normalized.error,
       record,
