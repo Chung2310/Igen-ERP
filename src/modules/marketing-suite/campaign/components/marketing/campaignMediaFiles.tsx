@@ -1,0 +1,70 @@
+import { useEffect, useState } from 'react';
+import { Image as ImageIcon, Video } from 'lucide-react';
+import { resourceService } from '../../../../../services/resourceService';
+import type { ResourceItem } from '../../../../../types/resource';
+import { uploadEditorMedia, validateEditorMediaMetadata } from '../../../shared/services/videoProjectMediaService';
+
+export type MediaFile = ResourceItem | { _id: string; name: string; localFile: File; kind: 'video' | 'image' };
+export type PostFiles = Record<number, MediaFile[]>;
+
+export function fileType(item: MediaFile) {
+  if ('localFile' in item) return item.kind;
+  if (item.type === 'folder') return 'folder';
+  if (item.storageProvider === 'google-drive' || item.section !== 'local' || item.fileUrl?.includes('drive.google.com/')) return null;
+  const mime = item.mimeType?.split(';')[0].toLowerCase();
+  const byName = !mime || mime === 'application/octet-stream';
+  if (byName ? /\.(mp4|mov|webm)$/i.test(item.name) : /^video\/(mp4|quicktime|webm)$/.test(mime)) return 'video';
+  if (byName ? /\.(jpe?g|png|webp|gif)$/i.test(item.name) : /^image\/(jpeg|png|webp|gif)$/.test(mime)) return 'image';
+  return null;
+}
+
+export function MediaPreview({ item, thumbnail = false }: { item: MediaFile; thumbnail?: boolean }) {
+  const [url, setUrl] = useState('');
+  useEffect(() => {
+    if (!('localFile' in item)) return;
+    const src = URL.createObjectURL(item.localFile);
+    setUrl(src);
+    return () => URL.revokeObjectURL(src);
+  }, [item]);
+  const src = 'localFile' in item ? url : item.fileUrl;
+  const [failed, setFailed] = useState('');
+  if (!src || src === failed) {
+    const Icon = fileType(item) === 'video' ? Video : ImageIcon;
+    return <Icon aria-hidden="true" className="size-6 text-on-surface-variant" />;
+  }
+  if (thumbnail && fileType(item) === 'video') return <video aria-hidden="true" muted playsInline preload="metadata" src={src.split('#')[0] + '#t=0.1'} onError={() => setFailed(src)} className="size-full object-cover" />;
+  return fileType(item) === 'video'
+    ? <video src={src} controls preload="metadata" aria-label={item.name} className="max-h-32 w-full rounded-lg" />
+    : <img src={src} alt="" referrerPolicy="no-referrer" loading="lazy" className="size-full object-cover" onError={() => setFailed(src)} />;
+}
+
+// Resolve a fresh readable URL only after confirmation. Drive links can expire before publication.
+export async function copyDriveMedia(items: MediaFile[], videoOnly: boolean) {
+  const urls: string[] = [];
+  for (const item of items) {
+    try {
+      if ('localFile' in item) {
+        if (videoOnly && item.kind !== 'video') throw new Error('TikTok chỉ nhận video.');
+        urls.push((await uploadEditorMedia(item.localFile)).url);
+        continue;
+      }
+      const fresh = await resourceService.getDetail(item._id);
+      const kind = fileType(fresh);
+      if (!fresh.fileUrl || !kind || kind === 'folder' || kind !== fileType(item) || (videoOnly && kind !== 'video')) {
+        throw new Error('Tệp không còn khả dụng.');
+      }
+      const type = fresh.mimeType?.split(';')[0] || '';
+      const { maxBytes } = validateEditorMediaMetadata({ name: fresh.name, type, size: fresh.size ?? 1 });
+      const response = await fetch(fresh.fileUrl, { credentials: 'omit', referrerPolicy: 'no-referrer' });
+      if (!response.ok) throw new Error('Không tải được tệp từ iGen Drive.');
+      if (Number(response.headers.get('content-length')) > maxBytes) throw new Error('Tệp quá lớn.');
+      const blob = await response.blob();
+      const file = new File([blob], fresh.name, { type: blob.type || type });
+      if (validateEditorMediaMetadata(file).mediaType !== kind) throw new Error('Định dạng tệp đã thay đổi.');
+      urls.push((await uploadEditorMedia(file)).url);
+    } catch (error) {
+      throw new Error(item.name + ' — ' + (error instanceof Error ? error.message : 'Không thể sao chép tệp.'));
+    }
+  }
+  return urls;
+}

@@ -33,7 +33,6 @@ it('saves only the chosen slot, sends the album in display order and does not cl
   const updatedAt = '2026-12-18T10:00:00.000Z';
   render(<PostMediaDialog campaignId="campaign" slotId="third" title="Bài 3" updatedAt={updatedAt}
     videoOnly={false} existing={[]} onSaved={onSaved} onClose={onClose} />);
-  fireEvent.click(screen.getByText('Chọn từ iGen Drive'));
   fireEvent.click(await screen.findByText('one.jpg'));
   fireEvent.click(screen.getByText('two.jpg'));
   fireEvent.click(screen.getByLabelText('Đưa lên two.jpg'));
