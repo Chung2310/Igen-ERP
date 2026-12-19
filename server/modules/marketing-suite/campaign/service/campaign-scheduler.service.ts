@@ -408,6 +408,11 @@ async function runCampaignScan() {
   }
 }
 
+export function stopCampaignScheduler() {
+  if (schedulerInterval) clearInterval(schedulerInterval);
+  schedulerInterval = null;
+}
+
 export function initCampaignScheduler(intervalMs = 60 * 1000) {
   if (schedulerInterval) return;
 

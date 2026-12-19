@@ -11,6 +11,8 @@ export interface CloudinaryConfig {
 }
 
 export interface CompanyFile {
+  jobId?: string;
+  sourceId?: string;
   _id?: ObjectId;
   companyId: string;
   uploadedBy: string;
@@ -26,6 +28,7 @@ export interface CompanyFile {
 export type GeneratedExportJobStatus = "queued" | "running" | "completed" | "failed";
 
 export interface GeneratedExportJob {
+  sourceHash?: string;
   _id?: ObjectId;
   companyId: string;
   createdBy: string;

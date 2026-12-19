@@ -1,3 +1,5 @@
+import { prepareClone } from "../modules/quotation/clone";
+import type { Quote } from "../modules/quotation/types";
 import { config as quotationConfig } from "../modules/quotation/config";
 import { acceptanceWithInfo, documentPatch, quotePatch } from "./quotation-edits";
 import { createHash, randomUUID } from "node:crypto";
@@ -121,7 +123,10 @@ export async function readPendingQuotationFile(req: AuthenticatedRequest, target
   const job = quotationRecord(response);
   if (job.status === "queued" || job.status === "running") return { status: "running" as const };
   if (job.status !== "completed" || !idPattern.test(String(job.fileId))) return { status: "failed" as const };
-  const file = await request(req, values, `/files/${job.fileId}/download`);
+  const file = await request(req, values, `/files/${job.fileId}/download?current=1`).catch(error => {
+    if (error instanceof AssistantApiRejection && [403, 404, 409, 410].includes(error.status)) return {};
+    throw error;
+  });
   return file.__assistantQuotationFile ? { status: "completed" as const, attachment: file.__assistantQuotationFile } : { status: "failed" as const };
 }
 
@@ -147,7 +152,7 @@ async function createAssistantQuotationFile(req: AuthenticatedRequest, input: Va
         if (isRetry) return request(req, input, `/quotes/${sourceId}/export/retry`, "POST", {}, {}, false);
         const latest = await request(req, input, `/generated-export-files/latest?kind=customer_quote&sourceId=${sourceId}`);
         if (latest.file?.id && latest.job?.status === "completed") {
-          const downloaded = await request(req, input, `/files/${latest.file.id}/download`);
+          const downloaded = await request(req, input, `/files/${latest.file.id}/download?current=1`);
           if (downloaded.__assistantQuotationFile) return { ...latest.job, fileId: latest.file.id, __assistantCachedFile: downloaded.__assistantQuotationFile };
         }
         if (!latest.job || latest.job.status === "failed") return request(req, input, `/quotes/${sourceId}/export/retry`, "POST", {}, {}, false);
@@ -167,13 +172,14 @@ async function createAssistantQuotationFile(req: AuthenticatedRequest, input: Va
       const deadline = Date.now() + (operationId.endsWith(".clone") ? 15_000 : QUOTATION_EXPORT_WAIT_MS);
       while (["queued", "running"].includes(String(current.status)) && Date.now() < deadline) {
         await new Promise(resolve => setTimeout(resolve, 1200));
-        current = quotationRecord(await request(req, input, `/export-jobs/${jobId}`));
+        current = quotationRecord(await request(req, input, `/export-jobs/${jobId}?current=1`));
       }
       if (current.status === "completed" && idPattern.test(String(current.fileId || ""))) {
-        const downloaded = await request(req, input, `/files/${current.fileId}/download`);
+        const downloaded = await request(req, input, `/files/${current.fileId}/download?current=1`);
         if (downloaded.__assistantQuotationFile) return { __assistantExportStatus: "completed", __assistantQuotationFile: downloaded.__assistantQuotationFile };
         return { __assistantExportStatus: "failed", __assistantExportError: "File đã tạo nhưng không thể tải vào cuộc trò chuyện." };
       }
+      if (current.stale) return { __assistantExportStatus: "failed", __assistantExportError: "Chứng từ đã thay đổi trong lúc tạo file. Hãy tải phiên bản mới nhất." };
       if (current.status === "failed" && attempt === 0) {
         await new Promise(resolve => setTimeout(resolve, 500));
         continue;
@@ -382,7 +388,10 @@ export async function callQuotationOperation(req: AuthenticatedRequest, op: Assi
   if (op.id.endsWith(".clone") || (op.id === "quotation.quote.update" && existing?.clonedFromId)) {
     // The assistant starts the export separately so it can deliver the result to this conversation.
     body.deferExport = true;
-    if (op.id.endsWith(".clone") && body.useCurrentPrices) body.priceVersion = existing?.cloneReview?.version;
+    if (op.id.endsWith(".clone")) {
+      delete body.latestForCustomer;
+      body.priceVersion = existing?.cloneReview?.version;
+    }
   }
   if (op.id === "quotation.quote.export-retry" && existing?.kind !== "customer" && existing) {
     const exported = await createAssistantQuotationFile(req, input, "quotation.estimate.clone", existing);
@@ -434,6 +443,15 @@ export async function resolveQuotationReferences(req: AuthenticatedRequest, op: 
     ...(op.id === "quotation.quote.export" && field.key === "templateId" && privateRecord(values)?.kind === "customer" ? { category: "quote" } : {}) });
   const resolve = async (field: AssistantField, key: string, search: string) => {
     let selected = (await candidates(field, search)).filter(row => row.id === search || normalize(String(row.displayName)) === normalize(search) || matches(row, search));
+    if (selected.length > 1 && key === "path_id" && op.id.endsWith(".clone") && values.latestForCustomer === true) {
+      const records = selected.map(row => ({ row, data: row.__assistantQuotationRecord as unknown as Row }));
+      const exact = records.filter(({ data }) => normalize(String(data.customerName)) === normalize(search));
+      const candidates = exact.length ? exact : records;
+      const newest = Math.max(...candidates.map(({ data }) => Date.parse(data.createdAt)));
+      if (Number.isFinite(newest) && new Set(candidates.map(({ data }) => normalize(String(data.customerName)))).size === 1) {
+        selected = candidates.filter(({ data }) => Date.parse(data.createdAt) === newest).map(({ row }) => row);
+      }
+    }
     if (selected.length > 1 && field.reference === "quotation.catalog.list" && op.id !== "quotation.catalog.restore") {
       const currentOnly = selected.filter(row => isCatalogItemCurrent(row.__assistantQuotationRecord as unknown as Row));
       if (currentOnly.length === 1) selected = currentOnly;
@@ -467,14 +485,45 @@ export async function resolveQuotationReferences(req: AuthenticatedRequest, op: 
         }
       }
       if (field.source === "path" && op.id.endsWith(".clone")) {
-        const lines = Array.isArray(found.raw.lines) ? found.raw.lines : [];
-        const productNames = lines.map((line: Row) => op.id === "quotation.estimate.clone"
-          ? `${line.name} × ${line.quantity} ${line.unit}` : line.name);
-        const details = [{ label: "Sản phẩm nhân bản", value: [...productNames, ...(found.raw.missingProducts ?? [])].join("; ") }];
         const review = found.raw.cloneReview;
-        if (review?.changes?.length) details.push({ label: "Đối chiếu bảng giá", value: review.changes.map((item: Row) =>
+        const source = found.raw as Quote;
+        const customer = op.id === "quotation.customer-quote.clone";
+        let planned: ReturnType<typeof prepareClone>;
+        let editKey = "productEdits";
+        try {
+          const options: Parameters<typeof prepareClone>[1] = {};
+          for (const key of ["keepProducts", "removeProducts", "productEdits"] as const) {
+            if (values[key] === undefined) continue;
+            editKey = key;
+            options[key] = JSON.parse(validateStructuredField(op.fields.find(item => item.key === key)!, values[key]!));
+          }
+          planned = prepareClone(source, {
+            ...options,
+            useCurrentPrices: values.useCurrentPrices === true, copyNotes: values.copyNotes === true,
+            quantityMultiplier: values.quantityMultiplier as number | undefined, discountPercent: values.discountPercent as number | undefined,
+            shippingFee: values.shippingFee as number | undefined, keepShippingFee: values.keepShippingFee === true,
+          }, review?.changes || []);
+        } catch (error) {
+          fail(editKey, error instanceof Error ? error.message : "Hãy kiểm tra lại sản phẩm cần nhân bản.");
+          continue;
+        }
+        const productNames = planned.lines.map(line => {
+          const quantity = customer ? "" : ` × ${line.quantity} ${line.unit}`;
+          const price = line.priceUnavailable ? "thiếu giá" : `${line.unitPrice.toLocaleString("vi-VN")} ${line.currency || source.currency || ""}`;
+          const note = line.attributes?.["Ghi chú"];
+          return `${line.name}${quantity} · ${price}${note ? " · " + note : ""}`;
+        });
+        const details = [{ label: "Sản phẩm nhân bản", value: [...productNames, ...planned.missingProducts].join("; ") }];
+        if (planned.removedPrivateText) details.push({ label: "Thông tin riêng", value: "Đã loại nội dung sản phẩm có thông tin liên hệ của khách gốc." });
+        if (review?.canReadPrices === false) {
+          if (values.useCurrentPrices) throw new AssistantError("Bạn chưa có quyền xem bảng giá để cập nhật đơn giá.");
+          details.push({ label: "Bảng giá", value: "Bạn chưa có quyền đối chiếu đơn giá hiện hành." });
+        }
+        if (!customer && (source.shippingFee ?? 0) > 0 && values.shippingFee === undefined && !values.keepShippingFee)
+          fail("shippingFee", `Phí vận chuyển cũ là ${source.shippingFee!.toLocaleString("vi-VN")} ${source.currency}. Hãy nhập phí mới, nhập 0 để miễn phí hoặc nói giữ phí cũ.`);
+        if (review?.canReadPrices !== false && review?.changes?.length) details.push({ label: "Đối chiếu bảng giá", value: review.changes.map((item: Row) =>
           `${item.name} — ${item.oldPrice.toLocaleString("vi-VN")} → ${item.price == null ? "không có giá phù hợp, giữ giá cũ" : item.price.toLocaleString("vi-VN") + " " + item.currency}`).join("; ") });
-        if (lines.some((line: Row) => line.attributes?.["Ghi chú"])) details.push({ label: "Ghi chú sản phẩm",
+        if (source.lines.some(line => line.attributes?.["Ghi chú"])) details.push({ label: "Ghi chú sản phẩm",
           value: values.copyNotes ? "Ghi chú có thể chứa thông tin khách cũ. Hãy kiểm tra trước khi xác nhận." : "Chỉ sao chép khi bạn yêu cầu giữ ghi chú." });
         if (review?.templateMissing && found.raw.kind === "customer" && !values.templateId) fail("templateId", "Mẫu báo giá gốc không khả dụng. Hãy chọn mẫu thay thế.");
         if (review?.templateMissing && !values.templateId) details.push({ label: "Mẫu gốc không khả dụng", value: found.raw.kind === "customer"

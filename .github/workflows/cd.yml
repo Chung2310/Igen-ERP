@@ -173,6 +173,17 @@ jobs:
             # Fix ownership on existing named volumes before starting as the unprivileged node user.
             IMAGE_TAG="$IMAGE_TAG" CONTAINER_NAME="$CONTAINER_NAME" docker compose -f docker-compose.yml run --rm --no-deps --user 0:0 --entrypoint sh igen-erp -c 'mkdir -p /app/igencut-releases/.incoming && chown node:node /app/igencut-releases /app/igencut-releases/.incoming'
 
+            previous_image=$(docker inspect --format '{{.Image}}' "$CONTAINER_NAME" 2>/dev/null || true)
+            # Stop only this project's old campaign worker before the new scheduler starts.
+            campaign_ids=$(docker ps -aq --filter "label=com.docker.compose.project=$CONTAINER_NAME" --filter "label=com.docker.compose.service=marketing-worker")
+            running_campaign_ids=$(docker ps -q --filter "label=com.docker.compose.project=$CONTAINER_NAME" --filter "label=com.docker.compose.service=marketing-worker")
+            restore_campaign_worker() {
+              if [ -n "$running_campaign_ids" ] && [ "$(docker inspect --format '{{.Image}}' "$CONTAINER_NAME" 2>/dev/null || true)" = "$previous_image" ]; then
+                for id in $running_campaign_ids; do docker start "$id"; done
+              fi
+            }
+            trap restore_campaign_worker EXIT
+            for id in $running_campaign_ids; do docker stop -t 30 "$id"; done
             IMAGE_TAG="$IMAGE_TAG" CONTAINER_NAME="$CONTAINER_NAME" docker compose -f docker-compose.yml up -d --pull never --no-deps igen-erp
             app_id=$(IMAGE_TAG="$IMAGE_TAG" docker compose -f docker-compose.yml ps -q igen-erp)
             worker_healthy=0
@@ -196,9 +207,8 @@ jobs:
             legacy_worker_ids=$(docker ps -aq --filter "label=com.docker.compose.project=$CONTAINER_NAME" --filter "label=com.docker.compose.service=zalo-worker")
             for legacy_worker_id in $legacy_worker_ids; do docker rm -f "$legacy_worker_id"; done
 
-            # Start the campaign worker on the same image and queue prefix as the API.
-            IMAGE_TAG="$IMAGE_TAG" CONTAINER_NAME="$CONTAINER_NAME" docker compose -f docker-compose.yml up -d --pull never --no-deps marketing-worker
-            docker compose -f docker-compose.yml ps marketing-worker
+            trap - EXIT
+            for id in $campaign_ids; do docker rm "$id"; done
 
             # Giải phóng dung lượng ổ đĩa bằng cách xóa các image dangling/rác cũ và build cache
             docker image prune -f || echo "Warning: Docker image cleanup failed"
@@ -258,6 +268,16 @@ jobs:
             IMAGE_TAG="$IMAGE_TAG" CONTAINER_NAME="$CONTAINER_NAME" docker compose -f docker-compose.yml run --rm --no-deps --user 0:0 --entrypoint sh igen-erp -c 'mkdir -p /app/igencut-releases/.incoming && chown node:node /app/igencut-releases /app/igencut-releases/.incoming'
 
             # Start API and in-process Zalo worker together. Keep the old sender until both are healthy.
+            # Stop only this project's old campaign worker before the new scheduler starts.
+            campaign_ids=$(docker ps -aq --filter "label=com.docker.compose.project=$CONTAINER_NAME" --filter "label=com.docker.compose.service=marketing-worker")
+            running_campaign_ids=$(docker ps -q --filter "label=com.docker.compose.project=$CONTAINER_NAME" --filter "label=com.docker.compose.service=marketing-worker")
+            restore_campaign_worker() {
+              if [ -n "$running_campaign_ids" ] && [ "$(docker inspect --format '{{.Image}}' "$CONTAINER_NAME" 2>/dev/null || true)" = "$previous_image" ]; then
+                for id in $running_campaign_ids; do docker start "$id"; done
+              fi
+            }
+            trap restore_campaign_worker EXIT
+            for id in $running_campaign_ids; do docker stop -t 30 "$id"; done
             IMAGE_TAG="$IMAGE_TAG" CONTAINER_NAME="$CONTAINER_NAME" docker compose -f docker-compose.yml up -d --no-deps igen-erp
 
             healthy=0
@@ -307,9 +327,8 @@ jobs:
             legacy_worker_ids=$(docker ps -aq --filter "label=com.docker.compose.project=$CONTAINER_NAME" --filter "label=com.docker.compose.service=zalo-worker")
             for legacy_worker_id in $legacy_worker_ids; do docker rm -f "$legacy_worker_id"; done
 
-            # Start the campaign worker on the same image and queue prefix as the API.
-            IMAGE_TAG="$IMAGE_TAG" CONTAINER_NAME="$CONTAINER_NAME" docker compose -f docker-compose.yml up -d --pull never --no-deps marketing-worker
-            docker compose -f docker-compose.yml ps marketing-worker
+            trap - EXIT
+            for id in $campaign_ids; do docker rm "$id"; done
 
             # Remove only the replaced image after the new API and database are healthy.
             if [ -n "$previous_image" ] && [ "$previous_image" != "$expected_image" ]; then
