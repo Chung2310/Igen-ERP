@@ -5,8 +5,10 @@ import { connectDB } from "../../config/database";
 import { stopMarketingQueueWorkers } from "./shared/queue-runtime";
 import { stopMarketingEventRelay } from "./shared/event-relay";
 import { startZbsWorker } from "./message/zbs/worker";
+import { startCampaignRuntime } from "./campaign/runtime";
 
 let stopZbs: (() => Promise<void>) | undefined;
+let stopCampaign: (() => Promise<void>) | undefined;
 
 async function main() {
   if (process.env.MARKETING_WORKERS_ENABLED !== "true") throw new Error("Set MARKETING_WORKERS_ENABLED=true to start the ERP marketing workers.");
@@ -18,12 +20,7 @@ async function main() {
   await connectDB();
   if (["all", "inbox", "zbs"].includes(role)) stopZbs = startZbsWorker();
   if (role === "all" || role === "campaign") {
-    const campaign = await import("./campaign/queue/campaign-workers");
-    const scheduler = await import("./campaign/service/campaign-scheduler.service");
-    const sheet = await import("./campaign/queue/campaign-content-sheet-queue");
-    const orders = await import("./campaign/queue/campaign-asset-order-ai-queue");
-    campaign.initCampaignWorkers(); scheduler.initCampaignScheduler();
-    sheet.initCampaignContentSheetAIWorker(); orders.initCampaignAssetOrderAIWorker();
+    stopCampaign = await startCampaignRuntime();
   }
   if (role === "all" || role === "inbox") {
     const inbox = await import("./message/service/ai-auto-reply.service");
@@ -51,7 +48,8 @@ async function stop() {
   if (stopping) return; stopping = true;
   const timeout = setTimeout(() => process.exit(1), 25_000); timeout.unref();
   await stopZbs?.();
-  await stopMarketingQueueWorkers(); await stopMarketingEventRelay(); await mongoose.disconnect();
+  await (stopCampaign ?? stopMarketingQueueWorkers)();
+  await stopMarketingEventRelay(); await mongoose.disconnect();
   process.exit(0);
 }
 process.once("SIGTERM", () => { void stop(); });

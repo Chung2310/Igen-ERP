@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { Quote } from "./types";
 import { listCustomerQuoteTemplates, type CustomerQuoteTemplate } from "./customer-quote-templates";
+import MoneyInput from "./MoneyInput";
 import ThemedSelect from "./ThemedSelect";
 import { api, hasQuotationCapability, quotationClientUser, formatMoney } from "./api";
 import Icon from "./QuotationIcon";
@@ -28,6 +29,7 @@ export function CloneQuoteButton({ quote, disabled, onCloned }: {
 
 interface CloneReview {
   version: string;
+  canReadPrices: boolean;
   templateMissing: boolean;
   changes: Array<{ index: number; name: string; oldPrice: number; price: number | null; currency: string }>;
 }
@@ -38,6 +40,8 @@ function CloneDialog({ quote, token, customer, onCloned, close }: {
   const [review, setReview] = useState<CloneReview>();
   const [failure, setFailure] = useState("");
   const [copyNotes, setCopyNotes] = useState(false);
+  const [shipping, setShipping] = useState("");
+  const hasOldFee = !customer && (quote.shippingFee ?? 0) > 0;
   const [useCurrentPrices, setUseCurrentPrices] = useState(false);
   const [templates, setTemplates] = useState<CustomerQuoteTemplate[]>([]);
   const [templateId, setTemplateId] = useState("");
@@ -61,7 +65,7 @@ function CloneDialog({ quote, token, customer, onCloned, close }: {
       submitLabel="Tạo bản sao"
       quote={{ customerName: "", customerEmail: "", customerPhone: "" }}
       onClose={close}
-      blocked={!review || (customer && review.templateMissing && !templateId)}
+      blocked={!review || (hasOldFee && (!shipping || !Number.isFinite(Number(shipping)))) || (customer && review.templateMissing && !templateId)}
       options={<div className="col-span-full grid gap-2 text-sm text-on-surface-variant">
         {failure ? <p role="alert" className="text-error">{failure}</p> : !review && <p role="status">Đang kiểm tra giá và mẫu file…</p>}
         {review?.templateMissing && (customer ? templates.length ?
@@ -69,7 +73,16 @@ function CloneDialog({ quote, token, customer, onCloned, close }: {
             options={[{ value: "", label: "Chọn mẫu file" }, ...templates.map(t => ({ value: t.id, label: t.name || t.originalFilename }))]} />
           : <p role="alert">Hãy tải lên mẫu báo giá trước khi nhân bản.</p>
           : <p>Mẫu gốc không khả dụng. Dự toán sẽ dùng mẫu Excel mặc định.</p>)}
-        {!!review?.changes.length && <>
+        {hasOldFee && <div className="grid gap-1">
+          <label>Phí vận chuyển cho khách mới
+            <MoneyInput required value={shipping} onChange={setShipping} currency={quote.currency} placeholder="Nhập 0 nếu miễn phí" />
+          </label>
+          <button type="button" className="text-button justify-self-start" onClick={() => setShipping(String(quote.shippingFee))}>
+            Giữ phí cũ {formatMoney(quote.shippingFee!, quote.currency)}
+          </button>
+        </div>}
+        {review?.canReadPrices === false && <p role="status">Bạn chưa có quyền xem bảng giá. Bản sao sẽ giữ đơn giá gốc.</p>}
+        {review?.canReadPrices !== false && !!review?.changes.length && <>
           <strong>Đối chiếu với bảng giá hiện hành</strong>
           <ul className="tabular-nums">{review.changes.map(item => <li key={item.index}>
             {item.name} · {formatMoney(item.oldPrice, item.currency)} → {item.price == null ? "Không có giá phù hợp, giữ giá gốc" : formatMoney(item.price, item.currency)}
@@ -88,7 +101,8 @@ function CloneDialog({ quote, token, customer, onCloned, close }: {
       </div>}
       onSave={async info => {
         const path = customer ? "customer-quotes" : "quotes";
-        const payload = { ...info, ...(templateId && { templateId }), ...(useCurrentPrices && { useCurrentPrices, priceVersion: review?.version }), ...(copyNotes && { copyNotes }) };
+        const payload = { ...info, priceVersion: review?.version, ...(templateId && { templateId }),
+          ...(hasOldFee && { shippingFee: Number(shipping) }), ...(useCurrentPrices && { useCurrentPrices }), ...(copyNotes && { copyNotes }) };
         // Remember only a digest and retry token across a lost response or page reload.
         let storageKey = "", idempotencyKey = token;
         try {
@@ -96,6 +110,7 @@ function CloneDialog({ quote, token, customer, onCloned, close }: {
           storageKey = "quotation-copy-" + Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))).join("-");
           const previous = JSON.parse(sessionStorage.getItem(storageKey) || "null");
           if (previous?.expires > Date.now()) idempotencyKey = previous.key;
+          else idempotencyKey = crypto.randomUUID();
           sessionStorage.setItem(storageKey, JSON.stringify({ key: idempotencyKey, expires: Date.now() + 30 * 60_000 }));
         } catch { /* The dialog token still protects retries without storage. */ }
         const result = await api<{ quote: Quote; exportWarning?: string }>(`/api/${path}/${quote._id}/clone`, {

@@ -26,6 +26,7 @@ export function getQuotationQueue() {
 
 export interface QuotationJob {
   _id?: ObjectId; companyId: string; companyCode: string; branchId: string; actorId: string; createdBy: string;
+  runAfter?: Date;
   kind: string; sourceId: string; inputHash: string; sourceHash: string; command: { path: string; query: Record<string, string> };
   status: "queued" | "running" | "completed" | "failed"; createdAt: Date; updatedAt: Date; startedAt?: Date; fileId?: string; filename?: string; error?: string;
 }
@@ -59,14 +60,18 @@ export async function queueQuotationExport(kind: string, sourceId: string) {
       : context.command;
   if (!command || !allowedExport.test(command.path)) throw new Error("Tác vụ xuất không thuộc lệnh Báo giá đã đăng ký.");
   const query = { ...command.query }; delete query.background;
-  const sourceHash = await quotationSourceHash(kind, sourceId);
+  const source = await (await connectDatabase()).collection(sourceCollection(kind)).findOne({ _id: new ObjectId(sourceId) });
+  if (!source) throw new Error("Chứng từ nguồn không còn tồn tại.");
+  const sourceHash = quotationDocumentHash(source);
+  // Hold rapid edits briefly so outdated versions fail the hash check before calling AI.
+  const runAfter = source.clonedFromId && source.updatedAt > source.createdAt ? new Date(Date.now() + 3500) : undefined;
   const inputHash = createHash("sha256").update(JSON.stringify([context.scopeId, context.actorId, kind, sourceId, sourceHash, command.path, Object.entries(query).sort()])).digest("hex");
   const jobs = (await connectDatabase()).collection<QuotationJob>("generatedExportJobs");
   const now = new Date();
   let job = await jobs.findOne({ inputHash });
   if (!job) {
     try {
-      const record: QuotationJob = { companyId: context.scopeId, companyCode: context.companyCode, branchId: context.branchId, actorId: context.actorId, createdBy: context.actorId, kind, sourceId, inputHash, sourceHash, command: { path: command.path, query }, status: "queued", createdAt: now, updatedAt: now };
+      const record: QuotationJob = { ...(runAfter && { runAfter }), companyId: context.scopeId, companyCode: context.companyCode, branchId: context.branchId, actorId: context.actorId, createdBy: context.actorId, kind, sourceId, inputHash, sourceHash, command: { path: command.path, query }, status: "queued", createdAt: now, updatedAt: now };
       const result = await jobs.insertOne(record); job = { ...record, _id: result.insertedId };
     } catch (error: any) { if (error.code !== 11000) throw error; job = await jobs.findOne({ inputHash }); }
   }
@@ -86,7 +91,7 @@ export async function queueQuotationExport(kind: string, sourceId: string) {
     if (usesLocalQuotationQueue()) {
       // The MongoDB-backed local worker polls this durable job; do not initialize BullMQ/Redis.
     } else {
-      void enqueueQuotationJob(jobId).catch(processLocally);
+      void enqueueQuotationJob(jobId, job.runAfter).catch(processLocally);
     }
     if (!usesLocalQuotationQueue() && process.env.NODE_ENV !== "production") {
       const fallbackTimer = setTimeout(async () => {
@@ -102,10 +107,10 @@ export async function queueQuotationExport(kind: string, sourceId: string) {
   return { jobId: String(job._id), status: job.status, ...(job.status === "completed" && job.fileId ? { fileId: job.fileId } : {}) };
 }
 
-export async function enqueueQuotationJob(id: string) {
+export async function enqueueQuotationJob(id: string, runAfter?: Date) {
   const existing = await getQuotationQueue().getJob(id);
   if (existing) { const state = await existing.getState(); if (state === "failed" || state === "completed") await existing.remove(); else return; }
-  await getQuotationQueue().add("export", { jobId: id }, { jobId: id });
+  await getQuotationQueue().add("export", { jobId: id }, { jobId: id, delay: runAfter ? Math.max(0, runAfter.getTime() - Date.now()) : 0 });
 }
 
 type ExportHandler = (request: any, response: any, next: (error?: unknown) => void) => unknown;
@@ -137,6 +142,7 @@ export async function processQuotationJob(id: string) {
   const job = await native.findOneAndUpdate({ _id: new ObjectId(id), status: "queued" }, { $set: { status: "running", startedAt: new Date(), updatedAt: new Date() } }, { returnDocument: "after" });
   if (!job) return;
   try {
+    if (job.runAfter && job.runAfter.getTime() > Date.now()) await new Promise(resolve => setTimeout(resolve, job.runAfter!.getTime() - Date.now()));
     const context = await resolveQuotationJobContext(job);
     await quotationContexts.run({ ...context, jobId: id, command: job.command, exportKind: job.kind, exportSourceId: job.sourceId }, async () => {
       for (const permission of quotationRoutePermissions("GET", job.command.path)) assertQuotationPermission(permission);
@@ -174,7 +180,7 @@ export async function startQuotationWorker() {
       const jobs = mongoose.connection.db!.collection<QuotationJob>(quotationCollectionName("generatedExportJobs"));
       // An interrupted provider operation may have succeeded: never replay it automatically.
       await jobs.updateMany({ status: "running", startedAt: { $lt: new Date(Date.now() - 30 * 60_000) } }, { $set: { status: "failed", error: "Tác vụ bị gián đoạn; cần kiểm tra kết quả và thử lại nếu phù hợp.", updatedAt: new Date() } });
-      for (const job of await jobs.find({ status: "queued" }).limit(100).toArray()) await processQuotationJob(String(job._id));
+      for (const job of await jobs.find({ status: "queued", $or: [{ runAfter: { $exists: false } }, { runAfter: { $lte: new Date() } }] }).limit(100).toArray()) await processQuotationJob(String(job._id));
     };
     let activeRecovery: Promise<void> | null = null;
     const poll = () => {
@@ -193,7 +199,7 @@ export async function startQuotationWorker() {
     const jobs = mongoose.connection.db!.collection<QuotationJob>(quotationCollectionName("generatedExportJobs"));
     // An interrupted provider operation may have succeeded: never replay it automatically.
     await jobs.updateMany({ status: "running", startedAt: { $lt: new Date(Date.now() - 30 * 60_000) } }, { $set: { status: "failed", error: "Tác vụ bị gián đoạn; cần kiểm tra kết quả và thử lại nếu phù hợp.", updatedAt: new Date() } });
-    for (const job of await jobs.find({ status: "queued" }).limit(100).toArray()) await enqueueQuotationJob(String(job._id));
+    for (const job of await jobs.find({ status: "queued" }).limit(100).toArray()) await enqueueQuotationJob(String(job._id), job.runAfter);
   };
   await recover();
   const timer = setInterval(() => { void recover().catch(error => console.error("[quotation-worker]", error.message)); }, 15_000); timer.unref();

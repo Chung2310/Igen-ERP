@@ -5,14 +5,12 @@ import {
   Trash2, 
   Sparkles, 
   ArrowLeft, 
-  ArrowRight, 
   CheckCircle2, 
   Facebook, 
   ExternalLink, 
   RefreshCw,
   Loader2,
   ZoomIn,
-  CalendarDays,
   Check,
   AlertTriangle,
   Music2
@@ -98,6 +96,7 @@ export function ModerationPipCard({
   isPublishing = false,
   isPublishingTikTok = false,
 }: ModerationPipCardProps) {
+  const action = "inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-lg text-xs font-semibold focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50 h-8";
   const isProcessing = card.status === 'processing';
   const isFailed = card.status === 'failed';
   const canRenderVideo = isRenderableVideoUrl(card.videoUrl);
@@ -240,45 +239,44 @@ export function ModerationPipCard({
         </div>
         
         {/* Approve/Reject Controls action buttons */}
-        <div className="flex items-center justify-end gap-1.5 flex-wrap">
+        <div role="group" aria-label="Thao tác duyệt bài" className="flex w-full items-center justify-end gap-1">
           {onPrevStatus && (
-            <button 
+            <button type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 onPrevStatus();
               }}
               title={card.status === "pending" ? "Mục cũ: Nháp" : card.status === "approved" ? "Mục cũ: Chờ duyệt" : "Mục cũ: Đã duyệt"}
-              className="p-1.5 text-slate-500 bg-slate-50 hover:bg-slate-100 hover:text-slate-800 border border-slate-200/60 rounded-lg font-bold transition-all flex items-center justify-center cursor-pointer"
+              aria-label="Quay lại trạng thái trước"
+              className={`${action} w-8 shrink-0 border border-outline-variant bg-surface-container-lowest text-on-surface hover:bg-surface-container-low`}
             >
               <ArrowLeft className="h-3 w-3" />
             </button>
           )}
 
           {onDelete && (
-            <button 
+            <button type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 onDelete();
               }}
               title="Xóa bài đăng"
-              className="p-1.5 text-red-500 bg-red-50 hover:bg-red-100 hover:text-red-750 border border-red-100/50 rounded-lg font-bold transition-all flex items-center justify-center cursor-pointer"
+              aria-label="Xóa bài đăng"
+              className={`${action} w-8 shrink-0 border border-error/20 bg-error/5 text-error hover:bg-error/10`}
             >
               <Trash2 className="h-3 w-3" />
             </button>
           )}
 
           {card.status === "approved" && onPublishToPlatform && (
-            <button 
+            <button type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 onPublishToPlatform(card);
               }}
               disabled={isPublishing || isPublishingTikTok || (card.channel === 'TikTok' && !card.videoUrl)}
-              className={`p-1.5 px-3 text-white rounded-lg font-bold transition-all flex items-center gap-1 text-[10px] cursor-pointer shadow-3xs ${
-                (card.channel === 'TikTok' && !card.videoUrl)
-                  ? 'bg-gray-300 text-gray-400 cursor-not-allowed'
-                  : 'bg-green-600 hover:bg-green-700'
-              }`}
+              aria-label={isPublishing || isPublishingTikTok ? "Đang đăng" : "Đăng ngay"}
+              className={`${action} flex-1 border border-transparent bg-primary text-on-primary enabled:hover:bg-primary/90`}
               title={card.channel === 'TikTok' && !card.videoUrl ? "Bài đăng TikTok cần có video" : "Đăng lên nền tảng ngay lập tức"}
             >
               {(isPublishing || isPublishingTikTok) ? (
@@ -290,15 +288,14 @@ export function ModerationPipCard({
           )}
 
           {onNextStatus && (
-            <button 
+            <button type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 onNextStatus();
               }}
-              className="p-1.5 px-3.5 text-white bg-indigo-650 hover:bg-indigo-700 rounded-lg font-bold transition-all flex items-center gap-1.5 text-[10px] cursor-pointer shadow-3xs shadow-indigo-150"
+              className={`${action} flex-1 border border-outline-variant bg-surface-container-lowest text-on-surface hover:bg-surface-container-low`}
             >
-              <span className="inline-flex items-center gap-1">{card.status === "draft" ? "Sẵn sàng" : card.status === "pending" ? <><Check size={12} />Duyệt</> : <><CalendarDays size={12} />Lên lịch</>}</span>
-              <ArrowRight className="h-2.5 w-2.5" />
+              <span className="inline-flex items-center gap-1">{card.status === "draft" ? "Sẵn sàng" : card.status === "pending" ? <><Check size={12} />Duyệt</> : "Lên lịch"}</span>
             </button>
           )}
 

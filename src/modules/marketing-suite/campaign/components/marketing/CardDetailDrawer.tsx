@@ -5,7 +5,6 @@ import {
   Trash2, 
   Sparkles, 
   ArrowLeft, 
-  ArrowRight, 
   CheckCircle2, 
   Facebook, 
   ExternalLink, 
@@ -43,6 +42,8 @@ interface CardDetailDrawerProps {
   onPublishToPlatform?: (card: ContentApprovalCard) => Promise<void>;
   isPublishing?: boolean;
 }
+
+const drawerAction = "inline-flex h-10 items-center justify-center gap-1 whitespace-nowrap rounded-lg text-xs font-semibold focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50";
 
 export default function CardDetailDrawer({
   card,
@@ -477,21 +478,21 @@ export default function CardDetailDrawer({
         </div>
 
         {/* Action Bar (Footer) */}
-        <div className="p-4 border-t border-gray-150 bg-gray-50/50 shrink-0 flex items-center justify-between gap-3">
+        <div role="group" aria-label="Thao tác bài viết" className="flex shrink-0 items-center gap-1.5 border-t border-outline-variant bg-surface-container-low p-3 sm:gap-3 sm:p-4">
           {hasChanges ? (
             <>
-              <button 
+              <button type="button"
                 onClick={handleCancelEdit}
                 disabled={isSaving}
-                className="px-4 py-2 border border-gray-250 bg-white text-gray-650 hover:bg-gray-100 rounded-xl text-xs font-bold transition-all cursor-pointer active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
+                className={`${drawerAction} flex-1 border border-outline-variant bg-surface-container-lowest text-on-surface hover:bg-surface-container-low`}
               >
                 Hủy thay đổi
               </button>
-              <div className="flex-1" />
-              <button 
+
+              <button type="button"
                 onClick={handleSaveChanges}
                 disabled={isSaving || !editedTitle.trim() || !editedBodyText.trim()}
-                className="flex items-center gap-1.5 px-4.5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all cursor-pointer shadow-sm shadow-emerald-100 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
+                className={`${drawerAction} flex-1 border border-transparent bg-primary text-on-primary enabled:hover:bg-primary/90`}
               >
                 {isSaving ? (
                   <>
@@ -507,25 +508,24 @@ export default function CardDetailDrawer({
             <>
               {/* Back/Reject status button */}
               {card.status !== 'draft' && card.status !== 'published' && (
-                <button 
+                <button type="button"
                   onClick={handlePrevStatusAction}
                   disabled={isUserRole && card.status === 'approved'}
-                  className={`flex items-center gap-1.5 px-3.5 py-2 border border-gray-250 bg-white text-gray-650 hover:bg-gray-100 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                    isUserRole && card.status === 'approved' ? 'opacity-50 cursor-not-allowed' : 'active:scale-95'
-                  }`}
+                  className={`${drawerAction} w-10 sm:w-auto sm:px-3 border border-outline-variant bg-surface-container-lowest text-on-surface hover:bg-surface-container-low`}
+                  aria-label="Quay lại trạng thái trước"
                   title="Quay lại trạng thái trước"
                 >
                   <ArrowLeft className="h-4 w-4" />
-                  <span>Quay lại</span>
+                  <span className="hidden sm:inline">Quay lại</span>
                 </button>
               )}
 
-              <div className="flex-1" />
 
               {/* Delete button */}
-              <button 
+              <button type="button"
                 onClick={() => onDelete(card.id)}
-                className="p-2 text-red-500 hover:bg-red-50 border border-transparent hover:border-red-150 rounded-xl transition-all cursor-pointer"
+                className={`${drawerAction} w-10 border border-error/20 bg-error/5 text-error hover:bg-error/10`}
+                aria-label="Xóa bài đăng"
                 title="Xóa bài đăng"
               >
                 <Trash2 className="h-4 w-4" />
@@ -533,20 +533,16 @@ export default function CardDetailDrawer({
 
               {/* Đăng ngay button */}
               {(card.status === 'approved' || card.status === 'scheduled' || card.status === 'failed') && onPublishToPlatform && (
-                <button 
+                <button type="button"
                   onClick={() => onPublishToPlatform(card)}
                   disabled={isPublishing || isPublishingTikTok || (card.channel === 'TikTok' && !card.videoUrl)}
-                  className={`flex items-center gap-1.5 px-4.5 py-2.5 text-white rounded-xl text-xs font-bold transition-all cursor-pointer shadow-sm ${
-                    card.channel === 'TikTok' && !card.videoUrl
-                      ? 'bg-gray-300 text-gray-400 cursor-not-allowed shadow-none'
-                      : 'bg-green-600 hover:bg-green-700 shadow-green-150 active:scale-95'
-                  }`}
+                  className={`${drawerAction} flex-1 border border-transparent bg-primary text-on-primary enabled:hover:bg-primary/90`}
                   title={card.channel === 'TikTok' && !card.videoUrl ? "Bài đăng TikTok cần có video" : "Đăng lên nền tảng ngay lập tức"}
                 >
                   {(isPublishing || isPublishingTikTok) ? (
                     <>
                       <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-                      <span>Đang đăng...</span>
+                      <span>Đang đăng</span>
                     </>
                   ) : (
                     <span>Đăng ngay</span>
@@ -556,19 +552,14 @@ export default function CardDetailDrawer({
 
               {/* Next status/approve/schedule button */}
               {card.status !== 'published' && card.status !== 'scheduled' && card.status !== 'failed' && (
-                <button 
+                <button type="button"
                   onClick={handleNextStatusAction}
                   disabled={isUserRole && card.status === 'pending'}
-                  className={`flex items-center gap-1.5 px-4.5 py-2.5 text-white rounded-xl text-xs font-bold transition-all cursor-pointer shadow-sm ${
-                    isUserRole && card.status === 'pending'
-                      ? 'bg-gray-300 text-gray-400 cursor-not-allowed shadow-none'
-                      : 'bg-indigo-650 hover:bg-indigo-700 cursor-pointer shadow-indigo-150 active:scale-95'
-                  }`}
+                  className={`${drawerAction} flex-1 ${card.status === 'approved' && onPublishToPlatform ? 'border border-outline-variant bg-surface-container-lowest text-on-surface hover:bg-surface-container-low' : 'bg-primary text-on-primary enabled:hover:bg-primary/90'}`}
                 >
                   <span>
-                    {card.status === "draft" ? "Gửi duyệt" : card.status === "pending" ? "Phê duyệt" : "Lên lịch đăng"}
+                    {card.status === "draft" ? "Gửi duyệt" : card.status === "pending" ? "Phê duyệt" : "Lên lịch"}
                   </span>
-                  <ArrowRight className="h-4 w-4" />
                 </button>
               )}
             </>

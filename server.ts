@@ -30,6 +30,7 @@ import { watchBackfill } from "./server/modules/legal-reference/services/apibox-
 import { startApiBoxSyncScheduler } from "./server/modules/legal-reference/services/apibox-sync.service";
 import { startQuotationWorker } from "./server/modules/quotation/jobs";
 import { startZbsWorker } from "./server/modules/marketing-suite/message/zbs/worker";
+import { startCampaignRuntime } from "./server/modules/marketing-suite/campaign/runtime";
 import { apiRouter } from "./server/router";
 import { igenCutCloudApi } from "./server/modules/igencut/cloud-api";
 import { swaggerRouter } from "./server/swagger";
@@ -430,6 +431,10 @@ async function startServer() {
   // Match the 3600s body timeout nginx allows for that route; headersTimeout still guards slow headers.
   httpServer.requestTimeout = 60 * 60 * 1000;
   await initSocketServer(httpServer);
+  const stopCampaign = process.env.MARKETING_WORKERS_ENABLED === "true"
+    && process.env.MARKETING_CAMPAIGN_IN_API === "true"
+    ? await startCampaignRuntime()
+    : undefined;
   const stopMessengerBackgroundWorkers = startMessengerBackgroundWorkers();
   void startMarketingEventRelay().catch((error: unknown) => console.warn("[Marketing events] Subscriber unavailable", error instanceof Error ? error.message : "unknown"));
 
@@ -448,11 +453,13 @@ async function startServer() {
     stopBackfillWatcher();
     stopApiBoxSyncScheduler();
     const stopZbsWorkerPromise = stopZbsWorker?.() ?? Promise.resolve();
+    const stopCampaignPromise = stopCampaign?.();
     httpServer.close(async () => {
       await Promise.all([
         flushUserActivityQueue(),
         stopHealthcareImportWorker(),
         stopZbsWorkerPromise,
+        stopCampaignPromise,
         quotationWorker?.close() ?? Promise.resolve(),
       ]);
       process.exit(0);
