@@ -40,7 +40,10 @@ export class QcAgentService {
 
     // 2. Integration / Credential Verification
     try {
-      if (slot.platform === "TikTok") {
+      if (slot.platform === "Zalo") {
+        const { connectedOA } = await import("../../../campaign/service/zalo-article.service");
+        await connectedOA(slot.companyCode, String(slot.integrationId || ""));
+      } else if (slot.platform === "TikTok") {
         await tiktokService.getCreatorInfoForIntegration({
           integrationId: slot.integrationId ? String(slot.integrationId) : undefined,
           companyCode: slot.companyCode,

@@ -106,27 +106,6 @@
   background-color: color-mix(in srgb, var(--color-primary) 5%, var(--color-surface-container-lowest));
 }
 
-.campaign-chat-home-tool {
-  border: 0;
-  background: transparent;
-  color: var(--color-on-surface);
-  transition: opacity 150ms ease, background-color 150ms ease, color 150ms ease;
-}
-
-.campaign-chat-home-composer .campaign-chat-home-tool {
-  background: color-mix(in srgb, #7567ff 8%, var(--color-surface-container-lowest));
-  color: #5844b7;
-}
-
-.campaign-chat-home-composer .campaign-chat-home-tool:hover {
-  background: color-mix(in srgb, #7567ff 14%, var(--color-surface-container-lowest));
-  opacity: 1;
-}
-
-.campaign-chat-conversation-composer .campaign-chat-home-tool:hover {
-  background: var(--color-surface-container-low);
-}
-
 .campaign-chat-home-send:not(:disabled) {
   background: linear-gradient(125deg, #00adfc, #7567ff);
   color: #ffffff;
@@ -194,7 +173,6 @@
 @media (prefers-reduced-motion: reduce) {
   .campaign-chat-home-composer,
   .campaign-chat-conversation-composer,
-  .campaign-chat-home-tool,
   .campaign-side-item {
     transition: none;
   }

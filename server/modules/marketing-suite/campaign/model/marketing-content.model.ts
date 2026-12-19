@@ -10,6 +10,7 @@ const MarketingContentSchema = new Schema<IMarketingContent>(
     bodyText: { type: String, required: true },
     outline: { type: String },
     imageUrl: { type: String },
+    studioVideoJobId: { type: String },
     videoUrl: { type: String },
     sourceVideoUrl: { type: String },
     videoCaptionProjectId: {
@@ -32,6 +33,7 @@ const MarketingContentSchema = new Schema<IMarketingContent>(
     facebookPostId: { type: String },
     postUrl: { type: String },
     publishError: { type: String },
+    zaloArticleId: { type: String },
     tiktokPostId: { type: String },
     tiktokPublishId: { type: String, index: true },
     tiktokShareUrl: { type: String },

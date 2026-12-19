@@ -1,0 +1,91 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { geminiMarketingService } from "./gemini/marketing.service";
+import { campaignKnowledgeScope, loadCampaignKnowledge, withCampaignKnowledge } from "./campaign-knowledge";
+import { CandidateSelectionService } from "./candidate-selection.service";
+
+const mocks = vi.hoisted(() => ({
+  search: vi.fn(), findPage: vi.fn(), generate: vi.fn(), updateSlot: vi.fn(async () => ({ matchedCount: 1 })),
+}));
+vi.mock("../../knowledge/service/ai-knowledge.service", () => ({ aiKnowledgeService: { searchRelevantContext: mocks.search } }));
+vi.mock("../../shared/model/social-integration.model", () => ({ SocialIntegrationModel: { findOne: mocks.findPage } }));
+vi.mock("./agents/campaign-utils", () => ({ loadAgentSkill: () => "" }));
+vi.mock("../../shared/service/gemini/core", () => ({
+  Type: { STRING: "string", OBJECT: "object", INTEGER: "integer", BOOLEAN: "boolean" },
+  safeParseJson: JSON.parse, generateText: mocks.generate, GEMINI_HEAVY_MODEL: "test",
+}));
+vi.mock("../../shared/service/gemini.service", async () => ({
+  geminiService: (await import("./gemini/marketing.service")).geminiMarketingService,
+}));
+vi.mock("../../shared/service/wallet.service", () => ({
+  API_COSTS: { CAMPAIGN_CONTENT_PREMIUM: 1 },
+  walletService: {
+    reserveBalance: async () => ({ reserved: true }), settleReservation: async () => ({ settled: true }),
+    releaseReservation: vi.fn(),
+  },
+}));
+vi.mock("../model/marketing-campaign.model", () => ({ MarketingCampaignModel: { updateOne: vi.fn() } }));
+vi.mock("../model/marketing-campaign-slot.model", () => ({ MarketingCampaignSlotModel: { updateOne: mocks.updateSlot } }));
+vi.mock("../model/marketing-content.model", () => ({
+  MarketingContentModel: { find: () => ({ sort: () => ({ limit: () => ({ select: () => ({ lean: async () => [] }) }) }) }) },
+}));
+vi.mock("../model/marketing-candidate.model", () => ({
+  MarketingCandidateModel: { findOne: async () => null, updateMany: vi.fn(), create: async (data: object) => ({ ...data, save: vi.fn() }) },
+}));
+
+const brief = "tạo chiến dịch có thương hiệu của doanh nghiệp và marketing các sản phẩm";
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.clearAllMocks();
+});
+
+it("uses Page-scoped brand and product facts in planning, writing and scoring a single post", async () => {
+  mocks.findPage.mockReturnValue({ select: () => ({ lean: async () => ({ username: "page-A" }) }) });
+  const scope = await campaignKnowledgeScope("ACME", "Facebook", "integration-id");
+  expect(mocks.findPage).toHaveBeenCalledWith({ companyCode: "ACME", platform: "Facebook", _id: "integration-id" });
+  mocks.search.mockImplementation(async ({ documentTypes }) => ({
+    contextText: documentTypes.includes("company_profile") ? "Thương hiệu Mộc Lam"
+      : documentTypes.includes("product") ? "Bình Trúc giữ nhiệt 6 giờ" : "",
+  }));
+  const knowledge = await loadCampaignKnowledge(scope, brief);
+  for (const [query] of mocks.search.mock.calls) {
+    expect(query).toMatchObject({ companyCode: "ACME", pageId: "page-A", purpose: "marketing", channel: "facebook" });
+  }
+  const plan = withCampaignKnowledge(brief, knowledge);
+  expect(plan).toContain("Mộc Lam");
+  expect(plan).toContain("Bình Trúc");
+  vi.stubEnv("OPENROUTER_API_KEY", "test-only");
+  mocks.generate.mockResolvedValueOnce({ text: JSON.stringify({
+    campaignTitle: "Mộc Lam", contentPillars: ["Sản phẩm"], slots: [{ topicBrief: "Giới thiệu Bình Trúc", studioImagePrompt: "Bình Trúc trên bàn", studioVideoPrompt: "Cận cảnh mở nắp" }],
+  }) });
+  const strategy = await geminiMarketingService.generateScheduledCampaign({
+    prompt: plan, startDate: "2026-12-20", endDate: "2026-12-20",
+    postingTimes: ["09:00"], postsPerDay: 1, channels: ["Facebook"],
+  });
+  expect(strategy.slots).toHaveLength(1);
+  expect(strategy.slots[0]).toMatchObject({ studioImagePrompt: "Bình Trúc trên bàn", studioVideoPrompt: "Cận cảnh mở nắp" });
+  const grounded = "Mộc Lam giới thiệu Bình Trúc giữ nhiệt 6 giờ. Mang cà phê nóng đi làm mỗi sáng!";
+  mocks.generate.mockImplementation(async (_model, prompt, config) => {
+    const scoring = config.responseSchema.required.includes("matchesBusinessBrief");
+    const matches = prompt.includes("Nội dung: " + grounded);
+    const result = scoring
+      ? { matchesBusinessBrief: matches, fidelity: matches ? 20 : 25, objective: 15, platform: 15, hook: 15, conversion: 10, readability: 10, novelty: 10 }
+      : { title: "Thử ngay", outline: "Giới thiệu", mediaPrompt: "Bottle", bodyText: prompt.includes("BẮT BUỘC: story") ? grounded : "Hãy khám phá các sản phẩm tuyệt vời của chúng tôi ngay hôm nay!" };
+    return { text: JSON.stringify(result) };
+  });
+  const winner = await CandidateSelectionService.write(
+    { ...strategy.slots[0], _id: "slot", companyCode: "ACME", platform: "Facebook", mediaType: "image" } as unknown as Parameters<typeof CandidateSelectionService.write>[0],
+    { _id: "campaign", sourceBrief: brief, candidateCount: 2, minimumScore: 70 } as unknown as Parameters<typeof CandidateSelectionService.write>[1],
+    "Xu hướng trên mạng", undefined, knowledge,
+  );
+  expect(mocks.generate).toHaveBeenCalledTimes(5);
+  for (const [, prompt] of mocks.generate.mock.calls) expect(prompt).toContain(plan);
+  expect(winner.bodyText).toBe(grounded);
+  expect(winner.score).toBe(95);
+});
+
+it("does not use a Facebook Page for TikTok or invent missing knowledge", async () => {
+  mocks.search.mockResolvedValue({ contextText: "" });
+  const scope = await campaignKnowledgeScope("ACME", "TikTok", "account");
+  expect(scope).toEqual({ companyCode: "ACME", channel: "tiktok", purpose: "marketing", pageId: undefined });
+  expect(withCampaignKnowledge(brief, await loadCampaignKnowledge(scope, brief))).toBe(brief);
+});

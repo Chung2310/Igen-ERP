@@ -1,12 +1,11 @@
-import { randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import { IMarketingCampaignSlot } from "../../../campaign/interface/marketing-campaign-slot.interface.ts";
 import { IMarketingCampaign } from "../../../campaign/interface/marketing-campaign.interface.ts";
 import { MarketingContentModel } from "../../../campaign/model/marketing-content.model.ts";
 import { MarketingCampaignModel } from "../../../campaign/model/marketing-campaign.model.ts";
-import { billAiCall } from "../ai-subscription.service";
-import { normalizeOpenRouterVideoModel, openrouterVideoService } from "../openrouter-video.service";
+import { generateStudioImages } from "../../../../../assistant/studio-images";
+import { submitStudioVideoGeneration, getStudioVideoJobStatus, fetchStudioVideoBinary } from "../../../../../assistant/studio-videos";
 import { cloudinaryService } from "../cloudinary.service";
-import { geminiService } from "../gemini.service.ts";
 import { API_COSTS, walletService } from "../wallet.service.ts";
 import { applyCampaignVideoCaption } from "../../../campaign/service/agents/campaign-caption.service.ts";
 import { saveUserGeneratedFileUrlToIgenDrive } from "../../../../../service/igen-drive-generated.service";
@@ -46,14 +45,29 @@ export class MediaCreatorAgentService {
     }
 
     if (slot.mediaType === "video" && slot.mediaSource === "ai" && campaign.imageMode === "ai") {
-      const prompt = content.mediaPrompt?.trim() || slot.topicBrief?.trim() || content.bodyText?.trim();
+      const prompt = slot.studioVideoPrompt?.trim() || content.mediaPrompt?.trim() || slot.topicBrief?.trim() || content.bodyText?.trim();
       if (!prompt) throw new Error("Thiếu mô tả để tạo video AI.");
-      const model = normalizeOpenRouterVideoModel();
-      const durationSeconds = 6;
-      const { buffer, jobId } = await billAiCall("video", model, () =>
-        openrouterVideoService.generateVideo(prompt, model, durationSeconds, { aspectRatio: "9:16" }),
-        { durationSeconds });
-      const url = await cloudinaryService.uploadMediaBuffer(buffer, "igen_erp/marketing/video", `openrouter_${jobId}`);
+      // Studio bills submission. Resume the same job after a worker restart or transient download error.
+      if (!content.studioVideoJobId) {
+        const job = await submitStudioVideoGeneration({ prompt, aspectRatio: "9:16", resolution: "720p", duration: 6 });
+        content.studioVideoJobId = job.jobId;
+        await content.save();
+      }
+      const jobId = content.studioVideoJobId;
+      const deadline = Date.now() + 10 * 60_000;
+      while (true) {
+        const job = await getStudioVideoJobStatus(jobId);
+        if (job.status === "completed") break;
+        if (["failed", "cancelled", "expired"].includes(job.status)) {
+          content.studioVideoJobId = undefined;
+          await content.save();
+          throw new Error(job.error || "AI Studio không thể hoàn tất video.");
+        }
+        if (Date.now() >= deadline) throw new Error("AI Studio vẫn đang tạo video. Thử lại để kiểm tra tiến độ.");
+        await delay(5000);
+      }
+      const { buffer } = await fetchStudioVideoBinary(jobId);
+      const url = await cloudinaryService.uploadMediaBuffer(buffer, "igen_erp/marketing/video", `studio_${slot._id}`);
       if (!/^https:\/\//i.test(url)) throw new Error("Không lưu được video AI.");
       content.videoUrl = url;
       content.mediaUrls = [url];
@@ -62,7 +76,7 @@ export class MediaCreatorAgentService {
       await saveUserGeneratedFileUrlToIgenDrive({
         userId: campaign.createdBy,
         sourceKey: `campaign-video:${campaign._id}:${slot._id}:${jobId}`,
-        sourceModule: "Marketing",
+        sourceModule: "AI Studio",
         name: `Video-chien-dich-${slot._id}.mp4`,
         mimeType: "video/mp4",
         fileUrl: url,
@@ -77,30 +91,32 @@ export class MediaCreatorAgentService {
     }
 
     if (slot.mediaType === "image") {
-      if (!content.mediaPrompt) throw new Error("Thiếu Visual Prompt để tạo ảnh.");
+      const prompt = slot.studioImagePrompt?.trim() || content.mediaPrompt;
+      if (!prompt) throw new Error("Thiếu Visual Prompt để tạo ảnh.");
       const imageCost = isBudget ? API_COSTS.CAMPAIGN_IMAGE_BUDGET : API_COSTS.CAMPAIGN_IMAGE_PREMIUM;
 
       try {
         // Check balance first
         await walletService.checkBalance(campaign.createdBy, imageCost);
 
-        console.log(`[MediaCreatorAgent] Generating image for slot ${slot._id} (Prompt: "${content.mediaPrompt}")...`);
-        const image = await geminiService.generateImage(content.mediaPrompt, {
-          aspectRatio: "1:1",
-          resolution: "1K",
+        const { images } = await generateStudioImages({
+          prompt, aspectRatio: campaign.studioImageRatio || "1:1", count: 1,
         });
+        const source = images[0]?.url;
+        if (!source) throw new Error("AI Studio chưa trả về ảnh.");
+        const imageUrl = await cloudinaryService.uploadMedia(source, "igen_erp/marketing/image");
 
-        if (!/^https:\/\//i.test(image.url)) {
+        if (!/^https:\/\//i.test(imageUrl)) {
           throw new Error("AI không trả về URL ảnh HTTPS hợp lệ.");
         }
 
         await saveUserGeneratedFileUrlToIgenDrive({
           userId: campaign.createdBy,
-          sourceKey: `campaign-image:${campaign._id}:${slot._id}:${randomUUID()}`,
-          sourceModule: "Marketing",
+          sourceKey: `campaign-image:${campaign._id}:${slot._id}:${content._id}`,
+          sourceModule: "AI Studio",
           name: `Anh-chien-dich-${slot._id}.png`,
           mimeType: "image/png",
-          fileUrl: image.url,
+          fileUrl: imageUrl,
         });
 
         // Deduct balance
@@ -117,11 +133,13 @@ export class MediaCreatorAgentService {
           );
         }
 
-        content.imageUrl = image.url;
+        content.imageUrl = imageUrl;
+        content.mediaUrls = [imageUrl];
+        content.mediaType = "image";
         await content.save();
 
-        console.log(`[MediaCreatorAgent] Generated image successfully: ${image.url}`);
-        return image.url;
+        console.log(`[MediaCreatorAgent] Generated image successfully: ${imageUrl}`);
+        return imageUrl;
       } catch (err: unknown) {
         if ((err as { code?: string })?.code === "AI_SUBSCRIPTION_LIMIT") throw err;
         const errorMsg = err instanceof Error ? err.message : String(err);
