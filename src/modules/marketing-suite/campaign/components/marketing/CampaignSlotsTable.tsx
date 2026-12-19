@@ -145,6 +145,7 @@ const getSlotProgress = (status: string): { percentage: number; label: string } 
 interface CampaignSlotsTableProps {
   campaign: MarketingCampaignSummary;
   slots: CampaignSlot[];
+  campaignCompleted: boolean;
   activeSlot: CampaignSlot | null;
   onSelectSlot: (slot: CampaignSlot) => void;
   onRetrySlot?: (campaignId: string, slotId: string) => Promise<void>;
@@ -158,6 +159,7 @@ interface CampaignSlotsTableProps {
 export const CampaignSlotsTable: React.FC<CampaignSlotsTableProps> = ({
   campaign,
   slots,
+  campaignCompleted: isCampaignAllCompleted,
   activeSlot,
   onSelectSlot,
   onRetrySlot,
@@ -444,13 +446,6 @@ export const CampaignSlotsTable: React.FC<CampaignSlotsTableProps> = ({
   const now = new Date();
   const hasShareableReviewSlots = slots.some((slot) => slot.platform !== 'TikTok');
 
-  const isCampaignAllCompleted = React.useMemo(() => {
-    if (!slots || slots.length === 0) return false;
-    const total = slots.length;
-    const publishedCount = slots.filter((s) => s.status === 'published').length;
-    return (total > 0 && publishedCount === total) || campaign.status === 'completed';
-  }, [slots, campaign.status]);
-
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 select-none">
@@ -459,7 +454,7 @@ export const CampaignSlotsTable: React.FC<CampaignSlotsTableProps> = ({
           {isCampaignAllCompleted ? (
             <span className="text-[10px] text-emerald-700 font-bold bg-emerald-50 border border-emerald-200/60 px-2 py-0.5 rounded mt-1 inline-flex items-center gap-1">
               <Check size={11} className="text-emerald-600" />
-              Toàn bộ {slots.length} bài viết đã hoàn tất và xuất bản thành công 100%
+              Toàn bộ {campaign.statistics.totalSlots} bài viết đã hoàn tất và xuất bản thành công 100%
             </span>
           ) : activeSlot ? (
             <span className="text-[10px] text-indigo-650 font-bold bg-indigo-50 border border-indigo-100/50 px-2 py-0.5 rounded mt-1 inline-block">Bấm chọn slot để xem/sửa chi tiết</span>
@@ -680,7 +675,7 @@ export const CampaignSlotsTable: React.FC<CampaignSlotsTableProps> = ({
             <tbody className="divide-y divide-slate-100 text-xs">
               {sortedSlots.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-8 text-center text-slate-400 font-sans">Không tìm thấy lịch trình bài đăng nào cho chiến dịch này.</td>
+                  <td colSpan={7} className="px-4 py-8 text-center text-on-surface-variant">Chưa có bài viết trong khoảng thời gian này.</td>
                 </tr>
               ) : (
                 paginatedSlots.map((slot, index) => {

@@ -1,3 +1,4 @@
+import type { StudioPostResult } from '../../../../../components/common/StudioPostContext';
 import { useEffect, useState } from 'react';
 import { Image as ImageIcon, Video } from 'lucide-react';
 import { resourceService } from '../../../../../services/resourceService';
@@ -5,6 +6,24 @@ import type { ResourceItem } from '../../../../../types/resource';
 import { uploadEditorMedia, validateEditorMediaMetadata } from '../../../shared/services/videoProjectMediaService';
 
 export type MediaFile = ResourceItem | { _id: string; name: string; localFile: File; kind: 'video' | 'image' };
+export async function studioFile({ kind, url }: StudioPostResult, zalo: boolean): Promise<File> {
+  const response = await fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer' });
+  if (!response.ok) throw new Error('Không tải được kết quả từ AI Studio.');
+  const blob = await response.blob();
+  const extensions: Record<string, string> = {
+    'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif',
+    'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov',
+  };
+  const mime = blob.type.split(';')[0];
+  const ext = extensions[mime];
+  if (!ext || !mime.startsWith(kind + '/')) throw new Error('Định dạng tệp không được hỗ trợ.');
+  if (zalo && blob.size > 1024 * 1024) throw new Error('Ảnh Zalo OA cần có dung lượng tối đa 1 MB.');
+  const name = 'AI Studio.' + ext;
+  const localFile = new File([blob], name, { type: mime });
+  validateEditorMediaMetadata(localFile);
+  return localFile;
+}
+
 export type PostFiles = Record<number, MediaFile[]>;
 
 export function fileType(item: MediaFile) {

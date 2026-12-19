@@ -1,0 +1,174 @@
+// @vitest-environment jsdom
+import React from 'react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import CampaignDetailModal from './CampaignDetailModal';
+import { campaignWeeks } from './CampaignWeeks';
+
+vi.mock('../../../shared/components/common/MarketingDialog', () => ({
+  MarketingDialog: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
+}));
+vi.mock('../../../../../services/socketService', () => ({ socketService: { onCampaignSlotUpdate: () => () => {} } }));
+vi.mock('./CampaignRenderVideos', () => ({ RenderProgress: ({ children }: React.PropsWithChildren) => children }));
+
+const dates = { startDate: '2026-12-26', endDate: '2027-01-04', timezone: 'Asia/Ho_Chi_Minh' };
+const slots = ['2027-01-01T12:00:00Z', '2027-01-01T16:59:59Z', '2027-01-01T17:00:00Z'].map((scheduledAt, i) =>
+  ({ _id: String(i), topicBrief: 'Post ' + i, platform: ['Facebook', 'TikTok', 'Zalo'][i], content: { _id: String(i), bodyText: 'Caption ' + i }, scheduledAt, status: 'planned', pillar: '' }));
+function detail(count = 3, isOpen = true, single = false) {
+  const props: React.ComponentProps<typeof CampaignDetailModal> = {
+    isOpen, onClose: vi.fn(), loadingDetail: false, slotStatusColors: {}, slotStatusLabel: {}, statusLabel: { draft: '', active: '', paused: '', completed: '', cancelled: '', failed: '' },
+    campaignDetail: {
+      campaign: {
+        ...dates, _id: 'demo', title: 'Demo', sourceBrief: '', status: 'paused', platforms: ['Facebook'],
+        campaignType: single ? 'single' : 'campaign', postsPerDay: 2, postingTimes: [], candidateCount: 1,
+        contentPillars: [], createdAt: dates.startDate, statistics: { totalSlots: count, publishedSlots: 0, failedSlots: 0 },
+      },
+      slots: slots.slice(0, count),
+    },
+  };
+  return <CampaignDetailModal {...props} />;
+}
+afterEach(cleanup);
+
+it('groups by campaign dates across midnight and year boundaries', () => {
+  const weeks = campaignWeeks(dates);
+  expect(weeks.ranges).toEqual(['26/12 – 01/01', '02/01 – 04/01']);
+  expect(slots.map(slot => weeks.indexOf(slot.scheduledAt))).toEqual([0, 0, 1]);
+});
+
+it('switches weeks, closes stale previews and resets on reopen', () => {
+  const view = render(detail());
+  expect(screen.getByText('Lịch nội dung')).toBeTruthy();
+  expect(screen.queryByText('Quản lý bài viết trong ngày')).toBeNull();
+  expect(screen.queryByText('Post 2')).toBeNull();
+  expect(screen.getByRole('article', { name: 'Xem trước Facebook' }).textContent).toContain('Caption 0');
+  fireEvent.click(screen.getByText('Post 1'));
+  expect(screen.getByRole('article', { name: 'Xem trước TikTok' }).textContent).toContain('Caption 1');
+  fireEvent.click(screen.getByRole('button', { name: /Tuần 2/ }));
+  expect(screen.queryByText('Caption 1')).toBeNull();
+  expect(screen.getByRole('article', { name: 'Xem trước Zalo OA' }).textContent).toContain('Caption 2');
+  expect(screen.getAllByRole('option')).toHaveLength(3);
+  expect(screen.getByText('Post 2')).toBeTruthy();
+  expect(screen.queryByText('Post 0')).toBeNull();
+  view.rerender(detail(3, false));
+  view.rerender(detail());
+  expect(screen.getByText('Post 0')).toBeTruthy();
+});
+
+it('skips week navigation for a single post', () => {
+  render(detail(1));
+  expect(screen.queryByRole('combobox')).toBeNull();
+  expect(screen.getByText('Post 0')).toBeTruthy();
+});
+
+it('skips week navigation for one quick post distributed to multiple channels', () => {
+  render(detail(3, true, true));
+  expect(screen.queryByRole('combobox')).toBeNull();
+  expect(screen.getByText('Post 2')).toBeTruthy();
+});
+
+it('lists every day, including empty dates, and clears the previous preview', () => {
+  render(detail());
+  const day = screen.getByRole('combobox', { name: 'Ngày đăng' }) as HTMLSelectElement;
+  expect(day.value).toBe('2027-01-01');
+  expect(screen.getAllByRole('option')).toHaveLength(7);
+  fireEvent.change(day, { target: { value: '2026-12-26' } });
+  expect(screen.queryByRole('article')).toBeNull();
+  expect(screen.getByText(/Ngày này chưa có bài viết/)).toBeTruthy();
+  fireEvent.change(day, { target: { value: '2027-01-01' } });
+  expect(screen.getByText('Caption 0')).toBeTruthy();
+});
+
+it('changes between populated dates and orders the timeline by local time', () => {
+  const modal = detail();
+  const detailData = modal.props.campaignDetail;
+  const extra = { ...slots[0], _id: 'extra', topicBrief: 'Earlier day', scheduledAt: '2026-12-27T01:30:00Z' };
+  render(React.cloneElement(modal, { campaignDetail: { ...detailData, slots: [slots[1], extra, slots[0]] } }));
+  expect(screen.getByText('Earlier day')).toBeTruthy();
+  expect(screen.queryByText('Post 1')).toBeNull();
+  fireEvent.change(screen.getByRole('combobox'), { target: { value: '2027-01-01' } });
+  expect(screen.queryByText('Earlier day')).toBeNull();
+  expect(screen.getAllByRole('listitem').map(item => item.querySelector('time')?.textContent)).toEqual(['19:00', '23:59']);
+  expect(screen.getByText('Caption 0')).toBeTruthy();
+});
+
+it('keeps the preview visible without AI logs even when the post has diagnostic data', () => {
+  const modal = detail(1);
+  const data = modal.props.campaignDetail;
+  const slot = { ...data.slots[0], lastError: { type: 'media', message: 'Internal diagnostic', occurredAt: slots[0].scheduledAt } };
+  render(React.cloneElement(modal, { campaignDetail: { ...data, slots: [slot] } }));
+  expect(screen.getByText('Caption 0')).toBeTruthy();
+  expect(screen.queryByText(/Nhật ký AI/)).toBeNull();
+  expect(screen.queryByText(/Internal diagnostic/)).toBeNull();
+});
+
+it('shows stable illustrative engagement only on Facebook and leaves short captions intact', () => {
+  render(detail());
+  const preview = () => screen.getByRole('article').textContent;
+  const first = preview();
+  expect(first).toContain('Tương tác minh họa');
+  expect(first).toMatch(/\d bình luận/);
+  expect(first).toMatch(/\d lượt chia sẻ/);
+  expect(screen.queryByRole('button', { name: 'Xem thêm' })).toBeNull();
+  fireEvent.click(screen.getByText('Post 1'));
+  expect(preview()).not.toContain('Tương tác minh họa');
+  fireEvent.click(screen.getByText('Post 0'));
+  expect(preview()).toBe(first);
+});
+
+it('expands and collapses a Facebook caption that exceeds three lines', () => {
+  const height = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(120);
+  const style = vi.spyOn(window, 'getComputedStyle').mockReturnValue({ lineHeight: '20px' } as CSSStyleDeclaration);
+  try {
+    render(detail());
+  } finally {
+    height.mockRestore();
+    style.mockRestore();
+  }
+  const toggle = screen.getByRole('button', { name: 'Xem thêm' });
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  fireEvent.click(toggle);
+  expect(toggle.textContent).toBe('Thu gọn');
+  expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+});
+
+it('groups the status with the platform in the preview header without editor controls', () => {
+  render(detail());
+  const header = screen.getByRole('article').querySelector('header')!;
+  expect(header.querySelector('[role="status"]')?.textContent).toContain('planned');
+  expect(header.querySelector('[role="status"]')?.previousElementSibling?.textContent).toBe('Facebook');
+  expect(screen.queryByText('Xem trước bài viết')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Biên tập nội dung' })).toBeNull();
+});
+
+it('keeps the header close control without duplicating it in a footer', () => {
+  const modal = detail();
+  render(modal);
+  expect(screen.queryByRole('button', { name: 'Đóng' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Đóng chi tiết chiến dịch' }));
+  expect(modal.props.onClose).toHaveBeenCalledTimes(1);
+});
+
+it('shares the post preview and editing controls with multi-post drafts and preserves activation', async () => {
+  const modal = detail();
+  const data = modal.props.campaignDetail;
+  const onActivate = vi.fn().mockResolvedValue(undefined);
+  render(React.cloneElement(modal, {
+    campaignDetail: { ...data, campaign: { ...data.campaign, status: 'draft' },
+      slots: data.slots.map((slot: typeof slots[number]) => ({
+        ...slot, content: null, draftContent: { bodyText: slot.content.bodyText }, updatedAt: slot.scheduledAt,
+      })),
+    }, onActivate,
+  }));
+  expect(screen.queryByRole('table')).toBeNull();
+  expect(screen.queryByText(/Order ảnh|Bước duyệt cuối/)).toBeNull();
+  expect(screen.getByRole('button', { name: 'Sửa bài viết' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Chọn tệp cho bài viết' })).toBeTruthy();
+  expect(screen.getByRole('article', { name: 'Xem trước Facebook' }).textContent).toContain('Caption 0');
+  fireEvent.click(screen.getByRole('button', { name: /Tuần 2/ }));
+  expect(screen.getByRole('article', { name: 'Xem trước Zalo OA' }).textContent).toContain('Caption 2');
+  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận & khởi chạy' }));
+  await waitFor(() => expect(onActivate).toHaveBeenCalledWith('demo'));
+});

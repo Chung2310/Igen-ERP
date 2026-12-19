@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { StudioPostContext } from "./StudioPostContext";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { AssistantStudioImage } from "./AssistantStudioImage";
@@ -89,4 +90,16 @@ describe("AssistantStudioImage", () => {
     const ratioTrigger = screen.getByRole("button", { name: "Tỷ lệ khung hình" });
     expect(ratioTrigger.textContent).toContain("1:1 · Vuông");
   });
+});
+
+it("returns the selected Studio image to the campaign", async () => {
+  const select = vi.fn();
+  const url = "data:image/png;base64,YQ==";
+  vi.mocked(requestStudioImages).mockResolvedValue({ images: [{ url }], model: "iGenAI", aspectRatio: "1:1" });
+  render(<StudioPostContext.Provider value={{ select, prompt: "Ảnh cho bài viết", vertical: false }}>
+    <AssistantStudioImage onBack={() => {}} />
+  </StudioPostContext.Provider>);
+  fireEvent.submit(screen.getByRole("form", { name: "Thiết lập tạo hình ảnh" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Dùng ảnh 1 cho bài viết" }));
+  expect(select).toHaveBeenCalledWith({ kind: "image", url });
 });

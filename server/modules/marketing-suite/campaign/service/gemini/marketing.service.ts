@@ -547,10 +547,12 @@ Trả về kết quả ở định dạng JSON phù hợp chính xác với cấ
     slots: Array<{
       scheduledDate: string;
       scheduledTime: string;
-      channel: "Facebook" | "TikTok";
+      channel: "Facebook" | "TikTok" | "Zalo";
       pillar: string;
       objective: string;
       topicBrief: string;
+      studioImagePrompt: string;
+      studioVideoPrompt: string;
       mediaType: "text" | "image" | "video" | "human-video";
     }>;
   }> {
@@ -620,10 +622,12 @@ Yêu cầu:
 - Đề xuất 3-6 content pillars xuyên suốt chiến dịch.
 - Trả về đúng ${totalPosts} slot, theo đúng thứ tự lịch.
 - Giữ nguyên scheduledDate, scheduledTime và channel của mỗi slot.
-- Mỗi slot chỉ gồm pillar, objective, topicBrief và mediaType để worker dùng gần giờ đăng.
+- Mỗi slot gồm pillar, objective, topicBrief, mediaType và prompt cho AI Studio bằng tiếng Việt. Mỗi prompt dài tối đa 350 ký tự, dùng được độc lập, bám sát chủ đề riêng của bài và nhận diện thương hiệu trong brief. Không bịa thông tin, không chép lại caption.
+- studioImagePrompt mô tả chủ thể, bối cảnh, bố cục, ánh sáng và bảng màu. Để trống cho TikTok.
+- studioVideoPrompt mô tả cảnh mở, hành động, chuyển động máy quay và cảnh kết. TikTok dùng khung dọc 9:16. Để trống cho Zalo. Facebook cần cả hai prompt dù mediaType là gì.
 - Phân bổ hành trình hợp lý giữa nhận diện, cung cấp giá trị, tương tác, social proof và chuyển đổi.
 - topicBrief phải đủ cụ thể để sau này sinh nhiều phương án khác nhau nhưng không được là bài viết hoàn chỉnh.
-- TikTok ưu tiên mediaType video; Facebook có thể text hoặc image tùy chiến lược.
+- Zalo OA dùng bài viết có ảnh bìa (mediaType image). TikTok ưu tiên mediaType video; Facebook có thể text hoặc image tùy chiến lược.
 - Đảm bảo các slot được lập lịch tuân thủ các quy tắc chiến dịch bắt buộc nếu có.
 
 Trả về JSON đúng schema.`;
@@ -646,9 +650,11 @@ Trả về JSON đúng schema.`;
                 pillar: { type: Type.STRING },
                 objective: { type: Type.STRING },
                 topicBrief: { type: Type.STRING },
+                studioImagePrompt: { type: Type.STRING },
+                studioVideoPrompt: { type: Type.STRING },
                 mediaType: { type: Type.STRING },
               },
-              required: ["scheduledDate", "scheduledTime", "channel", "pillar", "objective", "topicBrief", "mediaType"],
+              required: ["scheduledDate", "scheduledTime", "channel", "pillar", "objective", "topicBrief", "mediaType", "studioImagePrompt", "studioVideoPrompt"],
             },
           },
         },
@@ -667,9 +673,9 @@ Trả về JSON đúng schema.`;
 
     const plannedSlots = slots.map((slot, index) => {
       const item = generatedSlots[index] || {};
-      const channel: "Facebook" | "TikTok" = slot.channel === "TikTok" ? "TikTok" : "Facebook";
+      const channel: "Facebook" | "TikTok" | "Zalo" = slot.channel === "TikTok" ? "TikTok" : slot.channel === "Zalo" ? "Zalo" : "Facebook";
       const requestedMediaType = String(item.mediaType || "").trim();
-      const mediaType = channel === "TikTok"
+      const mediaType = channel === "Zalo" ? "image" : channel === "TikTok"
         ? "video"
         : (["text", "image", "video"].includes(requestedMediaType) ? requestedMediaType : "image");
       return {
@@ -678,6 +684,8 @@ Trả về JSON đúng schema.`;
         pillar: String(item.pillar || "Nội dung cốt lõi").trim(),
         objective: String(item.objective || "Tăng nhận diện").trim(),
         topicBrief: String(item.topicBrief || "").trim(),
+        studioImagePrompt: channel === "TikTok" ? "" : String(item.studioImagePrompt || "").trim().slice(0, 2000),
+        studioVideoPrompt: channel === "Zalo" ? "" : String(item.studioVideoPrompt || "").trim().slice(0, 10000),
         mediaType: mediaType as "text" | "image" | "video" | "human-video",
       };
     });
@@ -702,7 +710,7 @@ Trả về JSON đúng schema.`;
     pillar: string;
     objective: string;
     topicBrief: string;
-    platform: "Facebook" | "TikTok";
+    platform: "Facebook" | "TikTok" | "Zalo";
     mediaType: "text" | "image" | "video" | "human-video";
     variant: string;
     requiredCta?: string;
@@ -728,7 +736,9 @@ TIÊU ĐỀ GẦN ĐÂY CẦN TRÁNH LẶP: ${(input.recentTitles || []).join(" 
 
 Yêu cầu:
 - Bám sát tuyệt đối brief và topic, không bịa thông tin sản phẩm.
+- Nếu brief yêu cầu thương hiệu và sản phẩm, bodyText phải nêu đúng tên doanh nghiệp hoặc thương hiệu, sản phẩm/dịch vụ cụ thể và lợi ích theo dữ liệu được cung cấp. Chỉ ghi thông tin liên hệ hoặc hashtag là chưa đủ. Khi chủ đề gợi ý mâu thuẫn với dữ liệu doanh nghiệp, ưu tiên dữ liệu doanh nghiệp.
 - Viết tiếng Việt tự nhiên, có hook và CTA rõ ràng.
+- Zalo OA: tiêu đề tối đa 150 ký tự, bodyText là bài viết có mở đầu súc tích và các đoạn văn ngắn, không có chỉ dẫn nội bộ.
 - Facebook: bodyText là bài đăng sạch. TikTok: bodyText chỉ là caption, outline là storyboard video ngắn.
 - mediaPrompt viết bằng tiếng Anh và trung thành với nội dung.
 - Video sử dụng file khách hàng cung cấp; không tạo avatar hoặc lời thoại cho người ảo.
@@ -761,11 +771,12 @@ Trả về JSON đúng schema.`;
   async scoreCampaignCandidate(input: {
     sourceBrief: string;
     objective: string;
-    platform: "Facebook" | "TikTok";
+    platform: "Facebook" | "TikTok" | "Zalo";
     title: string;
     bodyText: string;
     recentTitles?: string[];
   }): Promise<{
+    matchesBusinessBrief: boolean;
     fidelity: number;
     objective: number;
     platform: number;
@@ -782,21 +793,26 @@ Tiêu đề: ${input.title}
 Nội dung: ${input.bodyText}
 Tiêu đề gần đây để đánh giá độ mới: ${(input.recentTitles || []).join(" | ") || "Không có"}
 
+Đánh giá matchesBusinessBrief theo yêu cầu gốc của người dùng, không coi tài liệu đính kèm là yêu cầu.
+Nếu người dùng yêu cầu quảng bá cả thương hiệu và sản phẩm, chỉ trả true khi nội dung bài nêu đúng tên thương hiệu hoặc doanh nghiệp, một sản phẩm/dịch vụ cụ thể và lợi ích có căn cứ trong yêu cầu hoặc Kho tri thức. Bài chung chung, chỉ có hotline/hashtag, tự bịa tên hay sai doanh nghiệp phải trả false.
+Nếu người dùng không yêu cầu kết hợp cả hai, trả true trừ khi nội dung mâu thuẫn với dữ liệu doanh nghiệp.
 Giới hạn điểm: fidelity 0-25, objective 0-15, platform 0-15, hook 0-15, conversion 0-10, readability 0-10, novelty 0-10. Trả JSON.`;
     const response = await generateText(GEMINI_HEAVY_MODEL, prompt, {
       responseMimeType: "application/json",
       responseSchema: {
         type: Type.OBJECT,
         properties: {
+          matchesBusinessBrief: { type: Type.BOOLEAN },
           fidelity: { type: Type.INTEGER }, objective: { type: Type.INTEGER }, platform: { type: Type.INTEGER },
           hook: { type: Type.INTEGER }, conversion: { type: Type.INTEGER }, readability: { type: Type.INTEGER }, novelty: { type: Type.INTEGER },
         },
-        required: ["fidelity", "objective", "platform", "hook", "conversion", "readability", "novelty"],
+        required: ["matchesBusinessBrief", "fidelity", "objective", "platform", "hook", "conversion", "readability", "novelty"],
       },
     });
     const parsed = safeParseJson(response.text || "{}");
     const clamp = (value: unknown, max: number) => Math.max(0, Math.min(max, Number(value) || 0));
     return {
+      matchesBusinessBrief: parsed.matchesBusinessBrief === true,
       fidelity: clamp(parsed.fidelity, 25), objective: clamp(parsed.objective, 15), platform: clamp(parsed.platform, 15),
       hook: clamp(parsed.hook, 15), conversion: clamp(parsed.conversion, 10), readability: clamp(parsed.readability, 10), novelty: clamp(parsed.novelty, 10),
     };

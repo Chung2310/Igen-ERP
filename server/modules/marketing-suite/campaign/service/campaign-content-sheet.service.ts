@@ -43,7 +43,7 @@ const BLOCKED_KEYS = new Set(["__proto__", "prototype", "constructor"]);
 const READ_ONLY_SLOT_STATUSES = new Set(["published", "cancelled"]);
 const CONFIGURABLE_SLOT_STATUSES = new Set(["planned", "queued", "awaiting_assets", "retrying", "needs_attention", "failed"]);
 const RESCHEDULABLE_SLOT_STATUSES = new Set([...CONFIGURABLE_SLOT_STATUSES, "pending_approval"]);
-const EDITABLE_CANONICAL_FIELDS = new Set(["scheduledAt", "pillar", "objective", "topicBrief", "funnelStage", "platform", "mediaType", "mediaSource"]);
+const EDITABLE_CANONICAL_FIELDS = new Set(["studioImagePrompt", "studioVideoPrompt", "scheduledAt", "pillar", "objective", "topicBrief", "funnelStage", "platform", "mediaType", "mediaSource"]);
 
 
 const DEFAULT_COLUMNS: ICampaignSheetColumn[] = [
@@ -56,6 +56,8 @@ const DEFAULT_COLUMNS: ICampaignSheetColumn[] = [
   systemColumn("topicBrief", "Nội dung cần quay/chụp", "long_text", 6, true, 260, "constraint"),
   systemColumn("title", "Tiêu đề bài", "short_text", 7, true, 240, "approved_override"),
   systemColumn("bodyText", "Nội dung", "long_text", 8, true, 360, "approved_override"),
+  systemColumn("studioImagePrompt", "Prompt tạo ảnh", "long_text", 17, true, 300),
+  systemColumn("studioVideoPrompt", "Prompt tạo video", "long_text", 18, true, 300),
   systemColumn("cta", "CTA", "short_text", 9, true, 180, "constraint"),
   systemColumn("hashtags", "Hashtag", "short_text", 10, true, 180, "constraint"),
   systemColumn("mediaType", "Media", "select", 11, false, 110, "constraint", ["text", "image", "video"]),
@@ -198,7 +200,7 @@ function normalizeValue(column: ICampaignSheetColumn, value: unknown) {
     case "short_text":
       return String(value).slice(0, 1000);
     case "long_text":
-      return String(value).slice(0, 10000);
+      return String(value).slice(0, column.key === "studioImagePrompt" ? 2000 : 10000);
     default:
       return String(value);
   }
@@ -226,6 +228,9 @@ function projectSystemValues(slot: any, content: any) {
     funnelStage: slot.funnelStage || "MOFU",
     objective: slot.objective || "",
     topicBrief: slot.topicBrief || "",
+    studioImagePrompt: slot.studioImagePrompt || "",
+    studioVideoPrompt: slot.studioVideoPrompt || "",
+    mediaPrompt: content?.mediaPrompt || "",
     mediaType: slot.mediaType || "",
     mediaSource: slot.mediaSource || "",
     awaitingIgenCut: Boolean(slot.awaitingIgenCut),
@@ -481,7 +486,7 @@ export const campaignContentSheetService = {
   async addRow(companyCode: string, campaignId: string, userId: string, input: {
     date: string;
     time: string;
-    platform: "Facebook" | "TikTok";
+    platform: "Facebook" | "TikTok" | "Zalo";
     pillar?: string;
     objective: string;
     topicBrief: string;
@@ -499,7 +504,7 @@ export const campaignContentSheetService = {
       throw httpError("Nền tảng chưa được cấu hình trong chiến dịch.", 400);
     }
     if (input.date < campaign.startDate || input.date > campaign.endDate) {
-      throw httpError("Schedule must stay within the campaign date range.", 400, "SCHEDULE_OUTSIDE_CAMPAIGN_RANGE");
+      throw httpError("Ngày đăng phải nằm trong thời gian chiến dịch.", 400, "SCHEDULE_OUTSIDE_CAMPAIGN_RANGE");
     }
     const scheduledAt = zonedLocalTimeToUtc(input.date, input.time, campaign.timezone);
     const duplicate = await MarketingCampaignSlotModel.exists({
@@ -510,6 +515,7 @@ export const campaignContentSheetService = {
     });
     if (duplicate) throw httpError("Đã có bài viết cùng nền tảng tại thời điểm này.", 409);
     if (input.mediaType === "human-video") throw httpError("Chỉ hỗ trợ video khách hàng tải lên.", 400, "VIDEO_UPLOAD_REQUIRED");
+    if (input.platform === "Zalo" && input.mediaType !== "image") throw httpError("Bài Zalo OA cần ảnh bìa.", 400);
     const resolvedMediaType = input.platform === "TikTok" && input.mediaType === "text" ? "video" : input.mediaType;
     const resolvedMediaSource = resolvedMediaType === "text" ? "none" : input.mediaSource || (resolvedMediaType === "video" ? "upload" : campaign.imageMode === "ai" ? "ai" : "upload");
     if (input.platform === "TikTok" && resolvedMediaType !== "video") {
@@ -696,12 +702,13 @@ export const campaignContentSheetService = {
       if (schedule && (schedule.date < campaign.startDate || schedule.date > campaign.endDate)) {
         throw httpError("Schedule must stay within the campaign date range.", 400, "SCHEDULE_OUTSIDE_CAMPAIGN_RANGE");
       }
-      if (nextPlatform !== "Facebook" && nextPlatform !== "TikTok") {
+      if (nextPlatform !== "Facebook" && nextPlatform !== "TikTok" && nextPlatform !== "Zalo") {
         throw httpError("Invalid platform.", 400, "INVALID_PLATFORM");
       }
-      if (!campaign.platforms.includes(nextPlatform as "Facebook" | "TikTok")) {
+      if (!campaign.platforms.includes(nextPlatform as "Facebook" | "TikTok" | "Zalo")) {
         throw httpError("Platform is not enabled for this campaign.", 400, "PLATFORM_NOT_ENABLED");
       }
+      if (nextPlatform === "Zalo" && nextMediaType !== "image") throw httpError("Bài Zalo OA cần ảnh bìa.", 400);
       if (nextPlatform === "TikTok" && !["video", "human-video"].includes(nextMediaType)) {
         throw httpError("TikTok chỉ nhận video.", 400, "TIKTOK_VIDEO_ONLY");
       }
@@ -724,7 +731,7 @@ export const campaignContentSheetService = {
           scheduledAt: nextScheduledAt,
         });
         if (duplicate) {
-          throw httpError("Another post is already scheduled for this platform at that time.", 409, "DUPLICATE_SLOT_SCHEDULE");
+          throw httpError("Đã có bài khác trên cùng nền tảng vào giờ này. Hãy chọn giờ khác.", 409, "DUPLICATE_SLOT_SCHEDULE");
         }
       }
       if (schedule) {
@@ -740,7 +747,7 @@ export const campaignContentSheetService = {
       }
       if (nextPlatform !== slot.platform) {
         if (slot.marketingContentId) throw httpError("Cannot change platform after final content exists.", 409, "PLATFORM_CHANGE_REQUIRES_RESET");
-        canonicalUpdates.integrationId = campaign.integrationIds?.[nextPlatform as "Facebook" | "TikTok"] || null;
+        canonicalUpdates.integrationId = campaign.integrationIds?.[nextPlatform as "Facebook" | "TikTok" | "Zalo"] || null;
         canonicalUpdates.publishIdempotencyKey = `${campaignId}:${slot._id}:${nextPlatform}`;
         canonicalUpdates.tiktokPublishOptions = null;
         canonicalUpdates.approvedBy = null;
@@ -772,6 +779,7 @@ export const campaignContentSheetService = {
       const content = await MarketingContentModel.findOne({ companyCode, campaignId,
         ...(slot.marketingContentId ? { _id: slot.marketingContentId, campaignSlotId: slot._id } : { campaignSlotId: slot._id }),
       }).session(session);
+      if ("bodyText" in finalChanges && slot.customBodyText) canonicalUpdates.customBodyText = finalChanges.bodyText;
       if (content) {
         if (Object.values(finalChanges).some((value) => !value.trim())) throw httpError("Nội dung và tiêu đề bài đăng không được để trống.", 400);
         if (slot.platform === "TikTok" && (finalChanges.bodyText?.length || 0) > 2200) throw httpError("Caption TikTok không được vượt quá 2.200 ký tự.", 400);
@@ -881,6 +889,7 @@ export const campaignContentSheetService = {
     input: {
       slotId: string;
       targetFieldKeys: string[];
+      postDraft?: { title: string; bodyText: string; scheduledAt: string };
       expectedRevision: number;
       overwritePolicy?: "empty_only" | "suggest_only" | "replace_selected";
       instruction?: string;
@@ -900,10 +909,16 @@ export const campaignContentSheetService = {
     }
     const fields = fieldsToMap(row.fields);
     const system = projectSystemValues(slot, null);
+    // Time suggestions are single-post previews. Never enable scheduling for bulk AI jobs.
+    const suggestTime = !!input.postDraft && input.overwritePolicy === "suggest_only" && input.targetFieldKeys.length === 1
+      && input.targetFieldKeys[0] === "scheduledAt";
+    if (suggestTime && !RESCHEDULABLE_SLOT_STATUSES.has(slot.status)) {
+      throw httpError("Bài viết không còn cho phép đổi lịch.", 409);
+    }
     const targetColumns = input.targetFieldKeys.map((rawKey) => {
       const key = normalizeKey(rawKey);
       const column = config.columns.find((item) => item.key === key && !item.archived);
-      if (!column || !column.ai.enabled) throw httpError(`AI không được bật cho trường ${key}.`, 400);
+      if (!column || (!column.ai.enabled && !suggestTime)) throw httpError(`AI không được bật cho trường ${key}.`, 400);
       const current = fields.get(key);
       if (current?.locked) throw httpError(`Trường ${column.label} đang bị khóa.`, 409, "FIELD_LOCKED");
       const currentValue = current?.value ?? system[key as keyof typeof system];
@@ -929,7 +944,7 @@ export const campaignContentSheetService = {
       ? await aiKnowledgeService.searchRelevantContext({
           companyCode,
           query,
-          channel: slot.platform === "TikTok" ? "tiktok" : "facebook",
+          channel: slot.platform === "TikTok" ? "tiktok" : slot.platform === "Zalo" ? "zalo" : "facebook",
           purpose: "marketing",
           topK: 5,
           pageId: getKnowledgePageId(slot.integrationId),
@@ -948,6 +963,13 @@ export const campaignContentSheetService = {
       return true;
     });
     const rowContext = Object.fromEntries(Array.from(fields.values()).map((field) => [field.key, field.value]));
+    if (input.postDraft) Object.assign(rowContext, input.postDraft);
+    if (suggestTime) {
+      Object.assign(rowContext, {
+        startDate: campaign.startDate, endDate: campaign.endDate, timezone: campaign.timezone,
+        currentTime: new Date().toISOString(),
+      });
+    }
     let generatedFields: Record<string, { value: unknown; confidence?: number }> = {};
 
     if (allowedColumns.length > 0) {
@@ -974,7 +996,7 @@ export const campaignContentSheetService = {
         messages: [
           {
             role: "system",
-            content: "Bạn là trợ lý điền dữ liệu Campaign Content Sheet. Chỉ tạo các trường được yêu cầu. Không bịa giá, ưu đãi, chính sách, tồn kho, liên hệ hoặc cam kết. Trả JSON đúng schema.",
+            content: "Bạn là trợ lý điền dữ liệu Campaign Content Sheet. Chỉ tạo các trường được yêu cầu. Không bịa giá, ưu đãi, chính sách, tồn kho, liên hệ hoặc cam kết. Trả JSON đúng schema." + (suggestTime ? " Đề xuất một giờ đăng phù hợp với nội dung và nền tảng, ưu tiên ngày đã chọn nếu không có yêu cầu khác. Chỉ chọn thời điểm trong tương lai thuộc khoảng ngày chiến dịch. Trả scheduledAt.value dạng YYYY-MM-DDTHH:mm theo timezone chiến dịch, không có hậu tố múi giờ." : ""),
           },
           {
             role: "user",
@@ -989,6 +1011,13 @@ export const campaignContentSheetService = {
       }
     }
 
+    if (suggestTime) {
+      const suggestion = parseCampaignScheduleValue(generatedFields?.scheduledAt?.value, campaign.timezone);
+      if (suggestion.date < campaign.startDate || suggestion.date > campaign.endDate || suggestion.scheduledAt.getTime() <= Date.now()) {
+        throw httpError("Giờ AI đề xuất đã qua hoặc ngoài chiến dịch. Hãy chọn giờ khác.", 422);
+      }
+      generatedFields.scheduledAt.value = suggestion.date + "T" + suggestion.time;
+    }
     const references: ICampaignSheetReference[] = (knowledge.items || []).slice(0, 5).flatMap((item: any) => [
       {
         kind: "knowledge_document" as const,
@@ -1441,6 +1470,7 @@ export const campaignContentSheetService = {
     let bodyOverride = "";
 
     for (const field of row.fields) {
+      if (field.key === "studioImagePrompt" || field.key === "studioVideoPrompt") continue;
       const column = columnMap.get(field.key);
       if (!column || field.value === "" || field.value === null || field.value === undefined) continue;
       const value = Array.isArray(field.value) ? field.value.join(", ") : String(field.value);
@@ -1448,7 +1478,7 @@ export const campaignContentSheetService = {
         ? ` | Nguồn: ${field.references.map((reference) => reference.title || reference.id).filter(Boolean).slice(0, 3).join(", ")}`
         : "";
       contextLines.push(`- ${column.label} [${column.fieldPolicy}${field.locked ? ", đã khóa" : ""}]: ${value}${source}`);
-      if (field.locked && column.fieldPolicy === "approved_override") {
+      if ((field.locked || field.source === "user") && column.fieldPolicy === "approved_override") {
         if (field.key === "title") titleOverride = value;
         if (field.key === "bodyText") bodyOverride = value;
       }

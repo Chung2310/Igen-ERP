@@ -9,6 +9,28 @@ afterEach(() => {
 });
 
 describe("AssistantStudio", () => {
+  it("keeps embedded media tools in the campaign and respects marketing access", () => {
+    window.history.replaceState(null, "", "/marketing?sub=tao-chien-dich");
+    const view = render(<AssistantStudio campaignMedia />);
+    expect(screen.getByRole("button", { name: /Tạo video người dẫn AI/ }).hasAttribute("disabled")).toBe(true);
+    expect(screen.queryByText("Âm thanh")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Tạo infographic/ }));
+    expect(screen.getByRole("form", { name: "Thiết lập tạo infographic" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "AI Studio" }));
+    expect(window.location.search).toBe("?sub=tao-chien-dich");
+    view.rerender(<AssistantStudio campaignMedia canUseMarketingTools />);
+    expect(screen.getByRole("button", { name: /Tạo video người dẫn AI/ }).hasAttribute("disabled")).toBe(false);
+  });
+
+  it("only offers tools that produce the selected campaign medium", () => {
+    const view = render(<AssistantStudio campaignMedia campaignKind="image" />);
+    expect(screen.getByText("Tạo infographic")).toBeTruthy();
+    expect(screen.queryByText("Tạo video")).toBeNull();
+    view.rerender(<AssistantStudio campaignMedia campaignKind="video" />);
+    expect(screen.getByText("Tạo video")).toBeTruthy();
+    expect(screen.queryByText("Tạo infographic")).toBeNull();
+  });
+
   it("returns to the AI Studio tool list when browser back is pressed inside a tool", async () => {
     window.history.replaceState(null, "", "/marketing?sub=ai-studio");
     render(<AssistantStudio />);

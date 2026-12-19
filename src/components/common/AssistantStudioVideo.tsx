@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { StudioPostContext } from "./StudioPostContext";
+import { useCallback, useContext, useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import {
   ChevronRight,
   Copy,
@@ -574,10 +575,11 @@ export function AssistantStudioVideo({
     ? (historyItem.payload as StudioVideoHistoryPayload)
     : null;
 
-  const [prompt, setPrompt] = useState(() => historyItem?.prompt ?? initialHistoryPayload?.prompt ?? "");
+  const campaignPost = useContext(StudioPostContext);
+  const [prompt, setPrompt] = useState(() => historyItem?.prompt ?? initialHistoryPayload?.prompt ?? (campaignPost?.videoPrompt ?? campaignPost?.prompt)?.slice(0, studioVideoMaxPromptLength) ?? "");
   const [undoStack, setUndoStack] = useState<string[]>([]);
   const [redoStack, setRedoStack] = useState<string[]>([]);
-  const [aspectRatio, setAspectRatio] = useState<StudioVideoAspectRatio>(initialHistoryPayload?.aspectRatio ?? "16:9");
+  const [aspectRatio, setAspectRatio] = useState<StudioVideoAspectRatio>(initialHistoryPayload?.aspectRatio ?? (campaignPost?.vertical ? "9:16" : "16:9"));
   const [resolution, setResolution] = useState<StudioVideoResolution>(initialHistoryPayload?.resolution ?? "720p");
   const [duration, setDuration] = useState<number>(initialHistoryPayload?.duration ?? 8);
   const [referenceImages, setReferenceImages] = useState<UploadedReference[]>([]);
@@ -1146,7 +1148,7 @@ export function AssistantStudioVideo({
             ? "OpenRouter đã hoàn tất tác vụ nhưng ứng dụng chưa tải được video. Tác vụ vẫn có trong Lịch sử tạo video để thử tải lại."
             : acceptedVideoPayload.status === "failed"
               ? "Tác vụ OpenRouter đã thất bại và đã được lưu trong Lịch sử tạo video. Hãy kiểm tra lịch sử trước khi thử lại vì nhà cung cấp có thể đã ghi nhận phí."
-              : "OpenRouter đã nhận tác vụ nhưng ứng dụng chưa kiểm tra được trạng thái. Tác vụ đã lưu trong Lịch sử tạo video; mở lịch sử để tiếp tục, không cần tạo lại yêu cầu này.";
+              : "OpenRouter đã nhận yêu cầu tạo video. Hãy mở lại lịch sử để tiếp tục kiểm tra trạng thái và tránh gửi yêu cầu trùng.";
         setError(`${message} ${statusNotice}`);
       } else {
         setError(message);
@@ -1576,6 +1578,9 @@ export function AssistantStudioVideo({
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                {campaignPost && <button type="button"
+                  className={cn("min-h-10 rounded-lg bg-primary px-3 text-sm font-medium text-on-primary hover:bg-primary/90", focusClass)}
+                  onClick={() => campaignPost.select({ kind: "video", url: result.videoUrl })}>Dùng video cho bài viết</button>}
                 <a
                   href={result.videoUrl}
                   download={`igen-ai-video-${result.resolution}.mp4`}

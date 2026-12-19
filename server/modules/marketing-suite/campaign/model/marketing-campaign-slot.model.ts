@@ -8,7 +8,7 @@ const MarketingCampaignSlotSchema = new Schema<IMarketingCampaignSlot>(
     scheduledAt: { type: Date, required: true, index: true },
     prepareAt: { type: Date, required: true, index: true },
     verifyAt: { type: Date, required: true, index: true },
-    platform: { type: String, enum: ["Facebook", "TikTok"], required: true, index: true },
+    platform: { type: String, enum: ["Facebook", "TikTok", "Zalo"], required: true, index: true },
     integrationId: { type: Schema.Types.ObjectId, ref: "SocialIntegration", index: true },
     tiktokPublishOptions: {
       caption: { type: String, maxlength: 2200 },
@@ -30,6 +30,8 @@ const MarketingCampaignSlotSchema = new Schema<IMarketingCampaignSlot>(
     pillar: { type: String, default: "" },
     objective: { type: String, required: true },
     topicBrief: { type: String, required: true },
+    studioImagePrompt: String,
+    studioVideoPrompt: String,
     funnelStage: { type: String, enum: ["TOFU", "MOFU", "BOFU"], default: "MOFU", index: true },
     mediaType: { type: String, enum: ["text", "image", "video", "human-video"], required: true },
     mediaSource: {

@@ -1,4 +1,5 @@
-import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
+import { StudioPostContext } from "./StudioPostContext";
+import { useContext, useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import { ChevronRight, Download, LoaderCircle, Plus, X } from "lucide-react";
 import { cn } from "../../modules/student-management/lib/utils";
 import { StyledSelect } from "./StyledSelect";
@@ -173,7 +174,8 @@ export function AssistantStudioImage({ onBack, historyItem, initialStyleId }: { 
   const [aspectRatio, setAspectRatio] = useState<StudioImageRequest["aspectRatio"]>(initialStyle?.aspectRatio ?? "1:1");
   const [count, setCount] = useState(1);
   const [tier, setTier] = useState<AssistantImageTier>("nano-banana-21-1k");
-  const [prompt, setPrompt] = useState(() => historyItem?.prompt ?? initialStyle?.prompt ?? "");
+  const campaignPost = useContext(StudioPostContext);
+  const [prompt, setPrompt] = useState(() => historyItem?.prompt ?? initialStyle?.prompt ?? campaignPost?.prompt.slice(0, 2000) ?? "");
   const [selectedStyleId, setSelectedStyleId] = useState<string | null>(initialStyle?.id ?? null);
   const [referenceImage, setReferenceImage] = useState("");
   const [referenceName, setReferenceName] = useState("");
@@ -288,7 +290,10 @@ export function AssistantStudioImage({ onBack, historyItem, initialStyleId }: { 
       </form>
       <section aria-label="Kết quả tạo hình ảnh" aria-busy={loading} className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-surface-container-lowest p-4 lg:p-6">
         {loading ? <div role="status" className="flex flex-1 flex-col items-center justify-center gap-4 text-center"><div className="size-9 animate-spin rounded-full border-2 border-outline-variant border-t-primary motion-reduce:animate-none" aria-hidden="true" /><p className="text-sm text-on-surface-variant">Đang tạo {count} ảnh. Quá trình này có thể mất một lúc…</p></div>
-          : result?.images.length ? <><div className="mb-4 flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-balance text-lg font-semibold">Ảnh đã tạo</h2><p className="text-sm text-on-surface-variant">{result.images.length} ảnh · iGenAI · {result.aspectRatio}</p></div></div>{result.warning && <p role="status" className="mb-4 text-sm text-on-surface-variant">{result.warning}</p>}<div className={cn("grid gap-4", result.images.length > 1 && "sm:grid-cols-2")}>{result.images.map((image, index) => <figure key={`${image.url.slice(0, 40)}-${index}`} className="min-w-0 overflow-hidden rounded-lg border border-outline-variant bg-surface-container-low"><img src={image.url} alt={`Ảnh AI đã tạo ${index + 1}`} className="max-h-[34rem] w-full object-contain" /><figcaption className="flex items-center justify-between gap-2 p-3 text-sm"><span>Ảnh {index + 1}</span><a href={image.url} download={`igen-ai-studio-${index + 1}.png`} target="_blank" rel="noopener noreferrer" className={cn("inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium text-primary hover:bg-primary/10", focusClass)}><Download className="size-4" aria-hidden="true" />Tải ảnh</a></figcaption></figure>)}</div></>
+          : result?.images.length ? <><div className="mb-4 flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-balance text-lg font-semibold">Ảnh đã tạo</h2><p className="text-sm text-on-surface-variant">{result.images.length} ảnh · iGenAI · {result.aspectRatio}</p></div></div>{result.warning && <p role="status" className="mb-4 text-sm text-on-surface-variant">{result.warning}</p>}<div className={cn("grid gap-4", result.images.length > 1 && "sm:grid-cols-2")}>{result.images.map((image, index) => <figure key={`${image.url.slice(0, 40)}-${index}`} className="min-w-0 overflow-hidden rounded-lg border border-outline-variant bg-surface-container-low"><img src={image.url} alt={`Ảnh AI đã tạo ${index + 1}`} className="max-h-[34rem] w-full object-contain" /><figcaption className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm"><span>Ảnh {index + 1}</span>
+            {campaignPost && <button type="button" className={cn("min-h-10 rounded-lg bg-primary px-3 text-sm font-medium text-on-primary hover:bg-primary/90", focusClass)}
+              onClick={() => campaignPost.select({ kind: "image", url: image.url })}>Dùng ảnh {index + 1} cho bài viết</button>}
+            <a href={image.url} download={`igen-ai-studio-${index + 1}.png`} target="_blank" rel="noopener noreferrer" className={cn("inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium text-primary hover:bg-primary/10", focusClass)}><Download className="size-4" aria-hidden="true" />Tải ảnh</a></figcaption></figure>)}</div></>
           : <div className="flex flex-1 flex-col items-center justify-center py-6 text-center lg:py-8">
               <div className="space-y-2.5">
                 <h2 className={cn("mx-auto max-w-3xl", assistantStudioTitleClass)}>

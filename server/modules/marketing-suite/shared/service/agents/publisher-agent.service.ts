@@ -33,15 +33,18 @@ export class PublisherAgentService {
       throw new Error("Không tìm thấy nội dung bài đăng để thực hiện đăng tải.");
     }
 
+    if ((slot.platform === "Zalo" || content.channel === "Zalo") && slot.platform !== content.channel) {
+      throw new Error("Kênh của nội dung không khớp với lịch đăng.");
+    }
     // 1. Idempotency Check
     if (slot.status === "published" || content.status === "published") {
-      if (!(slot.publishedPostId || (slot.platform === "TikTok" ? content.tiktokPostId : content.facebookPostId))) {
+      if (!(slot.publishedPostId || (slot.platform === "Zalo" ? content.zaloArticleId : slot.platform === "TikTok" ? content.tiktokPostId : content.facebookPostId))) {
         throw new Error("Bài được đánh dấu đã đăng nhưng chưa có mã bài đăng xác nhận từ nền tảng. Cần kiểm tra lại trước khi tiếp tục.");
       }
       console.log(`[PublisherAgent] Slot ${slot._id} or content has already been published. Skipping.`);
       return {
         status: "published",
-        postId: slot.publishedPostId || content.facebookPostId || content.tiktokPostId,
+        postId: slot.publishedPostId || content.zaloArticleId || content.facebookPostId || content.tiktokPostId,
         postUrl: slot.publishedUrl || content.postUrl || content.tiktokShareUrl,
       };
     }
@@ -63,6 +66,13 @@ export class PublisherAgentService {
     await assertCampaignMediaReady({ campaign, slot, content });
 
     const targetIntegrationIds = resolveSlotTargetIntegrationIds(slot, campaign);
+    if (slot.platform === "Zalo") {
+      const { publishArticles } = await import("../../../campaign/service/zalo-article.service");
+      const postId = await publishArticles(slot.companyCode, String(slot._id), targetIntegrationIds, content);
+      await MarketingContentModel.updateOne({ _id: content._id, companyCode: slot.companyCode },
+        { $set: { status: "published", publishedAt: new Date(), zaloArticleId: postId } });
+      return { status: "published", postId };
+    }
 
     // 4. Platform specific publishing
     if (slot.platform === "TikTok") {
