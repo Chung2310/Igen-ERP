@@ -6,7 +6,9 @@ export type CampaignAiEstimateInput = Omit<Parameters<typeof buildCampaignSchedu
   aiMediaTypes?: ("image" | "video")[];
   renderVideos?: unknown[];
   initialVideoUrl?: string;
-  postMedia?: unknown[];
+  postMedia?: { post: number }[];
+  studioFilePosts?: number[];
+  studioPrompts?: { post: number; image?: string; video?: string }[];
   initialMediaUrls?: string[];
   candidateCount?: number; imageMode?: string; mediaPolicy?: string; captionMode?: string;
 };
@@ -19,24 +21,36 @@ export function estimateCampaignAi(input: CampaignAiEstimateInput) {
   const researchCalls = slots.length;
   const verificationCalls = slots.length;
   const candidateCalls = slots.length * candidates * 2; // Generate and score each candidate.
+  for (const { post, image, video } of input.studioPrompts || []) {
+    const slot = slots[post - 1];
+    if (!slot) throw new Error("Prompt AI nằm ngoài lịch đăng.");
+    if (slot.platform === "TikTok" && image) throw new Error("TikTok chỉ nhận prompt video.");
+    if (slot.platform === "Zalo" && video) throw new Error("Zalo OA chỉ nhận prompt ảnh.");
+  }
   const types = input.aiMediaTypes;
+  const supplied = new Set(input.studioFilePosts || []);
+  if (supplied.size && (!types || [...supplied].some(post => !Number.isInteger(post) || post < 1 || post > slots.length))) {
+    throw new Error("Bài gắn tệp Studio nằm ngoài lịch.");
+  }
   if (types) {
-    if (input.campaignType !== "campaign" || input.imageMode !== "ai" || input.renderVideos?.length ||
-        input.initialVideoUrl || input.postMedia?.length || input.initialMediaUrls?.length) {
-      throw new Error("Chỉ chọn loại media AI cho chiến dịch nhiều bài không kèm tệp hoặc yêu cầu dựng.");
+    if ((input.campaignType === "single" && (slots.length !== 1 || input.platforms.length !== 1)) || input.imageMode !== "ai" || input.renderVideos?.length ||
+        input.initialVideoUrl || input.postMedia?.some(item => !supplied.has(item.post)) || input.initialMediaUrls?.length) {
+      throw new Error("Chọn media AI cho từng bài theo lịch, không kèm tệp hoặc yêu cầu dựng.");
     }
     if (types.length !== slots.length) throw new Error("Hãy chọn ảnh hoặc video cho từng bài trong lịch.");
     slots.forEach((slot, index) => {
       const type = types[index];
       if (type !== "image" && type !== "video") throw new Error("Loại media AI không hợp lệ.");
+      if (slot.platform === "Zalo" && type !== "image") throw new Error(`Bài ${index + 1} trên Zalo OA cần ảnh bìa.`);
       if (slot.platform === "TikTok" && type !== "video") throw new Error(`Bài ${index + 1} trên TikTok chỉ nhận video.`);
     });
   }
-  const videoCalls = types?.filter(type => type === "video").length ?? 0;
-  const imageCalls = types ? types.length - videoCalls : input.imageMode === "ai" && input.mediaPolicy !== "video"
-    ? slots.filter((slot) => slot.platform === "Facebook").length : 0;
+  const generated = types?.filter((_, index) => !supplied.has(index + 1));
+  const videoCalls = generated?.filter(type => type === "video").length ?? 0;
+  const imageCalls = generated ? generated.length - videoCalls : input.imageMode === "ai" && input.mediaPolicy !== "video"
+    ? slots.filter((slot) => slot.platform !== "TikTok").length : 0;
   const captionCalls = input.captionMode && input.captionMode !== "none"
-    ? (types ? videoCalls : slots.length) * (input.captionMode === "combined" ? 2 : 1) : 0;
+    ? (types ? types.filter(type => type === "video").length : slots.length) * (input.captionMode === "combined" ? 2 : 1) : 0;
   const estimatedCalls = planningCalls + researchCalls + verificationCalls + candidateCalls + imageCalls + videoCalls + captionCalls;
   return { totalSlots: slots.length, planningCalls, researchCalls, verificationCalls, candidateCalls, imageCalls, videoCalls, captionCalls,
     estimatedCalls, maximumCalls: estimatedCalls + candidateCalls };

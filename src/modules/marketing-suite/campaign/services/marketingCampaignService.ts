@@ -51,7 +51,7 @@ export interface MarketingCampaignSummary {
   endDate: string;
   postsPerDay: number;
   postingTimes: string[];
-  platforms: Array<'Facebook' | 'TikTok'>;
+  platforms: Array<'Facebook' | 'TikTok' | 'Zalo'>;
   candidateCount: number;
   preparationMode?: 'monthly';
   monthlyPreparationLeadDays?: number;
@@ -245,7 +245,7 @@ export interface CampaignSheetData {
     status: CampaignStatus;
     startDate: string;
     endDate: string;
-    platforms: Array<'Facebook' | 'TikTok'>;
+    platforms: Array<'Facebook' | 'TikTok' | 'Zalo'>;
   };
   config: {
     id: string;
@@ -423,7 +423,7 @@ export interface CampaignAssetOrderBulkImport {
 }
 
 export interface CampaignAssetOrderData {
-  campaign: { id: string; title: string; timezone: string; platforms: Array<'Facebook' | 'TikTok'> };
+  campaign: { id: string; title: string; timezone: string; platforms: Array<'Facebook' | 'TikTok' | 'Zalo'> };
   slots: Array<{
     _id: string;
     topicBrief: string;
@@ -524,7 +524,7 @@ export interface MarketingCampaignCalendarSlot {
   campaignTitle: string;
   campaignType: 'single' | 'campaign';
   scheduledAt: string;
-  platform: 'Facebook' | 'TikTok';
+  platform: 'Facebook' | 'TikTok' | 'Zalo';
   status: string;
   mediaType: 'text' | 'image' | 'video' | 'human-video';
   topicBrief: string;
@@ -570,12 +570,15 @@ export interface CreateMarketingCampaignInput {
   postsPerDay: number;
   postingTimes: string[];
   timezone: string;
-  platforms: Array<'Facebook' | 'TikTok'>;
-  integrationIds: Partial<Record<'Facebook' | 'TikTok', string | string[]>>;
+  platforms: Array<'Facebook' | 'TikTok' | 'Zalo'>;
+  integrationIds: Partial<Record<'Facebook' | 'TikTok' | 'Zalo', string | string[]>>;
   candidateCount: number;
   qualityMode?: 'premium' | 'budget';
   publishMode?: 'auto' | 'manual';
+  studioFilePosts?: number[];
+  studioPrompts?: { post: number; image?: string; video?: string }[];
   aiMediaTypes?: ('image' | 'video')[];
+  studioImageRatio?: '1:1' | '9:16' | '16:9';
   imageMode?: 'ai' | 'real' | 'order';
   publishNow?: boolean;
   renderVideos?: RenderVideoInput[];
@@ -606,6 +609,11 @@ export type RenderVideoState = {
   targetDeviceName?: string; workerDeviceName?: string | null;
 };
 export const marketingCampaignService = {
+  optimizeStudioPrompt(kind: 'image' | 'video', prompt: string) {
+    return request<{ prompt: string }>(`/api/v1/chatbot/assistant/studio/${kind}s/optimize-prompt`, {
+      method: 'POST', body: JSON.stringify({ prompt }),
+    });
+  },
   renderDevices(signal: AbortSignal) {
     return request<RenderDeviceOption[]>('/api/v1/marketing-campaigns/render-devices', { signal, cache: 'no-store' });
   },
@@ -1049,7 +1057,7 @@ export const marketingCampaignService = {
   addSheetRow(campaignId: string, input: {
     date: string;
     time: string;
-    platform: 'Facebook' | 'TikTok';
+    platform: 'Facebook' | 'TikTok' | 'Zalo';
     pillar?: string;
     objective: string;
     topicBrief: string;
@@ -1114,6 +1122,7 @@ export const marketingCampaignService = {
   },
 
   previewSheetAI(campaignId: string, input: {
+    postDraft?: { title: string; bodyText: string; scheduledAt: string };
     slotId: string;
     targetFieldKeys: string[];
     expectedRevision: number;

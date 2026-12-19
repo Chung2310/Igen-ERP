@@ -39,7 +39,7 @@ function assertWorkerSecret(req: AuthenticatedRequest) {
 function getWorkerPlatform(req: AuthenticatedRequest): MarketingCampaignPlatform | undefined {
   const platform = req.body?.platform;
   if (platform === undefined) return undefined;
-  if (platform === "Facebook" || platform === "TikTok") return platform;
+  if (platform === "Facebook" || platform === "TikTok" || platform === "Zalo") return platform;
   throw new Error("Nền tảng worker không hợp lệ.");
 }
 

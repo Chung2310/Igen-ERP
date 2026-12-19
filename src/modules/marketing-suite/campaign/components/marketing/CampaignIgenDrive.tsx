@@ -29,7 +29,7 @@ export function CampaignPostFiles({ posts, platforms, value, change, disabled }:
       {value[post]?.length ? 'Sửa tệp đã chọn (' + value[post].length + ')' : 'Chọn tệp hoặc tải lên'}
     </button>}
     {editing && <CampaignMediaPicker title={'Bài ' + post + (posts.length > 1 ? ' · ' + posts[post - 1] : ' · ' + platforms[0])}
-      initial={value[post]} videoOnly={videoOnly} onClose={() => setEditing(false)}
+      initial={value[post]} videoOnly={videoOnly} imageOnly={platforms[(post - 1) % platforms.length] === 'Zalo'} onClose={() => setEditing(false)}
       onConfirm={files => {
         const next = { ...value };
         if (files.length) next[post] = files;

@@ -9,6 +9,7 @@ import type { IMarketingCampaign } from "../interface/marketing-campaign.interfa
 import type { IMarketingCampaignSlot } from "../interface/marketing-campaign-slot.interface";
 import { candidateCount, normalizeScores, validateCandidate } from "./candidate-policy";
 import { ensureKnowledgeContactFooter } from "./agents/campaign-contact-footer";
+import { withCampaignKnowledge } from "./campaign-knowledge";
 
 const ANGLES = ["insight", "story", "education", "social-proof", "objection-handling"];
 async function bounded<T, R>(items: T[], fn: (item: T, index: number) => Promise<R>) {
@@ -24,15 +25,17 @@ async function bounded<T, R>(items: T[], fn: (item: T, index: number) => Promise
   return results;
 }
 export class CandidateSelectionService {
-  static async write(slot: IMarketingCampaignSlot, campaign: IMarketingCampaign, context: string, assertActive: () => Promise<void> = async () => {}) {
+  static async write(slot: IMarketingCampaignSlot, campaign: IMarketingCampaign, context: string, assertActive: () => Promise<void> = async () => {}, knowledge = "") {
     await assertActive();
-    const inputHash = createHash("sha256").update(JSON.stringify({ brief: campaign.sourceBrief, rules: campaign.rules, topic: slot.topicBrief, objective: slot.objective, mediaType: slot.mediaType, platform: slot.platform, context })).digest("hex");
+    const brief = withCampaignKnowledge(campaign.sourceBrief, knowledge);
+    const inputHash = createHash("sha256").update(JSON.stringify({ brief, rules: campaign.rules, topic: slot.topicBrief, objective: slot.objective, mediaType: slot.mediaType, platform: slot.platform, context })).digest("hex");
     const scope = { companyCode: slot.companyCode, slotId: slot._id, inputHash };
     const existing = await MarketingCandidateModel.findOne({ ...scope, selected: true });
     if (existing && existing.score >= campaign.minimumScore && !existing.rejectionReasons.length) return existing;
     const recent = await MarketingContentModel.find({ companyCode: slot.companyCode, campaignId: String(campaign._id), campaignSlotId: { $ne: slot._id } }).sort({ generatedAt: -1 }).limit(50).select("title bodyText").lean();
     const price = campaign.qualityMode === "budget" ? API_COSTS.CAMPAIGN_CONTENT_BUDGET : API_COSTS.CAMPAIGN_CONTENT_PREMIUM;
     let providerErrors = 0;
+    let missingBusinessDetails = false;
     async function billed<T>(variant: string, operation: string, task: (completed: () => void) => Promise<T>): Promise<T> {
       await assertActive();
       const key = `erp-candidate:${slot.companyCode}:${slot._id}:${inputHash}:${variant}:${operation}`;
@@ -61,7 +64,7 @@ export class CandidateSelectionService {
         if (cached) return cached;
         return billed(variant, "generate", async (completed) => {
           const draft = await geminiService.generateCampaignCandidate({
-            sourceBrief: `${campaign.sourceBrief}\n\nNGỮ CẢNH ĐÃ XÁC MINH:\n${context}`,
+            sourceBrief: `${brief}\n\nBỐI CẢNH BỔ SUNG (web chỉ dùng để tham khảo xu hướng, không xác định thương hiệu):\n${context}`,
             campaignTitle: campaign.title, pillar: slot.pillar, objective: slot.objective,
             topicBrief: slot.topicBrief, platform: slot.platform, mediaType: slot.mediaType,
             variant: ANGLES[index], ...campaign.rules, recentTitles: recent.map((item) => item.title),
@@ -99,12 +102,16 @@ export class CandidateSelectionService {
       const scored = await bounded(valid, async (candidate) => {
         if (candidate.evaluationStatus === "scored") return candidate;
         return billed(candidate.variant, "score", async (completed) => {
-          const scores = await geminiService.scoreCampaignCandidate({ sourceBrief: campaign.sourceBrief, objective: slot.objective, platform: slot.platform, title: candidate.title, bodyText: candidate.bodyText, recentTitles: recent.map((item) => item.title) });
+          const scores = await geminiService.scoreCampaignCandidate({ sourceBrief: brief, objective: slot.objective, platform: slot.platform, title: candidate.title, bodyText: candidate.bodyText, recentTitles: recent.map((item) => item.title) });
           completed();
           candidate.scoreDetails = normalizeScores(scores);
           candidate.score = Object.values(candidate.scoreDetails).reduce((sum, value) => sum + value, 0);
           candidate.evaluationStatus = "scored";
           candidate.rejectionReasons = candidate.score >= campaign.minimumScore ? [] : ["Nội dung chưa đạt điểm tối thiểu."];
+          if (!scores.matchesBusinessBrief) {
+            candidate.rejectionReasons.push("Bài viết thiếu hoặc sai thông tin thương hiệu, sản phẩm theo yêu cầu.");
+            missingBusinessDetails = true;
+          }
           candidate.usage.estimatedCost += price;
           await candidate.save();
           return candidate;
@@ -124,12 +131,15 @@ export class CandidateSelectionService {
       if (round > 0 || !ranked.some((candidate) => candidate.score >= 65)) break;
     }
     await assertActive();
+    const message = missingBusinessDetails
+      ? "Bài viết chưa bám sát thương hiệu và sản phẩm. Hãy kiểm tra hồ sơ doanh nghiệp, sản phẩm và phạm vi Marketing trong Kho tri thức."
+      : "Không có phương án hợp lệ đạt điểm tối thiểu.";
     await MarketingCampaignSlotModel.updateOne({ _id: slot._id, companyCode: slot.companyCode, lockId: slot.lockId,
       lockExpiresAt: { $gt: new Date() }, status: { $in: ["writing", "scoring"] } }, {
-      $set: { status: "needs_attention", lastError: { type: providerErrors ? "provider" : "validation", message: "Không có phương án hợp lệ đạt điểm tối thiểu.", occurredAt: new Date() } },
+      $set: { status: "needs_attention", lastError: { type: providerErrors ? "provider" : "validation", message, occurredAt: new Date() } },
       $unset: { lockId: "", lockedAt: "", lockExpiresAt: "" },
       $push: { transitions: { from: "scoring", to: "needs_attention", reason: "Candidate selection exhausted.", at: new Date() } },
     });
-    throw new Error("Không có phương án hợp lệ đạt điểm tối thiểu.");
+    throw new Error(message);
   }
 }

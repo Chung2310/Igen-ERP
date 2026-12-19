@@ -54,6 +54,8 @@ export interface IMarketingCampaignSlot extends Document {
   pillar: string;
   objective: string;
   topicBrief: string;
+  studioImagePrompt?: string;
+  studioVideoPrompt?: string;
   funnelStage?: "TOFU" | "MOFU" | "BOFU";
   mediaType: "text" | "image" | "video" | "human-video";
   mediaSource?: MarketingCampaignSlotMediaSource;

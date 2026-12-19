@@ -18,9 +18,10 @@ const createSchema = {
     postsPerDay: Joi.number().integer().min(1).max(5).required(),
     postingTimes: Joi.array().items(Joi.string().pattern(/^([01]\d|2[0-3]):[0-5]\d$/)).min(1).max(5).required(),
     timezone: Joi.string().max(100).default("Asia/Ho_Chi_Minh"),
-    platforms: Joi.array().items(Joi.string().valid("Facebook", "TikTok")).min(1).required(),
+    platforms: Joi.array().items(Joi.string().valid("Facebook", "TikTok", "Zalo")).min(1).required(),
     integrationIds: Joi.object({
       Facebook: Joi.alternatives().try(Joi.string().allow(""), Joi.array().items(Joi.string().allow(""))),
+      Zalo: Joi.alternatives().try(Joi.string().hex().length(24), Joi.array().items(Joi.string().hex().length(24)).unique().min(1)),
       TikTok: Joi.alternatives().try(Joi.string().allow(""), Joi.array().items(Joi.string().allow(""))),
     }).default({}),
     candidateCount: Joi.number().integer().min(2).max(5).default(3),
@@ -34,7 +35,14 @@ const createSchema = {
       .default("none"),
     qualityMode: Joi.string().valid("premium", "budget").default("premium"),
     publishMode: Joi.string().valid("auto", "manual").default("manual"),
+    studioPrompts: Joi.array().max(450).items(Joi.object({
+      post: Joi.number().integer().min(1).max(450).required(),
+      image: Joi.string().trim().min(3).max(2000),
+      video: Joi.string().trim().min(3).max(10000),
+    }).or("image", "video")).unique("post"),
+    studioFilePosts: Joi.array().items(Joi.number().integer().min(1).max(450)).unique().max(450).optional(),
     aiMediaTypes: Joi.array().items(Joi.string().valid("image", "video")).min(1).max(450).optional(),
+    studioImageRatio: Joi.string().valid("1:1", "9:16", "16:9").optional(),
     imageMode: Joi.string().valid("ai", "real", "order").default("ai"),
     publishNow: Joi.boolean().default(false),
     renderVideos: Joi.array().max(450).items(Joi.object({
@@ -138,7 +146,7 @@ const assistantAnalyticsSchema = {
     campaignId: objectId,
     startDate: Joi.string().pattern(/^\d{4}-\d{2}-\d{2}$/).required(),
     endDate: Joi.string().pattern(/^\d{4}-\d{2}-\d{2}$/).required(),
-    platform: Joi.string().valid("Facebook", "TikTok").optional(),
+    platform: Joi.string().valid("Facebook", "TikTok", "Zalo").optional(),
   }),
 };
 
@@ -230,6 +238,11 @@ const updateSheetCellsSchema = {
 const sheetAIPreviewSchema = {
   params: Joi.object({ id: objectId }),
   body: Joi.object({
+    postDraft: Joi.object({
+      title: Joi.string().allow("").max(1000).required(),
+      bodyText: Joi.string().allow("").max(10000).required(),
+      scheduledAt: Joi.string().max(20).required(),
+    }),
     slotId: objectId,
     targetFieldKeys: Joi.array().items(Joi.string().trim().min(1).max(100)).min(1).max(30).required(),
     expectedRevision: Joi.number().integer().min(0).required(),
@@ -463,7 +476,7 @@ marketingCampaignRouter.post("/:id/sheet/rows", validateRequest({
   body: Joi.object({
     date: Joi.string().pattern(/^\d{4}-\d{2}-\d{2}$/).required(),
     time: Joi.string().pattern(/^([01]\d|2[0-3]):[0-5]\d$/).required(),
-    platform: Joi.string().valid("Facebook", "TikTok").required(),
+    platform: Joi.string().valid("Facebook", "TikTok", "Zalo").required(),
     pillar: Joi.string().allow("").max(500),
     objective: Joi.string().trim().min(1).max(1000).required(),
     topicBrief: Joi.string().trim().min(1).max(5000).required(),

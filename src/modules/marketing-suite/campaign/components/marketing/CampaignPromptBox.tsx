@@ -1,8 +1,14 @@
-import React from 'react';
-import { Paperclip, Image as ImageIcon, FileText, Trash2, X, Loader2, SendHorizontal } from 'lucide-react';
+import React, { useId, useLayoutEffect, useRef } from 'react';
+import { CalendarClock, FileText, Zap, X, Loader2, SendHorizontal } from 'lucide-react';
 import './CampaignPromptBox.css';
 
 interface CampaignPromptBoxProps {
+  channels: Array<{ platform: 'Facebook' | 'TikTok' | 'Zalo'; count: number }>;
+  channelPicker: React.ReactNode;
+  channelsOpen: boolean;
+  onChannelsOpenChange: (open: boolean) => void;
+  singlePost: boolean;
+  onToggleMode: () => void;
   prompt: string;
   setPrompt: (value: string) => void;
   uploadedDocName: string;
@@ -12,17 +18,20 @@ interface CampaignPromptBoxProps {
   handleDragOver: (e: React.DragEvent) => void;
   handleDragLeave: () => void;
   handleDrop: (e: React.DragEvent) => void;
-  handleDocumentUpload: (e: React.ChangeEvent<HTMLInputElement>) => void;
   handleRemoveDocument: () => void;
-  onClearAll: () => void;
   onSend?: () => void;
   sending?: boolean;
-  allowAttachments?: boolean;
   placeholder?: string;
   variant?: 'landing' | 'conversation';
 }
 
 export default function CampaignPromptBox({
+  channels,
+  channelPicker,
+  channelsOpen,
+  onChannelsOpenChange,
+  singlePost,
+  onToggleMode,
   prompt,
   setPrompt,
   uploadedDocName,
@@ -32,16 +41,64 @@ export default function CampaignPromptBox({
   handleDragOver,
   handleDragLeave,
   handleDrop,
-  handleDocumentUpload,
   handleRemoveDocument,
-  onClearAll,
   onSend,
   sending = false,
-  allowAttachments = true,
   placeholder = 'Mô tả chiến dịch bạn muốn tạo...',
   variant = 'landing',
 }: CampaignPromptBoxProps) {
   const isLanding = variant === 'landing';
+  const supportsPopover = typeof HTMLElement !== 'undefined' && typeof HTMLElement.prototype.showPopover === 'function';
+  const channelLabel = channels.map(({ platform, count }) =>
+    platform === 'Facebook' ? `${count} Page Facebook` : platform === 'Zalo' ? `${count} Zalo OA` : `${count} tài khoản TikTok`
+  ).join(', ');
+  const pickerId = useId();
+  const modeName = useId();
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const pickerRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const trigger = triggerRef.current;
+    const picker = pickerRef.current;
+    if (!picker || !trigger) return;
+    if (!channelsOpen) {
+      if (supportsPopover && picker.matches(':popover-open')) picker.hidePopover();
+      return;
+    }
+    if (supportsPopover && !picker.matches(':popover-open')) picker.showPopover();
+
+    const viewport = window.visualViewport;
+    const position = () => {
+      const rect = trigger.getBoundingClientRect();
+      const gap = 8;
+      const top = viewport?.offsetTop ?? 0;
+      const left = viewport?.offsetLeft ?? 0;
+      const bottom = top + (viewport?.height ?? window.innerHeight);
+      const right = left + (viewport?.width ?? window.innerWidth);
+      const above = rect.top - top - gap * 2;
+      const below = bottom - rect.bottom - gap * 2;
+      picker.style.maxWidth = Math.max(0, right - left - gap * 2) + 'px';
+      const up = below < picker.scrollHeight + 2 && above > below;
+      picker.style.maxHeight = Math.max(0, up ? above : below) + 'px';
+      picker.style.left = Math.max(left + gap, Math.min(rect.left, right - gap - picker.offsetWidth)) + 'px';
+      picker.style.top = (up ? rect.top - gap - picker.offsetHeight : rect.bottom + gap) + 'px';
+    };
+    position();
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(position) : null;
+    observer?.observe(trigger);
+    if (picker.firstElementChild) observer?.observe(picker.firstElementChild);
+    window.addEventListener('resize', position);
+    window.addEventListener('scroll', position, true);
+    viewport?.addEventListener('resize', position);
+    viewport?.addEventListener('scroll', position);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', position);
+      window.removeEventListener('scroll', position, true);
+      viewport?.removeEventListener('resize', position);
+      viewport?.removeEventListener('scroll', position);
+    };
+  }, [channelsOpen, supportsPopover]);
   return (
     <div
       className={`${isLanding ? 'campaign-chat-home-composer p-3 sm:p-4' : 'campaign-chat-conversation-composer px-3 py-2.5'} relative flex w-full flex-col font-sans ${isDragging ? 'is-dragging' : ''}`}
@@ -50,6 +107,7 @@ export default function CampaignPromptBox({
       onDrop={handleDrop}
     >
       <textarea
+        aria-label={placeholder}
         value={prompt}
         onChange={(event) => setPrompt(event.target.value)}
         onKeyDown={(event) => {
@@ -104,63 +162,71 @@ export default function CampaignPromptBox({
         </div>
       )}
 
-      {/* Bottom toolbar with attachment icons */}
-      <div className="-mb-2 flex w-full shrink-0 items-center gap-1 pt-2">
-        {/* Attach document */}
-        {allowAttachments && <label
-          className="campaign-chat-home-tool group relative flex size-9 cursor-pointer items-center justify-center rounded-full transition-colors"
-          title="Đính kèm tài liệu (PDF, DOCX, TXT, MD, Excel, CSV)"
-        >
-          <Paperclip className="h-4 w-4" />
-          <input
-            type="file"
-            accept=".txt,.md,.pdf,.docx,.xlsx,.xls,.csv"
-            onChange={handleDocumentUpload}
-            className="hidden"
-            disabled={loadingDoc}
-          />
-        </label>}
-
-        {/* Attach image */}
-        {allowAttachments && <label
-          className="campaign-chat-home-tool group relative flex size-9 cursor-pointer items-center justify-center rounded-full transition-colors"
-          title="Đính kèm ảnh"
-        >
-          <ImageIcon className="h-4 w-4" />
-          <input
-            type="file"
-            accept="image/*"
-            onChange={handleDocumentUpload}
-            className="hidden"
-            disabled={loadingDoc}
-          />
-        </label>}
-
-        <div className="flex-1" />
-
-        {(prompt || uploadedDocName) && (
+      <div className="@container pt-2">
+        <div className="flex flex-wrap items-center gap-1.5 @sm:gap-2">
           <button
             type="button"
-            onClick={onClearAll}
-            aria-label="Xóa nội dung đã nhập"
-            title="Xóa nội dung đã nhập"
-            className="campaign-chat-home-tool flex size-9 items-center justify-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            ref={triggerRef}
+            popoverTarget={supportsPopover ? pickerId : undefined}
+            aria-expanded={channelsOpen}
+            aria-controls={pickerId}
+            aria-haspopup="dialog"
+            aria-label={`Chọn nền tảng và Page, ${channelLabel}`}
+            title={channelLabel}
+            onClick={() => {
+              if (!supportsPopover) onChannelsOpenChange(!channelsOpen);
+            }}
+            disabled={sending}
+            className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container-lowest p-1.5 @sm:px-2 text-xs text-on-surface hover:bg-primary/5 focus-visible:border-primary focus-visible:outline-none aria-expanded:border-primary disabled:opacity-50"
           >
-            <Trash2 className="h-4.5 w-4.5" />
+            {channels.map(({ platform, count }) => (
+              <span key={platform} className="inline-flex items-center gap-1 font-medium tabular-nums">
+                <img src={platform === 'Facebook' ? '/marketing-suite/facebook-logo.svg' : platform === 'Zalo' ? '/marketing-suite/zalo-logo.svg' : '/marketing-suite/tiktok-logo.svg'}
+                  alt="" className={`size-4 object-contain ${platform === 'TikTok' ? '[.dark_&]:invert' : ''}`} />
+                {count}
+              </span>
+            ))}
           </button>
-        )}
-        {onSend && (
-          <button
-            type="button"
-            onClick={onSend}
-            disabled={!prompt.trim() || sending || loadingDoc}
-            aria-label="Gửi tin nhắn"
-            title="Gửi tin nhắn (Enter)"
-            className="campaign-chat-home-send flex size-9 items-center justify-center rounded-full text-white transition-colors disabled:cursor-not-allowed"
+          <div
+            ref={pickerRef}
+            id={pickerId}
+            popover={supportsPopover ? 'auto' : undefined}
+            hidden={!supportsPopover && !channelsOpen}
+            role="dialog"
+            aria-label="Chọn nền tảng và Page"
+            onToggle={event => onChannelsOpenChange(event.newState === 'open')}
+            className="fixed inset-auto m-0 w-96 overflow-y-auto overscroll-contain rounded-xl border border-outline-variant bg-surface-container-lowest text-on-surface shadow-lg"
           >
-            {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <SendHorizontal className="h-4 w-4" />}
-          </button>
-        )}
+            {channelsOpen && channelPicker}
+          </div>
+          <div role="radiogroup" aria-label="Hình thức đăng" className="inline-flex shrink-0 rounded-full border border-outline-variant bg-surface-container-low p-0.5">
+            {[true, false].map(single => {
+              const Icon = single ? Zap : CalendarClock;
+              return (
+                <label key={String(single)} className="relative cursor-pointer rounded-full">
+                  <input type="radio" name={modeName} checked={singlePost === single} disabled={sending}
+                    onChange={onToggleMode} className="peer sr-only" />
+                  <span className="flex min-h-8 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2 @sm:px-2.5 text-xs font-medium text-on-surface-variant transition-colors hover:text-on-surface peer-checked:bg-primary peer-checked:text-on-primary peer-checked:shadow-xs peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary peer-disabled:opacity-50">
+                    <Icon size={14} aria-hidden="true" className="hidden @sm:block" />
+                    {single ? 'Một bài' : 'Nhiều bài'}
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+          {onSend && (
+            <button
+              type="button"
+              onClick={onSend}
+              disabled={!prompt.trim() || sending || loadingDoc}
+              aria-label="Gửi tin nhắn"
+              title="Gửi tin nhắn (Enter)"
+              className="campaign-chat-home-send ml-auto flex size-9 shrink-0 items-center justify-center rounded-full text-on-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed"
+            >
+              {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <SendHorizontal className="h-4 w-4" />}
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );

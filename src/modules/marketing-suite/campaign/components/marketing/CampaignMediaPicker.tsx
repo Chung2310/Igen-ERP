@@ -12,6 +12,8 @@ import { fileType, MediaPreview, type MediaFile } from './campaignMediaFiles';
 type PickerProps = {
   title: string;
   videoOnly: boolean;
+  imageOnly?: boolean;
+  restrictToImages?: boolean;
   initial?: MediaFile[];
   existing?: string[];
   onClose: () => void;
@@ -22,7 +24,7 @@ const focus = 'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-vis
 const iconButton = cn('inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-on-surface-variant hover:bg-surface-container', focus);
 const primaryButton = cn('inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-on-primary enabled:hover:bg-primary/90', focus);
 
-export function CampaignMediaPicker({ title, videoOnly, initial = [], existing, onClose, onConfirm }: PickerProps) {
+export function CampaignMediaPicker({ title, videoOnly, imageOnly, restrictToImages, initial = [], existing, onClose, onConfirm }: PickerProps) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState(initial);
@@ -45,10 +47,10 @@ export function CampaignMediaPicker({ title, videoOnly, initial = [], existing, 
     const type = fileType(item);
     return item.name.toLocaleLowerCase('vi').includes(term) && (type === 'folder'
       ? item.name !== '_GOOGLE DOCUMENTS' && item.storageProvider !== 'google-drive'
-      : type === 'video' || (!videoOnly && type === 'image'));
+      : (!imageOnly && !restrictToImages && type === 'video') || (!videoOnly && type === 'image'));
   });
   const selectedIds = new Set(files.map(item => item._id));
-  const hint = videoOnly ? 'Một video tối đa 200 MB' : 'Tối đa 10 ảnh hoặc 1 video';
+  const hint = imageOnly ? 'Ảnh bìa đầu tiên · Mỗi ảnh tối đa 1 MB' : videoOnly ? 'Một video tối đa 200 MB' : restrictToImages ? 'Tối đa 10 ảnh · 20 MB mỗi ảnh' : 'Tối đa 10 ảnh hoặc 1 video';
   const savedPost = existing !== undefined;
 
   useEffect(() => {
@@ -86,8 +88,9 @@ export function CampaignMediaPicker({ title, videoOnly, initial = [], existing, 
     if (!list?.length || saving) return;
     try {
       const added = Array.from(list, localFile => {
+        if (imageOnly && localFile.size > 1024 * 1024) throw new Error('Ảnh Zalo OA tối đa 1 MB.');
         const { mediaType } = validateEditorMediaMetadata(localFile);
-        if (mediaType === 'audio' || (videoOnly && mediaType !== 'video')) throw new Error('Tệp không phù hợp với bài viết.');
+        if (mediaType === 'audio' || ((imageOnly || restrictToImages) && mediaType !== 'image') || (videoOnly && mediaType !== 'video')) throw new Error('Tệp không phù hợp với bài viết.');
         return { localFile, name: localFile.name, kind: mediaType, _id: crypto.randomUUID() } satisfies MediaFile;
       });
       const next = [...files, ...added];
@@ -211,10 +214,10 @@ export function CampaignMediaPicker({ title, videoOnly, initial = [], existing, 
             <CloudUpload size={36} strokeWidth={1.5} className="text-primary" aria-hidden="true" />
             <div>
               <p className="font-semibold">Kéo và thả {videoOnly ? 'video' : 'tệp'} vào đây</p>
-              <p className="mt-1 text-pretty text-xs text-on-surface-variant">{!videoOnly && 'JPG, PNG, WebP, GIF · 20 MB mỗi ảnh. '}MP4, MOV, WebM · 200 MB mỗi video.</p>
+              <p className="mt-1 text-pretty text-xs text-on-surface-variant">{imageOnly || restrictToImages ? hint : <>{!videoOnly && 'JPG, PNG, WebP, GIF · 20 MB mỗi ảnh. '}MP4, MOV, WebM · 200 MB mỗi video.</>}</p>
             </div>
             <input ref={input} type="file" hidden aria-label="Tệp từ thiết bị" multiple={!videoOnly}
-              accept={videoOnly ? '.mp4,.mov,.webm' : files.length ? '.jpg,.jpeg,.png,.webp,.gif' : '.jpg,.jpeg,.png,.webp,.gif,.mp4,.mov,.webm'}
+              accept={videoOnly ? '.mp4,.mov,.webm' : imageOnly || restrictToImages || files.length ? '.jpg,.jpeg,.png,.webp,.gif' : '.jpg,.jpeg,.png,.webp,.gif,.mp4,.mov,.webm'}
               onChange={event => { addLocal(event.currentTarget.files); event.currentTarget.value = ''; }} />
             <button type="button" disabled={full || saving} onClick={() => input.current?.click()} className={primaryButton}>Chọn từ thiết bị</button>
           </div>}

@@ -709,6 +709,7 @@ export default function MarketingTab() {
 
           {subTab === "TẠO CHIẾN DỊCH" && (
             <CampaignPlannerTab
+              canUseMarketingTools={canManageAutomation}
               userProfile={userProfile}
             />
           )}
