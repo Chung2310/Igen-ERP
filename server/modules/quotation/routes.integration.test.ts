@@ -7,6 +7,8 @@ import { MongoMemoryReplSet } from "mongodb-memory-server";
 import { ObjectId } from "mongodb";
 import PizZip from "pizzip";
 import quotationRouter from "./router";
+import { config } from "./config";
+import * as cloudinary from "./cloudinary";
 import { CompanyModel } from "../../model/company.model";
 import { BranchModel } from "../../model/branch.model";
 import { UserModel } from "../../model/user.model";
@@ -608,9 +610,18 @@ describe("quotation routes use ERP scope and capability checks", () => {
     const revised = (await (await post(acceptancePath, acceptanceInfo, accepted.updatedAt, "PATCH")).json()).record;
     expect(revised.documentInfo.customerName).toBe("Khách nghiệm thu");
     expect((await (await request(acceptancePath)).json()).contract.customerName).toBe("Khách hợp đồng");
+    vi.spyOn(config, "cloudinary", "get").mockReturnValue({ cloudName: "test", apiKey: "test", apiSecret: "test" });
+    const upload = vi.spyOn(cloudinary, "uploadCompanyFile").mockResolvedValue({
+      publicId: "qa/acceptance", assetId: "qa-asset", resourceType: "raw",
+    });
     const acceptanceFileResponse = await request(`/acceptance-records/${accepted._id}/docx`);
     expect(acceptanceFileResponse.status).toBe(200);
-    const acceptanceDocument = new PizZip(Buffer.from(await acceptanceFileResponse.arrayBuffer())).file("word/document.xml")?.asText() || "";
+    const bytes = Buffer.from(await acceptanceFileResponse.arrayBuffer());
+    expect(upload).toHaveBeenCalledTimes(1);
+    expect(upload.mock.calls[0][0]).toEqual(bytes);
+    const stored = await collection("companyFiles").findOne({ publicId: "qa/acceptance" });
+    expect(stored).toMatchObject({ bytes: bytes.length, companyId: scope().companyId });
+    const acceptanceDocument = new PizZip(bytes).file("word/document.xml")?.asText() || "";
     const acceptanceDocumentText = acceptanceDocument.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
     expect(acceptanceDocumentText).toContain("Dịch vụ");
     expect(acceptanceDocumentText).toContain("Khách nghiệm thu");
