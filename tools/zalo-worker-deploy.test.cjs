@@ -15,6 +15,12 @@ test('the runtime diagnostic is included in the Docker build context and runner 
   assert.ok(fs.existsSync(path.join(root, 'tools/check-zalo-worker-env.cjs')));
 });
 
+test('Compose starts the campaign runtime inside the API only', () => {
+  const compose = fs.readFileSync(path.join(root, 'docker-compose.yml'), 'utf8');
+  assert.doesNotMatch(compose, /^  marketing-worker:/m);
+  assert.match(compose, /MARKETING_CAMPAIGN_IN_API: "true"/);
+});
+
 test('resolved Compose runs the Zalo sender in the API container and preserves its queue namespace', { skip: !dockerAvailable && 'Docker is unavailable' }, () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zbs-compose-test-'));
   try {
@@ -30,6 +36,8 @@ test('resolved Compose runs the Zalo sender in the API container and preserves i
       const services = compose(prefix);
       const api = services['igen-erp'];
       assert.equal(services['zalo-worker'], undefined);
+      assert.equal(services['marketing-worker'], undefined);
+      assert.equal(api.environment.MARKETING_CAMPAIGN_IN_API, 'true');
       assert.equal(api.environment.MARKETING_WORKER_ROLE, 'zbs');
       assert.equal(api.environment.MARKETING_WORKERS_ENABLED, 'true');
       assert.equal(api.environment.MARKETING_QUEUE_PREFIX, prefix || 'igen-erp-production-marketing');
@@ -59,6 +67,31 @@ test('both deploy scripts have valid shell syntax and guard in-process Zalo work
     assert.ok(script.includes('worker_healthy'));
     assert.ok(script.includes('label=com.docker.compose.service=zalo-worker'));
     assert.ok(!/up -d[^\n]*\bzalo-worker\b/.test(script));
+    assert.doesNotMatch(script, /up -d[^\n]*\bmarketing-worker\b/);
+    assert.match(script, /label=com.docker.compose.service=marketing-worker/);
+    assert.ok(script.indexOf('docker stop -t 30') < script.indexOf(' up -d '));
+    assert.ok(script.indexOf('for id in $campaign_ids') > script.indexOf('State.Health.Status'));
+    const prepare = script.slice(script.indexOf('campaign_ids='), script.indexOf('IMAGE_TAG=', script.indexOf('campaign_ids=')));
+    const cleanup = script.slice(script.indexOf('trap - EXIT'), script.indexOf('\n', script.indexOf('for id in $campaign_ids')));
+    for (const rollback of [false, true]) {
+      const simulation = cp.spawnSync(bash, ['-s'], { encoding: 'utf8', input: `
+        set -eu
+        CONTAINER_NAME=igen-test
+        previous_image=old
+        docker() {
+          case "$1" in
+            ps) echo worker1 ;;
+            inspect) echo old ;;
+            stop|start|rm) echo "$*" ;;
+            *) exit 2 ;;
+          esac
+        }
+        ${prepare}
+        ${rollback ? 'exit 1' : cleanup}
+      ` });
+      assert.equal(simulation.status, rollback ? 1 : 0, simulation.stderr);
+      assert.deepEqual(simulation.stdout.trim().split(/\r?\n/), ['stop -t 30 worker1', rollback ? 'start worker1' : 'rm worker1']);
+    }
   }
   assert.ok(scripts[1].indexOf('ERP production health check passed.') < scripts[1].indexOf('in-process Zalo worker health checks passed.'));
   assert.ok(scripts[1].includes('expected_image'));

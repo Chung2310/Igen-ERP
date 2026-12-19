@@ -4,7 +4,8 @@ services:
     container_name: ${CONTAINER_NAME:-igen-erp}
     restart: always
     stop_grace_period: 30s
-    mem_limit: 1536m
+    # Combined API and campaign worker memory budget.
+    mem_limit: 2560m
     mem_reservation: 512m
     ports:
       - "3000:3000"
@@ -16,6 +17,7 @@ services:
       MARKETING_QUEUE_PREFIX: "${MARKETING_QUEUE_PREFIX:-${CONTAINER_NAME:-igen-erp}-marketing}"
       MARKETING_WORKERS_ENABLED: "true"
       MARKETING_WORKER_ROLE: "zbs"
+      MARKETING_CAMPAIGN_IN_API: "true"
       IGENCUT_RELEASE_DIR: "/app/igencut-releases"
       ZBS_WORKER_HEARTBEAT_FILE: "/tmp/zbs-worker-heartbeat"
     volumes:
@@ -36,30 +38,6 @@ services:
     dns:
       - 8.8.8.8
       - 1.1.1.1
-    logging:
-      driver: "json-file"
-      options:
-        max-size: "10m"
-        max-file: "3"
-
-  # Campaign worker: prepare/media/verify/publish jobs and the campaign scheduler.
-  # The Zalo (zbs) worker already runs inside igen-erp, so this role must not be "all" or "zbs".
-  marketing-worker:
-    image: ghcr.io/chung2310/igen-erp:${IMAGE_TAG:-latest}
-    restart: unless-stopped
-    stop_grace_period: 30s
-    mem_limit: 1024m
-    command: ["node", "dist-server/marketing-worker.cjs"]
-    env_file: [.env]
-    volumes:
-      - ai_settlement_journal:/app/server/cache/ai-settlements
-    environment:
-      MARKETING_WORKERS_ENABLED: "true"
-      MARKETING_WORKER_ROLE: "campaign"
-      MARKETING_QUEUE_PREFIX: "${MARKETING_QUEUE_PREFIX:-${CONTAINER_NAME:-igen-erp}-marketing}"
-    networks: [default_network]
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
     logging:
       driver: "json-file"
       options:

@@ -14,9 +14,10 @@ function inspectEnv(env, defaultApp = false) {
   if (env.MONGODB_USER || env.MONGODB_PASSWORD) {
     check('MONGODB_USER / MONGODB_PASSWORD', present('MONGODB_USER') && present('MONGODB_PASSWORD'));
   }
-  if (env.MARKETING_WORKER_ROLE !== 'zbs') {
+  if (env.MARKETING_WORKER_ROLE !== 'zbs' || env.MARKETING_CAMPAIGN_IN_API === 'true') {
     check('REDIS_HOST', present('REDIS_HOST'));
-    check('REDIS_PORT', /^\d+$/.test(env.REDIS_PORT || '') && Number(env.REDIS_PORT) > 0 && Number(env.REDIS_PORT) <= 65535);
+    const port = env.REDIS_PORT || '6379';
+    check('REDIS_PORT', /^\d+$/.test(port) && Number(port) > 0 && Number(port) <= 65535);
   }
   for (const key of ['ZALO_APP_ID', 'ZALO_APP_SECRET']) rows.push({ key, ok: present(key), required: defaultApp });
   rows.push({ key: 'ZALO_OA_SECRET_KEY (webhook)', ok: present('ZALO_OA_SECRET_KEY'), required: false });
