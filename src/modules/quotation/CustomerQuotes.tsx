@@ -731,7 +731,11 @@ function CustomerQuoteDialog({
               {missingProducts.length > 0 && (
                 <div className="cq-missing-products" role="status">
                   <strong>Chưa có trong bảng giá</strong>
-                  <ul>{missingProducts.map((name) => <li key={name}>{name}</li>)}</ul>
+                  <ul>{missingProducts.map((name) => <li key={name}>{name}
+                    <button type="button" className="cq-remove-btn" aria-label={`Bỏ ${name}`}
+                      disabled={busy || !hasQuotationCapability("quotation:manage")}
+                      onClick={() => setMissingProducts(current => current.filter(item => item !== name))}>✕</button>
+                  </li>)}</ul>
                   <small>Các sản phẩm này chưa có trong danh mục.</small>
                 </div>
               )}

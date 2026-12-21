@@ -261,6 +261,30 @@ describe("quotation routes use ERP scope and capability checks", () => {
     expect(quote.total).toBe(0);
     expect((await add(quote.updatedAt, [item])).status).toBe(409);
   });
+  it("removes only matching draft products and keeps at least one item", async () => {
+    const source = await collection("quotes").findOne({ _id: quoteId });
+    const id = new ObjectId();
+    await collection("quotes").insertOne({ ...source, _id: id, quoteNumber: String(id), kind: "customer", status: "draft",
+      lines: [source!.lines[0]], missingProducts: ["Bơm", "Ống"] });
+    const remove = (revision: string, target: object, actor = "manager") => request(`/quotes/${id}`, actor, {
+      method: "PATCH", headers: { "If-Unmodified-Since": revision },
+      body: JSON.stringify({ customerProduct: { remove: { index: 0, ...target } } }),
+    });
+    const revision = source!.updatedAt.toISOString();
+    const line = { catalogItemId: source!.lines[0].catalogItemId };
+    expect((await remove(revision, line, "viewer")).status).toBe(403);
+    expect((await remove(revision, { missingName: "Ống" })).status).toBe(409);
+    const first = await remove(revision, { missingName: "Bơm" });
+    expect(first.status).toBe(200);
+    const { quote } = await first.json();
+    expect(quote.missingProducts).toEqual(["Ống"]);
+    expect((await remove(revision, line)).status).toBe(409);
+    const second = await remove(quote.updatedAt, line);
+    expect(second.status).toBe(200);
+    const saved = await collection("quotes").findOne({ _id: id });
+    expect(saved!.lines).toEqual([]);
+    expect((await remove(saved!.updatedAt.toISOString(), { missingName: "Ống" })).status).toBe(422);
+  });
   it("edits one draft customer product without changing quantities, totals or catalog prices", async () => {
     const { product } = await seedProducts();
     const source = await collection("quotes").findOne({ _id: quoteId });
