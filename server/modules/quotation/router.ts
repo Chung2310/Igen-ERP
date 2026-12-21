@@ -2150,7 +2150,7 @@ app.patch("/quotes/:id", async (request, response) => {
   if (!quote) return fail(response, "Không tìm thấy báo giá.", 404);
   if (quote.status !== "draft" && quote.status !== "needs_info" && quote.status !== "pending_review" && quote.status !== "rejected") return fail(response, "Chỉ có thể chỉnh sửa báo giá đang ở trạng thái nháp, chờ duyệt hoặc cần chỉnh sửa.", 409);
   const saveCustomerQuote = async (
-    changes: Pick<Quote, "lines"> | Pick<Quote, "customerName" | "customerEmail" | "customerPhone">,
+    changes: Pick<Quote, "lines"> | Pick<Quote, "missingProducts"> | Pick<Quote, "customerName" | "customerEmail" | "customerPhone">,
     action: string, details: Record<string, unknown>,
   ) => {
     const updatedAt = new Date(Math.max(Date.now(), quote.updatedAt.getTime() + 1));
@@ -2179,7 +2179,25 @@ app.patch("/quotes/:id", async (request, response) => {
     if (quote.kind !== "customer" || quote.status !== "draft") return fail(response, "Chỉ có thể sửa sản phẩm trong báo giá nháp.", 409);
     if (!isRecord(customerProduct)) return fail(response, "Thông tin sản phẩm không hợp lệ.", 422);
     const lines = [...quote.lines];
-    const { additions } = customerProduct;
+    const { additions, remove } = customerProduct;
+    if (remove !== undefined) {
+      if (!isRecord(remove) || typeof remove.index !== "number" || !Number.isInteger(remove.index)
+        || remove.index < 0 || additions !== undefined || customerProduct.fields !== undefined || updates !== undefined) {
+        return fail(response, "Thông tin sản phẩm cần xóa không hợp lệ.", 422);
+      }
+      const missingProducts = [...(quote.missingProducts ?? [])];
+      const { index, catalogItemId, missingName } = remove;
+      const missing = typeof missingName === "string" && catalogItemId === undefined;
+      if (missing ? missingProducts[index] !== missingName
+        : missingName !== undefined || typeof catalogItemId !== "string" || lines[index]?.catalogItemId !== catalogItemId) {
+        return fail(response, "Danh sách sản phẩm đã thay đổi. Vui lòng tải lại trang.", 409);
+      }
+      if (lines.length + missingProducts.length <= 1) return fail(response, "Báo giá cần ít nhất một sản phẩm.", 422);
+      if (missing) missingProducts.splice(index, 1);
+      else lines.splice(index, 1);
+      return saveCustomerQuote(missing ? { missingProducts } : { lines }, "customer_quote_product_removed",
+        missing ? { index, missingName } : { index, catalogItemId });
+    }
     if (additions !== undefined) {
       assertQuotationPermission("quotation-price-book:read");
       if (!Array.isArray(additions) || !additions.length || lines.length + additions.length > 100) {
