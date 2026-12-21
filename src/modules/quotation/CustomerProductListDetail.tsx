@@ -38,6 +38,7 @@ export default function CustomerProductListDetail({
   const [editingInfo, setEditingInfo] = useState(false);
   const [editingIndex, setEditingIndex] = useState<number | "add" | null>(null);
   const editTrigger = useRef<HTMLButtonElement>(null);
+  const productsHeading = useRef<HTMLHeadingElement>(null);
   const [generatingFile, setGeneratingFile] = useState(false);
   const [savedExport, setSavedExport] = useState<GeneratedFileRef | null>(null);
   const [exportJob, setExportJob] = useState<GeneratedExportStatus | null>(null);
@@ -235,6 +236,22 @@ export default function CustomerProductListDetail({
     setError("");
     onChanged();
     onToast(message, "success");
+  };
+
+  const removeButton = (index: number, name: string, line?: Quote["lines"][number]) => {
+    if (!canEdit) return null;
+    const label = line ? `${name} ${line.sku}` : name;
+    return <button type="button" className="button button-soft button-compact quote-delete-action"
+      aria-label={`Xóa ${label}`} aria-haspopup="dialog" disabled={busy || totalItemsCount <= 1}
+      aria-describedby={totalItemsCount <= 1 ? "quote-product-minimum" : undefined}
+      onClick={async () => {
+        if (!await confirm({ title: "Xóa sản phẩm khỏi báo giá?", message: label, confirmLabel: "Xóa sản phẩm", tone: "danger" })) return;
+        await run(async () => {
+          const remove = line ? { index, catalogItemId: line.catalogItemId } : { index, missingName: name };
+          await saveDraft({ customerProduct: { remove } }, "Đã xóa sản phẩm khỏi báo giá.");
+          productsHeading.current?.focus();
+        });
+      }}><Icon name="trash" size={15} />Xóa</button>;
   };
 
   return (
@@ -471,10 +488,11 @@ export default function CustomerProductListDetail({
               <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
               <polyline points="22 4 12 14.01 9 11.01" />
             </svg>
-            <h2>Sản phẩm có trong danh mục</h2>
+            <h2 ref={productsHeading} tabIndex={-1}>Sản phẩm có trong danh mục</h2>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-semibold tabular-nums">{quote.lines.length} sản phẩm</span>
+            {canEdit && totalItemsCount === 1 && <small id="quote-product-minimum">Báo giá cần ít nhất một sản phẩm.</small>}
             {canAdd && <button type="button" className="button button-primary" aria-haspopup="dialog"
               disabled={busy || quote.lines.length >= 100} onClick={event => {
                 editTrigger.current = event.currentTarget;
@@ -514,6 +532,7 @@ export default function CustomerProductListDetail({
                             editTrigger.current = event.currentTarget;
                             setEditingIndex(index);
                           }}><Icon name="edit" size={15} />Sửa</button>}
+                        {removeButton(index, line.name, line)}
                       </div>
                     </div>
                   </td>
@@ -555,6 +574,7 @@ export default function CustomerProductListDetail({
             {quote.missingProducts.map((name, i) => (
               <span key={i} className="cqd-missing-chip">
                 <span>{name}</span>
+                {removeButton(i, name)}
               </span>
             ))}
           </div>

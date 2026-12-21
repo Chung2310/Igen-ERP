@@ -126,6 +126,24 @@ describe("CustomerQuotes create dialog UI and labels", () => {
     } });
   });
 
+  it("confirms removal from a draft and protects the last remaining product", async () => {
+    const line = { name: "Ống", sku: "SP1", catalogItemId: "a", unitPrice: 100, currency: "VND" };
+    const quote = { _id: "q", kind: "customer", status: "draft", customerName: "An", updatedAt: "2026-01-01",
+      lines: [line], missingProducts: ["Bơm"] };
+    state.api.mockResolvedValueOnce({ quote }).mockResolvedValueOnce({ quote: { ...quote, lines: [] } });
+    const confirm = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    render(<CustomerProductListDetail id="q" onBack={vi.fn()} onChanged={vi.fn()} onToast={vi.fn()} onAiUsed={vi.fn()}
+      confirm={confirm} onDeleteQuote={vi.fn()} onCreateEstimate={vi.fn()} />);
+    const remove = await screen.findByRole("button", { name: "Xóa Ống SP1" });
+    fireEvent.click(remove);
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    expect(state.api).toHaveBeenCalledTimes(1);
+    fireEvent.click(remove);
+    await waitFor(() => expect(screen.queryByLabelText("Xóa Ống SP1")).toBeNull());
+    expect(screen.getByLabelText("Xóa Bơm")).toHaveProperty("disabled", true);
+    expect(JSON.parse(state.api.mock.calls.at(-1)![1].body)).toEqual({ customerProduct: { remove: { index: 0, catalogItemId: "a" } } });
+  });
+
   it("adds products to a draft quote without quantities or duplicates", async () => {
     const first = { name: "Ống", sku: "SP1", catalogItemId: "a", unit: "m", unitPrice: 100, currency: "VND" };
     const quote = { _id: "q", kind: "customer", status: "draft", currency: "VND", customerName: "An", updatedAt: "2026-01-01", lines: [first] };
