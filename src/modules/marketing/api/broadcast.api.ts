@@ -5,7 +5,7 @@ export type BroadcastSource = "retail" | "student" | "worker";
 export type BroadcastAudience = { total: number; sendable: number; skipped: number };
 export type LegacyBroadcast = { _id: string; title: string; content: string; recipientCount: number; createdAt: string };
 export type BroadcastRecipient = { name: string; email: string; subject: string; text: string; status: "queued" | "sending" | "sent" | "failed" | "skipped"; error?: string };
-export type Broadcast = { _id: string; title: string; content: string; source: BroadcastSource; status: "draft" | "queued" | "sending" | "completed" | "interrupted"; recipients: BroadcastRecipient[]; createdAt: string };
+export type Broadcast = { _id: string; title: string; content: string; source: BroadcastSource; status: "draft" | "queued" | "sending" | "completed" | "interrupted"; recipients: BroadcastRecipient[]; createdAt: string; sendAt?: string | null };
 async function request<T>(source: BroadcastSource, branchId: string, path = "", body?: unknown): Promise<T> {
   return withRequestTimeout(async signal => {
   const response = await fetch(`/api/v1/marketing/notifications/${source}${path}`, {
@@ -20,6 +20,6 @@ export const broadcastApi = {
   audience: (source: BroadcastSource, branchId: string, group: string, search: string) => request<BroadcastAudience>(source, branchId, `/audience?${new URLSearchParams({ group, search })}`),
   list: (source: BroadcastSource, branchId: string) => request<Broadcast[]>(source, branchId),
   legacy: (source: BroadcastSource, branchId: string) => request<LegacyBroadcast[]>(source, branchId, "/legacy"),
-  preview: (source: BroadcastSource, branchId: string, body: { title: string; content: string; search: string; requestKey: string; group?: string }) => request<Broadcast>(source, branchId, "/preview", body),
+  preview: (source: BroadcastSource, branchId: string, body: { title: string; content: string; search: string; requestKey: string; group?: string; sendAt?: string | null }) => request<Broadcast>(source, branchId, "/preview", body),
   send: (source: BroadcastSource, branchId: string, id: string) => request<Broadcast>(source, branchId, `/${encodeURIComponent(id)}/send`, {}),
 };

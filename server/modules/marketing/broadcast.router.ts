@@ -12,12 +12,13 @@ import { WorkerProjectModel } from "../worker-management/models/worker-project.m
 import { getAllowedOwnerIds, resolveOwnerFilter } from "../student-management/utils/auth.util";
 import { MarketingBroadcastModel } from "./models/marketing-broadcast.model";
 import { prepareBroadcastRecipients, renderBroadcast, matchesBroadcastGroup } from "./services/marketing-broadcast.service";
-import { BROADCAST_GROUPS, type BroadcastSource } from "../../../shared/marketing-broadcast";
+import { BROADCAST_GROUPS, broadcastScheduledAt, type BroadcastSource } from "../../../shared/marketing-broadcast";
 import { companyEmailService } from "../../service/company-email.service";
 
 export const broadcastRouter = Router();
 const fail = (message: string, status = 400) => Object.assign(new Error(message), { status });
-const schema = Joi.object({ requestKey: Joi.string().guid().required(), title: Joi.string().trim().max(200).pattern(/^[^\r\n]+$/).required(), content: Joi.string().trim().max(10000).required(), search: Joi.string().trim().max(100).allow("").default(""), group: Joi.string().max(30).default("all") }).unknown(false);
+const schema = Joi.object({ requestKey: Joi.string().guid().required(), title: Joi.string().trim().max(200).pattern(/^[^\r\n]+$/).required(), content: Joi.string().trim().max(10000).required(), search: Joi.string().trim().max(100).allow("").default(""), group: Joi.string().max(30).default("all"), sendAt: Joi.string().isoDate().strict().pattern(/(?:Z|[+-]\d{2}:\d{2})$/).allow(null).default(null) }).unknown(false);
+const scheduleKey = (value: unknown) => value instanceof Date ? value.toISOString() : value ? new Date(String(value)).toISOString() : "";
 const safe = (action: (req: any, res: any) => Promise<unknown>) => async (req: any, res: any, next: any) => {
   try { await action(req, res); } catch (error: any) {
     if (error.status) res.status(error.status).json({ message: error.message }); else next(error);
@@ -97,16 +98,20 @@ broadcastRouter.get("/:source/legacy", safe(async (req, res) => {
 }));
 broadcastRouter.post("/:source/preview", safe(async (req, res) => {
   const { value, error } = schema.validate(req.body);
+  if (error?.details.some(item => item.path[0] === "sendAt")) throw fail("Ngày và giờ gửi không hợp lệ. Vui lòng chọn lại lịch gửi.");
   if (error) throw fail("Kiểm tra tiêu đề, nội dung và nhóm người nhận (tiêu đề tối đa 200 ký tự, nội dung tối đa 10.000 ký tự).");
+  if (value.sendAt && !broadcastScheduledAt(value.sendAt.slice(0, 10), value.sendAt.slice(11, 16))) throw fail("Ngày và giờ gửi không hợp lệ. Vui lòng chọn lại lịch gửi.");
+  value.sendAt = value.sendAt ? new Date(value.sendAt) : null;
   // Validate tokens even when the audience is empty.
   renderBroadcast(value.title + value.content, { name: "", email: "" }, {}, req.broadcastSource);
   const currentScope = scope(req);
   const createdBy = String(req.user.id);
   const prior: any = await MarketingBroadcastModel.findOne({ companyCode: currentScope.companyCode, createdBy, requestKey: value.requestKey }).lean();
   if (prior) {
-    if (prior.branchId !== currentScope.branchId || prior.source !== currentScope.source || prior.title !== value.title || prior.content !== value.content || prior.audienceSearch !== value.search || (prior.audienceGroup || "all") !== value.group) throw fail("Yêu cầu đã được sử dụng cho nội dung khác.", 409);
+    if (prior.branchId !== currentScope.branchId || prior.source !== currentScope.source || prior.title !== value.title || prior.content !== value.content || prior.audienceSearch !== value.search || (prior.audienceGroup || "all") !== value.group || scheduleKey(prior.sendAt) !== scheduleKey(value.sendAt)) throw fail("Yêu cầu đã được sử dụng cho nội dung hoặc lịch gửi khác.", 409);
     return res.json({ data: output(prior) });
   }
+  if (value.sendAt && value.sendAt.valueOf() <= Date.now()) throw fail("Thời gian gửi phải ở tương lai. Vui lòng chọn lại ngày và giờ gửi.");
   const recipients = prepareBroadcastRecipients(await audience(req, value.search, value.group), value.title, value.content, req.broadcastSource);
   if (!recipients.some(person => person.status === "queued")) throw fail("Không có người nhận có email hợp lệ trong nhóm đã chọn.");
   if (BSON.calculateObjectSize({ recipients }) > 12 * 1024 * 1024) throw fail("Nội dung đợt gửi quá lớn. Vui lòng rút gọn nội dung hoặc thu hẹp nhóm người nhận.");
@@ -120,12 +125,15 @@ broadcastRouter.post("/:source/preview", safe(async (req, res) => {
     if (error.code !== 11000) throw error;
     row = await MarketingBroadcastModel.findOne({ companyCode: currentScope.companyCode, createdBy, requestKey: value.requestKey }).lean();
   }
-  if (!row || row.branchId !== currentScope.branchId || row.source !== currentScope.source || row.title !== value.title || row.content !== value.content || row.audienceSearch !== value.search || (row.audienceGroup || "all") !== value.group) throw fail("Yêu cầu đã được sử dụng cho nội dung khác.", 409);
+  if (!row || row.branchId !== currentScope.branchId || row.source !== currentScope.source || row.title !== value.title || row.content !== value.content || row.audienceSearch !== value.search || (row.audienceGroup || "all") !== value.group || scheduleKey(row.sendAt) !== scheduleKey(value.sendAt)) throw fail("Yêu cầu đã được sử dụng cho nội dung hoặc lịch gửi khác.", 409);
   res.json({ data: output(row) });
 }));
 broadcastRouter.post("/:source/:id/send", safe(async (req, res) => {
   if (!/^[a-f\d]{24}$/i.test(req.params.id)) throw fail("Mã đợt gửi không hợp lệ.");
   const filter = { _id: req.params.id, ...scope(req), createdBy: String(req.user.id) };
+  const draft: any = await MarketingBroadcastModel.findOne(filter).lean();
+  if (!draft) throw fail("Không tìm thấy đợt gửi.", 404);
+  if (draft.status === "draft" && draft.sendAt && new Date(draft.sendAt).valueOf() <= Date.now()) throw fail("Giờ hẹn đã qua. Vui lòng tạo lại thông báo với thời gian mới.", 409);
   const smtp = await companyEmailService.getSmtp(filter.companyCode);
   if (!smtp?.hasPassword) throw fail("Chưa cấu hình SMTP cho doanh nghiệp.");
   await MarketingBroadcastModel.updateOne({ ...filter, status: "draft", expiresAt: { $gt: new Date() } }, { $set: { status: "queued" } });
