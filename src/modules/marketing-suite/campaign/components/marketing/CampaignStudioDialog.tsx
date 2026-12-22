@@ -9,7 +9,6 @@ import { MarketingDialog } from '../../../shared/components/common/MarketingDial
 import { CampaignAiMediaChoices, type StudioWeek } from './CampaignAiMediaChoices';
 import { CampaignMediaPicker } from './CampaignMediaPicker';
 import { StudioPostContext, type StudioPostResult } from '../../../../../components/common/StudioPostContext';
-import { setupPrompt } from './CampaignSetupPrompts';
 import { fileType, MediaPreview, studioFile, type PostFiles } from './campaignMediaFiles';
 import { CampaignStudioTools } from '../../../../../components/common/CampaignStudioTools';
 
@@ -25,7 +24,6 @@ export function CampaignStudioDialog(props: {
   weeks: StudioWeek[]; posts: string[]; platforms: string[]; types: Medium[]; ratio: Ratio; files: PostFiles;
   initialPost?: number;
   singlePost: boolean; canUseVisualTools?: boolean; credits?: Record<number, number>;
-  brief: string;
   canUseMarketingTools: boolean; close: () => void;
   plans?: StudioPlans;
   fill?: boolean;
@@ -71,7 +69,7 @@ export function CampaignStudioDialog(props: {
     setPlans(next);
     setTypes(nextTypes);
     setStudio(null);
-    props.apply(nextTypes, ratio, files, next, fill, true);
+    props.apply(nextTypes, ratio, files, next, fill, !props.singlePost || !value);
   }
   const options = props.posts.map((label, i) => {
     const status = props.locked?.get(i + 1) || (files[i + 1]?.length ? 'Đã gắn ' + files[i + 1].length + ' tệp' : plans[i + 1] ? planNames[plans[i + 1].tool] + ' · Đã cấu hình' : fill ? 'Tự động' : 'Chưa gắn');
@@ -157,7 +155,7 @@ export function CampaignStudioDialog(props: {
             </li>)}
           </ul>
         </div> : <>
-          {!props.singlePost && <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+          {(!props.singlePost || plans[post]) && <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
             {plans[post] ? <>
               <strong>{planNames[plans[post].tool]} · Đã lưu{props.credits?.[post] != null && ' · ' + props.credits[post] + ' Credit'}</strong>
               <button type="button" className={action} onClick={() => savePlan()}>Gỡ cấu hình</button>
@@ -192,7 +190,7 @@ export function CampaignStudioDialog(props: {
           <button type="button" className={action} disabled={saving} aria-label="Đóng công cụ" onClick={() => setStudio(null)}><X size={18} aria-hidden="true" /></button>
         </header>
         <Suspense fallback={<p className="p-4 text-sm" role="status">Đang mở công cụ…</p>}>
-          <StudioPostContext.Provider value={{ batch: props.singlePost ? undefined : { post, current: plans[post], save: savePlan }, prompt: setupPrompt(props.brief, studio, props.platforms[studio % props.platforms.length], toolKind),
+          <StudioPostContext.Provider value={{ batch: { post, current: plans[post], save: savePlan }, prompt: '',
             vertical: props.platforms[studio % props.platforms.length] === 'TikTok', select: selectResult }}>
             <Studio canUseVisualTools={props.canUseVisualTools} campaignMedia campaignKind={toolKind} canUseMarketingTools={props.canUseMarketingTools}
               initialToolRequest={directToolId ? { toolId: directToolId, requestId: 1 } : undefined}
@@ -204,19 +202,13 @@ export function CampaignStudioDialog(props: {
         </Suspense>
         <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-outline-variant p-3">
           {error ? <p role="alert" className="text-sm text-error">{error}</p> :
-            <p role="status" className="text-pretty text-xs text-on-surface-variant">{!props.singlePost ? 'Bài ' + post + ' · Lưu cấu hình chưa trừ Credit.' : saving ? 'Đang chuẩn bị tệp…' : 'Công cụ dùng lượt AI khi tạo. Bạn có thể chọn kết quả trực tiếp cho bài này.'}</p>}
-          {props.singlePost && (directToolId !== 'create-image' && directToolId !== 'create-video') && (
-            <button type="button" className={primary} disabled={saving} onClick={() => setPicker(studio)} aria-haspopup="dialog">
-              {props.singlePost ? 'Chọn kết quả cho bài viết' : 'Gắn kết quả vào bài ' + (studio + 1)}
-            </button>
-          )}
+            <p role="status" className="text-pretty text-xs text-on-surface-variant">{props.singlePost ? 'Lưu cấu hình chưa trừ Credit. AI sẽ tạo media khi bạn xác nhận tạo bài.' : 'Bài ' + post + ' · Lưu cấu hình chưa trừ Credit.'}</p>}
         </footer>
       </section>
     </MarketingDialog>}
     {picker !== null && <CampaignMediaPicker title={'Bài ' + (picker + 1) + ' · ' + props.posts[picker]}
       initial={files[picker + 1]}
-      videoOnly={studio !== null ? toolKind === 'video' : platform === 'TikTok'}
-      restrictToImages={studio !== null && toolKind === 'image'}
+      videoOnly={platform === 'TikTok'}
       imageOnly={platform === 'Zalo'}
       onClose={() => setPicker(null)} onConfirm={items => assign(picker, items)} />}
   </MarketingDialog>;

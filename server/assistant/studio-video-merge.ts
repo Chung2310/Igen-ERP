@@ -57,6 +57,26 @@ function mediaInfo(output: string, maxDuration = 20): { duration: number; hasAud
   return { duration, hasAudio: Boolean(audioLine), signature: [videoCodec, size, frameRate, audioCodec, sampleRate].join(":") };
 }
 
+/** Server equivalent of the Studio extension tool's last-frame capture. */
+export async function captureStudioVideoLastFrame(jobId: string): Promise<string> {
+  const { buffer } = await fetchStudioVideoBinary(jobId);
+  if (!buffer.length || buffer.length > maxClipBytes) throw new AssistantError("Không thể đọc đoạn video trước để tạo tiếp.", 422);
+  const dir = await mkdtemp(join(tmpdir(), "igen-video-frame-"));
+  try {
+    const input = join(dir, "previous.mp4");
+    const output = join(dir, "last.jpg");
+    await writeFile(input, buffer);
+    // Decode the tail in presentation order, overwriting the same output until EOF.
+    await runFfmpeg(["-y", "-sseof", "-1", "-i", input, "-map", "0:v:0", "-an", "-vf",
+      "scale='min(1920,iw)':'min(1920,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2", "-q:v", "3", "-update", "1", output]);
+    const frame = await readFile(output);
+    if (!frame.length || frame.length > 4 * 1024 * 1024) throw new AssistantError("Khung hình cuối không hợp lệ.", 422);
+    return "data:image/jpeg;base64," + frame.toString("base64");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
 export async function mergeStudioVideoJobs(jobIds: string[], resolution: StudioVideoResolution, aspectRatio: StudioVideoAspectRatio): Promise<Buffer> {
   if (jobIds.length < 2 || jobIds.length > maxClips || new Set(jobIds).size !== jobIds.length) {
     throw new AssistantError("Danh sách video cần ghép không hợp lệ.", 400);

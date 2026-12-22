@@ -97,6 +97,6 @@ export function CampaignAiMediaChoices({ weeks, posts, platforms, types, onChang
         </li>;
       })}
     </ol>
-    {videos > 0 && <p className="text-pretty text-xs text-on-surface-variant">Video dọc 9:16 · 720p · 6 giây. {platforms.includes('TikTok') && 'Bạn cần duyệt video TikTok trước khi đăng.'}</p>}
+    {videos > 0 && <p className="text-pretty text-xs text-on-surface-variant">Video dọc 9:16 · 720p · Thời lượng theo kịch bản. {platforms.includes('TikTok') && 'Bạn cần duyệt video TikTok trước khi đăng.'}</p>}
   </section>;
 }

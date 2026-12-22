@@ -1,3 +1,4 @@
+import { secondsPerPart, maxVideoParts } from "./campaign-video-script";
 import { studioMedium, type CampaignStudioPlan } from "../../../../../shared/marketing-suite/campaign-studio";
 import { assistantImageTierDetails } from "../../../../../src/shared/assistant-image-generation";
 import { buildCampaignSchedule } from "./marketing-campaign-schedule.service";
@@ -32,7 +33,7 @@ export async function presenterDurations(plans: CampaignStudioPlan[] = [], userI
 
 function planCredits(plan: CampaignStudioPlan, seconds?: number) {
   switch (plan.tool) {
-    case "video": return getAiCreditCost("video", plan.model, { resolution: plan.resolution, durationSeconds: plan.duration });
+    case "video": return getAiCreditCost("video", plan.model, { resolution: plan.resolution, durationSeconds: plan.duration ?? secondsPerPart });
     case "ai-presenter": return getAiCreditCost("video", "heygen", { durationSeconds: seconds });
     case "image-motion": return getAiCreditCost("video", plan.motion.modelName);
     case "long-to-short": return getAiCreditCost("video", "opusclip");
@@ -85,7 +86,8 @@ export function estimateCampaignAi(input: CampaignAiEstimateInput, durations = n
   }
   const plans = new Map(input.studioPlans?.map(plan => [plan.post, plan]));
   if (input.studioPlans) {
-    if (!types || !plans.size || plans.size !== input.studioPlans.length || input.campaignType !== "campaign") {
+    if (!types || !plans.size || plans.size !== input.studioPlans.length ||
+        (input.campaignType !== "campaign" && !(input.campaignType === "single" && input.studioPlans.length === 1))) {
       throw new Error("Kiểm tra cấu hình AI Studio của chiến dịch.");
     }
     for (const [post, plan] of plans) {
@@ -93,7 +95,7 @@ export function estimateCampaignAi(input: CampaignAiEstimateInput, durations = n
         throw new Error("Bài " + post + " đã gắn media hoặc sai loại cấu hình AI.");
       }
       if (plan.tool === "video" && ((plan.refs?.filter(ref => ref.kind === "image").length ?? 0) > 6 ||
-        (plan.refs?.filter(ref => ref.kind === "video").length ?? 0) > (plan.duration > 10 ? 1 : 3))) {
+        (plan.refs?.filter(ref => ref.kind === "video").length ?? 0) > ((plan.duration ?? 0) > 10 ? 1 : 3))) {
         throw new Error("Quá nhiều tệp tham chiếu cho bài " + post);
       }
       if (slots[post - 1].platform === "TikTok" && plan.tool !== "image-motion" && plan.ratio !== "9:16") throw new Error("TikTok cần video dọc 9:16.");
@@ -112,10 +114,15 @@ export function estimateCampaignAi(input: CampaignAiEstimateInput, durations = n
   const mediaCredits = !imageCalls && !videoCalls ? 0 : normalizeAiCreditAmount(studioCredits
     ? studioCredits.reduce((sum, item) => sum + item.credits, 0)
     : imageCalls * getAiCreditCost("image", "google/gemini-nano-banana-2.1", { resolution: "1K" })
-      + videoCalls * getAiCreditCost("video", GEMINI_OMNI_VIDEO_MODEL, { resolution: "720p", durationSeconds: 6 }));
+      + videoCalls * getAiCreditCost("video", GEMINI_OMNI_VIDEO_MODEL, { resolution: "720p", durationSeconds: secondsPerPart }));
   const estimatedCredits = normalizeAiCreditAmount(
     (estimatedCalls - imageCalls - videoCalls) * getAiCreditCost("text", ERP_LLM_MODEL) + mediaCredits
   );
-  return { studioCredits, mediaCredits, totalSlots: slots.length, planningCalls, researchCalls, verificationCalls, candidateCalls, imageCalls, videoCalls, captionCalls, estimatedCredits,
-    estimatedCalls, maximumCalls: estimatedCalls + candidateCalls + (slots.length > 1 ? batches : 0) };
+  const scripted = input.studioPlans?.filter(plan => plan.tool === "video");
+  const extraCalls = (scripted?.length ?? videoCalls) * (maxVideoParts - 1);
+  const videoExtensionCredits = scripted
+    ? scripted.reduce((sum, plan) => sum + (maxVideoParts - 1) * planCredits({ ...plan, duration: secondsPerPart }), 0)
+    : extraCalls * getAiCreditCost("video", GEMINI_OMNI_VIDEO_MODEL, { resolution: "720p", durationSeconds: secondsPerPart });
+  return { videoExtensionCredits, studioCredits, mediaCredits, totalSlots: slots.length, planningCalls, researchCalls, verificationCalls, candidateCalls, imageCalls, videoCalls, captionCalls, estimatedCredits,
+    estimatedCalls, maximumCalls: estimatedCalls + extraCalls + candidateCalls + (slots.length > 1 ? batches : 0) };
 }

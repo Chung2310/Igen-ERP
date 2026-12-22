@@ -9,6 +9,7 @@ export interface IMarketingContent extends Document {
   outline?: string;
   imageUrl?: string;
   studioVideoJobId?: string;
+  studioVideoPartIds?: string[];
   videoUrl?: string;
   sourceVideoUrl?: string;
   videoCaptionProjectId?: Types.ObjectId | string;

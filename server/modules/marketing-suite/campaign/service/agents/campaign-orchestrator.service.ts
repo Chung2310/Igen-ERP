@@ -721,7 +721,13 @@ export class CampaignOrchestratorService {
         }
       } else {
         // Run Media Creator Agent (AI Generation)
-        await MediaCreatorAgentService.createMedia(slot, campaign);
+        await MediaCreatorAgentService.createMedia(slot, campaign, async () => {
+          const [active, owned] = await Promise.all([
+            MarketingCampaignModel.exists({ _id: campaign._id, companyCode: slot.companyCode, status: "active" }),
+            MarketingCampaignSlotModel.exists({ _id: slotId, lockId, status: "generating_media" }),
+          ]);
+          if (!active || !owned) throw new Error("Đã dừng nối video vì chiến dịch hoặc bài đăng không còn hoạt động.");
+        });
 
         await MarketingCampaignSlotModel.updateOne(
           { _id: slot._id, lockId },

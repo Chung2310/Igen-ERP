@@ -11,6 +11,7 @@ const MarketingContentSchema = new Schema<IMarketingContent>(
     outline: { type: String },
     imageUrl: { type: String },
     studioVideoJobId: { type: String },
+    studioVideoPartIds: { type: [String], default: undefined },
     videoUrl: { type: String },
     sourceVideoUrl: { type: String },
     videoCaptionProjectId: {

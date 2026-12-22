@@ -8,7 +8,7 @@ import { afterAll, beforeAll, expect, it, vi } from "vitest";
 vi.mock("./studio-videos", () => ({ fetchStudioVideoBinary: vi.fn() }));
 
 import { fetchStudioVideoBinary } from "./studio-videos";
-import { mergeStudioVideoJobs } from "./studio-video-merge";
+import { captureStudioVideoLastFrame, mergeStudioVideoJobs } from "./studio-video-merge";
 
 let directory = "";
 let first: Buffer;
@@ -43,6 +43,7 @@ afterAll(async () => {
 
 it.skipIf(!ffmpegAvailable)("combines differently sized clips into one playable MP4 and preserves audio when another clip is silent", async () => {
   vi.mocked(fetchStudioVideoBinary).mockImplementation(async jobId => ({ buffer: jobId === "first" ? first : second, contentType: "video/mp4" }));
+  expect(await captureStudioVideoLastFrame("first")).toMatch(/^data:image\/jpeg;base64,/);
   const video = await mergeStudioVideoJobs(["first", "second"], "360p", "16:9");
   expect(video.subarray(4, 8).toString()).toBe("ftyp");
   const path = join(directory, "result.mp4");

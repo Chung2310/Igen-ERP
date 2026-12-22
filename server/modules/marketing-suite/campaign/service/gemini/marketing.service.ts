@@ -707,6 +707,7 @@ Trả về JSON đúng schema.`;
   }
 
   async generateCampaignCandidate(input: {
+    videoDirection?: string;
     sourceBrief: string;
     campaignTitle: string;
     pillar: string;
@@ -743,7 +744,9 @@ Yêu cầu:
 - Zalo OA: tiêu đề tối đa 150 ký tự, bodyText là bài viết có mở đầu súc tích và các đoạn văn ngắn, không có chỉ dẫn nội bộ.
 - Facebook: bodyText là bài đăng sạch. TikTok: bodyText chỉ là caption, outline là storyboard video ngắn.
 - mediaPrompt viết bằng tiếng Anh và trung thành với nội dung.
-- Video sử dụng file khách hàng cung cấp; không tạo avatar hoặc lời thoại cho người ảo.
+${input.videoDirection ? `- Tạo video AI theo hướng dẫn: ${input.videoDirection}
+- Viết voiceScript bằng tiếng Việt, chỉ gồm lời thoại thực tế, không có mốc thời gian, hashtag hay chỉ dẫn quay. Độ dài tùy nội dung và thời lượng người dùng yêu cầu, ước tính 3 tiếng/giây, tối đa 345 tiếng. Không giới hạn lời thoại trong một đoạn 15 giây.
+- Viết câu ngắn, có điểm ngắt tự nhiên để có thể nối các đoạn liên tục. mediaPrompt mô tả hình ảnh, không lặp lời thoại.` : "- Video sử dụng file khách hàng cung cấp; không tạo avatar hoặc lời thoại cho người ảo."}
 - Không chứa placeholder hoặc ghi chú nội bộ.
 Trả về JSON đúng schema.`;
     const response = await generateText(input.model || GEMINI_HEAVY_MODEL, prompt, {
