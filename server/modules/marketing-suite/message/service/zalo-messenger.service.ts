@@ -4,6 +4,7 @@ import mongoose from "mongoose";
 import { ZaloConversationModel, ZaloMessageModel } from "../model/zalo-messenger.model.ts";
 import { AIReplyLogModel } from "../model/ai-reply-log.model.ts";
 import { AI_REPLY_PRIMARY_MODEL } from "../../../../../shared/marketing-suite/ai-reply-models";
+import { withPersonalSocialQuota } from "../../shared/social-quota";
 import { UserModel } from "../../../../model/user.model.ts";
 import { zaloCredentialsForIntegration, zaloConfigError } from "../../shared/zalo-app-config";
 import { SocialIntegrationModel } from "../../shared/model/social-integration.model.ts";
@@ -76,7 +77,7 @@ export const zaloMessengerService = {
         isMock: false
       };
 
-      await UserModel.findByIdAndUpdate(userId, { zaloIntegration });
+      await withPersonalSocialQuota(userId, { zaloIntegration }, async () => UserModel.findByIdAndUpdate(userId, { zaloIntegration }));
       return zaloIntegration;
     } catch (error: any) {
       console.error("[Zalo Service OAuth] Lá»—i Ä‘á»•i auth_code:", error);
@@ -103,7 +104,7 @@ export const zaloMessengerService = {
     };
 
     console.log(`[Zalo SaveIntegrationManual] userId=${userId}, oaId=${integrationData.oaId}, oaName=${integrationData.oaName}, accessTokenTail=${integrationData.accessToken?.slice(-8) || "none"}, hasRefreshToken=${integrationData.refreshToken ? "true" : "false"}`);
-    await UserModel.findByIdAndUpdate(userId, { zaloIntegration });
+    await withPersonalSocialQuota(userId, { zaloIntegration }, async () => UserModel.findByIdAndUpdate(userId, { zaloIntegration }));
     const savedUser = await UserModel.findById(userId).select("email zaloIntegration").lean();
     console.log(`[Zalo SaveIntegrationManual] Saved user integration for ${savedUser?.email || userId}: oaId=${savedUser?.zaloIntegration?.oaId || "none"}, accessTokenTail=${savedUser?.zaloIntegration?.accessToken?.slice(-8) || "none"}, hasRefreshToken=${savedUser?.zaloIntegration?.refreshToken ? "true" : "false"}`);
 

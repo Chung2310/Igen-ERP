@@ -1,4 +1,5 @@
-﻿import type { FinanceBranchScope } from "../contracts";
+﻿import { hasCompleteFeatures } from "../../../service/erp-features";
+import type { FinanceBranchScope } from "../contracts";
 import type { FinanceReminderSettings } from "../config/finance-settings";
 import { DEFAULT_FINANCE_REMINDER_SETTINGS } from "../config/finance-settings";
 import { ReminderRunModel } from "../models/reminder-run.model";
@@ -155,5 +156,7 @@ export async function runOverdueScansForAllScopes(now = new Date()) {
     { $match: { status: { $in: ["open", "partially_paid"] }, balance: { $gt: 0 } } },
     { $group: { _id: { companyCode: "$companyCode", branchId: "$branchId" } } },
   ]);
-  await Promise.all(scopes.map(({ _id }) => OverdueReminderService.runOverdueScan(_id, "scheduled", undefined, now)));
+  await Promise.all(scopes.map(async ({ _id }) => {
+    if (await hasCompleteFeatures(_id.companyCode)) await OverdueReminderService.runOverdueScan(_id, "scheduled", undefined, now);
+  }));
 }

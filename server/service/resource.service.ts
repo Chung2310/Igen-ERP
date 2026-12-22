@@ -1,4 +1,6 @@
-﻿import mongoose from "mongoose";
+﻿import { withUploadQuota } from "./erp-usage";
+import { ErpUpload } from "../model/erp-upload.model";
+import mongoose from "mongoose";
 import { ResourceItemModel, IResourceItem } from "../model/resource-item.model";
 import { CompanyModel } from "../model/company.model";
 import { googleDriveService, DriveFile } from "./google-drive.service";
@@ -809,12 +811,15 @@ export const resourceDriveService = {
 
   async upload(companyCode: string, file: { name: string; mimeType: string; buffer: Buffer }): Promise<DriveFile> {
     const { accessToken, folderId } = await this.ensureCompanyDrive(companyCode);
-    return googleDriveService.uploadToFolder(accessToken, folderId, file);
+    return withUploadQuota(companyCode, file.buffer.length,
+      () => googleDriveService.uploadToFolder(accessToken, folderId, file),
+      result => ({ url: result.webViewLink, driveId: result.id }));
   },
 
   async delete(companyCode: string, fileId: string): Promise<void> {
     const { accessToken } = await this.ensureCompanyDrive(companyCode);
-    return googleDriveService.deleteFile(accessToken, fileId);
+    await googleDriveService.deleteFile(accessToken, fileId);
+    await ErpUpload.deleteMany({ companyCode, driveId: fileId });
   },
 };
 

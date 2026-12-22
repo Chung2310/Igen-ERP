@@ -9,6 +9,18 @@ afterEach(() => {
 });
 
 describe("AssistantStudio", () => {
+  it("hides restricted shortcuts, favorites and direct selections when the plan changes", () => {
+    const favorites = ["chart", "mindmap", "slide"];
+    const view = render(<AssistantStudio canUseVisualTools favoriteToolIds={favorites} />);
+    for (const label of [/Tạo biểu đồ/, /Tạo Mindmap/, /Tạo slide/]) {
+      expect(screen.getAllByRole("button", { name: label }).length).toBeGreaterThan(0);
+    }
+    view.rerender(<AssistantStudio favoriteToolIds={favorites} initialToolRequest={{ toolId: "mindmap", requestId: 1 }} />);
+    expect(screen.queryByRole("button", { name: /Tạo biểu đồ|Tạo Mindmap|Tạo slide/ })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: /nội dung tạo mindmap/ })).toBeNull();
+    expect(screen.getByRole("button", { name: /Tạo infographic/ })).toBeTruthy();
+  });
+
   it("keeps embedded media tools in the campaign and respects marketing access", () => {
     window.history.replaceState(null, "", "/marketing?sub=tao-chien-dich");
     const view = render(<AssistantStudio campaignMedia />);
@@ -57,7 +69,7 @@ describe("AssistantStudio", () => {
   });
 
   it("filters tools and keeps every upcoming tool locked", () => {
-    render(<AssistantStudio />);
+    render(<AssistantStudio canUseVisualTools />);
     const studioTitle = screen.getByRole("heading", { name: "Chào mừng đến với iGen AI Studio" });
     expect(studioTitle.parentElement?.className).toContain("text-left");
     expect(studioTitle.className).toContain("text-4xl!");

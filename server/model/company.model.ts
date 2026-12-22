@@ -69,6 +69,8 @@ const CompanyContractConfigSchema = new Schema(
 );
 
 const ServiceSubscriptionSchema = new Schema({
+  next: Schema.Types.Mixed,
+  contract: Schema.Types.Mixed,
   planId: { type: Schema.Types.ObjectId, ref: "ServicePlan", required: true },
   planName: { type: String, required: true },
   priceVnd: { type: Number, required: true },
@@ -105,5 +107,7 @@ const CompanySchema = new Schema<ICompany>({
   deletionReason: { type: String, default: "" },
 });
 
+CompanySchema.index({ "serviceSubscription.expiresAt": 1 }, { sparse: true });
+CompanySchema.index({ "serviceSubscription.next.startsAt": 1 }, { sparse: true });
 addMarketingCompanyFields(CompanySchema);
 export const CompanyModel = model<ICompany>("Company", CompanySchema);

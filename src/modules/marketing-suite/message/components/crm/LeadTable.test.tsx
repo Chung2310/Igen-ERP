@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CustomFieldPlan } from "../../../../shared/custom-fields/plan";
 import { LeadTable } from "./LeadTable";
 import { leadModuleDestinationService } from "../../../shared/services/leadModuleDestinationService";
 import { LeadIntakeBuilderModal } from "./LeadIntakeBuilderModal";
@@ -128,6 +129,12 @@ afterEach(() => {
 });
 
 describe("LeadTable", () => {
+  it("keeps the standard Lead sheet but hides the custom column action on Basic", async () => {
+    render(<CustomFieldPlan.Provider value={false}><LeadTable searchQuery="" setSearchQuery={vi.fn()} onCreateLead={vi.fn()}
+      deleteLead={vi.fn()} handleGoToChat={vi.fn()} activeChannel="all" companyCode="A" branchId="main" canManageLeads /></CustomFieldPlan.Provider>);
+    await screen.findByText("Họ và tên");
+    expect(screen.queryByRole("button", { name: "Thêm cột" })).toBeNull();
+  });
   it("loads and selects all 1141 Leads across backend pages, and keeps show-all after totals grow", async () => {
     const actual = await vi.importActual<typeof import("../../services/crmService")>("../../services/crmService");
     const rows = Array.from({ length: 1141 }, (_, i) => ({ ...sampleLead, id: `lead-${i}`, customerName: `Khách ${i + 1}` }));
@@ -144,13 +151,19 @@ describe("LeadTable", () => {
       await screen.findByText("Khách 1");
       fireEvent.click(screen.getByRole("button", { name: "Số dòng mỗi trang" }));
       fireEvent.click(screen.getByRole("option", { name: "Hiển thị hết" }));
-      await screen.findByText("Khách 1141", {}, { timeout: 15000 });
+      await screen.findByText("Hiển thị thêm Lead");
+      // The virtualized sheet renders the first hundred rows while selecting across all pages.
+      const loaded = vi.mocked(crmService.getAllLeadRows).mock.results.at(-1)!.value;
+      expect((await loaded).at(-1)?.customerName).toBe("Khách 1141");
       expect(getPage).toHaveBeenCalledWith(expect.objectContaining({ page: 2, limit: 1000, channel: "all" }));
       fireEvent.click(screen.getByRole("checkbox", { name: "Chọn tất cả Lead trên trang này" }));
       expect(screen.getByText("Đã chọn 1141 Lead")).toBeTruthy();
       rows.push({ ...sampleLead, id: "lead-new", customerName: "Khách mới" });
       view.rerender(<LeadTable {...props} refreshToken={1} />);
-      await screen.findByText("Khách mới", {}, { timeout: 15000 });
+      await waitFor(async () => {
+        const refreshed = vi.mocked(crmService.getAllLeadRows).mock.results.at(-1)!.value;
+        expect((await refreshed).at(-1)?.customerName).toBe("Khách mới");
+      });
       expect(screen.getByRole("button", { name: "Số dòng mỗi trang" }).textContent).toContain("Hiển thị hết");
     } finally {
       getPage.mockRestore();

@@ -1,6 +1,7 @@
 import { ERP_LLM_MODEL } from "../../shared/llm-model";
 import type { AuthenticatedRequest } from "../middleware/auth";
 import { openrouterChat } from "../service/openrouter.service";
+import { canPersonalizeAssistant } from "./personalization";
 import { containsSensitiveMemoryContent, MAX_ASSISTANT_MEMORY_LENGTH, saveAssistantMemory } from "./memory";
 
 const normalize = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[đĐ]/g, "d").toLowerCase();
@@ -30,6 +31,7 @@ export async function autoSaveAssistantMemories(req: AuthenticatedRequest, userT
 
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
+    if (!await canPersonalizeAssistant(req)) return;
     const result = await Promise.race([
       openrouterChat({
         model: ERP_LLM_MODEL,

@@ -1,6 +1,6 @@
 import { CloneQuoteButton } from "./CustomerQuoteInfoDialog";
 import ProductDetails from "./ProductDetails";
-import { hasQuotationCapability } from "./api";
+import { hasCustomerQuoteCapability } from "./api";
 import ErpCustomerPicker from "./ErpCustomerPicker";
 import QuotationEmptyIllustration from "./QuotationEmptyIllustration";
 import ThemedSelect from "./ThemedSelect";
@@ -228,7 +228,7 @@ export default function CustomerQuotes({
             </button>
           </div>
 
-          <button type="button" className="cq-create-btn" onClick={() => setCreating(true)} disabled={!["quotation:manage", "quotation-ai:manage", "quotation-template:read", "quotation-price-book:read"].every(hasQuotationCapability)}>
+          <button type="button" className="cq-create-btn" onClick={() => setCreating(true)} disabled={!["quotation:manage", "quotation-ai:manage", "quotation-template:read", "quotation-price-book:read"].every(hasCustomerQuoteCapability)}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <line x1="12" y1="5" x2="12" y2="19" />
               <line x1="5" y1="12" x2="19" y2="12" />
@@ -256,7 +256,7 @@ export default function CustomerQuotes({
                   : "Thử tìm kiếm với từ khóa khác hoặc thay đổi bộ lọc trạng thái."}
               </p>
               {quotes.length === 0 && (
-                <button type="button" className="cq-create-btn" onClick={() => setCreating(true)} style={{ marginTop: 8 }} disabled={!["quotation:manage", "quotation-ai:manage", "quotation-template:read", "quotation-price-book:read"].every(hasQuotationCapability)}>
+                <button type="button" className="cq-create-btn" onClick={() => setCreating(true)} style={{ marginTop: 8 }} disabled={!["quotation:manage", "quotation-ai:manage", "quotation-template:read", "quotation-price-book:read"].every(hasCustomerQuoteCapability)}>
                   + Tạo báo giá đầu tiên
                 </button>
               )}
@@ -703,7 +703,7 @@ function CustomerQuoteDialog({
                 type="button"
                 className="cq-ai-suggest-btn"
                 title="Gợi ý sản phẩm bằng AI"
-                disabled={!hasQuotationCapability("quotation-ai:manage") || (busy || !prompt.trim())}
+                disabled={!hasCustomerQuoteCapability("quotation-ai:manage") || (busy || !prompt.trim())}
                 onClick={() => void suggest()}
               >
                 {aiLoading ? <span className="spinner" /> : <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m13 2-9 12h7l-1 8 10-12h-7l0-8Z" /></svg>}
@@ -733,7 +733,7 @@ function CustomerQuoteDialog({
                   <strong>Chưa có trong bảng giá</strong>
                   <ul>{missingProducts.map((name) => <li key={name}>{name}
                     <button type="button" className="cq-remove-btn" aria-label={`Bỏ ${name}`}
-                      disabled={busy || !hasQuotationCapability("quotation:manage")}
+                      disabled={busy || !hasCustomerQuoteCapability("quotation:manage")}
                       onClick={() => setMissingProducts(current => current.filter(item => item !== name))}>✕</button>
                   </li>)}</ul>
                   <small>Các sản phẩm này chưa có trong danh mục.</small>
@@ -753,7 +753,7 @@ function CustomerQuoteDialog({
                 type="button"
                 className="button button-soft"
                 style={{ height: 32, fontSize: 12, padding: "0 12px" }}
-                onClick={() => setPickerOpen(true)} disabled={!hasQuotationCapability("quotation:manage")}
+                onClick={() => setPickerOpen(true)} disabled={!hasCustomerQuoteCapability("quotation:manage")}
               >
                 + Thêm sản phẩm
               </button>
@@ -785,7 +785,7 @@ function CustomerQuoteDialog({
                         type="button"
                         className="cq-remove-btn"
                         aria-label={`Bỏ ${row.item.name}`}
-                        onClick={() => removeItem(row.catalogItemId)} disabled={!hasQuotationCapability("quotation:manage")}
+                        onClick={() => removeItem(row.catalogItemId)} disabled={!hasCustomerQuoteCapability("quotation:manage")}
                       >
                         ✕
                       </button>
@@ -808,7 +808,7 @@ function CustomerQuoteDialog({
             <button
               type="submit"
               className="button button-primary"
-              disabled={!hasQuotationCapability("quotation:manage") || !hasQuotationCapability("quotation-ai:manage") || (busy || !customerName.trim() || !templateId || (!selectedRows.length && !missingProducts.length))}
+              disabled={!hasCustomerQuoteCapability("quotation:manage") || !hasCustomerQuoteCapability("quotation-ai:manage") || (busy || !customerName.trim() || !templateId || (!selectedRows.length && !missingProducts.length))}
             >
               {aiLoading ? "AI đang gợi ý…" : busy ? "Đang tạo…" : "Tạo báo giá"}
             </button>
@@ -857,7 +857,7 @@ function CustomerQuoteDialog({
                     key={item._id}
                     className="cq-picker-item"
                     onClick={() => addItem(item)}
-                    disabled={!hasQuotationCapability("quotation:manage") || (isSelected)}
+                    disabled={!hasCustomerQuoteCapability("quotation:manage") || (isSelected)}
                   >
                     <div className="cq-picker-item-left">
                       <span className="cq-picker-item-name">{item.name}</span>

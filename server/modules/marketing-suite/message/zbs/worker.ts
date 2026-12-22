@@ -10,6 +10,8 @@ import { fetchZbsTemplate, sendZbsRow } from "./provider";
 import { templateHash, zbsError } from "./core";
 
 import { applyZbsReceipts, reconcileNextZbsBatch } from "./receipts";
+import { checkMarketingPlan } from "../../../marketing/plan";
+
 export { applyZbsReceipts } from "./receipts";
 
 const LEASE = 120_000;
@@ -39,6 +41,7 @@ export async function processNextZbsMessage() {
     const row = current.rows.find(r => r.status === "pending");
     if (!row) { await ZbsBatchModel.updateOne({ ...scope, status: { $in: ["queued", "running"] } }, { $set: { status: "completed" } }); return true; }
     try {
+      await checkMarketingPlan(batch.companyCode);
       const user = await UserModel.findOne({ _id: batch.confirmedBy, companyCode: batch.companyCode }).lean();
       if (!user) throw zbsError("Người xác nhận không còn quyền gửi.", 403);
       await assertAccountUsable(user);

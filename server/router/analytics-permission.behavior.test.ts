@@ -3,6 +3,8 @@ import http from "node:http";
 import express from "express";
 import { describe, expect, it, vi } from "vitest";
 
+const access = vi.hoisted(() => ({ enabled: true }));
+vi.mock("../service/erp-features", () => ({ hasAdvancedFeatures: async () => access.enabled }));
 vi.mock("../middleware/auth", () => ({
   requireAuth: (req: any, _res: any, next: any) => {
     req.user = { id: "user-1", role: "user", companyCode: "ACME" };
@@ -35,6 +37,20 @@ async function withServer(run: (base: string) => Promise<void>) {
 }
 
 describe("analytics permission behavior", () => {
+  it("requires the plan in addition to dashboard read for debt, profit and all exports", async () => {
+    const range = "from=2026-01-01&to=2026-01-31";
+    const options = { headers: { "x-permissions": "dashboard:read" } };
+    await withServer(async base => {
+      for (const enabled of [false, true]) {
+        access.enabled = enabled;
+        for (const path of ["receivables?asOf=2026-01-31", "pnl?" + range, "export?report=revenue&format=csv&" + range, "export?report=overview&format=xlsx&" + range]) {
+          expect((await fetch(base + "/" + path, options)).status).toBe(enabled ? 200 : 403);
+        }
+        for (const path of ["revenue", "expenses"]) expect((await fetch(base + "/" + path + "?" + range, options)).status).toBe(200);
+      }
+    });
+  });
+
   it("allows dashboard read users to GET and denies operating-expense mutations", async () => {
     await withServer(async (base) => {
       const list = await fetch(`${base}/meta`, { headers: { "x-permissions": "dashboard:read" } });

@@ -1,3 +1,4 @@
+import CustomReportPage from "./pages/CustomReportPage";
 import FinancialManagementPage from "./pages/FinancialManagementPage";
 import DebtManagementPanel from "./pages/DebtManagementPanel";
 import TreasuryPage from "./pages/TreasuryPage";
@@ -17,6 +18,7 @@ import ReceivablesPage from "./pages/ReceivablesPage";
 import "./finance-workspace.css";
 
 type FinanceSubTab =
+  | "BÁO CÁO TÙY CHỈNH"
   | "THU CHI"
   | "LÃI LỖ"
   | "VAT"
@@ -34,6 +36,7 @@ export const FINANCE_SUB_TABS = [
   { slug: "lai-lo", value: "LÃI LỖ" as const, label: "Lãi lỗ", icon: TrendingDown },
   { slug: "vat", value: "VAT" as const, label: "VAT", icon: Landmark },
   { slug: "hoa-von", value: "HÒA VỐN" as const, label: "Hòa vốn", icon: ChartNoAxesColumnIncreasing },
+  { slug: "tuy-chinh", value: "BÁO CÁO TÙY CHỈNH" as const, label: "Báo cáo tùy chỉnh", icon: ChartNoAxesColumnIncreasing },
   { slug: "so-quy", value: "SỔ QUỸ" as const, label: "Sổ quỹ & dòng tiền", icon: Landmark },
   {
     slug: "cong-no",
@@ -77,7 +80,7 @@ export function getAllowedFinanceTabSlugs(permissions: readonly string[] = []) {
   if (permissions.includes("*")) return FINANCE_SUB_TABS.map((tab) => tab.slug);
   const allowed: Array<(typeof FINANCE_SUB_TABS)[number]["slug"]> = [];
   if (permissions.includes("finance-wallet:manage")) {
-    allowed.push("thu-chi", "lai-lo", "vat", "hoa-von", "so-quy");
+    allowed.push("thu-chi", "lai-lo", "vat", "hoa-von", "so-quy", "tuy-chinh");
   } else if (permissions.includes("finance-wallet:read")) {
     allowed.push("so-quy");
   }
@@ -114,8 +117,11 @@ export default function FinanceWorkspace() {
     [isAdmin, userProfile?.permissions],
   );
   const allowedSlugs = useMemo(
-    () => getAllowedFinanceTabSlugs(permissions),
-    [permissions],
+    () => getAllowedFinanceTabSlugs(permissions).filter(slug =>
+      (slug !== "lai-lo" || userProfile?.canUseFinancialReports) &&
+      (slug !== "vat" || userProfile?.canUseAdvancedFeatures) &&
+      (!["tuy-chinh", "hoa-von", "tuoi-no", "nhac-no", "tai-san", "khau-hao", "kiem-ke"].includes(slug) || userProfile?.canUseCompleteFeatures)),
+    [permissions, userProfile?.canUseFinancialReports, userProfile?.canUseAdvancedFeatures, userProfile?.canUseCompleteFeatures],
   );
   const tabs = useMemo(
     () => FINANCE_SUB_TABS.filter((tab) => allowedSlugs.includes(tab.slug)),
@@ -151,6 +157,7 @@ export default function FinanceWorkspace() {
       </ModuleNavigation>
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="min-h-full space-y-3 rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 sm:p-6">
+          {activeTab === "BÁO CÁO TÙY CHỈNH" && allowedSlugs.includes("tuy-chinh") && <CustomReportPage />}
           {(["THU CHI", "LÃI LỖ", "VAT", "HÒA VỐN"].includes(activeTab)) && (
             <FinancialManagementPage
               key={activeTab}

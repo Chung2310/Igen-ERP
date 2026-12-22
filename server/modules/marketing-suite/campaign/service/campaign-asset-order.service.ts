@@ -1,3 +1,5 @@
+import { hasAdvancedFeatures } from "../../../../service/erp-features";
+import { requireCustomFields, hasFieldData } from "../../../../service/erp-custom-fields";
 import { ERP_LLM_MODEL } from "../../../../../shared/llm-model";
 import crypto from "crypto";
 import { completeCampaignAIJob, recoverCampaignAIJobs, runLeasedCampaignAIJob } from "./campaign-ai-job-lease";
@@ -142,6 +144,7 @@ function toStringRecord(value: unknown) {
     .map(([key, item]) => [key, cleanText(item, MAX_CUSTOM_FIELD_VALUE_LENGTH)]));
 }
 
+
 function activeCustomFields(campaign: { assetOrderCustomFields?: Array<{ key: string; label: string; archived?: boolean }> }) {
   return (campaign.assetOrderCustomFields || []).filter((field) => !field.archived);
 }
@@ -197,6 +200,9 @@ async function assertCampaign(companyCode: string, campaignId: string) {
   if (!mongoose.isValidObjectId(campaignId)) throw httpError("ID chiến dịch không hợp lệ.", 400);
   const campaign = await MarketingCampaignModel.findOne({ _id: campaignId, companyCode }).lean();
   if (!campaign) throw httpError("Không tìm thấy chiến dịch.", 404);
+  if (campaign.assetOrderCustomFields?.length && !await hasAdvancedFeatures(companyCode)) {
+    return { ...campaign, assetOrderCustomFields: [] };
+  }
   return campaign;
 }
 
@@ -657,7 +663,7 @@ export const campaignAssetOrderService = {
     return runLeasedCampaignAIJob(CampaignAssetOrderAIJobModel, job, lockId, async () => {
     const campaign = await MarketingCampaignModel.findOne({ _id: job.campaignId, companyCode: job.companyCode }).lean();
     if (!campaign) throw httpError("Chiến dịch của AI job không còn tồn tại.", 404);
-    const customFields = activeCustomFields(campaign);
+    const customFields = await hasAdvancedFeatures(job.companyCode) ? activeCustomFields(campaign) : [];
     const allOrders = await CampaignAssetOrderModel.find({
       _id: { $in: job.targetOrderIds },
       companyCode: job.companyCode,
@@ -1276,6 +1282,7 @@ export const campaignAssetOrderService = {
   },
 
   async addCustomField(companyCode: string, campaignId: string, label: string) {
+    await requireCustomFields(companyCode);
     const campaign = await assertCampaign(companyCode, campaignId);
     const cleanedLabel = cleanText(label, 120);
     if (!cleanedLabel) throw httpError("Tên cột là bắt buộc.", 400, "CUSTOM_FIELD_LABEL_REQUIRED");
@@ -1300,6 +1307,7 @@ export const campaignAssetOrderService = {
   },
 
   async archiveCustomField(companyCode: string, campaignId: string, fieldKey: string) {
+    await requireCustomFields(companyCode);
     await assertCampaign(companyCode, campaignId);
     const result = await MarketingCampaignModel.updateOne(
       {
@@ -1620,6 +1628,7 @@ export const campaignAssetOrderService = {
   },
 
   async create(companyCode: string, campaignId: string, userId: string, input: AssetOrderInput) {
+    if (hasFieldData(input.customFields)) await requireCustomFields(companyCode);
     const [campaign, count, slot] = await Promise.all([
       assertCampaign(companyCode, campaignId),
       CampaignAssetOrderModel.countDocuments({ companyCode, campaignId }),
@@ -1735,6 +1744,7 @@ export const campaignAssetOrderService = {
       updatedBy: userId,
     };
     if (input.customFields !== undefined) {
+      if (hasFieldData(input.customFields)) await requireCustomFields(companyCode);
       patch.customFields = normalizeCustomFieldValues(campaign, input.customFields, toStringRecord(current.customFields));
     }
     const manualFieldKeys = new Set(current.manualFieldKeys || []);

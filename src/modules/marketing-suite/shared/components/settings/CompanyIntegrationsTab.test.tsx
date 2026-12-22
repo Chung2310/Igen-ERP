@@ -31,6 +31,18 @@ afterEach(() => {
   }
 });
 
+it("shows the shared quota and keeps existing accounts manageable after a downgrade", async () => {
+  vi.mocked(socialIntegrationService.getIntegrations).mockImplementationOnce(async (_, onQuota) => {
+    onQuota?.({ used: 4, limit: 3 });
+    return [{ _id: "page", platform: "Facebook", username: "123", displayName: "Page", isConnected: true, createdBy: "user" }];
+  });
+  render(<CompanyIntegrationsTab userProfile={{ companyCode: "ERP", role: "admin" }} />);
+  expect(await screen.findByText(/doanh nghiệp 4\/3/)).toBeTruthy();
+  expect(screen.getByText(/Đã hết hạn mức/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("radio", { name: "Facebook" }));
+  expect(screen.getByRole("button", { name: "Sửa Page" })).toBeTruthy();
+});
+
 async function editAccount(platform: SocialIntegration["platform"]) {
   vi.mocked(socialIntegrationService.getIntegrations).mockResolvedValue([{
     _id: "account", platform, username: "123456", displayName: "Original name", isConnected: true,
@@ -121,7 +133,7 @@ it("switches Facebook and Zalo forms with existing connected accounts", async ()
   const zaloList = screen.getByRole("list", { name: "Danh sách kênh Zalo đã kết nối" });
   expect(within(zaloList).getByText("Zalo OA")).toBeTruthy();
   expect(within(zaloList).getByText("ID: 654321")).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Kết nối Zalo OA" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Thêm tài khoản Zalo OA" })).toBeTruthy();
   expect(screen.queryByPlaceholderText("Vi du: Zalo OA Shop")).toBeNull();
   expect(screen.queryByRole("button", { name: "Lưu liên kết" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Nhập token thủ công" })).toBeNull();

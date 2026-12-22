@@ -61,6 +61,23 @@ export interface UserProfile {
   branchId?: string;
   branchName?: string;
   /** Module nghiệp vụ được bật cho doanh nghiệp. Thiếu hoặc rỗng = bật tất cả. */
+  canManagePayroll?: boolean;
+  canReconcilePayroll?: boolean;
+  canUseConversationSales?: boolean;
+  canPersonalizeAssistant?: boolean;
+  canUseAssistantVisualTools?: boolean;
+  canUseAccountBot?: boolean;
+  canUseAdvancedMarketing?: boolean;
+  subscriptionExpiresAt?: string;
+  subscriptionVersion?: string;
+  canUseAdvancedFeatures?: boolean;
+  canUseCompleteFeatures?: boolean;
+  canUseWorkManagement?: boolean;
+  canUseFinancialReports?: boolean;
+  canUseAdvancedErpConfig?: boolean;
+  canUseCustomFields?: boolean;
+  canUseCompanyCommunications?: boolean;
+  canViewActivity?: boolean;
   enabledModules?: string[];
   businessType?: "education" | "labor" | "service" | "recruitment" | "general";
   monthlySalary?: number;

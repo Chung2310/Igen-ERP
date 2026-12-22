@@ -34,7 +34,7 @@ export function businessOverviewPresentation(input: BusinessOverview, businessTy
     ...(stock ? [stock] : []),
     ...(data.repair ? [{ id: 'repairs', icon: 'repair' as const, label: 'Phiếu chưa giao khách', value: data.repair.open, detail: `${data.repair.waitingParts.toLocaleString('vi-VN')} phiếu chờ linh kiện`, href: href.repair }] : []),
     ...(data.finance ? [{ id: 'receivable', icon: 'money' as const, label: 'Khoản phải thu', value: data.finance.receivable, money: true, detail: 'Công nợ hiện tại', href: href.finance }] : []),
-    ...(data.partners ? [{ id: 'payable', icon: 'partner' as const, label: 'Còn phải chi đối tác', value: data.partners.payable, money: true, detail: 'Từ các kỳ đối soát đã duyệt', href: href.partners }] : []),
+    ...(data.partners?.payable != null ? [{ id: 'payable', icon: 'partner' as const, label: 'Còn phải chi đối tác', value: data.partners.payable, money: true, detail: 'Từ các kỳ đối soát đã duyệt', href: href.partners }] : []),
     ...(data.customer ? [{ id: 'customers', icon: 'people' as const, label: 'Khách hàng hoạt động', value: data.customer.total, detail: `${data.customer.newCustomers.toLocaleString('vi-VN')} khách hàng tạo mới trong kỳ`, href: href.customers }] : []),
     ...(data.retail ? [
       { id: 'retail-period', icon: 'money' as const, label: 'Doanh số bán hàng trong kỳ', value: data.retail.netSales, money: true, detail: 'Sau giảm giá và hoàn trả · nguồn POS', href: href.retail },
@@ -52,7 +52,7 @@ export function businessOverviewPresentation(input: BusinessOverview, businessTy
       { id: 'fees-today', icon: 'money', label: 'Học phí hôm nay', value: education.todayTuition!, money: true, detail: education.yesterdayTuition! > 0 ? 'so với hôm qua' : 'Chưa có cơ sở so sánh', href: href.tuition, change: change(education.todayTuition!, education.yesterdayTuition!) },
       { id: 'fees-yesterday', icon: 'receipt', label: 'Học phí hôm qua', value: education.yesterdayTuition!, money: true, detail: 'Thực thu trong ngày hôm qua', href: href.tuition },
       stock || students, attendance || classes, fees,
-    ] : [students, newStudents, stock || classes, attendance || { id: 'unpaid-students', icon: 'receipt', label: 'Học viên còn học phí', value: education.unpaidStudents, detail: 'Còn kỳ học phí chưa thu', href: href.tuition }, fees];
+    ] : [students, newStudents, stock || classes, attendance || (education.unpaidStudents == null ? null : { id: 'unpaid-students', icon: 'receipt', label: 'Học viên còn học phí', value: education.unpaidStudents, detail: 'Còn kỳ học phí chưa thu', href: href.tuition }), fees];
   } else if (labor) {
     const projects: DashboardMetric = { id: 'projects', icon: 'project', label: 'Dự án đang triển khai', value: labor.activeProjects, detail: `${labor.unfilledProjects.toLocaleString('vi-VN')} dự án chưa đủ chỉ tiêu`, href: href.projects };
     const placed: DashboardMetric = { id: 'placed', icon: 'check', label: 'Đã bố trí', value: labor.placedWorkers, detail: 'Trạng thái hiện tại', href: href.workers };
@@ -80,8 +80,8 @@ export function businessOverviewPresentation(input: BusinessOverview, businessTy
   const alerts: DashboardAlert[] = [];
   if (education) alerts.push({ id: 'teachers', label: 'Lớp chưa có giảng viên', healthyLabel: 'Lớp học đã có giảng viên', detail: 'Bổ sung phân công giảng dạy', healthyDetail: 'Các lớp đang học đã có phân công', href: href.classes, value: education.missingTeachers });
   if (labor) alerts.push({ id: 'quota', label: 'Dự án chưa đủ chỉ tiêu', healthyLabel: 'Dự án đủ chỉ tiêu', detail: 'Kiểm tra lao động đã bố trí', healthyDetail: 'Không có dự án thiếu lao động theo chỉ tiêu', href: href.projects, value: labor.unfilledProjects });
+  if (data.hr?.overdueTasks != null) alerts.push({ id: 'overdue-tasks', label: 'Công việc quá hạn', healthyLabel: 'Không có việc quá hạn', detail: 'Công việc tạo trong kỳ', healthyDetail: 'Các công việc trong kỳ đang đúng hạn', href: href.hr, value: data.hr.overdueTasks });
   if (data.hr) alerts.push(
-    { id: 'overdue-tasks', label: 'Công việc quá hạn', healthyLabel: 'Không có việc quá hạn', detail: 'Công việc tạo trong kỳ', healthyDetail: 'Các công việc trong kỳ đang đúng hạn', href: href.hr, value: data.hr.overdueTasks },
     { id: 'contracts', label: 'Hợp đồng nhân sự sắp hết hạn', healthyLabel: 'Không có hợp đồng sắp hết hạn', detail: 'Trong 30 ngày tới', healthyDetail: 'Chưa có hợp đồng đến hạn trong 30 ngày tới', href: href.contracts, value: data.hr.expiringContracts },
     { id: 'approvals', label: 'Đơn chờ duyệt', healthyLabel: 'Không có phiếu chờ', detail: 'Kiểm tra đề nghị của nhân sự', healthyDetail: 'Đã xử lý hết đề nghị', href: href.requests, value: data.hr.pendingApprovals },
   );

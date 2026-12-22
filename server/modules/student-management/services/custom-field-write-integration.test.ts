@@ -18,6 +18,7 @@ import { AuthService } from "./auth.service";
 import { User } from "../models/user.model";
 import { Student } from "../models/student.model";
 import { Course } from "../models/course.model";
+import { LearningRoadmap } from "../models/learning-roadmap.model";
 import { Batch } from "../models/batch.model";
 import { Exam } from "../models/exam.model";
 import { Resource } from "../models/resource.model";
@@ -320,6 +321,7 @@ test("every update preload retains id and scalar, array, or ALL owner scope", as
 });
 
 test("concurrent A/B updates use CAS across all six persistence styles", async (t) => {
+  t.mock.method(LearningRoadmap as any, "find", () => ({ select: async () => [] }));
   t.mock.method(Course as any, "find", () => ({ select: async () => [] }));
   t.mock.method(User as any, "find", () => ({ select: async () => [] }));
   t.mock.method(Student as any, "find", () => ({ select: async () => [] }));
@@ -434,7 +436,7 @@ function writerWithDefinitions(definitions: Array<CustomFieldValueDefinition & {
       ));
     },
   });
-  return new CustomFieldWriteService(validator);
+  return new CustomFieldWriteService(validator, async () => true);
 }
 
 const definitionBase = {

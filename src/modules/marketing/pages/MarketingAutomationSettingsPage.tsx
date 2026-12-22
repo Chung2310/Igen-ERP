@@ -59,7 +59,12 @@ export default function MarketingAutomationSettingsPage({ canManage }: { canMana
     setSaving(true);
     setMessage(undefined);
     try {
-      const saved = await marketingApi.updateSettings(settings);
+      const saved = await marketingApi.updateSettings(settings.advanced ? settings : {
+        sendTime: settings.sendTime,
+        attachInvoicePdf: settings.attachInvoicePdf,
+        birthday: { enabled: settings.birthday.enabled },
+        thank_you: { enabled: settings.thank_you.enabled },
+      });
       setSettings(saved);
       setSavedSnapshot(JSON.stringify(saved));
       setMessage({ tone: "ok", text: "Đã lưu cài đặt." });
@@ -75,6 +80,9 @@ export default function MarketingAutomationSettingsPage({ canManage }: { canMana
   const implementedChannels = useMemo(() => channels.filter((item) => item.implemented), [channels]);
   const upcomingChannels = useMemo(() => channels.filter((item) => !item.implemented), [channels]);
 
+  if (!loading && !settings && message?.tone === "error") {
+    return <p role="alert" className="p-4 text-pretty text-sm text-error">{message.text}</p>;
+  }
   if (loading || !settings) {
     return (
       <div className="flex items-center gap-2 p-6 text-sm text-on-surface-variant" role="status">
@@ -84,7 +92,8 @@ export default function MarketingAutomationSettingsPage({ canManage }: { canMana
     );
   }
 
-  const activeAutomation = AUTOMATIONS.find((item) => item.type === activeType) ?? AUTOMATIONS[0];
+  const scenarios = settings.advanced ? AUTOMATIONS : AUTOMATIONS.filter(item => item.type === "thank_you" || item.type === "birthday");
+  const activeAutomation = scenarios.find((item) => item.type === activeType) ?? AUTOMATIONS[0];
   const activeConfig = settings[activeAutomation.type];
   const ActiveIcon = activeAutomation.icon;
 
@@ -131,8 +140,8 @@ export default function MarketingAutomationSettingsPage({ canManage }: { canMana
         <div
           role={message.tone === "error" ? "alert" : "status"}
           className={cn(
-            "rounded-xl px-4 py-2.5 text-sm font-medium",
-            message.tone === "ok" ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700",
+            "rounded-xl bg-surface-container-low px-4 py-2.5 text-pretty text-sm font-medium",
+            message.tone === "ok" ? "text-on-surface" : "text-error",
           )}
         >
           {message.text}
@@ -141,8 +150,8 @@ export default function MarketingAutomationSettingsPage({ canManage }: { canMana
 
       <div className="grid items-start gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
         <nav aria-label="Danh sách kịch bản tự động" className="rounded-xl border border-outline-variant bg-surface-container-lowest p-2">
-          <div role="tablist" aria-orientation="vertical" className="space-y-1">
-            {AUTOMATIONS.map((automation, index) => {
+          <div role="tablist" aria-label="Kịch bản tự động" aria-orientation="vertical" className="space-y-1">
+            {scenarios.map((automation, index) => {
               const Icon = automation.icon;
               const isSelected = automation.type === activeAutomation.type;
               const isEnabled = settings[automation.type].enabled;
@@ -159,12 +168,12 @@ export default function MarketingAutomationSettingsPage({ canManage }: { canMana
                   onKeyDown={(event) => {
                     if (event.key === "ArrowDown" || event.key === "ArrowRight") {
                       event.preventDefault();
-                      const next = AUTOMATIONS[(index + 1) % AUTOMATIONS.length];
+                      const next = scenarios[(index + 1) % scenarios.length];
                       setActiveType(next.type);
                       document.getElementById(`${baseId}-tab-${next.type}`)?.focus();
                     } else if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
                       event.preventDefault();
-                      const prev = AUTOMATIONS[(index - 1 + AUTOMATIONS.length) % AUTOMATIONS.length];
+                      const prev = scenarios[(index - 1 + scenarios.length) % scenarios.length];
                       setActiveType(prev.type);
                       document.getElementById(`${baseId}-tab-${prev.type}`)?.focus();
                     }
@@ -242,7 +251,7 @@ export default function MarketingAutomationSettingsPage({ canManage }: { canMana
                 <button
                   key={channel.channel}
                   type="button"
-                  disabled={!canManage}
+                  disabled={!canManage || !settings.advanced}
                   aria-pressed={active}
                   title={channel.configured ? "Đã cấu hình" : "Chưa cấu hình"}
                   onClick={() => patch(activeAutomation.type, {
@@ -314,7 +323,7 @@ export default function MarketingAutomationSettingsPage({ canManage }: { canMana
             </div>
           )}
 
-          <div className="mt-4">
+          {settings.advanced && <div className="mt-4">
             <TemplateEditor
               automationType={activeAutomation.type}
               subject={activeConfig.subject}
@@ -322,7 +331,7 @@ export default function MarketingAutomationSettingsPage({ canManage }: { canMana
               disabled={!canManage}
               onChange={(values) => patch(activeAutomation.type, values)}
             />
-          </div>
+          </div>}
         </section>
       </div>
     </div>

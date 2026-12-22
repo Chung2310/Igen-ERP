@@ -1,21 +1,27 @@
+import { hasAdvancedFeatures } from "./erp-features";
 import { UserModel } from "../model/user.model";
 import { closeMonthlyKpiPeriod, previousPeriodKey, type MonthlyKpiScope } from "./kanban-monthly-kpi.service";
 
 type SchedulerDependencies = {
   listScopes: () => Promise<MonthlyKpiScope[]>;
   closePeriod: typeof closeMonthlyKpiPeriod;
+  enabled: (companyCode: string) => Promise<boolean>;
 };
 
 const defaultDependencies: SchedulerDependencies = {
   listScopes: async () => (await UserModel.find({ companyCode: { $nin: [null, "", "SYSTEM"] }, role: { $ne: "superadmin" }, isActive: { $ne: false } })
     .select("companyCode branchId").lean()).map((user: any) => ({ companyCode: user.companyCode, ...(user.branchId ? { branchId: String(user.branchId) } : {}) })),
   closePeriod: closeMonthlyKpiPeriod,
+  enabled: hasAdvancedFeatures,
 };
 
 export async function runMonthlyKpiCloseScan(now = new Date(), dependencies: SchedulerDependencies = defaultDependencies) {
   const unique = new Map<string, MonthlyKpiScope>();
+  const enabled = new Map<string, boolean>();
   for (const scope of await dependencies.listScopes()) {
     if (!scope.companyCode) continue;
+    if (!enabled.has(scope.companyCode)) enabled.set(scope.companyCode, await dependencies.enabled(scope.companyCode));
+    if (!enabled.get(scope.companyCode)) continue;
     unique.set(`${scope.companyCode}:${scope.branchId || ""}`, scope);
   }
   const periodKey = previousPeriodKey(now);

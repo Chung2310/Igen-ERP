@@ -1,3 +1,5 @@
+import { hasFixedRoles } from "../service/erp-roles";
+import { guardWrites } from "../service/erp-usage";
 import { Schema, model } from "mongoose";
 import { IRolePermission } from "../interface/role-permission.interface";
 
@@ -15,3 +17,9 @@ const RolePermissionSchema = new Schema<IRolePermission>({
 RolePermissionSchema.index({ companyCode: 1, role: 1 }, { unique: true });
 
 export const RolePermissionModel = model<IRolePermission>("RolePermission", RolePermissionSchema);
+guardWrites(RolePermissionModel.collection, "RolePermission");
+
+export async function activeRoleConfig(filter: { companyCode?: string; role: string }) {
+  if (await hasFixedRoles(filter.companyCode)) return null;
+  return RolePermissionModel.findOne(filter);
+}

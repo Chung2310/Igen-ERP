@@ -45,7 +45,7 @@ type OmniChatTabProps = {
   handleSendChatMessage: (e: React.FormEvent) => void;
   handleLoadOlderMessages: () => void;
   linkedLead: ConversationLead | null;
-  onCreateLeadFromChat: (customer: CustomerInbox) => void;
+  onCreateLeadFromChat?: (customer: CustomerInbox) => void;
   facebookPages: Array<{ _id: string; displayName: string; username: string; isMock?: boolean }>;
   selectedFacebookPageId: string;
   selectedZaloAccountId: string;
@@ -944,7 +944,7 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
           <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-slate-400 bg-[#f3f5f8]">
             <HrEmptyIllustration kind="notification" className="mb-2 h-24 w-40" />
             <h4 className="mb-1 text-sm font-medium text-[#111827]">Chưa chọn cuộc hội thoại</h4>
-            <p className="max-w-xs text-pretty text-xs leading-normal text-[#6b7280]">Vui lòng chọn một cuộc trò chuyện từ danh sách bên trái hoặc mở hội thoại từ một dòng Lead để bắt đầu.</p>
+            <p className="max-w-xs text-pretty text-xs leading-normal text-[#6b7280]">Vui lòng chọn một cuộc trò chuyện từ danh sách bên trái để bắt đầu.</p>
           </div>
         ) : (
           <>
@@ -976,7 +976,7 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
                           Đã chuyển vào {linkedLead.moduleSync.targetModule === "students" ? "Học viên" : linkedLead.moduleSync.targetModule === "healthcare" ? "Y tế" : "Lao động"}
                         </span>}
                       </>
-                    ) : (
+                    ) : onCreateLeadFromChat && (
                       <button type="button" onClick={() => onCreateLeadFromChat(activeCustomer)}
                         className="rounded-[5px] bg-[#eef0f3] px-2 py-0.5 text-[12px] leading-4 font-normal text-[#374151] hover:bg-[#e5e7eb] focus-visible:outline-1 focus-visible:outline-primary">
                         <Plus aria-hidden="true" className="mr-1 inline size-3" />Tạo Lead
@@ -1284,7 +1284,7 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
             </div>
 
             {/* Inline warning banner if AI auto-reply is paused */}
-            {aiConfig.enabled && aiCountdownText && (
+            {onResumeAI && aiConfig.enabled && aiCountdownText && (
               <div className="mx-4 mb-2 px-3.5 py-2 bg-[#e8f2fe] border border-[#bfdbfe] rounded-lg flex items-center justify-between shrink-0">
                 <div className="flex items-center gap-2 text-[#1e3a8a]">
                   <span className="relative flex h-2 w-2">

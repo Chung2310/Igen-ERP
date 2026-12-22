@@ -1,3 +1,6 @@
+import { sheetConfigKeys } from "./conversation-sales";
+import { hasAdvancedFeatures } from "../../../service/erp-features";
+import { hasFieldData, requireCustomFields } from "../../../service/erp-custom-fields";
 import { Router, type Request, type Response, type NextFunction } from "express";
 import type { Model } from "mongoose";
 import mongoose from "mongoose";
@@ -14,6 +17,7 @@ import { requirePermission } from "../../../middleware/auth";
 import { getCompletedLeadModule } from "../../../../shared/marketing-suite/lead-customer-transfer";
 import { Schema } from "mongoose";
 import { AIReplyLogModel } from "../message/model/ai-reply-log.model";
+import { socialQuota, withSocialQuota } from "./social-quota";
 import { assertMarketingAccountOwnership } from "./account-ownership";
 import { AiAutoReplyConfigSchema, UserModel } from "../../../model/user.model";
 import { assertCampaignContentLinks, syncCampaignContentMedia } from "../campaign/service/campaign-uploaded-media.service";
@@ -37,9 +41,11 @@ type AsyncHandler = (req: AuthenticatedRequest, res: Response) => Promise<unknow
 const run = (handler: AsyncHandler) => (req: Request, res: Response, next: NextFunction) => { void handler(req as AuthenticatedRequest, res).catch(next); };
 const secretFields = ["accessToken", "refreshToken", "appSecret", "verifyToken", "zaloAppSecret", "zaloWebhookSecret"];
 const zaloManagedFields = ["zaloAppMode", "zaloAppId", "zaloAppSecret", "zaloWebhookSecret", "zaloTokenAppId", "zaloConnectionVersion"];
-function publicRecord(value: unknown, integration: boolean) {
+function publicRecord(value: unknown, integration: boolean, hideSheets = false, hideBot = false) {
   const record = value && typeof value === "object" ? { ...value } as Record<string, unknown> : {};
   if (integration) for (const field of secretFields) { record[`has${field[0].toUpperCase()}${field.slice(1)}`] = Boolean(record[field]); delete record[field]; }
+  if (integration && hideBot) delete record.aiAutoReplyConfig;
+  if (integration && hideSheets) for (const key of sheetConfigKeys) delete record[key];
   if (integration) { delete record.zaloConnectionVersion; delete record.zaloTokenAppId; }
   return record;
 }
@@ -53,7 +59,19 @@ function payload(value: unknown) {
   return result;
 }
 
-async function publicLeadRecords(companyCode: string, items: Array<{ _id: unknown; excelImportKey?: string }>) {
+async function publicLeadRecords(companyCode: string, items: Array<{ _id: unknown; excelImportKey?: string }>, enabled?: boolean) {
+  if (!(enabled ?? await hasAdvancedFeatures(companyCode))) {
+    return items.map(item => {
+      const record = publicRecord(item, false);
+      for (const key of ["answers", "intakeFields", "intakeSearchText", "excelFieldScopes"]) delete record[key];
+      if (Array.isArray(record.needs)) record.needs = record.needs.map(need => {
+        const summary = publicRecord(need, false);
+        delete summary.answers;
+        return summary;
+      });
+      return record;
+    });
+  }
   const scopes = await excelFieldScopesForLeads(companyCode, items.filter(item => item.excelImportKey).map(item => String(item._id)));
   return items.map(item => {
     const record = publicRecord(item, false);
@@ -129,15 +147,15 @@ const ALLOWED_LEAD_FILTER_KEYS = new Set([
 
 const CUSTOM_ANSWER_PATH_RE = /^answers\.[a-z][a-z0-9_]{0,39}$/;
 
-function isAllowedLeadKey(key: string, allowedSystemKeys: Set<string>): boolean {
-  return allowedSystemKeys.has(key) || CUSTOM_ANSWER_PATH_RE.test(key);
+function isAllowedLeadKey(key: string, allowedSystemKeys: Set<string>, enabled: boolean): boolean {
+  return allowedSystemKeys.has(key) || (enabled && CUSTOM_ANSWER_PATH_RE.test(key));
 }
 
 function escapeLeadRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function parseLeadSort(raw: unknown): string {
+function parseLeadSort(raw: unknown, enabled: boolean): string {
   if (typeof raw !== "string") return "-lastInteractionAt";
   const trimmed = raw.trim();
   if (!trimmed) return "-lastInteractionAt";
@@ -155,7 +173,7 @@ function parseLeadSort(raw: unknown): string {
     field = prefixMatch[2];
   }
 
-  if (!isAllowedLeadKey(field, ALLOWED_LEAD_SORT_KEYS)) {
+  if (!isAllowedLeadKey(field, ALLOWED_LEAD_SORT_KEYS, enabled)) {
     return "-lastInteractionAt";
   }
   return `${desc ? "-" : ""}${field}`;
@@ -218,7 +236,7 @@ function buildLeadKeyFilterClause(key: string, rawValue: string, mode: string): 
   return { [key]: { $regex: escapeLeadRegex(rawValue), $options: "i" } };
 }
 
-function parseLeadFieldFilters(raw: unknown): Array<Record<string, unknown>> {
+function parseLeadFieldFilters(raw: unknown, enabled: boolean): Array<Record<string, unknown>> {
   let parsed: unknown = raw;
   if (typeof raw === "string") {
     const trimmed = raw.trim();
@@ -238,7 +256,7 @@ function parseLeadFieldFilters(raw: unknown): Array<Record<string, unknown>> {
     const key = typeof item.key === "string" ? item.key.trim() : "";
     const rawValue = typeof item.value === "string" ? item.value.trim().slice(0, 200) : "";
     const mode = typeof item.mode === "string" ? item.mode : "contains";
-    if (!key || !rawValue || !isAllowedLeadKey(key, ALLOWED_LEAD_FILTER_KEYS)) continue;
+    if (!key || !rawValue || !isAllowedLeadKey(key, ALLOWED_LEAD_FILTER_KEYS, enabled)) continue;
 
     const rawAltKeys = Array.isArray(item.altKeys) ? item.altKeys : [];
     const safeKeys = [
@@ -246,7 +264,7 @@ function parseLeadFieldFilters(raw: unknown): Array<Record<string, unknown>> {
       ...rawAltKeys
         .filter((k): k is string => typeof k === "string")
         .map(k => k.trim())
-        .filter(k => k && k !== key && isAllowedLeadKey(k, ALLOWED_LEAD_FILTER_KEYS)),
+        .filter(k => k && k !== key && isAllowedLeadKey(k, ALLOWED_LEAD_FILTER_KEYS, enabled)),
     ].slice(0, 5);
 
     const perKeyClauses = safeKeys
@@ -269,6 +287,7 @@ suiteDataRouter.get("/omni-inbox/leads", run(async (req, res) => {
   const limit = Math.min(1000, Math.max(1, Math.floor(Number(req.query.limit) || 1000)));
   const filter: Record<string, unknown> = { companyCode: req.user!.companyCode };
   if (typeof req.query.status === "string" && leadStatusValues.has(req.query.status)) filter.status = req.query.status;
+  const customFieldsEnabled = await hasAdvancedFeatures(req.user!.companyCode!);
   let hasMultiSourceAccounts = false;
   const andClauses: Array<Record<string, unknown>> = [];
   if (typeof req.query.sourceAccounts === "string" && req.query.sourceAccounts.trim()) {
@@ -303,11 +322,11 @@ suiteDataRouter.get("/omni-inbox/leads", run(async (req, res) => {
   if (typeof req.query.search === "string" && req.query.search.trim()) {
     const expression = escapeLeadRegex(req.query.search.trim().slice(0, 100));
     andClauses.push({
-      $or: ["customerName", "phone", "email", "company", "productOfChoice", "sourceAccountId", "intakeSearchText", "telecomSubscriberCode"]
+      $or: ["customerName", "phone", "email", "company", "productOfChoice", "sourceAccountId", ...(customFieldsEnabled ? ["intakeSearchText"] : []), "telecomSubscriberCode"]
         .map(key => ({ [key]: { $regex: expression, $options: "i" } })),
     });
   }
-  const fieldFilterClauses = parseLeadFieldFilters(req.query.fieldFilters);
+  const fieldFilterClauses = parseLeadFieldFilters(req.query.fieldFilters, customFieldsEnabled);
   if (fieldFilterClauses.length > 0) {
     andClauses.push(...fieldFilterClauses);
   }
@@ -318,13 +337,13 @@ suiteDataRouter.get("/omni-inbox/leads", run(async (req, res) => {
   } else if (andClauses.length > 1) {
     filter.$and = andClauses;
   }
-  const sortKey = parseLeadSort(req.query.sort);
+  const sortKey = parseLeadSort(req.query.sort, customFieldsEnabled);
   const [items, total] = await Promise.all([
     CRMTicketModel.find(filter).sort(`${sortKey} -_id`).skip((page - 1) * limit).limit(limit).lean(),
     CRMTicketModel.countDocuments(filter),
   ]);
   const rows = req.query.includeZaloUid === "true" ? await withLeadZaloIdentities(req.user!.companyCode!, items) : items;
-  const data = await publicLeadRecords(req.user!.companyCode!, rows);
+  const data = await publicLeadRecords(req.user!.companyCode!, rows, customFieldsEnabled);
   return res.json({ status: "success", data, total, page, limit, totalPages: Math.ceil(total / limit) });
 }));
 
@@ -466,6 +485,7 @@ suiteDataRouter.post("/omni-inbox/leads/bulk", requirePermission("omni-inbox:man
 
 suiteDataRouter.post("/omni-inbox/leads", run(async (req, res) => {
   const data = payload(req.body);
+  if (hasFieldData(data.answers) || hasFieldData(data.intakeFields)) await requireCustomFields(req.user!.companyCode!);
   const customerName = typeof data.customerName === "string" ? data.customerName.trim().slice(0, 200) : "";
   if (!customerName) return res.status(400).json({ status: "error", message: "Cần nhập tên khách hàng cho Lead." });
   const status = typeof data.status === "string" && leadStatusValues.has(data.status) ? data.status : "cold";
@@ -554,6 +574,7 @@ suiteDataRouter.patch("/omni-inbox/leads/:id", run(async (req, res) => {
     }
     updates.collectionStatus = data.collectionStatus;
   }
+  if (data.answers !== undefined) await requireCustomFields(req.user!.companyCode!);
   const nextAnswers = data.answers !== undefined ? leadAnswers(data.answers) : undefined;
   if (nextAnswers !== undefined) {
     updates.answers = nextAnswers;
@@ -678,16 +699,16 @@ suiteDataRouter.delete("/omni-inbox/leads/:id", run(async (req, res) => {
 // Account selectors need metadata, independently of credential-management permissions.
 const accountFields = "platform displayName username avatarUrl isConnected connectedAt createdBy isMock";
 for (const prefix of ["/omni-inbox", "/marketing-campaigns", "/company-knowledge"]) {
-  const fields = `${accountFields}${prefix === "/omni-inbox" ? " aiAutoReplyConfig" : ""}${prefix === "/marketing-campaigns" ? " blotatoAccountId" : ""}`;
+  const fields = (hideBot: boolean) => `${accountFields}${prefix === "/omni-inbox" && !hideBot ? " aiAutoReplyConfig" : ""}${prefix === "/marketing-campaigns" ? " blotatoAccountId" : ""}`;
   suiteDataRouter.get(`${prefix}/accounts`, run(async (req, res) => {
     const filter: Record<string, unknown> = { companyCode: req.user!.companyCode };
     if (typeof req.query.platform === "string" && ["Facebook", "Zalo", "TikTok"].includes(req.query.platform)) filter.platform = req.query.platform;
-    const items = await SocialIntegrationModel.find(filter).select(fields).sort({ displayName: 1 }).lean();
+    const items = await SocialIntegrationModel.find(filter).select(fields(res.locals?.hideAccountBot)).sort({ displayName: 1 }).lean();
     return res.json({ status: "success", data: items });
   }));
   suiteDataRouter.get(`${prefix}/accounts/:id`, run(async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ status: "error", message: "ID không hợp lệ." });
-    const item = await SocialIntegrationModel.findOne({ _id: req.params.id, companyCode: req.user!.companyCode }).select(fields).lean();
+    const item = await SocialIntegrationModel.findOne({ _id: req.params.id, companyCode: req.user!.companyCode }).select(fields(res.locals?.hideAccountBot)).lean();
     return item ? res.json({ status: "success", data: item }) : res.status(404).json({ status: "error", message: "Không tìm thấy tích hợp." });
   }));
 }
@@ -761,12 +782,13 @@ for (const [path, rawModel] of [
     }
     const sort = typeof req.query.sort === "string" && /^-?[a-zA-Z][a-zA-Z0-9]*$/.test(req.query.sort) ? req.query.sort : "-_id";
     const [items, total] = await Promise.all([model.find(filter).sort(sort).skip((page - 1) * limit).limit(limit).lean(), model.countDocuments(filter)]);
-    res.json({ status: "success", data: items.map((item) => publicRecord(item, integration)), total, page, limit });
+    const quota = integration && req.query.includeQuota === "1" ? await socialQuota(req.user!.companyCode!) : undefined;
+    res.json({ status: "success", data: items.map((item) => publicRecord(item, integration, res.locals?.hideConversationSheets, res.locals?.hideAccountBot)), total, page, limit, quota });
   }));
   suiteDataRouter.get(path + "/:id", ...(path === "/marketing-contents" ? [requirePermission("marketing:read")] : []), run(async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ status: "error", message: "ID không hợp lệ." });
     const item = await model.findOne({ _id: req.params.id, companyCode: req.user!.companyCode }).lean();
-    return item ? res.json({ status: "success", data: publicRecord(item, integration) }) : res.status(404).json({ status: "error", message: "Không tìm thấy dữ liệu." });
+    return item ? res.json({ status: "success", data: publicRecord(item, integration, res.locals?.hideConversationSheets, res.locals?.hideAccountBot) }) : res.status(404).json({ status: "error", message: "Không tìm thấy dữ liệu." });
   }));
   suiteDataRouter.post(path, run(async (req, res) => {
     const data = payload(req.body);
@@ -774,12 +796,16 @@ for (const [path, rawModel] of [
     if (path === "/marketing-contents") await assertCampaignContentLinks(req.user!.companyCode!, data);
     if (integration && (typeof data.username !== "string" || !data.username.trim())) return res.status(400).json({ status: "error", message: "Thiếu định danh tài khoản mạng xã hội." });
     if (integration) await assertMarketingAccountOwnership(req.user!.companyCode!, String(data.platform), String(data.username));
-    if (integration && data.platform === "Facebook" && data.isConnected !== false) {
-      await requireFacebookWebhookSubscription(data.username, data.accessToken);
-    }
-    const item = await model.create({ ...data, companyCode: req.user!.companyCode, createdBy: req.user!.id });
+    const additions = integration && data.isConnected !== false
+      ? [{ platform: String(data.platform), username: String(data.username) }] : [];
+    const item = await withSocialQuota(req.user!.companyCode!, additions, async () => {
+      if (integration && data.platform === "Facebook" && data.isConnected !== false) {
+        await requireFacebookWebhookSubscription(data.username, data.accessToken);
+      }
+      return model.create({ ...data, companyCode: req.user!.companyCode, createdBy: req.user!.id });
+    });
     if (path === "/marketing-contents") await syncCampaignContentMedia(item.toObject(), data);
-    return res.status(201).json({ status: "success", data: publicRecord(item.toObject(), integration) });
+    return res.status(201).json({ status: "success", data: publicRecord(item.toObject(), integration, res.locals?.hideConversationSheets, res.locals?.hideAccountBot) });
   }));
   suiteDataRouter.patch(path + "/:id", run(async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ status: "error", message: "ID không hợp lệ." });
@@ -795,10 +821,14 @@ for (const [path, rawModel] of [
       await assertCampaignContentLinks(req.user!.companyCode!, data, existing);
       campaignContent = existing;
     }
+    const additions: { platform: string; username: string }[] = [];
+    let subscribeFacebook: (() => Promise<unknown>) | undefined;
+    let originalAccount = {};
     if (integration) for (const key of secretFields) if (data[key] === "") delete data[key];
     if (integration) {
       const existing = await model.findOne({ _id: req.params.id, companyCode: req.user!.companyCode }).lean();
       if (!existing) return res.status(404).json({ status: "error", message: "Không tìm thấy dữ liệu." });
+      originalAccount = { platform: existing.platform, username: existing.username, isConnected: existing.isConnected };
       const platform = data.platform || existing.platform;
       if (existing.platform === "Zalo" && existing.zaloAppMode === "custom" && ["platform", "username", "accessToken", "refreshToken", "isConnected"]
         .some(key => key in data && data[key] !== existing[key] && !(key === "isConnected" && data[key] === false))) {
@@ -810,22 +840,27 @@ for (const [path, rawModel] of [
         .some(key => key in data && data[key] !== existing[key]);
       if (existing.platform === "Facebook" && credentialsChanged) data.facebookUserId = "";
       const isConnected = "isConnected" in data ? data.isConnected : existing.isConnected;
+      if (isConnected !== false) additions.push({ platform: String(platform), username: String(username || "") });
       if (platform === "Facebook" && isConnected !== false && (existing.isConnected !== true || credentialsChanged)) {
-        await requireFacebookWebhookSubscription(username, "accessToken" in data ? data.accessToken : existing.accessToken);
+        subscribeFacebook = () => requireFacebookWebhookSubscription(username, "accessToken" in data ? data.accessToken : existing.accessToken);
       }
     }
     const persist = async (session?: mongoose.ClientSession) => {
       const protectFacebookResult = data.status === "scheduled" && campaignContent?.channel === "Facebook";
       const saved = await model.findOneAndUpdate({
         _id: req.params.id, companyCode: req.user!.companyCode,
+        ...originalAccount,
         ...(protectFacebookResult ? { status: { $nin: ["published", "processing", "failed"] } } : {}),
       }, { $set: data }, { returnDocument: "after", runValidators: true, session }).lean();
       if (!saved) throw Object.assign(new Error(protectFacebookResult ? "Kết quả đăng Facebook đã thay đổi. Hãy tải lại bài viết trước khi lên lịch." : "Không tìm thấy dữ liệu."), { statusCode: protectFacebookResult ? 409 : 404 });
     };
     if (campaignContent) await syncCampaignContentMedia({ ...campaignContent, ...data }, data, persist);
-    else await persist();
+    else await withSocialQuota(req.user!.companyCode!, additions, async () => {
+      await subscribeFacebook?.();
+      await persist();
+    });
     const item = await model.findOne({ _id: req.params.id, companyCode: req.user!.companyCode }).lean();
-    return item ? res.json({ status: "success", data: publicRecord(item, integration) }) : res.status(404).json({ status: "error", message: "Không tìm thấy dữ liệu." });
+    return item ? res.json({ status: "success", data: publicRecord(item, integration, res.locals?.hideConversationSheets, res.locals?.hideAccountBot) }) : res.status(404).json({ status: "error", message: "Không tìm thấy dữ liệu." });
   }));
   suiteDataRouter.delete(path + "/:id", run(async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ status: "error", message: "ID không hợp lệ." });

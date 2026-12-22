@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { CRMTicketModel } from "../model/crm-ticket.model";
 import { LeadSheetSyncModel } from "../model/lead-sheet-sync.model";
+import { hasAdvancedFeatures } from "../../../../service/erp-features";
 import { SocialIntegrationModel } from "../../shared/model/social-integration.model";
 import { googleCustomerSheetService } from "./google-customer-sheet.service";
 
@@ -86,7 +87,7 @@ export async function processLeadSheets() {
         const expectedPlatform = integration?.platform === "Facebook" ? "facebook" : integration?.platform === "Zalo" ? "zalo" : integration?.platform === "TikTok" ? "tiktok" : "";
         const enabled = Boolean(config?.enabled && config.spreadsheetId && lead && expectedPlatform
           && config.spreadsheetId + "/" + config.sheetName === job.destination
-          && lead.sourcePlatform === expectedPlatform && lead.sourceAccountId === integration?.username);
+          && lead.sourcePlatform === expectedPlatform && lead.sourceAccountId === integration?.username && await hasAdvancedFeatures(job.companyCode));
         let sheetRow = job.sheetRow;
         if (enabled && lead) sheetRow = await googleCustomerSheetService.upsertLead(config!.spreadsheetId, config!.sheetName, {
           key: `${job.companyCode}:${job.integrationId}:${job.leadId}`,

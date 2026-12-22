@@ -1,3 +1,4 @@
+import { hasAdvancedFeatures } from "../../../../service/erp-features";
 import { normalizeLeadContractCode } from "../../../../../shared/marketing-suite/telecom-invoice";
 import type { LeadIntakeField } from "../../../../../shared/marketing-suite/lead-intake";
 import { LeadContractPhotoModel } from "../model/lead-contract.model";
@@ -148,6 +149,7 @@ export async function processLeadContractImages(
 }
 
 export async function processLeadContractMessage(job: LeadContractMessageJob) {
+  if (!await hasAdvancedFeatures(job.companyCode)) return;
   const { companyCode, platform, pageId, conversationId, messageId } = job;
   const settings = await TelecomInvoiceSettingsModel.findOne({ companyCode, ...enabledLeadContractAccount(job) })
     .select("companyCode contractFieldKey contractProvider zalo").lean();

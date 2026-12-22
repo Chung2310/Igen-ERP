@@ -1,4 +1,6 @@
+import { requireCompletePlan } from "../middleware/feature-plan";
 import { EMAIL_ADDRESS_OPTIONS } from "../../shared/email-policy";
+import { requireCompanyCommunications } from "../middleware/company-communications";
 import { Router } from "express";
 import Joi from "joi";
 import { requireAuth, requirePermission } from "../middleware/auth";
@@ -9,7 +11,7 @@ import { renderCelebrationTemplate } from "../service/company-celebration";
 import { sourceUploadFinalizer } from "../service/source-upload-finalizer.service";
 
 export const companyEmailRouter = Router();
-companyEmailRouter.use(requireAuth as any);
+companyEmailRouter.use(requireAuth as any, requireCompanyCommunications as any);
 const companyCode = (req: any) => String(req.user?.companyCode || "").toUpperCase();
 const smtpSchema = Joi.object({ host: Joi.string().trim().required(), port: Joi.number().integer().min(1).max(65535).required(), secure: Joi.boolean().required(), user: Joi.string().trim().required(), password: Joi.string().allow("").optional(), fromEmail: Joi.string().trim().email(EMAIL_ADDRESS_OPTIONS).required(), fromName: Joi.string().trim().required() });
 export const normalizeSmtpPayload = (body: any) => {
@@ -59,7 +61,7 @@ companyEmailRouter.put("/smtp", async (req: any, res) => { const { error, value 
 companyEmailRouter.post("/smtp/verify", async (req: any, res) => { try { return res.json(await companyEmailService.verify(companyCode(req))); } catch (e: any) { return res.status(400).json({ message: e.message }); } });
 companyEmailRouter.post("/smtp/test", async (req: any, res) => { try { return res.json(await companyEmailService.send(companyCode(req), { to: req.user.email, subject: "Kiểm tra SMTP công ty", html: "<p>Kết nối SMTP hoạt động.</p>" })); } catch (e: any) { return res.status(400).json({ message: e.message }); } });
 
-companyEmailRouter.use("/celebration", requirePermission("settings:manage") as any);
+companyEmailRouter.use("/celebration", requireCompletePlan, requirePermission("settings:manage") as any);
 companyEmailRouter.get("/celebration", async (req: any, res) => { const company: any = await CompanyModel.findOne({ code: companyCode(req) }).select("celebrationConfig").lean(); return res.json({ data: company?.celebrationConfig }); });
 companyEmailRouter.put("/celebration", async (req: any, res) => { const { error, value } = celebrationSchema.validate(req.body); if (error) return res.status(400).json({ message: error.message }); try { const { uploadTokens, ...config } = value; renderCelebrationTemplate(config.birthdayTemplate.subject + config.birthdayTemplate.html + config.holidayTemplate.subject + config.holidayTemplate.html, { employeeName: "A", companyName: "C", holidayName: "H" }); await CompanyModel.updateOne({ code: companyCode(req) }, { $set: { celebrationConfig: config } }); await sourceUploadFinalizer.finalize({ companyCode: companyCode(req), branchId: req.user.branchId, actorId: req.user.id, actorName: req.user.email }, { entityType: "company", entityId: companyCode(req), entityLabel: req.user.companyName || companyCode(req), sourceRecordId: "celebration-config", uploads: uploadTokens.map((uploadToken: string, index: number) => ({ uploadToken, sourceField: `images.${index}` })) }); return res.json({ data: config }); } catch (e: any) { return res.status(400).json({ message: e.message }); } });
 companyEmailRouter.patch("/celebration", async (req: any, res) => {

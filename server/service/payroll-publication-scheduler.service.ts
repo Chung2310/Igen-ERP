@@ -1,15 +1,18 @@
+import { loadPayrollAccess } from "./erp-features";
 import { PayrollPublicationScheduleModel } from "../model/payroll-publication-schedule.model";
 import { PayrollRunModel } from "../model/payroll-run.model";
 import { duePublicationPeriods } from "./payroll-publication-schedule-state";
 import { publishPayrollReconciliation } from "./payroll-reconciliation.service";
 
 type Dependencies = {
+  access: typeof loadPayrollAccess;
   listSchedules: () => Promise<any[]>;
   listRuns: (scope: { companyCode: string; branchId: string }, periods: string[]) => Promise<any[]>;
   publish: typeof publishPayrollReconciliation;
   onError: (error: unknown) => void;
 };
 const defaults: Dependencies = {
+  access: loadPayrollAccess,
   listSchedules: () => PayrollPublicationScheduleModel.find({ enabled: true }).lean(),
   listRuns: (scope, periods) => PayrollRunModel.find({ ...scope, periodKey: { $in: periods }, status: "draft", type: { $ne: "supplemental" }, reconciliationRequired: { $ne: true } }).lean(),
   publish: publishPayrollReconciliation,
@@ -20,7 +23,7 @@ export async function runPayrollPublicationScan(now = new Date(), dependencies: 
   for (const schedule of await dependencies.listSchedules()) {
     try {
       const periods = duePublicationPeriods(schedule, now);
-      if (!periods.length) continue;
+      if (!periods.length || !(await dependencies.access(schedule.companyCode)).canReconcilePayroll) continue;
       const scope = { companyCode: schedule.companyCode, branchId: schedule.branchId };
       for (const run of await dependencies.listRuns(scope, periods)) {
         try {

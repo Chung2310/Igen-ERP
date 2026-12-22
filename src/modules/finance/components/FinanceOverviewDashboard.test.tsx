@@ -7,9 +7,16 @@ import FinanceOverviewDashboard from "./FinanceOverviewDashboard";
 afterEach(cleanup);
 
 describe("FinanceOverviewDashboard", () => {
+  it("retains income and expense charts but hides profit and debt for Basic", () => {
+    render(<FinanceOverviewDashboard period="month" from="2026-11-01" to="2026-11-05"
+      report={{ canUseFinancialReports: false, summary: { revenue: 100, expense: 20 } }} />);
+    expect(screen.getByText("Doanh thu theo kỳ")).toBeTruthy();
+    expect(screen.getByText("Cơ cấu chi phí")).toBeTruthy();
+    expect(screen.queryByText(/Lãi gộp|Lãi ròng|Biên lãi|Khoản nợ|Tuổi nợ|Phải thu|Phải trả/)).toBeNull();
+  });
   it("shows the supported finance views from one report", () => {
     const view = render(<FinanceOverviewDashboard period="month" from="2026-11-01" to="2026-11-05" report={{
-      summary: { revenue: 1000, cost: 400, grossProfit: 600, netProfit: 500, expense: 100, cashIn: 800, cashOut: 200, receivable: 300, payable: 120, inventoryValue: 900 },
+      canUseFinancialReports: true, summary: { revenue: 1000, cost: 400, grossProfit: 600, netProfit: 500, expense: 100, cashIn: 800, cashOut: 200, receivable: 300, payable: 120, inventoryValue: 900 },
       trends: [{ date: "2026-11-05", revenue: 1000, cost: 400, expense: 100 }],
       cash: [{ date: "2026-11-05", kind: "receipt", amount: 800, method: "cash" }],
       expenses: [{ category: "rent", expenseClass: "fixed", amount: 100 }],
@@ -33,7 +40,7 @@ describe("FinanceOverviewDashboard", () => {
   });
 
   it("keeps unknown profit unknown and charts empty when no transactions exist", () => {
-    render(<FinanceOverviewDashboard period="month" from="2026-11-01" to="2026-11-05" report={{ summary: { revenue: 0, cost: null, grossProfit: null, netProfit: null }, trends: [], cash: [], expenses: [], debts: { receivables: [], payables: [] }, lines: [], inventory: [] }} />);
+    render(<FinanceOverviewDashboard period="month" from="2026-11-01" to="2026-11-05" report={{ canUseFinancialReports: true, summary: { revenue: 0, cost: null, grossProfit: null, netProfit: null }, trends: [], cash: [], expenses: [], debts: { receivables: [], payables: [] }, lines: [], inventory: [] }} />);
     expect(screen.getAllByText("Chưa có dữ liệu").length).toBeGreaterThanOrEqual(3);
     expect(screen.getAllByText("Chưa có dữ liệu trong phạm vi đã chọn.").length).toBeGreaterThanOrEqual(10);
   });

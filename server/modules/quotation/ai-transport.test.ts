@@ -1,4 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+vi.mock("../../service/erp-features", () => ({
+  hasAdvancedFeatures: async () => true, hasCompleteFeatures: async () => false,
+}));
 const ledger = vi.hoisted(() => ({ available: vi.fn(), bill: vi.fn() }));
 vi.mock("../../service/ai-usage.service", () => ({ aiSubscriptionService: { available: ledger.available }, withAiUsage: (_context: unknown, action: () => unknown) => action(), billAiCall: ledger.bill }));
 import { quotationContexts, quotationScopeId, type QuotationContext } from "./context";
@@ -6,6 +9,14 @@ import { quotationFetch, runQuotationAi } from "./ai-transport";
 const scope = (allowed = true): QuotationContext => ({ companyCode: "QA", branchId: "branch-a", scopeId: quotationScopeId("QA", "branch-a"), actorId: "qa", actorName: "QA", companyName: "QA", companyEmail: "qa@example.test", user: { id: "qa", email: "qa@example.test", name: "QA", role: "user", companyId: "scope" }, permissions: new Set(allowed ? ["quotation-ai:manage"] : ["quotation:read"]) });
 describe("quotation AI uses the ERP ledger", () => {
   afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); });
+  it.each(["estimate_recalculate", "budget_plan_suggest", "settlement_template_map"])("rejects %s on Advanced before credit checks", async kind => {
+    const work = vi.fn();
+    await quotationContexts.run(scope(), async () => {
+      await expect(runQuotationAi(kind, work)).rejects.toMatchObject({ statusCode: 403 });
+    });
+    expect(ledger.available).not.toHaveBeenCalled();
+    expect(work).not.toHaveBeenCalled();
+  });
   it("rejects missing capabilities before contacting the provider", async () => {
     const fetch = vi.fn(); vi.stubGlobal("fetch", fetch);
     await quotationContexts.run(scope(false), async () => { await expect(quotationFetch("https://openrouter.ai/api/v1/chat/completions", { method: "POST", body: "{}" })).rejects.toMatchObject({ statusCode: 403 }); });

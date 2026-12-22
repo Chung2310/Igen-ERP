@@ -1,5 +1,6 @@
 import type { AuthenticatedRequest } from "../middleware/auth";
 import { AssistantMemoryModel, ensureAssistantIndexes } from "./models";
+import { canPersonalizeAssistant, personalizationMessage } from "./personalization";
 import { actorScope } from "./workflows";
 import { AssistantError } from "./policy";
 
@@ -92,6 +93,7 @@ export async function listAssistantMemories(req: AuthenticatedRequest): Promise<
 
 export async function saveAssistantMemory(req: AuthenticatedRequest, rawContent: unknown, source: "explicit" | "manual" | "automatic" = "explicit"): Promise<{ item: AssistantMemoryItem; created: boolean }> {
   const scope = actorScope(req);
+  if (!await canPersonalizeAssistant(req)) throw new AssistantError(personalizationMessage, 403);
   const content = validateMemoryContent(rawContent);
   const key = normalizedKey(content);
   await ensureAssistantIndexes();
@@ -169,6 +171,7 @@ export function rankAssistantMemories<T extends { content: string; source?: stri
 }
 
 export async function assistantMemoryContext(req: AuthenticatedRequest, query = ""): Promise<string[]> {
+  if (!await canPersonalizeAssistant(req)) return [];
   const scope = actorScope(req);
   await ensureAssistantIndexes();
   const rows = await AssistantMemoryModel.find(scope).sort({ updatedAt: -1, _id: -1 }).limit(MAX_ASSISTANT_MEMORIES).select("_id content source updatedAt").lean();

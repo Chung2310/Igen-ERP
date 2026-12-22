@@ -1,3 +1,4 @@
+import { isAssistantVisualTool } from "../../shared/assistant-visual-tools";
 import { useEffect, useState } from "react";
 import { ArrowUpRight, Clock3, LoaderCircle } from "lucide-react";
 import { assistantService } from "../../services/assistantService";
@@ -7,8 +8,9 @@ import { cn } from "../../modules/student-management/lib/utils";
 
 const focusClass = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface";
 
-export function AssistantStudioHistory({ onOpen, onStart }: { onOpen: (item: AssistantStudioHistoryEntry) => void; onStart: () => void }) {
-  const [items, setItems] = useState<AssistantStudioHistoryEntry[]>([]);
+export function AssistantStudioHistory({ onOpen, onStart, canUseVisualTools = false }: { canUseVisualTools?: boolean; onOpen: (item: AssistantStudioHistoryEntry) => void; onStart: () => void }) {
+  const [history, setItems] = useState<AssistantStudioHistoryEntry[]>([]);
+  const items = history.filter(item => canUseVisualTools || !isAssistantVisualTool(item.kind));
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -18,8 +20,8 @@ export function AssistantStudioHistory({ onOpen, onStart }: { onOpen: (item: Ass
     setError("");
     const userId = getAssistantSpeechHistoryUserId();
     void Promise.allSettled([
-      assistantService.studioCharts(),
-      assistantService.studioSlideDecks(),
+      canUseVisualTools ? assistantService.studioCharts() : Promise.resolve([]),
+      canUseVisualTools ? assistantService.studioSlideDecks() : Promise.resolve([]),
       assistantService.studioTranscripts(),
       listAssistantStudioCreationHistory(userId),
       listAssistantSpeechHistory(userId),
@@ -37,7 +39,7 @@ export function AssistantStudioHistory({ onOpen, onStart }: { onOpen: (item: Ass
       }));
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, []);
+  }, [canUseVisualTools]);
 
   return <section aria-label="Lịch sử AI Studio" aria-busy={loading} className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-surface-container-lowest">
     <div className="w-full py-4">

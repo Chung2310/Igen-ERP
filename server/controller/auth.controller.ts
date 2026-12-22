@@ -7,10 +7,13 @@ import { googleOAuthService } from "../service/google-oauth.service";
 import { getSuperAdminRequestMetadata } from "../security/super-admin-request-context";
 import { CompanyModel } from "../model/company.model";
 import { ModuleSettings } from "../modules/student-management/models/module-settings.model";
+import { includesAssistantPersonalization } from "../assistant/personalization";
 import { resolveProfileEnabledModules } from "../service/auth-profile-modules";
 import { recordUserActivity } from "../middleware/user-activity";
 import { clearModuleCache } from "../middleware/require-module";
 import { notifyCompanyModulesChanged } from "../service/company-module-notify";
+import { hasCompleteFeatures, includesCompleteFeatures, includesAdvancedErpConfig, includesAdvancedFeatures, payrollAccess } from "../service/erp-features";
+import { effectiveRole } from "../service/erp-roles";
 import { PERMISSION_CODES } from "../config/permission-catalog";
 import { getEffectivePermissions, hasAnyPermission } from "../middleware/auth";
 import { profileResourceService } from "../service/profile-resource.service";
@@ -46,13 +49,6 @@ h2{color:${color};margin:0 0 8px;font-size:18px}p{color:#64748b;font-size:13px;l
 </script></body></html>`;
 }
 
-/**
- * Suy ra danh sách mã quyền hiển thị cho profile người dùng.
- * superadmin/admin luôn thấy đầy đủ; role khác tra theo RolePermission của
- * công ty — nếu công ty chưa cấu hình RolePermission cho role đó thì cũng
- * cho full quyền (nhất quán với hành vi mặc định-mở hiện có của các role
- * ngoài "user" trên Dashboard).
- */
 async function resolveProfilePermissions(
   userId?: string,
   role?: string,
@@ -134,8 +130,9 @@ export const authController = {
       delete userObj.password;
 
       const company = userObj.companyCode && userObj.companyCode !== "SYSTEM"
-        ? await CompanyModel.findOne({ code: userObj.companyCode }).select("driveOAuth driveFolderId").lean()
+        ? await CompanyModel.findOne({ code: userObj.companyCode }).select("driveOAuth driveFolderId serviceSubscription").lean()
         : null;
+      if (!includesCompleteFeatures(company?.serviceSubscription)) delete userObj.aiAutoReplyConfig;
       if (company && company.driveOAuth?.refreshToken) {
         userObj.googleDriveIntegration = {
           isConnected: true,
@@ -275,7 +272,8 @@ export const authController = {
         : undefined;
       userObj.businessType = company?.businessType ?? "general";
       userObj.enabledModules = company?.serviceSubscription && (company.serviceSubscription.status !== "active" || company.serviceSubscription.expiresAt <= new Date())
-        ? [] : resolveProfileEnabledModules(company?.enabledModules, company?.businessType, legacyEntityPreset);
+        ? [] : resolveProfileEnabledModules(company?.enabledModules, company?.businessType, legacyEntityPreset, includesCompleteFeatures(company?.serviceSubscription), !!company && includesAdvancedFeatures(company.serviceSubscription));
+      userObj.role = effectiveRole(userObj.role, company?.serviceSubscription?.contract?.pricing?.plan === "basic");
       userObj.permissions = await resolveProfilePermissions(userId, userObj.role, userObj.companyCode);
 
       if (company && company.driveOAuth?.refreshToken) {
@@ -289,7 +287,35 @@ export const authController = {
 
       return res.status(200).json({
         status: "success",
-        user: userObj,
+        user: {
+          ...userObj,
+          ...(userObj.role === "superadmin" && userObj.companyCode === "SYSTEM"
+            ? { canManagePayroll: true, canReconcilePayroll: true }
+            : payrollAccess(company)),
+          subscriptionExpiresAt: company?.serviceSubscription?.status === "active" && company.serviceSubscription.expiresAt > new Date()
+            ? company.serviceSubscription.expiresAt : undefined,
+          subscriptionVersion: company?.serviceSubscription ? [
+            company.serviceSubscription.status,
+            company.serviceSubscription.contract?.revision ?? company.serviceSubscription.planId,
+            company.serviceSubscription.next?.contract?.revision ?? "",
+          ].join("/") : undefined,
+          canUseAdvancedFeatures: !!company && includesAdvancedFeatures(company.serviceSubscription),
+          canUseCompleteFeatures: includesCompleteFeatures(company?.serviceSubscription),
+          canUseWorkManagement: (userObj.role === "superadmin" && userObj.companyCode === "SYSTEM") ||
+            (!!company && includesAdvancedFeatures(company.serviceSubscription)),
+          canPersonalizeAssistant: includesAssistantPersonalization(company?.serviceSubscription),
+          canUseAssistantVisualTools: includesCompleteFeatures(company?.serviceSubscription),
+          canUseAccountBot: includesCompleteFeatures(company?.serviceSubscription),
+          aiAutoReplyConfig: includesCompleteFeatures(company?.serviceSubscription) ? userObj.aiAutoReplyConfig : undefined,
+          canUseConversationSales: !!company && includesAdvancedFeatures(company.serviceSubscription),
+          canUseAdvancedMarketing: !!company && includesAdvancedFeatures(company.serviceSubscription),
+          canUseFinancialReports: !!company && includesAdvancedFeatures(company.serviceSubscription),
+          canUseAdvancedErpConfig: includesAdvancedErpConfig(company?.serviceSubscription),
+          canUseCustomFields: userObj.role === "superadmin" || (!!company && includesAdvancedFeatures(company.serviceSubscription)),
+          canUseCompanyCommunications: !!company && includesAdvancedFeatures(company.serviceSubscription),
+          canViewActivity: userObj.role === "superadmin" ||
+            (userObj.role === "admin" && !!company && includesAdvancedFeatures(company.serviceSubscription)),
+        },
       });
     } catch (error: any) {
       console.error("[Auth getMe] Error:", error);
@@ -367,6 +393,11 @@ export const authController = {
         // console.log(`[Auth updateProfile] Đang cập nhật TikTok Integration cho User ${userId}:`, JSON.stringify(req.body.tiktokIntegration));
       }
 
+      if (Object.prototype.hasOwnProperty.call(req.body ?? {}, "aiAutoReplyConfig")
+        && !await hasCompleteFeatures(req.user?.companyCode)) {
+        return res.status(403).json({ status: "error", code: "ERP_ACCOUNT_BOT_UNAVAILABLE",
+          message: "Bot trả lời AI theo từng tài khoản cần gói Toàn diện còn hiệu lực." });
+      }
       const updatedUser = await authService.updateProfile(userId, req.body);
       if (!updatedUser) {
         console.warn(`[Auth updateProfile] Không tìm thấy user với ID: ${userId}`);
@@ -386,8 +417,9 @@ export const authController = {
         }, userObj, req.body.photoUploadToken);
       }
       const company = userObj.companyCode && userObj.companyCode !== "SYSTEM"
-        ? await CompanyModel.findOne({ code: userObj.companyCode }).select("driveOAuth driveFolderId").lean()
+        ? await CompanyModel.findOne({ code: userObj.companyCode }).select("driveOAuth driveFolderId serviceSubscription").lean()
         : null;
+      if (!includesCompleteFeatures(company?.serviceSubscription)) delete userObj.aiAutoReplyConfig;
       if (company && company.driveOAuth?.refreshToken) {
         userObj.googleDriveIntegration = {
           isConnected: true,
@@ -404,6 +436,9 @@ export const authController = {
         user: userObj,
       });
     } catch (error: any) {
+      if (error.code === "SOCIAL_ACCOUNT_LIMIT" || error.statusCode === 409 || error.statusCode === 400) {
+        return res.status(error.statusCode).json({ status: "error", code: error.code, message: error.message });
+      }
       console.error("[Auth updateProfile] Error:", error);
       return res.status(500).json({
         status: "error",

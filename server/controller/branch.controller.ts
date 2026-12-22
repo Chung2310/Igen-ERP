@@ -2,6 +2,7 @@
 import { AuthenticatedRequest } from "../middleware/auth";
 import { BranchModel } from "../model/branch.model";
 import { UserModel } from "../model/user.model";
+import { hasFixedRoles } from "../service/erp-roles";
 import { authService } from "../service/auth.service";
 import { getRequestPublicIp, normalizeAllowedNetwork } from "../utils/request-ip";
 
@@ -52,9 +53,10 @@ export const branchController = {
     let owner: any;
     try {
       const { displayName, email, password, phone, birthDate, qualification } = req.body;
+      const ownerRole = await hasFixedRoles(companyCode) ? "manager" : "branch_owner";
       owner = await authService.registerUserForCompany({
         displayName, email, password, phone, birthDate, qualification,
-        role: "branch_owner", companyCode, branchId: String(branch._id), parentId: req.user.id,
+        role: ownerRole, companyCode, branchId: String(branch._id), parentId: req.user.id,
       }, companyCode, req.user.role);
       const linkedBranch = await BranchModel.findOneAndUpdate(
         { _id: branch._id, companyCode, pendingOwnerSetup: true, managerId: { $in: ["", null] } },
@@ -62,7 +64,7 @@ export const branchController = {
         { returnDocument: 'after', runValidators: true },
       ).lean();
       if (!linkedBranch) {
-        await UserModel.deleteOne({ _id: owner._id, companyCode, branchId: String(branch._id), role: "branch_owner" });
+        await UserModel.deleteOne({ _id: owner._id, companyCode, branchId: String(branch._id), role: ownerRole });
         return res.status(409).json({ status: "error", message: "Chi nhánh đã được gán Chủ chi nhánh." });
       }
       const ownerData = owner.toObject();

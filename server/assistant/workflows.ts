@@ -1,4 +1,5 @@
 import type { AuthenticatedRequest } from "../middleware/auth";
+import { canPersonalizeAssistant, personalizationMessage } from "./personalization";
 import { getEffectivePermissions } from "../middleware/auth";
 import { getModuleStateForCompany, resolveModuleAccess } from "../middleware/require-module";
 import { ASSISTANT_OPERATIONS, defaultWorkflow, operationById, type AssistantOperation } from "./catalog";
@@ -25,8 +26,9 @@ export async function assertOperation(req: AuthenticatedRequest, actionId: strin
 }
 export async function listWorkflows(req: AuthenticatedRequest): Promise<AssistantWorkflow[]> {
   const scope = actorScope(req);
-  await ensureAssistantIndexes();
   const operations = await allowedOperations(req);
+  if (!await canPersonalizeAssistant(req)) return operations.map(op => defaultWorkflow(op));
+  await ensureAssistantIndexes();
   const savedIds = new Set((await AssistantWorkflowModel.find({ ...scope, actionId: { $in: operations.map(op => op.id) } }).select("actionId").lean()).map(row => row.actionId));
   const missing = operations.filter(op => !savedIds.has(op.id));
   if (missing.length) {
@@ -65,6 +67,7 @@ export async function saveWorkflow(req: AuthenticatedRequest, actionId: string, 
   const op = await assertOperation(req, actionId);
   await listWorkflows(req);
   const config = reset ? { ...defaultWorkflow(op), version: update.version + 1 } : validateWorkflow(op, update);
+  if (!await canPersonalizeAssistant(req)) throw new AssistantError(personalizationMessage, 403);
   const saved = await AssistantWorkflowModel.findOneAndUpdate({ ...actorScope(req), actionId, version: update.version }, { $set: { config }, $inc: { version: 1 } }, { returnDocument: "after" }).lean();
   if (!saved) throw new AssistantError("Workflow đã được sửa ở nơi khác. Hãy tải lại trước khi lưu.", 409);
   return config;

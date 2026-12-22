@@ -17,9 +17,8 @@ describe("generic CRUD permission policy", () => {
   });
 
   it("assigns HR permissions to training and workflow mutations", () => {
-    for (const modelName of ["training-courses", "workflows"]) {
-      expect(policy[modelName]).toMatchObject({ read: "hr:read", manage: "hr:manage" });
-    }
+    expect(policy["training-courses"]).toMatchObject({ read: "hr:read", manage: "hr:manage" });
+    expect(policy.workflows).toMatchObject({ read: ["hr:read", "hr:manage"], manage: "hr:manage" });
   });
 
   it("assigns self-service permissions to training enrollments", () => {

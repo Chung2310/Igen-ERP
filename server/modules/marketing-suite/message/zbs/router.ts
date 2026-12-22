@@ -9,13 +9,16 @@ import { assertZbsOa, zbsProviderRequest } from "./provider";
 import { validateMapping, zbsError } from "./core";
 import { applyZbsReceipts, reconcileZbsBatch } from "./receipts";
 
+import { checkMarketingPlan } from "../../../marketing/plan";
+
 export const zbsRouter = Router();
 // Mounted after suiteAccess: omni-inbox module + read/manage permissions apply to every route.
 const route = (fn: (req: AuthenticatedRequest, res: Response, companyCode: string, userId: string) => Promise<unknown>) => (request: Request, res: Response) => {
   const req = request as AuthenticatedRequest;
   if (!req.user?.companyCode) return res.status(403).json({ message: "Không xác định được doanh nghiệp." });
   res.set("Cache-Control", "no-store");
-  void fn(req, res, req.user.companyCode, req.user.id).catch(error => res.status(Number(error?.statusCode) || 500).json({ message: error?.statusCode ? error.message : "Không thể xử lý Zalo ZBS. Vui lòng thử lại." }));
+  const { companyCode, id } = req.user;
+  void checkMarketingPlan(companyCode).then(() => fn(req, res, companyCode, id)).catch(error => res.status(Number(error?.statusCode) || 500).json({ message: error?.statusCode ? error.message : "Không thể xử lý Zalo ZBS. Vui lòng thử lại." }));
 };
 zbsRouter.get("/accounts", route(async (_req, res, companyCode) => {
   const [accounts, users] = await Promise.all([

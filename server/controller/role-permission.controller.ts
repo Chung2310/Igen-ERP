@@ -1,6 +1,7 @@
+import { basicRoles, hasFixedRoles } from "../service/erp-roles";
 import { Response } from "express";
 import { rolePermissionService } from "../service/role-permission.service";
-import { AuthenticatedRequest, DEFAULT_ROLE_LEVELS } from "../middleware/auth";
+import { AuthenticatedRequest, DEFAULT_ROLE_LEVELS, DEFAULT_ROLE_PERMISSIONS } from "../middleware/auth";
 import { RolePermissionModel } from "../model/role-permission.model";
 import { UserModel } from "../model/user.model";
 import { emitToUser } from "../socket";
@@ -84,7 +85,7 @@ export const rolePermissionController = {
       });
     } catch (error: any) {
       console.error("[rolePermissionController.save] Error:", error);
-      return res.status(400).json({
+      return res.status(error.statusCode || 400).json({
         status: "error",
         ...(error.code ? { code: error.code } : {}),
         ...(Array.isArray(error.invalidCodes) ? { invalidCodes: error.invalidCodes } : {}),
@@ -118,6 +119,17 @@ export const rolePermissionController = {
 
       if (role) {
         filter.role = role;
+      }
+
+      if (await hasFixedRoles(filter.companyCode)) {
+        const data = basicRoles.filter(name => !role || role === name).map(name => ({
+          companyCode: filter.companyCode, role: name, level: DEFAULT_ROLE_LEVELS[name],
+          permissions: DEFAULT_ROLE_PERMISSIONS[name],
+        }));
+        const size = Number(limit) || 20;
+        const current = Number(page) || 1;
+        return res.json({ status: "success", fixedRoles: true, total: data.length, page: current, limit: size,
+          data: data.slice((current - 1) * size, current * size) });
       }
 
       const result = await rolePermissionService.getRolePermissions(filter, {
@@ -265,7 +277,7 @@ export const rolePermissionController = {
       });
     } catch (error: any) {
       console.error("[rolePermissionController.delete] Error:", error);
-      return res.status(400).json({
+      return res.status(error.statusCode || 400).json({
         status: "error",
         message: error.message || "Không thể xóa cấu hình phân quyền vai trò.",
       });

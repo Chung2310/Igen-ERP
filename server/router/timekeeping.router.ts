@@ -1,3 +1,4 @@
+import { requireAdvancedPlan } from "../middleware/feature-plan";
 import { Router } from "express";
 import Joi from "joi";
 import multer from "multer";
@@ -85,6 +86,7 @@ const updateLocationSchema = {
       "number.min": "Bán kính tối thiểu phải từ 1 mét trở lên.",
     }),
     addressName: Joi.string().optional().allow(""),
+    annualLeaveDays: Joi.number().integer().min(0).optional(),
     checkInLimit: Joi.string().regex(/^([0-1]?[0-9]|2[0-3]):[0-5][0-9]$/).optional().messages({
       "string.pattern.base": "Giờ vào phải đúng định dạng HH:MM (ví dụ: 08:30).",
     }),
@@ -147,12 +149,12 @@ timekeepingRouter.get("/today", requireAuth as any, timekeepingController.getTod
 timekeepingRouter.get("/records", requireAuth as any, requirePermission("timekeeping:read") as any, validateRequest(attendanceRecordsQuerySchema), timekeepingController.listAttendanceRecords as any);
 timekeepingRouter.patch(
   "/records/adjust",
-  requireAuth as any,
+  requireAuth as any, requireAdvancedPlan,
   requirePermission(["timekeeping:manage", "payroll-period:manage"]) as any,
   validateRequest(attendanceAdjustmentSchema),
   timekeepingController.adjustAttendanceRecord as any,
 );
-timekeepingRouter.get("/monthly-report", requireAuth as any, requirePermission("timekeeping:read") as any, validateRequest(monthlyAttendanceReportQuerySchema), timekeepingController.listMonthlyAttendanceReport as any);
+timekeepingRouter.get("/monthly-report", requireAuth as any, requireAdvancedPlan, requirePermission("timekeeping:read") as any, validateRequest(monthlyAttendanceReportQuerySchema), timekeepingController.listMonthlyAttendanceReport as any);
 timekeepingRouter.get("/attempts", requireAuth as any, requirePermission("timekeeping:manage") as any, attendanceAttemptController.list as any);
 
 // Check-in

@@ -1,3 +1,5 @@
+import { requirePayrollPlan, requirePayrollReconciliation, resolvePayrollAccess } from "../middleware/payroll-plan";
+import { requireWorkPlan } from "../middleware/work-plan";
 import { Router, type NextFunction, type Response } from "express";
 import { requireAuth, requirePermission, type AuthenticatedRequest } from "../middleware/auth";
 import { payrollReconciliationController } from "../controller/payroll-reconciliation.controller";
@@ -11,6 +13,7 @@ export const payrollRouter = Router();
 payrollRouter.use(requireAuth as any);
 payrollRouter.get(
   "/periods/:periodKey/kpi",
+  requireWorkPlan,
   requirePermission("payroll-period:manage") as any,
   async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
@@ -35,13 +38,21 @@ payrollRouter.get(
     }
   },
 );
-payrollRouter.get("/reconciliation-schedule", requirePermission("payroll-period:read") as any, payrollReconciliationController.getSchedule as any);
-payrollRouter.put("/reconciliation-schedule", requirePermission("payroll-period:manage") as any, payrollReconciliationController.saveSchedule as any);
-payrollRouter.get("/runs/:id/reconciliation", requirePermission("payroll-period:read") as any, payrollReconciliationController.list as any);
-payrollRouter.post("/runs/:id/reconciliation/publish", requirePermission("payroll-period:manage") as any, payrollReconciliationController.publish as any);
-payrollRouter.post("/runs/:id/reconciliation/:employeeId/actions", requirePermission("payroll-period:manage") as any, payrollReconciliationController.staffAction as any);
-payrollRouter.get("/employee/me/reconciliation", payrollReconciliationController.mine as any);
-payrollRouter.post("/employee/me/reconciliation/:id/actions", payrollReconciliationController.employeeAction as any);
+payrollRouter.use(resolvePayrollAccess, requirePayrollPlan);
+payrollRouter.get("/runs/:id/lines/:employeeId", payrollController.getLineDetail as any);
+payrollRouter.get(
+  "/runs/:id/payslips/:employeeId/print",
+  payrollController.printPayslip as any,
+);
+payrollRouter.get("/employee/me/payslips", payrollController.listEmployeePayslips as any);
+
+payrollRouter.get("/reconciliation-schedule", requirePayrollReconciliation, requirePermission("payroll-period:read") as any, payrollReconciliationController.getSchedule as any);
+payrollRouter.put("/reconciliation-schedule", requirePayrollReconciliation, requirePermission("payroll-period:manage") as any, payrollReconciliationController.saveSchedule as any);
+payrollRouter.get("/runs/:id/reconciliation", requirePayrollReconciliation, requirePermission("payroll-period:read") as any, payrollReconciliationController.list as any);
+payrollRouter.post("/runs/:id/reconciliation/publish", requirePayrollReconciliation, requirePermission("payroll-period:manage") as any, payrollReconciliationController.publish as any);
+payrollRouter.post("/runs/:id/reconciliation/:employeeId/actions", requirePayrollReconciliation, requirePermission("payroll-period:manage") as any, payrollReconciliationController.staffAction as any);
+payrollRouter.get("/employee/me/reconciliation", requirePayrollReconciliation, payrollReconciliationController.mine as any);
+payrollRouter.post("/employee/me/reconciliation/:id/actions", requirePayrollReconciliation, payrollReconciliationController.employeeAction as any);
 payrollRouter.get("/period-input-variables", requirePermission("payroll-period:read") as any, payrollPeriodInputController.variables as any);
 payrollRouter.post("/period-input-variables", requirePermission("payroll-period:manage") as any, payrollPeriodInputController.createVariable as any);
 payrollRouter.patch("/period-input-variables/:id", requirePermission("payroll-period:manage") as any, payrollPeriodInputController.updateVariable as any);
@@ -77,18 +88,12 @@ payrollRouter.get("/runs/:id/audit", requirePermission("payroll-period:read") as
 payrollRouter.post("/runs/:id/calculate", requirePermission("payroll-period:manage") as any, payrollController.calculateRun as any);
 payrollRouter.post("/runs/:id/recalculate", requirePermission("payroll-period:manage") as any, payrollController.calculateRun as any);
 payrollRouter.get("/runs/:id/issues", requirePermission("payroll-period:read") as any, payrollController.listRunIssues as any);
-payrollRouter.get("/runs/:id/lines/:employeeId", payrollController.getLineDetail as any);
 payrollRouter.post("/runs/:id/payslips/publish", requirePermission("payroll-payment:manage") as any, payrollController.publishPayslips as any);
-payrollRouter.get(
-  "/runs/:id/payslips/:employeeId/print",
-  payrollController.printPayslip as any,
-);
 payrollRouter.post("/runs/:id/payslips/:employeeId/withdraw", requirePermission("payroll-payment:manage") as any, payrollController.withdrawPayslip as any);
-payrollRouter.get("/employee/me/payslips", payrollController.listEmployeePayslips as any);
-payrollRouter.get("/employee/me/payslip-review-requests", payrollPayslipReviewController.mine as any);
-payrollRouter.post("/employee/me/payslips/:id/review-requests", payrollPayslipReviewController.create as any);
-payrollRouter.get("/runs/:id/payslip-review-requests", requirePermission("payroll-period:read") as any, payrollPayslipReviewController.listRun as any);
-payrollRouter.post("/runs/:id/payslip-review-requests/:requestId/resolve", requirePermission("payroll-period:manage") as any, payrollPayslipReviewController.resolve as any);
+payrollRouter.get("/employee/me/payslip-review-requests", requirePayrollReconciliation, payrollPayslipReviewController.mine as any);
+payrollRouter.post("/employee/me/payslips/:id/review-requests", requirePayrollReconciliation, payrollPayslipReviewController.create as any);
+payrollRouter.get("/runs/:id/payslip-review-requests", requirePayrollReconciliation, requirePermission("payroll-period:read") as any, payrollPayslipReviewController.listRun as any);
+payrollRouter.post("/runs/:id/payslip-review-requests/:requestId/resolve", requirePayrollReconciliation, requirePermission("payroll-period:manage") as any, payrollPayslipReviewController.resolve as any);
 payrollRouter.post("/runs/:id/exports", requirePermission("payroll-payment:read") as any, payrollController.exportPayroll as any);
 payrollRouter.get("/runs/:id/payments", requirePermission("payroll-payment:read") as any, payrollController.listPayments as any);
 payrollRouter.post("/runs/:id/payments", requirePermission("payroll-payment:manage") as any, payrollController.createPayment as any);

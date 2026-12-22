@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  findCourse: vi.fn(), findUser: vi.fn(), upsertTask: vi.fn(), deleteTask: vi.fn(), emit: vi.fn(),
+  enabled: vi.fn(), findCourse: vi.fn(), findUser: vi.fn(), upsertTask: vi.fn(), deleteTask: vi.fn(), emit: vi.fn(),
 }));
 
+vi.mock("./erp-features", () => ({ hasAdvancedFeatures: mocks.enabled }));
 vi.mock("../model/training-course.model", () => ({ TrainingCourseModel: { findOne: mocks.findCourse } }));
 vi.mock("../model/user.model", () => ({ UserModel: { findOne: mocks.findUser } }));
 vi.mock("../model/kanban-task.model", () => ({ KanbanTaskModel: { findOneAndUpdate: mocks.upsertTask, findOneAndDelete: mocks.deleteTask } }));
@@ -13,6 +14,7 @@ import { removeTrainingAssignmentTask, syncTrainingAssignmentTask, trainingAssig
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.enabled.mockResolvedValue(true);
   mocks.findCourse.mockReturnValue({ select: () => ({ lean: async () => ({ title: "An toàn lao động", creatorUid: "manager-1" }) }) });
   mocks.findUser.mockReturnValue({ select: () => ({ lean: async () => ({ displayName: "Nguyễn A", branchId: "branch-1" }) }) });
   mocks.upsertTask.mockResolvedValue({ _id: "task-1" });
@@ -20,6 +22,13 @@ beforeEach(() => {
 });
 
 describe("training assignment task", () => {
+  it("skips automatic Kanban assignment on Basic", async () => {
+    mocks.enabled.mockResolvedValue(false);
+    await syncTrainingAssignmentTask({ _id: "enrollment-1", courseId: "course-1", uid: "employee-1", companyCode: "ACME", progress: 0, status: "not_started" });
+    expect(mocks.upsertTask).not.toHaveBeenCalled();
+    expect(mocks.emit).not.toHaveBeenCalled();
+  });
+
   it("creates one task for the assigned employee in their branch", async () => {
     await syncTrainingAssignmentTask({ _id: "enrollment-1", courseId: "course-1", uid: "employee-1", companyCode: "ACME", progress: 0, status: "not_started" });
     expect(mocks.findCourse).toHaveBeenCalledWith({ _id: "course-1", companyCode: "ACME" });

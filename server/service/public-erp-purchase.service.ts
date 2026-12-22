@@ -1,4 +1,5 @@
-import { createHash, randomBytes, randomInt } from "node:crypto";
+import { benefits, monthAt, type Contract } from "../../src/shared/erpLimits";
+import { randomUUID, createHash, randomBytes, randomInt } from "node:crypto";
 import type { ClientSession } from "mongoose";
 import { Types } from "mongoose";
 import QRCode from "qrcode";
@@ -8,6 +9,7 @@ import { UserModel } from "../model/user.model";
 import { PublicErpPurchaseOrderModel, type PublicErpPurchaseOrderRecord } from "../model/public-erp-purchase-order.model";
 import { TransactionModel } from "../model/transaction.model";
 import { sanitizeModuleKeys } from "../config/module-keys";
+import { syncCompanyPlan } from "./erp-plan-sync";
 import { clearModuleCache } from "../middleware/require-module";
 import { ensureDefaultPayrollPolicy } from "./payroll-policy-operations.service";
 import { createCompanyAdminUser } from "../utils/company-admin-user";
@@ -17,20 +19,11 @@ import { resolvePublicErpPurchaseModules } from "./public-erp-purchase-entitleme
 const httpError = (message: string, statusCode = 400) => Object.assign(new Error(message), { statusCode });
 const tokenHash = (token: string) => createHash("sha256").update(token).digest("hex");
 
-function addCalendarMonths(start: Date, months: number) {
-  const expiresAt = new Date(start);
-  const day = expiresAt.getUTCDate();
-  expiresAt.setUTCDate(1);
-  expiresAt.setUTCMonth(expiresAt.getUTCMonth() + months);
-  const lastDay = new Date(Date.UTC(expiresAt.getUTCFullYear(), expiresAt.getUTCMonth() + 1, 0)).getUTCDate();
-  expiresAt.setUTCDate(Math.min(day, lastDay));
-  return expiresAt;
-}
-
 export type PublicErpPurchaseInput = {
   planCode: PlanCode;
   payment: Payment;
   scale: { employees: number; operators: number; sales: number; branches: number };
+  included?: string[];
   industryPackage: IndustryPackage;
   customer: { companyName: string; contactName: string; email: string; phone: string; taxCode?: string };
 };
@@ -38,6 +31,7 @@ export type PublicErpPurchaseInput = {
 type VerifiedPaymentOutcome = {
   matched: boolean;
   accepted: boolean;
+  changedCompany?: string;
   setupEmail?: { token: string; email: string; displayName: string; companyName: string; companyCode: string; appOrigin: string };
   createdCompanyCode?: string;
   payrollSeededAt?: Date;
@@ -103,8 +97,16 @@ function appOrigin(value: string) {
 }
 
 export const publicErpPurchaseService = {
-  async create(input: PublicErpPurchaseInput, origin: string, payOS: any) {
+  async create(input: PublicErpPurchaseInput, origin: string, payOS: any, amendment?: {
+    change: NonNullable<PublicErpPurchaseOrderRecord["change"]>; contract: Contract; amount: number; modules: string[];
+  }) {
     const { quote, scale } = serializeQuote(input);
+    const amount = amendment?.amount ?? quote.due;
+    const contract: Contract = amendment?.contract ?? {
+      revision: randomUUID(), limits: benefits(scale, quote), monitor: [],
+      pricing: { version: 5, plan: quote.code, industry: input.industryPackage, included: input.included ?? [],
+        seats: scale, payment: input.payment, due: quote.due },
+    };
     const webOrigin = appOrigin(origin);
     const orderCode = await nextOrderCode();
     const token = randomBytes(32).toString("hex");
@@ -121,12 +123,13 @@ export const publicErpPurchaseService = {
         monthlyPrice: quote.industryPackageMonthly,
         totalPrice: quote.industryPackageDue,
       },
-      entitledModules: resolvePublicErpPurchaseModules(quote.code, input.industryPackage),
+      contract, change: amendment?.change,
+      entitledModules: amendment ? sanitizeModuleKeys(amendment.modules) : resolvePublicErpPurchaseModules(quote.code, input.industryPackage, input.included),
       publicAppOrigin: webOrigin,
       listMonthlyVnd: quote.listMonthly,
       discountRate: quote.discountRate,
       discountVnd: quote.discountAmount,
-      amountVnd: quote.due,
+      amountVnd: amount,
       customer: safeCustomer(input.customer),
       status: "pending_payment",
       publicTokenHash: tokenHash(token),
@@ -137,10 +140,10 @@ export const publicErpPurchaseService = {
     try {
       const paymentLink = await payOS.paymentRequests.create({
         orderCode,
-        amount: quote.due,
+        amount,
         description: `iGen ${orderCode}`,
-        cancelUrl,
-        returnUrl,
+        cancelUrl: amendment ? webOrigin : cancelUrl,
+        returnUrl: amendment ? webOrigin : returnUrl,
         buyerName: order.customer.contactName,
         buyerCompanyName: order.customer.companyName,
         buyerTaxCode: order.customer.taxCode || undefined,
@@ -159,7 +162,7 @@ export const publicErpPurchaseService = {
         orderCode,
         token,
         checkoutUrl: order.checkoutUrl,
-        amountVnd: quote.due,
+        amountVnd: amount,
         qrImage,
         accountNumber: paymentLink.accountNumber,
         accountName: paymentLink.accountName,
@@ -208,6 +211,38 @@ export const publicErpPurchaseService = {
       order.status = "paid_pending_activation";
       order.paidAt ||= now;
       const startsAt = order.paidAt || now;
+      if (order.change) {
+        const { companyCode, revision, kind, expiresAt } = order.change;
+        const company = await CompanyModel.findOne({ code: companyCode }).session(session);
+        const sub = company?.serviceSubscription;
+        if (!company || !sub || sub.next || sub.status !== "active" || sub.contract?.revision !== revision || !order.contract ||
+          (kind === "expand" && sub.expiresAt <= now) || expiresAt <= now) {
+          order.provisioningIssue = "Gói đã thay đổi hoặc hết hạn khi thanh toán. Cần đối soát giao dịch.";
+          await order.save({ session });
+          return { matched: true, accepted: true };
+        }
+        const next = {
+          planId: new Types.ObjectId(), contract: order.contract, planName: order.planName,
+          priceVnd: order.contract.pricing!.due, modules: orderModules(order), status: "active" as const,
+          startsAt: sub.expiresAt > now ? sub.expiresAt : now, expiresAt, assignedBy: "system:payos",
+        };
+        if (kind === "next" && sub.expiresAt > now) {
+          sub.next = next;
+        } else {
+          if (sub.expiresAt > now) next.startsAt = sub.startsAt;
+          company.serviceSubscription = next;
+          company.enabledModules = orderModules(order);
+        }
+        company.markModified("serviceSubscription");
+        await company.save({ session });
+        order.status = "activated";
+        order.activatedAt = now;
+        order.activatedBy = "system:payos";
+        order.activatedCompanyCode = companyCode;
+        order.provisioningIssue = "";
+        await order.save({ session });
+        return { matched: true, accepted: true, changedCompany: companyCode };
+      }
       const existingUser = await UserModel.findOne({ email: order.customer.email }).session(session);
       if (existingUser) {
         order.provisioningIssue = "Email đã được sử dụng cho một tài khoản khác. Cần quản trị viên hỗ trợ ghép đơn với doanh nghiệp phù hợp.";
@@ -227,12 +262,13 @@ export const publicErpPurchaseService = {
         lifecycleStatus: "active",
         createdAt: now,
         serviceSubscription: {
+          contract: order.contract,
           planId: new Types.ObjectId(),
           planName: order.planName,
           priceVnd: order.amountVnd,
           modules,
           startsAt,
-          expiresAt: addCalendarMonths(startsAt, order.months),
+          expiresAt: monthAt(startsAt, order.months),
           status: "active",
           assignedBy: "system:payos",
         },
@@ -273,6 +309,7 @@ export const publicErpPurchaseService = {
       };
     });
 
+    if (outcome.changedCompany) await syncCompanyPlan(outcome.changedCompany);
     if (outcome.setupEmail) {
       let emailSent = false;
       try {
@@ -358,19 +395,22 @@ export const publicErpPurchaseService = {
     if (!company) throw httpError("Không tìm thấy doanh nghiệp đã tạo.", 404);
     const order = await PublicErpPurchaseOrderModel.findOne({ orderCode }).session(session);
     if (!order || order.status !== "paid_pending_activation") throw httpError("Đơn không còn ở trạng thái chờ kích hoạt.", 409);
+    if (order.change) throw httpError("Đơn thay đổi gói cần đối soát, không thể kích hoạt như đơn mới.", 409);
     const admin = await UserModel.exists({ email: order.customer.email, companyCode: code, role: "admin", disabledAt: null, isActive: true }).session(session);
     if (!admin) throw httpError("Hãy tạo tài khoản admin bằng đúng email người đăng ký trước khi ghi nhận kích hoạt.", 409);
 
     const modules = orderModules(order);
     const startsAt = new Date();
+    if (company.serviceSubscription?.next) throw httpError("Doanh nghiệp đã trả trước kỳ tiếp theo.", 409);
     company.enabledModules = modules;
     company.serviceSubscription = {
+      contract: order.contract,
       planId: new Types.ObjectId(),
       planName: order.planName,
       priceVnd: order.amountVnd,
       modules,
       startsAt,
-      expiresAt: addCalendarMonths(startsAt, order.months),
+      expiresAt: monthAt(startsAt, order.months),
       status: "active",
       assignedBy: actorId,
     };

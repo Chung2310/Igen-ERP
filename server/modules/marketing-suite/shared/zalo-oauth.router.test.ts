@@ -9,6 +9,7 @@ import { getEffectivePermissions, type AuthenticatedRequest } from "../../../mid
 import { UserModel } from "../../../model/user.model";
 import { assertMarketingAccountOwnership } from "./account-ownership";
 import { suiteAccess } from "./access";
+import { CompanyModel } from "../../../model/company.model";
 import { SocialIntegrationModel } from "./model/social-integration.model";
 import { zaloOAuthRouter } from "./zalo-oauth.router";
 
@@ -52,6 +53,7 @@ afterAll(async () => {
 });
 
 beforeEach(() => {
+  vi.spyOn(CompanyModel.collection, "findOne").mockResolvedValue({ code: "ERP" });
   vi.stubEnv("APP_URL", erpOrigin);
   vi.stubEnv("ZALO_APP_ID", "1234");
   vi.stubEnv("ZALO_APP_SECRET", "test-zalo-secret");
@@ -134,10 +136,10 @@ it("connects the verified OA with PKCE and stores encrypted tokens for the origi
         displayName: "OA thử nghiệm",
         createdBy: session.userId,
         aiAutoReplyConfig: expect.objectContaining({
-          enabled: true,
-          chatReplyEnabled: true,
+          enabled: false,
+          chatReplyEnabled: false,
           commentReplyEnabled: false,
-          autoFollowUpEnabled: true,
+          autoFollowUpEnabled: false,
           humanReplyPauseMinutes: 30,
         }),
       }),

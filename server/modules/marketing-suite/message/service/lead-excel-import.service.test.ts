@@ -1,3 +1,4 @@
+import { CompanyModel } from "../../../../model/company.model";
 import mongoose from "mongoose";
 import * as XLSX from "xlsx";
 import { MongoMemoryServer } from "mongodb-memory-server";
@@ -9,6 +10,7 @@ vi.mock("../../shared/socket", () => ({ broadcastEvent: vi.fn() }));
 let mongo: MongoMemoryServer;
 beforeAll(async () => {
   mongo = await MongoMemoryServer.create(); await mongoose.connect(mongo.getUri());
+  await CompanyModel.create(["A", "B", "CLINIC"].map(code => ({ code, name: code, ownerEmail: code + "@test.example" })));
   await Promise.all([CRMTicketModel.init(), Jobs.init(), Rows.init(), LeadExcelHistoryModel.init()]);
 }, 60_000);
 afterAll(async () => { await mongoose.disconnect(); await mongo?.stop(); });

@@ -2,7 +2,7 @@ import ProductDetails from "./ProductDetails";
 import CustomerQuoteInfoDialog, { CloneQuoteButton } from "./CustomerQuoteInfoDialog";
 import EstimateProductDialog from "./EstimateProductDialog";
 import Icon from "./QuotationIcon";
-import { hasQuotationCapability } from "./api";
+import { hasCustomerQuoteCapability } from "./api";
 import { userMessage } from "./user-message";
 import { useEffect, useRef, useState } from "react";
 import { api, downloadGeneratedFile, getLatestGeneratedFile, formatDate, formatMoney, type GeneratedExportStatus, type GeneratedFileRef } from "./api";
@@ -210,8 +210,8 @@ export default function CustomerProductListDetail({
 
   const totalItemsCount = quote.lines.length + (quote.missingProducts?.length ?? 0);
   const isApproved = quote.status === "approved";
-  const canEdit = quote.status === "draft" && hasQuotationCapability("quotation:manage");
-  const canAdd = canEdit && hasQuotationCapability("quotation-price-book:read");
+  const canEdit = quote.status === "draft" && hasCustomerQuoteCapability("quotation:manage");
+  const canAdd = canEdit && hasCustomerQuoteCapability("quotation-price-book:read");
   const editingLine = typeof editingIndex === "number" ? quote.lines[editingIndex] : null;
   const exportIsRunning = exportJob?.status === "queued" || exportJob?.status === "running";
   const exportFailed = exportJob?.status === "failed";
@@ -373,7 +373,7 @@ export default function CustomerProductListDetail({
             <button
               type="button"
               className="button button-soft"
-              disabled={!hasQuotationCapability("quotation:manage") || (busy || totalItemsCount === 0)}
+              disabled={!hasCustomerQuoteCapability("quotation:manage") || (busy || totalItemsCount === 0)}
               onClick={() => onCreateEstimate(quote)}
               title={totalItemsCount === 0 ? "Báo giá chưa có sản phẩm để tạo dự toán" : undefined}
             >
@@ -388,7 +388,7 @@ export default function CustomerProductListDetail({
               <button
                 type="button"
                 className="button button-primary"
-                disabled={!hasQuotationCapability("quotation-approval:manage") || (busy)}
+                disabled={!hasCustomerQuoteCapability("quotation-approval:manage") || (busy)}
                 onClick={approve}
               >
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
@@ -398,7 +398,7 @@ export default function CustomerProductListDetail({
               </button>
             )}
 
-            {isApproved && hasQuotationCapability("quotation-approval:manage") && (
+            {isApproved && hasCustomerQuoteCapability("quotation-approval:manage") && (
               <button type="button" className="button button-soft" disabled={busy} onClick={returnToDraft}>
                 <span>Chuyển về nháp</span>
               </button>
@@ -408,7 +408,7 @@ export default function CustomerProductListDetail({
               <span>{downloadLabel}</span>
             </button>
             {(exportFailed || !loadingSavedExport && !savedExport && !exportIsRunning && (!exportJob || exportJob.status === "completed")) && (
-              <button type="button" className="button button-soft" disabled={!hasQuotationCapability("quotation-ai:manage") || (busy || generatingFile)} onClick={createSavedExport}>
+              <button type="button" className="button button-soft" disabled={!hasCustomerQuoteCapability("quotation-ai:manage") || (busy || generatingFile)} onClick={createSavedExport}>
                 <span>{exportFailed || exportJob ? "Thử tạo lại file" : "Tạo file báo giá"}</span>
               </button>
             )}
@@ -417,7 +417,7 @@ export default function CustomerProductListDetail({
             <button
               type="button"
               className="button button-soft"
-              disabled={!hasQuotationCapability("quotation:manage") || (busy)}
+              disabled={!hasCustomerQuoteCapability("quotation:manage") || (busy)}
               onClick={() => onDeleteQuote(quote)}
               title="Xóa danh sách này"
               style={{ color: "#dc2626" }}

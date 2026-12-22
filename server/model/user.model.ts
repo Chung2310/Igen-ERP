@@ -1,3 +1,4 @@
+import { guardWrites } from "../service/erp-usage";
 import { Schema, model } from "mongoose";
 import { IUser } from "../interface/user.interface";
 
@@ -196,3 +197,4 @@ const UserSchema = new Schema<IUser>({
 }, { toJSON: { transform: removeSuperAdminSecrets }, toObject: { transform: removeSuperAdminSecrets } });
 
 export const UserModel = model<IUser>("User", UserSchema);
+guardWrites(UserModel.collection, "User");

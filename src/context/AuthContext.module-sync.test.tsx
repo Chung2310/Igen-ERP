@@ -81,10 +81,27 @@ describe("AuthContext company module sync", () => {
 
     expect(socketService.on).toHaveBeenCalledWith("company_modules_updated", expect.any(Function));
     const listener = vi.mocked(socketService.on).mock.calls.find(([event]) => event === "company_modules_updated")?.[1];
+    let finish!: (value: any) => void;
+    vi.mocked(authService.getMe).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
     await act(async () => listener?.({ companyCode: "ACME", enabledModules: ["inventory"] }));
 
     expect(screen.getByLabelText("modules").textContent).toBe("inventory");
+    await act(async () => finish({ ...profile, enabledModules: ["inventory", "company-knowledge"] }));
+    expect(screen.getByLabelText("modules").textContent).toBe("inventory,company-knowledge");
     expect(toast.success).toHaveBeenCalledWith("Quyền truy cập module của doanh nghiệp vừa được cập nhật.");
+  });
+
+  it("refreshes an open session as soon as the subscription expires", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(authService.getMe)
+        .mockResolvedValueOnce({ ...profile, subscriptionExpiresAt: new Date(Date.now() + 1000).toISOString() } as any)
+        .mockResolvedValueOnce({ ...profile, enabledModules: [] } as any);
+      await act(async () => { render(<AuthProvider><ProfileProbe /></AuthProvider>); });
+      expect(screen.getByLabelText("modules").textContent).toBe("hr,chat");
+      await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+      expect(screen.getByLabelText("modules").textContent).toBe("none");
+    } finally { vi.useRealTimers(); }
   });
 
   it("ignores events for another company", async () => {

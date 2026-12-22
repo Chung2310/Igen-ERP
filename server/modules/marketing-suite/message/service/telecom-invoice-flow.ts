@@ -1,3 +1,4 @@
+import { hasAdvancedFeatures } from "../../../../service/erp-features";
 import type { Types } from "mongoose";
 import type { TelecomInvoiceField, TelecomInvoicePlatform } from "../../../../../shared/marketing-suite/telecom-invoice";
 import type { LeadIntakeField } from "../../../../../shared/marketing-suite/lead-intake";
@@ -134,6 +135,7 @@ async function ingestImages(scope: Scope, images: InvoiceSource[], leadFields: L
 }
 
 export async function processTelecomInvoiceTurn(input: Scope & { messageId: string; messageAt: Date; messages: ChatSourceMessage[] }): Promise<TelecomInvoiceReply | undefined> {
+  if (!await hasAdvancedFeatures(input.companyCode)) return undefined;
   const { companyCode, pageId, platform, conversationId, messageAt, messageId } = input;
   const grouped = splitHistoryAndPendingInboundMessages(input.messages);
   const allImages = imageSources(grouped.pendingMessages);

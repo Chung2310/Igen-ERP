@@ -24,21 +24,23 @@ export const rolePermissionService = {
   /**
    * Lấy danh sách cấu hình phân quyền vai trò của doanh nghiệp
    */
-  async getRolePermissions(companyCode?: string): Promise<RolePermission[]> {
-    const queryParams = companyCode ? `?companyCode=${encodeURIComponent(companyCode)}` : "";
-    const res = await fetch(`/api/v1/role-permissions${queryParams}`, {
-      headers: {
-        "Authorization": `Bearer ${getAccessToken()}`,
-      },
-    });
-
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
-      throw new Error(data.message || "Không thể lấy danh sách cấu hình vai trò.");
+  async getRolePermissions(companyCode?: string): Promise<{ data: RolePermission[]; fixedRoles: boolean }> {
+    const query = new URLSearchParams({ limit: "100" });
+    if (companyCode) query.set("companyCode", companyCode);
+    const data: RolePermission[] = [];
+    for (let page = 1; ; page++) {
+      query.set("page", String(page));
+      const res = await fetch(`/api/v1/role-permissions?${query}`, {
+        headers: { Authorization: `Bearer ${getAccessToken()}` },
+      });
+      const result = await res.json();
+      if (!res.ok || !Array.isArray(result.data)) {
+        throw new Error(result.message || "Không thể lấy danh sách cấu hình vai trò.");
+      }
+      if (result.fixedRoles) return { data: result.data, fixedRoles: true };
+      data.push(...result.data);
+      if (!result.data.length || !(data.length < result.total)) return { data, fixedRoles: false };
     }
-
-    const result = await res.json();
-    return result.data || [];
   },
 
   /**

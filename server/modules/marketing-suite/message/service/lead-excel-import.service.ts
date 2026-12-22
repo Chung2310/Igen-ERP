@@ -5,6 +5,7 @@ import { CRMTicketModel } from "../model/crm-ticket.model";
 import { LeadExcelHistoryModel, LeadExcelImportJobModel as Jobs, LeadExcelImportRowModel as Rows } from "../model/lead-excel-import.model";
 import { importError, prepareLeadImport, readLeadWorkbook } from "./lead-excel-parser";
 import { broadcastEvent } from "../../shared/socket";
+import { requireCustomFields } from "../../../../service/erp-custom-fields";
 import { excelTargetFields, mappedExcelAnswers } from "./lead-excel-field-mapping";
 
 function jobId(id: string) { if (!mongoose.isValidObjectId(id)) throw importError("Mã đợt nhập không hợp lệ."); return id; }
@@ -43,6 +44,9 @@ export async function createLeadImport(companyCode: string, createdBy: string, f
     const path = role === "phone" ? "phone" : role === "extra" || role === "code" ? "answers" : "cell";
     return [{ key: c.key, label: c.label, path }];
   });
+  if (columns.some(column => column.path === "answers") || Object.values(draftBindings || {}).some(Boolean)) {
+    await requireCustomFields(companyCode);
+  }
   const keys = [...new Set(prepared.candidates.map(c => c.key))];
   if (draftBindings !== undefined) {
     const targets = await excelTargetFields(companyCode, fieldScope);
@@ -87,6 +91,9 @@ export async function processLeadImportBatch(companyCode: string, id: string) {
     throw importError("Đợt nhập đang được xử lý. Vui lòng thử tiếp tục sau ít giây.", 409);
   }
   try {
+    if (job.fields.length || job.targetFields?.length || Object.values(job.bindings || {}).some(Boolean)) {
+      await requireCustomFields(companyCode);
+    }
     const rows = await Rows.find({ companyCode, jobId: id, result: "pending" }).sort({ _id: 1 }).limit(100).lean();
     for (const row of rows) {
       // Renew the lease before each write. A restarted process can safely replay this row.

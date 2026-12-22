@@ -1,3 +1,5 @@
+import { hasAdvancedFeatures } from "../../../service/erp-features";
+import { requireAdvancedMarketing } from "../plan";
 import { MarketingSettingsModel } from "../models/marketing-settings.model";
 import { MARKETING_AUTOMATION_TYPES, MARKETING_CHANNELS, type MarketingAutomationType } from "../permissions";
 import { DEFAULT_TEMPLATES, renderMarketingTemplate, emptyVariables } from "./marketing-template";
@@ -35,9 +37,21 @@ export function resolveMarketingSettings(companyCode: string, doc: any): Resolve
   return base as ResolvedMarketingSettings;
 }
 
-export async function getMarketingSettings(companyCode: string): Promise<ResolvedMarketingSettings> {
-  const doc = await MarketingSettingsModel.findOne({ companyCode: companyCode.toUpperCase() }).lean();
-  return resolveMarketingSettings(companyCode, doc);
+// Use the same effective settings for the UI, scheduled scans and purchase events.
+export async function getMarketingSettings(companyCode: string) {
+  const [doc, advanced] = await Promise.all([
+    MarketingSettingsModel.findOne({ companyCode: companyCode.toUpperCase() }).lean(),
+    hasAdvancedFeatures(companyCode),
+  ]);
+  const settings = resolveMarketingSettings(companyCode, doc);
+  if (advanced) return { ...settings, advanced };
+  const basic = resolveMarketingSettings(companyCode, {
+    timeZone: settings.timeZone, sendTime: settings.sendTime, attachInvoicePdf: settings.attachInvoicePdf,
+  });
+  for (const type of ["thank_you", "birthday"] as const) {
+    basic[type].enabled = settings[type].enabled && settings[type].channels.includes("email");
+  }
+  return { ...basic, advanced };
 }
 
 /** Kiểm tra template trước khi lưu để lỗi biến hiện ngay trên màn hình cài đặt. */
@@ -49,6 +63,11 @@ export function assertTemplateValid(config: Partial<MarketingAutomationConfig>) 
 
 export async function saveMarketingSettings(companyCode: string, input: any, actorId: string) {
   const code = companyCode.toUpperCase();
+  const advanced = await hasAdvancedFeatures(code);
+  if (!advanced) {
+    const allowed = ["sendTime", "attachInvoicePdf", "birthday", "thank_you"];
+    requireAdvancedMarketing(Object.keys(input ?? {}).every(key => allowed.includes(key)));
+  }
   const update: any = { companyCode: code, updatedBy: actorId };
   if (input?.sendTime !== undefined) {
     if (!/^\d{2}:\d{2}$/.test(String(input.sendTime))) throw new Error("MARKETING_INVALID_SEND_TIME");
@@ -60,6 +79,14 @@ export async function saveMarketingSettings(companyCode: string, input: any, act
   for (const type of MARKETING_AUTOMATION_TYPES) {
     const config = input?.[type];
     if (!config) continue;
+    if (!advanced) {
+      requireAdvancedMarketing(Object.keys(config).every(key => key === "enabled" || key === "channels")
+        && (config.channels === undefined || (Array.isArray(config.channels) && config.channels.every((channel: unknown) => channel === "email"))));
+      // Preserve custom content when a tenant downgrades.
+      if (config.enabled !== undefined) update[`${type}.enabled`] = Boolean(config.enabled);
+      if (config.enabled || config.channels !== undefined) update[`${type}.channels`] = ["email"];
+      continue;
+    }
     assertTemplateValid(config);
     update[type] = withDefaults(type, config);
   }

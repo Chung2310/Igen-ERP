@@ -9,6 +9,9 @@ import { SocialIntegrationModel } from "./model/social-integration.model";
 import { UserModel, AiAutoReplyConfigSchema } from "../../../model/user.model";
 import { authController } from "./controller/auth.controller";
 import type { AuthenticatedRequest } from "../../../middleware/auth";
+import { hasAdvancedFeatures } from "../../../service/erp-features";
+import { customFieldPlanError } from "../../../service/erp-custom-fields";
+import { requireCompanyCommunications } from "../../../middleware/company-communications";
 import { requirePermission } from "../../../middleware/auth";
 import { TelecomInvoiceSettingsModel } from "../message/model/telecom-invoice.model";
 import { findContractField, findSubscriberField, readActiveInvoiceLeadFields } from "../message/service/telecom-invoice-profile";
@@ -39,8 +42,8 @@ marketingSettingsRouter.patch("/auto-reply", requirePermission("omni-inbox:manag
     return user ? res.json({ status: "success" }) : res.status(404).json({ status: "error", message: "Không tìm thấy người dùng." });
   } catch (error) { next(error); }
 });
-marketingSettingsRouter.get("/telegram-link", authController.getTelegramLinkStatus as RequestHandler);
-marketingSettingsRouter.post("/telegram-link", authController.createTelegramLinkCode as RequestHandler);
+marketingSettingsRouter.get("/telegram-link", requireCompanyCommunications as RequestHandler, authController.getTelegramLinkStatus as RequestHandler);
+marketingSettingsRouter.post("/telegram-link", requireCompanyCommunications as RequestHandler, authController.createTelegramLinkCode as RequestHandler);
 marketingSettingsRouter.delete("/telegram-link", authController.unlinkTelegram as RequestHandler);
 
 
@@ -113,6 +116,15 @@ const telecomSettings: RequestHandler = async (request, res, next) => {
 const telecomSettingsPaths = ["/telecom-invoices/:platform/:pageId", "/telecom-invoices/:pageId"];
 marketingSettingsRouter.get(telecomSettingsPaths, requirePermission(["omni-inbox:read", "omni-inbox:manage"]) as RequestHandler, telecomSettings);
 marketingSettingsRouter.put(telecomSettingsPaths, requirePermission("omni-inbox:manage") as RequestHandler, telecomSettings);
+
+marketingSettingsRouter.use("/lead-intake-profiles", async (req, res, next) => {
+  try {
+    if (await hasAdvancedFeatures((req as AuthenticatedRequest).user?.companyCode)) return next();
+    if (req.method === "GET") return res.json({ status: "success", data: { profiles: [], fallbackProfiles: [], activeProfiles: [] } });
+    const error = customFieldPlanError();
+    return res.status(403).json({ status: "error", code: error.code, message: error.message });
+  } catch (error) { next(error); }
+});
 
 marketingSettingsRouter.get("/lead-intake-profiles", requirePermission(["omni-inbox:read", "omni-inbox:manage"]) as RequestHandler, async (request, res, next) => {
   try {

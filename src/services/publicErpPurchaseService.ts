@@ -4,6 +4,7 @@ export type PublicErpPurchaseInput = {
   planCode: PlanCode;
   payment: Payment;
   scale: Scale;
+  included?: string[];
   industryPackage: IndustryPackage;
   customer: { companyName: string; contactName: string; email: string; phone: string; taxCode?: string };
   acceptsNoRefund: true;

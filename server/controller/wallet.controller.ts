@@ -1,3 +1,4 @@
+import { isTopUpCode, recordTopUp } from "../service/erp-top-up";
 import { Response } from "express";
 import { payOS, isPayOSConfigured } from "../config/payos";
 import { AuthenticatedRequest } from "../middleware/auth";
@@ -257,6 +258,12 @@ export const walletController = {
       // Các code khác (CANCELLED, EXPIRED...) không cộng tiền.
       const payosCode = String(webhookData.code || "");
       const { orderCode, amount } = verifiedData;
+      if (isTopUpCode(Number(orderCode))) {
+        if (payosCode !== "00") return res.json({ status: "success" });
+        const accepted = await recordTopUp(verifiedData);
+        if (!accepted) return res.status(400).json({ status: "error", message: "Giao dịch không khớp đơn nạp ngoài gói." });
+        return res.json({ status: "success" });
+      }
       const purchaseOrder = await publicErpPurchaseService.recordVerifiedPayment(Number(orderCode), Number(amount), payosCode);
       if (purchaseOrder.matched) {
         if (!purchaseOrder.accepted) return res.status(400).json({ status: "error", message: "Số tiền webhook không khớp đơn mua gói." });

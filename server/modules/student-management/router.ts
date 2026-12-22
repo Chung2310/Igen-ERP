@@ -1,3 +1,4 @@
+import { filterCustomFields } from "../../middleware/custom-field-access";
 import { Router, RequestHandler } from "express";
 import fs from "fs";
 import path from "path";
@@ -75,20 +76,20 @@ const requirePartnerRead = requirePermission("relationship:read") as RequestHand
 
 studentManagementRouter.use("/auth", authRoutes);
 studentManagementRouter.use("/students", publicStudentRouter);
-studentManagementRouter.use("/students", authMiddleware as unknown as RequestHandler, requireStudentModule, areaRead("student-profile"), studentRoutes);
+studentManagementRouter.use("/students", authMiddleware as unknown as RequestHandler, requireStudentModule, areaRead("student-profile"), filterCustomFields, studentRoutes);
 studentManagementRouter.use("/students", authMiddleware as unknown as RequestHandler, requireStudentModule, areaRead("student-profile"), studentFaceRoutes);
-studentManagementRouter.use("/exams", authMiddleware as unknown as RequestHandler, requireStudentModule, areaRead("exam"), examRoutes);
+studentManagementRouter.use("/exams", authMiddleware as unknown as RequestHandler, requireStudentModule, areaRead("exam"), filterCustomFields, examRoutes);
 studentManagementRouter.use("/payments", authMiddleware as unknown as RequestHandler, requireStudentModule, areaRead("payment"), paymentRoutes);
 studentManagementRouter.use("/student-notifications", authMiddleware as unknown as RequestHandler, requireStudentModule, areaRead("student-notification"), notificationRoutes);
 studentManagementRouter.use("/upload", authMiddleware as unknown as RequestHandler, requireStudentModule, areaRead("student-profile"), uploadRoutes);
 studentManagementRouter.use("/ai", authMiddleware as unknown as RequestHandler, requireStudentModule, areaRead("student-profile"), aiRoutes);
 studentManagementRouter.use("/chatbot", authMiddleware as unknown as RequestHandler, requireStudentModule, areaRead("student-profile"), chatbotRoutes);
 studentManagementRouter.use("/webhook", webhookRoutes);
-studentManagementRouter.use("/courses", authMiddleware as unknown as RequestHandler, requireStudentModule, areaRead("course"), courseRoutes);
-studentManagementRouter.use("/student-resources", authMiddleware as unknown as RequestHandler, requireStudentModule, areaRead("student-resource"), resourceRoutes);
-studentManagementRouter.use("/batches", authMiddleware as unknown as RequestHandler, requireStudentModule, areaRead("batch"), batchRoutes);
+studentManagementRouter.use("/courses", authMiddleware as unknown as RequestHandler, requireStudentModule, areaRead("course"), filterCustomFields, courseRoutes);
+studentManagementRouter.use("/student-resources", authMiddleware as unknown as RequestHandler, requireStudentModule, areaRead("student-resource"), filterCustomFields, resourceRoutes);
+studentManagementRouter.use("/batches", authMiddleware as unknown as RequestHandler, requireStudentModule, areaRead("batch"), filterCustomFields, batchRoutes);
 studentManagementRouter.use("/schedule", authMiddleware as unknown as RequestHandler, requireStudentModule, areaRead("batch"), scheduleRoutes);
-studentManagementRouter.use("/partners", partnerAuthMiddleware as unknown as RequestHandler, partnerModuleGuard, requirePartnerRead, partnerRoutes);
+studentManagementRouter.use("/partners", partnerAuthMiddleware as unknown as RequestHandler, partnerModuleGuard, requirePartnerRead, filterCustomFields, partnerRoutes);
 studentManagementRouter.use("/student-management/custom-fields", authMiddleware as unknown as RequestHandler, requireSharedModule, areaRead("custom-field"), customFieldRoutes);
 // Không gác areaRead ở đây: GET cần mở cho mọi tài khoản trong công ty (nhãn
 // thực thể dùng khắp hệ thống), còn PATCH đã chặn superadmin-only trong route.

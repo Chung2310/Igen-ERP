@@ -20,6 +20,16 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 afterEach(() => vi.restoreAllMocks());
+it("does not retry a private message after the account bot becomes unavailable", async () => {
+  mocks.owner.mockResolvedValue({ companyCode: "A", source: "module_disabled", aiConfig: { enabled: false } });
+  await facebookCommentService.retryPrivateReply({ companyCode: "A", pageId: "page", commentId: "comment", lockId: "lock" });
+  expect(mocks.update).toHaveBeenCalledTimes(1);
+  expect(mocks.update).toHaveBeenCalledWith(
+    expect.objectContaining({ companyCode: "A", lockId: "lock" }),
+    expect.objectContaining({ $set: { status: "sent", privateReplyStatus: "none", privateReplyRetryable: false } }),
+  );
+});
+
 const comment = { comment_id: "comment", post_id: "post", verb: "add", message: "Hello", from: { id: "customer" } };
 it("retries a known pre-send failure on redelivery, with tenant-scoped logs", async () => {
   await facebookCommentService.handleIncomingComment("page", comment);

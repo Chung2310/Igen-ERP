@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-require-imports, @typescript-eslint/no-unused-vars */
+import { randomBytes } from "node:crypto";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
 import { UserModel } from "../../../../model/user.model.ts";
@@ -16,7 +17,7 @@ import { getJwtAccessSecret, getJwtRefreshSecret } from "../../../../config/env"
 const TELEGRAM_LINK_CODE_TTL_MS = 30 * 60 * 1000;
 
 function generateTelegramLinkCode() {
-  return Math.random().toString(36).slice(2, 8).toUpperCase();
+  return randomBytes(6).toString("hex").toUpperCase();
 }
 
 export const authService = {
@@ -130,7 +131,7 @@ export const authService = {
   async getTelegramLinkStatus(id: string): Promise<TelegramLinkStatus> {
     const [session, pendingCode] = await Promise.all([
       TelegramSessionModel.findOne({ userId: id }).lean(),
-      TelegramLinkTokenModel.findOne({ userId: id }).lean(),
+      TelegramLinkTokenModel.findOne({ userId: id, expiresAt: { $gt: new Date() } }).lean(),
     ]);
 
     return {
@@ -183,7 +184,7 @@ export const authService = {
       TelegramLinkTokenModel.deleteMany({ userId: id }),
     ]);
 
-    return this.createTelegramLinkCode(id);
+    return this.getTelegramLinkStatus(id);
   },
 
   /**

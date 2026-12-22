@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { FBConversationModel, FBMessageModel } from "../model/fb-messenger.model.ts";
 import { MessengerOrderModel } from "../model/messenger-order.model.ts";
+import { hasAdvancedFeatures } from "../../../../service/erp-features";
 import { SocialIntegrationModel } from "../../shared/model/social-integration.model.ts";
 import { googleOrderSheetService, parseGoogleSpreadsheetId } from "./google-order-sheet.service.ts";
 import { generateReplyCompletion } from "./ai-reply-provider";
@@ -203,7 +204,7 @@ async function syncOrder(orderId: string) {
   if (order.checkoutFlow === "cake_deposit" && !verifiedDeposit && !waivedDeposit) return order;
   const integration = await SocialIntegrationModel.findById(order.integrationId).lean();
   const config = integration?.orderSheetConfig;
-  if (!integration || !config?.enabled) return order;
+  if (!integration || !config?.enabled || !await hasAdvancedFeatures(integration.companyCode)) return order;
   if (order.checkoutFlow === "cake_deposit" && (integration.companyCode !== order.companyCode
     || integration.username !== order.pageId || !integration.isConnected)) return order;
 
@@ -339,6 +340,7 @@ export const messengerOrderService = {
       console.warn(`[Messenger Order] Bỏ qua vì chưa bật cấu hình Google Sheets: pageId=${pageId}`);
       return null;
     }
+    if (!await hasAdvancedFeatures(integration.companyCode)) return null;
     if (await isPendingTelecomConfirmation({ companyCode: integration.companyCode, pageId, conversationId }, latestText)) return null;
 
     const existing = await MessengerOrderModel.findOne({ sourceMessageId });
@@ -544,6 +546,7 @@ export const messengerOrderService = {
     if (!conversation || conversation.selectedProductMessageId === sourceMessageId || conversation.selectedCakeMessageId === sourceMessageId) return null;
     const integration = await SocialIntegrationModel.findOne({ platform: "Facebook", username: pageId, isConnected: true }).lean();
     if (!integration?.companyCode) return null;
+    if (!await hasAdvancedFeatures(integration.companyCode)) return null;
     const catalogConfig = await companyProductCatalogService.getConfig(integration.companyCode);
     if (!catalogConfig.enabled) return null;
 

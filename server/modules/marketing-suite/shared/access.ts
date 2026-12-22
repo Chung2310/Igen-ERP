@@ -2,7 +2,8 @@ import { timingSafeEqual } from "node:crypto";
 import type { NextFunction, Response, RequestHandler } from "express";
 import { requireAuth, requirePermission } from "../../../middleware/auth";
 import type { AuthenticatedRequest } from "../../../middleware/auth";
-import { getModuleStateForCompany } from "../../../middleware/require-module";
+import { hasAdvancedFeatures, hasCompleteFeatures } from "../../../service/erp-features";
+import { getModuleStateForCompany, isServiceSubscriptionBlocked } from "../../../middleware/require-module";
 import type { ModuleKey } from "../../../config/module-keys";
 import { SocialIntegrationModel } from "./model/social-integration.model";
 import { UserModel } from "../../../model/user.model";
@@ -16,7 +17,9 @@ export function isMarketingSuitePath(path: string) {
 }
 export async function companyModuleEnabled(companyCode: string, key: ModuleKey) {
   const state = await getModuleStateForCompany(companyCode);
-  return state.exists && Boolean(state.modules?.includes(key));
+  return state.exists && !isServiceSubscriptionBlocked(state) && Boolean(state.modules?.includes(key))
+    && (key !== "company-knowledge" || await hasAdvancedFeatures(companyCode))
+    && (key !== "social-marketing" || await hasCompleteFeatures(companyCode));
 }
 function secretMatches(expected: string | undefined, actual: unknown) {
   if (!expected || typeof actual !== "string") return false;
@@ -58,13 +61,14 @@ async function authorizeSuiteRequest(req: AuthenticatedRequest, res: Response, n
   const personalAiSettings = /^\/marketing-settings\/auto-reply\/?$/.test(path);
   const campaignSettings = /^\/marketing-settings\/authors\/[^/]+\/?$/.test(path);
   const leadIntakeSettings = /^\/marketing-settings\/(?:lead-intake-profiles|chat-flows)(?:\/|$)/.test(path);
-  const integrations = !personalAiSettings && !campaignSettings && !leadIntakeSettings && /social-integrations|company-(?:telegram|heygen|sepay|cake|product)|marketing-settings|validate-token|validate-integration|save-integration|order-sheets|oauth|facebook\/config/.test(path);
+  const campaign = /^\/(?:marketing-campaigns|marketing-contents)(?:\/|$)/i.test(path);
+  const integrations = !campaign && !personalAiSettings && !campaignSettings && !leadIntakeSettings && /social-integrations|company-(?:telegram|heygen|sepay|cake|product)|marketing-settings|validate-token|validate-integration|save-integration|order-sheets|oauth|facebook\/config/.test(path);
   const knowledge = path.startsWith("/company-knowledge") || /^\/gemini\/(?:knowledge-health|clear-knowledge|customer-service-scenario|sync-drive|upload-document)/.test(path);
   const telecomReconciliation = /^\/omni-inbox\/lead-contracts(?:\/|$)/.test(path);
   const inbox = personalAiSettings || leadIntakeSettings || /^\/(?:omni-inbox|zalo|tiktok\/messenger)/.test(path) || /^\/facebook\/(?:messenger|debug-ai-logs|comments)/.test(path) || /^\/gemini\/(?:chat|chat-comment|follow-up|test-reply|ai-reply-logs|extract-scenario)/.test(path);
   const module: ModuleKey = knowledge ? "company-knowledge" : telecomReconciliation ? "telecom-reconciliation" : inbox ? "omni-inbox" : "social-marketing";
   const enabled = integrations
-    ? await companyModuleEnabled(companyCode, "social-marketing") || await companyModuleEnabled(companyCode, "omni-inbox")
+    ? await companyModuleEnabled(companyCode, "omni-inbox") || await companyModuleEnabled(companyCode, "social-marketing")
     : await companyModuleEnabled(companyCode, module);
   if (!enabled) return res.status(403).json({ status: "error", message: "Phân hệ chưa được kích hoạt cho doanh nghiệp của bạn." });
   if (req.body && typeof req.body === "object" && !Array.isArray(req.body)) {

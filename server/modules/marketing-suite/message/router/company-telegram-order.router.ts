@@ -3,6 +3,7 @@ import { Router } from "express";
 import Joi from "joi";
 import { companyTelegramOrderController } from "../controller/company-telegram-order.controller.ts";
 import { requireAuth, requireRole } from "../../shared/middleware/auth";
+import { requireCompanyCommunications } from "../../../../middleware/company-communications";
 import { validateRequest } from "../../../../middleware/validation";
 
 export const companyTelegramOrderRouter = Router();
@@ -17,6 +18,6 @@ const configSchema = {
   }),
 };
 
-companyTelegramOrderRouter.get("/", requireAuth as any, companyTelegramOrderController.get as any);
-companyTelegramOrderRouter.put("/", requireAuth as any, requireRole(["admin", "superadmin"]) as any, validateRequest(configSchema), companyTelegramOrderController.update as any);
-companyTelegramOrderRouter.post("/test", requireAuth as any, requireRole(["admin", "superadmin"]) as any, validateRequest(configSchema), companyTelegramOrderController.test as any);
+companyTelegramOrderRouter.get("/", requireAuth as any, requireCompanyCommunications as any, companyTelegramOrderController.get as any);
+companyTelegramOrderRouter.put("/", requireAuth as any, requireCompanyCommunications as any, requireRole(["admin", "superadmin"]) as any, validateRequest(configSchema), companyTelegramOrderController.update as any);
+companyTelegramOrderRouter.post("/test", requireAuth as any, requireCompanyCommunications as any, requireRole(["admin", "superadmin"]) as any, validateRequest(configSchema), companyTelegramOrderController.test as any);

@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { suiteAccess } from "./access";
 
 const state = vi.hoisted(() => ({
-  modules: ["omni-inbox"], permissions: ["omni-inbox:manage"], required: [] as string[], role: "user",
+  complete: true, modules: ["omni-inbox"], permissions: ["omni-inbox:manage"], required: [] as string[], role: "user",
   card: { authorUid: "author" } as { authorUid: string } | null,
   account: null as Record<string, unknown> | null,
   owner: { facebookIntegration: { isConnected: true, pageId: "author-page", pageAccessToken: "author-token" } } as Record<string, unknown> | null,
@@ -29,7 +29,8 @@ vi.mock("../../../middleware/auth", () => ({
     return values.some((value) => state.permissions.includes(value)) ? next() : res.status(403).json({ status: "error" });
   },
 }));
-vi.mock("../../../middleware/require-module", () => ({ getModuleStateForCompany: async () => ({ exists: true, modules: state.modules }) }));
+vi.mock("../../../service/erp-features", () => ({ hasAdvancedFeatures: async () => true, hasCompleteFeatures: async (code: string) => code === "ERP" && state.complete }));
+vi.mock("../../../middleware/require-module", () => ({ isServiceSubscriptionBlocked: () => false, getModuleStateForCompany: async () => ({ exists: true, modules: state.modules }) }));
 
 function authorize(path = "/marketing-settings/auto-reply", method = "PATCH", headers: Record<string, string> = {}, body: Record<string, unknown> = {}) {
   return new Promise<number>((resolve, reject) => {
@@ -40,6 +41,7 @@ function authorize(path = "/marketing-settings/auto-reply", method = "PATCH", he
   });
 }
 beforeEach(() => {
+  state.complete = true;
   state.modules = ["omni-inbox"];
   state.permissions = ["omni-inbox:manage"];
   state.required = [];
@@ -49,6 +51,21 @@ beforeEach(() => {
   state.owner = { facebookIntegration: { isConnected: true, pageId: "author-page", pageAccessToken: "author-token" } };
   state.ownerQueries = [];
 });
+it("blocks content campaigns on downgrade even with the module and permissions while preserving inbox and connections", async () => {
+  state.modules = ["social-marketing", "omni-inbox"];
+  state.permissions = ["marketing:manage", "marketing:read", "omni-inbox:read", "social-integration:read"];
+  state.complete = false;
+  for (const [path, method] of [["/marketing-campaigns", "POST"], ["/marketing-campaigns/calendar", "GET"],
+    ["/marketing-contents", "POST"], ["/marketing-campaigns/123/slots/456/publish-now", "POST"],
+    ["/marketing-campaigns/123/report", "GET"], ["/gemini/marketing-ideas", "POST"]]) {
+    expect(await authorize(path, method), path).toBe(403);
+  }
+  expect(await authorize("/omni-inbox/accounts", "GET")).toBe(200);
+  expect(await authorize("/social-integrations", "GET")).toBe(200);
+  state.complete = true;
+  expect(await authorize("/marketing-campaigns", "POST")).toBe(200);
+});
+
 it("allows an Inbox manager to save personal AI configuration without integration permissions", async () => {
   expect(await authorize()).toBe(200);
   expect(state.required).toEqual(["omni-inbox:manage"]);

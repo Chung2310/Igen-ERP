@@ -1,3 +1,4 @@
+import { canPersonalizeAssistant } from "./personalization";
 import { randomUUID } from "node:crypto";
 import type { AuthenticatedRequest } from "../middleware/auth";
 import { AssistantProjectCollectionModel, AssistantProjectFileModel, ensureAssistantIndexes } from "./models";
@@ -115,6 +116,7 @@ export async function getAssistantProjectFile(req: AuthenticatedRequest, project
 }
 
 export async function projectInstructionsForConversation(req: AuthenticatedRequest, projectId: string, conversationId: string, question = "") {
+  if (!await canPersonalizeAssistant(req)) throw new AssistantError("Dự án AI cần gói Nâng cao hoặc Toàn diện.", 403);
   const projects = await listAssistantProjects(req) as Array<Record<string, any>>;
   const project = projects.find(item => item.id === projectId);
   if (!project || !Array.isArray(project.conversations) || !project.conversations.some((item: any) => item.sourceConversationId === conversationId)) {

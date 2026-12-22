@@ -1,3 +1,5 @@
+import { hasAdvancedFeatures } from "../../../service/erp-features";
+import { customFieldPlanError, hasFieldData } from "../../../service/erp-custom-fields";
 import type { CustomFieldValues, ModuleKey } from "../interfaces/custom-field.interface";
 import {
   validateCustomFieldValues,
@@ -58,13 +60,20 @@ function customFieldsOf(entity: unknown): unknown {
 }
 
 export class CustomFieldWriteService {
-  constructor(private readonly validator: CustomFieldValueValidator = validateCustomFieldValues) {}
+  constructor(
+    private readonly validator: CustomFieldValueValidator = validateCustomFieldValues,
+    private readonly enabled: (tenant: string) => Promise<boolean> = hasAdvancedFeatures,
+  ) {}
 
   async prepareCreate(
     context: CustomFieldWriteContext,
     data: EntityWriteData,
   ): Promise<EntityWriteData> {
     const sanitized = sanitizeEntityWriteData(data);
+    if (!await this.enabled(context.tenantId)) {
+      if (hasFieldData(data.customFields)) throw customFieldPlanError();
+      return sanitized;
+    }
     const customFields = await this.validator({
       tenantId: context.tenantId,
       moduleKey: context.moduleKey,
@@ -80,6 +89,10 @@ export class CustomFieldWriteService {
     data: EntityWriteData,
   ): Promise<EntityWriteData> {
     const sanitized = sanitizeEntityWriteData(data);
+    if (!await this.enabled(context.tenantId)) {
+      if (hasFieldData(data.customFields)) throw customFieldPlanError();
+      return sanitized;
+    }
     const merged = {
       ...(customFieldsOf(existing) as Record<string, unknown>),
       ...((data.customFields ?? {}) as Record<string, unknown>),

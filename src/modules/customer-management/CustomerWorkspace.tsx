@@ -36,7 +36,8 @@ function CustomerWorkspaceContent() {
   const repairEnabled = isModuleEnabled(userProfile?.enabledModules, "repair");
   const canRetailRead = isAdmin || permissions.includes("retail:manage");
   const canManagePoints = isAdmin || permissions.includes("retail-points:manage");
-  const [activeTab, setActiveTab] = React.useState<"list" | "settings">("list");
+  const [requestedTab, setActiveTab] = React.useState<"list" | "settings">("list");
+  const activeTab = userProfile?.canUseAdvancedFeatures ? requestedTab : "list";
   const [query, setQuery] = React.useState("");
   const debouncedQuery = useDebouncedValue(query, 250);
   const [status, setStatus] = React.useState<CustomerStatus>("active");
@@ -190,7 +191,7 @@ function CustomerWorkspaceContent() {
         >
           Danh sách khách hàng
         </ModuleNavigationButton>
-        <ModuleNavigationButton
+        {userProfile?.canUseAdvancedFeatures && <ModuleNavigationButton
           active={!selected && activeTab === "settings"}
           icon={<Settings />}
           onClick={() => {
@@ -200,7 +201,7 @@ function CustomerWorkspaceContent() {
           }}
         >
           Cài đặt khách hàng
-        </ModuleNavigationButton>
+        </ModuleNavigationButton>}
       </ModuleNavigation>
       <div className={cn("min-h-0 flex-1 overflow-y-auto rounded-md border border-outline-variant bg-surface-container-lowest p-3 shadow-xs sm:p-4", !selected && activeTab === "list" ? "flex flex-col gap-3" : "space-y-3")}>
       {selected ? (

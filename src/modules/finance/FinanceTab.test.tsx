@@ -22,7 +22,7 @@ describe("Finance workspace routing and permissions", () => {
   it("does not expose management-only reports to wallet readers", () => {
     expect(getAllowedFinanceTabSlugs(["finance-wallet:read"])).toEqual(["so-quy"]);
     expect(getAllowedFinanceTabSlugs(["finance-wallet:manage"])).toEqual([
-      "thu-chi", "lai-lo", "vat", "hoa-von", "so-quy",
+      "thu-chi", "lai-lo", "vat", "hoa-von", "so-quy", "tuy-chinh",
     ]);
   });
 

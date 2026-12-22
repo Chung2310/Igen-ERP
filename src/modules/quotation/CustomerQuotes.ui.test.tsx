@@ -18,6 +18,7 @@ vi.mock("./api", () => ({
   },
   canUseErpCustomers: () => true,
   hasQuotationCapability: () => true,
+  hasCustomerQuoteCapability: () => true,
   formatDate: () => "03/12/2026",
   formatMoney: (amount: number) => `${amount} ₫`,
   quotationClientUser: () => ({ id: "qa", name: "QA", email: "qa@example.test", role: "user" }),

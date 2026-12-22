@@ -42,6 +42,15 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
+it.each([false, true])("fetches chart and slide history only when the plan permits it (%s)", async allowed => {
+  render(<AssistantQuickHistoryDropdown {...baseProps} canUseVisualTools={allowed} />);
+  fireEvent.click(screen.getByRole("button", { name: "Xem nhanh lịch sử" }));
+  expect(await screen.findByText("Tra cứu gần đây")).toBeTruthy();
+  expect(assistantService.studioCharts).toHaveBeenCalledTimes(allowed ? 1 : 0);
+  expect(assistantService.studioSlideDecks).toHaveBeenCalledTimes(allowed ? 1 : 0);
+  expect(assistantService.studioTranscripts).toHaveBeenCalledOnce();
+});
+
 it("opens the history dropdown by default and searches conversation content", async () => {
   vi.mocked(assistantService.conversations).mockImplementation(async (_cursor, _signal, _branchId, search) => ({
     items: search

@@ -1,3 +1,10 @@
+import { randomUUID } from "node:crypto";
+import { summary, limitSchema } from "./erp-limits.router";
+import { scaleFields, industryPackages } from "../../src/shared/erpPricing";
+import type { StandardGrant } from "../../src/shared/erpGrant";
+import { metrics } from "../../src/shared/erpLimits";
+import { CompanyModel } from "../model/company.model";
+import { AdminActionModel } from "../model/admin-action.model";
 import { Router, type Response } from "express";
 import Joi from "joi";
 import { requireAuth, requirePermission, type AuthenticatedRequest } from "../middleware/auth";
@@ -9,11 +16,14 @@ import { servicePlanService } from "../service/service-plan.service";
 import { executeSubscriptionAction } from "../super-admin/subscription-action";
 import { registerAdminAction } from "../super-admin/action-registry";
 import { clearModuleCache } from "../middleware/require-module";
+import { syncCompanyPlan } from "../service/erp-plan-sync";
 import { notifyCompanyModulesChanged } from "../service/company-module-notify";
 import { publicErpPurchaseService } from "../service/public-erp-purchase.service";
 
 const action = (type: string) => registerAdminAction({ type, risk: "sensitive", requiresReason: true, requiresStepUp: false, parse: (input: unknown) => input });
 const actions = {
+  standard: action("service.plan.assign.standard"),
+  limits: action("service.plan.limits"),
   save: action("service.plan.save"), assign: action("service.plan.assign"), cancel: action("service.plan.cancel"),
   activatePurchase: action("service.plan.order.activate"),
 };
@@ -24,6 +34,7 @@ const plan = Joi.object({
   name: Joi.string().trim().min(1).max(120).required(),
   description: Joi.string().trim().max(1000).allow("").default(""),
   priceVnd: Joi.number().integer().min(0).max(1_000_000_000).required(),
+  limits: limitSchema,
   durationDays: Joi.number().integer().min(1).max(3660).required(),
   modules: Joi.array().items(Joi.string().valid(...MODULE_KEYS)).min(1).unique().required(),
   active: Joi.boolean().required(), updatedAt: Joi.date().iso().optional(), reason,
@@ -46,6 +57,38 @@ async function notify(companyCode: string, modules: string[]) {
 }
 export const superAdminServicePlanRouter = Router();
 superAdminServicePlanRouter.use(requireAuth, requireRealSuperAdmin, requirePrivilegedSession, requirePermission("access:manage"));
+superAdminServicePlanRouter.get("/tenants/:companyCode/limits", validateRequest({ params: companyParams }), async (req, res, next) => {
+  try {
+    const data = await summary(req.params.companyCode, true);
+    const history = await AdminActionModel.find({ "auditEvent.companyCode": req.params.companyCode, actionType: "service.plan.limits", status: "succeeded" })
+      .sort({ createdAt: -1 }).limit(10).select("auditEvent.reason actorId createdAt result.before result.after").lean();
+    res.json({ ...data, history });
+  } catch (error) { next(error); }
+});
+superAdminServicePlanRouter.put("/tenants/:companyCode/limits", validateRequest({
+  params: companyParams, body: Joi.object({ limits: limitSchema.required(), monitor: Joi.array().items(Joi.string().valid(...metrics)).unique().required(),
+    revision: Joi.string().guid().allow(null).required(), startsAt: Joi.date().iso().required(), reason }),
+}), async (req: AuthenticatedRequest, res) => {
+  try {
+    const { reason: note, ...values } = req.body;
+    const result = await executeSubscriptionAction({ actorId: req.user!.id }, {
+      definition: actions.limits, input: { ...values, companyCode: req.params.companyCode }, reason: note, idempotencyKey: key(req),
+    }, async (input, session) => {
+      const company = await CompanyModel.findOne({ code: input.companyCode }).session(session);
+      const sub = company?.serviceSubscription;
+      if (!company || !sub || sub.status !== "active" || (sub.contract?.revision ?? null) !== values.revision ||
+          +sub.startsAt !== +new Date(values.startsAt)) throw new Error("Gói đã thay đổi. Hãy tải lại.");
+      const before = sub.contract ?? null;
+      const after = { ...before, revision: randomUUID(), limits: values.limits, monitor: values.monitor };
+      sub.contract = after;
+      company.markModified("serviceSubscription");
+      await company.save({ session });
+      return { before, after };
+    });
+    await syncCompanyPlan(req.params.companyCode);
+    res.json(result);
+  } catch (error) { failure(res, error); }
+});
 superAdminServicePlanRouter.get("/service-plans", async (_req, res, next) => {
   try { res.json({ plans: await ServicePlanModel.find().sort({ createdAt: -1 }).lean() }); } catch (error) { next(error); }
 });
@@ -92,6 +135,32 @@ superAdminServicePlanRouter.put("/service-plans/:id", validateRequest({ params: 
       if (!value) throw Object.assign(new Error("Gói đã thay đổi. Hãy tải lại."), { statusCode: 409 });
       return value;
     });
+    res.json(result);
+  } catch (error) { failure(res, error); }
+});
+superAdminServicePlanRouter.post("/tenants/:companyCode/service-plan/standard", validateRequest({
+  params: companyParams, body: Joi.object({
+    reason, expectedStartsAt: Joi.date().iso().allow(null).required(),
+    expectedRevision: Joi.string().guid().allow(null).required(),
+    selection: Joi.object({
+      planCode: Joi.string().valid("basic", "advanced", "complete").required(),
+      payment: Joi.string().valid("month", "year", "two-years", "three-years").required(),
+      scale: Joi.object(Object.fromEntries(scaleFields.map(f => [f.key, Joi.number().integer().min(f.min).max(f.max).required()]))).unknown(false).required(),
+      industryPackage: Joi.string().valid(...industryPackages.map(p => p.code)).required(),
+      included: Joi.array().items(Joi.string().max(50)).unique().min(1).max(2).required(),
+      expectedAmount: Joi.number().integer().positive().required(),
+    }).unknown(false).required(),
+  }).unknown(false),
+}), async (req: AuthenticatedRequest, res) => {
+  try {
+    const { expectedRevision, selection, expectedStartsAt } = req.body;
+    const input = { companyCode: req.params.companyCode, selection: selection as StandardGrant, expectedRevision,
+      expectedStartsAt: expectedStartsAt ? new Date(expectedStartsAt).toISOString() : null };
+    const result = await executeSubscriptionAction({ actorId: req.user!.id }, {
+      definition: actions.standard, input, reason: req.body.reason, idempotencyKey: key(req),
+    }, (data, session) => servicePlanService.assignStandard(data.companyCode, data.selection, req.user!.id,
+      data.expectedStartsAt, data.expectedRevision, session));
+    await notify(input.companyCode, result.result.modules);
     res.json(result);
   } catch (error) { failure(res, error); }
 });

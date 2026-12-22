@@ -8,6 +8,7 @@ import { ICRMTicket } from "../../message/interface/crm-ticket.interface.ts";
 import { geminiService } from "./gemini.service.ts";
 import { cloudinaryService } from "./cloudinary.service.ts";
 import { TelegramProcessedUpdateModel } from "../model/telegram-processed-update.model.ts";
+import { hasAdvancedFeatures } from "../../../../service/erp-features";
 import { TelegramSessionModel } from "../../../../model/telegram-session.model.ts";
 import { TelegramLinkTokenModel } from "../../../../model/telegram-link-token.model.ts";
 import { UserModel } from "../../../../model/user.model.ts";
@@ -160,7 +161,7 @@ async function findTelegramSession(chatId: number, telegramUserId?: number) {
 
 async function hydrateLinkedSession(session: any) {
   if (!session?.userId) {
-    return session;
+    return null;
   }
 
   const user = await UserModel.findById(session.userId)
@@ -172,6 +173,7 @@ async function hydrateLinkedSession(session: any) {
     return null;
   }
 
+  if (!await hasAdvancedFeatures(user.companyCode)) return null;
   const permissions = await getEffectivePermissions(String(user._id), user.role, user.companyCode);
   const canMarketing = (permissions.has("*") || permissions.has("marketing:manage")) && await companyModuleEnabled(user.companyCode, "social-marketing");
   const canInbox = (permissions.has("*") || permissions.has("omni-inbox:manage")) && await companyModuleEnabled(user.companyCode, "omni-inbox");
@@ -1507,7 +1509,7 @@ export const telegramService = {
       chatType,
       telegramUserId: telegramUserId ?? "none",
       command,
-      args: args || "-",
+      args: command === "/link" || command === "/start" ? undefined : args || "-",
       messageId: messageId ?? "none",
     });
 
@@ -1530,7 +1532,6 @@ export const telegramService = {
       logTelegramDebug("link:attempt", {
         chatId,
         telegramUserId: telegramUserId ?? "none",
-        code: normalizedCode || "-",
       });
       if (!normalizedCode) {
         await this.sendMessage(chatId, "⚠️ Vui lòng nhập mã liên kết. Ví dụ: <code>/link ABC123</code>");
@@ -1546,13 +1547,12 @@ export const telegramService = {
         }).lean();
 
         const linkToken = await TelegramLinkTokenModel.findOne({
-          code: { $regex: new RegExp(`^${normalizedCode}$`, "i") },
+          code: normalizedCode,
         }).lean();
 
         logTelegramDebug("link:tokenLookup", {
           chatId,
           telegramUserId: telegramUserId ?? "none",
-          code: normalizedCode,
           foundToken: !!linkToken,
           tokenUserId: linkToken?.userId ? String(linkToken.userId) : "none",
           tokenExpiresAt: linkToken?.expiresAt ? new Date(linkToken.expiresAt).toISOString() : "none",
@@ -1560,7 +1560,7 @@ export const telegramService = {
         });
 
         if (!linkToken) {
-          if (existingSession) {
+          if (existingSession && await hasAdvancedFeatures(existingSession.companyCode)) {
             logTelegramDebug("link:alreadyLinkedNotice", { chatId });
             await this.sendMessage(
               chatId,
@@ -1581,6 +1581,11 @@ export const telegramService = {
         const user = await UserModel.findById(linkToken.userId);
         if (!user) {
           await this.sendMessage(chatId, "❌ Không tìm thấy tài khoản ERP tương ứng với mã liên kết.");
+          return;
+        }
+
+        if (user.disabledAt || !await hasAdvancedFeatures(user.companyCode)) {
+          await this.sendMessage(chatId, "Liên kết Telegram cần gói Nâng cao hoặc Toàn diện còn hiệu lực.");
           return;
         }
 
@@ -1706,6 +1711,7 @@ export const telegramService = {
         session = await hydrateLinkedSession(session);
       }
     } catch (err) {
+      session = null;
       console.error("[Telegram Bot] Lỗi tra cứu session:", err);
     }
 
@@ -3246,6 +3252,10 @@ Trả về duy nhất JSON object theo cấu trúc:
   },
 
   async executeDirectCampaignCreation(chatId: number, session: any, brief: string): Promise<void> {
+    if (!session?.canMarketing || !await companyModuleEnabled(session.companyCode, "social-marketing")) {
+      await this.sendMessage(chatId, "Bạn chưa có quyền hoặc doanh nghiệp chưa được sử dụng chiến dịch nội dung AI.");
+      return;
+    }
     const scope = buildSessionScope(session);
     if (!scope.companyCode) {
       await this.sendMessage(chatId, "⚠️ Tài khoản của bạn chưa được gán companyCode.");

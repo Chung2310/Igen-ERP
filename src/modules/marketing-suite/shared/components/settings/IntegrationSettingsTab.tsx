@@ -17,10 +17,10 @@ export default function IntegrationSettingsTab({ userProfile }: IntegrationSetti
     || (permissions.includes("social-integration:manage") && permissions.includes("omni-inbox:manage"));
   return (
     <div className="space-y-3">
-      {canReadIntegrations && userProfile?.companyCode && (
+      {canReadIntegrations && userProfile?.canUseConversationSales && userProfile.companyCode && (
         <LeadDestinationSettingsCard key={userProfile.companyCode} canEdit={canManageIntegrations} />
       )}
-      <TelegramOrderConfigCard userProfile={userProfile} />
+      {userProfile?.canUseCompanyCommunications && <TelegramOrderConfigCard userProfile={userProfile} />}
       <SepayConfigCard userProfile={userProfile} />
       {canResetChat && userProfile?.companyCode && (
         <CompanyChatResetCard key={userProfile.companyCode} companyCode={userProfile.companyCode} companyName={userProfile.companyName} />

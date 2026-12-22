@@ -1,3 +1,4 @@
+import { useAuth } from "../../../../context/AuthContext";
 import React from "react";
 import {
   CircleX,
@@ -47,6 +48,7 @@ export function CartPanel({
   dispatch,
   onPay,
 }: CartPanelProps) {
+  const { userProfile } = useAuth();
   const [showDiscountModal, setShowDiscountModal] = React.useState(false);
   const [showCollaboratorModal, setShowCollaboratorModal] = React.useState(false);
   const [showNoteModal, setShowNoteModal] = React.useState(false);
@@ -72,7 +74,7 @@ export function CartPanel({
           onChange={(customer) => dispatch({ type: "customer", customer })}
         />
 
-        <RetailPointsInput scope={scope} customerId={cart.customer?._id} value={cart.pointsToRedeem || 0} onChange={(pointsToRedeem) => dispatch({ type: "points", pointsToRedeem })} />
+        {userProfile?.canUseAdvancedFeatures && <RetailPointsInput scope={scope} customerId={cart.customer?._id} value={cart.pointsToRedeem || 0} onChange={(pointsToRedeem) => dispatch({ type: "points", pointsToRedeem })} />}
         {cart.customer?.type === "vat" && (
           <div className="space-y-1.5 rounded-xl border border-amber-300 bg-amber-50/70 p-2.5 text-xs text-amber-900 shadow-2xs">
             <div className="flex items-center justify-between font-semibold text-amber-800">

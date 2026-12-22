@@ -69,6 +69,8 @@ export function formatAiPlanPrice(priceVnd: number | null | undefined): string {
 }
 
 export interface CampaignAiEstimate {
+  estimatedCredits: number;
+  usesCredits: boolean;
   totalSlots: number;
   planningCalls: number;
   researchCalls: number;

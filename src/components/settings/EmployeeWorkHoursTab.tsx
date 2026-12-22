@@ -61,7 +61,7 @@ const employeeName = (employee: EmployeeRow) => {
     .find((name) => name && name.toLowerCase() !== email) || "";
 };
 
-export default function EmployeeWorkHoursTab() {
+export default function EmployeeWorkHoursTab({ canEdit }: { canEdit: boolean }) {
   const [employees, setEmployees] = useState<EmployeeRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -98,7 +98,7 @@ export default function EmployeeWorkHoursTab() {
   };
 
   const handleSave = async () => {
-    if (!editing) return;
+    if (!canEdit || !editing) return;
     if (form.useCustom && (!form.workingDays || form.workingDays.length === 0)) {
       toast.error("Vui lòng chọn ít nhất một ngày làm việc.");
       return;
@@ -144,6 +144,7 @@ export default function EmployeeWorkHoursTab() {
     <div className="space-y-4 text-left text-on-surface">
       <div className="border-b border-outline-variant pb-3">
         <HrPageTitle level={3}>Giờ làm việc riêng của nhân viên</HrPageTitle>
+        {!canEdit && <p className="mt-1 text-sm text-on-surface-variant">Cần gói Toàn diện để chỉnh giờ làm việc riêng và phép năm của nhân viên.</p>}
       </div>
       <div className="relative">
         <Search aria-hidden="true" className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-on-surface-variant" />
@@ -169,7 +170,7 @@ export default function EmployeeWorkHoursTab() {
                 <th scope="col" className="p-3 text-left font-medium">Nhân viên</th>
                 <th scope="col" className="p-3 text-left font-medium">Email</th>
                 <th scope="col" className="p-3 text-left font-medium">Giờ làm việc</th>
-                <th scope="col" className="p-3 text-left font-medium">Thao tác</th>
+                {canEdit && <th scope="col" className="p-3 text-left font-medium">Thao tác</th>}
               </tr>
             </thead>
             <tbody>
@@ -190,7 +191,7 @@ export default function EmployeeWorkHoursTab() {
                     </span>
                   )}
                 </td>
-                <td className="p-3">
+                {canEdit && <td className="p-3">
                   <button
                     type="button"
                     onClick={() => openEdit(emp)}
@@ -199,7 +200,7 @@ export default function EmployeeWorkHoursTab() {
                   >
                     Chỉnh sửa
                   </button>
-                </td>
+                </td>}
               </tr>
             );
           })}
@@ -208,7 +209,7 @@ export default function EmployeeWorkHoursTab() {
         </div>
       )}
 
-      {editing && (
+      {canEdit && editing && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => !saving && setEditing(null)}>
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-5 space-y-4 max-h-[90dvh] overflow-y-auto overscroll-contain" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between border-b border-gray-100 pb-3">

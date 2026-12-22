@@ -1,3 +1,4 @@
+import { CompanyModel } from "../../../../model/company.model";
 import mongoose from "mongoose";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
@@ -6,7 +7,7 @@ import { FacebookAutoReplyJobModel } from "../model/facebook-auto-reply-job.mode
 import { FBConversationModel, FBMessageModel } from "../model/fb-messenger.model";
 import { SocialIntegrationModel } from "../../shared/model/social-integration.model";
 import { generateText } from "../../shared/service/gemini/core";
-import { aiAutoReplyService } from "./ai-auto-reply.service";
+import { aiAutoReplyService, resolveAutoReplyOwner } from "./ai-auto-reply.service";
 import { reportFacebookReplyFailure } from "./facebook-reply-failure.service";
 import { fbMessengerService } from "./fb-messenger.service";
 
@@ -50,6 +51,9 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await Promise.all(models.map(model => model.collection.deleteMany({})));
+  await CompanyModel.collection.updateOne({ code: companyCode }, { $set: { serviceSubscription: {
+    status: "active", expiresAt: new Date(Date.now() + 86400000), contract: { pricing: { plan: "complete" } },
+  } } }, { upsert: true });
   await SocialIntegrationModel.collection.insertOne({
     companyCode, platform: "Facebook", username: pageId, isConnected: true,
     aiAutoReplyConfig: { enabled: true, replyDelay: 0.001, advancedInstructions: "Không xác nhận giao hàng nếu chưa có lịch." },
@@ -91,6 +95,24 @@ function rejectBusinessReply(onLastCheck?: () => Promise<unknown>) {
       return rejected;
     });
 }
+
+it.each([["zalo", "Zalo"], ["tiktok", "TikTok"]] as const)("rechecks the subscription for %s", async (channel, platform) => {
+  await SocialIntegrationModel.collection.insertOne({
+    companyCode, platform, username: "account", isConnected: true, aiAutoReplyConfig: { enabled: true },
+  });
+  expect((await resolveAutoReplyOwner(channel, "account")).aiConfig?.enabled).toBe(true);
+  await CompanyModel.collection.updateOne({ code: companyCode }, { $set: { "serviceSubscription.expiresAt": new Date(0) } });
+  expect((await resolveAutoReplyOwner(channel, "account")).aiConfig?.enabled).toBe(false);
+});
+
+it("stops an enabled page bot after downgrade without changing its settings", async () => {
+  const conversationId = await createConversation();
+  await CompanyModel.collection.updateOne({ code: companyCode }, { $set: { "serviceSubscription.contract.pricing.plan": "advanced" } });
+  await aiAutoReplyService.triggerAutoReply("facebook", pageId, String(conversationId), question, inboundId, { propagateError: true });
+  expect(generateText).not.toHaveBeenCalled();
+  expect(fbMessengerService.sendReply).not.toHaveBeenCalled();
+  expect(await SocialIntegrationModel.exists({ companyCode, "aiAutoReplyConfig.enabled": true })).toBeTruthy();
+});
 
 it("acknowledges a Facebook message once and makes the rejected reply available for staff review", async () => {
   const conversationId = await createConversation();

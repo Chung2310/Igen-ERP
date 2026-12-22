@@ -1,3 +1,4 @@
+import { guardWrites } from "../service/erp-usage";
 import { Schema, model, Document } from "mongoose";
 
 /**
@@ -124,3 +125,4 @@ ResourceItemSchema.index(
 ResourceItemSchema.index({ companyCode: 1, sourceType: 1, sourceRecordId: 1, sourceField: 1, isDeleted: 1 });
 
 export const ResourceItemModel = model<IResourceItem>("ResourceItem", ResourceItemSchema);
+guardWrites(ResourceItemModel.collection, "ResourceItem");

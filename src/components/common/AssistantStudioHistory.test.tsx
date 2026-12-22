@@ -19,10 +19,16 @@ vi.mock("../../services/assistantSpeechHistory", () => ({
   listAssistantSpeechHistory: vi.fn().mockResolvedValue([]),
 }));
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.clearAllMocks(); });
+
+it("skips paid history requests without the Complete entitlement", async () => {
+  render(<AssistantStudioHistory onOpen={vi.fn()} onStart={vi.fn()} />);
+  expect(await screen.findByText("Chưa có hoạt động Studio")).not.toBeNull();
+  expect(listSlides).not.toHaveBeenCalled();
+});
 
 it("renders Studio history without an empty refresh row", async () => {
-  render(<AssistantStudioHistory onOpen={vi.fn()} onStart={vi.fn()} />);
+  render(<AssistantStudioHistory canUseVisualTools onOpen={vi.fn()} onStart={vi.fn()} />);
 
   expect(await screen.findByText("Chưa có hoạt động Studio")).not.toBeNull();
   expect(listSlides).toHaveBeenCalledTimes(1);
