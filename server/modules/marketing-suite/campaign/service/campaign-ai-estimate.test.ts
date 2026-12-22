@@ -9,7 +9,7 @@ const plan: CampaignAiEstimateInput = {
 };
 
 it("counts each selected medium once in custom schedule order", () => {
-  expect(estimateCampaignAi(plan)).toMatchObject({ videoCalls: 2, imageCalls: 1, estimatedCalls: 30, estimatedCredits: 31, maximumCalls: 49 });
+  expect(estimateCampaignAi(plan)).toMatchObject({ videoCalls: 2, imageCalls: 1, estimatedCalls: 30, estimatedCredits: 31, maximumCalls: 63 });
   expect(estimateCampaignAi({ ...plan, captionMode: "combined" }).captionCalls).toBe(4);
   expect(estimateCampaignAi({ ...plan, aiMediaTypes: undefined })).toMatchObject({ videoCalls: 0, imageCalls: 2 });
 });
@@ -26,6 +26,20 @@ it("skips generation for attached Studio files but still counts video captions",
     .toMatchObject({ videoCalls: 1, imageCalls: 0, captionCalls: 4, estimatedCredits: 32 });
   expect(() => estimateCampaignAi({ ...plan, studioFilePosts: [4] })).toThrow(/ngoài lịch/);
   expect(() => estimateCampaignAi({ ...plan, postMedia: [{ post: 2 }] })).toThrow(/media AI/);
+});
+
+it("quotes a saved single-post image configuration", () => {
+  expect(estimateCampaignAi({ ...plan, endDate: plan.startDate, customSchedule: undefined,
+    campaignType: "single", platforms: ["Facebook"], aiMediaTypes: ["image"],
+    studioPlans: [{ post: 1, tool: "image", ratio: "16:9", count: 2, tier: "nano-banana-pro-2k" }],
+  })).toMatchObject({ imageCalls: 2, mediaCredits: 10, studioCredits: [{ post: 1, credits: 10 }] });
+});
+
+it("quotes a single scripted video plus the possible extensions separately", () => {
+  expect(estimateCampaignAi({ ...plan, endDate: plan.startDate, customSchedule: undefined,
+    campaignType: "single", platforms: ["Facebook"], aiMediaTypes: ["video"],
+    studioPlans: [{ post: 1, tool: "video", ratio: "9:16", resolution: "1080p", model: "google/gemini-omni-1.2-flash" }],
+  })).toMatchObject({ videoCalls: 1, mediaCredits: 45, videoExtensionCredits: 315 });
 });
 
 it("counts one Studio video for a single TikTok post", () => {

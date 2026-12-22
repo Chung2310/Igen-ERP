@@ -29,7 +29,7 @@ export const studioPlansSchema = Joi.array().min(1).max(450).unique("post").item
     tool: Joi.string().valid("video").required(),
     refs: Joi.array().max(9).items(ref("image"), ref("video")),
     model: Joi.string().valid(...campaignVideoModels).required(),
-    duration: Joi.number().integer().min(3).max(15).required(),
+    duration: Joi.number().integer().min(3).max(15),
     resolution: Joi.string().valid(...campaignVideoResolutions).required(),
     ratio: Joi.string().valid("9:16", "16:9").required(),
     prompt: Joi.string().trim().max(10000).optional(),

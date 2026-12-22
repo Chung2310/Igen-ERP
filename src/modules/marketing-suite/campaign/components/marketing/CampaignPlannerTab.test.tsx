@@ -161,7 +161,8 @@ it('saves batch Studio plans, estimates before confirmation and submits only con
   fireEvent.click(screen.getByLabelText('Đóng công cụ'));
   fireEvent.click(screen.getByLabelText('Bài sau'));
   fireEvent.click(screen.getByText('Tạo video'));
-  fireEvent.change(await screen.findByLabelText('Thời lượng video'), { target: { value: '10' } });
+  await screen.findByText(/Thời lượng theo kịch bản AI/);
+  expect(screen.queryByLabelText('Thời lượng video')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Độ phân giải' }));
   fireEvent.click(screen.getByRole('option', { name: /1080p/ }));
   fireEvent.click(screen.getByText('Lưu cấu hình'));
@@ -174,10 +175,11 @@ it('saves batch Studio plans, estimates before confirmation and submits only con
   fireEvent.click(screen.getByText('Áp dụng thiết lập'));
   const expected = [
     expect.objectContaining({ post: 1, tool: 'image', tier: 'nano-banana-pro-2k', prompt: 'Ảnh sản phẩm' }),
-    expect.objectContaining({ post: 2, tool: 'video', duration: 10, resolution: '1080p' }),
+    expect.objectContaining({ post: 2, tool: 'video', resolution: '1080p' }),
     expect.objectContaining({ post: 3, tool: 'infographic' }),
   ];
   await waitFor(() => expect(estimateAi).toHaveBeenLastCalledWith(expect.objectContaining({ studioPlans: expected })));
+  expect(estimateAi.mock.lastCall?.[0].studioPlans?.[1]).not.toHaveProperty('prompt');
   const tools = screen.getByRole('region', { name: 'Chọn chức năng media' });
   const overview = screen.getByRole('region', { name: 'Media theo bài đăng' });
   expect(tools.contains(overview)).toBe(false);
@@ -219,12 +221,12 @@ it('offers single-post image and video tools directly, then applies the chosen m
   expect(screen.queryByLabelText('Đóng công cụ')).toBeNull();
   fireEvent.click(screen.getByText('Tạo video'));
   const form = await screen.findByRole('form', { name: 'Thiết lập tạo video' });
+  expect(screen.queryByLabelText('Thời lượng video')).toBeNull();
+  expect((screen.getByLabelText('Mô tả video') as HTMLTextAreaElement).value).toBe('');
   fireEvent.submit(form);
-  fireEvent.click(await screen.findByRole('button', { name: 'Dùng video cho bài viết' }));
-  await screen.findByText('Đã chọn 1 tệp cho 1/1 bài.');
   expect(screen.queryByLabelText('Đóng AI Studio')).toBeNull();
   await waitFor(() => expect(estimateAi).toHaveBeenLastCalledWith(expect.objectContaining({
-    campaignType: 'single', publishMode: 'auto', publishNow: true, aiMediaTypes: ['video'], imageMode: 'ai', studioFilePosts: [1],
+    campaignType: 'single', publishMode: 'auto', publishNow: true, aiMediaTypes: ['video'], imageMode: 'ai', studioPlans: [expect.objectContaining({ post: 1, tool: 'video' })],
   })));
 });
 
@@ -234,14 +236,28 @@ it.each([
 ] as const)('shows only compatible single-post tools on %s', (platform, medium, offered, excluded) => {
   const apply = vi.fn();
   render(<CampaignStudioDialog singlePost weeks={[]} posts={[platform]} platforms={[platform]} types={[medium]}
-    ratio="1:1" files={{}} brief="Quảng bá sản phẩm" canUseMarketingTools close={vi.fn()} apply={apply} />);
+    ratio="1:1" files={{}} canUseMarketingTools close={vi.fn()} apply={apply} />);
   expect(screen.getByText(offered)).toBeTruthy();
   expect(screen.queryByText(excluded)).toBeNull();
   if (platform === 'TikTok') expect(screen.getByText('Tạo video người dẫn AI').closest('button')?.disabled).toBe(false);
   expect(apply).not.toHaveBeenCalled();
 });
 
-it('keeps all single-post settings in the chosen tool and uses the image directly', async () => {
+it('leaves the image description for the AI planner when saving an empty description', async () => {
+  openSetup(undefined, 'single');
+  fireEvent.click(screen.getByText('AI tạo media'));
+  fireEvent.click(screen.getByText('Tạo hình ảnh'));
+  const field = await screen.findByLabelText('Mô tả hình ảnh') as HTMLTextAreaElement;
+  expect(field.value).toBe('');
+  expect(field.required).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình' }));
+  await waitFor(() => expect(estimateAi).toHaveBeenLastCalledWith(expect.objectContaining({
+    studioPlans: [expect.objectContaining({ tool: 'image' })],
+  })));
+  expect(estimateAi.mock.lastCall?.[0].studioPlans?.[0]).not.toHaveProperty('prompt');
+});
+
+it('saves a manual single-post image plan and queues it only on final submission', async () => {
   vi.spyOn(imageApi, 'requestStudioImages').mockResolvedValue({
     images: [{ url: 'data:image/png;base64,YQ==' }], model: 'iGenAI', aspectRatio: '16:9',
   });
@@ -252,17 +268,29 @@ it('keeps all single-post settings in the chosen tool and uses the image directl
   expect(screen.queryByText('Gắn tệp')).toBeNull();
   expect(screen.queryByText('Áp dụng thiết lập')).toBeNull();
   fireEvent.click(screen.getByText('Tạo hình ảnh'));
-  const form = await screen.findByRole('form', { name: 'Thiết lập tạo hình ảnh' });
+  await screen.findByRole('form', { name: 'Thiết lập tạo hình ảnh' });
   fireEvent.click(screen.getByRole('button', { name: 'Tỷ lệ khung hình' }));
   fireEvent.click(screen.getByRole('option', { name: '16:9 · Ngang rộng' }));
-  fireEvent.submit(form);
-  fireEvent.click(await screen.findByRole('button', { name: 'Dùng ảnh 1 cho bài viết' }));
-  await screen.findByText('Đã chọn 1 tệp cho 1/1 bài.');
+  const { marketingCampaignService } = await import('../../services/marketingCampaignService');
+  vi.mocked(marketingCampaignService.create).mockClear();
+  fireEvent.change(screen.getByLabelText('Mô tả hình ảnh'), { target: { value: 'Ảnh sản phẩm mới' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình' }));
   expect(screen.queryByLabelText('Đóng AI Studio')).toBeNull();
-  expect(imageApi.requestStudioImages).toHaveBeenCalledWith(expect.objectContaining({ aspectRatio: '16:9' }));
-  await waitFor(() => expect(estimateAi).toHaveBeenLastCalledWith(expect.objectContaining({
-    campaignType: 'single', publishMode: 'auto', publishNow: true, aiMediaTypes: ['image'], imageMode: 'ai', studioFilePosts: [1],
-  })));
+  const expected = {
+    campaignType: 'single', publishMode: 'auto', publishNow: true, aiMediaTypes: ['image'], imageMode: 'ai',
+    studioPlans: [expect.objectContaining({ post: 1, tool: 'image', ratio: '16:9', prompt: 'Ảnh sản phẩm mới' })],
+  };
+  await waitFor(() => expect(estimateAi).toHaveBeenLastCalledWith(expect.objectContaining(expected)));
+  expect(marketingCampaignService.create).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('AI tạo media'));
+  fireEvent.click(screen.getByText('Tạo hình ảnh'));
+  expect((await screen.findByLabelText('Mô tả hình ảnh') as HTMLTextAreaElement).value).toBe('Ảnh sản phẩm mới');
+  fireEvent.click(screen.getByLabelText('Đóng công cụ'));
+  fireEvent.click(screen.getByLabelText('Đóng AI Studio'));
+  expect(imageApi.requestStudioImages).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Tạo và đăng ngay' }));
+  await waitFor(() => expect(marketingCampaignService.create).toHaveBeenCalledWith(expect.objectContaining(expected), expect.any(Function)));
+  expect(imageApi.requestStudioImages).not.toHaveBeenCalled();
 });
 
 function openSetup(pageId?: string, mode: 'single' | 'both' | 'campaign' = 'campaign') {
@@ -526,4 +554,71 @@ it('keeps uploaded media, Studio results and video jobs on separate posts across
   await waitFor(() => expect(estimateAi).toHaveBeenLastCalledWith(expect.objectContaining({
     imageMode:'ai', studioFilePosts:[1,2,3], aiMediaTypes:['image','image','video','image','image','image','image'],
   })));
+});
+
+it('starts a quick campaign using the quoted settings without opening the media step', async () => {
+  const { marketingCampaignService } = await import('../../services/marketingCampaignService');
+  vi.mocked(marketingCampaignService.create).mockClear();
+  estimateAi.mockClear();
+  render(<CampaignPlannerTab userProfile={null} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Thiết lập nhanh' }));
+  const brief = screen.getByPlaceholderText('Mô tả chiến dịch bạn muốn tạo...');
+  expect(document.activeElement).toBe(brief);
+  expect(screen.queryByText('Chạy')).toBeNull();
+  expect(estimateAi).not.toHaveBeenCalled();
+  fireEvent.change(brief, { target: { value: 'Bộ sưu tập mới' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Thiết lập nhanh' }));
+  const run = screen.getByRole('button', { name: 'Chạy' }) as HTMLButtonElement;
+  expect(run.disabled).toBe(true);
+  expect(screen.queryByText('Chọn ảnh và video')).toBeNull();
+  expect(screen.queryByLabelText('Mục tiêu chiến dịch')).toBeNull();
+  expect(screen.queryByText(/Kênh đăng ·/)).toBeNull();
+  await waitFor(() => expect(run.disabled).toBe(false));
+  expect(estimateAi.mock.calls.at(-1)?.[0].studioPlans).toHaveLength(7);
+  fireEvent.click(screen.getByRole('button', { name: 'Media AI cho bài chưa gán' }));
+  fireEvent.click(screen.getByRole('option', { name: /Video dọc/ }));
+  fireEvent.click(screen.getByRole('checkbox', { name: /Tự động đăng/ }));
+  expect(run.disabled).toBe(true);
+  await waitFor(() => expect(run.disabled).toBe(false));
+  const quote = estimateAi.mock.calls.at(-1)?.[0];
+  expect(quote).toMatchObject({ campaignType: 'campaign', sourceBrief: 'Bộ sưu tập mới', publishMode: 'manual',
+    publishNow: false, postingTimes: ['09:00'], imageMode: 'ai', aiMediaTypes: Array(7).fill('video') });
+  expect(marketingCampaignService.create).not.toHaveBeenCalled();
+  fireEvent.click(run);
+  await waitFor(() => expect(marketingCampaignService.create).toHaveBeenCalledTimes(1));
+  expect(vi.mocked(marketingCampaignService.create).mock.calls[0][0].studioPlans).toEqual(quote?.studioPlans);
+  expect(await screen.findByText('Bộ sưu tập mới')).toBeTruthy();
+});
+
+it('keeps the brief and opens quick setup next to platforms in either mode', async () => {
+  render(<CampaignPlannerTab userProfile={null} />);
+  const brief = screen.getByPlaceholderText('Mô tả chiến dịch bạn muốn tạo...') as HTMLTextAreaElement;
+  fireEvent.change(brief, { target: { value: 'Khuyến mãi mùa hè' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Thiết lập nhanh' }));
+  expect(screen.queryByLabelText('Mục tiêu chiến dịch')).toBeNull();
+  fireEvent.click(screen.getByLabelText('Đóng thiết lập'));
+  expect(brief.value).toBe('Khuyến mãi mùa hè');
+  fireEvent.change(brief, { target: { value: 'Mùa hè xanh' } });
+  expect(brief.value).toBe('Mùa hè xanh');
+  fireEvent.click(screen.getByRole('radio', { name: 'Một bài' }));
+  const quickButton = screen.getByRole('button', { name: 'Thiết lập nhanh' });
+  expect(screen.getByRole('button', { name: /Chọn nền tảng và Page/ }).nextElementSibling).toBe(quickButton);
+  fireEvent.click(quickButton);
+  expect(screen.queryByLabelText('Nội dung bài đăng')).toBeNull();
+  expect(screen.queryByText(/Kênh đăng ·/)).toBeNull();
+  expect(screen.queryByLabelText('Ngày bắt đầu')).toBeNull();
+  expect(screen.queryByText('Số bài mỗi ngày')).toBeNull();
+  const { marketingCampaignService } = await import('../../services/marketingCampaignService');
+  vi.mocked(marketingCampaignService.create).mockClear();
+  await waitFor(() => expect(estimateAi).toHaveBeenLastCalledWith(expect.objectContaining({
+    campaignType: 'single', sourceBrief: 'Mùa hè xanh', platforms: ['Facebook'], imageMode: 'ai', aiMediaTypes: ['image'], studioImageRatio: '1:1', publishNow: true,
+  })));
+  fireEvent.click(screen.getByRole('button', { name: 'Media AI cho bài đăng' }));
+  fireEvent.click(screen.getByRole('option', { name: /Video dọc/ }));
+  const submit = screen.getByRole('button', { name: 'Tạo và đăng ngay' }) as HTMLButtonElement;
+  await waitFor(() => expect(submit.disabled).toBe(false));
+  fireEvent.click(submit);
+  await waitFor(() => expect(marketingCampaignService.create).toHaveBeenCalledWith(expect.objectContaining({
+    campaignType: 'single', imageMode: 'ai', aiMediaTypes: ['video'], publishNow: true, publishMode: 'auto', studioPlans: [expect.objectContaining({ post: 1, tool: 'video' })],
+  }), expect.any(Function)));
 });

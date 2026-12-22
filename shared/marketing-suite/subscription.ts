@@ -70,6 +70,7 @@ export function formatAiPlanPrice(priceVnd: number | null | undefined): string {
 
 export interface CampaignAiEstimate {
   mediaCredits?: number;
+  videoExtensionCredits?: number;
   studioCredits?: { post: number; credits: number }[];
   estimatedCredits: number;
   usesCredits: boolean;

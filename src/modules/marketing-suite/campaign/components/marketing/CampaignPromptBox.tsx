@@ -9,6 +9,8 @@ interface CampaignPromptBoxProps {
   onChannelsOpenChange: (open: boolean) => void;
   singlePost: boolean;
   onToggleMode: () => void;
+  promptInput: React.Ref<HTMLTextAreaElement>;
+  onQuickSetup: () => void;
   prompt: string;
   briefError: string;
   setPrompt: (value: string) => void;
@@ -33,6 +35,8 @@ export default function CampaignPromptBox({
   onChannelsOpenChange,
   singlePost,
   onToggleMode,
+  promptInput,
+  onQuickSetup,
   prompt,
   briefError,
   setPrompt,
@@ -110,6 +114,7 @@ export default function CampaignPromptBox({
       onDrop={handleDrop}
     >
       <textarea
+        ref={promptInput}
         aria-label={placeholder}
         aria-invalid={!!briefError}
         aria-description={briefError || undefined}
@@ -192,6 +197,10 @@ export default function CampaignPromptBox({
               </span>
             ))}
           </button>
+          <button type="button" aria-haspopup="dialog" disabled={sendDisabled} onClick={onQuickSetup}
+            className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container-lowest px-2 text-xs font-medium text-on-surface hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50">
+            <Zap size={15} aria-hidden="true" className="hidden text-primary @sm:block" />Thiết lập nhanh
+          </button>
           <div
             ref={pickerRef}
             id={pickerId}
@@ -204,33 +213,35 @@ export default function CampaignPromptBox({
           >
             {channelsOpen && channelPicker}
           </div>
-          <div role="radiogroup" aria-label="Hình thức đăng" className="inline-flex shrink-0 rounded-full border border-outline-variant bg-surface-container-low p-0.5">
-            {[true, false].map(single => {
-              const Icon = single ? Zap : CalendarClock;
-              return (
-                <label key={String(single)} className="relative cursor-pointer rounded-full">
-                  <input type="radio" name={modeName} checked={singlePost === single} disabled={sending}
-                    onChange={onToggleMode} className="peer sr-only" />
-                  <span className="flex min-h-8 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2 @sm:px-2.5 text-xs font-medium text-on-surface-variant transition-colors hover:text-on-surface peer-checked:bg-primary peer-checked:text-on-primary peer-checked:shadow-xs peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary peer-disabled:opacity-50">
-                    <Icon size={14} aria-hidden="true" className="hidden @sm:block" />
-                    {single ? 'Một bài' : 'Nhiều bài'}
-                  </span>
-                </label>
-              );
-            })}
+          <div className="flex grow items-center gap-1.5 @sm:gap-2">
+            <div role="radiogroup" aria-label="Hình thức đăng" className="inline-flex shrink-0 rounded-full border border-outline-variant bg-surface-container-low p-0.5">
+              {[true, false].map(single => {
+                const Icon = single ? Zap : CalendarClock;
+                return (
+                  <label key={String(single)} className="relative cursor-pointer rounded-full">
+                    <input type="radio" name={modeName} checked={singlePost === single} disabled={sending}
+                      onChange={onToggleMode} className="peer sr-only" />
+                    <span className="flex min-h-8 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2 @sm:px-2.5 text-xs font-medium text-on-surface-variant transition-colors hover:text-on-surface peer-checked:bg-primary peer-checked:text-on-primary peer-checked:shadow-xs peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary peer-disabled:opacity-50">
+                      <Icon size={14} aria-hidden="true" className="hidden @sm:block" />
+                      {single ? 'Một bài' : 'Nhiều bài'}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+            {onSend && (
+              <button
+                type="button"
+                onClick={onSend}
+                disabled={sendDisabled}
+                aria-label="Gửi tin nhắn"
+                title="Gửi tin nhắn (Enter)"
+                className="campaign-chat-home-send ml-auto flex size-9 shrink-0 items-center justify-center rounded-full text-on-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed"
+              >
+                {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <SendHorizontal className="h-4 w-4" />}
+              </button>
+            )}
           </div>
-          {onSend && (
-            <button
-              type="button"
-              onClick={onSend}
-              disabled={sendDisabled}
-              aria-label="Gửi tin nhắn"
-              title="Gửi tin nhắn (Enter)"
-              className="campaign-chat-home-send ml-auto flex size-9 shrink-0 items-center justify-center rounded-full text-on-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed"
-            >
-              {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <SendHorizontal className="h-4 w-4" />}
-            </button>
-          )}
         </div>
       </div>
     </div>
