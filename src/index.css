@@ -2114,3 +2114,54 @@ pre {
     animation: none;
   }
 }
+
+/* Google Drive-style floating upload progress tray tokens */
+.drive-upload-panel {
+  --drive-upload-bg: #ffffff;
+  --drive-upload-header-bg: #f8fafd;
+  --drive-upload-subbar-bg: #f0f4f9;
+  --drive-upload-border: #e0e3eb;
+  --drive-upload-divider: #eef1f6;
+  --drive-upload-row-hover: #f5f7fa;
+  --drive-upload-text: #1f1f1f;
+  --drive-upload-muted: #5f6368;
+  --drive-upload-icon: #1f1f1f;
+  --drive-upload-icon-hover: rgb(31 31 31 / 0.08);
+  --drive-upload-link: #0b57d0;
+  --drive-upload-link-hover: rgb(11 87 208 / 0.08);
+  --drive-upload-ring-track: #e0e3eb;
+  --drive-upload-ring-active: #1a73e8;
+  --drive-upload-cancel-bg: #5f6368;
+  --drive-upload-cancel-fg: #ffffff;
+  --drive-upload-success-bg: #188038;
+  --drive-upload-success-fg: #ffffff;
+  --drive-upload-error-bg: #d93025;
+  --drive-upload-error-fg: #ffffff;
+  --drive-upload-error-text: #b3261e;
+  --drive-upload-shadow: 0 8px 24px rgb(0 0 0 / 0.14), 0 2px 6px rgb(0 0 0 / 0.08);
+}
+
+.dark .drive-upload-panel {
+  --drive-upload-bg: #131314;
+  --drive-upload-header-bg: #1e1f20;
+  --drive-upload-subbar-bg: #282a2c;
+  --drive-upload-border: #3c4043;
+  --drive-upload-divider: #282a2c;
+  --drive-upload-row-hover: #1e1f20;
+  --drive-upload-text: #e3e3e3;
+  --drive-upload-muted: #c4c7c5;
+  --drive-upload-icon: #e3e3e3;
+  --drive-upload-icon-hover: rgb(227 227 227 / 0.08);
+  --drive-upload-link: #a8c7fa;
+  --drive-upload-link-hover: rgb(168 199 250 / 0.12);
+  --drive-upload-ring-track: #3c4043;
+  --drive-upload-ring-active: #8ab4f8;
+  --drive-upload-cancel-bg: #9aa0a6;
+  --drive-upload-cancel-fg: #131314;
+  --drive-upload-success-bg: #5bb974;
+  --drive-upload-success-fg: #131314;
+  --drive-upload-error-bg: #ea4335;
+  --drive-upload-error-fg: #131314;
+  --drive-upload-error-text: #f28b82;
+  --drive-upload-shadow: 0 8px 28px rgb(0 0 0 / 0.55), 0 2px 8px rgb(0 0 0 / 0.35);
+}

@@ -425,4 +425,35 @@ describe("UploadProgressPanel", () => {
     });
     expect(onCancelItem).toHaveBeenCalledWith("err-1");
   });
+
+  it("hiển thị minh hoạ PDF, dấu tích xanh, dấu chấm than đỏ và trạng thái đã huỷ giống Google Drive", () => {
+    render(
+      <UploadProgressPanel
+        queue={[
+          { id: "c1", name: "CMT Level 1.pdf", status: "canceled" },
+          { id: "d1", name: "CMT 1 Wiley 2016.pdf", status: "done" },
+          { id: "e1", name: "SLIDE_Loi_nhuan.pdf", status: "error" },
+        ]}
+        onClose={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText("Đã tải lên 1/3 mục (1 lỗi)")).toBeTruthy();
+    expect(screen.getByText("Đã huỷ tải lên")).toBeTruthy();
+    expect(screen.getByLabelText("Đã tải lên thành công")).toBeTruthy();
+    expect(screen.getByLabelText("Tải lên thất bại")).toBeTruthy();
+    expect(screen.getAllByText("PDF")).toHaveLength(3);
+  });
+
+  it("hiển thị tiêu đề đã huỷ khi tất cả tệp đều bị huỷ", () => {
+    render(
+      <UploadProgressPanel
+        queue={[{ id: "c1", name: "SLIDE_Loi_nhuan.pdf", status: "canceled" }]}
+        onClose={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText("Đã huỷ tải 1 mục lên")).toBeTruthy();
+    expect(screen.getByText("Đã huỷ tải lên")).toBeTruthy();
+  });
 });
