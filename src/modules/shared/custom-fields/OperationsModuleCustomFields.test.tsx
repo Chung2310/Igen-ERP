@@ -67,7 +67,8 @@ const partner = {
   referredStudents: [], payoutHistory: [], customFields: { extra: "partner-existing" },
 } as Partner;
 
-beforeEach(() => mockedApiFetch.mockResolvedValue({ success: true, data: { _id: "created" } }));
+beforeEach(() => { mockedApiFetch.mockImplementation(async (path) =>
+  path.includes("/standard-fields/") ? { success: true, data: [] } : { success: true, data: { _id: "created" } }); });
 
 afterEach(() => {
   roots.forEach(({ root, container }) => { act(() => root.unmount()); container.remove(); });
@@ -89,7 +90,7 @@ describe("resource and partner custom-field integration", () => {
     await submit(form);
     expect((view.container.querySelector('[aria-label="custom-resources"]') as HTMLInputElement).value).toBe("resource-dirty");
     expect(onClose).not.toHaveBeenCalled();
-    expect(JSON.parse(String(mockedApiFetch.mock.calls[0][1]?.body)).customFields).toEqual({ extra: "resource-dirty" });
+    expect(JSON.parse(String(mockedApiFetch.mock.calls.find(([path]) => path === "/student-resources")?.[1]?.body)).customFields).toEqual({ extra: "resource-dirty" });
 
     view.rerender(<AddResourceModal {...props} resource={resource} />);
     await flush();

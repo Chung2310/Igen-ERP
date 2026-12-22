@@ -108,7 +108,8 @@ export const marketingCampaignController = {
       const { companyCode } = getIdentity(req);
       const data = estimateCampaignAi(req.body);
       const subscription = await aiSubscriptionService.available(companyCode, data.estimatedCalls, req.user?.id);
-      return res.json({ status: "success", data: { ...data, remaining: subscription.remaining } });
+      const usesCredits = "billingScope" in subscription && subscription.billingScope === "credit";
+      return res.json({ status: "success", data: { ...data, remaining: subscription.remaining, usesCredits } });
     } catch (error) {
       return res.status(Number((error as { statusCode?: number }).statusCode) || 400).json({ status: "error", message: (error as Error).message });
     }

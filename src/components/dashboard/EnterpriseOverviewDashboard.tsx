@@ -1,3 +1,4 @@
+import { useWorkPlan } from "../../context/WorkPlan";
 ﻿import { BookOpenCheck, BriefcaseBusiness, GraduationCap, PackageOpen, UsersRound } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { ArrowUpRight } from "lucide-react";
@@ -157,11 +158,12 @@ export function EnterpriseOverviewDashboard({ summary, employeeCount, employees,
   loading: boolean;
   error: boolean;
 }) {
+  const canUseWork = useWorkPlan();
   const tasks = summary?.projects.tasks;
   const enrollments = summary?.training.enrollments;
   const metrics = [
     { label: "Nhân sự gia nhập", value: format(employeeCount), icon: UsersRound, tone: "bg-sky-100 text-sky-700", accent: "#058DCB" },
-    { label: "Công việc tạo", value: format(loading ? null : tasks?.total), icon: BriefcaseBusiness, tone: "bg-violet-100 text-violet-700", accent: "#7435E4" },
+    ...(canUseWork ? [{ label: "Công việc tạo", value: format(loading ? null : tasks?.total), icon: BriefcaseBusiness, tone: "bg-violet-100 text-violet-700", accent: "#7435E4" }] : []),
     { label: "Khóa đào tạo tạo", value: format(loading ? null : summary?.training.totalCourses), icon: GraduationCap, tone: "bg-orange-100 text-orange-700", accent: "#C65316" },
     { label: "Lượt tham gia đào tạo", value: format(loading ? null : enrollments?.total), icon: BookOpenCheck, tone: "bg-sky-100 text-sky-700", accent: "#058DCB" },
   ];
@@ -179,14 +181,14 @@ export function EnterpriseOverviewDashboard({ summary, employeeCount, employees,
   return <div className="space-y-4 pb-6">
     {error && <div role="alert" className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">Không tải được số liệu nhân sự. Hãy thử làm mới.</div>}
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{metrics.map((metric) => <Metric key={metric.label} {...metric} />)}</div>
-    <div className="grid gap-4 xl:grid-cols-[1.15fr_0.9fr_1.1fr]">
+    <div className={`grid gap-4 ${canUseWork ? "xl:grid-cols-[1.15fr_0.9fr_1.1fr]" : "lg:grid-cols-2"}`}>
       <JoinChart buckets={buckets} unavailable={employees == null || employeeCount == null} />
-      <TaskChart rows={taskRows} />
+      {canUseWork && <TaskChart rows={taskRows} />}
       <TrainingChart rows={trainingRows} />
     </div>
-    <div className="grid gap-4 lg:grid-cols-2">
+    {canUseWork && <div className="grid gap-4 lg:grid-cols-2">
       <Distribution title="Trạng thái công việc tạo trong kỳ" rows={taskRows} tone="bg-[#EAF6FF] text-[#078DCC]" />
       <InProgressTaskList summary={summary} loading={loading} error={error} />
-    </div>
+    </div>}
   </div>;
 }

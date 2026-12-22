@@ -8,6 +8,7 @@ import { openrouterChat, type OpenRouterMessage } from "../service/openrouter.se
 import { chatbotModel } from "../service/chatbot.service";
 import { extractSpeechDocument } from "../assistant/studio-speech-document";
 import { extractWebpageText } from "../assistant/studio-webpage";
+import { notebookOutputGuard } from "../assistant/visual-tools";
 import { chatNotebook, extractNotebookDocument, extractNotebookLink } from "../assistant/notebook";
 import { AssistantError } from "../assistant/policy";
 import {
@@ -106,6 +107,7 @@ agentRouter.post("/chat", validateRequest({ body: chatBody }), async (req: Authe
 });
 
 const notebookChatBody = Joi.object({
+  outputKind: Joi.string().valid("mindmap", "chart", "infographic", "report"),
   instructions: Joi.string().trim().min(1).max(10000).required(),
   avoid: Joi.string().allow("").max(2000).default(""),
   tone: Joi.string().max(60).default("Tự động"),
@@ -143,7 +145,7 @@ agentRouter.post("/notebook/extract-link", validateRequest({ body: extractLinkBo
   }
 });
 
-agentRouter.post("/notebook/chat", validateRequest({ body: notebookChatBody }), async (req: AuthenticatedRequest, res) => {
+agentRouter.post("/notebook/chat", validateRequest({ body: notebookChatBody }), notebookOutputGuard, async (req: AuthenticatedRequest, res) => {
   try {
     const data = await chatNotebook(req.body);
     return res.json({ success: true, data });

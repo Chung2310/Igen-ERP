@@ -25,8 +25,8 @@ export const toast = {
   error: (message: string, duration = 5000) => {
     window.dispatchEvent(new CustomEvent(TOAST_EVENT, { detail: { message: getApiErrorMessage(message, "Đã xảy ra lỗi. Vui lòng thử lại."), type: 'error', duration } }));
   },
-  warning: (message: string, duration = 4000) => {
-    window.dispatchEvent(new CustomEvent(TOAST_EVENT, { detail: { message, type: 'warning', duration } }));
+  warning: (message: string, duration = 4000, signal?: AbortSignal) => {
+    window.dispatchEvent(new CustomEvent(TOAST_EVENT, { detail: { message, type: 'warning', duration, signal } }));
   },
   info: (message: string, duration = 4000) => {
     window.dispatchEvent(new CustomEvent(TOAST_EVENT, { detail: { message, type: 'info', duration } }));
@@ -58,8 +58,9 @@ export function ToastContainer({ dialogRef }: { dialogRef?: React.RefObject<HTML
         // global listener sees it, keeping the notification visible and unique.
         e.stopImmediatePropagation();
       }
-      const customEvent = e as CustomEvent<{ message: string; type: ToastType; duration?: number }>;
-      const { message, type, duration = 4000 } = customEvent.detail;
+      const customEvent = e as CustomEvent<{ message: string; type: ToastType; duration?: number; signal?: AbortSignal }>;
+      const { message, type, duration = 4000, signal } = customEvent.detail;
+      if (signal?.aborted) return;
       
       const newId = `toast-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
       if (dialogRef) {
@@ -69,6 +70,11 @@ export function ToastContainer({ dialogRef }: { dialogRef?: React.RefObject<HTML
         // batched before this container gets another render.
         pending.set(newId, { id: newId, message, type, duration, expiresAt: Date.now() + duration });
       }
+
+      signal?.addEventListener('abort', () => {
+        pending.delete(newId);
+        setToasts(current => current.filter(item => item.id !== newId));
+      }, { once: true });
 
       setToasts((prev) => {
         if (message.includes("Phân hệ chưa được kích hoạt") && localStorage.getItem("hide_module_disabled_toast") === "true") {

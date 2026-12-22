@@ -1,3 +1,4 @@
+import { hasAdvancedFeatures } from "./erp-features";
 import { ERP_LLM_MODEL } from "../../shared/llm-model";
 /**
  * Chatbot Service
@@ -51,10 +52,11 @@ export class ChatbotService {
     }
 
     // 1. Truy vấn dữ liệu doanh nghiệp song song
+    const includeWork = await hasAdvancedFeatures(companyCode);
     const [products, tasks, projects] = await Promise.all([
       ProductModel.find({ companyCode }).lean(),
-      KanbanTaskModel.find({ companyCode }).lean(),
-      ProjectModel.find({ companyCode }).lean(),
+      includeWork ? KanbanTaskModel.find({ companyCode }).lean() : [],
+      includeWork ? ProjectModel.find({ companyCode }).lean() : [],
     ]);
 
     // 2. Kho hàng / sản phẩm
@@ -92,10 +94,10 @@ DỮ LIỆU THỜI GIAN THỰC CỦA DOANH NGHIỆP:
 Danh sách:${productTruncate}
 ${productList || "- Chưa có sản phẩm nào."}
 
-2. DỰ ÁN & CÔNG VIỆC:
+${includeWork ? `2. DỰ ÁN & CÔNG VIỆC:
 - Tổng số dự án: ${projects.length}
 ${projectList || "- Chưa có dự án nào."}
-- Công việc (Kanban) theo trạng thái: ${taskSummary || "Chưa có công việc nào."}
+- Công việc (Kanban) theo trạng thái: ${taskSummary || "Chưa có công việc nào."}` : ""}
 
 QUY TẮC PHẢN HỒI:
 - Trả lời bằng tiếng Việt lịch sự, thân thiện, dễ hiểu, thuần văn bản (PLAIN TEXT).

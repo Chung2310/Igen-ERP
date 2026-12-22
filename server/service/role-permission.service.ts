@@ -1,3 +1,4 @@
+import { hasFixedRoles, rolePlanError } from "./erp-roles";
 import { RolePermissionModel } from "../model/role-permission.model";
 import { IRolePermission } from "../interface/role-permission.interface";
 import { compactStoredPermissions } from "../config/permission-catalog";
@@ -18,6 +19,7 @@ export const rolePermissionService = {
     if (!normalizedCompany) {
       throw Object.assign(new Error("Mã công ty là bắt buộc."), { code: "ROLE_COMPANY_REQUIRED" });
     }
+    if (await hasFixedRoles(normalizedCompany)) throw rolePlanError();
     const requestedPermissions = Array.isArray(permissions) ? [...permissions] : [];
     if (role === "pos_cashier" && !requestedPermissions.includes("pos:manage")) {
       requestedPermissions.push("pos:manage");
@@ -74,6 +76,7 @@ export const rolePermissionService = {
    * Lấy cấu hình chi tiết của vai trò tại một công ty
    */
   async getRolePermission(companyCode: string, role: string): Promise<IRolePermission | null> {
+    if (await hasFixedRoles(companyCode)) return null;
     return await RolePermissionModel.findOne({
       companyCode: companyCode.toUpperCase().trim(),
       role,
@@ -84,6 +87,7 @@ export const rolePermissionService = {
    * Xóa cấu hình vai trò
    */
   async deleteRolePermission(companyCode: string, role: string): Promise<void> {
+    if (await hasFixedRoles(companyCode)) throw rolePlanError();
     const result = await RolePermissionModel.deleteOne({
       companyCode: companyCode.toUpperCase().trim(),
       role,

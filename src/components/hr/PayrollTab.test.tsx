@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PAYROLL_RESULT_FIELDS } from "./payroll/payrollLineOverrides";
 import { toast } from "../../pages/Toast";
+import { WorkPlan } from "../../context/WorkPlan";
 import PayrollTab from "./PayrollTab";
 
 const getRun = vi.hoisted(() => vi.fn());
@@ -176,9 +177,17 @@ describe("PayrollTab editable payroll results", () => {
     await waitFor(() => expect(requestFullscreen).toHaveBeenCalledOnce());
   });
 
+  it("keeps payroll available without fetching KPI for Basic managers", async () => {
+    arrange();
+    render(<WorkPlan.Provider value={false}><PayrollTab canManage /></WorkPlan.Provider>);
+    expect(await screen.findByText("Nguyễn Văn A")).toBeTruthy();
+    expect(screen.queryByText("KPI công việc")).toBeNull();
+    expect(getMonthlyTaskKpi).not.toHaveBeenCalled();
+  });
+
   it("hides task KPI from payroll readers without management permission", async () => {
     arrange(draftRun("review"));
-    render(<PayrollTab canManage={false} />);
+    render(<WorkPlan.Provider value><PayrollTab canManage={false} /></WorkPlan.Provider>);
 
     expect(await screen.findByText("Nguyễn Văn A")).toBeTruthy();
     expect(screen.queryByText("KPI công việc")).toBeNull();
@@ -188,7 +197,7 @@ describe("PayrollTab editable payroll results", () => {
   it("shows task completion KPI as a percentage without changing payroll amounts", async () => {
     arrange();
     getMonthlyTaskKpi.mockResolvedValue({ rows: [{ employeeId: "e1", percent: 125 }] });
-    render(<PayrollTab canManage />);
+    render(<WorkPlan.Provider value><PayrollTab canManage /></WorkPlan.Provider>);
 
     expect((await screen.findAllByText("KPI công việc")).length).toBeGreaterThan(0);
     expect(await screen.findByText("125%")).toBeTruthy();

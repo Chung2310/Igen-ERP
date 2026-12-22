@@ -1,3 +1,4 @@
+import { useWorkPlan } from "../../context/WorkPlan";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Search, X } from 'lucide-react';
@@ -30,6 +31,7 @@ function normalizeSearchText(value: string): string {
 
 export function GlobalSidebarSearch({ items, getItems }: GlobalSidebarSearchProps = {}) {
   const [open, setOpen] = useState(false);
+  const canUseWork = useWorkPlan();
   const [query, setQuery] = useState('');
   const [panelPosition, setPanelPosition] = useState<{ top: number; left: number; width: number } | null>(null);
   const panelId = useId();
@@ -62,6 +64,7 @@ export function GlobalSidebarSearch({ items, getItems }: GlobalSidebarSearchProp
     }
 
     return globalSearchIndex
+      .filter(item => canUseWork || item.subTab !== 'Giao Việc')
       .filter((item) => !isTabHidden(item.tab) && (
         normalizeSearchText(item.label).includes(normalizedQuery)
         || normalizeSearchText(item.keywords).includes(normalizedQuery)
@@ -80,7 +83,7 @@ export function GlobalSidebarSearch({ items, getItems }: GlobalSidebarSearchProp
           window.dispatchEvent(new Event('popstate'));
         },
       }));
-  }, [normalizedQuery, scopedItems]);
+  }, [normalizedQuery, scopedItems, canUseWork]);
 
   useLayoutEffect(() => {
     if (!open) return;

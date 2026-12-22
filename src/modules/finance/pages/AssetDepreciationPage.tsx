@@ -1,3 +1,4 @@
+import { useFinancialReportsAccess } from "../../../context/FinancialReportsAccess";
 import { useEffect, useState } from "react";
 import { financeAssetsApi, type AssetDepreciation } from "../api/financeAssets.api";
 import { canManageAssets } from "./FixedAssetsPage";
@@ -20,6 +21,7 @@ export default function AssetDepreciationPage({
 }: {
   permissions: readonly string[];
 }) {
+  const canReport = useFinancialReportsAccess();
   const [period, setPeriod] = useState(currentPeriod);
   const [lines, setLines] = useState<AssetDepreciation[]>([]);
   const [busy, setBusy] = useState(false);
@@ -76,7 +78,7 @@ export default function AssetDepreciationPage({
           <MonthPicker value={period} onChange={setPeriod} ariaLabel="Kỳ khấu hao" appearance="erp" />
         </div>
         <div className="flex items-center gap-2 text-sm text-on-surface"><span>Trạng thái</span><div className="w-40"><StyledSelect ariaLabel="Lọc trạng thái khấu hao" className="h-9 rounded-md" menuClassName="finance-select-menu" value={statusFilter} onChange={setStatusFilter} options={[{ value: "all", label: "Tất cả" }, { value: "planned", label: "Kế hoạch" }, { value: "posted", label: "Đã ghi sổ" }]} /></div></div>
-        <button type="button" disabled={!visibleLines.length} onClick={() => exportCsv(`khau-hao-${period}`, ["Tài sản", "Mã tài sản", "Nguyên giá", "Khấu hao", "Lũy kế", "Giá trị còn lại", "Trạng thái"], visibleLines.map((line) => [line.assetName || line.assetId, line.assetCode || "", line.originalCost ?? "", line.amount, line.accumulatedAfter, line.netBookValueAfter, line.status]))} className="min-h-9 rounded-md border border-outline-variant bg-surface-container-lowest px-4 text-sm font-semibold text-on-surface focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50">Xuất CSV</button>
+        {canReport && <button type="button" disabled={!visibleLines.length} onClick={() => exportCsv(`khau-hao-${period}`, ["Tài sản", "Mã tài sản", "Nguyên giá", "Khấu hao", "Lũy kế", "Giá trị còn lại", "Trạng thái"], visibleLines.map((line) => [line.assetName || line.assetId, line.assetCode || "", line.originalCost ?? "", line.amount, line.accumulatedAfter, line.netBookValueAfter, line.status]))} className="min-h-9 rounded-md border border-outline-variant bg-surface-container-lowest px-4 text-sm font-semibold text-on-surface focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50">Xuất CSV</button>}
         {canManage && (
           <div className="ml-auto flex flex-wrap items-center gap-2">
             <button

@@ -1,3 +1,4 @@
+import { useCustomFieldAccess } from "../../../../shared/custom-fields/plan";
 import React, { useEffect, useId, useRef, useState } from "react";
 import { ArrowRightLeft, Loader2, MessageCircle, Trash2, X } from "lucide-react";
 import type { LeadCollectionStatus, LeadIntakeField } from "../../../../../../shared/marketing-suite/lead-intake";
@@ -100,6 +101,7 @@ function LeadDetailDrawerPanel({
   const titleId = useId();
   const baseId = useId();
   const drawerRef = useRef<HTMLDivElement>(null);
+  const customFieldsEnabled = useCustomFieldAccess();
   const [customerName, setCustomerName] = useState(lead.customerName || "");
   const [phone, setPhone] = useState(lead.phone || "");
   const [email, setEmail] = useState(lead.email || "");
@@ -141,7 +143,7 @@ function LeadDetailDrawerPanel({
     : configuredFields.length > 0
       ? configuredFields
       : snapshotFields;
-  const rawFieldList = visibleColumnKeySet
+  const rawFieldList = !customFieldsEnabled ? [] : visibleColumnKeySet
     ? baseFieldList.filter((field) => visibleColumnKeySet.has(field.key))
     : baseFieldList;
   const linkedKeysBySystem = new Map<BuiltinSystemFieldKey, string[]>();
@@ -157,7 +159,7 @@ function LeadDetailDrawerPanel({
     fieldList.push(field);
   }
   const allKnownFieldKeySet = new Set(rawFieldList.map(field => field.key));
-  const extraAnswerKeys = hasActiveTableSchema || visibleColumnKeySet
+  const extraAnswerKeys = !customFieldsEnabled || hasActiveTableSchema || visibleColumnKeySet
     ? []
     : Object.keys(answers).filter(key => !key.startsWith("__") && !allKnownFieldKeySet.has(key) && Boolean(answers[key]?.trim()));
 
@@ -223,7 +225,7 @@ function LeadDetailDrawerPanel({
         status,
         value: Math.max(0, Number(value) || 0),
         ...(collectionStatus ? { collectionStatus } : {}),
-        answers: syncedAnswers,
+        ...(customFieldsEnabled ? { answers: syncedAnswers } : {}),
       });
       onUpdated(updated);
       onClose();
@@ -322,10 +324,10 @@ function LeadDetailDrawerPanel({
               <h4 className="text-sm font-semibold">Nhu cầu đã ghi nhận</h4>
               <ul className="space-y-2">{lead.needs?.map(need => <li key={need.id} className="rounded-md border border-outline-variant p-3 text-sm">
                 <p className="font-medium">{need.title} · {need.groupLabel}</p>
-                {Object.entries(need.answers || {}).map(([key, answer]) => <p key={key} className="text-on-surface-variant">{fieldList.find(field => field.key === key)?.label || key} · {answer}</p>)}
+                {customFieldsEnabled && Object.entries(need.answers || {}).map(([key, answer]) => <p key={key} className="text-on-surface-variant">{fieldList.find(field => field.key === key)?.label || key} · {answer}</p>)}
               </li>)}</ul>
             </section>}
-            {(fieldList.length > 0 || extraAnswerKeys.length > 0 || !hasVisibleSystemFields) && (
+            {customFieldsEnabled && (fieldList.length > 0 || extraAnswerKeys.length > 0 || !hasVisibleSystemFields) && (
               <section className="space-y-3">
                 <h4 className="text-xs font-semibold text-on-surface-variant">Thông tin Lead theo bộ cột của bạn</h4>
 

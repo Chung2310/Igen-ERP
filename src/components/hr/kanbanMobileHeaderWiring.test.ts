@@ -4,28 +4,24 @@ import { describe, expect, it } from "vitest";
 const source = readFileSync(new URL("./KanbanTab.tsx", import.meta.url), "utf8");
 
 describe("Kanban mobile header wiring", () => {
-  it("orders title, full-width tabs, and controls for small screens", () => {
-    const title = source.indexOf('data-testid="kanban-header-title"');
+  it("places the horizontally scrollable view navigation before the controls", () => {
     const tabs = source.indexOf('data-testid="kanban-view-tabs"');
     const controls = source.indexOf('data-testid="kanban-header-controls"');
-    expect(title).toBeGreaterThan(-1);
-    expect(tabs).toBeGreaterThan(title);
+    expect(tabs).toBeGreaterThan(-1);
     expect(controls).toBeGreaterThan(tabs);
-    expect(source).toContain('data-testid="kanban-view-tabs"\n                  className="flex w-full min-w-0');
-    expect(source).toContain("overflow-x-auto");
+    const navigation = source.slice(tabs, controls);
+    expect(navigation).toContain('aria-label="Chế độ xem công việc"');
+    expect(navigation).toContain("overflow-x-auto");
     expect(source).not.toContain('aria-label="Cuộn tab sang trái"');
     expect(source).not.toContain('aria-label="Cuộn tab sang phải"');
   });
 
-  it("keeps the stacked responsive layout below 1200px", () => {
-    expect(source).toContain('data-testid="kanban-header-controls"');
-    expect(source).toContain("w-full flex-col");
-    expect(source).toContain('data-testid="kanban-person-filter"');
-    expect(source).toContain('data-testid="kanban-person-filter" className="flex w-full items-center gap-1.5 min-[1200px]:w-auto"');
-    expect(source).toContain('data-testid="kanban-manager-actions"');
-    expect(source).toContain("grid w-full grid-cols-1 gap-2 min-[420px]:grid-cols-2 min-[1200px]:flex min-[1200px]:w-auto");
-    expect(source).toContain("min-[1200px]:flex-row");
-    expect(source).toContain("min-[1200px]:w-auto");
+  it("stacks the header on mobile and allows the filter and actions to wrap", () => {
+    const header = source.slice(source.indexOf('id="job_delegation_kanban"'), source.indexOf('data-testid="kanban-manager-actions"') + 120);
+    expect(header).toMatch(/flex-col[^"]*lg:flex-row/);
+    expect(header).toMatch(/data-testid="kanban-header-controls"[^>]+flex-wrap/);
+    expect(header).toMatch(/data-testid="kanban-person-filter"[^>]+w-full[^>]+sm:w-44/);
+    expect(header).toMatch(/data-testid="kanban-manager-actions"[^>]+flex-wrap/);
   });
 
   it("keeps the selected tab visible in the mobile scroller", () => {

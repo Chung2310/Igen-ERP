@@ -1,3 +1,4 @@
+import { includesAdvancedFeatures } from "./erp-features";
 import type { BusinessOverview, OverviewPoint, OverviewSection } from '../../shared/business-overview';
 import { Types } from 'mongoose';
 import { businessDateKey, parseBusinessDate } from '../../shared/business-calendar';
@@ -109,10 +110,12 @@ async function labor(query: Record<string, unknown>, range: DashboardRange): Pro
 
 export async function getBusinessOverview(user: DashboardUser, range: DashboardRange): Promise<BusinessOverview> {
   if (!user.companyCode) throw new Error('Thiếu phạm vi doanh nghiệp.');
-  const company = await CompanyModel.findOne({ code: user.companyCode }).select('businessType').lean();
+  const company = await CompanyModel.findOne({ code: user.companyCode }).select('businessType serviceSubscription').lean();
   if (!company) throw new Error('Không tìm thấy doanh nghiệp.');
   const query = { companyCode: user.companyCode, ...(user.branchId ? { branchId: user.branchId } : {}) };
   const access = overviewAccess(user);
+  const advanced = includesAdvancedFeatures(company.serviceSubscription);
+  if (!advanced) access.finance = false;
   const businessType = company.businessType === 'labor' ? 'labor' : 'education';
   const preferred = businessType === 'labor' ? 'labor' : 'education';
   const alternative = preferred === 'labor' ? 'education' : 'labor';
@@ -142,9 +145,9 @@ export async function getBusinessOverview(user: DashboardUser, range: DashboardR
     read('hr', async () => {
       const timekeeping = user.role === 'superadmin' || user.permissions?.has('*') || user.permissions?.has('timekeeping:read');
       const [employees, projects, personnel, attendance] = await Promise.all([
-        UserModel.countDocuments({ ...query, role: { $ne: 'superadmin' } }), getProjectStats(query, range), getPersonnelNow(user, range), timekeeping ? getTimekeepingStats(user) : null,
+        UserModel.countDocuments({ ...query, role: { $ne: 'superadmin' } }), advanced ? getProjectStats(query, range) : null, getPersonnelNow(user, range, advanced), timekeeping ? getTimekeepingStats(user) : null,
       ]);
-      return { employees, checkedIn: attendance?.checkedInToday ?? null, late: attendance?.lateToday ?? null, approvedLeave: attendance?.onApprovedLeaveToday ?? null, absent: attendance?.absentWithoutLeave ?? null, contracts: personnel.expiringContracts.map(contract => ({ id: contract.id, employeeName: contract.employeeName, endDate: new Date(contract.endDate).toISOString() })), tasks: projects.tasks, overdueTasks: projects.overdueTasks, pendingApprovals: personnel.pendingApprovalCount, expiringContracts: personnel.expiringContractCount };
+      return { employees, checkedIn: attendance?.checkedInToday ?? null, late: attendance?.lateToday ?? null, approvedLeave: attendance?.onApprovedLeaveToday ?? null, absent: attendance?.absentWithoutLeave ?? null, contracts: personnel.expiringContracts.map(contract => ({ id: contract.id, employeeName: contract.employeeName, endDate: new Date(contract.endDate).toISOString() })), tasks: projects?.tasks, overdueTasks: projects?.overdueTasks, pendingApprovals: personnel.pendingApprovalCount, expiringContracts: personnel.expiringContractCount };
     }),
     read('inventory', async () => {
       const [totals, lowStock] = await Promise.all([
@@ -165,5 +168,9 @@ export async function getBusinessOverview(user: DashboardUser, range: DashboardR
     }),
     read('customer', async () => ({ total: await CustomerModel.countDocuments({ ...query, status: 'active' }), newCustomers: await CustomerModel.countDocuments({ ...query, createdAt: { $gte: range.start, $lte: range.end } }) })),
   ]);
+  if (!advanced) {
+    if (result.education) delete result.education.unpaidStudents;
+    if (result.partners) delete result.partners.payable;
+  }
   return result;
 }

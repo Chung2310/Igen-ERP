@@ -20,6 +20,7 @@ interface CompanyIntegrationsTabProps {
 }
 
 const zaloOAuthMessages = new Map([
+  ["quota", "Doanh nghiệp đã hết hạn mức kết nối. Hãy kiểm tra các tài khoản đang kết nối hoặc nâng gói."],
   ["connected", "Đã kết nối Zalo OA với doanh nghiệp."],
   ["denied", "Phiên cấp quyền Zalo OA đã bị hủy. Bạn có thể thử lại."],
   ["expired", "Phiên kết nối Zalo OA đã hết hạn hoặc không khớp. Vui lòng kết nối lại."],
@@ -32,6 +33,7 @@ const SHOW_ADVANCED_INTEGRATION_SETTINGS = false;
 
 export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrationsTabProps) {
   // Company integrations state
+  const [quota, setQuota] = useState<{ used: number; limit: number | null }>();
   const [companyIntegrations, setCompanyIntegrations] = useState<SocialIntegration[]>([]);
   const [loadingIntegrations, setLoadingIntegrations] = useState(false);
   const [submittingIntegration, setSubmittingIntegration] = useState(false);
@@ -147,7 +149,7 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
       setLoadingIntegrations(true);
     }
     try {
-      const data = await socialIntegrationService.getIntegrations();
+      const data = await socialIntegrationService.getIntegrations(undefined, setQuota);
       setCompanyIntegrations((currentIntegrations) => {
         if (fallbackFacebookPages.length === 0) {
           return data;
@@ -751,6 +753,7 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
     }
   };
 
+  const full = quota?.limit != null && quota.used >= quota.limit;
   const currentPlatformChannels = companyIntegrations.filter((item) => item.platform === compPlatform);
   const connectedCountByPlatform = {
     TikTok: companyIntegrations.filter((item) => item.platform === "TikTok").length,
@@ -808,6 +811,15 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
             </div>
           )}
 
+          {quota && quota.limit !== null && (
+            <div role="status" className="mb-4 space-y-1 text-pretty text-sm text-on-surface">
+              <p className="font-medium tabular-nums">Tài khoản đã kết nối của doanh nghiệp {quota.used}/{quota.limit}</p>
+              <p className="text-on-surface-variant">Hạn mức dùng chung cho Facebook, TikTok và Zalo OA.</p>
+              {full && <p>{quota.limit === 0
+                ? "Gói hiện tại không hỗ trợ kết nối mới. Các kết nối cũ vẫn hoạt động."
+                : "Đã hết hạn mức. Các kết nối cũ vẫn hoạt động. Hãy ngắt bớt tài khoản hoặc nâng gói để thêm mới."}</p>}
+            </div>
+          )}
           <form onSubmit={handleSaveCompanyIntegration} className="space-y-6 text-left">
             {/* Centered Platform Select */}
             <div className="space-y-2.5">
@@ -929,6 +941,15 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
                       <div className="flex shrink-0 items-center gap-1.5">
                         <button
                           type="button"
+                          onClick={() => handleEditCompanyIntegration(item)}
+                          disabled={!item._id || deletingId === item._id}
+                          aria-label={`Sửa ${item.displayName}`}
+                          className="flex size-9 items-center justify-center rounded-lg border border-outline-variant bg-surface-container-lowest text-on-surface-variant hover:border-primary hover:text-primary focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50 cursor-pointer"
+                        >
+                          <FileEdit className="size-4" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
                           onClick={(event) => { event.currentTarget.focus(); setDeleteError(""); setDeleteTarget(item); }}
                           disabled={deletingId === item._id}
                           title="Xóa"
@@ -944,6 +965,9 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
               </div>
             )}
 
+            {editingIntegrationId && compPlatform === "Zalo" && editingIntegration && (
+              <ZaloAppConnection integration={editingIntegration} />
+            )}
             {isNewZalo && (
               <div className="space-y-3">
                 {zaloNotice && (
@@ -951,7 +975,7 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
                     {zaloNotice.message}
                   </p>
                 )}
-                {isZaloOAuth && (
+                {isZaloOAuth && !full && (
                   <ZaloAppConnection onBusyChange={setConnectingZalo} hasConnected={currentPlatformChannels.length > 0} />
                 )}
                 {SHOW_ADVANCED_INTEGRATION_SETTINGS && (
@@ -986,7 +1010,7 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
             )}
 
             {/* Conditional Facebook OAuth CTA when no Facebook pages connected yet */}
-            {compPlatform === "Facebook" && fbConnectMode === "oauth" && !editingIntegrationId && currentPlatformChannels.length === 0 && (
+            {!full && compPlatform === "Facebook" && fbConnectMode === "oauth" && !editingIntegrationId && currentPlatformChannels.length === 0 && (
               <div className="rounded-xl border border-outline-variant bg-surface p-4 text-left text-on-surface sm:p-5">
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                   <div className="flex items-center gap-3">
@@ -1082,7 +1106,7 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
                           <button
                             type="button"
                             onClick={() => handleTikTokOAuth()}
-                            disabled={connectingTikTokOAuth || !canStartCompanyTikTokOAuth}
+                            disabled={connectingTikTokOAuth || !canStartCompanyTikTokOAuth || (full && !currentPlatformChannels.length)}
                             className="inline-flex min-h-10 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-on-primary shadow-xs transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
                           >
                             <svg className="size-4 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -1332,7 +1356,7 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
                   <div className="pt-2 flex gap-2">
                     <button
                       type="submit"
-                      disabled={submittingIntegration}
+                      disabled={submittingIntegration || (full && !editingIntegrationId)}
                       className="flex-1 flex items-center justify-center gap-1.5 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-400 text-white rounded-xl text-xs font-bold transition-all shadow-md cursor-pointer"
                     >
                       <Save className="h-4 w-4" />
@@ -1600,8 +1624,8 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
                     </div>
 
                     {item.platform === "Zalo" && <ZaloAppConnection integration={item} />}
-                    <LeadSheetConfigCard integration={item} />
-                    {item.platform === "Facebook" && (
+                    {userProfile?.canUseConversationSales && <LeadSheetConfigCard integration={item} />}
+                    {userProfile?.canUseConversationSales && item.platform === "Facebook" && (
                       <OrderSheetConfigCard
                         integration={item}
                         onSaved={() => fetchCompanyIntegrations([], false)}

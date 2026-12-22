@@ -3,6 +3,7 @@ import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
 import { UserModel } from "../model/user.model";
 import { BranchModel } from "../model/branch.model";
+import { basicRoles, effectiveRole, hasFixedRoles } from "../service/erp-roles";
 import { RolePermissionModel } from "../model/role-permission.model";
 import { getJwtAccessSecret } from "../config/env";
 import { expandEffectivePermissions, normalizeStoredPermissions } from "../config/permission-catalog";
@@ -145,7 +146,7 @@ export async function requireAuth(req: AuthenticatedRequest, res: Response, next
     req.user = {
       id: decoded.id,
       email: userDoc.email,
-      role: userDoc.role,
+      role: effectiveRole(userDoc.role, !basicRoles.includes(userDoc.role) && userDoc.role !== "superadmin" && await hasFixedRoles(userDoc.companyCode)),
       companyCode: userDoc.companyCode,
       branchId,
       sessionId: decoded.sid,
@@ -199,13 +200,15 @@ export async function getEffectivePermissions(
     return new Set(["*"]);
   }
 
-  const userDoc = userId
+  const fixed = await hasFixedRoles(companyCode);
+  role = effectiveRole(role, fixed);
+  const userDoc = !fixed && userId
     ? await UserModel.findById(userId).select("permissions").lean()
     : null;
   const customPermissions = userDoc?.permissions || [];
 
   let rolePermissions: string[] = [];
-  if (companyCode) {
+  if (companyCode && !fixed) {
     const rolePermissionDoc = await RolePermissionModel.findOne({
       companyCode,
       role,

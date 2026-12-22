@@ -820,7 +820,7 @@ export const payrollController = {
     
     // Check permission: must have payroll-period:read/manage, OR be printing their own payslip
     const permissions = await getEffectivePermissions(req.user!.id, req.user!.role, tenant(req));
-    const canReadAny = permissions.has("*") || permissions.has("payroll-payment:read") || permissions.has("payroll-payment:manage");
+    const canReadAny = res.locals?.payrollAccess?.canManagePayroll !== false && (permissions.has("*") || permissions.has("payroll-payment:read") || permissions.has("payroll-payment:manage"));
     if (!canReadAny && req.user!.id !== req.params.employeeId) {
       return res.status(403).json({ status: "error", code: "PAYROLL_PERMISSION_DENIED", message: "Bạn chỉ có thể xem phiếu lương của chính mình." });
     }
@@ -1262,7 +1262,7 @@ export const payrollController = {
     const scope = operationalScope(req);
     if (!scope) return validationFailure(res, "Authenticated company and branch are required");
     const permissions = await getEffectivePermissions(req.user!.id, req.user!.role, tenant(req));
-    const canReadAny = permissions.has("*") || permissions.has("payroll-payment:read") || permissions.has("payroll-payment:manage");
+    const canReadAny = res.locals?.payrollAccess?.canManagePayroll !== false && (permissions.has("*") || permissions.has("payroll-payment:read") || permissions.has("payroll-payment:manage"));
     if (!canReadAny && req.user!.id !== req.params.employeeId) {
       return res.status(403).json({
         status: "error",

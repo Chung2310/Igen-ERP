@@ -5,6 +5,7 @@ import { SocialIntegrationModel } from "./model/social-integration.model";
 import { UserModel } from "../../../model/user.model";
 
 const state = vi.hoisted(() => ({
+  advanced: true,
   findFilter: {} as Record<string, unknown>,
   sortExpr: "",
   permissions: ["omni-inbox:read"],
@@ -15,6 +16,7 @@ const state = vi.hoisted(() => ({
   deleteMany: vi.fn(),
 }));
 
+vi.mock("../../../service/erp-features", () => ({ hasAdvancedFeatures: async () => state.advanced }));
 vi.mock("../../../middleware/auth", () => ({
   requirePermission: (permission: string | string[]) => (_req: Request, res: Response, next: NextFunction) =>
     [permission].flat().some(value => state.permissions.includes(value)) ? next() : res.status(403).json({ status: "error" }),
@@ -187,10 +189,23 @@ it("creates a manual Lead in an owned account worksheet without a conversation",
 
 describe("GET /omni-inbox/leads dynamic field filtering & sorting", () => {
   beforeEach(() => {
+    state.advanced = true;
     state.findFilter = {};
     state.sortExpr = "";
     state.permissions = ["omni-inbox:read"];
     state.rows = [];
+  });
+
+  it("hides saved answers and excludes them from Basic search, sort and filters", async () => {
+    state.advanced = false;
+    state.rows = [{ customerName: "An", answers: { extra: "saved" }, needs: [{ title: "CRM", answers: { extra: "saved" } }] }];
+    const result = await queryLeads({ search: "An", sort: "answers.extra:desc",
+      fieldFilters: JSON.stringify([{ key: "answers.extra", value: "saved" }]) });
+    expect(result.body).toMatchObject({ data: [{ customerName: "An", needs: [{ title: "CRM" }] }] });
+    expect(JSON.stringify(result.body)).not.toContain("saved");
+    expect(JSON.stringify(state.findFilter)).not.toMatch(/answers|intakeSearchText/);
+    expect(state.sortExpr).not.toContain("answers");
+    expect(state.rows[0].answers).toEqual({ extra: "saved" });
   });
 
   it("supports frontend field:asc/desc sorting for both system and custom answers.* columns", async () => {

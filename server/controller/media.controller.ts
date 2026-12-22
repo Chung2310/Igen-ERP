@@ -1,3 +1,4 @@
+import { withUploadQuota } from "../service/erp-usage";
 import { Response } from "express";
 import type { AuthenticatedRequest } from "../middleware/auth";
 import { cloudinaryService } from "../service/cloudinary.service";
@@ -92,7 +93,8 @@ export function createMediaController(dependencies: MediaControllerDependencies)
           if (!req.user?.id || !req.user.companyCode) {
             return res.status(401).json({ status: "error", message: "Người dùng chưa xác thực." });
           }
-          const pending = await dependencies.managedUpload.createPendingUpload(
+          const target = req.user.role === "superadmin" && companyCode ? String(companyCode).trim().toUpperCase() : req.user.companyCode;
+          const pending = await withUploadQuota(target, estimateBase64Bytes(file) || gotBytes || 0, () => dependencies.managedUpload.createPendingUpload(
             {
               companyCode: req.user.role === "superadmin" && companyCode
                 ? String(companyCode).trim().toUpperCase()
@@ -108,7 +110,7 @@ export function createMediaController(dependencies: MediaControllerDependencies)
               mimeType,
               size,
             },
-          );
+          ), () => null);
           return res.status(200).json({
             status: "success",
             url: pending.fileUrl,
@@ -117,9 +119,11 @@ export function createMediaController(dependencies: MediaControllerDependencies)
           });
         }
 
-        const secureUrl = await dependencies.cloudinary.uploadMedia(file, folder);
+        const secureUrl = await withUploadQuota(req.user?.companyCode || "", estimateBase64Bytes(file) || gotBytes || 0,
+          () => dependencies.cloudinary.uploadMedia(file, folder), url => ({ url }));
         return res.status(200).json({ status: "success", url: secureUrl });
       } catch (error: any) {
+        if (error?.code === "ERP_LIMIT") return res.status(error.statusCode).json({ status: "error", message: error.message, code: error.code });
         console.error("[mediaController.upload] Error:", error);
         const errorText = String(error?.message || error);
         if (/cloud_name is disabled/i.test(errorText)) {

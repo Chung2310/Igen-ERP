@@ -141,15 +141,17 @@ function ContractPanel({ hr }: { hr: NonNullable<BusinessOverview['hr']> }) {
 }
 
 function TaskProgressPanel({ hr }: { hr: NonNullable<BusinessOverview['hr']> }) {
-  const rows = [{ label: 'Đã hoàn thành', value: hr.tasks.done }, { label: 'Đang thực hiện', value: hr.tasks.doing }, { label: 'Chưa bắt đầu', value: hr.tasks.todo }];
-  const other = Math.max(0, hr.tasks.total - rows.reduce((sum, row) => sum + row.value, 0));
+  const tasks = hr.tasks;
+  if (!tasks) return null;
+  const rows = [{ label: 'Đã hoàn thành', value: tasks.done }, { label: 'Đang thực hiện', value: tasks.doing }, { label: 'Chưa bắt đầu', value: tasks.todo }];
+  const other = Math.max(0, tasks.total - rows.reduce((sum, row) => sum + row.value, 0));
   if (other) rows.push({ label: 'Trạng thái khác', value: other });
   return <Panel title="Tiến độ công việc" description="Công việc tạo trong kỳ đã chọn" action={{ label: 'Xem tất cả', href: destination.hr }}>
     <div className="space-y-5">{rows.map((row, index) => {
-      const percent = hr.tasks.total > 0 ? Math.min(100, row.value / hr.tasks.total * 100) : 0;
-      return <div key={row.label}><div className="mb-2 flex justify-between gap-3 text-xs"><span className="text-on-surface-variant">{row.label}</span><strong className="font-semibold tabular-nums">{count(row.value)} việc</strong></div><div role="progressbar" aria-label={row.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(percent)} aria-valuetext={count(row.value) + ' trên ' + count(hr.tasks.total) + ' công việc'} className="h-2 overflow-hidden rounded-full bg-primary/10"><div className="h-full rounded-full" style={{ width: percent + '%', background: DASHBOARD_CHART_PALETTE[index % DASHBOARD_CHART_PALETTE.length] }} /></div></div>;
+      const percent = tasks.total > 0 ? Math.min(100, row.value / tasks.total * 100) : 0;
+      return <div key={row.label}><div className="mb-2 flex justify-between gap-3 text-xs"><span className="text-on-surface-variant">{row.label}</span><strong className="font-semibold tabular-nums">{count(row.value)} việc</strong></div><div role="progressbar" aria-label={row.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(percent)} aria-valuetext={count(row.value) + ' trên ' + count(tasks.total) + ' công việc'} className="h-2 overflow-hidden rounded-full bg-primary/10"><div className="h-full rounded-full" style={{ width: percent + '%', background: DASHBOARD_CHART_PALETTE[index % DASHBOARD_CHART_PALETTE.length] }} /></div></div>;
     })}</div>
-    <p className="mt-5 border-t border-outline-variant pt-3 text-pretty text-xs text-on-surface-variant">Tổng <strong className="font-medium tabular-nums text-on-surface">{count(hr.tasks.total)}</strong> công việc trong kỳ.</p>
+    <p className="mt-5 border-t border-outline-variant pt-3 text-pretty text-xs text-on-surface-variant">Tổng <strong className="font-medium tabular-nums text-on-surface">{count(tasks.total)}</strong> công việc trong kỳ.</p>
   </Panel>;
 }
 
@@ -184,10 +186,10 @@ export function BusinessOverviewDashboard({ data: input, loading, businessType, 
       </>}
       {hasAlerts && <div className={cn('min-w-0', primary ? 'xl:col-span-3' : 'lg:col-span-2 xl:col-span-12')}><AlertPanel rows={alerts} failed={data.errors.length > 0} onRetry={onRetry} /></div>}
     </section>}
-    {data.hr && <section aria-label="Điều hành nhân sự" className={cn('grid items-stretch gap-4 lg:grid-cols-2', hasAttendance && 'xl:grid-cols-3')}><ContractPanel hr={data.hr} /><TaskProgressPanel hr={data.hr} />{hasAttendance && <AttendancePanel hr={data.hr} />}</section>}
+    {data.hr && <section aria-label="Điều hành nhân sự" className={cn('grid items-stretch gap-4 lg:grid-cols-2', hasAttendance && data.hr.tasks && 'xl:grid-cols-3')}><ContractPanel hr={data.hr} /><TaskProgressPanel hr={data.hr} />{hasAttendance && <AttendancePanel hr={data.hr} />}</section>}
     {detailCount > 0 && <div className={cn('grid items-start gap-4', detailCount === 2 && 'xl:grid-cols-2', detailCount === 3 && 'xl:grid-cols-3')}>
       {hasPeople && <Panel title={isLabor ? 'Dự án cần theo dõi' : 'Lớp học đang triển khai'}
-        description={isLabor ? count(labor!.activeWorkers) + ' lao động hoạt động · ' + count(labor!.placedWorkers) + ' đã bố trí' : count(education!.students) + ' học viên · ' + count(education!.newStudents) + ' hồ sơ mới trong kỳ · ' + count(education!.unpaidStudents) + ' còn kỳ học phí chưa thu'}
+        description={isLabor ? count(labor!.activeWorkers) + ' lao động hoạt động · ' + count(labor!.placedWorkers) + ' đã bố trí' : count(education!.students) + ' học viên · ' + count(education!.newStudents) + ' hồ sơ mới trong kỳ' + (education!.unpaidStudents == null ? '' : ' · ' + count(education!.unpaidStudents) + ' còn kỳ học phí chưa thu')}
         action={{ label: 'Xem tất cả', href: isLabor ? destination.projects : destination.classes }}><Projects rows={isLabor ? labor!.topProjects : education!.topClasses} href={isLabor ? destination.projects : destination.classes} labor={isLabor} /></Panel>}
       {operations.length > 0 && <Panel title="Các module đang hoạt động" description="Chỉ hiển thị module được bật và bạn có quyền xem"><OperationList metrics={operations} /></Panel>}
       {extraRetail && <Panel title="Sản phẩm bán chạy" description="Top 5 và nhóm khác · số liệu riêng từ POS" action={{ label: 'Mở bán hàng', href: destination.retail }}><ProductDistribution retail={extraRetail} /></Panel>}

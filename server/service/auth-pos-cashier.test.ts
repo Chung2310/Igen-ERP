@@ -98,8 +98,10 @@ describe("POS cashier access and assignment", () => {
 
   it("ends the previous session on a Super Admin role assignment", async () => {
     const user = makeUser("user");
-    const service = createUserAccessManagementService({ users: { find: async () => user }, audit: async () => undefined });
+    const revokeAll = vi.fn();
+    const service = createUserAccessManagementService({ users: { find: async () => user }, sessions: { revokeAll }, audit: async () => undefined });
     await service.assignRole({ tenantId: "ACME", userId: user._id, role: "pos_cashier" });
+    expect(revokeAll).toHaveBeenCalledWith(user._id);
     expect(user.role).toBe("pos_cashier");
     expect(user.activeSessionId).toBe("");
     expect(emitToUserSession).toHaveBeenCalledWith("old-session", "auth:session-replaced", expect.any(Object));

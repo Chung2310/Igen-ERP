@@ -42,6 +42,17 @@ beforeEach(() => {
 });
 
 describe('business overview security and data', () => {
+  it('keeps ordinary education data but omits aggregate debt on Basic', async () => {
+    db.company.findOne.mockImplementation(() => db.chain({ businessType: 'education',
+      serviceSubscription: { status: 'active', expiresAt: new Date(Date.now()+60000), contract: { pricing: { plan: 'basic' } } } }));
+    const result = await getBusinessOverview(actor(['student', 'finance', 'partner'], ['*']), range);
+    expect(result.education).not.toBeNull();
+    expect(result.education?.unpaidStudents).toBeUndefined();
+    expect(result.partners?.payable).toBeUndefined();
+    expect(result.finance).toBeNull();
+    expect(db.finance.aggregate).not.toHaveBeenCalled();
+  });
+
   it('requires both an enabled module and explicit permission, including for admins', async () => {
     const user = actor(['student', 'hr', 'inventory', 'finance'], ['dashboard:read']);
     const result = await getBusinessOverview(user, range);

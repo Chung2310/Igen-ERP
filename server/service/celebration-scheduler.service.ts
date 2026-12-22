@@ -2,6 +2,7 @@ import { CompanyModel } from "../model/company.model";
 import { UserModel } from "../model/user.model";
 import { CompanyWorkCalendarDayModel } from "../model/company-work-calendar.model";
 import { CelebrationDeliveryModel } from "../model/celebration-delivery.model";
+import { includesCompleteFeatures } from "./erp-features";
 import { companyEmailService } from "./company-email.service";
 import { isCompanySendTime, renderCelebrationTemplate, vietnamDateParts } from "./company-celebration";
 
@@ -30,6 +31,7 @@ export async function runCelebrationScan(now = new Date()) {
   const companies: any[] = await CompanyModel.find({ lifecycleStatus: "active" }).lean();
   let queued = 0;
   for (const company of companies) {
+    if (!includesCompleteFeatures(company.serviceSubscription)) continue;
     const config = company.celebrationConfig;
     if (!config || !isCompanySendTime(now, config.sendTime || "08:00")) continue;
     const users: any[] = await UserModel.find({ companyCode: company.code, role: { $ne: "superadmin" }, isActive: { $ne: false }, disabledAt: { $in: [null, undefined] }, email: { $ne: "" } }).select("_id email displayName birthDate").lean();

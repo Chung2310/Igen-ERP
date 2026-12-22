@@ -6,12 +6,15 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import TreasuryPage from "./TreasuryPage";
 import { financialReportRequest } from "../api/financialReporting.api";
 const branch = vi.hoisted(() => ({ activeBranchId: "B1", activeBranch: { name: "Hà Nội" } }));
-vi.mock("../../../context/AuthContext", () => ({ useAuth: () => ({ userProfile: { companyCode: "ACME" } }) }));
+const plan = vi.hoisted(() => ({ advanced: true, complete: false }));
+vi.mock("../../../context/AuthContext", () => ({ useAuth: () => ({ userProfile: {
+  companyCode: "ACME", canUseAdvancedFeatures: plan.advanced, canUseCompleteFeatures: plan.complete,
+} }) }));
 vi.mock("../../../context/BranchContext", () => ({ useBranchOptional: () => branch }));
 vi.mock("../api/financialReporting.api", () => ({ financialReportRequest: vi.fn() }));
 const data = { accounts: [{ _id: "a1", name: "Quỹ chính", kind: "cash", openingOn: "2026-01-01", openingBalance: 1000, balance: 1000, version: 3 }], vouchers: [{ _id: "v1", kind: "payment", description: "Thuê nhà", accountId: "a1", amount: 100, occurredOn: "2026-01-10", status: "pending", version: 0 }], balance: 1000, forecast: [{ date: "2026-01-10", incoming: 0, outgoing: 2000, projected: -1000, conservative: -1000, references: ["NCC1"] }], unassigned: [], unscheduledDebt: [], unrecordedReceipts: [], debts: [], bankLines: [], reconciliations: [], periods: [], forecastNote: "Dự báo theo hạn trả" };
 afterEach(cleanup);
-beforeEach(() => { branch.activeBranchId = "B1"; vi.resetAllMocks(); vi.mocked(financialReportRequest).mockResolvedValue(data); });
+beforeEach(() => { plan.advanced = true; plan.complete = false; branch.activeBranchId = "B1"; vi.resetAllMocks(); vi.mocked(financialReportRequest).mockResolvedValue(data); });
 it("shows cash deficit and keeps all mutation actions hidden for readers", async () => {
   render(<TreasuryPage permissions={["finance-wallet:read"]} />);
   expect(await screen.findByText("Quỹ chính")).toBeTruthy(); expect(screen.queryByRole("button", { name: "Tạo quỹ" })).toBeNull();
@@ -20,6 +23,15 @@ it("shows cash deficit and keeps all mutation actions hidden for readers", async
   await userEvent.selectOptions(screen.getByLabelText("Số ngày dự báo"), "7");
   await waitFor(() => expect(financialReportRequest).toHaveBeenCalledWith("/treasury", { companyCode: "ACME", branchId: "B1", days: "7" }, "GET", undefined, expect.any(AbortSignal)));
 });
+it("keeps basic cash accounts visible without voucher approval or reconciliation", async () => {
+  plan.advanced = false;
+  render(<TreasuryPage permissions={["finance-wallet:manage"]} />);
+  await screen.findByText("Quỹ chính");
+  expect(screen.queryByRole("button", { name: "Đối soát" })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Phiếu thu / chi" }));
+  expect(screen.queryByRole("button", { name: "Duyệt" })).toBeNull();
+});
+
 it("reviews a pending voucher in a dialog before posting its version", async () => {
   render(<TreasuryPage permissions={["finance-wallet:manage"]} />); await screen.findByText("Quỹ chính");
   await userEvent.click(screen.getByRole("button", { name: "Phiếu thu / chi" })); await userEvent.click(screen.getByRole("button", { name: "Duyệt" }));

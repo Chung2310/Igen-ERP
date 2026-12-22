@@ -1,5 +1,6 @@
 import { CampaignSheetRowModel } from "../model/campaign-content-sheet.model";
 import { resolvePostMedia, type PostMedia } from "./campaign-initial-media";
+import { companyModuleEnabled } from "../../shared/access";
 import { getMarketingApprovalSecret, getMarketingAppUrl } from "../../shared/runtime-settings";
 import { randomUUID } from "crypto";
 import mongoose from "mongoose";
@@ -223,6 +224,15 @@ async function ensureLocalMockTikTokAccount(companyCode: string, createdBy: stri
   });
   console.log(`[Marketing Campaign] Local TikTok mock created. company=${companyCode}`);
   return String(integration._id);
+}
+
+async function verifyCampaignApproval(token: string) {
+  const decoded = jwt.verify(token, getMarketingApprovalSecret());
+  if (typeof decoded === "string" || typeof decoded.companyCode !== "string" || !decoded.companyCode
+    || !await companyModuleEnabled(decoded.companyCode, "social-marketing")) {
+    throw new Error("Doanh nghiệp không còn quyền sử dụng chiến dịch nội dung AI.");
+  }
+  return decoded;
 }
 
 export const marketingCampaignService = {
@@ -1134,10 +1144,7 @@ export const marketingCampaignService = {
 
   async getPublicSlotDetail(token: string) {
     try {
-      const decoded = jwt.verify(
-        token,
-        getMarketingApprovalSecret()
-      ) as { slotId: string; campaignId: string; companyCode: string };
+      const decoded = await verifyCampaignApproval(token) as { slotId: string; campaignId: string; companyCode: string };
 
       if (!decoded.slotId || !decoded.campaignId || !decoded.companyCode) {
         throw new Error("Token không chứa đầy đủ thông tin.");
@@ -1181,10 +1188,7 @@ export const marketingCampaignService = {
 
   async executePublicSlotAction(token: string, action: "approve" | "reject", reason?: string) {
     try {
-      const decoded = jwt.verify(
-        token,
-        getMarketingApprovalSecret()
-      ) as { slotId: string; campaignId: string; companyCode: string };
+      const decoded = await verifyCampaignApproval(token) as { slotId: string; campaignId: string; companyCode: string };
 
       const publicScope = await publicCampaignSlotScope(decoded);
       const slot = await MarketingCampaignSlotModel.findOne(publicScope);
@@ -1365,10 +1369,7 @@ export const marketingCampaignService = {
 
   async getPublicDailySlotsDetail(token: string) {
     try {
-      const decoded = jwt.verify(
-        token,
-        getMarketingApprovalSecret()
-      ) as { campaignId: string; date: string; companyCode: string };
+      const decoded = await verifyCampaignApproval(token) as { campaignId: string; date: string; companyCode: string };
 
       if (!decoded.campaignId || !decoded.date || !decoded.companyCode) {
         throw new Error("Token không chứa đầy đủ thông tin.");
@@ -1417,10 +1418,7 @@ export const marketingCampaignService = {
 
   async executePublicDailySlotAction(token: string, slotId: string, action: "approve" | "reject", reason?: string) {
     try {
-      const decoded = jwt.verify(
-        token,
-        getMarketingApprovalSecret()
-      ) as { campaignId: string; date: string; companyCode: string };
+      const decoded = await verifyCampaignApproval(token) as { campaignId: string; date: string; companyCode: string };
 
       if (!decoded.campaignId || !decoded.date || !decoded.companyCode) {
         throw new Error("Token không chứa đầy đủ thông tin.");
@@ -1475,10 +1473,7 @@ export const marketingCampaignService = {
 
   async updatePublicDailySlotContent(token: string, slotId: string, updates: { title?: string; bodyText?: string }) {
     try {
-      const decoded = jwt.verify(
-        token,
-        getMarketingApprovalSecret()
-      ) as { campaignId: string; date: string; companyCode: string };
+      const decoded = await verifyCampaignApproval(token) as { campaignId: string; date: string; companyCode: string };
 
       if (!decoded.campaignId || !decoded.date || !decoded.companyCode) {
         throw new Error("Token không chứa đầy đủ thông tin.");
@@ -1574,10 +1569,7 @@ export const marketingCampaignService = {
 
   async getPublicMonthlySlotsDetail(token: string) {
     try {
-      const decoded = jwt.verify(
-        token,
-        getMarketingApprovalSecret()
-      ) as { campaignId: string; startDate: string; endDate: string; companyCode: string };
+      const decoded = await verifyCampaignApproval(token) as { campaignId: string; startDate: string; endDate: string; companyCode: string };
 
       if (!decoded.campaignId || !decoded.startDate || !decoded.endDate || !decoded.companyCode) {
         throw new Error("Token không chứa đầy đủ thông tin.");
@@ -1626,10 +1618,7 @@ export const marketingCampaignService = {
 
   async executePublicMonthlySlotAction(token: string, slotId: string, action: "approve" | "reject", reason?: string) {
     try {
-      const decoded = jwt.verify(
-        token,
-        getMarketingApprovalSecret()
-      ) as { campaignId: string; startDate: string; endDate: string; companyCode: string };
+      const decoded = await verifyCampaignApproval(token) as { campaignId: string; startDate: string; endDate: string; companyCode: string };
 
       if (!decoded.campaignId || !decoded.startDate || !decoded.endDate || !decoded.companyCode) {
         throw new Error("Token không chứa đầy đủ thông tin.");
@@ -1701,10 +1690,7 @@ export const marketingCampaignService = {
 
   async executePublicMonthlyBulkAction(token: string, slotIds: string[], action: "approve" | "reject", reason?: string) {
     try {
-      const decoded = jwt.verify(
-        token,
-        getMarketingApprovalSecret()
-      ) as { campaignId: string; startDate: string; endDate: string; companyCode: string };
+      const decoded = await verifyCampaignApproval(token) as { campaignId: string; startDate: string; endDate: string; companyCode: string };
 
       if (!decoded.campaignId || !decoded.startDate || !decoded.endDate || !decoded.companyCode) {
         throw new Error("Token không chứa đầy đủ thông tin.");

@@ -100,8 +100,11 @@ export const socialIntegrationService = {
   /**
    * Lấy danh sách liên kết mạng xã hội của doanh nghiệp (tự lọc theo companyCode trên server)
    */
-  async getIntegrations(platform?: string): Promise<SocialIntegration[]> {
-    const query = platform ? `?platform=${encodeURIComponent(platform)}` : "";
+  async getIntegrations(platform?: string, onQuota?: (quota: { limit: number | null; used: number }) => void): Promise<SocialIntegration[]> {
+    const params = new URLSearchParams();
+    if (platform) params.set("platform", platform);
+    if (onQuota) params.set("includeQuota", "1");
+    const query = params.size ? "?" + params : "";
     const res = await fetch(`/api/v1/social-integrations${query}`, {
       cache: "no-store",
       headers: {
@@ -115,6 +118,7 @@ export const socialIntegrationService = {
     }
 
     const result = await res.json();
+    if (result.quota) onQuota?.(result.quota);
     return result.data || [];
   },
 

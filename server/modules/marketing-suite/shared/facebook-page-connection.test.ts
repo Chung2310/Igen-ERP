@@ -2,6 +2,7 @@ import type { IRoute, NextFunction, Request, Response } from "express";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { facebookPostController } from "./controller/facebook-post.controller";
 import { suiteDataRouter } from "./data.router";
+import { CompanyModel } from "../../../model/company.model";
 import { SocialIntegrationModel } from "./model/social-integration.model";
 import { facebookPostService } from "./service/facebook-post.service";
 
@@ -13,6 +14,7 @@ const validPage = { id: "938475", name: "Page hợp lệ", access_token: "valid-
 const rejectedPage = { id: "938476", name: "Page bị từ chối", access_token: "rejected-page-token", facebookUserId: "sender-1" };
 
 beforeEach(() => {
+  vi.spyOn(CompanyModel.collection, "findOne").mockResolvedValue({ code: "ERP" });
   vi.stubEnv("FB_APP_ID", "test-app-id");
   vi.stubEnv("FB_APP_SECRET", "test-app-secret");
   vi.spyOn(SocialIntegrationModel, "create").mockImplementation(async (data: unknown) => ({ toObject: () => data }) as never);
@@ -67,7 +69,7 @@ it("saves and reports only OAuth Pages that Meta confirmed", async () => {
   const { send } = await runCallback();
   expect(SocialIntegrationModel.findOneAndUpdate).toHaveBeenCalledExactlyOnceWith(
     { companyCode, platform: "Facebook", username: validPage.id },
-    { $set: expect.objectContaining({ isConnected: true }) },
+    { $set: expect.objectContaining({ isConnected: true }), $setOnInsert: { aiAutoReplyConfig: expect.any(Object) } },
     { upsert: true, new: true },
   );
   expect(fetch.mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(SocialIntegrationModel.findOneAndUpdate).mock.invocationCallOrder[0]);

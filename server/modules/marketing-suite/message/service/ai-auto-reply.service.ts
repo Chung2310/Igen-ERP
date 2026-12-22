@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-require-imports */
 import { randomUUID } from "node:crypto";
 import { UserModel } from "../../../../model/user.model.ts";
+import { hasCompleteFeatures } from "../../../../service/erp-features";
 import { companyModuleEnabled } from "../../shared/access";
 import { ZaloConversationModel, ZaloMessageModel } from "../model/zalo-messenger.model.ts";
 import { FBConversationModel, FBMessageModel } from "../model/fb-messenger.model.ts";
@@ -605,7 +606,7 @@ export async function resolveAutoReplyOwner(
   platformId: string
 ): Promise<ResolvedAutoReplyOwner> {
   const owner = await resolveAutoReplyOwnerUnchecked(channel, platformId);
-  if (!owner.companyCode || !await companyModuleEnabled(owner.companyCode, "omni-inbox")) {
+  if (!owner.companyCode || !await companyModuleEnabled(owner.companyCode, "omni-inbox") || !await hasCompleteFeatures(owner.companyCode)) {
     return { ...owner, source: "module_disabled", aiConfig: { ...(owner.aiConfig || {}), enabled: false } };
   }
   return owner;
@@ -738,6 +739,10 @@ export const aiAutoReplyService = {
       let aiConfig = null;
 
       const resolvedOwner = await resolveAutoReplyOwner(channel, resolvedPlatformId);
+      if (resolvedOwner.source === "module_disabled") {
+        if (queueChannel) await cancelPendingAutoReplyJob(queueChannel, conversationId, incomingMessageId, "Account AI bot unavailable.");
+        return;
+      }
       const effectiveOwner = channel === "facebook"
         ? await ensureFacebookAutoReplyEnabled(resolvedOwner)
         : resolvedOwner;
@@ -1521,6 +1526,8 @@ export const aiAutoReplyService = {
                     }
                   });
                 } else if (channel === "tiktok") {
+                  const current = await resolveAutoReplyOwner("tiktok", resolvedPlatformId);
+                  if (current.companyCode !== targetCompanyCode || !current.aiConfig?.enabled || current.aiConfig.chatReplyEnabled === false) return;
                   await tiktokMessengerService.sendReply(resolvedPlatformId, conversationId, bubbleText, "ai");
                 } else {
                   const sentReply = await fbMessengerService.sendReply(resolvedPlatformId, conversationId, bubbleText, "ai", facebookTokenContext, customerSession?.sessionId, beforeFacebookDelivery);

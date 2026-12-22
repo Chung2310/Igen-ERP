@@ -4,7 +4,7 @@ import { crudService } from "../service/crud.service";
 import { applyAssistantCrudDateFilters } from "../utils/assistant-crud-date-filters";
 import { SupportedModelName } from "../interface/crud.interface";
 import { UserModel } from "../model/user.model";
-import { RolePermissionModel } from "../model/role-permission.model";
+import { activeRoleConfig } from "../model/role-permission.model";
 import { TrainingCourseModel } from "../model/training-course.model";
 import { TrainingEnrollmentModel } from "../model/training-enrollment.model";
 import { crudResourceFinalizationService } from "../service/crud-resource-finalization.service";
@@ -255,14 +255,14 @@ export const crudController = {
         
         let targetRoleLevel = DEFAULT_ROLE_LEVELS[req.body.role];
         if (targetRoleLevel === undefined) {
-          const rolePerm = await RolePermissionModel.findOne({
+          const rolePerm = await activeRoleConfig({
             companyCode,
             role: req.body.role,
           });
           targetRoleLevel = rolePerm ? rolePerm.level : 4;
         }
 
-        const callerRolePerm = await RolePermissionModel.findOne({
+        const callerRolePerm = await activeRoleConfig({
           companyCode,
           role: actorRole,
         });
@@ -379,12 +379,12 @@ export const crudController = {
         if (actorRole !== "superadmin") {
           const targetUser = await UserModel.findOne({ _id: id, companyCode }).lean();
           if (targetUser) {
-            const callerRolePerm = await RolePermissionModel.findOne({ companyCode, role: actorRole });
+            const callerRolePerm = await activeRoleConfig({ companyCode, role: actorRole });
             const callerLevel = callerRolePerm ? callerRolePerm.level : (DEFAULT_ROLE_LEVELS[actorRole] || 4);
 
             let currentTargetLevel = DEFAULT_ROLE_LEVELS[targetUser.role];
             if (currentTargetLevel === undefined) {
-              const currentTargetPerm = await RolePermissionModel.findOne({ companyCode, role: targetUser.role });
+              const currentTargetPerm = await activeRoleConfig({ companyCode, role: targetUser.role });
               currentTargetLevel = currentTargetPerm ? currentTargetPerm.level : 4;
             }
 
@@ -406,11 +406,11 @@ export const crudController = {
 
             let targetLevel = DEFAULT_ROLE_LEVELS[req.body.role];
             if (targetLevel === undefined) {
-              const targetRolePerm = await RolePermissionModel.findOne({ companyCode, role: req.body.role });
+              const targetRolePerm = await activeRoleConfig({ companyCode, role: req.body.role });
               targetLevel = targetRolePerm ? targetRolePerm.level : 4;
             }
 
-            const callerRolePerm = await RolePermissionModel.findOne({ companyCode, role: actorRole });
+            const callerRolePerm = await activeRoleConfig({ companyCode, role: actorRole });
             const callerLevel = callerRolePerm ? callerRolePerm.level : (DEFAULT_ROLE_LEVELS[actorRole] || 4);
 
             if (targetLevel <= callerLevel) {

@@ -43,6 +43,6 @@ export default function HrScheduleTab({ userProfile, selectedCompanyCode, usersL
     {activeTab === "attendance" && <CalendarTab userProfile={userProfile} selectedCompanyCode={selectedCompanyCode} isManager={isManager} canManage={canManageAttendance} canEditAttendance={canEditAttendance} usersList={usersList} employees={employees} canApproveLeave={canManageAttendance} />}
     {activeTab === "shifts" && canManageTimekeeping && <WorkShiftsTab />}
     {activeTab === "holidays" && canManageCalendar && <CompanyWorkCalendarTab />}
-    {activeTab === "hours" && canManageTimekeeping && <EmployeeWorkHoursTab />}
+    {activeTab === "hours" && canManageTimekeeping && <EmployeeWorkHoursTab canEdit={userProfile?.canUseAdvancedErpConfig === true} />}
   </section>;
 }

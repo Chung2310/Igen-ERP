@@ -5,16 +5,20 @@ import userEvent from "@testing-library/user-event";
 import type { TabType } from "../types";
 
 const mockLogout = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
-const mockModules = vi.hoisted(() => ({ enabled: ["hr", "chat", "social-marketing"] }));
+const telegram = vi.hoisted(() => ({
+  getTelegramLinkStatus: vi.fn().mockResolvedValue({ linked: false }),
+  createTelegramLinkCode: vi.fn().mockResolvedValue({ linked: false, pendingCode: "ABC123", botUsername: "erp_test" }),
+}));
+const mockModules = vi.hoisted(() => ({ communications: false, enabled: ["hr", "chat", "social-marketing"] }));
 const mockAiCreditBalance = vi.hoisted(() => vi.fn().mockResolvedValue({ credits: 12650.1, nextExpiryAt: null }));
 
 vi.mock("../context/AuthContext", () => ({
-  useAuth: () => ({ userProfile: { uid: "u1", role: "employee", displayName: "Nhân viên", email: "staff@example.com", companyCode: "MAIN", enabledModules: mockModules.enabled, permissions: ["marketing:read", "chat:read"] }, hasPermission: () => true, logout: mockLogout }),
+  useAuth: () => ({ userProfile: { uid: "u1", canUseCompanyCommunications: mockModules.communications, role: "employee", displayName: "Nhân viên", email: "staff@example.com", companyCode: "MAIN", enabledModules: mockModules.enabled, permissions: ["marketing:read", "chat:read"] }, hasPermission: () => true, logout: mockLogout }),
 }));
 vi.mock("../context/BranchContext", () => ({
   useBranch: () => ({ branches: [], activeBranchId: "", setActiveBranchId: vi.fn(), activeBranch: null }),
 }));
-vi.mock("../services/authService", () => ({ authService: {} }));
+vi.mock("../services/authService", () => ({ authService: telegram }));
 vi.mock("../services/notificationService", () => ({
   notificationService: { getNotifications: vi.fn().mockResolvedValue({ data: [], unreadCount: 0 }) },
 }));
@@ -29,6 +33,7 @@ import Header from "./Header";
 
 describe("Header attendance with face checking disabled", () => {
   beforeEach(() => {
+    mockModules.communications = false;
     mockModules.enabled = ["hr", "chat", "social-marketing"];
     HTMLDialogElement.prototype.showModal = function () { this.open = true; };
     HTMLDialogElement.prototype.close = function () { this.open = false; };
@@ -51,6 +56,21 @@ describe("Header attendance with face checking disabled", () => {
     localStorage.clear();
     vi.unstubAllGlobals();
     vi.clearAllMocks();
+  });
+
+  it.each([false, true])("gates Telegram in the profile menu with entitlement %s", async (allowed) => {
+    mockModules.communications = allowed;
+    const user = userEvent.setup();
+    render(<Header currentTab="TỔNG QUAN" onSearchSelect={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: /Tài khoản Nhân viên/ }));
+    expect(telegram.getTelegramLinkStatus).not.toHaveBeenCalled();
+    const link = screen.queryByRole("button", { name: "Liên kết Telegram" });
+    if (!allowed) return expect(link).toBeNull();
+    await user.click(link!);
+    await user.click(await screen.findByRole("button", { name: "Tạo mã" }));
+    expect((await screen.findByRole("link", { name: "Mở @erp_test" })).getAttribute("href")).toBe("https://t.me/erp_test?start=ABC123");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("posts coordinates without opening the camera or attaching an image", async () => {

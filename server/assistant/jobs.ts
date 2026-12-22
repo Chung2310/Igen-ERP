@@ -1,3 +1,4 @@
+import { hasCompleteFeatures } from "../service/erp-features";
 import { Schema, model } from "mongoose";
 import { requireAuth, requirePermission, type AuthenticatedRequest } from "../middleware/auth";
 import { actorScope } from "./workflows";
@@ -27,6 +28,7 @@ let ready: Promise<unknown> | undefined;
 const indexes = () => ready ||= AssistantJobModel.init().then(() => AssistantJobModel.createIndexes()).catch(error => {ready=undefined;throw error;});
 
 export async function submitAssistantJob(req: AuthenticatedRequest, input: TurnInput) {
+  if (!await hasCompleteFeatures(req.user?.companyCode)) throw new AssistantError("Tác vụ nền cần gói Toàn diện.", 403);
   if (process.env.ASSISTANT_BACKGROUND_ENABLED !== "true") throw new AssistantError("Xử lý nền chưa được bật trên máy chủ.",503);
   const hasText = Boolean(input.text);
   const hasDecision = Boolean(input.decision);
@@ -104,6 +106,7 @@ export async function runNextAssistantJob(): Promise<boolean> {
     await authenticate(req);
     const owner=scope(req);
     if (owner.userId!==job.userId || owner.companyCode!==job.companyCode || owner.branchId!==job.branchId) throw new AssistantError("Phạm vi truy cập đã thay đổi.",403);
+    if (!await hasCompleteFeatures(req.user?.companyCode)) throw new AssistantError("Tác vụ nền cần gói Toàn diện.", 403);
     let result=await withAiUsage({ companyCode: req.user!.companyCode!, userId: req.user!.id, assistantModel: data.input.chatModel || (await getSettings(req)).chatModel || DEFAULT_ASSISTANT_CHAT_MODEL, creditOnly: true }, () => processTurn(req,data.input,{background:true,cancelled:async()=>{
       const current=await AssistantJobModel.findById(job._id).select("cancelRequested status").lean();
       return !current || current.status!=="running" || current.cancelRequested;

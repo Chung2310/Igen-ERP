@@ -38,6 +38,8 @@ vi.mock("../../shared/service/gemini.service", () => ({ geminiService: { chat: v
 vi.mock("./ai-reply-provider", () => ({ generateReplyCompletion: vi.fn() }));
 vi.mock("../../shared/socket", () => ({ broadcastEvent: vi.fn() }));
 
+import { CompanyModel } from "../../../../model/company.model";
+
 const companyCode = "TEST_BUSINESS";
 const userId = new mongoose.Types.ObjectId().toString();
 const fields = [
@@ -52,6 +54,9 @@ const models = [ChatTestSessionModel, ChatTestMessageModel, CRMTicketModel, Lead
 beforeAll(async () => {
   mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
   await mongoose.connect(mongo.getUri());
+  await CompanyModel.collection.insertOne({ code: companyCode, serviceSubscription: {
+    status: "active", expiresAt: new Date(Date.now() + 86400000), contract: { pricing: { plan: "complete" } },
+  } });
   await Promise.all(models.map(model => model.init()));
 }, 60_000);
 afterAll(async () => { await mongoose.disconnect(); await mongo?.stop(); });

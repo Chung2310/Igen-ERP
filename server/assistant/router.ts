@@ -1,3 +1,4 @@
+import { hasCompleteFeatures } from "../service/erp-features";
 import { Router, type Response } from "express";
 import { randomUUID } from "node:crypto";
 import { withAssistantResponseCancellation } from "./execution-control";
@@ -53,6 +54,9 @@ import { saveGeneratedFileBufferToIgenDrive, saveGeneratedFileUrlToIgenDrive } f
 import { saveAssistantAnswerFeedback } from "./feedback";
 import { ASSISTANT_CHAT_MODELS, DEFAULT_ASSISTANT_CHAT_MODEL, isAssistantChatModel } from "../../src/shared/assistant-chat-models";
 
+import { visualToolsGuard } from "./visual-tools";
+import { personalizationGuard } from "./personalization";
+
 export const assistantRouter = Router();
 assistantRouter.use(requireAuth as any, requirePermission("chat:read") as any);
 assistantRouter.use((request, _response, next) => {
@@ -91,6 +95,8 @@ assistantRouter.get("/conversations/:id/files/:fileId", validateRequest({ params
     return res.status(error instanceof AssistantError ? error.status : 500).json({ success: false, message: error instanceof AssistantError ? error.message : "Không thể tải tệp lúc này." });
   }
 });
+assistantRouter.use(personalizationGuard);
+assistantRouter.use(visualToolsGuard);
 assistantRouter.get("/settings", wrap(getSettings));
 const assistantProjectSchema = Joi.object({
   id, name: Joi.string().trim().min(1).max(100).required(),
@@ -527,7 +533,7 @@ assistantRouter.post("/turns", parseConversationFileUpload, validateAssistantTur
     await assertNoActiveAssistantJob(req, req.body.conversationId);
     return withAssistantChatModel(req, req.body, () => withAssistantResponseCancellation(res, signal => processProductReadV2Turn(req, req.body, { signal })));
   }
-  if (req.body.mode !== "qa" && process.env.ASSISTANT_BACKGROUND_ENABLED === "true") {
+  if (req.body.mode !== "qa" && process.env.ASSISTANT_BACKGROUND_ENABLED === "true" && await hasCompleteFeatures(req.user?.companyCode)) {
     const cancellation = String(req.body.text || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi,"d").toLowerCase().trim();
     if (/^(?:dung|huy)(?:\s+(?:lai|tac vu|yeu cau))?[.!?]*$/.test(cancellation)) {
       const stopped=await cancelConversationAssistantJob(req,req.body.conversationId);

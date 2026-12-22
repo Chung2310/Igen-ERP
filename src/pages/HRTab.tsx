@@ -51,10 +51,15 @@ export default function HRTab() {
   const canManageCalendar = userProfile?.role === "superadmin" || userProfile?.role === "admin";
   const canEditAttendance = (canManageAttendance || hasPermission("payroll-period:manage")) && !hasContractPermissions;
   const canManageOrgChart = isManager || hasPermission("access:manage");
+  const advanced = userProfile?.canUseAdvancedFeatures === true;
+  const complete = userProfile?.canUseCompleteFeatures === true;
+  const canUseWork = userProfile?.canUseWorkManagement === true;
   const canManageKanban = isManager || hasPermission("work:manage");
   const isPayrollManager = userProfile?.role === "superadmin" || userProfile?.role === "admin";
-  const canViewPayroll = isPayrollManager || hasPermission("payroll-period:read") || hasPermission("payroll-period:manage");
-  const canManageCelebration = userProfile?.role === "admin" || hasPermission("settings:manage");
+  const canReconcile = userProfile?.canReconcilePayroll === true;
+  const canUsePayroll = userProfile?.canManagePayroll === true;
+  const canViewPayroll = (isPayrollManager || hasPermission("payroll-period:read") || hasPermission("payroll-period:manage"));
+  const canManageCelebration = complete && userProfile?.canUseCompanyCommunications && (userProfile.role === "admin" || hasPermission("settings:manage"));
   const canManageDepartments = userProfile?.role === "superadmin" || hasPermission("access:manage") || hasPermission("hr:manage");
   const canViewDepartments = canManageDepartments || hasPermission("access:read") || hasPermission("hr:read");
   const canManageBranches = userProfile?.role === "admin";
@@ -67,10 +72,14 @@ export default function HRTab() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    if (subTab === "PAYROLL" && !canUsePayroll) setSubTab("SƠ ĐỒ TỔ CHỨC");
+    if ((!advanced && (subTab === "ĐÀO TẠO" || subTab === "HỢP ĐỒNG")) ||
+      (!complete && subTab === "QUY TRÌNH") || (!canManageCelebration && subTab === CELEBRATION_TAB)) setSubTab("SƠ ĐỒ TỔ CHỨC");
+    if (subTab === "Giao Việc" && !canUseWork) setSubTab("SƠ ĐỒ TỔ CHỨC");
     if (subTab === RECRUITMENT_TAB && !hasRecruitmentAccess) setSubTab("SƠ ĐỒ TỔ CHỨC");
     if (subTab === DEPARTMENT_TAB && !canViewDepartments) setSubTab("SƠ ĐỒ TỔ CHỨC");
     if (subTab === BRANCH_TAB && !canManageBranches) setSubTab("SƠ ĐỒ TỔ CHỨC");
-  }, [subTab, hasRecruitmentAccess, canViewDepartments, canManageBranches, setSubTab]);
+  }, [subTab, advanced, complete, canManageCelebration, canUseWork, canUsePayroll, hasRecruitmentAccess, canViewDepartments, canManageBranches, setSubTab]);
 
   // SaaS States
   const [companies, setCompanies] = useState<any[]>([]);
@@ -132,7 +141,7 @@ export default function HRTab() {
   };
 
   const fetchCourses = async (companyCode: string) => {
-    if (!companyCode) return;
+    if (!advanced || !companyCode) return;
     try {
       const res = await fetch("/api/v1/crud/training-courses", {
         headers: {
@@ -158,10 +167,11 @@ export default function HRTab() {
     window.addEventListener("user-mutation", refreshUsersAfterMutation);
     if (selectedCompanyCode) {
       fetchUsers();
-      fetchCourses(selectedCompanyCode);
+      if (advanced) void fetchCourses(selectedCompanyCode);
+      else setCourses([]);
     }
     return () => window.removeEventListener("user-mutation", refreshUsersAfterMutation);
-  }, [selectedCompanyCode, userProfile?.uid, activeBranchId]);
+  }, [selectedCompanyCode, userProfile?.uid, activeBranchId, advanced]);
 
   // Map user profile from Firestore to EmployeeNode tree model
   const employees: EmployeeNode[] = usersList.map((usr) => ({
@@ -210,12 +220,12 @@ export default function HRTab() {
               { id: "SƠ ĐỒ TỔ CHỨC", label: "Sơ đồ tổ chức", icon: "organization" },
               ...(canViewDepartments ? [{ id: DEPARTMENT_TAB, label: "Phòng ban", icon: "department" }] : []),
               ...(canManageBranches ? [{ id: BRANCH_TAB, label: "Chi nhánh", icon: "branch" }] : []),
-              { id: "ĐÀO TẠO", label: "Đào tạo", icon: "training" },
-              { id: "QUY TRÌNH", label: "Quy trình", icon: "workflow" },
-              { id: "Giao Việc", label: "Giao việc", icon: "tasks" },
+              ...(advanced ? [{ id: "ĐÀO TẠO", label: "Đào tạo", icon: "training" }] : []),
+              ...(complete ? [{ id: "QUY TRÌNH", label: "Quy trình", icon: "workflow" }] : []),
+              ...(canUseWork ? [{ id: "Giao Việc", label: "Giao việc", icon: "tasks" }] : []),
               { id: "LỊCH", label: "Lịch & Ca làm việc", icon: "calendar" },
-              { id: "HỢP ĐỒNG", label: "Hợp đồng", icon: "contract" },
-              { id: "PAYROLL", label: "Bảng lương", icon: "payroll" },
+              ...(advanced ? [{ id: "HỢP ĐỒNG", label: "Hợp đồng", icon: "contract" }] : []),
+              ...(canUsePayroll ? [{ id: "PAYROLL", label: "Bảng lương", icon: "payroll" }] : []),
               ...(canManageCelebration ? [{ id: CELEBRATION_TAB, label: "Email chúc mừng", icon: "celebration" }] : []),
               ...(hasRecruitmentAccess ? [{ id: RECRUITMENT_TAB, label: "Tuyển dụng", icon: "recruitment" }] : []),
             ].map((tab) => {
@@ -263,7 +273,7 @@ export default function HRTab() {
           />
         )}
 
-        {subTab === "Giao Việc" && (
+        {canUseWork && subTab === "Giao Việc" && (
           <KanbanTab
             userProfile={userProfile}
             selectedCompanyCode={selectedCompanyCode}
@@ -271,11 +281,11 @@ export default function HRTab() {
             isManager={canManageKanban}
             usersList={usersList}
             activeBranchId={activeBranchId || undefined}
-            onOpenTraining={(courseId) => { setTargetTrainingCourseId(courseId); setSubTab("ĐÀO TẠO"); }}
+            onOpenTraining={(courseId) => { if (!advanced) return; setTargetTrainingCourseId(courseId); setSubTab("ĐÀO TẠO"); }}
           />
         )}
 
-        {subTab === "ĐÀO TẠO" && (
+        {advanced && subTab === "ĐÀO TẠO" && (
           <TrainingTab
             userProfile={userProfile}
             selectedCompanyCode={selectedCompanyCode}
@@ -289,7 +299,7 @@ export default function HRTab() {
           />
         )}
 
-        {subTab === "QUY TRÌNH" && (
+        {complete && subTab === "QUY TRÌNH" && (
           <WorkflowTab
             userProfile={userProfile}
             selectedCompanyCode={selectedCompanyCode}
@@ -298,23 +308,23 @@ export default function HRTab() {
           />
         )}
 
-        {subTab === "PAYROLL" && (
+        {canUsePayroll && subTab === "PAYROLL" && (
           canViewPayroll ? (
-            <PayrollTab canManage={isPayrollManager || hasPermission("payroll-period:manage")} canPublishPayslips={isPayrollManager || hasPermission("payroll-payment:manage")} canExportPayslips={isPayrollManager || hasPermission("payroll-payment:read") || hasPermission("payroll-payment:manage")} />
+            <PayrollTab canReconcile={canReconcile} canManage={isPayrollManager || hasPermission("payroll-period:manage")} canPublishPayslips={isPayrollManager || hasPermission("payroll-payment:manage")} canExportPayslips={isPayrollManager || hasPermission("payroll-payment:read") || hasPermission("payroll-payment:manage")} />
           ) : (
-            <EmployeePayslips />
+            <EmployeePayslips canReconcile={canReconcile} />
           )
         )}
         {subTab === CELEBRATION_TAB && canManageCelebration && <CelebrationEmailTab />}
         {subTab === RECRUITMENT_TAB && hasRecruitmentAccess && <RecruitmentTab key={activeBranchId} canManage={canManageRecruitment} />}
-        {subTab === "HỢP ĐỒNG" && <ContractsTab canManage={canManageOrgChart} companyCode={selectedCompanyCode} branchId={activeBranchId || undefined} />}
+        {advanced && subTab === "HỢP ĐỒNG" && <ContractsTab canManage={canManageOrgChart} companyCode={selectedCompanyCode} branchId={activeBranchId || undefined} />}
         {subTab === "LỊCH" && (
           <HrScheduleTab
             userProfile={userProfile}
             selectedCompanyCode={selectedCompanyCode}
             isManager={canViewAllAttendance}
             canManageAttendance={canManageAttendance}
-            canEditAttendance={canEditAttendance}
+            canEditAttendance={advanced && canEditAttendance}
             usersList={usersList}
             employees={employees}
             canManageTimekeeping={canManageTimekeeping}

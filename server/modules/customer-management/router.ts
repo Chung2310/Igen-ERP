@@ -1,3 +1,4 @@
+import { requireAdvancedPlan } from "../../middleware/feature-plan";
 import { Router } from "express";
 import { requirePermission } from "../../middleware/auth";
 import { requireModule } from "../../middleware/require-module";
@@ -15,6 +16,7 @@ const posCustomerSearch = requirePermission(["customer:read", "pos:manage", "rep
 const readRetailHistory = requirePermission(["retail:read", "retail:manage"]) as any;
 const posCustomerCreate = requirePermission(["customer:manage", "pos:manage"]) as any;
 
+customerRouter.use(["/settings", "/assistant/reports/tier-counts"], requireAdvancedPlan);
 customerRouter.get("/settings", read, customerSettingsController.get as any);
 customerRouter.patch("/settings", manage, validateRequest(updateCustomerSettingsSchema), customerSettingsController.update as any);
 

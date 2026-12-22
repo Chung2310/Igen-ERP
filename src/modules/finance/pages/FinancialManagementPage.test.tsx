@@ -5,10 +5,16 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import FinancialManagementPage from "./FinancialManagementPage";
 import { financeManagement } from "../api/financeManagement.api";
 vi.mock("../api/financeManagement.api", () => ({ financeManagement: vi.fn() }));
-const report = { summary: { cashIn: 1000, cashOut: 400, expense: 400 }, cash: [{ code: "PT-1", date: "2026-09-23", kind: "receipt", category: "retail", amount: 1000, method: "cash" }, { code: "PC-1", date: "2026-09-23", kind: "payment", category: "rent", amount: 400, method: "transfer" }], warnings: ["Dữ liệu trong chi nhánh đang chọn"], lines: [] };
+const report = { canUseFinancialReports: true, summary: { cashIn: 1000, cashOut: 400, expense: 400 }, cash: [{ code: "PT-1", date: "2026-09-23", kind: "receipt", category: "retail", amount: 1000, method: "cash" }, { code: "PC-1", date: "2026-09-23", kind: "payment", category: "rent", amount: 400, method: "transfer" }], warnings: ["Dữ liệu trong chi nhánh đang chọn"], lines: [] };
 beforeEach(() => { vi.clearAllMocks(); vi.mocked(financeManagement).mockResolvedValue(report); });
 afterEach(cleanup);
 describe("Finance management screens", () => {
+  it("keeps voucher data without CSV export for Basic", async () => {
+    vi.mocked(financeManagement).mockResolvedValue({ ...report, canUseFinancialReports: false });
+    render(<FinancialManagementPage view="cash" />);
+    expect(await screen.findByText("PT-1")).toBeTruthy();
+    expect(screen.queryByText("Xuất CSV")).toBeNull();
+  });
   it("applies a quick period selected from the shared dropdown", async () => {
     render(<FinancialManagementPage view="overview" />);
     fireEvent.click(screen.getByRole("button", { name: "Kỳ nhanh" }));

@@ -1,0 +1,81 @@
+// @vitest-environment node
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { MongoMemoryReplSet } from "mongodb-memory-server";
+import mongoose from "mongoose";
+import { quoteTopUp, topUpCatalog, type TopUpKind } from "../../src/shared/erpTopUp";
+import { ErpTopUp } from "../model/erp-top-up.model";
+import { CompanyModel } from "../model/company.model";
+import { ResourceItemModel } from "../model/resource-item.model";
+import { AiUsageModel } from "../modules/marketing-suite/shared/model/ai-subscription.model";
+import { aiSubscriptionService } from "../modules/marketing-suite/shared/service/ai-subscription.service";
+import { createTopUp, recordTopUp, topUpBalance, reserveTopUp } from "./erp-top-up";
+
+let replica: MongoMemoryReplSet;
+beforeAll(async () => {
+  replica = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
+  await mongoose.connect(replica.getUri());
+  await Promise.all([CompanyModel.init(), ResourceItemModel.init(), ErpTopUp.init(), AiUsageModel.init()]);
+  await CompanyModel.create({ code: "EXTRA", name: "ERP", ownerEmail: "extras@example.test",
+    serviceSubscription: { planId: new mongoose.Types.ObjectId(), planName: "Test", priceVnd: 100000, status: "active",
+      modules: ["resource"], startsAt: new Date(), expiresAt: new Date(Date.now() + 3600000), assignedBy: "admin",
+      contract: { revision: "old", monitor: [], limits: { storage: 5e9, chat: 0, creative: 0 } } } });
+}, 90000);
+afterAll(async () => { await mongoose.disconnect(); await replica?.stop(); }, 30000);
+const provider = { paymentRequests: { create: vi.fn(async () => ({ checkoutUrl: "https://example.test/pay", paymentLinkId: "link" })) } };
+const make = (kind: TopUpKind, quantity: number, expectedAmount: number, months = 1, requestId = randomUUID()) =>
+  createTopUp({ kind, quantity, expectedAmount, months, requestId, actorId: "test", companyCode: "EXTRA" }, "https://example.test", provider);
+const payment = (orderCode: number, amount: number) => ({ orderCode, amount, code: "00", paymentLinkId: "link", currency: "VND" });
+
+it("uses V5 tiers for credit and storage", async () => {
+  const [monthly, yearly] = topUpCatalog.filter(item => item.kind === "assistant");
+  expect(quoteTopUp(monthly, 501)).toBeNull();
+  expect(quoteTopUp(monthly, 10000)?.amount).toBe(10000000);
+  expect(quoteTopUp(yearly, 120000)?.amount).toBe(120000000);
+  expect(quoteTopUp(yearly, 120001)).toBeNull();
+  const storage = topUpCatalog.find(o => o.kind === "storage")!;
+  expect([1,50,100].map(n => quoteTopUp(storage,n)?.amount)).toEqual([15000,675000,1275000]);
+  await expect(make("credit", 500, 1)).rejects.toThrow();
+  expect(provider.paymentRequests.create).not.toHaveBeenCalled();
+});
+
+it("requires exact amount and link, retries safely, uses multiple purchases and refunds once", async () => {
+  const key = randomUUID();
+  const first = await make("assistant", 500, 500000, 1, key);
+  expect(await make("assistant", 500, 500000, 1, key)).toEqual(first);
+  expect(provider.paymentRequests.create).toHaveBeenCalledTimes(1);
+  const data = payment(first.orderCode, 500000);
+  expect(await recordTopUp({ ...data, paymentLinkId: "wrong" })).toBe(false);
+  expect(await recordTopUp({ ...data, amount: 50 })).toBe(false);
+  await recordTopUp({ ...data, code: "01" });
+  expect((await topUpBalance("EXTRA")).assistant).toBe(0);
+  await Promise.all([recordTopUp(data), recordTopUp(data)]);
+  const row = await ErpTopUp.findOne({ orderCode: first.orderCode });
+  expect(+row!.expiresAt! - +row!.paidAt!).toBe(30 * 86400000);
+  expect((await topUpBalance("OTHER")).assistant).toBe(0);
+  expect(await mongoose.connection.transaction(s => reserveTopUp("EXTRA", false, 1, s))).toEqual([]);
+  const second = await make("credit", 6000, 6000000, 12);
+  await recordTopUp(payment(second.orderCode, 6000000));
+  const usage = await aiSubscriptionService.reserve({ companyCode: "EXTRA", assistantModel: "test", creditOnly: true }, "chat", "test", { creditCost: 501 });
+  expect(await topUpBalance("EXTRA")).toMatchObject({ assistant: 0, credit: 5999 });
+  await recordTopUp(data);
+  expect((await topUpBalance("EXTRA")).assistant).toEqual(0);
+  await aiSubscriptionService.finish(usage._id, false);
+  await aiSubscriptionService.finish(usage._id, false);
+  expect(await topUpBalance("EXTRA")).toMatchObject({ assistant: 500, credit: 6000 });
+  const spent = await aiSubscriptionService.reserve({ companyCode: "EXTRA", creditOnly: true }, "image", "test", { creditCost: 2 });
+  await aiSubscriptionService.finish(spent._id, true);
+  expect(await topUpBalance("EXTRA")).toMatchObject({ assistant: 500, credit: 5998 });
+});
+
+it("combines storage only while valid and leaves the underlying subscription and files intact", async () => {
+  const item = { name: "test", companyCode: "EXTRA", section: "local", type: "file", size: 6e9 } as const;
+  const order = await make("storage", 1, 15000);
+  await expect(ResourceItemModel.create(item)).rejects.toMatchObject({ code: "ERP_LIMIT" });
+  await recordTopUp(payment(order.orderCode, 15000));
+  await ResourceItemModel.create(item);
+  await ErpTopUp.updateOne({ orderCode: order.orderCode }, { expiresAt: new Date(0) });
+  await expect(ResourceItemModel.create({ ...item, size: 1 })).rejects.toMatchObject({ code: "ERP_LIMIT" });
+  expect(await ResourceItemModel.countDocuments()).toBe(1);
+  expect((await CompanyModel.findOne({ code: "EXTRA" }))?.serviceSubscription?.contract?.limits.storage).toBe(5e9);
+});

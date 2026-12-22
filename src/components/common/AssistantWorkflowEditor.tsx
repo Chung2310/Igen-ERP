@@ -6,7 +6,7 @@ import { workflowToText, type AssistantWorkflow } from "../../shared/assistant-w
 import { cn } from "../../modules/student-management/lib/utils";
 import { ConfirmDialog } from "./ConfirmDialog";
 const focus = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary";
-const control = "w-full rounded-xl border border-outline-variant bg-surface px-3 py-2 text-base text-on-surface disabled:opacity-50";
+const control = "min-w-0 max-w-full w-full rounded-xl border border-outline-variant bg-surface px-3 py-2 text-base text-on-surface disabled:opacity-50";
 const source = (workflow: AssistantWorkflow) => workflow.sourceText ?? workflowToText(workflow);
 
 export function AssistantWorkflowEditor() {
@@ -52,22 +52,22 @@ export function AssistantWorkflowEditor() {
         fields: preview!.fields.map(field => ({ key: field.key, required: Boolean(field.required || field.systemRequired), ...(field.defaultValue === undefined ? {} : { defaultValue: field.defaultValue }) })),
       });
       setWorkflows(current => current.map(item => item.actionId === updated.actionId ? updated : item)); choose(updated);
-      setNotice(reset ? "Đã khôi phục workflow mẫu." : "Đã lưu workflow riêng của bạn."); setResetOpen(false);
+      setNotice(reset ? "Đã khôi phục quy trình mẫu." : "Đã lưu quy trình riêng của bạn."); setResetOpen(false);
     } catch (cause) { setError((cause as Error).message); }
     finally { setBusy(null); }
   };
-  return <section aria-label="Workflow của tôi" className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 sm:p-6">
-    <div><h3 className="text-balance font-semibold">Viết workflow theo cách của bạn</h3><p className="mt-1 text-pretty text-sm text-on-surface/70">Mô tả thông tin cần hỏi, giá trị mặc định và khi nào cần xác nhận. Mỗi tài khoản có bản hướng dẫn riêng.</p></div>
-    {loading && <p role="status" className="text-sm">Đang tải workflow…</p>}
+  return <section aria-label="Quy trình cá nhân" className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 sm:p-6">
+    <div><h3 className="text-balance font-semibold">Quy trình cá nhân</h3><p className="mt-1 text-pretty text-sm text-on-surface/70">Mô tả thông tin cần hỏi, giá trị mặc định và khi nào cần xác nhận. Mỗi tài khoản có bản hướng dẫn riêng.</p></div>
+    {loading && <p role="status" className="text-sm">Đang tải quy trình…</p>}
     {notice && <p role="status" className="text-pretty text-sm">{notice}</p>}
     {!loading && !workflows.length && !error && <p className="text-pretty text-sm">Tài khoản chưa có thao tác phù hợp trong danh mục đã tích hợp. Liên hệ quản trị viên để kiểm tra quyền và phân hệ.</p>}
-    {!loading && <button hidden type="button" disabled={Boolean(busy) || dirty} onClick={() => void load()} className={cn("inline-flex items-center gap-2 rounded-xl border border-outline-variant px-3 py-2 text-sm disabled:opacity-50", focus)}><RefreshCw className="size-4" aria-hidden="true" />Tải lại danh sách</button>}
+    {!loading && error && !workflows.length && <button type="button" disabled={Boolean(busy) || dirty} onClick={() => void load()} className={cn("inline-flex items-center gap-2 rounded-xl border border-outline-variant px-3 py-2 text-sm disabled:opacity-50", focus)}><RefreshCw className="size-4" aria-hidden="true" />Tải lại danh sách</button>}
     {!loading && workflows.length > 0 && <div className="space-y-3">
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="space-y-1 text-sm font-medium"><span>Phân hệ</span><select value={moduleFilter} disabled={Boolean(busy) || dirty} onChange={event => filter(event.target.value, search)} className={cn(control, focus)}><option value="">Tất cả phân hệ</option>{[...new Set(workflows.map(w => w.module))].map(module => <option key={module} value={module}>{MODULE_LABELS[module as ModuleKey] || module}</option>)}</select></label>
-        <label className="space-y-1 text-sm font-medium"><span>Tìm workflow</span><input type="search" value={search} disabled={Boolean(busy) || dirty} onChange={event => filter(moduleFilter, event.target.value)} placeholder="Ví dụ: lớp học, công nợ, tuyển dụng" className={cn(control, focus)} /></label>
+        <label className="space-y-1 text-sm font-medium"><span>Tìm quy trình</span><input type="search" value={search} disabled={Boolean(busy) || dirty} onChange={event => filter(moduleFilter, event.target.value)} placeholder="Ví dụ: lớp học, công nợ, tuyển dụng" className={cn(control, focus)} /></label>
       </div>
-      <p role="status" className="text-sm text-on-surface/70"><span className="tabular-nums">{visibleWorkflows.length}</span> workflow phù hợp trong <span className="tabular-nums">{workflows.length}</span> workflow đã kết nối theo quyền của bạn.</p>
+      <p role="status" className="text-sm text-on-surface/70"><span className="tabular-nums">{visibleWorkflows.length}</span> quy trình phù hợp trong <span className="tabular-nums">{workflows.length}</span> quy trình đã kết nối theo quyền của bạn.</p>
       {!visibleWorkflows.length && <button type="button" onClick={() => filter("", "")} className={cn("rounded-xl border border-outline-variant px-3 py-2 text-sm", focus)}>Xóa bộ lọc</button>}
     </div>}
     {selected && !loading && <form onSubmit={event => { event.preventDefault(); void analyze(); }} className="space-y-4">
@@ -76,9 +76,9 @@ export function AssistantWorkflowEditor() {
           {visibleWorkflows.map(workflow => <option key={workflow.actionId} value={workflow.actionId}>{workflow.title}</option>)}
         </select>
       </label>
-      {dirty && <p className="text-xs text-on-surface/70">Lưu hoặc bỏ thay đổi trước khi chọn workflow khác.</p>}
+      {dirty && <p className="text-xs text-on-surface/70">Lưu hoặc bỏ thay đổi trước khi chọn quy trình khác.</p>}
       <div className="space-y-2">
-        <label htmlFor="assistant-workflow-text" className="text-sm font-medium">Mô tả workflow</label>
+        <label htmlFor="assistant-workflow-text" className="text-sm font-medium">Mô tả quy trình</label>
         <textarea id="assistant-workflow-text" value={text} disabled={Boolean(busy)} maxLength={12000} rows={12} required aria-invalid={Boolean(error)} onChange={event => { setText(event.target.value); setPreview(null); setNotice(""); setError(""); }} aria-describedby={error ? "assistant-workflow-help assistant-workflow-error" : "assistant-workflow-help"} className={cn(control, "resize-y leading-relaxed", focus)} />
         <p id="assistant-workflow-help" className="text-pretty text-sm text-on-surface/70">Ví dụ: “Yêu cầu tên, email và ngày sinh. Thiếu lương thì điền 0. Hỏi email trước. Đủ thông tin thì yêu cầu xác nhận.” Bạn có thể viết lại toàn bộ mẫu theo nhu cầu.</p>
       </div>
@@ -89,14 +89,14 @@ export function AssistantWorkflowEditor() {
         <button type="button" disabled={Boolean(busy)} onClick={() => setResetOpen(true)} className={cn("rounded-xl border border-outline-variant px-3 py-2 text-sm", focus)}>Khôi phục mẫu</button>
       </div>
       {busy === "analyzing" && <p role="status" className="text-sm text-on-surface/70">Đang đọc mô tả và kiểm tra quy tắc. Chưa lưu thay đổi.</p>}
-      {preview && <section aria-label="Bản diễn giải workflow" className="space-y-3 rounded-xl border border-outline-variant bg-surface-container-low p-4">
+      {preview && <section aria-label="Bản diễn giải quy trình" className="space-y-3 rounded-xl border border-outline-variant bg-surface-container-low p-4">
         <h4 className="text-balance text-sm font-semibold">Trợ lý sẽ áp dụng như sau</h4>
         <p className="whitespace-pre-wrap break-words text-pretty text-sm leading-relaxed">{workflowToText(preview)}</p>
         <p className="text-pretty text-xs text-on-surface/70">Kiểm tra bản diễn giải trước khi lưu. Cài đặt “Luôn xác nhận” của trợ lý vẫn được áp dụng nếu đang bật.</p>
-        <button type="button" disabled={Boolean(busy)} onClick={() => void save()} className={cn("rounded-xl bg-primary px-4 py-2 text-sm text-on-primary disabled:opacity-40", focus)}>{busy === "saving" ? "Đang lưu…" : "Lưu workflow"}</button>
+        <button type="button" disabled={Boolean(busy)} onClick={() => void save()} className={cn("rounded-xl bg-primary px-4 py-2 text-sm text-on-primary disabled:opacity-40", focus)}>{busy === "saving" ? "Đang lưu…" : "Lưu quy trình"}</button>
       </section>}
     </form>}
     {error && <p id="assistant-workflow-error" role="alert" className="whitespace-pre-wrap text-pretty text-sm text-error">{error}</p>}
-    <ConfirmDialog isOpen={resetOpen} isSubmitting={busy === "saving"} title="Khôi phục workflow mẫu?" description="Mô tả và quy tắc của workflow này sẽ được thay bằng mẫu." confirmLabel="Khôi phục" onClose={() => setResetOpen(false)} onConfirm={() => save(true)} />
+    <ConfirmDialog isOpen={resetOpen} isSubmitting={busy === "saving"} title="Khôi phục quy trình mẫu?" description="Mô tả và quy tắc của quy trình này sẽ được thay bằng mẫu." confirmLabel="Khôi phục" onClose={() => setResetOpen(false)} onConfirm={() => save(true)} />
   </section>;
 }

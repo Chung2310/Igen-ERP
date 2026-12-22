@@ -1,3 +1,4 @@
+import { assertFinancialReports } from "../../../service/erp-reports";
 import type { NextFunction, Request, Response } from "express";
 import { resolveFinanceScopeFromRequest, requireFinanceBranch } from "../contracts";
 import { ReceivableLedgerService } from "../services/receivable-ledger.service";
@@ -13,8 +14,16 @@ export function createReceivableController(dependencies: any) {
   return {
     list: run(async (req) => dependencies.list(await scope(req), req.query)),
     detail: run(async (req) => dependencies.detail(await scope(req), req.params.id)),
-    aging: run(async (req) => dependencies.aging(await scope(req))),
-    byCustomer: run(async (req) => dependencies.byCustomer(await scope(req), req.query?.customerId ? String(req.query.customerId) : undefined)),
+    aging: run(async (req) => {
+      const tenant = await scope(req);
+      await assertFinancialReports(tenant.companyCode);
+      return dependencies.aging(tenant);
+    }),
+    byCustomer: run(async (req) => {
+      const tenant = await scope(req);
+      await assertFinancialReports(tenant.companyCode);
+      return dependencies.byCustomer(tenant, req.query?.customerId ? String(req.query.customerId) : undefined);
+    }),
     collect: run(async (req) => dependencies.collect(await scope(req), req.params.id, validateCollection(req.body), (req as any).user || {})),
     adjust: run(async (req) => dependencies.adjust(await scope(req), req.params.id, validateAdjustment(req.body), (req as any).user || {})),
     writeOff: run(async (req) => dependencies.writeOff(await scope(req), req.params.id, validateReason(req.body), (req as any).user || {})),

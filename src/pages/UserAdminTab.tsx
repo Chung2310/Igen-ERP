@@ -19,7 +19,7 @@ import { CompanyModal } from "../components/user-admin/CompanyModal";
 import { UserAdminHeader } from "../components/user-admin/UserAdminHeader";
 import { UserAdminTabs } from "../components/user-admin/UserAdminTabs";
 import { UserFiltersBar } from "../components/user-admin/UserFiltersBar";
-import { UserListTable } from "../components/user-admin/UserListTable";
+import { canViewUserActivity, UserListTable } from "../components/user-admin/UserListTable";
 import { CompanyEditFormState, CompanyFormState } from "../components/user-admin/types";
 import { UserFormModal } from "../components/user-admin/UserFormModal";
 import { RoleModal } from "../components/user-admin/RoleModal";
@@ -142,7 +142,10 @@ export default function UserAdminTab({ section }: { section?: "users" | "roles" 
   // Role Permission States
   const [rolePermissionsList, setRolePermissionsList] = useState<RolePermission[]>([]);
   const [systemPermissions, setSystemPermissions] = useState<Permission[]>([]);
-  const [roleLoading, setRoleLoading] = useState(false);
+  const [roleLoading, setRoleLoading] = useState(true);
+  const [fixedRoles, setFixedRoles] = useState(false);
+  const [roleError, setRoleError] = useState(false);
+  const roleRequest = React.useRef(0);
 
   // Add / Edit Role Modal States
   const [isRoleModalOpen, setIsRoleModalOpen] = useState(false);
@@ -245,20 +248,27 @@ export default function UserAdminTab({ section }: { section?: "users" | "roles" 
   };
 
   const fetchRolePermissions = async () => {
+    const request = ++roleRequest.current;
     setRoleLoading(true);
+    setRoleError(false);
     try {
       let code = undefined;
       if (userProfile?.role === "superadmin") {
-        code = selectedCompanyCode === "all" ? "SYSTEM" : selectedCompanyCode;
+        code = isUserModalOpen && userCompanyCode ? userCompanyCode : selectedCompanyCode === "all" ? "SYSTEM" : selectedCompanyCode;
       } else {
         code = userProfile?.companyCode;
       }
-      const data = await rolePermissionService.getRolePermissions(code);
-      setRolePermissionsList(data);
+      const result = await rolePermissionService.getRolePermissions(code);
+      if (request !== roleRequest.current) return;
+      setFixedRoles(result.fixedRoles);
+      setRolePermissionsList(result.data);
     } catch (error) {
+      if (request !== roleRequest.current) return;
+      setRoleError(true);
+      setRolePermissionsList([]);
       console.error("Lấy cấu hình vai trò thất bại:", error);
     } finally {
-      setRoleLoading(false);
+      if (request === roleRequest.current) setRoleLoading(false);
     }
   };
 
@@ -281,7 +291,6 @@ export default function UserAdminTab({ section }: { section?: "users" | "roles" 
     window.addEventListener("user-mutation", refreshUsersAfterMutation);
     fetchUsers();
     fetchCompanies();
-    fetchRolePermissions();
     fetchSystemPermissions();
     return () => window.removeEventListener("user-mutation", refreshUsersAfterMutation);
   }, [userProfile?.uid, userProfile?.role, userProfile?.companyCode, userProfile?.branchId, selectedCompanyCode, activeBranchId]);
@@ -306,7 +315,12 @@ export default function UserAdminTab({ section }: { section?: "users" | "roles" 
     setUserPage(1);
   }, [searchQuery, filterStartDate, filterEndDate, selectedCompanyCode, userProfile?.role]);
 
+  useEffect(() => {
+    void fetchRolePermissions();
+  }, [userProfile?.uid, userProfile?.role, userProfile?.companyCode, selectedCompanyCode, isUserModalOpen, userCompanyCode]);
+
   const getAvailableRoles = () => {
+    if (roleLoading || roleError) return [];
     const defaultRoles = [
       { role: "pt", displayName: "PT", level: 4 },
       { role: "user", displayName: "USER (Nhân viên)", level: 4 },
@@ -339,7 +353,7 @@ export default function UserAdminTab({ section }: { section?: "users" | "roles" 
     const allRoles = [...defaultRoles, ...customRoles];
     const callerLevel = userProfile?.role === "superadmin" ? 1 : 2;
 
-    return allRoles.filter(r => r.level >= callerLevel);
+    return allRoles.filter(r => r.level >= callerLevel && (!fixedRoles || rolePermissionsList.some(item => item.role === r.role)));
   };
 
   // Filter visible users:
@@ -542,6 +556,10 @@ export default function UserAdminTab({ section }: { section?: "users" | "roles" 
 
   const handleRegisterUser = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (roleLoading || roleError || !getAvailableRoles().some(item => item.role === userRole)) {
+      toast.warning("Vui lòng chọn vai trò phù hợp với gói của doanh nghiệp.");
+      return;
+    }
     if (!userDisplayName.trim() || !userEmail.trim() || !userCompanyCode) {
       toast.warning("Vui lòng điền đầy đủ thông tin người dùng!");
       return;
@@ -575,7 +593,7 @@ export default function UserAdminTab({ section }: { section?: "users" | "roles" 
       if (editingUser) {
         await authService.updateUser(editingUser.uid, {
           displayName: userDisplayName.trim(),
-          role: userRole,
+          ...(userRole !== editingUser.role || userCompanyCode !== editingUser.companyCode ? { role: userRole } : {}),
           companyCode: userCompanyCode,
           companyName: compName,
           parentId: userParentId || null,
@@ -766,7 +784,10 @@ export default function UserAdminTab({ section }: { section?: "users" | "roles" 
               </div>
             ) : (
               <UserListTable
-                users={paginatedVisibleUsers}
+                users={paginatedVisibleUsers.map(user =>
+                  fixedRoles && !roleLoading && !roleError && !rolePermissionsList.some(item => item.role === user.role)
+                    ? { ...user, role: "user" as const } : user
+                )}
                 currentUser={userProfile}
                 rolePermissionsList={rolePermissionsList}
                 userPage={safeUserPage}
@@ -787,7 +808,12 @@ export default function UserAdminTab({ section }: { section?: "users" | "roles" 
           </div>
         </>      ) : (
         <div className="flex-1 space-y-3 overflow-y-auto p-3" id="roles_permissions_tab_content">
-          <div className="flex flex-wrap items-center gap-3">
+          {!roleLoading && !roleError && (fixedRoles ? (
+            <p className="text-pretty text-sm text-on-surface-variant">
+              Gói Cơ bản có 3 vai trò mặc định. Khi hạ gói, tài khoản có vai trò khác dùng quyền Nhân viên.
+              Các quyền tùy chỉnh được lưu và áp dụng lại khi nâng gói.
+            </p>
+          ) : <div className="flex flex-wrap items-center gap-3">
             <button
               disabled={!(userProfile?.role === "superadmin" || userProfile?.role === "admin" || userProfile?.permissions?.includes("*") || userProfile?.permissions?.includes("access:manage"))}
               onClick={() => {
@@ -804,13 +830,17 @@ export default function UserAdminTab({ section }: { section?: "users" | "roles" 
               <Plus className="h-3.5 w-3.5" />
               Thêm vai trò tùy chỉnh
             </button>
-          </div>
+          </div>)}
 
           {roleLoading ? (
-            <div className="h-48 flex flex-col items-center justify-center text-center">
-              <RefreshCw className="h-8 w-8 text-indigo-650 animate-spin mb-3" />
-              <span className="text-sm text-slate-500">Đang tải danh sách vai trò...</span>
+            <div role="status" className="flex h-48 flex-col items-center justify-center text-center">
+              <RefreshCw aria-hidden="true" className="mb-3 size-8 text-primary motion-safe:animate-spin" />
+              <span className="text-sm text-on-surface-variant">Đang tải danh sách vai trò...</span>
             </div>
+          ) : roleError ? (
+            <p role="alert" className="text-sm text-on-surface">Không tải được vai trò.
+              <button type="button" className="px-2 py-2 text-primary underline" onClick={fetchRolePermissions}>Thử lại</button>
+            </p>
           ) : (
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
               {/* Render Default roles and Custom roles */}
@@ -857,7 +887,7 @@ export default function UserAdminTab({ section }: { section?: "users" | "roles" 
                 const customRolesList = rolePermissionsList.filter(rp => !["superadmin", "admin", "manager", "branch_owner", "teacher", "pt", "user", "pos_cashier"].includes(rp.role));
                 
                 const rolesToDisplay = [
-                  ...defaultRolesList.map(dr => {
+                  ...defaultRolesList.filter(dr => !fixedRoles || rolePermissionsList.some(item => item.role === dr.role)).map(dr => {
                     const dbRecord = rolePermissionsList.find(rp => rp.role === dr.role);
                     return {
                       ...dr,
@@ -881,7 +911,7 @@ export default function UserAdminTab({ section }: { section?: "users" | "roles" 
 
                 const canEditRole = (roleInfo: { role: string; level: number }) => {
                   const currentRole = userProfile?.role;
-                  if (!currentRole || roleInfo.role === "superadmin") return false;
+                  if (fixedRoles || !currentRole || roleInfo.role === "superadmin") return false;
                   if (currentRole === "superadmin" || currentRole === "admin") {
                     return roleInfo.role !== "admin";
                   }
@@ -898,7 +928,7 @@ export default function UserAdminTab({ section }: { section?: "users" | "roles" 
                         <div className="flex justify-between items-start">
                           <div>
                             <span className="inline-flex rounded-sm border border-outline-variant bg-surface px-2 py-0.5 text-xs font-medium text-on-surface-variant">
-                              Cấp {userProfile?.role === "superadmin" ? roleInfo.level : roleInfo.level - 1}
+                              Cấp {fixedRoles || userProfile?.role === "superadmin" ? roleInfo.level : roleInfo.level - 1}
                             </span>
                             <h3 className="mt-1 text-sm font-semibold text-on-surface">{roleInfo.displayName}</h3>
                             <span className="block text-xs font-normal text-on-surface-variant">Mã: {roleInfo.role}</span>
@@ -1042,7 +1072,7 @@ export default function UserAdminTab({ section }: { section?: "users" | "roles" 
 
 
       <RoleModal
-        open={isRoleModalOpen}
+        open={isRoleModalOpen && !fixedRoles && !roleLoading && !roleError}
         onClose={() => setIsRoleModalOpen(false)}
         editingRole={editingRole}
         roleSlug={roleSlug}
@@ -1094,7 +1124,7 @@ export default function UserAdminTab({ section }: { section?: "users" | "roles" 
         }}
       />
 
-      {activityUser && (
+      {activityUser && canViewUserActivity(userProfile) && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/70 p-4" role="dialog" aria-label="Lịch sử hoạt động người dùng">
           <div className="max-h-[90vh] w-full max-w-5xl overflow-y-auto rounded-2xl bg-slate-900 p-5 text-white shadow-2xl">
             <div className="mb-4 flex items-center justify-between"><div><h3 className="font-bold">Lịch sử hoạt động</h3><p className="text-sm text-slate-400">{activityUser.displayName || activityUser.email}</p></div><button type="button" onClick={() => setActivityUser(null)} aria-label="Đóng lịch sử hoạt động" className="rounded-lg p-2 hover:bg-white/10" data-erp-modal-close><X className="h-5 w-5" /></button></div>

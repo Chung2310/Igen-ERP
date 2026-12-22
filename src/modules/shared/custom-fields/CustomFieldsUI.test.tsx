@@ -3,6 +3,7 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { apiFetch } from "../../student-management/lib/api";
+import { CustomFieldPlan } from "./plan";
 import { useAuth } from "../../../context/AuthContext";
 import { CustomFieldDetails } from "./CustomFieldDetails";
 import { CustomFieldEditorModal } from "./CustomFieldEditorModal";
@@ -115,6 +116,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("hides stored values and management controls on Basic", () => {
+  mockedUseAuth.mockReturnValue({ userProfile: { role: "admin", permissions: ["settings:manage"] } } as ReturnType<typeof useAuth>);
+  render(<CustomFieldPlan.Provider value={false}>
+    <CustomFieldsSection moduleKey="students" values={{ extra: "stored" }} mode="create" onChange={vi.fn()} />
+    <CustomFieldDetails moduleKey="students" values={{ extra: "stored" }} />
+  </CustomFieldPlan.Provider>);
+  expect(document.body.textContent?.trim()).toBe("");
+});
+
 describe("CustomFieldRenderer", () => {
   it("maps every field type to an accessible controlled input", () => {
     const types: FieldDefinition["type"][] = [
@@ -163,18 +173,24 @@ describe("CustomFieldEditorModal", () => {
   it("validates label, unique select options, safe patterns and maxSizeMb bounds while preserving input after failed submit", async () => {
     const onSubmit = vi.fn().mockRejectedValue(new Error("Trùng tên"));
     render(<CustomFieldEditorModal open moduleKey="students" onClose={vi.fn()} onSubmit={onSubmit} />);
-    fireEvent.click(screen.getByRole("button", { name: /^lưu$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^lưu trường$/i }));
     expect(await screen.findByText(/nhập nhãn/i)).toBeTruthy();
     expect(screen.getByRole("alertdialog").querySelectorAll("button")).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: /đóng thông báo/i }));
     fireEvent.change(screen.getByLabelText(/nhãn trường/i), { target: { value: "Tài liệu" } });
-    fireEvent.change(screen.getByLabelText(/loại trường/i), { target: { value: "file" } });
+    fireEvent.click(screen.getByRole("button", { name: /loại trường/i }));
+    fireEvent.click(await screen.findByRole("option", { name: /^Tệp$/ }));
     fireEvent.change(screen.getByLabelText(/kích thước tối đa/i), { target: { value: "101" } });
-    fireEvent.click(screen.getByRole("button", { name: /^lưu$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^lưu trường$/i }));
+    const size = screen.getByLabelText(/kích thước tối đa/i);
+    expect(size.validity.rangeOverflow).toBe(true);
+    expect(onSubmit).not.toHaveBeenCalled();
+    // Exercise the application validation even when native constraints are bypassed.
+    act(() => { size.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
     expect(await screen.findByText(/1.*100/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /đóng thông báo/i }));
     fireEvent.change(screen.getByLabelText(/kích thước tối đa/i), { target: { value: "10" } });
-    fireEvent.click(screen.getByRole("button", { name: /^lưu$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^lưu trường$/i }));
     expect(await screen.findByText("Trùng tên")).toBeTruthy();
     expect(screen.getByLabelText(/nhãn trường/i).value).toBe("Tài liệu");
   });
@@ -183,14 +199,14 @@ describe("CustomFieldEditorModal", () => {
     const onSubmit = vi.fn().mockResolvedValue(undefined);
     render(<CustomFieldEditorModal open moduleKey="students" initialField={field({ isRequired: true })} onClose={vi.fn()} onSubmit={onSubmit} />);
     fireEvent.click(screen.getByLabelText(/hiển thị/i));
-    fireEvent.click(screen.getByRole("button", { name: /^lưu$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^lưu trường$/i }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ isVisible: false, isRequired: false })));
   });
 
   it("submits type-aware checkbox defaults", async () => {
     const submitBoolean = vi.fn().mockResolvedValue(undefined);
     render(<CustomFieldEditorModal open moduleKey="students" initialField={field({ type: "checkbox", defaultValue: false })} onClose={vi.fn()} onSubmit={submitBoolean} />);
-    fireEvent.click(screen.getByRole("button", { name: /^lưu$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^lưu trường$/i }));
     await waitFor(() => expect(submitBoolean).toHaveBeenCalledWith(expect.objectContaining({ defaultValue: false })));
   });
 
@@ -215,7 +231,7 @@ describe("CustomFieldsSection", () => {
     rerender(<CustomFieldsSection moduleKey="students" values={{ favoriteColor: "X", fixed: "keep" }} onChange={onChange} mode="create" isEditingFields={true} />);
     fireEvent.click(screen.getByRole("button", { name: /thêm trường/i }));
     fireEvent.change(screen.getByLabelText(/nhãn trường/i), { target: { value: "Mới" } });
-    fireEvent.click(screen.getByRole("button", { name: /^lưu$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^lưu trường$/i }));
     await waitFor(() => expect(customHook.createField).toHaveBeenCalled());
     expect(onChange).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: /lưu trữ/i }));

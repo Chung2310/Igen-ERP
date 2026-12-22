@@ -7,6 +7,7 @@ import { NotificationComposer } from "../pages/MarketingNotificationsPage";
 import { RetailInvoiceAutomation } from "./RetailInvoiceAutomation";
 
 const settings: MarketingSettings = {
+  advanced: true,
   companyCode: "ACME", timeZone: "Asia/Ho_Chi_Minh", sendTime: "08:00", attachInvoicePdf: false,
   remarketingInactiveDays: 90, remarketingCooldownDays: 180,
   thank_you: { enabled: false, channels: ["email"], subject: "Cảm ơn {{customerName}}", html: "<p>Đơn {{orderCode}}</p>" },
@@ -17,7 +18,15 @@ const settings: MarketingSettings = {
 beforeEach(() => {
   vi.spyOn(marketingApi, "getSettings").mockResolvedValue({ settings, channels: [], variables: [], defaults: {} as never });
   let current = settings;
-  vi.spyOn(marketingApi, "updateSettings").mockImplementation(async input => { current = { ...current, ...input }; return current; });
+  vi.spyOn(marketingApi, "updateSettings").mockImplementation(async input => {
+    current = {
+      ...current,
+      ...input,
+      birthday: { ...current.birthday, ...input.birthday },
+      thank_you: { ...current.thank_you, ...input.thank_you },
+    };
+    return current;
+  });
   vi.spyOn(broadcastApi, "audience").mockResolvedValue({ total: 0, sendable: 0, skipped: 0 });
   vi.spyOn(broadcastApi, "list").mockResolvedValue([]);
 });

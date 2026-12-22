@@ -1,3 +1,4 @@
+import { requireAdvancedPlan } from "../../middleware/feature-plan";
 import { Router } from "express";
 import { requireAuth } from "../../middleware/auth";
 import { requireModule } from "../../middleware/require-module";
@@ -44,5 +45,5 @@ retailRouter.use("/retail/warranty", retailWarrantyRoutes);
 retailRouter.use("/retail/after-sales", retailAfterSaleRoutes);
 retailRouter.use("/retail/partners", requireModule("retail-partner"), retailPartnerRoutes);
 retailRouter.use("/retail/payment-review", retailPaymentReviewRoutes);
-retailRouter.use("/retail/points", retailPointsRoutes);
+retailRouter.use("/retail/points", requireAdvancedPlan, retailPointsRoutes);
 retailRouter.use("/retail/finance", retailFinanceRoutes);

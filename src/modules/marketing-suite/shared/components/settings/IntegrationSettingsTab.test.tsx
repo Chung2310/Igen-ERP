@@ -19,8 +19,15 @@ vi.mock("./SepayConfigCard", () => ({
   ),
 }));
 
+it("hides Telegram independently of other integrations on Basic", () => {
+  render(<IntegrationSettingsTab userProfile={{ companyCode: "ERP", canUseCompanyCommunications: false } as UserProfile} />);
+  expect(screen.queryByTestId("telegram-card")).toBeNull();
+  expect(screen.getByTestId("sepay-card")).toBeDefined();
+  cleanup();
+});
+
 it("keeps HeyGen key management in Super Admin", () => {
-  const profile = { email: "admin@erp.test", role: "admin", companyCode: "ERP", permissions: ["social-integration:read", "social-integration:manage"] } as any;
+  const profile = { canUseCompanyCommunications: true, email: "admin@erp.test", role: "admin", companyCode: "ERP", permissions: ["social-integration:read", "social-integration:manage"] } as any;
   render(<IntegrationSettingsTab userProfile={profile} />);
 
   expect(screen.getByTestId("telegram-card")).toBeDefined();
@@ -71,7 +78,7 @@ it("configures a destination for a connected OA and lets it return to manual sel
   const save = vi.spyOn(leadModuleDestinationService, "save").mockImplementation(async ({ targetModule }) => ({ targetModule }));
   try {
     render(<IntegrationSettingsTab userProfile={{
-      companyCode: "ERP", permissions: ["social-integration:read", "social-integration:manage"],
+      companyCode: "ERP", canUseConversationSales: true, permissions: ["social-integration:read", "social-integration:manage"],
     } as UserProfile} />);
     const clinic = await screen.findByRole<HTMLSelectElement>("combobox", { name: "OA Phòng khám" });
     const school = screen.getByRole<HTMLSelectElement>("combobox", { name: "Page Tuyển sinh" });

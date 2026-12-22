@@ -69,6 +69,7 @@ export default function MarketingTab() {
     return () => window.removeEventListener(CAMPAIGN_MEDIA_EVENT, open);
   }, []);
   const isUserRole = userProfile?.role === "user" || userProfile?.role === "manager";
+  const advancedMarketing = userProfile?.canUseAdvancedMarketing === true;
   const canManageAutomation = userProfile?.role === "admin" || userProfile?.role === "superadmin"
     || Boolean(userProfile?.permissions?.some((permission) => permission === "*" || permission === "marketing:manage"));
   const canAccessSocialIntegrations = userProfile?.role === "admin" || userProfile?.role === "superadmin"
@@ -87,6 +88,9 @@ export default function MarketingTab() {
     ] : []),
   ] as const;
   const [subTab, setSubTab] = useSubTabRouter<MarketingSubTabType>(MARKETING_SUB_TAB_ROUTES as any, "TẠO CHIẾN DỊCH");
+  useEffect(() => {
+    if (!advancedMarketing && subTab === "NHẬT KÝ GỬI") setSubTab("CÀI ĐẶT TỰ ĐỘNG");
+  }, [advancedMarketing, subTab, setSubTab]);
   const { favoriteIds: favoriteStudioToolIds, toggleFavorite: toggleStudioToolFavorite } = useAssistantStudioToolFavorites();
   const [studioToolRequest, setStudioToolRequest] = useState<{ toolId: string | null; requestId: number } | null>(() => {
     const tool = new URLSearchParams(window.location.search).get("tool");
@@ -674,7 +678,9 @@ export default function MarketingTab() {
 
       {/* Sub Tabs control header switcher */}
       <ModuleNavigation label="Chức năng Phòng Marketing AI" activeValue={subTab} className="mb-2 lg:mb-0" id="marketing_sub_tabs_switch">
-        {MARKETING_SUB_TAB_ROUTES.filter(tabRoute => tabRoute.value !== "CÀI ĐẶT TỰ ĐỘNG").map(tabRoute => {
+        {MARKETING_SUB_TAB_ROUTES.filter(tab =>
+          tab.value !== "CÀI ĐẶT TỰ ĐỘNG" && (advancedMarketing || tab.value !== "NHẬT KÝ GỬI")
+        ).map(tabRoute => {
           const tab = tabRoute.value;
           const Icon = tab === "THÔNG BÁO" ? Bell : tab === "TẠO CHIẾN DỊCH" ? Sparkles : tab === "AI STUDIO" ? SolidAiStudioWandIcon : tab === "LỊCH ĐĂNG CONTENT" ? Calendar : tab === "KẾT NỐI MẠNG XÃ HỘI" ? ShareNetworkIcon : History;
           const filledIcon = tab === "AI STUDIO" ? <SolidAiStudioWandIcon /> : tab === "KẾT NỐI MẠNG XÃ HỘI" ? <ShareNetworkIcon weight="fill" /> : undefined;
@@ -716,6 +722,7 @@ export default function MarketingTab() {
 
           {subTab === "AI STUDIO" && (
             <AssistantStudio
+              canUseVisualTools={userProfile?.canUseAssistantVisualTools === true}
               initialToolRequest={studioToolRequest}
               favoriteToolIds={favoriteStudioToolIds}
               onToggleToolFavorite={toggleStudioToolFavorite}
@@ -769,7 +776,7 @@ export default function MarketingTab() {
 
           {subTab === "CÀI ĐẶT TỰ ĐỘNG" && <MarketingAutomationSettingsPage canManage={canManageAutomation} />}
           {subTab === "THÔNG BÁO" && <MarketingNotificationsPage />}
-          {subTab === "NHẬT KÝ GỬI" && <MarketingDeliveriesPage canManage={canManageAutomation} />}
+          {advancedMarketing && subTab === "NHẬT KÝ GỬI" && <MarketingDeliveriesPage canManage={canManageAutomation} />}
           {subTab === "KẾT NỐI MẠNG XÃ HỘI" && <CompanyIntegrationsTab userProfile={userProfile} />}
 
         </Suspense>

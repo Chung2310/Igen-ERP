@@ -98,7 +98,9 @@ export default function RetailSettingsPage() {
     setError("");
     try {
       const { companyCode: _companyCode, branchId: _branchId, ...input } = settings;
-      const updated = await retailSettingsApi.update(input, { companyCode, branchId: activeBranchId });
+      const { customerTiers: _tiers, tierEvaluationWindow: _window, ...salesSettings } =
+        input as typeof input & { tierEvaluationWindow?: unknown };
+      const updated = await retailSettingsApi.update(salesSettings, { companyCode, branchId: activeBranchId });
       setSettings(updated);
       setInitialSettings(updated);
       toast.success("Đã lưu cấu hình bán hàng chi nhánh thành công!");

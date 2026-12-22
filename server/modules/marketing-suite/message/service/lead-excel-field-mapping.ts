@@ -7,7 +7,10 @@ import type { LeadExcelBindings, LeadExcelColumnSource, LeadExcelFieldMapping, L
 import type { ILeadIntakeFieldSnapshot } from "../interface/crm-ticket.interface";
 import mongoose from "mongoose";
 
+import { hasAdvancedFeatures } from "../../../../service/erp-features";
+
 export async function excelTargetFields(companyCode: string, scope?: LeadExcelScope) {
+  if (!await hasAdvancedFeatures(companyCode)) return [];
   const allowedScopes = [{ platform: { $exists: false } }, ...(scope ? [{ platform: scope.platform, accountId: { $in: [scope.accountId, "default"] } }] : [])];
   const profiles = await LeadIntakeProfileModel.find({ companyCode, status: "active", $or: allowedScopes }).sort({ version: -1 }).lean();
   const company = profiles.find(p => !p.platform);

@@ -6,13 +6,44 @@ import { aiSubscriptionAdminService as api, formatAiPlanPrice, type AiSubscripti
 import SubscriptionPlanDialog from "./SubscriptionPlanDialog";
 import SubscriptionAssignmentPanel from "./SubscriptionAssignmentPanel";
 import UserSubscriptionAssignmentPanel from "./UserSubscriptionAssignmentPanel";
+import { ErpPlanCatalog, initialOptions, type GrantPreset } from "./ErpPlanCatalog";
 import ServicePlansPanel from "./ServicePlansPanel";
 import "./ai-subscriptions-admin.css";
 
 const number = (value: number) => value.toLocaleString("vi-VN");
 
 export default function AiSubscriptionsPage() {
-  const [view, setView] = useState<"plans" | "companies" | "users" | "services">("plans");
+  const [section, setSection] = useState<"catalog" | "grant" | "orders" | "custom" | "ai">("catalog");
+  const [options, setOptions] = useState(initialOptions);
+  const [preset, setPreset] = useState<GrantPreset>();
+  return <section className="sa-ai" aria-labelledby="sa-ai-title">
+    <header className="sa-ai-page-header">
+      <div className="sa-ai-heading-group">
+        <span className="sa-ai-page-icon"><Layers3 size={22} aria-hidden="true" /></span>
+        <div>
+          <p className="sa-ai-eyebrow">Quản lý dịch vụ</p>
+          <h2 id="sa-ai-title">Gói cước & hạn mức</h2>
+        </div>
+      </div>
+    </header>
+    <ModuleNavigation label="Quản lý gói cước" activeValue={section}>
+      {([
+        ["catalog", "Bảng giá ERP", Layers3], ["grant", "Cấp gói doanh nghiệp", Building2],
+        ["orders", "Đơn mua gói", CheckCircle2], ["custom", "Gói tùy chỉnh", Pencil], ["ai", "Gói AI riêng", Sparkles],
+      ] as const).map(([key, label, Icon]) => <ModuleNavigationButton key={key} active={section === key}
+        icon={<Icon />} aria-pressed={section === key} onClick={() => {
+          setSection(key);
+        }}>{label}</ModuleNavigationButton>)}
+    </ModuleNavigation>
+    {section === "catalog" ? <ErpPlanCatalog options={options} onChange={value => { setOptions(value); setPreset(undefined); }}
+      onChoose={choice => { setPreset(choice); setSection("grant"); }} />
+      : section === "ai" ? <SeparateAiPlans />
+      : <ServicePlansPanel key={section} section={section} preset={preset} onApplied={() => setPreset(undefined)} />}
+  </section>;
+}
+
+function SeparateAiPlans() {
+  const [view, setView] = useState<"plans" | "companies" | "users">("plans");
   const [plans, setPlans] = useState<AiSubscriptionPlan[]>([]);
   const [editor, setEditor] = useState<{ plan: AiSubscriptionPlan | null } | null>(null);
   const [query, setQuery] = useState("");
@@ -48,25 +79,21 @@ export default function AiSubscriptionsPage() {
   const activeCount = plans.filter((plan) => plan.active).length;
 
   return (
-    <section className="sa-ai" aria-labelledby="sa-ai-title">
+    <>
       <header className="sa-ai-page-header">
-        <div className="sa-ai-heading-group">
-          <span className="sa-ai-page-icon"><Sparkles size={22} aria-hidden="true" /></span>
-          <div>
-            <p className="sa-ai-eyebrow">Quản lý dịch vụ</p>
-            <h2 id="sa-ai-title">Gói cước & hạn mức</h2>
-          </div>
+        <div>
+          <h3>Gói AI riêng</h3>
+          <p className="sa-ai-muted">Quản lý lượt AI cấp riêng cho doanh nghiệp hoặc người dùng. Credit đi kèm gói ERP nằm trong mục Cấp gói doanh nghiệp.</p>
         </div>
         <button type="button" className="sa-ai-button sa-ai-button-primary" disabled={loading} onClick={createPlan}>
           <Plus size={17} aria-hidden="true" />Tạo gói AI
         </button>
       </header>
 
-      <ModuleNavigation label="Quản lý gói AI" activeValue={view}>
+      <ModuleNavigation label="Quản lý gói AI" layout="horizontal" scrollArrows activeValue={view}>
         <ModuleNavigationButton active={view === "plans"} icon={<Layers3 />} aria-pressed={view === "plans"} aria-controls="sa-ai-plans" onClick={() => setView("plans")}>Danh mục gói ({number(plans.length)})</ModuleNavigationButton>
-        <ModuleNavigationButton active={view === "companies"} icon={<Building2 />} aria-pressed={view === "companies"} aria-controls="sa-ai-companies" onClick={() => setView("companies")}>Cấp gói doanh nghiệp</ModuleNavigationButton>
-        <ModuleNavigationButton active={view === "users"} icon={<Sparkles />} aria-pressed={view === "users"} aria-controls="sa-ai-users" onClick={() => setView("users")}>Cấp gói người dùng</ModuleNavigationButton>
-        <ModuleNavigationButton active={view === "services"} icon={<Building2 />} aria-pressed={view === "services"} aria-controls="sa-ai-services" onClick={() => setView("services")}>Gói dịch vụ</ModuleNavigationButton>
+        <ModuleNavigationButton active={view === "companies"} icon={<Building2 />} aria-pressed={view === "companies"} aria-controls="sa-ai-companies" onClick={() => setView("companies")}>Cấp AI cho doanh nghiệp</ModuleNavigationButton>
+        <ModuleNavigationButton active={view === "users"} icon={<Sparkles />} aria-pressed={view === "users"} aria-controls="sa-ai-users" onClick={() => setView("users")}>Cấp AI cho người dùng</ModuleNavigationButton>
       </ModuleNavigation>
 
       {notice && <div className="sa-ai-feedback sa-ai-feedback-success" role="status"><CheckCircle2 size={18} aria-hidden="true" />{notice}</div>}
@@ -128,15 +155,12 @@ export default function AiSubscriptionsPage() {
         <UserSubscriptionAssignmentPanel plans={plans} plansLoading={loading} plansError={error} />
       </section>
 
-      <section id="sa-ai-services" hidden={view !== "services"} aria-label="Gói dịch vụ doanh nghiệp">
-        <ServicePlansPanel />
-      </section>
 
       {editor && <SubscriptionPlanDialog key={editor.plan?._id || "new"} plan={editor.plan} onClose={() => setEditor(null)} onSaved={(name) => {
         setNotice((editor.plan ? "Đã cập nhật gói “" : "Đã tạo gói “") + name + "”.");
         setEditor(null);
         refresh();
       }} />}
-    </section>
+    </>
   );
 }

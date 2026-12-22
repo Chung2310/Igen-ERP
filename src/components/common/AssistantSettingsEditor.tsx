@@ -23,7 +23,6 @@ const responseSettings: ToggleSetting[] = [
 ];
 
 const memorySettings: ToggleSetting[] = [
-  { key: "autoMemoryEnabled", label: "Tự động lưu thông tin hữu ích", help: "Chỉ lưu sở thích và quy ước ổn định. Bạn có thể xem, sửa hoặc xóa trong mục Ghi nhớ. Không lưu hồ sơ nghiệp vụ, dữ liệu nhạy cảm hay thông tin xác thực." },
   { key: "memoryEnabled", label: "Cho phép trợ lý dùng ghi nhớ của tôi", help: "Khi bật, trợ lý có thể tham khảo ghi nhớ trong các cuộc trò chuyện. Tắt mục này không xóa ghi nhớ hiện có." },
 ];
 
@@ -65,7 +64,7 @@ function PreferenceToggle({ item, checked, onChange }: {
   </label>;
 }
 
-export function AssistantSettingsEditor({ settings, onSave }: { settings: AssistantSettings; onSave: (value: AssistantSettings) => void }) {
+export function AssistantSettingsEditor({ settings, onSave, canPersonalize = false }: { canPersonalize?: boolean; settings: AssistantSettings; onSave: (value: AssistantSettings) => void }) {
   const [draft, setDraft] = useState(settings);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -171,6 +170,7 @@ export function AssistantSettingsEditor({ settings, onSave }: { settings: Assist
             </div>
           </section>
           <SettingsSection id="assistant-response-title" title="Trả lời và xác nhận" description="Chọn cách trợ lý phản hồi và xử lý các thao tác cập nhật." icon={Settings2}>
+            {canPersonalize && memorySettings.map(item => <PreferenceToggle key={item.key} item={item} checked={draft[item.key]} onChange={value => updateToggle(item.key, value)} />)}
             {responseSettings.map(item => <PreferenceToggle key={item.key} item={item} checked={draft[item.key]} onChange={value => updateToggle(item.key, value)} />)}
             <div className="space-y-2 py-4 first:pt-0 last:pb-0">
               <AssistantSpeechVoicePicker

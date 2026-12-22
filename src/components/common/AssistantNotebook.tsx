@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { ArrowLeft, ArrowLeftRight, BarChart3, Check, ChevronDown, FilePlus2, FileText, Filter, Link2, Mic, MoreVertical, Network, Plus, Search, Send, Star, Table2, Trash2 } from "lucide-react";
+import { isAssistantVisualTool } from "../../shared/assistant-visual-tools";
 import { cn } from "../../modules/student-management/lib/utils";
 import { assistantAgentService, type AgentChatMessage, type AgentKnowledge } from "../../services/assistantAgentService";
 import { AssistantFileTypeIcon } from "./AssistantFileTypeIcon";
@@ -45,7 +46,7 @@ function parseVisual(reply: string) {
   if (!points.length) throw new Error("AI chưa tạo được sản phẩm đầu ra.");
   return { title: data.title.slice(0, 120), points: points.map(point => ({ heading: point.heading.slice(0, 100), detail: point.detail.slice(0, 350), value: typeof point.value === "number" && Number.isFinite(point.value) ? point.value : undefined })) };
 }
-export function AssistantNotebook({ active = true, greetingName }: { active?: boolean; greetingName?: string }) {
+export function AssistantNotebook({ active = true, greetingName, canUseVisualTools = false }: { canUseVisualTools?: boolean; active?: boolean; greetingName?: string }) {
   const id = useId();
   const fileRef = useRef<HTMLInputElement>(null);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
@@ -69,6 +70,8 @@ export function AssistantNotebook({ active = true, greetingName }: { active?: bo
   const [messages, setMessages] = useState<AgentChatMessage[]>([]);
   const [requested, setRequested] = useState<OutputKind[]>([]);
   const [outputs, setOutputs] = useState<Visual[]>([]);
+  const availableOutput = (kind: OutputKind) => canUseVisualTools || !isAssistantVisualTool(kind);
+  const visibleOutputs = outputs.filter(output => availableOutput(output.kind));
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const selected = kinds.find(item => item.id === kind);
@@ -161,10 +164,11 @@ export function AssistantNotebook({ active = true, greetingName }: { active?: bo
     try {
       const result = await assistantAgentService.notebookChat(agent, history);
       setMessages(current => [...current, { role: "assistant", content: result.reply }]);
-      for (const outputKind of requested) {
+      for (const outputKind of requested.filter(availableOutput)) {
         try {
           const visual = await assistantAgentService.notebookChat({
             ...agent,
+            outputKind,
             instructions: "Từ nội dung phân tích, tạo " + (outputKind === "mindmap" ? "sơ đồ tư duy" : outputKind === "infographic" ? "infographic" : outputKind === "report" ? "báo cáo" : "biểu đồ") + " bằng tiếng Việt. Chỉ trả về JSON hợp lệ theo mẫu {\"title\":\"...\",\"points\":[{\"heading\":\"...\",\"detail\":\"...\"}]}. Có 3 đến 8 points. Với biểu đồ, mỗi point cần thêm value là số. Không thêm markdown hoặc bịa dữ liệu.",
           }, [{ role: "user", content: "Yêu cầu: " + prompt + "\nNội dung phân tích:\n" + result.reply }]);
           setOutputs(current => [{ id: crypto.randomUUID(), kind: outputKind, ...parseVisual(visual.reply) }, ...current]);
@@ -234,9 +238,9 @@ export function AssistantNotebook({ active = true, greetingName }: { active?: bo
         </section>
         <section aria-labelledby={id + "-outputs"} className="flex min-h-52 min-w-0 flex-col rounded-xl border border-outline-variant bg-surface-container-lowest p-3">
           <h2 id={id + "-outputs"} className="text-base font-semibold">Sản phẩm đầu ra</h2>
-          <div className="mt-4 grid grid-cols-2 gap-2">{outputTypes.map(({ id: type, label, Icon }) => <button key={type} type="button" aria-pressed={requested.includes(type)} onClick={() => toggleOutput(type)} className={cn("notebook-accent flex min-h-16 flex-col justify-between rounded-lg border p-2 text-left text-sm", "notebook-accent--" + type, focus)}><Icon className="size-4" aria-hidden="true" /><span className="flex items-center gap-1">{label}{requested.includes(type) && <Check className="size-3" aria-hidden="true" />}</span></button>)}</div>
+          <div className="mt-4 grid grid-cols-2 gap-2">{outputTypes.filter(type => availableOutput(type.id)).map(({ id: type, label, Icon }) => <button key={type} type="button" aria-pressed={requested.includes(type)} onClick={() => toggleOutput(type)} className={cn("notebook-accent flex min-h-16 flex-col justify-between rounded-lg border p-2 text-left text-sm", "notebook-accent--" + type, focus)}><Icon className="size-4" aria-hidden="true" /><span className="flex items-center gap-1">{label}{requested.includes(type) && <Check className="size-3" aria-hidden="true" />}</span></button>)}</div>
           <div className="mt-4 flex flex-1 flex-col border-t border-outline-variant pt-4">
-            {outputs.length ? <div className="space-y-4">{outputs.map(output => <article key={output.id} className="rounded-xl border border-outline-variant p-3"><span className={cn("notebook-prompt-icon text-xs", "notebook-accent--" + output.kind)}>{outputTypes.find(type => type.id === output.kind)?.label}</span><h3 className="mt-2 text-balance text-sm font-semibold">{output.title}</h3><div className={cn("mt-3 gap-2", output.kind === "infographic" ? "grid grid-cols-2" : "flex flex-col")}>{output.points.map((point, index) => <div key={index} className={cn("notebook-output-point rounded-lg border p-2", "notebook-accent--" + output.kind, output.kind === "mindmap" && "ml-3 border-l-2")}><p className="notebook-prompt-icon text-xs font-semibold">{point.heading}</p>{output.kind === "chart" && typeof point.value === "number" && <div className="mt-2 h-2 rounded-full bg-surface-container-high"><div className="h-full rounded-full" style={{ backgroundColor: "var(--notebook-accent)", width: Math.max(3, Math.min(100, 100 * Math.abs(point.value) / Math.max(1, ...output.points.map(item => Math.abs(item.value ?? 0))))) + "%" }} /></div>}<p className="mt-1 text-pretty text-xs text-on-surface-variant">{point.detail}</p></div>)}</div></article>)}</div> : <div className="flex flex-1 flex-col items-center justify-center gap-2 py-8 text-center text-sm text-on-surface-variant"><AssistantFileTypeIcon fileName="ket-qua.txt" className="size-12" tone="primary" /><p className="max-w-44 text-pretty">Sản phẩm đầu ra sẽ được tạo tại đây</p></div>}
+            {visibleOutputs.length ? <div className="space-y-4">{visibleOutputs.map(output => <article key={output.id} className="rounded-xl border border-outline-variant p-3"><span className={cn("notebook-prompt-icon text-xs", "notebook-accent--" + output.kind)}>{outputTypes.find(type => type.id === output.kind)?.label}</span><h3 className="mt-2 text-balance text-sm font-semibold">{output.title}</h3><div className={cn("mt-3 gap-2", output.kind === "infographic" ? "grid grid-cols-2" : "flex flex-col")}>{output.points.map((point, index) => <div key={index} className={cn("notebook-output-point rounded-lg border p-2", "notebook-accent--" + output.kind, output.kind === "mindmap" && "ml-3 border-l-2")}><p className="notebook-prompt-icon text-xs font-semibold">{point.heading}</p>{output.kind === "chart" && typeof point.value === "number" && <div className="mt-2 h-2 rounded-full bg-surface-container-high"><div className="h-full rounded-full" style={{ backgroundColor: "var(--notebook-accent)", width: Math.max(3, Math.min(100, 100 * Math.abs(point.value) / Math.max(1, ...output.points.map(item => Math.abs(item.value ?? 0))))) + "%" }} /></div>}<p className="mt-1 text-pretty text-xs text-on-surface-variant">{point.detail}</p></div>)}</div></article>)}</div> : <div className="flex flex-1 flex-col items-center justify-center gap-2 py-8 text-center text-sm text-on-surface-variant"><AssistantFileTypeIcon fileName="ket-qua.txt" className="size-12" tone="primary" /><p className="max-w-44 text-pretty">Sản phẩm đầu ra sẽ được tạo tại đây</p></div>}
           </div>
         </section>
       </div>

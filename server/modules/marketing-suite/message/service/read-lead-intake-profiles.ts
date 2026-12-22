@@ -1,3 +1,4 @@
+import { hasAdvancedFeatures } from "../../../../service/erp-features";
 import { LeadIntakeProfileModel } from "../model/lead-intake-profile.model";
 
 export async function readLeadIntakeProfiles(
@@ -5,6 +6,7 @@ export async function readLeadIntakeProfiles(
   platform: "facebook" | "zalo" | "tiktok",
   accountId: string,
 ) {
+  if (!await hasAdvancedFeatures(companyCode)) return { account: undefined, company: undefined };
   const profiles = await LeadIntakeProfileModel.find({
     companyCode,
     status: "active",

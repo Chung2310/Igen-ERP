@@ -1,3 +1,6 @@
+import { WorkPlan } from "./WorkPlan";
+import { FinancialReportsAccess } from "./FinancialReportsAccess";
+import { CustomFieldPlan } from "../modules/shared/custom-fields/plan";
 import React, { createContext, useContext, useState, useEffect } from "react";
 import type { User } from "firebase/auth";
 import { authService } from "../services/authService";
@@ -32,6 +35,7 @@ interface AuthContextType {
 
 const SESSION_REPLACED_EVENT = "auth:session-replaced";
 const SESSION_REPLACED_CODE = "SESSION_REPLACED";
+
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
@@ -119,14 +123,35 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     if (!userProfile?.companyCode) return;
     const companyCode = userProfile.companyCode.trim().toUpperCase();
-    return socketService.on("company_modules_updated", (value: unknown) => {
+    let revision = 0;
+    const refreshPlan = () => {
+      const update = ++revision;
+      void authService.getMe().then(profile => {
+        if (update !== revision || profile?.companyCode?.trim().toUpperCase() !== companyCode) return;
+        setUser(profile as any);
+        setUserProfile(profile);
+      }).catch(error => console.error("Không thể tải lại quyền theo gói:", error));
+    };
+    const expires = Date.parse(userProfile.subscriptionExpiresAt || "");
+    let expiryTimer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      const delay = expires - Date.now();
+      if (delay <= 0) { refreshPlan(); return; }
+      expiryTimer = setTimeout(schedule, Math.min(delay + 250, 86400000));
+    };
+    if (expires > Date.now()) schedule();
+    const unsubscribe = socketService.on("company_modules_updated", (value: unknown) => {
       const event = normalizeCompanyModulesEvent(value);
       if (!event || event.companyCode !== companyCode) return;
-      setUser((current) => current ? ({ ...current, enabledModules: event.enabledModules } as any) : current);
-      setUserProfile((current) => current ? ({ ...current, enabledModules: event.enabledModules }) : current);
+      // Module events carry the configured list, not the subscription entitlements.
+      const enabledModules = event.enabledModules.filter(key => key !== "social-marketing" && key !== "company-knowledge");
+      setUser((current) => current ? ({ ...current, enabledModules } as any) : current);
+      setUserProfile((current) => current ? ({ ...current, enabledModules }) : current);
+      refreshPlan();
       toast.success("Quyền truy cập module của doanh nghiệp vừa được cập nhật.");
     });
-  }, [userProfile?.companyCode]);
+    return () => { revision++; clearTimeout(expiryTimer); unsubscribe(); };
+  }, [userProfile?.companyCode, userProfile?.subscriptionExpiresAt]);
 
 
   useEffect(() => {
@@ -336,7 +361,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         hasPermission,
       }}
     >
-      {children}
+      <FinancialReportsAccess.Provider value={userProfile?.canUseFinancialReports === true}>
+        <CustomFieldPlan.Provider value={userProfile?.canUseCustomFields === true}>
+          <WorkPlan.Provider value={userProfile?.canUseWorkManagement === true}>
+            {children}
+          </WorkPlan.Provider>
+        </CustomFieldPlan.Provider>
+      </FinancialReportsAccess.Provider>
     </AuthContext.Provider>
   );
 };

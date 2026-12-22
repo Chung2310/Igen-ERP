@@ -1,13 +1,12 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, react-hooks/set-state-in-effect */
 import { useState, useEffect, useRef, useCallback } from "react";
 import {
-  ArrowLeft, Bell, LogOut, Settings, X, Package, CheckCheck, Send,
+  ArrowLeft, Bell, LogOut, Settings, Package, CheckCheck, Send,
   Briefcase, GraduationCap, Clock, LogOut as LogOutIcon,
 } from "lucide-react";
 import { TabType } from "../types";
 import { useAuth } from "../context/AuthContext";
 import { useBranch } from "../context/BranchContext";
-import { authService } from "../services/authService";
 import { canViewAiSubscription, isModuleEnabled } from "../config/modules";
 import { PRIVACY_POLICY_URL, TERMS_OF_SERVICE_URL, USER_DATA_DELETION_URL } from "../config/brand";
 import { HEADER_MODULE_LABELS } from "../config/header-module-label";
@@ -17,6 +16,8 @@ import { socketService } from "../services/socketService";
 import AttendanceCameraModal from "../components/attendance/AttendanceCameraModal";
 import { ATTENDANCE_FACE_CHECK_ENABLED } from "../config/attendanceFaceCheck";
 import BranchSwitcher from "../components/BranchSwitcher";
+import { ErpModal } from "../components/common/ErpModal";
+import PersonalIntegrationsTab from "../modules/marketing-suite/shared/components/settings/PersonalIntegrationsTab";
 import { ConfirmDialog } from "../components/common/ConfirmDialog";
 import { ModuleLauncherLogo } from "../components/common/ModuleLauncherLogo";
 import { AiAssistantIcon, AttendanceCheckInIcon, MorePoliciesIcon, PaidWalletIcon } from "../components/common/HeaderShortcutIcons";
@@ -101,8 +102,7 @@ export default function Header({ currentTab, onSearchSelect, onAssistantOpen, va
     };
   }, [showPoliciesMenu]);
   const [showTelegramModal, setShowTelegramModal] = useState(false);
-  const [telegramLink, setTelegramLink] = useState<any>(null);
-  const [telegramLoading, setTelegramLoading] = useState(false);
+
   const [notifs, setNotifs] = useState<WebNotification[]>([]);
   const [unreadCount, setUnreadCount] = useState<number>(0);
   const closeLogoutConfirm = useCallback(() => {
@@ -249,16 +249,6 @@ export default function Header({ currentTab, onSearchSelect, onAssistantOpen, va
   const hasCheckIn = !!todayTimekeeping?.checkIn;
   const hasCheckOut = !!todayTimekeeping?.checkOut;
 
-  const loadTelegramLinkStatus = async () => {
-    if (!userProfile) return;
-    try {
-      const data = await authService.getTelegramLinkStatus();
-      setTelegramLink(data);
-    } catch (error) {
-      console.error("Lỗi lấy trạng thái Telegram:", error);
-    }
-  };
-
   // ─── helpers & API calls ────────────────────────────────────
   const fetchNotifications = async () => {
     if (!userProfile) return;
@@ -346,33 +336,7 @@ export default function Header({ currentTab, onSearchSelect, onAssistantOpen, va
   }, [userProfile?.uid]);
 
 
-  useEffect(() => {
-    loadTelegramLinkStatus();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userProfile?.uid]);
 
-  useEffect(() => {
-    if (!showTelegramModal || !userProfile) {
-      return;
-    }
-
-    loadTelegramLinkStatus();
-
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible") {
-        loadTelegramLinkStatus();
-      }
-    };
-
-    window.addEventListener("focus", loadTelegramLinkStatus);
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-
-    return () => {
-      window.removeEventListener("focus", loadTelegramLinkStatus);
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showTelegramModal, userProfile?.uid]);
 
   return (
     <>
@@ -657,6 +621,15 @@ export default function Header({ currentTab, onSearchSelect, onAssistantOpen, va
                       <span className="flex-1">Thông báo</span>
                       {unreadCount > 0 && <span className="rounded-full bg-red-500 px-1.5 py-0.5 text-[9px] font-bold text-white">{unreadCount > 9 ? "9+" : unreadCount}</span>}
                     </button>
+                  {userProfile?.canUseCompanyCommunications && (
+                    <button type="button" aria-haspopup="dialog" onClick={() => {
+                      setShowProfileMenu(false);
+                      setShowTelegramModal(true);
+                    }} className="flex min-h-11 w-full items-center gap-2.5 rounded-xl bg-surface-container-lowest px-3 py-2 text-left text-xs font-semibold text-on-surface hover:bg-surface focus-visible:outline-2 focus-visible:outline-primary">
+                      <Send aria-hidden="true" className="size-4 text-primary" />
+                      Liên kết Telegram
+                    </button>
+                  )}
                   {userProfile && canUseTimekeeping && !hasCheckOut && (
                     <button
                       onClick={() => {
@@ -699,103 +672,13 @@ export default function Header({ currentTab, onSearchSelect, onAssistantOpen, va
         </div>
 
 
-        {showTelegramModal && (
-          <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/55 p-4" onClick={() => setShowTelegramModal(false)}>
-            <div className="relative w-full max-w-sm rounded-3xl border border-gray-100 bg-white p-5 shadow-2xl max-h-[90dvh] overflow-y-auto overscroll-contain" onClick={(e) => e.stopPropagation()}>
-              <button
-                onClick={() => setShowTelegramModal(false)}
-                className="absolute right-4 top-4 rounded-full p-2 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600"
-               data-erp-modal-close aria-label="Đóng">
-                <X className="h-4 w-4" />
-              </button>
-
-              <div className="mb-4">
-                <div className="mb-2 inline-flex rounded-2xl bg-sky-50 p-2 text-[#00ADFC]">
-                  <Send className="h-4 w-4" />
-                </div>
-                <h3 className="text-base font-bold text-gray-900">Liên kết Telegram</h3>
-                <p className="mt-1 text-xs text-gray-500">Chỉ dùng link liên kết từ web, không dùng đăng nhập Telegram nữa.</p>
-              </div>
-
-              <div className="rounded-2xl border border-gray-100 bg-gray-50 px-4 py-3">
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-xs font-semibold text-gray-600">Trạng thái</span>
-                  <span className={`rounded-full px-2 py-1 text-[10px] font-bold ${telegramLink?.linked ? "bg-sky-100 text-[#00ADFC]" : "border border-gray-200 bg-white text-gray-500"}`}>
-                    {telegramLink?.linked ? "Đã liên kết" : "Chưa liên kết"}
-                  </span>
-                </div>
-                {telegramLink?.linked && (
-                  <p className="mt-2 text-[11px] text-gray-500">Telegram đã được liên kết với tài khoản này.</p>
-                )}
-                {!telegramLink?.linked && telegramLink?.pendingCode && (
-                  <p className="mt-2 text-[11px] text-gray-500">Web sẽ tự cập nhật ngay sau khi bạn liên kết xong trên Telegram.</p>
-                )}
-              </div>
-
-              {!telegramLink?.linked && (
-                <div className="mt-4 rounded-2xl border border-sky-100 bg-sky-50/70 p-4">
-                  <p className="text-[11px] font-semibold text-sky-700">1. Mở bot</p>
-                  <a
-                    href={`https://t.me/${telegramLink?.botUsername || "iGEN_ERP_Bot"}?start=${encodeURIComponent(telegramLink?.pendingCode || "")}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="mt-1 inline-block text-sm font-bold text-sky-800 underline decoration-sky-300 underline-offset-4"
-                  >
-                    Mở @{telegramLink?.botUsername || "iGEN_ERP_Bot"}
-                  </a>
-                  <p className="mt-3 text-[11px] font-semibold text-sky-700">2. Mã dự phòng</p>
-                  <div className="mt-1 rounded-xl bg-white px-3 py-2 font-mono text-sm font-bold text-gray-900">
-                    /link {telegramLink?.pendingCode || "......"}
-                  </div>
-                  <p className="mt-2 text-[11px] text-gray-500">Thông thường chỉ cần bấm link mở bot ở trên. Lệnh này chỉ là phương án dự phòng.</p>
-                </div>
-              )}
-
-              <div className="mt-4 flex gap-2">
-                {!telegramLink?.linked && (
-                  <button
-                    onClick={async () => {
-                      try {
-                        setTelegramLoading(true);
-                        const data = await authService.createTelegramLinkCode();
-                        setTelegramLink(data);
-                        toast.success("Đã tạo mã liên kết Telegram.");
-                      } catch (error: any) {
-                        toast.error(error.message || "Không thể tạo mã liên kết Telegram.");
-                      } finally {
-                        setTelegramLoading(false);
-                      }
-                    }}
-                    className="flex-1 rounded-2xl bg-sky-600 px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-60"
-                    disabled={telegramLoading}
-                  >
-                    {telegramLoading ? "Đang tạo..." : telegramLink?.pendingCode ? "Tạo lại mã" : "Tạo mã"}
-                  </button>
-                )}
-
-                {telegramLink?.linked && (
-                  <button
-                    onClick={async () => {
-                      try {
-                        setTelegramLoading(true);
-                        const data = await authService.unlinkTelegram();
-                        setTelegramLink(data);
-                        toast.success("Đã gỡ liên kết Telegram và tạo sẵn mã liên kết mới.");
-                      } catch (error: any) {
-                        toast.error(error.message || "Không thể gỡ liên kết Telegram.");
-                      } finally {
-                        setTelegramLoading(false);
-                      }
-                    }}
-                    className="flex-1 rounded-2xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-bold text-red-600 transition-colors hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-60"
-                    disabled={telegramLoading}
-                  >
-                    {telegramLoading ? "Đang xử lý..." : "Gỡ liên kết"}
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
+        {showTelegramModal && userProfile?.canUseCompanyCommunications && (
+          <ErpModal native title="Liên kết Telegram" onClose={() => {
+            setShowTelegramModal(false);
+            profileButtonRef.current?.focus();
+          }}>
+            <PersonalIntegrationsTab key={userProfile.uid} />
+          </ErpModal>
         )}
       </header>
 

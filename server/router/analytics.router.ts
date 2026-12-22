@@ -1,3 +1,4 @@
+import { requireFinancialReports } from "../service/erp-reports";
 import { Router } from "express";
 import Joi from "joi";
 import { requireAuth, requirePermission } from "../middleware/auth";
@@ -93,10 +94,10 @@ analyticsRouter.get(
   analyticsController.getRevenue as any
 );
 
-analyticsRouter.get("/receivables", readPermissionGuard as any, validateRequest(receivablesSchema), analyticsController.getReceivables as any);
+analyticsRouter.get("/receivables", readPermissionGuard as any, requireFinancialReports, validateRequest(receivablesSchema), analyticsController.getReceivables as any);
 analyticsRouter.get("/expenses", readPermissionGuard as any, validateRequest(dateRangeSchema), analyticsController.getExpenses as any);
 analyticsRouter.get("/operating-expenses", readPermissionGuard as any, validateRequest(dateRangeSchema), analyticsController.listOperatingExpenses as any);
 analyticsRouter.post("/operating-expenses", managePermissionGuard as any, validateRequest(operatingExpenseSchema), analyticsController.createOperatingExpense as any);
 analyticsRouter.delete("/operating-expenses/:id", managePermissionGuard as any, analyticsController.voidOperatingExpense as any);
-analyticsRouter.get("/pnl", readPermissionGuard as any, validateRequest(dateRangeSchema), analyticsController.getProfitAndLoss as any);
-analyticsRouter.get("/export", readPermissionGuard as any, validateRequest(exportSchema), analyticsController.exportReport as any);
+analyticsRouter.get("/pnl", readPermissionGuard as any, requireFinancialReports, validateRequest(dateRangeSchema), analyticsController.getProfitAndLoss as any);
+analyticsRouter.get("/export", readPermissionGuard as any, requireFinancialReports, validateRequest(exportSchema), analyticsController.exportReport as any);

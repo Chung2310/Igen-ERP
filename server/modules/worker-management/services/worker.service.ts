@@ -1,4 +1,5 @@
-﻿import { Types } from "mongoose";
+﻿import { hasFieldData, requireCustomFields } from "../../../service/erp-custom-fields";
+import { Types } from "mongoose";
 import { WorkerModel } from "../models/worker.model";
 import { WorkerProjectModel } from "../models/worker-project.model";
 import { LaborPartnerModel } from "../labor-partners/models/labor-partner.model";
@@ -218,6 +219,8 @@ export class WorkerService {
   }
   static async create(scope: WorkerScope, input: WorkerInput) {
     const data = normalizeWorkerInput(input);
+    if (hasFieldData(data.customFields)) await requireCustomFields(scope.companyCode);
+    else delete data.customFields;
     const worker = await WorkerModel.create({ ...data, companyCode: scope.companyCode, branchId: scope.branchId || data.branchId, deletedAt: null });
     const projectId = typeof input.projectId === "string" ? input.projectId.trim() : "";
     if (projectId && Types.ObjectId.isValid(projectId)) {
@@ -233,8 +236,10 @@ export class WorkerService {
     }
     return worker;
   }
-  static update(scope: WorkerScope, id: string, input: WorkerInput) {
+  static async update(scope: WorkerScope, id: string, input: WorkerInput) {
     const data = normalizeWorkerInput(input);
+    if (hasFieldData(data.customFields)) await requireCustomFields(scope.companyCode);
+    else delete data.customFields;
     return WorkerModel.findOneAndUpdate(
       { _id: id, ...buildWorkerQuery(scope) },
       { $set: { ...data, ...(scope.branchId ? { branchId: scope.branchId } : {}) } },
@@ -251,6 +256,7 @@ export class WorkerService {
     rows: BulkWorkerInput[],
     projectId?: string,
   ): Promise<WorkerBulkImportResult> {
+    if (rows.some(row => hasFieldData(row.customFields))) await requireCustomFields(scope.companyCode);
     const errors: WorkerBulkImportError[] = [];
     const valid: Record<string, unknown>[] = [];
 

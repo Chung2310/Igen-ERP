@@ -14,6 +14,7 @@ import { AssistantDocumentModel, AssistantSessionModel, AssistantTurnModel, ensu
 import { actorScope, assertOperation, currentWorkflow, listWorkflows } from "./workflows";
 import { AssistantError, collectValues, isAssistantFieldApplicable, isBlank } from "./policy";
 import { callOperation, lookupRecords, projectRecords, resolveNamedReferenceSelectors, resolveReferences, suggestReferenceOptions, UncertainExecutionError } from "./executor";
+import { canPersonalizeAssistant, personalizationMessage } from "./personalization";
 import { getSettings } from "./settings";
 import { directPartnerRecordActionId, directStudentRecordActionId, directWorkerRecordActionId, isEmployeeDetailsIntent } from "./interpreter";
 import { ASSISTANT_OPERATIONS, operationById, type AssistantOperation } from "./catalog";
@@ -3838,6 +3839,10 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         ...(activeWorkflowSelection ? { workflowSelection: activeWorkflowSelection } : {}),
       };
       if (!interactionStillPending) reply.status = "completed";
+    } else if (input.assistantScope !== "quotation" && (memoryCommand !== null || forgetMemoryCommand !== null)
+      && !await canPersonalizeAssistant(req)) {
+      pendingMemoryProposal = "";
+      reply = { status: "completed", reply: personalizationMessage };
     } else if (input.assistantScope !== "quotation" && pendingMemoryProposal && !pending && /^(?:co|dong y|ghi nho|luu|vang|ok|khong|bo qua|huy)$/.test(memoryAnswer)) {
       if (/^(?:khong|bo qua|huy)$/.test(memoryAnswer)) {
         reply = { status: "completed", reply: "Mình không lưu cách gọi này." };

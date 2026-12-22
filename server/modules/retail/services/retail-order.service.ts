@@ -1,3 +1,4 @@
+import { hasAdvancedFeatures } from "../../../service/erp-features";
 import { GoodsReceiptModel } from "../../../model/goods-receipt.model";
 import { attachAfterSaleHistory } from "./retail-after-sale-history";
 import { RetailAfterSaleModel } from "../models/retail-after-sale.model";
@@ -84,7 +85,7 @@ export function scheduleOrderTierRefreshAfterCommit(
 }
 
 export async function awardOrderPoints(scope: RetailBranchScope, order: any, session: mongoose.ClientSession) {
-  if (!order.customerId) return;
+  if (!order.customerId || !await hasAdvancedFeatures(scope.companyCode)) return;
   if ((await getPointPolicy(scope.companyCode)).enabled) return earnOrderPoints(scope, order, session);
   try {
     const settings = await CustomerSettingsService.getSettings(scope.companyCode).catch(() => null);

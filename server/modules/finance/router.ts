@@ -1,3 +1,4 @@
+import { requireAdvancedPlan, requireCompletePlan } from "../../middleware/feature-plan";
 import { Router } from "express";
 import { financeManagementRoutes } from "./routes/management.routes";
 import { financialReportingRoutes } from "./routes/financial-reporting.routes";
@@ -12,6 +13,15 @@ import { runTradeDebtAlerts } from "./services/trade-debt-alerts.service";
 registerFinanceConsumers();
 ensureOverdueScanScheduler(async now => { await Promise.all([runOverdueScansForAllScopes(now), runTradeDebtAlerts(now)]); });
 export const financeRouter = Router();
+financeRouter.use([
+  "/management/tax", "/reporting/vat", "/reporting/profit", "/reporting/treasury/vouchers",
+], requireAdvancedPlan);
+financeRouter.use([
+  "/receivables/aging", "/assets", "/asset-inventories", "/reminders", "/management/followups",
+  "/management/settings", "/reporting/breakeven", "/reporting/plan", "/reporting/treasury/reconciliations", "/reporting/treasury/bank-lines",
+], requireCompletePlan);
+financeRouter.get("/receivables", (req, res, next) =>
+  req.query.agingBucket ? requireCompletePlan(req, res, next) : next());
 financeRouter.use("/management", financeManagementRoutes);
 financeRouter.use("/reporting", financialReportingRoutes);
 financeRouter.use("/assets", financeAssetRoutes);

@@ -7,7 +7,13 @@ import { UserListTable } from "./UserListTable";
 afterEach(cleanup);
 
 describe("UserListTable activity action", () => {
-  it("passes the selected user to the activity viewer", () => {
+  it.each([
+    ["admin", true, true],
+    ["admin", false, false],
+    ["admin", undefined, false],
+    ["manager", true, false],
+    ["superadmin", false, true],
+  ] as const)("checks activity for %s with access %s", (role, canViewActivity, visible) => {
     const user = {
       uid: "user-1",
       displayName: "Nguyễn Văn A",
@@ -19,7 +25,7 @@ describe("UserListTable activity action", () => {
 
     render(<UserListTable
       users={[user]}
-      currentUser={{ uid: "admin-1", role: "admin" } as any}
+      currentUser={{ uid: "admin-1", role, canViewActivity } as any}
       rolePermissionsList={[]}
       userPage={1}
       totalUserPages={1}
@@ -33,6 +39,11 @@ describe("UserListTable activity action", () => {
       onViewActivity={onViewActivity}
     />);
 
+    if (!visible) {
+      expect(screen.queryByRole("button", { name: /xem hoạt động/i })).toBeNull();
+      expect(screen.getByRole("button", { name: /sửa thông tin/i })).toBeTruthy();
+      return;
+    }
     fireEvent.click(screen.getByRole("button", { name: /xem hoạt động/i }));
     expect(onViewActivity).toHaveBeenCalledWith(user);
   });

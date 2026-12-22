@@ -1,3 +1,4 @@
+import { hasAdvancedFeatures } from "./erp-features";
 import { KanbanTaskModel } from "../model/kanban-task.model";
 import { TrainingCourseModel } from "../model/training-course.model";
 import { UserModel } from "../model/user.model";
@@ -35,6 +36,7 @@ export function trainingAssignmentTaskFields(enrollment: EnrollmentForTask, cour
 export async function syncTrainingAssignmentTask(enrollment: EnrollmentForTask) {
   const enrollmentId = String(enrollment._id || enrollment.id || "");
   if (!enrollmentId || !enrollment.companyCode || !enrollment.uid || !enrollment.courseId) return;
+  if (!await hasAdvancedFeatures(enrollment.companyCode)) return;
   const [course, user] = await Promise.all([
     TrainingCourseModel.findOne({ _id: enrollment.courseId, companyCode: enrollment.companyCode }).select("title description creatorUid").lean(),
     UserModel.findOne({ _id: enrollment.uid, companyCode: enrollment.companyCode }).select("displayName email photoURL branchId").lean(),

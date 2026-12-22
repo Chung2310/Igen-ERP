@@ -1,3 +1,4 @@
+import { basicRoles, effectiveRole, hasFixedRoles, rolePlanError } from "../service/erp-roles";
 import { UserModel } from "../model/user.model";
 import { BranchModel } from "../model/branch.model";
 import { SuperAdminImpersonationModel } from "../model/super-admin-impersonation.model";
@@ -12,7 +13,11 @@ export function createUserAccessManagementService(deps: any) {
   async function user(data: any) { const value = await deps.users.find(data.userId); if (!value || (data.tenantId !== "SYSTEM" && value.companyCode !== data.tenantId)) throw new Error("User is outside tenant scope"); return value; }
   return {
     async search({ tenantId, page = 1, limit = 20, q }: any) { const filter = { ...scoped(tenantId), ...(q ? { $or: [{ email: new RegExp(q, "i") }, { displayName: new RegExp(q, "i") }] } : {}) }; const total = await deps.users.count(filter); return { data: await deps.users.search(filter, { skip: (page - 1) * limit, limit }), total, page, limit }; },
-    async detail(data: any) { return user(data); },
+    async detail(data: any) {
+      const value = await user(data);
+      if (!await hasFixedRoles(value.companyCode)) return value;
+      return { ...(value.toObject?.() ?? value), fixedRoles: true, role: effectiveRole(value.role, true), permissions: [] };
+    },
     async update(data: any) {
       const value = await user(data);
       const allowed = ["role", "permissions", "status", "lockedAt", "displayName", "department", "jobTitle"];
@@ -44,6 +49,10 @@ export function createUserAccessManagementService(deps: any) {
         }
         const activeBranch = await BranchModel.findOne({ _id: current.branchId, companyCode: current.companyCode, isActive: true }).select("_id").lean();
         if (!activeBranch) throw new Error("POS cashiers must be assigned to an active company branch");
+      }
+      if (await hasFixedRoles(current.companyCode)) {
+        if (!basicRoles.includes(data.role) || permissions.length) throw rolePlanError();
+        return this.update({ ...data, patch: { role: data.role } });
       }
       return this.update({ ...data, patch: { role: data.role, permissions: normalizeStoredPermissions(permissions) } });
     },

@@ -12,6 +12,7 @@ import { createHmac, timingSafeEqual } from "crypto";
 import { getMarketingOAuthSecret, getMarketingAppUrl } from "../runtime-settings";
 import { companyModuleEnabled } from "../access";
 import { getEffectivePermissions } from "../../../../middleware/auth";
+import { withPersonalSocialQuota, withSocialQuota } from "../social-quota";
 import { assertMarketingAccountOwnership } from "../account-ownership";
 
 const TIKTOK_API_BASE = "https://open.tiktokapis.com";
@@ -679,32 +680,32 @@ async function savePersonalTikTokOAuthIntegration(params: {
     ? new Date(Date.now() + Number(params.tokenData.expires_in) * 1000)
     : undefined;
 
-  await UserModel.findByIdAndUpdate(params.userId, {
-    $set: {
-      tiktokIntegration: {
-        isConnected: true,
-        username: params.creatorInfo.data.creatorUsername || "",
-        displayName: params.creatorInfo.data.creatorNickname || params.creatorInfo.data.creatorUsername || "TikTok User",
-        avatarUrl: params.creatorInfo.data.creatorAvatarUrl || "",
-        accessToken: params.tokenData.access_token,
-        refreshToken: params.tokenData.refresh_token || "",
-        tokenExpiredAt: expiresAt,
-        clientKey: params.clientKey || getTikTokClientKey(),
-        scopes: String(params.tokenData.scope || "")
-          .split(",")
-          .map((item) => item.trim())
-          .filter(Boolean),
-        connectedAt: new Date(),
-        privacyLevel:
-          params.creatorInfo.data.privacyLevelOptions?.includes("PUBLIC_TO_EVERYONE")
-            ? "PUBLIC_TO_EVERYONE"
-            : params.creatorInfo.data.privacyLevelOptions?.includes("MUTUAL_FOLLOW_FRIENDS")
-              ? "MUTUAL_FOLLOW_FRIENDS"
-              : "SELF_ONLY",
-        isMock: false,
-      },
+  const updates = {
+    tiktokIntegration: {
+      isConnected: true,
+      username: params.creatorInfo.data.creatorUsername || "",
+      displayName: params.creatorInfo.data.creatorNickname || params.creatorInfo.data.creatorUsername || "TikTok User",
+      avatarUrl: params.creatorInfo.data.creatorAvatarUrl || "",
+      accessToken: params.tokenData.access_token,
+      refreshToken: params.tokenData.refresh_token || "",
+      tokenExpiredAt: expiresAt,
+      clientKey: params.clientKey || getTikTokClientKey(),
+      scopes: String(params.tokenData.scope || "")
+        .split(",")
+        .map((item) => item.trim())
+        .filter(Boolean),
+      connectedAt: new Date(),
+      privacyLevel:
+        params.creatorInfo.data.privacyLevelOptions?.includes("PUBLIC_TO_EVERYONE")
+          ? "PUBLIC_TO_EVERYONE"
+          : params.creatorInfo.data.privacyLevelOptions?.includes("MUTUAL_FOLLOW_FRIENDS")
+            ? "MUTUAL_FOLLOW_FRIENDS"
+            : "SELF_ONLY",
+      isMock: false,
     },
-  });
+  };
+  await withPersonalSocialQuota(params.userId, updates, async () =>
+    UserModel.findByIdAndUpdate(params.userId, { $set: updates }));
 }
 
 async function saveCompanyTikTokOAuthIntegration(params: {
@@ -759,30 +760,31 @@ async function saveCompanyTikTokOAuthIntegration(params: {
     connectedAt: new Date(),
   };
   await assertMarketingAccountOwnership(resolvedCompanyCode, "TikTok", payload.username);
-
-  if (params.integrationId) {
-    await SocialIntegrationModel.findOneAndUpdate({ _id: params.integrationId, companyCode: resolvedCompanyCode }, {
-      $set: payload,
-    });
-    return;
-  }
-
-  await SocialIntegrationModel.findOneAndUpdate(
-    {
-      companyCode: resolvedCompanyCode,
-      platform: "TikTok",
-      username: payload.username,
-    },
-    {
-      $set: payload,
-      $setOnInsert: { aiAutoReplyConfig: getNewPageAiCareConfig("TikTok") },
-    },
-    {
-      upsert: true,
-      new: true,
-      setDefaultsOnInsert: true,
+  await withSocialQuota(resolvedCompanyCode, [{ platform: "TikTok", username: payload.username }], async () => {
+    if (params.integrationId) {
+      await SocialIntegrationModel.findOneAndUpdate({ _id: params.integrationId, companyCode: resolvedCompanyCode }, {
+        $set: payload,
+      });
+      return;
     }
-  );
+
+    await SocialIntegrationModel.findOneAndUpdate(
+      {
+        companyCode: resolvedCompanyCode,
+        platform: "TikTok",
+        username: payload.username,
+      },
+      {
+        $set: payload,
+        $setOnInsert: { aiAutoReplyConfig: await getNewPageAiCareConfig("TikTok", resolvedCompanyCode) },
+      },
+      {
+        upsert: true,
+        new: true,
+        setDefaultsOnInsert: true,
+      }
+    );
+  });
 }
 
 export const tiktokService = {

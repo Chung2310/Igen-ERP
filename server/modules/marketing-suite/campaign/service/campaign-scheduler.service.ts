@@ -1,3 +1,5 @@
+import { CompanyModel } from "../../../../model/company.model";
+import { includesCompleteFeatures } from "../../../../service/erp-features";
 import { MarketingCampaignSlotModel } from "../model/marketing-campaign-slot.model.ts";
 import { MarketingCampaignModel } from "../model/marketing-campaign.model.ts";
 import { campaignQueueService } from "../queue/campaign-queue";
@@ -24,6 +26,16 @@ const PREPARATION_WORKLOAD_STATUSES: MarketingCampaignSlotStatus[] = [
   "verifying",
 ];
 
+// Filter before applying the batch limit so unavailable tenants cannot fill the queue.
+async function eligibleCampaigns<T extends { companyCode: string }>(campaigns: T[]): Promise<T[]> {
+  if (!campaigns.length) return [];
+  const codes = [...new Set(campaigns.map(campaign => campaign.companyCode))];
+  const companies = await CompanyModel.find({ code: { $in: codes }, enabledModules: "social-marketing" })
+    .select("code serviceSubscription").lean();
+  const eligible = new Set(companies.filter(company => includesCompleteFeatures(company.serviceSubscription)).map(company => company.code));
+  return campaigns.filter(campaign => eligible.has(campaign.companyCode));
+}
+
 async function migrateLegacyMonthlyPreparationSchedules(campaignId?: string) {
   const filter: Record<string, unknown> = {
     status: "active",
@@ -35,7 +47,7 @@ async function migrateLegacyMonthlyPreparationSchedules(campaignId?: string) {
     .select("_id companyCode startDate timezone createdAt")
     .lean();
 
-  for (const campaign of campaigns) {
+  for (const campaign of await eligibleCampaigns(campaigns)) {
     const slots = await MarketingCampaignSlotModel.find({
       campaignId: campaign._id,
       companyCode: campaign.companyCode,
@@ -137,7 +149,7 @@ export async function scanAndEnqueueDueSlots(options?: {
   if (options?.campaignId) campaignFilter._id = options.campaignId;
   if (options?.platform) campaignFilter.platforms = options.platform;
 
-  const activeCampaigns = await MarketingCampaignModel.find(campaignFilter).select("_id companyCode");
+  const activeCampaigns = await eligibleCampaigns(await MarketingCampaignModel.find(campaignFilter).select("_id companyCode").lean());
   if (activeCampaigns.length === 0) return { enqueued: 0, deferred: 0, slotIds: [] };
 
   const activeCampaignIds = activeCampaigns.map((c) => c._id);
@@ -270,9 +282,7 @@ export async function scanAndEnqueueDuePublishSlots(options?: {
   if (options?.campaignId) campaignFilter._id = options.campaignId;
   if (options?.platform) campaignFilter.platforms = options.platform;
 
-  const activeCampaigns = await MarketingCampaignModel.find(campaignFilter)
-    .select("_id companyCode")
-    .lean();
+  const activeCampaigns = await eligibleCampaigns(await MarketingCampaignModel.find(campaignFilter).select("_id companyCode").lean());
   if (activeCampaigns.length === 0) return { enqueued: 0, slotIds: [] };
 
   const activeCampaignIds = activeCampaigns.map((campaign) => campaign._id);

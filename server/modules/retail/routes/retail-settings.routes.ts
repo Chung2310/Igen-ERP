@@ -1,3 +1,4 @@
+import { requireAdvancedPlan } from "../../../middleware/feature-plan";
 import { Router } from "express";
 import { requirePermission } from "../../../middleware/auth";
 import { retailSettingsController } from "../controllers/retail-settings.controller";
@@ -6,4 +7,7 @@ import { RETAIL_MANAGER_PERMISSION, RETAIL_OPERATE_PERMISSION } from "../permiss
 export const retailSettingsRoutes = Router();
 retailSettingsRoutes.get("/", requirePermission(["retail:read", RETAIL_MANAGER_PERMISSION]) as any, retailSettingsController.get as any);
 retailSettingsRoutes.get("/print", requirePermission(["retail:read", RETAIL_OPERATE_PERMISSION, RETAIL_MANAGER_PERMISSION]) as any, retailSettingsController.printConfig as any);
+retailSettingsRoutes.put("/", (req, res, next) =>
+  req.body?.customerTiers !== undefined || req.body?.tierEvaluationWindow !== undefined
+    ? requireAdvancedPlan(req, res, next) : next());
 retailSettingsRoutes.put("/", requirePermission(RETAIL_MANAGER_PERMISSION) as any, retailSettingsController.update as any);

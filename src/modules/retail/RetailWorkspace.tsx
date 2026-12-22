@@ -88,7 +88,7 @@ export default function RetailWorkspace() {
           {activeTab === "HÓA ĐƠN" && <InvoicesPage />}
           {activeTab === "CA POS" && <ShiftWorkspace />}
           {activeTab === "CÀI ĐẶT" && <SettingsPage />}
-          {activeTab === "MÃ ƯU ĐÃI" && <CouponsPage canManagePoints={userProfile?.role === "admin" || userProfile?.role === "superadmin" || Boolean(userProfile?.permissions?.includes("*")) || Boolean(userProfile?.permissions?.includes("retail-points:manage") && userProfile?.permissions?.includes("retail-coupon:manage"))} />}
+          {activeTab === "MÃ ƯU ĐÃI" && <CouponsPage canManagePoints={!!userProfile?.canUseAdvancedFeatures && (userProfile?.role === "admin" || userProfile?.role === "superadmin" || Boolean(userProfile?.permissions?.includes("*")) || Boolean(userProfile?.permissions?.includes("retail-points:manage") && userProfile?.permissions?.includes("retail-coupon:manage")))} />}
           {activeTab === "TÀI CHÍNH" && <FinancePage />}
           {activeTab === "BẢO HÀNH" && <OrderWarrantyPage />}
           </Suspense>

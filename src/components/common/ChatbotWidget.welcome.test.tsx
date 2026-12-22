@@ -6,9 +6,9 @@ import { AssistantQuickPromptSuggestions, ChatbotWidget } from "./ChatbotWidget"
 import { assistantService } from "../../services/assistantService";
 import { readAssistantConversationAttachment, storeAssistantConversationAttachments } from "../../services/assistantConversationAttachments";
 
-const legalAccess = vi.hoisted(() => ({ enabled: false, read: false }));
+const legalAccess = vi.hoisted(() => ({ enabled: false, read: false, personalize: true }));
 vi.mock("../../context/AuthContext", () => ({
-  useAuth: () => ({ isModuleEnabled: (name: string) => name === "legal-reference" && legalAccess.enabled, hasPermission: (name: string) => name === "legal-reference:read" && legalAccess.read, userProfile: { displayName: "An", companyCode: "MAIN", uid: "test" } }),
+  useAuth: () => ({ isModuleEnabled: (name: string) => name === "legal-reference" && legalAccess.enabled, hasPermission: (name: string) => name === "legal-reference:read" && legalAccess.read, userProfile: { canPersonalizeAssistant: legalAccess.personalize, displayName: "An", companyCode: "MAIN", uid: "test" } }),
 }));
 vi.mock("../../context/BranchContext", () => ({ useBranchOptional: () => null }));
 vi.mock("../../services/assistantService", () => ({ AssistantServiceError: class AssistantServiceError extends Error {
@@ -49,6 +49,7 @@ const originalCreateObjectURL = Object.getOwnPropertyDescriptor(URL, "createObje
 const originalRevokeObjectURL = Object.getOwnPropertyDescriptor(URL, "revokeObjectURL");
 
 afterEach(() => {
+  legalAccess.personalize = true;
   legalAccess.enabled = legalAccess.read = false;
   vi.useRealTimers();
   cleanup(); localStorage.clear();
@@ -652,6 +653,14 @@ describe("ChatbotWidget welcome", () => {
     expect(preview.tagName.toLocaleLowerCase()).toBe(selector);
     expect(preview.getAttribute("src")).toBe("blob:chat-preview");
     if (selector === "video") expect(preview.hasAttribute("controls")).toBe(true);
+  });
+
+  it("keeps the ordinary composer without the prompt library on Basic", () => {
+    legalAccess.personalize = false;
+    localStorage.setItem("igen_erp_chatbot_mode:welcome-test:company", "qa");
+    const { container } = render(<ChatbotWidget storageScope="welcome-test" mode="standalone" />);
+    expect(container.querySelector("#erp-chatbot-input")).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "Mở thư viện câu lệnh mẫu" })).toBeNull();
   });
 
   it("inserts a library prompt into the composer and shows editable placeholder chips", async () => {

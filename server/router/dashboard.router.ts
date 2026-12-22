@@ -1,3 +1,4 @@
+import { getModuleStateForCompany, isServiceSubscriptionBlocked } from "../middleware/require-module";
 import { Router } from "express";
 import Joi from "joi";
 import { dashboardController } from "../controller/dashboard.controller";
@@ -5,6 +6,16 @@ import { requireAuth, requirePermission } from "../middleware/auth";
 import { validateRequest } from "../middleware/validation";
 
 export const dashboardRouter = Router();
+dashboardRouter.use(requireAuth as any, async (req: any, res, next) => {
+  try {
+    if (req.user?.role !== "superadmin" && req.user?.companyCode &&
+        isServiceSubscriptionBlocked(await getModuleStateForCompany(req.user.companyCode))) {
+      res.status(403).json({ message: "Gói dịch vụ của doanh nghiệp đã hết hiệu lực." });
+      return;
+    }
+    next();
+  } catch (error) { next(error); }
+});
 
 const summarySchema = {
   query: Joi.object({
@@ -29,7 +40,6 @@ const summarySchema = {
 // Tổng hợp số liệu tất cả module cho trang tổng quan
 dashboardRouter.get(
   '/business-overview',
-  requireAuth as any,
   requirePermission('dashboard:read') as any,
   validateRequest(summarySchema),
   dashboardController.getBusinessOverview as any,
@@ -37,7 +47,6 @@ dashboardRouter.get(
 
 dashboardRouter.get(
   "/summary",
-  requireAuth as any,
   requirePermission("dashboard:read") as any,
   validateRequest(summarySchema),
   dashboardController.getSummary as any
@@ -46,7 +55,6 @@ dashboardRouter.get(
 // Việc cần xử lý hôm nay
 dashboardRouter.get(
   "/action-items",
-  requireAuth as any,
   requirePermission("dashboard:read") as any,
   dashboardController.getActionItems as any
 );

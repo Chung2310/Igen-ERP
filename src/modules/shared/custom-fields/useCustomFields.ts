@@ -1,3 +1,4 @@
+import { useCustomFieldAccess } from "./plan";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   archiveCustomField,
@@ -38,6 +39,7 @@ function errorMessage(error: unknown): string {
 }
 
 export function useCustomFields(moduleKey: ModuleKey, tenantId?: string): UseCustomFieldsResult {
+  const enabled = useCustomFieldAccess();
   const [fields, setFields] = useState<FieldDefinition[]>([]);
   const [archivedFields, setArchivedFields] = useState<FieldDefinition[]>([]);
   const [loading, setLoading] = useState(true);
@@ -57,7 +59,7 @@ export function useCustomFields(moduleKey: ModuleKey, tenantId?: string): UseCus
 
   const refresh = useCallback(async () => {
     const requestedModule = moduleKey;
-    if (!isActiveModule(requestedModule)) return;
+    if (!enabled || !isActiveModule(requestedModule)) return;
     const version = ++requestVersion.current;
     refreshCounts.current.set(requestedModule, (refreshCounts.current.get(requestedModule) ?? 0) + 1);
     setLoading(true);
@@ -83,7 +85,7 @@ export function useCustomFields(moduleKey: ModuleKey, tenantId?: string): UseCus
         setLoading(false);
       }
     }
-  }, [isActiveModule, moduleKey, tenantId]);
+  }, [enabled, isActiveModule, moduleKey, tenantId]);
 
   useEffect(() => {
     mounted.current = true;
@@ -166,5 +168,5 @@ export function useCustomFields(moduleKey: ModuleKey, tenantId?: string): UseCus
     });
   }, [moduleKey, runMutation, tenantId]);
 
-  return { fields, archivedFields, loading, error, refresh, createField, updateField, archiveField, restoreField, deleteField };
+  return { fields: enabled ? fields : [], archivedFields: enabled ? archivedFields : [], loading: enabled && loading, error: enabled ? error : null, refresh, createField, updateField, archiveField, restoreField, deleteField };
 }

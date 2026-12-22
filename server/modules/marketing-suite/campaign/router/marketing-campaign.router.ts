@@ -1,3 +1,4 @@
+import { filterCustomFields } from "../../../../middleware/custom-field-access";
 import { Router } from "express";
 import Joi from "joi";
 import { renderWeb } from "./igencut-render.router";
@@ -343,6 +344,7 @@ marketingCampaignRouter.post("/public/monthly/:token/bulk-action", marketingCamp
 marketingCampaignRouter.get("/assistant/summaries", requireAuth as never, requirePermission("marketing:read") as never, validateRequest(assistantSummarySchema), marketingCampaignController.listAssistantSummaries as never);
 marketingCampaignRouter.use(requireAuth as never, requirePermission("marketing:post") as never);
 marketingCampaignRouter.use(renderWeb);
+marketingCampaignRouter.use("/:id/asset-orders", filterCustomFields);
 marketingCampaignRouter.post("/preview-drive", marketingCampaignController.previewDrive as never);
 marketingCampaignRouter.get("/assistant/analytics", validateRequest(assistantAnalyticsSchema), marketingCampaignController.getAssistantAnalytics as never);
 marketingCampaignRouter.get("/analytics", marketingCampaignController.getAnalytics as never);

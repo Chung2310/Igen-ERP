@@ -17,9 +17,9 @@ test("invalid company module keys are removed", () => {
 });
 
 test("labor metadata does not replace selected modules", () => {
-  assert.deepEqual(resolveProfileEnabledModules(["student", "hr"], "labor"), ["student", "hr"]);
+  assert.deepEqual(resolveProfileEnabledModules(["student", "hr"], "labor"), ["hr", "student"]);
 });
 
 test("education metadata preserves both enabled modules", () => {
-  assert.deepEqual(resolveProfileEnabledModules(["worker", "student", "chat"], "education"), ["worker", "student", "chat"]);
+  assert.deepEqual(resolveProfileEnabledModules(["worker", "student", "chat"], "education"), ["chat", "student", "worker"]);
 });

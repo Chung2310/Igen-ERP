@@ -7,6 +7,7 @@ import mongoose from "mongoose";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import type { AuthenticatedRequest } from "../../../middleware/auth";
+import { CompanyModel } from "../../../model/company.model";
 import { UserModel } from "../../../model/user.model";
 import { SocialIntegrationModel } from "./model/social-integration.model";
 import { suiteAccess } from "./access";
@@ -49,6 +50,9 @@ beforeAll(async () => {
 afterAll(async () => { await new Promise<void>(resolve => server.close(() => resolve())); await mongoose.disconnect(); await mongo?.stop(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 beforeEach(async () => {
   await Promise.all(Object.values(mongoose.connection.collections).map(collection => collection.deleteMany({})));
+  await CompanyModel.collection.insertMany(Object.keys(ids).map(code => ({
+    code, serviceSubscription: { status: "active", expiresAt: new Date(Date.now() + 3600000), contract: { pricing: { plan: "advanced" } } },
+  })));
   await UserModel.collection.insertMany(Object.entries(ids).map(([companyCode, id]) => ({ _id: new mongoose.Types.ObjectId(id), companyCode, role: "admin", email: `${companyCode}@example.test` })));
   vi.stubEnv("APP_URL", publicOrigin); vi.stubEnv("ZALO_APP_ID", "100"); vi.stubEnv("ZALO_APP_SECRET", "global-secret"); vi.stubEnv("ZALO_OA_SECRET_KEY", "global-hook");
   vi.stubEnv("SUPERADMIN_ENCRYPTION_KEY", Buffer.alloc(32, 1).toString("hex"));

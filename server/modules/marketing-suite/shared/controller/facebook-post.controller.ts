@@ -2,6 +2,7 @@
 import { Request, Response } from "express";
 import { facebookPostService } from "../service/facebook-post.service.ts";
 import { FacebookWebhookSubscriptionError, requireFacebookWebhookSubscription } from "../service/facebook-webhook-subscription";
+import { SocialQuotaError, withSocialQuota } from "../social-quota";
 import { SocialIntegrationModel } from "../model/social-integration.model.ts";
 import { getNewPageAiCareConfig } from "../ai-care-defaults.ts";
 import { UserDataDeletionModel } from "../model/user-data-deletion.model.ts";
@@ -349,6 +350,7 @@ export const facebookPostController = {
       }
 
       // Tự động lưu các pages vào DB ngay tại backend (đảm bảo đồng bộ 100% không phụ thuộc trình duyệt)
+      let quotaFailure: SocialQuotaError | undefined;
       let webhookFailure: FacebookWebhookSubscriptionError | undefined;
       const savedPages: typeof pages = [];
       if (companyCode) {
@@ -357,27 +359,30 @@ export const facebookPostController = {
           if (!page.id || !page.access_token || !page.facebookUserId) continue;
           try {
             await assertMarketingAccountOwnership(companyCode, "Facebook", page.id);
-            await requireFacebookWebhookSubscription(page.id, page.access_token);
-            await SocialIntegrationModel.findOneAndUpdate(
-              { companyCode, platform: "Facebook", username: page.id },
-              {
-                $set: {
-                  displayName: page.name || `Fanpage ${page.id}`,
-                  accessToken: page.access_token,
-                  isConnected: true,
-                  createdBy: createdBy,
-                  appSecret: appSecret,
-                  fbAppId: appId,
-                  facebookUserId: page.facebookUserId,
-                  isMock: false,
-                  connectedAt: new Date()
+            await withSocialQuota(companyCode, [{ platform: "Facebook", username: page.id }], async () => {
+              await requireFacebookWebhookSubscription(page.id, page.access_token);
+              await SocialIntegrationModel.findOneAndUpdate(
+                { companyCode, platform: "Facebook", username: page.id },
+                {
+                  $set: {
+                    displayName: page.name || `Fanpage ${page.id}`,
+                    accessToken: page.access_token,
+                    isConnected: true,
+                    createdBy: createdBy,
+                    appSecret: appSecret,
+                    fbAppId: appId,
+                    facebookUserId: page.facebookUserId,
+                    isMock: false,
+                    connectedAt: new Date()
+                  },
+                  $setOnInsert: { aiAutoReplyConfig: await getNewPageAiCareConfig("Facebook", companyCode) },
                 },
-                $setOnInsert: { aiAutoReplyConfig: getNewPageAiCareConfig("Facebook") },
-              },
-              { upsert: true, new: true }
-            );
+                { upsert: true, new: true }
+              );
+            });
             savedPages.push({ ...page, access_token: "" });
           } catch (pageError: unknown) {
+            if (pageError instanceof SocialQuotaError) quotaFailure = pageError;
             if (pageError instanceof FacebookWebhookSubscriptionError) webhookFailure = pageError;
             console.error(`[FB OAuth Callback] Kết nối Page ${page.id} thất bại:`, pageError instanceof Error ? pageError.name : typeof pageError);
           }
@@ -388,7 +393,7 @@ export const facebookPostController = {
       }
 
       if (savedPages.length === 0) {
-        return sendErrorHtml(webhookFailure?.message || "Không thể lưu Fanpage vào hệ thống. Vui lòng thử lại.");
+        return sendErrorHtml(quotaFailure?.message || webhookFailure?.message || "Không thể lưu Fanpage vào hệ thống. Vui lòng thử lại.");
       }
 
       // Trả về giao diện đồng bộ tự động và thông báo thành công

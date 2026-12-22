@@ -7,6 +7,8 @@ import { authRateLimiter, loginAccountRateLimiter, refreshTokenRateLimiter } fro
 import { UserModel } from "../model/user.model";
 import { branchController } from "../controller/branch.controller";
 import { isIP } from "node:net";
+import { requireCompanyCommunications } from "../middleware/company-communications";
+import { requireCompanyActivity } from "../middleware/company-activity";
 import { userActivityService } from "../super-admin/user-activity.service";
 
 export const authRouter = Router();
@@ -167,8 +169,8 @@ authRouter.post("/logout", requireAuth as any, authController.logout as any);
 // Lấy thông tin tài khoản hiện tại (yêu cầu Access Token)
 authRouter.get("/me", requireAuth as any, authController.getMe as any);
 
-authRouter.get("/telegram-link", requireAuth as any, authController.getTelegramLinkStatus as any);
-authRouter.post("/telegram-link", requireAuth as any, authController.createTelegramLinkCode as any);
+authRouter.get("/telegram-link", requireAuth as any, requireCompanyCommunications as any, authController.getTelegramLinkStatus as any);
+authRouter.post("/telegram-link", requireAuth as any, requireCompanyCommunications as any, authController.createTelegramLinkCode as any);
 authRouter.delete("/telegram-link", requireAuth as any, authController.unlinkTelegram as any);
 
 // Cập nhật thông tin tài khoản hiện tại (yêu cầu Access Token)
@@ -303,7 +305,7 @@ authRouter.get("/users/attendance-roster", requireAuth as any, validateRequest(a
 // (sơ đồ tổ chức, lịch, giao việc trong module HR đều cần roster này để hiển thị).
 authRouter.get("/users", requireAuth as any, requirePermission(["access:read", "hr:read", "timekeeping:read"]) as any, validateRequest(getUsersSchema), authController.getUsers as any);
 authRouter.get("/users/count", requireAuth as any, requirePermission(["access:read", "hr:read", "timekeeping:read"]) as any, validateRequest(getUsersCountSchema), authController.countUsers as any);
-authRouter.get("/users/:id/activity", requireAuth as any, requireRole(["admin"]) as any, async (req: any, res) => {
+authRouter.get("/users/:id/activity", requireAuth as any, requireRole(["admin"]) as any, requireCompanyActivity as any, async (req: any, res) => {
   try {
     return res.json(await userActivityService.list({
       tenantId: req.user.companyCode,

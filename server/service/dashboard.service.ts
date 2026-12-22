@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { hasAdvancedFeatures } from "./erp-features";
 import { ProjectModel } from "../model/project.model";
 import { KanbanTaskModel } from "../model/kanban-task.model";
 import { TimekeepingLogModel } from "../model/timekeeping.model";
@@ -232,7 +233,7 @@ export async function getTimekeepingStats(user: DashboardUser, range?: Dashboard
   return { checkedInToday, lateToday, totalEmployees, employeesExistingAtRangeEnd, onApprovedLeaveToday, absentWithoutLeave, date: todayStr };
 }
 
-export async function getPersonnelNow(user: DashboardUser, range: DashboardRange) {
+export async function getPersonnelNow(user: DashboardUser, range: DashboardRange, includeWork: boolean) {
   const companyQ = buildCompanyQuery(user);
   const canApproveLeave = user.role === "superadmin" || Boolean(user.permissions?.has("*") || user.permissions?.has("timekeeping:manage"));
   const today = new Date();
@@ -251,10 +252,10 @@ export async function getPersonnelNow(user: DashboardUser, range: DashboardRange
     UserModel.aggregate([{ $match: headcountQ }, { $group: { _id: "$department", value: { $sum: 1 } } }]),
     HRContractModel.distinct("employeeId", activeContractQ),
     HRContractExtensionModel.distinct("employeeId", { ...companyQ, extensionDate: { $gte: range.start, $lte: range.end } }),
-    KanbanTaskModel.countDocuments(taskQ),
-    KanbanTaskModel.find(taskQ).select("_id title assignee dueDate status").sort({ dueDate: 1 }).limit(5).lean(),
-    KanbanTaskModel.countDocuments(inProgressTaskQ),
-    KanbanTaskModel.find(inProgressTaskQ).select("_id title assignee dueDate status").sort({ dueDate: 1 }).limit(5).lean(),
+    includeWork ? KanbanTaskModel.countDocuments(taskQ) : 0,
+    includeWork ? KanbanTaskModel.find(taskQ).select("_id title assignee dueDate status").sort({ dueDate: 1 }).limit(5).lean() : [],
+    includeWork ? KanbanTaskModel.countDocuments(inProgressTaskQ) : 0,
+    includeWork ? KanbanTaskModel.find(inProgressTaskQ).select("_id title assignee dueDate status").sort({ dueDate: 1 }).limit(5).lean() : [],
     canApproveLeave ? HRLeaveApplicationModel.countDocuments({ ...companyQ, status: "pending" }) : Promise.resolve(0),
     canApproveLeave ? HRLeaveApplicationModel.find({ ...companyQ, status: "pending" }).select("_id employeeName type createdAt").sort({ createdAt: 1 }).limit(3).lean() : Promise.resolve([]),
   ]);
@@ -360,7 +361,7 @@ async function getActionItems(user: DashboardUser) {
   const manages = isManagerOrAbove(user.role);
 
   const [overdueTasksRaw, pendingApprovalsRaw, lowStockRaw] = await Promise.all([
-    access.hr
+    access.hr && await hasAdvancedFeatures(user.companyCode)
       ? KanbanTaskModel.find({
           ...companyQ,
           assigneeUid: user.id,
@@ -408,8 +409,9 @@ export const dashboardService = {
     const companyQ = buildCompanyQuery(user);
     const access = resolveDashboardModuleAccess(user);
 
+    const includeWork = access.hr && await hasAdvancedFeatures(user.companyCode);
     const [projects, students, timekeeping, chat, resources, training, personnelNow] = await Promise.all([
-      access.hr
+      includeWork
         ? getProjectStats(companyQ, range)
         : Promise.resolve({ activeProjects: 0, tasks: { todo: 0, doing: 0, done: 0, total: 0 }, overdueTasks: 0 }),
       access.student
@@ -423,7 +425,7 @@ export const dashboardService = {
       access.hr
         ? getTrainingStats(companyQ, range)
         : Promise.resolve({ totalCourses: 0, ongoingCourses: 0, enrollments: { notStarted: 0, inProgress: 0, completed: 0, total: 0 } }),
-      access.hr ? getPersonnelNow(user, range) : Promise.resolve({ expiringContractCount: 0, expiringContracts: [], departmentHeadcounts: [], activeContractEmployeeCount: 0, withoutContractCount: 0, withoutContractEmployees: [], renewedEmployeeCount: 0, pendingTaskCount: 0, pendingTasks: [], inProgressTaskCount: 0, inProgressTasks: [], pendingApprovalCount: 0, pendingApprovals: [] }),
+      access.hr ? getPersonnelNow(user, range, includeWork) : Promise.resolve({ expiringContractCount: 0, expiringContracts: [], departmentHeadcounts: [], activeContractEmployeeCount: 0, withoutContractCount: 0, withoutContractEmployees: [], renewedEmployeeCount: 0, pendingTaskCount: 0, pendingTasks: [], inProgressTaskCount: 0, inProgressTasks: [], pendingApprovalCount: 0, pendingApprovals: [] }),
     ]);
 
     let receivables = students.receivables;

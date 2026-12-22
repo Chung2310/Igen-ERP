@@ -1,3 +1,4 @@
+import { guardWrites } from "../service/erp-usage";
 import { Schema, model } from "mongoose";
 import { IBranch } from "../interface/branch.interface";
 
@@ -21,3 +22,4 @@ const BranchSchema = new Schema<IBranch>({
 BranchSchema.index({ companyCode: 1, code: 1 }, { unique: true });
 
 export const BranchModel = model<IBranch>("Branch", BranchSchema);
+guardWrites(BranchModel.collection, "Branch");

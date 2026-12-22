@@ -1,14 +1,16 @@
+import { hasCompleteFeatures } from "../../../service/erp-features";
 import type { IAiAutoReplyConfig } from "./interface/user.interface.ts";
 
 export type AiCarePlatform = "Facebook" | "TikTok" | "Zalo";
 
 /** Defaults for a genuinely new social Page; existing Page settings are never replaced. */
-export function getNewPageAiCareConfig(platform: AiCarePlatform): IAiAutoReplyConfig {
+export async function getNewPageAiCareConfig(platform: AiCarePlatform, companyCode: string): Promise<IAiAutoReplyConfig> {
+  const enabled = await hasCompleteFeatures(companyCode);
   return {
-    enabled: true,
-    chatReplyEnabled: true,
-    commentReplyEnabled: platform === "Facebook",
-    autoFollowUpEnabled: platform === "Facebook" || platform === "Zalo",
+    enabled,
+    chatReplyEnabled: enabled,
+    commentReplyEnabled: enabled && platform === "Facebook",
+    autoFollowUpEnabled: enabled && (platform === "Facebook" || platform === "Zalo"),
     imageReplyEnabled: true,
     humanReplyPauseMinutes: 30,
     followUpDelayHours: 2,

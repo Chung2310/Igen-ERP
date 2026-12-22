@@ -1,3 +1,5 @@
+import { topUpBalance, reserveTopUp, refundTopUp } from "../../../../service/erp-top-up";
+import { availableErpCredit, reserveErpCredit } from "../../../../service/erp-usage";
 import { randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isValidObjectId, type ClientSession } from "mongoose";
@@ -53,8 +55,10 @@ export const aiSubscriptionService = {
   async available(companyCode: string, units = 1, userId?: string) {
     companyCode = companyCode.trim().toUpperCase();
     await this.recoverExpired(companyCode);
-    const paidCredits = (await aiCreditService.balance(companyCode)).credits;
     const context = getAiUsageContext();
+    const extra = await topUpBalance(companyCode);
+    const paidCredits = Math.max((await aiCreditService.balance(companyCode)).credits, await availableErpCredit(companyCode),
+      extra.credit + (context?.assistantModel ? extra.assistant : 0));
     if (context?.creditOnly) {
       if ((context.billingDepth || 0) === 0 && paidCredits < units) throw quotaError(`Credit AI còn ${paidCredits}, tác vụ cần ${units} Credit.`);
       return { remaining: paidCredits, billingScope: "credit" as const };
@@ -130,6 +134,15 @@ export const aiSubscriptionService = {
     return runWithOptionalTransaction(async (session) => {
       const now = new Date();
       const sessionOpt = session ? { session } : {};
+      const erpScope = await reserveErpCredit(context.companyCode, kind, creditCost, now, session);
+      if (erpScope) {
+        const [usage] = await AiUsageModel.create([{
+          companyCode: context.companyCode, userId: context.userId, billingScope: erpScope,
+          campaignId: context.campaignId, slotId: context.slotId, requestKey: randomUUID(), kind, model, units: 1, creditCost,
+          createdAt: now, expiresAt: new Date(now.getTime() + 60 * 60_000),
+        }], sessionOpt);
+        return usage;
+      }
       if (!context.creditOnly) {
         const userPlan = context.userId && isValidObjectId(context.userId) ? await AiUserSubscriptionModel.findOne({
           userId: context.userId, companyCode: context.companyCode, status: "active",
@@ -151,6 +164,15 @@ export const aiSubscriptionService = {
         }
       }
 
+      const topUpDebits = await reserveTopUp(context.companyCode, Boolean(context.assistantModel) || kind === "assistant_operation", creditCost, session);
+      if (topUpDebits.length) {
+        const [usage] = await AiUsageModel.create([{
+          companyCode: context.companyCode, userId: context.userId, billingScope: "credit", topUpDebits,
+          campaignId: context.campaignId, slotId: context.slotId, requestKey: randomUUID(), kind, model, units: 1, creditCost,
+          expiresAt: new Date(now.getTime() + 60 * 60_000),
+        }], sessionOpt);
+        return usage;
+      }
       const creditPurchase = await aiCreditService.reserveCredit(context.companyCode, creditCost, session);
       if (context.creditOnly && !creditPurchase) throw quotaError(`Không đủ Credit AI cho tác vụ (${creditCost} Credit). Vui lòng nạp thêm Credit.`);
       if (!creditPurchase) throw quotaError(`Gói AI đã hết lượt và Credit trong doanh nghiệp không đủ cho tác vụ (${creditCost} Credit). Vui lòng nạp thêm Credit.`);
@@ -177,10 +199,12 @@ export const aiSubscriptionService = {
         if (settled?.status === (success ? "succeeded" : "released")) return;
         throw quotaError("Lượt AI đã hết thời gian giữ lượt hoặc đã được đối soát khác trạng thái.", 409);
       }
-      if (usage.billingScope === "credit") {
+      if (usage.topUpDebits?.length) {
+        if (!success) await refundTopUp(usage.companyCode, usage.topUpDebits, session);
+      } else if (usage.billingScope === "credit") {
         if (!usage.creditPurchaseId) throw new Error("Lượt AI thiếu lô Credit đã giữ.");
         await aiCreditService.settleCredit(usage.creditPurchaseId, usage.companyCode, usage.creditCost ?? usage.units, success, session);
-      } else {
+      } else if (usage.billingScope !== "chat" && usage.billingScope !== "creative") {
         if (!usage.subscriptionId) throw new Error("Lượt AI thiếu kỳ hạn mức đã giữ.");
         const counterFilter = { _id: usage.subscriptionId, reserved: { $gte: usage.units } };
         const counterUpdate = { $inc: { reserved: -usage.units, used: success ? usage.units : 0 } };
