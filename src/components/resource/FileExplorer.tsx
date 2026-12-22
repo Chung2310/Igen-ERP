@@ -147,6 +147,23 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
   const cancelUploadQueue = globalUploadManager ? globalUploadManager.cancelUploadQueue : localUploadQueue.cancelUploadQueue;
   const cancelUploadItem = globalUploadManager ? globalUploadManager.cancelUploadItem : localUploadQueue.cancelUploadItem;
   const [isDragging, setIsDragging] = useState(false);
+  const dragDepth = useRef(0);
+  const showUploadDropzone = isDragging && !isInsideFixedFolder && !showTrash;
+
+  useEffect(() => {
+    const resetDrag = () => {
+      dragDepth.current = 0;
+      setIsDragging(false);
+    };
+    window.addEventListener("drop", resetDrag);
+    window.addEventListener("dragend", resetDrag);
+    window.addEventListener("blur", resetDrag);
+    return () => {
+      window.removeEventListener("drop", resetDrag);
+      window.removeEventListener("dragend", resetDrag);
+      window.removeEventListener("blur", resetDrag);
+    };
+  }, []);
   const [infoItem, setInfoItem] = useState<ResourceItem | null>(null);
 
   const [showNewFolder, setShowNewFolder] = useState(false);
@@ -757,6 +774,7 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
+    dragDepth.current = 0;
     setIsDragging(false);
     if (e.dataTransfer.files?.length) uploadFiles(e.dataTransfer.files);
   };
@@ -830,14 +848,30 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
   return (
     <div
       className="flex flex-col h-full"
+      onDragEnter={(e) => {
+        if (draggedItemId || !e.dataTransfer.types.includes("Files")) return;
+        dragDepth.current += 1;
+        if (!isInsideFixedFolder && !showTrash) setIsDragging(true);
+      }}
       onDragOver={(e) => {
         e.preventDefault();
         // Chỉ hiện overlay tải lên khi kéo file từ bên ngoài vào, không phải khi kéo thả nội bộ để di chuyển
         const isExternalFileDrag = !draggedItemId && e.dataTransfer.types.includes("Files");
-        if (!isDragging && !isInsideFixedFolder && isExternalFileDrag) setIsDragging(true);
+        if (isExternalFileDrag) {
+          e.dataTransfer.dropEffect = isInsideFixedFolder || showTrash ? "none" : "copy";
+          if (!isInsideFixedFolder && !showTrash) setIsDragging(true);
+        }
       }}
-      onDragLeave={(e) => {
-        if (e.currentTarget === e.target) setIsDragging(false);
+      onDragLeave={() => {
+        dragDepth.current = Math.max(0, dragDepth.current - 1);
+        if (dragDepth.current === 0) setIsDragging(false);
+      }}
+      onDropCapture={(e) => {
+        // Các thẻ có xử lý thả để di chuyển nội bộ; nhận tệp ngoài trước khi đến thẻ.
+        if (!draggedItemId && e.dataTransfer.types.includes("Files")) {
+          e.stopPropagation();
+          handleDrop(e);
+        }
       }}
       onDrop={handleDrop}
       onClick={() => setMenuOpenId(null)}
@@ -891,20 +925,16 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
 
 
         {/* Vùng nội dung bên trái */}
-        <div
-          className={`relative flex-1 overflow-y-auto rounded-xl border ${
-            isDragging ? "border-dashed border-primary bg-primary/5" : "border-outline-variant/70 bg-surface-container-lowest"
-          } p-4 transition-colors`}
-        >
-          {isDragging && !isInsideFixedFolder && !showTrash && (
-            <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-xl bg-primary/10">
-              <div className="flex flex-col items-center gap-2 text-primary">
-                <Upload className="w-10 h-10" />
-                <p className="font-semibold">Thả tệp vào đây để tải lên</p>
+        <div className="relative isolate flex min-w-0 flex-1 overflow-hidden rounded-xl border border-outline-variant/70 bg-surface-container-lowest">
+          {showUploadDropzone && (
+            <div role="status" className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center rounded-xl border-2 border-dashed border-primary bg-surface-container-lowest/95 p-6 text-center">
+              <div className="flex flex-col items-center gap-3 text-on-surface">
+                <Upload aria-hidden="true" className="size-10 text-primary" />
+                <p className="text-pretty font-semibold">Thả tệp vào đây để tải lên</p>
               </div>
             </div>
           )}
-
+          <div className="relative z-0 min-h-0 min-w-0 flex-1 overflow-y-auto p-4">
           {loading ? (
             <div className="flex h-full min-h-[200px] items-center justify-center text-on-surface-variant">
               <Loader2 className="w-6 h-6 animate-spin" />
@@ -1454,6 +1484,8 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
               ))}
             </div>
           )}
+        </div>
+
         </div>
 
         {/* Bảng thông tin chi tiết bên phải */}
