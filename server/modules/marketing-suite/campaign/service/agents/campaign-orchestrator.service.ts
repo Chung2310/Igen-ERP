@@ -21,7 +21,7 @@ import { applyCampaignVideoCaption } from "./campaign-caption.service.ts";
 import { broadcastEvent } from "../../../shared/socket";
 import { campaignContentSheetService } from "../campaign-content-sheet.service.ts";
 import { aiKnowledgeService } from "../../../knowledge/service/ai-knowledge.service.ts";
-import { SocialIntegrationModel } from "../../../shared/model/social-integration.model.ts";
+import { campaignKnowledgeScope, loadCampaignKnowledge } from "../campaign-knowledge";
 import {
   extractKnowledgeContactDetails,
   formatKnowledgeContactContext,
@@ -147,7 +147,7 @@ async function getResearchContext(
   slot: InstanceType<typeof MarketingCampaignSlotModel>,
   campaign: InstanceType<typeof MarketingCampaignModel>,
   save: () => Promise<void>,
-): Promise<string> {
+): Promise<{ context: string; knowledge: string }> {
   const fingerprint = ResearcherAgentService.fingerprint(slot, campaign);
   let analysis = slot.researchAnalysis;
 
@@ -177,31 +177,14 @@ async function getResearchContext(
     await save();
   }
 
-  const integration = slot.integrationId
-    ? await SocialIntegrationModel.findById(slot.integrationId).select("platform username").lean()
-    : null;
-  const pageId = slot.platform === "Facebook"
-    ? String(integration?.username || "") || undefined
-    : undefined;
-  const knowledgeScope = {
-    companyCode: slot.companyCode,
-    channel: slot.platform === "TikTok" ? "tiktok" as const : "facebook" as const,
-    purpose: "marketing" as const,
-    pageId,
-  };
+  const sharedPost = (campaign.integrationIdLists?.[slot.platform]?.length ?? 0) > 1;
+  const knowledgeScope = await campaignKnowledgeScope(
+    slot.companyCode, slot.platform, sharedPost ? undefined : slot.integrationId,
+  );
+  const { pageId } = knowledgeScope;
   const [knowledge, contactKnowledge] = await Promise.all([
-    aiKnowledgeService.searchRelevantContext({
-      ...knowledgeScope,
-      topK: 8,
-      query: [
-        campaign.title,
-        campaign.sourceBrief,
-        slot.pillar,
-        slot.objective,
-        slot.topicBrief,
-        "thông tin doanh nghiệp thương hiệu sản phẩm dịch vụ",
-      ].filter(Boolean).join(" "),
-    }),
+    loadCampaignKnowledge(knowledgeScope, campaign.sourceBrief,
+      [campaign.title, slot.pillar, slot.objective, slot.topicBrief].filter(Boolean).join(" ")),
     aiKnowledgeService.searchRelevantContext({
       ...knowledgeScope,
       topK: 12,
@@ -227,14 +210,11 @@ async function getResearchContext(
   );
   const contactContext = formatKnowledgeContactContext(effectiveContacts);
 
-  const knowledgeContext = knowledge.contextText
-    ? `\n\nKHO TRI THỨC DOANH NGHIỆP (nguồn sự thật, đúng công ty/kênh/Page):\n${knowledge.contextText}`
-    : "\n\nKHO TRI THỨC DOANH NGHIỆP: Không tìm thấy dữ liệu phù hợp. Không được tự bịa thông tin.";
   const effectiveContactContext = contactContext
     ? `\n\nKHO LIÊN HỆ HIỆU LỰC (bắt buộc đặt ở cuối bài):\n${contactContext}`
     : "\n\nKHO LIÊN HỆ HIỆU LỰC: Không có hotline, địa chỉ hoặc website phù hợp; không thêm footer liên hệ.";
 
-  return `${analysis.context}${knowledgeContext}${effectiveContactContext}`;
+  return { context: `${analysis.context}${effectiveContactContext}`, knowledge };
 }
 
 async function getVisualContext(
@@ -344,7 +324,7 @@ export class CampaignOrchestratorService {
 
         await ingestRealMedia(slot, campaign, lease.save);
 
-        let researchContext = "";
+        let researchContext = { context: "", knowledge: "" };
         let visualContext = "";
         if (!manualBodyText) {
           researchContext = await getResearchContext(slot, campaign, lease.save);
@@ -376,8 +356,9 @@ export class CampaignOrchestratorService {
           candidate = await CopywriterAgentService.write(
             slot,
             campaign,
-            `${researchContext}\n\n${visualContext}\n\n${sheetInput.contextText}`.trim(),
+            `${researchContext.context}\n\n${visualContext}\n\n${sheetInput.contextText}`.trim(),
             lease.assertActive,
+            researchContext.knowledge,
           );
         }
       } else {
@@ -419,8 +400,9 @@ export class CampaignOrchestratorService {
           candidate = await CopywriterAgentService.write(
             slot,
             campaign,
-            `${researchContext}\n\n${sheetInput.contextText}`.trim(),
+            `${researchContext.context}\n\n${sheetInput.contextText}`.trim(),
             lease.assertActive,
+            researchContext.knowledge,
           );
         }
       }
@@ -927,7 +909,7 @@ export class CampaignOrchestratorService {
               transitions: {
                 from: "publishing",
                 to: "published",
-                reason: "Publisher Agent đã hoàn tất đăng bài lên Facebook thành công.",
+                reason: `Đã đăng bài lên ${slot.platform} thành công.`,
                 at: new Date(),
               },
             },

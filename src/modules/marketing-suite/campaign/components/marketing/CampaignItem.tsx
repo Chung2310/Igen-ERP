@@ -1,5 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { ChevronRight, MessageCircle, MoreVertical, Pause, Play, Settings2, XCircle } from 'lucide-react';
+import { ChevronRight, MessageCircle, Pause, Play, Settings2, XCircle } from 'lucide-react';
 import { CampaignStatus, MarketingCampaignSummary } from '../../services/marketingCampaignService';
 
 interface CampaignItemProps {
@@ -21,43 +20,36 @@ export default function CampaignItem({
   compact = false,
   selected = false,
 }: CampaignItemProps) {
-  const completed = campaign.statistics.publishedSlots + campaign.statistics.failedSlots;
-  const progress = campaign.statistics.totalSlots > 0 ? Math.round((completed / campaign.statistics.totalSlots) * 100) : 0;
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    const closeOnOutsideClick = (event: PointerEvent) => {
-      if (!menuRef.current?.contains(event.target as Node)) setMenuOpen(false);
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setMenuOpen(false);
-    };
-    document.addEventListener('pointerdown', closeOnOutsideClick);
-    document.addEventListener('keydown', closeOnEscape);
-    return () => {
-      document.removeEventListener('pointerdown', closeOnOutsideClick);
-      document.removeEventListener('keydown', closeOnEscape);
-    };
-  }, [menuOpen]);
+  const { totalSlots: total, publishedSlots: published } = campaign.statistics;
+  const unpublished = total - published;
+  const percent = total === 0 ? 0 : unpublished === 0 ? 100 : Math.min(99, Math.round(published * 100 / total));
+  const progress = (
+    <div className="mt-2 space-y-1.5">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-normal tabular-nums text-on-surface-variant">
+        <span>Đã đăng <strong className="font-semibold text-on-surface">{published}</strong></span>
+        <span>Chưa đăng <strong className="font-semibold text-on-surface">{unpublished}</strong></span>
+        <span className="ml-auto font-semibold text-on-surface">{percent}%</span>
+      </div>
+      <div role="progressbar" aria-label={`Tiến độ đăng bài của ${campaign.title}`} aria-valuenow={percent}
+        aria-valuetext={`Đã đăng ${published} trên ${total} bài (${percent}%)`}
+        className="h-1.5 overflow-hidden rounded-full bg-surface-container-high">
+        <div className="h-full rounded-full bg-primary" style={{ width: `${percent}%` }} />
+      </div>
+    </div>
+  );
 
   if (compact) {
     return (
-      <div ref={menuRef} className={`campaign-side-item group !block !p-2 ${selected ? 'is-active' : ''}`}>
+      <div className={`campaign-side-item group !block !p-2 ${selected ? 'is-active' : ''}`}>
         <div className="flex items-start gap-1">
-          <button type="button" onClick={() => { setMenuOpen(false); (onOpenChat || onOpenDetail)(campaign._id); }} className="min-w-0 flex-1 cursor-pointer text-left">
+          <button type="button" onClick={() => (onOpenChat || onOpenDetail)(campaign._id)} className="min-w-0 flex-1 cursor-pointer text-left">
             <span className="campaign-side-label block truncate text-sm font-medium text-on-surface" title={campaign.title}>{campaign.title}</span>
             <span className="mt-0.5 block text-xs font-normal text-on-surface-variant">{campaign.waitingForIgenCut ? "Chờ iGenCut" : statusLabel[campaign.status]} · {campaign.statistics.totalSlots} bài</span>
           </button>
           {campaign.status === 'active' && <button type="button" onClick={() => onLifecycle(campaign, 'pause')} title="Tạm dừng" aria-label="Tạm dừng chiến dịch" className="shrink-0 rounded-md p-1 text-on-surface-variant hover:bg-surface-container-lowest hover:text-primary"><Pause size={14} /></button>}
           {campaign.status === 'paused' && <button type="button" onClick={() => onLifecycle(campaign, 'resume')} title="Tiếp tục" aria-label="Tiếp tục chiến dịch" className="shrink-0 rounded-md p-1 text-on-surface-variant hover:bg-surface-container-lowest hover:text-primary"><Play size={14} /></button>}
-          <button type="button" onClick={() => setMenuOpen((open) => !open)} aria-label={`Tùy chọn cho chiến dịch ${campaign.title}`} aria-expanded={menuOpen} aria-controls={`campaign-actions-${campaign._id}`} className="shrink-0 rounded-md p-1 text-on-surface-variant hover:bg-surface-container-lowest hover:text-primary"><MoreVertical size={16} /></button>
         </div>
-        {menuOpen && <div id={`campaign-actions-${campaign._id}`} className="mt-2 space-y-0.5 rounded-lg border border-outline-variant bg-surface-container-lowest p-1 shadow-sm">
-          <button type="button" onClick={() => { setMenuOpen(false); onOpenDetail(campaign._id); }} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-on-surface hover:bg-surface-container-low"><Settings2 size={14} />Chi tiết</button>
-          {['active', 'paused', 'failed', 'draft'].includes(campaign.status) && <button type="button" onClick={() => { setMenuOpen(false); onLifecycle(campaign, 'cancel'); }} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-red-600 hover:bg-red-50"><XCircle size={14} />Hủy chiến dịch</button>}
-        </div>}
+        {progress}
       </div>
     );
   }
@@ -88,8 +80,7 @@ export default function CampaignItem({
           {['active', 'paused', 'failed', 'draft'].includes(campaign.status) && <button type="button" onClick={() => onLifecycle(campaign, 'cancel')} className="flex items-center gap-1 rounded-lg border border-red-255 hover:bg-red-50/50 px-2.5 py-1.5 text-[10px] font-bold text-red-600 transition active:scale-98"><XCircle size={12} /> Hủy</button>}
         </div>
       </div>
-      <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-indigo-500 transition-all" style={{ width: `${progress}%` }} /></div>
-      <div className="mt-1.5 flex justify-between text-[10px] text-slate-400"><span>Đã đăng {campaign.statistics.publishedSlots}</span><span>{progress}%</span></div>
+      {progress}
     </div>
   );
 }

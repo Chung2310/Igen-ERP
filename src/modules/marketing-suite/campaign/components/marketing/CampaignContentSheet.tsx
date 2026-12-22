@@ -1,3 +1,5 @@
+import { CampaignPostEditor } from './CampaignPostEditor';
+import { datetimeLocalValue } from './campaignDateTime';
 import { campaignMediaTools } from './campaignMedia';
 import PostMediaDialog, { canChooseMedia } from './PostMediaDialog';
 import { SlotRenderProgress } from './CampaignRenderVideos';
@@ -22,6 +24,7 @@ import {
 } from 'lucide-react';
 import React, { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import {
+  type MarketingCampaignSummary,
   CampaignSheetAIJob,
   CampaignSheetColumn,
   CampaignSheetData,
@@ -33,8 +36,13 @@ import { toast } from '../../../../../pages/Toast';
 import SheetDatePicker from './SheetDatePicker';
 import { MarketingDialog } from '../../../shared/components/common/MarketingDialog';
 
+import { CampaignPostPreview } from './CampaignPostPreview';
+import { CampaignTimeline } from './CampaignTimeline';
+import { CampaignWeeks, useCampaignWeeks } from './CampaignWeeks';
+
 interface CampaignContentSheetProps {
-  campaignId: string;
+  campaign: MarketingCampaignSummary;
+  labels: Record<string, string>;
 }
 
 const READ_ONLY_KEYS = new Set(['page', 'status']);
@@ -99,24 +107,6 @@ function displayValue(value: unknown, column: CampaignSheetColumn, timezone: str
   return String(value);
 }
 
-function datetimeLocalValue(value: unknown, timezone: string) {
-  const text = String(value || '');
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(text)) return text;
-  const date = new Date(text);
-  if (Number.isNaN(date.getTime())) return '';
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: timezone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(date);
-  const getPart = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value || '';
-  return `${getPart('year')}-${getPart('month')}-${getPart('day')}T${getPart('hour')}:${getPart('minute')}`;
-}
-
 function displayColumnLabel(column: CampaignSheetColumn) {
   return ORDER_COLUMN_LABELS[column.key] || column.label;
 }
@@ -126,7 +116,8 @@ function createIdempotencyKey() {
   return `sheet-ai-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
-export default function CampaignContentSheet({ campaignId }: CampaignContentSheetProps) {
+export default function CampaignContentSheet({ campaign, labels }: CampaignContentSheetProps) {
+  const campaignId = campaign._id;
   const dialogId = useId();
   const [data, setData] = useState<CampaignSheetData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -161,7 +152,7 @@ export default function CampaignContentSheet({ campaignId }: CampaignContentShee
   const [rowForm, setRowForm] = useState({
     date: '',
     time: '09:00',
-    platform: 'Facebook' as 'Facebook' | 'TikTok',
+    platform: 'Facebook' as 'Facebook' | 'TikTok' | 'Zalo',
     pillar: '',
     objective: 'Tăng tương tác',
     topicBrief: '',
@@ -228,10 +219,21 @@ export default function CampaignContentSheet({ campaignId }: CampaignContentShee
     () => columns.filter((column) => column.ai.enabled && !READ_ONLY_KEYS.has(column.key)),
     [columns]
   );
+  const posts = useMemo(() => (data?.rows || []).map(row => {
+    const text = (key: string) => String(row.fields[key]?.value ?? row.system[key] ?? '');
+    return {
+      _id: row.slotId, scheduledAt: String(row.system.scheduledAt), status: String(row.system.status),
+      title: text('title'), topicBrief: text('topicBrief'), platform: text('platform'),
+      caption: text('bodyText'), mediaType: row.system.mediaType, media: row.mediaUrls, row,
+    };
+  }), [data?.rows]);
+  const weeks = useCampaignWeeks(campaign, posts);
+  const active = weeks.active;
+  const daily = weeks.daily;
   const visibleRows = useMemo(() => {
     if (!data) return [];
     const needle = searchQuery.trim().toLocaleLowerCase('vi');
-    const rows = data.rows.filter((row) => {
+    const rows = daily.map(post => post.row).filter((row) => {
       if (statusFilter && String(row.system.status || '') !== statusFilter) return false;
       if (!needle) return true;
       return columns.some((column) =>
@@ -253,7 +255,7 @@ export default function CampaignContentSheet({ campaignId }: CampaignContentShee
       const compared = leftComparable < rightComparable ? -1 : leftComparable > rightComparable ? 1 : 0;
       return sortDirection === 'asc' ? compared : -compared;
     });
-  }, [allColumns, columns, data, searchQuery, sortDirection, sortKey, statusFilter]);
+  }, [daily, allColumns, columns, data, searchQuery, sortDirection, sortKey, statusFilter]);
   const statuses = useMemo(
     () => Array.from(new Set((data?.rows || []).map((row) => String(row.system.status || '')).filter(Boolean))),
     [data?.rows]
@@ -352,8 +354,9 @@ export default function CampaignContentSheet({ campaignId }: CampaignContentShee
     const currentMediaType = String(row.system.mediaType ?? row.fields.mediaType?.value ?? 'image');
     const currentMediaSource = String(row.system.mediaSource ?? row.fields.mediaSource?.value ?? 'upload');
     const requiresVideo = platform === 'TikTok' && !['video', 'human-video'].includes(currentMediaType);
-    const requiresMediaSource = platform === 'TikTok' && currentMediaSource === 'none';
+    const requiresMediaSource = platform !== 'Facebook' && currentMediaSource === 'none';
     const changes: Array<{ key: string; value: unknown }> = [{ key: 'platform', value: platform }];
+    if (platform === 'Zalo' && currentMediaType !== 'image') changes.push({ key: 'mediaType', value: 'image' });
     if (requiresVideo) changes.push({ key: 'mediaType', value: 'video' });
     if (requiresMediaSource) changes.push({ key: 'mediaSource', value: 'upload' });
 
@@ -663,10 +666,28 @@ export default function CampaignContentSheet({ campaignId }: CampaignContentShee
 
   return (
     <div className="space-y-4">
+      <CampaignWeeks weeks={weeks} onChange={index => {
+        weeks.select(index);
+        setSelectedRows(new Set());
+      }} />
+      <CampaignTimeline weeks={weeks} labels={labels} onDayChange={() => setSelectedRows(new Set())}>
+        {active && <CampaignPostPreview key={active._id} post={active} name={campaign.title} timezone={campaign.timezone}
+          statusLabel={labels[active.status] || 'Bản nháp'} title={active.title} caption={active.caption} images={active.media}
+          video={active.platform === 'TikTok' || active.mediaType === 'video' ? active.media?.[0] : undefined} />}
+        {active && <CampaignPostEditor key={'edit-' + active._id} campaign={campaign} post={active} row={active.row}
+          images={active.media || []} video={!!active.row.system.awaitingIgenCut || ['video', 'human-video'].includes(String(active.mediaType))}
+          onSaved={async scheduledAt => {
+            if (scheduledAt) {
+              weeks.selectPost({ ...active, scheduledAt });
+              setSelectedRows(new Set());
+            }
+            await loadSheet();
+          }} />}
+      </CampaignTimeline>
       {mediaTarget?.slotUpdatedAt && <PostMediaDialog
         campaignId={campaignId} slotId={mediaTarget.slotId} updatedAt={mediaTarget.slotUpdatedAt}
         title={String(mediaTarget.system.title || mediaTarget.system.topicBrief || mediaTarget.system.platform)}
-        videoOnly={mediaTarget.system.platform === 'TikTok'} existing={mediaTarget.mediaUrls || []}
+        videoOnly={mediaTarget.system.platform === 'TikTok'} imageOnly={mediaTarget.system.platform === 'Zalo'} existing={mediaTarget.mediaUrls || []}
         onClose={() => setMediaTarget(null)} onSaved={() => void loadSheet()}
       />}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3">
@@ -976,7 +997,7 @@ export default function CampaignContentSheet({ campaignId }: CampaignContentShee
                                     if (column.key === 'platform') void savePlatform(row, event.target.value);
                                     else void saveCell(row, column, event.target.value);
                                   }}
-                                  title={column.key === 'platform' ? 'Changing to TikTok automatically selects video media.' : undefined}
+                                  title={column.key === 'platform' ? 'TikTok dùng video, Zalo OA dùng ảnh bìa.' : undefined}
                                   className="w-full appearance-none rounded-md border border-transparent bg-transparent px-2 py-1.5 pr-6 text-xs outline-none hover:border-sky-200 focus:border-sky-400 focus:bg-white focus:ring-2 focus:ring-sky-100"
                                 >
                                   <option value="">—</option>
@@ -1179,8 +1200,8 @@ export default function CampaignContentSheet({ campaignId }: CampaignContentShee
                 <select
                   value={rowForm.platform}
                   onChange={(event) => {
-                    const platform = event.target.value as 'Facebook' | 'TikTok';
-                    setRowForm((current) => ({ ...current, platform, mediaType: platform === 'TikTok' ? 'video' : current.mediaType, mediaSource: platform === 'TikTok' && current.mediaSource === 'none' ? 'upload' : current.mediaSource }));
+                    const platform = event.target.value as 'Facebook' | 'TikTok' | 'Zalo';
+                    setRowForm((current) => ({ ...current, platform, mediaType: platform === 'TikTok' ? 'video' : platform === 'Zalo' ? 'image' : current.mediaType, mediaSource: platform !== 'Facebook' && current.mediaSource === 'none' ? 'upload' : current.mediaSource }));
                   }}
                   className="w-full appearance-none rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 pr-10 text-sm font-normal text-slate-800 outline-none transition hover:border-sky-300 focus:ring-4 focus:ring-sky-100"
                 >
@@ -1199,7 +1220,7 @@ export default function CampaignContentSheet({ campaignId }: CampaignContentShee
                 >
                   {rowForm.platform === 'Facebook' && <option value="text">Chỉ văn bản</option>}
                   <option value="image">Hình ảnh</option>
-                  <option value="video">Video</option>
+                  {rowForm.platform !== 'Zalo' && <option value="video">Video</option>}
                 </select>
                 <ChevronDown className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-sky-600" />
                 </span>

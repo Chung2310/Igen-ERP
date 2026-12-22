@@ -8,6 +8,7 @@ export interface IMarketingContent extends Document {
   bodyText: string;
   outline?: string;
   imageUrl?: string;
+  studioVideoJobId?: string;
   videoUrl?: string;
   sourceVideoUrl?: string;
   videoCaptionProjectId?: Types.ObjectId | string;
@@ -27,6 +28,7 @@ export interface IMarketingContent extends Document {
   facebookPostId?: string;
   postUrl?: string;
   publishError?: string | null;
+  zaloArticleId?: string;
   tiktokPostId?: string;
   tiktokPublishId?: string;
   tiktokShareUrl?: string;

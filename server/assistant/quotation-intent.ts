@@ -38,8 +38,10 @@ export function quotationIntent(text: string): { domain: boolean; actionId?: str
   if (/\b(?:sua chua|bao hanh|phieu sua|pos|ca ban hang|don ban le|lao dong|nhan su)\b/.test(t)) return { domain: false };
   const domain = /\bhop dong\b/.test(t) && /\b(?:ben a|ben b|ben ban|khach hang|cong trinh|du an|ten khach)\b/.test(t) || /\bhd-[\w-]+|\bhop dong (?:bao gia|thi cong|dich vu)\b/.test(t) || /\b(?:bao gia|du toan|bang gia|nghiem thu|quyet toan)\b/.test(t) || /\b(?:bg|dt|nt)-[\w-]+/i.test(t);
   if (!domain || /\b(?:la gi|huong dan|cach (?:tao|lap|su dung))\b/.test(t)) return { domain: false };
-  if (/\b(?:clone|nhan ban|sao chep|copy|tao ban sao|lam ban sao)\b/.test(t)
-    && !/\b(?:hop dong|nghiem thu|bang gia|mau bao gia|mau du toan)\b/.test(t)) {
+  const copying = /\b(?:clone|nhan ban|sao chep|copy|tao ban sao|lam ban sao)\b/.test(t)
+    || /\b(?:bao gia|du toan) (?:giong|tuong tu|nhu|y nhu) (?:cua )?\S+/.test(t)
+    || /\blay (?:bao gia|du toan) (?:gan|moi) nhat .+ cho (?:anh|chi|khach|cong ty)\b/.test(t);
+  if (copying && !/\b(?:hop dong|nghiem thu|mau bao gia|mau du toan|(?:copy|clone|nhan ban|sao chep) (?:bang gia|mau))\b/.test(t)) {
     if (/\bdu toan\b/.test(t)) return { domain: true, actionId: "quotation.estimate.clone" };
     if (/\bbao gia\b/.test(t)) return { domain: true, actionId: "quotation.customer-quote.clone" };
   }
@@ -105,9 +107,110 @@ const documentCode = /\b(?:dt|bg|hd|nt)-[a-z0-9]+(?:-[a-z0-9]+)*\b/;
 const documentWord = /\b(?:du toan|bao gia|hop dong|nghiem thu|quyet toan)\b/;
 const actionStart = /^(?:(?:giup|cho) (?:toi|minh|em|anh|chi) )?(?:sua|chinh|cap nhat|doi|thay doi|dieu chinh|them|bo sung|xoa|go bo|bo dong|xem|tra cuu|liet ke|tao|lap|chuyen|dua|tra|cho|quay|bo duyet|go duyet|huy duyet|thu hoi|duyet|gui duyet|xuat|tai file|xac nhan ky|hoan tat)\b/;
 
+type CloneFields = Record<string, unknown>;
+
+export function mergeCloneChanges(previous: CloneFields, changes: CloneFields): CloneFields {
+  const next = { ...previous, ...changes };
+  if (changes.shippingFee !== undefined) delete next.keepShippingFee;
+  else if (changes.keepShippingFee === true) delete next.shippingFee;
+  if (!previous.productEdits || !changes.productEdits) return next;
+  try {
+    const edits: CloneFields[] = JSON.parse(String(previous.productEdits));
+    for (const change of JSON.parse(String(changes.productEdits)) as CloneFields[]) {
+      const match = edits.find(edit => foldQuotationText(String(edit.product)) === foldQuotationText(String(change.product)));
+      if (!match) edits.push(change);
+      else {
+        if (change.quantity !== undefined) delete match.quantityDelta;
+        if (change.quantityDelta !== undefined) delete match.quantity;
+        Object.assign(match, change);
+      }
+    }
+    next.productEdits = JSON.stringify(edits);
+  } catch {
+    // Keep invalid input intact for structured field validation.
+  }
+  return next;
+}
+
+// Only fill unambiguous modifiers. Names and free-form details still come from the interpreter.
+export function cloneModifiers(text: string, interpreted: CloneFields = {}) {
+  const t = foldQuotationText(text);
+  const result: Record<string, string | number | boolean> = {};
+  if (/[?"]|\b(?:khong|ko|k|khoan|chua|nham|thay vi|tru khi|neu|hoac)\b/.test(t)) return interpreted;
+  if (/\b(?:gan|moi) nhat\b/.test(t)) result.latestForCustomer = true;
+  if (/\b(?:cap nhat (?:don )?gia|dung (?:don )?gia (?:moi|hien hanh)|theo bang gia moi)\b/.test(t)) result.useCurrentPrices = true;
+  if (/\bgiu (?:nguyen )?(?:phi|cuoc)(?: van chuyen| ship)? cu\b/.test(t)) result.keepShippingFee = true;
+  if (/\b(?:mien phi van chuyen|mien ship|free ship)\b/.test(t)) result.shippingFee = 0;
+  const number = (s: string) => Number(s.replace(",", "."));
+  const edits = new Map<string, Record<string, number>>();
+  const selection = { keepProducts: new Set<string>(), removeProducts: new Set<string>() };
+  for (const part of t.split(/[,;.\n]\s*(?=[a-z])|\s+va\s+(?=(?:giam|tang|bo|xoa|chi giu|doi|sua|dong \d+ (?:so luong|gia|don gia|giam|tang))\b)/)) {
+    const list = /\b(chi (?:lay|giu|chon|sao chep)|bo|xoa|loai)(?: cac)? (?:dong|san pham|muc) (?:(?:thu|so) )?(\d+(?:\s*(?:,|va|den|-)\s*(?:dong )?\d+)*|dau(?: tien)?|cuoi(?: cung)?)[.! ]*$/.exec(part);
+    if (list) {
+      const rows = selection[list[1].startsWith("chi ") ? "keepProducts" : "removeProducts"];
+      const range = /^(\d+)\s*(?:den|-)\s*(\d+)$/.exec(list[2]);
+      if (range && +range[2] >= +range[1] && +range[2] - +range[1] < 100 && +range[2] <= 1e6) {
+        for (let i = +range[1]; i <= +range[2]; i++) rows.add("dòng " + i);
+      } else if (!/den|-/.test(list[2])) {
+        for (const idx of list[2].match(/\d+/g) ?? [list[2]]) rows.add("dòng " + idx);
+      }
+      continue;
+    }
+    const row = /\b(?:dong|san pham|muc) (?:(?:thu|so) )?(\d+|dau(?: tien)?|cuoi(?: cung)?)\b/.exec(part);
+    const discount = /\b(?:giam(?: gia)?|chiet khau)(?: toan bo)?\s+(\d+(?:[.,]\d+)?)\s*%/.exec(part);
+    if (row) {
+      const product = "dòng " + row[1];
+      const edit = edits.get(product) ?? {};
+      const tail = part.slice(row.index + row[0].length);
+      const qty = /\b(?:so luong|sl)(?: thanh| la| len| con)?\s+(\d+(?:[.,]\d+)?)\b(?!\s*%)/.exec(tail);
+      const delta = /^\s*(?:(?:so luong )?(tang|giam)(?: them| di)?|them|bot)\s+(\d+(?:[.,]\d+)?)\s*(?:bo|cai|chiec|sp)?[.! ]*$/.exec(tail);
+      const price = /\b(?:don gia|gia)(?: thanh| la)?\s+(\d+(?:\.\d{3})+|\d+(?:[.,]\d+)?)\s*(trieu|tr|k|nghin|ngan)?\b(?!\s*%)/.exec(tail);
+      if (qty) edit.quantity = number(qty[1]);
+      if (delta) edit.quantityDelta = (/giam|bot/.test(delta[0]) ? -1 : 1) * number(delta[2]);
+      if (discount) edit.discountPercent = number(discount[1]);
+      if (price && !discount) edit.unitPrice = number(price[1].replace(/\.(?=\d{3}\b)/g, "")) *
+        (price[2]?.startsWith("tr") ? 1e6 : price[2] ? 1000 : 1);
+      if (Object.keys(edit).length) edits.set(product, edit);
+    } else if (!/\b(?:rieng|cho|cua|san pham|mat hang|dong|muc)\b/.test(part) || /\btoan bo\b/.test(part)) {
+      if (discount) result.discountPercent = number(discount[1]);
+      const multiplier = /\bgap (doi|ba|\d+(?:[.,]\d+)?)\b/.exec(part);
+      if (multiplier && /\bso luong\b/.test(part)) result.quantityMultiplier = multiplier[1] === "doi" ? 2 : multiplier[1] === "ba" ? 3 : number(multiplier[1]);
+    }
+  }
+  for (const [key, products] of Object.entries(selection)) {
+    if (products.size) result[key] = JSON.stringify([...products].map(product => ({ product })));
+  }
+  if (edits.size) result.productEdits = JSON.stringify([...edits].map(([product, fields]) => ({ product, ...fields })));
+  const combined = { ...result, ...interpreted };
+  // A single percentage tied to a row cannot also be a document discount.
+  if (result.discountPercent === undefined && t.split("%").length === 2 &&
+    [...edits.values()].some(edit => edit.discountPercent !== undefined)) delete combined.discountPercent;
+  return combined;
+}
+
+// Expand explicit per-customer copies without treating a company name containing "và" as a list.
+export function perCustomerCopies(text: string): string[] {
+  const original = text.trim().normalize("NFC");
+  const folded = foldQuotationText(original);
+  if (original.length !== folded.length || !quotationIntent(original).actionId?.endsWith(".clone")
+    || /[?;"“”\n]|\b(?:neu|hoac|khong|tru khi|nham|khoan|chua)\b/.test(folded)) return [];
+  const match = /\bcho\s+(.+?)\s*,?\s*moi (?:nguoi|khach) (?:mot|1)\s+/.exec(folded)
+    ?? /^(?:clone|nhan ban|sao chep|copy) (?:du toan|bao gia) .+? cho (.+)$/.exec(folded);
+  if (!match) return [];
+  const names = match[1].replace(/,$/, "");
+  const start = match.index + match[0].lastIndexOf(match[1]);
+  const list = original.slice(start, start + names.length);
+  const recipients = list.split(/\s*(?:,|\s+(?:và|va))\s*/iu);
+  if (recipients.length < 2 || recipients.length > 40 || new Set(recipients.map(foldQuotationText)).size !== recipients.length
+    || recipients.some(name => !/^(?:anh|chi|ong|ba|khach|a|c) [a-z0-9 .-]{1,80}$/.test(foldQuotationText(name)))) return [];
+  return recipients.map(name => original.slice(0, start) + name + " " + original.slice(match.index + match[0].length)).map(request => request.trim());
+}
+
 // Only split executable clauses. Product lists, field values, corrections and
 // conditional instructions need the full sentence for interpretation.
 export function quotationSteps(text: string): string[] {
+  const copies = perCustomerCopies(text);
+  if (copies.length) return copies;
   const source = text.normalize("NFC").trim();
   const folded = foldQuotationText(source);
   if (folded.length !== source.length || /["“”‘’?\x60]/.test(source)
@@ -127,6 +230,7 @@ export function quotationSteps(text: string): string[] {
     const independent = documentWord.test(after) || documentCode.test(after);
     const sequential = /\b(?:roi|xong|sau do|tiep theo)\b|[;\n]/.test(separator[0]);
     const sameDocumentAction = /^(?:xuat|gui duyet|duyet|xac nhan ky|hoan tat|tai file|xoa dong|them san pham)\b/.test(after);
+    if (!independent && quotationIntent(before).actionId?.endsWith(".clone") && /^(?:xoa|bo|sua|cap nhat|chinh|doi|them) /.test(after)) continue;
     if (!independent && !sequential && !sameDocumentAction) continue;
     if (/^(?:tao|lap)\b/.test(before) && !independent && !sequential) continue;
     if (!independent && !sameDocumentAction && !/\b(?:dong|san pham|don gia|khach|so luong|hang muc|lien he|email|sdt|ben a|ben b|cong trinh)\b/.test(after)) continue;

@@ -62,7 +62,7 @@ describe("CustomerQuotes create dialog UI and labels", () => {
 
   it.each(["estimate", "customer"] as const)("creates a %s copy using only the new customer's name", async kind => {
     const source = { kind, _id: "origin", quoteNumber: "BG-01", status: "approved", customerName: "Anh A",
-      customerPhone: "0999999999", customerEmail: "old@example.com", lines: [{ name: "Máy lọc" }], updatedAt: "2026-11-01T00:00:00.000Z" } as Quote;
+      customerPhone: "0999999999", customerEmail: "old@example.com", shippingFee: kind === "estimate" ? 80000 : 0, currency: "VND", lines: [{ name: "Máy lọc" }], updatedAt: "2026-11-01T00:00:00.000Z" } as Quote;
     const onCloned = vi.fn();
     const onOpen = vi.fn();
     if (kind === "customer") {
@@ -85,13 +85,18 @@ describe("CustomerQuotes create dialog UI and labels", () => {
     expect(submit.disabled).toBe(true);
     fireEvent.change(screen.getByLabelText("Tên khách hàng"), { target: { value: "Anh C" } });
     const pricing = await screen.findByLabelText("Cập nhật các đơn giá khớp bảng giá");
-    if (kind === "estimate") fireEvent.click(pricing);
+    if (kind === "estimate") {
+      fireEvent.click(pricing);
+      expect(submit.disabled).toBe(true);
+      fireEvent.click(screen.getByRole("button", { name: /Giữ phí cũ/ }));
+      expect(submit.disabled).toBe(false);
+    }
     fireEvent.click(submit);
     await waitFor(() => expect(onCloned).toHaveBeenCalledWith({ _id: "new", customerName: "Anh C" }, undefined));
     expect(onOpen).not.toHaveBeenCalled();
     const [url, options] = state.api.mock.calls.at(-1)!;
     expect(url).toBe("/api/" + (kind === "customer" ? "customer-quotes" : "quotes") + "/origin/clone");
-    expect(JSON.parse(options.body)).toEqual({ customerName: "Anh C", customerEmail: "", customerPhone: "", idempotencyKey: expect.any(String), ...(kind === "estimate" && { useCurrentPrices: true, priceVersion: "v1" }) });
+    expect(JSON.parse(options.body)).toEqual({ customerName: "Anh C", customerEmail: "", customerPhone: "", idempotencyKey: expect.any(String), priceVersion: "v1", ...(kind === "estimate" && { useCurrentPrices: true, shippingFee: 80000 }) });
   });
 
   afterEach(() => {
@@ -119,6 +124,24 @@ describe("CustomerQuotes create dialog UI and labels", () => {
     expect(JSON.parse(state.api.mock.calls.at(-1)![1].body)).toEqual({ customerInfo: {
       customerName: "Bình", customerPhone: "0123", customerEmail: "",
     } });
+  });
+
+  it("confirms removal from a draft and protects the last remaining product", async () => {
+    const line = { name: "Ống", sku: "SP1", catalogItemId: "a", unitPrice: 100, currency: "VND" };
+    const quote = { _id: "q", kind: "customer", status: "draft", customerName: "An", updatedAt: "2026-01-01",
+      lines: [line], missingProducts: ["Bơm"] };
+    state.api.mockResolvedValueOnce({ quote }).mockResolvedValueOnce({ quote: { ...quote, lines: [] } });
+    const confirm = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    render(<CustomerProductListDetail id="q" onBack={vi.fn()} onChanged={vi.fn()} onToast={vi.fn()} onAiUsed={vi.fn()}
+      confirm={confirm} onDeleteQuote={vi.fn()} onCreateEstimate={vi.fn()} />);
+    const remove = await screen.findByRole("button", { name: "Xóa Ống SP1" });
+    fireEvent.click(remove);
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    expect(state.api).toHaveBeenCalledTimes(1);
+    fireEvent.click(remove);
+    await waitFor(() => expect(screen.queryByLabelText("Xóa Ống SP1")).toBeNull());
+    expect(screen.getByLabelText("Xóa Bơm")).toHaveProperty("disabled", true);
+    expect(JSON.parse(state.api.mock.calls.at(-1)![1].body)).toEqual({ customerProduct: { remove: { index: 0, catalogItemId: "a" } } });
   });
 
   it("adds products to a draft quote without quantities or duplicates", async () => {

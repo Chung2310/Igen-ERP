@@ -91,7 +91,7 @@ function ToolArtwork({ tool, className }: { tool: StudioTool; className?: string
   </span>;
 }
 
-export function AssistantStudio({ historyItem, onHistoryItemBack, initialToolRequest, favoriteToolIds = [], onToggleToolFavorite = () => {}, canUseMarketingTools = false }: { historyItem?: AssistantStudioHistoryEntry | null; onHistoryItemBack?: () => void; initialToolRequest?: { toolId: string | null; requestId: number } | null; favoriteToolIds?: readonly string[]; onToggleToolFavorite?: (toolId: string) => void; canUseMarketingTools?: boolean }) {
+export function AssistantStudio({ campaignMedia = false, campaignKind, onCampaignTool, historyItem, onHistoryItemBack, initialToolRequest, favoriteToolIds = [], onToggleToolFavorite = () => {}, canUseMarketingTools = false }: { campaignMedia?: boolean; campaignKind?: "image" | "video"; onCampaignTool?: (title: string) => void; historyItem?: AssistantStudioHistoryEntry | null; onHistoryItemBack?: () => void; initialToolRequest?: { toolId: string | null; requestId: number } | null; favoriteToolIds?: readonly string[]; onToggleToolFavorite?: (toolId: string) => void; canUseMarketingTools?: boolean }) {
   const [category, setCategory] = useState<(typeof categories)[number]>("Tất cả");
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -145,6 +145,7 @@ export function AssistantStudio({ historyItem, onHistoryItemBack, initialToolReq
     setNotice("");
   }, [canUseMarketingTools, initialToolRequest?.requestId]);
   useEffect(() => {
+    if (campaignMedia) return;
     const syncSelectedToolFromHistory = () => {
       const toolId = new URLSearchParams(window.location.search).get("tool");
       const nextTool = tools.find(tool => tool.id === toolId && !tool.comingSoon && (!tool.requiresMarketingAccess || canUseMarketingTools));
@@ -156,7 +157,7 @@ export function AssistantStudio({ historyItem, onHistoryItemBack, initialToolReq
     };
     window.addEventListener("popstate", syncSelectedToolFromHistory);
     return () => window.removeEventListener("popstate", syncSelectedToolFromHistory);
-  }, [canUseMarketingTools]);
+  }, [canUseMarketingTools, campaignMedia]);
   const favoriteIds = useMemo(() => new Set(favoriteToolIds), [favoriteToolIds]);
   const filtered = useMemo(() => tools.filter(tool =>
     (category === "Tất cả" || category === "Yêu thích" || tool.category === category)
@@ -166,6 +167,12 @@ export function AssistantStudio({ historyItem, onHistoryItemBack, initialToolReq
   const filteredFavorites = category === "Tất cả" ? filtered.filter(tool => favoriteIds.has(tool.id)) : [];
 
   const backToStudioHome = () => {
+    if (campaignMedia) {
+      onCampaignTool?.("");
+      setSelectedId(null);
+      setSelectedImageStyleId(null);
+      return;
+    }
     const toolId = getStudioToolHistoryMarker(window.history.state);
     if (toolId && toolId === selectedId) {
       window.history.back();
@@ -190,7 +197,8 @@ export function AssistantStudio({ historyItem, onHistoryItemBack, initialToolReq
   };
   const openTool = (tool: StudioTool) => {
     if (tool.comingSoon || (tool.requiresMarketingAccess && !canUseMarketingTools)) return;
-    pushStudioToolEntry(tool.id);
+    if (!campaignMedia) pushStudioToolEntry(tool.id);
+    else onCampaignTool?.(tool.title);
     setSelectedImageStyleId(null);
     setSelectedId(tool.id);
     setDraft("");
@@ -201,6 +209,28 @@ export function AssistantStudio({ historyItem, onHistoryItemBack, initialToolReq
     event.preventDefault();
     setNotice("Nội dung đã sẵn sàng trên màn hình. Tính năng xử lý sẽ hoạt động khi dịch vụ AI được kết nối.");
   };
+
+  if (campaignMedia && !selected) {
+    return <div className="min-h-0 space-y-5 overflow-y-auto p-4 sm:p-6">
+      {(["Hình ảnh", "Video"] as const).filter(group => !campaignKind || group === (campaignKind === "image" ? "Hình ảnh" : "Video")).map(group => <section key={group} aria-label={group}>
+        <h3 className="mb-2 text-sm font-semibold">{group}</h3>
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          {tools.filter(tool => tool.category === group && !tool.comingSoon).map(tool => {
+            const restricted = tool.requiresMarketingAccess && !canUseMarketingTools;
+            const Icon = tool.icon;
+            return <button key={tool.id} type="button" disabled={restricted} onClick={() => openTool(tool)}
+              className="flex items-start gap-3 rounded-xl border border-outline-variant bg-surface-container-lowest p-3 text-left enabled:hover:border-primary enabled:hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60">
+              <Icon size={20} aria-hidden="true" className="shrink-0 text-primary" />
+              <span className="space-y-1">
+                <span className="block text-sm font-medium">{tool.title}</span>
+                <span className="block text-pretty text-xs text-on-surface-variant">{restricted ? "Cần quyền quản lý Marketing" : tool.description}</span>
+              </span>
+            </button>;
+          })}
+        </div>
+      </section>)}
+    </div>;
+  }
 
   const isMarketingWorkspace = Boolean(selected?.requiresMarketingAccess);
   const isSplitTool = selected?.id === "create-image" || selected?.id === "create-video" || selected?.id === "edit-image" || selected?.id === "chart" || selected?.id === "infographic" || selected?.id === "slide" || selected?.id === "mindmap" || selected?.category === "Âm thanh" || isMarketingWorkspace;

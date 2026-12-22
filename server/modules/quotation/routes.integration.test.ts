@@ -7,6 +7,8 @@ import { MongoMemoryReplSet } from "mongodb-memory-server";
 import { ObjectId } from "mongodb";
 import PizZip from "pizzip";
 import quotationRouter from "./router";
+import { config } from "./config";
+import * as cloudinary from "./cloudinary";
 import { CompanyModel } from "../../model/company.model";
 import { BranchModel } from "../../model/branch.model";
 import { UserModel } from "../../model/user.model";
@@ -77,6 +79,9 @@ describe("quotation routes use ERP scope and capability checks", () => {
       for (const field of ["approvedAt", "approvedBy", "requestFile", "sourceRequirements", "sourceQuote"]) expect(quote[field]).toBeUndefined();
       expect(quote.quoteNumber).not.toBe(source.quoteNumber);
       expect((await (await post()).json()).quote._id).toBe(quote._id);
+      const changedRecipient = await request(path, "manager", { method: "POST", headers: { "If-Unmodified-Since": source.updatedAt.toISOString() },
+        body: JSON.stringify({ customerName: "Khách khác", idempotencyKey: key }) });
+      expect(changedRecipient.status).toBe(409);
       expect(await collection("quotes").findOne({ _id: id })).toEqual(source);
       if (kind === "estimate") expect(queue).toHaveBeenCalledWith("estimate_draft", quote._id);
     } finally {
@@ -103,12 +108,15 @@ describe("quotation routes use ERP scope and capability checks", () => {
       const kept = await (await post({})).json();
       expect(kept.quote.lines[0].unitPrice).toBe(100);
       expect(kept.quote.lines[0].attributes).toEqual({});
-      const options = { useCurrentPrices: true, priceVersion: cloneReview.version, copyNotes: true };
+      expect(kept.quote.shippingFee).toBeNull();
+      expect(kept.quote.status).toBe("needs_info");
+      const options = { useCurrentPrices: true, priceVersion: cloneReview.version, copyNotes: true, keepShippingFee: true };
       const fresh = await (await post(options)).json();
       expect(fresh.quote).toMatchObject({ subtotal: 300, taxAmount: 30, total: 335,
         lines: [{ attributes: line.attributes, unitPrice: 200, lineTotal: 300 }] });
       await collection("catalogItems").updateOne({ _id: productId }, { $set: { price: 250 } });
       expect((await post(options)).status).toBe(409);
+      expect((await post({ priceVersion: cloneReview.version })).status).toBe(409);
       expect(queue).toHaveBeenCalledTimes(2);
     } finally {
       queue.mockRestore();
@@ -252,6 +260,30 @@ describe("quotation routes use ERP scope and capability checks", () => {
     expect(quote.lines[1]).toMatchObject({ catalogItemId, unit: "giờ", unitPrice: 10, lineTotal: 0, attributes: { "Ghi chú": "Giao sáng" } });
     expect(quote.total).toBe(0);
     expect((await add(quote.updatedAt, [item])).status).toBe(409);
+  });
+  it("removes only matching draft products and keeps at least one item", async () => {
+    const source = await collection("quotes").findOne({ _id: quoteId });
+    const id = new ObjectId();
+    await collection("quotes").insertOne({ ...source, _id: id, quoteNumber: String(id), kind: "customer", status: "draft",
+      lines: [source!.lines[0]], missingProducts: ["Bơm", "Ống"] });
+    const remove = (revision: string, target: object, actor = "manager") => request(`/quotes/${id}`, actor, {
+      method: "PATCH", headers: { "If-Unmodified-Since": revision },
+      body: JSON.stringify({ customerProduct: { remove: { index: 0, ...target } } }),
+    });
+    const revision = source!.updatedAt.toISOString();
+    const line = { catalogItemId: source!.lines[0].catalogItemId };
+    expect((await remove(revision, line, "viewer")).status).toBe(403);
+    expect((await remove(revision, { missingName: "Ống" })).status).toBe(409);
+    const first = await remove(revision, { missingName: "Bơm" });
+    expect(first.status).toBe(200);
+    const { quote } = await first.json();
+    expect(quote.missingProducts).toEqual(["Ống"]);
+    expect((await remove(revision, line)).status).toBe(409);
+    const second = await remove(quote.updatedAt, line);
+    expect(second.status).toBe(200);
+    const saved = await collection("quotes").findOne({ _id: id });
+    expect(saved!.lines).toEqual([]);
+    expect((await remove(saved!.updatedAt.toISOString(), { missingName: "Ống" })).status).toBe(422);
   });
   it("edits one draft customer product without changing quantities, totals or catalog prices", async () => {
     const { product } = await seedProducts();
@@ -602,9 +634,18 @@ describe("quotation routes use ERP scope and capability checks", () => {
     const revised = (await (await post(acceptancePath, acceptanceInfo, accepted.updatedAt, "PATCH")).json()).record;
     expect(revised.documentInfo.customerName).toBe("Khách nghiệm thu");
     expect((await (await request(acceptancePath)).json()).contract.customerName).toBe("Khách hợp đồng");
+    vi.spyOn(config, "cloudinary", "get").mockReturnValue({ cloudName: "test", apiKey: "test", apiSecret: "test" });
+    const upload = vi.spyOn(cloudinary, "uploadCompanyFile").mockResolvedValue({
+      publicId: "qa/acceptance", assetId: "qa-asset", resourceType: "raw",
+    });
     const acceptanceFileResponse = await request(`/acceptance-records/${accepted._id}/docx`);
     expect(acceptanceFileResponse.status).toBe(200);
-    const acceptanceDocument = new PizZip(Buffer.from(await acceptanceFileResponse.arrayBuffer())).file("word/document.xml")?.asText() || "";
+    const bytes = Buffer.from(await acceptanceFileResponse.arrayBuffer());
+    expect(upload).toHaveBeenCalledTimes(1);
+    expect(upload.mock.calls[0][0]).toEqual(bytes);
+    const stored = await collection("companyFiles").findOne({ publicId: "qa/acceptance" });
+    expect(stored).toMatchObject({ bytes: bytes.length, companyId: scope().companyId });
+    const acceptanceDocument = new PizZip(bytes).file("word/document.xml")?.asText() || "";
     const acceptanceDocumentText = acceptanceDocument.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
     expect(acceptanceDocumentText).toContain("Dịch vụ");
     expect(acceptanceDocumentText).toContain("Khách nghiệm thu");

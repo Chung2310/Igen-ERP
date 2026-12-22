@@ -1,3 +1,4 @@
+import { CampaignSheetRowModel } from "../model/campaign-content-sheet.model";
 import { resolvePostMedia, type PostMedia } from "./campaign-initial-media";
 import { getMarketingApprovalSecret, getMarketingAppUrl } from "../../shared/runtime-settings";
 import { randomUUID } from "crypto";
@@ -17,6 +18,7 @@ import { CampaignOrchestratorService } from "./agents/campaign-orchestrator.serv
 import { scanAndEnqueueDueSlots } from "./campaign-scheduler.service.ts";
 import { aiSubscriptionService, attachAiUsageToCampaign } from "../../shared/service/ai-subscription.service";
 import { estimateCampaignAi } from "./campaign-ai-estimate";
+import { campaignKnowledgeScope, loadCampaignKnowledge, withCampaignKnowledge } from "./campaign-knowledge";
 import { listGoogleDriveFolderFiles, getGoogleDriveDirectLink } from "./marketing-campaign-helper";
 import { assertCampaignDraftCanActivate } from "./marketing-campaign-activation.service.ts";
 import { syncUploadedSlotMedia } from "./campaign-uploaded-media.service";
@@ -46,7 +48,10 @@ interface CreateCampaignInput {
   images?: string[];
   qualityMode?: "premium" | "budget";
   publishMode?: "auto" | "manual";
+  studioFilePosts?: number[];
   aiMediaTypes?: ("image" | "video")[];
+  studioPrompts?: { post: number; image?: string; video?: string }[];
+  studioImageRatio?: "1:1" | "9:16" | "16:9";
   imageMode?: "ai" | "real" | "order";
   publishNow?: boolean;
   renderVideos?: RenderInput[];
@@ -145,6 +150,7 @@ function normalizePlatformIntegrationIds(raw: string | string[] | undefined): st
 async function validateIntegrations(companyCode: string, platforms: MarketingCampaignPlatform[], integrationIds: CreateCampaignInput["integrationIds"]) {
   for (const platform of platforms) {
     const ids = normalizePlatformIntegrationIds(integrationIds?.[platform]).filter(Boolean);
+    if (platform === "Zalo" && !ids.length) throw new Error("Vui lòng chọn Zalo OA đã kết nối.");
     if (platform === "TikTok" && ids.length === 0) {
       throw new Error("Vui lòng chọn tài khoản TikTok doanh nghiệp đang hoạt động trước khi tạo chiến dịch.");
     }
@@ -266,10 +272,22 @@ export const marketingCampaignService = {
     });
 
     const aiEstimate = estimateCampaignAi(input);
+    const prompts = new Map(input.studioPrompts?.map(item => [item.post, item]));
     const videoPosts = validateAssignments(edits, schedule.length);
     const entries = input.postMedia ?? input.initialMediaUrls?.map((url, index) => ({ post: index + 1, urls: [url] })) ?? [];
     const uploads = resolvePostMedia(companyCode, createdBy, entries, schedule,
-      input.imageMode === "order" && !initialVideoUrl && !edits.length);
+      (input.imageMode === "order" || !!input.studioFilePosts?.length) && !initialVideoUrl && !edits.length);
+    for (const post of input.studioFilePosts || []) {
+      const file = uploads.get(post - 1);
+      if (!file || file.type !== input.aiMediaTypes?.[post - 1]) {
+        throw new Error(`Tệp Studio của bài ${post} bị thiếu hoặc sai loại.`);
+      }
+    }
+    schedule.forEach((entry, i) => {
+      if (entry.platform === "Zalo" && (videoPosts.has(i + 1) || uploads.get(i)?.type === "video" || input.mediaPolicy === "video")) {
+        throw new Error(`Bài ${i + 1} trên Zalo OA cần ảnh bìa, không hỗ trợ video.`);
+      }
+    });
     await validateSources(edits, createdBy, companyCode);
     const devices = edits.length ? await listRenderDevices(createdBy) : [];
     const deviceNames = new Map(devices.map(item => [item.device, item.name]));
@@ -304,6 +322,7 @@ export const marketingCampaignService = {
     const normalizedTargetLists: Partial<Record<MarketingCampaignPlatform, string[]>> = {
       Facebook: normalizePlatformIntegrationIds(input.integrationIds?.Facebook),
       TikTok: normalizePlatformIntegrationIds(input.integrationIds?.TikTok),
+      Zalo: normalizePlatformIntegrationIds(input.integrationIds?.Zalo),
     };
     if (
       canUseLocalMockFacebookPage()
@@ -335,9 +354,17 @@ export const marketingCampaignService = {
     // callers that still send "real" are migrated into the content-first order flow.
     const imageMode: "ai" | "order" = input.imageMode === "ai" ? "ai" : "order";
     await aiSubscriptionService.available(companyCode, aiEstimate.estimatedCalls, createdBy);
+    // A shared plan must not expose one channel's private documents to another.
+    const platform = input.platforms[0];
+    const planningKnowledge = input.platforms.length === 1
+      ? await loadCampaignKnowledge(await campaignKnowledgeScope(
+        companyCode, platform, integrationIdLists[platform]?.length === 1 ? primaryIntegrationIds[platform] : undefined,
+      ), input.sourceBrief)
+      : "";
+    const planningBrief = withCampaignKnowledge(input.sourceBrief, planningKnowledge);
     const researchReport = await geminiService.conductWebResearch(input.sourceBrief);
     const aiStrategy = await geminiService.generateScheduledCampaign({
-      prompt: input.sourceBrief,
+      prompt: planningBrief,
       startDate: input.startDate,
       endDate: input.endDate,
       postsPerDay: input.postsPerDay,
@@ -370,7 +397,7 @@ export const marketingCampaignService = {
 
     // Zero-Click Content Strategy Matrix Generation (Background)
     const contentMatrix = await CampaignMatrixGeneratorService.generateMatrix(
-      input.sourceBrief,
+      planningBrief,
       schedule.length
     );
 
@@ -411,6 +438,7 @@ export const marketingCampaignService = {
       qualityMode: input.qualityMode || "premium",
       publishMode: input.publishMode || "manual",
       imageMode,
+      studioImageRatio: imageMode === "ai" ? input.studioImageRatio : undefined,
       customSchedule: input.customSchedule,
       apifySources: input.apifySources || ["google", "facebook", "tiktok"],
       contentMatrix,
@@ -450,7 +478,7 @@ export const marketingCampaignService = {
         const finalScheduledAt = isPastOrImmediate ? new Date() : scheduledSlot.scheduledAt;
         const finalPrepareAt = isPastOrImmediate ? new Date() : scheduledSlot.prepareAt;
         const upload = uploads.get(index);
-        const mediaType = upload ? upload.type : videoPosts.has(index + 1) ? "video" : scheduledSlot.platform === "TikTok" && !["video", "human-video"].includes(brief.mediaType)
+        const mediaType = scheduledSlot.platform === "Zalo" ? "image" : upload ? upload.type : videoPosts.has(index + 1) ? "video" : scheduledSlot.platform === "TikTok" && !["video", "human-video"].includes(brief.mediaType)
           ? "video" as const
           : brief.mediaType;
 
@@ -464,6 +492,8 @@ export const marketingCampaignService = {
           platform: scheduledSlot.platform,
           integrationId,
           pillar: brief.pillar,
+          studioImagePrompt: prompts.get(index + 1)?.image || brief.studioImagePrompt,
+          studioVideoPrompt: prompts.get(index + 1)?.video || brief.studioVideoPrompt,
           objective: brief.objective,
           topicBrief: matchingAngle ? `${matchingAngle.title} — ${brief.topicBrief}` : brief.topicBrief,
           funnelStage,
@@ -647,6 +677,17 @@ export const marketingCampaignService = {
       .populate("selectedCandidateId")
       .lean();
 
+    // An edited plan can have copy before the worker creates its publication record.
+    const plannedIds = slots.map(slot => slot._id);
+    const draftKeys = ["title", "bodyText", "studioImagePrompt", "studioVideoPrompt"];
+    const plannedRows = plannedIds.length ? await CampaignSheetRowModel.find({
+      companyCode, campaignId, slotId: { $in: plannedIds }, "fields.key": { $in: draftKeys },
+    }).select("slotId fields").lean() : [];
+    const drafts = new Map(plannedRows.map(row => [String(row.slotId), Object.fromEntries(
+      row.fields.filter(field => draftKeys.includes(field.key))
+        .map(field => [field.key, String(field.value ?? "")]),
+    )]));
+
     const transformedSlots = slots.map((slot) => {
       const contentDoc = slot.marketingContentId as unknown as {
         _id: mongoose.Types.ObjectId;
@@ -683,6 +724,9 @@ export const marketingCampaignService = {
       return {
         ...slot,
         content,
+        draftContent: content ? undefined : drafts.get(String(slot._id)),
+        studioImagePrompt: drafts.get(String(slot._id))?.studioImagePrompt || slot.studioImagePrompt,
+        studioVideoPrompt: drafts.get(String(slot._id))?.studioVideoPrompt || slot.studioVideoPrompt,
         variant: candidateDoc?.variant || null,
         errorMessage: slot.lastError?.message,
         publishedPostUrl: slot.publishedUrl,

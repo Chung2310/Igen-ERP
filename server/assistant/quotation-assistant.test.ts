@@ -1,5 +1,23 @@
-import { quotationSteps } from "./quotation-intent";
+import { cloneModifiers, mergeCloneChanges, quotationSteps } from "./quotation-intent";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+it("recognizes combined clone instructions and leaves negative instructions to interpretation", () => {
+  expect(cloneModifiers("Clone dự toán của A cho B, tăng số lượng gấp đôi, giảm giá 5%, bỏ sản phẩm thứ 3"))
+    .toMatchObject({ quantityMultiplier: 2, discountPercent: 5, removeProducts: '[{"product":"dòng 3"}]' });
+  expect(cloneModifiers("Nhân bản dự toán, không giảm giá 5%")).toEqual({});
+});
+it("distinguishes original positions, line and global discounts and Vietnamese prices", () => {
+  expect(cloneModifiers("chi lay dong 1, 3 va 5")).toEqual({ keepProducts: '[{"product":"dòng 1"},{"product":"dòng 3"},{"product":"dòng 5"}]' });
+  expect(cloneModifiers("bỏ dòng 1 và dòng 3")).toEqual({ removeProducts: '[{"product":"dòng 1"},{"product":"dòng 3"}]' });
+  expect(cloneModifiers("bỏ dòng 2 đến 4")).toEqual({ removeProducts: '[{"product":"dòng 2"},{"product":"dòng 3"},{"product":"dòng 4"}]' });
+  expect(cloneModifiers("giảm 5% cho dòng 2")).toEqual({ productEdits: '[{"product":"dòng 2","discountPercent":5}]' });
+  const copy = cloneModifiers("giảm toàn bộ 5%, riêng dòng 1 giảm giá 10%, dòng 2 giá 2,5 triệu, dòng 3 đơn giá 450k, dòng 4 tăng thêm 2");
+  expect(copy.discountPercent).toBe(5);
+  expect(JSON.parse(String(copy.productEdits))).toEqual([{ product: "dòng 1", discountPercent: 10 },
+    { product: "dòng 2", unitPrice: 2500000 }, { product: "dòng 3", unitPrice: 450000 }, { product: "dòng 4", quantityDelta: 2 }]);
+  const revised = mergeCloneChanges(copy, cloneModifiers("dòng 4 số lượng 3"));
+  expect(JSON.parse(String(revised.productEdits))[3]).toEqual({ product: "dòng 4", quantity: 3 });
+  expect(revised.discountPercent).toBe(5);
+});
 const provider = vi.hoisted(() => vi.fn());
 vi.mock("../service/openrouter.service", () => ({ openrouterChat: provider }));
 vi.mock("./workflows", async () => {
@@ -40,6 +58,8 @@ describe("quotation assistant routing and contracts", () => {
     expect(plan.clarification).toBeUndefined();
   });
   it.each([
+    ["Lấy báo giá gần nhất của anh A, cập nhật giá mới cho anh C", "customer-quote.clone"],
+    ["Tạo cho anh C và chị D mỗi người một báo giá giống anh A", "customer-quote.clone"],
     ["Nhân bản báo giá của anh A cho anh C", "customer-quote.clone"], ["clone dự toán của chị B cho anh C", "estimate.clone"],
     ["Lập báo giá khách hàng cho An", "customer-quote.create"], ["tao du toan tu bao gia BG-2026-001", "estimate.from-customer"],
     ["Tạo dự toán độc lập từ file đính kèm", "estimate.direct"], ["Lập dự toán không cần báo giá trước", "estimate.direct"],
@@ -235,7 +255,7 @@ describe("quotation assistant execution, completion and output", () => {
   });
   it("downloads the completed customer quotation artifact and queues an explicit Excel draft correctly", async () => {
     const quote = { _id: id, quoteNumber: "BG-01", kind: "customer", updatedAt: product.updatedAt, template: { id: templateId } };
-    const fetcher = vi.fn(async (url: URL, _init?: RequestInit) => String(url).endsWith("/download")
+    const fetcher = vi.fn(async (url: URL, _init?: RequestInit) => String(url).endsWith("/download?current=1")
       ? new Response(new Uint8Array([1, 2]), { headers: { "Content-Type": "application/pdf" } })
       : json(String(url).includes("generated-export-files") ? { file: { id: templateId }, job: { status: "completed" } } : String(url).includes("/export?") ? { status: "queued" } : { quote }));
     vi.stubGlobal("fetch", fetcher);
@@ -389,6 +409,8 @@ describe("quotation clauses", () => {
     ["Đưa DT-01 về nháp rồi sửa giá dòng 1 thành 50.000", ["Đưa DT-01 về nháp", "sửa giá dòng 1 thành 50.000"]],
     ["cho BG-01 ve nhap, sau do them san pham camera", ["cho BG-01 ve nhap", "them san pham camera"]],
     ["Xem DT-01 đồng thời xem HD-02", ["Xem DT-01", "xem HD-02"]],
+    ["Tạo cho anh C và chị D mỗi người một báo giá giống anh A", ["Tạo cho anh C báo giá giống anh A", "Tạo cho chị D báo giá giống anh A"]],
+    ["Nhân bản dự toán của anh A cho anh B và chị D", ["Nhân bản dự toán của anh A cho anh B", "Nhân bản dự toán của anh A cho chị D"]],
     ["Chỉnh giá DT-02 và đổi tên bên A trong HD-03", ["Chỉnh giá DT-02", "đổi tên bên A trong HD-03"]],
     ["Sửa BG-01 thành tên An; xem DT-02; xuất hợp đồng HD-03", ["Sửa BG-01 thành tên An", "xem DT-02", "xuất hợp đồng HD-03"]],
     ["Xem DT-01\nXem DT-02", ["Xem DT-01", "Xem DT-02"]],
@@ -397,6 +419,7 @@ describe("quotation clauses", () => {
     expect(quotationSteps(text)).toEqual(expected);
   });
   it.each([
+    "Clone dự toán của anh A cho chị B, xóa dòng 2 và giảm giá 5%",
     "Đổi tên khách BG-01 thành An và cập nhật email an@example.com",
     "Tạo dự toán cho An, thêm sản phẩm camera, cảm biến và dây điện",
     "Đổi giá dòng 1 trong DT-01 thành 250.000, à nhầm, đổi thành 220.000",

@@ -21,7 +21,7 @@ export function contentSimilarity(left: string, right: string) {
 }
 export function validateCandidate(
   draft: { title: string; bodyText: string; outline: string; mediaPrompt: string; voiceScript?: string },
-  platform: "Facebook" | "TikTok",
+  platform: "Facebook" | "TikTok" | "Zalo",
   rules: { forbiddenTerms?: string[]; requiredCta?: string; requiredHashtags?: string[] },
   recent: string[],
   humanVideo = false,

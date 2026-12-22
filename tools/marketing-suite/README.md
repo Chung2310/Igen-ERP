@@ -76,8 +76,8 @@ Candidate giữ fingerprint đầu vào và trạng thái đánh giá. Phí gene
 3. Cấu hình `APP_URL` trỏ ERP, Redis và tiền tố queue duy nhất. Giữ MongoDB của ERP hiện có. Không sao chép cấu hình DB/token từ Marketing.
 4. Cấu hình provider thực sự sử dụng. Facebook/n8n dùng `N8N_FB_WEBHOOK_URL`; `N8N_CAMPAIGN_FB_WEBHOOK_URL` là tùy chọn ghi đè cho chiến dịch. `SUPERADMIN_ENCRYPTION_KEY` phải giữ ổn định; mất khóa sẽ không đọc được token đã mã hóa.
 5. `npm run build` tạo frontend, API và `dist-server/marketing-worker.cjs`.
-6. API: `npm start`. Worker ZBS có thể chạy cùng API khi đặt `MARKETING_WORKERS_ENABLED=true` và `MARKETING_WORKER_ROLE=zbs`. Các role `campaign`, `inbox`, `media` hoặc `all` vẫn chạy bằng `npm run start:marketing-worker`.
-7. Docker Compose chạy worker ZBS ngay trong container API `igen-erp` (role `zbs`), không tạo service/container worker riêng. Các tác vụ Marketing khác có profile tùy chọn: `docker compose --profile marketing up -d`. Redis phải sẵn có trên mạng đã cấu hình; profile này không tạo hay cấu hình lại Redis.
+6. Khi chạy API bằng `npm start`, đặt `MARKETING_WORKERS_ENABLED=true` và `MARKETING_WORKER_ROLE=zbs` để bật ZBS. Đặt thêm `MARKETING_CAMPAIGN_IN_API=true` để bật hàng đợi và lịch chiến dịch trong API.
+7. Docker Compose bật cả ZBS và chiến dịch trong `igen-erp`. Cấu hình `REDIS_HOST` trên mạng của API và `REDIS_PORT` nếu khác 6379. Giữ nguyên `MARKETING_QUEUE_PREFIX` để tiếp tục xử lý các tác vụ đang chờ. Khi triển khai thủ công lần đầu, dừng container `marketing-worker` cũ trước khi bật API mới. Chỉ chạy `npm run start:marketing-worker` với role không trùng các bộ xử lý đã bật.
 8. Chỉ chạy một worker role inbox có follow-up/polling cho mỗi môi trường. Telegram polling mặc định tắt; chỉ bật `MARKETING_TELEGRAM_POLLING_ENABLED=true` với bot riêng của ERP.
 9. Đăng ký callback/webhook ERP tại các provider. Không chuyển webhook đang phục vụ Marketing sang ERP trong đợt sao chép code này.
 
@@ -132,7 +132,7 @@ ENV ERP đã bỏ các khóa Gemini API, HeyGen, PiAPI/Kling, Remotion/Hermes/Cl
 
 Worker ZBS chạy cùng tiến trình trong container API `igen-erp`, dùng chung image, `.env`, MongoDB và khóa mã hóa; không dùng Redis để lấy tin Zalo. Compose bật `MARKETING_WORKERS_ENABLED=true`, role `zbs` và heartbeat trên container API. `MARKETING_QUEUE_PREFIX` lấy env hiện có; nếu trống, Compose dùng `${CONTAINER_NAME}-marketing` cho API. Giữ prefix khác nhau giữa staging/prod. `host.docker.internal` được ánh xạ host-gateway cho container API.
 
-Workflow kiểm tra env trước, đợi API và heartbeat ZBS trong cùng container healthy. Khi worker mới khỏe, workflow xóa container `zalo-worker` cũ còn sót từ bản deploy trước. Heartbeat được cập nhật sau vòng đọc/xử lý hàng đợi Mongo thành công; không có nghĩa tin đã giao tới khách. Nếu API hoặc worker lỗi, production quay lại image trước.
+Workflow kiểm tra cấu hình, dừng container `marketing-worker` cũ của cùng môi trường rồi khởi động API. Sau khi kiểm tra sức khỏe thành công, workflow xóa container cũ. Nếu production quay lại image cũ, workflow khởi động lại worker đã chạy trước đó. Heartbeat ZBS chỉ xác nhận vòng xử lý MongoDB của Zalo. Kiểm tra thêm nhật ký `[Campaign Worker]` và `[Campaign Scheduler]` của API để xác nhận chiến dịch kết nối được Redis và chạy lịch.
 
 ```bash
 cd /opt/igen-erp/production

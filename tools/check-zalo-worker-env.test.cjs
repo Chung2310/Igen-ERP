@@ -9,6 +9,13 @@ test('Zalo sender needs no Redis or global App when the OA uses its own App', ()
   assert.deepEqual(inspectEnv(env).filter(row => row.required && !row.ok), []);
   assert.equal(inspectEnv(env, true).filter(row => row.required && !row.ok).length, 2);
 });
+test('embedded campaign queues require a Redis host and support the default port', () => {
+  const api = { ...env, MARKETING_CAMPAIGN_IN_API: 'true' };
+  const missing = config => inspectEnv(config).filter(row => row.required && !row.ok).map(row => row.key);
+  assert.deepEqual(missing(api), ['REDIS_HOST']);
+  assert.deepEqual(missing({ ...api, REDIS_HOST: 'redis' }), []);
+  assert.deepEqual(missing({ ...api, REDIS_HOST: 'redis', REDIS_PORT: '0' }), ['REDIS_PORT']);
+});
 test('rejects stopped/wrong role, malformed encryption key and missing database without exposing values', () => {
   const rows = inspectEnv({ ...env, MONGODB_URI: '', SUPERADMIN_ENCRYPTION_KEY: 'secret-value', MARKETING_WORKER_ROLE: 'campaign', MARKETING_WORKERS_ENABLED: 'false' });
   assert.equal(rows.filter(row => row.required && !row.ok).length >= 4, true);

@@ -41,6 +41,8 @@ export default defineConfig(({ mode }) => {
         '@': path.resolve(__dirname, '.'),
       },
     },
+    // Scan the ERP entry only. Other HTML files belong to mockups and QA tools.
+    optimizeDeps: { entries: ['index.html'] },
     server: {
       allowedHosts: true as const,
       proxy: {
@@ -62,7 +64,13 @@ export default defineConfig(({ mode }) => {
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',
       // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
-      watch: process.env.DISABLE_HMR === 'true' ? null : { ignored: ['**/tmp/**', '**/dist/**', '**/dist-server/**'] },
+      watch: process.env.DISABLE_HMR === 'true' ? null : {
+        ignored: [
+          '**/tmp/**', '**/dist/**', '**/dist-server/**',
+          // Ignore only nested checkouts, even when this app itself runs in a worktree.
+          ...['.worktrees', '.claude/worktrees'].map(dir => path.resolve(__dirname, dir).replaceAll('\\', '/') + '/**'),
+        ],
+      },
     },
   };
 });

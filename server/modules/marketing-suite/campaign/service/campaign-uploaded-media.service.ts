@@ -51,6 +51,7 @@ export async function assertCampaignContentLinks(companyCode: string, changes: R
         throw error("Media chiến dịch phải dùng liên kết HTTPS.");
       }
     }
+    if (slot.platform === "Zalo" && changes.mediaType === "video") throw error("Zalo OA cần ảnh bìa.");
     if (slot.platform === "TikTok" && changes.mediaType === "image") throw error("TikTok chỉ chấp nhận video.");
     if (!EDITABLE_MEDIA_STATUSES.includes(slot.status) || (slot.lockExpiresAt && slot.lockExpiresAt > new Date())) {
       throw error("Slot đang xử lý hoặc đã được duyệt đăng. Hãy đưa bài về bước duyệt trước khi đổi media.", 409);
@@ -81,6 +82,7 @@ export async function assertUploadedSlotMediaInput(input: UploadedSlotMediaInput
     throw error("Bài đăng không khớp với slot chiến dịch.", 409);
   }
   if (!EDITABLE_MEDIA_STATUSES.includes(slot.status)) throw error("Slot không còn cho phép đổi media.", 409);
+  if (slot.platform === "Zalo" && input.mediaType !== "image") throw error("Zalo OA cần ảnh bìa.");
   if (slot.platform === "TikTok" && input.mediaType !== "video") throw error("TikTok chỉ chấp nhận video.");
   const urls = [...new Set(input.urls.filter(Boolean))];
   if (urls.some((url) => !/^https:\/\//i.test(url))) throw error("Media chiến dịch phải dùng liên kết HTTPS.");

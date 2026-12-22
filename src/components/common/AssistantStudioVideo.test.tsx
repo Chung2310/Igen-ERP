@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { StudioPostContext } from "./StudioPostContext";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { AssistantStudioVideo } from "./AssistantStudioVideo";
@@ -181,9 +182,15 @@ describe("AssistantStudioVideo", () => {
     render(<AssistantStudioVideo onBack={() => {}} />);
 
     fireEvent.change(screen.getByRole("textbox", { name: /Mô tả video/ }), { target: { value: "Video giới thiệu sản phẩm" } });
-    fireEvent.click(screen.getByRole("button", { name: "Tạo video" }));
-
-    await waitFor(() => expect(screen.getByText(/Hãy mở lại lịch sử để tiếp tục kiểm tra/)).toBeTruthy());
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Tạo video" }));
+      await act(async () => { await vi.advanceTimersByTimeAsync(9000); });
+      expect(videoApi.pollStudioVideoStatus).toHaveBeenCalledTimes(3);
+      expect(screen.getByText(/Hãy mở lại lịch sử để tiếp tục kiểm tra/)).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
     expect(screen.queryByText(/job-paid-123|Mã tác vụ/i)).toBeNull();
     expect(videoApi.submitStudioVideo).toHaveBeenCalledOnce();
     expect(historyApi.saveAssistantStudioCreationHistory).toHaveBeenCalledOnce();
@@ -377,4 +384,21 @@ describe("AssistantStudioVideo", () => {
       vi.useRealTimers();
     }
   });
+});
+
+it("returns the selected Studio video to the campaign", async () => {
+  const select = vi.fn();
+  vi.spyOn(videoApi, "submitStudioVideo").mockResolvedValue({
+    jobId: "clip", status: "pending", model: "iGenAI", modelId: videoApi.studioVideoModelId,
+    aspectRatio: "9:16", resolution: "720p", duration: 8,
+  });
+  vi.spyOn(videoApi, "pollStudioVideoStatus").mockResolvedValue({ jobId: "clip", status: "completed", contentPath: "/clip" });
+  vi.spyOn(videoApi, "fetchStudioVideoBlobUrl").mockResolvedValue("blob:clip");
+  render(<StudioPostContext.Provider value={{ select, prompt: "Ảnh cho bài viết", videoPrompt: "Video cho bài viết", vertical: true }}>
+    <AssistantStudioVideo onBack={() => {}} />
+  </StudioPostContext.Provider>);
+  fireEvent.click(screen.getByRole("button", { name: "Tạo video" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Dùng video cho bài viết" }));
+  expect(videoApi.submitStudioVideo).toHaveBeenCalledWith(expect.objectContaining({ aspectRatio: "9:16", prompt: "Video cho bài viết" }));
+  expect(select).toHaveBeenCalledWith({ kind: "video", url: "blob:clip" });
 });

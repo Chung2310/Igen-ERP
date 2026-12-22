@@ -35,7 +35,8 @@ import { decorateHealthcareResult, healthcareAttachment } from "./healthcare-exe
 import { formatHealthcareResult, healthcareValue } from "./healthcare-result";
 import { readPendingQuotationFile } from "./quotation-executor";
 import { formatQuotationResult, pendingQuotationFileNote, quotationResultLink, quotationValue } from "./quotation-result";
-import { customerQuoteBrief, quotationIntent, quotationSteps } from "./quotation-intent";
+import { reviseClonePreview } from "./quotation-clone-revision";
+import { cloneModifiers, mergeCloneChanges, customerQuoteBrief, perCustomerCopies, quotationIntent, quotationSteps } from "./quotation-intent";
 import { quotationBudget, readVietnameseAmount } from "../../src/shared/vietnamese-amount";
 import { quotationWorkflowInstructions } from "./quotation-catalog";
 import { outsideQuotationModule } from "./module-scope";
@@ -210,6 +211,11 @@ function normalizeStructuredAssistantValues(op: AssistantOperation, values: Reco
       // (for example, the selected SKU unit) instead of replacing it with that
       // raw sentence and losing the user's choice.
       if (prior !== undefined) normalized[field.key] = JSON.stringify(prior);
+      continue;
+    }
+    // A clone references original products by selector, never by the index of the edit array.
+    if (op.module === "quotation" && op.id.endsWith(".clone") && Array.isArray(incoming)) {
+      normalized[field.key] = JSON.stringify(incoming);
       continue;
     }
     normalized[field.key] = JSON.stringify(prior === undefined
@@ -2539,15 +2545,29 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
   const scope = scopeOf(req);
   const assistantMode = input.assistantScope === "quotation" ? "work" : input.mode || "work";
   const interpretRequest: typeof interpretAssistantRequest = async (...args) => {
-    if (input.assistantScope !== "quotation") return interpretAssistantRequest(...args);
     const [text, workflows, draft, messages, instructions, memories, memory, , expanded, clarification] = args;
-    if (outsideQuotationModule(text)) throw new QuotationScopeError(quotationScopeNotice);
-    const [current, ...later] = draft || input.attachment || input.conversationUpload || input.conversationUploads?.length
-      ? [text] : quotationSteps(text);
+    const splitAllowed = !draft && !input.attachment && !input.conversationUpload && !input.conversationUploads?.length;
+    const copies = splitAllowed ? perCustomerCopies(text) : [];
+    if (input.assistantScope !== "quotation" && !copies.length && !quotationIntent(text).actionId?.endsWith(".clone")) return interpretAssistantRequest(...args);
+    const scoped = input.assistantScope === "quotation";
+    if (scoped && outsideQuotationModule(text)) throw new QuotationScopeError(quotationScopeNotice);
+    const [current, ...later] = scoped && splitAllowed ? quotationSteps(text) : copies.length ? copies : [text];
     if (later.some(request => outsideQuotationModule(request))) throw new QuotationScopeError(quotationScopeNotice);
-    const plan = await interpretAssistantRequest(current, workflows.filter(workflow => workflow.module === "quotation"),
+    const plan = scoped ? await interpretAssistantRequest(current, workflows.filter(workflow => workflow.module === "quotation"),
       draft, messages, [instructions, quotationDocumentContext].filter(Boolean).join("\n"), memories, memory,
-      ["quotation"], expanded, clarification, "quotation");
+      ["quotation"], expanded, clarification, "quotation") : await interpretAssistantRequest(current, workflows, draft, messages, instructions, memories, memory, args[7], expanded, clarification, args[10]);
+    const copyAction = quotationIntent(current).actionId;
+    if (!draft && copyAction?.endsWith(".clone") && plan.actionId && !plan.cancel &&
+      ["quotation.quote.update", "quotation.quote.delete", "quotation.customer-quote.create", "quotation.estimate.direct"].includes(plan.actionId)) {
+      const clone = workflows.find(item => item.actionId === copyAction && item.enabled);
+      if (!clone) throw new AssistantError("Bạn chưa có quyền nhân bản chứng từ này.", 403);
+      plan.actionId = copyAction;
+      plan.values = Object.fromEntries(Object.entries(plan.values).filter(([key]) => clone.fields.some(field => field.key === key)));
+    }
+    if (plan.actionId?.endsWith(".clone") && plan.actionId.startsWith("quotation.")) {
+      plan.values = cloneModifiers(current, plan.values);
+    }
+    if (!scoped && !copies.length) return plan;
     const actions = [plan.actionId, ...(plan.queryPlan ?? []).map(query => query.actionId),
       ...(plan.suggestedActionIds ?? []), ...(plan.businessDiscovery?.actionIds ?? [])];
     if (plan.intentType === "unsupported" || plan.memoryProposal
@@ -3648,6 +3668,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
     const memories = input.assistantScope !== "quotation" && (assistantMode === "work" || assistantMode === "qa") && input.text && settings.memoryEnabled ? await assistantMemoryContext(req, input.text) : [];
     const memoryAnswer = normalizeAssistantText(input.text || "").trim().replace(/[.!?]+$/, "");
     let previewReply: Awaited<ReturnType<typeof interpretPreviewReply>> | undefined;
+    let cloneRevision: ReturnType<typeof reviseClonePreview>;
     let documentEdit: ReturnType<typeof quotationPreviewEdit>;
     const legalChatQuestion = input.legalMode !== false && assistantMode === "qa" && input.text && input.assistantScope !== "quotation"
       && !input.attachment && !conversationFile && !input.decision && !input.referenceSelections && !input.trainingContent && !input.acceptanceLines
@@ -3663,9 +3684,12 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
         budget.plan();
         const previewOperation = operationById(pending.actionId);
         if (previewOperation?.module === "quotation") {
-          documentEdit = quotationPreviewEdit(input.text, pending.resolved, previewOperation, session.lastReply.reply);
+          if (pending.actionId.endsWith(".clone")) {
+            cloneRevision = reviseClonePreview(input.text, pending.provided, pending.resolved.__assistantQuotationRecord);
+          }
+          if (!cloneRevision) documentEdit = quotationPreviewEdit(input.text, pending.resolved, previewOperation, session.lastReply.reply);
         }
-        previewReply = documentEdit ? { intent: "edit" } : await interpretPreviewReply(input.text, pending.preview, session.lastReply.reply, session.messages, undefined, input.assistantScope);
+        previewReply = cloneRevision || documentEdit ? { intent: "edit" } : await interpretPreviewReply(input.text, pending.preview, session.lastReply.reply, session.messages, undefined, input.assistantScope);
         if (previewReply.intent === "confirm" || previewReply.intent === "cancel") {
           input.decision = { id: pending.id, confirmed: previewReply.intent === "confirm" };
         }
@@ -3747,6 +3771,10 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       reply = { status: "confirmation", action: pending.preview, quotationAcceptanceForm: session.lastReply?.quotationAcceptanceForm, reply: previewReply.intent === "hold"
         ? "Mình giữ bản này. Khi muốn tiếp tục, bạn xác nhận nhé."
         : previewReply.answer || "Bạn muốn thực hiện theo bản đang hiển thị hay cần chỉnh chi tiết nào trước?" };
+    } else if (pending && cloneRevision) {
+      reply = "values" in cloneRevision
+        ? await prepare(pending.actionId, cloneRevision.values, true, pending.intent)
+        : { status: "confirmation", action: pending.preview, reply: cloneRevision.message };
     } else if (pending && documentEdit) {
       if (documentEdit.changes) {
         const revised = { ...pending.provided, ...documentEdit.changes };
@@ -3762,7 +3790,9 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
           acceptanceLines: session.lastReply?.quotationAcceptanceForm?.lines } : {}) },
         session.messages as any, editInstructions, memories, sessionMemory, [workflow.module], false, true, input.moduleContext);
       if (!(quotationEdit && edit.clarification?.trim()) && edit.actionId === pending.actionId && Object.keys(edit.values || {}).length) {
-        const revised = { ...pending.provided, ...edit.values };
+        const revised = quotationEdit && pending.actionId.endsWith(".clone")
+          ? mergeCloneChanges(pending.provided, cloneModifiers(input.text, edit.values))
+          : { ...pending.provided, ...edit.values };
         if (pending.actionId === "quotation.acceptance.create" && edit.values.contractId && edit.values.contractId !== pending.provided.contractId) delete revised.lines;
         reply = await prepare(pending.actionId, revised, true, pending.intent);
       } else reply = { status: "confirmation", action: pending.preview, quotationAcceptanceForm: session.lastReply?.quotationAcceptanceForm,
@@ -4937,7 +4967,7 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       ...(completion?.followUp ? { "payload.__assistantFollowUp": completion.followUp } : {}),
       ...(completion?.retryFollowUp ? { "payload.__assistantQuotationFileRetryFollowUp": completion.retryFollowUp } : {}),
     } });
-    const messagesWithReply = [...history, { role: "assistant", content: reply.reply, ...(pendingExport ? { filePending: true, pendingFileRequest: input.requestId } : {}), createdAt: new Date().toISOString(), ...(reply.files?.length ? { files: reply.files } : {}), ...(reply.sources?.length ? { sources: reply.sources } : {}), ...(reply.illustrations?.length ? { illustrations: reply.illustrations } : {}) }].slice(-40);
+    const messagesWithReply = [...history, { role: "assistant", content: reply.reply, ...(pendingExport ? { filePending: true, pendingFileRequest: input.requestId } : {}), createdAt: new Date().toISOString(), ...(reply.files?.length ? { files: reply.files } : {}), ...(reply.sources?.length ? { sources: reply.sources } : {}), ...(reply.illustrations?.length ? { illustrations: reply.illustrations } : {}) }];
     let retainedIllustrations = 0;
     const nextMessages = messagesWithReply.slice().reverse().map((message: any) => {
       if (!Array.isArray(message.illustrations) || !message.illustrations.length) return message;
@@ -4956,7 +4986,8 @@ export async function processTurn(req: AuthenticatedRequest, input: TurnInput, c
       goalContext: goalOrchestrationEnabled ? goalContext || null : null,
       pendingMemoryProposal,
       lastReply: reply,
-      messages: nextMessages.slice(-40),
+      // Pending exports remain addressable until the chat has received their file or error.
+      messages: nextMessages.filter((message, index) => message.filePending || index >= nextMessages.length - 40),
       messageCount: nextMessageCount,
       busy: false,
       activeRequestId: "",

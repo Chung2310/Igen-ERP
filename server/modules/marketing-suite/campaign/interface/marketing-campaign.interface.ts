@@ -1,7 +1,7 @@
 import { Document, Types } from "mongoose";
 
 export type MarketingCampaignStatus = "draft" | "active" | "paused" | "completed" | "cancelled" | "failed";
-export type MarketingCampaignPlatform = "Facebook" | "TikTok";
+export type MarketingCampaignPlatform = "Facebook" | "TikTok" | "Zalo";
 export type MarketingCampaignMediaPolicy = "text" | "image" | "video" | "auto";
 export type MarketingCampaignType = "single" | "campaign";
 
@@ -48,6 +48,7 @@ export interface IMarketingCampaign extends Document {
   };
   qualityMode?: "premium" | "budget";
   publishMode?: "auto" | "manual";
+  studioImageRatio?: "1:1" | "9:16" | "16:9";
   imageMode?: "ai" | "real" | "order";
   googleDriveFolderUrl?: string;
   customSchedule?: Record<string, string[]>;
