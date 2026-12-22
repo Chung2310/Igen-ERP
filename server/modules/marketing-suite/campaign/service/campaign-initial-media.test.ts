@@ -34,3 +34,23 @@ it("assigns uploaded files in order and leaves remaining posts unassigned", () =
   expect(() => resolveCampaignUploads("ABC", "me", [image, video], 1, true, false)).toThrow();
   expect(() => resolveCampaignUploads("ABC", "me", [image], 1, false, false)).toThrow();
 });
+
+it("accepts finished campaign videos on separate slots and rejects overlapping edits", () => {
+  vi.stubEnv("CLOUDINARY_CLOUD_NAME", "test");
+  const video = "https://res.cloudinary.com/test/video/upload/v1/igen_erp/campaign-media/QUJD/me/movie.mp4";
+  const schedule = Array.from({length:7}, () => ({platform:"Facebook"}));
+  const resolve = (posts:number[]) => resolvePostMedia("ABC","me",posts.map(post=>({post,urls:[video]})),schedule,true,new Set([1,3,5,7]));
+  expect([...resolve([2,4,6]).keys()]).toEqual([1,3,5]);
+  expect(() => resolve([2,3])).toThrow(/chờ dựng/);
+  expect(() => resolvePostMedia("ABC","another",[{post:2,urls:[video]}],schedule,true,new Set([1]))).toThrow();
+});
+
+it("keeps an uploaded image and video separate from a pending iGenCut task", () => {
+  vi.stubEnv("CLOUDINARY_CLOUD_NAME", "test");
+  const photo = "https://res.cloudinary.com/test/image/upload/v1/igen_erp/campaign-media/QUJD/me/photo.jpg";
+  const clip = photo.replace("/image/","/video/").replace("photo.jpg","clip.mp4");
+  const schedule = ["Facebook","TikTok","Facebook"].map(platform => ({platform}));
+  const media = resolvePostMedia("ABC","me",[{post:1,urls:[photo]},{post:2,urls:[clip]}],schedule,true,new Set([3]));
+  expect([...media.keys()]).toEqual([0,1]);
+  expect(() => resolvePostMedia("ABC","me",[{post:3,urls:[photo]}],schedule,true,new Set([3]))).toThrow(/chờ dựng/);
+});

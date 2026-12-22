@@ -1,3 +1,4 @@
+import { useStudioBatch, studioReference } from "./StudioPostContext";
 import { useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from "react";
 import { ChevronRight, Download, Heart, LoaderCircle, Plus, X } from "lucide-react";
 import { cn } from "../../modules/student-management/lib/utils";
@@ -86,10 +87,12 @@ export function AssistantStudioEdit({ onBack, historyItem }: { onBack: () => voi
   const fileRef = useRef<HTMLInputElement>(null);
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const initialResult = historyItem?.kind === "edit-image" ? historyItem.payload as EditedResult : null;
-  const [sourceImage, setSourceImage] = useState(() => initialResult?.source ?? "");
-  const [fileName, setFileName] = useState(() => initialResult?.name ?? "");
-  const [mode, setMode] = useState<StudioEditMode>(() => initialResult?.mode ?? "erase");
-  const [prompt, setPrompt] = useState(() => initialResult?.prompt ?? "");
+  const batch = useStudioBatch();
+  const saved = batch?.current?.tool === "edit-image" ? batch.current : undefined;
+  const [sourceImage, setSourceImage] = useState(() => saved?.refs?.[0]?.dataUrl ?? initialResult?.source ?? "");
+  const [fileName, setFileName] = useState(() => saved?.refs?.[0]?.name ?? initialResult?.name ?? "");
+  const [mode, setMode] = useState<StudioEditMode>(() => saved?.mode ?? initialResult?.mode ?? "erase");
+  const [prompt, setPrompt] = useState(() => saved?.prompt ?? initialResult?.prompt ?? "");
   const [result, setResult] = useState<EditedResult | null>(initialResult);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -165,6 +168,7 @@ export function AssistantStudioEdit({ onBack, historyItem }: { onBack: () => voi
       promptRef.current?.focus();
       return;
     }
+    if (batch) return batch.save({ post: batch.post, tool: "edit-image", prompt: prompt.trim() || undefined, ratio: "original", mode, refs: [studioReference("image", fileName, sourceImage)] });
     setLoading(true);
     setError("");
     try {
@@ -317,7 +321,7 @@ export function AssistantStudioEdit({ onBack, historyItem }: { onBack: () => voi
             {loading ? (
               <><LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />Đang chỉnh sửa…</>
             ) : (
-              "Chỉnh sửa hình ảnh"
+              batch ? "Lưu cấu hình" : "Chỉnh sửa hình ảnh"
             )}
           </button>
           {error && (

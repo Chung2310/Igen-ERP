@@ -443,7 +443,8 @@ export class CampaignOrchestratorService {
           { upsert: true, new: true, session }
         );
 
-        if (campaign.imageMode === "order" && slot.mediaType !== "text") {
+        const needsUpload = slot.mediaSource === "upload" && !slot.awaitingIgenCut && !slot.realImageDirectUrls?.some(Boolean);
+        if ((campaign.imageMode === "order" || needsUpload) && slot.mediaType !== "text") {
           const isVideo = slot.mediaType === "video" || slot.mediaType === "human-video";
           const productionBrief = buildUserFacingProductionBrief({
             outline: candidate.outline,
@@ -790,15 +791,21 @@ export class CampaignOrchestratorService {
       const qcResult = await QcAgentService.verify(slot, campaign);
 
       if (qcResult.passed) {
+        const readyAt = new Date();
+        const publishWhenReady = campaign.publishWhenReady && campaign.campaignType === "single"
+          && campaign.publishMode === "auto" && slot.platform !== "TikTok"
+          && !slot.awaitingIgenCut && slot.scheduledAt <= readyAt;
         const session = await mongoose.startSession();
         let changed = false;
         try {
           await session.withTransaction(async () => {
             const result = await MarketingCampaignSlotModel.updateOne(
-              { _id: slot._id, lockId },
+              { _id: slot._id, lockId, status: "verifying" },
               {
                 $set: {
                   status: "ready_to_publish",
+                  // For immediate posts the late-publish window starts after media and QC finish.
+                  ...(publishWhenReady && { scheduledAt: readyAt }),
                   lockId: null,
                   lockedAt: null,
                   lockExpiresAt: null,
@@ -822,7 +829,18 @@ export class CampaignOrchestratorService {
           await session.endSession();
         }
         console.log(`[Orchestrator] Slot ${slotId} QC passed. Status transitioned to ready_to_publish.`);
-        if (changed) emitSlotUpdate({ _id: slot._id, campaignId: slot.campaignId, companyCode: slot.companyCode, status: "ready_to_publish" });
+        if (changed) {
+          emitSlotUpdate({ _id: slot._id, campaignId: slot.campaignId, companyCode: slot.companyCode, status: "ready_to_publish" });
+          if (publishWhenReady) {
+            // Use the scheduler's atomic claim so a simultaneous scan cannot publish twice.
+            try {
+              const { scanAndEnqueueDuePublishSlots } = await import("../campaign-scheduler.service");
+              await scanAndEnqueueDuePublishSlots({ campaignId: String(slot.campaignId), slotId, platform: slot.platform });
+            } catch (error) {
+              console.error("[Campaign] Immediate dispatch failed; the scheduler will retry", slotId, error);
+            }
+          }
+        }
       } else {
         // Did not pass QC validation
         const failureReason = qcResult.reasons.join("; ") || "Nội dung không đạt kiểm duyệt. Vui lòng kiểm tra và duyệt lại.";

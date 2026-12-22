@@ -1,10 +1,24 @@
-import { createContext } from 'react';
+import type { CampaignStudioPlan, StudioReference } from '../../../shared/marketing-suite/campaign-studio';
+import { createContext, useContext } from 'react';
 
 export type StudioPostResult = { kind: 'image' | 'video'; url: string };
 
 export const StudioPostContext = createContext<{
+  batch?: {
+    post: number;
+    current?: CampaignStudioPlan;
+    save: (plan: CampaignStudioPlan) => void;
+  };
   prompt: string;
   videoPrompt?: string;
   vertical: boolean;
   select: (result: StudioPostResult) => void;
 } | null>(null);
+
+export function useStudioBatch() {
+  return useContext(StudioPostContext)?.batch;
+}
+
+export function studioReference(kind: 'image' | 'video', name: string, dataUrl: string): StudioReference {
+  return { kind, name: name || kind, dataUrl, mime: dataUrl.slice(5, dataUrl.indexOf(';')) };
+}

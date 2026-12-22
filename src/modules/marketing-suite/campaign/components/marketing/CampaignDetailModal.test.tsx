@@ -14,21 +14,32 @@ vi.mock('./CampaignRenderVideos', () => ({ RenderProgress: ({ children }: React.
 const dates = { startDate: '2026-12-26', endDate: '2027-01-04', timezone: 'Asia/Ho_Chi_Minh' };
 const slots = ['2027-01-01T12:00:00Z', '2027-01-01T16:59:59Z', '2027-01-01T17:00:00Z'].map((scheduledAt, i) =>
   ({ _id: String(i), topicBrief: 'Post ' + i, platform: ['Facebook', 'TikTok', 'Zalo'][i], content: { _id: String(i), bodyText: 'Caption ' + i }, scheduledAt, status: 'planned', pillar: '' }));
-function detail(count = 3, isOpen = true, single = false) {
+function detail(count = 3, isOpen = true, single = false, auto = false) {
   const props: React.ComponentProps<typeof CampaignDetailModal> = {
     isOpen, onClose: vi.fn(), loadingDetail: false, slotStatusColors: {}, slotStatusLabel: {}, statusLabel: { draft: '', active: '', paused: '', completed: '', cancelled: '', failed: '' },
     campaignDetail: {
       campaign: {
-        ...dates, _id: 'demo', title: 'Demo', sourceBrief: '', status: 'paused', platforms: ['Facebook'],
+        ...dates, _id: 'demo', title: 'Demo', sourceBrief: '', status: auto ? 'active' : 'paused', publishMode: auto ? 'auto' : 'manual', platforms: ['Facebook'],
         campaignType: single ? 'single' : 'campaign', postsPerDay: 2, postingTimes: [], candidateCount: 1,
         contentPillars: [], createdAt: dates.startDate, statistics: { totalSlots: count, publishedSlots: 0, failedSlots: 0 },
       },
-      slots: slots.slice(0, count),
+      slots: slots.slice(0, count).map(slot => auto ? { ...slot, status: 'ready_to_publish' } : slot),
     },
   };
   return <CampaignDetailModal {...props} />;
 }
 afterEach(cleanup);
+
+it('shows automatic posting progress instead of a second publish action for a single post', () => {
+  render(detail(1, true, true, true));
+  expect(screen.getByText('Bài viết đã sẵn sàng và sẽ được đăng tự động.')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Đăng ngay' })).toBeNull();
+});
+
+it('keeps the manual publish shortcut on a regular campaign', () => {
+  render(detail(1, true, false, true));
+  expect(screen.getByRole('button', { name: 'Đăng ngay' })).toBeTruthy();
+});
 
 it('groups by campaign dates across midnight and year boundaries', () => {
   const weeks = campaignWeeks(dates);
@@ -164,6 +175,9 @@ it('shares the post preview and editing controls with multi-post drafts and pres
   }));
   expect(screen.queryByRole('table')).toBeNull();
   expect(screen.queryByText(/Order ảnh|Bước duyệt cuối/)).toBeNull();
+  const controls = screen.getByRole('group', { name: 'Chỉnh sửa bài viết' });
+  const preview = screen.getByRole('article', { name: 'Xem trước Facebook' });
+  expect(controls.compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Sửa bài viết' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Chọn tệp cho bài viết' })).toBeTruthy();
   expect(screen.getByRole('article', { name: 'Xem trước Facebook' }).textContent).toContain('Caption 0');

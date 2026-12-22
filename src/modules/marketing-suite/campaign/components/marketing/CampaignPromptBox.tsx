@@ -10,6 +10,7 @@ interface CampaignPromptBoxProps {
   singlePost: boolean;
   onToggleMode: () => void;
   prompt: string;
+  briefError: string;
   setPrompt: (value: string) => void;
   uploadedDocName: string;
   uploadedImageBase64: string;
@@ -33,6 +34,7 @@ export default function CampaignPromptBox({
   singlePost,
   onToggleMode,
   prompt,
+  briefError,
   setPrompt,
   uploadedDocName,
   uploadedImageBase64,
@@ -52,6 +54,7 @@ export default function CampaignPromptBox({
   const channelLabel = channels.map(({ platform, count }) =>
     platform === 'Facebook' ? `${count} Page Facebook` : platform === 'Zalo' ? `${count} Zalo OA` : `${count} tài khoản TikTok`
   ).join(', ');
+  const sendDisabled = sending || loadingDoc;
   const pickerId = useId();
   const modeName = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -108,12 +111,14 @@ export default function CampaignPromptBox({
     >
       <textarea
         aria-label={placeholder}
+        aria-invalid={!!briefError}
+        aria-description={briefError || undefined}
         value={prompt}
         onChange={(event) => setPrompt(event.target.value)}
         onKeyDown={(event) => {
           if (onSend && event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
             event.preventDefault();
-            if (prompt.trim() && !sending && !loadingDoc) onSend();
+            if (!event.repeat && !sendDisabled) onSend();
           }
         }}
         rows={isLanding ? 2 : 1}
@@ -218,7 +223,7 @@ export default function CampaignPromptBox({
             <button
               type="button"
               onClick={onSend}
-              disabled={!prompt.trim() || sending || loadingDoc}
+              disabled={sendDisabled}
               aria-label="Gửi tin nhắn"
               title="Gửi tin nhắn (Enter)"
               className="campaign-chat-home-send ml-auto flex size-9 shrink-0 items-center justify-center rounded-full text-on-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed"

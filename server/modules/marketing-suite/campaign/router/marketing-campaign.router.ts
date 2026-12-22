@@ -1,18 +1,38 @@
+import { MIN_CAMPAIGN_BRIEF_LENGTH } from "../../../../../shared/marketing-suite/campaign-brief";
 import { filterCustomFields } from "../../../../middleware/custom-field-access";
-import { Router } from "express";
+import { hasCompleteFeatures } from "../../../../service/erp-features";
+import { uploadReference } from "../service/campaign-studio-references";
+import type { AuthenticatedRequest } from "../../shared/middleware/auth";
+import { raw, Router, type RequestHandler } from "express";
 import Joi from "joi";
+import { studioPlansSchema } from "./campaign-studio-schema";
 import { renderWeb } from "./igencut-render.router";
-import { renderStyles } from "../service/igencut-render";
+import { renderStyles, slideStyles } from "../service/igencut-render";
 import { marketingCampaignController } from "../controller/marketing-campaign.controller.ts";
 import { requireAuth, requirePermission } from "../../shared/middleware/auth";
 import { validateRequest } from "../../../../middleware/validation";
 
 export const marketingCampaignRouter = Router();
+
+const studioAccess: RequestHandler = async (req, res, next) => {
+  const tools = new Set(req.body.studioPlans?.map((plan: { tool: string }) => plan.tool));
+  try {
+    if (tools.has("chart") && !await hasCompleteFeatures((req as AuthenticatedRequest).user?.companyCode)) {
+      res.status(403).json({ status: "error", message: "Tài khoản chưa được cấp quyền tạo biểu đồ." });
+      return;
+    }
+    if (["ai-presenter", "long-to-short", "image-motion"].some(tool => tools.has(tool))) {
+      requirePermission("marketing:manage")(req as AuthenticatedRequest, res, next);
+    } else next();
+  } catch (error) { next(error); }
+};
+
+
 const postUrls = Joi.array().items(Joi.string().uri({ scheme: ["https"] }).max(2048)).min(1).max(10).unique().required();
 
 const createSchema = {
   body: Joi.object({
-    sourceBrief: Joi.string().trim().min(3).max(30000).required(),
+    sourceBrief: Joi.string().trim().min(MIN_CAMPAIGN_BRIEF_LENGTH).max(30000).required(),
     campaignType: Joi.string().valid("single", "campaign").default("campaign"),
     startDate: Joi.string().pattern(/^\d{4}-\d{2}-\d{2}$/).required(),
     endDate: Joi.string().pattern(/^\d{4}-\d{2}-\d{2}$/).required(),
@@ -36,6 +56,7 @@ const createSchema = {
       .default("none"),
     qualityMode: Joi.string().valid("premium", "budget").default("premium"),
     publishMode: Joi.string().valid("auto", "manual").default("manual"),
+    studioPlans: studioPlansSchema,
     studioPrompts: Joi.array().max(450).items(Joi.object({
       post: Joi.number().integer().min(1).max(450).required(),
       image: Joi.string().trim().min(3).max(2000),
@@ -49,7 +70,8 @@ const createSchema = {
     renderVideos: Joi.array().max(450).items(Joi.object({
       posts: Joi.array().items(Joi.number().integer().min(1)).unique().min(1).max(450).required(),
       style: Joi.string().valid(...renderStyles).required(), notes: Joi.string().trim().allow("").max(3000).default(""),
-      sourceId: Joi.string().pattern(/^[a-f0-9]{24}$/i).required(),
+      sourceId: Joi.when("style", { is: Joi.valid(...slideStyles), then: Joi.forbidden(), otherwise: Joi.string().pattern(/^[a-f0-9]{24}$/i).required() }),
+      aspectRatio: Joi.when("style", { is: Joi.valid(...slideStyles), then: Joi.string().valid("9:16", "16:9").default("9:16"), otherwise: Joi.forbidden() }),
       clipId: Joi.string().pattern(/^[a-f0-9]{24}$/i).optional(),
       targetDevice: Joi.string().guid().optional(),
     })).optional(),
@@ -348,9 +370,16 @@ marketingCampaignRouter.use("/:id/asset-orders", filterCustomFields);
 marketingCampaignRouter.post("/preview-drive", marketingCampaignController.previewDrive as never);
 marketingCampaignRouter.get("/assistant/analytics", validateRequest(assistantAnalyticsSchema), marketingCampaignController.getAssistantAnalytics as never);
 marketingCampaignRouter.get("/analytics", marketingCampaignController.getAnalytics as never);
-marketingCampaignRouter.post("/estimate-ai", validateRequest(createSchema), marketingCampaignController.estimateAi as never);
+marketingCampaignRouter.post("/studio-references", raw({ type: "application/octet-stream", limit: "50mb" }), uploadReference as never);
+marketingCampaignRouter.post("/estimate-ai", validateRequest(createSchema), studioAccess, marketingCampaignController.estimateAi as never);
+marketingCampaignRouter.post("/creation-jobs", validateRequest(createSchema), studioAccess, (req, res, next) => {
+  void marketingCampaignController.startCreation(req, res).catch(next);
+});
+marketingCampaignRouter.get("/creation-jobs/:jobId", (req, res, next) => {
+  void marketingCampaignController.creationStatus(req, res).catch(next);
+});
 marketingCampaignRouter.get("/calendar", validateRequest(calendarSchema), marketingCampaignController.calendar as never);
-marketingCampaignRouter.post("/", validateRequest(createSchema), marketingCampaignController.create as never);
+marketingCampaignRouter.post("/", validateRequest(createSchema), studioAccess, marketingCampaignController.create as never);
 marketingCampaignRouter.get("/", marketingCampaignController.list as never);
 marketingCampaignRouter.get("/:id/sheet", marketingCampaignController.getSheet as never);
 marketingCampaignRouter.get("/:id/sheet/slots", validateRequest({

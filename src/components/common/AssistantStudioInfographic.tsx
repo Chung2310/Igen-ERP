@@ -1,3 +1,4 @@
+import { useStudioBatch } from "./StudioPostContext";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown, Download, LoaderCircle, Plus } from "lucide-react";
@@ -78,14 +79,16 @@ function EmptyArtwork() {
   return <AssistantStudioHeroSlideshow slides={infographicHeroSlides} />;
 }
 export function AssistantStudioInfographic({ onBack, historyItem }: { onBack: () => void; historyItem?: AssistantStudioCreationRecord | null }) {
-  const [prompt, setPrompt] = useState(() => historyItem?.prompt ?? "");
-  const [layoutId, setLayoutId] = useState<Layout["id"]>("auto");
+  const batch = useStudioBatch();
+  const saved = batch?.current?.tool === "infographic" ? batch.current : undefined;
+  const [prompt, setPrompt] = useState(() => saved?.prompt ?? historyItem?.prompt ?? "");
+  const [layoutId, setLayoutId] = useState<Layout["id"]>((saved?.layout as Layout["id"]) ?? "auto");
   const [layoutOpen, setLayoutOpen] = useState(false);
   const [portalRoot, setPortalRoot] = useState<HTMLElement | null>(null);
   const [menuPos, setMenuPos] = useState({ top: 0, left: 0, width: 460, maxHeight: 420 });
   const layoutTriggerRef = useRef<HTMLButtonElement>(null);
   const layoutMenuRef = useRef<HTMLDivElement>(null);
-  const [ratio, setRatio] = useState<StudioImageRequest["aspectRatio"]>("3:4");
+  const [ratio, setRatio] = useState<StudioImageRequest["aspectRatio"]>(saved?.ratio ?? "3:4");
   const [result, setResult] = useState<Result | null>(() => historyItem?.kind === "infographic" ? historyItem.payload as Result : null);
   const [history, setHistory] = useState<Result[]>(() => historyItem?.kind === "infographic" ? [historyItem.payload as Result] : []);
   const [showHistory, setShowHistory] = useState(false);
@@ -150,6 +153,7 @@ export function AssistantStudioInfographic({ onBack, historyItem }: { onBack: ()
     setShowHistory(false);
     const layout = layouts.find(item => item.id === layoutId)!;
     const instruction = `Tạo một infographic hoàn chỉnh bằng tiếng Việt, rõ ràng, dễ đọc, trình bày chuyên nghiệp. Bố cục: ${layoutId === "auto" ? "tự chọn bố cục phù hợp nhất với nội dung" : layout.label}. Giữ đúng toàn bộ số liệu, tên riêng và mối quan hệ trong yêu cầu; không thêm dữ kiện mới. Chữ trong ảnh phải dễ đọc, không có watermark. Nội dung: ${content}`;
+    if (batch) return batch.save({ post: batch.post, tool: "infographic", prompt: prompt.trim() || undefined, ratio, layout: layoutId, instruction, tier: "nano-banana-21-1k" });
     try {
       const response = await requestStudioImages({ prompt: instruction, aspectRatio: ratio, count: 1 });
       const next = { id: Date.now(), content: response, prompt: content, layout: layoutId };
@@ -272,7 +276,7 @@ export function AssistantStudioInfographic({ onBack, historyItem }: { onBack: ()
         )}
       </div>
       <div><span className="mb-1 block text-sm font-medium">Tỷ lệ khung hình</span><StyledSelect appearance="erp" ariaLabel="Tỷ lệ infographic" value={ratio} onChange={value => setRatio(value as StudioImageRequest["aspectRatio"])} disabled={loading} options={[{ value: "3:4", label: "3:4 · Dọc" }, { value: "9:16", label: "9:16 · Dọc dài" }, { value: "1:1", label: "1:1 · Vuông" }, { value: "16:9", label: "16:9 · Ngang" }, { value: "4:3", label: "4:3 · Ngang gọn" }]} className="h-10 rounded-md" /></div>
-      <button type="submit" disabled={loading || prompt.trim().length < 3} className={cn("inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50 lg:sticky lg:bottom-0 lg:z-10 lg:mt-auto", focusClass)}>{loading ? <><LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />Đang tạo infographic…</> : "Tạo infographic"}</button>
+      <button type="submit" disabled={loading || prompt.trim().length < 3} className={cn("inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50 lg:sticky lg:bottom-0 lg:z-10 lg:mt-auto", focusClass)}>{loading ? <><LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />Đang tạo infographic…</> : batch ? "Lưu cấu hình" : "Tạo infographic"}</button>
       {error && <p role="alert" className="text-pretty rounded-lg border border-error/30 bg-error/5 p-3 text-sm text-error">{error}</p>}
     </form>
     <section aria-label="Kết quả tạo infographic" aria-busy={loading} className="flex min-h-96 min-w-0 flex-col bg-surface-container-lowest p-4 lg:min-h-full lg:p-6"><div className="flex items-center justify-end gap-2"><button type="button" onClick={reset} className={cn("inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-outline-variant px-3 text-xs hover:bg-surface-container-low", focusClass)}><Plus className="size-4" aria-hidden="true" />Tạo mới</button><AssistantStudioHistoryAction open={showHistory} onClick={() => setShowHistory(value => !value)} /></div>

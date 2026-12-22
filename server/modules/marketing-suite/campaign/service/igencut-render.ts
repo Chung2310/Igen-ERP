@@ -2,11 +2,12 @@ import mongoose from "mongoose";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { IGENCUT_RENDER_STYLE_LIBRARY } from "../../../../../shared/marketing-suite/igencut-render-styles";
 
-export type RenderInput = { posts: number[]; sourceId: string; clipId?: string; style: string; notes: string; targetDevice?: string };
+export type RenderInput = { posts: number[]; sourceId?: string; aspectRatio?: "9:16" | "16:9"; clipId?: string; style: string; notes: string; targetDevice?: string };
+export const slideStyles = IGENCUT_RENDER_STYLE_LIBRARY.filter(style => style.fromText).map(style => style.id);
 export const renderStyles = IGENCUT_RENDER_STYLE_LIBRARY.map(({ id }) => id);
 export const RenderTask = mongoose.model("IGenCutRenderTask", new mongoose.Schema({
   owner: { type: String, required: true, index: true }, company: String, campaign: { type: String, required: true, index: true },
-  slots: [String], posts: [Number], skippedPosts: [Number], sourceId: String, clipId: String, notes: String, style: String,
+  slots: [String], posts: [Number], skippedPosts: [Number], sourceId: String, aspectRatio: String, clipId: String, notes: String, style: String,
   targetDevice: String, targetDeviceName: String, workerDeviceName: String,
   status: { type: String, default: "waiting" }, lease: String, until: Date, progress: { type: Number, default: 0 },
   delivering: { type:Boolean, default:false }, generation: { type:Number, default:0 }, result: String, error: String,
@@ -49,6 +50,11 @@ export function validateAssignments(edits: RenderInput[], count: number) {
   for (const edit of edits) {
     if (!edit.posts.length || !renderStyles.includes(edit.style)) throw new Error("Thiếu thông tin dựng video.");
     const style = IGENCUT_RENDER_STYLE_LIBRARY.find(item => item.id === edit.style);
+    if (edit.style === "dao-ly" && (edit.notes?.trim().length || 0) < 6) throw new Error("Nhập ít nhất 6 ký tự lời thoại cho mẫu Đạo lý.");
+    if (style?.fromText) {
+      if (edit.sourceId || edit.clipId || !edit.notes || edit.notes.trim().length < 4 || edit.notes.length > 3000 ||
+          (edit.aspectRatio !== "9:16" && edit.aspectRatio !== "16:9")) throw new Error("Kiểm tra nội dung và tỷ lệ video slide.");
+    } else if (!edit.sourceId || edit.aspectRatio) throw new Error("Kiểm tra video nguồn.");
     if (Boolean(style?.requiresClip) !== Boolean(edit.clipId)) throw new Error("Kiểm tra video bổ sung cho phong cách đã chọn.");
     for (const post of edit.posts) {
       if (!Number.isInteger(post) || post < 1 || post > count || assigned.has(post)) throw new Error("Mỗi bài chỉ được gán một video và phải nằm trong lịch chiến dịch.");
@@ -59,6 +65,6 @@ export function validateAssignments(edits: RenderInput[], count: number) {
 }
 
 export async function validateSources(inputs: RenderInput[], owner: string, company: string) {
-  const ids = [...new Set(inputs.flatMap(input => input.clipId ? [input.sourceId, input.clipId] : [input.sourceId]))].map(id => new mongoose.mongo.ObjectId(id));
+  const ids = [...new Set(inputs.flatMap(input => [input.sourceId, input.clipId].filter((id): id is string => !!id)))].map(id => new mongoose.mongo.ObjectId(id));
   if (ids.length && (await sourceBucket().find({ _id: { $in: ids }, "metadata.owner": owner, "metadata.company": company }).toArray()).length !== ids.length) throw new Error("Không tìm thấy video nguồn thuộc tài khoản này.");
 }

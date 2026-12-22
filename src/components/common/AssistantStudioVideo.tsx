@@ -1,3 +1,5 @@
+import { useStudioBatch, studioReference } from "./StudioPostContext";
+import { campaignVideoModels } from "../../../shared/marketing-suite/campaign-studio";
 import { StudioPostContext } from "./StudioPostContext";
 import { useCallback, useContext, useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import {
@@ -576,14 +578,18 @@ export function AssistantStudioVideo({
     : null;
 
   const campaignPost = useContext(StudioPostContext);
-  const [prompt, setPrompt] = useState(() => historyItem?.prompt ?? initialHistoryPayload?.prompt ?? (campaignPost?.videoPrompt ?? campaignPost?.prompt)?.slice(0, studioVideoMaxPromptLength) ?? "");
+  const batch = useStudioBatch();
+  const saved = batch?.current?.tool === "video" ? batch.current : undefined;
+  const [prompt, setPrompt] = useState(() => saved?.prompt ?? historyItem?.prompt ?? initialHistoryPayload?.prompt ?? (campaignPost?.videoPrompt ?? campaignPost?.prompt)?.slice(0, studioVideoMaxPromptLength) ?? "");
   const [undoStack, setUndoStack] = useState<string[]>([]);
   const [redoStack, setRedoStack] = useState<string[]>([]);
-  const [aspectRatio, setAspectRatio] = useState<StudioVideoAspectRatio>(initialHistoryPayload?.aspectRatio ?? (campaignPost?.vertical ? "9:16" : "16:9"));
-  const [resolution, setResolution] = useState<StudioVideoResolution>(initialHistoryPayload?.resolution ?? "720p");
-  const [duration, setDuration] = useState<number>(initialHistoryPayload?.duration ?? 8);
-  const [referenceImages, setReferenceImages] = useState<UploadedReference[]>([]);
-  const [referenceVideos, setReferenceVideos] = useState<UploadedReference[]>([]);
+  const [aspectRatio, setAspectRatio] = useState<StudioVideoAspectRatio>(saved?.ratio ?? initialHistoryPayload?.aspectRatio ?? (campaignPost?.vertical ? "9:16" : "16:9"));
+  const [resolution, setResolution] = useState<StudioVideoResolution>(saved?.resolution ?? initialHistoryPayload?.resolution ?? "720p");
+  const [duration, setDuration] = useState<number>(saved?.duration ?? initialHistoryPayload?.duration ?? 8);
+  const [model, setModel] = useState(saved?.model ?? campaignVideoModels[0]);
+  const restore = (kind: string) => saved?.refs?.filter(ref => ref.kind === kind).map((ref,i) => ({ id: kind+i, name: ref.name, dataUrl: ref.dataUrl! })) ?? [];
+  const [referenceImages, setReferenceImages] = useState<UploadedReference[]>(() => restore("image"));
+  const [referenceVideos, setReferenceVideos] = useState<UploadedReference[]>(() => restore("video"));
 
   const [optimizing, setOptimizing] = useState(false);
   const [listening, setListening] = useState(false);
@@ -926,7 +932,7 @@ export function AssistantStudioVideo({
 
   function openHistoryVideo(item: AssistantStudioCreationRecord) {
     const payload = item.payload as StudioVideoHistoryPayload;
-    setPrompt(item.prompt || payload.prompt || "");
+    if (!campaignPost || batch) setPrompt(item.prompt || payload.prompt || "");
     setAspectRatio(payload.aspectRatio || "16:9");
     setResolution(payload.resolution || "720p");
     setDuration(payload.duration || 8);
@@ -975,6 +981,8 @@ export function AssistantStudioVideo({
       return;
     }
 
+    if (batch) return batch.save({ post: batch.post, tool: "video", prompt: prompt.trim() || undefined, ratio: campaignPost?.vertical ? "9:16" : aspectRatio, model, resolution, duration,
+      refs: [...referenceImages.map(ref => studioReference("image",ref.name,ref.dataUrl)), ...referenceVideos.map(ref => studioReference("video",ref.name,ref.dataUrl))] });
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -1227,16 +1235,16 @@ export function AssistantStudioVideo({
 
           <div>
             <span className="mb-1.5 block text-sm font-medium text-on-surface">Mô hình</span>
-            <div
+            {batch ? <StyledSelect ariaLabel="Mô hình video" value={model} options={campaignVideoModels.map(value => ({ value, label: value.split("/")[1] }))} onChange={value => setModel(value as typeof model)} /> : <div
               className="flex h-10 items-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container-lowest px-2.5 text-sm text-on-surface"
               aria-label="Mô hình iGenAI"
             >
               <img src="/igenai.png" alt="" aria-hidden="true" className="size-7 shrink-0 object-contain" />
               <span>{studioVideoModelLabel}</span>
-            </div>
+            </div>}
           </div>
 
-          <div>
+          {(!campaignPost || batch) && <div>
             <div className="mb-1.5 flex items-center justify-between gap-2">
               <label htmlFor={promptInputId} className="text-sm font-medium text-on-surface">
                 Mô tả video <span className="text-error" aria-hidden="true">*</span>
@@ -1318,7 +1326,7 @@ export function AssistantStudioVideo({
                   <button
                     type="button"
                     onClick={() => void handleOptimizePrompt()}
-                    disabled={loading || optimizing}
+                    disabled={!!batch || loading || optimizing}
                     aria-label="Tối ưu mô tả bằng AI"
                     title={prompt.trim().length < 3 ? "Vui lòng nhập prompt. iGen AI sẽ giúp bạn tối ưu nó." : "Tối ưu mô tả bằng iGen AI"}
                     className={cn("grid size-8 place-items-center rounded-md text-primary hover:bg-primary/10 disabled:opacity-45", focusClass)}
@@ -1345,7 +1353,7 @@ export function AssistantStudioVideo({
                 </div>
               </div>
             </div>
-          </div>
+          </div>}
 
           <div>
             <div className="mb-1.5 flex items-center gap-1.5">
@@ -1460,7 +1468,7 @@ export function AssistantStudioVideo({
                 appearance="erp"
                 ariaLabel="Tỷ lệ khung hình"
                 value={aspectRatio}
-                onChange={(value) => setAspectRatio(value as StudioVideoAspectRatio)}
+                onChange={(value) => setAspectRatio(batch && campaignPost?.vertical ? "9:16" : value as StudioVideoAspectRatio)}
                 disabled={loading}
                 options={aspectRatioOptions}
                 className="h-10 rounded-lg"
@@ -1526,7 +1534,7 @@ export function AssistantStudioVideo({
                 <span>Đang tạo video…</span>
               </>
             ) : (
-              <span>Tạo video</span>
+              <span>{batch ? "Lưu cấu hình" : "Tạo video"}</span>
             )}
           </button>
           {error && (
@@ -1578,7 +1586,7 @@ export function AssistantStudioVideo({
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                {campaignPost && <button type="button"
+                {campaignPost && !batch && <button type="button"
                   className={cn("min-h-10 rounded-lg bg-primary px-3 text-sm font-medium text-on-primary hover:bg-primary/90", focusClass)}
                   onClick={() => campaignPost.select({ kind: "video", url: result.videoUrl })}>Dùng video cho bài viết</button>}
                 <a
@@ -1611,7 +1619,7 @@ export function AssistantStudioVideo({
                     className="block max-h-[62dvh] w-full rounded-xl bg-black object-contain"
                   />
                 </div>
-                <button
+                {!campaignPost && <button
                   type="button"
                   aria-label="Mở rộng video"
                   aria-haspopup="dialog"
@@ -1620,15 +1628,15 @@ export function AssistantStudioVideo({
                 >
                   <Plus className="size-5" aria-hidden="true" />
                   <span className="pointer-events-none absolute bottom-full right-0 mb-2 whitespace-nowrap rounded-md bg-on-surface px-2 py-1 text-xs font-medium text-surface opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">Mở rộng video</span>
-                </button>
+                </button>}
               </div>
-              <figcaption className="mt-3 flex min-w-0 items-start gap-2 text-sm text-on-surface-variant">
+              {!campaignPost && <figcaption className="mt-3 flex min-w-0 items-start gap-2 text-sm text-on-surface-variant">
                 <span className="min-w-0 flex-1 line-clamp-2 break-words text-pretty">{result.prompt}</span>
                 <button type="button" aria-label="Sao chép mô tả video" title="Sao chép mô tả video" onClick={() => void handleCopyResultPrompt()} className={cn("grid size-8 shrink-0 place-items-center rounded-md hover:bg-surface-container-low", focusClass)}>
                   <Copy className="size-4" aria-hidden="true" />
                 </button>
                 <span className="sr-only" role="status">{copyStatus}</span>
-              </figcaption>
+              </figcaption>}
             </figure>
           </div>
         ) : (
@@ -1642,7 +1650,7 @@ export function AssistantStudioVideo({
 
             <VideoWorkflowShowcase />
 
-            <div className="mx-auto mb-8 w-full max-w-3xl rounded-xl border border-outline-variant bg-surface-container-low/65 px-5 py-4">
+            {!campaignPost && <div className="mx-auto mb-8 w-full max-w-3xl rounded-xl border border-outline-variant bg-surface-container-low/65 px-5 py-4">
               <ul className="space-y-2.5 text-sm text-on-surface-variant">
                 {videoTips.map((tip) => (
                   <li key={tip.id} className="flex items-start gap-3 text-pretty leading-5">
@@ -1651,9 +1659,9 @@ export function AssistantStudioVideo({
                   </li>
                 ))}
               </ul>
-            </div>
+            </div>}
 
-            <section aria-labelledby="studio-video-templates-heading" className="w-full pb-4">
+            {!campaignPost && <section aria-labelledby="studio-video-templates-heading" className="w-full pb-4">
               <h3 id="studio-video-templates-heading" className="mb-4 text-balance text-base font-semibold text-on-surface">
                 Thư viện mẫu
               </h3>
@@ -1699,7 +1707,7 @@ export function AssistantStudioVideo({
                   );
                 })}
               </div>
-            </section>
+            </section>}
           </div>
         )}
       </section>
@@ -1726,7 +1734,7 @@ export function AssistantStudioVideo({
                   >
                     <AssistantStudioHistoryKindIcon kind="video" />
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium text-on-surface">{item.title}</span>
+                      <span className="block truncate text-sm font-medium text-on-surface">{campaignPost ? "Video đã tạo" : item.title}</span>
                       <span className="mt-0.5 block truncate text-xs text-on-surface-variant">{item.summary}</span>
                       <time
                         className="mt-0.5 block text-xs tabular-nums text-on-surface-variant"

@@ -30,6 +30,7 @@ const MarketingCampaignSlotSchema = new Schema<IMarketingCampaignSlot>(
     pillar: { type: String, default: "" },
     objective: { type: String, required: true },
     topicBrief: { type: String, required: true },
+    studioPlan: { type: Schema.Types.Mixed },
     studioImagePrompt: String,
     studioVideoPrompt: String,
     funnelStage: { type: String, enum: ["TOFU", "MOFU", "BOFU"], default: "MOFU", index: true },

@@ -44,20 +44,46 @@ export class MediaCreatorAgentService {
       return content.imageUrl || "";
     }
 
+    const config = slot.studioPlan;
+    const refs = async () => config?.refs?.length
+      ? (await import("../../../campaign/service/campaign-studio-references")).readReferences(config, campaign.createdBy, campaign.companyCode)
+      : [];
     if (slot.mediaType === "video" && slot.mediaSource === "ai" && campaign.imageMode === "ai") {
       const prompt = slot.studioVideoPrompt?.trim() || content.mediaPrompt?.trim() || slot.topicBrief?.trim() || content.bodyText?.trim();
-      if (!prompt) throw new Error("Thiếu mô tả để tạo video AI.");
+      const special = config?.tool === "ai-presenter" || config?.tool === "image-motion" || config?.tool === "long-to-short" ? config : undefined;
+      const tools = special && await import("../../../campaign/service/campaign-studio-tools");
+      if (!special && !prompt) throw new Error("Thiếu mô tả để tạo video AI.");
       // Studio bills submission. Resume the same job after a worker restart or transient download error.
-      if (!content.studioVideoJobId) {
-        const job = await submitStudioVideoGeneration({ prompt, aspectRatio: "9:16", resolution: "720p", duration: 6 });
+      if (special && tools) {
+        if (!content.studioVideoJobId) {
+          content.studioVideoJobId = await tools.submitVideo(special, campaign.createdBy, campaign.companyCode);
+          await content.save();
+        }
+        if (special.tool !== "ai-presenter") {
+          const cost = special.tool === "image-motion" ? API_COSTS.KLING_VIDEO : API_COSTS.OPUSCLIP;
+          await walletService.deductBalance(campaign.createdBy, cost, "Tạo video chiến dịch", "studio:" + special.tool + ":" + content.studioVideoJobId);
+        }
+      } else if (!content.studioVideoJobId) {
+        const plan = slot.studioPlan?.tool === "video" ? slot.studioPlan : undefined;
+        const inputs = await refs();
+        const job = await submitStudioVideoGeneration({
+          ...(inputs.length && { referenceImages: inputs.filter(item => item.kind === "image").map(item => item.dataUrl),
+            referenceVideos: inputs.filter(item => item.kind === "video").map(item => item.dataUrl) }),
+          prompt: prompt!, aspectRatio: plan?.ratio ?? "9:16", resolution: plan?.resolution ?? "720p",
+          duration: plan?.duration ?? 6, ...(plan && { modelId: plan.model }),
+        });
         content.studioVideoJobId = job.jobId;
         await content.save();
       }
-      const jobId = content.studioVideoJobId;
+      const jobId = content.studioVideoJobId!;
+      let remoteUrl: string | undefined;
       const deadline = Date.now() + 10 * 60_000;
       while (true) {
-        const job = await getStudioVideoJobStatus(jobId);
-        if (job.status === "completed") break;
+        const job = special && tools ? await tools.checkVideo(special, campaign.createdBy, jobId) : await getStudioVideoJobStatus(jobId);
+        if (job.status === "completed") {
+          if (special && "url" in job) remoteUrl = job.url;
+          break;
+        }
         if (["failed", "cancelled", "expired"].includes(job.status)) {
           content.studioVideoJobId = undefined;
           await content.save();
@@ -66,8 +92,9 @@ export class MediaCreatorAgentService {
         if (Date.now() >= deadline) throw new Error("AI Studio vẫn đang tạo video. Thử lại để kiểm tra tiến độ.");
         await delay(5000);
       }
-      const { buffer } = await fetchStudioVideoBinary(jobId);
-      const url = await cloudinaryService.uploadMediaBuffer(buffer, "igen_erp/marketing/video", `studio_${slot._id}`);
+      if (special && !remoteUrl?.startsWith("https://")) throw new Error("Không nhận được liên kết video.");
+      const url = remoteUrl ? await cloudinaryService.uploadMedia(remoteUrl, "igen_erp/marketing/video")
+        : await cloudinaryService.uploadMediaBuffer((await fetchStudioVideoBinary(jobId)).buffer, "igen_erp/marketing/video", `studio_${slot._id}`);
       if (!/^https:\/\//i.test(url)) throw new Error("Không lưu được video AI.");
       content.videoUrl = url;
       content.mediaUrls = [url];
@@ -91,33 +118,40 @@ export class MediaCreatorAgentService {
     }
 
     if (slot.mediaType === "image") {
+      const plan = config?.tool === "image" || config?.tool === "infographic" ? config : undefined;
+      const custom = config?.tool === "chart" || config?.tool === "edit-image" ? config : undefined;
       const prompt = slot.studioImagePrompt?.trim() || content.mediaPrompt;
-      if (!prompt) throw new Error("Thiếu Visual Prompt để tạo ảnh.");
-      const imageCost = isBudget ? API_COSTS.CAMPAIGN_IMAGE_BUDGET : API_COSTS.CAMPAIGN_IMAGE_PREMIUM;
+      if (!custom && !prompt) throw new Error("Thiếu Visual Prompt để tạo ảnh.");
+      const imageCost = (plan?.count ?? 1) * (isBudget ? API_COSTS.CAMPAIGN_IMAGE_BUDGET : API_COSTS.CAMPAIGN_IMAGE_PREMIUM);
 
       try {
         // Check balance first
         await walletService.checkBalance(campaign.createdBy, imageCost);
 
-        const { images } = await generateStudioImages({
-          prompt, aspectRatio: campaign.studioImageRatio || "1:1", count: 1,
-        });
-        const source = images[0]?.url;
-        if (!source) throw new Error("AI Studio chưa trả về ảnh.");
-        const imageUrl = await cloudinaryService.uploadMedia(source, "igen_erp/marketing/image");
-
-        if (!/^https:\/\//i.test(imageUrl)) {
-          throw new Error("AI không trả về URL ảnh HTTPS hợp lệ.");
-        }
-
-        await saveUserGeneratedFileUrlToIgenDrive({
-          userId: campaign.createdBy,
-          sourceKey: `campaign-image:${campaign._id}:${slot._id}:${content._id}`,
-          sourceModule: "AI Studio",
-          name: `Anh-chien-dich-${slot._id}.png`,
-          mimeType: "image/png",
-          fileUrl: imageUrl,
-        });
+        const images = custom
+          ? [await (await import("../../../campaign/service/campaign-studio-tools")).processImage(custom, campaign.createdBy, campaign.companyCode)]
+          : (await generateStudioImages({
+          ...(plan?.refs?.length && { referenceImage: (await refs())[0].dataUrl }),
+          prompt: plan?.tool === "infographic"
+            ? plan.instruction || "Thiết kế một infographic dễ đọc, có tiêu đề, phân cấp thông tin và hình minh họa. Giữ đúng dữ kiện, không tự thêm số liệu.\n" + prompt
+            : prompt!,
+          aspectRatio: plan?.ratio || campaign.studioImageRatio || "1:1", count: plan?.count ?? 1,
+          ...(plan && { tier: plan.tier }),
+        })).images;
+        if (!images.length) throw new Error("AI Studio chưa trả về ảnh.");
+        const urls = await Promise.all(images.map(async (image, index) => {
+          const url = await cloudinaryService.uploadMedia(image.url, "igen_erp/marketing/image");
+          if (!url.startsWith("https://")) throw new Error("AI không trả về URL ảnh HTTPS hợp lệ.");
+          const suffix = index ? "-" + (index + 1) : "";
+          await saveUserGeneratedFileUrlToIgenDrive({
+            userId: campaign.createdBy,
+            sourceKey: "campaign-image:" + campaign._id + ":" + slot._id + ":" + content._id + suffix,
+            sourceModule: "AI Studio", name: "Anh-chien-dich-" + slot._id + suffix + ".png",
+            mimeType: "image/png", fileUrl: url,
+          });
+          return url;
+        }));
+        const imageUrl = urls[0];
 
         // Deduct balance
         const billing = await walletService.deductBalance(
@@ -134,7 +168,7 @@ export class MediaCreatorAgentService {
         }
 
         content.imageUrl = imageUrl;
-        content.mediaUrls = [imageUrl];
+        content.mediaUrls = urls;
         content.mediaType = "image";
         await content.save();
 
@@ -143,7 +177,7 @@ export class MediaCreatorAgentService {
       } catch (err: unknown) {
         if ((err as { code?: string })?.code === "AI_SUBSCRIPTION_LIMIT") throw err;
         const errorMsg = err instanceof Error ? err.message : String(err);
-        if (campaign.rules?.allowTextOnlyFallback && slot.platform === "Facebook") {
+        if (!config && campaign.rules?.allowTextOnlyFallback && slot.platform === "Facebook") {
           console.warn(`[MediaCreatorAgent] Image generation failed. Attempting fallback to text-only...`, err);
           slot.mediaType = "text";
           await slot.save();

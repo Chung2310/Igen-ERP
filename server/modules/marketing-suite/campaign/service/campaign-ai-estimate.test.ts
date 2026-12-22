@@ -9,14 +9,21 @@ const plan: CampaignAiEstimateInput = {
 };
 
 it("counts each selected medium once in custom schedule order", () => {
-  expect(estimateCampaignAi(plan)).toMatchObject({ videoCalls: 2, imageCalls: 1, estimatedCalls: 30, maximumCalls: 48 });
+  expect(estimateCampaignAi(plan)).toMatchObject({ videoCalls: 2, imageCalls: 1, estimatedCalls: 30, estimatedCredits: 31, maximumCalls: 49 });
   expect(estimateCampaignAi({ ...plan, captionMode: "combined" }).captionCalls).toBe(4);
   expect(estimateCampaignAi({ ...plan, aiMediaTypes: undefined })).toMatchObject({ videoCalls: 0, imageCalls: 2 });
 });
 
+it("budgets one strategy call and one possible retry per ten posts", () => {
+  expect(estimateCampaignAi({ ...plan, aiMediaTypes: undefined, customSchedule: undefined, endDate: "2030-04-21" }))
+    .toMatchObject({ totalSlots: 21, planningCalls: 5 });
+});
+
 it("skips generation for attached Studio files but still counts video captions", () => {
+  expect(estimateCampaignAi({ ...plan, studioFilePosts: [1, 2, 3] })).toMatchObject({ mediaCredits: 0, estimatedCredits: 27 });
+  expect(estimateCampaignAi({ ...plan, aiMediaTypes: undefined, imageMode: "order" })).toMatchObject({ mediaCredits: 0, estimatedCredits: 27 });
   expect(estimateCampaignAi({ ...plan, studioFilePosts: [2, 3], captionMode: "combined" }))
-    .toMatchObject({ videoCalls: 1, imageCalls: 0, captionCalls: 4 });
+    .toMatchObject({ videoCalls: 1, imageCalls: 0, captionCalls: 4, estimatedCredits: 32 });
   expect(() => estimateCampaignAi({ ...plan, studioFilePosts: [4] })).toThrow(/ngoài lịch/);
   expect(() => estimateCampaignAi({ ...plan, postMedia: [{ post: 2 }] })).toThrow(/media AI/);
 });
@@ -37,4 +44,32 @@ it("validates prompt targets before planning without counting extra generation c
   expect(estimateCampaignAi({ ...plan, studioPrompts: [{ post: 2, video: "Clip" }] })).toEqual(estimateCampaignAi(plan));
   expect(() => estimateCampaignAi({ ...plan, studioPrompts: [{ post: 4, video: "Clip" }] })).toThrow("ngoài lịch");
   expect(() => estimateCampaignAi({ ...plan, studioPrompts: [{ post: 2, image: "Ảnh" }] })).toThrow("TikTok");
+});
+
+it("excludes uploaded files and iGenCut posts from automatic generation", () => {
+  const input = { ...plan, studioFilePosts:[1,2], postMedia:[{post:1}], renderVideos:[{posts:[2]}] };
+  expect(estimateCampaignAi(input)).toMatchObject({videoCalls:0,imageCalls:1});
+  expect(() => estimateCampaignAi({...input,studioFilePosts:[1]})).toThrow(/Dựng video/);
+});
+
+it("prices explicit Studio settings only and rejects conflicts with supplied media", () => {
+  const studioPlans = [
+    { post: 2, tool: "video" as const, ratio: "9:16" as const, duration: 10, resolution: "1080p" as const, model: "google/gemini-omni-1.2-flash" as const },
+    { post: 3, tool: "infographic" as const, ratio: "1:1" as const, tier: "nano-banana-pro-2k" as const },
+  ];
+  expect(estimateCampaignAi({ ...plan, studioPlans })).toMatchObject({
+    videoCalls: 1, imageCalls: 1, mediaCredits: 35, estimatedCalls: 29, estimatedCredits: 62,
+  });
+  expect(() => estimateCampaignAi({ ...plan, studioPlans, studioFilePosts: [3] })).toThrow(/đã gắn/);
+  expect(() => estimateCampaignAi({ ...plan, studioPlans: [studioPlans[0], studioPlans[0]] })).toThrow();
+  expect(() => estimateCampaignAi({ ...plan, studioPlans: [{ ...studioPlans[0], post: 3 }] })).toThrow();
+});
+
+it("quotes presenter duration and multiple images per post", () => {
+  const result = estimateCampaignAi({ ...plan, studioPlans: [
+    { post: 2, tool: "ai-presenter", ratio: "9:16", avatar: { avatarId: "test", inputText: "Test", aspectRatio: "9:16" } },
+    { post: 3, tool: "image", tier: "nano-banana-pro-2k", ratio: "4:3", count: 3 },
+  ] }, new Map([[2, 10]]));
+  expect(result).toMatchObject({ imageCalls: 3, videoCalls: 1, mediaCredits: 36,
+    studioCredits: [{ post: 2, credits: 21 }, { post: 3, credits: 15 }] });
 });
