@@ -3,7 +3,81 @@ import { useState } from 'react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { marketingCampaignService as api } from '../../services/marketingCampaignService';
-import { RenderForm, RenderProgress, SlotRenderProgress, type VideoDraft } from './CampaignRenderVideos';
+import { resourceService } from '../../../../../services/resourceService';
+import { prepareCampaignVideos, RenderForm, RenderProgress, SlotRenderProgress, type VideoDraft } from './CampaignRenderVideos';
+
+vi.mock('../../../shared/components/common/MarketingDialog', () => ({
+  MarketingDialog: ({ children }: React.PropsWithChildren) => <div role="dialog">{children}</div>,
+}));
+
+test('keeps slide content, template and orientation across mode changes', () => {
+  let drafts: VideoDraft[] = [{ key: 'slide', targets: '1', notes: '', style: 'chalkboard-quiz' }];
+  function Harness() {
+    const [rows, setRows] = useState(drafts);
+    return <RenderForm rows={rows} change={next => { drafts = next; setRows(next); }}
+      count={1} labels={['Facebook']} busy={false} brief="Câu hỏi giao tiếp" />;
+  }
+  render(<Harness />);
+  expect(screen.queryByText('Người Trung thường nói')).toBeNull();
+  vi.stubGlobal('matchMedia', () => new EventTarget());
+  vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+  try {
+    fireEvent.click(screen.getByRole('button', { name: /Bảng phấn Quiz.*Thư viện/ }));
+    fireEvent.change(screen.getByLabelText('Tìm mẫu slide'), { target: { value: 'giao tiếp' } });
+    expect(screen.queryByLabelText('Dùng mẫu này · Bảng phấn Quiz')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Dùng mẫu này · Người Trung thường nói'));
+  } finally {
+    vi.unstubAllGlobals();
+  }
+  fireEvent.click(screen.getByRole('radio', { name: 'Ngang 16:9' }));
+  fireEvent.click(screen.getByText('Dùng nội dung chiến dịch'));
+  fireEvent.click(screen.getByText('Dựng video có sẵn'));
+  fireEvent.click(screen.getByText('Tạo video slide'));
+  expect(screen.getByDisplayValue('Câu hỏi giao tiếp')).toBeTruthy();
+  expect(drafts[0]).toMatchObject({ style: 'chinese-saying', aspectRatio: '16:9', prompt: 'Câu hỏi giao tiếp' });
+  fireEvent.change(screen.getByLabelText(/Nội dung slide/), { target: { value: 'abc' } });
+  expect(screen.getByDisplayValue('abc').getAttribute('aria-invalid')).toBe('true');
+});
+
+test('picks a Drive video for editing and keeps it when cancelling a switch to device upload', async () => {
+  const video = {
+    _id: 'source', companyCode: 'test', name: 'Clip.mp4', type: 'file', section: 'local',
+    parentId: null, createdAt: '', updatedAt: '', mimeType: 'video/mp4', size: 8,
+  } as const;
+  vi.spyOn(resourceService, 'list').mockResolvedValue([
+    video, { ...video, _id: 'image', name: 'Cover.jpg', mimeType: 'image/jpeg' },
+    { ...video, _id: 'large', name: 'Large.mp4', size: 101 * 1024 * 1024 },
+  ]);
+  vi.spyOn(resourceService, 'getDetail').mockResolvedValue({ ...video, fileUrl: 'data:video/mp4;base64,YQ==' });
+  const upload = vi.spyOn(api, 'uploadRenderSource').mockResolvedValue({ id: 'uploaded' });
+  let drafts: VideoDraft[] = [{ key: 'video', targets: '1', notes: '', style: 'amber-talk' }];
+  function Harness() {
+    const [rows, setRows] = useState(drafts);
+    return <RenderForm rows={rows} change={next => { drafts = next; setRows(next); }} count={1} labels={['Facebook']} busy={false} />;
+  }
+  render(<Harness />);
+  fireEvent.click(screen.getByText('Media của bạn'));
+  fireEvent.click(await screen.findByText('Large.mp4'));
+  expect(screen.queryByText('Cover.jpg')).toBeNull();
+  fireEvent.click(screen.getByText('Xác nhận'));
+  await screen.findByText('Video vượt quá 100 MB.');
+  fireEvent.click(screen.getByLabelText('Gỡ Large.mp4'));
+  fireEvent.click(screen.getByText('Clip.mp4'));
+  fireEvent.click(screen.getByText('Xác nhận'));
+  await screen.findByText('Đã chọn: Clip.mp4');
+  fireEvent.click(screen.getByText('Media của bạn'));
+  fireEvent.click(screen.getByLabelText('Gỡ Clip.mp4'));
+  const sources = within(screen.getByRole('group', { name: 'Nguồn tệp' }));
+  expect(sources.getAllByRole('button').map(button => button.textContent)).toEqual(['iGen Drive', 'Tải lên']);
+  fireEvent.click(sources.getByText('Tải lên'));
+  expect(screen.getByText('Chọn từ thiết bị')).toBeTruthy();
+  fireEvent.click(screen.getByText('Hủy'));
+  expect(screen.getByText('Đã chọn: Clip.mp4')).toBeTruthy();
+  const result = await prepareCampaignVideos(drafts, 1, vi.fn(), vi.fn());
+  expect(upload).toHaveBeenCalledWith(expect.objectContaining({ name: 'Clip.mp4' }));
+  expect(result.renderVideos[0].sourceId).toBe('uploaded');
+});
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 

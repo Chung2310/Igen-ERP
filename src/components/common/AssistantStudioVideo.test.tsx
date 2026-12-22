@@ -397,8 +397,10 @@ it("returns the selected Studio video to the campaign", async () => {
   render(<StudioPostContext.Provider value={{ select, prompt: "Ảnh cho bài viết", videoPrompt: "Video cho bài viết", vertical: true }}>
     <AssistantStudioVideo onBack={() => {}} />
   </StudioPostContext.Provider>);
+  expect(screen.queryByDisplayValue("Video cho bài viết")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Tạo video" }));
   fireEvent.click(await screen.findByRole("button", { name: "Dùng video cho bài viết" }));
+  expect(screen.queryByText("Video cho bài viết")).toBeNull();
   expect(videoApi.submitStudioVideo).toHaveBeenCalledWith(expect.objectContaining({ aspectRatio: "9:16", prompt: "Video cho bài viết" }));
   expect(select).toHaveBeenCalledWith({ kind: "video", url: "blob:clip" });
 });

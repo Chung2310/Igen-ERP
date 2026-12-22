@@ -57,6 +57,25 @@ export function MediaPreview({ item, thumbnail = false }: { item: MediaFile; thu
     : <img src={src} alt="" referrerPolicy="no-referrer" loading="lazy" className="size-full object-cover" onError={() => setFailed(src)} />;
 }
 
+export async function readDriveMedia(item: ResourceItem, videoOnly: boolean, limit = Infinity) {
+  const fresh = await resourceService.getDetail(item._id);
+  const kind = fileType(fresh);
+  if (!fresh.fileUrl || !kind || kind === 'folder' || kind !== fileType(item) || (videoOnly && kind !== 'video')) {
+    throw new Error('Tệp không còn khả dụng.');
+  }
+  const type = fresh.mimeType?.split(';')[0] || '';
+  const { maxBytes } = validateEditorMediaMetadata({ name: fresh.name, type, size: fresh.size ?? 1 });
+  if ((fresh.size || 0) > limit) throw new Error('Video vượt quá 100 MB.');
+  const response = await fetch(fresh.fileUrl, { credentials: 'omit', referrerPolicy: 'no-referrer' });
+  if (!response.ok) throw new Error('Không tải được tệp từ iGen Drive.');
+  if (Number(response.headers.get('content-length')) > Math.min(maxBytes, limit)) throw new Error('Tệp quá lớn.');
+  const blob = await response.blob();
+  if (blob.size > limit) throw new Error('Video vượt quá 100 MB.');
+  const file = new File([blob], fresh.name, { type: blob.type || type });
+  if (validateEditorMediaMetadata(file).mediaType !== kind) throw new Error('Định dạng tệp đã thay đổi.');
+  return file;
+}
+
 // Resolve a fresh readable URL only after confirmation. Drive links can expire before publication.
 export async function copyDriveMedia(items: MediaFile[], videoOnly: boolean) {
   const urls: string[] = [];
@@ -67,19 +86,7 @@ export async function copyDriveMedia(items: MediaFile[], videoOnly: boolean) {
         urls.push((await uploadEditorMedia(item.localFile)).url);
         continue;
       }
-      const fresh = await resourceService.getDetail(item._id);
-      const kind = fileType(fresh);
-      if (!fresh.fileUrl || !kind || kind === 'folder' || kind !== fileType(item) || (videoOnly && kind !== 'video')) {
-        throw new Error('Tệp không còn khả dụng.');
-      }
-      const type = fresh.mimeType?.split(';')[0] || '';
-      const { maxBytes } = validateEditorMediaMetadata({ name: fresh.name, type, size: fresh.size ?? 1 });
-      const response = await fetch(fresh.fileUrl, { credentials: 'omit', referrerPolicy: 'no-referrer' });
-      if (!response.ok) throw new Error('Không tải được tệp từ iGen Drive.');
-      if (Number(response.headers.get('content-length')) > maxBytes) throw new Error('Tệp quá lớn.');
-      const blob = await response.blob();
-      const file = new File([blob], fresh.name, { type: blob.type || type });
-      if (validateEditorMediaMetadata(file).mediaType !== kind) throw new Error('Định dạng tệp đã thay đổi.');
+      const file = await readDriveMedia(item, videoOnly);
       urls.push((await uploadEditorMedia(file)).url);
     } catch (error) {
       throw new Error(item.name + ' — ' + (error instanceof Error ? error.message : 'Không thể sao chép tệp.'));

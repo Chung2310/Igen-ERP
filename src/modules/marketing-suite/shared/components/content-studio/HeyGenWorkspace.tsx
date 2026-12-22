@@ -1,3 +1,5 @@
+import { useContext as usePostContext } from "react";
+import { StudioPostContext, useStudioBatch } from "../../../../../components/common/StudioPostContext";
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars, react-hooks/exhaustive-deps, react-refresh/only-export-components */
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -147,43 +149,46 @@ export function HeyGenWorkspace({
   const [avatars, setAvatars] = useState<HeyGenLibraryItem[]>([]);
   const [isLoadingLibrary, setIsLoadingLibrary] = useState(false);
   const [audioRecords, setAudioRecords] = useState<ElevenLabsAudioRecord[]>([]);
-  const [selectedAvatarId, setSelectedAvatarId] = useState("");
-  const [selectedAudioRecordId, setSelectedAudioRecordId] = useState("");
+  const batch = useStudioBatch();
+  const vertical = usePostContext(StudioPostContext)?.vertical;
+  const saved = batch?.current?.tool === "ai-presenter" ? batch.current.avatar : undefined;
+  const [selectedAvatarId, setSelectedAvatarId] = useState(saved?.avatarId ?? "");
+  const [selectedAudioRecordId, setSelectedAudioRecordId] = useState(saved?.audioRecordId ?? "");
   const [selectedAvatarModel, setSelectedAvatarModel] = useState(
-    getHeyGenModelIdByEngineType(engineType)
+    getHeyGenModelIdByEngineType(saved?.engineType ?? engineType)
   );
   const [voices, setVoices] = useState<HeyGenLibraryItem[]>([]);
   const [personalVoices, setPersonalVoices] = useState<HeyGenLibraryItem[]>([]);
   const [isRefreshingPersonalVoices, setIsRefreshingPersonalVoices] = useState(false);
   const [personalVoiceRefreshError, setPersonalVoiceRefreshError] = useState("");
-  const [selectedHeyGenVoiceId, setSelectedHeyGenVoiceId] = useState("");
+  const [selectedHeyGenVoiceId, setSelectedHeyGenVoiceId] = useState(saved?.voiceId ?? "");
   const [usePersonalVoiceMode, setUsePersonalVoiceMode] = useState(
-    usePersonalVoice ?? true
+    saved?.usePersonalVoice ?? usePersonalVoice ?? true
   );
   const [voicePickerTab, setVoicePickerTab] = useState<"third-party" | "personal">(
-    (usePersonalVoice ?? true) ? "personal" : "third-party"
+    (saved?.usePersonalVoice ?? usePersonalVoice ?? true) ? "personal" : "third-party"
   );
-  const [avatarThreeScript, setAvatarThreeScript] = useState(initialPrompt || "");
+  const [avatarThreeScript, setAvatarThreeScript] = useState(saved?.inputText ?? initialPrompt ?? "");
   const [history, setHistory] = useState<any[]>([]);
   const [isLoadingHistory, setIsLoadingHistory] = useState(false);
   const [hasLoadedHistory, setHasLoadedHistory] = useState(false);
   const [isLoadingAudioHistory, setIsLoadingAudioHistory] = useState(false);
   const [hasLoadedAudioHistory, setHasLoadedAudioHistory] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
-  const [aspectRatio, setAspectRatio] = useState<"16:9" | "9:16" | "1:1">("16:9");
+  const [aspectRatio, setAspectRatio] = useState<"16:9" | "9:16" | "1:1">(batch?.current?.tool === "ai-presenter" ? batch.current.ratio : vertical ? "9:16" : "16:9");
   const [jobStatus, setJobStatus] = useState("");
   const [jobVideoUrl, setJobVideoUrl] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
   const [warnings, setWarnings] = useState<string[]>([]);
   const [isAvatarPickerOpen, setIsAvatarPickerOpen] = useState(false);
   const [isAvatarConsentOpen, setIsAvatarConsentOpen] = useState(false);
-  const [workspaceView, setWorkspaceView] = useState<"avatars" | "create">(cardId || autoTrigger ? "create" : "avatars");
-  const [createSubView, setCreateSubView] = useState<"hub" | "editor" | "all">(cardId || autoTrigger ? "editor" : "hub");
+  const [workspaceView, setWorkspaceView] = useState<"avatars" | "create">(batch || cardId || autoTrigger ? "create" : "avatars");
+  const [createSubView, setCreateSubView] = useState<"hub" | "editor" | "all">(batch || cardId || autoTrigger ? "editor" : "hub");
   const [quickWizardAvatarId, setQuickWizardAvatarId] = useState<string | null>(null);
   const [videoDrafts, setVideoDrafts] = useState<HeyGenVideoDraft[]>(() => loadStoredVideoDrafts());
   const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
   const [sceneAssets, setSceneAssets] = useState<HeyGenCompanyAsset[]>([]);
-  const [backgroundAssetId, setBackgroundAssetId] = useState("");
+  const [backgroundAssetId, setBackgroundAssetId] = useState(saved?.backgroundAssetId ?? "");
   const [avatarGroups, setAvatarGroups] = useState<HeyGenAvatarGroup[]>([]);
   const [avatarGroupsLoaded, setAvatarGroupsLoaded] = useState(false);
   const [isAudioPickerOpen, setIsAudioPickerOpen] = useState(false);
@@ -200,21 +205,21 @@ export function HeyGenWorkspace({
   const [previewVideoUrl, setPreviewVideoUrl] = useState("");
   const [activeTab, setActiveTab] = useState<HeyGenTab>("avatar");
   const [isDrawerOpen, setIsDrawerOpen] = useState(true);
-  const [enableCaption, setEnableCaption] = useState(false);
-  const [captionPreset, setCaptionPreset] = useState<string>("brand");
-  const [captionFontFamily, setCaptionFontFamily] = useState('Georgia, "Times New Roman", serif');
-  const [captionFontSize, setCaptionFontSize] = useState(30);
-  const [captionPrimaryColor, setCaptionPrimaryColor] = useState("#FFFFFF");
-  const [captionSecondaryColor, setCaptionSecondaryColor] = useState("#7C6CF6");
+  const [enableCaption, setEnableCaption] = useState(saved?.enableCaption ?? false);
+  const [captionPreset, setCaptionPreset] = useState<string>(saved?.captionStyle?.presetId ?? "brand");
+  const [captionFontFamily, setCaptionFontFamily] = useState(saved?.captionStyle?.fontFamily ?? 'Georgia, "Times New Roman", serif');
+  const [captionFontSize, setCaptionFontSize] = useState(saved?.captionStyle?.fontSize ?? 30);
+  const [captionPrimaryColor, setCaptionPrimaryColor] = useState(saved?.captionStyle?.primaryColor ?? "#FFFFFF");
+  const [captionSecondaryColor, setCaptionSecondaryColor] = useState(saved?.captionStyle?.secondaryColor ?? "#7C6CF6");
   const [captionPosition, setCaptionPosition] = useState<"top" | "middle" | "bottom">("bottom");
-  const [captionOffset, setCaptionOffset] = useState({ x: 50, y: 86 });
-  const [avatarBackground, setAvatarBackground] = useState<"customize" | "remove" | "color">("customize");
-  const [avatarLayout, setAvatarLayout] = useState<"original" | "circle">("original");
-  const [backgroundColor, setBackgroundColor] = useState("#ffffff");
-  const [expressiveMotion, setExpressiveMotion] = useState(true);
-  const [motionText, setMotionText] = useState("");
-  const [voiceSettings, setVoiceSettings] = useState<HeyGenVoiceSettings>(DEFAULT_HEYGEN_VOICE_SETTINGS);
-  const [mirroredAudioUrl, setMirroredAudioUrl] = useState("");
+  const [captionOffset, setCaptionOffset] = useState({ x: saved?.captionStyle?.positionX ?? 50, y: saved?.captionStyle?.positionY ?? 86 });
+  const [avatarBackground, setAvatarBackground] = useState<"customize" | "remove" | "color">(saved?.avatarBackground ?? "customize");
+  const [avatarLayout, setAvatarLayout] = useState<"original" | "circle">(saved?.avatarLayout ?? "original");
+  const [backgroundColor, setBackgroundColor] = useState(saved?.backgroundColor ?? "#ffffff");
+  const [expressiveMotion, setExpressiveMotion] = useState(saved?.expressiveMotion ?? true);
+  const [motionText, setMotionText] = useState(saved?.motionText ?? "");
+  const [voiceSettings, setVoiceSettings] = useState<HeyGenVoiceSettings>({ ...DEFAULT_HEYGEN_VOICE_SETTINGS, ...saved?.voiceSettings });
+  const [mirroredAudioUrl, setMirroredAudioUrl] = useState(saved?.audioUrl ?? "");
   const [isEditVoiceModalOpen, setIsEditVoiceModalOpen] = useState(false);
   const [isDirectStyleModalOpen, setIsDirectStyleModalOpen] = useState(false);
   const [isVoiceMirrorModalOpen, setIsVoiceMirrorModalOpen] = useState(false);
@@ -663,6 +668,7 @@ export function HeyGenWorkspace({
   }
 
   async function handleGenerate() {
+    if (batch && vertical && aspectRatio !== "9:16") return setErrorMessage("TikTok cần video dọc 9:16.");
     if (!selectedAvatarId) {
       setErrorMessage("Vui lòng chọn avatar trước khi tạo video.");
       return;
@@ -752,6 +758,10 @@ export function HeyGenWorkspace({
         payload.audioUrl = selectedAudio?.url || undefined;
       }
 
+      if (batch) {
+        delete payload.cardId;
+        return batch.save({ post: batch.post, tool: "ai-presenter", ratio: aspectRatio, avatar: payload });
+      }
       const created = await heygenApi.createAvatarVideo(payload);
       console.log("[HeyGenWorkspace] createAvatarVideo result:", created);
       if (activeDraftId) {

@@ -80,3 +80,59 @@ it("never hides exhausted AI quota behind text fallback", async () => {
   await expect(MediaCreatorAgentService.createMedia({ mediaType: "image" } as IMarketingCampaignSlot, { rules: { allowTextOnlyFallback: true } } as IMarketingCampaign)).rejects.toMatchObject({ code: "AI_SUBSCRIPTION_LIMIT" });
   expect(mocks.image).not.toHaveBeenCalled();
 });
+
+it("uses the saved Studio model, duration and ratio for a queued campaign video", async () => {
+  mocks.find.mockResolvedValue({ save: vi.fn() });
+  video.generate.mockResolvedValue({ jobId: "configured" });
+  video.status.mockRejectedValue(new Error("stop after submit"));
+  const slot = { mediaType: "video", mediaSource: "ai", studioVideoPrompt: "Test clip",
+    studioPlan: { post: 2, tool: "video", model: "google/gemini-omni-1.1-flash", ratio: "16:9", resolution: "1080p", duration: 9 },
+  } as IMarketingCampaignSlot;
+  await expect(MediaCreatorAgentService.createMedia(slot, { imageMode: "ai" } as IMarketingCampaign)).rejects.toThrow("stop after submit");
+  expect(video.generate).toHaveBeenCalledExactlyOnceWith({ prompt: "Test clip", aspectRatio: "16:9", resolution: "1080p", duration: 9, modelId: "google/gemini-omni-1.1-flash" });
+});
+
+it("turns a configured infographic into one image using the selected tier", async () => {
+  mocks.find.mockResolvedValue({ save: vi.fn() });
+  mocks.image.mockResolvedValue({ images: [{ url: "data:image/png;base64,AAAA" }] });
+  video.upload.mockResolvedValue("https://example.test/info.png");
+  const slot = { mediaType: "image", studioImagePrompt: "Quy trình",
+    studioPlan: { post: 3, tool: "infographic", tier: "nano-banana-pro-2k", ratio: "9:16" },
+  } as IMarketingCampaignSlot;
+  await MediaCreatorAgentService.createMedia(slot, { createdBy: "test" } as IMarketingCampaign);
+  expect(mocks.image).toHaveBeenCalledExactlyOnceWith({ prompt: expect.stringMatching(/infographic.*\nQuy trình/), count: 1, aspectRatio: "9:16", tier: "nano-banana-pro-2k" });
+});
+
+const extra = vi.hoisted(() => ({ submit: vi.fn(), status: vi.fn(), refs: vi.fn() }));
+vi.mock("../../../campaign/service/campaign-studio-tools", () => ({ submitVideo: extra.submit, checkVideo: extra.status }));
+vi.mock("../../../campaign/service/campaign-studio-references", () => ({ readReferences: extra.refs }));
+
+it("keeps presenter jobs across retries without submitting a second video", async () => {
+  const content = { save: vi.fn() };
+  mocks.find.mockResolvedValue(content);
+  const slot = { mediaType: "video", mediaSource: "ai", studioPlan: { post: 1, tool: "ai-presenter",
+    ratio: "9:16", avatar: { avatarId: "demo" } } } as IMarketingCampaignSlot;
+  const campaign = { imageMode: "ai", createdBy: "creator", companyCode: "demo" } as IMarketingCampaign;
+  extra.submit.mockResolvedValue("presenter-id");
+  extra.status.mockRejectedValueOnce(new Error("timeout")).mockResolvedValue({ status: "completed", url: "https://example.test/clip.mp4" });
+  video.upload.mockResolvedValue("https://example.test/stored.mp4");
+  await expect(MediaCreatorAgentService.createMedia(slot, campaign)).rejects.toThrow("timeout");
+  await MediaCreatorAgentService.createMedia(slot, campaign);
+  expect(extra.submit).toHaveBeenCalledExactlyOnceWith(slot.studioPlan, "creator", "demo");
+  expect(video.generate).not.toHaveBeenCalled();
+  expect(content).toMatchObject({ videoUrl: "https://example.test/stored.mp4" });
+});
+
+it("passes the saved reference and keeps every image in the requested order", async () => {
+  const content = { save: vi.fn() };
+  mocks.find.mockResolvedValue(content);
+  const slot = { mediaType: "image", studioImagePrompt: "Product", studioPlan: { post: 1, tool: "image",
+    ratio: "4:3", count: 2, tier: "nano-banana-21-1k", refs: [{ kind: "image", name: "a.png", mime: "image/png" }] } } as IMarketingCampaignSlot;
+  extra.refs.mockResolvedValue([{ dataUrl: "data:image/png;base64,dGVzdA==" }]);
+  mocks.image.mockResolvedValue({ images: [{ url: "first" }, { url: "second" }] });
+  video.upload.mockImplementation(async (name: string) => "https://example.test/" + name);
+  await MediaCreatorAgentService.createMedia(slot, { createdBy: "creator", companyCode: "demo" } as IMarketingCampaign);
+  expect(extra.refs).toHaveBeenCalledExactlyOnceWith(slot.studioPlan, "creator", "demo");
+  expect(mocks.image).toHaveBeenCalledWith(expect.objectContaining({ count: 2, referenceImage: "data:image/png;base64,dGVzdA==" }));
+  expect(content).toMatchObject({ mediaUrls: ["https://example.test/first", "https://example.test/second"] });
+});

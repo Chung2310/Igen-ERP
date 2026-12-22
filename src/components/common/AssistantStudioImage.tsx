@@ -1,3 +1,4 @@
+import { useStudioBatch, studioReference } from "./StudioPostContext";
 import { StudioPostContext } from "./StudioPostContext";
 import { useContext, useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import { ChevronRight, Download, LoaderCircle, Plus, X } from "lucide-react";
@@ -171,14 +172,16 @@ const aspectRatioOptions = studioImageRatios.map(ratio => ({
 export function AssistantStudioImage({ onBack, historyItem, initialStyleId }: { onBack: () => void; historyItem?: AssistantStudioCreationRecord | null; initialStyleId?: string | null }) {
   const initialStyle = initialStyleId ? allStyleSamples.find(sample => sample.id === initialStyleId) : undefined;
   const { favoriteIds, toggleFavorite } = useAssistantStudioStyleFavorites("create-image");
-  const [aspectRatio, setAspectRatio] = useState<StudioImageRequest["aspectRatio"]>(initialStyle?.aspectRatio ?? "1:1");
-  const [count, setCount] = useState(1);
-  const [tier, setTier] = useState<AssistantImageTier>("nano-banana-21-1k");
+  const batch = useStudioBatch();
+  const saved = batch?.current?.tool === "image" ? batch.current : undefined;
+  const [aspectRatio, setAspectRatio] = useState<StudioImageRequest["aspectRatio"]>(saved?.ratio ?? initialStyle?.aspectRatio ?? "1:1");
+  const [count, setCount] = useState(saved?.count ?? 1);
+  const [tier, setTier] = useState<AssistantImageTier>(saved?.tier ?? "nano-banana-21-1k");
   const campaignPost = useContext(StudioPostContext);
-  const [prompt, setPrompt] = useState(() => historyItem?.prompt ?? initialStyle?.prompt ?? campaignPost?.prompt.slice(0, 2000) ?? "");
+  const [prompt, setPrompt] = useState(() => saved?.prompt ?? historyItem?.prompt ?? initialStyle?.prompt ?? campaignPost?.prompt.slice(0, 2000) ?? "");
   const [selectedStyleId, setSelectedStyleId] = useState<string | null>(initialStyle?.id ?? null);
-  const [referenceImage, setReferenceImage] = useState("");
-  const [referenceName, setReferenceName] = useState("");
+  const [referenceImage, setReferenceImage] = useState(saved?.refs?.[0]?.dataUrl ?? "");
+  const [referenceName, setReferenceName] = useState(saved?.refs?.[0]?.name ?? "");
   const [result, setResult] = useState<StudioImageResponse | null>(() => historyItem?.kind === "create-image" ? historyItem.payload as StudioImageResponse : null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -209,7 +212,7 @@ export function AssistantStudioImage({ onBack, historyItem, initialStyleId }: { 
 
   function openHistoryImage(item: AssistantStudioCreationRecord) {
     const imageResult = item.payload as StudioImageResponse;
-    setPrompt(item.prompt);
+    if (!campaignPost || batch) setPrompt(item.prompt);
     setResult(imageResult);
     const savedRatio = studioImageRatios.find(ratio => ratio === imageResult.aspectRatio);
     if (savedRatio) setAspectRatio(savedRatio);
@@ -247,6 +250,7 @@ export function AssistantStudioImage({ onBack, historyItem, initialStyleId }: { 
       return;
     }
     setError("");
+    if (batch) return batch.save({ post: batch.post, tool: "image", prompt: prompt.trim() || undefined, ratio: aspectRatio, count, tier, refs: referenceImage ? [studioReference("image", referenceName, referenceImage)] : undefined });
     setLoading(true);
     try {
       const response = await requestStudioImages({ prompt: prompt.trim(), aspectRatio, count, tier, ...(referenceImage ? { referenceImage } : {}) });
@@ -275,23 +279,23 @@ export function AssistantStudioImage({ onBack, historyItem, initialStyleId }: { 
           <div><span className="mb-1 block text-sm font-medium">Mô hình</span><div className="flex h-10 items-center gap-1 rounded-md border border-outline-variant bg-surface-container-lowest px-2 text-sm text-on-surface" aria-label="Mô hình iGenAI"><img src="/igenai.png" alt="" aria-hidden="true" className="size-8 shrink-0 object-contain" />iGenAI</div></div>
           <div><span className="mb-1 block text-sm font-medium">Tỷ lệ khung hình</span><StyledSelect appearance="erp" ariaLabel="Tỷ lệ khung hình" value={aspectRatio} onChange={value => setAspectRatio(value as StudioImageRequest["aspectRatio"])} disabled={loading} options={aspectRatioOptions} className="h-10 rounded-md" menuClassName="rounded-md [&_[role=option]]:rounded-sm" /></div>
           <div><span className="mb-1 block text-sm font-medium">Chất lượng hình ảnh</span><StyledSelect appearance="erp" ariaLabel="Chất lượng hình ảnh" value={tier} onChange={value => setTier(value as AssistantImageTier)} disabled={loading} options={assistantImageTiers.map(value => ({ value, label: `${assistantImageTierDetails[value].label} · ${assistantImageTierDetails[value].credits} Credit/ảnh` }))} className="h-10 rounded-md" menuClassName="rounded-md [&_[role=option]]:rounded-sm" /><p className="mt-1 text-pretty text-xs tabular-nums text-on-surface-variant">Dự kiến trừ {assistantImageTierDetails[tier].credits * count} Credit cho {count} ảnh.</p></div>
-          <div>
+          {(!campaignPost || batch) && <div>
             <label htmlFor="studio-image-prompt" className="mb-1 block text-sm font-medium">Mô tả hình ảnh</label>
             <textarea id="studio-image-prompt" required minLength={3} maxLength={2000} rows={6} value={prompt} onChange={event => { setPrompt(event.target.value); setSelectedStyleId(null); }} disabled={loading} aria-describedby="studio-image-prompt-count" placeholder="Mô tả chủ thể, bối cảnh, ánh sáng, màu sắc và các chi tiết bạn muốn xuất hiện…" className={cn(fieldClass, "min-h-32 resize-none")} />
             <div className="mt-1 flex justify-end text-xs text-on-surface-variant"><span id="studio-image-prompt-count" className="shrink-0 tabular-nums">{prompt.length}/2.000</span></div>
-          </div>
+          </div>}
           <div><span className="mb-1 block text-sm font-medium">Ảnh tham chiếu <span className="font-normal text-on-surface-variant">{selectedStyleRequiresReference ? "(cần ảnh gốc)" : "(không bắt buộc)"}</span></span>{referenceImage ? <div className="flex items-center gap-2 rounded-lg border border-outline-variant p-1"><img src={referenceImage} alt="Ảnh tham chiếu đã chọn" className="size-10 rounded-md object-cover" /><span className="min-w-0 flex-1 truncate text-sm">{referenceName}</span><button type="button" onClick={() => { setReferenceImage(""); setReferenceName(""); }} aria-label="Xóa ảnh tham chiếu" disabled={loading} className={cn("rounded-md p-2 hover:bg-surface-container-low", focusClass)}><X className="size-4" aria-hidden="true" /></button></div> : <div className="flex items-center gap-2"><label className="inline-flex size-12 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-dashed border-outline-variant bg-surface-container-low text-on-surface-variant focus-within:border-primary"><Plus className="size-5" aria-hidden="true" /><input type="file" accept="image/png,image/jpeg,image/webp" onChange={chooseReference} disabled={loading} className="sr-only" aria-label="Thêm ảnh tham chiếu" /></label><span className="text-pretty text-xs text-on-surface-variant">PNG, JPG, WebP · tối đa 4 MB</span></div>}</div>
           <div><span className="mb-1 block text-sm font-medium">Số lượng hình ảnh</span><StyledSelect appearance="erp" ariaLabel="Số lượng hình ảnh" value={String(count)} onChange={value => setCount(Number(value))} disabled={loading} options={[1, 2, 3, 4].map(value => ({ value: String(value), label: `${value} ảnh` }))} className="h-10 rounded-md" menuClassName="rounded-md [&_[role=option]]:rounded-sm" /></div>
         </div>
         <div className="shrink-0 border-t border-outline-variant bg-surface-container-lowest p-4 sm:p-5">
-          <button type="submit" disabled={loading || prompt.trim().length < 3} className={cn("inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50", focusClass)}>{loading ? "Đang tạo ảnh…" : "Tạo hình ảnh"}</button>
+          <button type="submit" disabled={loading || prompt.trim().length < 3} className={cn("inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50", focusClass)}>{loading ? "Đang tạo ảnh…" : batch ? "Lưu cấu hình" : "Tạo hình ảnh"}</button>
           {error && <p role="alert" className="mt-2 text-pretty rounded-lg border border-error/30 bg-error/5 p-3 text-sm text-error">{error}</p>}
         </div>
       </form>
       <section aria-label="Kết quả tạo hình ảnh" aria-busy={loading} className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-surface-container-lowest p-4 lg:p-6">
         {loading ? <div role="status" className="flex flex-1 flex-col items-center justify-center gap-4 text-center"><div className="size-9 animate-spin rounded-full border-2 border-outline-variant border-t-primary motion-reduce:animate-none" aria-hidden="true" /><p className="text-sm text-on-surface-variant">Đang tạo {count} ảnh. Quá trình này có thể mất một lúc…</p></div>
           : result?.images.length ? <><div className="mb-4 flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-balance text-lg font-semibold">Ảnh đã tạo</h2><p className="text-sm text-on-surface-variant">{result.images.length} ảnh · iGenAI · {result.aspectRatio}</p></div></div>{result.warning && <p role="status" className="mb-4 text-sm text-on-surface-variant">{result.warning}</p>}<div className={cn("grid gap-4", result.images.length > 1 && "sm:grid-cols-2")}>{result.images.map((image, index) => <figure key={`${image.url.slice(0, 40)}-${index}`} className="min-w-0 overflow-hidden rounded-lg border border-outline-variant bg-surface-container-low"><img src={image.url} alt={`Ảnh AI đã tạo ${index + 1}`} className="max-h-[34rem] w-full object-contain" /><figcaption className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm"><span>Ảnh {index + 1}</span>
-            {campaignPost && <button type="button" className={cn("min-h-10 rounded-lg bg-primary px-3 text-sm font-medium text-on-primary hover:bg-primary/90", focusClass)}
+            {campaignPost && !batch && <button type="button" className={cn("min-h-10 rounded-lg bg-primary px-3 text-sm font-medium text-on-primary hover:bg-primary/90", focusClass)}
               onClick={() => campaignPost.select({ kind: "image", url: image.url })}>Dùng ảnh {index + 1} cho bài viết</button>}
             <a href={image.url} download={`igen-ai-studio-${index + 1}.png`} target="_blank" rel="noopener noreferrer" className={cn("inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium text-primary hover:bg-primary/10", focusClass)}><Download className="size-4" aria-hidden="true" />Tải ảnh</a></figcaption></figure>)}</div></>
           : <div className="flex flex-1 flex-col items-center justify-center py-6 text-center lg:py-8">
@@ -301,12 +305,12 @@ export function AssistantStudioImage({ onBack, historyItem, initialStyleId }: { 
                   <span className="text-on-surface">hình ảnh đa phong cách</span>{" "}
                   <span className={assistantStudioTitleAccentClass}>cùng AI</span>
                 </h2>
-                <p className="text-pretty text-sm sm:text-base text-on-surface-variant">Mô tả ý tưởng và chọn khung hình để bắt đầu.</p>
+                <p className="text-pretty text-sm sm:text-base text-on-surface-variant">{campaignPost ? "Chọn khung hình để tạo ảnh cho bài viết." : "Mô tả ý tưởng và chọn khung hình để bắt đầu."}</p>
               </div>
               <div className="my-5 flex w-full justify-center">
                 <AssistantStudioHeroSlideshow slides={imageHeroSlides} />
               </div>
-              <AssistantStudioImageLibrary samples={allStyleSamples} favoriteIds={favoriteIds} onToggleFavorite={toggleFavorite} selectedPrompt={prompt} disabled={loading} onSelect={sample => { setPrompt(sample.prompt); setSelectedStyleId(sample.id); setAspectRatio(sample.aspectRatio); setError(""); }} />
+              {!campaignPost && <AssistantStudioImageLibrary samples={allStyleSamples} favoriteIds={favoriteIds} onToggleFavorite={toggleFavorite} selectedPrompt={prompt} disabled={loading} onSelect={sample => { setPrompt(sample.prompt); setSelectedStyleId(sample.id); setAspectRatio(sample.aspectRatio); setError(""); }} />}
             </div>}
       </section>
       <AssistantStudioHistoryDrawer open={showHistory} title="Lịch sử tạo ảnh" onClose={() => setShowHistory(false)}>
@@ -314,7 +318,7 @@ export function AssistantStudioImage({ onBack, historyItem, initialStyleId }: { 
           {historyLoading && <p role="status" className="py-3 text-sm text-on-surface-variant">Đang tải lịch sử…</p>}
           {historyError && <p role="alert" className="rounded-lg border border-error bg-error-container p-3 text-pretty text-sm text-on-error-container">{historyError}</p>}
           {!historyLoading && !historyError && history.length === 0 && <p className="py-3 text-pretty text-sm text-on-surface-variant">Ảnh bạn tạo sẽ xuất hiện ở đây.</p>}
-          {!historyLoading && !historyError && history.length > 0 && <ul className="divide-y divide-outline-variant">{history.map(item => <li key={item.id}><button type="button" onClick={() => openHistoryImage(item)} className={cn("flex min-h-16 w-full items-center gap-3 py-3 text-left hover:bg-surface-container-low", focusClass)}><AssistantStudioHistoryKindIcon kind="image" /><span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium text-on-surface">{item.title}</span><time className="mt-1 block text-xs tabular-nums text-on-surface-variant" dateTime={item.createdAt}>{new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" }).format(new Date(item.createdAt))}</time></span><ChevronRight className="size-4 shrink-0 text-on-surface-variant" aria-hidden="true" /></button></li>)}</ul>}
+          {!historyLoading && !historyError && history.length > 0 && <ul className="divide-y divide-outline-variant">{history.map(item => <li key={item.id}><button type="button" onClick={() => openHistoryImage(item)} className={cn("flex min-h-16 w-full items-center gap-3 py-3 text-left hover:bg-surface-container-low", focusClass)}><AssistantStudioHistoryKindIcon kind="image" /><span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium text-on-surface">{campaignPost ? "Ảnh đã tạo" : item.title}</span><time className="mt-1 block text-xs tabular-nums text-on-surface-variant" dateTime={item.createdAt}>{new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" }).format(new Date(item.createdAt))}</time></span><ChevronRight className="size-4 shrink-0 text-on-surface-variant" aria-hidden="true" /></button></li>)}</ul>}
         </section>
       </AssistantStudioHistoryDrawer>
   </div>;

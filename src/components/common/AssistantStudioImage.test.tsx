@@ -99,6 +99,7 @@ it("returns the selected Studio image to the campaign", async () => {
   render(<StudioPostContext.Provider value={{ select, prompt: "Ảnh cho bài viết", vertical: false }}>
     <AssistantStudioImage onBack={() => {}} />
   </StudioPostContext.Provider>);
+  expect(screen.queryByLabelText("Mô tả hình ảnh")).toBeNull();
   fireEvent.submit(screen.getByRole("form", { name: "Thiết lập tạo hình ảnh" }));
   fireEvent.click(await screen.findByRole("button", { name: "Dùng ảnh 1 cho bài viết" }));
   expect(select).toHaveBeenCalledWith({ kind: "image", url });

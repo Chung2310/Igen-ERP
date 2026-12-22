@@ -1,0 +1,1 @@
+export const MIN_CAMPAIGN_BRIEF_LENGTH = 3;

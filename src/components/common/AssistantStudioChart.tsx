@@ -1,3 +1,4 @@
+import { useStudioBatch } from "./StudioPostContext";
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { ChevronRight, LoaderCircle, Paperclip, Plus, X } from "lucide-react";
 import { cn } from "../../modules/student-management/lib/utils";
@@ -24,10 +25,12 @@ function ChartStars({ className }: { className?: string }) {
 }
 
 export function AssistantStudioChart({ onBack, historyId }: { onBack: () => void; historyId?: string | null }) {
+  const batch = useStudioBatch();
+  const saved = batch?.current?.tool === "chart" ? batch.current : undefined;
   const [screen, setScreen] = useState<Screen>("input");
-  const [chartType, setChartType] = useState<ChartType>("Tự động");
-  const [prompt, setPrompt] = useState("");
-  const [attachment, setAttachment] = useState<File | null>(null);
+  const [chartType, setChartType] = useState<ChartType>(saved?.chartType ?? "Tự động");
+  const [prompt, setPrompt] = useState(saved?.prompt ?? "");
+  const [attachment, setAttachment] = useState<File | null>(saved?.refs?.[0]?.file ?? null);
   const [error, setError] = useState("");
   const [result, setResult] = useState<ChartResult | null>(null);
   const [history, setHistory] = useState<AssistantChartHistoryItem[]>([]);
@@ -90,6 +93,7 @@ export function AssistantStudioChart({ onBack, historyId }: { onBack: () => void
   async function createChart(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!attachment) { setError("Đính kèm tệp dữ liệu trước khi tạo biểu đồ."); return; }
+    if (batch) return batch.save({ post: batch.post, tool: "chart", prompt: prompt.trim() || undefined, ratio: "original", chartType, refs: [{kind: "data", file: attachment, name: attachment.name, mime: attachment.type || "application/octet-stream"}] });
     setBusy(true);
     setError("");
     try {
@@ -136,7 +140,7 @@ export function AssistantStudioChart({ onBack, historyId }: { onBack: () => void
     <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-outline-variant px-4 py-3 sm:px-6">
       <AssistantStudioBreadcrumb title="Tạo biểu đồ" onBack={onBack} titleAsHeading={false} />
       {screen === "result" && <div className="order-3 flex w-full items-center justify-center gap-2 text-xs text-on-surface-variant sm:order-none sm:w-auto"><span className="text-primary">1 Nhập yêu cầu</span><span aria-hidden="true">—</span><span className="font-medium text-primary">2 Tạo biểu đồ</span></div>}
-      <div className="flex items-center gap-2"><button type="button" onClick={reset} disabled={busy} className={cn("inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container-lowest px-3 text-sm font-medium hover:bg-surface-container-low disabled:cursor-not-allowed disabled:opacity-50", focusClass)}><Plus className="size-4" aria-hidden="true" />Tạo mới</button><AssistantStudioHistoryAction open={historyOpen} onClick={() => void openHistory()} /></div>
+      <div className="flex items-center gap-2"><button type="button" onClick={reset} disabled={busy} className={cn("inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container-lowest px-3 text-sm font-medium hover:bg-surface-container-low disabled:cursor-not-allowed disabled:opacity-50", focusClass)}><Plus className="size-4" aria-hidden="true" />Tạo mới</button>{!batch && <AssistantStudioHistoryAction open={historyOpen} onClick={() => void openHistory()} />}</div>
     </header>
 
     {screen === "result" && historyLoading && !result ? <p role="status" className="flex flex-1 items-center justify-center gap-2 text-sm text-on-surface-variant"><LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />Đang mở biểu đồ đã lưu…</p> : screen === "result" && result ? <div className="min-h-0 flex-1 overflow-y-auto"><AssistantStudioChartResult chart={result} onEdit={applyChartEdit} /></div> : <form onSubmit={createChart} aria-busy={busy} className="flex min-h-0 flex-1 flex-col">
@@ -155,7 +159,7 @@ export function AssistantStudioChart({ onBack, historyId }: { onBack: () => void
         <fieldset className="mt-4"><legend className="sr-only">Chọn loại biểu đồ</legend><div className="grid grid-cols-3 gap-x-3 gap-y-4 sm:grid-cols-6 sm:gap-x-2">{chartTypes.map((type, index) => <button key={type} type="button" aria-pressed={chartType === type} disabled={busy} onClick={() => setChartType(type)} className={cn("group flex min-w-0 flex-col items-center gap-1 rounded-lg text-center disabled:cursor-not-allowed disabled:opacity-50", focusClass)}><span aria-hidden="true" className={cn("grid size-14 place-items-center rounded-lg border bg-no-repeat shadow-xs sm:size-16", index === 0 ? "border-primary bg-[linear-gradient(90deg,#00adfc_0%,#199bff_55%,#7567ff_100%)]" : "bg-surface-container-lowest", chartType === type ? "border-primary" : "border-outline-variant group-hover:border-primary/60")} style={index === 0 ? undefined : { backgroundImage: 'url("/ai-studio-chart-types.webp")', backgroundSize: "600% 200%", backgroundPosition: String(index % 6 * 20) + "% " + String(Math.floor(index / 6) * 100) + "%" }}>{index === 0 && <ChartStars className="size-8 text-on-primary" />}</span><span className={cn("min-h-8 text-pretty text-xs leading-4", chartType === type ? "font-medium text-primary" : "text-on-surface-variant")}>{type}</span></button>)}</div></fieldset>
         {error && <p id="studio-chart-error" role="alert" className="mt-4 text-pretty text-sm text-error">{error}</p>}
         {busy && <p role="status" className="mt-3 inline-flex items-center gap-2 text-sm text-on-surface-variant"><LoaderCircle className="size-4 animate-spin" aria-hidden="true" />Đang đọc tệp, phân tích dữ liệu và dựng biểu đồ…</p>}
-      </main><div className="shrink-0 border-t border-outline-variant bg-surface-container-lowest px-4 py-3 text-center"><button type="submit" disabled={busy || !attachment} aria-describedby={!attachment ? "studio-chart-file-hint" : undefined} className={cn("inline-flex min-h-10 w-full max-w-52 items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-on-primary hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50", focusClass)}>{busy ? <><LoaderCircle className="size-4 animate-spin" aria-hidden="true" />Đang tạo biểu đồ…</> : <>Tạo biểu đồ <ChartStars className="size-4 text-on-primary" aria-hidden="true" /></>}</button></div>
+      </main><div className="shrink-0 border-t border-outline-variant bg-surface-container-lowest px-4 py-3 text-center"><button type="submit" disabled={busy || !attachment} aria-describedby={!attachment ? "studio-chart-file-hint" : undefined} className={cn("inline-flex min-h-10 w-full max-w-52 items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-on-primary hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50", focusClass)}>{busy ? <><LoaderCircle className="size-4 animate-spin" aria-hidden="true" />Đang tạo biểu đồ…</> : batch ? "Lưu cấu hình" : <>Tạo biểu đồ <ChartStars className="size-4 text-on-primary" aria-hidden="true" /></>}</button></div>
     </form>}
 
     <AssistantStudioHistoryDrawer open={historyOpen} title="Lịch sử biểu đồ" onClose={() => setHistoryOpen(false)}>

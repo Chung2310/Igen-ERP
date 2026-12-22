@@ -1,3 +1,4 @@
+import { useStudioBatch } from "../../../../../components/common/StudioPostContext";
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars */
 import { useEffect, useId, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import { ArrowLeft, ArrowLeftRight, AudioLines, Check, ChevronDown, ChevronRight, ChevronUp, Grip, LoaderCircle, Megaphone, Pause, Play, Plus, Search, ShieldCheck, SlidersHorizontal, Sparkles, Trash2, Tv, Volume2, Wand2, X } from "lucide-react";
@@ -80,6 +81,7 @@ interface HeyGenOptionsDrawerProps {
 }
 
 export function HeyGenOptionsDrawer(props: HeyGenOptionsDrawerProps) {
+  const batch = useStudioBatch();
   const {
     activeTab,
     onClose,
@@ -930,7 +932,7 @@ export function HeyGenOptionsDrawer(props: HeyGenOptionsDrawerProps) {
             disabled={isGenerating || Boolean(consentBlockMessage)}
             className={`flex min-h-10 w-full items-center justify-center gap-2 rounded-full ${HEYGEN_THEME.accentSolid} px-4 py-2 text-sm font-medium text-on-primary shadow-xs transition-colors duration-150 ${HEYGEN_THEME.accentSolidHover} cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface`}
           >
-            {isGenerating ? <><LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />Đang tạo video…</> : <><SlidersHorizontal className="size-4" aria-hidden="true" />Tạo video</>}
+            {isGenerating ? <><LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />Đang tạo video…</> : <><SlidersHorizontal className="size-4" aria-hidden="true" />{batch ? "Lưu cấu hình" : "Tạo video"}</>}
           </button>
         </div>
       ) : null}

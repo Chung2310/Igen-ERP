@@ -17,8 +17,10 @@ import { enqueueCampaignAssetOrderAIJob } from "../queue/campaign-asset-order-ai
 import { enqueueBulkCreateJob } from "../../shared/queue/bulk-create-queue";
 import type { MarketingCampaignPlatform } from "../interface/marketing-campaign.interface.ts";
 import { tiktokService } from "../../shared/service/tiktok.service.ts";
-import { estimateCampaignAi } from "../service/campaign-ai-estimate";
-import { aiSubscriptionService } from "../../shared/service/ai-subscription.service";
+import { estimateCampaignAi, presenterDurations } from "../service/campaign-ai-estimate";
+import { aiSubscriptionService, withAiUsage } from "../../shared/service/ai-subscription.service";
+import { readCreation, startCreation } from "../service/campaign-creation-job";
+import { MarketingCampaignModel } from "../model/marketing-campaign.model";
 
 function getIdentity(req: AuthenticatedRequest) {
   const userId = req.user?.id;
@@ -106,13 +108,44 @@ export const marketingCampaignController = {
   async estimateAi(req: AuthenticatedRequest, res: Response) {
     try {
       const { companyCode } = getIdentity(req);
-      const data = estimateCampaignAi(req.body);
+      const data = estimateCampaignAi(req.body, await presenterDurations(req.body.studioPlans, req.user!.id));
       const subscription = await aiSubscriptionService.available(companyCode, data.estimatedCalls, req.user?.id);
       const usesCredits = "billingScope" in subscription && subscription.billingScope === "credit";
       return res.json({ status: "success", data: { ...data, remaining: subscription.remaining, usesCredits } });
     } catch (error) {
       return res.status(Number((error as { statusCode?: number }).statusCode) || 400).json({ status: "error", message: (error as Error).message });
     }
+  },
+
+  async creationStatus(req: AuthenticatedRequest, res: Response) {
+    const owner = getIdentity(req);
+    const job = await readCreation(owner, req.params.jobId);
+    res.setHeader("Cache-Control", "no-store");
+    if (!job) return res.status(404).json({ message: "Không tìm thấy lượt tạo. Kiểm tra danh sách chiến dịch trước khi thử lại." });
+    if (job.state !== "completed") return res.json({ data: job });
+    const campaign = await MarketingCampaignModel.findOne({
+      _id: job.campaignId, companyCode: owner.companyCode, createdBy: owner.userId,
+    }).lean();
+    if (!campaign) return res.status(404).json({ message: "Chiến dịch đã tạo không còn trong danh sách." });
+    return res.json({ data: { ...job, campaign: { ...campaign, waitingForIgenCut: !!campaign.renderCount },
+      preparation: { enqueued: 0, deferred: 0 } } });
+  },
+
+  async startCreation(req: AuthenticatedRequest, res: Response) {
+    const id = req.header("Idempotency-Key");
+    if (!id || !/^[a-f0-9-]{36}$/i.test(id) || req.body.campaignType !== "campaign") {
+      return res.status(400).json({ message: "Mã lượt tạo hoặc loại chiến dịch không hợp lệ." });
+    }
+    const input = req.body;
+    const owner = getIdentity(req);
+    const accepted = await startCreation(owner, id, input, report => withAiUsage(owner, async () => {
+      await walletService.checkBalance(owner.userId, API_COSTS.CAMPAIGN_STRATEGY);
+      const result = await marketingCampaignService.create(owner.companyCode, owner.userId, input, report);
+      await walletService.deductBalance(owner.userId, API_COSTS.CAMPAIGN_STRATEGY, "Chi phí lập kế hoạch chiến dịch tự động bằng AI");
+      return { campaignId: String(result.campaign._id), onlineDevices: result.onlineDevices };
+    }));
+    if (!accepted) return res.status(409).json({ message: "Mã lượt tạo đã được dùng cho yêu cầu khác. Kiểm tra danh sách chiến dịch." });
+    return res.status(202).json({ data: { jobId: id } });
   },
 
   async create(req: AuthenticatedRequest, res: Response) {

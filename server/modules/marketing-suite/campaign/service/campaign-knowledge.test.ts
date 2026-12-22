@@ -33,6 +33,26 @@ vi.mock("../model/marketing-candidate.model", () => ({
 }));
 
 const brief = "tạo chiến dịch có thương hiệu của doanh nghiệp và marketing các sản phẩm";
+it("retries only the incomplete batch, preserving channel rotation, dates and campaign strategy", async () => {
+  vi.stubEnv("OPENROUTER_API_KEY", "test-only");
+  const batch = (count: number, title: string) => ({ text: JSON.stringify({
+    campaignTitle: title, contentPillars: ["Bình Trúc"],
+    slots: Array.from({ length: count }, (_, i) => ({ topicBrief: title + i })),
+  }) });
+  mocks.generate.mockResolvedValueOnce(batch(10, "Mộc")).mockResolvedValueOnce(batch(0, "Sai"))
+    .mockResolvedValueOnce(batch(1, "Trúc"));
+  const progress = vi.fn(async () => {});
+  const plan = await geminiMarketingService.generateScheduledCampaign({
+    prompt: brief, startDate: "2030-04-01", endDate: "2030-04-11",
+    postingTimes: ["09:00"], postsPerDay: 1, channels: ["Facebook", "Zalo", "TikTok"], report: progress,
+  });
+  expect(plan.campaignTitle).toBe("Mộc");
+  expect(plan.slots).toHaveLength(11);
+  expect(plan.slots[10]).toMatchObject({ channel: "Zalo", scheduledDate: "2030-04-11", topicBrief: "Trúc0" });
+  expect(mocks.generate.mock.calls[2][1]).toContain("Mộc9");
+  expect(progress).toHaveBeenLastCalledWith(expect.stringMatching(/thử lại.*11/));
+});
+
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.clearAllMocks();

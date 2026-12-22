@@ -274,6 +274,7 @@ export const scanAndEnqueueUpcomingSlots = scanAndEnqueueDueSlots;
  */
 export async function scanAndEnqueueDuePublishSlots(options?: {
   campaignId?: string;
+  slotId?: string;
   limit?: number;
   platform?: MarketingCampaignPlatform;
 }): Promise<{ enqueued: number; slotIds: string[] }> {
@@ -286,7 +287,8 @@ export async function scanAndEnqueueDuePublishSlots(options?: {
   if (activeCampaigns.length === 0) return { enqueued: 0, slotIds: [] };
 
   const activeCampaignIds = activeCampaigns.map((campaign) => campaign._id);
-  await MarketingCampaignSlotModel.updateMany(
+  // A post-QC handoff only needs to claim this slot. The periodic scan handles recovery.
+  if (!options?.slotId) await MarketingCampaignSlotModel.updateMany(
     {
       campaignId: { $in: activeCampaignIds },
       status: "publishing",
@@ -313,6 +315,7 @@ export async function scanAndEnqueueDuePublishSlots(options?: {
   );
 
   const dueSlots = await MarketingCampaignSlotModel.find({
+    ...(options?.slotId ? { _id: options.slotId } : {}),
     campaignId: { $in: activeCampaignIds },
     awaitingIgenCut: { $ne:true },
     status: "ready_to_publish",
@@ -365,7 +368,7 @@ export async function scanAndEnqueueDuePublishSlots(options?: {
       slotIds.push(String(slot._id));
     } catch (err) {
       await MarketingCampaignSlotModel.updateOne(
-        { _id: slot._id, status: "publishing", lockId: { $exists: false } },
+        { _id: slot._id, status: "publishing", lockId: null, publishRequestedAt: { $exists: false } },
         {
           $set: { status: "ready_to_publish" },
           $push: {

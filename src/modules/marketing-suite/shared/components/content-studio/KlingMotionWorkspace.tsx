@@ -1,3 +1,4 @@
+import { useStudioBatch, studioReference } from "../../../../../components/common/StudioPostContext";
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars */
 import React, { useState, useEffect, useRef } from "react";
 import {
@@ -37,16 +38,18 @@ export function KlingMotionWorkspace({
   cardId?: string;
   onMediaSaved?: (cardId: string, mediaUrl: string, type: "image" | "video" | "audio") => void;
 }) {
-  const [characterImage, setCharacterImage] = useState<string | null>(null);
-  const [motionVideo, setMotionVideo] = useState<string | null>(null);
-  const [motionVideoName, setMotionVideoName] = useState<string>("");
-  const [prompt, setPrompt] = useState("");
+  const batch = useStudioBatch();
+  const saved = batch?.current?.tool === "image-motion" ? batch.current : undefined;
+  const [characterImage, setCharacterImage] = useState<string | null>(saved?.refs?.[0]?.dataUrl ?? null);
+  const [motionVideo, setMotionVideo] = useState<string | null>(saved?.refs?.[1]?.dataUrl ?? null);
+  const [motionVideoName, setMotionVideoName] = useState<string>(saved?.refs?.[1]?.name ?? "");
+  const [prompt, setPrompt] = useState(saved?.prompt ?? "");
 
-  const [modelName, setModelName] = useState<string>("kling-v2-6");
-  const [mode, setMode] = useState<"std" | "pro">("std");
-  const [characterOrientation, setCharacterOrientation] = useState<"video" | "image">("video");
-  const [keepOriginalSound, setKeepOriginalSound] = useState(false);
-  const [videoDuration, setVideoDuration] = useState<number>(0);
+  const [modelName, setModelName] = useState<string>(saved?.motion.modelName ?? "kling-v2-6");
+  const [mode, setMode] = useState<"std" | "pro">(saved?.motion.mode ?? "std");
+  const [characterOrientation, setCharacterOrientation] = useState<"video" | "image">(saved?.motion.characterOrientation ?? "video");
+  const [keepOriginalSound, setKeepOriginalSound] = useState(saved?.motion.keepOriginalSound ?? false);
+  const [videoDuration, setVideoDuration] = useState<number>(saved?.motion.videoDuration ?? 0);
 
   const [isGenerating, setIsGenerating] = useState(false);
   const [generatedVideoUrl, setGeneratedVideoUrl] = useState<string | null>(null);
@@ -223,6 +226,9 @@ export function KlingMotionWorkspace({
       return;
     }
 
+    if (batch) return batch.save({ post: batch.post, tool: "image-motion", ratio: "original", prompt: prompt.trim() || undefined,
+      motion: { modelName, mode, characterOrientation, keepOriginalSound, videoDuration: videoDuration || undefined },
+      refs: [studioReference("image", "Ảnh nhân vật", characterImage), studioReference("video", motionVideoName, motionVideo)] });
     setIsGenerating(true);
     setGeneratedVideoUrl(null);
 
@@ -551,7 +557,7 @@ export function KlingMotionWorkspace({
               ) : (
                 <Sparkles className="size-4" aria-hidden="true" />
               )}
-              {isGenerating ? "Đang tạo video…" : "Tạo video chuyển động"}
+              {isGenerating ? "Đang tạo video…" : batch ? "Lưu cấu hình" : "Tạo video chuyển động"}
             </button>
           </div>
         </div>

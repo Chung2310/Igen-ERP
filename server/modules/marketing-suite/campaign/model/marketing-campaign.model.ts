@@ -55,6 +55,7 @@ const MarketingCampaignSchema = new Schema<IMarketingCampaign>(
     },
     qualityMode: { type: String, enum: ["premium", "budget"], default: "premium" },
     publishMode: { type: String, enum: ["auto", "manual"], default: "manual" },
+    publishWhenReady: { type: Boolean, default: false },
     studioImageRatio: { type: String, enum: ["1:1", "9:16", "16:9"] },
     imageMode: { type: String, enum: ["ai", "real", "order"], default: "ai" },
     googleDriveFolderUrl: { type: String },

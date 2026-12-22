@@ -54,6 +54,7 @@ export interface IMarketingCampaignSlot extends Document {
   pillar: string;
   objective: string;
   topicBrief: string;
+  studioPlan?: import("../../../../../shared/marketing-suite/campaign-studio").CampaignStudioPlan;
   studioImagePrompt?: string;
   studioVideoPrompt?: string;
   funnelStage?: "TOFU" | "MOFU" | "BOFU";
