@@ -883,7 +883,7 @@ export function AssistantStudioVideo({
     const files = Array.from(event.currentTarget.files ?? []);
     event.currentTarget.value = "";
     if (!files.length) return;
-    const maxAllowed = duration > 10 ? 1 : studioVideoMaxReferenceVideos;
+    const maxAllowed = !batch && duration > 10 ? 1 : studioVideoMaxReferenceVideos;
     const remaining = maxAllowed - referenceVideos.length;
     if (remaining <= 0) {
       setError(
@@ -975,13 +975,13 @@ export function AssistantStudioVideo({
     const requestAspectRatio = extension?.aspectRatio ?? aspectRatio;
     const requestResolution = extension?.resolution ?? resolution;
     const requestDuration = extension?.duration ?? duration;
-    if (loading || trimmedPrompt.length < 3) return;
-    if (!extension && requestDuration > 10 && referenceVideos.length > 1) {
+    if (loading || ((!batch || trimmedPrompt) && trimmedPrompt.length < 3)) return;
+    if (!batch && !extension && requestDuration > 10 && referenceVideos.length > 1) {
       setError("Video dài 11–15 giây chỉ hỗ trợ tối đa 1 video tham chiếu. Hãy giảm thời lượng hoặc bớt video tham chiếu.");
       return;
     }
 
-    if (batch) return batch.save({ post: batch.post, tool: "video", prompt: prompt.trim() || undefined, ratio: campaignPost?.vertical ? "9:16" : aspectRatio, model, resolution, duration,
+    if (batch) return batch.save({ post: batch.post, tool: "video", prompt: prompt.trim() || undefined, ratio: campaignPost?.vertical ? "9:16" : aspectRatio, model, resolution,
       refs: [...referenceImages.map(ref => studioReference("image",ref.name,ref.dataUrl)), ...referenceVideos.map(ref => studioReference("video",ref.name,ref.dataUrl))] });
     abortRef.current?.abort();
     const controller = new AbortController();
@@ -1215,7 +1215,7 @@ export function AssistantStudioVideo({
   }
 
   const sliderPercent = ((duration - studioVideoMinDuration) / (studioVideoMaxDuration - studioVideoMinDuration)) * 100;
-  const maxReferenceVideosForCurrentDuration = duration > 10 ? 1 : studioVideoMaxReferenceVideos;
+  const maxReferenceVideosForCurrentDuration = !batch && duration > 10 ? 1 : studioVideoMaxReferenceVideos;
 
   return (
     <div className="relative grid h-full min-h-0 min-w-0 overflow-hidden lg:h-[calc(100dvh-4rem)] lg:max-h-[calc(100dvh-4rem)] lg:grid-cols-[20rem_minmax(0,1fr)] xl:grid-cols-[24rem_minmax(0,1fr)]">
@@ -1247,7 +1247,7 @@ export function AssistantStudioVideo({
           {(!campaignPost || batch) && <div>
             <div className="mb-1.5 flex items-center justify-between gap-2">
               <label htmlFor={promptInputId} className="text-sm font-medium text-on-surface">
-                Mô tả video <span className="text-error" aria-hidden="true">*</span>
+                Mô tả video {!batch && <span className="text-error" aria-hidden="true">*</span>}
               </label>
               <span id="studio-video-prompt-count" className="text-xs tabular-nums text-on-surface-variant">
                 {prompt.length.toLocaleString("vi-VN")} / {studioVideoMaxPromptLength.toLocaleString("vi-VN")}
@@ -1257,7 +1257,7 @@ export function AssistantStudioVideo({
               <textarea
                 ref={textareaRef}
                 id={promptInputId}
-                required
+                required={!batch}
                 minLength={3}
                 maxLength={studioVideoMaxPromptLength}
                 rows={7}
@@ -1266,7 +1266,7 @@ export function AssistantStudioVideo({
                 disabled={loading}
                 aria-invalid={Boolean(error)}
                 aria-describedby={error ? "studio-video-prompt-count studio-video-error" : "studio-video-prompt-count"}
-                placeholder="Mô tả chi tiết video muốn tạo, nên dùng tag (@) để gắn ảnh hoặc video tham chiếu, giúp AI hiểu chính xác yêu cầu hơn. Ví dụ: Một nhân viên (@Ảnh 1) phát biểu tại phòng họp (@Video 1). Máy quay cận cảnh nhân viên, sau đó chuyển sang góc quay toàn cảnh nhóm đang thảo luận. Nhân viên mỉm cười, âm thanh là tiếng nói chuyện nhỏ và tiếng lật trang giấy."
+                placeholder={batch ? "Để trống để AI viết mô tả video theo nội dung từng bài khi bạn xác nhận tạo. Bạn cũng có thể nhập mô tả riêng." : "Mô tả chi tiết video muốn tạo, nên dùng tag (@) để gắn ảnh hoặc video tham chiếu, giúp AI hiểu chính xác yêu cầu hơn. Ví dụ: Một nhân viên (@Ảnh 1) phát biểu tại phòng họp (@Video 1). Máy quay cận cảnh nhân viên, sau đó chuyển sang góc quay toàn cảnh nhóm đang thảo luận. Nhân viên mỉm cười, âm thanh là tiếng nói chuyện nhỏ và tiếng lật trang giấy."}
                 className="min-h-40 w-full resize-none bg-transparent px-3 pt-2.5 pb-1 text-sm text-on-surface placeholder:text-slate-400 dark:placeholder:text-on-surface-variant/55 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
               />
               <div className="flex items-center justify-between gap-2 px-2 pb-2 pt-1">
@@ -1487,6 +1487,7 @@ export function AssistantStudioVideo({
             </div>
           </div>
 
+          {batch ? <p className="text-pretty text-sm text-on-surface-variant">Thời lượng theo kịch bản AI. Mỗi đoạn dài tối đa 15 giây. Video dài sẽ tự nối từ khung hình cuối và ghép thành một video, tối đa 8 đoạn.</p> : (
           <div>
             <div className="mb-2 flex items-center justify-between gap-2">
               <label htmlFor={durationInputId} className="text-sm font-medium text-on-surface">
@@ -1516,13 +1517,14 @@ export function AssistantStudioVideo({
               <span className="shrink-0 text-xs tabular-nums text-on-surface-variant">{studioVideoMaxDuration}s</span>
             </div>
           </div>
+          )}
         </div>
 
         <div className="shrink-0 border-t border-outline-variant bg-surface-container-lowest p-4 sm:p-5">
           <button
             type="submit"
-            disabled={loading || prompt.trim().length < 3}
-            title={!loading && prompt.trim().length < 3 ? "Nhập tối thiểu 3 ký tự mô tả để tạo video" : undefined}
+            disabled={loading || ((!batch || !!prompt.trim()) && prompt.trim().length < 3)}
+            title={!batch && !loading && prompt.trim().length < 3 ? "Nhập tối thiểu 3 ký tự mô tả để tạo video" : undefined}
             className={cn(
               "inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50",
               focusClass,

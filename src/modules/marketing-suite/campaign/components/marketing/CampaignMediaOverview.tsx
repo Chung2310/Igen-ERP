@@ -58,7 +58,7 @@ export function CampaignMediaOverview({ posts, owners, locked, files, plans, cus
         const draft = !owner && !plan && locked?.get(post);
         const Icon = plan ? Sparkles : names ? FolderOpen : owner || draft ? Clapperboard : CircleDashed;
         const detail = plan ? [custom[post] ? 'AI Studio' : 'AI tự động', planNames[plan.tool],
-          plan.ratio === 'original' ? '' : plan.ratio, plan.tool === 'video' ? plan.duration + ' giây · ' + plan.resolution : '',
+          plan.ratio === 'original' ? '' : plan.ratio, plan.tool === 'video' ? 'Theo kịch bản · ' + plan.resolution : '',
           plan.tool === 'image' && (plan.count ?? 1) > 1 ? plan.count + ' ảnh' : ''].filter(Boolean).join(' · ') : owner || draft || 'Chưa gán media';
         return <li key={post} className={cn('relative flex items-start gap-2 py-3', single ? 'px-3' :
           'before:absolute before:inset-y-0 before:left-3 before:w-px before:bg-outline-variant first:before:top-6 last:before:bottom-auto last:before:h-6 only:before:hidden')}>

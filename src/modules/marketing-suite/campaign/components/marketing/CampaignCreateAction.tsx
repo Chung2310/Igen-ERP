@@ -52,6 +52,7 @@ export function CampaignCreateAction({ input, onCredits, loading, scheduleInvali
           {!!input.studioPlans?.length && <p className="text-xs text-on-surface-variant">
             Trong đó {estimate.imageCalls} ảnh · {estimate.videoCalls} video{estimate.mediaCredits != null && ' · ' + format(estimate.mediaCredits) + ' Credit'}
           </p>}
+          {!!estimate.videoExtensionCredits && <p className="max-w-md text-pretty text-xs text-on-surface-variant">Tạm tính 1 đoạn cho mỗi video AI. Nếu kịch bản dài, AI tự nối tối đa 8 đoạn/video. Tổng phí nối thêm tối đa {format(estimate.videoExtensionCredits)} Credit.</p>}
           {insufficient && <p className="text-pretty text-xs text-error">Không đủ {estimate.usesCredits ? 'Credit' : 'lượt AI'} để tạo.</p>}
         </> : <span className="text-on-surface-variant">Đang tính Credit…</span>}
       </div>}

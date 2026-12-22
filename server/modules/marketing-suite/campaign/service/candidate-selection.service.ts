@@ -28,7 +28,9 @@ export class CandidateSelectionService {
   static async write(slot: IMarketingCampaignSlot, campaign: IMarketingCampaign, context: string, assertActive: () => Promise<void> = async () => {}, knowledge = "") {
     await assertActive();
     const brief = withCampaignKnowledge(campaign.sourceBrief, knowledge);
-    const inputHash = createHash("sha256").update(JSON.stringify({ brief, rules: campaign.rules, topic: slot.topicBrief, objective: slot.objective, mediaType: slot.mediaType, platform: slot.platform, context })).digest("hex");
+    const scriptedVideo = slot.mediaType === "video" && slot.mediaSource === "ai" && (!slot.studioPlan || slot.studioPlan.tool === "video");
+    const videoDirection = scriptedVideo ? slot.studioVideoPrompt || slot.topicBrief || brief : undefined;
+    const inputHash = createHash("sha256").update(JSON.stringify({ brief, videoDirection, rules: campaign.rules, topic: slot.topicBrief, objective: slot.objective, mediaType: slot.mediaType, platform: slot.platform, context })).digest("hex");
     const scope = { companyCode: slot.companyCode, slotId: slot._id, inputHash };
     const existing = await MarketingCandidateModel.findOne({ ...scope, selected: true });
     if (existing && existing.score >= campaign.minimumScore && !existing.rejectionReasons.length) return existing;
@@ -67,7 +69,7 @@ export class CandidateSelectionService {
             sourceBrief: `${brief}\n\nBỐI CẢNH BỔ SUNG (web chỉ dùng để tham khảo xu hướng, không xác định thương hiệu):\n${context}`,
             campaignTitle: campaign.title, pillar: slot.pillar, objective: slot.objective,
             topicBrief: slot.topicBrief, platform: slot.platform, mediaType: slot.mediaType,
-            variant: ANGLES[index], ...campaign.rules, recentTitles: recent.map((item) => item.title),
+            videoDirection, variant: ANGLES[index], ...campaign.rules, recentTitles: recent.map((item) => item.title),
           });
           completed();
           draft.bodyText = ensureKnowledgeContactFooter(draft.bodyText, context);
@@ -87,6 +89,7 @@ export class CandidateSelectionService {
       const acceptedBodies = recent.map((item) => item.bodyText);
       for (const candidate of candidates) {
         const reasons = validateCandidate(candidate, slot.platform, campaign.rules || {}, acceptedBodies);
+        if (scriptedVideo && !candidate.voiceScript?.trim()) reasons.push("Thiếu lời thoại video AI.");
         if (reasons.length) {
           candidate.rejectionReasons = reasons; candidate.evaluationStatus = "invalid"; candidate.selected = false;
           await candidate.save(); continue;

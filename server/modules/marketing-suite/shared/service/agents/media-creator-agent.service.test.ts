@@ -3,10 +3,11 @@ import type { IMarketingCampaignSlot } from "../../../campaign/interface/marketi
 import type { IMarketingCampaign } from "../../../campaign/interface/marketing-campaign.interface";
 import { MediaCreatorAgentService } from "./media-creator-agent.service";
 
-const video = vi.hoisted(() => ({ generate: vi.fn(), upload: vi.fn(), archive: vi.fn(), status: vi.fn(), fetch: vi.fn() }));
+const video = vi.hoisted(() => ({ frame: vi.fn(), merge: vi.fn(), generate: vi.fn(), upload: vi.fn(), archive: vi.fn(), status: vi.fn(), fetch: vi.fn() }));
 vi.mock("../../../../../assistant/studio-videos", () => ({
   submitStudioVideoGeneration: video.generate, getStudioVideoJobStatus: video.status, fetchStudioVideoBinary: video.fetch,
 }));
+vi.mock("../../../../../assistant/studio-video-merge", () => ({ captureStudioVideoLastFrame: video.frame, mergeStudioVideoJobs: video.merge }));
 vi.mock("../cloudinary.service", () => ({ cloudinaryService: { uploadMediaBuffer: video.upload, uploadMedia: video.upload } }));
 vi.mock("../../../../../service/igen-drive-generated.service", () => ({ saveUserGeneratedFileUrlToIgenDrive: video.archive }));
 const mocks = vi.hoisted(() => ({ find: vi.fn(), image: vi.fn(), balance: vi.fn() }));
@@ -46,7 +47,7 @@ it("generates and saves a vertical video once and reuses it on retry", async () 
   await MediaCreatorAgentService.createMedia(slot, campaign);
   await MediaCreatorAgentService.createMedia(slot, campaign);
   expect(video.fetch).toHaveBeenCalledExactlyOnceWith("job");
-  expect(video.generate).toHaveBeenCalledExactlyOnceWith({ prompt: "Vertical clip", resolution: "720p", duration: 6, aspectRatio: "9:16" });
+  expect(video.generate).toHaveBeenCalledExactlyOnceWith({ prompt: "Vertical clip", resolution: "720p", duration: 3, aspectRatio: "9:16" });
   expect(content.videoUrl).toBe("https://example.test/video.mp4");
   expect(content.save).toHaveBeenCalledTimes(2);
   expect(video.archive).toHaveBeenCalledOnce();
@@ -135,4 +136,39 @@ it("passes the saved reference and keeps every image in the requested order", as
   expect(extra.refs).toHaveBeenCalledExactlyOnceWith(slot.studioPlan, "creator", "demo");
   expect(mocks.image).toHaveBeenCalledWith(expect.objectContaining({ count: 2, referenceImage: "data:image/png;base64,dGVzdA==" }));
   expect(content).toMatchObject({ mediaUrls: ["https://example.test/first", "https://example.test/second"] });
+});
+
+it("stops before submitting another paid segment if the worker loses the post", async () => {
+  mocks.find.mockResolvedValue({ voiceScript: "xin ".repeat(60), save: vi.fn() });
+  video.generate.mockResolvedValue({ jobId: "first" });
+  video.status.mockResolvedValue({ status: "completed" });
+  video.frame.mockResolvedValue("frame");
+  const slot = { mediaType: "video", mediaSource: "ai", studioVideoPrompt: "Product" } as IMarketingCampaignSlot;
+  const campaign = { imageMode: "ai" } as IMarketingCampaign;
+  await expect(MediaCreatorAgentService.createMedia(slot, campaign, async () => { throw new Error("inactive"); })).rejects.toThrow("inactive");
+  expect(video.generate).toHaveBeenCalledOnce();
+  expect(video.upload).not.toHaveBeenCalled();
+});
+
+it.each(["single", "campaign"])("continues %s video from the last frame and resumes on retry", async campaignType => {
+  const voiceScript = Array.from({ length: 66 }, (_, i) => "lời" + i).join(" ");
+  const content = { voiceScript, save: vi.fn() };
+  mocks.find.mockResolvedValue(content);
+  video.generate.mockResolvedValueOnce({ jobId: "a" }).mockResolvedValueOnce({ jobId: "b" });
+  video.frame.mockResolvedValue("frame");
+  video.merge.mockResolvedValue(Buffer.from("merged"));
+  video.status.mockResolvedValueOnce({ status: "completed" }).mockRejectedValueOnce(new Error("timeout")).mockResolvedValue({ status: "completed" });
+  video.upload.mockResolvedValue("https://example.test/video.mp4");
+  const slot = { mediaType: "video", mediaSource: "ai", studioVideoPrompt: "Product", platform: "Facebook" } as IMarketingCampaignSlot;
+  const campaign = { campaignType, imageMode: "ai" } as IMarketingCampaign;
+  await expect(MediaCreatorAgentService.createMedia(slot, campaign)).rejects.toThrow("timeout");
+  expect(video.upload).not.toHaveBeenCalled();
+  await MediaCreatorAgentService.createMedia(slot, campaign);
+  expect(video.generate).toHaveBeenCalledTimes(2);
+  expect(video.generate.mock.calls[0][0]).toMatchObject({ duration: 15, prompt: expect.stringContaining("lời44") });
+  expect(video.generate.mock.calls[0][0].prompt).not.toContain("lời45");
+  expect(video.generate.mock.calls[1][0]).toMatchObject({ duration: 7, firstFrameImage: "frame", prompt: expect.stringContaining("lời45") });
+  expect(video.frame).toHaveBeenCalledExactlyOnceWith("a");
+  expect(video.merge).toHaveBeenCalledExactlyOnceWith(["a","b"], "720p", "9:16");
+  expect(video.upload).toHaveBeenCalledOnce();
 });

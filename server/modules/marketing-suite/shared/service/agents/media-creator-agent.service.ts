@@ -5,6 +5,8 @@ import { MarketingContentModel } from "../../../campaign/model/marketing-content
 import { MarketingCampaignModel } from "../../../campaign/model/marketing-campaign.model.ts";
 import { generateStudioImages } from "../../../../../assistant/studio-images";
 import { submitStudioVideoGeneration, getStudioVideoJobStatus, fetchStudioVideoBinary } from "../../../../../assistant/studio-videos";
+import { captureStudioVideoLastFrame, mergeStudioVideoJobs } from "../../../../../assistant/studio-video-merge";
+import { videoParts } from "../../../campaign/service/campaign-video-script";
 import { cloudinaryService } from "../cloudinary.service";
 import { API_COSTS, walletService } from "../wallet.service.ts";
 import { applyCampaignVideoCaption } from "../../../campaign/service/agents/campaign-caption.service.ts";
@@ -13,7 +15,8 @@ import { saveUserGeneratedFileUrlToIgenDrive } from "../../../../../service/igen
 export class MediaCreatorAgentService {
   public static async createMedia(
     slot: IMarketingCampaignSlot,
-    campaign: IMarketingCampaign
+    campaign: IMarketingCampaign,
+    assertActive?: () => Promise<void>
   ): Promise<string> {
     if (slot.mediaType === "text") {
       console.log(`[MediaCreatorAgent] Slot ${slot._id} is text-only. Skipping media generation.`);
@@ -49,11 +52,31 @@ export class MediaCreatorAgentService {
       ? (await import("../../../campaign/service/campaign-studio-references")).readReferences(config, campaign.createdBy, campaign.companyCode)
       : [];
     if (slot.mediaType === "video" && slot.mediaSource === "ai" && campaign.imageMode === "ai") {
-      const prompt = slot.studioVideoPrompt?.trim() || content.mediaPrompt?.trim() || slot.topicBrief?.trim() || content.bodyText?.trim();
+      const prompt = slot.studioVideoPrompt?.trim() || content.mediaPrompt?.trim() || slot.topicBrief?.trim() || content.bodyText?.trim() || content.voiceScript?.trim();
       const special = config?.tool === "ai-presenter" || config?.tool === "image-motion" || config?.tool === "long-to-short" ? config : undefined;
       const tools = special && await import("../../../campaign/service/campaign-studio-tools");
       if (!special && !prompt) throw new Error("Thiếu mô tả để tạo video AI.");
       // Studio bills submission. Resume the same job after a worker restart or transient download error.
+      let rendered: Buffer | undefined;
+      let remoteUrl: string | undefined;
+      const waitForVideo = async (jobId: string) => {
+        const deadline = Date.now() + 10 * 60_000;
+        while (true) {
+          const job = special && tools ? await tools.checkVideo(special, campaign.createdBy, jobId) : await getStudioVideoJobStatus(jobId);
+          if (job.status === "completed") {
+            if (special && "url" in job) remoteUrl = job.url;
+            break;
+          }
+          if (["failed", "cancelled", "expired"].includes(job.status)) {
+            if (!special) content.studioVideoPartIds = content.studioVideoPartIds?.slice(0, -1);
+            content.studioVideoJobId = undefined;
+            await content.save();
+            throw new Error(job.error || "AI Studio không thể hoàn tất video.");
+          }
+          if (Date.now() >= deadline) throw new Error("AI Studio vẫn đang tạo video. Thử lại để kiểm tra tiến độ.");
+          await delay(5000);
+        }
+      };
       if (special && tools) {
         if (!content.studioVideoJobId) {
           content.studioVideoJobId = await tools.submitVideo(special, campaign.createdBy, campaign.companyCode);
@@ -63,38 +86,52 @@ export class MediaCreatorAgentService {
           const cost = special.tool === "image-motion" ? API_COSTS.KLING_VIDEO : API_COSTS.OPUSCLIP;
           await walletService.deductBalance(campaign.createdBy, cost, "Tạo video chiến dịch", "studio:" + special.tool + ":" + content.studioVideoJobId);
         }
-      } else if (!content.studioVideoJobId) {
-        const plan = slot.studioPlan?.tool === "video" ? slot.studioPlan : undefined;
-        const inputs = await refs();
-        const job = await submitStudioVideoGeneration({
-          ...(inputs.length && { referenceImages: inputs.filter(item => item.kind === "image").map(item => item.dataUrl),
-            referenceVideos: inputs.filter(item => item.kind === "video").map(item => item.dataUrl) }),
-          prompt: prompt!, aspectRatio: plan?.ratio ?? "9:16", resolution: plan?.resolution ?? "720p",
-          duration: plan?.duration ?? 6, ...(plan && { modelId: plan.model }),
-        });
-        content.studioVideoJobId = job.jobId;
-        await content.save();
+        await waitForVideo(content.studioVideoJobId!);
+      } else {
+        const plan = config?.tool === "video" ? config : undefined;
+        const aspectRatio = plan?.ratio ?? "9:16";
+        const resolution = plan?.resolution ?? "720p";
+        const script = content.voiceScript?.trim();
+        const multiple = (plan?.refs?.filter(ref => ref.kind === "video").length ?? 0) > 1;
+        // Jobs submitted before segmented video support already cover the entire post.
+        const legacy = content.studioVideoJobId && !content.studioVideoPartIds;
+        const parts = legacy || (!script && plan?.duration)
+          ? [{ text: "", duration: plan?.duration ?? 15 }]
+          : videoParts(script || prompt!, multiple);
+        const ids = [...(content.studioVideoPartIds ?? (legacy ? [content.studioVideoJobId!] : []))];
+        for (let i = Math.max(0, ids.length - 1); i < parts.length; i++) {
+          if (!ids[i]) {
+            const inputs = i ? [] : await refs();
+            const continuation = i ? { firstFrameImage: await captureStudioVideoLastFrame(ids[i - 1]) } : {};
+            const part = parts[i];
+            const direction = script ? [
+              "Đoạn " + (i + 1) + "/" + parts.length + ". Giữ nhất quán nhân vật, giọng đọc và bối cảnh. Không chèn phụ đề.",
+              i ? "Tiếp nối chuyển động từ khung hình đầu, không lặp lại phần trước." : "",
+              i + 1 < parts.length ? "Chưa kết thúc video." : "",
+              "Chỉ đọc nguyên văn lời thoại tiếng Việt sau trong " + part.duration + " giây: " + part.text,
+            ].filter(Boolean).join("\n") : "";
+            if (i > 0) await assertActive?.();
+            const job = await submitStudioVideoGeneration({
+              ...continuation,
+              ...(inputs.length && { referenceImages: inputs.filter(item => item.kind === "image").map(item => item.dataUrl),
+                referenceVideos: inputs.filter(item => item.kind === "video").map(item => item.dataUrl) }),
+              prompt: direction ? prompt!.slice(0, 9999 - direction.length) + "\n" + direction : prompt!,
+              aspectRatio, resolution, duration: part.duration, ...(plan && { modelId: plan.model }),
+            });
+            ids.push(job.jobId);
+            content.studioVideoJobId = job.jobId;
+            content.studioVideoPartIds = [...ids];
+            await content.save();
+          }
+          await waitForVideo(ids[i]);
+        }
+        rendered = ids.length > 1 ? await mergeStudioVideoJobs(ids, resolution, aspectRatio)
+          : (await fetchStudioVideoBinary(ids[0])).buffer;
       }
       const jobId = content.studioVideoJobId!;
-      let remoteUrl: string | undefined;
-      const deadline = Date.now() + 10 * 60_000;
-      while (true) {
-        const job = special && tools ? await tools.checkVideo(special, campaign.createdBy, jobId) : await getStudioVideoJobStatus(jobId);
-        if (job.status === "completed") {
-          if (special && "url" in job) remoteUrl = job.url;
-          break;
-        }
-        if (["failed", "cancelled", "expired"].includes(job.status)) {
-          content.studioVideoJobId = undefined;
-          await content.save();
-          throw new Error(job.error || "AI Studio không thể hoàn tất video.");
-        }
-        if (Date.now() >= deadline) throw new Error("AI Studio vẫn đang tạo video. Thử lại để kiểm tra tiến độ.");
-        await delay(5000);
-      }
       if (special && !remoteUrl?.startsWith("https://")) throw new Error("Không nhận được liên kết video.");
       const url = remoteUrl ? await cloudinaryService.uploadMedia(remoteUrl, "igen_erp/marketing/video")
-        : await cloudinaryService.uploadMediaBuffer((await fetchStudioVideoBinary(jobId)).buffer, "igen_erp/marketing/video", `studio_${slot._id}`);
+        : await cloudinaryService.uploadMediaBuffer(rendered!, "igen_erp/marketing/video", `studio_${slot._id}`);
       if (!/^https:\/\//i.test(url)) throw new Error("Không lưu được video AI.");
       content.videoUrl = url;
       content.mediaUrls = [url];

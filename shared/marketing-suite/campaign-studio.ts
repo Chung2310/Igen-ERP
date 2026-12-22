@@ -13,7 +13,7 @@ export type CampaignStudioPlan = { post: number; prompt?: string; refs?: StudioR
   | { tool: 'image-motion'; ratio: 'original'; motion: { mode: 'std' | 'pro'; modelName: string; characterOrientation: 'video' | 'image'; keepOriginalSound: boolean; videoDuration?: number } }
   | { tool: 'long-to-short'; ratio: '9:16'; clip: { videoUrl: string; name?: string; sourceLang: string; lengthOption: 'auto' | '<30s' | '30s-60s' | '60s-90s' | '90s-3m'; brandTemplateId?: string } }
   | { tool: 'video'; ratio: '9:16' | '16:9'; model: typeof campaignVideoModels[number];
-      resolution: typeof campaignVideoResolutions[number]; duration: number }
+      resolution: typeof campaignVideoResolutions[number]; duration?: number }
 );
 
 export function studioMedium(tool: CampaignStudioPlan['tool']) {
@@ -22,6 +22,6 @@ export function studioMedium(tool: CampaignStudioPlan['tool']) {
 
 export function defaultStudioPlan(post: number, tool: 'image' | 'video' | 'infographic', ratio: '1:1' | '9:16' | '16:9'): CampaignStudioPlan {
   return tool === 'video'
-    ? { post, tool, model: campaignVideoModels[0], ratio: '9:16', resolution: '720p', duration: 6 }
+    ? { post, tool, model: campaignVideoModels[0], ratio: '9:16', resolution: '720p' }
     : { post, tool, ratio, tier: 'nano-banana-21-1k' };
 }
