@@ -6,6 +6,8 @@ export type PublicErpPurchaseStatus = "pending_payment" | "paid_pending_activati
 export type AccountSetupEmailStatus = "not_required" | "pending" | "sent" | "failed";
 
 export interface PublicErpPurchaseOrderRecord {
+  contract?: import("../../src/shared/erpLimits").Contract;
+  change?: { requestedBy?: string; companyCode: string; revision: string; kind: "expand" | "renew" | "next"; expiresAt: Date };
   orderCode: number;
   planCode: PlanCode;
   planName: string;
@@ -37,6 +39,8 @@ export interface PublicErpPurchaseOrderRecord {
 }
 
 const schema = new Schema<PublicErpPurchaseOrderRecord>({
+  contract: Schema.Types.Mixed,
+  change: Schema.Types.Mixed,
   orderCode: { type: Number, required: true, unique: true, index: true },
   planCode: { type: String, enum: ["basic", "advanced", "complete"], required: true },
   planName: { type: String, required: true },
@@ -80,5 +84,6 @@ const schema = new Schema<PublicErpPurchaseOrderRecord>({
 }, { timestamps: true });
 
 schema.index({ status: 1, createdAt: -1 });
+schema.index({ activatedCompanyCode: 1, status: 1, activatedAt: -1 });
 
 export const PublicErpPurchaseOrderModel = model<PublicErpPurchaseOrderRecord>("PublicErpPurchaseOrder", schema);

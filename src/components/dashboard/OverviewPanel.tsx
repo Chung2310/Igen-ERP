@@ -1,3 +1,4 @@
+import { useFinancialReportsAccess } from "../../context/FinancialReportsAccess";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import React, { useEffect, useState } from "react";
 import { Users, Wallet, TrendingUp, BookOpen, Banknote, CalendarCheck, Clock, UserX, CheckCircle2, UserPlus, TimerReset, Receipt, Search } from "./DashboardIcons";
@@ -30,6 +31,7 @@ export function OverviewPanel({
   onRefresh?: () => void;
   [key: string]: any;
 }) {
+  const canReport = useFinancialReportsAccess();
   const entityLabel = useEntityLabel(canSeeStudent);
   const { titleCase: studentEntityTitle, singular: studentEntitySingular, preset } = entityLabel;
   const isEducation = preset === "student";
@@ -64,7 +66,7 @@ export function OverviewPanel({
   const matches = (...terms: string[]) => !normalizedSearch || terms.some((term) => term.toLocaleLowerCase("vi-VN").includes(normalizedSearch));
   const showBusiness = canSeeStudent && (group === "all" || group === "business") && matches("kinh doanh", "doanh thu", "học viên mới", "sắp hết hạn");
   const showTraining = canSeeStudent && isEducation && (group === "all" || group === "training") && matches("đào tạo", "lớp", "giáo viên", "khai giảng", "học viên nghỉ");
-  const showDebt = canSeeStudent && (group === "all" || group === "debt") && matches("công nợ", "thu phí", "học viên chưa đóng", "đã thu");
+  const showDebt = canReport && canSeeStudent && (group === "all" || group === "debt") && matches("công nợ", "thu phí", "học viên chưa đóng", "đã thu");
   const showHr = canSeeHr && (group === "all" || group === "hr") && matches("nhân sự", "chấm công", "đi làm", "đi muộn", "nghỉ phép");
   const showActionItems = !!actionItems && group === "all" && !normalizedSearch;
   const hasSideColumn = showBusiness || showActionItems;
@@ -80,7 +82,7 @@ export function OverviewPanel({
     ] : []),
     ...(canSeeHr ? [{ group: "hr" as const, icon: CheckCircle2, label: "Đi làm hôm nay", value: summary ? String(summary.timekeeping.checkedInToday) : "...", unit: "người", detail: `${summary?.timekeeping.totalEmployees ?? "..."} nhân sự`, progress: percent(summary?.timekeeping.checkedInToday ?? 0, summary?.timekeeping.totalEmployees ?? 0) }] : []),
   ];
-  const visibleKpis = kpis.filter((item) => (group === "all" || item.group === group) && matches(item.label, item.detail));
+  const visibleKpis = kpis.filter((item) => (canReport || item.group !== "debt") && (group === "all" || item.group === group) && matches(item.label, item.detail));
 
   const goToTab = (tab: string, subTab?: string) => {
     const pathMap: Record<string, string> = {
@@ -140,7 +142,7 @@ export function OverviewPanel({
           <option value="all">Tất cả nhóm báo cáo</option>
           {canSeeStudent && <option value="business">Kinh doanh</option>}
           {canSeeStudent && isEducation && <option value="training">Đào tạo</option>}
-          {canSeeStudent && <option value="debt">Công nợ & thu phí</option>}
+          {canReport && canSeeStudent && <option value="debt">Công nợ & thu phí</option>}
           {canSeeHr && <option value="hr">Nhân sự & chấm công</option>}
         </select>
         <div className="flex items-center rounded-xl bg-[#F4FBFF] p-1" aria-label="Khoảng thời gian biểu đồ doanh thu">
@@ -317,7 +319,7 @@ export function OverviewPanel({
 
         {hasSideColumn && (
           <aside className="min-w-0 space-y-3 xl:col-span-4 xl:sticky xl:top-0">
-            {showBusiness && (
+            {canReport && showBusiness && (
               <OverviewDonutPanel
                 title="Cơ cấu học viên theo học phí"
                 total={summary?.students.totalStudents ?? 0}

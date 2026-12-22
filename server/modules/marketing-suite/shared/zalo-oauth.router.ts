@@ -7,6 +7,7 @@ import { AccountAccessError, assertAccountUsable } from "../../../security/accou
 import { zaloMessengerService } from "../message/service/zalo-messenger.service";
 import { companyModuleEnabled } from "./access";
 import { assertMarketingAccountOwnership } from "./account-ownership";
+import { SocialQuotaError, withSocialQuota } from "./social-quota";
 import { SocialIntegrationModel } from "./model/social-integration.model";
 import { getMarketingAppUrl } from "./runtime-settings";
 import { protectMarketingSecrets } from "./secret-fields";
@@ -188,7 +189,7 @@ zaloOAuthRouter.get("/zalo/oauth-callback", async (req, res) => {
 
     const tokenExpiredAt = new Date(Date.now() + expiresIn * 1000);
     const oa = await zaloMessengerService.validateIntegrationToken({ oaId, accessToken: token.access_token });
-    const saved = await SocialIntegrationModel.findOneAndUpdate(
+    const saved = await withSocialQuota(session.companyCode, [{ platform: "Zalo", username: oa.oaId }], async () => SocialIntegrationModel.findOneAndUpdate(
       { _id: existing?._id || new Types.ObjectId(), companyCode: session.companyCode, platform: "Zalo", username: oa.oaId,
         ...(existing ? { $or: [{ zaloConnectionVersion: version }, ...(version === 0 ? [{ zaloConnectionVersion: { $exists: false } }] : [])] } : {}) },
       {
@@ -203,14 +204,15 @@ zaloOAuthRouter.get("/zalo/oauth-callback", async (req, res) => {
         $setOnInsert: {
           displayName: oa.oaName,
           createdBy: session.userId,
-          aiAutoReplyConfig: getNewPageAiCareConfig("Zalo"),
+          aiAutoReplyConfig: await getNewPageAiCareConfig("Zalo", session.companyCode),
         },
       },
       { upsert: !existing, returnDocument: "after", runValidators: true, projection: { _id: 1 } },
-    );
+    ));
     if (!saved) return finish("conflict");
     return finish("connected");
   } catch (error) {
+    if (error instanceof SocialQuotaError) return finish("quota");
     if (error instanceof AccountAccessError) return finish("forbidden");
     const failure = error as { code?: number; statusCode?: number };
     if (failure?.code === 11000 || failure?.statusCode === 409) return finish("conflict");

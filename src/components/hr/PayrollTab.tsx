@@ -1,3 +1,4 @@
+import { useWorkPlan } from "../../context/WorkPlan";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, CheckCircle2, Coins, FileSpreadsheet, Inbox, Lock, Maximize2, Minimize2, Play, Plus, RefreshCw, Search, Trash2, UserRoundMinus, UsersRound, X } from "lucide-react";
 import { HrEmptyIllustration } from "./HrEmptyIllustration";
@@ -127,11 +128,12 @@ function isPayrollRun(value: unknown): value is {
     && typeof candidate.version === "number";
 }
 
-export default function PayrollTab({ canManage, canPublishPayslips = canManage, canExportPayslips = canManage }: { canManage: boolean; canPublishPayslips?: boolean; canExportPayslips?: boolean }) {
+export default function PayrollTab({ canManage, canReconcile = false, canPublishPayslips = canManage, canExportPayslips = canManage }: { canManage: boolean; canReconcile?: boolean; canPublishPayslips?: boolean; canExportPayslips?: boolean }) {
   const [period, setPeriod] = useState(() => new Date().toISOString().slice(0, 7));
   const [activePayrollSection, setActivePayrollSection] = useState<"overview" | "approval" | "policy" | "publication">("overview");
   const [run, setRun] = useState<any>(null);
   const [results, setResults] = useState<any[]>([]);
+  const canSeeTaskKpi = useWorkPlan() && canManage;
   const [kpiPercentByEmployee, setKpiPercentByEmployee] = useState<Record<string, number | null>>({});
   const [adjustments, setAdjustments] = useState<any[]>([]);
   const [search, setSearch] = useState("");
@@ -206,7 +208,7 @@ export default function PayrollTab({ canManage, canPublishPayslips = canManage, 
     void loadLineOverrides();
   }, [period]);
   useEffect(() => {
-    if (!canManage) {
+    if (!canSeeTaskKpi) {
       setKpiPercentByEmployee({});
       return;
     }
@@ -223,7 +225,7 @@ export default function PayrollTab({ canManage, canPublishPayslips = canManage, 
       if (active) setKpiPercentByEmployee({});
     });
     return () => { active = false; };
-  }, [period, canManage]);
+  }, [period, canSeeTaskKpi]);
   useEffect(() => { void loadPolicies(); }, []);
   useEffect(() => { setSearch(""); setSortKey("employeeName"); setSortDir("asc"); clearLocalOverrideState(); }, [period]);
 
@@ -539,10 +541,12 @@ export default function PayrollTab({ canManage, canPublishPayslips = canManage, 
     <div id="payroll-section-panel" role="tabpanel" tabIndex={0} aria-labelledby={`payroll-tab-${activePayrollSection}`} className="space-y-4 focus-visible:outline-2 focus-visible:outline-primary">
 
     {activePayrollSection === "publication" && <>
+    {!run?._id && <p role="status" className="text-pretty text-sm text-on-surface-variant">Chưa có kỳ lương để phát hành phiếu. Hãy kiểm tra mục Tổng quan kỳ lương.</p>}
+    {effectiveError && <p role="alert" className="text-pretty text-sm text-error">Chưa thể xác thực dữ liệu để phát hành phiếu lương.</p>}
     {run?._id && effectiveDataAvailable && <div className="rounded-lg border border-outline-variant bg-surface-container-lowest p-4"><div className="mb-3 border-b border-outline-variant pb-3 text-base font-medium text-on-surface">Phiếu lương</div><PayrollPayslipsPanel canManage={canPublishPayslips} canExport={canExportPayslips} publishedCount={run.publishedEmployeeIds?.length || 0} runStatus={run.status} onPublish={publishPayslips} onExport={(type) => void downloadExport(type)} /></div>}
-    {run?._id && <PayrollPayslipReviewPanel runId={String(run._id)} canManage={canManage} />}
-    {run?._id && <PayrollComplaintsPanel runId={String(run._id)} runVersion={Number(run.version ?? 0)} canManage={canManage && effectiveDataAvailable} hasUnsavedChanges={Object.keys(inputDrafts).length > 0} onChanged={reload} onEdit={(employeeId) => setSearch(employeeId)} />}
-    <PayrollPublicationSchedule canManage={canManage} />
+    {canReconcile && run?._id && <PayrollPayslipReviewPanel runId={String(run._id)} canManage={canManage} />}
+    {canReconcile && run?._id && <PayrollComplaintsPanel runId={String(run._id)} runVersion={Number(run.version ?? 0)} canManage={canManage && effectiveDataAvailable} hasUnsavedChanges={Object.keys(inputDrafts).length > 0} onChanged={reload} onEdit={(employeeId) => setSearch(employeeId)} />}
+    {canReconcile && <PayrollPublicationSchedule canManage={canManage} />}
     </>}
     {activePayrollSection === "policy" && <>
     {canManage && <PayrollPolicyManager canManage={canManage} onPoliciesChanged={loadPolicies} runStatus={run?.status} onRecalculate={() => processPeriod(true)} />}
@@ -754,12 +758,12 @@ export default function PayrollTab({ canManage, canPublishPayslips = canManage, 
                   <th className="border-l border-slate-200 p-3 text-center font-normal text-slate-500">Hoa hồng</th>
                   <SortHeader label="Tổng khấu trừ" sortKey="deductionTotal" activeKey={sortKey} dir={sortDir} onSort={onSort} align="right" />
                   <SortHeader label="Thực nhận" sortKey="net" activeKey={sortKey} dir={sortDir} onSort={onSort} align="right" />
-                  {canManage && <th className="border-l border-outline-variant p-3 text-center font-normal text-on-surface-variant whitespace-nowrap">KPI công việc</th>}
+                  {canSeeTaskKpi && <th className="border-l border-outline-variant p-3 text-center font-normal text-on-surface-variant whitespace-nowrap">KPI công việc</th>}
                 </tr>
               </thead>
               <tbody>
                 {filteredSortedRunRows.length === 0 ? (
-                  <tr><td colSpan={14 + customVariables.length + (canManage ? 1 : 0)}><EmptyState icon={Search} title="Không tìm thấy nhân viên phù hợp" /></td></tr>
+                  <tr><td colSpan={14 + customVariables.length + (canSeeTaskKpi ? 1 : 0)}><EmptyState icon={Search} title="Không tìm thấy nhân viên phù hợp" /></td></tr>
                 ) : filteredSortedRunRows.map((line: any) => (
                   <tr key={line.employeeId} className="border-b border-outline-variant last:border-0 hover:bg-slate-50/50">
                     <td className="sticky left-0 z-10 border-r border-[#DCE7F4] bg-white p-3 text-center font-normal text-slate-700">
@@ -782,7 +786,7 @@ export default function PayrollTab({ canManage, canPublishPayslips = canManage, 
                     <td className="border-l border-slate-100 p-3 text-center tabular-nums text-slate-600">{formatVnd(Number(line.commission))}</td>
                     <td className="p-3 text-center font-normal tabular-nums text-rose-700"><span aria-label={`deductionTotal-${line.employeeId}`}>{formatVnd(Number(line.deductionTotal))}</span></td>
                     <td className="p-3 text-center font-normal tabular-nums text-slate-900"><span aria-label={`net-${line.employeeId}`}>{formatVnd(Number(line.net))}</span></td>
-                    {canManage && <td className="border-l border-outline-variant p-3 text-center text-on-surface tabular-nums">{formatKpiPercent(kpiPercentByEmployee[String(line.employeeId)])}</td>}
+                    {canSeeTaskKpi && <td className="border-l border-outline-variant p-3 text-center text-on-surface tabular-nums">{formatKpiPercent(kpiPercentByEmployee[String(line.employeeId)])}</td>}
                   </tr>
                 ))}
               </tbody>
@@ -812,14 +816,14 @@ export default function PayrollTab({ canManage, canPublishPayslips = canManage, 
                   <SortHeader label="Lương cơ bản" sortKey="monthlySalary" activeKey={sortKey} dir={sortDir} onSort={onSort} align="right" />
                   <SortHeader label="Ngày công" sortKey="workedDays" activeKey={sortKey} dir={sortDir} onSort={onSort} align="center" />
                   <th className="p-3 text-center font-normal text-slate-500">Trạng thái công</th>
-                  {canManage && <th className="border-l border-outline-variant p-3 text-center font-normal text-on-surface-variant whitespace-nowrap">KPI công việc</th>}
+                  {canSeeTaskKpi && <th className="border-l border-outline-variant p-3 text-center font-normal text-on-surface-variant whitespace-nowrap">KPI công việc</th>}
                 </tr>
               </thead>
               <tbody>
                 {results.length === 0 ? (
-                  <tr><td colSpan={4 + (canManage ? 1 : 0)}><EmptyState icon={Inbox} title="Chưa có dữ liệu công" hint='Vui lòng ấn "Tính lương" để đồng bộ công và tạo bảng lương.' /></td></tr>
+                  <tr><td colSpan={4 + (canSeeTaskKpi ? 1 : 0)}><EmptyState icon={Inbox} title="Chưa có dữ liệu công" hint='Vui lòng ấn "Tính lương" để đồng bộ công và tạo bảng lương.' /></td></tr>
                 ) : filteredSortedDraftRows.length === 0 ? (
-                  <tr><td colSpan={4 + (canManage ? 1 : 0)}><EmptyState icon={Search} title="Không tìm thấy nhân viên phù hợp" /></td></tr>
+                  <tr><td colSpan={4 + (canSeeTaskKpi ? 1 : 0)}><EmptyState icon={Search} title="Không tìm thấy nhân viên phù hợp" /></td></tr>
                 ) : (
                   filteredSortedDraftRows.map((row: any) => (
                     <tr key={row.employeeId} className="border-b border-outline-variant last:border-0 hover:bg-slate-50/50">
@@ -833,7 +837,7 @@ export default function PayrollTab({ canManage, canPublishPayslips = canManage, 
                           {row.status === "locked" ? "Đã khóa" : "Bản nháp"}
                         </span>
                       </td>
-                      {canManage && <td className="border-l border-outline-variant p-3 text-center text-on-surface tabular-nums">{formatKpiPercent(kpiPercentByEmployee[String(row.employeeId)])}</td>}
+                      {canSeeTaskKpi && <td className="border-l border-outline-variant p-3 text-center text-on-surface tabular-nums">{formatKpiPercent(kpiPercentByEmployee[String(row.employeeId)])}</td>}
                     </tr>
                   ))
                 )}

@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { industryModules } from "../../shared/erpLimits";
+import { industryPackages } from "../../shared/erpPricing";
+import { MODULE_LABELS } from "../../config/modules";
 import type { IndustryPackage, Payment, Scale } from "../../shared/erpPricing";
 import {
   publicErpPurchaseService,
@@ -127,6 +130,11 @@ export function ErpPricingCheckout({ selection, onClose }: { selection: Checkout
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selection || busy) return;
+    const included = new FormData(event.currentTarget).getAll("included").map(String);
+    if (new Set(included).size !== included.length) {
+      setError("Hãy chọn hai module khác nhau.");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -135,6 +143,7 @@ export function ErpPricingCheckout({ selection, onClose }: { selection: Checkout
         payment: selection.payment,
         scale: selection.scale,
         industryPackage: selection.industryPackage,
+        included,
         customer,
         acceptsNoRefund: true,
       });
@@ -174,6 +183,23 @@ export function ErpPricingCheckout({ selection, onClose }: { selection: Checkout
 
       {!paymentOrder ? (
         <form onSubmit={event => void submit(event)} className="space-y-4">
+          <fieldset className="grid gap-3 sm:grid-cols-2">
+            <legend className="mb-2 text-sm font-semibold">Quyền lợi ngành đã bao gồm trong giá gói</legend>
+            {selection.quote.code === "complete" ? <label className="text-sm">Ngành đi kèm
+              <select name="included" required className={fieldClass} defaultValue="">
+                <option value="" disabled>Chọn ngành</option>
+                {industryPackages.filter(p => p.code !== "none" && p.code !== selection.industryPackage)
+                  .map(p => <option key={p.code} value={p.code}>{p.name}</option>)}
+              </select>
+            </label> : Array.from({ length: selection.quote.code === "basic" ? 1 : 2 }, (_, index) =>
+              <label key={index} className="text-sm">Module tự chọn {index + 1}
+                <select required name="included" className={fieldClass} defaultValue="">
+                  <option value="" disabled>Chọn module</option>
+                  {Object.entries(industryModules).filter(([key]) => key !== selection.industryPackage)
+                    .flatMap(([, list]) => [...list]).map(key => <option key={key} value={key}>{MODULE_LABELS[key]}</option>)}
+                </select>
+              </label>)}
+          </fieldset>
           <fieldset className="rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 sm:p-5">
             <legend className="px-1 text-sm font-semibold text-on-surface">Thông tin doanh nghiệp và quản trị viên</legend>
             <div className="grid gap-4 sm:grid-cols-2">

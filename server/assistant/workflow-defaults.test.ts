@@ -2,6 +2,7 @@ import { expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({ records: [] as any[] }));
 vi.mock("../middleware/auth", () => ({ getEffectivePermissions: async () => new Set(["*"]) }));
 vi.mock("../middleware/require-module", () => ({ getModuleStateForCompany: async () => ({ modules: {}, exists: true }), resolveModuleAccess: () => true }));
+vi.mock("./personalization", () => ({ canPersonalizeAssistant: async () => true }));
 vi.mock("./models", () => ({ ensureAssistantIndexes: async () => {}, AssistantWorkflowModel: {
   find: () => ({ select: () => ({ lean: async () => state.records }), lean: async () => state.records }), bulkWrite: async () => {},
 } }));

@@ -1,4 +1,5 @@
-﻿import { Router, Response } from "express";
+﻿import { requireWorkPlan } from "../middleware/work-plan";
+import { Router, Response } from "express";
 import { randomUUID } from "node:crypto";
 import { taskActivityUpdate, taskHelpRecipients, taskProgress } from "../service/kanban-task-progress";
 import mongoose from "mongoose";
@@ -215,6 +216,7 @@ async function handleError(res: Response, error: any) {
 }
 
 kanbanRouter.use(requireAuth as any);
+kanbanRouter.use(requireWorkPlan);
 
 kanbanRouter.get("/kpi/monthly", requirePermission("work:read") as any, async (req: AuthenticatedRequest, res: Response) => {
   try {

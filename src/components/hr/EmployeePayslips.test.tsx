@@ -20,8 +20,15 @@ beforeEach(() => {
 });
 
 describe("employee published payslip reviews", () => {
+  it("shows published pay without requesting reconciliation on the advanced plan", async () => {
+    const view = render(<EmployeePayslips />);
+    expect(await screen.findByText(/Kỳ lương tháng 2026-09/)).toBeTruthy();
+    expect(mocks.getReviews).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Yêu cầu kiểm tra lại lương" })).toBeNull();
+    view.unmount();
+  });
   it("lets an employee request a check after the payslip is published and shows the pending state", async () => {
-    render(<EmployeePayslips />);
+    render(<EmployeePayslips canReconcile />);
     fireEvent.click(await screen.findByRole("button", { name: "Yêu cầu kiểm tra lại lương" }));
     fireEvent.click(screen.getByRole("button", { name: "Xác nhận gửi" }));
     await waitFor(() => expect(mocks.requestReview).toHaveBeenCalledWith("run-1", "Thiếu phụ cấp"));

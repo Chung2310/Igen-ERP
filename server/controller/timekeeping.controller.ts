@@ -1,5 +1,6 @@
 ﻿import { Response } from "express";
 import { AuthenticatedRequest } from "../middleware/auth";
+import { hasAdvancedErpConfig } from "../service/erp-features";
 import { CompanyModel } from "../model/company.model";
 import { TimekeepingLogModel } from "../model/timekeeping.model";
 import { HRLeaveApplicationModel } from "../model/hr-leave-application.model";
@@ -189,6 +190,9 @@ function calculateShiftStatus(checkInTime: Date, checkOutTime: Date | null, sche
   if (early) return "Left-Early";
   return "Present";
 }
+
+const policyFields = ["checkInLimit", "checkOutLimit", "lunchBreakStart", "lunchBreakEnd", "workingDays", "annualLeaveDays"] as const;
+const policyDenied = { status: "error", code: "ERP_ADVANCED_CONFIG_REQUIRED", message: "Cần gói Toàn diện còn hiệu lực để chỉnh chính sách giờ làm và nghỉ phép." };
 
 export const timekeepingController = {
   /**
@@ -720,28 +724,16 @@ export const timekeepingController = {
     try {
       const companyCode = req.user?.companyCode || "SYSTEM";
 
-      const { latitude, longitude, allowedRadius, addressName, checkInLimit, checkOutLimit, lunchBreakStart, lunchBreakEnd, workingDays, annualLeaveDays } = req.body;
+      const fields = policyFields.filter(key => req.body[key] !== undefined);
+      if (fields.length && !await hasAdvancedErpConfig(companyCode)) return res.status(403).json(policyDenied);
 
+      // A GPS-only patch must preserve the company's existing working hours and leave policy.
+      const changes: Record<string, unknown> = {};
+      for (const key of ["latitude", "longitude", "allowedRadius", "addressName", ...fields]) {
+        if (req.body[key] !== undefined) changes[key === "annualLeaveDays" ? key : `locationConfig.${key}`] = req.body[key];
+      }
       const updatedCompany = await CompanyModel.findOneAndUpdate(
-        { code: companyCode },
-        {
-          $set: {
-            annualLeaveDays: Number.isInteger(annualLeaveDays) ? annualLeaveDays : 12,
-            locationConfig: {
-              latitude,
-              longitude,
-              allowedRadius,
-              addressName: addressName || "",
-              checkInLimit: checkInLimit || "08:30",
-              checkOutLimit: checkOutLimit || "17:30",
-              lunchBreakStart: lunchBreakStart || "12:00",
-              lunchBreakEnd: lunchBreakEnd || "13:00",
-              workingDays: workingDays || [1, 2, 3, 4, 5],
-
-            },
-          },
-        },
-        { returnDocument: 'after' }
+        { code: companyCode }, { $set: changes }, { returnDocument: "after" }
       ).lean();
 
       if (!updatedCompany) {
@@ -795,6 +787,7 @@ export const timekeepingController = {
     try {
       const companyCode = req.user?.companyCode || "SYSTEM";
 
+      if (!await hasAdvancedErpConfig(companyCode)) return res.status(403).json(policyDenied);
       const { uid } = req.params;
       const { useCustom, checkInLimit, checkOutLimit, lunchBreakStart, lunchBreakEnd, workingDays, annualLeaveDays, employmentStatus, officialDate } = req.body;
 

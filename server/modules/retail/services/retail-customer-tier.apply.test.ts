@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("../../../service/erp-features", () => ({ hasAdvancedFeatures: mocks.hasAdvancedFeatures }));
+
 const mocks = vi.hoisted(() => ({
+  hasAdvancedFeatures: vi.fn(),
   repairFind: vi.fn(),
   applyCustomerTier: vi.fn(),
   getCustomerTiers: vi.fn(),
@@ -38,6 +41,7 @@ const tiers = [
 
 describe("processTierRefreshJob", () => {
   beforeEach(() => {
+    mocks.hasAdvancedFeatures.mockResolvedValue(true);
     vi.clearAllMocks();
     mocks.repairFind.mockReturnValue({ select: () => ({ lean: async () => [] }) });
     mocks.jobFindOneAndUpdate.mockReturnValue({ _id: JOB_ID, companyCode: "ACME", branchId: "B1", customerId: "C1", sourceKey: "k1" });
@@ -49,6 +53,13 @@ describe("processTierRefreshJob", () => {
   });
 
   const withOrders = (orders: any[]) => mocks.orderFind.mockReturnValue({ select: () => ({ lean: async () => orders }) });
+
+  it("skips queued tier updates after downgrade", async () => {
+    mocks.hasAdvancedFeatures.mockResolvedValueOnce(false);
+    await processTierRefreshJob(JOB_ID);
+    expect(mocks.applyCustomerTier).not.toHaveBeenCalled();
+    expect(mocks.getCustomerTiers).not.toHaveBeenCalled();
+  });
 
   it("ranks from gross profit even when sales would qualify the customer for a higher tier", async () => {
     withOrders([{ status: "completed", grandTotal: 21_000_000, totalCost: 19_000_000, refundedAmount: 0 }]);

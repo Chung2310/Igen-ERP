@@ -1,4 +1,4 @@
-export interface SuperAdminUser { _id: string; email: string; displayName?: string; role: string; status?: string; lockedAt?: string; permissions?: string[]; }
+export interface SuperAdminUser { fixedRoles?: boolean; _id: string; email: string; displayName?: string; role: string; status?: string; lockedAt?: string; permissions?: string[]; }
 export interface UserSearchResult { data: SuperAdminUser[]; total: number; page: number; limit: number; }
 export type UserActivityCategory = "authentication" | "view" | "search" | "data" | "communication" | "configuration" | "security" | "business";
 export interface UserActivityEvent { eventId: string; userId: string; companyCode: string; actionType: string; category: UserActivityCategory; result: "success" | "failure"; method?: string; route?: string; description: string; input?: unknown; output?: unknown; sourceIp?: string; userAgent?: string; deviceSummary?: string; durationMs?: number; occurredAt: string; }

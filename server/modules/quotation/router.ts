@@ -1,3 +1,4 @@
+import { requireAdvancedPlan, requireCompletePlan } from "../../middleware/feature-plan";
 import { prepareClone } from "./clone";
 import { quoteApprovalBlockers, quoteHasApprovalBlockers } from "./quote-approval";
 import { documentInfoGroups, type DocumentInfo } from "../../../src/shared/quotation-document-info.js";
@@ -559,6 +560,19 @@ function formatMoney(amount: number, currency: string) {
   }
 }
 
+
+app.use([
+  "/price-list", "/contracts", "/contract-templates", "/document-templates/contract",
+  "/quotes/:id/submit-review", "/quotes/:id/approve", "/quotes/:id/reject", "/quotes/:id/return-to-draft",
+], requireAdvancedPlan);
+app.use([
+  "/quote-requests", "/request-files", "/budget-plans", "/quotes/:id/recalculate",
+  "/acceptance-records", "/acceptance-templates", "/settlement-templates",
+  "/document-templates/acceptance", "/document-templates/settlement",
+], requireCompletePlan);
+app.use("/catalog", (req, res, next) =>
+  ["GET", "HEAD"].includes(req.method) ? next() : requireAdvancedPlan(req, res, next));
+app.post("/quotes", requireCompletePlan);
 
 app.get("/usage", async (request, response) => {
   const usage = await subscriptionUsage(await connectDatabase(), userOf(request).companyId);

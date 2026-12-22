@@ -12,6 +12,7 @@ export interface MarketingAutomationConfig {
 }
 
 export interface MarketingSettings extends Record<MarketingAutomationType, MarketingAutomationConfig> {
+  advanced: boolean;
   companyCode: string;
   timeZone: string;
   sendTime: string;
@@ -31,7 +32,7 @@ export interface MarketingSettingsResponse {
   settings: MarketingSettings;
   channels: MarketingChannelStatus[];
   variables: string[];
-  defaults: Record<MarketingAutomationType, { subject: string; html: string }>;
+  defaults: Partial<Record<MarketingAutomationType, { subject: string; html: string }>>;
 }
 
 export interface MarketingCampaign {
@@ -89,7 +90,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const marketingApi = {
   getSettings() { return request<MarketingSettingsResponse>("/settings"); },
-  updateSettings(input: Partial<MarketingSettings>) { return request<MarketingSettings>("/settings", { method: "PUT", body: JSON.stringify(input) }); },
+  updateSettings(input: Partial<MarketingSettings> | {
+    sendTime: string;
+    attachInvoicePdf: boolean;
+    birthday: Pick<MarketingAutomationConfig, "enabled">;
+    thank_you: Pick<MarketingAutomationConfig, "enabled">;
+  }) { return request<MarketingSettings>("/settings", { method: "PUT", body: JSON.stringify(input) }); },
   listCampaigns() { return request<MarketingCampaign[]>("/campaigns"); },
   createCampaign(input: Partial<MarketingCampaign>) { return request<MarketingCampaign>("/campaigns", { method: "POST", body: JSON.stringify(input) }); },
   updateCampaign(id: string, input: Partial<MarketingCampaign>) { return request<MarketingCampaign>(`/campaigns/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(input) }); },

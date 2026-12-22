@@ -225,6 +225,8 @@ export const CampaignSlotDetail: React.FC<CampaignSlotDetailProps> = ({
   const images = activeSlot.content?.mediaUrls?.length ? activeSlot.content.mediaUrls : activeSlot.realImageDirectUrls || [];
   const video = activeSlot.platform === 'TikTok' ? tiktokPreviewVideoUrl : activeSlot.content?.videoUrl
     || (['video', 'human-video'].includes(activeSlot.content?.mediaType || activeSlot.mediaType || '') ? images[0] : undefined);
+  const singleTikTok = campaign.campaignType === 'single' && activeSlot.platform === 'TikTok';
+  const autoPost = campaign.campaignType === 'single' && campaign.publishMode === 'auto' && !singleTikTok;
   const actionBusy = isApproving || isPublishingNow || isRejecting || retryingSlotId === activeSlot._id;
   const scheduledDate = new Date(activeSlot.scheduledAt);
   const dateFormatted = new Intl.DateTimeFormat('vi-VN', {
@@ -235,11 +237,6 @@ export const CampaignSlotDetail: React.FC<CampaignSlotDetailProps> = ({
   return (
     <div className="min-w-0 space-y-4">
       <div className="@container mx-auto min-w-0 max-w-3xl space-y-3">
-        <CampaignPostPreview post={activeSlot} name={campaign.title} timezone={campaign.timezone}
-          title={copy.title} caption={copy.caption}
-          statusLabel={actionBusy ? 'Đang xử lý…' : slotStatusLabel[activeSlot.status] || activeSlot.status}
-          statusColor={slotStatusColors[activeSlot.status]}
-          images={images} video={video} />
         <CampaignPostEditor key={activeSlot._id} campaign={campaign} preview={copy} post={activeSlot} images={images}
           canUseMarketingTools={canUseMarketingTools} awaitingIgenCut={activeSlot.awaitingIgenCut}
           onChooseMedia={activeSlot.updatedAt && !activeSlot.awaitingIgenCut && canChooseMedia(activeSlot.status)
@@ -249,15 +246,24 @@ export const CampaignSlotDetail: React.FC<CampaignSlotDetailProps> = ({
             if (scheduledAt) onReschedule?.(scheduledAt);
             await onRefresh?.();
           }} />
+        <CampaignPostPreview post={activeSlot} name={campaign.title} timezone={campaign.timezone}
+          title={copy.title} caption={copy.caption}
+          statusLabel={actionBusy ? 'Đang xử lý…' : slotStatusLabel[activeSlot.status] || activeSlot.status}
+          statusColor={slotStatusColors[activeSlot.status]}
+          images={images} video={video} />
         {mediaTarget?.updatedAt && mediaTarget._id === activeSlot._id && <PostMediaDialog
           campaignId={campaign._id} slotId={mediaTarget._id} updatedAt={mediaTarget.updatedAt}
           title={mediaTarget.content?.title || mediaTarget.topicBrief || dateFormatted} videoOnly={mediaTarget.platform === 'TikTok'} imageOnly={mediaTarget.platform === 'Zalo'}
           existing={mediaTarget.realImageDirectUrls?.length ? mediaTarget.realImageDirectUrls : mediaTarget.content?.mediaUrls || []}
           onClose={() => setMediaTarget(null)} onSaved={() => void onRefresh?.()}
         />}
-        {campaign.status !== 'draft' && ['pending_approval', 'ready_to_publish', 'needs_attention', 'failed'].includes(activeSlot.status) && (
+        {autoPost && campaign.status === 'active' && activeSlot.status === 'ready_to_publish' && (
+          <p role="status" className="text-pretty text-sm text-on-surface-variant">Bài viết đã sẵn sàng và sẽ được đăng tự động.</p>
+        )}
+        {campaign.status !== 'draft' && (['pending_approval', 'needs_attention', 'failed'].includes(activeSlot.status)
+          || (!autoPost && activeSlot.status === 'ready_to_publish')) && (
           <div role="group" aria-label="Thao tác bài viết" aria-busy={actionBusy} className="flex flex-wrap items-center gap-2">
-            {['pending_approval', 'needs_attention', 'failed'].includes(activeSlot.status) && (
+            {!singleTikTok && ['pending_approval', 'needs_attention', 'failed'].includes(activeSlot.status) && (
               <button
                 type="button"
                 disabled={actionBusy}
@@ -265,18 +271,20 @@ export const CampaignSlotDetail: React.FC<CampaignSlotDetailProps> = ({
                 className={`${slotAction} border border-transparent bg-primary text-on-primary enabled:hover:bg-primary/90`}
               >
                 {isApproving ? <Loader2 size={14} aria-hidden="true" className="hidden motion-safe:animate-spin @sm:block" /> : <Check size={14} aria-hidden="true" className="hidden @sm:block" />}
-                Duyệt theo lịch
+                {autoPost ? 'Duyệt bài viết' : 'Duyệt theo lịch'}
               </button>
             )}
-            <button
-              type="button"
-              disabled={actionBusy}
-              onClick={handlePublishNowSlot}
-              className={`${slotAction} border border-outline-variant bg-surface-container-lowest text-on-surface enabled:hover:bg-surface-container-low`}
-            >
-              {isPublishingNow ? <Loader2 size={14} aria-hidden="true" className="hidden motion-safe:animate-spin @sm:block" /> : <Zap size={14} aria-hidden="true" className="hidden @sm:block" />}
-              Đăng ngay
-            </button>
+            {!autoPost && (
+              <button
+                type="button"
+                disabled={actionBusy}
+                onClick={handlePublishNowSlot}
+                className={`${slotAction} border border-outline-variant bg-surface-container-lowest text-on-surface enabled:hover:bg-surface-container-low`}
+              >
+                {isPublishingNow ? <Loader2 size={14} aria-hidden="true" className="hidden motion-safe:animate-spin @sm:block" /> : <Zap size={14} aria-hidden="true" className="hidden @sm:block" />}
+                {singleTikTok ? 'Xác nhận đăng TikTok' : 'Đăng ngay'}
+              </button>
+            )}
             {activeSlot.status === 'pending_approval' && (
               <button
                 type="button"

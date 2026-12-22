@@ -1,3 +1,4 @@
+import { hasAdvancedFeatures } from "../../../../../service/erp-features";
 import { SocialIntegrationModel } from "../../../shared/model/social-integration.model.ts";
 import type { ChatOrderFlow } from "./core/types";
 import { PageChatFlowModel } from "../../model/page-chat-flow.model";
@@ -32,6 +33,7 @@ export const chatOrderFlowRegistry = {
   resolve: resolveFlow,
 
   async resolveForCompanyPage(companyCode: string, pageId: string, platform: "facebook" | "zalo" | "tiktok" = "facebook") {
+    if (!await hasAdvancedFeatures(companyCode)) return undefined;
     if (await LeadIntakeProfileModel.exists({ companyCode, platform, accountId: pageId, status: "active" })) return pageIntakeFlow;
     const configured = await PageChatFlowModel.findOne({ companyCode, pageId, status: "active",
       ...(platform === "facebook" ? { $or: [{ platform }, { platform: { $exists: false } }] } : { platform }) }).select("flowKey").lean();

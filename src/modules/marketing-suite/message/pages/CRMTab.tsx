@@ -82,7 +82,13 @@ const CRM_SUB_TAB_ROUTES = [
 ] as const;
 
 export default function CRMTab() {
-  const [subTab, setSubTab] = useSubTabRouter<CRMSubTabType>(CRM_SUB_TAB_ROUTES, "LEAD");
+  const { userProfile, hasPermission, updateAiAutoReplyConfig } = useAuth();
+  const canUseAccountBot = userProfile?.canUseAccountBot === true;
+  const canUseLeads = userProfile?.canUseConversationSales === true;
+  const [subTab, setSubTab] = useSubTabRouter<CRMSubTabType>(CRM_SUB_TAB_ROUTES, canUseLeads ? "LEAD" : "OMNI-INBOX CHAT");
+  useEffect(() => {
+    if ((!canUseLeads && subTab === "LEAD") || (!canUseAccountBot && subTab === "AI COMMENT AUTO-REPLY")) setSubTab("OMNI-INBOX CHAT");
+  }, [canUseLeads, canUseAccountBot, subTab, setSubTab]);
   const [activeChannel, setActiveChannel] = useState<"all" | "facebook" | "zalo" | "tiktok">("all");
   const [headerChannelSlot, setHeaderChannelSlot] = useState<HTMLElement | null>(null);
 
@@ -95,9 +101,9 @@ export default function CRMTab() {
   const [zbsEntry, setZbsEntry] = useState<{ leadIds: string[]; leads?: ExtendedLeadCard[]; history?: boolean; oaId?: string; nonce: number }>();
 
   useEffect(() => {
-    if (subTab !== "LEAD") return;
+    if (!canUseLeads || subTab !== "LEAD") return;
     return subscribeCrmLeadChanges(() => setLeadSheetRefreshToken(count => count + 1));
-  }, [subTab]);
+  }, [canUseLeads, subTab]);
 
   const [leadSearchQuery, setLeadSearchQuery] = useState("");
 
@@ -107,7 +113,6 @@ export default function CRMTab() {
   } | null>(null);
 
   // 2. Omni-Inbox States
-  const { userProfile, hasPermission, updateAiAutoReplyConfig } = useAuth();
   const branchContext = useBranchOptional();
   const [companySocialIntegrations, setCompanySocialIntegrations] = useState<SocialIntegration[]>([]);
   const [companyIntegrationsLoaded, setCompanyIntegrationsLoaded] = useState(false);
@@ -119,6 +124,7 @@ export default function CRMTab() {
     return hasPersonal || hasCompany;
   }, [userProfile, companySocialIntegrations]);
 
+  const advancedMarketing = userProfile?.canUseAdvancedMarketing === true;
   const isZaloConnected = React.useMemo(() => {
     const hasPersonal = !!(userProfile?.zaloIntegration?.isConnected && userProfile.zaloIntegration.oaId);
     const hasCompany = companySocialIntegrations.some(item => item.platform === "Zalo" && item.isConnected && item.username);
@@ -127,8 +133,8 @@ export default function CRMTab() {
   const isZaloConnectionResolved = Boolean(userProfile) && companyIntegrationsLoaded;
 
   useEffect(() => {
-    if (isZaloConnectionResolved && !isZaloConnected && subTab === "ZALO ZBS") setSubTab("LEAD");
-  }, [isZaloConnected, isZaloConnectionResolved, setSubTab, subTab]);
+    if (subTab === "ZALO ZBS" && (!advancedMarketing || (isZaloConnectionResolved && !isZaloConnected))) setSubTab(canUseLeads ? "LEAD" : "OMNI-INBOX CHAT");
+  }, [canUseLeads, advancedMarketing, isZaloConnected, isZaloConnectionResolved, setSubTab, subTab]);
 
   useEffect(() => {
     if (isZaloConnectionResolved && !isZaloConnected && activeChannel === "zalo") setActiveChannel("all");
@@ -395,7 +401,7 @@ export default function CRMTab() {
   const linkedLead = leadLookup?.key === activeLeadKey ? leadLookup?.data ?? null : null;
 
   useEffect(() => {
-    if (subTab !== "OMNI-INBOX CHAT" || !activeLeadKey || !leadConversationId || !activeLeadAccountId || !leadChannel) return;
+    if (!canUseLeads || subTab !== "OMNI-INBOX CHAT" || !activeLeadKey || !leadConversationId || !activeLeadAccountId || !leadChannel) return;
     const controller = new AbortController();
     const unsubscribe = subscribeCrmLeadChanges(async () => {
       try {
@@ -406,7 +412,7 @@ export default function CRMTab() {
       }
     }, true);
     return () => { controller.abort(); unsubscribe(); };
-  }, [subTab, activeLeadKey, activeLeadAccountId, leadChannel, leadConversationId]);
+  }, [canUseLeads, subTab, activeLeadKey, activeLeadAccountId, leadChannel, leadConversationId]);
 
 
   // Keep activeCustomer in a ref to avoid stale closures in socket handlers
@@ -547,6 +553,7 @@ export default function CRMTab() {
   }, [replyScope.key, targetReplyIntegration, userProfile]);
 
   const handleUpdateAIConfig = async (newConfig: AIChatConfig) => {
+    if (!canUseAccountBot) return;
     const configWithTimestamp: AIChatConfig = {
       ...newConfig,
       model: AI_REPLY_PRIMARY_MODEL,
@@ -595,6 +602,7 @@ export default function CRMTab() {
   const [copyingConfig, setCopyingConfig] = useState(false);
 
   const handleApplyToAllPages = async () => {
+    if (!canUseAccountBot) return;
     const activeId = targetReplyIntegration?._id || null;
 
     if (!activeId) {
@@ -1649,7 +1657,7 @@ export default function CRMTab() {
     [],
   );
   const hasSelectableChannels = facebookPages.length > 0 || zaloAccounts.length > 0 || tiktokAccounts.length > 0;
-  const canConfigureInboxLead = subTab === "OMNI-INBOX CHAT" && hasPermission("omni-inbox:manage");
+  const canConfigureInboxLead = canUseLeads && subTab === "OMNI-INBOX CHAT" && hasPermission("omni-inbox:manage");
 
   const openInboxLeadSettings = () => {
     const channel = activeCustomer?.channel || activeChannel;
@@ -1826,10 +1834,10 @@ export default function CRMTab() {
       {/* Sub tabs selector bar */}
       <ModuleNavigation label="Mục CRM" activeValue={subTab} id="crm_sub_tabs_switch" actions={crmActions}>
         {[
-          { key: "LEAD" as CRMSubTabType, label: "Quản lý Lead", icon: Users },
-          { key: "OMNI-INBOX CHAT" as CRMSubTabType, label: "Chatbot", icon: MessageSquare },
-          ...(isZaloConnected ? [{ key: "ZALO ZBS" as CRMSubTabType, label: "Zalo ZBS", icon: MessageSquare }] : []),
-          { key: "AI COMMENT AUTO-REPLY" as CRMSubTabType, label: "Chatbot & bình luận AI", icon: Zap },
+          ...(canUseLeads ? [{ key: "LEAD" as CRMSubTabType, label: "Quản lý Lead", icon: Users }] : []),
+          { key: "OMNI-INBOX CHAT" as CRMSubTabType, label: canUseAccountBot ? "Chatbot" : "Hộp thư", icon: MessageSquare },
+          ...(advancedMarketing && isZaloConnected ? [{ key: "ZALO ZBS" as CRMSubTabType, label: "Zalo ZBS", icon: MessageSquare }] : []),
+          ...(canUseAccountBot ? [{ key: "AI COMMENT AUTO-REPLY" as CRMSubTabType, label: "Chatbot & bình luận AI", icon: Zap }] : []),
         ].map(({ key, label, icon: Icon }) => <ModuleNavigationButton key={key} active={subTab === key} icon={<Icon />} onClick={() => { setShowUnifiedDropdown(false); setSubTab(key); }}>{label}</ModuleNavigationButton>)}
 
       </ModuleNavigation>
@@ -1837,15 +1845,15 @@ export default function CRMTab() {
       <div className="min-h-0 flex-grow flex-1 overflow-hidden" id="crm_tab_main_content">
         <Suspense fallback={<TabLoader label="Đang tải dữ liệu CRM..." />}>
           <Suspense fallback={<p role="status" className="p-3 text-sm text-on-surface-variant">Đang mở popup gửi Zalo…</p>}>
-            {isZaloConnected && zbsEntry && !zbsEntry.history && hasPermission("omni-inbox:manage") && <ZaloLeadSendDialog key={zbsEntry.nonce}
+            {advancedMarketing && isZaloConnected && zbsEntry && !zbsEntry.history && hasPermission("omni-inbox:manage") && <ZaloLeadSendDialog key={zbsEntry.nonce}
               leadIds={zbsEntry.leadIds} leads={zbsEntry.leads} oaId={zbsEntry.oaId} onClose={() => setZbsEntry(undefined)} />}
           </Suspense>
-          {subTab === "ZALO ZBS" && isZaloConnected && <ZaloZbsTab key={`${userProfile?.companyCode}:${zbsEntry?.nonce || 0}`}
+          {advancedMarketing && subTab === "ZALO ZBS" && isZaloConnected && <ZaloZbsTab key={`${userProfile?.companyCode}:${zbsEntry?.nonce || 0}`}
             canManage={hasPermission("omni-inbox:manage")} initialLeadIds={zbsEntry?.leadIds}
             initialOaId={zbsEntry?.oaId}
             historyLeadId={zbsEntry?.history ? zbsEntry.leadIds[0] : undefined}
             onBackToLeads={() => setSubTab("LEAD")} />}
-          {(subTab === "LEAD" || (subTab === "ZALO ZBS" && zbsEntry)) && (
+          {canUseLeads && (subTab === "LEAD" || (subTab === "ZALO ZBS" && zbsEntry)) && (
             <div hidden={subTab !== "LEAD"} className="h-full">
             <LeadTable
               searchQuery={leadSearchQuery}
@@ -1865,7 +1873,7 @@ export default function CRMTab() {
               onSelectAccountScope={handleSelectLeadAccountScope}
               refreshToken={leadSheetRefreshToken}
               canManageLeads={hasPermission("omni-inbox:manage")}
-              onSendZalo={isZaloConnected ? (leadIds, history, oaId, leads) => { setZbsEntry({ leadIds, leads, history, oaId, nonce: Date.now() }); if (history) setSubTab("ZALO ZBS"); } : undefined}
+              onSendZalo={advancedMarketing && isZaloConnected ? (leadIds, history, oaId, leads) => { setZbsEntry({ leadIds, leads, history, oaId, nonce: Date.now() }); if (history) setSubTab("ZALO ZBS"); } : undefined}
             />
             </div>
           )}
@@ -1892,8 +1900,8 @@ export default function CRMTab() {
               onCancelReply={() => setReplyingTo(null)}
               onRecallMessage={handleRecallMessage}
               handleLoadOlderMessages={handleLoadOlderMessages}
-              linkedLead={linkedLead}
-              onCreateLeadFromChat={handleCreateLeadFromChat}
+              linkedLead={canUseLeads ? linkedLead : null}
+              onCreateLeadFromChat={canUseLeads && hasPermission("omni-inbox:manage") ? handleCreateLeadFromChat : undefined}
               facebookPages={facebookPages}
               selectedFacebookPageId={selectedFacebookPageId}
               selectedZaloAccountId={selectedZaloAccountId}
@@ -1908,12 +1916,12 @@ export default function CRMTab() {
               isFbConnected={isFbConnected}
               isZaloConnected={isZaloConnected}
               isInboxLoading={isInboxLoading}
-              onResumeAI={handleResumeAI}
-              onOpenAiCareSettings={() => setSubTab("AI COMMENT AUTO-REPLY")}
+              onResumeAI={canUseAccountBot ? handleResumeAI : undefined}
+              onOpenAiCareSettings={canUseAccountBot ? () => setSubTab("AI COMMENT AUTO-REPLY") : undefined}
             />
           )}
 
-          {subTab === "AI COMMENT AUTO-REPLY" && (
+          {canUseAccountBot && subTab === "AI COMMENT AUTO-REPLY" && (
             <div className="h-full">
               <AiCommentReplyManager
                 facebookPages={facebookPages}
@@ -1931,7 +1939,7 @@ export default function CRMTab() {
         </Suspense>
       </div>
 
-      {inboxLeadSettingsScope !== null && <Suspense fallback={null}>
+      {canUseLeads && inboxLeadSettingsScope !== null && <Suspense fallback={null}>
         <LeadIntakeBuilderModal
           isOpen
           accounts={leadSheetAccounts}
@@ -1944,7 +1952,7 @@ export default function CRMTab() {
         />
       </Suspense>}
 
-      {createLeadForm && <CreateLeadModal
+      {canUseLeads && createLeadForm && <CreateLeadModal
         {...createLeadForm}
         accounts={leadSheetAccounts}
         conversations={inboxCustomers}

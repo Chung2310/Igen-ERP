@@ -14,6 +14,11 @@ export type TabType =
   | "HUONG DAN SU DUNG";
 
 export interface UserProfile {
+  canUseConversationSales?: boolean;
+  canUseAssistantVisualTools?: boolean;
+  canUseAccountBot?: boolean;
+  canUseAdvancedMarketing?: boolean;
+  canUseCompanyCommunications?: boolean;
   uid: string;
   email: string;
   displayName: string;

@@ -12,7 +12,7 @@ import type { PayslipReviewRequest } from "../../shared/payrollPayslipReview";
 type Payslip = { runId: string; periodKey?: string; employeeId: string; employeeName?: string; netPay: number; paidAmount: number; balance: number };
 const formatVnd = (value: number) => new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND", maximumFractionDigits: 0 }).format(Number(value) || 0);
 
-export default function EmployeePayslips() {
+export default function EmployeePayslips({ canReconcile = false }: { canReconcile?: boolean }) {
   const [items, setItems] = useState<Payslip[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -42,10 +42,14 @@ export default function EmployeePayslips() {
       .then(setItems)
       .catch((e) => setError(getApiErrorMessage(e, "Không thể tải phiếu lương.")))
       .finally(() => setLoading(false));
+  }, []);
+
+  useEffect(() => {
+    if (!canReconcile) return;
     void payrollService.getMyPayslipReviews()
       .then(setReviews)
       .catch((cause) => setReviewsError(getApiErrorMessage(cause, "Không thể tải yêu cầu kiểm tra lại lương.")));
-  }, []);
+  }, [canReconcile]);
 
   const openDetail = async (item: Payslip) => {
     setSelectedItem(item);
@@ -87,10 +91,10 @@ export default function EmployeePayslips() {
   return (
     <section className="min-h-0 flex-1 space-y-4 overflow-y-auto rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 sm:p-6">
       <HrPageTitle>Phiếu lương của tôi</HrPageTitle>
-      <EmployeePayrollReconciliation />
+      {canReconcile && <EmployeePayrollReconciliation />}
       {loading && <p className="text-sm text-on-surface-variant">Đang tải phiếu lương...</p>}
       {error && <p role="alert" className="text-sm text-error">{error}</p>}
-      {reviewsError && <p role="alert" className="text-sm text-error">{reviewsError}</p>}
+      {canReconcile && reviewsError && <p role="alert" className="text-sm text-error">{reviewsError}</p>}
       {printError && <p role="alert" className="text-sm text-error">{printError}</p>}
       {!loading && !error && (!items.length ? (
         <div className="flex flex-col items-center rounded-lg bg-surface-container-low p-4 text-center text-pretty text-sm text-on-surface-variant"><HrEmptyIllustration kind="payroll" /><p className="mt-1">Chưa có phiếu lương nào được phát hành. Vui lòng quay lại sau khi kỳ lương được chốt và phát phiếu.</p></div>
@@ -138,23 +142,23 @@ export default function EmployeePayslips() {
                 </button>
               </div>
               </div>
-              {review && (
+              {canReconcile && review && (
                 <div className="rounded-lg bg-surface-container-low p-3 text-sm text-on-surface">
                   <p className="font-medium">{review.status === "open" ? "Đang chờ kiểm tra lại lương" : "Đã phản hồi yêu cầu kiểm tra lại"}</p>
                   <p className="mt-1 whitespace-pre-wrap text-pretty text-on-surface-variant">Nội dung: {review.message}</p>
                   {review.response && <p className="mt-2 whitespace-pre-wrap text-pretty">Phản hồi: {review.response}</p>}
                 </div>
               )}
-              <button type="button" disabled={review?.status === "open" || Boolean(reviewsError)} onClick={() => setReviewItem(item)} className="min-h-11 self-start rounded-lg border border-outline px-3 text-sm font-medium text-on-surface hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50">
+              {canReconcile && <button type="button" disabled={review?.status === "open" || Boolean(reviewsError)} onClick={() => setReviewItem(item)} className="min-h-11 self-start rounded-lg border border-outline px-3 text-sm font-medium text-on-surface hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50">
                 {review?.status === "open" ? "Đang chờ phản hồi" : "Yêu cầu kiểm tra lại lương"}
-              </button>
+              </button>}
             </article>
             );
           })}
         </div>
       ))}
 
-      {reviews.some((review) => !items.some((item) => item.runId === review.runId)) && (
+      {canReconcile && reviews.some((review) => !items.some((item) => item.runId === review.runId)) && (
         <section aria-labelledby="previous-payroll-reviews" className="rounded-xl border border-outline-variant bg-surface-container-lowest p-4">
           <h3 id="previous-payroll-reviews" className="text-balance text-base font-semibold text-on-surface">Yêu cầu của các phiếu lương trước</h3>
           <ul className="mt-3 divide-y divide-outline-variant">
@@ -279,7 +283,7 @@ export default function EmployeePayslips() {
             )}
         </dialog>
       )}
-      {reviewItem && <PayslipReviewMessageDialog title="Yêu cầu kiểm tra lại lương" description={`Phiếu lương kỳ ${reviewItem.periodKey}. Người phụ trách bảng lương sẽ xem và phản hồi yêu cầu của bạn.`} label="Nội dung cần kiểm tra" submitLabel="Gửi yêu cầu" maxLength={2000} onClose={() => setReviewItem(null)} onSubmit={sendReview} />}
+      {canReconcile && reviewItem && <PayslipReviewMessageDialog title="Yêu cầu kiểm tra lại lương" description={`Phiếu lương kỳ ${reviewItem.periodKey}. Người phụ trách bảng lương sẽ xem và phản hồi yêu cầu của bạn.`} label="Nội dung cần kiểm tra" submitLabel="Gửi yêu cầu" maxLength={2000} onClose={() => setReviewItem(null)} onSubmit={sendReview} />}
     </section>
   );
 }

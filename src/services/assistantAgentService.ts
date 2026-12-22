@@ -84,7 +84,7 @@ export const assistantAgentService = {
     return agentRequest<{ fileName: string; text: string }>("/notebook/extract", { method: "POST", body: form });
   },
   extractNotebookLink: (url: string) => agentRequest<{ url: string; title: string; text: string }>("/notebook/extract-link", { method: "POST", body: JSON.stringify({ url }) }),
-  notebookChat: (agent: { instructions: string; avoid: string; tone: string; knowledge: AgentKnowledge[] }, messages: AgentChatMessage[]) =>
+  notebookChat: (agent: { outputKind?: "mindmap" | "chart" | "infographic" | "report"; instructions: string; avoid: string; tone: string; knowledge: AgentKnowledge[] }, messages: AgentChatMessage[]) =>
     agentRequest<{ reply: string }>("/notebook/chat", {
       method: "POST",
       body: JSON.stringify({

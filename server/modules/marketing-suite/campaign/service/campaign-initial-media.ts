@@ -2,7 +2,7 @@ import { getCampaignMediaUploadFolder } from "../../shared/campaign-media-upload
 
 export type PostMedia = { post: number; urls: string[] };
 
-export function resolvePostMedia(company: string, owner: string, entries: PostMedia[], schedule: { platform: string }[], allowed: boolean) {
+export function resolvePostMedia(company: string, owner: string, entries: PostMedia[], schedule: { platform: string }[], allowed: boolean, renderPosts: ReadonlySet<number> = new Set()) {
   const slots = new Map<number, { type: "image" | "video"; urls: string[] }>();
   for (const { post, urls } of entries) {
     const index = post - 1;
@@ -10,7 +10,9 @@ export function resolvePostMedia(company: string, owner: string, entries: PostMe
       throw new Error("Bài hoặc tệp đã chọn không hợp lệ. Hãy kiểm tra lại lịch đăng.");
     }
     if (!allowed) throw new Error("Vui lòng chọn một nguồn media cho bài viết.");
-    slots.set(index, validatePostFiles(company, owner, urls, schedule[index].platform === "TikTok"));
+    if (renderPosts.has(post)) throw new Error("Bài " + post + " đã có video đang chờ dựng. Hãy chọn bài khác.");
+    const media = validatePostFiles(company, owner, urls, schedule[index].platform === "TikTok");
+    slots.set(index, media);
   }
   return slots;
 }

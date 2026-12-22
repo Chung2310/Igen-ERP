@@ -272,9 +272,10 @@ describe("student custom-field integration", () => {
 
     render(<AddStudentModal isOpen onClose={vi.fn()} onSuccess={vi.fn()} students={[]} selectedCenter="branch-1" />);
 
-    const projectSelect = screen.getByName("batchId") as unknown as HTMLSelectElement;
+    const projectSelect = document.querySelector('button[aria-label="Thêm vào dự án"]')!;
+    fireEvent.click(projectSelect);
+    fireEvent.click(screen.getByText(/DA-01/));
     expect(projectSelect.textContent).toContain("DA-01");
-    fireEvent.change(projectSelect, { target: { value: "batch-1" } });
     fireEvent.change(screen.getByName("fullName"), { target: { value: "Trần Văn A" } });
     fireEvent.change(screen.getByName("phone"), { target: { value: "0901234567" } });
     fireEvent.change(screen.getByName("email"), { target: { value: "tran.van.a@example.com" } });

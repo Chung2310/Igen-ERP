@@ -7,6 +7,7 @@ import { CustomFieldEditorModal } from "./CustomFieldEditorModal";
 import { CustomFieldRenderer } from "./CustomFieldRenderer";
 import { FieldActionButtons } from "./FieldActionButtons";
 import type { CreateFieldInput, CustomFieldValues, FieldDefinition, ModuleKey } from "./types";
+import { useCustomFieldAccess } from "./plan";
 import { useCustomFields } from "./useCustomFields";
 
 export type CustomFieldsSectionProps = {
@@ -84,6 +85,8 @@ export function CustomFieldsSection({
     }
   };
 
+  const enabled = useCustomFieldAccess();
+  if (!enabled) return null;
   return (
     <section className={compact ? `pt-2.5 border-t border-slate-100 space-y-2.5 ${className}` : `pt-4 border-t border-slate-100 space-y-4 ${className}`} aria-label="Trường tùy chỉnh" data-mode={mode}>
       <div className="flex items-center justify-between gap-3">

@@ -1,5 +1,6 @@
 import { CampaignSheetRowModel } from "../model/campaign-content-sheet.model";
 import { resolvePostMedia, type PostMedia } from "./campaign-initial-media";
+import { companyModuleEnabled } from "../../shared/access";
 import { getMarketingApprovalSecret, getMarketingAppUrl } from "../../shared/runtime-settings";
 import { randomUUID } from "crypto";
 import mongoose from "mongoose";
@@ -17,7 +18,8 @@ import { CampaignMatrixGeneratorService } from "./agents/campaign-matrix-generat
 import { CampaignOrchestratorService } from "./agents/campaign-orchestrator.service.ts";
 import { scanAndEnqueueDueSlots } from "./campaign-scheduler.service.ts";
 import { aiSubscriptionService, attachAiUsageToCampaign } from "../../shared/service/ai-subscription.service";
-import { estimateCampaignAi } from "./campaign-ai-estimate";
+import { estimateCampaignAi, presenterDurations } from "./campaign-ai-estimate";
+import type { ReportProgress } from "./campaign-planning";
 import { campaignKnowledgeScope, loadCampaignKnowledge, withCampaignKnowledge } from "./campaign-knowledge";
 import { listGoogleDriveFolderFiles, getGoogleDriveDirectLink } from "./marketing-campaign-helper";
 import { assertCampaignDraftCanActivate } from "./marketing-campaign-activation.service.ts";
@@ -50,6 +52,7 @@ interface CreateCampaignInput {
   publishMode?: "auto" | "manual";
   studioFilePosts?: number[];
   aiMediaTypes?: ("image" | "video")[];
+  studioPlans?: import("../../../../../shared/marketing-suite/campaign-studio").CampaignStudioPlan[];
   studioPrompts?: { post: number; image?: string; video?: string }[];
   studioImageRatio?: "1:1" | "9:16" | "16:9";
   imageMode?: "ai" | "real" | "order";
@@ -225,8 +228,17 @@ async function ensureLocalMockTikTokAccount(companyCode: string, createdBy: stri
   return String(integration._id);
 }
 
+async function verifyCampaignApproval(token: string) {
+  const decoded = jwt.verify(token, getMarketingApprovalSecret());
+  if (typeof decoded === "string" || typeof decoded.companyCode !== "string" || !decoded.companyCode
+    || !await companyModuleEnabled(decoded.companyCode, "social-marketing")) {
+    throw new Error("Doanh nghiệp không còn quyền sử dụng chiến dịch nội dung AI.");
+  }
+  return decoded;
+}
+
 export const marketingCampaignService = {
-  async create(companyCode: string, createdBy: string, input: CreateCampaignInput) {
+  async create(companyCode: string, createdBy: string, input: CreateCampaignInput, report?: ReportProgress) {
     const edits = input.renderVideos || [];
     const immediateSchedule = input.campaignType === "single" && input.publishNow === true;
     const activateImmediately = immediateSchedule && !edits.length;
@@ -271,13 +283,19 @@ export const marketingCampaignService = {
       monthlyPreparationLeadDays,
     });
 
-    const aiEstimate = estimateCampaignAi(input);
+    if (input.studioPlans?.some(plan => plan.refs?.length)) {
+      const { verifyReferences } = await import("./campaign-studio-references");
+      await verifyReferences(input.studioPlans, createdBy, companyCode);
+    }
+    const aiEstimate = estimateCampaignAi(input, await presenterDurations(input.studioPlans, createdBy));
+    const plans = new Map(input.studioPlans?.map(plan => [plan.post, plan]));
     const prompts = new Map(input.studioPrompts?.map(item => [item.post, item]));
     const videoPosts = validateAssignments(edits, schedule.length);
     const entries = input.postMedia ?? input.initialMediaUrls?.map((url, index) => ({ post: index + 1, urls: [url] })) ?? [];
     const uploads = resolvePostMedia(companyCode, createdBy, entries, schedule,
-      (input.imageMode === "order" || !!input.studioFilePosts?.length) && !initialVideoUrl && !edits.length);
+      (input.imageMode === "order" || !!input.studioFilePosts?.length) && !initialVideoUrl, videoPosts);
     for (const post of input.studioFilePosts || []) {
+      if (videoPosts.has(post)) continue;
       const file = uploads.get(post - 1);
       if (!file || file.type !== input.aiMediaTypes?.[post - 1]) {
         throw new Error(`Tệp Studio của bài ${post} bị thiếu hoặc sai loại.`);
@@ -353,7 +371,10 @@ export const marketingCampaignService = {
     // New campaigns never bind Drive media before their content exists. Legacy
     // callers that still send "real" are migrated into the content-first order flow.
     const imageMode: "ai" | "order" = input.imageMode === "ai" ? "ai" : "order";
-    await aiSubscriptionService.available(companyCode, aiEstimate.estimatedCalls, createdBy);
+    const balance = await aiSubscriptionService.available(companyCode, aiEstimate.estimatedCalls, createdBy);
+    if (balance && "billingScope" in balance && balance.billingScope === "credit" && balance.remaining < aiEstimate.estimatedCredits) {
+      throw new Error("Không đủ Credit để tạo chiến dịch. Cần " + aiEstimate.estimatedCredits + " Credit.");
+    }
     // A shared plan must not expose one channel's private documents to another.
     const platform = input.platforms[0];
     const planningKnowledge = input.platforms.length === 1
@@ -362,8 +383,10 @@ export const marketingCampaignService = {
       ), input.sourceBrief)
       : "";
     const planningBrief = withCampaignKnowledge(input.sourceBrief, planningKnowledge);
+    await report?.("Đang nghiên cứu chủ đề chiến dịch…");
     const researchReport = await geminiService.conductWebResearch(input.sourceBrief);
     const aiStrategy = await geminiService.generateScheduledCampaign({
+      report,
       prompt: planningBrief,
       startDate: input.startDate,
       endDate: input.endDate,
@@ -395,7 +418,7 @@ export const marketingCampaignService = {
         : aiStrategy.slots,
     };
 
-    // Zero-Click Content Strategy Matrix Generation (Background)
+    await report?.("Đang phân bổ chủ đề cho các bài đăng…");
     const contentMatrix = await CampaignMatrixGeneratorService.generateMatrix(
       planningBrief,
       schedule.length
@@ -406,6 +429,7 @@ export const marketingCampaignService = {
 
     const estimatedCost = aiEstimate.estimatedCalls;
 
+    await report?.("Đang lưu chiến dịch và lịch đăng…");
     const campaign = await MarketingCampaignModel.create({
       companyCode,
       createdBy,
@@ -437,6 +461,7 @@ export const marketingCampaignService = {
       contentPillars: strategy.contentPillars,
       qualityMode: input.qualityMode || "premium",
       publishMode: input.publishMode || "manual",
+      publishWhenReady: immediateSchedule && input.publishMode === "auto" && !input.platforms.includes("TikTok"),
       imageMode,
       studioImageRatio: imageMode === "ai" ? input.studioImageRatio : undefined,
       customSchedule: input.customSchedule,
@@ -453,11 +478,11 @@ export const marketingCampaignService = {
         aiCallsUsed: 0,
       },
     });
-    await attachAiUsageToCampaign(String(campaign._id));
-
     try {
+      await attachAiUsageToCampaign(String(campaign._id));
       const slots = await MarketingCampaignSlotModel.insertMany(schedule.map((scheduledSlot, index) => {
         const brief = strategy.slots[index];
+        const plan = plans.get(index + 1);
         const integrationId = primaryIntegrationIds[scheduledSlot.platform];
         const slotId = new mongoose.Types.ObjectId();
 
@@ -487,26 +512,28 @@ export const marketingCampaignService = {
           companyCode,
           campaignId: campaign._id,
           scheduledAt: finalScheduledAt,
-          prepareAt: finalPrepareAt,
-          verifyAt: scheduledSlot.verifyAt,
+          prepareAt: plan ? now : finalPrepareAt,
+          verifyAt: activateImmediately ? finalScheduledAt : scheduledSlot.verifyAt,
           platform: scheduledSlot.platform,
           integrationId,
           pillar: brief.pillar,
-          studioImagePrompt: prompts.get(index + 1)?.image || brief.studioImagePrompt,
-          studioVideoPrompt: prompts.get(index + 1)?.video || brief.studioVideoPrompt,
+          studioPlan: plan,
+          studioImagePrompt: (plan?.tool !== "video" && plan?.prompt) || prompts.get(index + 1)?.image || brief.studioImagePrompt,
+          studioVideoPrompt: (plan?.tool === "video" && plan.prompt) || prompts.get(index + 1)?.video || brief.studioVideoPrompt,
           objective: brief.objective,
           topicBrief: matchingAngle ? `${matchingAngle.title} — ${brief.topicBrief}` : brief.topicBrief,
           funnelStage,
           mediaType,
           awaitingIgenCut: videoPosts.has(index + 1),
-          mediaSource: !upload && !initialVideoUrl && (mediaType === "image" || !!input.aiMediaTypes) && imageMode === "ai" ? "ai" : "upload",
+          mediaSource: !videoPosts.has(index + 1) && !upload && !initialVideoUrl && imageMode === "ai"
+            && (input.studioPlans ? !!plan : mediaType === "image" || !!input.aiMediaTypes) ? "ai" : "upload",
           realImageDirectUrls: upload?.urls ?? (initialVideoUrl ? [initialVideoUrl] : []),
           status: "planned",
           attemptCount: 0,
           publishIdempotencyKey: `${campaign._id}:${slotId}:${scheduledSlot.platform}`,
           transitions: [{
             to: "planned",
-            reason: activateImmediately ? "Campaign activated (Publish Now mode)" : "Campaign draft created for setup review",
+            reason: plans.size ? "Campaign confirmed with Studio plans" : activateImmediately ? "Campaign activated (Publish Now mode)" : "Campaign draft created for setup review",
             at: new Date(),
           }],
         };
@@ -523,7 +550,12 @@ export const marketingCampaignService = {
         });
       }
       let preparation = { enqueued: 0, deferred: 0 };
-      if (activateImmediately) {
+      // Start scheduled Studio jobs only once all slots and render assignments exist.
+      if (plans.size) {
+        campaign.status = "active";
+        await campaign.save();
+      }
+      if (activateImmediately || plans.size) {
         try {
           const initialBatch = await scanAndEnqueueDueSlots({
             campaignId: String(campaign._id),
@@ -1134,10 +1166,7 @@ export const marketingCampaignService = {
 
   async getPublicSlotDetail(token: string) {
     try {
-      const decoded = jwt.verify(
-        token,
-        getMarketingApprovalSecret()
-      ) as { slotId: string; campaignId: string; companyCode: string };
+      const decoded = await verifyCampaignApproval(token) as { slotId: string; campaignId: string; companyCode: string };
 
       if (!decoded.slotId || !decoded.campaignId || !decoded.companyCode) {
         throw new Error("Token không chứa đầy đủ thông tin.");
@@ -1181,10 +1210,7 @@ export const marketingCampaignService = {
 
   async executePublicSlotAction(token: string, action: "approve" | "reject", reason?: string) {
     try {
-      const decoded = jwt.verify(
-        token,
-        getMarketingApprovalSecret()
-      ) as { slotId: string; campaignId: string; companyCode: string };
+      const decoded = await verifyCampaignApproval(token) as { slotId: string; campaignId: string; companyCode: string };
 
       const publicScope = await publicCampaignSlotScope(decoded);
       const slot = await MarketingCampaignSlotModel.findOne(publicScope);
@@ -1365,10 +1391,7 @@ export const marketingCampaignService = {
 
   async getPublicDailySlotsDetail(token: string) {
     try {
-      const decoded = jwt.verify(
-        token,
-        getMarketingApprovalSecret()
-      ) as { campaignId: string; date: string; companyCode: string };
+      const decoded = await verifyCampaignApproval(token) as { campaignId: string; date: string; companyCode: string };
 
       if (!decoded.campaignId || !decoded.date || !decoded.companyCode) {
         throw new Error("Token không chứa đầy đủ thông tin.");
@@ -1417,10 +1440,7 @@ export const marketingCampaignService = {
 
   async executePublicDailySlotAction(token: string, slotId: string, action: "approve" | "reject", reason?: string) {
     try {
-      const decoded = jwt.verify(
-        token,
-        getMarketingApprovalSecret()
-      ) as { campaignId: string; date: string; companyCode: string };
+      const decoded = await verifyCampaignApproval(token) as { campaignId: string; date: string; companyCode: string };
 
       if (!decoded.campaignId || !decoded.date || !decoded.companyCode) {
         throw new Error("Token không chứa đầy đủ thông tin.");
@@ -1475,10 +1495,7 @@ export const marketingCampaignService = {
 
   async updatePublicDailySlotContent(token: string, slotId: string, updates: { title?: string; bodyText?: string }) {
     try {
-      const decoded = jwt.verify(
-        token,
-        getMarketingApprovalSecret()
-      ) as { campaignId: string; date: string; companyCode: string };
+      const decoded = await verifyCampaignApproval(token) as { campaignId: string; date: string; companyCode: string };
 
       if (!decoded.campaignId || !decoded.date || !decoded.companyCode) {
         throw new Error("Token không chứa đầy đủ thông tin.");
@@ -1574,10 +1591,7 @@ export const marketingCampaignService = {
 
   async getPublicMonthlySlotsDetail(token: string) {
     try {
-      const decoded = jwt.verify(
-        token,
-        getMarketingApprovalSecret()
-      ) as { campaignId: string; startDate: string; endDate: string; companyCode: string };
+      const decoded = await verifyCampaignApproval(token) as { campaignId: string; startDate: string; endDate: string; companyCode: string };
 
       if (!decoded.campaignId || !decoded.startDate || !decoded.endDate || !decoded.companyCode) {
         throw new Error("Token không chứa đầy đủ thông tin.");
@@ -1626,10 +1640,7 @@ export const marketingCampaignService = {
 
   async executePublicMonthlySlotAction(token: string, slotId: string, action: "approve" | "reject", reason?: string) {
     try {
-      const decoded = jwt.verify(
-        token,
-        getMarketingApprovalSecret()
-      ) as { campaignId: string; startDate: string; endDate: string; companyCode: string };
+      const decoded = await verifyCampaignApproval(token) as { campaignId: string; startDate: string; endDate: string; companyCode: string };
 
       if (!decoded.campaignId || !decoded.startDate || !decoded.endDate || !decoded.companyCode) {
         throw new Error("Token không chứa đầy đủ thông tin.");
@@ -1701,10 +1712,7 @@ export const marketingCampaignService = {
 
   async executePublicMonthlyBulkAction(token: string, slotIds: string[], action: "approve" | "reject", reason?: string) {
     try {
-      const decoded = jwt.verify(
-        token,
-        getMarketingApprovalSecret()
-      ) as { campaignId: string; startDate: string; endDate: string; companyCode: string };
+      const decoded = await verifyCampaignApproval(token) as { campaignId: string; startDate: string; endDate: string; companyCode: string };
 
       if (!decoded.campaignId || !decoded.startDate || !decoded.endDate || !decoded.companyCode) {
         throw new Error("Token không chứa đầy đủ thông tin.");

@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { CakeCheckoutModel, type CakeCheckoutDetails, type CakeCheckoutSnapshot } from "../../../../model/cake-checkout.model.ts";
+import { includesAdvancedFeatures } from "../../../../../../../service/erp-features";
 import { CompanyModel } from "../../../../../../../model/company.model.ts";
 import { SocialIntegrationModel } from "../../../../../shared/model/social-integration.model.ts";
 import { FBConversationModel, FBMessageModel } from "../../../../model/fb-messenger.model.ts";
@@ -71,6 +72,7 @@ async function loadContext(companyCode: string, pageId: string) {
   const integration = await SocialIntegrationModel.findOne({ platform: "Facebook", username: pageId, companyCode, isConnected: true,
      }).lean();
   const company = await CompanyModel.findOne({ code: companyCode }).lean();
+  if (!company || !includesAdvancedFeatures(company.serviceSubscription)) return null;
   const sepayConfig = company?.sepayConfig;
   const config = {
     enabled: Boolean(sepayConfig?.enabled),

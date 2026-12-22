@@ -7,6 +7,7 @@ import { getMarketingApprovalSecret, getMarketingAppUrl } from "../../shared/run
  * khi một campaign slot chuyển sang trạng thái pending_approval.
  */
 import jwt from "jsonwebtoken";
+import { hasAdvancedFeatures } from "../../../../service/erp-features";
 import { TelegramSessionModel } from "../../../../model/telegram-session.model.ts";
 import { telegramService } from "../../shared/service/telegram.service.ts";
 import { MarketingContentModel } from "../model/marketing-content.model.ts";
@@ -120,6 +121,7 @@ export const approvalNotifierService = {
       }
 
       // Tìm tất cả Telegram session của admin/superadmin cùng công ty
+      if (!await hasAdvancedFeatures(companyCode)) return;
       const adminSessions = await TelegramSessionModel.find({
         companyCode,
         role: { $in: ADMIN_ROLES },

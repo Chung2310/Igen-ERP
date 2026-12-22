@@ -1,3 +1,4 @@
+import { hasAdvancedFeatures } from "../../../service/erp-features";
 import mongoose, { type ClientSession, Types } from "mongoose";
 import { CustomerModel } from "../../customer-management/models/customer.model";
 import { RetailPointLedgerModel, type RetailPointLedger } from "../models/retail-point-ledger.model";
@@ -35,6 +36,7 @@ export async function quotePointRedemption(companyCode: string, customerId: stri
   const requested = Number(points || 0);
   if (!Number.isSafeInteger(requested) || requested < 0) throw invalid("Số điểm sử dụng không hợp lệ.");
   if (!requested) return { points: 0, amount: 0 };
+  if (!await hasAdvancedFeatures(companyCode)) throw invalid("Sử dụng điểm cần gói Nâng cao hoặc Toàn diện.", 403);
   if (!customerId || !Types.ObjectId.isValid(customerId)) throw invalid("Vui lòng chọn khách hàng để sử dụng điểm.");
   const policy = await getPointPolicy(companyCode);
   if (!policy.enabled) throw invalid("Chương trình điểm thưởng chưa bật.", 409);

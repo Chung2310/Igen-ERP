@@ -1,3 +1,4 @@
+import { useStudioBatch } from "../../../../../components/common/StudioPostContext";
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars, react-hooks/exhaustive-deps */
 import React, { useEffect, useState } from "react";
 import {
@@ -71,11 +72,13 @@ const inputClass =
   "block h-10 w-full rounded-md border border-outline-variant bg-surface-container-lowest px-3 text-sm text-on-surface placeholder:text-slate-400 dark:placeholder:text-on-surface-variant/55 focus:border-primary focus:outline-none disabled:cursor-not-allowed disabled:opacity-60";
 
 export default function LongToShortTab({ onBack }: { onBack?: () => void }) {
-  const [videoUrl, setVideoUrl] = useState("");
-  const [name, setName] = useState("");
-  const [lengthOption, setLengthOption] = useState("auto");
-  const [sourceLang, setSourceLang] = useState("auto");
-  const [brandTemplateId, setBrandTemplateId] = useState("");
+  const batch = useStudioBatch();
+  const saved = batch?.current?.tool === "long-to-short" ? batch.current.clip : undefined;
+  const [videoUrl, setVideoUrl] = useState(saved?.videoUrl ?? "");
+  const [name, setName] = useState(saved?.name ?? "");
+  const [lengthOption, setLengthOption] = useState(saved?.lengthOption ?? "auto");
+  const [sourceLang, setSourceLang] = useState(saved?.sourceLang ?? "auto");
+  const [brandTemplateId, setBrandTemplateId] = useState(saved?.brandTemplateId ?? "");
 
   const [projects, setProjects] = useState<OpusClipProject[]>([]);
   const [selectedProject, setSelectedProject] = useState<OpusClipProject | null>(null);
@@ -245,6 +248,7 @@ export default function LongToShortTab({ onBack }: { onBack?: () => void }) {
       return;
     }
 
+    if (batch) return batch.save({ post: batch.post, tool: "long-to-short", ratio: "9:16", clip: { videoUrl, name, lengthOption, sourceLang, brandTemplateId } });
     setSubmitting(true);
     try {
       const newProj = await opusclipService.createProject({
@@ -409,7 +413,7 @@ export default function LongToShortTab({ onBack }: { onBack?: () => void }) {
                 appearance="erp"
                 ariaLabel="Độ dài clip ngắn"
                 value={lengthOption}
-                onChange={setLengthOption}
+                onChange={value => setLengthOption(value as typeof lengthOption)}
                 options={LENGTH_OPTIONS}
                 className="h-10 rounded-md"
                 menuClassName="rounded-md [&_[role=option]]:rounded-sm"
@@ -461,7 +465,7 @@ export default function LongToShortTab({ onBack }: { onBack?: () => void }) {
             ) : (
               <>
                 <Scissors className="size-4" aria-hidden="true" />
-                <span>Bắt đầu cắt video AI</span>
+                <span>{batch ? "Lưu cấu hình · Dùng clip có điểm cao nhất" : "Bắt đầu cắt video AI"}</span>
               </>
             )}
           </button>

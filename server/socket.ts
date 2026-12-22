@@ -13,7 +13,7 @@ import { ddosConfig } from "./config/ddos";
 import { getRateLimitRedisClient } from "./infrastructure/rate-limit-redis";
 import { RedisSocketProtectionCounter, SocketProtection } from "./socket-protection";
 import { getTrustedSocketClientIp } from "./socket-client-ip";
-import { getEnabledModulesForCompany, resolveModuleAccess } from "./middleware/require-module";
+import { getModuleStateForCompany, isServiceSubscriptionBlocked, resolveModuleAccess } from "./middleware/require-module";
 
 let io: SocketIOServer | null = null;
 let lastSocketLimiterWarningAt = 0;
@@ -279,10 +279,9 @@ export async function initSocketServer(httpServer: HTTPServer) {
     socket.on("join_chat_room", async (data: { roomId: string }) => {
       if (!data?.roomId || !user?._id) return;
       try {
-        const modules = user.companyCode
-          ? await getEnabledModulesForCompany(user.companyCode)
-          : undefined;
-        if (!resolveModuleAccess(user, "chat", modules)) {
+        const state = user.companyCode ? await getModuleStateForCompany(user.companyCode) : undefined;
+        if ((user.role !== "superadmin" && state && isServiceSubscriptionBlocked(state)) ||
+            !resolveModuleAccess(user, "chat", state?.modules, state?.exists, state?.businessType)) {
           socket.emit("chat_module_disabled", { message: "Phân hệ chưa được kích hoạt cho doanh nghiệp của bạn." });
           return;
         }

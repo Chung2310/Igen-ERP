@@ -1,3 +1,4 @@
+import { erpLimitsRouter } from "./erp-limits.router";
 import quotationRouter from "../modules/quotation/router";
 import { healthcareRouter } from "../modules/healthcare/router";
 import { architectAssistantRouter } from "../modules/architect-assistant/router";
@@ -100,6 +101,7 @@ apiRouter.use("/resource-imports", requireAuth as any, requireModule("inventory"
 
 // Gắn kết router phụ của Xác thực JWT
 apiRouter.use("/auth", authRouter);
+apiRouter.use("/erp-limits", erpLimitsRouter);
 apiRouter.use("/super-admin", superAdminRouter);
 apiRouter.use("/wallet", walletRouter);
 apiRouter.use("/public/erp-purchase", publicApiRateLimiter);

@@ -69,6 +69,10 @@ export function formatAiPlanPrice(priceVnd: number | null | undefined): string {
 }
 
 export interface CampaignAiEstimate {
+  mediaCredits?: number;
+  studioCredits?: { post: number; credits: number }[];
+  estimatedCredits: number;
+  usesCredits: boolean;
   totalSlots: number;
   planningCalls: number;
   researchCalls: number;

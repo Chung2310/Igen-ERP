@@ -46,9 +46,10 @@ export async function getModuleStateForCompany(companyCode: string): Promise<Com
   return state;
 }
 
-/** Backward-compatible data accessor; authorization must use the state-aware guard above. */
+/** Dashboard, realtime and scheduled tasks must also respect the subscription end. */
 export async function getEnabledModulesForCompany(companyCode: string): Promise<string[] | undefined> {
-  return (await getModuleStateForCompany(companyCode)).modules;
+  const state = await getModuleStateForCompany(companyCode);
+  return isServiceSubscriptionBlocked(state) ? [] : state.modules;
 }
 
 /** Must run after authentication has populated req.user. */

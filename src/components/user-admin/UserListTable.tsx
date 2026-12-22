@@ -7,6 +7,10 @@ import { STANDARD_PAGE_SIZE_OPTIONS } from "../common/TablePagination";
 
 const SHOW_ALL_OPTION_VALUE = -1;
 
+export function canViewUserActivity(user: UserTableProps["currentUser"]) {
+  return user?.role === "superadmin" || (user?.role === "admin" && user.canViewActivity === true);
+}
+
 export function UserListTable({
   users,
   currentUser,
@@ -113,6 +117,7 @@ export function UserListTable({
                       <div className="relative" data-action-menu>
                         <button
                           type="button"
+                          aria-expanded={openActionMenuId === usr.uid}
                           onClick={() => onToggleActionMenu(usr.uid)}
                           className="rounded-md border border-outline-variant bg-surface-container-lowest p-2 text-on-surface-variant transition-colors hover:bg-surface focus-visible:outline-2 focus-visible:outline-primary"
                           title="Thao tác"
@@ -123,7 +128,13 @@ export function UserListTable({
 
                         {openActionMenuId === usr.uid && (
                           <div className="absolute right-0 top-full z-20 mt-1 w-48 rounded-lg border border-gray-200 bg-white shadow-lg">
-                            <button type="button" onClick={() => onViewActivity(usr)} className="flex w-full items-center gap-2.5 border-b border-gray-100 px-4 py-2.5 text-left text-xs font-semibold text-slate-700 transition hover:bg-cyan-50"><Activity className="h-3.5 w-3.5 text-cyan-600" />Xem hoạt động</button>
+                            {canViewUserActivity(currentUser) && (
+                              <button type="button" onClick={() => onViewActivity(usr)}
+                                className="flex w-full items-center gap-2.5 border-b border-outline-variant bg-surface-container-lowest px-4 py-2.5 text-left text-xs font-semibold text-on-surface hover:bg-surface focus-visible:outline-2 focus-visible:outline-primary">
+                                <Activity aria-hidden="true" className="size-3.5 text-primary" />
+                                Xem hoạt động
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => onEditUser(usr)}

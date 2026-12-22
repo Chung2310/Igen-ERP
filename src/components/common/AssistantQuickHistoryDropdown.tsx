@@ -1,3 +1,4 @@
+import { isAssistantVisualTool } from "../../shared/assistant-visual-tools";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronDown, LoaderCircle, Star } from "lucide-react";
 import { cn } from "../../modules/student-management/lib/utils";
@@ -21,6 +22,7 @@ type UnifiedItem =
   | { type: "studio"; data: AssistantStudioHistoryEntry; date: string };
 
 export interface AssistantQuickHistoryDropdownProps {
+  canUseVisualTools?: boolean;
   branchId?: string;
   onOpenConversation: (conversation: AssistantConversationSummary) => void;
   onOpenStudio: (item: AssistantStudioHistoryEntry) => void;
@@ -37,6 +39,7 @@ export interface AssistantQuickHistoryDropdownProps {
 }
 
 export function AssistantQuickHistoryDropdown({
+  canUseVisualTools = false,
   branchId,
   onOpenConversation,
   onOpenStudio,
@@ -69,8 +72,8 @@ export function AssistantQuickHistoryDropdown({
       const userId = getAssistantSpeechHistoryUserId();
       const [convPage, charts, slides, transcripts, creations, speech] = await Promise.allSettled([
         assistantService.conversations(undefined, undefined, branchId),
-        assistantService.studioCharts(),
-        assistantService.studioSlideDecks(),
+        canUseVisualTools ? assistantService.studioCharts() : Promise.resolve([]),
+        canUseVisualTools ? assistantService.studioSlideDecks() : Promise.resolve([]),
         assistantService.studioTranscripts(),
         listAssistantStudioCreationHistory(userId),
         listAssistantSpeechHistory(userId),
@@ -87,7 +90,7 @@ export function AssistantQuickHistoryDropdown({
         transcripts: transcripts.status === "fulfilled" ? transcripts.value : [],
         creations: creations.status === "fulfilled" ? creations.value : [],
         speech: speech.status === "fulfilled" ? speech.value : [],
-      }).map(s => ({ type: "studio" as const, data: s, date: s.createdAt }));
+      }).filter(entry => canUseVisualTools || !isAssistantVisualTool(entry.kind)).map(s => ({ type: "studio" as const, data: s, date: s.createdAt }));
 
       const merged = [...conversations, ...studioItems]
         .sort((a, b) => b.date.localeCompare(a.date))
@@ -100,7 +103,7 @@ export function AssistantQuickHistoryDropdown({
     } finally {
       setLoading(false);
     }
-  }, [branchId]);
+  }, [branchId, canUseVisualTools]);
 
   useEffect(() => {
     if (open) void load();
@@ -150,6 +153,7 @@ export function AssistantQuickHistoryDropdown({
   }
 
   const visibleItems = items
+    .filter(item => item.type !== "studio" || canUseVisualTools || !isAssistantVisualTool(item.data.kind))
     .sort((a, b) => b.date.localeCompare(a.date))
     .slice(0, MAX_ITEMS);
 

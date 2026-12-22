@@ -39,5 +39,6 @@ const AdminActionSchema = new Schema<IAdminAction>({
 AdminActionSchema.index({ actorId: 1, idempotencyKey: 1 }, { unique: true });
 AdminActionSchema.index({ status: 1, createdAt: 1 });
 AdminActionSchema.index({ auditPending: 1, auditNextAttemptAt: 1 });
+AdminActionSchema.index({ "auditEvent.companyCode": 1, status: 1, createdAt: -1 });
 
 export const AdminActionModel = model<IAdminAction>("AdminAction", AdminActionSchema);

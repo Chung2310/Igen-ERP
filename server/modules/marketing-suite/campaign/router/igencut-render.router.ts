@@ -4,7 +4,7 @@ import { createHash, createHmac, randomUUID } from "node:crypto";
 import { Transform } from "node:stream";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { listRenderDevices, renderDeviceName, RenderDevice, RenderTask, sourceBucket, ticketOwner } from "../service/igencut-render";
+import { slideStyles, listRenderDevices, renderDeviceName, RenderDevice, RenderTask, sourceBucket, ticketOwner } from "../service/igencut-render";
 import { saveUserGeneratedFileUrlToIgenDrive } from "../../../../service/igen-drive-generated.service";
 import { MarketingCampaignSlotModel } from "../model/marketing-campaign-slot.model";
 import { cloudinaryService } from "../../shared/service/cloudinary.service";
@@ -153,15 +153,16 @@ renderWorker.post("/claim", route(async (req,res) => {
     if (!objectId.test(String(resume.id)) || typeof resume.lease !== "string" || !resume.lease) return res.sendStatus(400);
     const identity = {_id:String(resume.id),owner:res.locals.owner,lease:resume.lease,...deviceScope(req)};
     const current = await RenderTask.findOneAndUpdate({...identity,status:"running"},{$set:{until:leaseUntil(),workerDeviceName}},{returnDocument:"after"});
-    if (current) return res.json({id:current.id,lease:current.lease,style:current.style,notes:current.notes,posts:current.posts,generation:current.generation || 0});
+    if (current) return res.json({id:current.id,lease:current.lease,style:current.style,aspectRatio:current.aspectRatio,notes:current.notes,posts:current.posts,generation:current.generation || 0});
     if (await RenderTask.exists({...identity,status:"done"})) return res.json({done:true});
     return res.sendStatus(409);
   }
   if (req.body?.ready !== true) return res.json(null);
   const lease = randomUUID();
-  const job = await RenderTask.findOneAndUpdate({ owner: res.locals.owner, ...deviceScope(req), $or: [{status:"waiting"}, {status:"running",until:{$lte:new Date()}}] },
+  const job = await RenderTask.findOneAndUpdate({ owner: res.locals.owner, ...deviceScope(req),
+    ...(req.body?.slides === true ? {} : {style:{$nin:slideStyles}}), $or: [{status:"waiting"}, {status:"running",until:{$lte:new Date()}}] },
     { $set: { status:"running", lease, until:leaseUntil(), progress:0, delivering:false, workerDeviceName } }, { sort:{ _id:1 },returnDocument:"after" });
-  return res.json(job ? { id:job.id, lease, style:job.style, notes:job.notes, posts:job.posts,generation:job.generation || 0 } : null);
+  return res.json(job ? { id:job.id, lease, style:job.style, aspectRatio:job.aspectRatio, notes:job.notes, posts:job.posts,generation:job.generation || 0 } : null);
 }));
 function claim(req: Request,res: Response) {
   return { _id: String(req.params.task), owner:res.locals.owner, ...deviceScope(req), status:"running", lease:req.get("x-render-lease") || "" };

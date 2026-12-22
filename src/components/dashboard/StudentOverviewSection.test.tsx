@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { FinancialReportsAccess } from "../../context/FinancialReportsAccess";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import StudentOverviewSection from "./StudentOverviewSection";
@@ -25,7 +26,7 @@ describe("StudentOverviewSection", () => {
   });
 
   it("shows tuition figures and several chart types within the shared overview style", () => {
-    const view = render(<StudentOverviewSection />);
+    const view = render(<FinancialReportsAccess.Provider value><StudentOverviewSection /></FinancialReportsAccess.Provider>);
     expect(screen.getByText("Tổng quan Học viên")).toBeTruthy();
     expect(screen.getByText("Số liệu học phí chi tiết")).toBeTruthy();
     expect(screen.getByText("Xu hướng đăng ký học viên")).toBeTruthy();
@@ -33,13 +34,17 @@ describe("StudentOverviewSection", () => {
     expect(screen.getByText("Học phí theo khóa học")).toBeTruthy();
     expect(screen.getByText("Sĩ số lớp đang mở")).toBeTruthy();
     expect(view.container.querySelectorAll(".finance-detail-value").length).toBeGreaterThanOrEqual(4);
+    view.rerender(<FinancialReportsAccess.Provider value={false}><StudentOverviewSection /></FinancialReportsAccess.Provider>);
+    expect(screen.queryByText("Còn phải thu")).toBeNull();
+    expect(screen.queryByText("Còn nợ học phí")).toBeNull();
+    expect(screen.getByText("Thu học phí trong kỳ")).toBeTruthy();
   });
 
   it("keeps KPI and chart cards visible when the branch has no students", () => {
     vi.mocked(useStudents).mockReturnValue({ students: [], loading: false, error: "", refetch: vi.fn(async () => {}) });
     vi.mocked(useCourses).mockReturnValue({ courses: [], loading: false, error: "", refetch: vi.fn(async () => {}) });
     vi.mocked(useBatches).mockReturnValue({ batches: [], loading: false, error: "", refetch: vi.fn(async () => {}) });
-    render(<StudentOverviewSection />);
+    render(<FinancialReportsAccess.Provider value><StudentOverviewSection /></FinancialReportsAccess.Provider>);
     expect(screen.getByText("Tình hình học viên")).toBeTruthy();
     expect(screen.getByText("Số liệu học phí chi tiết")).toBeTruthy();
     expect(screen.getByText("Xu hướng đăng ký học viên")).toBeTruthy();

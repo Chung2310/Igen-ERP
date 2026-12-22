@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, prefer-const */
 import { loadAgentSkill } from "../agents/campaign-utils";
+import { planInBatches, type ReportProgress } from "../campaign-planning";
 import {
   buildFaithfulVisualGuardrail,
   extractSourceBrief,
@@ -21,7 +22,7 @@ export class GeminiMarketingService {
 
   async conductWebResearch(prompt: string): Promise<string> {
     try {
-      console.log(`[geminiService] Conducting web research with OpenRouter for prompt: "${prompt}"`);
+      console.log("[geminiService] Starting campaign research");
 
       const systemInstruction = `Bạn là một chuyên gia nghiên cứu thị trường và social listening. Hãy thực hiện tìm kiếm trên internet và các mạng xã hội để tổng hợp thông tin chi tiết về chủ đề sau:
 "${prompt}"
@@ -45,8 +46,8 @@ Hãy viết báo cáo bằng tiếng Việt, định dạng Markdown rõ ràng, 
       console.log(`[geminiService] Web research completed via OpenRouter. Report length: ${researchText.length} characters.`);
       return researchText;
     } catch (error: any) {
-      console.error("[geminiService] Web research via OpenRouter failed:", error);
-      return `Lỗi trong quá trình nghiên cứu tự động: ${error?.message || error}`;
+      console.warn("[geminiService] Campaign research unavailable", { status: error?.status, code: error?.providerCode });
+      return "";
     }
   }
 
@@ -526,6 +527,7 @@ Trả về kết quả ở định dạng JSON phù hợp chính xác với cấ
   }
 
   async generateScheduledCampaign(input: {
+    report?: ReportProgress;
     prompt: string;
     startDate: string;
     endDate: string;
@@ -567,8 +569,8 @@ Trả về kết quả ở định dạng JSON phù hợp chính xác với cấ
     }
 
     const dayCount = Math.floor((end.getTime() - start.getTime()) / 86400000) + 1;
-    if (dayCount > 90) {
-      throw new Error("Mỗi chiến dịch tối đa 90 ngày.");
+    if (dayCount > 93) {
+      throw new Error("Mỗi chiến dịch tối đa 93 ngày.");
     }
 
     const slots: Array<{ scheduledDate: string; scheduledTime: string; channel: string }> = [];
@@ -607,20 +609,22 @@ Trả về kết quả ở định dạng JSON phù hợp chính xác với cấ
       (input.rules.allowTextOnlyFallback !== undefined ? `- Cho phép bài viết chỉ có chữ (text-only fallback): ${input.rules.allowTextOnlyFallback ? "Có" : "Không"}\n` : "")
       : "";
 
-    const prompt = `${skillPrefix}Bạn là chiến lược gia marketing đa kênh.
+    return planInBatches(slots, async (batch, context) => {
+      const prompt = `${skillPrefix}Bạn là chiến lược gia marketing đa kênh.
 Từ brief duy nhất bên dưới, hãy lập chiến lược và brief riêng cho đúng các slot đăng đã định sẵn.
-KHÔNG viết nội dung bài đăng hoàn chỉnh, caption, outline quay hay media prompt ở bước này.
+KHÔNG viết nội dung bài đăng hoàn chỉnh, caption hay outline quay ở bước này.
+${context}
 
 BRIEF CHIẾN DỊCH:
 ${input.prompt}${researchSection}${rulesSection}
 
 LỊCH BẮT BUỘC (giữ nguyên scheduledDate, scheduledTime và channel của từng phần tử):
-${JSON.stringify(slots)}
+${JSON.stringify(batch)}
 
 Yêu cầu:
 - Viết toàn bộ nội dung hướng tới người dùng bằng tiếng Việt tự nhiên, gồm campaignTitle, contentPillars, pillar, objective và topicBrief. Không dùng câu mô tả tiếng Anh, trừ tên riêng, tên sản phẩm hoặc thuật ngữ không có cách gọi tiếng Việt phù hợp.
 - Đề xuất 3-6 content pillars xuyên suốt chiến dịch.
-- Trả về đúng ${totalPosts} slot, theo đúng thứ tự lịch.
+- Trả về đúng ${batch.length} slot, theo đúng thứ tự lịch.
 - Giữ nguyên scheduledDate, scheduledTime và channel của mỗi slot.
 - Mỗi slot gồm pillar, objective, topicBrief, mediaType và prompt cho AI Studio bằng tiếng Việt. Mỗi prompt dài tối đa 350 ký tự, dùng được độc lập, bám sát chủ đề riêng của bài và nhận diện thương hiệu trong brief. Không bịa thông tin, không chép lại caption.
 - studioImagePrompt mô tả chủ thể, bối cảnh, bố cục, ánh sáng và bảng màu. Để trống cho TikTok.
@@ -632,76 +636,74 @@ Yêu cầu:
 
 Trả về JSON đúng schema.`;
 
-    const response = await generateText(GEMINI_HEAVY_MODEL, prompt, {
-      responseMimeType: "application/json",
-      responseSchema: {
-        type: Type.OBJECT,
-        properties: {
-          campaignTitle: { type: Type.STRING },
-          contentPillars: { type: Type.ARRAY, items: { type: Type.STRING } },
-          slots: {
-            type: Type.ARRAY,
-            items: {
-              type: Type.OBJECT,
-              properties: {
-                scheduledDate: { type: Type.STRING },
-                scheduledTime: { type: Type.STRING },
-                channel: { type: Type.STRING },
-                pillar: { type: Type.STRING },
-                objective: { type: Type.STRING },
-                topicBrief: { type: Type.STRING },
-                studioImagePrompt: { type: Type.STRING },
-                studioVideoPrompt: { type: Type.STRING },
-                mediaType: { type: Type.STRING },
+      const response = await generateText(GEMINI_HEAVY_MODEL, prompt, {
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            campaignTitle: { type: Type.STRING },
+            contentPillars: { type: Type.ARRAY, items: { type: Type.STRING } },
+            slots: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  scheduledDate: { type: Type.STRING },
+                  scheduledTime: { type: Type.STRING },
+                  channel: { type: Type.STRING },
+                  pillar: { type: Type.STRING },
+                  objective: { type: Type.STRING },
+                  topicBrief: { type: Type.STRING },
+                  studioImagePrompt: { type: Type.STRING },
+                  studioVideoPrompt: { type: Type.STRING },
+                  mediaType: { type: Type.STRING },
+                },
+                required: ["scheduledDate", "scheduledTime", "channel", "pillar", "objective", "topicBrief", "mediaType", "studioImagePrompt", "studioVideoPrompt"],
               },
-              required: ["scheduledDate", "scheduledTime", "channel", "pillar", "objective", "topicBrief", "mediaType", "studioImagePrompt", "studioVideoPrompt"],
             },
           },
+          required: ["campaignTitle", "contentPillars", "slots"],
         },
-        required: ["campaignTitle", "contentPillars", "slots"],
-      },
-      images: input.images,
-      maxRetries: 1,
-      timeoutMs: 60_000,
-    });
+        images: input.images,
+        maxRetries: 1,
+        timeoutMs: 60_000,
+      });
 
-    const parsed = safeParseJson(response.text || "{}");
-    const generatedSlots = Array.isArray(parsed.slots) ? parsed.slots : [];
-    if (generatedSlots.length !== slots.length) {
-      throw new Error(`AI trả về ${generatedSlots.length}/${slots.length} slot. Vui lòng thử lại.`);
-    }
+      const parsed = safeParseJson(response.text || "{}");
+      const generatedSlots = Array.isArray(parsed.slots) ? parsed.slots : [];
+      if (generatedSlots.length !== batch.length) {
+        throw Object.assign(new Error(`AI trả về ${generatedSlots.length}/${batch.length} bài.`), { providerCode: "INCOMPLETE_PLAN" });
+      }
 
-    const plannedSlots = slots.map((slot, index) => {
-      const item = generatedSlots[index] || {};
-      const channel: "Facebook" | "TikTok" | "Zalo" = slot.channel === "TikTok" ? "TikTok" : slot.channel === "Zalo" ? "Zalo" : "Facebook";
-      const requestedMediaType = String(item.mediaType || "").trim();
-      const mediaType = channel === "Zalo" ? "image" : channel === "TikTok"
-        ? "video"
-        : (["text", "image", "video"].includes(requestedMediaType) ? requestedMediaType : "image");
+      const plannedSlots = batch.map((slot, index) => {
+        const item = generatedSlots[index] || {};
+        const channel: "Facebook" | "TikTok" | "Zalo" = slot.channel === "TikTok" ? "TikTok" : slot.channel === "Zalo" ? "Zalo" : "Facebook";
+        const requestedMediaType = String(item.mediaType || "").trim();
+        const mediaType = channel === "Zalo" ? "image" : channel === "TikTok"
+          ? "video"
+          : (["text", "image", "video"].includes(requestedMediaType) ? requestedMediaType : "image");
+        return {
+          ...slot,
+          channel,
+          pillar: String(item.pillar || "Nội dung cốt lõi").trim(),
+          objective: String(item.objective || "Tăng nhận diện").trim(),
+          topicBrief: String(item.topicBrief || "").trim(),
+          studioImagePrompt: channel === "TikTok" ? "" : String(item.studioImagePrompt || "").trim().slice(0, 2000),
+          studioVideoPrompt: channel === "Zalo" ? "" : String(item.studioVideoPrompt || "").trim().slice(0, 10000),
+          mediaType: mediaType as "text" | "image" | "video" | "human-video",
+        };
+      });
+
+      const contentPillars = (Array.isArray(parsed.contentPillars) ? parsed.contentPillars : [])
+        .map((pillar: unknown) => String(pillar || "").trim())
+        .filter(Boolean)
+        .slice(0, 6);
       return {
-        ...slot,
-        channel,
-        pillar: String(item.pillar || "Nội dung cốt lõi").trim(),
-        objective: String(item.objective || "Tăng nhận diện").trim(),
-        topicBrief: String(item.topicBrief || "").trim(),
-        studioImagePrompt: channel === "TikTok" ? "" : String(item.studioImagePrompt || "").trim().slice(0, 2000),
-        studioVideoPrompt: channel === "Zalo" ? "" : String(item.studioVideoPrompt || "").trim().slice(0, 10000),
-        mediaType: mediaType as "text" | "image" | "video" | "human-video",
+        campaignTitle: String(parsed.campaignTitle || "Chiến dịch AI").trim(),
+        contentPillars: contentPillars.length > 0 ? contentPillars : ["Nội dung cốt lõi"],
+        slots: plannedSlots,
       };
-    });
-
-    if (plannedSlots.some((slot) => !slot.topicBrief)) {
-      throw new Error("AI trả về slot chưa có topic brief.");
-    }
-    const contentPillars = (Array.isArray(parsed.contentPillars) ? parsed.contentPillars : [])
-      .map((pillar: unknown) => String(pillar || "").trim())
-      .filter(Boolean)
-      .slice(0, 6);
-    return {
-      campaignTitle: String(parsed.campaignTitle || "Chiến dịch AI").trim(),
-      contentPillars: contentPillars.length > 0 ? contentPillars : ["Nội dung cốt lõi"],
-      slots: plannedSlots,
-    };
+    }, input.report);
   }
 
   async generateCampaignCandidate(input: {

@@ -2,13 +2,14 @@ import React from "react";
 import { superAdminUserAccessService, type PermissionCatalogEntry } from "../../../services/superAdminUserAccessService";
 
 type Props = {
+  fixedRoles?: boolean;
   tenantId: string;
   role: string;
   permissions: string[];
   onSave: (role: string, permissions: string[], reason: string) => Promise<void>;
 };
 
-export function RolePermissionEditor({ tenantId, role, permissions, onSave }: Props) {
+export function RolePermissionEditor({ fixedRoles, tenantId, role, permissions, onSave }: Props) {
   const [nextRole, setRole] = React.useState(role);
   const [selected, setSelected] = React.useState<string[]>(permissions || []);
   const [catalog, setCatalog] = React.useState<PermissionCatalogEntry[]>([]);
@@ -26,10 +27,11 @@ export function RolePermissionEditor({ tenantId, role, permissions, onSave }: Pr
   }
 
   React.useEffect(() => {
+    if (fixedRoles) return;
     superAdminUserAccessService.permissionCatalog()
       .then((r) => { setCatalog((r.catalog || []).filter((entry) => entry.code !== "*")); setCatalogError(false); })
       .catch(() => { setCatalog([]); setCatalogError(true); });
-  }, []);
+  }, [fixedRoles]);
 
   const groups = React.useMemo(() => {
     const map = new Map<string, PermissionCatalogEntry[]>();
@@ -58,7 +60,7 @@ export function RolePermissionEditor({ tenantId, role, permissions, onSave }: Pr
       setSaving(true);
       try {
         const minimal = selected.filter((code) => code !== "*" && !(code.endsWith(":read") && selected.includes(`${code.slice(0, -5)}:manage`)));
-        await onSave(nextRole, minimal, reason.trim());
+        await onSave(nextRole, fixedRoles ? [] : minimal, reason.trim());
         setReason("");
       } catch {
         return;
@@ -68,13 +70,15 @@ export function RolePermissionEditor({ tenantId, role, permissions, onSave }: Pr
     }}>
       <label className="block text-sm text-slate-300">Vai trò
         <select aria-label="Vai trò" value={nextRole} onChange={(event) => setRole(event.target.value)} disabled={saving} className="mt-1 w-full rounded-lg border border-white/10 bg-slate-800 p-2 text-white">
-          <option value="user">Người dùng</option>
+          <option value="user">Nhân viên</option>
+          <option value="manager">Quản lý</option>
           <option value="admin">Quản trị viên</option>
         </select>
       </label>
 
-      {catalogError && <p role="alert" className="rounded-lg border border-red-500/30 bg-red-950/30 p-3 text-sm text-red-300">Không thể tải danh mục quyền. Vui lòng thử lại sau.</p>}
-      {!catalogError && groups.length > 0 && (
+      {fixedRoles && <p className="text-pretty text-sm">Gói Cơ bản dùng quyền mặc định của từng vai trò. Quyền bổ sung đã lưu tạm ngưng áp dụng.</p>}
+      {!fixedRoles && catalogError && <p role="alert" className="rounded-lg border border-red-500/30 bg-red-950/30 p-3 text-sm text-red-300">Không thể tải danh mục quyền. Vui lòng thử lại sau.</p>}
+      {!fixedRoles && !catalogError && groups.length > 0 && (
         <div className="space-y-2">
           <p className="text-sm text-slate-300">Quyền bổ sung ngoài vai trò</p>
           <p className="text-[11px] text-slate-500">Các quyền tick ở đây được cộng thêm vào quyền mặc định của vai trò, không thay thế chúng.</p>

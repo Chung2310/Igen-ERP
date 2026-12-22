@@ -17,6 +17,7 @@ import { readLeadContractWorkbook, reconcileLeadContracts } from "./lead-contrac
 import { recordLeadContractPhoto } from "./lead-contract.service";
 import { processLeadContractMessage } from "./lead-contract-ocr";
 
+vi.mock("../../../../service/erp-features", () => ({ hasAdvancedFeatures: async () => true }));
 vi.mock("./ai-reply-provider", () => ({ generateReplyCompletion: vi.fn() }));
 vi.mock("../webhook-access", () => ({ canProcessMessengerWebhook: async () => true }));
 vi.mock("./chat-image-context", async importOriginal => ({

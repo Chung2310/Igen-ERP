@@ -7,7 +7,7 @@ import { aiProgress, aiRequestDescription, exportTaskDescription, type AiTaskHan
 export class ApiError extends Error { constructor(message: string, readonly status: number) { super(userMessage({ message, status })); } }
 async function quotationApiError(response: Response) { const error = await parseApiErrorResponse(response); return Object.assign(new ApiError(error.message, error.status), { code: error.code, requestId: error.requestId, details: error.details }); }
 const revisions = new Map<string, string>();
-type Scope = { user: User; companyCode: string; branchId: string; capabilities: string[]; modules?: string[]; controller: AbortController };
+type Scope = { advanced?: boolean; complete?: boolean; user: User; companyCode: string; branchId: string; capabilities: string[]; modules?: string[]; controller: AbortController };
 let activeScope: Scope | null = null;
 export function configureQuotationClient(value: Omit<Scope, "controller">) {
   resetAiProgressTracking();
@@ -20,6 +20,18 @@ export function configureQuotationClient(value: Omit<Scope, "controller">) {
 function currentScope() { if (!activeScope) throw new ApiError("Phiên Báo giá chưa sẵn sàng. Vui lòng mở lại phân hệ.", 401); return activeScope; }
 export function quotationClientUser() { return currentScope().user; }
 export function hasQuotationCapability(code: string) {
+  if (/^quotation-(price-book|contract|approval):/.test(code) && !activeScope?.advanced) return false;
+  if (/^quotation-(ai|acceptance|settlement|budget):/.test(code) && !activeScope?.complete) return false;
+  return hasQuotationPermission(code);
+}
+
+// Standard customer quotes use catalog lookup and suggestions on every plan.
+export function hasCustomerQuoteCapability(code: string) {
+  if (code === "quotation-price-book:read" || code === "quotation-ai:manage") return hasQuotationPermission(code);
+  return hasQuotationCapability(code);
+}
+
+function hasQuotationPermission(code: string) {
   const permissions = activeScope?.capabilities || [];
   return permissions.includes("*") || permissions.includes(code) || (code.endsWith(":read") && permissions.includes(code.replace(/:read$/, ":manage")));
 }

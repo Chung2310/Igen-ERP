@@ -12,7 +12,7 @@ export type CampaignActivationIssue = {
 export class MarketingCampaignRequestError extends Error {
   readonly issues: CampaignActivationIssue[];
 
-  constructor(message: string, issues?: CampaignActivationIssue[]) {
+  constructor(message: string, issues?: CampaignActivationIssue[], readonly status = 0) {
     super(message);
     this.name = 'MarketingCampaignRequestError';
     this.issues = issues || [];
@@ -530,6 +530,26 @@ export interface MarketingCampaignCalendarSlot {
   topicBrief: string;
 }
 
+function campaignError(status: number, result: {
+  errors?: unknown; message?: string; error?: { details?: unknown; message?: string; requestId?: string };
+}) {
+  const details = result.errors ?? result.error?.details;
+  const fields = details && typeof details === 'object'
+    ? Object.values(details).flat().filter((item): item is string => typeof item === 'string') : [];
+  if (fields.length) return fields.slice(0, 3).join(' ')
+    .replaceAll('sourceBrief', 'Nội dung và tài liệu đính kèm')
+    .replaceAll('postingTimes', 'Giờ đăng').replaceAll('postsPerDay', 'Số bài mỗi ngày');
+  if (status === 413) return 'Dữ liệu gửi lên quá lớn. Hãy giảm dung lượng tệp đính kèm.';
+  if (status === 504 || status === 408) return 'Máy chủ phản hồi quá lâu. Kiểm tra danh sách chiến dịch trước khi thử lại.';
+  if (status === 502 || status === 503) return 'Máy chủ tạm thời không phản hồi. Hãy thử lại sau ít phút.';
+  const message = result.error?.message || result.message;
+  if (typeof message === 'string') return message + (result.error?.requestId ? (message.endsWith('.') ? ' ' : '. ') + 'Mã tra cứu ' + result.error.requestId : '');
+  if (status === 429) return 'Có quá nhiều yêu cầu. Hãy đợi ít phút rồi thử lại.';
+  if (status === 401) return 'Phiên đăng nhập hết hạn. Vui lòng đăng nhập lại.';
+  if (status === 403) return 'Tài khoản chưa có quyền thực hiện thao tác này.';
+  return `Không nhận được phản hồi hợp lệ từ máy chủ (HTTP ${status}).`;
+}
+
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
   let response: Response;
   try {
@@ -542,12 +562,12 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
       },
     });
   } catch (error) {
-    if (error instanceof DOMException && error.name === 'AbortError') {
-      throw new Error('AI xử lý quá lâu. Hãy kiểm tra lại trạng thái campaign trước khi thử lại.');
-    }
+    if ((error instanceof Error || error instanceof DOMException) && ['AbortError', 'TimeoutError'].includes(error.name))
+      throw new MarketingCampaignRequestError('Phản hồi quá chậm. Kiểm tra trạng thái chiến dịch trước khi thử lại.');
+    if (error instanceof TypeError) throw new MarketingCampaignRequestError('Không kết nối được với máy chủ. Hãy kiểm tra kết nối mạng.');
     throw error;
   }
-  const result = await response.json().catch(() => ({}));
+  const result = (await response.json().catch(() => null)) ?? {};
   if (!response.ok) {
     const issues = Array.isArray(result.issues)
       ? result.issues.filter((issue: unknown): issue is CampaignActivationIssue => (
@@ -557,7 +577,7 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
         && typeof (issue as CampaignActivationIssue).message === 'string'
       ))
       : undefined;
-    throw new MarketingCampaignRequestError(result.message || 'Không thể xử lý chiến dịch.', issues);
+    throw new MarketingCampaignRequestError(campaignError(response.status, result), issues, response.status);
   }
   return result.data as T;
 }
@@ -576,6 +596,7 @@ export interface CreateMarketingCampaignInput {
   qualityMode?: 'premium' | 'budget';
   publishMode?: 'auto' | 'manual';
   studioFilePosts?: number[];
+  studioPlans?: import("../../../../../shared/marketing-suite/campaign-studio").CampaignStudioPlan[];
   studioPrompts?: { post: number; image?: string; video?: string }[];
   aiMediaTypes?: ('image' | 'video')[];
   studioImageRatio?: '1:1' | '9:16' | '16:9';
@@ -593,7 +614,7 @@ export interface CreateMarketingCampaignInput {
   apifySources?: string[];
 }
 
-export type RenderVideoInput = { posts: number[]; sourceId: string; clipId?: string; style: string; notes: string; targetDevice?: string };
+export type RenderVideoInput = { posts: number[]; sourceId?: string; aspectRatio?: "9:16" | "16:9"; clipId?: string; style: string; notes: string; targetDevice?: string };
 export type RenderDeviceOption = { device: string; name: string; busy: boolean };
 export type IGenCutPairing = { pairingToken: string; expiresAt: number };
 export type RenderSourceMedia = {
@@ -608,7 +629,88 @@ export type RenderVideoState = {
   status: string; progress: number; delivering?: boolean; error?: string; result?: string;
   targetDeviceName?: string; workerDeviceName?: string | null;
 };
+type CreationResult = {
+  campaign: MarketingCampaignSummary;
+  onlineDevices?: number;
+  preparation: { enqueued: number; deferred: number };
+};
+type CreationStatus = { state: 'running'; message: string } | { state: 'failed'; message: string } | ({ state: 'completed' } & CreationResult);
+const campaignUrl = '/api/v1/marketing-campaigns';
+
+// Storage can be disabled. Retain the current attempt in memory in that case.
+const pendingPlans = new Map<string, string>();
+async function planAttempt(body: string) {
+  const digest = crypto.subtle && await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body));
+  const key = digest ? 'campaign.pending.' + Array.from(new Uint8Array(digest)).join('.') : body;
+  let id = pendingPlans.get(key);
+  if (digest) {
+    try { id ||= sessionStorage.getItem(key) || undefined; } catch { /* tab storage unavailable */ }
+  }
+  if (!id) {
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    id = Array.from(bytes, value => value.toString(16).padStart(2, '0')).join('')
+      .replace(/^(........)(....)(....)(....)(............)$/, '$1-$2-$3-$4-$5');
+    if (digest) {
+      try { sessionStorage.setItem(key, id); } catch { /* use memory only */ }
+    }
+  }
+  pendingPlans.set(key, id);
+  return { id, clear() {
+    pendingPlans.delete(key);
+    if (digest) {
+      try { sessionStorage.removeItem(key); } catch { /* use memory only */ }
+    }
+  } };
+}
+
+async function createPlan(body: string, progress: (message: string) => void): Promise<CreationResult> {
+  const { id, clear } = await planAttempt(body);
+  let accepted = false;
+  let failures = 0;
+  for (;;) {
+    let job: CreationStatus;
+    try {
+      if (!accepted) {
+        const data = await request<{ jobId: string }>(campaignUrl + '/creation-jobs', {
+          method: 'POST', headers: { 'Idempotency-Key': id }, body, signal: AbortSignal.timeout(45_000),
+        });
+        if (data?.jobId !== id) throw new MarketingCampaignRequestError('Máy chủ chưa xác nhận lượt tạo.');
+        accepted = true;
+      }
+      job = await request<CreationStatus>(campaignUrl + '/creation-jobs/' + id, {
+        cache: 'no-store', signal: AbortSignal.timeout(15_000),
+      });
+      if (!job || !['running', 'completed', 'failed'].includes(job.state))
+        throw new MarketingCampaignRequestError('Chưa nhận được trạng thái tạo chiến dịch.');
+      failures = 0;
+    } catch (error) {
+      const status = error instanceof MarketingCampaignRequestError ? error.status : -1;
+      if ([0, 408, 429, 502, 503, 504].includes(status) && ++failures <= 3) {
+        progress('Kết nối gián đoạn. Đang kiểm tra lại cùng lượt tạo…');
+        await new Promise(resolve => setTimeout(resolve, 1500 * failures));
+        continue;
+      }
+      if (!accepted && [400, 409, 413, 422].includes(status)) clear();
+      if (accepted || [0, 408, 502, 503, 504].includes(status)) {
+        const message = error instanceof Error ? error.message : 'Chưa nhận được kết quả.';
+        throw new MarketingCampaignRequestError(message + ' Mã tra cứu ' + id.slice(0, 8) + '. Kiểm tra danh sách chiến dịch trước khi tạo lại.');
+      }
+      throw error;
+    }
+    if (job.state !== 'running') {
+      clear();
+      if (job.state === 'failed') throw new MarketingCampaignRequestError(job.message + ' Mã tra cứu ' + id.slice(0, 8));
+      return job;
+    }
+    progress(job.message);
+    await new Promise(resolve => setTimeout(resolve, 2500));
+  }
+}
+
 export const marketingCampaignService = {
+  uploadStudioReference(file: Blob) {
+    return request<{id:string}>(campaignUrl + '/studio-references', { method: 'POST', headers: {'Content-Type':'application/octet-stream'}, body: file });
+  },
   optimizeStudioPrompt(kind: 'image' | 'video', prompt: string) {
     return request<{ prompt: string }>(`/api/v1/chatbot/assistant/studio/${kind}s/optimize-prompt`, {
       method: 'POST', body: JSON.stringify({ prompt }),
@@ -647,14 +749,12 @@ export const marketingCampaignService = {
     );
   },
 
-  create(input: CreateMarketingCampaignInput) {
-    return request<{
-      campaign: MarketingCampaignSummary;
-      onlineDevices?: number;
-      preparation: { enqueued: number; deferred: number };
-    }>('/api/v1/marketing-campaigns', {
+  create(input: CreateMarketingCampaignInput, progress: (message: string) => void = () => {}) {
+    const body = JSON.stringify(input);
+    if (input.campaignType === 'campaign') return createPlan(body, progress);
+    return request<CreationResult>(campaignUrl, {
       method: 'POST',
-      body: JSON.stringify(input),
+      body,
       signal: AbortSignal.timeout(240_000),
     });
   },

@@ -1,3 +1,4 @@
+import { hasAdvancedFeatures } from "../service/erp-features";
 import { Response } from "express";
 import { AuthenticatedRequest, getEffectivePermissions } from "../middleware/auth";
 import { dashboardService, DashboardRange } from "../service/dashboard.service";
@@ -102,6 +103,11 @@ export const dashboardController = {
         range
       );
 
+      if (!await hasAdvancedFeatures(req.user.companyCode)) {
+        const { receivables, students, ...overview } = data;
+        const { outstandingDebt, unpaidStudentCount, ...studentSummary } = students;
+        return res.status(200).json({ status: "success", data: { ...overview, students: studentSummary } });
+      }
       return res.status(200).json({ status: "success", data });
     } catch (error: any) {
       console.error("[dashboardController.getSummary] Error:", error);

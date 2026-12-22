@@ -1,3 +1,4 @@
+import { useFinancialReportsAccess } from "../../context/FinancialReportsAccess";
 import { useMemo } from "react";
 import { useReducedMotion } from "motion/react";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, ComposedChart, Legend, LabelList, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -41,6 +42,7 @@ function ChartCard({ title, children, hasData, kind = "training", className = ""
 }
 
 export default function StudentOverviewSection() {
+  const canReport = useFinancialReportsAccess();
   const period = useOverviewPeriod();
   const { students, loading: studentsLoading, error: studentsError } = useStudents();
   const { courses, loading: coursesLoading, error: coursesError } = useCourses();
@@ -64,12 +66,12 @@ export default function StudentOverviewSection() {
     { label: "Đang học", value: data.counts.studying },
     { label: "Đã tốt nghiệp", value: data.counts.graduated },
     { label: "Lớp đang / sắp mở", value: data.counts.activeBatches },
-    { label: "Còn nợ học phí", value: data.counts.debtors },
+    ...(canReport ? [{ label: "Còn nợ học phí", value: data.counts.debtors }] : []),
   ];
   const financial = [
     { label: "Tổng học phí", value: !studentsError && data.counts.feeKnown ? data.tuition.totalFee : null, tone: "blue" },
     { label: "Đã đóng lũy kế", value: !studentsError && data.counts.feeKnown ? data.tuition.totalPaid : null, tone: "teal" },
-    { label: "Còn phải thu", value: !studentsError && data.counts.feeKnown ? data.tuition.outstanding : null, tone: "orange" },
+    ...(canReport ? [{ label: "Còn phải thu", value: !studentsError && data.counts.feeKnown ? data.tuition.outstanding : null, tone: "orange" }] : []),
     { label: "Thu trong kỳ", value: studentsError ? null : data.tuition.collectedInPeriod, tone: "violet" },
   ];
 
@@ -95,7 +97,7 @@ export default function StudentOverviewSection() {
             <section className="finance-chart-card" aria-label="Số liệu học phí chi tiết">
               <div className="mb-3 flex flex-wrap items-end justify-between gap-2"><h3 className="text-balance text-sm font-semibold text-on-surface">Số liệu học phí chi tiết</h3><span className="text-xs text-on-surface-variant">Đơn vị: VND</span></div>
               <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">{financial.map(item => <div key={item.label} className="min-w-0"><dt className="text-pretty text-xs text-on-surface-variant">{item.label}</dt><dd className={cn("mt-0.5 break-words text-xl font-bold tabular-nums", item.value === null ? "text-on-surface-variant" : `finance-detail-value finance-detail-value--${item.tone}`)}>{item.value === null ? "—" : money(item.value)}</dd></div>)}</dl>
-              <p className="mt-3 text-pretty text-xs text-on-surface-variant">Tổng học phí và số dư là lũy kế theo hồ sơ hiện tại. Thu trong kỳ lấy từ lịch sử thanh toán có ngày hợp lệ; {data.counts.feeKnown}/{data.counts.students} hồ sơ có học phí.</p>
+              <p className="mt-3 text-pretty text-xs text-on-surface-variant">Tổng học phí là lũy kế theo hồ sơ hiện tại. Thu trong kỳ lấy từ lịch sử thanh toán có ngày hợp lệ; {data.counts.feeKnown}/{data.counts.students} hồ sơ có học phí.</p>
             </section>
 
             <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 xl:grid-cols-3">
@@ -108,15 +110,15 @@ export default function StudentOverviewSection() {
               <ChartCard title="Thu học phí trong kỳ" hasData={data.trend.some(row => row.collected > 0)} className="xl:col-span-2" href={tuitionHref} kind="payroll" emptyText="Chưa có giao dịch học phí có ngày hợp lệ trong kỳ này.">
                 <div role="img" aria-label="Tiền học phí đã thu theo thời gian" className="h-56 min-w-0"><OverviewChartViewport><ResponsiveContainer width="100%" height="100%"><BarChart data={data.trend} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}><CartesianGrid stroke="var(--color-outline-variant)" strokeDasharray="3 3" vertical={false} /><XAxis axisLine={false} tickLine={false} dataKey="label" tick={{ fontSize: 10 }} /><YAxis axisLine={false} tickLine={false} tickFormatter={shortMoney} tick={{ fontSize: 10 }} width={55} /><Tooltip formatter={moneyTooltip} /><Bar dataKey="collected" name="Đã thu" fill={colors[1]} maxBarSize={34} isAnimationActive={chartMotion} /></BarChart></ResponsiveContainer></OverviewChartViewport></div>
               </ChartCard>
-              <ChartCard title="Cơ cấu học phí" hasData={feeSplit.length > 0} kind="payroll" href={tuitionHref}>
+              {canReport && <ChartCard title="Cơ cấu học phí" hasData={feeSplit.length > 0} kind="payroll" href={tuitionHref}>
                 <div role="img" aria-label="Học phí đã đóng và còn phải thu" className="h-56 min-w-0"><OverviewChartViewport><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={feeSplit} dataKey="value" nameKey="name" cx="50%" cy="47%" innerRadius="52%" outerRadius="75%" stroke="none" paddingAngle={2} isAnimationActive={chartMotion}>{feeSplit.map((row, index) => <Cell key={row.name} fill={index === 0 ? colors[1] : colors[2]} />)}</Pie><Tooltip formatter={moneyTooltip} /><Legend verticalAlign="bottom" wrapperStyle={{ fontSize: 11 }} /></PieChart></ResponsiveContainer></OverviewChartViewport></div>
-              </ChartCard>
+              </ChartCard>}
               <ChartCard title="Học viên theo khóa học" hasData={data.courses.length > 0} href="/quan-ly-hoc-vien?sub=khoa-hoc">
                 <div role="img" aria-label="Số học viên theo khóa học" className="h-56 min-w-0"><OverviewChartViewport><ResponsiveContainer width="100%" height="100%"><BarChart data={data.courses} layout="vertical" margin={{ left: 0, right: 52, top: 4, bottom: 0 }}><XAxis axisLine={false} tickLine={false} type="number" allowDecimals={false} tick={{ fontSize: 10 }} /><YAxis axisLine={false} tickLine={false} type="category" dataKey="name" width={96} tick={{ fontSize: 10 }} /><Tooltip formatter={countTooltip} /><Bar dataKey="value" name="Học viên" fill={colors[0]} maxBarSize={19} isAnimationActive={chartMotion}><LabelList dataKey="value" position="right" fill="var(--color-on-surface-variant)" fontSize={11} formatter={(value: unknown) => typeof value === "number" && value > 0 ? integer(value) : ""} /></Bar></BarChart></ResponsiveContainer></OverviewChartViewport></div>
               </ChartCard>
-              <ChartCard title="Học phí theo khóa học" hasData={data.tuitionByCourse.some(row => row.total > 0)} className="xl:col-span-2" kind="payroll" href={tuitionHref}>
+              {canReport && <ChartCard title="Học phí theo khóa học" hasData={data.tuitionByCourse.some(row => row.total > 0)} className="xl:col-span-2" kind="payroll" href={tuitionHref}>
                 <div role="img" aria-label="Học phí đã đóng và còn phải thu theo khóa học" className="h-56 min-w-0"><OverviewChartViewport><ResponsiveContainer width="100%" height="100%"><ComposedChart data={data.tuitionByCourse} layout="vertical" margin={{ left: 0, right: 12, top: 4, bottom: 0 }}><XAxis axisLine={false} tickLine={false} type="number" tickFormatter={shortMoney} tick={{ fontSize: 10 }} /><YAxis axisLine={false} tickLine={false} type="category" dataKey="name" width={105} tick={{ fontSize: 10 }} /><Tooltip formatter={moneyTooltip} /><Legend wrapperStyle={{ fontSize: 11 }} /><Bar dataKey="paid" name="Đã đóng" stackId="tuition" fill={colors[1]} maxBarSize={21} isAnimationActive={chartMotion} /><Bar dataKey="outstanding" name="Còn phải thu" stackId="tuition" fill={colors[2]} maxBarSize={21} isAnimationActive={chartMotion} /></ComposedChart></ResponsiveContainer></OverviewChartViewport></div>
-              </ChartCard>
+              </ChartCard>}
               <ChartCard title="Nguồn học viên" hasData={data.referral.length > 0} href={studentHref}>
                 <div role="img" aria-label="Cơ cấu nguồn học viên" className="h-56 min-w-0"><OverviewChartViewport><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={data.referral} dataKey="value" nameKey="name" cx="50%" cy="47%" outerRadius="74%" stroke="none" isAnimationActive={chartMotion}>{data.referral.map((row, index) => <Cell key={row.name} fill={colors[index % colors.length]} />)}</Pie><Tooltip formatter={countTooltip} /><Legend verticalAlign="bottom" wrapperStyle={{ fontSize: 11 }} /></PieChart></ResponsiveContainer></OverviewChartViewport></div>
               </ChartCard>
@@ -127,9 +129,9 @@ export default function StudentOverviewSection() {
                 <div role="img" aria-label="Sĩ số và chỉ tiêu các lớp đang mở" className="h-56 min-w-0"><OverviewChartViewport><ResponsiveContainer width="100%" height="100%"><ComposedChart data={data.batchLoad} layout="vertical" margin={{ left: 0, right: 52, top: 4, bottom: 0 }}><XAxis axisLine={false} tickLine={false} type="number" allowDecimals={false} tick={{ fontSize: 10 }} /><YAxis axisLine={false} tickLine={false} type="category" dataKey="name" width={95} tick={{ fontSize: 10 }} /><Tooltip formatter={countTooltip} /><Legend wrapperStyle={{ fontSize: 11 }} /><Bar dataKey="capacity" name="Chỉ tiêu" fill={colors[0]} maxBarSize={14} isAnimationActive={chartMotion}><LabelList dataKey="capacity" position="right" fill="var(--color-on-surface-variant)" fontSize={11} formatter={(value: unknown) => typeof value === "number" && value > 0 ? integer(value) : ""} /></Bar><Bar dataKey="learners" name="Đã xếp" fill={colors[1]} maxBarSize={14} isAnimationActive={chartMotion}><LabelList dataKey="learners" position="right" fill="var(--color-on-surface-variant)" fontSize={11} formatter={(value: unknown) => typeof value === "number" && value > 0 ? integer(value) : ""} /></Bar></ComposedChart></ResponsiveContainer></OverviewChartViewport></div>
               </ChartCard>
             </div>
-            <section className="finance-chart-card"><div className="mb-3 flex items-center justify-between gap-2"><h3 className="text-balance text-sm font-semibold text-on-surface">Học phí cần thu</h3><a className="text-xs font-semibold text-primary focus-visible:outline-2 focus-visible:outline-primary" href={tuitionHref}>Mở học phí</a></div>
+            {canReport && <section className="finance-chart-card"><div className="mb-3 flex items-center justify-between gap-2"><h3 className="text-balance text-sm font-semibold text-on-surface">Học phí cần thu</h3><a className="text-xs font-semibold text-primary focus-visible:outline-2 focus-visible:outline-primary" href={tuitionHref}>Mở học phí</a></div>
               {data.debts.length ? <ul className="grid grid-cols-1 gap-x-5 sm:grid-cols-2 xl:grid-cols-3">{data.debts.map((row, index) => <li key={row.id || index} className="flex min-w-0 items-center justify-between gap-2 border-b border-outline-variant py-2.5"><div className="min-w-0"><p className="truncate text-sm font-medium text-on-surface">{row.name}</p><p className="truncate text-xs text-on-surface-variant">{row.course}</p></div><strong className="finance-detail-value finance-detail-value--orange shrink-0 text-xl font-bold tabular-nums">{shortMoney(row.outstanding)}</strong></li>)}</ul> : <Empty kind="payroll">Không có học viên còn phải thu học phí.</Empty>}
-            </section>
+            </section>}
           </>}
   </div>;
 }

@@ -1,3 +1,4 @@
+import { useCustomFieldAccess } from "../../../../shared/custom-fields/plan";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -236,6 +237,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
   canManageLeads = false,
   onSendZalo,
 }) => {
+  const customFieldsEnabled = useCustomFieldAccess();
   const [leads, setLeads] = useState<ExtendedLeadCard[]>([]);
   const [totalItems, setTotalItems] = useState(0);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
@@ -508,6 +510,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
   }, [filterPopoverOpen, computeFilterPopoverPosition, closeFilterPopover]);
 
   const loadProfiles = useCallback(async () => {
+    if (!customFieldsEnabled) return;
     try {
       const activeProfiles = await crmService.getActiveLeadIntakeProfiles();
       setProfiles(activeProfiles);
@@ -516,7 +519,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
       // Do not fail sheet rendering if optional profiles fail to load.
       return null;
     }
-  }, []);
+  }, [customFieldsEnabled]);
 
   const activeAccount = useMemo(() => {
     if (activeChannel === "all" || !accountId) return null;
@@ -655,6 +658,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
       }
     }
 
+    if (!customFieldsEnabled) intakeColumns.length = 0;
     const hasCustomNameColumn = intakeColumns.some(col => isNameField({ key: col.answerKey || col.key, label: col.label }));
     const anchorNameCol: LeadSheetColumn[] = hasCustomNameColumn
       ? []
@@ -693,7 +697,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
     });
     return [...anchorNameCol, ...excelContactColumns.map(col => ({ ...col, visibleForExcel: true })),
       ...intakeColumns, ...optionalSystemColumns.filter(col => !excelContactColumns.includes(col))];
-  }, [activeChannel, accountId, scopedProfile, profiles, leads, companyProfile, companyWideApplied]);
+  }, [activeChannel, accountId, scopedProfile, profiles, leads, companyProfile, companyWideApplied, customFieldsEnabled]);
 
   useEffect(() => {
     if (!pendingAppliedFieldKeys || pendingAppliedFieldKeys.length === 0) return;
@@ -1461,7 +1465,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
             }}
           />
           <LeadActionMenu label="Quản lý">{close => <>
-          <button
+          {customFieldsEnabled && <button
             type="button"
             aria-haspopup="dialog"
             onClick={() => { close(); setBuilderState({ open: true, addColumn: false, accountKey: builderInitialAccountKey }); }}
@@ -1469,7 +1473,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
           >
             <Settings2 aria-hidden="true" className="size-3.5 text-primary" />
             Thiết lập thu thập Lead
-          </button>
+          </button>}
           <button
             type="button"
             disabled={exporting}
@@ -2020,7 +2024,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
               </div>
             )}
             <div className="ml-auto flex min-w-0 items-center justify-end gap-2">
-              {accounts.length > 0 && <button
+              {customFieldsEnabled && accounts.length > 0 && <button
                 type="button"
                 onClick={() => setBuilderState({ open: true, addColumn: true, accountKey: columnBuilderAccountKey })}
                 className="mr-1 inline-flex min-h-7 items-center gap-1 rounded-lg border border-primary/35 bg-primary/10 px-2.5 text-xs font-medium text-primary hover:bg-primary/15 focus-visible:outline-1 focus-visible:outline-primary"
@@ -2175,7 +2179,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
                   );
                 })}
 
-                <th scope="col" className="min-w-28 border-b border-r border-outline-variant bg-surface-container-low px-2.5 py-2 text-left font-medium">
+                {customFieldsEnabled && <th scope="col" className="min-w-28 border-b border-r border-outline-variant bg-surface-container-low px-2.5 py-2 text-left font-medium">
                   <button
                     type="button"
                     onClick={openQuickAddColumnModal}
@@ -2184,7 +2188,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
                     <Plus aria-hidden="true" className="size-3.5" />
                     Thêm cột
                   </button>
-                </th>
+                </th>}
 
                 <th
                   scope="col"
@@ -2344,7 +2348,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
                         );
                       })}
 
-                      <td className="border-b border-r border-outline-variant bg-surface-container-low/25 px-2 py-1 align-middle" />
+                      {customFieldsEnabled && <td className="border-b border-r border-outline-variant bg-surface-container-low/25 px-2 py-1 align-middle" />}
 
                       <td
                         style={{ width: 96, minWidth: 96, maxWidth: 96 }}
@@ -2394,7 +2398,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
                     </tr>
                   );
                 })}
-                {showAll && renderedLeads.length < leads.length && <tr><td colSpan={visibleColumns.length + 3}>
+                {showAll && renderedLeads.length < leads.length && <tr><td colSpan={visibleColumns.length + (customFieldsEnabled ? 3 : 2)}>
                   <button type="button" className={secondaryBtnClass} onClick={() => setRenderLimit(limit => limit + 100)}>Hiển thị thêm Lead</button>
                 </td></tr>}
               </tbody>
@@ -2455,7 +2459,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
 
       {/* Simple Quick Add / Edit Column Modal using standard ErpModal + StyledSelect */}
       <ErpModal
-        isOpen={quickColModalOpen}
+        isOpen={customFieldsEnabled && quickColModalOpen}
         title={
           editingQuickCol
             ? `Sửa cột "${editingQuickCol.label}"`
@@ -2584,7 +2588,7 @@ export const LeadTable: React.FC<LeadTableProps> = ({
 
       {/* Column & Chatbot Question Builder Modal */}
       <LeadIntakeBuilderModal
-        isOpen={builderState.open}
+        isOpen={customFieldsEnabled && builderState.open}
         accounts={accounts}
         initialAccountKey={builderState.accountKey ?? builderInitialAccountKey}
         initialAddColumn={builderState.addColumn}

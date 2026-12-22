@@ -1,4 +1,5 @@
 import type { CustomFieldValue, CustomFieldValues, FieldDefinition, FileMetadata, ModuleKey } from "./types";
+import { useCustomFieldAccess } from "./plan";
 import { useCustomFields } from "./useCustomFields";
 
 export type CustomFieldDetailsProps = { moduleKey: ModuleKey; values: CustomFieldValues };
@@ -59,6 +60,8 @@ function formatValue(field: FieldDefinition, value: CustomFieldValue | undefined
 export function CustomFieldDetails({ moduleKey, values }: CustomFieldDetailsProps) {
   const { fields, loading, error, refresh } = useCustomFields(moduleKey);
   const visible = [...fields].filter((field) => field.isVisible && !field.isArchived).sort((left, right) => left.order - right.order);
+  const enabled = useCustomFieldAccess();
+  if (!enabled) return null;
   return (
     <div className="space-y-3">
       {error ? <div role="alert" className="flex items-center justify-between gap-3 rounded-lg bg-red-50 p-3 text-sm text-red-700"><span>{error}</span><button type="button" className="font-semibold underline" onClick={() => void refresh()}>Thử lại</button></div> : null}

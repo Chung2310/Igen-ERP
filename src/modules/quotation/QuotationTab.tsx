@@ -16,10 +16,11 @@ function ScopedQuotation() {
   useLayoutEffect(() => {
     if (!userProfile?.companyCode || !activeBranchId) return;
     const release = configureQuotationClient({ companyCode: userProfile.companyCode, branchId: activeBranchId,
+      advanced: userProfile.canUseAdvancedFeatures, complete: userProfile.canUseCompleteFeatures,
       capabilities: userProfile.permissions || [], modules: userProfile.enabledModules || [], user: { id: userProfile.uid, email: userProfile.email, name: userProfile.displayName, role: "user" } });
     setReady(true);
     return release;
-  }, [userProfile?.uid, userProfile?.companyCode, userProfile?.permissions, userProfile?.enabledModules, activeBranchId]);
+  }, [userProfile?.canUseAdvancedFeatures, userProfile?.canUseCompleteFeatures, userProfile?.uid, userProfile?.companyCode, userProfile?.permissions, userProfile?.enabledModules, activeBranchId]);
   if (!ready) return <p role="status" className="p-6 text-sm text-on-surface-variant">Đang mở phân hệ Báo giá…</p>;
   return <div className="quotation-module"><QuotationApp /><AiProgressPopup /></div>;
 }

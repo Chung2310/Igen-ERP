@@ -12,6 +12,7 @@ import { fileType, MediaPreview, type MediaFile } from './campaignMediaFiles';
 type PickerProps = {
   title: string;
   videoOnly: boolean;
+  renderSource?: boolean;
   imageOnly?: boolean;
   restrictToImages?: boolean;
   initial?: MediaFile[];
@@ -24,7 +25,7 @@ const focus = 'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-vis
 const iconButton = cn('inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-on-surface-variant hover:bg-surface-container', focus);
 const primaryButton = cn('inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-on-primary enabled:hover:bg-primary/90', focus);
 
-export function CampaignMediaPicker({ title, videoOnly, imageOnly, restrictToImages, initial = [], existing, onClose, onConfirm }: PickerProps) {
+export function CampaignMediaPicker({ title, videoOnly, renderSource, imageOnly, restrictToImages, initial = [], existing, onClose, onConfirm }: PickerProps) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState(initial);
@@ -39,6 +40,7 @@ export function CampaignMediaPicker({ title, videoOnly, imageOnly, restrictToIma
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const maxVideoMB = renderSource ? 100 : 200;
   const folderId = path.at(-1)?._id ?? null;
   const hasVideo = files.some(item => fileType(item) === 'video');
   const full = hasVideo || files.length >= (videoOnly ? 1 : 10);
@@ -50,18 +52,19 @@ export function CampaignMediaPicker({ title, videoOnly, imageOnly, restrictToIma
       : (!imageOnly && !restrictToImages && type === 'video') || (!videoOnly && type === 'image'));
   });
   const selectedIds = new Set(files.map(item => item._id));
-  const hint = imageOnly ? 'Ảnh bìa đầu tiên · Mỗi ảnh tối đa 1 MB' : videoOnly ? 'Một video tối đa 200 MB' : restrictToImages ? 'Tối đa 10 ảnh · 20 MB mỗi ảnh' : 'Tối đa 10 ảnh hoặc 1 video';
+  const hint = imageOnly ? 'Ảnh bìa đầu tiên · Mỗi ảnh tối đa 1 MB' : videoOnly ? 'Một video tối đa ' + maxVideoMB + ' MB' : restrictToImages ? 'Tối đa 10 ảnh · 20 MB mỗi ảnh' : 'Tối đa 10 ảnh hoặc 1 video';
   const savedPost = existing !== undefined;
 
   useEffect(() => {
     let active = true;
+    if (source === 'device') return;
     resourceService.list('local', folderId).then(rows => {
       if (!active) return;
       setItems([...rows].sort((a, b) => Number(b.type === 'folder') - Number(a.type === 'folder') || a.name.localeCompare(b.name, 'vi', { numeric: true })));
     }).catch(() => { if (active) setLoadError(true); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [folderId, refresh]);
+  }, [folderId, refresh, source]);
 
   function navigate(next: ResourceItem[]) {
     setQuery('');
@@ -88,6 +91,7 @@ export function CampaignMediaPicker({ title, videoOnly, imageOnly, restrictToIma
     if (!list?.length || saving) return;
     try {
       const added = Array.from(list, localFile => {
+        if (renderSource && localFile.size > 100 * 1024 * 1024) throw new Error('Video vượt quá 100 MB.');
         if (imageOnly && localFile.size > 1024 * 1024) throw new Error('Ảnh Zalo OA tối đa 1 MB.');
         const { mediaType } = validateEditorMediaMetadata(localFile);
         if (mediaType === 'audio' || ((imageOnly || restrictToImages) && mediaType !== 'image') || (videoOnly && mediaType !== 'video')) throw new Error('Tệp không phù hợp với bài viết.');
@@ -119,16 +123,16 @@ export function CampaignMediaPicker({ title, videoOnly, imageOnly, restrictToIma
       <header className="flex items-center gap-3 px-4 py-3 sm:px-6 sm:py-4">
         <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary"><Images size={21} aria-hidden="true" /></span>
         <div className="min-w-0 flex-1">
-          <h2 id={id} className="text-balance text-lg font-semibold">Chọn tệp cho bài viết</h2>
+          <h2 id={id} className="text-balance text-lg font-semibold">{renderSource ? 'Chọn video nguồn' : 'Chọn tệp cho bài viết'}</h2>
           <p className="truncate text-xs text-on-surface-variant" title={title}>{title}</p>
         </div>
         <button type="button" aria-label="Đóng cửa sổ chọn tệp" disabled={saving} className={iconButton} onClick={onClose}><X size={19} aria-hidden="true" /></button>
       </header>
-      <div role="group" aria-label="Nguồn tệp" className="flex gap-5 border-b border-outline-variant px-4 sm:px-6">
+      <div role="group" aria-label="Nguồn tệp" className="flex flex-wrap gap-x-3 border-b border-outline-variant px-4 sm:gap-x-5 sm:px-6">
         {(['drive', 'device'] as const).map(key => {
           const Icon = key === 'drive' ? HardDrive : Upload;
           return <button type="button" key={key} aria-pressed={source === key} disabled={saving}
-            onClick={() => { setSource(key); setError(''); }}
+            onClick={() => { if (key !== source) { setSource(key); navigate([]); } }}
             className={cn('inline-flex min-h-11 items-center gap-2 border-b-2 px-1 font-medium', focus,
               source === key ? 'border-primary text-on-surface' : 'border-transparent text-on-surface-variant hover:text-on-surface')}>
             <Icon size={17} aria-hidden="true" className={source === key ? 'text-primary' : undefined} />
@@ -138,7 +142,7 @@ export function CampaignMediaPicker({ title, videoOnly, imageOnly, restrictToIma
       </div>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row">
         <div className="flex min-h-48 min-w-0 flex-1 flex-col px-4 py-3 sm:px-6 sm:py-4">
-          {source === 'drive' ? <>
+          {source !== 'device' ? <>
             <div className="flex items-center gap-3">
               <label className="relative min-w-0 flex-1">
                 <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant" aria-hidden="true" />
@@ -214,7 +218,7 @@ export function CampaignMediaPicker({ title, videoOnly, imageOnly, restrictToIma
             <CloudUpload size={36} strokeWidth={1.5} className="text-primary" aria-hidden="true" />
             <div>
               <p className="font-semibold">Kéo và thả {videoOnly ? 'video' : 'tệp'} vào đây</p>
-              <p className="mt-1 text-pretty text-xs text-on-surface-variant">{imageOnly || restrictToImages ? hint : <>{!videoOnly && 'JPG, PNG, WebP, GIF · 20 MB mỗi ảnh. '}MP4, MOV, WebM · 200 MB mỗi video.</>}</p>
+              <p className="mt-1 text-pretty text-xs text-on-surface-variant">{imageOnly || restrictToImages ? hint : <>{!videoOnly && 'JPG, PNG, WebP, GIF · 20 MB mỗi ảnh. '}MP4, MOV, WebM · {maxVideoMB} MB mỗi video.</>}</p>
             </div>
             <input ref={input} type="file" hidden aria-label="Tệp từ thiết bị" multiple={!videoOnly}
               accept={videoOnly ? '.mp4,.mov,.webm' : imageOnly || restrictToImages || files.length ? '.jpg,.jpeg,.png,.webp,.gif' : '.jpg,.jpeg,.png,.webp,.gif,.mp4,.mov,.webm'}

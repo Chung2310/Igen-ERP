@@ -1,4 +1,6 @@
-﻿import { Response } from "express";
+import { hasAdvancedFeatures } from "../service/erp-features";
+import { basicRevenue } from "../service/erp-reports";
+import { Response } from "express";
 import { AuthenticatedRequest } from "../middleware/auth";
 import { analyticsService, RevenueGranularity } from "../service/analytics.service";
 import { OperatingExpenseModel } from "../model/operating-expense.model";
@@ -90,7 +92,8 @@ export const analyticsController = {
         companyCode: req.user.companyCode,
       });
 
-      return res.status(200).json({ status: "success", data });
+      const enabled = await hasAdvancedFeatures(req.user.companyCode);
+      return res.status(200).json({ status: "success", data: { ...data, grossProfitAvailable: enabled && data.grossProfitAvailable } });
     } catch (error: any) {
       console.error("[analyticsController.getMeta] Error:", error);
       return res.status(500).json({
@@ -126,8 +129,8 @@ export const analyticsController = {
       const data = await withAnalyticsCache(req.user.companyCode, req.originalUrl, () =>
         analyticsService.getCombinedRevenue(resolveScope(req), range)
       );
-
-      return res.status(200).json({ status: "success", data });
+      const enabled = await hasAdvancedFeatures(req.user.companyCode);
+      return res.status(200).json({ status: "success", data: enabled ? data : basicRevenue(data) });
     } catch (error: any) {
       console.error("[analyticsController.getRevenue] Error:", error);
       return res.status(500).json({
@@ -199,6 +202,7 @@ export const analyticsController = {
           goodsGrossProfit: data.revenue.goodsGrossProfit,
           payrollExpense: data.expenses.payroll.amount,
           commissionExpense: data.expenses.commission.amount,
+          generalOperatingExpense: data.expenses.operating?.amount ?? 0,
           operatingResult: data.revenue.goodsGrossProfit === null ? null : data.revenue.tuitionTotal + data.revenue.goodsGrossProfit - data.expenses.total,
         };
       } else if (report === "revenue") data.revenue = await analyticsService.getCombinedRevenue(scope, range);

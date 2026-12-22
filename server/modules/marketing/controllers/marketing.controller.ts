@@ -1,4 +1,5 @@
-﻿import type { NextFunction, Request, Response } from "express";
+﻿import { checkMarketingPlan, requireAdvancedMarketing } from "../plan";
+import type { NextFunction, Request, Response } from "express";
 import { MARKETING_CHANNEL_ADAPTERS } from "../services/marketing-channels";
 import { MarketingCampaignModel } from "../models/marketing-campaign.model";
 import { MarketingDeliveryModel } from "../models/marketing-delivery.model";
@@ -29,17 +30,22 @@ const handle = (action: (req: Request, res: Response) => Promise<Response>) => a
 
 const ok = (res: Response, data: unknown) => res.json({ success: true, data });
 
+const advancedOnly = (action: (req: Request, res: Response) => Promise<Response>) => handle(async (req, res) => {
+  await checkMarketingPlan(scopeOf(req).companyCode);
+  return action(req, res);
+});
+
 export const marketingController = {
   getSettings: handle(async (req, res) => {
     const { companyCode } = scopeOf(req);
     const settings = await getMarketingSettings(companyCode);
-    const channels = await Promise.all(Object.values(MARKETING_CHANNEL_ADAPTERS).map(async (adapter) => ({
+    const channels = await Promise.all(Object.values(MARKETING_CHANNEL_ADAPTERS).filter(adapter => settings.advanced || adapter.channel === "email").map(async (adapter) => ({
       channel: adapter.channel,
       label: adapter.label,
       implemented: adapter.implemented,
       configured: adapter.implemented ? await adapter.isConfigured(companyCode) : false,
     })));
-    return ok(res, { settings, channels, variables: MARKETING_VARIABLE_KEYS, defaults: DEFAULT_TEMPLATES });
+    return ok(res, { settings, channels, variables: settings.advanced ? MARKETING_VARIABLE_KEYS : [], defaults: settings.advanced ? DEFAULT_TEMPLATES : {} });
   }),
 
   updateSettings: handle(async (req, res) => {
@@ -47,19 +53,19 @@ export const marketingController = {
     return ok(res, await saveMarketingSettings(companyCode, req.body, actorId));
   }),
 
-  listCampaigns: handle(async (req, res) => {
+  listCampaigns: advancedOnly(async (req, res) => {
     const { companyCode } = scopeOf(req);
     const campaigns = await MarketingCampaignModel.find({ companyCode }).sort({ runDate: -1 }).limit(100).lean();
     return ok(res, campaigns);
   }),
 
-  createCampaign: handle(async (req, res) => {
+  createCampaign: advancedOnly(async (req, res) => {
     const { companyCode, actorId } = scopeOf(req);
     const campaign = await MarketingCampaignModel.create({ ...req.body, companyCode, createdBy: actorId });
     return ok(res, campaign.toObject());
   }),
 
-  updateCampaign: handle(async (req, res) => {
+  updateCampaign: advancedOnly(async (req, res) => {
     const { companyCode } = scopeOf(req);
     const { companyCode: _ignored, ...values } = req.body || {};
     const campaign = await MarketingCampaignModel.findOneAndUpdate({ _id: req.params.id, companyCode }, { $set: values }, { returnDocument: 'after' }).lean();
@@ -67,20 +73,20 @@ export const marketingController = {
     return ok(res, campaign);
   }),
 
-  deleteCampaign: handle(async (req, res) => {
+  deleteCampaign: advancedOnly(async (req, res) => {
     const { companyCode } = scopeOf(req);
     await MarketingCampaignModel.deleteOne({ _id: req.params.id, companyCode });
     return ok(res, { deleted: true });
   }),
 
-  listRuns: handle(async (req, res) => {
+  listRuns: advancedOnly(async (req, res) => {
     const { companyCode } = scopeOf(req);
     const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 20));
     const runs = await MarketingRunModel.find({ companyCode }).sort({ startedAt: -1 }).limit(limit).lean();
     return ok(res, runs);
   }),
 
-  listDeliveries: handle(async (req, res) => {
+  listDeliveries: advancedOnly(async (req, res) => {
     const { companyCode } = scopeOf(req);
     const filter: any = { companyCode };
     if (req.query.automationType) filter.automationType = String(req.query.automationType);
@@ -90,7 +96,7 @@ export const marketingController = {
     return ok(res, deliveries);
   }),
 
-  retryDelivery: handle(async (req, res) => {
+  retryDelivery: advancedOnly(async (req, res) => {
     const { companyCode } = scopeOf(req);
     return ok(res, await retryDelivery(companyCode, String(req.params.id)));
   }),
@@ -101,6 +107,7 @@ export const marketingController = {
     const type = String(req.params.type) as ScheduledScanType;
     if (!MARKETING_SCANS[type]) return res.status(400).json({ success: false, message: "Loại quét không hợp lệ." });
     const settings = await getMarketingSettings(companyCode);
+    if (type !== "birthday") requireAdvancedMarketing(settings.advanced);
     return ok(res, await MARKETING_SCANS[type](companyCode, settings, new Date(), "manual", actorId));
   }),
 
@@ -112,6 +119,7 @@ export const marketingController = {
       return res.status(400).json({ success: false, message: "Loại tin không hợp lệ." });
     }
     const settings = await getMarketingSettings(companyCode);
+    if (type !== "birthday" && type !== "thank_you") requireAdvancedMarketing(settings.advanced);
     const config = (settings as any)[type];
     const adapter = await resolveSendableChannel(companyCode, config.channels);
     if (!adapter) return res.status(400).json({ success: false, code: "MARKETING_NO_CHANNEL", message: "Chưa có kênh gửi nào được cấu hình." });

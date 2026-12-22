@@ -1,3 +1,5 @@
+import { hasAdvancedFeatures } from "../../../../service/erp-features";
+import { requireCustomFields } from "../../../../service/erp-custom-fields";
 import { ERP_LLM_MODEL } from "../../../../../shared/llm-model";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import crypto from "crypto";
@@ -254,6 +256,17 @@ async function assertCampaign(companyCode: string, campaignId: string) {
   return campaign;
 }
 
+
+// Built-in order inputs are stored with kind "custom" too.
+function isTenantColumn(column: ICampaignSheetColumn) {
+  return column.kind === "custom" && !ORDER_INPUT_COLUMNS.some(input => input.key === column.key);
+}
+
+async function availableColumns(companyCode: string, columns: ICampaignSheetColumn[]) {
+  if (!columns.some(isTenantColumn) || await hasAdvancedFeatures(companyCode)) return columns;
+  return columns.filter(column => !isTenantColumn(column));
+}
+
 async function getOrCreateConfig(companyCode: string, campaignId: string) {
   const config = await CampaignSheetConfigModel.findOneAndUpdate(
     { companyCode, campaignId },
@@ -275,6 +288,11 @@ async function getOrCreateConfig(companyCode: string, campaignId: string) {
     await config.save();
   }
   return config;
+}
+
+async function readConfig(companyCode: string, campaignId: string) {
+  const config = await getOrCreateConfig(companyCode, campaignId);
+  return { _id: config._id, revision: config.revision, columns: await availableColumns(companyCode, config.columns) };
 }
 
 async function getOrCreateRow(companyCode: string, campaignId: string, slotId: string) {
@@ -318,7 +336,7 @@ export const campaignContentSheetService = {
 
   async getSheet(companyCode: string, campaignId: string) {
     const campaign = await assertCampaign(companyCode, campaignId);
-    const config = await getOrCreateConfig(companyCode, campaignId);
+    const config = await readConfig(companyCode, campaignId);
     const slots = await MarketingCampaignSlotModel.find({ companyCode, campaignId })
       .sort({ scheduledAt: 1 })
       .limit(MAX_ROWS)
@@ -370,7 +388,7 @@ export const campaignContentSheetService = {
         const row = rowMap.get(String(slot._id));
         const content = contentMap.get(String(slot._id)) || contentById.get(String(slot.marketingContentId || ""));
         const candidate = candidateById.get(String(slot.selectedCandidateId || ""));
-        const customFields = Object.fromEntries((row?.fields || []).map((field) => [field.key, field]));
+        const customFields = Object.fromEntries((row?.fields || []).filter(field => config.columns.some(column => column.key === field.key)).map((field) => [field.key, field]));
         return {
           slotId: String(slot._id),
           slotUpdatedAt: slot.updatedAt,
@@ -416,7 +434,7 @@ export const campaignContentSheetService = {
 
   async listAssistantColumns(companyCode: string, campaignId: string) {
     await assertCampaign(companyCode, campaignId);
-    const config = await getOrCreateConfig(companyCode, campaignId);
+    const config = await readConfig(companyCode, campaignId);
     return (config.columns || [])
       .filter((column: ICampaignSheetColumn) => !column.archived)
       .sort((a: ICampaignSheetColumn, b: ICampaignSheetColumn) => a.display.order - b.display.order)
@@ -433,6 +451,7 @@ export const campaignContentSheetService = {
   },
 
   async addColumn(companyCode: string, campaignId: string, userId: string, input: any) {
+    await requireCustomFields(companyCode);
     await assertCampaign(companyCode, campaignId);
     const config = await getOrCreateConfig(companyCode, campaignId);
     const customColumns = config.columns.filter((column) => column.kind === "custom" && !column.archived);
@@ -571,6 +590,7 @@ export const campaignContentSheetService = {
     const config = await getOrCreateConfig(companyCode, campaignId);
     const column = config.columns.find((item) => item.id === columnId);
     if (!column) throw httpError("Không tìm thấy cột dữ liệu.", 404);
+    if (isTenantColumn(column)) await requireCustomFields(companyCode);
     if (column.kind === "system" && (input.key || input.dataType || input.archived)) {
       throw httpError("Không thể thay đổi định danh hoặc xóa cột hệ thống.", 400);
     }
@@ -592,7 +612,7 @@ export const campaignContentSheetService = {
       baseRevision: config.revision - 1,
       changes: [],
     });
-    return serializeConfig(config);
+    return serializeConfig({ _id: config._id, revision: config.revision, columns: await availableColumns(companyCode, config.columns) });
   },
 
   async archiveColumn(companyCode: string, campaignId: string, columnId: string, userId: string) {
@@ -631,7 +651,7 @@ export const campaignContentSheetService = {
     if (context?.revisionOperation && await CampaignSheetRevisionModel.exists({ companyCode, campaignId, operation: context.revisionOperation }).session(session)) {
       throw httpError("Dòng này đã được hoàn tác.", 409, "ROW_ALREADY_REVERTED");
     }
-    const config = await getOrCreateConfig(companyCode, campaignId);
+    const config = await readConfig(companyCode, campaignId);
     const columnMap = new Map(config.columns.filter((column) => !column.archived).map((column) => [column.key, column]));
     const row = await getOrCreateRow(companyCode, campaignId, slotId);
     if (row.revision !== input.expectedRevision) {
@@ -815,7 +835,7 @@ export const campaignContentSheetService = {
       slotId,
       revision: updatedRow.revision,
       system: projectSystemValues({ ...slot.toObject(), ...canonicalUpdates }, null),
-      fields: Object.fromEntries(updatedRow.fields.map((field) => [field.key, field])),
+      fields: Object.fromEntries(updatedRow.fields.filter(field => columnMap.has(field.key)).map((field) => [field.key, field])),
       campaignStatus: campaign.status,
     };
     });
@@ -902,7 +922,7 @@ export const campaignContentSheetService = {
       .populate("integrationId", "username")
       .lean();
     if (!slot) throw httpError("Không tìm thấy bài viết trong chiến dịch.", 404);
-    const config = await getOrCreateConfig(companyCode, campaignId);
+    const config = await readConfig(companyCode, campaignId);
     const row = await getOrCreateRow(companyCode, campaignId, input.slotId);
     if (row.revision !== input.expectedRevision) {
       throw httpError("Dòng dữ liệu đã thay đổi. Hãy tải lại trước khi dùng AI.", 409, "REVISION_CONFLICT");
@@ -1176,7 +1196,7 @@ export const campaignContentSheetService = {
     if (slotIds.length === 0 || slotIds.length > MAX_AI_ROWS) {
       throw httpError(`Mỗi lượt AI hàng loạt xử lý từ 1 đến ${MAX_AI_ROWS} dòng.`, 400);
     }
-    const config = await getOrCreateConfig(companyCode, campaignId);
+    const config = await readConfig(companyCode, campaignId);
     const targetFieldKeys = Array.from(new Set(input.targetFieldKeys.map(normalizeKey)));
     const availableKeys = new Set(
       config.columns.filter((column) => !column.archived && column.ai.enabled).map((column) => column.key)
@@ -1464,7 +1484,8 @@ export const campaignContentSheetService = {
         configRevision: config?.revision || 0,
       };
     }
-    const columnMap = new Map(config.columns.filter((column) => !column.archived).map((column) => [column.key, column]));
+    const columns = await availableColumns(companyCode, config.columns);
+    const columnMap = new Map(columns.filter((column) => !column.archived).map((column) => [column.key, column]));
     const contextLines: string[] = [];
     let titleOverride = "";
     let bodyOverride = "";

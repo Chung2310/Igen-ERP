@@ -215,7 +215,7 @@ export function createManagedUploadService(dependencies: ManagedUploadDependenci
           fileName: required(input.fileName, "Tên tệp"),
           fileUrl: asset.secureUrl,
           mimeType: input.mimeType || "",
-          size: input.size || asset.bytes,
+          size: asset.bytes || input.size,
           storageProvider: "cloudinary",
           storagePublicId: asset.publicId,
           storageResourceType: asset.resourceType,

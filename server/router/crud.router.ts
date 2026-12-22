@@ -1,3 +1,5 @@
+import { requireAdvancedPlan, requireCompletePlan } from "../middleware/feature-plan";
+import { requireWorkPlan } from "../middleware/work-plan";
 import { Router } from "express";
 import Joi from "joi";
 import { crudController } from "../controller/crud.controller";
@@ -25,8 +27,17 @@ export const CRUD_MODEL_MODULE_MAP: Record<string, ModuleKey> = {
 };
 
 const crudModuleGuard = (req: any, res: any, next: any) => {
-  const moduleKey = CRUD_MODEL_MODULE_MAP[String(req.params.modelName || "").toLowerCase()];
-  return moduleKey ? requireModule(moduleKey)(req, res, next) : next();
+  const model = String(req.params.modelName || "").toLowerCase();
+  const moduleKey = CRUD_MODEL_MODULE_MAP[model];
+  if (!moduleKey) return next();
+  const planGuard = ["workflows", "workflow-categories"].includes(model) ? requireCompletePlan
+    : ["training-courses", "training-enrollments"].includes(model) || (model === "timekeeping-logs" && req.method !== "GET")
+      ? requireAdvancedPlan : undefined;
+  if (planGuard) return requireModule(moduleKey)(req, res, (error?: unknown) =>
+    error ? next(error) : planGuard(req, res, next));
+  if (model !== "kanban-tasks" && model !== "projects") return requireModule(moduleKey)(req, res, next);
+  return requireModule(moduleKey)(req, res, (error?: unknown) =>
+    error ? next(error) : requireWorkPlan(req, res, next));
 };
 
 type CrudPermissionRequirement = string | string[];

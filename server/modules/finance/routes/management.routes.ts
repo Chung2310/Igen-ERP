@@ -1,3 +1,6 @@
+import { requireCompletePlan } from "../../../middleware/feature-plan";
+import { reportTemplates, runCustomReport } from "../services/custom-report.service";
+import { hasAdvancedFeatures, hasCompleteFeatures } from "../../../service/erp-features";
 import { Router } from "express";
 import { requirePermission } from "../../../middleware/auth";
 import { resolveFinanceScopeFromRequest, requireFinanceBranch } from "../contracts";
@@ -22,7 +25,27 @@ const run = (fn: (r: any) => Promise<any>) => async (req: any, res: any, next: a
 };
 // Existing wallet-manager permission protects sensitive cost, profit and tax data.
 const manager = requirePermission("finance-wallet:manage") as any;
-financeManagementRoutes.get("/report", manager, run(async r => financeReport(await scope(r), r.query)));
+financeManagementRoutes.use("/custom-reports", manager, requireCompletePlan);
+financeManagementRoutes.post("/custom-reports/run", run(async r => runCustomReport(await scope(r), r.body)));
+financeManagementRoutes.get("/custom-reports/templates", run(async r => reportTemplates(await scope(r), r.user.id)));
+financeManagementRoutes.put("/custom-reports/templates", run(async r => reportTemplates(await scope(r), r.user.id, r.body ?? null)));
+financeManagementRoutes.get("/report", manager, run(async r => {
+    const tenant = await scope(r);
+    const enabled = await hasAdvancedFeatures(tenant.companyCode);
+    const report = await financeReport(tenant, r.query);
+    if (enabled) {
+        if (await hasCompleteFeatures(tenant.companyCode)) return { ...report, canUseFinancialReports: true };
+        return { ...report, canUseFinancialReports: true, settings: undefined, breakeven: undefined };
+    }
+    const { revenue, expense, cost, cashIn, cashOut, inventoryValue } = report.summary;
+    return {
+        ...report, canUseFinancialReports: false,
+        summary: { revenue, expense, cost, cashIn, cashOut, inventoryValue },
+        debts: undefined, warnings: [], settings: undefined, breakeven: undefined,
+        vat: undefined, taxes: [], invoiceCandidates: [],
+        lines: report.lines.map(({ category, brand, revenue }) => ({ category, brand, revenue })),
+    };
+}));
 financeManagementRoutes.get("/debts", requirePermission(["finance-receivable:read", "finance-receivable:manage", "finance-wallet:manage"]) as any, run(async r => financeDebts(await scope(r))));
 financeManagementRoutes.post("/payables", manager, run(async r => createPayable(await scope(r), validateManagement("payable", r.body), r.user)));
 financeManagementRoutes.post("/vouchers", manager, run(async r => createVoucher(await scope(r), validateManagement("voucher", r.body), r.user)));

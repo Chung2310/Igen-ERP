@@ -18,7 +18,7 @@ describe("EmployeeWorkHoursTab", () => {
       ] }),
     }));
 
-    render(<EmployeeWorkHoursTab />);
+    const view = render(<EmployeeWorkHoursTab canEdit />);
 
     expect(await screen.findByText("Nguyễn An")).toBeTruthy();
     expect(screen.getByRole("columnheader", { name: "Nhân viên" })).toBeTruthy();
@@ -27,5 +27,8 @@ describe("EmployeeWorkHoursTab", () => {
     expect(screen.getByRole("columnheader", { name: "Thao tác" })).toBeTruthy();
     expect(screen.getAllByText("an@igen.com")).toHaveLength(1);
     expect(screen.getAllByText("a@gmail.com")).toHaveLength(1);
+    view.rerender(<EmployeeWorkHoursTab canEdit={false} />);
+    expect(screen.getByText("Nguyễn An")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Chỉnh sửa/ })).toBeNull();
   });
 });

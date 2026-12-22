@@ -1,4 +1,5 @@
-﻿import { FinanceDebtModel } from "../models/financial-reporting.model";
+﻿import { hasCompleteFeatures } from "../../../service/erp-features";
+import { FinanceDebtModel } from "../models/financial-reporting.model";
 import { RetailOrderModel } from "../../retail/models/retail-order.model";
 import { ReceivableModel } from "../models/receivable.model";
 import { UserModel } from "../../../model/user.model";
@@ -14,6 +15,7 @@ export async function runTradeDebtAlerts(now = new Date()) {
     for (const row of scopes) if (row._id.companyCode && row._id.branchId) scopeMap.set(`${row._id.companyCode}:${row._id.branchId}`, row._id);
   }
   for (const scope of scopeMap.values()) {
+    if (!await hasCompleteFeatures(scope.companyCode)) continue;
     if (!(await getEnabledModulesForCompany(scope.companyCode))?.includes("finance")) continue;
     if (!await BranchModel.exists({ _id: scope.branchId, companyCode: scope.companyCode, isActive: true })) continue;
     const report = await financialReportingService.debts(scope);

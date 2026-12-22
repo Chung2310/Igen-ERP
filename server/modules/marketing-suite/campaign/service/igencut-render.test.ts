@@ -17,3 +17,12 @@ test("worker identity is bound to the signed ERP account and expiry", () => {
   assert.equal(ticketOwner(token.replace(id,"b".repeat(24)),secret,now),null);
   assert.equal(ticketOwner(token,secret,now+91_000),null);
 });
+
+test("slides and uploaded videos can share a campaign with distinct destinations", () => {
+  const slide = { posts:[1], style:"chalkboard-quiz", notes:"Luyện nghe", aspectRatio:"9:16" as const };
+  const video = { posts:[2], style:"clean-os", sourceId:"source", notes:"" };
+  assert.equal(validateAssignments([slide,video],2).size,2);
+  assert.throws(()=>validateAssignments([{...slide,notes:"   "}],2));
+  assert.throws(()=>validateAssignments([{...slide,sourceId:"source"}],2));
+  assert.throws(()=>validateAssignments([{...video,sourceId:undefined}],2));
+});

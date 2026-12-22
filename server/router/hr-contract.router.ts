@@ -1,3 +1,4 @@
+import { requireAdvancedPlan } from "../middleware/feature-plan";
 import { Router } from "express";
 import Joi from "joi";
 import { hrContractController } from "../controller/hr-contract.controller";
@@ -99,7 +100,7 @@ const extensionBody = Joi.object({
   extensionSignedImageUploadToken: Joi.string().guid({ version: ["uuidv4"] }).allow("").optional(),
 });
 
-hrContractRouter.use(requireAuth as any, requireModule("hr"));
+hrContractRouter.use(requireAuth as any, requireModule("hr"), requireAdvancedPlan);
 hrContractRouter.post(
   "/upload",
   requirePermission("hr:manage") as any,

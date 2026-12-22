@@ -7,13 +7,14 @@ import { BranchModel } from "../model/branch.model";
 import { ModuleSettings } from "../modules/student-management/models/module-settings.model";
 import { CompanyModel } from "../model/company.model";
 import { SuperAdminSessionModel } from "../model/super-admin-session.model";
-import { RolePermissionModel } from "../model/role-permission.model";
+import { RolePermissionModel, activeRoleConfig } from "../model/role-permission.model";
 import { TelegramSessionModel } from "../model/telegram-session.model";
 import { TelegramLinkTokenModel } from "../model/telegram-link-token.model";
 import { DEFAULT_ROLE_LEVELS } from "../middleware/auth";
 import { IUser } from "../interface/user.interface";
 import { ICompany } from "../interface/company.interface";
 import { TelegramLinkStatus } from "../interface/telegram-link.interface";
+import { withPersonalSocialQuota } from "../modules/marketing-suite/shared/social-quota";
 import { pickSelfServiceProfileUpdate } from "../utils/self-service-profile-update";
 import { superAdminAuthService } from "./super-admin-auth.service";
 import { filterModulesForBusinessType, resolveBusinessType } from "../config/business-types";
@@ -53,7 +54,7 @@ function assertRegularSessionCurrent(user: IUser, sessionId?: string) {
 }
 
 function generateTelegramLinkCode() {
-  return Math.random().toString(36).slice(2, 8).toUpperCase();
+  return crypto.randomBytes(6).toString("hex").toUpperCase();
 }
 
 export class InvalidErpCredentials extends Error {}
@@ -214,7 +215,7 @@ export const authService = {
   async getTelegramLinkStatus(id: string): Promise<TelegramLinkStatus> {
     const [session, pendingCode] = await Promise.all([
       TelegramSessionModel.findOne({ userId: id }).lean(),
-      TelegramLinkTokenModel.findOne({ userId: id }).lean(),
+      TelegramLinkTokenModel.findOne({ userId: id, expiresAt: { $gt: new Date() } }).lean(),
     ]);
 
     return {
@@ -267,7 +268,7 @@ export const authService = {
       TelegramLinkTokenModel.deleteMany({ userId: id }),
     ]);
 
-    return this.createTelegramLinkCode(id);
+    return this.getTelegramLinkStatus(id);
   },
 
   /**
@@ -277,7 +278,8 @@ export const authService = {
    */
   async updateProfile(id: string, updateData: any): Promise<IUser | null> {
     const safeUpdateData = pickSelfServiceProfileUpdate(updateData);
-    return await UserModel.findByIdAndUpdate(id, { $set: safeUpdateData }, { returnDocument: 'after' }).select("-password");
+    return withPersonalSocialQuota(id, safeUpdateData, async () =>
+      UserModel.findByIdAndUpdate(id, { $set: safeUpdateData }, { returnDocument: 'after' }).select("-password"));
   },
 
   /**
@@ -629,7 +631,7 @@ export const authService = {
     // 1. Xác thực vai trò có tồn tại/hợp lệ
     let targetRoleLevel = DEFAULT_ROLE_LEVELS[role];
     if (targetRoleLevel === undefined) {
-      const rolePerm = await RolePermissionModel.findOne({
+      const rolePerm = await activeRoleConfig({
         companyCode: finalCompanyCode,
         role,
       });
@@ -645,7 +647,7 @@ export const authService = {
         throw new Error("Chỉ Admin hoặc Superadmin mới có quyền thay đổi vai trò của người dùng.");
       }
 
-      const callerRolePerm = await RolePermissionModel.findOne({
+      const callerRolePerm = await activeRoleConfig({
         companyCode: callerCompanyCode,
         role: callerRole,
       });
@@ -737,12 +739,12 @@ export const authService = {
         throw new Error("Không thể chỉnh sửa tài khoản Superadmin.");
       }
 
-      const callerRolePerm = await RolePermissionModel.findOne({ companyCode: callerCompanyCode, role: callerRole });
+      const callerRolePerm = await activeRoleConfig({ companyCode: callerCompanyCode, role: callerRole });
       const callerLevel = callerRolePerm ? callerRolePerm.level : (DEFAULT_ROLE_LEVELS[callerRole] || 4);
 
       let currentTargetLevel = DEFAULT_ROLE_LEVELS[user.role];
       if (currentTargetLevel === undefined) {
-        const currentTargetPerm = await RolePermissionModel.findOne({ companyCode: user.companyCode, role: user.role });
+        const currentTargetPerm = await activeRoleConfig({ companyCode: user.companyCode, role: user.role });
         currentTargetLevel = currentTargetPerm ? currentTargetPerm.level : 4;
       }
 
@@ -805,14 +807,14 @@ export const authService = {
 
       let targetLevel = DEFAULT_ROLE_LEVELS[updateData.role];
       if (targetLevel === undefined) {
-        const targetRolePerm = await RolePermissionModel.findOne({ companyCode: user.companyCode, role: updateData.role });
+        const targetRolePerm = await activeRoleConfig({ companyCode: user.companyCode, role: updateData.role });
         if (!targetRolePerm) {
           throw new Error(`Vai trò "${updateData.role}" không tồn tại hoặc chưa được thiết lập cho doanh nghiệp này.`);
         }
         targetLevel = targetRolePerm.level;
       }
 
-      const callerRolePerm = await RolePermissionModel.findOne({ companyCode: callerCompanyCode, role: callerRole });
+      const callerRolePerm = await activeRoleConfig({ companyCode: callerCompanyCode, role: callerRole });
       const callerLevel = callerRolePerm ? callerRolePerm.level : (DEFAULT_ROLE_LEVELS[callerRole] || 4);
 
       if (targetLevel <= callerLevel) {
@@ -871,12 +873,12 @@ export const authService = {
           throw new Error("Không thể chỉnh sửa tài khoản Superadmin.");
         }
 
-        const callerRolePerm = await RolePermissionModel.findOne({ companyCode: callerCompanyCode, role: callerRole });
+        const callerRolePerm = await activeRoleConfig({ companyCode: callerCompanyCode, role: callerRole });
         const callerLevel = callerRolePerm ? callerRolePerm.level : (DEFAULT_ROLE_LEVELS[callerRole] || 4);
 
         let currentTargetLevel = DEFAULT_ROLE_LEVELS[user.role];
         if (currentTargetLevel === undefined) {
-          const currentTargetPerm = await RolePermissionModel.findOne({ companyCode: user.companyCode, role: user.role });
+          const currentTargetPerm = await activeRoleConfig({ companyCode: user.companyCode, role: user.role });
           currentTargetLevel = currentTargetPerm ? currentTargetPerm.level : 4;
         }
 
@@ -890,12 +892,12 @@ export const authService = {
           throw new Error("Chỉ Admin hoặc Superadmin mới có quyền thay đổi vai trò của người dùng.");
         }
 
-        const callerRolePerm = await RolePermissionModel.findOne({ companyCode: callerCompanyCode, role: callerRole });
+        const callerRolePerm = await activeRoleConfig({ companyCode: callerCompanyCode, role: callerRole });
         const callerLevel = callerRolePerm ? callerRolePerm.level : (DEFAULT_ROLE_LEVELS[callerRole] || 4);
 
         let targetLevel = DEFAULT_ROLE_LEVELS[data.role];
         if (targetLevel === undefined) {
-          const targetRolePerm = await RolePermissionModel.findOne({ companyCode: user.companyCode, role: data.role });
+          const targetRolePerm = await activeRoleConfig({ companyCode: user.companyCode, role: data.role });
           if (!targetRolePerm) {
             throw new Error(`Vai trò "${data.role}" không tồn tại hoặc chưa được thiết lập cho doanh nghiệp này.`);
           }

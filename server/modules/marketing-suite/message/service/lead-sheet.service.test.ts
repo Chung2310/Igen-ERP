@@ -5,6 +5,8 @@ import { CRMTicketModel } from "../model/crm-ticket.model";
 import { LeadSheetSyncModel } from "../model/lead-sheet-sync.model";
 import { googleCustomerSheetService } from "./google-customer-sheet.service";
 
+const plan = vi.hoisted(() => ({ enabled: true }));
+vi.mock("../../../../service/erp-features", () => ({ hasAdvancedFeatures: async () => plan.enabled }));
 vi.mock("../../shared/model/social-integration.model", () => ({ SocialIntegrationModel: { findOne: vi.fn() } }));
 vi.mock("../model/crm-ticket.model", () => ({ CRMTicketModel: { findOne: vi.fn() } }));
 vi.mock("../model/lead-sheet-sync.model", () => ({ LeadSheetSyncModel: {
@@ -21,6 +23,7 @@ const job = { _id: "JOB", companyCode: "ACME", integrationId: "OA-INTEGRATION", 
   revision: 2, attempts: 1, sheetRow: undefined };
 
 beforeEach(() => {
+  plan.enabled = true;
   vi.resetAllMocks();
   vi.mocked(SocialIntegrationModel.findOne).mockReturnValue(selected({ _id: "OA-INTEGRATION", platform: "Zalo", username: "OA",
     isConnected: true, crmLeadSheetConfig: config }));
@@ -40,6 +43,15 @@ describe("Lead Sheet synchronization", () => {
       { companyCode: "ACME", integrationId: "OA-INTEGRATION", leadId: "LEAD" },
       expect.objectContaining({ $set: expect.objectContaining({ destination: "SHEET/Leads", status: "pending",
         payload: expect.objectContaining({ customerName: "An", answers: { need: "Tư vấn" } }) }) }), expect.objectContaining({ upsert: true }));
+  });
+
+  it("skips a queued export after downgrade", async () => {
+    plan.enabled = false;
+    vi.mocked(LeadSheetSyncModel.findOneAndUpdate).mockReturnValueOnce(leased(job)).mockReturnValue(leased(null));
+    await processLeadSheets();
+    expect(googleCustomerSheetService.upsertLead).not.toHaveBeenCalled();
+    expect(LeadSheetSyncModel.updateOne).toHaveBeenCalledWith(expect.anything(),
+      expect.objectContaining({ $set: expect.objectContaining({ status: "skipped" }) }));
   });
 
   it("sends the Lead to its configured account Sheet and stores its stable row number", async () => {

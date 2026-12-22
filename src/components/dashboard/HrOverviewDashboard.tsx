@@ -1,3 +1,4 @@
+import { useWorkPlan } from "../../context/WorkPlan";
 import './overview-dashboard.css';
 import {
   ArrowRight, BriefcaseBusiness, CalendarDays, Clock3,
@@ -326,6 +327,7 @@ export function HrOverviewDashboard({
   payrollRows?: DepartmentPayrollRow[] | null;
 }) {
   const reduceMotion = useReducedMotion();
+  const canUseWork = useWorkPlan();
   const overviewPeriod = useOverviewPeriod();
   const previousEmployeeCount = previousSummary?.timekeeping.employeesExistingAtRangeEnd
     ?? (previousSummary?.personnelNow?.departmentHeadcounts.length ? previousSummary.personnelNow.departmentHeadcounts.reduce((sum, row) => sum + row.value, 0) : null);
@@ -342,10 +344,10 @@ export function HrOverviewDashboard({
       {error && <div role="alert" className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">Không tải được số liệu nhân sự. Vui lòng thử lại sau.</div>}
       <section className="overview-panel space-y-3" aria-label="Tình hình nhân sự">
       <h3 className="text-balance text-lg font-semibold text-on-surface">Tình hình nhân sự</h3>
-      <div className="hr-overview-metrics grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+      <div className={`hr-overview-metrics grid gap-3 sm:grid-cols-2 lg:grid-cols-3 ${canUseWork ? "xl:grid-cols-6" : "xl:grid-cols-5"}`}>
         <Kpi label="Nhân sự" value={employeeCount} previous={previousEmployeeCount} note={`${employeeScope}. So sánh theo tài khoản còn tồn tại và ngày tạo; không bao gồm tài khoản đã xóa.`} icon={UsersRound} />
         <Kpi label="Đã chấm công" value={canSeeTimekeeping ? summary?.timekeeping.checkedInToday : null} previous={canSeeTimekeeping ? yesterdayAttendance?.checkedIn ?? null : null} note="Hôm nay so với hôm qua, không theo bộ lọc kỳ" comparisonLabel="hôm qua" icon={CalendarDays} />
-        <Kpi label="Công việc" value={loading ? null : summary?.projects.tasks.total} previous={previousSummary?.projects.tasks.total ?? null} note="Công việc trong kỳ" icon={BriefcaseBusiness} />
+        {canUseWork && <Kpi label="Công việc" value={loading ? null : summary?.projects.tasks.total} previous={previousSummary?.projects.tasks.total ?? null} note="Công việc trong kỳ" icon={BriefcaseBusiness} />}
         <Kpi label="Khóa đào tạo" value={loading ? null : summary?.training.totalCourses} previous={previousSummary?.training.totalCourses ?? null} note="Khóa trong kỳ" icon={GraduationCap} />
         <Kpi label="Đi muộn" value={canSeeTimekeeping ? summary?.timekeeping.lateToday : null} previous={canSeeTimekeeping ? yesterdayAttendance?.late ?? null : null} note="Hôm nay so với hôm qua, không theo bộ lọc kỳ" comparisonLabel="hôm qua" icon={Clock3} />
         {canSeeRecruitment && overviewPeriod ? <Kpi label="Ứng viên mới" value={loading ? null : recruitment.currentApplicantCount} previous={recruitment.previousApplicantCount} note="Hồ sơ trong kỳ" icon={FileText} /> : <Kpi label="HĐ sắp hết hạn" value={loading ? null : summary?.personnelNow?.expiringContractCount} note="Trong 30 ngày tới" icon={FileWarning} />}
@@ -379,7 +381,7 @@ export function HrOverviewDashboard({
               <div className="h-52 w-full" style={{ minWidth: Math.max(280, recruitmentRows.length * 96) }}><OverviewChartViewport><ResponsiveContainer width="100%" height="100%"><BarChart data={recruitmentRows} margin={{ top: 18, right: 8, bottom: 4, left: 0 }}><CartesianGrid stroke="var(--color-outline-variant)" strokeDasharray="3 3" vertical={false} /><XAxis dataKey="name" axisLine={false} tickLine={false} interval={0} height={46} tick={{ fontSize: 10, fill: "var(--color-on-surface-variant)" }} tickFormatter={(name: string) => name.length > 12 ? `${name.slice(0, 11)}…` : name} /><YAxis axisLine={false} tickLine={false} width={28} allowDecimals={false} tick={{ fontSize: 10, fill: "var(--color-on-surface-variant)" }} /><Tooltip formatter={(value) => typeof value === "number" ? `${numberText(value)} người` : value} cursor={false} /><Bar dataKey="headcount" name="Chỉ tiêu tuyển" fill="var(--color-primary)" maxBarSize={40} isAnimationActive={!reduceMotion} animationDuration={700}><LabelList dataKey="headcount" position="top" fill="var(--color-on-surface)" fontSize={11} /></Bar></BarChart></ResponsiveContainer></OverviewChartViewport></div>
             </div>}
       </section>}
-        <TaskChart summary={summary} previous={previousSummary} loading={loading} />
+        {canUseWork && <TaskChart summary={summary} previous={previousSummary} loading={loading} />}
         <TrainingChart summary={summary} previous={previousSummary} loading={loading} />
       </div>
       {payrollRows !== undefined && <AveragePayrollChart rows={payrollRows} loading={loading} />}
@@ -391,7 +393,7 @@ export function HrOverviewDashboard({
           {!canSeeTimekeeping && <span className="flex items-center gap-1.5 text-xs text-on-surface-variant"><ShieldCheck aria-hidden="true" className="size-3.5" /> Chấm công cần quyền xem riêng</span>}
         </div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {quickLinks.filter((link) => link.sub !== "tuyen-dung" || canSeeRecruitment).map(({ label, sub, icon: IconComponent }) => (
+          {quickLinks.filter(link => (link.sub !== "kanban" || canUseWork) && (link.sub !== "tuyen-dung" || canSeeRecruitment)).map(({ label, sub, icon: IconComponent }) => (
             <Card key={sub}>
               <button type="button" onClick={() => openHrTab(sub)} className="group flex w-full items-center gap-3 rounded-md px-4 py-3.5 text-left hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-primary">
                 <span className="grid size-9 shrink-0 place-items-center rounded-md bg-primary/10 text-primary group-hover:bg-primary/15"><IconComponent aria-hidden={true} className="size-4.5" /></span>

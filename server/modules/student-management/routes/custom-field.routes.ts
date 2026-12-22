@@ -1,3 +1,6 @@
+import { resolveCustomFieldTenant } from "../utils/custom-field.util";
+import { requireCustomFields } from "../../../service/erp-custom-fields";
+import type { AuthRequest } from "../middlewares/auth.middleware";
 import { Router } from "express";
 import { CustomFieldController } from "../controllers/custom-field.controller";
 import { authMiddleware } from "../middlewares/auth.middleware";
@@ -21,6 +24,13 @@ const customFieldUploadRateLimiter = rateLimit({
 });
 
 router.use(authMiddleware);
+router.use(async (req, _res, next) => {
+  try {
+    const tenant = await resolveCustomFieldTenant((req as AuthRequest).user!, req.query.tenantId);
+    await requireCustomFields(tenant);
+    next();
+  } catch (error) { next(error); }
+});
 
 router.get("/:moduleKey", validate(moduleParamSchema, "params"), validate(listQuerySchema, "query"), CustomFieldController.list);
 router.post("/:moduleKey", requireManage, validate(moduleParamSchema, "params"), validate(createFieldSchema), CustomFieldController.create);

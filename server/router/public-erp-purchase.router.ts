@@ -19,6 +19,7 @@ const createSchema = Joi.object({
     sales: Joi.number().integer().min(0).max(30).required(),
     branches: Joi.number().integer().min(1).max(10).required(),
   }).required(),
+  included: Joi.array().items(Joi.string().max(50)).unique().min(1).max(2).required(),
   industryPackage: Joi.string().valid("none", "retail", "education", "labor", "healthcare", "architecture", "gym", "legal").required(),
   customer: Joi.object({
     companyName: Joi.string().trim().min(2).max(160).required(),

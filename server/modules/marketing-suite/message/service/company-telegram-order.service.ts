@@ -1,6 +1,7 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { ICRMTicket } from "../interface/crm-ticket.interface.ts";
 import { ICompanyTelegramOrderConfig } from "../../shared/interface/company.interface.ts";
+import { assertAdvancedFeatures } from "../../../../service/erp-features";
 import { CompanyModel } from "../../../../model/company.model.ts";
 import { MessengerOrderModel } from "../model/messenger-order.model.ts";
 
@@ -74,6 +75,7 @@ async function findCompany(companyCode: string) {
   const record = await CompanyModel.findOne({ code: String(companyCode || "").trim().toUpperCase() })
     .select("+telegramOrderConfig.botTokenEncrypted");
   if (!record) throw new Error("Company was not found.");
+  assertAdvancedFeatures(record.serviceSubscription);
   return record;
 }
 

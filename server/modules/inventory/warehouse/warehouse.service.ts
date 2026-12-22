@@ -1,3 +1,5 @@
+import { CompanyModel } from "../../../model/company.model";
+import { warehouseLimit } from "../../../service/erp-features";
 import type { ClientSession } from "mongoose";
 import { BranchModel } from "../../../model/branch.model";
 import { WarehouseModel } from "../../../model/warehouse.model";
@@ -12,6 +14,26 @@ export async function ensureDefaultWarehouse(companyCode: string, branchId: stri
   if (session) existingQuery.session(session);
   const existing = await existingQuery.lean();
   if (existing) return existing;
+
+  if (session?.inTransaction()) return createDefaultWarehouse(normalizedCompanyCode, branchId, session);
+  return WarehouseModel.db.transaction(tx => createDefaultWarehouse(normalizedCompanyCode, branchId, tx));
+}
+
+async function createDefaultWarehouse(normalizedCompanyCode: string, branchId: string, session: ClientSession) {
+  // Serialize branch creations per company before counting slots in this transaction.
+  const company = await CompanyModel.findOneAndUpdate(
+    { code: normalizedCompanyCode }, { $inc: { warehouseRevision: 1 } },
+    { session, strict: false, timestamps: false, returnDocument: "after" },
+  ).select("serviceSubscription").lean();
+  if (!company) throw Object.assign(new Error("Không tìm thấy doanh nghiệp."), { statusCode: 404 });
+  const existing = await WarehouseModel.findOne({ companyCode: normalizedCompanyCode, branchId, isDefault: true, isActive: true }).session(session).lean();
+  if (existing) return existing;
+  const limit = warehouseLimit(company.serviceSubscription);
+  if (Number.isFinite(limit) && await WarehouseModel.countDocuments({
+    companyCode: normalizedCompanyCode, kind: { $ne: "transit" }, isActive: true,
+  }).session(session) >= limit) {
+    throw Object.assign(new Error(`Gói hiện tại cho phép tối đa ${limit} kho hoạt động.`), { statusCode: 409, code: "WAREHOUSE_LIMIT" });
+  }
 
   const branchQuery = BranchModel.findOne({ _id: branchId, companyCode: normalizedCompanyCode, isActive: true });
   if (session) branchQuery.session(session);

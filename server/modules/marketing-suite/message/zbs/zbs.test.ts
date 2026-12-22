@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { CompanyModel } from "../../../../model/company.model";
 import { UserModel } from "../../../../model/user.model";
 import { SocialIntegrationModel } from "../../shared/model/social-integration.model";
 import { ZaloConversationModel } from "../model/zalo-messenger.model";
@@ -60,6 +61,9 @@ beforeEach(async () => {
     return Response.json(path.includes("/template/info") ? { error: 0, data: raw } : path.includes("/template/all") ? { error: 0, data: [{ templateId: "123" }], metadata: { total: 1 } } : { error: 0, data: { message_id: "msg-1" } });
   });
   userId = String(new mongoose.Types.ObjectId());
+  await CompanyModel.collection.insertOne({ code: "ACME", serviceSubscription: {
+    status: "active", expiresAt: new Date(Date.now() + 3600000), contract: { pricing: { plan: "advanced" } },
+  } });
   await UserModel.collection.insertOne({ _id: new mongoose.Types.ObjectId(userId), companyCode: "ACME", role: "admin", email: "test@example.test" });
   await SocialIntegrationModel.collection.insertOne({ companyCode: "ACME", platform: "Zalo", username: oaId, isConnected: true, isMock: false });
   const conversation = await ZaloConversationModel.collection.insertOne({ oaId, recipientId: "0012345678901234567" });
@@ -67,6 +71,16 @@ beforeEach(async () => {
   leadId = String(lead._id);
 });
 const draft = (extra = {}) => createZbsDraft("ACME", userId, { name: "Đợt gửi", oaId, templateId: "123", method: "uid", leadIds: [leadId], mapping, ...extra });
+
+it("pauses a confirmed batch before contacting Zalo after downgrade", async () => {
+  const preview = await draft();
+  await confirmZbsBatch("ACME", userId, preview.id);
+  await CompanyModel.collection.updateOne({ code: "ACME" }, { $set: { "serviceSubscription.contract.pricing.plan": "basic" } });
+  provider.mockClear();
+  await processNextZbsMessage();
+  expect(provider).not.toHaveBeenCalled();
+  expect(await ZbsBatchModel.findById(preview.id).lean()).toMatchObject({ status: "paused", rows: [{ status: "pending" }] });
+});
 
 it("marks an idle sender healthy only after it can poll the Mongo outbox, without calling Zalo", async () => {
   const directory = await mkdtemp(join(tmpdir(), "zbs-poll-health-"));

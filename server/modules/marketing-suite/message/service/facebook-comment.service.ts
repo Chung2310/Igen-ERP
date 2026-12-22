@@ -104,11 +104,23 @@ export const facebookCommentService = {
     }
   },
 
+  async canSendCommentReply(companyCode: string, pageId: string) {
+    const owner = await resolveAutoReplyOwner("facebook", pageId);
+    return owner.companyCode === companyCode && !!owner.aiConfig?.enabled && !!owner.aiConfig.commentReplyEnabled;
+  },
+
   async retryPrivateReply(delivery: any) {
     const { companyCode, pageId, commentId, lockId } = delivery;
     let requestStarted = false;
     const attempt = Number(delivery.privateReplyAttempts || 0) + 1;
     try {
+      if (!await this.canSendCommentReply(companyCode, pageId)) {
+        await FacebookCommentDeliveryModel.updateOne(
+          { companyCode, pageId, commentId, lockId, status: "processing" },
+          { $set: { status: "sent", privateReplyStatus: "none", privateReplyRetryable: false }, $unset: { lockId: 1, lockExpiresAt: 1, nextAttemptAt: 1 } },
+        );
+        return;
+      }
       const counted = await FacebookCommentDeliveryModel.updateOne(
         { companyCode, pageId, commentId, lockId, status: "processing" },
         { $inc: { privateReplyAttempts: 1 } },
@@ -358,6 +370,13 @@ export const facebookCommentService = {
         throw new Error(`Không tìm thấy Access Token cho Fanpage ID: ${pageId}`);
       }
 
+      if (!await this.canSendCommentReply(companyCode, pageId)) {
+        await FacebookCommentDeliveryModel.updateOne(
+          { companyCode, pageId, commentId, lockId: deliveryLockId, status: "processing" },
+          { $set: { status: "skipped" }, $unset: { lockId: 1, lockExpiresAt: 1 } },
+        );
+        return;
+      }
       const sending = await FacebookCommentDeliveryModel.updateOne(
         { companyCode, pageId, commentId, lockId: deliveryLockId, status: "processing", lockExpiresAt: { $gt: new Date() } },
         { $set: { status: "sending", publicReplyStatus: "sending", publicReplyText: publicComment, privateReplyText: privateInbox, privateReplyStatus: privateInbox ? "pending" : "none", privateReplyRetryable: false } },
@@ -394,7 +413,8 @@ export const facebookCommentService = {
       let privateOutcomeUnknown = false;
       let privateReplyError = "";
       let privateRetryAt: Date | undefined;
-      if (privateInbox) {
+      const sendPrivate = privateInbox && await this.canSendCommentReply(companyCode, pageId);
+      if (sendPrivate) {
         let privateRequestStarted = false;
         const privateAttempt = Number(claimedDelivery?.privateReplyAttempts || 0) + 1;
         try {
@@ -454,7 +474,7 @@ export const facebookCommentService = {
         }
       }
 
-      const combinedLogResponse = privateInbox
+      const combinedLogResponse = sendPrivate
         ? `[Bình luận] ${publicComment}\n[Inbox] ${privateInbox}${inboxSuccessStatus}`
         : publicComment;
 
@@ -463,7 +483,7 @@ export const facebookCommentService = {
         { companyCode, pageId, commentId, lockId: deliveryLockId },
         { $set: {
           status: privateOutcomeUnknown ? "unknown" : privateRetryQueued ? "private_failed" : "sent",
-          privateReplyStatus: privateInbox ? (privateOutcomeUnknown ? "unknown" : isInboxFailed ? "failed" : "sent") : "none",
+          privateReplyStatus: sendPrivate ? (privateOutcomeUnknown ? "unknown" : isInboxFailed ? "failed" : "sent") : "none",
           privateReplyRetryable: privateRetryQueued,
           ...(privateRetryAt ? { nextAttemptAt: privateRetryAt } : {}),
           ...(privateReplyError ? { lastError: privateReplyError } : {}),

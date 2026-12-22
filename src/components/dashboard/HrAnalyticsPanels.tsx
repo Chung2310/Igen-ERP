@@ -1,3 +1,4 @@
+import { useWorkPlan } from "../../context/WorkPlan";
 import { Bar, BarChart, CartesianGrid, Cell, LabelList, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useReducedMotion } from "motion/react";
 import type { ReactNode } from "react";
@@ -52,6 +53,7 @@ export function HrAnalyticsPanels({ summary, yesterdayAttendance, applicants, jo
   const reduceMotion = useReducedMotion();
   if (loading) return <div className="hr-analytics grid grid-cols-1 gap-3 lg:grid-cols-2 xl:grid-cols-3" role="status" aria-label="Đang tải biểu đồ nhân sự">{Array.from({ length: canSeeRecruitment ? 6 : 2 }, (_, index) => <div key={index} className="hr-analytics-panel"><div className="h-4 w-1/2 rounded bg-surface-container-low" /><div className="mt-4 h-40 rounded bg-surface-container-low" /></div>)}</div>;
   const attendance = summary?.timekeeping;
+  const canUseWork = useWorkPlan();
   const personnel = summary?.personnelNow;
   const totalEmployees = attendance?.totalEmployees ?? 0;
   const attendanceRate = totalEmployees ? Math.min(100, Math.round((attendance?.checkedInToday ?? 0) / totalEmployees * 100)) : 0;
@@ -71,8 +73,8 @@ export function HrAnalyticsPanels({ summary, yesterdayAttendance, applicants, jo
         ["Đã chấm công", attendance?.checkedInToday, colors[0]], ["Nghỉ phép đã duyệt", attendance?.onApprovedLeaveToday, colors[1]], ["Chưa chấm công", attendance?.absentWithoutLeave, colors[2]], ["Đi muộn", attendance?.lateToday, colors[4]],
       ].map(([name, value, color]) => <li key={String(name)} className="flex justify-between gap-2"><span className="flex items-center gap-2 text-on-surface-variant"><span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: String(color) }} />{name}</span><strong className="tabular-nums text-on-surface">{loading ? "—" : integer(value as number | undefined)}</strong></li>)}</ul></div>
     </ChartPanel>}
-    <ChartPanel title="Việc cần chú ý" sub="hop-dong" value={summary?.projects.overdueTasks} empty={false}>
-      <dl className="grid grid-cols-2 gap-2"><div className="hr-analytics-stat" data-tone="warning"><dt>Hợp đồng ≤ 30 ngày</dt><dd>{loading ? "—" : integer(personnel?.expiringContractCount)}</dd></div><div className="hr-analytics-stat" data-tone="primary"><dt>Đơn chờ duyệt</dt><dd>{loading ? "—" : integer(personnel?.pendingApprovalCount)}</dd></div><div className="hr-analytics-stat" data-tone="violet"><dt>Việc chờ xử lý</dt><dd>{loading ? "—" : integer(personnel?.pendingTaskCount)}</dd></div><div className="hr-analytics-stat" data-tone="error"><dt>Việc quá hạn</dt><dd>{loading ? "—" : integer(summary?.projects.overdueTasks)}</dd></div></dl>
+    <ChartPanel title="Việc cần chú ý" sub="hop-dong" value={canUseWork ? summary?.projects.overdueTasks : personnel?.pendingApprovalCount} empty={false}>
+      <dl className="grid grid-cols-2 gap-2"><div className="hr-analytics-stat" data-tone="warning"><dt>Hợp đồng ≤ 30 ngày</dt><dd>{loading ? "—" : integer(personnel?.expiringContractCount)}</dd></div><div className="hr-analytics-stat" data-tone="primary"><dt>Đơn chờ duyệt</dt><dd>{loading ? "—" : integer(personnel?.pendingApprovalCount)}</dd></div>{canUseWork && <><div className="hr-analytics-stat" data-tone="violet"><dt>Việc chờ xử lý</dt><dd>{loading ? "—" : integer(personnel?.pendingTaskCount)}</dd></div><div className="hr-analytics-stat" data-tone="error"><dt>Việc quá hạn</dt><dd>{loading ? "—" : integer(summary?.projects.overdueTasks)}</dd></div></>}</dl>
       {!!personnel?.expiringContracts.length && <ul className="mt-3 divide-y divide-outline-variant text-xs">{personnel.expiringContracts.slice(0, 3).map(row => <li key={row.id} className="flex justify-between gap-2 py-1.5"><span className="truncate text-on-surface" title={row.employeeName}>{row.employeeName}</span><span className="shrink-0 tabular-nums text-on-surface-variant">{new Date(row.endDate).toLocaleDateString("vi-VN")}</span></li>)}</ul>}
     </ChartPanel>
     {canSeeRecruitment && <>

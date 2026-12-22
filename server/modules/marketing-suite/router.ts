@@ -34,10 +34,15 @@ import { companyProductCatalogRouter } from "./message/router/company-cake-catal
 import { companySepayRouter } from "./message/router/company-sepay.router";
 import { registerRetailOrderCustomerNotificationConsumers } from "./message/consumers/retail-order-customer-notification.consumer";
 
+import { accountBotGuard } from "./shared/account-bot";
+import { conversationSalesGuard } from "./shared/conversation-sales";
+
 registerRetailOrderCustomerNotificationConsumers();
 
 export const marketingSuiteRouter = Router();
 marketingSuiteRouter.use(suiteAccess);
+marketingSuiteRouter.use(accountBotGuard);
+marketingSuiteRouter.use(conversationSalesGuard);
 marketingSuiteRouter.use((request, _response, next) => {
   const req = request as AuthenticatedRequest;
   if (!req.user?.companyCode) return next();

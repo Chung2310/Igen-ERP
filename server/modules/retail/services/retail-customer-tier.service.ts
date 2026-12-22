@@ -1,3 +1,4 @@
+import { hasAdvancedFeatures } from "../../../service/erp-features";
 import { Types, type ClientSession } from "mongoose";
 import { applyCustomerTier, getCustomerTiers } from "../../customer-management/contracts";
 import type { RetailBranchScope } from "../contracts";
@@ -105,6 +106,7 @@ export function resolveTier(
 }
 
 export async function enqueueTierRefresh(scope: RetailBranchScope, customerId: string, sourceKey: string, session: ClientSession): Promise<void> {
+  if (!await hasAdvancedFeatures(scope.companyCode)) return;
   if (!customerId || !sourceKey || !Types.ObjectId.isValid(customerId)) return;
   await RetailCustomerTierJobModel.updateOne(
     { companyCode: scope.companyCode, sourceKey },
@@ -123,6 +125,10 @@ export async function processTierRefreshJob(jobId: string): Promise<void> {
   if (!job) return;
 
   try {
+    if (!await hasAdvancedFeatures(job.companyCode)) {
+      await RetailCustomerTierJobModel.updateOne({ _id: job._id }, { $set: { status: "completed", completedAt: new Date() } });
+      return;
+    }
     const scope = { companyCode: job.companyCode, branchId: job.branchId };
     const [settings, tiers] = await Promise.all([
       getResolvedRetailSettings(scope),

@@ -1,3 +1,4 @@
+import { hasAdvancedFeatures, hasCompleteFeatures } from "../../service/erp-features";
 import { aiSubscriptionService, billAiCall, withAiUsage } from "../../service/ai-usage.service";
 import { assertQuotationPermission, quotationContexts, quotationContext } from "./context";
 import { connectDatabase } from "./db";
@@ -19,6 +20,13 @@ export async function runQuotationMaintenance<T>(work: () => Promise<T>): Promis
 export async function runQuotationAi<T>(kind: string, work: () => Promise<T>): Promise<T> {
   const context = quotationContext();
   assertQuotationPermission("quotation-ai:manage");
+  // Also check edits and deferred exports that do not enter through the creation route.
+  if (/^(estimate_|budget_plan_|quote_request_|acceptance_|settlement_)/.test(kind) && !await hasCompleteFeatures(context.companyCode)) {
+    throw Object.assign(new Error("Tính năng này cần gói Toàn diện."), { statusCode: 403 });
+  }
+  if (kind.startsWith("contract_") && !await hasAdvancedFeatures(context.companyCode)) {
+    throw Object.assign(new Error("Hợp đồng cần gói Nâng cao hoặc Toàn diện."), { statusCode: 403 });
+  }
   await aiSubscriptionService.available(context.companyCode, 1, context.actorId);
   return quotationContexts.run({ ...context, aiKind: kind }, work);
 }
