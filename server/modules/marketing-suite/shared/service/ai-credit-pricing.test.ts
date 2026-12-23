@@ -39,7 +39,10 @@ describe("AI credit prices", () => {
 
   test("prices videos by requested duration for the named video models", () => {
     expect(getAiCreditCost("video", "google/gemini-omni-1.2-flash", { resolution: "1080p", durationSeconds: 8 })).toBe(24);
-    expect(getAiCreditCost("video", "heygen:avatar_iii", { durationSeconds: 10 })).toBe(21);
+    expect(getAiCreditCost("video", "heygen:avatar_iii", { durationSeconds: 10 })).toBeCloseTo(2.9);
+    expect(getAiCreditCost("video", "heygen:heygen-avatar-6-turbo", { durationSeconds: 10 })).toBe(14.5);
+    expect(getAiCreditCost("video", "heygen:avatar_v", { durationSeconds: 10 })).toBe(10.4);
+    expect(getAiCreditCost("video", "heygen:avatar_v")).toBe(1);
     expect(getAiCreditCost("video", "google/gemini-omni-1.2-flash", { resolution: "720p", durationSeconds: 8 })).toBe(1);
   });
 

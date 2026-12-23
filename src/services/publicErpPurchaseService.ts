@@ -1,11 +1,13 @@
-import type { IndustryPackage, Payment, PlanCode, Scale } from "../shared/erpPricing";
+import type { IndustryModuleCode, IndustryPackage, Payment, PlanCode, Scale } from "../shared/erpPricing";
 
 export type PublicErpPurchaseInput = {
   planCode: PlanCode;
   payment: Payment;
   scale: Scale;
-  included?: string[];
   industryPackage: IndustryPackage;
+  secondIndustryPackage?: IndustryPackage;
+  completeIndustryPackage?: boolean;
+  extraModules?: IndustryModuleCode[];
   customer: { companyName: string; contactName: string; email: string; phone: string; taxCode?: string };
   acceptsNoRefund: true;
 };

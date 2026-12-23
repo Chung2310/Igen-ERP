@@ -124,7 +124,11 @@ erpLimitsRouter.post("/change", requirePermission("settings:manage"), validateRe
     if (!payOS || !isPayOSConfigured) return res.status(503).json({ message: "PayOS chưa sẵn sàng." });
     const pricing = contract.pricing!;
     const payment = await publicErpPurchaseService.create({
-      planCode: quote.code, payment: pricing.payment, scale: pricing.seats, industryPackage: pricing.industry,
+      planCode: quote.code, payment: pricing.payment, scale: pricing.seats,
+      industryPackage: pricing.industry === "architecture" || pricing.industry === "legal" ? "none" : pricing.industry,
+      secondIndustryPackage: pricing.secondIndustry ?? "none",
+      completeIndustryPackage: pricing.completeIndustryPackage ?? true,
+      extraModules: pricing.extraModules ?? [],
       customer: { companyName: company.name, contactName: req.user!.displayName || company.name,
         email: company.ownerEmail, phone: req.body.phone },
     }, trustedPublicAppOrigin(req.get("origin")), payOS, {

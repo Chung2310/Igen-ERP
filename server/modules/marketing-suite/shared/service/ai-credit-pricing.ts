@@ -20,7 +20,9 @@ export const AI_CREDIT_PRICES = {
   },
   video: {
     geminiOmni1080pPerSecond: 3,
-    heygenPerSecond: 2.1,
+    heygenAvatar6TurboPerSecond: 1.45,
+    heygenAvatarIIIperSecond: 0.29,
+    heygenAveragePerSecond: 1.044,
   },
 } as const;
 
@@ -63,7 +65,16 @@ export function getAiCreditCost(kind: string, model: string, options: AiCreditPr
 
   if (kind === "video") {
     const duration = Number.isFinite(options.durationSeconds) ? Math.max(0, Number(options.durationSeconds)) : 0;
-    if (/heygen/.test(id)) return duration > 0 ? AI_CREDIT_PRICES.video.heygenPerSecond * duration : AI_CREDIT_PRICES.video.heygenPerSecond;
+    if (/heygen/.test(id)) {
+      const heygenModel = model.trim().toLowerCase();
+      const perSecond = /avatar-6-turbo/.test(heygenModel)
+        ? AI_CREDIT_PRICES.video.heygenAvatar6TurboPerSecond
+        : /avatar_iii/.test(heygenModel)
+          ? AI_CREDIT_PRICES.video.heygenAvatarIIIperSecond
+          : AI_CREDIT_PRICES.video.heygenAveragePerSecond;
+      const amount = duration > 0 ? perSecond * duration : perSecond;
+      return Math.round(amount * 10) / 10;
+    }
     if (/google\/gemini-omni-1\.2-flash/.test(id) && resolutionOf(options.resolution) === "1080p") {
       return duration > 0 ? AI_CREDIT_PRICES.video.geminiOmni1080pPerSecond * duration : AI_CREDIT_PRICES.video.geminiOmni1080pPerSecond;
     }

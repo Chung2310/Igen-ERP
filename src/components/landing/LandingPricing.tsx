@@ -1,10 +1,14 @@
 import { useState } from "react";
 import { ArrowRight, CheckCircle2, ChevronDown } from "./LandingUiIcons";
 import {
+  initialIndustryPricingSelection,
   industryPackages,
+  industryModulePrices,
   quoteErp,
   scaleFields,
   type IndustryPackage,
+  type IndustryModuleCode,
+  type IndustryPricingSelection,
   type Payment,
   type PlanCode,
   type Scale,
@@ -23,7 +27,6 @@ const SCALE_LABELS: Record<ScaleField, string> = {
 const number = new Intl.NumberFormat("vi-VN");
 
 const paymentOptions: Array<{ value: Payment; label: string }> = [
-  { value: "month", label: "Tháng" },
   { value: "year", label: "1 năm" },
   { value: "two-years", label: "2 năm" },
   { value: "three-years", label: "3 năm" },
@@ -77,7 +80,7 @@ function getPlanFeatureGroups(
       {
         title: "Gói ngành & Dịch vụ",
         items: [
-          `1 module ngành tự chọn · ${storage} GB lưu trữ`,
+          `1 module ngành có giá cao nhất · ${storage} GB lưu trữ`,
           "Hỗ trợ Email · Sao lưu hằng tuần",
         ],
       },
@@ -115,7 +118,7 @@ function getPlanFeatureGroups(
       {
         title: "Gói ngành & Dịch vụ",
         items: [
-          `2 module ngành tự chọn · ${storage} GB lưu trữ`,
+          `2 module ngành có giá cao nhất · ${storage} GB lưu trữ`,
           "Hỗ trợ Chat · Sao lưu hằng ngày",
         ],
       },
@@ -161,22 +164,39 @@ function getPlanFeatureGroups(
 export function LandingPricing() {
   const [scale, setScale] = useState<Scale>(DEFAULT_SCALE);
   const [validScale, setValidScale] = useState<Scale>(DEFAULT_SCALE);
-  const [industryPackage, setIndustryPackage] = useState<IndustryPackage>("none");
+  const [industryPricing, setIndustryPricing] = useState<IndustryPricingSelection>(initialIndustryPricingSelection);
   const [payment, setPayment] = useState<Payment>("year");
   const [checkoutSelection, setCheckoutSelection] = useState<CheckoutSelection | null>(null);
 
-  const liveResult = quoteErp(scale, payment, industryPackage);
+  const liveResult = quoteErp(scale, payment, industryPricing);
   const isScaleValid = liveResult.quotes.length > 0;
   const effectiveScale = isScaleValid ? scale : validScale;
-  const { quotes } = isScaleValid ? liveResult : quoteErp(validScale, payment, industryPackage);
+  const { quotes } = isScaleValid ? liveResult : quoteErp(validScale, payment, industryPricing);
   const recommendedQuote = quotes.find(plan => plan.code === "advanced") ?? quotes[0] ?? null;
 
   const handleScaleChange = (field: ScaleField, rawValue: string) => {
     const next: Scale = { ...scale, [field]: rawValue };
     setScale(next);
-    if (quoteErp(next, payment, industryPackage).quotes.length) {
+    if (quoteErp(next, payment, industryPricing).quotes.length) {
       setValidScale(next);
     }
+  };
+
+  const updateIndustryPricing = (patch: Partial<IndustryPricingSelection>) => {
+    const next = { ...industryPricing, ...patch };
+    if (next.industryPackage === next.secondIndustryPackage) next.secondIndustryPackage = "none";
+    const allowedModules = industryModulePrices
+      .filter(module => module.industry !== next.industryPackage && module.industry !== next.secondIndustryPackage)
+      .map(module => module.code);
+    next.extraModules = next.extraModules.filter(module => allowedModules.includes(module));
+    setIndustryPricing(next);
+  };
+
+  const updateExtraModule = (index: number, value: string) => {
+    const extraModules = [...industryPricing.extraModules];
+    if (value) extraModules[index] = value as IndustryModuleCode;
+    else extraModules.splice(index, 1);
+    setIndustryPricing({ ...industryPricing, extraModules: extraModules.filter(Boolean) });
   };
 
   return (
@@ -204,7 +224,7 @@ export function LandingPricing() {
         <fieldset data-landing-reveal className="mx-auto w-full">
           <legend className="sr-only">Tính giá theo quy mô doanh nghiệp</legend>
           <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-3">
-            <h3 className="text-balance text-sm font-bold text-[#0066ff] dark:text-primary sm:text-base">
+            <h3 className="text-balance text-sm font-bold text-primary sm:text-base">
               Doanh nghiệp của bạn quy mô thế nào?
             </h3>
 
@@ -213,6 +233,11 @@ export function LandingPricing() {
                 <label htmlFor={`pricing-${key}`} className="whitespace-nowrap text-sm font-medium text-on-surface">
                   {SCALE_LABELS[key]}
                 </label>
+                {liveResult.errors[key] && (
+                  <span id={`pricing-error-${key}`} className="sr-only" role="status">
+                    {liveResult.errors[key]}
+                  </span>
+                )}
                 <input
                   id={`pricing-${key}`}
                   type="number"
@@ -221,26 +246,28 @@ export function LandingPricing() {
                   step={1}
                   inputMode="numeric"
                   value={scale[key]}
+                  aria-invalid={liveResult.errors[key] ? "true" : undefined}
+                  aria-describedby={liveResult.errors[key] ? `pricing-error-${key}` : undefined}
                   onChange={event => handleScaleChange(key, event.target.value)}
-                  className="h-9 w-18 rounded-lg border border-[#2b7fff]/80 bg-surface-container-lowest px-2.5 text-sm font-medium text-on-surface tabular-nums transition-colors hover:border-[#0066ff] focus:border-[#0066ff] focus:outline-none dark:border-primary/70 dark:focus:border-primary"
+                  className="h-9 w-18 rounded-lg border border-outline bg-surface-container-lowest px-2.5 text-sm font-medium text-on-surface tabular-nums transition-colors hover:border-primary focus:border-primary focus:outline-none"
                 />
               </div>
             ))}
 
             <div className="inline-flex items-center gap-2">
               <label htmlFor="pricing-industry-package" className="whitespace-nowrap text-sm font-medium text-on-surface">
-                Gói ngành
+                Gói ngành chính
               </label>
               <div className="relative inline-flex items-center">
                 <select
                   id="pricing-industry-package"
-                  value={industryPackage}
-                  onChange={event => setIndustryPackage(event.target.value as IndustryPackage)}
-                  className="h-9 cursor-pointer appearance-none rounded-lg border border-[#2b7fff]/80 bg-surface-container-lowest py-1.5 pl-3 pr-9 text-sm font-medium text-on-surface transition-colors hover:border-[#0066ff] focus:border-[#0066ff] focus:outline-none dark:border-primary/70 dark:focus:border-primary"
+                  value={industryPricing.industryPackage}
+                  onChange={event => updateIndustryPricing({ industryPackage: event.target.value as IndustryPackage })}
+                  className="h-9 cursor-pointer appearance-none rounded-lg border border-outline bg-surface-container-lowest py-1.5 pl-3 pr-9 text-sm font-medium text-on-surface transition-colors hover:border-primary focus:border-primary focus:outline-none"
                 >
                   {industryPackages.map(option => (
                     <option key={option.code} value={option.code}>
-                      {option.name}{option.monthlyPrice ? ` · ${number.format(option.monthlyPrice)} đ/th` : ""}
+                      {option.name}
                     </option>
                   ))}
                 </select>
@@ -252,6 +279,49 @@ export function LandingPricing() {
                 </span>
               </div>
             </div>
+            <label htmlFor="pricing-secondary-industry" className="inline-flex items-center gap-2 text-sm font-medium text-on-surface">
+              Gói ngành thứ hai
+              <select
+                id="pricing-secondary-industry"
+                value={industryPricing.secondIndustryPackage}
+                onChange={event => updateIndustryPricing({ secondIndustryPackage: event.target.value as IndustryPackage })}
+                className="h-9 max-w-56 cursor-pointer rounded-lg border border-outline-variant bg-surface-container-lowest px-3 text-sm text-on-surface focus:border-primary focus:outline-none"
+              >
+                {industryPackages.filter(option => option.code === "none" || option.code !== industryPricing.industryPackage).map(option => (
+                  <option key={option.code} value={option.code}>{option.name}{option.monthlyPrice ? ` · ${number.format(option.monthlyPrice)} đ/tháng` : ""}</option>
+                ))}
+              </select>
+            </label>
+            <label className="inline-flex items-center gap-2 text-sm text-on-surface">
+              <input
+                type="checkbox"
+                checked={industryPricing.completeIndustryPackage}
+                onChange={event => updateIndustryPricing({ completeIndustryPackage: event.target.checked })}
+                className="size-4 accent-primary"
+              />
+              Hoàn thiện gói ngành chính (giảm 20% phần còn lại)
+            </label>
+            {Array.from({ length: 3 }, (_, index) => {
+              const selected = industryPricing.extraModules[index] ?? "";
+              const options = industryModulePrices.filter(module =>
+                module.industry !== industryPricing.industryPackage && module.industry !== industryPricing.secondIndustryPackage,
+              );
+              return (
+                <label key={index} className="inline-flex min-w-52 items-center gap-2 text-sm font-medium text-on-surface">
+                  Module lẻ {index + 1}
+                  <select
+                    value={selected}
+                    disabled={index > industryPricing.extraModules.length}
+                    onChange={event => updateExtraModule(index, event.target.value)}
+                    className="h-9 min-w-40 cursor-pointer rounded-lg border border-outline-variant bg-surface-container-lowest px-3 text-sm text-on-surface focus:border-primary focus:outline-none"
+                  >
+                    <option value="">Không mua thêm</option>
+                    {options.filter(module => !industryPricing.extraModules.some((code, itemIndex) => itemIndex !== index && code === module.code))
+                      .map(module => <option key={module.code} value={module.code}>{module.name} · {number.format(module.monthlyPrice)} đ/tháng</option>)}
+                  </select>
+                </label>
+              );
+            })}
           </div>
         </fieldset>
 
@@ -284,35 +354,15 @@ export function LandingPricing() {
             <span className="relative inline-flex pb-2 pr-2">
               <a
                 href="tel:+84353710189"
-                className="inline-flex h-9 items-center justify-center rounded-full bg-[#7c4dff] px-4 text-sm font-semibold text-white shadow-sm transition-transform duration-150 hover:-translate-y-0.5 hover:bg-[#6a3df0] active:scale-98 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7c4dff]"
+                className="inline-flex h-9 items-center justify-center rounded-full bg-tertiary px-4 text-sm font-semibold text-on-tertiary shadow-sm transition-colors hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tertiary"
               >
                 Báo giá 1-1
               </a>
-              <svg
-                viewBox="0 0 32 32"
-                className="landing-cta-pointer pointer-events-none absolute -bottom-1 -right-1 size-7 text-[#ff4d1a] drop-shadow-xs"
-                aria-hidden="true"
-                focusable="false"
-                fill="none"
-              >
-                <g className="landing-cta-pointer-spark" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
-                  <path d="M5 10 L2 10" />
-                  <path d="M7 5 L5 2.5" />
-                  <path d="M12 4 L12.5 1.5" />
-                </g>
-                <path
-                  d="M11 10 L26 17.5 L19.8 20 L17 26.5 Z"
-                  fill="currentColor"
-                  stroke="currentColor"
-                  strokeWidth="1.4"
-                  strokeLinejoin="round"
-                />
-              </svg>
             </span>
           </div>
 
           <div
-            className="inline-flex rounded-lg border border-[#2b7fff] bg-surface-container-lowest p-0.5 dark:border-primary"
+            className="inline-flex rounded-lg border border-primary bg-surface-container-lowest p-0.5"
             role="group"
             aria-label="Kỳ hạn hợp đồng"
           >
@@ -322,10 +372,10 @@ export function LandingPricing() {
                 type="button"
                 aria-pressed={payment === option.value}
                 onClick={() => setPayment(option.value)}
-                className={`h-8 cursor-pointer rounded-md px-3.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0066ff] sm:text-sm ${
+                className={`h-8 cursor-pointer rounded-md px-3.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:text-sm ${
                   payment === option.value
-                    ? "bg-[#0066ff] text-white dark:bg-primary dark:text-on-primary"
-                    : "text-on-surface hover:text-[#0066ff] dark:hover:text-primary"
+                    ? "bg-primary text-on-primary"
+                    : "text-on-surface hover:text-primary"
                 }`}
               >
                 {option.label}
@@ -351,14 +401,14 @@ export function LandingPricing() {
             return (
               <article
                 key={plan.code}
-                className={`relative flex flex-col rounded-2xl px-5 pb-6 pt-7 transition-transform duration-200 hover:-translate-y-0.5 ${
+                className={`relative flex flex-col rounded-2xl px-5 pb-6 pt-7 ${
                   isRecommended
-                    ? "border border-[#5da2ff] bg-gradient-to-b from-[#edf5ff] via-[#f7fbff] to-white shadow-[0_8px_28px_rgba(0,102,255,0.1)] dark:border-primary dark:from-primary/15 dark:via-surface-container-lowest dark:to-surface-container-lowest"
-                    : "border border-outline-variant bg-surface-container-lowest shadow-[0_4px_20px_rgba(15,23,42,0.06)] md:mt-4"
+                    ? "border border-primary bg-primary-container shadow-md"
+                    : "border border-outline-variant bg-surface-container-lowest shadow-sm md:mt-4"
                 }`}
               >
                 {isRecommended && (
-                  <span className="absolute -top-4.5 left-1/2 inline-flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full bg-[#f78c2a] px-6 py-1.5 text-sm font-bold text-white shadow-sm">
+                  <span className="absolute -top-4 left-1/2 inline-flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full bg-tertiary px-6 py-1.5 text-sm font-bold text-on-tertiary shadow-sm">
                     ★ Khuyên dùng
                   </span>
                 )}
@@ -374,32 +424,28 @@ export function LandingPricing() {
                   <p className="mt-3 text-xs font-medium text-on-surface-variant tabular-nums">
                     {plan.discountRate > 0
                       ? `Tiết kiệm ${number.format(plan.discountRate * 100)}%`
-                      : payment === "month"
-                        ? "Thanh toán theo tháng"
-                        : "Thanh toán 12 tháng"}
+                      : `Thanh toán trước ${plan.months} tháng`}
                   </p>
 
                   <p className="mt-1 tabular-nums" aria-live="polite" aria-atomic="true">
-                    <strong className="text-3xl font-extrabold text-[#005fcc] dark:text-primary sm:text-4xl">
+                    <strong className="text-3xl font-extrabold text-primary sm:text-4xl">
                       {number.format(plan.monthly)}
                     </strong>
                   </p>
                   <p className="mt-0.5 text-xs text-on-surface-variant">VNĐ/tháng</p>
 
-                  {payment !== "month" && (
-                    <p className="mt-1 text-xs text-on-surface-variant tabular-nums">
-                      Tổng {number.format(plan.due)} đ / {plan.months} tháng
-                    </p>
-                  )}
+                  <p className="mt-1 text-xs text-on-surface-variant tabular-nums">
+                    Tổng {number.format(plan.due)} đ / {plan.months} tháng
+                  </p>
 
                   <button
                     type="button"
                     disabled={!isScaleValid}
-                    onClick={() => setCheckoutSelection({ quote: plan, payment, scale: effectiveScale, industryPackage })}
-                    className={`mt-5 inline-flex h-11 w-full items-center justify-center gap-2 rounded-full px-5 text-sm font-semibold transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0066ff] disabled:cursor-not-allowed ${
+                    onClick={() => setCheckoutSelection({ quote: plan, payment, scale: effectiveScale, ...industryPricing })}
+                    className={`mt-5 inline-flex h-11 w-full items-center justify-center gap-2 rounded-full px-5 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60 ${
                       isRecommended
-                        ? "cursor-pointer bg-gradient-to-r from-[#22a7ff] to-[#0066ff] text-white shadow-sm hover:opacity-95 disabled:hover:opacity-100"
-                        : "cursor-pointer bg-[#e6f0ff] text-[#0056b3] hover:bg-[#d6e6ff] disabled:hover:bg-[#e6f0ff] dark:bg-primary-fixed dark:text-on-primary-fixed-variant"
+                        ? "cursor-pointer bg-primary text-on-primary shadow-sm hover:opacity-90"
+                        : "cursor-pointer bg-primary-container text-on-primary-container hover:opacity-90"
                     }`}
                   >
                     <span>Mua ngay</span>
@@ -408,10 +454,10 @@ export function LandingPricing() {
                 </div>
 
                 <div className="my-5 flex items-center justify-center gap-1.5 border-y border-outline-variant py-3 text-center">
-                  <span className="text-xs font-medium italic text-[#0066cc] underline decoration-[#0066cc]/60 underline-offset-2 dark:text-primary sm:text-sm">
+                  <span className="text-xs font-medium italic text-primary underline decoration-primary/60 underline-offset-2 sm:text-sm">
                     Tích hợp Trợ lý AI iGen
                   </span>
-                  <span className="rounded bg-[#ff3b30] px-1.5 py-0.5 text-[10px] font-bold uppercase leading-none text-white">
+                  <span className="rounded bg-error px-1.5 py-0.5 text-xs font-bold uppercase leading-none text-on-error">
                     HOT
                   </span>
                 </div>
@@ -428,7 +474,7 @@ export function LandingPricing() {
                       <ul className="mt-2.5 space-y-2 text-sm text-on-surface">
                         {group.items.map(feature => (
                           <li key={feature} className="flex items-start gap-2">
-                            <CheckCircle2 className="mt-0.5 size-4 shrink-0" />
+                            <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-primary" />
                             <span className="leading-snug">{feature}</span>
                           </li>
                         ))}
@@ -445,7 +491,7 @@ export function LandingPricing() {
         <div data-landing-reveal className="flex justify-center pt-2">
           <a
             href="#so-sanh-quyen-loi"
-            className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium text-[#0066ff] transition-colors hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0066ff] dark:text-primary"
+            className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium text-primary transition-colors hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           >
             <span>So sánh chi tiết các gói</span>
             <ChevronDown className="size-4" />
@@ -465,7 +511,7 @@ export function LandingPricing() {
           <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
             <a
               href="tel:+84353710189"
-              className="inline-flex h-11 items-center justify-center rounded-full bg-[#00c48c] px-6 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#00b07d] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00c48c]"
+              className="inline-flex h-11 items-center justify-center rounded-full bg-secondary px-6 text-sm font-semibold text-on-secondary shadow-sm transition-colors hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary"
             >
               Tư vấn báo giá 1:1
             </a>
@@ -474,9 +520,9 @@ export function LandingPricing() {
                 type="button"
                 disabled={!isScaleValid}
                 onClick={() =>
-                  setCheckoutSelection({ quote: recommendedQuote, payment, scale: effectiveScale, industryPackage })
+                  setCheckoutSelection({ quote: recommendedQuote, payment, scale: effectiveScale, ...industryPricing })
                 }
-                className="inline-flex h-11 cursor-pointer items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#22a7ff] to-[#0066ff] px-6 text-sm font-semibold text-white shadow-sm transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0066ff] disabled:cursor-not-allowed disabled:opacity-45"
+                className="inline-flex h-11 cursor-pointer items-center justify-center gap-2 rounded-full bg-primary px-6 text-sm font-semibold text-on-primary shadow-sm transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <span>Mua ngay</span>
                 <ArrowRight className="size-4" />
@@ -484,7 +530,7 @@ export function LandingPricing() {
             ) : (
               <a
                 href="#bang-gia"
-                className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#22a7ff] to-[#0066ff] px-6 text-sm font-semibold text-white shadow-sm transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0066ff]"
+                className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-primary px-6 text-sm font-semibold text-on-primary shadow-sm transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               >
                 <span>Mua ngay</span>
                 <ArrowRight className="size-4" />
@@ -496,7 +542,7 @@ export function LandingPricing() {
             <p className="font-semibold italic text-on-surface">*Lưu ý:</p>
             <ul className="mt-1 list-disc space-y-1 pl-4">
               <li>Giá chưa bao gồm VAT.</li>
-              <li>Gói ngành mua thêm tính riêng, không áp dụng chiết khấu nhiều năm.</li>
+              <li>Gói ngành bổ sung và module lẻ tính riêng, không áp dụng chiết khấu nhiều năm.</li>
             </ul>
           </div>
         </div>

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { quoteErp } from "./erpPricing";
+import { quoteErp, quoteErpV5 } from "./erpPricing";
 
 it.each([
   ["5", "1", "0", "1", [500000, 940000, 1470000]],
@@ -8,15 +8,15 @@ it.each([
   ["100", "20", "8", "4", [3680000, 5420000, 7060000]],
   ["300", "50", "20", "10", [9340000, 13440000, 17140000]],
   ["300", "100", "30", "10", [13140000, 18540000, 23040000]],
-] as const)("giá v5 ở quy mô %s/%s/%s/%s", (employees, operators, sales, branches, expected) => {
+] as const)("giá v11 ở quy mô %s/%s/%s/%s", (employees, operators, sales, branches, expected) => {
   const { quotes } = quoteErp({ employees, operators, sales, branches }, "year");
   expect(quotes.map(plan => plan.monthly)).toEqual(expected);
   expect(quotes.map(plan => plan.due)).toEqual(expected.map(n => n * 12));
 });
 
 const scale = { employees: "10", operators: "3", sales: "1", branches: "1" };
-it("áp dụng phụ phí trả tháng và tính ví credit theo quy mô", () => {
-  expect(quoteErp(scale, "month").quotes[0]).toMatchObject({
+it("giữ phụ phí trả tháng cho hợp đồng v5 và tính quota theo quy mô", () => {
+  expect(quoteErpV5(scale, "month").quotes[0]).toMatchObject({
     monthly: 900000, due: 900000, chatCredits: 500, creativeCredits: 58,
   });
 });

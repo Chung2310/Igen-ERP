@@ -3,7 +3,7 @@ import { randomUUID, createHash, randomBytes, randomInt } from "node:crypto";
 import type { ClientSession } from "mongoose";
 import { Types } from "mongoose";
 import QRCode from "qrcode";
-import { quoteErp, type IndustryPackage, type Payment, type PlanCode, type Scale } from "../../src/shared/erpPricing";
+import { normalizeIndustryPricingSelection, quoteErp, type IndustryPricingSelection, type IndustryPackage, type Payment, type PlanCode, type Scale } from "../../src/shared/erpPricing";
 import { CompanyModel } from "../model/company.model";
 import { UserModel } from "../model/user.model";
 import { PublicErpPurchaseOrderModel, type PublicErpPurchaseOrderRecord } from "../model/public-erp-purchase-order.model";
@@ -23,8 +23,10 @@ export type PublicErpPurchaseInput = {
   planCode: PlanCode;
   payment: Payment;
   scale: { employees: number; operators: number; sales: number; branches: number };
-  included?: string[];
   industryPackage: IndustryPackage;
+  secondIndustryPackage?: IndustryPackage;
+  completeIndustryPackage?: boolean;
+  extraModules?: IndustryPricingSelection["extraModules"];
   customer: { companyName: string; contactName: string; email: string; phone: string; taxCode?: string };
 };
 
@@ -42,11 +44,12 @@ function serializeQuote(input: PublicErpPurchaseInput) {
     employees: String(input.scale.employees), operators: String(input.scale.operators),
     sales: String(input.scale.sales), branches: String(input.scale.branches),
   };
-  const { errors, quotes } = quoteErp(scale, input.payment, input.industryPackage);
+  const selection = normalizeIndustryPricingSelection(input);
+  const { errors, quotes } = quoteErp(scale, input.payment, selection);
   if (Object.keys(errors).length) throw httpError("Thông số quy mô không hợp lệ. Vui lòng kiểm tra lại bảng giá.");
   const quote = quotes.find(item => item.code === input.planCode);
   if (!quote || !Number.isSafeInteger(quote.due) || quote.due < 2000) throw httpError("Không thể xác định giá gói đã chọn.");
-  return { quote, scale: input.scale };
+  return { quote, scale: input.scale, selection };
 }
 
 async function nextOrderCode() {
@@ -73,7 +76,7 @@ async function nextCompanyCode(orderCode: number, session: ClientSession) {
 function orderModules(order: PublicErpPurchaseOrderRecord) {
   return order.entitledModules?.length
     ? sanitizeModuleKeys(order.entitledModules)
-    : resolvePublicErpPurchaseModules(order.planCode, order.industryPackage.code);
+    : resolvePublicErpPurchaseModules(order.planCode, order.industrySelection ?? order.industryPackage.code);
 }
 
 function safeCustomer(input: PublicErpPurchaseInput["customer"]) {
@@ -100,12 +103,13 @@ export const publicErpPurchaseService = {
   async create(input: PublicErpPurchaseInput, origin: string, payOS: any, amendment?: {
     change: NonNullable<PublicErpPurchaseOrderRecord["change"]>; contract: Contract; amount: number; modules: string[];
   }) {
-    const { quote, scale } = serializeQuote(input);
+    const { quote, scale, selection } = serializeQuote(input);
     const amount = amendment?.amount ?? quote.due;
     const contract: Contract = amendment?.contract ?? {
       revision: randomUUID(), limits: benefits(scale, quote), monitor: [],
-      pricing: { version: 5, plan: quote.code, industry: input.industryPackage, included: input.included ?? [],
-        seats: scale, payment: input.payment, due: quote.due },
+      pricing: { version: 11, plan: quote.code, industry: selection.industryPackage, included: quote.primaryIncludedModuleCodes,
+        secondIndustry: selection.secondIndustryPackage, completeIndustryPackage: selection.completeIndustryPackage,
+        extraModules: selection.extraModules, seats: scale, payment: input.payment, due: quote.due },
     };
     const webOrigin = appOrigin(origin);
     const orderCode = await nextOrderCode();
@@ -118,13 +122,14 @@ export const publicErpPurchaseService = {
       months: quote.months,
       scale,
       industryPackage: {
-        code: input.industryPackage,
+        code: selection.industryPackage,
         name: quote.industryPackageName,
         monthlyPrice: quote.industryPackageMonthly,
         totalPrice: quote.industryPackageDue,
       },
+      industrySelection: selection,
       contract, change: amendment?.change,
-      entitledModules: amendment ? sanitizeModuleKeys(amendment.modules) : resolvePublicErpPurchaseModules(quote.code, input.industryPackage, input.included),
+      entitledModules: amendment ? sanitizeModuleKeys(amendment.modules) : resolvePublicErpPurchaseModules(quote.code, selection),
       publicAppOrigin: webOrigin,
       listMonthlyVnd: quote.listMonthly,
       discountRate: quote.discountRate,
