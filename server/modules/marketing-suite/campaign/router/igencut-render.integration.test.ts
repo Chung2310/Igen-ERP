@@ -11,7 +11,7 @@ import { CompanyModel } from "../../../../model/company.model";
 import { authService } from "../../../../service/auth.service";
 import mongoose from "mongoose";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
-import { renderWeb, renderWorker } from "./igencut-render.router";
+import { renderWeb, renderWorker, studioRender } from "./igencut-render.router";
 import { RenderTask, validateSources, waitingRenderCampaigns } from "../service/igencut-render";
 import { MarketingCampaignSlotModel } from "../model/marketing-campaign-slot.model";
 import { cloudinaryService } from "../../shared/service/cloudinary.service";
@@ -23,12 +23,13 @@ import { igenCutCloudApi } from "../../../igencut/cloud-api";
 
 test("source ownership, concurrent workers, expired lease, shared delivery and retry", {timeout:120000}, async () => {
   const mongo = await MongoMemoryReplSet.create({ replSet:{count:1} });
-  const owner = "a".repeat(24), other = "b".repeat(24), company="test", key="k".repeat(32);
+  const owner = "a".repeat(24), other = "b".repeat(24), company="PAIRTEST", key="k".repeat(32);
   const prev = process.env.IGENCUT_WORKER_SECRET, upload = cloudinaryService.uploadMediaBuffer;
   const app = express();
   app.use("/api/v1/igencut-cloud",(req,res,next)=>{void igenCutCloudApi(req,res).catch(next);});
   app.use(express.json());
   app.use("/worker",renderWorker);
+  app.use("/studio",(req,_res,next)=>{Object.assign(req,{user:{id:req.get("x-test-owner"),companyCode:company}});next();},studioRender);
   app.use("/authenticated",requireAuth as never,renderWeb);
   app.use("/web",(req,_res,next)=>{Object.assign(req,{user:{id:req.get("x-test-owner"),companyCode:company}});next();},renderWeb);
   const server=app.listen(0,"127.0.0.1");
@@ -40,7 +41,8 @@ test("source ownership, concurrent workers, expired lease, shared delivery and r
     process.env.IGEN_ERP_ORIGIN=base;
     process.env.JWT_ACCESS_SECRET ||= "only-for-local-pairing-integration-tests";
     process.env.JWT_REFRESH_SECRET ||= "refresh-only-for-local-pairing-integration-tests";
-    await CompanyModel.collection.insertOne({code:"PAIRTEST",lifecycleStatus:"active"} as never);
+    await CompanyModel.collection.insertOne({code:company,lifecycleStatus:"active",enabledModules:["social-marketing"],
+      serviceSubscription:{status:"active",expiresAt:new Date(Date.now()+86400000),contract:{pricing:{plan:"complete"}}}} as never);
     const employee = await UserModel.create({_id:owner,email:"employee@example.test",displayName:"Employee",password:bcrypt.hashSync("fixture-password",4),companyCode:"PAIRTEST"});
     const login = await authService.login(employee.email,"fixture-password");
     const headers = {Authorization:"Bearer "+login.accessToken};
@@ -111,6 +113,17 @@ test("source ownership, concurrent workers, expired lease, shared delivery and r
     await assert.rejects(validateSources([input],other,company));
     const campaign=new mongoose.Types.ObjectId(), slots=[new mongoose.Types.ObjectId(),new mongoose.Types.ObjectId()];
     await MarketingCampaignSlotModel.collection.insertMany(slots.map((_id,index)=>({_id,campaignId:campaign,companyCode:company,awaitingIgenCut:true,status:"planned",mediaType:"video",mediaSource:index?"upload":"drive",realImageDirectUrls:index?["https://example.invalid/manual.mp4"]:[],publishIdempotencyKey:String(_id)} as never)));
+    const slide = {posts:[1],style:"chinese-saying",notes:"Đi ăn",aspectRatio:"16:9" as const};
+    await validateSources([slide],owner,company);
+    const slideJob = await RenderTask.create({...slide,owner,company,campaign:String(campaign),slots:[String(slots[0])]});
+    assert.equal(await (await worker("claim",owner)).json(),null);
+    const slideClaim = await (await worker("claim",owner,{body:JSON.stringify({ready:true,slides:true})})).json();
+    assert.equal(slideClaim.id,slideJob.id);
+    assert.equal(slideClaim.aspectRatio,slide.aspectRatio);
+    assert.equal(slideClaim.notes,slide.notes);
+    const resumedSlide = await (await worker("claim",owner,{body:JSON.stringify({ready:false,slides:true,resume:{id:slideJob.id,lease:slideClaim.lease}})})).json();
+    assert.equal(resumedSlide.aspectRatio,slide.aspectRatio);
+    await RenderTask.deleteOne({_id:slideJob.id});
     const job=await RenderTask.create({...input,owner,company,campaign:String(campaign),slots:slots.map(String)});
     assert.equal(await (await worker("claim",other)).json(),null);
     const claims=await Promise.all([worker("claim",owner),worker("claim",owner)].map(async p=>(await p).json()));
@@ -132,7 +145,7 @@ test("source ownership, concurrent workers, expired lease, shared delivery and r
     assert.equal((await web(campaign+"/render-tasks/"+job.id+"/retry",owner,{method:"POST"})).status,200);
     const third=await (await worker("claim",owner)).json();
     assert.equal(third.generation,1);
-    const result="https://example.invalid/result.mp4";
+    const result="/api/test-media/result.mp4";
     let uploads=0;
     cloudinaryService.uploadMediaBuffer=async()=>{uploads++;return result;};
     await RenderTask.updateOne({_id:job._id},{$set:{until:new Date(0)}});
@@ -142,6 +155,44 @@ test("source ownership, concurrent workers, expired lease, shared delivery and r
     assert.equal(replay.status,200);
     assert.deepEqual(await (await resume(third.lease)).json(),{done:true});
     assert.equal(uploads,1);
+    const studio = (id:string, body?:object) => fetch(base+"/studio/tasks", {
+      method:body ? "POST" : "GET", headers:{"x-test-owner":id,"content-type":"application/json"},body:JSON.stringify(body)
+    });
+    const video = {style:input.style,sourceId};
+    assert.equal((await studio(other,video)).status,400);
+    assert.equal((await studio(owner,input)).status,400);
+    const created = await studio(owner,video);
+    assert.equal(created.status,201);
+    const standalone = await (await worker("claim",owner)).json();
+    assert.equal(standalone.id,(await created.json()).data.id);
+    assert.equal((await RenderTask.findById(standalone.id))?.campaign,undefined);
+    assert.equal((await worker(standalone.id+"/result",owner,{headers:{"x-render-lease":standalone.lease,"content-type":"video/mp4"},body:content})).status,200);
+    assert.deepEqual((await (await studio(other)).json()).data,[]);
+    const history = (await (await studio(owner)).json()).data;
+    assert.equal(history.length,1);
+    assert.equal(history[0].result,result);
+    const cancel = (id:string, user=owner, generation=0) => fetch(base+"/studio/tasks/"+id+"/cancel", {
+      method:"POST",headers:{"x-test-owner":user,"content-type":"application/json"},body:JSON.stringify({generation})
+    });
+    assert.equal((await cancel(standalone.id)).status,409);
+    const queued = (await (await studio(owner,{style:slide.style,notes:slide.notes,aspectRatio:slide.aspectRatio})).json()).data.id;
+    assert.equal((await cancel(queued)).status,200);
+    assert.equal(await (await worker("claim",owner,{body:JSON.stringify({ready:true,slides:true})})).json(),null);
+    const active = (await (await studio(owner,video)).json()).data.id;
+    const old = await (await worker("claim",owner)).json();
+    assert.equal(old.id,active);
+    assert.equal((await cancel(active,other)).status,409);
+    assert.equal((await cancel(active)).status,200);
+    assert.equal((await (await studio(owner)).json()).data[0].status,"cancelled");
+    assert.equal((await worker(active+"/progress",owner,{headers:{"x-render-lease":old.lease,"content-type":"application/json"},body:'{"progress":45}'})).status,409);
+    assert.equal((await fetch(base+"/studio/tasks/"+active+"/retry",{method:"POST",headers:{"x-test-owner":owner}})).status,200);
+    const next = await (await worker("claim",owner)).json();
+    assert.equal(next.generation,1);
+    assert.equal((await cancel(active)).status,409);
+    assert.equal((await worker(active+"/result",owner,{headers:{"x-render-lease":old.lease,"content-type":"video/mp4"},body:content})).status,409);
+    cloudinaryService.uploadMediaBuffer=async()=>{assert.equal((await cancel(active,owner,1)).status,200);return result;};
+    assert.equal((await worker(active+"/result",owner,{headers:{"x-render-lease":next.lease,"content-type":"video/mp4"},body:content})).status,409);
+    assert.equal((await RenderTask.findById(active))?.status,"cancelled");
     assert.equal(await MarketingCampaignSlotModel.countDocuments({_id:slots[0],realImageDirectUrls:result,awaitingIgenCut:false}),1);
     assert.equal(await MarketingCampaignSlotModel.countDocuments({_id:slots[1],realImageDirectUrls:"https://example.invalid/manual.mp4",awaitingIgenCut:false}),1);
     assert.deepEqual((await RenderTask.findById(job.id).lean())?.skippedPosts,[2]);
