@@ -1,7 +1,9 @@
 import { capacities } from "../../src/shared/erpLimits";
+import { includesAllPlanModules } from "../../src/config/modules";
 import { CompanyModel } from "../model/company.model";
 
 type Subscription = {
+  modules?: readonly string[];
   status?: string;
   startsAt?: Date;
   expiresAt?: Date;
@@ -19,7 +21,10 @@ export function includesAdvancedFeatures(subscription?: Subscription | null, now
 
 
 export function includesCompleteFeatures(subscription?: Subscription | null, now = new Date()) {
-  return subscription?.contract?.pricing?.plan === "complete" && includesAdvancedFeatures(subscription, now);
+  if (!subscription || !includesAdvancedFeatures(subscription, now)) return false;
+  // Custom grants store the assigned modules independently of standard pricing.
+  const pricing = subscription.contract?.pricing;
+  return pricing == null ? includesAllPlanModules(subscription.modules) : pricing.plan === "complete";
 }
 
 export function warehouseLimit(subscription?: Subscription | null, now = new Date()) {

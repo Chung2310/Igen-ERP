@@ -4,7 +4,7 @@ import type { CapacityUsage } from "../../../shared/erpLimits";
 import type { StandardGrant } from "../../../shared/erpGrant";
 import { ErpLimitsPanel, LimitFields, readLimits } from "../../../components/ErpLimitsPanel";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { MODULE_LABELS, MODULE_OPTIONS, normalizeModuleKeys, type ModuleKey } from "../../../config/modules";
+import { includesAllPlanModules, MODULE_LABELS, MODULE_OPTIONS, normalizeModuleKeys, type ModuleKey } from "../../../config/modules";
 import { superAdminTenantService, type Tenant } from "../../../services/superAdminTenantService";
 import { servicePlanAdminService as api, type PublicErpPurchaseOrder, type ServicePlan, type ServicePlanInput, type ServiceSubscription } from "../../../services/servicePlanAdminService";
 
@@ -176,7 +176,7 @@ export default function ServicePlansPanel({ section, preset, onApplied }: {
       </div>
       {loading ? <p role="status">Đang tải danh mục…</p> : plans.length ?
         <ul className="space-y-2">{plans.map(plan => <li key={plan._id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-outline p-3">
-          <div><strong>{plan.name}</strong><p className="sa-ai-muted">{plan.code} · {currency(plan.priceVnd)} / {plan.durationDays} ngày · {plan.modules.length} phân hệ · {plan.active ? "Đang cấp" : "Ngừng cấp"}</p></div>
+          <div><strong>{plan.name}</strong><p className="sa-ai-muted">{plan.code} · {currency(plan.priceVnd)} / {plan.durationDays} ngày · {includesAllPlanModules(plan.modules) ? "Đầy đủ chức năng" : plan.modules.length + " phân hệ"} · {plan.active ? "Đang cấp" : "Ngừng cấp"}</p></div>
           <button type="button" className="sa-ai-button sa-ai-button-secondary" onClick={() => edit(plan)}>Sửa</button>
         </li>)}</ul> : <p className="sa-ai-muted">Chưa có gói tùy chỉnh. Bạn có thể cấp gói chuẩn tại mục Cấp gói doanh nghiệp.</p>}
       {showForm && <form onSubmit={save} className="space-y-3 rounded-lg border border-outline p-4" aria-label={editing ? "Chỉnh sửa gói dịch vụ" : "Tạo gói dịch vụ"}>
@@ -192,7 +192,10 @@ export default function ServicePlansPanel({ section, preset, onApplied }: {
           <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{MODULE_OPTIONS.map(option => <label key={option.key} className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={option.moduleKeys.every(key => form.modules.includes(key))} onChange={() => toggleModule(option.moduleKeys)} />{option.label}
           </label>)}</div>
-          {form.modules.length === 0 && <p className="sa-ai-muted mt-1">Chọn ít nhất một phân hệ.</p>}
+          <p role="status" className="sa-ai-muted mt-1 text-pretty">
+            {includesAllPlanModules(form.modules) ? "Đã chọn tất cả phân hệ. Gói có đầy đủ chức năng." :
+              form.modules.length ? `Đã chọn ${form.modules.length}/${MODULE_OPTIONS.length} phân hệ.` : "Chọn ít nhất một phân hệ."}
+          </p>
         </fieldset>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.active} onChange={event => setForm({ ...form, active: event.target.checked })} />Cho phép cấp mới</label>
         <label className="sa-ai-label">Lý do thay đổi<textarea className="sa-ai-input" rows={2} minLength={3} maxLength={500} required value={form.reason} onChange={event => setForm({ ...form, reason: event.target.value })} /></label>
@@ -216,7 +219,8 @@ export default function ServicePlansPanel({ section, preset, onApplied }: {
         <div className="rounded-lg border border-outline p-3" aria-busy={currentLoading}>
           {currentLoading ? <p role="status">Đang tải gói hiện tại…</p> : currentFailed ? <p>Không tải được gói hiện tại.</p> : current ?
             current.status === "cancelled" ? <p>Không có gói đang hoạt động. Gói đã thu hồi · {current.planName}</p> :
-            <p className="text-pretty"><strong>{current.planName}</strong> · {current.modules.length} phân hệ · {current.status === "active" ? "Hiệu lực đến " + date(current.expiresAt) : "Đã hết hạn"}</p> :
+            <p className="text-pretty"><strong>{current.planName}</strong> · {!current.contract?.pricing && includesAllPlanModules(current.modules)
+              ? "Đầy đủ chức năng" : current.modules.length + " phân hệ"} · {current.status === "active" ? "Hiệu lực đến " + date(current.expiresAt) : "Đã hết hạn"}</p> :
             <p className="sa-ai-muted">Doanh nghiệp chưa có gói dịch vụ.</p>}
         </div>
         {!currentLoading && !currentFailed && <CompanyPlanGrant key={company + ":" + revision}
