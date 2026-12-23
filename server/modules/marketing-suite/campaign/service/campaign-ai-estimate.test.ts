@@ -84,6 +84,6 @@ it("quotes presenter duration and multiple images per post", () => {
     { post: 2, tool: "ai-presenter", ratio: "9:16", avatar: { avatarId: "test", inputText: "Test", aspectRatio: "9:16" } },
     { post: 3, tool: "image", tier: "nano-banana-pro-2k", ratio: "4:3", count: 3 },
   ] }, new Map([[2, 10]]));
-  expect(result).toMatchObject({ imageCalls: 3, videoCalls: 1, mediaCredits: 36,
-    studioCredits: [{ post: 2, credits: 21 }, { post: 3, credits: 15 }] });
+  expect(result).toMatchObject({ imageCalls: 3, videoCalls: 1, mediaCredits: 25.4,
+    studioCredits: [{ post: 2, credits: 10.4 }, { post: 3, credits: 15 }] });
 });

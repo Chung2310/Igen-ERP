@@ -1,5 +1,5 @@
 import { Schema, model } from "mongoose";
-import type { IndustryPackage, Payment, PlanCode } from "../../src/shared/erpPricing";
+import type { IndustryPricingSelection, IndustryPackage, Payment, PlanCode } from "../../src/shared/erpPricing";
 import { MODULE_KEYS, type ModuleKey } from "../config/module-keys";
 
 export type PublicErpPurchaseStatus = "pending_payment" | "paid_pending_activation" | "activated" | "payment_failed";
@@ -15,6 +15,7 @@ export interface PublicErpPurchaseOrderRecord {
   months: number;
   scale: { employees: number; operators: number; sales: number; branches: number };
   industryPackage: { code: IndustryPackage; name: string; monthlyPrice: number; totalPrice: number };
+  industrySelection?: IndustryPricingSelection;
   entitledModules: ModuleKey[];
   publicAppOrigin: string;
   listMonthlyVnd: number;
@@ -56,6 +57,7 @@ const schema = new Schema<PublicErpPurchaseOrderRecord>({
     code: { type: String, required: true }, name: { type: String, required: true },
     monthlyPrice: { type: Number, required: true, min: 0 }, totalPrice: { type: Number, required: true, min: 0 },
   },
+  industrySelection: { type: Schema.Types.Mixed, default: undefined },
   entitledModules: { type: [String], enum: MODULE_KEYS, default: () => [] },
   publicAppOrigin: { type: String, default: "" },
   listMonthlyVnd: { type: Number, required: true, min: 0 },

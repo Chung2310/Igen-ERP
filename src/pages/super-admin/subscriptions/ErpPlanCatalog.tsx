@@ -1,16 +1,16 @@
 import { useId } from "react";
 import { PricingComparisonTable } from "../../../components/landing/PricingComparisonTable";
-import { industryPackages, microScale, quoteErp, scaleFields, type IndustryPackage, type Payment, type PlanCode, type Scale } from "../../../shared/erpPricing";
+import { industryModulePrices, industryPackages, initialIndustryPricingSelection, microScale, quoteErp, scaleFields, type IndustryModuleCode, type IndustryPricingSelection, type Payment, type PlanCode, type Scale } from "../../../shared/erpPricing";
 import { quoteTopUp, topUpCatalog, topUpLabels, topUpTerm } from "../../../shared/erpTopUp";
 
-export type QuoteOptions = { scale: Scale; payment: Payment; extra: IndustryPackage };
+export type QuoteOptions = { scale: Scale; payment: Payment } & IndustryPricingSelection;
 export type GrantPreset = QuoteOptions & { plan: PlanCode };
 export const initialOptions: QuoteOptions = {
   scale: {
     employees: String(microScale.employees), operators: String(microScale.operators),
     sales: String(microScale.sales), branches: String(microScale.branches),
   },
-  payment: "year", extra: "none",
+  payment: "year", ...initialIndustryPricingSelection,
 };
 export const periods: Record<Payment, string> = { month: "1 tháng", year: "1 năm", "two-years": "2 năm", "three-years": "3 năm" };
 const number = (value: number) => value.toLocaleString("vi-VN", { maximumFractionDigits: 0 });
@@ -22,8 +22,21 @@ export function ErpPlanCatalog({ options, onChange, onChoose }: {
   onChoose: (preset: GrantPreset) => void;
 }) {
   const id = useId();
-  const { scale, payment, extra } = options;
-  const { quotes, errors } = quoteErp(scale, payment, extra);
+  const { scale, payment } = options;
+  const { quotes, errors } = quoteErp(scale, payment, options);
+  const updatePricing = (patch: Partial<IndustryPricingSelection>) => {
+    const next = { ...options, ...patch };
+    if (next.industryPackage === next.secondIndustryPackage) next.secondIndustryPackage = "none";
+    const allowed = industryModulePrices.filter(module => module.industry !== next.industryPackage && module.industry !== next.secondIndustryPackage);
+    next.extraModules = next.extraModules.filter(code => allowed.some(module => module.code === code));
+    onChange(next);
+  };
+  const updateModule = (index: number, value: string) => {
+    const modules = [...options.extraModules];
+    if (!value) modules.splice(index);
+    else modules[index] = value as IndustryModuleCode;
+    onChange({ ...options, extraModules: modules.filter(Boolean) });
+  };
   return <div className="space-y-5">
     <section className="sa-ai-panel space-y-4 p-5" aria-labelledby={id}>
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -44,14 +57,34 @@ export function ErpPlanCatalog({ options, onChange, onChoose }: {
         </div>)}
         <label className="sa-ai-label min-w-0">Kỳ thanh toán
           <select className="sa-ai-input" value={payment} onChange={event => onChange({ ...options, payment: event.target.value as Payment })}>
-            {Object.entries(periods).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            {Object.entries(periods).filter(([key]) => key !== "month").map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select>
         </label>
-        <label className="sa-ai-label min-w-0 xl:col-span-3">Gói ngành mua thêm
-          <select className="sa-ai-input" value={extra} onChange={event => onChange({ ...options, extra: event.target.value as IndustryPackage })}>
-            {industryPackages.map(pkg => <option key={pkg.code} value={pkg.code}>{pkg.name}{pkg.monthlyPrice ? " · " + money(pkg.monthlyPrice) + "/tháng" : ""}</option>)}
+        <label className="sa-ai-label min-w-0">Gói ngành chính
+          <select className="sa-ai-input" value={options.industryPackage} onChange={event => updatePricing({ industryPackage: event.target.value as IndustryPricingSelection["industryPackage"] })}>
+            {industryPackages.map(pkg => <option key={pkg.code} value={pkg.code}>{pkg.name}</option>)}
           </select>
         </label>
+        <label className="sa-ai-label min-w-0">Gói ngành thứ hai
+          <select className="sa-ai-input" value={options.secondIndustryPackage} onChange={event => updatePricing({ secondIndustryPackage: event.target.value as IndustryPricingSelection["secondIndustryPackage"] })}>
+            {industryPackages.filter(pkg => pkg.code === "none" || pkg.code !== options.industryPackage).map(pkg => <option key={pkg.code} value={pkg.code}>{pkg.name}{pkg.monthlyPrice ? " · " + money(pkg.monthlyPrice) + "/tháng" : ""}</option>)}
+          </select>
+        </label>
+        <label className="sa-ai-label flex min-h-10 items-center gap-2 xl:col-span-2">
+          <input type="checkbox" checked={options.completeIndustryPackage} onChange={event => updatePricing({ completeIndustryPackage: event.target.checked })} className="size-4 accent-primary" />
+          Hoàn thiện gói ngành chính (giảm 20% phần còn lại)
+        </label>
+        {Array.from({ length: 3 }, (_, index) => (
+          <label key={index} className="sa-ai-label min-w-0">Module lẻ {index + 1}
+            <select className="sa-ai-input" value={options.extraModules[index] ?? ""} disabled={index > options.extraModules.length}
+              onChange={event => updateModule(index, event.target.value)}>
+              <option value="">Không mua thêm</option>
+              {industryModulePrices.filter(module => module.industry !== options.industryPackage && module.industry !== options.secondIndustryPackage &&
+                !options.extraModules.some((code, itemIndex) => itemIndex !== index && code === module.code))
+              .map(module => <option key={module.code} value={module.code}>{module.name} · {money(module.monthlyPrice)}/tháng</option>)}
+            </select>
+          </label>
+        ))}
       </div>
     </section>
     <div className="grid gap-4 xl:grid-cols-3" aria-live="polite">
@@ -64,8 +97,7 @@ export function ErpPlanCatalog({ options, onChange, onChoose }: {
         <dl className="flex-1 space-y-2 text-sm">
           {[
             ["Giá chuẩn mỗi tháng", money(q.listMonthly)],
-            ...(payment === "month" ? [["Phụ phí 20%", money(q.baseDue - q.listMonthly)]]
-              : q.discountRate ? [["Giảm " + Math.round(q.discountRate * 100) + "%", money(q.discountAmount)]] : []),
+            ...(q.discountRate ? [["Giảm " + Math.round(q.discountRate * 100) + "%", money(q.discountAmount)]] : []),
             ...(q.industryPackageDue ? [[q.industryPackageName, money(q.industryPackageDue)]] : []),
             ["Credit Trợ lý AI / tháng", number(q.chatCredits)],
             ["Credit sáng tạo / tháng", number(q.creativeCredits)],

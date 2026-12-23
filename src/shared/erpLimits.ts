@@ -1,4 +1,4 @@
-import { quoteErp, type Payment, type PlanCode, type IndustryPackage } from "./erpPricing";
+import { quoteErp, quoteErpV5, type Payment, type PlanCode, type IndustryPricingSelection, type LegacyIndustryPackage } from "./erpPricing";
 
 export const quotaLabels = {
   employees: "Nhân viên", operators: "Vận hành", sales: "Sales/CSKH", branches: "Chi nhánh",
@@ -11,16 +11,24 @@ export type Seats = Pick<Limits, "employees" | "operators" | "sales" | "branches
 export const seatKeys = ["employees", "operators", "sales", "branches"] as const;
 export type Contract = {
   revision: string; limits: Limits; monitor: Metric[];
-  pricing?: { version: 5; plan: PlanCode; payment: Payment; industry: IndustryPackage; included: string[]; seats: Seats; due: number };
+  pricing?: {
+    version: 5 | 11; plan: PlanCode; payment: Payment; industry: LegacyIndustryPackage; included: string[]; seats: Seats; due: number;
+    secondIndustry?: IndustryPricingSelection["secondIndustryPackage"];
+    completeIndustryPackage?: boolean;
+    extraModules?: IndustryPricingSelection["extraModules"];
+  };
 };
 export const industryModules = {
   retail: ["retail", "retail-partner", "inventory", "repair"], education: ["student", "student-partner"],
   labor: ["worker", "labor-partner"], healthcare: ["healthcare"],
   architecture: ["architect-assistant"], gym: ["gym"], legal: ["legal-reference"], none: [],
 } as const;
-export function seatQuote(plan: PlanCode, payment: Payment, seats: Seats, industry: IndustryPackage) {
-  const { quotes } = quoteErp({ employees: String(seats.employees), operators: String(seats.operators),
-    sales: String(seats.sales), branches: String(seats.branches) }, payment, industry);
+export function seatQuote(plan: PlanCode, payment: Payment, seats: Seats, industry: LegacyIndustryPackage | IndustryPricingSelection) {
+  const scale = { employees: String(seats.employees), operators: String(seats.operators), sales: String(seats.sales), branches: String(seats.branches) };
+  const result = typeof industry === "string" && (industry === "architecture" || industry === "legal")
+    ? quoteErpV5(scale, payment, industry)
+    : quoteErp(scale, payment, industry as IndustryPricingSelection | Exclude<LegacyIndustryPackage, "architecture" | "legal">);
+  const { quotes } = result;
   const quote = quotes.find(q => q.code === plan);
   if (!quote) throw new Error("Quy mô không hợp lệ. Kiểm tra số nhân viên, tài khoản và chi nhánh.");
   return quote;

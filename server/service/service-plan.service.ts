@@ -7,6 +7,7 @@ import type { ClientSession } from "mongoose";
 import { CompanyModel } from "../model/company.model";
 import { ServicePlanModel } from "../model/service-plan.model";
 import { sanitizeModuleKeys } from "../config/module-keys";
+import { normalizeIndustryPricingSelection } from "../../src/shared/erpPricing";
 
 const conflict = (message: string) => Object.assign(new Error(message), { statusCode: 409, code: "SERVICE_PLAN_CONFLICT" });
 export const servicePlanService = {
@@ -24,13 +25,16 @@ export const servicePlanService = {
     if (current?.next) throw conflict("Doanh nghiệp đã trả trước kỳ tiếp theo.");
     if ((current?.startsAt.toISOString() ?? null) !== expectedStartsAt || (current?.contract?.revision ?? null) !== expectedRevision)
       throw conflict("Gói hoặc hạn mức đã thay đổi. Hãy tải lại.");
-    const { planCode, payment, scale, industryPackage, included } = input;
-    const quote = seatQuote(planCode, payment, scale, industryPackage);
+    const { planCode, payment, scale } = input;
+    const selection = normalizeIndustryPricingSelection(input);
+    const quote = seatQuote(planCode, payment, scale, selection);
     if (quote.due !== input.expectedAmount) throw conflict("Bảng giá đã thay đổi. Hãy tải lại để xem giá mới.");
-    const modules = resolvePublicErpPurchaseModules(planCode, industryPackage, included);
+    const modules = resolvePublicErpPurchaseModules(planCode, selection);
     const contract: Contract = {
       revision: randomUUID(), limits: benefits(scale, quote), monitor: [],
-      pricing: { version: 5, plan: planCode, payment, seats: scale, industry: industryPackage, included, due: quote.due },
+      pricing: { version: 11, plan: planCode, payment, seats: scale, industry: selection.industryPackage,
+        secondIndustry: selection.secondIndustryPackage, completeIndustryPackage: selection.completeIndustryPackage,
+        extraModules: selection.extraModules, included: quote.primaryIncludedModuleCodes, due: quote.due },
     };
     const startsAt = new Date();
     const subscription = {

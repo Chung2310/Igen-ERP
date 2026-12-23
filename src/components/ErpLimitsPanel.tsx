@@ -102,7 +102,7 @@ export function ErpLimitsPanel({ company, onUsage }: { company?: string; onUsage
         setRefresh(n => n + 1);
       } else if (pricing) {
         const seats = renew ? pricing.seats : Object.fromEntries(scaleFields.map(f => [f.key, Number(form.get(f.key))]));
-        const result = await request({ included: form.getAll("included"), revision: contract?.revision, seats, plan: renew ? pricing.plan : form.get("plan"),
+        const result = await request({ ...(pricing.version === 5 ? { included: form.getAll("included") } : {}), revision: contract?.revision, seats, plan: renew ? pricing.plan : form.get("plan"),
           kind, ...(preview ? { confirmedAmount: preview.amount, quotedAt: preview.quotedAt, phone: form.get("phone") } : {}) });
         if (preview) window.location.assign(result.checkoutUrl);
         else setPreview(result);
@@ -205,7 +205,7 @@ export function ErpLimitsPanel({ company, onUsage }: { company?: string; onUsage
               {["basic","advanced","complete"].map((p,i,all) => (replace || i >= all.indexOf(pricing.plan)) &&
                 <option key={p} value={p}>{["Cơ bản","Nâng cao","Toàn diện"][i]}</option>)}
             </select></label>
-            {(replace || target && target !== pricing.plan) && ((target || pricing.plan) === "complete" ?
+            {pricing.version === 5 && (replace || target && target !== pricing.plan) && ((target || pricing.plan) === "complete" ?
               <label>Ngành trọn gói<select name="included" className={inputClass} required defaultValue="">
                 <option disabled value="">Chọn ngành</option>
                 {industryPackages.filter(p => p.code !== "none" && p.code !== pricing.industry)
@@ -216,6 +216,7 @@ export function ErpLimitsPanel({ company, onUsage }: { company?: string; onUsage
                 {Object.entries(industryModules).filter(([name]) => name !== pricing.industry).flatMap(([, arr]) => [...arr])
                   .map(key => <option key={key} value={key}>{MODULE_LABELS[key]}</option>)}
               </select></label>))}
+            {pricing.version === 11 && (replace || target && target !== pricing.plan) && <p className="text-on-surface-variant">Gói ngành và module đã chọn sẽ được giữ khi đổi gói.</p>}
             {scaleFields.map(f => <label key={f.key}>{f.label}<input className={inputClass} type="number" required name={f.key}
               defaultValue={pricing.seats[f.key]} min={replace ? f.min : pricing.seats[f.key]} max={f.max} /></label>)}
           </fieldset>}
