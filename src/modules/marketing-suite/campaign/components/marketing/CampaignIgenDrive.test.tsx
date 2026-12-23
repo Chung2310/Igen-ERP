@@ -5,9 +5,11 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { ResourceItem } from '../../../../../types/resource';
 import { resourceService } from '../../../../../services/resourceService';
 import { uploadEditorMedia } from '../../../shared/services/videoProjectMediaService';
+import { mediaAssignments } from './campaignMediaAssignments';
+import { CampaignMediaOverview } from './CampaignMediaOverview';
 import { CampaignPostFiles } from './CampaignIgenDrive';
 import { CampaignMediaPicker } from './CampaignMediaPicker';
-import { copyDriveMedia, type PostFiles } from './campaignMediaFiles';
+import { copyDriveMedia, MediaFileName, type PostFiles } from './campaignMediaFiles';
 
 vi.mock('../../../shared/components/common/MarketingDialog', () => ({ MarketingDialog: ({ children }: React.PropsWithChildren) => <div role="dialog">{children}</div> }));
 
@@ -21,34 +23,38 @@ const clip = { ...photo, _id: 'b', name: 'Clip.mp4', mimeType: 'video/mp4' };
 it('keeps the third post album when moving between posts and reordering photos', async () => {
   function Posts() {
     const [value, change] = useState<PostFiles>({});
-    return <CampaignPostFiles posts={['A', 'B', 'C']} platforms={['Facebook', 'TikTok']} value={value} change={change} disabled={false} />;
+    const assigned = mediaAssignments(value, {}, []);
+    return <CampaignMediaOverview single={false} posts={['A', 'B', 'C']} owners={assigned.owners} locked={assigned.studioLocks} files={value} plans={[]} custom={{}} credits={{}} busy={false}
+      openStudio={vi.fn()} editVideo={vi.fn()} remove={vi.fn()} schedule={[
+      { date: '2026-12-23', time: '09:00' }, { date: '2026-12-23', time: '11:00' }, { date: '2026-12-30', time: '09:00' },
+    ]} weeks={[{ range: '23/12 – 29/12', start: 0, end: 2 }, { range: '30/12', start: 2, end: 3 }]} platforms={['Facebook', 'TikTok']}
+      upload={post => <CampaignPostFiles single={false} post={post} label="Test" platform={post === 2 ? 'TikTok' : 'Facebook'}
+        value={value} change={change} disabled={false} />} />;
   }
   const other = { ...photo, _id: 'c', name: 'B.jpg' };
   vi.mocked(resourceService.list).mockResolvedValue([photo, other, clip]);
   render(<Posts />);
-  const select = async (number: number) => {
-    fireEvent.click(screen.getByLabelText('Chọn bài để gắn tệp'));
-    fireEvent.click(await screen.findByRole('option', { name: new RegExp('Bài ' + number) }));
-  };
-  await select(3);
-  fireEvent.click(screen.getByText('Chọn tệp hoặc tải lên'));
+  const selectWeek = (number: number) => fireEvent.click(screen.getByRole('button', { name: new RegExp('Tuần ' + number) }));
+  expect(screen.getAllByRole('heading', { level: 4 })).toHaveLength(1);
+  selectWeek(2);
+  fireEvent.click(screen.getByLabelText('Kéo thả hoặc chọn ảnh, video cho bài 3'));
   fireEvent.click(await screen.findByText(photo.name));
   fireEvent.click(screen.getByText(other.name));
   fireEvent.click(screen.getByLabelText('Đưa lên B.jpg'));
   expect(screen.getByText('1. B.jpg')).toBeTruthy();
   expect(screen.getByText(clip.name).closest('button')?.disabled).toBe(true);
   fireEvent.click(screen.getByText('Xác nhận'));
-  await screen.findByText('Sửa tệp đã chọn (2)');
-  await select(1);
+  await screen.findByLabelText('Sửa tệp cho bài 3');
+  selectWeek(1);
   expect(screen.queryByText('1. B.jpg')).toBeNull();
-  await select(2);
-  expect(screen.queryByText(photo.name)).toBeNull();
-  fireEvent.click(screen.getByText('Chọn tệp hoặc tải lên'));
+  fireEvent.click(screen.getByLabelText('Kéo thả hoặc chọn ảnh, video cho bài 2'));
   fireEvent.click(await screen.findByText(clip.name));
+  expect(screen.queryByText(photo.name)).toBeNull();
   fireEvent.click(screen.getByText('Hủy'));
-  expect(screen.getByText('Chọn tệp hoặc tải lên')).toBeTruthy();
-  await select(3);
-  fireEvent.click(screen.getByText('Sửa tệp đã chọn (2)'));
+  expect(screen.getByLabelText('Kéo thả hoặc chọn ảnh, video cho bài 2')).toBeTruthy();
+  selectWeek(2);
+  fireEvent.click(screen.getByLabelText('Thay đổi bài 3'));
+  fireEvent.click(screen.getByLabelText('Sửa tệp cho bài 3'));
   expect(screen.getByText('1. B.jpg')).toBeTruthy();
   expect(screen.getByText('2. Ảnh.jpg')).toBeTruthy();
 });
@@ -80,4 +86,12 @@ it('copies a fresh file and stops when Drive access has been revoked', async () 
   expect(await copyDriveMedia([photo], false)).toEqual(['copy']);
   await expect(copyDriveMedia([photo], false)).rejects.toThrow('Từ chối');
   expect(uploadEditorMedia).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the file ending, sequence number and full accessible name for long names', () => {
+  const name = 'Chien-dich-thang-12-hinh-0123.webp';
+  render(<MediaFileName name={name} />);
+  const display = screen.getByTitle(name);
+  expect(Array.from(display.querySelectorAll('[aria-hidden]')).map(el => el.textContent).join('')).toBe('Chien-dich-t…0123.webp');
+  expect(display.querySelector('.sr-only')?.textContent).toBe(name);
 });

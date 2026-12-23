@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, expect, test, vi } from 'vitest';
 import { marketingCampaignService as api } from '../../services/marketingCampaignService';
 import { resourceService } from '../../../../../services/resourceService';
-import { prepareCampaignVideos, RenderForm, RenderProgress, SlotRenderProgress, type VideoDraft } from './CampaignRenderVideos';
+import { replaceVideoSource, prepareCampaignVideos, RenderForm, RenderProgress, SlotRenderProgress, type VideoDraft } from './CampaignRenderVideos';
 
 vi.mock('../../../shared/components/common/MarketingDialog', () => ({
   MarketingDialog: ({ children }: React.PropsWithChildren) => <div role="dialog">{children}</div>,
@@ -163,4 +163,15 @@ test('selects multi-day campaign posts by STT dropdown, prevents duplicates, and
 
   fireEvent.click(screen.getByRole('button', { name: 'Bỏ chọn Bài 3' }));
   expect(dropdowns[0].textContent).toContain('Bài 1 · 2026-12-15');
+});
+
+test('replacing one shared video isolates its source and keeps editing settings', () => {
+  const old = new File(['old'], 'old.mp4', { type: 'video/mp4' });
+  const file = new File(['new'], 'new.mp4', { type: 'video/mp4' });
+  const row = { key:'first', targets:'1,2,3', style:'amber-talk', notes:'Lời thoại', file:old, sourceId:'old-id' };
+  const rows = replaceVideoSource([row], 2, 'second', file);
+  expect(rows[0]).toEqual({ ...row, targets:'1,3' });
+  expect(rows[1]).toMatchObject({ key:'second', targets:'2', style:row.style, notes:row.notes, sourceId:undefined });
+  expect(rows[1].file).toBe(file);
+  expect(replaceVideoSource(rows, 2, 'unused')[1].file).toBeUndefined();
 });

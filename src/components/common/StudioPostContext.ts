@@ -7,6 +7,7 @@ export const StudioPostContext = createContext<{
   batch?: {
     post: number;
     current?: CampaignStudioPlan;
+    source?: StudioReference;
     save: (plan: CampaignStudioPlan) => void;
   };
   prompt: string;

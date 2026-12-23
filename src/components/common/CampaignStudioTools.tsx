@@ -1,4 +1,4 @@
-import { AudioLines, FileAudio, FileText, Image, ImagePlay, Mic, Network, Presentation, Scissors, UserRound, Video, WandSparkles, Youtube } from "lucide-react";
+import { ArrowUpRight, AudioLines, FileAudio, FileText, Image, ImagePlay, Mic, Network, Presentation, Scissors, UserRound, Video, WandSparkles, Youtube } from "lucide-react";
 import { cn } from "../../modules/student-management/lib/utils";
 import { isAssistantVisualTool } from "../../shared/assistant-visual-tools";
 
@@ -34,28 +34,49 @@ export const tools: StudioTool[] = [
   { id: "mindmap", title: "Tạo Mindmap", description: "Sắp xếp ý tưởng thành sơ đồ tư duy trực quan", category: "Nội dung", icon: Network, artworkImage: "/ai-studio-mindmap.webp", promptLabel: "Chủ đề và nội dung mindmap", promptPlaceholder: "Nhập chủ đề hoặc nội dung bạn muốn tạo thành sơ đồ tư duy…" },
 ];
 
-export function CampaignStudioTools({ campaignKind, canUseMarketingTools, canUseVisualTools = false, onSelect, embedded = false }: {
+export function CampaignStudioTools({ videoSourceMime, campaignKind, canUseMarketingTools, canUseVisualTools = false, onSelect, embedded = false }: {
   campaignKind?: "image" | "video";
+  videoSourceMime?: string;
   canUseMarketingTools: boolean;
   canUseVisualTools?: boolean;
   onSelect: (tool: StudioTool) => void;
   embedded?: boolean;
 }) {
-  const availableTools = tools.filter(tool => canUseVisualTools || !isAssistantVisualTool(tool.id));
+  const availableTools = tools.filter(tool => {
+    if (videoSourceMime) {
+      return tool.id === "create-video" || (tool.id === "image-motion" && canUseMarketingTools &&
+        ["video/mp4", "video/quicktime"].includes(videoSourceMime));
+    }
+    return canUseVisualTools || !isAssistantVisualTool(tool.id);
+  });
   return <div className={cn("min-h-0 space-y-5", !embedded && "overflow-y-auto p-4 sm:p-6")}>
     {(["Hình ảnh", "Video"] as const).filter(group => !campaignKind || group === (campaignKind === "image" ? "Hình ảnh" : "Video")).map(group => <section key={group} aria-label={group}>
       <h3 className="mb-2 text-balance text-sm font-semibold">{group}</h3>
-      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {availableTools.filter(tool => tool.category === group && !tool.comingSoon).map(tool => {
           const restricted = tool.requiresMarketingAccess && !canUseMarketingTools;
-          const Icon = tool.icon;
-          return <button key={tool.id} type="button" disabled={restricted} aria-haspopup={embedded ? "dialog" : undefined} onClick={() => onSelect(tool)}
-            className="flex min-w-0 items-start gap-3 rounded-xl border border-outline-variant bg-surface-container-lowest p-3 text-left enabled:hover:border-primary enabled:hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60">
-            <Icon size={20} aria-hidden="true" className="shrink-0 text-primary" />
-            <span className="min-w-0 space-y-1">
-              <span className="block text-balance text-sm font-medium">{tool.title}</span>
+
+          const openPage = embedded && !restricted && ["ai-presenter", "image-motion", "long-to-short"].includes(tool.id);
+          const card = cn("flex min-w-0 items-stretch gap-3 overflow-hidden rounded-xl border border-outline-variant bg-surface-container-lowest text-left focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60",
+            !restricted && "hover:border-primary hover:bg-surface-container-low");
+          const content = <>
+            <img src={tool.artworkImage} alt="" decoding="async" className="min-h-24 w-24 shrink-0 self-stretch bg-surface-container-low object-cover xl:w-20" />
+            <span className="min-w-0 space-y-1 self-center py-3 pr-3">
+              <span className="block text-balance text-sm font-semibold">
+                {tool.title}
+                {openPage && <ArrowUpRight className="ml-1 inline size-4 text-primary" aria-hidden="true" />}
+              </span>{" "}
               <span className="block text-pretty text-xs text-on-surface-variant">{restricted ? "Cần quyền quản lý Marketing" : tool.description}</span>
             </span>
+          </>;
+          if (openPage) return <a key={tool.id} className={card}
+            href={`/chien-dich-noi-dung?sub=ai-studio&tool=${tool.id}`} target="_blank" rel="noopener noreferrer">
+            {content}
+            <span className="sr-only"> Mở trong tab mới</span>
+          </a>;
+          return <button key={tool.id} type="button" className={card} disabled={restricted}
+            aria-haspopup={embedded ? "dialog" : undefined} onClick={() => onSelect(tool)}>
+            {content}
           </button>;
         })}
       </div>

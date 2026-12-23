@@ -174,14 +174,15 @@ export function AssistantStudioImage({ onBack, historyItem, initialStyleId }: { 
   const { favoriteIds, toggleFavorite } = useAssistantStudioStyleFavorites("create-image");
   const batch = useStudioBatch();
   const saved = batch?.current?.tool === "image" ? batch.current : undefined;
+  const initialImage = saved ? saved.refs?.[0] : batch?.source?.kind === 'image' ? batch.source : undefined;
   const [aspectRatio, setAspectRatio] = useState<StudioImageRequest["aspectRatio"]>(saved?.ratio ?? initialStyle?.aspectRatio ?? "1:1");
   const [count, setCount] = useState(saved?.count ?? 1);
   const [tier, setTier] = useState<AssistantImageTier>(saved?.tier ?? "nano-banana-21-1k");
   const campaignPost = useContext(StudioPostContext);
   const [prompt, setPrompt] = useState(() => saved?.prompt ?? historyItem?.prompt ?? initialStyle?.prompt ?? campaignPost?.prompt.slice(0, 2000) ?? "");
   const [selectedStyleId, setSelectedStyleId] = useState<string | null>(initialStyle?.id ?? null);
-  const [referenceImage, setReferenceImage] = useState(saved?.refs?.[0]?.dataUrl ?? "");
-  const [referenceName, setReferenceName] = useState(saved?.refs?.[0]?.name ?? "");
+  const [referenceImage, setReferenceImage] = useState(initialImage?.dataUrl ?? "");
+  const [referenceName, setReferenceName] = useState(initialImage?.name ?? "");
   const [result, setResult] = useState<StudioImageResponse | null>(() => historyItem?.kind === "create-image" ? historyItem.payload as StudioImageResponse : null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { StudioPostContext } from "./StudioPostContext";
 import { AssistantStudioEdit } from "./AssistantStudioEdit";
 import { requestStudioImageEdit } from "./assistantStudioImageApi";
 
@@ -19,7 +20,7 @@ describe("AssistantStudioEdit preset prompts", () => {
     ["Nâng cao chất lượng", "giảm nhiễu"],
   ])("fills an editable prompt when %s is selected", async (label, expectedText) => {
     render(<AssistantStudioEdit onBack={() => {}} />);
-    const button = screen.getByRole("button", { name: new RegExp(label) });
+    const button = screen.getByRole("button", { name: label });
     fireEvent.click(button);
 
     const textarea = screen.getByLabelText("Yêu cầu chỉnh sửa") as HTMLTextAreaElement;
@@ -32,7 +33,7 @@ describe("AssistantStudioEdit preset prompts", () => {
 
   it("keeps user edits when the selected preset is clicked again", () => {
     render(<AssistantStudioEdit onBack={() => {}} />);
-    const erase = screen.getByRole("button", { name: /Xóa vùng ảnh/ });
+    const erase = screen.getByRole("button", { name: "Xóa vùng ảnh" });
     fireEvent.click(erase);
     const textarea = screen.getByLabelText("Yêu cầu chỉnh sửa") as HTMLTextAreaElement;
     fireEvent.change(textarea, { target: { value: `${textarea.value}cốc đỏ trên bàn` } });
@@ -55,7 +56,7 @@ describe("AssistantStudioEdit preset prompts", () => {
     });
     await screen.findByText("source.png");
 
-    fireEvent.click(screen.getByRole("button", { name: /Xóa nền/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Xóa nền" }));
     const textarea = screen.getByLabelText("Yêu cầu chỉnh sửa") as HTMLTextAreaElement;
     const editedPrompt = `${textarea.value} Giữ nguyên cả những khe nhỏ giữa các nhánh.`;
     fireEvent.change(textarea, { target: { value: editedPrompt } });
@@ -67,4 +68,22 @@ describe("AssistantStudioEdit preset prompts", () => {
       mode: "remove-background",
     })));
   });
+});
+
+it("uses a campaign source for image edits and keeps an existing tool choice", () => {
+  const source = { kind: "image" as const, name: "source.png", mime: "image/png", dataUrl: "data:image/png;base64,YQ==" };
+  const save = vi.fn();
+  const context = { post: 3, source, save };
+  const view = render(<StudioPostContext.Provider value={{ batch: context, select: vi.fn(), prompt: "", vertical: false }}>
+    <AssistantStudioEdit onBack={() => {}} />
+  </StudioPostContext.Provider>);
+  expect(screen.getByText(source.name)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Xóa nền" }));
+  fireEvent.submit(screen.getByRole("form", { name: "Thiết lập chỉnh sửa hình ảnh" }));
+  expect(save).toHaveBeenCalledWith(expect.objectContaining({ post: 3, tool: "edit-image", refs: [source] }));
+  view.unmount();
+  render(<StudioPostContext.Provider value={{ batch: { ...context, current: { ...save.mock.calls[0][0], refs: [{ ...source, name: "chosen.png" }] } }, select: vi.fn(), prompt: "", vertical: false }}>
+    <AssistantStudioEdit onBack={() => {}} />
+  </StudioPostContext.Provider>);
+  expect(screen.getByText("chosen.png")).toBeTruthy();
 });
