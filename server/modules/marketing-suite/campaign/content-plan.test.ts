@@ -1,6 +1,7 @@
 import jwt from "jsonwebtoken";
 import { afterEach, expect, it, vi } from "vitest";
 import { CompanyModel } from "../../../model/company.model";
+import { MODULE_KEYS, sanitizeModuleKeys } from "../../../config/module-keys";
 import { resolveProfileEnabledModules } from "../../../service/auth-profile-modules";
 import { includesCompleteFeatures } from "../../../service/erp-features";
 import { companyModuleEnabled } from "../shared/access";
@@ -27,6 +28,15 @@ function tenant(plan: string) {
 function query(value: unknown): any {
   return { select: () => ({ lean: async () => value }), lean: async () => value };
 }
+
+it("allows content campaigns on a full custom grant until it expires", async () => {
+  const sub = { status: "active", modules: sanitizeModuleKeys(MODULE_KEYS), expiresAt: new Date(Date.now() + 60000) };
+  vi.spyOn(CompanyModel, "findOne").mockReturnValue(query({ serviceSubscription: sub }));
+  expect(resolveProfileEnabledModules(sub.modules, "general", undefined, includesCompleteFeatures(sub))).toContain("social-marketing");
+  expect(await companyModuleEnabled("ERP", "social-marketing")).toBe(true);
+  sub.expiresAt = new Date(0);
+  expect(await companyModuleEnabled("ERP", "social-marketing")).toBe(false);
+});
 
 it.each(["basic", "advanced", "complete"])("checks the live plan with an old module grant on %s", async plan => {
   const sub = tenant(plan);

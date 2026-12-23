@@ -1,7 +1,7 @@
 import { periods, type GrantPreset } from "./ErpPlanCatalog";
 import { useState } from "react";
 import { ConfirmDialog } from "../../../components/common/ConfirmDialog";
-import { MODULE_LABELS, normalizeModuleKeys } from "../../../config/modules";
+import { includesAllPlanModules, MODULE_LABELS, normalizeModuleKeys } from "../../../config/modules";
 import { grantModules, type StandardGrant } from "../../../shared/erpGrant";
 import { benefits, exceededCapacity, type CapacityUsage, industryModules, monthAt } from "../../../shared/erpLimits";
 import { industryPackages, microScale, quoteErp, scaleFields, type IndustryPackage, type Payment, type PlanCode, type Scale } from "../../../shared/erpPricing";
@@ -134,7 +134,10 @@ export function CompanyPlanGrant({ usage, preset, companyName, current, plans, b
         </select>
       </label>}
       {warning && <p role="alert" className="text-error">{warning}</p>}
-      {modules.length > 0 && <p className="sa-ai-muted text-pretty text-sm">Phân hệ sẽ bật gồm {normalizeModuleKeys(modules).map(key => MODULE_LABELS[key]).join(", ")}.</p>}
+      {modules.length > 0 && <p className="sa-ai-muted text-pretty text-sm">
+        {!standard && includesAllPlanModules(modules) ? "Gói có đầy đủ chức năng." :
+          `Phân hệ sẽ bật gồm ${normalizeModuleKeys(modules).map(key => MODULE_LABELS[key]).join(", ")}.`}
+      </p>}
       <label className="sa-ai-label">Lý do cấp hoặc thu hồi (ít nhất 3 ký tự)
         <textarea className="sa-ai-input" required rows={2} minLength={3} maxLength={500} value={reason} onChange={e => setReason(e.target.value)} />
       </label>

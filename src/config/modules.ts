@@ -15,6 +15,14 @@ export function normalizeModuleKeys(input: readonly string[]): ModuleKey[] {
   return MODULE_KEYS.filter((key) => key !== "partner" && selected.has(key));
 }
 
+const allPlanModules = normalizeModuleKeys(MODULE_KEYS);
+
+export function includesAllPlanModules(modules?: readonly string[] | null): boolean {
+  if (!Array.isArray(modules)) return false;
+  const selected = new Set(normalizeModuleKeys(modules));
+  return allPlanModules.every(key => selected.has(key));
+}
+
 export const MODULE_LABELS: Record<ModuleKey, string> = {
   gym: "Gym",
   quotation: "Báo giá",
