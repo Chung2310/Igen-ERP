@@ -229,10 +229,21 @@ export async function aiUsage(code: string, anchor: Date, now: Date, session?: C
   const reserved = { chat: 0, creative: 0 };
   for (const row of rows) {
     const key = row._id.key as keyof typeof used;
-    used[key] = Math.round((used[key] + row.amount) * 10) / 10;
-    if (row._id.status === "reserved") reserved[key] = Math.round(row.amount * 10) / 10;
+    used[key] = Math.round((used[key] + row.amount + Number.EPSILON) * 100) / 100;
+    if (row._id.status === "reserved") reserved[key] = Math.round((row.amount + Number.EPSILON) * 100) / 100;
   }
-  return { used, reserved, resetsAt: period.end };
+  const videoRows = await mongoose.model("AiUsage").collection.aggregate([
+    { $match: { companyCode: code, createdAt: { $gte: period.start, $lt: period.end }, billingScope: "creative",
+      kind: "video", status: { $in: ["reserved", "succeeded"] } } },
+    { $group: { _id: "$status", amount: { $sum: "$creditCost" } } },
+  ], { session }).toArray();
+  const video = { used: 0, reserved: 0 };
+  for (const row of videoRows) {
+    const amount = Math.round((row.amount + Number.EPSILON) * 100) / 100;
+    video.used = Math.round((video.used + amount) * 100) / 100;
+    if (row._id === "reserved") video.reserved = amount;
+  }
+  return { used, reserved, video, resetsAt: period.end };
 }
 
 export async function reserveErpCredit(code: string, kind: string, cost: number, now: Date, session?: ClientSession) {
@@ -241,6 +252,10 @@ export async function reserveErpCredit(code: string, kind: string, cost: number,
   const sub = row?.serviceSubscription;
   if (!sub || sub.status !== "active" || sub.expiresAt <= now || sub.startsAt > now) return;
   const metric = /image|video|audio|speech|music|voice|creative|tts/i.test(kind) ? "creative" : "chat";
-  const { used } = await aiUsage(code, sub.startsAt, now, session);
-  if (used[metric] + cost <= sub.contract.limits[metric] + 1e-8) return metric;
+  const usage = await aiUsage(code, sub.startsAt, now, session);
+  if (usage.used[metric] + cost <= sub.contract.limits[metric] + 1e-8) {
+    if (metric === "creative" && kind.toLowerCase() === "video"
+      && usage.video.used + cost > sub.contract.limits.creative * 0.2 + 1e-8) return;
+    return metric;
+  }
 }

@@ -48,6 +48,9 @@ export async function summary(code: string, includeAdminUsage = false) {
     next: sub?.next && { plan: sub.next.planName, startsAt: sub.next.startsAt, expiresAt: sub.next.expiresAt },
     plan: sub?.planName, startsAt: sub?.startsAt, expiresAt: sub?.expiresAt, status: sub?.status,
     extraStorage: extra.storage * 1e9, contract: sub?.contract, used: { ...people, ...branches, ...storage, chat: 0, creative: 0, ...ai?.used },
+    videoCredit: sub?.contract?.limits?.creative === undefined ? undefined : {
+      used: ai?.video.used ?? 0, limit: sub.contract.limits.creative * 0.2, reserved: ai?.video.reserved ?? 0,
+    },
     reserved: ai?.reserved, resetsAt: ai && sub && ai.resetsAt < sub.expiresAt ? ai.resetsAt : undefined,
   };
 }
@@ -75,9 +78,10 @@ erpLimitsRouter.get("/top-ups", async (req: AuthenticatedRequest, res, next) => 
         .select("-_id orderCode kind quantity amount remaining status createdAt expiresAt checkoutUrl").lean(),
       storageEligible(companyCode),
     ]);
+    const { videoGiftExpiresAt, ...balances } = balance;
     res.json({ offers: topUpOffers().filter(item => item.kind !== "storage" || storage),
-      ready: Boolean(payOS && isPayOSConfigured), balance,
-      orders: orders.map(o => ({ ...o, checkoutUrl: o.status === "pending" ? o.checkoutUrl : undefined })),
+      ready: Boolean(payOS && isPayOSConfigured), balance: balances, videoGiftExpiresAt,
+      orders: orders.filter(o => o.kind !== "video-gift").map(o => ({ ...o, checkoutUrl: o.status === "pending" ? o.checkoutUrl : undefined })),
     });
   } catch (error) { next(error); }
 });

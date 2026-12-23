@@ -8,7 +8,7 @@ export const AI_CREDIT_PACKAGES = Array.from({ length: 50 }, (_, index) => (inde
 const CREDIT_COMPARE_EPSILON = 1e-8;
 
 function roundCredits(value: number) {
-  return Math.round(value * 10) / 10;
+  return Math.round((value + Number.EPSILON) * 100) / 100;
 }
 
 type CreateOrderInput = {

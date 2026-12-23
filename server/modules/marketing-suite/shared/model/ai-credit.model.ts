@@ -30,8 +30,8 @@ export interface AiCreditPurchaseRecord {
 const integer = { validator: Number.isSafeInteger, message: "Giá trị phải là số nguyên." };
 
 const creditAmount = {
-  validator: (value: number) => Number.isFinite(value) && value >= 0 && Math.abs(value * 10 - Math.round(value * 10)) < 1e-8,
-  message: "Credit phải là số không âm, theo bước 0,1.",
+  validator: (value: number) => Number.isFinite(value) && value >= 0 && Math.abs(value * 100 - Math.round(value * 100)) < 1e-8,
+  message: "Credit phải là số không âm, theo bước 0,01.",
 };
 
 const AiCreditPurchaseSchema = new Schema<AiCreditPurchaseRecord>({

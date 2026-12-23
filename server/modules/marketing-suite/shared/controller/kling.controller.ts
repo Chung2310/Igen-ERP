@@ -101,7 +101,7 @@ export const klingController = {
 
       console.log(`[KlingController] model=${resolvedModel} mode=${resolvedMode} duration=${resolvedDuration}s`);
 
-      await walletService.checkBalance(userId, cost);
+      await walletService.checkBalance(userId, cost, "video");
 
       const { taskId } = await billAiCall("video", `${resolvedModel}:${resolvedMode}`, () =>
         klingService.createMotionControlTask({

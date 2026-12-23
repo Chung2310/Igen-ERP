@@ -42,13 +42,24 @@ describe("AI credit prices", () => {
     expect(getAiCreditCost("video", "heygen:avatar_iii", { durationSeconds: 10 })).toBeCloseTo(2.9);
     expect(getAiCreditCost("video", "heygen:heygen-avatar-6-turbo", { durationSeconds: 10 })).toBe(14.5);
     expect(getAiCreditCost("video", "heygen:avatar_v", { durationSeconds: 10 })).toBe(10.4);
-    expect(getAiCreditCost("video", "heygen:avatar_v")).toBe(1);
+    expect(getAiCreditCost("video", "heygen:avatar_v")).toBe(1.04);
     expect(getAiCreditCost("video", "google/gemini-omni-1.2-flash", { resolution: "720p", durationSeconds: 8 })).toBe(1);
   });
 
-  test("keeps credit amounts at tenths to avoid fractional drift", () => {
+  test.each([
+    ["eleven_v4", 1_000, 3.24],
+    ["eleven_v4_turbo", 1_000, 1.62],
+    ["eleven_turbo_v2_5", 500, 1],
+    ["eleven_v4", 100, 1],
+  ])("prices ElevenLabs model %s for %s characters at %s credits", (model, characterCount, expected) => {
+    expect(getAiCreditCost("voice", model, { characterCount })).toBe(expected);
+  });
+
+  test("keeps model-based credit amounts at hundredths without fractional drift", () => {
     expect(normalizeAiCreditAmount(0.1)).toBe(0.1);
     expect(normalizeAiCreditAmount(3.7)).toBe(3.7);
-    expect(() => normalizeAiCreditAmount(1.01)).toThrow("bước 0,1");
+    expect(normalizeAiCreditAmount(1.01)).toBe(1.01);
+    expect(getAiCreditCost("video", "heygen:avatar_iii", { durationSeconds: 1 })).toBe(0.29);
+    expect(() => normalizeAiCreditAmount(1.001)).toThrow("bước 0,01");
   });
 });

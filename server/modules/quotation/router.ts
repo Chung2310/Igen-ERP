@@ -1,4 +1,5 @@
 import { requireAdvancedPlan, requireCompletePlan } from "../../middleware/feature-plan";
+import { CompanyModel } from "../../model/company.model";
 import { prepareClone } from "./clone";
 import { quoteApprovalBlockers, quoteHasApprovalBlockers } from "./quote-approval";
 import { documentInfoGroups, type DocumentInfo } from "../../../src/shared/quotation-document-info.js";
@@ -283,8 +284,32 @@ function vietnamMonthPeriod(now = new Date()) {
   const end = new Date(Date.UTC(vietnamNow.getUTCFullYear(), vietnamNow.getUTCMonth() + 1, 1) - VIETNAM_UTC_OFFSET_MS);
   return { start, end };
 }
-async function subscriptionUsage(db: Db, companyId: string) { const ctx=quotationContext(); const {start,end}=vietnamMonthPeriod(); const [quoteUsed, templateUsed, ai]=await Promise.all([db.collection('quotes').countDocuments({companyId,createdAt:{$gte:start,$lt:end}}),db.collection('quoteTemplates').countDocuments({companyId,deletedAt:{$exists:false}}),aiSubscriptionService.summary(ctx.companyCode)]); const plan={code:'erp',name:'Gói ERP',description:'Quyền sử dụng theo cấu hình ERP',monthlyPrice:null,quoteLimit:null,aiLimit:ai?.aiLimit??0,templateLimit:null,active:true,featured:false,displayOrder:0,createdAt:start,updatedAt:start};return {plan,subscriptionExpiresAt:ai?.expiresAt??null,quotes:{used:quoteUsed,limit:null,remaining:null,periodStart:start.toISOString(),periodEnd:end.toISOString()},templates:{used:templateUsed,limit:null,remaining:null},ai:{used:ai?.used??0,limit:ai?.aiLimit??0,remaining:ai?.remaining??0,periodStart:start.toISOString(),periodEnd:end.toISOString()}}; }
-
+async function subscriptionUsage(db: Db, companyId: string) {
+  const ctx = quotationContext();
+  const { start, end } = vietnamMonthPeriod();
+  const [quoteUsed, templateUsed, ai, company] = await Promise.all([
+    db.collection("quotes").countDocuments({ companyId, createdAt: { $gte: start, $lt: end } }),
+    db.collection("quoteTemplates").countDocuments({ companyId, deletedAt: { $exists: false } }),
+    aiSubscriptionService.summary(ctx.companyCode),
+    CompanyModel.findOne({ code: ctx.companyCode.trim().toUpperCase() })
+      .select("serviceSubscription.contract.pricing.plan").lean(),
+  ]);
+  const planCode = company?.serviceSubscription?.contract?.pricing?.plan;
+  const templateLimit = planCode === "basic" ? 0 : planCode === "advanced" ? 5 : null;
+  const planName = planCode === "basic" ? "Cơ bản" : planCode === "advanced" ? "Nâng cao" : planCode === "complete" ? "Toàn diện" : "ERP";
+  const plan = {
+    code: planCode ?? "erp", name: "Gói " + planName, description: "Quyền sử dụng theo cấu hình ERP",
+    monthlyPrice: null, quoteLimit: null, aiLimit: ai?.aiLimit ?? 0, templateLimit,
+    active: true, featured: false, displayOrder: 0, createdAt: start, updatedAt: start,
+  };
+  return {
+    plan,
+    subscriptionExpiresAt: ai?.expiresAt ?? null,
+    quotes: { used: quoteUsed, limit: null, remaining: null, periodStart: start.toISOString(), periodEnd: end.toISOString() },
+    templates: { used: templateUsed, limit: templateLimit, remaining: templateLimit === null ? null : Math.max(0, templateLimit - templateUsed) },
+    ai: { used: ai?.used ?? 0, limit: ai?.aiLimit ?? 0, remaining: ai?.remaining ?? 0, periodStart: start.toISOString(), periodEnd: end.toISOString() },
+  };
+}
 
 function quoteQuotaMessage(plan: SubscriptionPlan) {
   return `Gói ${plan.name} đã hết ${plan.quoteLimit} lượt tạo báo giá trong tháng này. Hạn mức sẽ được làm mới vào đầu tháng sau.`;
@@ -296,6 +321,7 @@ async function withAiUsage<T>(_db: Db, _user: SessionUser, kind: string, work: (
 
 
 function templateQuotaMessage(plan: SubscriptionPlan) {
+  if (plan.templateLimit === 0) return "Gói Cơ bản không hỗ trợ tải mẫu tài liệu tùy chọn.";
   return `Gói ${plan.name} đã đạt giới hạn ${plan.templateLimit} mẫu tài liệu. Hãy liên hệ quản trị viên để nâng cấp gói.`;
 }
 
@@ -1005,7 +1031,7 @@ app.post("/price-list", express.raw({ type: "application/octet-stream", limit: "
   try {
     file.analysisRows = extractPriceListRows(file);
     mappings = parseCatalogImportMapping(rawMapping, file.analysisRows);
-    imported = await extractCatalogProducts(file, mappings);
+    imported = await extractCatalogProducts(file, mappings, (kind, work) => runQuotationAi(kind, work));
   }
   catch (error) { return fail(response, error instanceof Error ? error.message : "Không đọc được bảng giá.", 422); }
   const db = await connectDatabase();
@@ -1595,7 +1621,7 @@ app.post("/budget-plans/suggest", async (request, response) => {
 
 
 app.post("/customer-quotes", (request, response) => createCatalogDocument(request, response, "customer"));
-app.post("/quotes/direct", (request, response) => createCatalogDocument(request, response, "estimate"));
+app.post("/quotes/direct", requireCompletePlan, (request, response) => createCatalogDocument(request, response, "estimate"));
 
 async function createCatalogDocument(request: express.Request, response: express.Response, kind: "customer" | "estimate") {
   const direct = kind === "estimate";
@@ -1830,7 +1856,7 @@ async function cloneQuotation(request: express.Request, response: express.Respon
   return response.status(201).json({ quote: copy, ...await queueSavedCopy(copy, request.body.deferExport === true) });
 }
 
-app.post("/quotes/from-customer", async (request, response) => {
+app.post("/quotes/from-customer", requireCompletePlan, async (request, response) => {
   const sourceId = asId(String(request.body?.sourceQuoteId ?? ""));
   const templateId = asId(String(request.body?.templateId ?? ""));
   const idempotencyKey = request.body?.idempotencyKey;
