@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { industryModules } from "../../shared/erpLimits";
-import { industryPackages } from "../../shared/erpPricing";
-import { MODULE_LABELS } from "../../config/modules";
-import type { IndustryPackage, Payment, Scale } from "../../shared/erpPricing";
+import { industryModulePrices, industryPackages } from "../../shared/erpPricing";
+import type { IndustryPricingSelection, Payment, Scale } from "../../shared/erpPricing";
 import {
   publicErpPurchaseService,
   type PublicErpPurchasePayment,
@@ -25,9 +23,10 @@ type Quote = {
   industryPackageName: string;
   industryPackageMonthly: number;
   industryPackageDue: number;
+  primaryIncludedModuleCodes: string[];
 };
 
-export type CheckoutSelection = { quote: Quote; payment: Payment; scale: Scale; industryPackage: IndustryPackage };
+export type CheckoutSelection = { quote: Quote; payment: Payment; scale: Scale } & IndustryPricingSelection;
 
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : "Không thể tạo yêu cầu thanh toán.";
 const fieldClass = "mt-1.5 min-h-11 w-full rounded-xl border border-outline-variant bg-surface-container-lowest px-3.5 py-2.5 text-sm text-on-surface transition-colors focus:border-primary focus:outline-none";
@@ -130,11 +129,6 @@ export function ErpPricingCheckout({ selection, onClose }: { selection: Checkout
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selection || busy) return;
-    const included = new FormData(event.currentTarget).getAll("included").map(String);
-    if (new Set(included).size !== included.length) {
-      setError("Hãy chọn hai module khác nhau.");
-      return;
-    }
     setBusy(true);
     setError("");
     try {
@@ -143,7 +137,9 @@ export function ErpPricingCheckout({ selection, onClose }: { selection: Checkout
         payment: selection.payment,
         scale: selection.scale,
         industryPackage: selection.industryPackage,
-        included,
+        secondIndustryPackage: selection.secondIndustryPackage,
+        completeIndustryPackage: selection.completeIndustryPackage,
+        extraModules: selection.extraModules,
         customer,
         acceptsNoRefund: true,
       });
@@ -183,23 +179,21 @@ export function ErpPricingCheckout({ selection, onClose }: { selection: Checkout
 
       {!paymentOrder ? (
         <form onSubmit={event => void submit(event)} className="space-y-4">
-          <fieldset className="grid gap-3 sm:grid-cols-2">
-            <legend className="mb-2 text-sm font-semibold">Quyền lợi ngành đã bao gồm trong giá gói</legend>
-            {selection.quote.code === "complete" ? <label className="text-sm">Ngành đi kèm
-              <select name="included" required className={fieldClass} defaultValue="">
-                <option value="" disabled>Chọn ngành</option>
-                {industryPackages.filter(p => p.code !== "none" && p.code !== selection.industryPackage)
-                  .map(p => <option key={p.code} value={p.code}>{p.name}</option>)}
-              </select>
-            </label> : Array.from({ length: selection.quote.code === "basic" ? 1 : 2 }, (_, index) =>
-              <label key={index} className="text-sm">Module tự chọn {index + 1}
-                <select required name="included" className={fieldClass} defaultValue="">
-                  <option value="" disabled>Chọn module</option>
-                  {Object.entries(industryModules).filter(([key]) => key !== selection.industryPackage)
-                    .flatMap(([, list]) => [...list]).map(key => <option key={key} value={key}>{MODULE_LABELS[key]}</option>)}
-                </select>
-              </label>)}
-          </fieldset>
+          <section className="rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 text-sm sm:p-5" aria-labelledby="erp-checkout-industry-title">
+            <h4 id="erp-checkout-industry-title" className="font-semibold text-on-surface">Module ngành trong gói</h4>
+            <ul className="mt-2 list-disc space-y-1 pl-5 text-on-surface-variant">
+              {selection.quote.primaryIncludedModuleCodes.map(code => {
+                const module = industryModulePrices.find(item => item.code === code);
+                return module ? <li key={code}>{module.name}</li> : null;
+              })}
+              {selection.secondIndustryPackage !== "none" && <li>{industryPackages.find(pkg => pkg.code === selection.secondIndustryPackage)?.name} (đủ gói)</li>}
+              {selection.extraModules.map(code => {
+                const module = industryModulePrices.find(item => item.code === code);
+                return module ? <li key={code}>{module.name}</li> : null;
+              })}
+              {selection.industryPackage === "none" && selection.secondIndustryPackage === "none" && selection.extraModules.length === 0 && <li>Chưa chọn module ngành</li>}
+            </ul>
+          </section>
           <fieldset className="rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 sm:p-5">
             <legend className="px-1 text-sm font-semibold text-on-surface">Thông tin doanh nghiệp và quản trị viên</legend>
             <div className="grid gap-4 sm:grid-cols-2">

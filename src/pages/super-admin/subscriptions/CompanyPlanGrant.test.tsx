@@ -12,19 +12,21 @@ it("quotes the standard plans without a custom catalog and confirms the displaye
   change(/Gói cần cấp/, "basic");
   expect(screen.getByText(/9\.000\.000 đ/)).toBeTruthy();
   change(/Kỳ thanh toán/, "two-years");
-  expect(screen.getByText(/17\.100\.000 đ/)).toBeTruthy();
+  expect(screen.getByText(/16\.560\.000 đ/)).toBeTruthy();
   change(/Gói cần cấp/, "advanced");
-  change(/Module tự chọn 1/, "gym");
-  change(/Module tự chọn 2/, "student");
-  change(/Gói ngành mua thêm/, "retail");
+  change(/Gói ngành chính/, "retail");
+  fireEvent.click(screen.getByLabelText(/Hoàn thiện gói ngành chính/));
+  change(/Module lẻ 1/, "gym-members");
+  change(/Module lẻ 2/, "education-students");
   change(/Lý do cấp/, "Đã ký hợp đồng");
   fireEvent.click(screen.getByRole("button", { name: "Cấp gói dịch vụ" }));
   expect(grant).not.toHaveBeenCalled();
   const dialog = within(screen.getByRole("alertdialog"));
-  expect(dialog.getByText(/55\.142\.400 đ/)).toBeTruthy();
+  expect(dialog.getByText(/42\.662\.400 đ/)).toBeTruthy();
   fireEvent.click(dialog.getByRole("button", { name: "Xác nhận cấp gói" }));
   expect(grant).toHaveBeenCalledWith("Đã ký hợp đồng", expect.objectContaining({
-    planCode: "advanced", included: ["gym", "student"], industryPackage: "retail", expectedAmount: 55142400,
+    planCode: "advanced", industryPackage: "retail", secondIndustryPackage: "none", completeIndustryPackage: false,
+    extraModules: ["gym-members", "education-students"], expectedAmount: 42662400,
   }));
 });
 it("blocks conflicting industries and invalid scale, then lets the operator select a custom plan", () => {
@@ -34,11 +36,13 @@ it("blocks conflicting industries and invalid scale, then lets the operator sele
   render(<CompanyPlanGrant companyName="ERP" plans={[custom]} current={null} busy={false} onGrant={grant} />);
   change(/Lý do cấp/, "Thử nghiệm");
   change(/Gói cần cấp/, "complete");
-  change(/Ngành đi kèm/, "education");
-  change(/Gói ngành mua thêm/, "education");
+  change(/Gói ngành chính/, "education");
+  change(/Gói ngành thứ hai/, "retail");
+  change(/Gói ngành chính/, "retail");
+  expect((screen.getByLabelText(/Gói ngành thứ hai/) as HTMLSelectElement).value).toBe("none");
   const submit = screen.getByRole("button", { name: "Cấp gói dịch vụ" }) as HTMLButtonElement;
-  expect(submit.disabled).toBe(true);
-  change(/Ngành đi kèm/, "gym");
+  expect(submit.disabled).toBe(false);
+  change(/Gói ngành chính/, "healthcare");
   change(/Người dùng vận hành/, "11");
   expect(screen.getByRole("alert").textContent).toContain("Tổng nhân viên");
   expect(submit.disabled).toBe(true);

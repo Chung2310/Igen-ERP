@@ -39,24 +39,25 @@ it("shows standard ERP plans without an AI catalog and hides invalid quotes", ()
 it("transfers the quote and sends the confirmed ERP selection to the selected company", async () => {
   render(<AiSubscriptionsPage />);
   change(/Kỳ thanh toán/, "two-years");
-  change(/Gói ngành mua thêm/, "retail");
-  expect(screen.getByText("55.142.400 đ")).toBeTruthy();
+  change(/Gói ngành chính/, "retail");
+  fireEvent.click(screen.getByLabelText(/Hoàn thiện gói ngành chính/));
   click("Chọn gói Nâng cao");
   await screen.findByText(/Acme · ACME/);
   change(/^Doanh nghiệp/, "ACME");
   await screen.findByLabelText(/Gói cần cấp/);
   expect(screen.getByText("Hạn mức ACME")).toBeTruthy();
-  change(/Module tự chọn 1/, "gym");
-  change(/Module tự chọn 2/, "student");
+  change(/Module lẻ 1/, "gym-members");
+  change(/Module lẻ 2/, "education-students");
+  expect(screen.getByText("42.662.400 đ")).toBeTruthy();
   change(/Lý do cấp/, "Đã ký hợp đồng");
   click("Cấp gói dịch vụ");
   expect(api.assignStandard).not.toHaveBeenCalled();
   const dialog = within(screen.getByRole("alertdialog"));
-  expect(dialog.getByText(/55\.142\.400 đ/)).toBeTruthy();
+  expect(dialog.getByText(/42\.662\.400 đ/)).toBeTruthy();
   fireEvent.click(dialog.getByRole("button", { name: "Xác nhận cấp gói" }));
   expect(api.assignStandard).toHaveBeenCalledWith("ACME", expect.objectContaining({
-    planCode: "advanced", payment: "two-years", industryPackage: "retail", expectedAmount: 55142400,
-    included: ["gym", "student"],
+    planCode: "advanced", payment: "two-years", industryPackage: "retail", secondIndustryPackage: "none",
+    completeIndustryPackage: false, extraModules: ["gym-members", "education-students"], expectedAmount: 42662400,
   }), "Đã ký hợp đồng", null);
   expect(api.purchaseOrders).not.toHaveBeenCalled();
 });
@@ -66,7 +67,7 @@ it.each([true, false])("checks the saved Complete grant after a cancelled Basic 
     contract: { revision: "old", pricing: { plan: "basic", included: ["student"] } } };
   api.current.mockResolvedValueOnce(previous).mockResolvedValueOnce(matches ? {
     status: "active", planName: "Toàn diện", modules: ["student", "student-partner"], priceVnd: 22560000,
-    contract: { revision: "new", pricing: { plan: "complete", included: ["education"] } },
+    contract: { revision: "new", pricing: { version: 11, plan: "complete", industry: "education" } },
   } : previous);
   render(<AiSubscriptionsPage />);
   click("Chọn gói Toàn diện");
@@ -76,14 +77,15 @@ it.each([true, false])("checks the saved Complete grant after a cancelled Basic 
   change(/^Doanh nghiệp/, "ACME");
   const select = await screen.findByLabelText(/Gói cần cấp/) as HTMLSelectElement;
   expect(select.value).toBe("complete");
-  change(/Ngành đi kèm/, "education");
+  change(/Gói ngành chính/, "education");
   change(/Lý do cấp/, "Cấp gói mới");
   click("Cấp gói dịch vụ");
   const dialog = within(screen.getByRole("alertdialog"));
-  expect(dialog.getByText(/Toàn diện.*22\.560\.000 đ.*Giáo dục/)).toBeTruthy();
+  expect(dialog.getByText(/Toàn diện.*22\.560\.000 đ.*Gói Giáo dục/)).toBeTruthy();
   fireEvent.click(dialog.getByRole("button", { name: "Xác nhận cấp gói" }));
   expect(api.assignStandard).toHaveBeenCalledWith("ACME", expect.objectContaining({
-    planCode: "complete", included: ["education"], expectedAmount: 22560000,
+    planCode: "complete", industryPackage: "education", secondIndustryPackage: "none",
+    completeIndustryPackage: true, extraModules: [], expectedAmount: 22560000,
   }), "Cấp gói mới", previous);
   await screen.findByText(matches ? /Đã cấp gói Toàn diện cho ACME/ : /Chưa xác nhận được gói Toàn diện/);
   if (!matches) expect(screen.queryByText(/Đã cấp gói/)).toBeNull();

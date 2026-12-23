@@ -156,7 +156,7 @@ it("separates chat and creative reservations and releases failed tasks", async (
 });
 it("checks amount, extends only the existing tenant once, and holds conflicting paid orders", async () => {
   const fake = { paymentRequests: { create: async () => ({ checkoutUrl: "https://example.test/pay", accountNumber: "1", accountName: "ERP", qrCode: "qr" }) } };
-  const input = { planCode: "basic" as const, payment: "year" as const, scale: seats, industryPackage: "none" as const, included: ["gym"],
+  const input = { planCode: "basic" as const, payment: "year" as const, scale: seats, industryPackage: "none" as const,
     customer: { companyName: "ERP", contactName: "Admin", phone: "123456789", email: "a@example.test" } };
   const next = quoteChange(sub, { seats, revision: "first", kind: "renew", plan: "basic" }, new Date());
   const place = () => publicErpPurchaseService.create(input, "https://example.test", fake,
@@ -185,17 +185,18 @@ it("grants standard contracts directly and rejects stale or inconsistent grants"
   await CompanyModel.create({ code: "DIRECT", name: "Direct", ownerEmail: "direct@example.test" });
   const orderCount = await PublicErpPurchaseOrderModel.countDocuments();
   const input = { planCode: "advanced" as const, payment: "two-years" as const, scale: seats,
-    industryPackage: "retail" as const, included: ["gym", "student"], expectedAmount: 55142400 };
+    industryPackage: "retail" as const, secondIndustryPackage: "none" as const, completeIndustryPackage: false,
+    extraModules: [], expectedAmount: 28262400 };
   const assign = (selection = input, starts: string | null = null, revision: string | null = null) =>
     mongoose.connection.transaction(session => servicePlanService.assignStandard("DIRECT", selection, "admin", starts, revision, session));
   await expect(assign({ ...input, expectedAmount: 1 })).rejects.toThrow("Bảng giá");
-  await expect(assign({ ...input, included: ["retail", "gym"] })).rejects.toThrow("Module");
+  await expect(assign({ ...input, extraModules: ["retail-pos"] })).rejects.toThrow("Quy mô");
   const active = await assign();
   expect(active.expiresAt).toEqual(monthAt(active.startsAt, 24));
   expect(active.contract.limits).toEqual({ ...seats, storage: 25e9, chat: 1000, creative: 220 });
   const saved = await CompanyModel.findOne({ code: "DIRECT" }).lean();
-  expect(saved?.serviceSubscription?.contract?.pricing?.due).toBe(55142400);
-  expect(saved?.enabledModules).toEqual(expect.arrayContaining(["gym", "student", "retail", "retail-partner", "omni-inbox"]));
+  expect(saved?.serviceSubscription?.contract?.pricing?.due).toBe(28262400);
+  expect(saved?.enabledModules).toEqual(expect.arrayContaining(["retail", "repair", "omni-inbox"]));
   await expect(assign()).rejects.toThrow("thay đổi");
   await expect(assign(input, active.startsAt.toISOString(), "old")).rejects.toThrow("thay đổi");
   const replaced = await assign(input, active.startsAt.toISOString(), active.contract.revision);
@@ -209,19 +210,20 @@ it("replaces a cancelled Basic student module with the Complete education packag
     serviceSubscription: { ...sub, status: "cancelled", modules: ["student"],
       contract: { ...contract, pricing: { ...contract.pricing, included: ["student"] } } } });
   const receipt = await mongoose.connection.transaction(session => servicePlanService.assignStandard(code, {
-    planCode: "complete", payment: "year", scale: seats, industryPackage: "none", included: ["education"], expectedAmount: 22560000,
+    planCode: "complete", payment: "year", scale: seats, industryPackage: "education", secondIndustryPackage: "none",
+    completeIndustryPackage: true, extraModules: [], expectedAmount: 22560000,
   }, "admin", startsAt.toISOString(), contract.revision, session));
   const saved = await servicePlanService.current(code);
   expect(saved).toMatchObject({
     planName: "Toàn diện", status: "active", priceVnd: 22560000,
-    contract: { revision: receipt.contract.revision, pricing: { plan: "complete", included: ["education"] } },
+    contract: { revision: receipt.contract.revision, pricing: { version: 11, plan: "complete", industry: "education" } },
   });
   expect(saved?.modules).toEqual(expect.arrayContaining(["student", "student-partner", "social-marketing"]));
 });
 
 it("activates a new tenant and charges exactly one operator for its first admin", async () => {
   const order = await publicErpPurchaseService.create({
-    planCode: "basic", payment: "year", scale: seats, industryPackage: "retail", included: ["gym"],
+    planCode: "basic", payment: "year", scale: seats, industryPackage: "retail",
     customer: { companyName: "New", contactName: "Admin", email: "fresh@example.test", phone: "0123456789" },
   }, "https://example.test", { paymentRequests: { create: async () => ({
     checkoutUrl: "https://example.test/checkout", accountName: "ERP", accountNumber: "1", qrCode: "qr",
@@ -229,6 +231,6 @@ it("activates a new tenant and charges exactly one operator for its first admin"
   await publicErpPurchaseService.recordVerifiedPayment(order.orderCode, order.amountVnd, "00");
   const company = await CompanyModel.findOne({ ownerEmail: "fresh@example.test" });
   expect(company?.serviceSubscription?.contract?.limits).toEqual(contract.limits);
-  expect(company?.enabledModules).toEqual(expect.arrayContaining(["gym", "retail", "retail-partner"]));
+  expect(company?.enabledModules).toEqual(expect.arrayContaining(["retail", "retail-partner", "inventory", "repair"]));
   expect(await sourceUsage("User", company!.code)).toEqual({ employees: 1, operators: 1, sales: 0 });
 });

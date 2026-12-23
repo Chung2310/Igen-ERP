@@ -14,7 +14,7 @@ export type TopUpOffer = {
   step: number;
 };
 
-// iGen_ERP_Bang_gia_va_Mo_hinh_tai_chinh_v5, “So sánh gói”, rows 79, 83, 102–105.
+// iGen_ERP_Bang_gia_va_Mo_hinh_tai_chinh_v11, “So sánh gói”, rows 79, 83, 102–105.
 export const topUpCatalog: TopUpOffer[] = topUpKinds.flatMap<TopUpOffer>(kind => kind === "storage"
   ? [{ kind, unitPrice: 15000, months: 1, minimum: 1, maximum: 100, step: 1 }]
   : [1, 12].map(months => ({ kind, unitPrice: 1000, months, minimum: 500 * months, maximum: 10000 * months, step: 500 * months })));

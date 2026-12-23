@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { summary, limitSchema } from "./erp-limits.router";
-import { scaleFields, industryPackages } from "../../src/shared/erpPricing";
+import { scaleFields, industryPackages, industryModulePrices } from "../../src/shared/erpPricing";
 import type { StandardGrant } from "../../src/shared/erpGrant";
 import { metrics } from "../../src/shared/erpLimits";
 import { CompanyModel } from "../model/company.model";
@@ -144,10 +144,12 @@ superAdminServicePlanRouter.post("/tenants/:companyCode/service-plan/standard", 
     expectedRevision: Joi.string().guid().allow(null).required(),
     selection: Joi.object({
       planCode: Joi.string().valid("basic", "advanced", "complete").required(),
-      payment: Joi.string().valid("month", "year", "two-years", "three-years").required(),
+      payment: Joi.string().valid("year", "two-years", "three-years").required(),
       scale: Joi.object(Object.fromEntries(scaleFields.map(f => [f.key, Joi.number().integer().min(f.min).max(f.max).required()]))).unknown(false).required(),
       industryPackage: Joi.string().valid(...industryPackages.map(p => p.code)).required(),
-      included: Joi.array().items(Joi.string().max(50)).unique().min(1).max(2).required(),
+      secondIndustryPackage: Joi.string().valid(...industryPackages.map(p => p.code)).default("none"),
+      completeIndustryPackage: Joi.boolean().default(true),
+      extraModules: Joi.array().items(Joi.string().valid(...industryModulePrices.map(module => module.code))).unique().max(3).default([]),
       expectedAmount: Joi.number().integer().positive().required(),
     }).unknown(false).required(),
   }).unknown(false),

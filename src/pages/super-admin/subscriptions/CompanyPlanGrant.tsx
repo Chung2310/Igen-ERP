@@ -3,8 +3,8 @@ import { useState } from "react";
 import { ConfirmDialog } from "../../../components/common/ConfirmDialog";
 import { MODULE_LABELS, normalizeModuleKeys } from "../../../config/modules";
 import { grantModules, type StandardGrant } from "../../../shared/erpGrant";
-import { benefits, exceededCapacity, type CapacityUsage, industryModules, monthAt } from "../../../shared/erpLimits";
-import { industryPackages, microScale, quoteErp, scaleFields, type IndustryPackage, type Payment, type PlanCode, type Scale } from "../../../shared/erpPricing";
+import { benefits, exceededCapacity, type CapacityUsage, monthAt } from "../../../shared/erpLimits";
+import { industryModulePrices, industryPackages, microScale, quoteErp, scaleFields, type IndustryModuleCode, type IndustryPricingSelection, type Payment, type PlanCode, type Scale } from "../../../shared/erpPricing";
 import type { ServicePlan, ServiceSubscription } from "../../../services/servicePlanAdminService";
 
 const money = (n: number) => n.toLocaleString("vi-VN", { maximumFractionDigits: 0 }) + " đ";
@@ -24,8 +24,12 @@ export function CompanyPlanGrant({ usage, preset, companyName, current, plans, b
   const [mode, setMode] = useState<"standard" | "custom">("standard");
   const [plan, setPlan] = useState<PlanCode | "">(preset?.plan ?? "");
   const [payment, setPayment] = useState<Payment>(preset?.payment ?? previous?.payment ?? "year");
-  const [extra, setExtra] = useState<IndustryPackage>(preset?.extra ?? previous?.industry ?? "none");
-  const [included, setIncluded] = useState<string[]>([]);
+  const [industryPricing, setIndustryPricing] = useState<IndustryPricingSelection>(() => ({
+    industryPackage: preset?.industryPackage ?? (previous?.industry === "architecture" || previous?.industry === "legal" ? "none" : previous?.industry ?? "none"),
+    secondIndustryPackage: preset?.secondIndustryPackage ?? previous?.secondIndustry ?? "none",
+    completeIndustryPackage: preset?.completeIndustryPackage ?? previous?.completeIndustryPackage ?? true,
+    extraModules: preset?.extraModules ?? previous?.extraModules ?? [],
+  }));
   const [scale, setScale] = useState<Scale>(() => {
     if (preset) return preset.scale;
     const s = previous?.seats ?? microScale;
@@ -36,23 +40,18 @@ export function CompanyPlanGrant({ usage, preset, companyName, current, plans, b
   const [confirm, setConfirm] = useState<"grant" | "cancel" | null>(null);
   const custom = plans.find(p => p._id === customId && p.active);
   const standard = mode === "standard";
-  const { quotes, errors } = quoteErp(scale, payment, extra);
+  const { quotes, errors } = quoteErp(scale, payment, industryPricing);
   const quote = quotes.find(q => q.code === plan);
-  const count = !plan ? 0 : plan === "advanced" ? 2 : 1;
-  const complete = plan === "complete";
-  const options = complete
-    ? industryPackages.filter(p => p.code !== "none" && p.code !== extra).map(p => ({ key: p.code, label: p.name }))
-    : Object.entries(industryModules).filter(([key]) => key !== extra).flatMap(([, list]) => [...list])
-      .map(key => ({ key, label: MODULE_LABELS[key] }));
-  const valid = included.length === count && new Set(included).size === count &&
-    included.every(key => options.some(o => o.key === key));
-  const modules = standard ? plan && valid ? [...grantModules(plan, extra, included)] : [] : custom?.modules ?? [];
-  const choice = standard ? plan && quote && valid ? {
-    planCode: plan, payment, industryPackage: extra, included, expectedAmount: quote.due,
+  const modules = standard ? plan ? [...grantModules(plan, industryPricing)] : [] : custom?.modules ?? [];
+  const choice = standard ? plan && quote ? {
+    planCode: plan, payment, ...industryPricing, expectedAmount: quote.due,
     scale: { employees: Number(scale.employees), operators: Number(scale.operators), sales: Number(scale.sales), branches: Number(scale.branches) },
   } : undefined : custom;
+  const mainIndustryName = industryPricing.industryPackage === "none" ? ""
+    : industryPackages.find(pkg => pkg.code === industryPricing.industryPackage)?.name ?? "";
   const summary = standard && quote ? quote.name + " · " + periods[payment] + " · " + money(quote.due)
-    + " · " + (complete ? "Ngành" : "Module") + " đi kèm " + included.map(key => options.find(option => option.key === key)?.label).join(", ")
+    + (mainIndustryName ? " · " + mainIndustryName : "")
+    + (quote.industryPackageMonthly ? " · " + quote.industryPackageName : "")
     : custom ? custom.name + " · " + custom.durationDays + " ngày · " + money(custom.priceVnd) : "";
   const over = usage && choice && "planCode" in choice && quote
     ? exceededCapacity(usage, benefits(choice.scale, quote), choice.planCode)
@@ -60,6 +59,19 @@ export function CompanyPlanGrant({ usage, preset, companyName, current, plans, b
   const warning = over.length ? "Vượt hạn mức mới · " + over.join(" · ") + ". Giữ dữ liệu cũ và chặn tăng thêm khi vượt mức." : "";
   const cancelling = confirm === "cancel";
   const locked = busy || reason.trim().length < 3;
+  const updateIndustryPricing = (patch: Partial<IndustryPricingSelection>) => {
+    const next = { ...industryPricing, ...patch };
+    if (next.industryPackage === next.secondIndustryPackage) next.secondIndustryPackage = "none";
+    const allowed = industryModulePrices.filter(module => module.industry !== next.industryPackage && module.industry !== next.secondIndustryPackage);
+    next.extraModules = next.extraModules.filter(code => allowed.some(module => module.code === code));
+    setIndustryPricing(next);
+  };
+  const updateModule = (index: number, value: string) => {
+    const extraModules = [...industryPricing.extraModules];
+    if (!value) extraModules.splice(index);
+    else extraModules[index] = value as IndustryModuleCode;
+    setIndustryPricing({ ...industryPricing, extraModules: extraModules.filter(Boolean) });
+  };
   if (current?.next) return <p role="status">Doanh nghiệp đã trả trước kỳ tiếp theo. Cần đối soát trước khi thay gói.</p>;
 
   return <div className="space-y-4">
@@ -74,14 +86,14 @@ export function CompanyPlanGrant({ usage, preset, companyName, current, plans, b
       {standard ? <>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="sa-ai-label">Gói cần cấp
-            <select required className="sa-ai-input" value={plan} onChange={e => { setPlan(e.target.value as PlanCode); setIncluded([]); }}>
+            <select required className="sa-ai-input" value={plan} onChange={e => setPlan(e.target.value as PlanCode)}>
               <option value="" disabled>Chọn gói cần cấp</option>
               {Object.entries(tiers).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
             </select>
           </label>
           <label className="sa-ai-label">Kỳ thanh toán
             <select className="sa-ai-input" value={payment} onChange={e => setPayment(e.target.value as Payment)}>
-              {Object.entries(periods).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+              {Object.entries(periods).filter(([code]) => code !== "month").map(([code, label]) => <option key={code} value={code}>{label}</option>)}
             </select>
           </label>
         </div>
@@ -96,33 +108,36 @@ export function CompanyPlanGrant({ usage, preset, companyName, current, plans, b
           </div>)}
         </div>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {Array.from({ length: count }, (_, index) => <label key={index} className="sa-ai-label">
-            {complete ? "Ngành đi kèm" : "Module tự chọn " + (index + 1)}
-            <select required className="sa-ai-input" value={included[index] ?? ""} onChange={e =>
-              setIncluded(Array.from({ length: count }, (_, i) => i === index ? e.target.value : included[i] || ""))}>
-              <option value="">Chọn {complete ? "ngành" : "module"}</option>
-              {options.map(o => <option key={o.key} value={o.key} disabled={included.some((v, i) => i !== index && v === o.key)}>{o.label}</option>)}
-            </select>
-          </label>)}
-          <label className="sa-ai-label">Gói ngành mua thêm
-            <select className="sa-ai-input" value={extra} onChange={e => {
-              const value = e.target.value as IndustryPackage;
-              setExtra(value);
-              const keys: readonly string[] = industryModules[value];
-              setIncluded(included.map(key => (complete ? key === value : keys.includes(key)) ? "" : key));
-            }}>
-              {industryPackages.map(p => <option key={p.code} value={p.code}>{p.name}{p.monthlyPrice ? " · " + money(p.monthlyPrice) + "/tháng" : ""}</option>)}
+          <label className="sa-ai-label">Gói ngành chính
+            <select className="sa-ai-input" value={industryPricing.industryPackage} onChange={e => updateIndustryPricing({ industryPackage: e.target.value as IndustryPricingSelection["industryPackage"] })}>
+              {industryPackages.map(pkg => <option key={pkg.code} value={pkg.code}>{pkg.name}</option>)}
             </select>
           </label>
+          <label className="sa-ai-label">Gói ngành thứ hai
+            <select className="sa-ai-input" value={industryPricing.secondIndustryPackage} onChange={e => updateIndustryPricing({ secondIndustryPackage: e.target.value as IndustryPricingSelection["secondIndustryPackage"] })}>
+              {industryPackages.filter(pkg => pkg.code === "none" || pkg.code !== industryPricing.industryPackage).map(pkg => <option key={pkg.code} value={pkg.code}>{pkg.name}{pkg.monthlyPrice ? " · " + money(pkg.monthlyPrice) + "/tháng" : ""}</option>)}
+            </select>
+          </label>
+          <label className="sa-ai-label flex min-h-10 items-center gap-2">
+            <input type="checkbox" checked={industryPricing.completeIndustryPackage} onChange={e => updateIndustryPricing({ completeIndustryPackage: e.target.checked })} className="size-4 accent-primary" />
+            Hoàn thiện gói ngành chính (giảm 20% phần còn lại)
+          </label>
+          {Array.from({ length: 3 }, (_, index) => <label key={index} className="sa-ai-label">Module lẻ {index + 1}
+            <select className="sa-ai-input" value={industryPricing.extraModules[index] ?? ""} disabled={index > industryPricing.extraModules.length}
+              onChange={e => updateModule(index, e.target.value)}>
+              <option value="">Không mua thêm</option>
+              {industryModulePrices.filter(module => module.industry !== industryPricing.industryPackage && module.industry !== industryPricing.secondIndustryPackage &&
+                !industryPricing.extraModules.some((code, itemIndex) => itemIndex !== index && code === module.code))
+              .map(module => <option key={module.code} value={module.code}>{module.name} · {money(module.monthlyPrice)}/tháng</option>)}
+            </select>
+          </label>)}
         </div>
-        {plan && !valid && <p className="sa-ai-muted text-sm">Chọn {complete ? "một ngành đi kèm" : count + " module đi kèm"} khác gói ngành mua thêm.</p>}
         {quote && <div className="space-y-2 rounded-lg border border-outline-variant p-4 text-sm tabular-nums" aria-live="polite">
           <div className="flex flex-wrap justify-between gap-2">
             <strong>{quote.name} · Tổng giá trị trước VAT</strong><strong className="text-lg">{money(quote.due)}</strong>
           </div>
           <p>{money(quote.listMonthly)} × {quote.months} tháng
-            {payment === "month" ? " · Phụ phí 20% (" + money(quote.baseDue - quote.listMonthly) + ")" :
-              quote.discountRate > 0 ? " · Giảm " + Math.round(quote.discountRate * 100) + "% (" + money(quote.discountAmount) + ")" : ""}
+            {quote.discountRate > 0 ? " · Giảm " + Math.round(quote.discountRate * 100) + "% (" + money(quote.discountAmount) + ")" : ""}
             {quote.industryPackageDue > 0 && " · " + quote.industryPackageName + " " + money(quote.industryPackageDue)}</p>
           <p>Bình quân {money(quote.monthly)}/tháng · Dự kiến hết hạn {monthAt(new Date(), quote.months).toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}</p>
           <p>{quote.storage} GB lưu trữ · {quote.chatCredits} credit chat và {quote.creativeCredits} credit sáng tạo mỗi tháng</p>

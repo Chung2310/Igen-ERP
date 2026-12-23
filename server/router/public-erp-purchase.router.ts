@@ -3,6 +3,7 @@ import Joi from "joi";
 import { payOS, isPayOSConfigured } from "../config/payos";
 import { validateRequest } from "../middleware/validation";
 import { authRateLimiter } from "../middleware/rate-limit";
+import { industryModulePrices, industryPackages } from "../../src/shared/erpPricing";
 import {
   publicErpPurchaseService,
   serializePublicPurchaseStatus,
@@ -12,15 +13,17 @@ import {
 
 const createSchema = Joi.object({
   planCode: Joi.string().valid("basic", "advanced", "complete").required(),
-  payment: Joi.string().valid("month", "year", "two-years", "three-years").required(),
+  payment: Joi.string().valid("year", "two-years", "three-years").required(),
   scale: Joi.object({
     employees: Joi.number().integer().min(5).max(300).required(),
     operators: Joi.number().integer().min(1).max(100).required(),
     sales: Joi.number().integer().min(0).max(30).required(),
     branches: Joi.number().integer().min(1).max(10).required(),
   }).required(),
-  included: Joi.array().items(Joi.string().max(50)).unique().min(1).max(2).required(),
-  industryPackage: Joi.string().valid("none", "retail", "education", "labor", "healthcare", "architecture", "gym", "legal").required(),
+  industryPackage: Joi.string().valid(...industryPackages.map(pkg => pkg.code)).required(),
+  secondIndustryPackage: Joi.string().valid(...industryPackages.map(pkg => pkg.code)).default("none"),
+  completeIndustryPackage: Joi.boolean().default(true),
+  extraModules: Joi.array().items(Joi.string().valid(...industryModulePrices.map(module => module.code))).unique().max(3).default([]),
   customer: Joi.object({
     companyName: Joi.string().trim().min(2).max(160).required(),
     contactName: Joi.string().trim().min(2).max(120).required(),
