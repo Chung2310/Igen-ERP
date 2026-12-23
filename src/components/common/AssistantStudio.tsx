@@ -1,6 +1,6 @@
 import { isAssistantVisualTool } from "../../shared/assistant-visual-tools";
 import { lazy, Suspense, useEffect, useId, useMemo, useState, type FormEvent } from "react";
-import { ArrowUpRight, LoaderCircle, Search, Star } from "lucide-react";
+import { ArrowUpRight, Film, LoaderCircle, Search, Star } from "lucide-react";
 import { CampaignStudioTools, tools, type StudioCategory, type StudioTool } from "./CampaignStudioTools";
 import { cn } from "../../modules/student-management/lib/utils";
 import "./AssistantStudio.css";
@@ -22,6 +22,9 @@ import type { AssistantStudioCreationRecord, AssistantStudioHistoryEntry } from 
 import type { AssistantChartHistoryItem } from "../../shared/assistant-chart";
 import type { AssistantSlideHistoryItem } from "../../shared/assistant-slide";
 
+const StudioVideoEditor = lazy(() =>
+  import("../../modules/marketing-suite/campaign/components/marketing/StudioVideoEditor").then(module => ({ default: module.StudioVideoEditor }))
+);
 const HeyGenWorkspace = lazy(() =>
   import("../../modules/marketing-suite/shared/components/content-studio/HeyGenWorkspace").then(module => ({ default: module.HeyGenWorkspace }))
 );
@@ -38,6 +41,16 @@ const VoiceGenerationWorkspace = lazy(() =>
 const categories = ["Tất cả", "Yêu thích", "Hình ảnh", "Video", "Âm thanh", "Nội dung"] as const;
 const sectionOrder: StudioCategory[] = ["Hình ảnh", "Video", "Âm thanh", "Nội dung"];
 const focusClass = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface";
+const igenCutShortcutTool: StudioTool = {
+  id: "igencut",
+  title: "Dựng video với iGenCut",
+  description: "Chọn video, phong cách và máy dựng iGenCut",
+  category: "Video",
+  icon: Film,
+  artworkImage: "/ai-studio-video.webp",
+  promptLabel: "",
+  promptPlaceholder: "",
+};
 
 export const assistantStudioFavoriteTools = tools.filter(tool => !tool.comingSoon).map(({ id, title, icon, requiresMarketingAccess }) => ({ id, title, icon, requiresMarketingAccess }));
 
@@ -70,7 +83,10 @@ export function AssistantStudio({ canUseVisualTools = false, campaignMedia = fal
   const [notice, setNotice] = useState("");
   const [selectedImageStyleId, setSelectedImageStyleId] = useState<string | null>(null);
   const { favoriteIds: favoriteImageStyleIds, toggleFavorite: toggleImageStyleFavorite } = useAssistantStudioStyleFavorites("create-image");
-  const availableTools = useMemo(() => tools.filter(tool => canUseVisualTools || !isAssistantVisualTool(tool.id)), [canUseVisualTools]);
+  const availableTools = useMemo(() => {
+    const visible = tools.filter(tool => canUseVisualTools || !isAssistantVisualTool(tool.id));
+    return campaignMedia ? visible : [...visible, igenCutShortcutTool];
+  }, [canUseVisualTools, campaignMedia]);
   const selected = availableTools.find(tool => tool.id === selectedId);
   const creationHistoryItem = historyItem && (historyItem.kind === "create-image" || historyItem.kind === "create-video" || historyItem.kind === "infographic" || historyItem.kind === "edit-image" || historyItem.kind === "mindmap") ? historyItem.payload as AssistantStudioCreationRecord : null;
   const chartHistoryId = historyItem?.kind === "chart" ? (historyItem.payload as AssistantChartHistoryItem).id : null;
@@ -187,11 +203,15 @@ export function AssistantStudio({ canUseVisualTools = false, campaignMedia = fal
   }
 
   const isMarketingWorkspace = Boolean(selected?.requiresMarketingAccess);
-  const isSplitTool = selected?.id === "create-image" || selected?.id === "create-video" || selected?.id === "edit-image" || selected?.id === "chart" || selected?.id === "infographic" || selected?.id === "slide" || selected?.id === "mindmap" || selected?.category === "Âm thanh" || isMarketingWorkspace;
+  const isSplitTool = selected?.id === "igencut" || selected?.id === "create-image" || selected?.id === "create-video" || selected?.id === "edit-image" || selected?.id === "chart" || selected?.id === "infographic" || selected?.id === "slide" || selected?.id === "mindmap" || selected?.category === "Âm thanh" || isMarketingWorkspace;
 
   return <section aria-label="AI Studio" className={cn("min-h-0 flex-1 bg-surface-container-lowest text-on-surface", isSplitTool ? "p-0 h-full overflow-hidden flex flex-col" : "overflow-y-auto px-4 py-8 sm:px-8 lg:px-12")}>
     <div className={cn("w-full", isSplitTool ? "h-full min-h-0 flex-1 flex flex-col" : selected ? "mx-auto max-w-6xl" : "max-w-none")}>
-      {isMarketingWorkspace && selected ? (
+      {selected?.id === "igencut" ? (
+        <Suspense fallback={<p role="status" className="p-4 text-pretty text-sm">Đang mở trình dựng video…</p>}>
+          <StudioVideoEditor onBack={backToStudioHome} />
+        </Suspense>
+      ) : isMarketingWorkspace && selected ? (
         selected.id === "long-to-short" && canUseMarketingTools ? (
           <Suspense fallback={<div className="flex min-h-48 items-center justify-center gap-2 text-sm text-on-surface-variant" role="status"><LoaderCircle className="size-4" aria-hidden="true" /><span>Đang mở công cụ…</span></div>}>
             <LongToShortWorkspace key={selected.id} onBack={backToStudioHome} />
@@ -255,6 +275,7 @@ export function AssistantStudio({ canUseVisualTools = false, campaignMedia = fal
             <h2 id={sectionId} className="mb-4 text-balance text-lg font-semibold">{section}</h2>
             <div className="grid gap-3 lg:grid-cols-2">
               {sectionTools.map(tool => <StudioToolCard key={tool.id} tool={tool} isFavorite={favoriteIds.has(tool.id)} canUseMarketingTools={canUseMarketingTools} onOpen={openTool} onToggleFavorite={onToggleToolFavorite} />)}
+
             </div>
           </section>;
         })}
@@ -271,7 +292,7 @@ export function AssistantStudio({ canUseVisualTools = false, campaignMedia = fal
   </section>;
 }
 
-function StudioToolCard({ tool, isFavorite, canUseMarketingTools, onOpen, onToggleFavorite }: { tool: StudioTool; isFavorite: boolean; canUseMarketingTools: boolean; onOpen: (tool: StudioTool) => void; onToggleFavorite: (toolId: string) => void }) {
+function StudioToolCard({ tool, isFavorite, canUseMarketingTools, onOpen, onToggleFavorite }: { tool: StudioTool; isFavorite: boolean; canUseMarketingTools: boolean; onOpen: (tool: StudioTool) => void; onToggleFavorite: (toolId: string) => void; favoriteable?: boolean }) {
   const titleId = useId();
   const requiresAccess = Boolean(tool.requiresMarketingAccess && !canUseMarketingTools);
   const unavailable = Boolean(tool.comingSoon || requiresAccess);
@@ -295,7 +316,7 @@ function StudioToolCard({ tool, isFavorite, canUseMarketingTools, onOpen, onTogg
         </span>
       </span>
     </button>
-    {!unavailable && <button
+    {tool.id !== igenCutShortcutTool.id && !unavailable && <button
       type="button"
       aria-label={isFavorite ? "Bỏ yêu thích" : "Thêm vào yêu thích"}
       aria-describedby={titleId}
