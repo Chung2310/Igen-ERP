@@ -1,5 +1,5 @@
 import { hasAdvancedFeatures, hasCompleteFeatures } from "../../service/erp-features";
-import { aiSubscriptionService, billAiCall, withAiUsage } from "../../service/ai-usage.service";
+import { aiSubscriptionService, billAiCall, getAiUsageContext, withAiUsage } from "../../service/ai-usage.service";
 import { assertQuotationPermission, quotationContexts, quotationContext } from "./context";
 import { connectDatabase } from "./db";
 import { config } from "./config";
@@ -54,7 +54,8 @@ export async function quotationFetch(input: string | URL | Request, init?: Reque
   if (context.aiMaintenance) return globalThis.fetch(input, init);
   let model = "";
   try { model = JSON.parse(typeof init?.body === "string" ? init.body : "{}").model || ""; } catch { /* Provider validation handles malformed JSON. */ }
-  return withAiUsage({ companyCode: context.companyCode, userId: context.actorId }, async () => {
+  const billingDepth = getAiUsageContext()?.billingDepth;
+  return withAiUsage({ companyCode: context.companyCode, userId: context.actorId, billingDepth }, async () => {
     let rejectedResponse: Response | undefined;
     try {
       return await billAiCall(`quotation.${context.aiKind || "document"}`, model, async () => {
