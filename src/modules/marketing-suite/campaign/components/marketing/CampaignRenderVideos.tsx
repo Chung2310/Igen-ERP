@@ -84,25 +84,39 @@ export function videoAssignments(rows: VideoDraft[], count: number): VideoAssign
       if (row.file) validateFinishedVideo(row.file);
       return { draft: row, posts };
     }
-    const style = IGENCUT_RENDER_STYLE_LIBRARY.find(item => item.id === row.style);
-    if (!style) throw new Error('Video ' + (i + 1) + ': chọn lại phong cách dựng.');
-    if (row.style === 'dao-ly' && row.notes.trim().length < 6) throw new Error('Video ' + (i + 1) + ': nhập ít nhất 6 ký tự lời thoại.');
-    if (style?.fromText) {
-      const notes = row.prompt?.trim() || '';
-      if (notes.length < 4 || notes.length > 3000) throw new Error('Video ' + (i + 1) + ': nhập từ 4 đến 3000 ký tự cho video slide.');
-      return { draft: row, posts, render: { posts, notes, style: row.style, aspectRatio: row.aspectRatio || '9:16', targetDevice: row.machine?.device } };
-    }
-    if (row.file && row.file.size > 100 * 1024 * 1024) throw new Error(`Video ${i + 1} vượt quá 100 MB.`);
-    if (!row.file && !row.sourceId && !row.driveVideo && !row.sourceMedia)
-      throw new Error(`Video ${i + 1}: vui lòng chọn video nguồn.`);
-    if (style?.requiresClip && !row.clip) throw new Error(`Video ${i + 1}: hãy thêm video bổ sung cho mẫu ${style.name}.`);
-    if (row.clip && (!row.clip.size || row.clip.size > 100 * 1024 * 1024)) throw new Error(`Video ${i + 1}: clip bổ sung phải có dung lượng từ 1 byte đến 100 MB.`);
-    return { draft: row, posts, render: { posts, sourceId: row.sourceId || '', clipId: row.clipId, notes: row.notes.trim(), style: row.style, targetDevice: row.machine?.device } };
+    return { draft: row, posts, render: { posts, ...videoRenderInput(row, i) } };
   });
+}
+
+function videoRenderInput(row: VideoDraft, i: number): Omit<RenderVideoInput, 'posts'> {
+  const style = IGENCUT_RENDER_STYLE_LIBRARY.find(item => item.id === row.style);
+  if (!style) throw new Error('Video ' + (i + 1) + ': chọn lại phong cách dựng.');
+  if (row.style === 'dao-ly' && row.notes.trim().length < 6) throw new Error('Video ' + (i + 1) + ': nhập ít nhất 6 ký tự lời thoại.');
+  if (style?.fromText) {
+    const notes = row.prompt?.trim() || '';
+    if (notes.length < 4 || notes.length > 3000) throw new Error('Video ' + (i + 1) + ': nhập từ 4 đến 3000 ký tự cho video slide.');
+    return { notes, style: row.style, aspectRatio: row.aspectRatio || '9:16', targetDevice: row.machine?.device };
+  }
+  if (row.file && row.file.size > 100 * 1024 * 1024) throw new Error(`Video ${i + 1} vượt quá 100 MB.`);
+  if (!row.file && !row.sourceId && !row.driveVideo && !row.sourceMedia)
+    throw new Error(`Video ${i + 1}: vui lòng chọn video nguồn.`);
+  if (style?.requiresClip && !row.clip) throw new Error(`Video ${i + 1}: hãy thêm video bổ sung cho mẫu ${style.name}.`);
+  if (row.clip && (!row.clip.size || row.clip.size > 100 * 1024 * 1024)) throw new Error(`Video ${i + 1}: clip bổ sung phải có dung lượng từ 1 byte đến 100 MB.`);
+  return { sourceId: row.sourceId || '', clipId: row.clipId, notes: row.notes.trim(), style: row.style, targetDevice: row.machine?.device };
 }
 
 export function renderInputs(rows: VideoDraft[], count: number) {
   return videoAssignments(rows, count).flatMap(item => item.render ? [item.render] : []);
+}
+
+export async function prepareStudioVideo(row: VideoDraft) {
+  const input = videoRenderInput(row, 0);
+  if (!input.aspectRatio && !input.sourceId) {
+    const file = row.driveVideo ? await readDriveMedia(row.driveVideo, true, 100 * 1024 * 1024) : row.file;
+    input.sourceId = (file ? await api.uploadRenderSource(file) : await api.importRenderSourceFromMedia(row.sourceMedia!._id)).id;
+  }
+  if (!input.aspectRatio && row.clip && !input.clipId) input.clipId = (await api.uploadRenderSource(row.clip)).id;
+  return input;
 }
 
 export async function prepareCampaignVideos(rows: VideoDraft[], count: number, progress: (message: string) => void, remember: (key: string, id: string) => void) {
@@ -525,7 +539,8 @@ function SlideRatio({ row, update }: { row: VideoDraft; update: (ratio: '9:16' |
   </fieldset>;
 }
 
-export function RenderForm({ rows, change, count, busy, labels, activeKey, brief, duplicate, locked }: {
+export function RenderForm({ rows, change, count, busy, labels, activeKey, brief, duplicate, locked, standalone = false }: {
+  standalone?: boolean;
   locked?: PostLocks;
   activeKey?: string;
   brief?: string;
@@ -608,7 +623,7 @@ export function RenderForm({ rows, change, count, busy, labels, activeKey, brief
         const style = IGENCUT_RENDER_STYLE_LIBRARY.find(item => item.id === row.style);
         const libraryName = row.driveVideo?.name || (row.sourceMedia && mediaTitle(row.sourceMedia));
         const mode = row.finished ? 'finished' : style?.fromText ? 'slide' : 'video';
-        const showTargets = count !== 1 || row.targets.trim() !== '1';
+        const showTargets = labels.length > 0 && (count !== 1 || row.targets.trim() !== '1');
         const usedByOther = new Map<number, number>();
         rows.forEach((other, otherIndex) => {
           if (other.key === row.key) return;
@@ -623,7 +638,9 @@ export function RenderForm({ rows, change, count, busy, labels, activeKey, brief
               {showTargets ? 'Video ' + (i + 1) : 'Thiết lập video'}
             </span>
             {duplicate && <button type="button" onClick={duplicate} className="ml-auto min-h-9 rounded-md px-2 text-xs font-medium hover:bg-surface-container-low">Nhân bản</button>}
-            <button type="button" className="min-h-9 rounded-md px-2 py-1 text-xs text-on-surface-variant hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary"
+            <button type="button" className={cn('min-h-9 rounded-md py-1 focus-visible:outline-2 focus-visible:outline-primary',
+              standalone ? 'border border-error/30 bg-error/10 px-3 text-sm font-semibold text-error hover:bg-error/20 disabled:opacity-50'
+                : 'px-2 text-xs text-on-surface-variant hover:bg-surface-container-low')}
               aria-label={'Bỏ video ' + (i + 1)} onClick={() => change(rows.filter(item => item.key !== row.key))}>Bỏ video</button>
           </div>
           {showTargets && <div>
@@ -662,7 +679,9 @@ export function RenderForm({ rows, change, count, busy, labels, activeKey, brief
                 </label>
               ))}
             </div>
-            {mode !== 'slide' && <p className="text-pretty text-xs text-on-surface-variant">
+            {mode !== 'slide' && <p className={cn('text-pretty', standalone
+              ? 'rounded-lg border-l-2 border-primary bg-primary/10 px-3 py-2 text-sm font-medium text-on-surface'
+              : 'text-xs text-on-surface-variant')}>
               {row.finished ? 'Dùng trực tiếp, không qua iGenCut. Khi chọn nhiều tệp, video đầu dùng bài đã chọn, các video sau lần lượt nhận bài trống.' : 'Chọn video từ thiết bị hoặc thư viện Media, sau đó chọn phong cách dựng.'}
             </p>}
           </fieldset>
@@ -864,7 +883,7 @@ export function RenderForm({ rows, change, count, busy, labels, activeKey, brief
     </ErpModal>
 
     {mediaTarget && <CampaignMediaPicker videoOnly renderSource
-      title={'Video ' + (rows.indexOf(mediaTarget) + 1) + ' · Bài ' + mediaTarget.targets}
+      title={count === 1 ? 'Video nguồn' : 'Video ' + (rows.indexOf(mediaTarget) + 1) + ' · Bài ' + mediaTarget.targets}
       initial={selectedSource(mediaTarget)}
       onClose={() => setMediaPickerFor(null)}
       onConfirm={([item]) => {

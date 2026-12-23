@@ -577,6 +577,9 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
         && typeof (issue as CampaignActivationIssue).message === 'string'
       ))
       : undefined;
+    if (url.startsWith('/api/v1/marketing-media/igencut/') && [408, 504].includes(response.status)) {
+      throw new Error('Máy chủ phản hồi quá lâu. Kiểm tra lịch sử dựng video trước khi thử lại.');
+    }
     throw new MarketingCampaignRequestError(campaignError(response.status, result), issues, response.status);
   }
   return result.data as T;
@@ -629,6 +632,7 @@ export type RenderVideoState = {
   status: string; progress: number; delivering?: boolean; error?: string; result?: string;
   targetDeviceName?: string; workerDeviceName?: string | null;
 };
+export type StudioRenderTask = Omit<RenderVideoState, 'posts' | 'slots' | 'skippedPosts'> & {style:string; createdAt:string; generation:number; finalizing?:boolean};
 type CreationResult = {
   campaign: MarketingCampaignSummary;
   onlineDevices?: number;
@@ -717,19 +721,31 @@ export const marketingCampaignService = {
     });
   },
   renderDevices(signal: AbortSignal) {
-    return request<RenderDeviceOption[]>('/api/v1/marketing-campaigns/render-devices', { signal, cache: 'no-store' });
+    return request<RenderDeviceOption[]>('/api/v1/marketing-media/igencut/render-devices', { signal, cache: 'no-store' });
   },
   pairDevice() {
-    return request<IGenCutPairing>('/api/v1/marketing-campaigns/pair-device', { method:'POST' });
+    return request<IGenCutPairing>('/api/v1/marketing-media/igencut/pair-device', { method:'POST' });
   },
   uploadRenderSource(file: File) {
-    return request<{id:string}>('/api/v1/marketing-campaigns/render-sources', { method:'POST', headers:{'Content-Type':file.type || 'video/mp4'}, body:file });
+    return request<{id:string}>('/api/v1/marketing-media/igencut/render-sources', { method:'POST', headers:{'Content-Type':file.type || 'video/mp4'}, body:file });
   },
   importRenderSourceFromMedia(mediaId: string) {
-    return request<{id:string}>(`/api/v1/marketing-campaigns/render-sources/from-media/${encodeURIComponent(mediaId)}`, { method:'POST' });
+    return request<{id:string}>(`/api/v1/marketing-media/igencut/render-sources/from-media/${encodeURIComponent(mediaId)}`, { method:'POST' });
   },
   renderSourceMediaLibrary() {
-    return request<RenderSourceMedia[]>('/api/v1/marketing-campaigns/render-sources/media-library');
+    return request<RenderSourceMedia[]>('/api/v1/marketing-media/igencut/render-sources/media-library');
+  },
+  submitStudioVideo(input: Omit<RenderVideoInput, 'posts'>) {
+    return request<{id:string}>('/api/v1/marketing-media/igencut/tasks', {method:'POST', body:JSON.stringify(input)});
+  },
+  studioVideos(signal: AbortSignal) {
+    return request<StudioRenderTask[]>('/api/v1/marketing-media/igencut/tasks', {signal, cache:'no-store'});
+  },
+  cancelStudioVideo(id: string, generation: number) {
+    return request<boolean>('/api/v1/marketing-media/igencut/tasks/' + encodeURIComponent(id) + '/cancel', {method:'POST', body:JSON.stringify({generation})});
+  },
+  retryStudioVideo(id: string) {
+    return request<boolean>('/api/v1/marketing-media/igencut/tasks/' + encodeURIComponent(id) + '/retry', {method:'POST'});
   },
   renderTasks(id: string) { return request<{tasks:RenderVideoState[];online:number;busy:number}>('/api/v1/marketing-campaigns/' + id + '/render-tasks'); },
   retryRender(id: string, task: string) { return request<boolean>('/api/v1/marketing-campaigns/' + id + '/render-tasks/' + task + '/retry', {method:'POST'}); },

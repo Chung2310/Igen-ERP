@@ -1,3 +1,5 @@
+import Joi from "joi";
+import { validateRender, validateSources } from "../service/igencut-render";
 import express, { Router, type Request, type Response, type RequestHandler } from "express";
 import mongoose from "mongoose";
 import { createHash, createHmac, randomUUID } from "node:crypto";
@@ -12,6 +14,10 @@ import { AIMediaModel } from "../../shared/model/ai-media.model.ts";
 import type { AuthenticatedRequest } from "../../shared/middleware/auth";
 
 export const renderWeb = Router();
+export const studioRender = Router();
+const resources = Router();
+renderWeb.use(resources);
+studioRender.use(resources);
 export const renderWorker = Router();
 const limit = 100 * 1024 * 1024;
 const route = (fn: (req: Request, res: Response) => Promise<unknown>): RequestHandler => (req,res,next) => { void fn(req,res).catch(next); };
@@ -21,7 +27,7 @@ const ownerScope = (req: Request) => {
   if (!user?.id || !user.companyCode) throw new Error("Thiếu thông tin người dùng.");
   return { owner: String(user.id), company: user.companyCode };
 };
-renderWeb.post("/pair-device", route(async (req,res) => {
+resources.post("/pair-device", route(async (req,res) => {
   const key = process.env.IGENCUT_WORKER_SECRET;
   if (!key || key.length < 32) return res.status(503).json({message:"ERP chưa cấu hình ghép máy dựng."});
   const {owner} = ownerScope(req);
@@ -32,7 +38,7 @@ renderWeb.post("/pair-device", route(async (req,res) => {
   const signature = createHmac("sha256",key).update("igencut-pair-v1:" + payload).digest("base64url");
   return res.set("Cache-Control","no-store").json({data:{pairingToken:payload+"."+signature,expiresAt}});
 }));
-renderWeb.post("/render-sources", route(async (req,res) => {
+resources.post("/render-sources", route(async (req,res) => {
   const scope = ownerScope(req);
   if (!req.is(["video/mp4","video/webm","video/quicktime"]) || Number(req.headers["content-length"]) > limit) return res.sendStatus(400);
   const bucket = sourceBucket();
@@ -51,7 +57,7 @@ renderWeb.post("/render-sources", route(async (req,res) => {
     if (!res.headersSent) res.status(400).json({ message: "Không tải được video (tối đa 100 MB)." });
   }
 }));
-renderWeb.get("/render-sources/media-library", route(async (req,res) => {
+resources.get("/render-sources/media-library", route(async (req,res) => {
   const {owner} = ownerScope(req);
   const cloudName = String(process.env.CLOUDINARY_CLOUD_NAME || "").trim();
   if (!cloudName) return res.json({data:[]});
@@ -69,7 +75,7 @@ renderWeb.get("/render-sources/media-library", route(async (req,res) => {
   });
   return res.json({data:media});
 }));
-renderWeb.post("/render-sources/from-media/:mediaId", route(async (req,res) => {
+resources.post("/render-sources/from-media/:mediaId", route(async (req,res) => {
   const {owner,company} = ownerScope(req);
   const mediaId = String(req.params.mediaId);
   if (!objectId.test(mediaId)) return res.sendStatus(400);
@@ -107,9 +113,54 @@ renderWeb.post("/render-sources/from-media/:mediaId", route(async (req,res) => {
     if (!res.headersSent) return res.status(400).json({message:"Không thể chuẩn bị video từ Media của bạn."});
   }
 }));
-renderWeb.get("/render-devices", route(async (req,res) => {
+resources.get("/render-devices", route(async (req,res) => {
   const devices = await listRenderDevices(ownerScope(req).owner);
   return res.set("Cache-Control","no-store").json({data:devices});
+}));
+const studioInput = Joi.object({
+  style: Joi.string().max(100).required(),
+  notes: Joi.string().trim().allow("").max(3000).default(""),
+  aspectRatio: Joi.string().valid("9:16","16:9"),
+  sourceId: Joi.string().pattern(objectId),
+  clipId: Joi.string().pattern(objectId),
+  targetDevice: Joi.string().pattern(/^[a-f0-9-]{36}$/i),
+}).required();
+studioRender.post("/tasks", route(async (req,res) => {
+  const scope = ownerScope(req);
+  const {value, error} = studioInput.validate(req.body);
+  if (error) return res.status(400).json({message:"Kiểm tra lại thiết lập video."});
+  try {
+    validateRender(value);
+    await validateSources([value], scope.owner, scope.company);
+  } catch {
+    return res.status(400).json({message:"Kiểm tra nội dung, phong cách và video nguồn."});
+  }
+  const device = value.targetDevice && (await listRenderDevices(scope.owner)).find(d => d.device === value.targetDevice);
+  if (value.targetDevice && !device) return res.status(409).json({message:"Máy dựng đã ngoại tuyến. Hãy chọn lại máy."});
+  const task = await RenderTask.create({...scope, ...value, studio:true, targetDeviceName:device?.name});
+  return res.status(201).json({data:{id:task.id}});
+}));
+studioRender.get("/tasks", route(async (req,res) => {
+  const tasks = await RenderTask.find({...ownerScope(req), studio:true})
+    .select("style status progress result until generation finalizing targetDeviceName workerDeviceName createdAt")
+    .sort({_id:-1}).limit(50).lean();
+  return res.set("Cache-Control","no-store").json({data:tasks.map(({until,...task}) =>
+    task.status === "running" && until && until <= new Date() ? {...task,status:"waiting",progress:0,finalizing:false} : task)});
+}));
+studioRender.post("/tasks/:task/cancel", route(async (req,res) => {
+  const generation = req.body?.generation;
+  if (!objectId.test(String(req.params.task)) || !Number.isSafeInteger(generation) || generation < 0) return res.sendStatus(400);
+  const result = await RenderTask.updateOne({
+    ...ownerScope(req),studio:true,_id:req.params.task,generation,status:{$in:["waiting","running"]},
+    $or:[{finalizing:{$ne:true}},{until:{$lte:new Date()}}],
+  }, {$set:{status:"cancelled",progress:0,delivering:false},$unset:{lease:1,until:1,finalizing:1}});
+  return result.modifiedCount ? res.json({data:true}) : res.sendStatus(409);
+}));
+studioRender.post("/tasks/:task/retry", route(async (req,res) => {
+  if (!objectId.test(String(req.params.task))) return res.sendStatus(400);
+  const result = await RenderTask.updateOne({...ownerScope(req),studio:true,_id:req.params.task,status:{$in:["failed","cancelled"]}},
+    {$inc:{generation:1},$unset:{workerDeviceName:1,lease:1,until:1,finalizing:1},$set:{status:"waiting",progress:0,error:"",delivering:false}});
+  return result.modifiedCount ? res.json({data:true}) : res.sendStatus(409);
 }));
 renderWeb.get("/:id/render-tasks", route(async (req,res) => {
   const tasks = await RenderTask.find({ ...ownerScope(req), campaign: String(req.params.id) }).select("slots posts skippedPosts status progress error result delivering until targetDeviceName workerDeviceName").sort({ _id: 1 }).lean();
@@ -161,7 +212,7 @@ renderWorker.post("/claim", route(async (req,res) => {
   const lease = randomUUID();
   const job = await RenderTask.findOneAndUpdate({ owner: res.locals.owner, ...deviceScope(req),
     ...(req.body?.slides === true ? {} : {style:{$nin:slideStyles}}), $or: [{status:"waiting"}, {status:"running",until:{$lte:new Date()}}] },
-    { $set: { status:"running", lease, until:leaseUntil(), progress:0, delivering:false, workerDeviceName } }, { sort:{ _id:1 },returnDocument:"after" });
+    { $set: { status:"running", lease, until:leaseUntil(), progress:0, delivering:false, finalizing:false, workerDeviceName } }, { sort:{ _id:1 },returnDocument:"after" });
   return res.json(job ? { id:job.id, lease, style:job.style, aspectRatio:job.aspectRatio, notes:job.notes, posts:job.posts,generation:job.generation || 0 } : null);
 }));
 function claim(req: Request,res: Response) {
@@ -191,12 +242,17 @@ renderWorker.post("/:task/progress", route(async (req,res) => {
 }));
 renderWorker.post("/:task/result", route(async (req,res) => {
   const completed = () => RenderTask.exists({_id:String(req.params.task),owner:res.locals.owner,lease:req.get("x-render-lease") || "",status:"done"});
-  const renewed = await RenderTask.updateOne(claim(req,res), {$set:{until:leaseUntil()}});
-  if (!renewed.matchedCount) return res.sendStatus(await completed() ? 200 : 409);
+  const renewed = await RenderTask.findOneAndUpdate(claim(req,res), {$set:{until:leaseUntil()}}).select("studio");
+  if (!renewed) return res.sendStatus(await completed() ? 200 : 409);
   await new Promise<void>((resolve,reject) => express.raw({type:"video/mp4",limit:"100mb"})(req,res,(error?: unknown)=>error ? reject(error) : resolve()));
   if (!Buffer.isBuffer(req.body) || req.body.toString("ascii",4,8) !== "ftyp") return res.sendStatus(400);
+  if (renewed.studio && !await RenderTask.exists(claim(req,res))) return res.sendStatus(409);
   const hash = createHash("sha256").update(req.body).digest("hex");
   const url = await cloudinaryService.uploadMediaBuffer(req.body, "igencut-results", [req.params.task,req.get("x-render-lease"),hash].join("-"));
+  if (renewed.studio) {
+    const locked = await RenderTask.updateOne(claim(req,res), {$set:{finalizing:true,until:leaseUntil()}});
+    if (!locked.matchedCount) return res.sendStatus(await completed() ? 200 : 409);
+  }
   await saveUserGeneratedFileUrlToIgenDrive({
     userId: String(res.locals.owner),
     sourceKey: `igencut:${req.params.task}`,
@@ -204,9 +260,16 @@ renderWorker.post("/:task/result", route(async (req,res) => {
     name: `Video-IgenCut-${req.params.task}.mp4`,
     mimeType: "video/mp4",
     fileUrl: url,
+  }).catch(async error => {
+    if (renewed.studio) await RenderTask.updateOne(claim(req,res), {$unset:{finalizing:1}});
+    throw error;
   });
+  if (renewed.studio) {
+    const studio = await RenderTask.updateOne(claim(req,res), {$set:{status:"done",result:url,progress:100},$unset:{finalizing:1}});
+    return res.sendStatus(studio.matchedCount || await completed() ? 200 : 409);
+  }
   const accepted = await mongoose.connection.transaction(async session => {
-    const job = await RenderTask.findOneAndUpdate(claim(req,res), { $set:{ status:"done",result:url,progress:100 } }, { session });
+    const job = await RenderTask.findOneAndUpdate({...claim(req,res),studio:{$ne:true}}, { $set:{ status:"done",result:url,progress:100 } }, { session });
     if (!job) return false;
     const targets = { _id:{$in:job.slots}, campaignId:job.campaign, companyCode:job.company };
     if (await MarketingCampaignSlotModel.exists({...targets,status:"planned",lockExpiresAt:{$gt:new Date()}}).session(session)) {

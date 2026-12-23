@@ -43,6 +43,31 @@ describe("AssistantStudio", () => {
     expect(screen.queryByText("Tạo infographic")).toBeNull();
   });
 
+  it("opens the shared iGenCut editor inside AI Studio and returns to Video", async () => {
+    window.history.replaceState(null, "", "/chien-dich-noi-dung?sub=ai-studio");
+    render(<AssistantStudio />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Video" }));
+    fireEvent.click(screen.getByRole("button", { name: /Dựng video với iGenCut/ }));
+
+    expect(await screen.findByRole("region", { name: "Thiết lập video iGenCut" }, { timeout: 10000 })).toBeTruthy();
+    expect(window.location.search).toBe("?sub=ai-studio&tool=igencut");
+    expect(screen.queryByText(/Bài nhận video|chiến dịch/i)).toBeNull();
+    expect(screen.queryByText("Lịch sử dựng video")).toBeNull();
+    const history = screen.getByRole("button", { name: "Lịch sử" });
+    history.focus();
+    fireEvent.click(history);
+    const dialog = await screen.findByRole("dialog", { name: "Lịch sử dựng video" });
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.activeElement).toBe(history);
+    fireEvent.click(screen.getByRole("button", { name: "Dựng video" }));
+    expect(await screen.findByText(/vui lòng chọn video nguồn/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "AI Studio" }));
+    await waitFor(() => expect(window.location.search).toBe("?sub=ai-studio"));
+    expect(screen.getByRole("button", { name: /Dựng video với iGenCut/ })).toBeTruthy();
+  }, 15000);
+
   it("returns to the AI Studio tool list when browser back is pressed inside a tool", async () => {
     window.history.replaceState(null, "", "/marketing?sub=ai-studio");
     render(<AssistantStudio />);

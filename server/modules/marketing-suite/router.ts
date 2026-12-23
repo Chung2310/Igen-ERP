@@ -39,6 +39,9 @@ import { conversationSalesGuard } from "./shared/conversation-sales";
 
 registerRetailOrderCustomerNotificationConsumers();
 
+import { studioRender } from "./campaign/router/igencut-render.router";
+import { requireAuth, requirePermission } from "./shared/middleware/auth";
+
 export const marketingSuiteRouter = Router();
 marketingSuiteRouter.use(suiteAccess);
 marketingSuiteRouter.use(accountBotGuard);
@@ -74,6 +77,7 @@ marketingSuiteRouter.use("/bulk-create", bulkCreateRouter);
 marketingSuiteRouter.use("/canva", canvaRouter);
 marketingSuiteRouter.use("/video-caption-projects", videoCaptionRouter);
 marketingSuiteRouter.use("/company-knowledge", companyKnowledgeRouter);
+marketingSuiteRouter.use("/marketing-media/igencut", requireAuth as never, requirePermission("marketing:post") as never, studioRender);
 marketingSuiteRouter.use("/marketing-media", mediaRouter);
 marketingSuiteRouter.use("/order-sheets", orderSheetRouter);
 marketingSuiteRouter.use("/company-telegram-order", companyTelegramOrderRouter);
