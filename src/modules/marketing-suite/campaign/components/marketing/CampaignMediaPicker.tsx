@@ -7,9 +7,10 @@ import type { ResourceItem } from '../../../../../types/resource';
 import { cn } from '../../../../student-management/lib/utils';
 import { MarketingDialog } from '../../../shared/components/common/MarketingDialog';
 import { validateEditorMediaMetadata } from '../../../shared/services/videoProjectMediaService';
-import { fileType, MediaPreview, type MediaFile } from './campaignMediaFiles';
+import { fileType, MediaFileName, MediaPreview, type MediaFile } from './campaignMediaFiles';
 
 type PickerProps = {
+  chooseSource?: () => void;
   title: string;
   videoOnly: boolean;
   renderSource?: boolean;
@@ -25,7 +26,7 @@ const focus = 'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-vis
 const iconButton = cn('inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-on-surface-variant hover:bg-surface-container', focus);
 const primaryButton = cn('inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-on-primary enabled:hover:bg-primary/90', focus);
 
-export function CampaignMediaPicker({ title, videoOnly, renderSource, imageOnly, restrictToImages, initial = [], existing, onClose, onConfirm }: PickerProps) {
+export function CampaignMediaPicker({ chooseSource, title, videoOnly, renderSource, imageOnly, restrictToImages, initial = [], existing, onClose, onConfirm }: PickerProps) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState(initial);
@@ -119,7 +120,9 @@ export function CampaignMediaPicker({ title, videoOnly, renderSource, imageOnly,
   }
 
   return <MarketingDialog open labelledBy={id} onClose={() => { if (!saving) onClose(); }} className="p-2 sm:p-4">
-    <section className="flex h-full max-h-176 w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-outline-variant bg-surface-container-lowest text-sm text-on-surface shadow-xl">
+    <section onDragOver={event => { event.preventDefault(); event.stopPropagation(); }}
+      onDrop={event => { event.preventDefault(); event.stopPropagation(); }}
+      className="flex h-full max-h-176 w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-outline-variant bg-surface-container-lowest text-sm text-on-surface shadow-xl">
       <header className="flex items-center gap-3 px-4 py-3 sm:px-6 sm:py-4">
         <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary"><Images size={21} aria-hidden="true" /></span>
         <div className="min-w-0 flex-1">
@@ -139,6 +142,8 @@ export function CampaignMediaPicker({ title, videoOnly, renderSource, imageOnly,
             {key === 'drive' ? 'iGen Drive' : 'Tải lên'}
           </button>;
         })}
+        {chooseSource && <button type="button" disabled={saving} className={cn('min-h-11 font-medium hover:underline sm:ml-auto', focus)}
+          onClick={() => { onClose(); chooseSource(); }}>Chọn tệp tham chiếu</button>}
       </div>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row">
         <div className="flex min-h-48 min-w-0 flex-1 flex-col px-4 py-3 sm:px-6 sm:py-4">
@@ -244,7 +249,7 @@ export function CampaignMediaPicker({ title, videoOnly, renderSource, imageOnly,
                 {fileType(item) === 'video' && <MediaPreview item={item} />}
                 <div className="flex items-center">
                   {fileType(item) !== 'video' && <div className="mr-2 size-10 shrink-0 overflow-hidden rounded-md"><MediaPreview item={item} thumbnail /></div>}
-                  <span title={item.name} className="min-w-0 flex-1 truncate text-xs font-medium">{index + 1}. {item.name}</span>
+                  <span className="min-w-0 flex-1 text-xs font-medium"><MediaFileName name={item.name} prefix={index + 1 + '. '} /></span>
                   {files.length > 1 && <>
                     <button type="button" aria-label={'Đưa lên ' + item.name} disabled={saving || !index} className={iconButton} onClick={() => move(index, -1)}><ArrowUp size={16} aria-hidden="true" /></button>
                     <button type="button" aria-label={'Đưa xuống ' + item.name} disabled={saving || index === files.length - 1} className={iconButton} onClick={() => move(index, 1)}><ArrowDown size={16} aria-hidden="true" /></button>

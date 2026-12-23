@@ -1,5 +1,5 @@
 import { CampaignMediaPicker } from './CampaignMediaPicker';
-import { readDriveMedia, type MediaFile } from './campaignMediaFiles';
+import { MediaFileName, readDriveMedia, type MediaFile } from './campaignMediaFiles';
 import type { ResourceItem } from '../../../../../types/resource';
 import type { PostLocks } from './campaignMediaAssignments';
 import { validateEditorMediaMetadata, uploadEditorMedia } from '../../../shared/services/videoProjectMediaService';
@@ -28,6 +28,27 @@ export type VideoDraft = {
   style: string;
   notes: string;
 };
+
+export function usesVideoSource(row: VideoDraft) {
+  return !row.finished && !IGENCUT_RENDER_STYLE_LIBRARY.find(style => style.id === row.style)?.fromText;
+}
+
+export function hasVideoSource(row: VideoDraft) {
+  return !!(row.file || row.driveVideo || row.sourceMedia || row.sourceId);
+}
+
+export function replaceVideoSource(rows: VideoDraft[], post: number, key: string, file?: File): VideoDraft[] {
+  return rows.flatMap(row => {
+    const targets = row.targets.split(',').map(Number);
+    if (!usesVideoSource(row) || !targets.includes(post)) return [row];
+    const updated = { ...row, file, sourceId: undefined, sourceMedia: undefined, driveVideo: undefined };
+    if (targets.length === 1) return [updated];
+    return [
+      { ...row, targets: targets.filter(target => target !== post).join(',') },
+      { ...updated, key, targets: String(post) },
+    ];
+  });
+}
 
 export function validateFinishedVideo(file: File) {
   if (validateEditorMediaMetadata(file).mediaType !== 'video' || !/\.(mp4|mov|webm)$/i.test(file.name)) {
@@ -88,7 +109,7 @@ export function videoAssignments(rows: VideoDraft[], count: number): VideoAssign
   });
 }
 
-function videoRenderInput(row: VideoDraft, i: number): Omit<RenderVideoInput, 'posts'> {
+export function videoRenderInput(row: VideoDraft, i: number, allowMissingSource = false): Omit<RenderVideoInput, 'posts'> {
   const style = IGENCUT_RENDER_STYLE_LIBRARY.find(item => item.id === row.style);
   if (!style) throw new Error('Video ' + (i + 1) + ': chọn lại phong cách dựng.');
   if (row.style === 'dao-ly' && row.notes.trim().length < 6) throw new Error('Video ' + (i + 1) + ': nhập ít nhất 6 ký tự lời thoại.');
@@ -98,7 +119,7 @@ function videoRenderInput(row: VideoDraft, i: number): Omit<RenderVideoInput, 'p
     return { notes, style: row.style, aspectRatio: row.aspectRatio || '9:16', targetDevice: row.machine?.device };
   }
   if (row.file && row.file.size > 100 * 1024 * 1024) throw new Error(`Video ${i + 1} vượt quá 100 MB.`);
-  if (!row.file && !row.sourceId && !row.driveVideo && !row.sourceMedia)
+  if (!allowMissingSource && !hasVideoSource(row))
     throw new Error(`Video ${i + 1}: vui lòng chọn video nguồn.`);
   if (style?.requiresClip && !row.clip) throw new Error(`Video ${i + 1}: hãy thêm video bổ sung cho mẫu ${style.name}.`);
   if (row.clip && (!row.clip.size || row.clip.size > 100 * 1024 * 1024)) throw new Error(`Video ${i + 1}: clip bổ sung phải có dung lượng từ 1 byte đến 100 MB.`);
@@ -539,10 +560,11 @@ function SlideRatio({ row, update }: { row: VideoDraft; update: (ratio: '9:16' |
   </fieldset>;
 }
 
-export function RenderForm({ rows, change, count, busy, labels, activeKey, brief, duplicate, locked, standalone = false }: {
+export function RenderForm({ videoSourceOnly, rows, change, count, busy, labels, activeKey, brief, duplicate, locked, standalone = false }: {
   standalone?: boolean;
   locked?: PostLocks;
   activeKey?: string;
+  videoSourceOnly?: boolean;
   brief?: string;
   duplicate?: () => void;
   labels: string[];
@@ -655,7 +677,7 @@ export function RenderForm({ rows, change, count, busy, labels, activeKey, brief
               onChange={nextValue => patch(row.key, { targets: nextValue })}
             />
           </div>}
-          <fieldset className="min-w-0 space-y-2">
+          {!videoSourceOnly && <fieldset className="min-w-0 space-y-2">
             <legend className="sr-only">Cách tạo video {i + 1}</legend>
             <div className="grid grid-cols-2 gap-1 rounded-xl bg-surface-container-low p-1">
               {[
@@ -684,7 +706,7 @@ export function RenderForm({ rows, change, count, busy, labels, activeKey, brief
               : 'text-xs text-on-surface-variant')}>
               {row.finished ? 'Dùng trực tiếp, không qua iGenCut. Khi chọn nhiều tệp, video đầu dùng bài đã chọn, các video sau lần lượt nhận bài trống.' : 'Chọn video từ thiết bị hoặc thư viện Media, sau đó chọn phong cách dựng.'}
             </p>}
-          </fieldset>
+          </fieldset>}
           <div className="grid min-w-0 gap-3">
           {mode !== 'slide' && <div>
             {showTargets && <span className="mb-1.5 block text-xs text-on-surface-variant">{row.finished ? 'Video hoàn chỉnh' : 'Video nguồn'}</span>}
@@ -725,8 +747,8 @@ export function RenderForm({ rows, change, count, busy, labels, activeKey, brief
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-medium text-on-surface">{row.file ? 'Video đã chọn' : 'Tải video từ thiết bị'}</span>
-                  <span id={`render-source-help-${row.key}`} className="block truncate text-xs text-on-surface-variant">
-                    {row.file?.name || (row.finished ? 'Chọn nhiều tệp · Tối đa 200 MB/tệp' : 'MP4, MOV, WebM · Tối đa 100 MB')}
+                  <span id={`render-source-help-${row.key}`} className="block min-w-0 text-xs text-on-surface-variant">
+                    {row.file ? <MediaFileName name={row.file.name} /> : (row.finished ? 'Chọn nhiều tệp · Tối đa 200 MB/tệp' : 'MP4, MOV, WebM · Tối đa 100 MB')}
                   </span>
                 </span>
               </label>

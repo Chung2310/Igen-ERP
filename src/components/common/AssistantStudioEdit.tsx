@@ -89,8 +89,9 @@ export function AssistantStudioEdit({ onBack, historyItem }: { onBack: () => voi
   const initialResult = historyItem?.kind === "edit-image" ? historyItem.payload as EditedResult : null;
   const batch = useStudioBatch();
   const saved = batch?.current?.tool === "edit-image" ? batch.current : undefined;
-  const [sourceImage, setSourceImage] = useState(() => saved?.refs?.[0]?.dataUrl ?? initialResult?.source ?? "");
-  const [fileName, setFileName] = useState(() => saved?.refs?.[0]?.name ?? initialResult?.name ?? "");
+  const initialImage = saved ? saved.refs?.[0] : batch?.source?.kind === 'image' ? batch.source : undefined;
+  const [sourceImage, setSourceImage] = useState(() => initialImage?.dataUrl ?? initialResult?.source ?? "");
+  const [fileName, setFileName] = useState(() => initialImage?.name ?? initialResult?.name ?? "");
   const [mode, setMode] = useState<StudioEditMode>(() => saved?.mode ?? initialResult?.mode ?? "erase");
   const [prompt, setPrompt] = useState(() => saved?.prompt ?? initialResult?.prompt ?? "");
   const [result, setResult] = useState<EditedResult | null>(initialResult);

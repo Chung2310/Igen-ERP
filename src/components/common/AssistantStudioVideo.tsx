@@ -587,7 +587,8 @@ export function AssistantStudioVideo({
   const [resolution, setResolution] = useState<StudioVideoResolution>(saved?.resolution ?? initialHistoryPayload?.resolution ?? "720p");
   const [duration, setDuration] = useState<number>(saved?.duration ?? initialHistoryPayload?.duration ?? 8);
   const [model, setModel] = useState(saved?.model ?? campaignVideoModels[0]);
-  const restore = (kind: string) => saved?.refs?.filter(ref => ref.kind === kind).map((ref,i) => ({ id: kind+i, name: ref.name, dataUrl: ref.dataUrl! })) ?? [];
+  const initialRefs = saved ? saved.refs : batch?.source ? [batch.source] : [];
+  const restore = (kind: string) => initialRefs?.filter(ref => ref.kind === kind).map((ref,i) => ({ id: kind+i, name: ref.name, dataUrl: ref.dataUrl! })) ?? [];
   const [referenceImages, setReferenceImages] = useState<UploadedReference[]>(() => restore("image"));
   const [referenceVideos, setReferenceVideos] = useState<UploadedReference[]>(() => restore("video"));
 

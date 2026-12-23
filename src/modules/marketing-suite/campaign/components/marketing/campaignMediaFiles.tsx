@@ -37,6 +37,19 @@ export function fileType(item: MediaFile) {
   return null;
 }
 
+export function MediaFileName({ name, prefix = '' }: { name: string; prefix?: string }) {
+  const dot = name.lastIndexOf('.');
+  const split = dot > 0 && name.length - dot <= 6 ? dot : name.length;
+  const stem = Array.from(name.slice(0, split));
+  const short = stem.length > 18;
+  const end = short ? stem.slice(-4).join('') + name.slice(split) : name.slice(split);
+  return <span title={name} className="flex min-w-0 max-w-full">
+    <span className="sr-only">{prefix}{name}</span>
+    <span aria-hidden="true" className="truncate">{prefix}{short ? stem.slice(0, 12).join('') + '…' : name.slice(0, split)}</span>
+    <span aria-hidden="true" className="shrink-0">{end}</span>
+  </span>;
+}
+
 export function MediaPreview({ item, thumbnail = false }: { item: MediaFile; thumbnail?: boolean }) {
   const [url, setUrl] = useState('');
   useEffect(() => {

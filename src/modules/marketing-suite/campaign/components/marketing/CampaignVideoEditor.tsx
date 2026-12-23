@@ -4,13 +4,13 @@ import { ArrowLeft, CheckCircle2, ChevronRight, CircleAlert, Film, LayoutList, P
 import { ErpModal } from '../../../../../components/common/ErpModal';
 import { cn } from '../../../../../modules/student-management/lib/utils';
 import { IGENCUT_RENDER_STYLE_LIBRARY } from '../../../../../../shared/marketing-suite/igencut-render-styles';
-import { normalizeSearch, parsePostTargets, RenderForm, renderInputs, stylePoster, type VideoDraft } from './CampaignRenderVideos';
+import { normalizeSearch, parsePostTargets, RenderForm, renderInputs, videoRenderInput, usesVideoSource, hasVideoSource, stylePoster, type VideoDraft } from './CampaignRenderVideos';
 
 const styles = new Map(IGENCUT_RENDER_STYLE_LIBRARY.map(style => [style.id, style]));
 const button = 'inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-3 text-sm font-medium hover:bg-surface-container-high disabled:opacity-50';
 const primary = 'inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg bg-primary px-3 text-sm font-medium text-on-primary hover:bg-primary/90 disabled:opacity-50';
 
-export function campaignVideos(rows: VideoDraft[], count: number, locked?: PostLocks) {
+export function campaignVideos(rows: VideoDraft[], count: number, locked?: PostLocks, allowMissingSource = false) {
   const assignments = new Map<number, number>();
   const items = rows.map((row, i) => {
     const style = row.finished ? undefined : styles.get(row.style);
@@ -23,13 +23,16 @@ export function campaignVideos(rows: VideoDraft[], count: number, locked?: PostL
     }
     if (!posts.length || posts.length !== row.targets.split(',').length) issue = 'Kiểm tra bài nhận';
     if (!issue) {
-      try { renderInputs([row], count); }
+      try {
+        if (allowMissingSource && usesVideoSource(row)) videoRenderInput(row, 0, true);
+        else renderInputs([row], count);
+      }
       catch (error) { issue = (error as Error).message.replace(/^Video 1:?\s*/, ''); }
     }
     const name = row.file?.name || row.driveVideo?.name || row.sourceMedia?.metadata?.title || '';
     const title = 'Video ' + (i + 1);
     const description = row.finished ? name || 'Video hoàn chỉnh' : style?.name;
-    const status = row.finished ? 'Hoàn chỉnh' : 'Đủ thông tin';
+    const status = row.finished ? 'Hoàn chỉnh' : !style?.fromText && !hasVideoSource(row) ? 'Chờ video nguồn' : 'Đủ thông tin';
     return { row, i, title, style, posts, issue, name, description, status };
   });
   const free = Array.from({ length: count }, (_, i) => i + 1).filter(n => !assignments.has(n) && !locked?.has(n));
@@ -37,6 +40,9 @@ export function campaignVideos(rows: VideoDraft[], count: number, locked?: PostL
 }
 
 type EditorProps = {
+  initialKey?: string;
+  allowMissingSource?: boolean;
+  sourceForPost?: (post: number) => File | undefined;
   locked?: PostLocks;
   rows: VideoDraft[];
   labels: string[];
@@ -48,8 +54,8 @@ type EditorProps = {
   save: () => void;
 };
 
-export function CampaignVideoEditor({ rows, locked, labels, brief, busy, change, close, cancel, save }: EditorProps) {
-  const [active, setActive] = useState(rows[0]?.key);
+export function CampaignVideoEditor({ allowMissingSource, sourceForPost, initialKey, rows, locked, labels, brief, busy, change, close, cancel, save }: EditorProps) {
+  const [active, setActive] = useState(initialKey ?? rows[0]?.key);
   const [overview, setOverview] = useState(!rows.length && !!locked?.size);
   const [list, setList] = useState(false);
   const [query, setQuery] = useState('');
@@ -59,7 +65,8 @@ export function CampaignVideoEditor({ rows, locked, labels, brief, busy, change,
   const [message, setMessage] = useState('');
   const panel = useRef<HTMLDivElement>(null);
   const count = labels.length;
-  const { items, assignments, free, invalid } = campaignVideos(rows, count, locked);
+  const { items, assignments, free, invalid } = campaignVideos(rows, count, locked, allowMissingSource);
+  const missingSource = rows.some(row => usesVideoSource(row) && !hasVideoSource(row));
   const assignedCount = count - free.length;
   const current = items.find(item => item.row.key === active) || items[0];
   const finished = items.filter(item => item.row.finished).length;
@@ -102,7 +109,7 @@ export function CampaignVideoEditor({ rows, locked, labels, brief, busy, change,
     if (!post) return;
     const row: VideoDraft = {
       key: crypto.randomUUID(), targets: String(post), style: template?.style || 'amber-talk',
-      machine: template?.machine, aspectRatio: template?.aspectRatio, notes: '',
+      machine: template?.machine, aspectRatio: template?.aspectRatio, notes: '', file: sourceForPost?.(post),
     };
     update([...rows, row]);
     setQuery('');
@@ -208,7 +215,7 @@ export function CampaignVideoEditor({ rows, locked, labels, brief, busy, change,
       {current ? <div ref={panel} tabIndex={-1} role="region" aria-label={'Thiết lập ' + current.title}
         className={cn('min-w-0 flex-1 overflow-y-auto overscroll-contain px-1 py-3 outline-none md:block md:pl-5', list && 'hidden')}>
         <button type="button" className={cn(button, 'mb-2 md:hidden')} onClick={() => setList(true)}><ArrowLeft size={16} aria-hidden="true" />Danh sách video ({rows.length})</button>
-        <RenderForm rows={rows} locked={locked} labels={labels} count={count} activeKey={current.row.key} brief={brief} busy={busy} change={update}
+        <RenderForm videoSourceOnly={!current.style?.fromText && current.posts.some(post => !!sourceForPost?.(post))} rows={rows} locked={locked} labels={labels} count={count} activeKey={current.row.key} brief={brief} busy={busy} change={update}
           duplicate={free.length && !current.row.finished ? () => add(free[0], current.row) : undefined} />
         {!!compatible.length && <details key={current.row.key} className="mt-4 border-t border-outline-variant pt-2 text-sm">
           <summary className="cursor-pointer py-2 font-medium">Áp dụng mẫu cho video khác</summary>
@@ -226,7 +233,7 @@ export function CampaignVideoEditor({ rows, locked, labels, brief, busy, change,
     </div>}
     <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-outline-variant pt-3 text-xs">
       {error ? <p role="alert" className="text-pretty text-error">{error}</p> :
-        <span className="tabular-nums text-on-surface-variant">{invalid.length ? invalid.length + ' video thiếu thông tin' : rows.length + ' video đủ thông tin'} · {free.length} bài chưa gán</span>}
+        <span className="tabular-nums text-on-surface-variant">{invalid.length ? invalid.length + ' video thiếu thông tin' : missingSource ? 'Lưu rồi kéo video vào từng bài.' : rows.length + ' video đủ thông tin'} · {free.length} bài chưa gán</span>}
       <div className="ml-auto flex gap-2">
         <button type="button" className={button} onClick={cancel}>Hủy</button>
         <button type="button" disabled={busy || (!rows.length && !free.length)} className={primary} onClick={submit}>{rows.length ? 'Lưu thiết lập' : 'Bỏ thiết lập video'}</button>
