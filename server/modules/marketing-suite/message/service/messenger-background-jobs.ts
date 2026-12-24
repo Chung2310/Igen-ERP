@@ -9,6 +9,7 @@ import type { ChatOrderFlowInput } from "./chat-ordering/core/types";
 import type { LeadContractMessageJob } from "./lead-contract-ocr";
 import { LEAD_INTAKE_BUSINESS_CONTEXT_LIMIT } from "./chat-business-context";
 import { isZaloHumanReply } from "./zalo-human-reply";
+import type { CommentEvent } from "./tiktok-comment-webhook";
 
 const ZALO_MESSAGE_EVENTS = new Set(["user_send_text", "user_send_image", "user_send_link", "user_send_sticker"]);
 const LEASE_MS = 120_000;
@@ -28,6 +29,10 @@ async function enqueue(kind: MessengerBackgroundJobKind, key: string[], payload:
 }
 
 type FacebookWebhookPayload = { pageId: string; messaging: unknown[] };
+
+export function enqueueTikTokComment(event: CommentEvent) {
+  return enqueue("tiktok-comment", [event.account, event.videoId, event.commentId, event.action, String(event.timestamp)], event);
+}
 
 export function enqueueFacebookWebhook(pageId: string, messaging: unknown[]) {
   return enqueue("facebook-webhook", [pageId, hash(JSON.stringify(messaging))], { pageId, messaging });
@@ -100,6 +105,10 @@ export async function enqueueLeadContractOcr(input: Omit<LeadContractMessageJob,
 
 type RescheduledJob = { rescheduleAt: Date; payload: object };
 async function processJob(kind: MessengerBackgroundJobKind, payload: unknown): Promise<void | RescheduledJob> {
+  if (kind === "tiktok-comment") {
+    const { processCommentEvent } = await import("./tiktok-comment.service");
+    return processCommentEvent(payload as CommentEvent);
+  }
   if (kind === "facebook-webhook") {
     const { pageId, messaging } = payload as FacebookWebhookPayload;
     const { fbMessengerService } = await import("./fb-messenger.service");
@@ -243,8 +252,13 @@ async function runJobs(kind: MessengerBackgroundJobKind) {
 }
 
 export function startMessengerBackgroundWorkers() {
+  if (process.env.TIKTOK_COMMENT_ACCOUNTS) {
+    void import("./tiktok-comment-webhook").then(m => m.initializeCommentAccounts())
+      .catch(() => console.warn("[TikTok] Không thể khởi tạo mốc nhận bình luận."));
+  }
   const timers = [
     startQueueRecovery(() => runJobs("facebook-webhook"), 1_000),
+    startQueueRecovery(() => runJobs("tiktok-comment"), 1_000),
     startQueueRecovery(() => runJobs("zalo-webhook"), 1_000),
     startQueueRecovery(() => runJobs("zbs-template-sync"), 1_000),
     startQueueRecovery(async () => {

@@ -64,6 +64,10 @@ export const tiktokMessengerController = {
   async receiveWebhookEvent(req: Request, res: Response): Promise<any> {
     try {
       const body = req.body;
+      if (body?.event === "comment.update") {
+        const { tiktokController } = await import("../../shared/controller/tiktok.controller");
+        return tiktokController.receiveWebhook(req, res);
+      }
       const { tiktokService } = await import("../../shared/service/tiktok.service");
       if (!tiktokService.verifyWebhookRequest({ signature: req.get("tik-tok-signature"), rawBody: (req as Request & { rawBody?: string }).rawBody, relayToken: req.get("x-webhook-token") })) return res.status(401).json({ success: false, message: "Invalid TikTok webhook signature." });
 

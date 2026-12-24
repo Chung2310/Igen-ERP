@@ -1,5 +1,6 @@
 import "../../shared/marketing-workspace.css";
 import "../crm-workspace.css";
+import { TikTokComments } from "../components/crm/TikTokComments";
 import React, { useState, useEffect, useLayoutEffect, useRef, lazy, Suspense } from "react";
 import { createPortal } from "react-dom";
 import { Zap, MessageSquare, Settings2, Users } from "lucide-react";
@@ -77,6 +78,7 @@ const AiCommentReplyManager = lazy(() =>
 const CRM_SUB_TAB_ROUTES = [
   { slug: "lead", value: "LEAD" as CRMSubTabType },
   { slug: "omni-chat", value: "OMNI-INBOX CHAT" as CRMSubTabType },
+  { slug: "tiktok-comments", value: "TIKTOK COMMENTS" as CRMSubTabType },
   { slug: "comment-reply", value: "AI COMMENT AUTO-REPLY" as CRMSubTabType },
   { slug: "zalo-zbs", value: "ZALO ZBS" as CRMSubTabType },
 ] as const;
@@ -1674,7 +1676,7 @@ export default function CRMTab() {
 
   const selectedChannelLabel = activeChannel === "all" ? "Tất cả kênh" : activeChannel === "facebook"
     ? `FB: ${activeFbPageName}` : activeChannel === "zalo" ? `Zalo: ${activeZaloAccountName}` : `TikTok: ${activeTiktokAccountName}`;
-  const accountSelector = hasSelectableChannels && <div className="flex items-center gap-1.5" id="inbox_channel_filters">
+  const accountSelector = subTab !== "TIKTOK COMMENTS" && hasSelectableChannels && <div className="flex items-center gap-1.5" id="inbox_channel_filters">
             {/* Unified Account Selector Button */}
             <div className="relative">
               <button
@@ -1836,6 +1838,7 @@ export default function CRMTab() {
         {[
           ...(canUseLeads ? [{ key: "LEAD" as CRMSubTabType, label: "Quản lý Lead", icon: Users }] : []),
           { key: "OMNI-INBOX CHAT" as CRMSubTabType, label: canUseAccountBot ? "Chatbot" : "Hộp thư", icon: MessageSquare },
+          { key: "TIKTOK COMMENTS" as CRMSubTabType, label: "Bình luận TikTok", icon: MessageSquare },
           ...(advancedMarketing && isZaloConnected ? [{ key: "ZALO ZBS" as CRMSubTabType, label: "Zalo ZBS", icon: MessageSquare }] : []),
           ...(canUseAccountBot ? [{ key: "AI COMMENT AUTO-REPLY" as CRMSubTabType, label: "Chatbot & bình luận AI", icon: Zap }] : []),
         ].map(({ key, label, icon: Icon }) => <ModuleNavigationButton key={key} active={subTab === key} icon={<Icon />} onClick={() => { setShowUnifiedDropdown(false); setSubTab(key); }}>{label}</ModuleNavigationButton>)}
@@ -1843,6 +1846,9 @@ export default function CRMTab() {
       </ModuleNavigation>
 
       <div className="min-h-0 flex-grow flex-1 overflow-hidden" id="crm_tab_main_content">
+        {subTab === "TIKTOK COMMENTS" && <TikTokComments key={userProfile?.companyCode}
+          accounts={tiktokAccounts.filter(a => a._id !== "personal" && !a.isMock)}
+          canManage={hasPermission("omni-inbox:manage")} />}
         <Suspense fallback={<TabLoader label="Đang tải dữ liệu CRM..." />}>
           <Suspense fallback={<p role="status" className="p-3 text-sm text-on-surface-variant">Đang mở popup gửi Zalo…</p>}>
             {advancedMarketing && isZaloConnected && zbsEntry && !zbsEntry.history && hasPermission("omni-inbox:manage") && <ZaloLeadSendDialog key={zbsEntry.nonce}
