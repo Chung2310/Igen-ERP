@@ -1,4 +1,5 @@
 import { parseApiErrorResponse } from "../../../services/apiClientError";
+import type { ServiceHistoryReport } from "../../../../shared/inventory/service-forecast";
 import { apiFetch, getAccessToken } from "../../shared/lib/apiFetch";
 import type { RetailReport, RetailReportFilters, RetailScope } from "../types";
 import { saveGeneratedBlobToDrive } from "../../../services/generatedFileExport";
@@ -61,6 +62,12 @@ function throwIfExportAborted(signal?: AbortSignal) {
 }
 
 export const retailReportsApi = {
+  async serviceForecast(scope: RetailScope, signal: AbortSignal) {
+    const response = await apiFetch<{ success: true; data: ServiceHistoryReport }>("/retail/reports/service-forecast", {
+      params: { companyCode: scope.companyCode, branchId: scope.branchId }, signal,
+    });
+    return response.data;
+  },
   async summary(scope: RetailScope, filters: RetailReportFilters): Promise<RetailReport> {
     const response = await apiFetch<{ success: true; data: RetailReport }>("/retail/reports/summary", {
       params: reportParams(scope, filters),

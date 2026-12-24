@@ -4,6 +4,8 @@ import React from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { productCatalogService } from "../services/productCatalogService";
+import { retailReportsApi } from "../modules/retail/api/retailReports.api";
+vi.mock("../modules/retail/api/retailReports.api", () => ({ retailReportsApi: { serviceForecast: vi.fn() } }));
 import type { CatalogWorkspaceSettings } from "../../shared/inventory/catalog-workspace";
 
 vi.mock("../context/AuthContext", () => ({
@@ -87,6 +89,37 @@ describe("InventoryTab navigation standardization", () => {
     expect(within(nav).queryByRole("button", { name: "Nhập hàng" })).toBeNull();
     expect(within(nav).queryByRole("button", { name: "IMEI / Serial" })).toBeNull();
     expect(await screen.findByRole("button", { name: "Thêm dịch vụ" })).toBeTruthy();
+  });
+
+  it("opens a service forecast directly and changes the period without another request", async () => {
+    vi.mocked(productCatalogService.getWorkspace).mockResolvedValue({ mode: "services", configured: true, hasSerial: false });
+    vi.mocked(retailReportsApi.serviceForecast).mockResolvedValue({
+      from: "2026-03-01", to: "2026-03-30",
+      rows: [{ name: "Spa", code: "S", units: 30, sales: 300000, previousUnits: 20 }],
+    });
+    window.history.replaceState(null, "", "/kho-san-pham?sub=du-bao");
+    render(<InventoryTab />);
+    expect(await screen.findByText("30 lượt")).toBeTruthy();
+    expect(screen.getByText("+50%")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "7 ngày" }));
+    expect(screen.getByText("7 lượt")).toBeTruthy();
+    expect(retailReportsApi.serviceForecast).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "Kho hàng" })).toBeNull();
+  });
+
+  it("allows mixed companies to switch from stock to services and retry a failed report", async () => {
+    vi.mocked(productCatalogService.getWorkspace).mockResolvedValue({ mode: "mixed", configured: true, hasSerial: false });
+    vi.mocked(retailReportsApi.serviceForecast).mockRejectedValueOnce(new Error()).mockResolvedValueOnce({
+      from: "2026-03-01", to: "2026-03-30", rows: [],
+    });
+    render(<InventoryTab />);
+    fireEvent.click(await screen.findByRole("button", { name: "Dự báo" }));
+    const group = within(await screen.findByRole("group", { name: "Loại dự báo" }));
+    expect(group.getByRole("button", { name: "Hàng hóa" }).getAttribute("aria-pressed")).toBe("true");
+    expect(retailReportsApi.serviceForecast).not.toHaveBeenCalled();
+    fireEvent.click(group.getByRole("button", { name: "Dịch vụ" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Thử lại" }));
+    expect(await screen.findByText(/chưa có lượt bán dịch vụ/)).toBeTruthy();
   });
 
   it("switches catalog mode repeatedly and restores stock navigation and filters", async () => {
