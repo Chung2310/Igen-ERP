@@ -133,7 +133,7 @@ export const marketingCampaignController = {
 
   async startCreation(req: AuthenticatedRequest, res: Response) {
     const id = req.header("Idempotency-Key");
-    if (!id || !/^[a-f0-9-]{36}$/i.test(id) || req.body.campaignType !== "campaign") {
+    if (!id || !/^[a-f0-9-]{36}$/i.test(id) || !["single", "campaign"].includes(req.body.campaignType)) {
       return res.status(400).json({ message: "Mã lượt tạo hoặc loại chiến dịch không hợp lệ." });
     }
     const input = req.body;

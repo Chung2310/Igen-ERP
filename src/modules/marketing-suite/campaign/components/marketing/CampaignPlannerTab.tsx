@@ -132,6 +132,8 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
   const [showSetup, setShowSetup] = useState(false);
   const [creationProgress, setCreationProgress] = useState('');
   const [creationError, setCreationError] = useState('');
+  const creationStatusAction = useRef<HTMLButtonElement>(null);
+  const restoreCreationFocus = useRef(false);
   const [initialBrief, setInitialBrief] = useState('');
   const [chatCampaign, setChatCampaign] = useState<MarketingCampaignSummary | null>(null);
   const chatLog = useRef<HTMLDivElement>(null);
@@ -142,6 +144,13 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
     && ['localhost', '127.0.0.1', '::1'].includes(window.location.hostname);
   const canUseLocalMockTikTokAccount = typeof window !== 'undefined'
     && ['localhost', '127.0.0.1', '::1'].includes(window.location.hostname);
+
+  useEffect(() => {
+    if (!showSetup && restoreCreationFocus.current && (loading || creationError)) {
+      restoreCreationFocus.current = false;
+      creationStatusAction.current?.focus();
+    }
+  }, [creationError, loading, showSetup]);
 
   // Cleanup customSchedule when date range changes
   const [previousDateRange, setPreviousDateRange] = useState({ startDate, endDate });
@@ -585,6 +594,11 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
     setShowSetup(false);
   };
 
+  const hideSetupDuringCreation = () => {
+    restoreCreationFocus.current = true;
+    setShowSetup(false);
+  };
+
   const briefError = prompt.trim().length < MIN_CAMPAIGN_BRIEF_LENGTH
     ? `Ý tưởng chiến dịch cần ít nhất ${MIN_CAMPAIGN_BRIEF_LENGTH} ký tự.`
     : '';
@@ -840,6 +854,7 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
     }
 
     setLoading(true);
+    setCreationError('');
     setCreationProgress('Đang chuẩn bị dữ liệu chiến dịch…');
     try {
       const {renderVideos, postMedia} = await prepareCampaignVideos(videoDrafts, totalPosts, setCreationProgress,
@@ -1217,6 +1232,14 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
               )}
             </button>
           </div>
+          {!showSetup && (loading || creationError) && <div className={cn('mb-3 flex shrink-0 items-start justify-between gap-3 rounded-lg border px-3 py-2 text-sm',
+            creationError ? 'border-error/40 bg-error/5 text-error' : 'border-outline-variant bg-surface-container-low text-on-surface')}>
+            <p role={creationError ? 'alert' : 'status'} className="min-w-0 text-pretty">{creationError || creationProgress || 'Đang xử lý yêu cầu tạo…'}</p>
+            <button ref={creationStatusAction} type="button" onClick={() => setShowSetup(true)}
+              className="shrink-0 rounded-md px-2 py-1 font-medium text-primary hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-primary">
+              {creationError ? 'Mở chi tiết' : 'Xem tiến độ'}
+            </button>
+          </div>}
           <div ref={chatLog} role="log" aria-label="Trò chuyện với iGen AI" className={cn('relative mx-auto min-h-0 w-full max-w-4xl flex-1 overflow-y-auto overscroll-contain', chatMessages.length === 0 ? 'flex flex-col' : 'space-y-6 pb-5')} aria-live="polite">
             {chatMessages.length === 0 && (
               <div className="relative mx-auto flex min-h-full w-full max-w-[840px] flex-1 flex-col items-center justify-center gap-[18px] py-12 text-center">
@@ -1281,13 +1304,13 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
         change={setEditingVideos} save={saveVideoEditor}
         close={() => { setPendingVideos(editingVideos); setEditingVideos(null); }}
         cancel={() => { setPendingVideos(null); setEditingVideos(null); }} />}
-      {showSetup && <MarketingDialog open labelledBy="campaign-setup-title" onClose={() => { if (!loading) closeSetup(); }} className="p-2 sm:p-4">
+      {showSetup && <MarketingDialog open labelledBy="campaign-setup-title" onClose={() => { if (loading) hideSetupDuringCreation(); else closeSetup(); }} className="p-2 sm:p-4">
         <section className={cn('max-h-full w-full overflow-hidden rounded-2xl border border-outline-variant bg-surface-container-lowest text-on-surface shadow-xl [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-primary',
           'flex flex-col', showTimeline ? 'max-w-4xl' : 'max-w-2xl')}>
           <header className="shrink-0 space-y-4 border-b border-outline-variant p-4 sm:px-6">
             <div className="flex items-center justify-between gap-3">
               <h2 id="campaign-setup-title" className="text-balance text-lg font-semibold">{quick ? (isSinglePost ? 'Thiết lập nhanh · Một bài' : 'Thiết lập nhanh · Nhiều bài') : isSinglePost ? 'Tạo bài đăng' : 'Tạo chiến dịch'}</h2>
-              <button type="button" onClick={closeSetup} disabled={loading} aria-label="Đóng thiết lập" className="rounded-lg p-2 text-on-surface-variant hover:bg-surface-container"><X size={18} aria-hidden="true" /></button>
+              <button type="button" onClick={() => { if (loading) hideSetupDuringCreation(); else closeSetup(); }} aria-label="Đóng thiết lập" className="rounded-lg p-2 text-on-surface-variant hover:bg-surface-container focus-visible:outline-2 focus-visible:outline-primary"><X size={18} aria-hidden="true" /></button>
             </div>
             {!quick && <ol aria-label="Các bước thiết lập" className="flex gap-2">
               {activeSetupSteps.map((step, index) => (
@@ -1450,9 +1473,9 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
             {showTimeline && needsVideo && <p role="status" className="text-pretty text-sm text-on-surface-variant">Thêm video nguồn cho bài {Array.from(videoRows).filter(([, row]) => !hasVideoSource(row)).map(([post]) => post).join(', ')} để tạo chiến dịch.</p>}
             <div className={cn('flex items-center justify-between gap-2', showTimeline && 'flex-wrap [&>div:last-child]:ml-auto')}>
               <div className="flex flex-wrap items-center gap-2">
-                <button type="button" disabled={loading} onClick={() => quick || currentSetupStepIndex === 0 ? closeSetup() : setSetupStep('schedule')}
-                  className="shrink-0 rounded-lg border border-outline-variant px-4 py-2 text-sm font-medium hover:bg-surface-container-low disabled:opacity-50">
-                  {quick ? 'Đóng' : 'Quay lại'}
+                <button type="button" onClick={() => loading ? hideSetupDuringCreation() : quick || currentSetupStepIndex === 0 ? closeSetup() : setSetupStep('schedule')}
+                  className="shrink-0 rounded-lg border border-outline-variant px-4 py-2 text-sm font-medium hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary">
+                  {loading ? 'Ẩn' : quick ? 'Đóng' : 'Quay lại'}
                 </button>
                 {showTimeline && studioPosts.some((_, i) => !videoWithoutAI(sources[i + 1])) && <button type="button" aria-haspopup="dialog" disabled={loading} onClick={() => setStudioTarget(0)}
                   className="inline-flex items-center gap-2 rounded-lg border border-outline-variant px-3 py-2 text-sm font-medium hover:bg-surface-container-low disabled:opacity-50">

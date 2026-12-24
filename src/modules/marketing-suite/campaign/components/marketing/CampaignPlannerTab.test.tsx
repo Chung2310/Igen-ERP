@@ -663,6 +663,30 @@ it('starts a quick campaign using the quoted settings without opening the media 
   expect(await screen.findByText('Bộ sưu tập mới')).toBeTruthy();
 });
 
+it('keeps creation running and shows its progress after the setup dialog is hidden', async () => {
+  const { marketingCampaignService } = await import('../../services/marketingCampaignService');
+  let finish!: (value: Awaited<ReturnType<typeof marketingCampaignService.create>>) => void;
+  vi.mocked(marketingCampaignService.create).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  render(<CampaignPlannerTab userProfile={null} />);
+  fireEvent.change(screen.getByPlaceholderText('Mô tả chiến dịch bạn muốn tạo...'), { target: { value: 'Bài viết nổi bật' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Thiết lập nhanh' }));
+  const run = await screen.findByRole('button', { name: 'Chạy' }) as HTMLButtonElement;
+  await waitFor(() => expect(run.disabled).toBe(false));
+  fireEvent.click(run);
+  await waitFor(() => expect(marketingCampaignService.create).toHaveBeenCalledTimes(1));
+  fireEvent.click(screen.getByLabelText('Đóng thiết lập'));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.getByText(/Đang gửi yêu cầu tạo/)).toBeTruthy();
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Xem tiến độ' })));
+
+  finish({
+    campaign: { _id: 'background', title: 'Bài viết nổi bật', campaignType: 'campaign', platforms: ['Facebook'],
+      startDate: '2030-01-01', endDate: '2030-01-01', statistics: { totalSlots: 1 }, status: 'draft' } as Awaited<ReturnType<typeof marketingCampaignService.create>>['campaign'],
+    preparation: { enqueued: 0, deferred: 0 },
+  });
+  expect(await screen.findByText(/Bài viết nổi bật/)).toBeTruthy();
+});
+
 it('keeps the brief and opens quick setup next to platforms in either mode', async () => {
   render(<CampaignPlannerTab userProfile={null} />);
   const brief = screen.getByPlaceholderText('Mô tả chiến dịch bạn muốn tạo...') as HTMLTextAreaElement;
