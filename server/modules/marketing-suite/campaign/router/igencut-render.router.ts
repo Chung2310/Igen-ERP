@@ -1,4 +1,5 @@
 import Joi from "joi";
+import { deviceStyles } from "../../../../../shared/marketing-suite/igencut-render-styles";
 import { validateRender, validateSources } from "../service/igencut-render";
 import express, { Router, type Request, type Response, type RequestHandler } from "express";
 import mongoose from "mongoose";
@@ -6,7 +7,8 @@ import { createHash, createHmac, randomUUID } from "node:crypto";
 import { Transform } from "node:stream";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { slideStyles, listRenderDevices, renderDeviceName, RenderDevice, RenderTask, sourceBucket, ticketOwner } from "../service/igencut-render";
+import { assetLinks, catalogSchema, digestPattern, fingerprint, PreviewAsset, RenderCatalog } from "../service/igencut-catalog";
+import { renderStyles, slideStyles, listRenderDevices, renderDeviceName, RenderDevice, RenderTask, sourceBucket, ticketOwner } from "../service/igencut-render";
 import { saveUserGeneratedFileUrlToIgenDrive } from "../../../../service/igen-drive-generated.service";
 import { MarketingCampaignSlotModel } from "../model/marketing-campaign-slot.model";
 import { cloudinaryService } from "../../shared/service/cloudinary.service";
@@ -114,7 +116,7 @@ resources.post("/render-sources/from-media/:mediaId", route(async (req,res) => {
   }
 }));
 resources.get("/render-devices", route(async (req,res) => {
-  const devices = await listRenderDevices(ownerScope(req).owner);
+  const devices = await listRenderDevices(ownerScope(req).owner,true);
   return res.set("Cache-Control","no-store").json({data:devices});
 }));
 const studioInput = Joi.object({
@@ -129,20 +131,22 @@ studioRender.post("/tasks", route(async (req,res) => {
   const scope = ownerScope(req);
   const {value, error} = studioInput.validate(req.body);
   if (error) return res.status(400).json({message:"Kiểm tra lại thiết lập video."});
+  const devices = await listRenderDevices(scope.owner);
+  const device = devices.find(d => d.device === value.targetDevice);
+  if (value.targetDevice && !device) return res.status(409).json({message:"Máy dựng đã ngoại tuyến. Hãy chọn lại máy."});
+  let styleName: string;
   try {
-    validateRender(value);
+    styleName = validateRender(value,devices).name;
     await validateSources([value], scope.owner, scope.company);
   } catch {
     return res.status(400).json({message:"Kiểm tra nội dung, phong cách và video nguồn."});
   }
-  const device = value.targetDevice && (await listRenderDevices(scope.owner)).find(d => d.device === value.targetDevice);
-  if (value.targetDevice && !device) return res.status(409).json({message:"Máy dựng đã ngoại tuyến. Hãy chọn lại máy."});
-  const task = await RenderTask.create({...scope, ...value, studio:true, targetDeviceName:device?.name});
+  const task = await RenderTask.create({...scope, ...value, styleName, studio:true, targetDeviceName:device?.name});
   return res.status(201).json({data:{id:task.id}});
 }));
 studioRender.get("/tasks", route(async (req,res) => {
   const tasks = await RenderTask.find({...ownerScope(req), studio:true})
-    .select("style status progress result until generation finalizing targetDeviceName workerDeviceName createdAt")
+    .select("style styleName status progress result until generation finalizing targetDeviceName workerDeviceName createdAt")
     .sort({_id:-1}).limit(50).lean();
   return res.set("Cache-Control","no-store").json({data:tasks.map(({until,...task}) =>
     task.status === "running" && until && until <= new Date() ? {...task,status:"waiting",progress:0,finalizing:false} : task)});
@@ -156,9 +160,18 @@ studioRender.post("/tasks/:task/cancel", route(async (req,res) => {
   }, {$set:{status:"cancelled",progress:0,delivering:false},$unset:{lease:1,until:1,finalizing:1}});
   return result.modifiedCount ? res.json({data:true}) : res.sendStatus(409);
 }));
+async function canRetry(owner: string, task: {style?:string|null;targetDevice?:string|null;aspectRatio?:string|null}) {
+  const live = await listRenderDevices(owner);
+  if (task.targetDevice && !live.some(item=>item.device === task.targetDevice)) return false;
+  return deviceStyles(live,task.targetDevice ?? undefined).some(style =>
+    style.id === task.style && Boolean(style.fromText) === Boolean(task.aspectRatio));
+}
 studioRender.post("/tasks/:task/retry", route(async (req,res) => {
   if (!objectId.test(String(req.params.task))) return res.sendStatus(400);
-  const result = await RenderTask.updateOne({...ownerScope(req),studio:true,_id:req.params.task,status:{$in:["failed","cancelled"]}},
+  const filter = {...ownerScope(req),studio:true,_id:req.params.task,status:{$in:["failed","cancelled"]}};
+  const task = await RenderTask.findOne(filter).lean();
+  if (!task || !await canRetry(filter.owner,task)) return res.sendStatus(409);
+  const result = await RenderTask.updateOne({...filter,generation:task.generation},
     {$inc:{generation:1},$unset:{workerDeviceName:1,lease:1,until:1,finalizing:1},$set:{status:"waiting",progress:0,error:"",delivering:false}});
   return result.modifiedCount ? res.json({data:true}) : res.sendStatus(409);
 }));
@@ -171,8 +184,27 @@ renderWeb.get("/:id/render-tasks", route(async (req,res) => {
 }));
 renderWeb.post("/:id/render-tasks/:task/retry", route(async (req,res) => {
   if (!objectId.test(String(req.params.task))) return res.sendStatus(400);
-  const update = await RenderTask.updateOne({ ...ownerScope(req), campaign: String(req.params.id), _id: req.params.task, status: "failed" }, { $inc:{generation:1}, $unset:{workerDeviceName:1}, $set: { status: "waiting", progress: 0, error: "", delivering:false } });
+  const filter = { ...ownerScope(req), campaign: String(req.params.id), _id: req.params.task, status: "failed" };
+  const task = await RenderTask.findOne(filter).lean();
+  if (!task || !await canRetry(filter.owner,task)) return res.sendStatus(409);
+  const update = await RenderTask.updateOne({...filter,generation:task.generation}, { $inc:{generation:1}, $unset:{workerDeviceName:1}, $set: { status: "waiting", progress: 0, error: "", delivering:false } });
   return update.modifiedCount ? res.json({ data: true }) : res.sendStatus(409);
+}));
+// Only immutable artwork from published templates is exposed here, never source or result videos.
+renderWorker.get("/previews/:hash", route(async (req,res) => {
+  const hash = String(req.params.hash);
+  if (!digestPattern.test(hash)) return res.sendStatus(404);
+  const asset = await PreviewAsset.findById(hash);
+  if (!asset?.data || !asset.mime) return res.sendStatus(404);
+  const bytes = asset.data;
+  res.set({"Cache-Control":"public, max-age=31536000, immutable","Accept-Ranges":"bytes","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; sandbox"}).type(asset.mime);
+  const ranges = req.range(bytes.length);
+  if (ranges === -1) return res.set("Content-Range","bytes */"+bytes.length).sendStatus(416);
+  if (Array.isArray(ranges) && ranges.type === "bytes" && ranges.length === 1) {
+    const {start,end} = ranges[0];
+    return res.status(206).set("Content-Range","bytes "+start+"-"+end+"/"+bytes.length).send(bytes.subarray(start,end+1));
+  }
+  return res.send(bytes);
 }));
 renderWorker.use((req,res,next) => {
   const owner = ticketOwner(req.get("authorization")?.replace(/^Bearer /,"") || "", process.env.IGENCUT_WORKER_SECRET || "");
@@ -190,20 +222,56 @@ function deviceScope(req: Request) {
   // A null target also matches older tasks with no device preference.
   return {targetDevice: device ? {$in:[null, device]} : null};
 }
+renderWorker.post("/catalog",route(async (req,res)=>{
+  const device = workerDevice(req);
+  const {value,error} = catalogSchema.validate(req.body,{convert:false});
+  if (!device || error) return res.sendStatus(400);
+  const revision = fingerprint(JSON.stringify(req.body));
+  const owner = res.locals.owner;
+  const {missing} = await assetLinks(value.styles);
+  await RenderCatalog.updateOne({owner,device},{$set:{...value,revision}},{upsert:true});
+  return res.json({missing});
+}));
+renderWorker.post("/catalog/:hash",express.raw({type:"application/octet-stream",limit:"12mb"}),route(async(req,res)=>{
+  const device = workerDevice(req);
+  const hash = String(req.params.hash);
+  const bytes = req.body;
+  if (!device || !digestPattern.test(hash) || !Buffer.isBuffer(bytes) || fingerprint(bytes)!==hash) return res.sendStatus(400);
+  const mime = bytes.toString("latin1",4,8)==="ftyp" ? "video/mp4"
+    : bytes.toString("latin1",0,4)==="RIFF" && bytes.toString("latin1",8,12)==="WEBP" ? "image/webp"
+    : bytes[0]===255 && bytes[1]===216 && bytes[2]===255 ? "image/jpeg" : null;
+  if (!mime) return res.sendStatus(415);
+  const key = mime==="video/mp4" ? "styles.previewHash" : "styles.posterHash";
+  if (!await RenderCatalog.exists({owner:res.locals.owner,device,[key]:hash})) return res.sendStatus(403);
+  await PreviewAsset.updateOne({_id:hash},{$setOnInsert:{mime,data:bytes}},{upsert:true});
+  return res.sendStatus(201);
+}));
 async function markOnline(req: Request, owner: string, busy=true) {
   const device = workerDevice(req);
   if (!device) return null;
   const name = typeof req.body?.deviceName === "string" ? req.body.deviceName.trim().slice(0,100) : "";
-  await RenderDevice.updateOne({owner,device},{ $set:{seen:new Date(),busy,...(name ? {name} : {})} },{upsert:true});
+  const revision = req.path === "/claim" ? {revision:req.body?.catalogRevision || null} : {};
+  await RenderDevice.updateOne({owner,device},{ $set:{seen:new Date(),busy,...revision,...(name ? {name} : {})} },{upsert:true});
   return renderDeviceName(device,name);
 }
 renderWorker.post("/claim", route(async (req,res) => {
   const resume = req.body?.resume;
+  const revision = req.body?.catalogRevision;
+  const device = workerDevice(req);
+  if (revision !== undefined && (!device || typeof revision !== "string" || !digestPattern.test(revision))) return res.sendStatus(400);
+  const catalog = revision && await RenderCatalog.findOne({owner:res.locals.owner,device,revision}).lean();
+  if (revision && !catalog) return res.json({syncCatalog:true});
+  if (catalog && req.body.deviceName && typeof req.body.deviceName === "string" && catalog.name !== req.body.deviceName) {
+    await RenderCatalog.updateOne({_id:catalog._id},{$set:{name:req.body.deviceName.trim().slice(0,100)}});
+  }
+  const edits: string[] = catalog ? catalog.styles.filter((s: {fromText:boolean})=>!s.fromText).map((s:{id:string})=>s.id) : renderStyles.filter(id=>!slideStyles.includes(id));
+  const slides: string[] = req.body?.slides !== true ? [] : catalog ? catalog.styles.filter((s:{fromText:boolean})=>s.fromText).map((s:{id:string})=>s.id) : slideStyles;
+  const compatible = {$or:[{style:{$in:edits},aspectRatio:null},{style:{$in:slides},aspectRatio:{$in:["9:16","16:9"]}}]};
   const workerDeviceName = await markOnline(req,res.locals.owner,Boolean(resume) || req.body?.ready !== true);
   if (resume) {
     if (!objectId.test(String(resume.id)) || typeof resume.lease !== "string" || !resume.lease) return res.sendStatus(400);
     const identity = {_id:String(resume.id),owner:res.locals.owner,lease:resume.lease,...deviceScope(req)};
-    const current = await RenderTask.findOneAndUpdate({...identity,status:"running"},{$set:{until:leaseUntil(),workerDeviceName}},{returnDocument:"after"});
+    const current = await RenderTask.findOneAndUpdate({...identity,...compatible,status:"running"},{$set:{until:leaseUntil(),workerDeviceName}},{returnDocument:"after"});
     if (current) return res.json({id:current.id,lease:current.lease,style:current.style,aspectRatio:current.aspectRatio,notes:current.notes,posts:current.posts,generation:current.generation || 0});
     if (await RenderTask.exists({...identity,status:"done"})) return res.json({done:true});
     return res.sendStatus(409);
@@ -211,7 +279,7 @@ renderWorker.post("/claim", route(async (req,res) => {
   if (req.body?.ready !== true) return res.json(null);
   const lease = randomUUID();
   const job = await RenderTask.findOneAndUpdate({ owner: res.locals.owner, ...deviceScope(req),
-    ...(req.body?.slides === true ? {} : {style:{$nin:slideStyles}}), $or: [{status:"waiting"}, {status:"running",until:{$lte:new Date()}}] },
+    $and:[compatible], $or: [{status:"waiting"}, {status:"running",until:{$lte:new Date()}}] },
     { $set: { status:"running", lease, until:leaseUntil(), progress:0, delivering:false, finalizing:false, workerDeviceName } }, { sort:{ _id:1 },returnDocument:"after" });
   return res.json(job ? { id:job.id, lease, style:job.style, aspectRatio:job.aspectRatio, notes:job.notes, posts:job.posts,generation:job.generation || 0 } : null);
 }));

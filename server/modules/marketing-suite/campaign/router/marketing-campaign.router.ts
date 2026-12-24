@@ -7,7 +7,6 @@ import { raw, Router, type RequestHandler } from "express";
 import Joi from "joi";
 import { studioPlansSchema } from "./campaign-studio-schema";
 import { renderWeb } from "./igencut-render.router";
-import { renderStyles, slideStyles } from "../service/igencut-render";
 import { marketingCampaignController } from "../controller/marketing-campaign.controller.ts";
 import { requireAuth, requirePermission } from "../../shared/middleware/auth";
 import { validateRequest } from "../../../../middleware/validation";
@@ -69,9 +68,9 @@ const createSchema = {
     publishNow: Joi.boolean().default(false),
     renderVideos: Joi.array().max(450).items(Joi.object({
       posts: Joi.array().items(Joi.number().integer().min(1)).unique().min(1).max(450).required(),
-      style: Joi.string().valid(...renderStyles).required(), notes: Joi.string().trim().allow("").max(3000).default(""),
-      sourceId: Joi.when("style", { is: Joi.valid(...slideStyles), then: Joi.forbidden(), otherwise: Joi.string().pattern(/^[a-f0-9]{24}$/i).required() }),
-      aspectRatio: Joi.when("style", { is: Joi.valid(...slideStyles), then: Joi.string().valid("9:16", "16:9").default("9:16"), otherwise: Joi.forbidden() }),
+      style: Joi.string().max(100).required(), notes: Joi.string().trim().allow("").max(3000).default(""),
+      sourceId: Joi.string().pattern(/^[a-f0-9]{24}$/i),
+      aspectRatio: Joi.string().valid("9:16", "16:9"),
       clipId: Joi.string().pattern(/^[a-f0-9]{24}$/i).optional(),
       targetDevice: Joi.string().guid().optional(),
     })).optional(),

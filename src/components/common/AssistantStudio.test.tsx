@@ -60,7 +60,7 @@ describe("AssistantStudio", () => {
     const dialog = await screen.findByRole("dialog", { name: "Lịch sử dựng video" });
     fireEvent.keyDown(dialog, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(document.activeElement).toBe(history);
+    await waitFor(() => expect(document.activeElement).toBe(history));
     fireEvent.click(screen.getByRole("button", { name: "Dựng video" }));
     expect(await screen.findByText(/vui lòng chọn video nguồn/i)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "AI Studio" }));
