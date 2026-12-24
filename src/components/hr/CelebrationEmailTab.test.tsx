@@ -56,6 +56,8 @@ describe("CelebrationEmailTab variable palettes", () => {
 
     const birthdayTitle = await screen.findByText(/Mẫu thư chúc mừng sinh nhật/i);
     expect(birthdayTitle).toBeTruthy();
+    expect(history).not.toHaveBeenCalled();
+    expect(screen.queryByText("Lịch sử gửi gần đây")).toBeNull();
 
     const birthdaySection = birthdayTitle.closest("section");
     const holidayTitle = screen.getByText(/Mẫu thư chúc mừng lễ\/Tết/i);

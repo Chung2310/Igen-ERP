@@ -7,6 +7,16 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return body.data ?? body;
 }
 
+export interface CelebrationDelivery {
+  _id: string;
+  createdAt: string;
+  eventType: "birthday" | "holiday";
+  eventDate: string;
+  recipientEmail: string;
+  status: "pending" | "sending" | "sent" | "skipped" | "failed";
+  error?: string;
+}
+
 export const companyEmailApi = {
   getSmtp: () => request<any>("/smtp"),
   saveSmtp: (data: any) => {
@@ -18,5 +28,8 @@ export const companyEmailApi = {
   getCelebration: () => request<any>("/celebration"),
   saveCelebration: (data: any) => request<any>("/celebration", { method: "PUT", body: JSON.stringify(data) }),
   preview: (data: any) => request<any>("/celebration/preview", { method: "POST", body: JSON.stringify(data) }),
-  history: () => request<any[]>("/celebration/history"),
+  history: (params: Record<string, string> = {}) => {
+    const query = new URLSearchParams(params).toString();
+    return request<CelebrationDelivery[]>("/celebration/history" + (query ? "?" + query : ""));
+  },
 };

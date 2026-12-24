@@ -1,5 +1,5 @@
 import React from "react";
-import { Eye, Loader2, Save, Bold, Italic, Underline, AlignLeft, AlignCenter, AlignRight, Image as ImageIcon, X, Cake, Gift, Clock3, Mail, History } from "lucide-react";
+import { Eye, Loader2, Save, Bold, Italic, Underline, AlignLeft, AlignCenter, AlignRight, Image as ImageIcon, X, Cake, Gift, Clock3, Mail } from "lucide-react";
 import { companyEmailApi } from "../../services/companyEmailService";
 import { toast } from "../../pages/Toast";
 import { authService } from "../../services/authService";
@@ -175,20 +175,19 @@ const defaults = {
   holidayOverrides: [],
 };
 
-export default function CelebrationEmailTab() {
+const StaffLog = React.lazy(() => import("../../modules/marketing/pages/MarketingDeliveriesPage"));
+
+export default function CelebrationEmailTab({ staffLogOnly = false }: { staffLogOnly?: boolean }) {
+  const [showLog, setShowLog] = React.useState(false);
   const [config, setConfig] = React.useState<any>(defaults);
-  const [history, setHistory] = React.useState<any[]>([]);
   const [busy, setBusy] = React.useState(false);
   const [preview, setPreview] = React.useState<any>(null);
   const [uploadTokens, setUploadTokens] = React.useState<string[]>([]);
 
   const load = React.useCallback(
     () =>
-      Promise.all([companyEmailApi.getCelebration(), companyEmailApi.history()])
-        .then(([c, h]) => {
-          setConfig({ ...defaults, ...(c || {}) });
-          setHistory(h);
-        })
+      companyEmailApi.getCelebration()
+        .then(c => setConfig({ ...defaults, ...(c || {}) }))
         .catch((e) => toast.error(e.message)),
     [],
   );
@@ -221,12 +220,22 @@ export default function CelebrationEmailTab() {
     }
   };
 
+  if (staffLogOnly && showLog) return (
+    <div className="min-h-0 flex-1 space-y-3 overflow-y-auto">
+      <button type="button" onClick={() => setShowLog(false)} className="rounded-lg border border-outline-variant px-3 py-2 text-sm text-on-surface hover:bg-surface-container-low focus-visible:outline-primary">Quay lại email chúc mừng</button>
+      <React.Suspense fallback={<p role="status">Đang tải…</p>}>
+        <StaffLog canManage={false} staffOnly />
+      </React.Suspense>
+    </div>
+  );
+
   return (
     <div className="min-h-0 flex-1 space-y-3 overflow-y-auto rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 sm:p-5">
       <div className="flex flex-wrap items-center gap-2.5 rounded-2xl bg-white px-3 py-2 shadow-[0_2px_16px_rgba(33,84,123,0.07)]">
         <Toggle label="Tự động sinh nhật" checked={config.birthdayEnabled} onChange={(v: boolean) => setConfig({ ...config, birthdayEnabled: v })} />
         <Toggle label="Tự động lễ/Tết" checked={config.holidayEnabled} onChange={(v: boolean) => setConfig({ ...config, holidayEnabled: v })} />
         <div className="ml-auto flex flex-wrap items-center gap-2">
+          {staffLogOnly && <button type="button" onClick={() => setShowLog(true)} className="rounded-lg border border-outline-variant px-3 py-2 text-sm text-on-surface hover:bg-surface-container-low focus-visible:outline-primary">Nhật ký gửi</button>}
           <label className="flex items-center gap-2 rounded-xl bg-[#F5FAFE] px-3 py-1.5 text-sm font-medium text-[#15396C]">
             <Clock3 className="h-4 w-4 text-[#087BDF]" aria-hidden="true" />
             Giờ gửi
@@ -321,41 +330,6 @@ export default function CelebrationEmailTab() {
         </div>
       )}
 
-      <div className="space-y-3 rounded-2xl bg-white p-4 shadow-[0_2px_16px_rgba(33,84,123,0.07)]">
-        <h3 className="flex items-center gap-2 text-sm font-medium text-[#15396C]"><History className="h-4 w-4 text-[#087BDF]" /> Lịch sử gửi gần đây</h3>
-        <div className="overflow-x-auto rounded-xl border border-[#E7F0F8]">
-          <table className="w-full text-xs">
-            <thead className="bg-[#F5FAFE] text-[#536B8F]">
-              <tr className="text-left font-medium">
-                <th className="px-3 py-2.5">Nhân sự nhận</th>
-                <th className="px-3 py-2.5">Phân loại</th>
-                <th className="px-3 py-2.5">Ngày gửi</th>
-                <th className="px-3 py-2.5">Trạng thái</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#EDF3F9]">
-              {history.map((row) => (
-                <tr key={row._id} className="text-[#15396C] hover:bg-[#FAFCFF]">
-                  <td className="px-3 py-2.5 font-medium">{row.recipientEmail}</td>
-                  <td className="px-3 py-2.5">{row.eventType === "birthday" ? "Sinh nhật" : "Ngày lễ"}</td>
-                  <td className="px-3 py-2.5">{row.eventDate}</td>
-                  <td className="px-3 py-2.5">
-                    <span
-                      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold leading-4 ${
-                        row.status === "sent"
-                          ? "bg-[#5CB85C] text-white"
-                          : "bg-[#F0AD4E] text-white"
-                      }`}
-                    >
-                      {row.status === "sent" ? "Đã gửi" : row.status}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
     </div>
   );
 }

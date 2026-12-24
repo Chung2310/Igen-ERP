@@ -102,8 +102,9 @@ export const marketingApi = {
   deleteCampaign(id: string) { return request<{ deleted: boolean }>(`/campaigns/${encodeURIComponent(id)}`, { method: "DELETE" }); },
   listRuns(limit = 20) { return request<MarketingRun[]>(`/runs?limit=${limit}`); },
   runScan(type: "birthday" | "holiday" | "remarketing") { return request<ScanStats>(`/runs/${type}`, { method: "POST" }); },
-  listDeliveries(params: { automationType?: string; status?: string; limit?: number } = {}) {
+  listDeliveries(params: { before?: string; automationType?: string; status?: string; limit?: number } = {}) {
     const query = new URLSearchParams();
+    if (params.before) query.set("before", params.before);
     if (params.automationType) query.set("automationType", params.automationType);
     if (params.status) query.set("status", params.status);
     query.set("limit", String(params.limit || 50));
