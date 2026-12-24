@@ -28,7 +28,7 @@ export function CampaignMediaOverview({ videoRows, sources, changeSource, schedu
     const plan = ai.get(post);
     return { post, label, owner, plan };
   });
-  const count = posts.filter((_, i) => (owners.has(i + 1) && (!videoRows?.has(i + 1) || hasVideoSource(videoRows.get(i + 1)!))) || ai.has(i + 1)).length;
+  const count = posts.filter((_, i) => files[i + 1]?.length || (owners.has(i + 1) && (!videoRows?.has(i + 1) || hasVideoSource(videoRows.get(i + 1)!))) || ai.has(i + 1)).length;
   const control = 'inline-flex min-h-11 flex-col items-center justify-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container-lowest px-2 text-sm font-medium hover:bg-surface-container focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50 sm:flex-row sm:px-3';
   return <section aria-label="Media theo bài đăng" className={cn('min-w-0 text-sm',
     single ? 'mx-4 mb-4 overflow-hidden rounded-xl border border-outline-variant sm:mx-6' : 'bg-surface')}>
@@ -42,26 +42,26 @@ export function CampaignMediaOverview({ videoRows, sources, changeSource, schedu
     {!rows.length && <p className="p-4 text-center text-pretty text-on-surface-variant">
       Tuần này chưa có bài đăng. Chọn “Quay lại” để thêm giờ đăng.
     </p>}
-    <ol key={current} aria-label="Media theo lịch đăng" className={cn(!single && 'px-3 pb-4 sm:px-6')}>
+    <ol key={current} aria-label={single ? 'Ảnh và video' : 'Media theo lịch đăng'} className={cn(!single && 'px-3 pb-4 sm:px-6')}>
       {rows.map(({ post, label, owner, plan }, index) => {
         const slot = single ? undefined : schedule[post - 1];
         const platform = platforms[(post - 1) % platforms.length];
         const showDay = slot && (!index || schedule[post - 2].date !== slot.date);
         const endDay = slot && (index === rows.length - 1 || schedule[post].date !== slot.date);
-        const names = files[post]?.map(file => file.name).join(', ');
+        const names = owner && files[post]?.map(file => file.name).join(', ');
         const video = !names && (!!owner || (!plan && locked?.has(post)));
         const assigned = !!(owner || plan || video);
-        const allowSource = !single && !owner && !video && !custom[post];
-        const videoRow = !single && video ? videoRows?.get(post) : undefined;
-        const imagePlan = !single && !owner && plan?.tool === 'image' ? plan : undefined;
-        const canUseAI = !locked?.has(post) && (single || !videoWithoutAI(sources?.[post]));
+        const allowSource = !owner && !video && !custom[post];
+        const videoRow = video ? videoRows?.get(post) : undefined;
+        const imagePlan = !owner && plan?.tool === 'image' ? plan : undefined;
+        const canUseAI = !locked?.has(post) && !videoWithoutAI(sources?.[post]);
         const canCreateVideo = allowSource && platform !== 'Zalo' && sources?.[post]?.kind !== 'image';
         const actions = <div role="group" aria-label={'Thiết lập media bài ' + post}
-          className={cn('flex flex-wrap items-center gap-2', !assigned && !single && 'grid w-full sm:flex sm:w-auto', canUseAI && canCreateVideo && 'grid-cols-2')}>
+          className={cn('flex flex-wrap items-center gap-2', !assigned && 'grid w-full sm:flex sm:w-auto', canUseAI && canCreateVideo && 'grid-cols-2')}>
           {canUseAI && <button type="button" disabled={busy} aria-haspopup="dialog" className={control}
             aria-label={(plan ? 'Sửa AI cho bài ' : 'Nhờ AI tạo cho bài ') + post}
             onClick={() => openStudio(post)}><Sparkles size={17} aria-hidden="true" />{plan ? 'Sửa AI' : 'Nhờ AI tạo'}</button>}
-          {!single && names && locked?.has(post) && upload(post)}
+          {names && locked?.has(post) && upload(post)}
           {(video || canCreateVideo) && <button type="button" disabled={busy}
             aria-haspopup="dialog" className={control} aria-label={(video ? 'Sửa video cho bài ' : 'Dựng video cho bài ') + post}
             onClick={() => editVideo(post)}><Clapperboard size={17} aria-hidden="true" />{video ? 'Sửa video' : 'Dựng video'}</button>}
@@ -91,7 +91,7 @@ export function CampaignMediaOverview({ videoRows, sources, changeSource, schedu
               </div>
               {names && <div className="size-12 overflow-hidden rounded-lg" title={names}><MediaPreview item={files[post][0]} thumbnail /></div>}
               {!names && plan && (!allowSource || imagePlan) && <StudioReferenceImages plan={plan} />}
-              {assigned && !single ? <details key={owner || plan?.tool || 'draft'} className="open:w-full">
+              {assigned ? <details key={owner || plan?.tool || 'draft'} className="open:w-full">
                 <summary className={cn(control, 'cursor-pointer list-none flex-row')} aria-label={'Thay đổi bài ' + post}>
                   <Pencil size={16} aria-hidden="true" />Thay đổi
                 </summary>

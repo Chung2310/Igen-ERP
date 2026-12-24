@@ -28,7 +28,7 @@ it('keeps the third post album when moving between posts and reordering photos',
       openStudio={vi.fn()} editVideo={vi.fn()} remove={vi.fn()} schedule={[
       { date: '2026-12-23', time: '09:00' }, { date: '2026-12-23', time: '11:00' }, { date: '2026-12-30', time: '09:00' },
     ]} weeks={[{ range: '23/12 – 29/12', start: 0, end: 2 }, { range: '30/12', start: 2, end: 3 }]} platforms={['Facebook', 'TikTok']}
-      upload={post => <CampaignPostFiles single={false} post={post} label="Test" platform={post === 2 ? 'TikTok' : 'Facebook'}
+      upload={post => <CampaignPostFiles post={post} label="Test" platform={post === 2 ? 'TikTok' : 'Facebook'}
         value={value} change={change} disabled={false} />} />;
   }
   const other = { ...photo, _id: 'c', name: 'B.jpg' };
