@@ -8,6 +8,7 @@ import { CompanyModel } from "../model/company.model";
 import { ServicePlanModel } from "../model/service-plan.model";
 import { sanitizeModuleKeys } from "../config/module-keys";
 import { normalizeIndustryPricingSelection } from "../../src/shared/erpPricing";
+import { grantVideoActivationGift } from "./erp-top-up";
 
 const conflict = (message: string) => Object.assign(new Error(message), { statusCode: 409, code: "SERVICE_PLAN_CONFLICT" });
 export const servicePlanService = {
@@ -44,6 +45,7 @@ export const servicePlanService = {
     company.serviceSubscription = subscription;
     company.enabledModules = modules;
     await company.save({ session });
+    await grantVideoActivationGift(companyCode, planCode, actorId, contract.revision, startsAt, session);
     return subscription;
   },
   async assign(companyCode: string, planId: string, actorId: string, expectedStartsAt: string | null, planUpdatedAt: string, session: ClientSession) {

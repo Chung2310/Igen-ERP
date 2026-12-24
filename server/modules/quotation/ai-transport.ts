@@ -1,7 +1,16 @@
 import { hasAdvancedFeatures, hasCompleteFeatures } from "../../service/erp-features";
-import { aiSubscriptionService, billAiCall, withAiUsage } from "../../service/ai-usage.service";
+import { aiSubscriptionService, billAiCall, getAiUsageContext, withAiUsage } from "../../service/ai-usage.service";
 import { assertQuotationPermission, quotationContexts, quotationContext } from "./context";
 import { connectDatabase } from "./db";
+import { config } from "./config";
+
+const quotationOperationCredits = (kind: string) => {
+  if (kind === "price_list_import") return 10;
+  if (/^(estimate_|budget_plan_)/.test(kind)) return 5;
+  if (/^(contract_|acceptance_|settlement_)/.test(kind)) return 3;
+  if (/^(customer_quote_|quote_)/.test(kind)) return 2;
+  return 1;
+};
 
 /** Sandbox cleanup is platform overhead, separate from the user's AI allowance. */
 export async function runQuotationMaintenance<T>(work: () => Promise<T>): Promise<T> {
@@ -28,7 +37,12 @@ export async function runQuotationAi<T>(kind: string, work: () => Promise<T>): P
     throw Object.assign(new Error("Hợp đồng cần gói Nâng cao hoặc Toàn diện."), { statusCode: 403 });
   }
   await aiSubscriptionService.available(context.companyCode, 1, context.actorId);
-  return quotationContexts.run({ ...context, aiKind: kind }, work);
+  return quotationContexts.run({ ...context, aiKind: kind }, () => billAiCall(
+    `quotation.${kind}`,
+    config.openRouterDocumentModel,
+    work,
+    { creditCost: quotationOperationCredits(kind) },
+  ));
 }
 
 /** Meter provider operations, not downloads or retries of ledger writes. Unit fixtures may inject fetch without a request scope. */
@@ -40,7 +54,8 @@ export async function quotationFetch(input: string | URL | Request, init?: Reque
   if (context.aiMaintenance) return globalThis.fetch(input, init);
   let model = "";
   try { model = JSON.parse(typeof init?.body === "string" ? init.body : "{}").model || ""; } catch { /* Provider validation handles malformed JSON. */ }
-  return withAiUsage({ companyCode: context.companyCode, userId: context.actorId }, async () => {
+  const billingDepth = getAiUsageContext()?.billingDepth;
+  return withAiUsage({ companyCode: context.companyCode, userId: context.actorId, billingDepth }, async () => {
     let rejectedResponse: Response | undefined;
     try {
       return await billAiCall(`quotation.${context.aiKind || "document"}`, model, async () => {

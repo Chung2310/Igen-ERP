@@ -2,9 +2,11 @@ export const topUpLabels = {
   assistant: "Credit Trợ lý AI",
   credit: "Credit AI chung",
   storage: "Dung lượng lưu trữ",
+  "video-gift": "Quà tặng video",
 } as const;
-export type TopUpKind = keyof typeof topUpLabels;
-export const topUpKinds = Object.keys(topUpLabels) as TopUpKind[];
+export type TopUpKind = "assistant" | "credit" | "storage";
+export type TopUpLedgerKind = TopUpKind | "video-gift";
+export const topUpKinds: TopUpKind[] = ["assistant", "credit", "storage"];
 export type TopUpOffer = {
   kind: TopUpKind;
   unitPrice: number;
@@ -30,7 +32,7 @@ export function topUpTerm(offer: TopUpOffer) {
 }
 export type TopUpReceipt = {
   orderCode: number;
-  kind: TopUpKind;
+  kind: TopUpLedgerKind;
   quantity: number;
   amount: number;
   status: "pending" | "paid" | "failed" | "cancelled";
@@ -42,6 +44,7 @@ export type TopUpReceipt = {
 export type TopUpSummary = {
   offers: TopUpOffer[];
   ready: boolean;
-  balance: Record<TopUpKind, number>;
+  balance: Record<TopUpLedgerKind, number>;
+  videoGiftExpiresAt?: string | null;
   orders: TopUpReceipt[];
 };

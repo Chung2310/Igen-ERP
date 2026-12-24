@@ -13,12 +13,12 @@ export const API_COSTS = {
 };
 
 export const walletService = {
-  async checkBalance(userId: string, amount: number) {
+  async checkBalance(userId: string, amount: number, kind?: string) {
     if (amount <= 0) return;
     const context = getAiUsageContext();
     const companyCode = context?.companyCode || (await UserModel.findById(userId).select("companyCode").lean())?.companyCode;
     if (!companyCode) throw quotaError("Không xác định được doanh nghiệp sử dụng AI.", 403);
-    await aiSubscriptionService.available(companyCode.trim().toUpperCase(), Math.ceil(amount), userId);
+    await aiSubscriptionService.available(companyCode.trim().toUpperCase(), Math.ceil(amount), userId, kind);
   },
   // The provider boundary owns reservation and settlement; existing task callers
   // must not debit again after their AI call has already been counted.

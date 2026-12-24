@@ -154,6 +154,22 @@ it("separates chat and creative reservations and releases failed tasks", async (
   await AiUsageModel.updateOne({ _id: usage._id }, { status: "released" });
   expect(await check("chat")).toBe("chat");
 });
+it("limits videos from the included creative wallet to 20% per month", async ({ onTestFinished }) => {
+  const companyCode = "VIDEO_CAP";
+  const now = new Date("2026-03-02T12:00:00Z");
+  onTestFinished(async () => {
+    await Promise.all([CompanyModel.deleteOne({ code: companyCode }), AiUsageModel.deleteMany({ companyCode })]);
+  });
+  await CompanyModel.create({ code: companyCode, name: companyCode, ownerEmail: "video@example.test", serviceSubscription: {
+    ...sub, contract: { ...contract, limits: { ...contract.limits, creative: 50 } },
+  } });
+  const reserve = (kind: string, cost: number) => mongoose.connection.transaction(session => reserveErpCredit(companyCode, kind, cost, now, session));
+  expect(await reserve("video", 10)).toBe("creative");
+  await AiUsageModel.create({ companyCode, billingScope: "creative", kind: "video", requestKey: "included-video-used",
+    units: 1, creditCost: 10, status: "succeeded", createdAt: now, completedAt: now, expiresAt: now });
+  expect((await reserve("video", 0.01))).toBeUndefined();
+  expect(await reserve("image", 1)).toBe("creative");
+});
 it("checks amount, extends only the existing tenant once, and holds conflicting paid orders", async () => {
   const fake = { paymentRequests: { create: async () => ({ checkoutUrl: "https://example.test/pay", accountNumber: "1", accountName: "ERP", qrCode: "qr" }) } };
   const input = { planCode: "basic" as const, payment: "year" as const, scale: seats, industryPackage: "none" as const,

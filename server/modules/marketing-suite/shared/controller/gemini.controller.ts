@@ -1062,7 +1062,7 @@ export const geminiController = {
         return res.status(401).json({ status: "error", message: "Yêu cầu đăng nhập" });
       }
 
-      await walletService.checkBalance(userId, API_COSTS.GEMINI_VIDEO);
+      await walletService.checkBalance(userId, API_COSTS.GEMINI_VIDEO, "video");
       const result = await billAiCall<{ url: string; isMock: boolean; jobId?: string }>("video", modelName || "google/veo-3.1-fast", () =>
         geminiService.generateVideo(prompt, durationSeconds, {
           aspectRatio,
@@ -1071,7 +1071,7 @@ export const geminiController = {
           referenceVideoUri,
           referenceImageUris,
           frameMode,
-        })
+        }), { durationSeconds: Number(durationSeconds), resolution }
       );
 
       let record = null;

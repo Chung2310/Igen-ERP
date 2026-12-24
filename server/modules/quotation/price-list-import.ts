@@ -366,11 +366,19 @@ function mappedHeaders(rows: PriceListAnalysisRow[], mappings: PriceListSheetMap
   return headers;
 }
 
-export async function extractCatalogProducts(file: PriceList, mappings?: PriceListSheetMapping[]): Promise<PriceListImportResult> {
+export async function extractCatalogProducts(
+  file: PriceList,
+  mappings?: PriceListSheetMapping[],
+  runAi?: <T>(kind: string, work: () => Promise<T>) => Promise<T>,
+): Promise<PriceListImportResult> {
   const rows = file.analysisRows ?? extractPriceListRows(file);
   const { headers: automaticHeaders, unstructured } = findHeaders(rows);
   const headers = mappings ? mappedHeaders(rows, mappings) : automaticHeaders;
   const structured = readStructuredProducts(rows, headers);
-  const unstructuredProducts = !mappings && unstructured.length && !structured.products.length ? await readUnstructuredProducts(file.originalFilename, unstructured) : [];
+  const unstructuredProducts = !mappings && unstructured.length && !structured.products.length
+    ? await (runAi
+      ? runAi("price_list_import", () => readUnstructuredProducts(file.originalFilename, unstructured))
+      : readUnstructuredProducts(file.originalFilename, unstructured))
+    : [];
   return { products: deduplicateProducts([...structured.products, ...unstructuredProducts]), skippedRows: structured.skippedRows };
 }

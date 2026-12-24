@@ -1,6 +1,7 @@
 export type AiCreditPricingOptions = {
   resolution?: string;
   durationSeconds?: number;
+  characterCount?: number;
   creditCost?: number;
 };
 
@@ -22,9 +23,17 @@ export const AI_CREDIT_PRICES = {
     geminiOmni1080pPerSecond: 3,
     heygenAvatar6TurboPerSecond: 1.45,
     heygenAvatarIIIperSecond: 0.29,
-    heygenAveragePerSecond: 1.044,
+    heygenAveragePerSecond: 1.04,
+  },
+  voice: {
+    elevenLabsV4PerThousandCharacters: 3.24,
+    elevenLabsTurboPerThousandCharacters: 1.62,
   },
 } as const;
+
+function roundCredit(value: number): number {
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
 
 function normalizedModel(model: string): string {
   return model.trim().toLowerCase().replace(/:[^/]+$/, "");
@@ -52,6 +61,14 @@ export function getAiCreditCost(kind: string, model: string, options: AiCreditPr
   if (kind === "assistant_operation") return AI_CREDIT_PRICES.assistantOperation;
   if (kind === "text") return chatModelPrice(id) ?? 1;
 
+  if (["voice", "voice_preview", "audio"].includes(kind) && /eleven/.test(id)) {
+    const modelPrice = /turbo|flash/.test(id)
+      ? AI_CREDIT_PRICES.voice.elevenLabsTurboPerThousandCharacters
+      : AI_CREDIT_PRICES.voice.elevenLabsV4PerThousandCharacters;
+    const characters = Number.isFinite(options.characterCount) ? Math.max(0, Math.floor(Number(options.characterCount))) : 0;
+    return Math.max(1, roundCredit(modelPrice * characters / 1_000));
+  }
+
   if (kind === "image") {
     const resolution = resolutionOf(options.resolution);
     if (/gemini-(?:3-pro-image|nano-banana-pro)|banana-pro/.test(id)) {
@@ -73,7 +90,7 @@ export function getAiCreditCost(kind: string, model: string, options: AiCreditPr
           ? AI_CREDIT_PRICES.video.heygenAvatarIIIperSecond
           : AI_CREDIT_PRICES.video.heygenAveragePerSecond;
       const amount = duration > 0 ? perSecond * duration : perSecond;
-      return Math.round(amount * 10) / 10;
+      return roundCredit(amount);
     }
     if (/google\/gemini-omni-1\.2-flash/.test(id) && resolutionOf(options.resolution) === "1080p") {
       return duration > 0 ? AI_CREDIT_PRICES.video.geminiOmni1080pPerSecond * duration : AI_CREDIT_PRICES.video.geminiOmni1080pPerSecond;
@@ -85,7 +102,7 @@ export function getAiCreditCost(kind: string, model: string, options: AiCreditPr
 
 export function normalizeAiCreditAmount(value: number): number {
   if (!Number.isFinite(value) || value <= 0) throw new Error("Chi phí Credit AI phải lớn hơn 0.");
-  const rounded = Math.round(value * 10) / 10;
-  if (Math.abs(value - rounded) > 1e-8) throw new Error("Chi phí Credit AI chỉ hỗ trợ bước 0,1.");
+  const rounded = roundCredit(value);
+  if (Math.abs(value - rounded) > 1e-8) throw new Error("Chi phí Credit AI chỉ hỗ trợ bước 0,01.");
   return rounded;
 }

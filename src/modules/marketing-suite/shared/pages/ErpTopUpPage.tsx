@@ -2,11 +2,11 @@ import { useEffect, useState } from "react";
 import { ConfirmDialog } from "../../../../components/common/ConfirmDialog";
 import { ErpRefreshButton } from "../../../../components/common/ErpRefreshButton";
 import { getAccessToken } from "../../../../services/authService";
-import { quoteTopUp, topUpTerm, topUpKinds, topUpLabels, type TopUpKind, type TopUpOffer, type TopUpSummary } from "../../../../shared/erpTopUp";
+import { quoteTopUp, topUpTerm, topUpKinds, topUpLabels, type TopUpLedgerKind, type TopUpKind, type TopUpOffer, type TopUpSummary } from "../../../../shared/erpTopUp";
 
 const fmt = (n: number) => n.toLocaleString("vi-VN");
 const when = (iso: string) => new Date(iso).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "short" });
-const unit = (key: TopUpKind) => key === "storage" ? "GB" : "credit";
+const unit = (key: TopUpLedgerKind) => key === "storage" ? "GB" : "credit";
 const descriptions = {
   assistant: "Dùng cho các tác vụ của Trợ lý AI.",
   credit: "Dùng chung cho các tác vụ AI, gồm cả Trợ lý AI.",
@@ -125,6 +125,12 @@ export function ErpTopUpPage({ company }: { company: string }) {
               <p className="mt-auto pt-4 text-on-surface-variant">Chưa mở bán cho doanh nghiệp này.</p>}
           </article>;
         })}
+        <article className="flex min-w-0 flex-col rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 shadow-sm sm:p-5">
+          <h3 className="text-balance text-base font-semibold">{topUpLabels["video-gift"]}</h3>
+          <p className="my-2 text-xl font-semibold tabular-nums">Còn {fmt(data.balance["video-gift"])} credit</p>
+          <p className="text-pretty text-on-surface-variant">Credit tặng theo gói, chỉ dùng tạo video và hết hạn sau 60 ngày kể từ khi kích hoạt.</p>
+          {data.videoGiftExpiresAt && <p className="mt-2 text-on-surface-variant">Lô sắp hết hạn: {when(data.videoGiftExpiresAt)}</p>}
+        </article>
       </div>
       <h3 className="text-base font-semibold">Lịch sử nạp thêm</h3>
       {!data.orders.length && <p className="text-on-surface-variant">Chưa có đơn nạp thêm.</p>}

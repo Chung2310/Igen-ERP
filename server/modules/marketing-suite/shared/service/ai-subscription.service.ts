@@ -52,13 +52,13 @@ export const aiSubscriptionService = {
     return { ...value, remaining: Math.max(0, value.aiLimit - value.used - value.reserved),
       status: value.expiresAt <= new Date() ? "expired" as const : value.status };
   },
-  async available(companyCode: string, units = 1, userId?: string) {
+  async available(companyCode: string, units = 1, userId?: string, kind?: string) {
     companyCode = companyCode.trim().toUpperCase();
     await this.recoverExpired(companyCode);
     const context = getAiUsageContext();
     const extra = await topUpBalance(companyCode);
     const paidCredits = Math.max((await aiCreditService.balance(companyCode)).credits, await availableErpCredit(companyCode),
-      extra.credit + (context?.assistantModel ? extra.assistant : 0));
+      extra.credit + (context?.assistantModel ? extra.assistant : 0) + (kind === "video" ? extra["video-gift"] : 0));
     if (context?.creditOnly) {
       if ((context.billingDepth || 0) === 0 && paidCredits < units) throw quotaError(`Credit AI còn ${paidCredits}, tác vụ cần ${units} Credit.`);
       return { remaining: paidCredits, billingScope: "credit" as const };
@@ -143,6 +143,17 @@ export const aiSubscriptionService = {
         }], sessionOpt);
         return usage;
       }
+      const videoGiftDebits = kind === "video"
+        ? await reserveTopUp(context.companyCode, false, creditCost, session, kind, true)
+        : [];
+      if (videoGiftDebits.length) {
+        const [usage] = await AiUsageModel.create([{
+          companyCode: context.companyCode, userId: context.userId, billingScope: "credit", topUpDebits: videoGiftDebits,
+          campaignId: context.campaignId, slotId: context.slotId, requestKey: randomUUID(), kind, model, units: 1, creditCost,
+          expiresAt: new Date(now.getTime() + 60 * 60_000),
+        }], sessionOpt);
+        return usage;
+      }
       if (!context.creditOnly) {
         const userPlan = context.userId && isValidObjectId(context.userId) ? await AiUserSubscriptionModel.findOne({
           userId: context.userId, companyCode: context.companyCode, status: "active",
@@ -164,7 +175,7 @@ export const aiSubscriptionService = {
         }
       }
 
-      const topUpDebits = await reserveTopUp(context.companyCode, Boolean(context.assistantModel) || kind === "assistant_operation", creditCost, session);
+      const topUpDebits = await reserveTopUp(context.companyCode, Boolean(context.assistantModel) || kind === "assistant_operation", creditCost, session, kind);
       if (topUpDebits.length) {
         const [usage] = await AiUsageModel.create([{
           companyCode: context.companyCode, userId: context.userId, billingScope: "credit", topUpDebits,
