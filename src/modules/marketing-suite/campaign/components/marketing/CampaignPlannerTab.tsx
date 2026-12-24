@@ -1035,12 +1035,17 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
     const source = sources[post];
     return source?.kind === 'video' ? source.localFile : undefined;
   }
+  function imageSource(post: number) {
+    const source = sources[post];
+    return source?.kind === 'image' ? source.localFile : undefined;
+  }
   function openVideoEditor(post?: number) {
     const rows = pendingVideos ?? videoDrafts;
     const existing = rows.find(row => row.targets.split(',').map(Number).includes(post ?? 0));
     const target = post ?? (rows.length ? 0 : studioPosts.findIndex((_, i) => !assigned.videoLocks.has(i + 1)) + 1);
     const added: VideoDraft | undefined = target && !existing && !assigned.videoLocks.has(target)
-      ? { key: crypto.randomUUID(), targets: String(target), style: 'amber-talk', notes: '', file: videoSource(target) } : undefined;
+      ? { key: crypto.randomUUID(), targets: String(target), style: imageSource(target) ? 'chalkboard-quiz' : 'amber-talk',
+          slideImage: imageSource(target), preferImage: !!imageSource(target), notes: '', file: videoSource(target) } : undefined;
     setVideoKey(existing?.key ?? added?.key);
     if (existing && !existing.file && !existing.sourceId && !existing.sourceMedia && !existing.driveVideo && videoSource(target)) {
       setEditingVideos(rows.map(row => row === existing ? { ...row, file: videoSource(target) } : row));
@@ -1281,8 +1286,11 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
 
       </div>
 
-      {editingVideos && <CampaignVideoEditor allowMissingSource sourceForPost={videoSource} initialKey={videoKey} rows={editingVideos} locked={assigned.videoLocks} labels={studioPosts} brief={initialBrief} busy={loading}
-        change={setEditingVideos} save={saveVideoEditor}
+      {editingVideos && <CampaignVideoEditor allowMissingSource sourceForPost={videoSource} imageForPost={imageSource} initialKey={videoKey} rows={editingVideos} locked={assigned.videoLocks} labels={studioPosts} brief={initialBrief} busy={loading}
+        change={rows => setEditingVideos(rows.map(row => {
+          const slideImage = imageSource(Number(row.targets.split(',')[0]));
+          return row.slideImage === slideImage ? row : {...row, slideImage, preferImage:!!slideImage};
+        }))} save={saveVideoEditor}
         close={() => { setPendingVideos(editingVideos); setEditingVideos(null); }}
         cancel={() => { setPendingVideos(null); setEditingVideos(null); }} />}
       {showSetup && <MarketingDialog open labelledBy="campaign-setup-title" onClose={() => { if (loading) hideSetupDuringCreation(); else closeSetup(); }} className="p-2 sm:p-4">

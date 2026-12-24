@@ -514,7 +514,11 @@ it('uses a dropped photo as a single-post AI reference and keeps it visible afte
   const photo = new File(['image'], 'coffee.png', { type: 'image/png' });
   fireEvent.drop(screen.getByLabelText('Kéo thả hoặc chọn ảnh, video cho bài 1'), { dataTransfer: { files: [photo] } });
   await screen.findByLabelText('Đổi tệp gốc bài 1');
-  expect(screen.queryByLabelText('Dựng video cho bài 1')).toBeNull();
+  fireEvent.click(screen.getByLabelText('Dựng video cho bài 1'));
+  expect(screen.getByRole<HTMLInputElement>('radio',{name:'Tạo video slide'}).checked).toBe(true);
+  expect(screen.queryByRole('group',{name:'Chọn nguồn video cho video 1'})).toBeNull();
+  expect(screen.getAllByText('coffee.png').length).toBeGreaterThan(0);
+  fireEvent.click(screen.getByText('Hủy'));
   fireEvent.click(screen.getByLabelText('Nhờ AI tạo cho bài 1'));
   fireEvent.click(screen.getByText('Tạo hình ảnh'));
   const src = (await screen.findByAltText('Ảnh tham chiếu đã chọn')).getAttribute('src');
@@ -879,7 +883,10 @@ it('accepts an Explorer file anywhere on the post row, including files without a
   await within(row).findByTitle(image.name);
   expect(screen.queryByText('Lưu tệp')).toBeNull();
   expect(screen.queryByLabelText('Đổi tệp gốc bài 1')).toBeNull();
-  expect(within(row).queryByText('Dựng video')).toBeNull();
+  fireEvent.click(within(row).getByText('Dựng video'));
+  expect(screen.getByRole<HTMLInputElement>('radio',{name:'Tạo video slide'}).checked).toBe(true);
+  expect(screen.getByLabelText('Nội dung slide', {exact:false})).toBeTruthy();
+  fireEvent.click(screen.getByText('Hủy'));
   expect(screen.getByLabelText('Dựng video cho bài 1')).toBeTruthy();
   fireEvent.click(within(row).getByText('Gỡ tệp'));
   expect(within(row).getByText('Dựng video')).toBeTruthy();
