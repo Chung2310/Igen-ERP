@@ -87,10 +87,10 @@ it("uses the saved Studio model, duration and ratio for a queued campaign video"
   video.generate.mockResolvedValue({ jobId: "configured" });
   video.status.mockRejectedValue(new Error("stop after submit"));
   const slot = { mediaType: "video", mediaSource: "ai", studioVideoPrompt: "Test clip",
-    studioPlan: { post: 2, tool: "video", model: "google/gemini-omni-1.1-flash", ratio: "16:9", resolution: "1080p", duration: 9 },
+    studioPlan: { post: 2, tool: "video", model: "bytedance/seedance-2.6-flash", ratio: "16:9", resolution: "1080p", duration: 9 },
   } as IMarketingCampaignSlot;
   await expect(MediaCreatorAgentService.createMedia(slot, { imageMode: "ai" } as IMarketingCampaign)).rejects.toThrow("stop after submit");
-  expect(video.generate).toHaveBeenCalledExactlyOnceWith({ prompt: "Test clip", aspectRatio: "16:9", resolution: "1080p", duration: 9, modelId: "google/gemini-omni-1.1-flash" });
+  expect(video.generate).toHaveBeenCalledExactlyOnceWith({ prompt: "Test clip", aspectRatio: "16:9", resolution: "1080p", duration: 9, modelId: "bytedance/seedance-2.6-flash" });
 });
 
 it("turns a configured infographic into one image using the selected tier", async () => {

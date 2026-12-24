@@ -45,7 +45,7 @@ it("pins language calls to GPT-6 Luna despite legacy primary/fallback model sett
 
   expect(response.text).toBe("Prompt đã chuẩn hoá");
   expect(fetchMock).toHaveBeenCalledTimes(1);
-  expect(JSON.parse(String(fetchMock.mock.calls[0][1].body)).model).toBe(ERP_LLM_MODEL);
+  expect(JSON.parse(String(fetchMock.mock.calls[0][1].body)).models.slice(0, 2)).toEqual([ERP_LLM_MODEL, ERP_LLM_FALLBACK_MODEL]);
   expect(JSON.parse(String(fetchMock.mock.calls[0][1].body))).not.toHaveProperty("temperature");
 });
 
@@ -60,26 +60,27 @@ it("uses the validated assistant chat model from the request context", async () 
     messages: [{ role: "user", content: "fixture" }],
   }));
 
-  expect(JSON.parse(String(fetchMock.mock.calls[0][1].body)).model).toBe("google/gemini-3.8-flash");
+  expect(JSON.parse(String(fetchMock.mock.calls[0][1].body)).models[0]).toBe("google/gemini-3.8-flash");
 });
 
 it('omits unsupported sampling on GPT-6 and preserves compatibility for other models', () => {
   expect(ERP_LLM_MODEL).toBe('openai/gpt-6-luna');
-  expect(ERP_LLM_FALLBACK_MODEL).toBe('anthropic/claude-haiku-5.5');
+  expect(ERP_LLM_FALLBACK_MODEL).toBe('qwen/qwen3.7-flash');
   expect(llmSamplingParameters(ERP_LLM_MODEL, 0.7)).toEqual({});
   expect(llmSamplingParameters('openai/gpt-6-luna', 0.7)).toEqual({});
   expect(llmSamplingParameters('anthropic/claude-haiku-4.5', 0.2)).toEqual({ temperature: 0.2 });
 });
 
-it.each([404, 429, 500, 502, 503, 504])('fails over once to Haiku after HTTP %s, preserving the request', async status => {
+it.each([404, 429, 500, 502, 503, 504])('continues to the next model batch after HTTP %s', async status => {
   vi.stubEnv('OPENROUTER_API_KEY', 'test-key');
   const fetchMock = vi.fn().mockResolvedValueOnce(new Response('unavailable', { status }))
     .mockResolvedValueOnce(Response.json({ choices: [{ message: { content: '{"ok":true}' } }] }));
   vi.stubGlobal('fetch', fetchMock);
   expect((await openrouterChat({ model: 'legacy/model', maxRetries: 4, jsonMode: true, maxTokens: 500, messages: [{ role: 'user', content: 'fixture' }] })).text).toBe('{"ok":true}');
   const bodies = fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init.body)));
-  expect(bodies.map(body => body.model)).toEqual([ERP_LLM_MODEL, ERP_LLM_FALLBACK_MODEL]);
-  expect(bodies[1]).toEqual({ ...bodies[0], model: ERP_LLM_FALLBACK_MODEL });
+  expect(bodies.map(body => body.models[0])).toEqual([ERP_LLM_MODEL, 'thinkingmachines/inkling-2-mini']);
+  expect(bodies[0].messages).toEqual(bodies[1].messages);
+  expect(bodies[0].max_tokens).toBe(bodies[1].max_tokens);
   expect(new Headers(fetchMock.mock.calls[1][1].headers).get('Authorization')).toBe('Bearer test-key');
 });
 

@@ -1056,14 +1056,14 @@ export const geminiController = {
    */
   async generateVideo(req: Request, res: Response) {
     try {
-      const { prompt, durationSeconds, aspectRatio, modelName, resolution, referenceVideoUri, referenceImageUris, frameMode, activeCardId } = req.body;
+      const { prompt, durationSeconds, aspectRatio, modelName, resolution, referenceVideoUri, referenceImageUris, frameMode, generateAudio, activeCardId } = req.body;
       const userId = (req as any).user?.id;
       if (!userId) {
         return res.status(401).json({ status: "error", message: "Yêu cầu đăng nhập" });
       }
 
       await walletService.checkBalance(userId, API_COSTS.GEMINI_VIDEO, "video");
-      const result = await billAiCall<{ url: string; isMock: boolean; jobId?: string }>("video", modelName || "google/veo-3.1-fast", () =>
+      const result = await billAiCall<{ url: string; isMock: boolean; jobId?: string; modelUsed?: string; fallbackModels?: string[]; promptUsed?: string; referenceImageUris?: string[] }>("video", modelName || "google/veo-3.1-fast", () =>
         geminiService.generateVideo(prompt, durationSeconds, {
           aspectRatio,
           modelName,
@@ -1071,6 +1071,7 @@ export const geminiController = {
           referenceVideoUri,
           referenceImageUris,
           frameMode,
+          generateAudio,
         }), { durationSeconds: Number(durationSeconds), resolution }
       );
 
@@ -1080,10 +1081,14 @@ export const geminiController = {
         record = await geminiService.saveGeneratedMediaRecord(userId, "video", result.url, prompt, {
           aspectRatio,
           resolution,
-          modelName,
+          modelName: result.modelUsed || modelName,
           duration: Number(durationSeconds) || 8,
           originalVeoUrl: referenceVideoUri,
-          referenceImageUrls: referenceImageUris,
+          referenceImageUrls: result.referenceImageUris || referenceImageUris,
+          openrouterVideoPrompt: result.promptUsed,
+          openrouterVideoFallbackModels: result.fallbackModels || [],
+          videoFrameMode: frameMode,
+          generateAudio: generateAudio ?? true,
           activeCardId,
           provider: "openrouter",
           openrouterVideoJobId: (result as any).jobId,

@@ -60,7 +60,7 @@ it("uses OPENROUTER_API_KEY for both the OCR primary model and its fallback", as
 
   expect(reading.values).toEqual({ subscriber_code: "TEST-001" });
   expect(usedKeys()).toEqual(["Bearer erp-test-key", "Bearer erp-test-key"]);
-  expect(fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).model)).toEqual([ERP_LLM_MODEL, ERP_LLM_FALLBACK_MODEL]);
+  expect(fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).models?.[0] || JSON.parse(String(init?.body)).model)).toEqual([ERP_LLM_MODEL, "thinkingmachines/inkling-2-mini"]);
 });
 
 it("uses the campaign fallback model for HTTP 403 when the caller opts in", async () => {
@@ -68,15 +68,32 @@ it("uses the campaign fallback model for HTTP 403 when the caller opts in", asyn
   fetchMock.mockResolvedValueOnce(reply("fallback plan"));
   const result = await generateText("test/model", "Campaign plan", { fallbackOnForbidden: true });
   expect(result.text).toBe("fallback plan");
-  expect(fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).model))
+  expect(fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).models?.[0] || JSON.parse(String(init?.body)).model))
     .toEqual([ERP_LLM_MODEL, ERP_LLM_FALLBACK_MODEL]);
 });
 
-it('does not restart a failed Luna/Haiku chain in generateText', async () => {
+it("gives the campaign fallback a fresh configured timeout after the primary times out", async () => {
+  fetchMock.mockImplementation((_url, options) => new Promise((_resolve, reject) => {
+    const signal = options?.signal as AbortSignal;
+    const abort = () => reject(signal.reason);
+    if (signal.aborted) abort();
+    else signal.addEventListener("abort", abort, { once: true });
+  }));
+
+  const started = Date.now();
+  await expect(generateText("test/model", "Campaign plan", { timeoutMs: 1_000, maxRetries: 1 }))
+    .rejects.toMatchObject({ name: "TimeoutError" });
+
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(Date.now() - started).toBeGreaterThanOrEqual(1_400);
+});
+
+it('does not restart an exhausted model chain in generateText', async () => {
   fetchMock.mockResolvedValue(new Response('unavailable', { status: 503 }));
   await expect(generateText('legacy/model', 'Fixture', { keyScope: 'chat-message', maxRetries: 4 })).rejects.toThrow();
-  expect(fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).model)).toEqual([ERP_LLM_MODEL, ERP_LLM_FALLBACK_MODEL]);
-  expect(usedKeys()).toEqual(['Bearer erp-test-key', 'Bearer erp-test-key']);
+  expect(fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).models?.[0] || JSON.parse(String(init?.body)).model))
+    .toEqual([ERP_LLM_MODEL, "thinkingmachines/inkling-2-mini", "microsoft/phi-4"]);
+  expect(usedKeys()).toEqual(['Bearer erp-test-key', 'Bearer erp-test-key', 'Bearer erp-test-key']);
 });
 
 it("sends no provider request when OPENROUTER_API_KEY is blank", async () => {

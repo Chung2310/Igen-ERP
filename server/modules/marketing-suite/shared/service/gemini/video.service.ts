@@ -17,8 +17,9 @@ export class GeminiVideoService {
       referenceVideoUri?: string;
       referenceImageUris?: string[];
       frameMode?: "standard" | "first_last";
+      generateAudio?: boolean;
     }
-  ): Promise<{ url: string; isMock: boolean }> {
+  ): Promise<{ url: string; isMock: boolean; jobId: string; modelUsed: string; fallbackModels: string[]; promptUsed: string; referenceImageUris: string[] }> {
     let actualPrompt = prompt;
     try {
       const parsed = safeParseJson(prompt);
@@ -31,7 +32,7 @@ export class GeminiVideoService {
       // not JSON, use as is
     }
 
-    const { jobId } = await openrouterVideoService.createVideoTask(
+    const task = await openrouterVideoService.createVideoTask(
       actualPrompt,
       options?.modelName,
       durationSeconds,
@@ -40,13 +41,63 @@ export class GeminiVideoService {
         resolution: options?.resolution,
         referenceImageUris: options?.referenceImageUris,
         frameMode: options?.frameMode,
+        generateAudio: options?.generateAudio,
       }
     );
-    return { url: `pending://openrouter/${jobId}`, isMock: false, jobId } as any;
+    return { url: `pending://openrouter/${task.jobId}`, isMock: false, jobId: task.jobId, modelUsed: task.modelUsed, fallbackModels: task.fallbackModels, promptUsed: actualPrompt, referenceImageUris: task.referenceImageUris };
   }
 
   async getOpenRouterVideoTaskStatus(jobId: string) {
     return openrouterVideoService.getTaskStatus(jobId);
+  }
+
+  async retryFailedVideoRecord(recordId: string, userId: string, failedJobId: string): Promise<"started" | "claimed" | "exhausted"> {
+    const current = await AIMediaModel.findOne({ _id: recordId, userId, "metadata.openrouterVideoJobId": failedJobId }).lean();
+    if (!current) return "claimed";
+    const fallbackModels = current?.metadata?.openrouterVideoFallbackModels || [];
+    if (!fallbackModels.length) return "exhausted";
+
+    const claimed = await AIMediaModel.findOneAndUpdate(
+      { _id: recordId, userId, "metadata.openrouterVideoJobId": failedJobId, "metadata.status": "processing" },
+      { $set: { "metadata.status": "fallback_starting" } },
+      { new: true },
+    ).lean();
+    if (!claimed) return "claimed";
+
+    try {
+      const nextModel = fallbackModels[0];
+      const task = await openrouterVideoService.createVideoTask(
+        claimed.metadata?.openrouterVideoPrompt || claimed.prompt,
+        nextModel,
+        Number(claimed.metadata?.duration) || 8,
+        {
+          aspectRatio: claimed.metadata?.aspectRatio,
+          resolution: claimed.metadata?.resolution,
+          referenceImageUris: claimed.metadata?.referenceImageUrls,
+          frameMode: claimed.metadata?.videoFrameMode,
+          generateAudio: claimed.metadata?.generateAudio,
+        },
+      );
+      await AIMediaModel.findByIdAndUpdate(recordId, {
+        url: `pending://openrouter/${task.jobId}`,
+        "metadata.openrouterVideoJobId": task.jobId,
+        "metadata.openrouterVideoFallbackModels": task.fallbackModels,
+        "metadata.modelName": task.modelUsed,
+        "metadata.status": "processing",
+        "metadata.progress": 1,
+        "metadata.error": "",
+      });
+      this.pollOpenRouterVideoStatusBackground(recordId, task.jobId, userId);
+      return "started";
+    } catch (error) {
+      await AIMediaModel.findByIdAndUpdate(recordId, {
+        "metadata.status": "failed",
+        "metadata.error": error instanceof Error ? error.message.slice(0, 500) : "Video fallback failed.",
+        "metadata.openrouterVideoFallbackModels": [],
+        "metadata.progress": 0,
+      });
+      return "exhausted";
+    }
   }
 
   /**
@@ -56,19 +107,20 @@ export class GeminiVideoService {
     console.log(`[OpenRouter Video Poll] Started for record ${recordId}, job ${jobId}`);
 
     let attempts = 0;
+    let activeJobId = jobId;
     const maxAttempts = 60;
 
     const runPoll = async () => {
       try {
-        const result = await openrouterVideoService.getTaskStatus(jobId);
-        console.log(`[OpenRouter Video Poll] Record ${recordId} status: ${result.status}`);
+        const result = await openrouterVideoService.getTaskStatus(activeJobId);
+        console.log(`[OpenRouter Video Poll] Record ${recordId} job ${activeJobId} status: ${result.status}`);
 
         if (result.status === "completed") {
-          const videoBuffer = await openrouterVideoService.downloadVideo(jobId, result.unsignedUrl);
+          const videoBuffer = await openrouterVideoService.downloadVideo(activeJobId, result.unsignedUrl);
           const cloudinaryUrl = await cloudinaryService.uploadMediaBuffer(
             videoBuffer,
             "igen_erp/marketing/video",
-            `openrouter_${jobId}`
+            `openrouter_${activeJobId}`
           );
           const record = await AIMediaModel.findByIdAndUpdate(
             recordId,
@@ -93,14 +145,19 @@ export class GeminiVideoService {
         }
 
         if (result.status === "failed") {
-          await AIMediaModel.findByIdAndUpdate(recordId, {
-            "metadata.status": "failed",
-            "metadata.error": result.error || "Lỗi tạo video từ OpenRouter",
-            "metadata.progress": 0,
-          });
+          const retry = await this.retryFailedVideoRecord(recordId, userId, activeJobId);
+          if (retry === "exhausted") {
+            await AIMediaModel.findOneAndUpdate(
+              { _id: recordId, "metadata.openrouterVideoJobId": activeJobId, "metadata.status": "processing" },
+              {
+                "metadata.status": "failed",
+                "metadata.error": result.error || "OpenRouter video generation failed.",
+                "metadata.progress": 0,
+              },
+            );
+          }
           return;
         }
-
         const currentProgress = typeof result.progress === "number" && result.progress > 0
           ? result.progress
           : Math.min(5 + attempts * 7, 95);
@@ -118,7 +175,7 @@ export class GeminiVideoService {
           });
         }
       } catch (error) {
-        console.error(`[OpenRouter Video Poll] Error polling job ${jobId}:`, error);
+        console.error(`[OpenRouter Video Poll] Error polling job ${activeJobId}:`, error);
         attempts++;
         if (attempts < maxAttempts) {
           setTimeout(runPoll, 10000);
