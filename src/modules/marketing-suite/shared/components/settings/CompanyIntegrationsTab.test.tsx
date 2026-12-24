@@ -11,7 +11,7 @@ vi.mock("../../services/socialIntegrationService", async importOriginal => ({ so
   validateFacebookIntegration: vi.fn(), validateZaloIntegration: vi.fn(), validateTikTokIntegration: vi.fn(),
 } }));
 vi.mock("../../services/authService", () => ({ getAccessToken: () => "test-session" }));
-vi.mock("../../../../../pages/Toast", () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
+vi.mock("../../../../../pages/Toast", () => ({ toast: { warning: vi.fn(), success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 vi.mock("./OrderSheetConfigCard", () => ({ default: () => null }));
 
 const originalDialogMethods = ["showModal", "close"].map((name) => [name, Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, name)] as const);
@@ -171,4 +171,17 @@ it("returns to Zalo and announces the result after authorization", async () => {
   } finally {
     window.history.replaceState(null, "", originalUrl);
   }
+});
+
+it("warns when Facebook connects only part of the selection", async () => {
+  const { toast } = await import("../../../../../pages/Toast");
+  vi.mocked(socialIntegrationService.getIntegrations).mockResolvedValue([]);
+  render(<CompanyIntegrationsTab userProfile={{ email: "user@erp.test", companyCode: "ERP", role: "admin" }} />);
+  const warning = "Đã kết nối 1/2 Fanpage. Đã hết hạn mức.";
+  fireEvent(window, new MessageEvent("message", {
+    origin: window.location.origin,
+    data: { type: "FACEBOOK_PAGES_SELECTED", pages: [{ id: "123", name: "Page" }], warning },
+  }));
+  await waitFor(() => expect(toast.warning).toHaveBeenCalledWith(warning, 10000));
+  expect(toast.success).not.toHaveBeenCalled();
 });

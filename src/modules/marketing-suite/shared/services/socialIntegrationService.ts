@@ -104,22 +104,29 @@ export const socialIntegrationService = {
     const params = new URLSearchParams();
     if (platform) params.set("platform", platform);
     if (onQuota) params.set("includeQuota", "1");
-    const query = params.size ? "?" + params : "";
-    const res = await fetch(`/api/v1/social-integrations${query}`, {
-      cache: "no-store",
-      headers: {
-        "Authorization": `Bearer ${getAccessToken()}`,
-      },
-    });
-
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
-      throw new Error(data.message || "Không thể lấy danh sách liên kết mạng xã hội.");
+    const integrations: SocialIntegration[] = [];
+    const headers = { Authorization: "Bearer " + getAccessToken() };
+    let total = 0;
+    for (let page = 1; ; page++) {
+      if (page > 1) {
+        params.set("page", String(page));
+        params.delete("includeQuota");
+      }
+      const query = params.size ? "?" + params : "";
+      const res = await fetch("/api/v1/social-integrations" + query, { cache: "no-store", headers });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.message || "Không thể lấy danh sách liên kết mạng xã hội.");
+      }
+      const result = await res.json();
+      if (page === 1) {
+        if (result.quota) onQuota?.(result.quota);
+        total = Number(result.total) || 0;
+      }
+      const items = result.data || [];
+      integrations.push(...items);
+      if (!items.length || integrations.length >= total) return integrations;
     }
-
-    const result = await res.json();
-    if (result.quota) onQuota?.(result.quota);
-    return result.data || [];
   },
 
   /**
