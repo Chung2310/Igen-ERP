@@ -1,5 +1,7 @@
+import { seedStatus, startSeed, uploadPart, uploadPlan } from "../modules/legal-reference/services/legal-seed";
+import { dailyStatus, toggleDaily, runDaily } from "../modules/legal-reference/services/legal-daily";
 import { getBackfillStatus, startBackfill } from "../modules/legal-reference/services/apibox-backfill.service";
-import { Router } from "express";
+import { Router, raw } from "express";
 import { getDeploymentEnv } from "../config/env";
 import { requireAuth, requirePermission } from "../middleware/auth";
 import { requirePrivilegedSession, requireRealSuperAdmin } from "../middleware/super-admin-auth";
@@ -113,6 +115,41 @@ superAdminRouter.post("/auth/logout", async (req: any, res) => {
   await superAdminAuthService.revokeSession(req.user.sessionId, "logout");
   res.clearCookie("refreshToken");
   return res.json({ status: "ok" });
+});
+
+superAdminRouter.get("/legal-library", async (_req, res) => {
+  try {
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ seed: await seedStatus(), daily: await dailyStatus() });
+  } catch { return res.status(503).json({ message: "Không thể xử lý kho pháp luật. Vui lòng thử lại." }); }
+});
+superAdminRouter.get("/legal-library/upload", async (_req, res) => {
+  try {
+    res.setHeader("Cache-Control", "no-store");
+    res.json(await uploadPlan());
+  } catch { return res.status(503).json({ message: "Không thể xử lý kho pháp luật. Vui lòng thử lại." }); }
+});
+superAdminRouter.put("/legal-library/upload/:index", raw({ type: "application/octet-stream", limit: "960kb", inflate: false }), async (req, res) => {
+  try {
+    if (!await uploadPart(Number(req.params.index), req.body)) return res.status(400).json({ message: "Gói dữ liệu không đúng bản 23/07/2026 hoặc đã bị hỏng." });
+    return res.json({ ok: true });
+  } catch { return res.status(503).json({ message: "Không thể xử lý kho pháp luật. Vui lòng thử lại." }); }
+});
+superAdminRouter.post("/legal-library/:action", async (req, res) => {
+  try {
+    switch (req.params.action) {
+      case "import":
+        if ((await uploadPlan()).length) return res.status(409).json({ message: "Chưa tải đủ dữ liệu." });
+        await startSeed(true);
+        break;
+      case "daily":
+        if (!await runDaily(true)) return res.status(409).json({ message: "Đã chạy hôm nay hoặc chưa thể sử dụng APIBox." });
+        break;
+      case "enable": case "disable": await toggleDaily(req.params.action === "enable"); break;
+      default: return res.sendStatus(404);
+    }
+    return res.status(202).json({ ok: true });
+  } catch { return res.status(503).json({ message: "Không thể xử lý kho pháp luật. Vui lòng thử lại." }); }
 });
 
 superAdminRouter.get("/legal-backfill", async (_req, res) => {

@@ -110,14 +110,23 @@ function present(job: Backfill | null) {
   };
 }
 
+async function seedStarted() {
+  return !!await mongoose.connection.db?.collection<{ _id: string }>("legal_seed_jobs").findOne({ _id: "seed-20260723" });
+}
+
 export async function getBackfillStatus() {
-  return present(await Jobs.findById(jobId).lean());
+  const info = present(await Jobs.findById(jobId).lean());
+  return await seedStarted() ? { ...info, configured: false, replaced: true } : info;
 }
 
 async function processBackfill(owner: string, progress: Progress) {
   const filter = { _id: jobId, owner, status: "running" } as const;
   try {
     while (!progress.finished) {
+      if (await seedStarted()) {
+        await Jobs.updateOne(filter, { $set: { status: "failed", lastError: "Đã chuyển sang kho dữ liệu ban đầu." }, $unset: { owner: 1, leaseUntil: 1 } });
+        return;
+      }
       const key = process.env.APIBOX_API_KEY?.trim();
       if (!key) throw new Error("Missing APIBox key");
       const next = await nextBackfillStep(progress, key);
@@ -136,7 +145,7 @@ async function processBackfill(owner: string, progress: Progress) {
 
 // A single atomic lease across web processes. Only a Superadmin may create the job.
 export async function startBackfill(manual = true) {
-  if (!isApiBoxSyncConfigured()) return null;
+  if (!isApiBoxSyncConfigured() || await seedStarted()) return null;
   if (manual) {
     await Jobs.updateOne({ _id: jobId }, { $setOnInsert: { status: "idle", progress: initialProgress() } }, { upsert: true });
   }

@@ -1,3 +1,4 @@
+import { LegalLibrary } from "../../components/super-admin/LegalLibrary";
 import { superAdminRequest } from "../../services/superAdminRequest";
 import { getApiErrorMessage } from "../../utils/errorMessage";
 import React from "react";
@@ -28,7 +29,7 @@ export default function SuperAdminShell() {
     localStorage.getItem("accessToken") ? "authenticated" : "password"
   );
   
-  const [activeTab, setActiveTab] = React.useState<"overview" | "activity" | "sessions" | "tenants" | "users" | "admins" | "subscriptions" | "assistant-feedback" | "igencut-updates">("overview");
+  const [activeTab, setActiveTab] = React.useState<"overview" | "legal-library" | "activity" | "sessions" | "tenants" | "users" | "admins" | "subscriptions" | "assistant-feedback" | "igencut-updates">("overview");
   const [selectedTenantCode, setSelectedTenantCode] = React.useState<string | null>(null);
   const [challenge, setChallenge] = React.useState(pendingChallenge?.challengeId || "");
   const [email, setEmail] = React.useState("");
@@ -152,6 +153,7 @@ export default function SuperAdminShell() {
 
   const renderActiveTab = () => {
     switch (activeTab) {
+      case "legal-library": return <LegalLibrary />;
       case "activity":
         return <ActivityMonitorPage />;
       case "sessions":
@@ -181,6 +183,7 @@ export default function SuperAdminShell() {
 
   const navItems = [
     { id: "overview" as const, label: "Tổng quan hệ thống", artwork: "overview" },
+    { id: "legal-library" as const, label: "Kho văn bản pháp luật", artwork: "warehouse" },
     { id: "assistant-feedback" as const, label: "Đánh giá trợ lý ERP", artwork: "chart" },
     { id: "activity" as const, label: "Giám sát hoạt động", artwork: "chart" },
     { id: "users" as const, label: "Quản trị tài khoản", artwork: "user" },

@@ -4,6 +4,7 @@ import { superAdminRequest } from "../../services/superAdminRequest";
 import { primaryCreateButtonClass } from "../common/primaryCreateButton";
 
 interface BackfillStatus {
+  replaced?: boolean;
   configured: boolean;
   status: "idle" | "running" | "waiting" | "failed" | "completed";
   scope: "tw" | "dp";
@@ -42,7 +43,7 @@ export function LegalBackfillPanel() {
   const [startError, setStartError] = useState("");
   const [starting, setStarting] = useState(false);
   const [reload, setReload] = useState(0);
-  const active = job?.status === "running" || job?.status === "waiting";
+  const active = !job?.replaced && (job?.status === "running" || job?.status === "waiting");
   const read = useCallback(async (signal: AbortSignal) => {
     try {
       const result = await superAdminRequest(endpoint, { signal, cache: "no-store", suppressErrorToast: true });
@@ -75,6 +76,7 @@ export function LegalBackfillPanel() {
     } finally { setStarting(false); }
   }
 
+  if (job?.replaced) return null;
   const warning = error || (!active && job?.status !== "completed" && startError) || job?.lastError;
   const completed = job?.status === "completed";
   const label = starting ? "Đang khởi động…" : error ? "Kiểm tra lại" : completed ? "Đã đồng bộ"
