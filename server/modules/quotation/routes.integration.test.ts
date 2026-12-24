@@ -17,7 +17,8 @@ import { quotationScopeId } from "./context";
 import { quotationCollectionName } from "./db";
 import * as estimateEngine from "./quote-estimate-adjustment";
 import * as quotationJobs from "./jobs";
-import { aiSubscriptionService } from "../../service/ai-usage.service";
+import * as aiUsageService from "../../service/ai-usage.service";
+const { aiSubscriptionService } = aiUsageService;
 import type { Quote } from "./types";
 
 describe("quotation routes use ERP scope and capability checks", () => {
@@ -58,6 +59,7 @@ describe("quotation routes use ERP scope and capability checks", () => {
   const request = (path: string, actor = "manager", init: RequestInit = {}) => fetch(`${base}${path}`, { ...init, headers: { "Content-Type": "application/json", "x-test-actor": actor, ...init.headers } });
   const scope = () => ({ companyCode, branchId: branch, companyId: quotationScopeId(companyCode, branch) });
   const collection = (name: string) => mongoose.connection.db!.collection(quotationCollectionName(name));
+  const bypassAiCreditBilling = () => vi.spyOn(aiUsageService, "billAiCall").mockImplementation(async (_kind, _model, action) => action());
   it.each(["customer", "estimate"])("clones an approved %s into an independent draft for a new customer", async kind => {
     const original = await collection("quotes").findOne({ _id: quoteId });
     const queue = vi.spyOn(quotationJobs, "queueQuotationExport").mockResolvedValue({ jobId: String(new ObjectId()), status: "queued" } as never);
@@ -172,6 +174,7 @@ describe("quotation routes use ERP scope and capability checks", () => {
     await collection("quoteRequests").insertOne({ ...scope(), _id: source, requestText: "Dịch vụ QA", suggestedProducts: [{ name: "Hạng mục cũ", quantity: 1, unit: "cái" }] });
     await collection("quotes").updateOne({ _id: estimate._id }, { $set: { requestId: String(source) } });
     vi.spyOn(aiSubscriptionService, "available").mockResolvedValue(undefined as never);
+    bypassAiCreditBilling();
     const ai = vi.spyOn(estimateEngine, "adjustEstimateWithRequirements").mockImplementation(async (quote, prompt) => {
       expect(prompt).toContain("4 giờ"); expect(quote.informationNeeded).toEqual([]);
       return estimateEngine.applyAdjustment(quote, estimateEngine.validateAdjustment({ changes: [{ index: 0, quantity: 4 }], additions: [], questions: [] }, quote.lines.length));
@@ -204,6 +207,7 @@ describe("quotation routes use ERP scope and capability checks", () => {
   it("rejects a late AI result if another tab edits or approves the estimate", async () => {
     const estimate = await seedEstimate();
     vi.spyOn(aiSubscriptionService, "available").mockResolvedValue(undefined as never);
+    bypassAiCreditBilling();
     vi.spyOn(estimateEngine, "adjustEstimateWithRequirements").mockImplementation(async quote => {
       await collection("quotes").updateOne({ _id: estimate._id }, { $set: { status: "approved", total: 999, updatedAt: new Date(2000) } });
       return { ...quote, total: 1 };
@@ -512,6 +516,7 @@ describe("quotation routes use ERP scope and capability checks", () => {
     const requirement = "Lắp đặt trọn gói, giao hàng tại Hà Nội trước ngày 30/11.";
     vi.spyOn(aiSubscriptionService, "available").mockResolvedValue(undefined as never);
     const adjust = vi.spyOn(estimateEngine, "adjustEstimateWithRequirements").mockImplementation(async estimate => estimate);
+    bypassAiCreditBilling();
     const converted = await request("/quotes/from-customer", "manager", { method: "POST", body: JSON.stringify({ sourceQuoteId: saved._id, templateId: String(estimateTemplateId), sourceRequirements: requirement, idempotencyKey: String(new ObjectId()) }) });
     expect(converted.status).toBe(201); const estimate = (await converted.json()).quote;
     expect(estimate).toMatchObject({ currency: "USD", subtotal: 10, total: 10, sourceRequirements: requirement }); expect(estimate.lines[0].unitPrice).toBe(10);
