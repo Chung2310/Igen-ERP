@@ -28,6 +28,49 @@ export interface OpenRouterVideoSubmitResult {
   pollingUrl: string;
   modelUsed: string;
   fallbackModels: string[];
+  resolutionUsed?: OpenRouterVideoSubmitOptions["resolution"];
+  durationUsed?: number;
+}
+
+const VIDEO_MODEL_LIMITS: Record<string, {
+  resolutions: readonly OpenRouterVideoSubmitOptions["resolution"][];
+  minDuration: number;
+  maxDuration: number;
+}> = {
+  "bytedance/seedance-2.6-flash": {
+    resolutions: ["720p", "1080p"],
+    minDuration: 4,
+    maxDuration: 30,
+  },
+  "bytedance/seedance-2.0": {
+    resolutions: ["720p", "1080p", "4K"],
+    minDuration: 4,
+    maxDuration: 15,
+  },
+};
+
+const VIDEO_RESOLUTION_RANK: Record<OpenRouterVideoSubmitOptions["resolution"], number> = {
+  "360p": 360,
+  "720p": 720,
+  "1080p": 1080,
+  "4K": 4000,
+};
+
+function optionsForVideoModel(model: string, options: OpenRouterVideoSubmitOptions) {
+  const limits = VIDEO_MODEL_LIMITS[model];
+  if (!limits) return { resolution: options.resolution, duration: options.duration };
+
+  const requestedRank = VIDEO_RESOLUTION_RANK[options.resolution];
+  const supportedResolutions = [...limits.resolutions].sort(
+    (left, right) => VIDEO_RESOLUTION_RANK[left] - VIDEO_RESOLUTION_RANK[right],
+  );
+  const resolution = supportedResolutions.find((item) => VIDEO_RESOLUTION_RANK[item] >= requestedRank)
+    ?? supportedResolutions[supportedResolutions.length - 1];
+
+  return {
+    resolution,
+    duration: Math.max(limits.minDuration, Math.min(limits.maxDuration, options.duration)),
+  };
 }
 
 export interface OpenRouterVideoPollResult {
@@ -103,6 +146,7 @@ export async function openrouterSubmitVideoGeneration(
   let lastError: (Error & { status?: number }) | undefined;
 
   for (const [index, model] of models.entries()) {
+    const modelOptions = optionsForVideoModel(model, options);
     let response: Response;
     try {
       response = await fetch("https://openrouter.ai/api/v1/videos", {
@@ -113,8 +157,8 @@ export async function openrouterSubmitVideoGeneration(
           model,
           prompt: options.prompt,
           aspect_ratio: options.aspectRatio,
-          resolution: options.resolution,
-          duration: options.duration,
+          resolution: modelOptions.resolution,
+          duration: modelOptions.duration,
           generate_audio: options.generateAudio ?? true,
           ...(options.inputReferences?.length ? { input_references: options.inputReferences } : {}),
           ...(options.firstFrameImage ? { frame_images: [{ type: "image_url", image_url: { url: options.firstFrameImage }, frame_type: "first_frame" }] } : {}),
@@ -154,6 +198,8 @@ export async function openrouterSubmitVideoGeneration(
       pollingUrl,
       modelUsed: model,
       fallbackModels: models.slice(index + 1),
+      resolutionUsed: modelOptions.resolution,
+      durationUsed: modelOptions.duration,
     };
   }
   throw lastError ?? new Error("Không có model video khả dụng.");
