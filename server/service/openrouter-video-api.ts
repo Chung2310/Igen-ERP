@@ -1,6 +1,10 @@
 import { AI_PROVIDER_TEMPORARY_ERROR } from "../../src/shared/ai-provider-error";
 
 export const GEMINI_OMNI_VIDEO_MODEL = "google/gemini-omni-1.2-flash";
+export const VIDEO_FALLBACK_MODELS = [
+  "bytedance/seedance-2.6-flash",
+  "bytedance/seedance-2.0",
+] as const;
 
 export type OpenRouterVideoReference =
   | { type: "image_url"; image_url: { url: string } }
@@ -15,12 +19,15 @@ export interface OpenRouterVideoSubmitOptions {
   generateAudio?: boolean;
   inputReferences?: OpenRouterVideoReference[];
   firstFrameImage?: string;
+  allowFallback?: boolean;
 }
 
 export interface OpenRouterVideoSubmitResult {
   id: string;
   status: string;
   pollingUrl: string;
+  modelUsed: string;
+  fallbackModels: string[];
 }
 
 export interface OpenRouterVideoPollResult {
@@ -89,36 +96,67 @@ export async function openrouterSubmitVideoGeneration(
   apiKey: string,
   options: OpenRouterVideoSubmitOptions,
 ): Promise<OpenRouterVideoSubmitResult> {
-  const response = await fetch("https://openrouter.ai/api/v1/videos", {
-    method: "POST",
-    signal: AbortSignal.timeout(120_000),
-    headers: openrouterHeaders(apiKey, true),
-    body: JSON.stringify({
-      model: options.model || GEMINI_OMNI_VIDEO_MODEL,
-      prompt: options.prompt,
-      aspect_ratio: options.aspectRatio,
-      resolution: options.resolution,
-      duration: options.duration,
-      generate_audio: options.generateAudio ?? true,
-      ...(options.inputReferences?.length ? { input_references: options.inputReferences } : {}),
-      ...(options.firstFrameImage ? { frame_images: [{ type: "image_url", image_url: { url: options.firstFrameImage }, frame_type: "first_frame" }] } : {}),
-    }),
-  });
-  if (!response.ok) {
-    const detail = await response.text();
-    throw createOpenRouterHttpError(response.status, detail);
+  const primaryModel = options.model || GEMINI_OMNI_VIDEO_MODEL;
+  const models = options.allowFallback === false
+    ? [primaryModel]
+    : [...new Set([primaryModel, ...VIDEO_FALLBACK_MODELS])];
+  let lastError: (Error & { status?: number }) | undefined;
+
+  for (const [index, model] of models.entries()) {
+    let response: Response;
+    try {
+      response = await fetch("https://openrouter.ai/api/v1/videos", {
+        method: "POST",
+        signal: AbortSignal.timeout(120_000),
+        headers: openrouterHeaders(apiKey, true),
+        body: JSON.stringify({
+          model,
+          prompt: options.prompt,
+          aspect_ratio: options.aspectRatio,
+          resolution: options.resolution,
+          duration: options.duration,
+          generate_audio: options.generateAudio ?? true,
+          ...(options.inputReferences?.length ? { input_references: options.inputReferences } : {}),
+          ...(options.firstFrameImage ? { frame_images: [{ type: "image_url", image_url: { url: options.firstFrameImage }, frame_type: "first_frame" }] } : {}),
+        }),
+      });
+    } catch (error) {
+      lastError = error instanceof Error ? error : new Error(String(error));
+      if (index < models.length - 1) {
+        console.warn(`[OpenRouter Video] Model ${model} request failed; trying ${models[index + 1]}.`);
+        continue;
+      }
+      throw lastError;
+    }
+    if (!response.ok) {
+      const detail = await response.text();
+      lastError = createOpenRouterHttpError(response.status, detail) as Error & { status?: number };
+      if (response.status === 401 || response.status === 402 || /safety|moderation|prohibited|celebrity|copyright/i.test(detail)) throw lastError;
+      if (index < models.length - 1) {
+        console.warn(`[OpenRouter Video] Model ${model} unavailable (HTTP ${response.status}); trying ${models[index + 1]}.`);
+        continue;
+      }
+      throw lastError;
+    }
+    const payload = await response.json() as Record<string, unknown>;
+    const id = typeof payload.id === "string" ? payload.id.trim() : "";
+    if (!id) {
+      lastError = new Error("OpenRouter Videos API không trả về mã tác vụ.");
+      if (index < models.length - 1) continue;
+      throw lastError;
+    }
+    const pollingUrl = typeof payload.polling_url === "string" && payload.polling_url.trim()
+      ? payload.polling_url.trim()
+      : `/api/v1/videos/${encodeURIComponent(id)}`;
+    return {
+      id,
+      status: normalizeVideoStatus(payload.status),
+      pollingUrl,
+      modelUsed: model,
+      fallbackModels: models.slice(index + 1),
+    };
   }
-  const payload = await response.json() as Record<string, unknown>;
-  const id = typeof payload.id === "string" ? payload.id.trim() : "";
-  if (!id) throw new Error("OpenRouter Videos API không trả về mã tác vụ.");
-  const pollingUrl = typeof payload.polling_url === "string" && payload.polling_url.trim()
-    ? payload.polling_url.trim()
-    : `/api/v1/videos/${encodeURIComponent(id)}`;
-  return {
-    id,
-    status: normalizeVideoStatus(payload.status),
-    pollingUrl,
-  };
+  throw lastError ?? new Error("Không có model video khả dụng.");
 }
 
 export async function openrouterPollVideoJob(

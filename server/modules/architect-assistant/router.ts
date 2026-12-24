@@ -11,10 +11,16 @@ import { openrouterChat, openrouterGenerateImage } from "../../service/openroute
 import { config } from "../quotation/config.js";
 import { architectureScope, type ArchitectureActor } from "./scope";
 import { deleteArchitectureAsset, downloadArchitectureImage, storeArchitectureImage, storeArchitectureVideo, type StoredArchitectureAsset } from "./storage";
-import { downloadArchitectureVideo, getArchitectureVideoStatus, startArchitectureVideo } from "./openrouter-video.service";
+import { downloadArchitectureVideo, getArchitectureVideoStatus, startArchitectureVideo, type StartArchitectureVideoInput } from "./openrouter-video.service";
 import { ARCHITECT_ASSISTANT_MODELS } from "./models";
+import { cloudinaryService } from "../marketing-suite/shared/service/cloudinary.service.ts";
 
-type StoredVideoJob = ArchitectureVideoJob & { providerJobId: string };
+type StoredVideoJob = ArchitectureVideoJob & {
+  providerJobId: string;
+  modelUsed: string;
+  fallbackModels: string[];
+  videoRequest?: Omit<StartArchitectureVideoInput, "model">;
+};
 type StoredProject = Omit<ArchitectureProject, "renders" | "videoJobs"> & Pick<ArchitectureActor, "companyCode" | "branchId"> & { createdBy: string; updatedBy: string } & {
   renders: StoredArchitectureAsset[];
   videoJobs: StoredVideoJob[];
@@ -53,7 +59,7 @@ function publicProject(project: StoredProject): ArchitectureProject {
   return {
     ...visible,
     renders: (project.renders || []).map(({ storageAssetId: _storageAssetId, storageResourceType: _storageResourceType, ...asset }) => asset),
-    videoJobs: (project.videoJobs || []).map(({ providerJobId: _providerJobId, ...job }) => job),
+    videoJobs: (project.videoJobs || []).map(({ providerJobId: _providerJobId, modelUsed: _modelUsed, fallbackModels: _fallbackModels, videoRequest: _videoRequest, ...job }) => job),
   };
 }
 
@@ -234,7 +240,7 @@ const videoSchema = Joi.object({
 }).unknown(false);
 
 function publicVideoJob(job: StoredVideoJob): ArchitectureVideoJob {
-  const { providerJobId: _providerJobId, ...visible } = job;
+  const { providerJobId: _providerJobId, modelUsed: _modelUsed, fallbackModels: _fallbackModels, videoRequest: _videoRequest, ...visible } = job;
   return visible;
 }
 
@@ -347,7 +353,6 @@ architectAssistantRouter.post("/projects/:projectId/generate-plan", manage, aiMa
   const model = ARCHITECT_ASSISTANT_MODELS.floorPlan;
   const generated = await billAi(actor, "architect.floorplan.generate", model, () => openrouterChat({
     model,
-    allowFallback: false,
     temperature: 0.35,
     maxTokens: 7000,
     jsonMode: true,
@@ -389,7 +394,6 @@ architectAssistantRouter.post("/projects/:projectId/render", manage, aiManage, r
     useImagesApi: true,
     aspectRatio: value.aspectRatio,
     resolution: value.resolution,
-    allowFallback: false,
     referenceImages: [value.planImage],
     prompt: [
       "Create one photorealistic architectural interior cutaway rendering based on the supplied 2D floor plan.",
@@ -417,7 +421,6 @@ architectAssistantRouter.post("/projects/:projectId/generate-image", manage, aiM
     model,
     exactModel: true,
     useImagesApi: true,
-    allowFallback: false,
     aspectRatio: value.aspectRatio,
     resolution: value.resolution,
     referenceImages: value.referenceImages,
@@ -511,18 +514,27 @@ architectAssistantRouter.post("/projects/:projectId/videos", manage, aiManage, r
   const project = await findProject(db, actor, request.params.projectId);
   const value = parseBody<{ prompt: string; aspectRatio: string; duration: number; resolution: string; generateAudio: boolean; referenceImage?: string }>(videoSchema, request.body);
   const model = ARCHITECT_ASSISTANT_MODELS.video;
-  const started = await billAi(actor, "architect.video.generate", model, () => startArchitectureVideo({
-    model,
+  const referenceImage = value.referenceImage && config.cloudinaryConfigured
+    ? await cloudinaryService.uploadMedia(value.referenceImage, "igen_erp/architect/video-inputs")
+    : value.referenceImage;
+  const videoRequest: Omit<StartArchitectureVideoInput, "model"> = {
     prompt: value.prompt,
     aspectRatio: value.aspectRatio,
     duration: value.duration,
     resolution: value.resolution,
     generateAudio: value.generateAudio,
-    referenceImage: value.referenceImage,
+    referenceImage,
+  };
+  const started = await billAi(actor, "architect.video.generate", model, () => startArchitectureVideo({
+    model,
+    ...videoRequest,
   }));
   const job: StoredVideoJob = {
     id: randomUUID(),
     providerJobId: started.id,
+    modelUsed: started.modelUsed,
+    fallbackModels: started.fallbackModels,
+    videoRequest,
     status: started.status === "in_progress" ? "in_progress" : "pending",
     prompt: value.prompt,
     createdAt: new Date().toISOString(),
@@ -541,7 +553,36 @@ architectAssistantRouter.get("/projects/:projectId/videos/:jobId", route(async (
   }
   const provider = await getArchitectureVideoStatus(job.providerJobId);
   if (provider.status === "failed") {
-    const failed: StoredVideoJob = { ...job, status: "failed", error: (provider.error || "OpenRouter không tạo được video.").slice(0, 500) };
+    const isPolicyFailure = /safety|moderation|prohibited|celebrity|copyright|policy|blocked/i.test(provider.error || "");
+    const remainingFallbacks = job.fallbackModels || [];
+    if (remainingFallbacks.length && job.videoRequest && !isPolicyFailure) {
+      try {
+        const started = await startArchitectureVideo({ model: remainingFallbacks[0], ...job.videoRequest });
+        const retried: StoredVideoJob = {
+          ...job,
+          providerJobId: started.id,
+          modelUsed: started.modelUsed,
+          fallbackModels: started.fallbackModels,
+          status: started.status === "in_progress" ? "in_progress" : "pending",
+          error: undefined,
+        };
+        const updated = await updateProject(db, actor, project, project.revision, { videoJobs: (project.videoJobs || []).map(item => item.id === job.id ? retried : item) });
+        response.json({ job: publicVideoJob(retried), project: updated });
+        return;
+      } catch (error) {
+        const failed: StoredVideoJob = {
+          ...job,
+          status: "failed",
+          fallbackModels: [],
+          videoRequest: undefined,
+          error: (error instanceof Error ? error.message : "Video fallback failed.").slice(0, 500),
+        };
+        const updated = await updateProject(db, actor, project, project.revision, { videoJobs: (project.videoJobs || []).map(item => item.id === job.id ? failed : item) });
+        response.json({ job: publicVideoJob(failed), project: updated });
+        return;
+      }
+    }
+    const failed: StoredVideoJob = { ...job, status: "failed", fallbackModels: [], videoRequest: undefined, error: (provider.error || "OpenRouter video generation failed.").slice(0, 500) };
     const updated = await updateProject(db, actor, project, project.revision, { videoJobs: (project.videoJobs || []).map(item => item.id === job.id ? failed : item) });
     response.json({ job: publicVideoJob(failed), project: updated });
     return;
@@ -553,8 +594,8 @@ architectAssistantRouter.get("/projects/:projectId/videos/:jobId", route(async (
   }
   if (!config.cloudinaryConfigured) throw new ConflictError("CONFLICT", "ERP chÆ°a cáº¥u hÃ¬nh kho lÆ°u video Cloudinary.");
   const bytes = await downloadArchitectureVideo(provider.contentUrl);
-  const asset = await storeArchitectureVideo(bytes, actor, ARCHITECT_ASSISTANT_MODELS.video, job.prompt);
-  const completed: StoredVideoJob = { ...job, status: "completed", assetId: asset.id };
+  const asset = await storeArchitectureVideo(bytes, actor, job.modelUsed, job.prompt);
+  const completed: StoredVideoJob = { ...job, status: "completed", fallbackModels: [], videoRequest: undefined, assetId: asset.id };
   const updated = await updateProject(db, actor, project, project.revision, {
     renders: [...(project.renders || []), asset].slice(-60),
     videoJobs: (project.videoJobs || []).map(item => item.id === job.id ? completed : item),

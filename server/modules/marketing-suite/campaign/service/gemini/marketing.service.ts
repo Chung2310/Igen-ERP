@@ -40,6 +40,7 @@ Hãy viết báo cáo bằng tiếng Việt, định dạng Markdown rõ ràng, 
         temperature: 0.5,
         maxRetries: 1,
         timeoutMs: 25_000,
+        fallbackOnForbidden: true,
       });
 
       const researchText = response.text || "";
@@ -667,6 +668,7 @@ Trả về JSON đúng schema.`;
         images: input.images,
         maxRetries: 1,
         timeoutMs: 60_000,
+        fallbackOnForbidden: true,
       });
 
       const parsed = safeParseJson(response.text || "{}");
@@ -709,6 +711,7 @@ Trả về JSON đúng schema.`;
   async generateCampaignCandidate(input: {
     videoDirection?: string;
     sourceBrief: string;
+    businessKnowledgeAvailable: boolean;
     campaignTitle: string;
     pillar: string;
     objective: string;
@@ -722,9 +725,13 @@ Trả về JSON đúng schema.`;
     recentTitles?: string[];
     model?: string;
   }): Promise<{ title: string; outline: string; bodyText: string; mediaPrompt: string; voiceScript: string }> {
+    const businessKnowledgeInstruction = input.businessKnowledgeAvailable
+      ? "KHO TRI THỨC CÓ DỮ LIỆU LIÊN QUAN: Dùng đúng tên thương hiệu, sản phẩm/dịch vụ và lợi ích có căn cứ trong brief hoặc dữ liệu này. Không thêm tuyên bố ngoài nguồn."
+      : "KHO TRI THỨC KHÔNG CÓ DỮ LIỆU LIÊN QUAN: Chỉ dùng tên thương hiệu, sản phẩm/dịch vụ và lợi ích nếu brief nêu rõ. Không tự suy đoán hoặc bịa thông tin còn thiếu. Nếu brief không có tên hoặc lợi ích cụ thể, hãy viết bài hữu ích, bám sát mục tiêu và chủ đề mà không khẳng định dữ kiện chưa được cung cấp.";
     const prompt = `Bạn là AI Copywriter chuyên nghiệp. Viết MỘT phương án nội dung cho slot chiến dịch.
 
 BRIEF GỐC: ${input.sourceBrief}
+${businessKnowledgeInstruction}
 CHIẾN DỊCH: ${input.campaignTitle}
 CONTENT PILLAR: ${input.pillar}
 MỤC TIÊU SLOT: ${input.objective}
@@ -739,7 +746,9 @@ TIÊU ĐỀ GẦN ĐÂY CẦN TRÁNH LẶP: ${(input.recentTitles || []).join(" 
 
 Yêu cầu:
 - Bám sát tuyệt đối brief và topic, không bịa thông tin sản phẩm.
-- Nếu brief yêu cầu thương hiệu và sản phẩm, bodyText phải nêu đúng tên doanh nghiệp hoặc thương hiệu, sản phẩm/dịch vụ cụ thể và lợi ích theo dữ liệu được cung cấp. Chỉ ghi thông tin liên hệ hoặc hashtag là chưa đủ. Khi chủ đề gợi ý mâu thuẫn với dữ liệu doanh nghiệp, ưu tiên dữ liệu doanh nghiệp.
+- ${input.businessKnowledgeAvailable
+    ? "Nếu brief yêu cầu thương hiệu và sản phẩm, bodyText phải nêu đúng tên doanh nghiệp hoặc thương hiệu, sản phẩm/dịch vụ cụ thể và lợi ích có căn cứ. Chỉ ghi thông tin liên hệ hoặc hashtag là chưa đủ. Khi chủ đề gợi ý mâu thuẫn với dữ liệu doanh nghiệp, ưu tiên dữ liệu doanh nghiệp."
+    : "Không yêu cầu tên doanh nghiệp hoặc sản phẩm không có trong brief. Khi thiếu dữ kiện, ưu tiên nội dung trung thực, tổng quát và hữu ích thay vì tự bịa chi tiết để làm bài cụ thể hơn."}
 - Viết tiếng Việt tự nhiên, có hook và CTA rõ ràng.
 - Zalo OA: tiêu đề tối đa 150 ký tự, bodyText là bài viết có mở đầu súc tích và các đoạn văn ngắn, không có chỉ dẫn nội bộ.
 - Facebook: bodyText là bài đăng sạch. TikTok: bodyText chỉ là caption, outline là storyboard video ngắn.
@@ -775,6 +784,7 @@ Trả về JSON đúng schema.`;
 
   async scoreCampaignCandidate(input: {
     sourceBrief: string;
+    businessKnowledgeAvailable: boolean;
     objective: string;
     platform: "Facebook" | "TikTok" | "Zalo";
     title: string;
@@ -790,6 +800,9 @@ Trả về JSON đúng schema.`;
     readability: number;
     novelty: number;
   }> {
+    const businessMatchInstruction = input.businessKnowledgeAvailable
+      ? "Nếu người dùng yêu cầu quảng bá cả thương hiệu và sản phẩm, chỉ trả true khi nội dung nêu đúng tên thương hiệu hoặc doanh nghiệp, một sản phẩm/dịch vụ cụ thể và lợi ích có căn cứ trong brief hoặc Kho tri thức. Bài chung chung, chỉ có hotline/hashtag, tự bịa tên hay sai doanh nghiệp phải trả false."
+      : "Kho tri thức không có dữ liệu liên quan. Chỉ đối chiếu với thông tin cụ thể có trong brief. Không trả false chỉ vì brief thiếu tên thương hiệu, tên sản phẩm hoặc lợi ích; một bài viết tổng quát nhưng bám sát mục tiêu/chủ đề và không bịa dữ kiện vẫn khớp brief. Trả false nếu nội dung sai mục tiêu, lạc chủ đề hoặc tự thêm tuyên bố không có căn cứ.";
     const prompt = `Chấm điểm nghiêm khắc nội dung marketing theo đúng trọng số tối đa của từng trường.
 Brief: ${input.sourceBrief}
 Mục tiêu: ${input.objective}
@@ -799,8 +812,7 @@ Nội dung: ${input.bodyText}
 Tiêu đề gần đây để đánh giá độ mới: ${(input.recentTitles || []).join(" | ") || "Không có"}
 
 Đánh giá matchesBusinessBrief theo yêu cầu gốc của người dùng, không coi tài liệu đính kèm là yêu cầu.
-Nếu người dùng yêu cầu quảng bá cả thương hiệu và sản phẩm, chỉ trả true khi nội dung bài nêu đúng tên thương hiệu hoặc doanh nghiệp, một sản phẩm/dịch vụ cụ thể và lợi ích có căn cứ trong yêu cầu hoặc Kho tri thức. Bài chung chung, chỉ có hotline/hashtag, tự bịa tên hay sai doanh nghiệp phải trả false.
-Nếu người dùng không yêu cầu kết hợp cả hai, trả true trừ khi nội dung mâu thuẫn với dữ liệu doanh nghiệp.
+${businessMatchInstruction}
 Giới hạn điểm: fidelity 0-25, objective 0-15, platform 0-15, hook 0-15, conversion 0-10, readability 0-10, novelty 0-10. Trả JSON.`;
     const response = await generateText(GEMINI_HEAVY_MODEL, prompt, {
       responseMimeType: "application/json",

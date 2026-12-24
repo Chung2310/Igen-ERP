@@ -8,6 +8,54 @@ export const RECRAFT_IMAGE_MODEL = "recraft/recraft-v4.1-flash";
 export const IMAGE_EDIT_MODEL = "google/gemini-3.1-flash-image";
 export const TRANSPARENT_IMAGE_EDIT_MODEL = "openai/gpt-image-2.6-flare";
 export const RECRAFT_ASPECT_RATIOS = new Set(["1:1", "4:3", "3:4", "16:9", "9:16"]);
+const IMAGE_FALLBACK_MODELS = [
+  IMAGE_EDIT_MODEL,
+  "google/gemini-3.1-flash-lite-image",
+  "microsoft/mai-image-2.7-flash",
+  "openai/gpt-image-2.6-flare",
+];
+const TRANSPARENT_IMAGE_FALLBACK_MODELS = [
+  TRANSPARENT_IMAGE_EDIT_MODEL,
+  "microsoft/mai-image-2.7-flash",
+];
+
+export function getImageFallbackModels(primaryModel: string, transparent = false): string[] {
+  const configuredModels = (process.env.OPENROUTER_FALLBACK_IMAGE_MODELS
+    || process.env.OPENROUTER_FALLBACK_IMAGE_MODEL
+    || "")
+    .split(",")
+    .map((model) => model.trim())
+    .filter(Boolean)
+    .map((model) => model.includes("/") ? model : model.startsWith("gemini-") ? `google/${model}` : model.startsWith("gpt-") ? `openai/${model}` : model);
+  const supportedTransparentModels = new Set(TRANSPARENT_IMAGE_FALLBACK_MODELS);
+  const candidates = transparent
+    ? [...configuredModels.filter((model) => supportedTransparentModels.has(model)), ...TRANSPARENT_IMAGE_FALLBACK_MODELS]
+    : [...configuredModels, ...IMAGE_FALLBACK_MODELS];
+  return [...new Set(candidates)].filter((model) => model !== primaryModel);
+}
+
+export async function withImageModelFallback<T>(
+  primaryModel: string,
+  attempt: (model: string) => Promise<T>,
+  options: { enabled?: boolean; transparent?: boolean } = {},
+): Promise<T> {
+  const models = options.enabled === false
+    ? [primaryModel]
+    : [primaryModel, ...getImageFallbackModels(primaryModel, options.transparent)];
+  let lastError: unknown;
+  for (const [index, model] of models.entries()) {
+    try {
+      if (index > 0) console.warn(`[OpenRouter Image] Model ${models[index - 1]} unavailable; trying fallback=${model}`);
+      return await attempt(model);
+    } catch (error) {
+      lastError = error;
+      const status = (error as { status?: number })?.status;
+      const detail = error instanceof Error ? error.message : String(error);
+      if (status === 401 || status === 402 || /content.filter|prohibited|safety|moderation|policy/i.test(detail) || index === models.length - 1) throw error;
+    }
+  }
+  throw lastError ?? new Error("Không có model ảnh khả dụng.");
+}
 
 export interface OpenRouterImagesApiOptions {
   background?: "auto" | "transparent" | "opaque";

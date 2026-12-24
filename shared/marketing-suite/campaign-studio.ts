@@ -1,7 +1,7 @@
 import type { AssistantChartType } from '../../src/shared/assistant-chart';
 import type { AssistantImageAspectRatio, AssistantImageTier } from '../../src/shared/assistant-image-generation';
 
-export const campaignVideoModels = ['google/gemini-omni-1.2-flash', 'google/gemini-omni-1.1-flash'] as const;
+export const campaignVideoModels = ['google/gemini-omni-1.2-flash', 'bytedance/seedance-2.6-flash'] as const;
 export const campaignVideoResolutions = ['360p', '720p', '1080p', '4K'] as const;
 // Only metadata goes to the estimate endpoint. Local bytes are staged on confirmation.
 export type StudioReference = { kind: 'image' | 'video' | 'data'; name: string; mime: string; id?: string; dataUrl?: string; file?: File };

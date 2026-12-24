@@ -9,7 +9,21 @@ it('fails over when a relay body never resolves and ignores abort, without losin
  const promise=withAssistantInterpretationControl(()=>openrouterChat({model:'openai/gpt-6-luna',timeoutMs:1000,maxRetries:1,messages:[{role:'user',content:'QA'}]}),5000);
  const checked=expect(promise).resolves.toMatchObject({text:'QA fallback result'});
  await vi.advanceTimersByTimeAsync(500);await checked;
- expect(fetcher.mock.calls.map(([,init]:any)=>JSON.parse(init.body).model)).toEqual(['openai/gpt-6-luna','anthropic/claude-haiku-5.5']);expect(fetcher.mock.calls[0][1].signal.aborted).toBe(true);expect(vi.getTimerCount()).toBe(0);
+ expect(fetcher.mock.calls.map(([,init]:any)=>JSON.parse(init.body).models?.[0]||JSON.parse(init.body).model)).toEqual(['openai/gpt-6-luna','qwen/qwen3.7-flash']);expect(fetcher.mock.calls[0][1].signal.aborted).toBe(true);expect(vi.getTimerCount()).toBe(0);
+});
+it('gives the fallback a fresh configured timeout after the primary timeout',async()=>{
+ vi.useRealTimers();
+ const fetcher=vi.fn((_url:string,init:any)=>new Promise((_resolve,reject)=>{
+  const signal=init.signal as AbortSignal;
+  const abort=()=>reject(signal.reason);
+  if(signal.aborted)abort();else signal.addEventListener('abort',abort,{once:true});
+ }));
+ vi.stubGlobal('fetch',fetcher);
+ const promise=openrouterChat({model:'openai/gpt-6-luna',timeoutMs:1000,maxRetries:1,messages:[{role:'user',content:'QA'}]});
+ const started=Date.now();
+ await expect(promise).rejects.toMatchObject({name:'TimeoutError'});
+ expect(fetcher).toHaveBeenCalledTimes(2);
+ expect(Date.now()-started).toBeGreaterThanOrEqual(1400);
 });
 it('bounds calls even without an assistant frame and with fallback disabled',async()=>{
  const fetcher=vi.fn(()=>new Promise(()=>{}));vi.stubGlobal('fetch',fetcher);

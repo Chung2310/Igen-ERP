@@ -413,6 +413,7 @@ export async function generateText(
       fallbackOnly: selectedModel === ERP_LLM_FALLBACK_MODEL,
       allowFallback: !(hasImages && config?.allowImageFallback === false),
       keyScope: config?.keyScope,
+      fallbackOnForbidden: config?.fallbackOnForbidden,
       jsonMode: needsJson, responseSchema: config?.responseSchema,
       maxRetries, timeoutMs, deadlineAt: config?.deadlineAt,
       maxTokens: config?.maxTokens, reasoning: config?.reasoning, operation,

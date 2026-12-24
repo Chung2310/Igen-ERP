@@ -770,12 +770,7 @@ export const marketingCampaignService = {
 
   create(input: CreateMarketingCampaignInput, progress: (message: string) => void = () => {}) {
     const body = JSON.stringify(input);
-    if (input.campaignType === 'campaign') return createPlan(body, progress);
-    return request<CreationResult>(campaignUrl, {
-      method: 'POST',
-      body,
-      signal: AbortSignal.timeout(240_000),
-    });
+    return createPlan(body, progress);
   },
 
   detail(id: string) {

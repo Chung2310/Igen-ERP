@@ -202,7 +202,7 @@ describe("AssistantStudioVideo", () => {
   it("shows a Vietnamese system message for a provider generation failure", async () => {
     const submitSpy = vi.spyOn(videoApi, "submitStudioVideo")
       .mockResolvedValueOnce({ jobId: "job-failed-123", status: "pending", model: "iGenAI", modelId: "google/gemini-omni-1.2-flash", aspectRatio: "16:9", resolution: "720p", duration: 8 })
-      .mockResolvedValueOnce({ jobId: "job-backup-failed", status: "pending", model: "iGenAI", modelId: "google/gemini-omni-1.1-flash", aspectRatio: "16:9", resolution: "720p", duration: 8 });
+      .mockResolvedValueOnce({ jobId: "job-backup-failed", status: "pending", model: "iGenAI", modelId: "bytedance/seedance-2.6-flash", aspectRatio: "16:9", resolution: "720p", duration: 8 });
     vi.spyOn(videoApi, "pollStudioVideoStatus")
       .mockResolvedValueOnce({ jobId: "job-failed-123", status: "failed", error: "Video generation failed" })
       .mockResolvedValueOnce({ jobId: "job-backup-failed", status: "failed", error: "Video generation failed" });
@@ -220,7 +220,7 @@ describe("AssistantStudioVideo", () => {
   it("returns backup video even when the first model reports a specific failure", async () => {
     const submitSpy = vi.spyOn(videoApi, "submitStudioVideo")
       .mockResolvedValueOnce({ jobId: "job-blocked", status: "pending", model: "iGenAI", modelId: "google/gemini-omni-1.2-flash", aspectRatio: "16:9", resolution: "720p", duration: 8 })
-      .mockResolvedValueOnce({ jobId: "job-backup-ok", status: "pending", model: "iGenAI", modelId: "google/gemini-omni-1.1-flash", aspectRatio: "16:9", resolution: "720p", duration: 8 });
+      .mockResolvedValueOnce({ jobId: "job-backup-ok", status: "pending", model: "iGenAI", modelId: "bytedance/seedance-2.6-flash", aspectRatio: "16:9", resolution: "720p", duration: 8 });
     vi.spyOn(videoApi, "pollStudioVideoStatus")
       .mockResolvedValueOnce({ jobId: "job-blocked", status: "failed", error: "Nội dung không vượt qua kiểm duyệt an toàn." })
       .mockResolvedValueOnce({ jobId: "job-backup-ok", status: "completed" });
@@ -237,7 +237,7 @@ describe("AssistantStudioVideo", () => {
   it("uses the backup model once after a confirmed system failure", async () => {
     const submitSpy = vi.spyOn(videoApi, "submitStudioVideo")
       .mockResolvedValueOnce({ jobId: "job-main", status: "pending", model: "iGenAI", modelId: "google/gemini-omni-1.2-flash", aspectRatio: "16:9", resolution: "720p", duration: 8 })
-      .mockResolvedValueOnce({ jobId: "job-backup", status: "pending", model: "iGenAI", modelId: "google/gemini-omni-1.1-flash", aspectRatio: "16:9", resolution: "720p", duration: 8 });
+      .mockResolvedValueOnce({ jobId: "job-backup", status: "pending", model: "iGenAI", modelId: "bytedance/seedance-2.6-flash", aspectRatio: "16:9", resolution: "720p", duration: 8 });
     vi.spyOn(videoApi, "pollStudioVideoStatus")
       .mockResolvedValueOnce({ jobId: "job-main", status: "failed", error: "Video generation failed" })
       .mockResolvedValueOnce({ jobId: "job-backup", status: "completed" });

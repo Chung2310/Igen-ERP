@@ -14,9 +14,9 @@ it("counts each selected medium once in custom schedule order", () => {
   expect(estimateCampaignAi({ ...plan, aiMediaTypes: undefined })).toMatchObject({ videoCalls: 0, imageCalls: 2 });
 });
 
-it("budgets one strategy call and one possible retry per ten posts", () => {
+it("budgets one strategy call per batch plus fixed planning calls", () => {
   expect(estimateCampaignAi({ ...plan, aiMediaTypes: undefined, customSchedule: undefined, endDate: "2030-04-21" }))
-    .toMatchObject({ totalSlots: 21, planningCalls: 5 });
+    .toMatchObject({ totalSlots: 21, planningCalls: 9 });
 });
 
 it("skips generation for attached Studio files but still counts video captions", () => {
