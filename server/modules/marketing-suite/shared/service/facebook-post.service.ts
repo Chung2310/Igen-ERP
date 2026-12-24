@@ -390,32 +390,32 @@ export const facebookPostService = {
     const facebookUserId = String(identity?.id || "").trim();
     if (!facebookUserId) throw new Error("Facebook không trả về mã người cấp quyền.");
 
-    // 3. Lấy danh sách Trang (Page) kèm Page Access Token vĩnh viễn (Never-expiring)
-    console.log("[FB Service exchangeCode] Bắt đầu lấy danh sách Page...");
-    const pagesUrl = `https://graph.facebook.com/v25.0/me/accounts?access_token=${longUserToken}`;
-    
-    const pagesController = new AbortController();
-    const pagesTimeoutId = setTimeout(() => pagesController.abort(), 15000);
-    
-    let pagesRes;
-    try {
-      pagesRes = await (globalThis as any).fetch(pagesUrl, { signal: pagesController.signal });
-    } catch (err: any) {
-      console.error("[FB Service exchangeCode] Lỗi mạng khi lấy danh sách Page:", err.message || err);
-      throw new Error(`Không thể lấy danh sách Page: ${err.message || err}`);
-    } finally {
-      clearTimeout(pagesTimeoutId);
+    const url = new URL("https://graph.facebook.com/v25.0/me/accounts");
+    url.searchParams.set("fields", "id,name,access_token");
+    url.searchParams.set("limit", "100");
+    const cursors = new Set<string>();
+    type Page = { id: string; name?: string; access_token: string };
+    const pages = new Map<string, Page>();
+    while (true) {
+      const response = await fetch(url.toString(), {
+        headers: { Authorization: "Bearer " + longUserToken },
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!response.ok) throw new Error("Không thể lấy đủ danh sách Fanpage từ Facebook (HTTP " + response.status + ").");
+      const result = await response.json();
+      if (!Array.isArray(result.data)) throw new Error("Facebook trả về danh sách Fanpage không hợp lệ.");
+      for (const page of result.data as Page[]) {
+        if (!page?.id) continue;
+        if (!pages.has(page.id) || page.access_token) pages.set(page.id, page);
+      }
+      if (!result.paging?.next) break;
+      // Chỉ lấy con trỏ, không gửi token tới URL do phản hồi cung cấp.
+      const after = result.paging.cursors?.after || new URL(result.paging.next, url).searchParams.get("after");
+      if (!after || cursors.has(after)) throw new Error("Không thể tải tiếp danh sách Fanpage. Vui lòng kết nối lại.");
+      cursors.add(after);
+      url.searchParams.set("after", after);
     }
-
-    if (!pagesRes.ok) {
-      const errText = await pagesRes.text();
-      console.error(`[FB Service exchangeCode] Lấy danh sách Page lỗi: ${pagesRes.status} - ${errText}`);
-      throw new Error(`Lấy danh sách Page thất bại: ${pagesRes.status} - ${errText}`);
-    }
-    const pagesData = await pagesRes.json();
-    const pagesList = pagesData.data || [];
-    console.log(`[FB Service exchangeCode] Lấy thành công ${pagesList.length} Pages.`);
-    return pagesList.map((page: Record<string, unknown>) => ({ ...page, facebookUserId }));
+    return Array.from(pages.values(), page => ({ ...page, facebookUserId }));
   },
 
   /**

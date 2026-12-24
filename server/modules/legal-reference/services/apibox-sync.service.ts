@@ -1,4 +1,3 @@
-import { CompanyModel } from "../../../model/company.model";
 import { LegalChunkModel, LegalDocumentModel, LegalSyncStateModel } from "../models/legal-reference.model";
 import { createLegalDocument, createLegalRevision, type LegalDocumentInput, type LegalUpload } from "./legal-document.service";
 import { MAX_LEGAL_FILE_BYTES } from "./legal-reference.service";
@@ -233,31 +232,4 @@ export function startApiBoxSync(companyCodeInput: string, actorId: string, pageL
   void runAndSave(companyCode, actorId, pageLimit).catch((error) => console.error("[LegalReferenceSync]", companyCode, error instanceof Error ? error.message : "Sync failed"))
     .finally(() => activeSyncs.delete(companyCode));
   return true;
-}
-
-export async function runScheduledApiBoxSync() {
-  if (!isApiBoxSyncConfigured()) return { configured: false, started: 0 };
-  const companies = await CompanyModel.find({ lifecycleStatus: "active", enabledModules: "legal-reference" }).select("code").lean();
-  let started = 0;
-  for (const company of companies) if (startApiBoxSync(String(company.code || ""), "legal-reference-scheduler")) started += 1;
-  return { configured: true, started };
-}
-
-export function startApiBoxSyncScheduler(intervalMs = boundedInteger(process.env.APIBOX_SYNC_INTERVAL_MS, 24 * 60 * 60 * 1000, 60_000, 7 * 24 * 60 * 60 * 1000)) {
-  if (!isApiBoxSyncConfigured()) {
-    console.info("[LegalReferenceSync] Scheduler disabled; configure APIBOX_API_KEY to enable source sync.");
-    return () => undefined;
-  }
-  let running = false;
-  const run = async () => {
-    if (running) return;
-    running = true;
-    try { await runScheduledApiBoxSync(); }
-    catch (error) { console.error("[LegalReferenceSyncScheduler]", error instanceof Error ? error.message : "Sync cycle failed"); }
-    finally { running = false; }
-  };
-  void run();
-  const timer = setInterval(() => { void run(); }, intervalMs);
-  timer.unref?.();
-  return () => clearInterval(timer);
 }

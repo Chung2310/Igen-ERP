@@ -59,3 +59,11 @@ it("restricts legal backfill to privileged superadmins", async () => {
   expect((await fetch(endpoint, { headers, method: "POST" })).status).toBe(202);
   expect(backfill).toHaveBeenCalledTimes(1);
 });
+
+it("protects the legal upload, publishing and schedule with the privileged session", async () => {
+  for (const [method, path] of [["GET", ""], ["PUT", "/upload/0"], ["POST", "/import"], ["POST", "/daily"]]) {
+    const endpoint = url.replace("/activity", "/legal-library" + path);
+    expect((await fetch(endpoint, { method, headers: { "x-test-role": "admin", "x-test-privileged": "yes" } })).status).toBe(403);
+    expect((await fetch(endpoint, { method, headers: { "x-test-role": "superadmin" } })).status).toBe(401);
+  }
+});
