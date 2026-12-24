@@ -683,6 +683,7 @@ async function savePersonalTikTokOAuthIntegration(params: {
   const updates = {
     tiktokIntegration: {
       isConnected: true,
+      tiktokOpenId: String(params.tokenData.open_id || "").trim(),
       username: params.creatorInfo.data.creatorUsername || "",
       displayName: params.creatorInfo.data.creatorNickname || params.creatorInfo.data.creatorUsername || "TikTok User",
       avatarUrl: params.creatorInfo.data.creatorAvatarUrl || "",
@@ -747,6 +748,7 @@ async function saveCompanyTikTokOAuthIntegration(params: {
     companyCode: resolvedCompanyCode,
     platform: "TikTok" as const,
     displayName: params.creatorInfo.data.creatorNickname || params.creatorInfo.data.creatorUsername || "TikTok Company",
+    tiktokOpenId: String(params.tokenData.open_id || "").trim(),
     username: params.creatorInfo.data.creatorUsername || "",
     avatarUrl: params.creatorInfo.data.creatorAvatarUrl || "",
     accessToken: params.tokenData.access_token,
@@ -1380,6 +1382,15 @@ export const tiktokService = {
     const parsed = extractTikTokWebhookIdentifiers(payload);
     const normalizedEvent = parsed.eventType.toLowerCase();
 
+    if (normalizedEvent === "receive_message" || normalizedEvent === "message") {
+      const { tiktokMessengerService } = await import("../../message/service/tiktok-messenger.service");
+      await tiktokMessengerService.handleWebhookEvent(payload);
+      return { status: "success", type: "message", matchedCardId: null };
+    }
+    if (!parsed.cardId && !parsed.publishId && !parsed.postId) {
+      return { status: "ignored", reason: "missing_publish_identifiers" };
+    }
+
     const matchedCard = parsed.cardId
       ? await MarketingContentModel.findById(parsed.cardId)
       : await MarketingContentModel.findOne({
@@ -1388,14 +1399,6 @@ export const tiktokService = {
           ...(parsed.postId ? [{ tiktokPostId: parsed.postId }] : []),
         ],
       });
-
-    if (normalizedEvent.includes("message")) {
-      return {
-        status: "success",
-        type: "message",
-        matchedCardId: matchedCard?._id?.toString() || null,
-      };
-    }
 
     if (!matchedCard) {
       return {
