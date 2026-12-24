@@ -21,6 +21,7 @@ export interface GenerateTextConfig {
   deadlineAt?: number;
   fallbackModel?: string;
   allowImageFallback?: boolean;
+  fallbackOnForbidden?: boolean;
   fallbackMaxRetries?: number;
   fallbackTimeoutMs?: number;
   maxTokens?: number;

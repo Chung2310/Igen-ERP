@@ -63,6 +63,15 @@ it("uses OPENROUTER_API_KEY for both the OCR primary model and its fallback", as
   expect(fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).model)).toEqual([ERP_LLM_MODEL, ERP_LLM_FALLBACK_MODEL]);
 });
 
+it("uses the campaign fallback model for HTTP 403 when the caller opts in", async () => {
+  fetchMock.mockResolvedValueOnce(new Response("budget or model access denied", { status: 403 }));
+  fetchMock.mockResolvedValueOnce(reply("fallback plan"));
+  const result = await generateText("test/model", "Campaign plan", { fallbackOnForbidden: true });
+  expect(result.text).toBe("fallback plan");
+  expect(fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).model))
+    .toEqual([ERP_LLM_MODEL, ERP_LLM_FALLBACK_MODEL]);
+});
+
 it('does not restart a failed Luna/Haiku chain in generateText', async () => {
   fetchMock.mockResolvedValue(new Response('unavailable', { status: 503 }));
   await expect(generateText('legacy/model', 'Fixture', { keyScope: 'chat-message', maxRetries: 4 })).rejects.toThrow();
