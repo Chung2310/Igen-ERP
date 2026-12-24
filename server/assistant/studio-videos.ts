@@ -55,6 +55,9 @@ const videoPromptSystemPrompt = [
 
 function translateStudioVideoFailureReason(rawMessage: string): string | null {
   const detail = rawMessage.toLowerCase();
+  if (/storage is off|storage.{0,40}(disabled|off)|zero.data.retention|\bzdr\b/.test(detail)) {
+    return "Nhà cung cấp đang tắt lưu trữ tạm thời cần thiết để tạo video. Hãy bật Storage trong Google AI Studio tại mục Logs hoặc nhờ quản trị viên bật, rồi thử lại.";
+  }
   if (/celebrity|public figure|likeness|famous|impersonat/.test(detail)) {
     return "Hình ảnh tham chiếu có vẻ là người nổi tiếng hoặc nhân vật bị hạn chế bản quyền hình ảnh nên AI không thể tạo video. Vui lòng chọn ảnh khác.";
   }
