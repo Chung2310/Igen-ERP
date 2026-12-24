@@ -290,7 +290,8 @@ export const marketingCampaignService = {
     const aiEstimate = estimateCampaignAi(input, await presenterDurations(input.studioPlans, createdBy));
     const plans = new Map(input.studioPlans?.map(plan => [plan.post, plan]));
     const prompts = new Map(input.studioPrompts?.map(item => [item.post, item]));
-    const videoPosts = validateAssignments(edits, schedule.length);
+    const devices = edits.length ? await listRenderDevices(createdBy) : [];
+    const videoPosts = validateAssignments(edits, schedule.length, devices);
     const entries = input.postMedia ?? input.initialMediaUrls?.map((url, index) => ({ post: index + 1, urls: [url] })) ?? [];
     const uploads = resolvePostMedia(companyCode, createdBy, entries, schedule,
       (input.imageMode === "order" || !!input.studioFilePosts?.length) && !initialVideoUrl, videoPosts);
@@ -307,7 +308,6 @@ export const marketingCampaignService = {
       }
     });
     await validateSources(edits, createdBy, companyCode);
-    const devices = edits.length ? await listRenderDevices(createdBy) : [];
     const deviceNames = new Map(devices.map(item => [item.device, item.name]));
     if (edits.some(edit => edit.targetDevice && !deviceNames.has(edit.targetDevice))) {
       throw new Error("Máy iGenCut đã chọn không còn trực tuyến. Hãy mở iGenCut hoặc chọn máy khác.");

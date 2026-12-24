@@ -81,6 +81,35 @@ test('picks a Drive video for editing and keeps it when cancelling a switch to d
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
+test('switches catalogs and preserves offline previews without submitting a render', async () => {
+  const slide = {id:'dynamic-quiz',name:'Đố vui',category:'Slide',description:'Mẫu mới',tags:[],fromText:true,imageOnly:true,posterUrl:'/preview/a'};
+  const edit = {...slide,id:'dynamic-edit',name:'Video mới',fromText:false};
+  vi.spyOn(api,'renderDevices').mockResolvedValue([
+    {device:'a',name:'Máy A',online:true,busy:false,version:'0.4.0',styles:[edit,slide]},
+    {device:'b',name:'Máy B',online:false,busy:false,version:'0.4.1',styles:[{...slide,id:'other',name:'Trò chơi'}]},
+  ]);
+  let draft: VideoDraft = {key:'draft',targets:'',style:'amber-talk',notes:'',prompt:'Nội dung'};
+  function Editor() {
+    const [row,setRow] = useState(draft);
+    return <RenderForm standalone rows={[row]} count={1} labels={[]} busy={false} change={next=>{draft=next[0];setRow(draft);}} />;
+  }
+  render(<Editor />);
+  expect(await screen.findByText('Video mới')).toBeTruthy();
+  fireEvent.click(screen.getByText('Tạo video slide'));
+  expect(screen.getByText('Đố vui')).toBeTruthy();
+  fireEvent.click(screen.getByText('Tìm máy'));
+  fireEvent.click(screen.getByRole('button',{name:/Máy B.*0.4.1/}));
+  expect(screen.getByText('Trò chơi')).toBeTruthy();
+  expect(draft.machine?.online).toBe(false);
+  expect(screen.getByText(/Máy ngoại tuyến/)).toBeTruthy();
+  fireEvent.click(screen.getByText('Trò chơi'));
+  expect(screen.queryByText('Đố vui')).toBeNull();
+  fireEvent.click(screen.getByLabelText('Dùng mẫu này · Trò chơi'));
+  fireEvent.click(screen.getByText('Đổi máy'));
+  fireEvent.click(screen.getByRole('button',{name:/Máy A.*0.4.0/}));
+  expect(draft).toMatchObject({machine:{device:'a',online:true},style:slide.id,prompt:'Nội dung'});
+});
+
 test('previews the finished result and excludes posts skipped during delivery', async () => {
   const result = 'https://example.test/edited.mp4';
   vi.spyOn(api, 'renderTasks').mockResolvedValue({

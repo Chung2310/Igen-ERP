@@ -7,7 +7,7 @@ import { createContext, useContext, useEffect, useId, useRef, useState, type Rea
 import { ArrowRight, Check, ChevronDown, ChevronRight, Monitor, Plus, Pause, Play, Film, Presentation, FolderOpen, Search, Upload, X } from 'lucide-react';
 import { ErpModal } from '../../../../../components/common/ErpModal';
 import { cn } from '../../../../../modules/student-management/lib/utils';
-import { IGENCUT_RENDER_STYLE_LIBRARY } from '../../../../../../shared/marketing-suite/igencut-render-styles';
+import { deviceStyles, IGENCUT_RENDER_STYLE_LIBRARY } from '../../../../../../shared/marketing-suite/igencut-render-styles';
 import { marketingCampaignService as api, type RenderVideoInput, type RenderDeviceOption, type RenderSourceMedia, type RenderVideoState } from '../../services/marketingCampaignService';
 
 export type VideoDraft = {
@@ -24,13 +24,19 @@ export type VideoDraft = {
   driveVideo?: ResourceItem;
   clip?: File;
   clipId?: string;
-  machine?: Pick<RenderDeviceOption, 'device' | 'name'>;
+  machine?: Pick<RenderDeviceOption, 'device' | 'name' | 'online' | 'version'>;
+  template?: RenderStyle;
+  unavailable?: boolean;
   style: string;
   notes: string;
 };
 
+export function draftStyle(row: VideoDraft) {
+  return row.template?.id === row.style ? row.template : IGENCUT_RENDER_STYLE_LIBRARY.find(style => style.id === row.style);
+}
+
 export function usesVideoSource(row: VideoDraft) {
-  return !row.finished && !IGENCUT_RENDER_STYLE_LIBRARY.find(style => style.id === row.style)?.fromText;
+  return !row.finished && !draftStyle(row)?.fromText;
 }
 
 export function hasVideoSource(row: VideoDraft) {
@@ -110,7 +116,9 @@ export function videoAssignments(rows: VideoDraft[], count: number): VideoAssign
 }
 
 export function videoRenderInput(row: VideoDraft, i: number, allowMissingSource = false): Omit<RenderVideoInput, 'posts'> {
-  const style = IGENCUT_RENDER_STYLE_LIBRARY.find(item => item.id === row.style);
+  if (row.machine?.online === false) throw new Error('Video ' + (i + 1) + ': máy dựng đang ngoại tuyến. Hãy chọn máy khác.');
+  if (row.unavailable) throw new Error('Video ' + (i + 1) + ': mẫu không còn trên máy dựng. Hãy chọn lại mẫu.');
+  const style = draftStyle(row);
   if (!style) throw new Error('Video ' + (i + 1) + ': chọn lại phong cách dựng.');
   if (row.style === 'dao-ly' && row.notes.trim().length < 6) throw new Error('Video ' + (i + 1) + ': nhập ít nhất 6 ký tự lời thoại.');
   if (style?.fromText) {
@@ -205,7 +213,7 @@ const previewRoot = '/igencut-style-previews/';
 type RenderStyle = (typeof IGENCUT_RENDER_STYLE_LIBRARY)[number];
 
 export function stylePoster(style: RenderStyle) {
-  return previewRoot + (style.posterFile ?? style.id + '.webp');
+  return style.noPoster ? undefined : style.posterUrl ?? previewRoot + (style.posterFile ?? style.id + '.webp');
 }
 
 function StylePreview({ style }: { style: RenderStyle }) {
@@ -240,7 +248,7 @@ function StylePreview({ style }: { style: RenderStyle }) {
 
   return <div className="relative aspect-9/16 overflow-hidden rounded-lg bg-surface-container-low">
     <video ref={player} muted loop playsInline preload="none" poster={stylePoster(style)}
-      src={previewRoot + (style.previewFile ?? style.id + '.mp4')}
+      src={style.previewUrl ?? previewRoot + (style.previewFile ?? style.id + '.mp4')}
       aria-hidden="true" className="size-full object-cover"
       onPlaying={() => setPlaying(true)} onPause={() => setPlaying(false)} onError={() => setFailed(true)} />
     {failed ? <span role="status" className="absolute inset-x-0 bottom-0 bg-surface p-2 text-xs">Không tải được video mẫu</span>
@@ -437,19 +445,12 @@ function PostTargetDropdown({
   );
 }
 
-function RenderMachinePicker({ machine, select, pairingControls }: {
-  pairingControls: ReactNode;
-  machine: VideoDraft['machine'];
-  select: (machine?: VideoDraft['machine']) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState('');
+function useRenderDevices() {
   const [devices, setDevices] = useState<RenderDeviceOption[] | null>(null);
   const [error, setError] = useState(false);
   const [reload, setReload] = useState(0);
 
   useEffect(() => {
-    if (!open) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
@@ -467,10 +468,31 @@ function RenderMachinePicker({ machine, select, pairingControls }: {
     }
     void refresh();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [open, reload]);
+  }, [reload]);
+
+  return { devices, error, retry: () => setReload(n => n + 1) };
+}
+
+function deviceSummary(item: RenderDeviceOption) {
+  if (!item.styles) return 'Thư viện mặc định';
+  const slides = item.styles.filter(style => style.fromText).length;
+  return 'v' + item.version + ' · ' + (item.styles.length - slides) + ' mẫu chỉnh sửa · ' + slides + ' mẫu slide';
+}
+
+function RenderMachinePicker({ machine, select, pairingControls, connection }: {
+  pairingControls: ReactNode;
+  connection: ReturnType<typeof useRenderDevices>;
+  machine: VideoDraft['machine'];
+  select: (machine?: RenderDeviceOption) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const {devices, error, retry} = connection;
+  const online = devices?.filter(item => item.online !== false) ?? [];
+  const selected = machine ? devices?.find(item => item.device === machine.device) : online.length === 1 ? online[0] : undefined;
 
   function choose(item?: RenderDeviceOption) {
-    select(item && { device: item.device, name: item.name });
+    select(item);
     setOpen(false);
   }
   const matches = devices?.filter(item => normalizeSearch(item.name).includes(normalizeSearch(query.trim()))) ?? [];
@@ -478,24 +500,28 @@ function RenderMachinePicker({ machine, select, pairingControls }: {
   return <div>
     <span className="mb-1.5 block text-xs text-on-surface-variant">Máy dựng iGenCut</span>
     <button type="button" aria-haspopup="dialog" aria-expanded={open} className={option}
-      onClick={() => { setDevices(null); setError(false); setQuery(''); setOpen(true); }}>
+      onClick={() => { setQuery(''); setOpen(true); }}>
       <Monitor size={18} className="shrink-0 text-primary" aria-hidden="true" />
       <span className="min-w-0 flex-1 truncate font-medium">{machine?.name || 'Tự động'}</span>
       <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-primary">
         <Search size={14} aria-hidden="true" />{machine ? 'Đổi máy' : 'Tìm máy'}
       </span>
     </button>
+    {selected && <p className="mt-1 text-pretty text-xs tabular-nums text-on-surface-variant">{!machine && selected.name + ' · '}{deviceSummary(selected)}</p>}
+    {!machine && !online.length && !!devices?.length && <p role="status" className="mt-1 text-pretty text-xs text-on-surface-variant">Chưa có máy trực tuyến. Chọn máy để xem các mẫu đã đồng bộ.</p>}
+    {!machine && online.length > 1 && <p className="mt-1 text-pretty text-xs text-on-surface-variant">Tổng hợp mẫu từ {online.length} máy trực tuyến.</p>}
+    {machine?.online === false && <p role="status" className="mt-1 text-pretty text-xs text-error">Máy ngoại tuyến. Bạn có thể xem mẫu đã đồng bộ hoặc chọn máy khác để dựng.</p>}
     <ErpModal native isOpen={open} title="Chọn máy dựng iGenCut" maxWidth="max-w-lg" onClose={() => setOpen(false)}>
       <input type="search" aria-label="Tìm tên hoặc mã máy" placeholder="Tìm tên hoặc mã máy" value={query}
         onChange={event => setQuery(event.target.value)}
         className="w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-2 text-sm focus:border-primary focus:outline-none" />
       <button type="button" className={option} aria-pressed={!machine} onClick={() => choose()}>
-        <span className="flex-1 font-medium">Tự động<span className="block text-xs font-normal text-on-surface-variant">Máy rảnh trong tài khoản của bạn sẽ nhận video.</span></span>
+        <span className="flex-1 font-medium">Tự động<span className="block text-xs font-normal text-on-surface-variant">Máy trực tuyến có mẫu đã chọn sẽ nhận video.</span></span>
         {!machine && <Check size={16} aria-hidden="true" />}
       </button>
       {error ? <div role="alert" className="space-y-2 text-sm">
         <p className="text-pretty">Không tải được danh sách máy iGenCut.</p>
-        <button type="button" className="font-medium text-primary" onClick={() => { setDevices(null); setError(false); setReload(n => n + 1); }}>Thử lại</button>
+        <button type="button" className="font-medium text-primary" onClick={() => { retry(); }}>Thử lại</button>
       </div> : !devices ? <p role="status" className="text-pretty text-sm">Đang tìm máy trực tuyến…</p> : <>
         {machine && !devices.some(item => item.device === machine.device) &&
           <p role="status" className="break-words text-pretty text-sm">{machine.name} đang ngoại tuyến. Hãy kết nối lại hoặc chọn máy khác.</p>}
@@ -503,8 +529,8 @@ function RenderMachinePicker({ machine, select, pairingControls }: {
           {matches.map(item => <li key={item.device}>
             <button type="button" className={option} aria-pressed={machine?.device === item.device} onClick={() => choose(item)}>
               <Monitor size={18} aria-hidden="true" className="shrink-0" />
-              <span className="min-w-0 flex-1 break-all font-medium">{item.name}</span>
-              <span className="shrink-0 text-xs text-on-surface-variant">{item.busy ? 'Đang bận' : 'Sẵn sàng'}</span>
+              <span className="min-w-0 flex-1 break-words font-medium">{item.name}<span className="block text-xs font-normal tabular-nums text-on-surface-variant">{deviceSummary(item)}</span></span>
+              <span className="shrink-0 text-xs text-on-surface-variant">{item.online === false ? 'Ngoại tuyến' : item.busy ? 'Đang bận' : 'Sẵn sàng'}</span>
               {machine?.device === item.device && <Check size={16} aria-hidden="true" />}
             </button>
           </li>)}
@@ -573,6 +599,31 @@ export function RenderForm({ videoSourceOnly, rows, change, count, busy, labels,
   count: number;
   busy: boolean;
 }) {
+  const connection = useRenderDevices();
+  const {devices} = connection;
+  useEffect(() => {
+    if (!devices || busy) return;
+    let changed = false;
+    const next = rows.map(row => {
+      if (row.finished) return row;
+      const device = row.machine && devices.find(item=>item.device === row.machine?.device);
+      const machine = row.machine && {
+        device:row.machine.device, name:device?.name ?? row.machine.name,
+        version:device?.version ?? row.machine.version, online:!!device && device.online !== false,
+      };
+      const options = deviceStyles(devices, machine?.device);
+      const selected = options.find(item=>item.id === row.style);
+      const fresh = !row.machine && !row.template && row.style === 'amber-talk' && !hasVideoSource(row) && !row.notes;
+      const template = selected ?? (fresh ? options.find(item=>!item.fromText) ?? (!videoSourceOnly ? options[0] : undefined) : undefined);
+      const unavailable = !template;
+      const snapshot = template && (row.template || template !== IGENCUT_RENDER_STYLE_LIBRARY.find(item=>item.id === template.id)) ? template : row.template;
+      if (Boolean(row.unavailable) === unavailable && JSON.stringify(machine) === JSON.stringify(row.machine)
+        && JSON.stringify(snapshot) === JSON.stringify(row.template) && (!template || template.id === row.style)) return row;
+      changed = true;
+      return {...row, machine, unavailable, style:template?.id ?? row.style, template:snapshot};
+    });
+    if (changed) change(next);
+  },[devices,rows,busy,change,videoSourceOnly]);
   const [pairing, setPairing] = useState<{ pairingToken: string; expiresAt: number } | null>(null);
   const [pairBusy, setPairBusy] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -607,10 +658,13 @@ export function RenderForm({ videoSourceOnly, rows, change, count, busy, labels,
 
   const field = 'block w-full rounded-lg border border-outline-variant bg-surface-container-lowest p-2 text-on-surface focus:border-primary focus:outline-none';
   const terms = normalizeSearch(styleSearch).trim().split(/\s+/);
-  const currentStyle = rows.find(row => row.key === stylePickerFor)?.style;
-  const showSlides = Boolean(IGENCUT_RENDER_STYLE_LIBRARY.find(item => item.id === currentStyle)?.fromText);
-  const slideCount = IGENCUT_RENDER_STYLE_LIBRARY.filter(style => style.fromText).length;
-  const filteredStyles = IGENCUT_RENDER_STYLE_LIBRARY.filter(style => {
+  const selectedRow = rows.find(row => row.key === stylePickerFor);
+  const currentStyle = selectedRow?.style;
+  const library = deviceStyles(devices ?? [],selectedRow?.machine?.device);
+  const libraryDevices = devices?.filter(item => selectedRow?.machine ? item.device === selectedRow.machine.device : item.online !== false) ?? [];
+  const showSlides = Boolean(library.find(item => item.id === currentStyle)?.fromText ?? (selectedRow && draftStyle(selectedRow)?.fromText));
+  const slideCount = library.filter(style => style.fromText).length;
+  const filteredStyles = library.filter(style => {
     if (Boolean(style.fromText) !== showSlides) return false;
     const text = normalizeSearch([style.id, style.name, style.category, style.description, ...style.tags].join(' '));
     return terms.every(term => text.includes(term));
@@ -642,7 +696,13 @@ export function RenderForm({ videoSourceOnly, rows, change, count, busy, labels,
       <legend className="sr-only">Thiết lập video</legend>
       {rows.map((row, i) => {
         if (activeKey && activeKey !== row.key) return null;
-        const style = IGENCUT_RENDER_STYLE_LIBRARY.find(item => item.id === row.style);
+        const options = deviceStyles(devices ?? [], row.machine?.device);
+        const style = options.find(item => item.id === row.style) ?? draftStyle(row);
+        const modeStyle = (slide: boolean) => {
+          const preferred = slide ? row.slideStyle || 'chalkboard-quiz' : row.previousStyle || 'amber-talk';
+          const matching = options.filter(item => Boolean(item.fromText) === slide);
+          return matching.find(item => item.id === preferred) ?? matching[0];
+        };
         const libraryName = row.driveVideo?.name || (row.sourceMedia && mediaTitle(row.sourceMedia));
         const mode = row.finished ? 'finished' : style?.fromText ? 'slide' : 'video';
         const showTargets = labels.length > 0 && (count !== 1 || row.targets.trim() !== '1');
@@ -677,6 +737,19 @@ export function RenderForm({ videoSourceOnly, rows, change, count, busy, labels,
               onChange={nextValue => patch(row.key, { targets: nextValue })}
             />
           </div>}
+          {!row.finished && (
+            <RenderMachinePicker connection={connection} pairingControls={pairingControls} machine={row.machine}
+              select={item => {
+                const next = deviceStyles(devices ?? [],item?.device);
+                const sameMode = next.filter(entry => Boolean(entry.fromText) === Boolean(style?.fromText));
+                const template = sameMode.find(entry=>entry.id === row.style) ?? sameMode[0] ?? (!videoSourceOnly ? next[0] : undefined);
+                patch(row.key, {
+                  machine:item && {device:item.device,name:item.name,online:item.online,version:item.version},
+                  style:template?.id ?? row.style, template, unavailable:!template,
+                  ...(template?.id !== row.style ? {clip:undefined,clipId:undefined} : {}),
+                });
+              }} />
+          )}
           {!videoSourceOnly && <fieldset className="min-w-0 space-y-2">
             <legend className="sr-only">Cách tạo video {i + 1}</legend>
             <div className="grid grid-cols-2 gap-1 rounded-xl bg-surface-container-low p-1">
@@ -686,13 +759,16 @@ export function RenderForm({ videoSourceOnly, rows, change, count, busy, labels,
               ].map(({ value, icon: Icon, label }) => (
                 <label key={label} className="relative min-w-0">
                   <input type="radio" className="peer sr-only" name={row.key + '-mode'}
-                    value={value} checked={mode === value}
+                    value={value} checked={mode === value} disabled={!modeStyle(value === 'slide')}
                     onChange={() => {
                       setFileError(null);
-                      if ((value === 'slide') === Boolean(style?.fromText)) patch(row.key, { finished: false });
-                      else patch(row.key, value === 'slide'
-                        ? { finished:false, style: row.slideStyle || 'chalkboard-quiz', previousStyle: row.style }
-                        : { finished:false, style: row.previousStyle || 'amber-talk', slideStyle: row.style });
+                      const slide = value === 'slide';
+                      if (slide === Boolean(style?.fromText) && !row.unavailable) patch(row.key, {finished:false});
+                      else {
+                        const template = modeStyle(slide);
+                        if (template) patch(row.key, { finished:false, style:template.id, template, unavailable:false,
+                          ...(slide ? {previousStyle:row.style} : {slideStyle:row.style}) });
+                      }
                     }} />
                   <span className="flex h-full min-h-11 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg px-2 py-2 text-balance text-center text-xs font-medium text-on-surface-variant hover:bg-surface-container-high peer-checked:bg-surface-container-lowest peer-checked:font-semibold peer-checked:text-on-surface peer-checked:shadow-sm peer-checked:ring-1 peer-checked:ring-primary peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary peer-disabled:cursor-not-allowed peer-disabled:opacity-50 sm:flex-row sm:gap-2 sm:text-sm">
                     <Icon size={17} aria-hidden="true" className={cn('shrink-0', mode === value && 'text-primary')} />
@@ -783,6 +859,7 @@ export function RenderForm({ videoSourceOnly, rows, change, count, busy, labels,
           </div>}
 
           {!row.finished && <div className="min-w-0">
+            {row.unavailable && <p role="status" className="mb-1 text-pretty text-sm text-error">Mẫu này không còn trên máy dựng. Hãy chọn lại mẫu.</p>}
             <span className="mb-1.5 block text-xs text-on-surface-variant">{style?.fromText ? 'Mẫu slide' : 'Phong cách dựng'}</span>
             <button
               type="button"
@@ -791,7 +868,7 @@ export function RenderForm({ videoSourceOnly, rows, change, count, busy, labels,
               onClick={() => { setStyleSearch(''); setStylePickerFor(row.key); }}
               className="flex w-full min-w-0 items-center gap-3 rounded-lg border border-outline-variant bg-surface-container-lowest p-2 text-left text-on-surface hover:bg-surface-container-low focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-primary"
             >
-              {style && <img src={stylePoster(style)} alt="" className="h-14 w-12 shrink-0 rounded-md object-cover" loading="lazy" />}
+              {style && !style.noPoster && <img src={stylePoster(style)} alt="" className="h-14 w-12 shrink-0 rounded-md object-cover" loading="lazy" />}
               <span className="min-w-0 flex-1">
                 <span className="block text-xs text-on-surface-variant">{style?.category || 'Thư viện iGenCut'}</span>
                 <span className="block text-balance font-medium">{style?.name || row.style}</span>
@@ -805,9 +882,9 @@ export function RenderForm({ videoSourceOnly, rows, change, count, busy, labels,
             <summary className="cursor-pointer py-1 font-medium text-on-surface-variant focus-visible:outline-2 focus-visible:outline-primary">Xem trước mẫu {style.name}</summary>
             <div className="mt-2 flex items-start gap-3">
               <div className="w-32 shrink-0">
-                {style.imageOnly ? <img src={stylePoster(style)} alt={style.name} className="w-full rounded-lg" /> :
+                {style.imageOnly ? style.noPoster ? null : <img src={stylePoster(style)} alt={style.name} className="w-full rounded-lg" /> :
                   <video controls playsInline preload="none" poster={stylePoster(style)} aria-label={'Video mẫu ' + style.name}
-                    className="aspect-9/16 w-full rounded-lg bg-surface-container-low object-contain" src={previewRoot + (style.previewFile ?? style.id + '.mp4')} />}
+                    className="aspect-9/16 w-full rounded-lg bg-surface-container-low object-contain" src={style.previewUrl ?? previewRoot + (style.previewFile ?? style.id + '.mp4')} />}
               </div>
               <p className="text-pretty text-on-surface-variant">{style.description}</p>
             </div>
@@ -837,10 +914,7 @@ export function RenderForm({ videoSourceOnly, rows, change, count, busy, labels,
               onChange={event => patch(row.key, { notes: event.target.value })} />
           </div>}
           </>}
-          {!row.finished && <div className={cn('grid min-w-0 gap-3', mode === 'slide' && '@lg:grid-cols-2')}>
-            {mode === 'slide' && <SlideRatio row={row} update={aspectRatio => patch(row.key, { aspectRatio })} />}
-            <RenderMachinePicker pairingControls={pairingControls} machine={row.machine} select={machine => patch(row.key, { machine })} />
-          </div>}
+          {mode === 'slide' && <SlideRatio row={row} update={aspectRatio => patch(row.key, { aspectRatio })} />}
         </fieldset>;
       })}
       {!activeKey && rows.length < count && <button type="button" className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-outline-variant p-3 font-medium hover:border-primary hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-primary"
@@ -865,6 +939,9 @@ export function RenderForm({ videoSourceOnly, rows, change, count, busy, labels,
       className="flex flex-col overflow-hidden rounded-xl [&>div]:shrink-0"
       onClose={() => setStylePickerFor(null)}
     >
+      {libraryDevices.length > 0 && <p className="break-words text-pretty text-xs tabular-nums text-on-surface-variant">
+        {libraryDevices.map(item=>item.name + (item.version ? ' · v' + item.version : '') + (item.online === false ? ' · Ngoại tuyến' : '')).join(' / ')}
+      </p>}
       <div className="flex items-center gap-2 rounded-lg border border-outline-variant px-3 focus-within:border-primary">
         <Search size={16} className="shrink-0 text-on-surface-variant" aria-hidden="true" />
         <input type="search" data-erp-inline-input className="min-w-0 flex-1 bg-transparent py-2 text-sm outline-none" aria-label={showSlides ? "Tìm mẫu slide" : "Tìm phong cách"} placeholder="Tìm theo tên hoặc chủ đề" value={styleSearch} onChange={event => setStyleSearch(event.target.value)} />
@@ -881,14 +958,14 @@ export function RenderForm({ videoSourceOnly, rows, change, count, busy, labels,
             </div>
             <div className="relative">
             {style.imageOnly
-              ? <img className="aspect-9/16 w-full rounded-lg bg-surface-container-low object-contain" src={stylePoster(style)} alt="" loading="lazy" />
-              : <StylePreview style={style} />}
+              ? style.noPoster ? <p className="p-2 text-pretty text-xs text-on-surface-variant">Chưa có ảnh mẫu</p> : <img className="aspect-9/16 w-full rounded-lg bg-surface-container-low object-contain" src={stylePoster(style)} alt="" loading="lazy" />
+              : <StylePreview key={style.previewUrl ?? style.id} style={style} />}
             <button type="button" aria-pressed={selected} aria-label={`Dùng mẫu này · ${style.name}`}
               className="sticky bottom-0 mt-2 inline-flex min-h-10 w-full items-center justify-center gap-1 rounded-lg bg-primary px-1 py-2 text-sm font-medium text-on-primary hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               onClick={() => {
-                if (stylePickerFor && !selected) patch(stylePickerFor, style.fromText
-                  ? { style: style.id }
-                  : { style: style.id, clip: undefined, clipId: undefined });
+                if (stylePickerFor && !selected) patch(stylePickerFor, {
+                  style:style.id, template:style, unavailable:false, clip:undefined, clipId:undefined,
+                });
                 setStylePickerFor(null);
               }}>
               Dùng mẫu này <ArrowRight size={14} aria-hidden="true" />

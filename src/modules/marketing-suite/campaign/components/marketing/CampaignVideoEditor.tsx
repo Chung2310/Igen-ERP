@@ -3,17 +3,15 @@ import { useRef, useState } from 'react';
 import { ArrowLeft, CheckCircle2, ChevronRight, CircleAlert, Film, LayoutList, Plus, Search, SlidersHorizontal } from 'lucide-react';
 import { ErpModal } from '../../../../../components/common/ErpModal';
 import { cn } from '../../../../../modules/student-management/lib/utils';
-import { IGENCUT_RENDER_STYLE_LIBRARY } from '../../../../../../shared/marketing-suite/igencut-render-styles';
-import { normalizeSearch, parsePostTargets, RenderForm, renderInputs, videoRenderInput, usesVideoSource, hasVideoSource, stylePoster, type VideoDraft } from './CampaignRenderVideos';
+import { draftStyle, normalizeSearch, parsePostTargets, RenderForm, renderInputs, videoRenderInput, usesVideoSource, hasVideoSource, stylePoster, type VideoDraft } from './CampaignRenderVideos';
 
-const styles = new Map(IGENCUT_RENDER_STYLE_LIBRARY.map(style => [style.id, style]));
 const button = 'inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-3 text-sm font-medium hover:bg-surface-container-high disabled:opacity-50';
 const primary = 'inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg bg-primary px-3 text-sm font-medium text-on-primary hover:bg-primary/90 disabled:opacity-50';
 
 export function campaignVideos(rows: VideoDraft[], count: number, locked?: PostLocks, allowMissingSource = false) {
   const assignments = new Map<number, number>();
   const items = rows.map((row, i) => {
-    const style = row.finished ? undefined : styles.get(row.style);
+    const style = row.finished ? undefined : draftStyle(row);
     const posts = parsePostTargets(row.targets, count);
     let issue = '';
     for (const post of posts) {
@@ -109,7 +107,7 @@ export function CampaignVideoEditor({ allowMissingSource, sourceForPost, initial
     if (!post) return;
     const row: VideoDraft = {
       key: crypto.randomUUID(), targets: String(post), style: template?.style || 'amber-talk',
-      machine: template?.machine, aspectRatio: template?.aspectRatio, notes: '', file: sourceForPost?.(post),
+      template:template?.template, machine: template?.machine, aspectRatio: template?.aspectRatio, notes: '', file: sourceForPost?.(post),
     };
     update([...rows, row]);
     setQuery('');
@@ -117,7 +115,7 @@ export function CampaignVideoEditor({ allowMissingSource, sourceForPost, initial
   }
   function applyStyle() {
     const chosen = new Set(compatible.filter(item => targets.includes(item.row.key)).map(item => item.row.key));
-    update(rows.map(row => chosen.has(row.key) ? { ...row, style: current.row.style } : row));
+    update(rows.map(row => chosen.has(row.key) ? { ...row, style: current.row.style, template:current.style } : row));
     setMessage('Đã áp dụng mẫu cho ' + chosen.size + ' video.');
     setTargets([]);
   }
@@ -199,7 +197,7 @@ export function CampaignVideoEditor({ allowMissingSource, sourceForPost, initial
               item === current ? 'border-primary bg-primary/5' : 'border-outline-variant')}
             onClick={() => select(item.row.key)}>
             {item.row.finished && <Film size={22} aria-hidden="true" className="shrink-0 text-primary" />}
-            {item.style && <img className="h-16 w-11 shrink-0 rounded-md object-cover" src={stylePoster(item.style)} alt="" loading="lazy" />}
+            {item.style && !item.style.noPoster && <img className="h-16 w-11 shrink-0 rounded-md object-cover" src={stylePoster(item.style)} alt="" loading="lazy" />}
             <span className="min-w-0 flex-1">
               <span className="block truncate font-semibold">{item.title} · {item.description}</span>
               <span className="block truncate text-xs tabular-nums text-on-surface-variant">{item.posts.length ? 'Bài ' + item.posts.join(', ') : 'Chưa gán bài'}</span>
