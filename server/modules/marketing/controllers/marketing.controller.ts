@@ -1,3 +1,4 @@
+import { deliveryPage } from "../../../service/delivery-pagination";
 ﻿import { checkMarketingPlan, requireAdvancedMarketing } from "../plan";
 import type { NextFunction, Request, Response } from "express";
 import { MARKETING_CHANNEL_ADAPTERS } from "../services/marketing-channels";
@@ -91,8 +92,8 @@ export const marketingController = {
     const filter: any = { companyCode };
     if (req.query.automationType) filter.automationType = String(req.query.automationType);
     if (req.query.status) filter.status = String(req.query.status);
-    const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 50));
-    const deliveries = await MarketingDeliveryModel.find(filter).select("-body").sort({ createdAt: -1 }).limit(limit).lean();
+    const page = deliveryPage(req.query, 50);
+    const deliveries = await MarketingDeliveryModel.find({ ...filter, ...page.filter }).select("-body").sort({ createdAt: -1, _id: -1 }).limit(page.limit).lean();
     return ok(res, deliveries);
   }),
 

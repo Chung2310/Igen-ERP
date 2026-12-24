@@ -5,7 +5,7 @@ import { choiceReplyIntent, confirmsPreview, productTemplateReply } from "./assi
 import { assistantRegenerationIndex, assistantRegenerationTarget, replaceAssistantAnswer } from "../../shared/assistant-regeneration";
 import React, { useCallback, useEffect, useId, useRef, useState } from "react";
 import { animate, useReducedMotion } from "motion/react";
-import { Scale, Brain, ChartNoAxesCombined, ChevronRight, FileAudio, FileImage, FileText, History, Image, Maximize2, MessageSquare, MessageSquarePlus, Mic, MicOff, Minimize2, Network, NotebookPen, Paperclip, Plus, Presentation, RefreshCw, Search, SendHorizontal, Settings2, Square, SquarePen, Star, Trash2, UserRound, Video, Volume2, VolumeX, WandSparkles, X, type LucideIcon } from "lucide-react";
+import { Scale, ChartNoAxesCombined, ChevronRight, FileAudio, FileImage, FileText, History, Image, Maximize2, MessageSquare, MessageSquarePlus, Mic, MicOff, Minimize2, NotebookPen, Paperclip, Plus, Presentation, RefreshCw, Search, SendHorizontal, Square, SquarePen, Star, Trash2, UserRound, Video, Volume2, VolumeX, WandSparkles, X, type LucideIcon } from "lucide-react";
 import { GlobalSidebarSearch } from "./GlobalSidebarSearch";
 import { assistantService, AssistantServiceError, type AssistantConversationCursor, type AssistantConversationSummary, type AssistantTurnInput } from "../../services/assistantService";
 import { pollAssistantTurnStatus, runAssistantTurnWithRecovery } from "../../shared/assistant-turn-recovery";
@@ -13,12 +13,9 @@ import { readAssistantConversationAttachment, storeAssistantConversationAttachme
 import { playAssistantSpeech, unlockAssistantSpeechPlayback, type AssistantSpeechPlayback } from "../../shared/assistant-speech-playback";
 import { isAssistantConversationImageName, maxAssistantConversationImageBatchBytes, maxAssistantConversationImageCount, maxAssistantConversationImageFileBytes } from "../../shared/assistant-conversation-upload";
 import { defaultAssistantSettings, type AssistantSettings, type AssistantTableAttachment } from "../../shared/assistant-workflow";
-import { AssistantSettingsEditor } from "./AssistantSettingsEditor";
 import { AssistantFileTypeIcon } from "./AssistantFileTypeIcon";
 import { AssistantConversationAttachmentPreviews } from "./AssistantConversationAttachmentPreviews";
 import { isAssistantVisualTool } from "../../shared/assistant-visual-tools";
-import { AssistantWorkflowEditor } from "./AssistantWorkflowEditor";
-import { AssistantMemoryManager } from "./AssistantMemoryManager";
 import "./ChatbotWidget.css";
 import type { AssistantReply, AssistantValue } from "../../shared/assistant-workflow";
 import { formatAssistantTemporalValue } from "../../shared/assistant-date";
@@ -471,28 +468,21 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
   const [conversationId, setConversationId] = useState(() => initialConversationId || storedConversation(conversationKey));
   const [settings, setSettings] = useState<AssistantSettings>(defaultAssistantSettings);
   const [settingsReady, setSettingsReady] = useState(false);
-  const [settingsError, setSettingsError] = useState("");
-  const [settingsRetry, setSettingsRetry] = useState(0);
   const [fullscreen, setFullscreen] = useState(false);
-  const [configView, setConfigView] = useState<"settings" | "memory" | "workflow">("settings");
-  const [isSettingsDialogOpen, setIsSettingsDialogOpen] = useState(false);
-  const settingsDialogRef = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const controller = new AbortController();
-    setSettingsError("");
     setSettingsReady(false);
     void assistantService.settings(controller.signal).then(value => {
       if (!controller.signal.aborted) { setSettings(value); setFullscreen(value.windowMode === "fullscreen"); setSettingsReady(true); }
-    }).catch(cause => { if (!controller.signal.aborted) setSettingsError((cause as Error).message); });
+    }).catch(() => { /* Keep the defaults and leave voice activation disabled. */ });
     return () => controller.abort();
-  }, [settingsRetry, canPersonalize]);
+  }, [canPersonalize]);
   const [password, setPassword] = useState("");
   const [view, setView] = useState<"chat" | "history" | "notebook" | "meeting" | "projects" | "tools" | "agents">("chat");
   const [mountedViews, setMountedViews] = useState({ notebook: false, meeting: false, projects: false, tools: false, agents: false });
   const [promptLibraryOpen, setPromptLibraryOpen] = useState(false);
   useEffect(() => {
     if (!canPersonalize) {
-      setConfigView("settings");
       setPromptLibraryOpen(false);
     }
   }, [canPersonalize]);
@@ -606,12 +596,6 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
   const speechRequestRef = useRef<AbortController | null>(null);
   const speechRunIdRef = useRef(0);
   const speechFinishedAtRef = useRef(0);
-  useEffect(() => {
-    const dialog = settingsDialogRef.current;
-    if (!dialog) return;
-    if (isSettingsDialogOpen && !dialog.open) dialog.showModal();
-    else if (!isSettingsDialogOpen && dialog.open) dialog.close();
-  }, [isSettingsDialogOpen]);
   const closeSpeech = useCallback(() => {
     twoWayVoiceRef.current = false;
     setTwoWayVoiceEnabled(false);
@@ -685,12 +669,6 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
       }
     }
   }, [settings.speakReplies, settings.speechVoice, stopReplySpeech]);
-  const applySettings = (value: AssistantSettings) => {
-    if (value.wakeWordEnabled !== settings.wakeWordEnabled) voiceBlockedRef.current = false;
-    setSettings(value);
-    setFullscreen(value.windowMode === "fullscreen");
-    if (!value.speakReplies) { stopReplySpeech(); setSpeechError(""); }
-  };
   const [messages, setMessages] = useState<Message[]>(() => readHistory(storageKey, activeWelcomeMessage));
   const [revealingReply, setRevealingReply] = useState<{ requestId: string; content: string } | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -1662,7 +1640,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
   };
   const voiceTurnBusy = isLoading && synced;
   useEffect(() => {
-    if (!twoWayVoiceEnabled || voiceMuted || voiceInputFocused || !settingsReady || !isOpen || !synced || isLoading || pendingVoiceCommand || isSpeaking || isReadingAttachment || isViewingHistory || view !== "chat" || isSettingsDialogOpen || retryRef.current) return;
+    if (!twoWayVoiceEnabled || voiceMuted || voiceInputFocused || !settingsReady || !isOpen || !synced || isLoading || pendingVoiceCommand || isSpeaking || isReadingAttachment || isViewingHistory || view !== "chat" || retryRef.current) return;
     const Recognition = (window as SpeechWindow).SpeechRecognition || (window as SpeechWindow).webkitSpeechRecognition;
     if (!Recognition) return;
     let stop: (() => void) | undefined;
@@ -1706,9 +1684,9 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
     const timer = cooldown ? window.setTimeout(begin, cooldown) : null;
     if (!cooldown) begin();
     return () => { if (timer !== null) window.clearTimeout(timer); stop?.(); };
-  }, [twoWayVoiceEnabled, voiceMuted, voiceInputFocused, twoWayRestartVersion, settingsReady, isOpen, synced, isLoading, pendingVoiceCommand, isSpeaking, isReadingAttachment, isViewingHistory, view, isSettingsDialogOpen]);
+  }, [twoWayVoiceEnabled, voiceMuted, voiceInputFocused, twoWayRestartVersion, settingsReady, isOpen, synced, isLoading, pendingVoiceCommand, isSpeaking, isReadingAttachment, isViewingHistory, view]);
   useEffect(() => {
-    if (!settingsReady || !settings.wakeWordEnabled || twoWayVoiceEnabled || voiceBlockedRef.current || voiceTurnBusy || pendingVoiceCommand || isSpeaking || isViewingHistory || view !== "chat" || isSettingsDialogOpen) return;
+    if (!settingsReady || !settings.wakeWordEnabled || twoWayVoiceEnabled || voiceBlockedRef.current || voiceTurnBusy || pendingVoiceCommand || isSpeaking || isViewingHistory || view !== "chat") return;
     const contextError = voiceContextError();
     if (contextError) { setVoiceError(contextError); return; }
     const SpeechRecognition = (window as SpeechWindow).SpeechRecognition || (window as SpeechWindow).webkitSpeechRecognition;
@@ -1860,7 +1838,7 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
       }
       if (recognition) recognition.abort();
     };
-  }, [settingsReady, settings.wakeWordEnabled, twoWayVoiceEnabled, voiceTurnBusy, pendingVoiceCommand, isSpeaking, isViewingHistory, view, isSettingsDialogOpen, mode, wakeRestartVersion]);
+  }, [settingsReady, settings.wakeWordEnabled, twoWayVoiceEnabled, voiceTurnBusy, pendingVoiceCommand, isSpeaking, isViewingHistory, view, mode, wakeRestartVersion]);
   const decide = (confirmed: boolean, message?: string) => {
     if (isViewingHistory || !lastReply?.action || isLoading || retryRef.current) return;
     stopReplySpeech();
@@ -2030,9 +2008,6 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
       logRef.current?.scrollTo({ top: 0 });
       inputRef.current?.focus({ preventScroll: true });
     });
-  };
-  const openSettings = () => {
-    closeSpeech(); stopReplySpeech(); setConfigView("settings"); setIsSettingsDialogOpen(true);
   };
   const returnToPreviousPage = () => {
     closeSpeech(); stopReplySpeech();
@@ -2315,12 +2290,6 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
               {canPersonalize && mode === "standalone" && <button type="button" aria-label="Dự án" data-sidebar-tooltip="Dự án" aria-current={isProjectsNavigationActive ? "page" : undefined} onClick={openProjectsFromNavigation} className={cn("assistant-side-item", isProjectsNavigationActive && "is-active", focusClass)}><AssistantRailIcon name="project" active={isProjectsNavigationActive} /><span className="assistant-side-label" aria-hidden={sidebarCollapsed}>Dự án</span></button>}
               <button type="button" aria-label="Công cụ trợ lý" data-sidebar-tooltip="Công cụ" aria-current={view === "tools" ? "page" : undefined} onClick={() => changeView("tools")} className={cn("assistant-side-item", view === "tools" && "is-active", focusClass)}><AssistantRailIcon name="tools" active={view === "tools"} /><span className="assistant-side-label" aria-hidden={sidebarCollapsed}>Công cụ</span></button>
               {mode === "standalone" && <button type="button" aria-label="Trợ lý AI" data-sidebar-tooltip="Trợ lý AI" aria-current={view === "agents" ? "page" : undefined} onClick={() => changeView("agents")} className={cn("assistant-side-item", view === "agents" && "is-active", focusClass)}><AssistantRailIcon name="agents" active={view === "agents"} /><span className="assistant-side-label" aria-hidden={sidebarCollapsed}>Trợ lý AI</span></button>}
-              <button type="button" aria-label="Cài đặt trợ lý" data-sidebar-tooltip="Cài đặt" aria-haspopup="dialog"
-                aria-expanded={isSettingsDialogOpen} aria-controls="assistant-settings-dialog" onClick={openSettings}
-                className={cn("assistant-side-item", isSettingsDialogOpen && "is-active", focusClass)}>
-                <Settings2 className="size-5 shrink-0" aria-hidden="true" />
-                <span className="assistant-side-label" aria-hidden={sidebarCollapsed}>Cài đặt</span>
-              </button>
               <div className="assistant-sidebar-history relative flex w-full items-center gap-0.5">
                 <button type="button" aria-label="Lịch sử trò chuyện" data-sidebar-tooltip="Lịch sử" aria-current={view === "history" ? "page" : undefined} onClick={() => { if (mode === "standalone" && view === "meeting") setHistoryCategory("meeting"); changeView("history"); }} className={cn("assistant-side-item min-w-0 flex-1", view === "history" && "is-active", focusClass)}><AssistantRailIcon name="history" active={view === "history"} /><span className="assistant-side-label" aria-hidden={sidebarCollapsed}>Lịch sử</span></button>
                 {!sidebarCollapsed && <AssistantQuickHistoryDropdown key={String(canUseVisualTools)} canUseVisualTools={canUseVisualTools} branchId={branchId} historyReload={historyReload} conversationPreferences={conversationPreferences} projects={projects} projectsLocked={!canPersonalize || mode !== "standalone"} onToggleFavorite={toggleConversationFavorite} onRenameConversation={renameAssistantConversation} onDeleteConversation={requestConversationDelete} onMoveConversation={moveConversationToProject} onOpenProjects={openProjectCreate} onOpenConversation={(conv) => { openPreviousConversation(conv); }} onOpenStudio={() => openStudioTool()} onOpenHistory={() => { setHistorySearchQuery(""); if (mode === "standalone" && view === "meeting") setHistoryCategory("meeting"); changeView("history"); }} />}
@@ -2357,7 +2326,6 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
               <button type="button" aria-pressed={view === "tools"} onClick={() => changeView("tools")} className={cn("min-w-0 flex-1 rounded-xl px-2 py-2 text-sm", view === "tools" && "bg-surface-container-high font-semibold", focusClass)}><span className="inline-flex items-center justify-center gap-1.5"><AssistantRailIcon name="tools" active={view === "tools"} />Công cụ</span></button>
               {mode === "standalone" && <button type="button" aria-pressed={view === "agents"} onClick={() => changeView("agents")} className={cn("min-w-0 flex-1 rounded-xl px-2 py-2 text-sm", view === "agents" && "bg-surface-container-high font-semibold", focusClass)}><span className="inline-flex items-center justify-center gap-1.5"><AssistantRailIcon name="agents" active={view === "agents"} />Trợ lý AI</span></button>}
               <button type="button" aria-pressed={view === "history"} onClick={() => { if (mode === "standalone" && view === "meeting") setHistoryCategory("meeting"); changeView("history"); }} className={cn("min-w-0 flex-1 rounded-xl px-2 py-2 text-sm", view === "history" && "bg-surface-container-high font-semibold", focusClass)}><span className="inline-flex items-center justify-center gap-1.5"><History className="size-4 shrink-0" aria-hidden="true" />Lịch sử</span></button>
-              <button type="button" aria-haspopup="dialog" aria-expanded={isSettingsDialogOpen} aria-controls="assistant-settings-dialog" onClick={openSettings} className={cn("min-w-0 flex-1 rounded-xl px-1 py-2 text-sm", isSettingsDialogOpen && "bg-surface-container-high font-semibold", focusClass)}><span className="inline-flex items-center justify-center gap-1.5"><Settings2 className="size-4 shrink-0" aria-hidden="true" />Cài đặt</span></button>
             </nav>}
             <div hidden={view !== "notebook"} className={cn("min-h-0 flex-1 flex-col", view === "notebook" && "flex")}>
               <AssistantNotebook canUseVisualTools={canUseVisualTools} active={view === "notebook"} greetingName={creatorName} />
@@ -2684,49 +2652,6 @@ function ChatbotSession({ storageScope, launcherStorageScope, branchId, deviceId
             </div>
           </div>
         </div>
-        <dialog
-          ref={settingsDialogRef}
-          id="assistant-settings-dialog"
-          aria-labelledby="assistant-settings-title"
-          onCancel={(event) => { event.preventDefault(); closeSpeech(); stopReplySpeech(); setIsSettingsDialogOpen(false); }}
-          onClose={() => setIsSettingsDialogOpen(false)}
-          onClick={(event) => { if (event.target === event.currentTarget) setIsSettingsDialogOpen(false); }}
-          className="m-auto h-[calc(100dvh-2rem)] max-h-[52rem] w-[calc(100%-2rem)] max-w-4xl overflow-hidden rounded-2xl border border-outline-variant bg-surface-container-lowest p-0 text-on-surface shadow-2xl backdrop:bg-on-surface/50"
-        >
-          <div className="flex h-full min-h-0 flex-col">
-            <header className="flex shrink-0 items-center justify-between gap-3 border-b border-outline-variant bg-surface-container-lowest px-4 py-3">
-              <div className="min-w-0"><h2 id="assistant-settings-title" className="text-balance text-sm font-medium">Cài đặt trợ lý</h2></div>
-              <button type="button" aria-label="Đóng cài đặt trợ lý" onClick={() => setIsSettingsDialogOpen(false)} className={cn("flex size-10 shrink-0 items-center justify-center rounded-xl hover:bg-surface-container-high", focusClass)} data-erp-modal-close><X className="size-5" aria-hidden="true" /></button>
-            </header>
-            <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-              <nav aria-label="Cấu hình trợ lý" className="flex shrink-0 gap-2 border-b border-outline-variant bg-surface-container-lowest px-3 py-2 md:flex md:w-48 md:flex-col md:border-b-0 md:border-r md:py-4">
-                {([
-                  { id: "settings", label: "Cài đặt trợ lý", icon: Settings2 },
-                  { id: "memory", label: "Ghi nhớ", icon: Brain },
-                  { id: "workflow", label: "Quy trình", icon: Network },
-                ] as const).map(({ id, label, icon: Icon }) => (id === "settings" || canPersonalize) && (
-                  <button key={id} type="button" aria-pressed={configView === id} aria-controls={`assistant-${id}-panel`}
-                    onClick={() => setConfigView(id)}
-                    className={cn("flex min-h-11 min-w-0 flex-1 items-center justify-center gap-2 rounded-xl border px-2 py-2 text-sm md:flex-none md:justify-start md:px-3",
-                      configView === id ? "border-primary/20 bg-primary/10 font-medium text-on-surface" : "border-transparent text-on-surface hover:bg-surface-container-high", focusClass)}>
-                    <Icon className="hidden size-4 shrink-0 md:block" aria-hidden="true" />{label}
-                  </button>
-                ))}
-              </nav>
-              <div className="min-h-0 min-w-0 flex-1 overflow-hidden bg-surface-container-lowest">
-                <div id="assistant-settings-panel" hidden={configView !== "settings"} className={cn("min-h-0 h-full flex-col", configView === "settings" && "flex")}>
-                  {settingsError ? <div className="space-y-2 p-4"><p role="alert" className="text-sm text-error">{settingsError}</p><button type="button" onClick={() => setSettingsRetry(value => value + 1)} className={cn("rounded-xl border border-outline-variant px-3 py-2 text-sm", focusClass)}>Thử tải cài đặt lại</button></div> : !settingsReady ? <p role="status" className="p-4 text-sm">Đang tải cài đặt…</p> : <AssistantSettingsEditor canPersonalize={canPersonalize} settings={settings} onSave={applySettings} />}
-                </div>
-                {canPersonalize && <div id="assistant-workflow-panel" hidden={configView !== "workflow"} className={cn("min-h-0 h-full flex-col", configView === "workflow" && "flex")}>
-                  {configView === "workflow" && <AssistantWorkflowEditor />}
-                </div>}
-                {canPersonalize && <div id="assistant-memory-panel" hidden={configView !== "memory"} className={cn("min-h-0 h-full flex-col", configView === "memory" && "flex")}>
-                  {settingsError ? <div className="space-y-2 p-4"><p role="alert" className="text-sm text-error">{settingsError}</p><button type="button" onClick={() => setSettingsRetry(value => value + 1)} className={cn("rounded-xl border border-outline-variant px-3 py-2 text-sm", focusClass)}>Thử tải cài đặt lại</button></div> : !settingsReady ? <p role="status" className="p-4 text-sm">Đang tải cài đặt…</p> : configView === "memory" && <AssistantMemoryManager enabled={settings.memoryEnabled} conversationId={conversationId} branchId={branchId} />}
-                </div>}
-              </div>
-            </div>
-          </div>
-        </dialog>
       </div>
       {canPersonalize && assistantMode === "qa" && <AssistantPromptLibrary open={promptLibraryOpen} onClose={() => setPromptLibraryOpen(false)} onUsePrompt={usePromptTemplate} />}
     </section>
