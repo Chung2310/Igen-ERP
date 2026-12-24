@@ -42,7 +42,7 @@ const promptFields = [
 ] as const;
 type PromptKey = typeof promptFields[number]['key'];
 type Draft = { title: string; bodyText: string; scheduledAt: string } & Record<PromptKey, string>;
-type Mode = 'copy' | 'image' | 'studio' | 'prompts';
+type Mode = 'copy' | 'image' | 'studio';
 
 function postPrompts(post: TimelinePost, preview: Props['preview'], row?: CampaignSheetRow) {
   const copy = [...new Set([preview?.title, preview?.caption].filter(Boolean))].join('\n') || post.topicBrief;
@@ -115,29 +115,13 @@ export function CampaignPostEditor(props: Props) {
   const [error, setError] = useState('');
   const editable = !['cancelled', 'completed'].includes(campaign.status) && !row?.readOnly &&
     (canChooseMedia(post.status) || post.status === 'ready_to_publish');
-  const prompts = initialCopy(row, post, props.preview);
-  const promptSection = (
-    <details className="rounded-lg border border-outline-variant bg-surface-container-lowest text-sm text-on-surface">
-      <summary className="cursor-pointer rounded-lg px-3 py-2 font-medium hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary">Prompt AI</summary>
-      <div className="space-y-3 border-t border-outline-variant p-3">
-        {promptFields.filter(item => item.exclude !== post.platform).map(({ key, label }) => (
-          <div key={key}>
-            <h4 className="font-medium">{label}</h4>
-            <p className="mt-1 whitespace-pre-wrap break-words text-pretty text-on-surface-variant">{prompts[key]}</p>
-          </div>
-        ))}
-        {editable && <button type="button" className={button} disabled={loading} aria-haspopup="dialog"
-          onClick={() => void open('prompts')}>Chỉnh sửa prompt</button>}
-      </div>
-    </details>
-  );
-  if (!editable) return promptSection;
+  if (!editable) return null;
 
   async function open(mode: Mode) {
     setLoading(true);
     setError('');
     try {
-      const source = row && (mode === 'copy' || mode === 'prompts' || row.slotUpdatedAt)
+      const source = row && (mode === 'copy' || row.slotUpdatedAt)
         ? row
         : (await api.getSheet(campaign._id)).rows.find(item => item.slotId === post._id);
       if (!source || source.readOnly || source.system.status !== post.status || (mode === 'studio' && (!source.slotUpdatedAt || source.system.awaitingIgenCut))) {
@@ -167,7 +151,6 @@ export function CampaignPostEditor(props: Props) {
           </button>
         )}
       </div>
-      {promptSection}
       {loading && <span role="status" className="text-xs text-on-surface-variant">Đang tải bài viết…</span>}
       {error && <p role="alert" className="text-pretty text-sm text-error">{error}</p>}
       {editor?.mode === 'studio' ? (
@@ -245,7 +228,6 @@ function EditDialog({ post, campaign, images, row, preview, mode, onSaved, onClo
   const [generated, setGenerated] = useState('');
   const [originalImages] = useState(images);
   const imageMode = mode === 'image';
-  const promptMode = mode === 'prompts';
   const canSchedule = canChooseMedia(post.status) && !row.fields.scheduledAt?.locked;
   const editable = (['title', 'bodyText'] as const).filter(key => !row.fields[key]?.locked);
   const changes = (Object.keys(original) as (keyof Draft)[]).filter(key => draft[key] !== original[key])
@@ -337,7 +319,7 @@ function EditDialog({ post, campaign, images, row, preview, mode, onSaved, onClo
       <form onSubmit={event => { event.preventDefault(); void run('Đang lưu…', save); }}
         className="flex max-h-full w-full max-w-xl flex-col rounded-xl border border-outline-variant bg-surface-container-lowest text-sm text-on-surface shadow-lg">
         <div className="flex items-center justify-between gap-3 border-b border-outline-variant px-4 py-3">
-          <h3 id={id} className="text-balance text-lg font-semibold">{imageMode ? 'Ảnh bài viết' : promptMode ? 'Chỉnh sửa prompt AI' : 'Sửa bài viết'}</h3>
+          <h3 id={id} className="text-balance text-lg font-semibold">{imageMode ? 'Ảnh bài viết' : 'Sửa bài viết'}</h3>
           <button type="button" aria-label="Đóng cửa sổ chỉnh sửa" className={cn(button, 'size-10 p-0')} disabled={!!busy} onClick={onClose}>
             <X className="size-4" aria-hidden="true" />
           </button>
@@ -370,7 +352,6 @@ function EditDialog({ post, campaign, images, row, preview, mode, onSaved, onClo
             </>
           ) : (
             <>
-              {!promptMode && <>
               <label className="block">Tiêu đề
                 <input className={field} disabled={row.fields.title?.locked} value={draft.title} maxLength={1000}
                   onChange={event => setDraft({ ...draft, title: event.target.value })} />
@@ -387,8 +368,7 @@ function EditDialog({ post, campaign, images, row, preview, mode, onSaved, onClo
               {(!canSchedule || editable.length < 2) && <p className="text-pretty text-xs text-on-surface-variant">
                 Các trường bị khóa hoặc lịch đã duyệt không thể chỉnh sửa.
               </p>}
-              </>}
-              <details open={promptMode || draft.title !== original.title || draft.bodyText !== original.bodyText}
+              <details open={draft.title !== original.title || draft.bodyText !== original.bodyText}
                 className="space-y-3 rounded-lg border border-outline-variant p-3">
                 <summary className="cursor-pointer font-medium focus-visible:outline-2 focus-visible:outline-primary">Prompt AI</summary>
                 {promptFields.filter(item => item.exclude !== post.platform).map(({ key, label, limit }) => (
@@ -408,7 +388,7 @@ function EditDialog({ post, campaign, images, row, preview, mode, onSaved, onClo
           )}
           <label className="block">{imageMode ? 'Yêu cầu cho AI (ít nhất 2 ký tự)' : 'Yêu cầu cho AI'}
             <textarea className={field} value={instruction} rows={2} maxLength={3000}
-              placeholder={imageMode ? 'Ví dụ: Đổi nền thành màu kem, giữ nguyên sản phẩm' : promptMode ? 'Ví dụ: Dùng tông màu ấm, ánh sáng buổi sáng' : 'Ví dụ: Viết ngắn hơn, giữ giá bán hoặc chọn giờ đăng buổi tối'}
+              placeholder={imageMode ? 'Ví dụ: Đổi nền thành màu kem, giữ nguyên sản phẩm' : 'Ví dụ: Viết ngắn hơn, giữ giá bán hoặc chọn giờ đăng buổi tối'}
               onChange={event => setInstruction(event.target.value)} />
           </label>
           <div className="flex flex-wrap gap-2">
@@ -417,7 +397,7 @@ function EditDialog({ post, campaign, images, row, preview, mode, onSaved, onClo
                 onClick={() => void run('AI đang xử lý ảnh…', suggestImage)}>
                 {originalImages.length ? 'AI sửa ảnh' : 'AI tạo ảnh'}
               </button>
-            ) : !promptMode && (
+            ) : (
               <>
                 <button type="button" className={button} disabled={!editable.length}
                   onClick={() => void run('AI đang viết lại…', () => suggest('copy'))}>AI viết lại</button>

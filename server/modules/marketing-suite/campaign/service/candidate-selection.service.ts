@@ -28,6 +28,7 @@ export class CandidateSelectionService {
   static async write(slot: IMarketingCampaignSlot, campaign: IMarketingCampaign, context: string, assertActive: () => Promise<void> = async () => {}, knowledge = "") {
     await assertActive();
     const brief = withCampaignKnowledge(campaign.sourceBrief, knowledge);
+    const businessKnowledgeAvailable = Boolean(knowledge.trim());
     const scriptedVideo = slot.mediaType === "video" && slot.mediaSource === "ai" && (!slot.studioPlan || slot.studioPlan.tool === "video");
     const videoDirection = scriptedVideo ? slot.studioVideoPrompt || slot.topicBrief || brief : undefined;
     const inputHash = createHash("sha256").update(JSON.stringify({ brief, videoDirection, rules: campaign.rules, topic: slot.topicBrief, objective: slot.objective, mediaType: slot.mediaType, platform: slot.platform, context })).digest("hex");
@@ -67,6 +68,7 @@ export class CandidateSelectionService {
         return billed(variant, "generate", async (completed) => {
           const draft = await geminiService.generateCampaignCandidate({
             sourceBrief: `${brief}\n\nBỐI CẢNH BỔ SUNG (web chỉ dùng để tham khảo xu hướng, không xác định thương hiệu):\n${context}`,
+            businessKnowledgeAvailable,
             campaignTitle: campaign.title, pillar: slot.pillar, objective: slot.objective,
             topicBrief: slot.topicBrief, platform: slot.platform, mediaType: slot.mediaType,
             videoDirection, variant: ANGLES[index], ...campaign.rules, recentTitles: recent.map((item) => item.title),
@@ -105,13 +107,13 @@ export class CandidateSelectionService {
       const scored = await bounded(valid, async (candidate) => {
         if (candidate.evaluationStatus === "scored") return candidate;
         return billed(candidate.variant, "score", async (completed) => {
-          const scores = await geminiService.scoreCampaignCandidate({ sourceBrief: brief, objective: slot.objective, platform: slot.platform, title: candidate.title, bodyText: candidate.bodyText, recentTitles: recent.map((item) => item.title) });
+          const scores = await geminiService.scoreCampaignCandidate({ sourceBrief: brief, businessKnowledgeAvailable, objective: slot.objective, platform: slot.platform, title: candidate.title, bodyText: candidate.bodyText, recentTitles: recent.map((item) => item.title) });
           completed();
           candidate.scoreDetails = normalizeScores(scores);
           candidate.score = Object.values(candidate.scoreDetails).reduce((sum, value) => sum + value, 0);
           candidate.evaluationStatus = "scored";
           candidate.rejectionReasons = candidate.score >= campaign.minimumScore ? [] : ["Nội dung chưa đạt điểm tối thiểu."];
-          if (!scores.matchesBusinessBrief) {
+          if (!scores.matchesBusinessBrief && businessKnowledgeAvailable) {
             candidate.rejectionReasons.push("Bài viết thiếu hoặc sai thông tin thương hiệu, sản phẩm theo yêu cầu.");
             missingBusinessDetails = true;
           }

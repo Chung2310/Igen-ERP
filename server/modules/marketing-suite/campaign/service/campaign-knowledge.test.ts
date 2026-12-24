@@ -110,3 +110,26 @@ it("does not use a Facebook Page for TikTok or invent missing knowledge", async 
   expect(scope).toEqual({ companyCode: "ACME", channel: "tiktok", purpose: "marketing", pageId: undefined });
   expect(withCampaignKnowledge(brief, await loadCampaignKnowledge(scope, brief))).toBe(brief);
 });
+
+it("allows faithful generic copy when relevant business knowledge is unavailable", async () => {
+  const bodyText = "Trước khi chọn thiết bị, hãy xác định nhu cầu sử dụng và những tính năng cần thiết. So sánh theo nhu cầu thực tế để chọn giải pháp phù hợp.";
+  mocks.generate.mockImplementation(async (_model, prompt, config) => {
+    const scoring = config.responseSchema.required.includes("matchesBusinessBrief");
+    if (scoring) return { text: JSON.stringify({
+      matchesBusinessBrief: false, fidelity: 23, objective: 13, platform: 14, hook: 12, conversion: 9, readability: 10, novelty: 9,
+    }) };
+    return { text: JSON.stringify({ title: "Chọn theo nhu cầu", outline: "Xác định nhu cầu rồi so sánh tính năng", bodyText, mediaPrompt: "A clean product comparison scene", voiceScript: "" }) };
+  });
+  const winner = await CandidateSelectionService.write(
+    { _id: "slot-no-knowledge", companyCode: "ACME", lockId: "lock", lockExpiresAt: new Date(Date.now() + 60_000), status: "writing",
+      platform: "Facebook", mediaType: "image", topicBrief: "Cách chọn thiết bị phù hợp", objective: "Chia sẻ hướng dẫn" } as unknown as Parameters<typeof CandidateSelectionService.write>[0],
+    { _id: "campaign", companyCode: "ACME", createdBy: "user", sourceBrief: "Chia sẻ cách chọn thiết bị phù hợp cho nhu cầu hàng ngày.",
+      candidateCount: 2, minimumScore: 70, qualityMode: "budget" } as unknown as Parameters<typeof CandidateSelectionService.write>[1],
+    "Xu hướng sử dụng thiết bị", undefined, "",
+  );
+  expect(winner.bodyText).toBe(bodyText);
+  expect(winner.selected).toBe(true);
+  expect(mocks.generate).toHaveBeenCalled();
+  expect(mocks.generate.mock.calls.some(([, prompt]) => prompt.includes("KHO TRI THỨC KHÔNG CÓ DỮ LIỆU LIÊN QUAN"))).toBe(true);
+  expect(mocks.generate.mock.calls.some(([, prompt]) => prompt.includes("Không trả false chỉ vì brief thiếu tên thương hiệu"))).toBe(true);
+});
