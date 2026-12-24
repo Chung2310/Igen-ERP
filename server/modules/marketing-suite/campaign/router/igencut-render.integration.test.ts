@@ -242,6 +242,32 @@ test("source ownership, concurrent workers, expired lease, shared delivery and r
     const running = await (await claimCatalog(catalog,true)).json();
     assert.equal(running.id,(await fresh.json()).data.id);
     assert.equal((await cancel(running.id)).status,200);
+    const png = await (await import("sharp")).default({create:{width:1,height:1,channels:3,background:"white"}}).png().toBuffer();
+    const image = await web("render-sources/opening-image",owner,{method:"POST",headers:{"content-type":"image/png"},body:new Uint8Array(png)});
+    assert.equal(image.status,201);
+    const openingImageId = (await image.json()).data.id;
+    const photo = {...draft,style:"podcast-cam-hung",posts:[1],openingImageId};
+    await validateSources([photo],owner,company);
+    await assert.rejects(validateSources([photo],other,company));
+    await assert.rejects(validateSources([{...input,sourceId:openingImageId}],owner,company));
+    await assert.rejects(validateSources([{...photo,openingImageId:sourceId}],owner,company));
+    const podcast = JSON.stringify({version:"0.4.1",styles:[{...newSlide,id:photo.style}]});
+    await register(podcast);
+    await claimCatalog(podcast,false);
+    assert.throws(()=>validateAssignments([photo],1,[]));
+    const photoClaim = (ready:boolean)=>worker("claim",owner,{headers:machineHeaders,body:JSON.stringify({
+      catalogRevision:fingerprint(podcast),slides:true,openingImage:true,ready,
+    })});
+    await photoClaim(false);
+    validateAssignments([photo],1,await listRenderDevices(owner));
+    const photoJob = await RenderTask.create({...photo,owner,company,campaign:String(campaign)});
+    assert.equal(await (await claimCatalog(podcast,true)).json(),null);
+    const claimedPhoto = await (await photoClaim(true)).json();
+    assert.equal(claimedPhoto.openingImage,true);
+    const getImage = (account:string)=>worker(photoJob.id+"/opening-image",account,{method:"GET",headers:{...machineHeaders,"x-render-lease":claimedPhoto.lease}});
+    assert.equal((await getImage(other)).status,409);
+    assert.deepEqual(Buffer.from(await (await getImage(owner)).arrayBuffer()),png);
+    await RenderTask.deleteOne({_id:photoJob._id});
     const updated = JSON.stringify({version:"0.4.1",styles:[{...newSlide,id:"new-edit",fromText:false}]});
     await register(updated);
     assert.deepEqual(await (await claimCatalog(catalog,true)).json(),{syncCatalog:true});

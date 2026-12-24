@@ -3,17 +3,17 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { deviceStyles, IGENCUT_RENDER_STYLE_LIBRARY, type IGenCutDevice } from "../../../../../shared/marketing-suite/igencut-render-styles";
 import { assetLinks, displayStyle, RenderCatalog } from "./igencut-catalog";
 
-export type RenderInput = { posts: number[]; sourceId?: string; aspectRatio?: "9:16" | "16:9"; clipId?: string; style: string; notes: string; targetDevice?: string };
+export type RenderInput = { posts: number[]; sourceId?: string; openingImageId?: string; aspectRatio?: "9:16" | "16:9"; clipId?: string; style: string; notes: string; targetDevice?: string };
 export const slideStyles = IGENCUT_RENDER_STYLE_LIBRARY.filter(style => style.fromText).map(style => style.id);
 export const renderStyles = IGENCUT_RENDER_STYLE_LIBRARY.map(({ id }) => id);
 export const RenderTask = mongoose.model("IGenCutRenderTask", new mongoose.Schema({
   owner: { type: String, required: true, index: true }, company: String, studio: Boolean, campaign: { type: String, required: function(this: { studio?: boolean }) { return !this.studio; }, index: true },
-  slots: [String], posts: [Number], skippedPosts: [Number], sourceId: String, aspectRatio: String, clipId: String, notes: String, style: String,
+  slots: [String], posts: [Number], skippedPosts: [Number], sourceId: String, openingImageId: String, aspectRatio: String, clipId: String, notes: String, style: String,
   targetDevice: String, targetDeviceName: String, workerDeviceName: String, styleName:String,
   status: { type: String, default: "waiting" }, lease: String, until: Date, finalizing: Boolean, progress: { type: Number, default: 0 },
   delivering: { type:Boolean, default:false }, generation: { type:Number, default:0 }, result: String, error: String,
 }, { timestamps: true }));
-const deviceSchema = new mongoose.Schema({ owner: {type:String,required:true}, device:{type:String,required:true}, name:String, revision:String, busy:Boolean, seen:{type:Date,required:true,expires:90} });
+const deviceSchema = new mongoose.Schema({ owner: {type:String,required:true}, device:{type:String,required:true}, name:String, revision:String, openingImage:Boolean, busy:Boolean, seen:{type:Date,required:true,expires:90} });
 deviceSchema.index({owner:1,device:1},{unique:true});
 export const RenderDevice = mongoose.model("IGenCutRenderDevice",deviceSchema);
 export async function waitingRenderCampaigns(company: string, ids: string[]) {
@@ -40,7 +40,9 @@ export async function listRenderDevices(owner: string, includeOffline = false): 
     const catalog = catalogs.find(c=>c.device === item.device && c.revision === item.revision);
     if (item.revision && !catalog) continue;
     devices.push({device:item.device,name:renderDeviceName(item.device,item.name),busy:!!item.busy,online:true,
-      version:catalog?.version,styles:catalog?.styles.map(s=>displayStyle(s,links))});
+      version:catalog?.version,styles:catalog?.styles.map(s=>({
+        ...displayStyle(s,links), openingImage:!!item.openingImage && s.id === "podcast-cam-hung" && s.fromText,
+      }))});
   }
   if (includeOffline) for (const catalog of catalogs) {
     if (!live.some(item=>item.device === catalog.device)) devices.push({
@@ -64,6 +66,7 @@ export function validateRender(edit: Omit<RenderInput, "posts">, devices: IGenCu
   const style = deviceStyles(devices,edit.targetDevice).find(item => item.id === edit.style);
   if (!style) throw new Error("Máy dựng không hỗ trợ mẫu này. Hãy chọn lại mẫu hoặc máy dựng.");
   if (edit.style === "dao-ly" && (edit.notes?.trim().length || 0) < 6) throw new Error("Nhập ít nhất 6 ký tự lời thoại cho mẫu Đạo lý.");
+  if (edit.openingImageId && !style.openingImage) throw new Error("Máy dựng hoặc mẫu đã chọn không hỗ trợ ảnh mở đầu. Hãy cập nhật iGenCut.");
   if (style?.fromText) {
     if (edit.sourceId || edit.clipId || !edit.notes || edit.notes.trim().length < 4 || edit.notes.length > 3000 ||
         (edit.aspectRatio !== "9:16" && edit.aspectRatio !== "16:9")) throw new Error("Kiểm tra nội dung và tỷ lệ video slide.");
@@ -87,5 +90,9 @@ export function validateAssignments(edits: RenderInput[], count: number, devices
 
 export async function validateSources(inputs: Omit<RenderInput, "posts">[], owner: string, company: string) {
   const ids = [...new Set(inputs.flatMap(input => [input.sourceId, input.clipId].filter((id): id is string => !!id)))].map(id => new mongoose.mongo.ObjectId(id));
-  if (ids.length && (await sourceBucket().find({ _id: { $in: ids }, "metadata.owner": owner, "metadata.company": company }).toArray()).length !== ids.length) throw new Error("Không tìm thấy video nguồn thuộc tài khoản này.");
+  if (ids.length && (await sourceBucket().find({ _id: { $in: ids }, "metadata.owner": owner, "metadata.company": company, "metadata.mime": /^video\// }).toArray()).length !== ids.length) throw new Error("Không tìm thấy video nguồn thuộc tài khoản này.");
+  const images = [...new Set(inputs.flatMap(input => input.openingImageId ? [input.openingImageId] : []))].map(id => new mongoose.mongo.ObjectId(id));
+  if (images.length && (await sourceBucket().find({
+    _id: { $in: images }, "metadata.owner": owner, "metadata.company": company, "metadata.mime": /^image\/(png|jpeg|webp)$/,
+  }).toArray()).length !== images.length) throw new Error("Không tìm thấy ảnh mở đầu thuộc tài khoản này.");
 }

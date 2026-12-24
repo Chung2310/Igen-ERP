@@ -55,7 +55,7 @@ export function CampaignMediaOverview({ videoRows, sources, changeSource, schedu
         const videoRow = video ? videoRows?.get(post) : undefined;
         const imagePlan = !owner && plan?.tool === 'image' ? plan : undefined;
         const canUseAI = !locked?.has(post) && !videoWithoutAI(sources?.[post]);
-        const canCreateVideo = allowSource && platform !== 'Zalo' && sources?.[post]?.kind !== 'image';
+        const canCreateVideo = allowSource && platform !== 'Zalo';
         const actions = <div role="group" aria-label={'Thiết lập media bài ' + post}
           className={cn('flex flex-wrap items-center gap-2', !assigned && 'grid w-full sm:flex sm:w-auto', canUseAI && canCreateVideo && 'grid-cols-2')}>
           {canUseAI && <button type="button" disabled={busy} aria-haspopup="dialog" className={control}

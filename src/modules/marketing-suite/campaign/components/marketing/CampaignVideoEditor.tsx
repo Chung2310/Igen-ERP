@@ -40,6 +40,7 @@ export function campaignVideos(rows: VideoDraft[], count: number, locked?: PostL
 type EditorProps = {
   initialKey?: string;
   allowMissingSource?: boolean;
+  imageForPost?: (post: number) => File | undefined;
   sourceForPost?: (post: number) => File | undefined;
   locked?: PostLocks;
   rows: VideoDraft[];
@@ -52,7 +53,7 @@ type EditorProps = {
   save: () => void;
 };
 
-export function CampaignVideoEditor({ allowMissingSource, sourceForPost, initialKey, rows, locked, labels, brief, busy, change, close, cancel, save }: EditorProps) {
+export function CampaignVideoEditor({ allowMissingSource, sourceForPost, imageForPost, initialKey, rows, locked, labels, brief, busy, change, close, cancel, save }: EditorProps) {
   const [active, setActive] = useState(initialKey ?? rows[0]?.key);
   const [overview, setOverview] = useState(!rows.length && !!locked?.size);
   const [list, setList] = useState(false);
@@ -105,8 +106,10 @@ export function CampaignVideoEditor({ allowMissingSource, sourceForPost, initial
   }
   function add(post = free[0], template?: VideoDraft) {
     if (!post) return;
+    const slideImage = imageForPost?.(post);
     const row: VideoDraft = {
-      key: crypto.randomUUID(), targets: String(post), style: template?.style || 'amber-talk',
+      key: crypto.randomUUID(), targets: String(post), slideImage, preferImage:!!slideImage,
+      style: slideImage ? 'chalkboard-quiz' : template?.style || 'amber-talk',
       template:template?.template, machine: template?.machine, aspectRatio: template?.aspectRatio, notes: '', file: sourceForPost?.(post),
     };
     update([...rows, row]);
