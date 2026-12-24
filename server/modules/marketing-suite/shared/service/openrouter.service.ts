@@ -104,19 +104,41 @@ export interface OpenRouterChatDiagnostics {
 export async function openrouterChat(params: OpenRouterChatParams): Promise<{ text: string }> {
   const apiKey = params.keyScope === "chat-message" ? requireChatMessageOpenRouterKey() : getApiKey();
   const allowFallback = !params.fallbackOnly && params.allowFallback !== false;
-  const deadlineAt = Math.min(params.deadlineAt ?? Infinity, Date.now() + (params.timeoutMs ?? 45_000));
-  const canUseFallback = (error: unknown) => shouldFallbackLlm(error)
-    || (params.fallbackOnForbidden && (error as { status?: number } | null)?.status === 403);
-  const run = (model: string, primary: boolean) => billAiCall('text', model, () => openrouterChatUnmetered({
-    ...params, model, deadlineAt, ...(primary ? {} : { maxRetries: 1 }),
-    timeoutMs: Math.max(1, Math.floor(Math.min(params.timeoutMs ?? 45_000, primary && allowFallback ? (deadlineAt - Date.now()) / 2 : deadlineAt - Date.now()))),
-  }, apiKey, primary && allowFallback, params.fallbackOnForbidden));
+  const timeoutMs = params.timeoutMs ?? 45_000;
+  const deadlineAt = Math.min(params.deadlineAt ?? Infinity, Date.now() + timeoutMs);
+  const canUseFallback = (error: unknown) => {
+    const failure = error as { status?: number; message?: string; providerMessage?: string } | null;
+    const regionRestricted = failure?.status === 403 && /not available in your region|unavailable in your region/i.test(`${failure.message ?? ""} ${failure.providerMessage ?? ""}`);
+    return (!failure?.status && shouldFallbackLlm(error))
+      || (params.fallbackOnForbidden && failure?.status === 403 && !regionRestricted);
+  };
+  const run = (model: string, primary: boolean, attemptDeadlineAt = deadlineAt) => {
+    return billAiCall('text', model, () => openrouterChatUnmetered(
+      {
+        ...params,
+        model,
+        deadlineAt: attemptDeadlineAt,
+        ...(primary ? {} : { maxRetries: 1 }),
+        timeoutMs: Math.max(1, Math.floor(Math.min(
+          timeoutMs,
+          primary && allowFallback ? (attemptDeadlineAt - Date.now()) / 2 : attemptDeadlineAt - Date.now(),
+        ))),
+      },
+      apiKey,
+      primary && allowFallback,
+      params.fallbackOnForbidden,
+    ));
+  };
   try {
     return await run(params.fallbackOnly ? ERP_LLM_FALLBACK_MODEL : ERP_LLM_MODEL, !params.fallbackOnly);
   } catch (error) {
     if (!allowFallback || !canUseFallback(error) || Date.now() >= deadlineAt) throw error;
+    // Give the fallback its own configured timeout after the primary spends its
+    // share. An explicit caller deadline remains the hard upper bound.
+    const fallbackDeadlineAt = Math.min(params.deadlineAt ?? Infinity, Date.now() + timeoutMs);
+    if (Date.now() >= fallbackDeadlineAt) throw error;
     console.warn(`[OpenRouter] Primary unavailable; using fallback model=${ERP_LLM_FALLBACK_MODEL}`);
-    return run(ERP_LLM_FALLBACK_MODEL, false);
+    return run(ERP_LLM_FALLBACK_MODEL, false, fallbackDeadlineAt);
   }
 }
 
@@ -202,6 +224,7 @@ async function openrouterChatUnmetered(params: OpenRouterChatParams, apiKey: str
 
       const response = await fetchOpenRouter(`${OPENROUTER_BASE_URL}/chat/completions`, {
         method: "POST",
+        modelFallback: failoverOnUnavailable,
         signal: timeoutMs || remainingMs !== undefined
           ? AbortSignal.timeout(Math.max(1, Math.min(timeoutMs || Infinity, remainingMs ?? Infinity))) : undefined,
         headers: {

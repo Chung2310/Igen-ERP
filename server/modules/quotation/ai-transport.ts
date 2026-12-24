@@ -3,6 +3,7 @@ import { aiSubscriptionService, billAiCall, getAiUsageContext, withAiUsage } fro
 import { assertQuotationPermission, quotationContexts, quotationContext } from "./context";
 import { connectDatabase } from "./db";
 import { config } from "./config";
+import { fetchOpenRouter } from "../../service/openrouter-transport";
 
 const quotationOperationCredits = (kind: string) => {
   if (kind === "price_list_import") return 10;
@@ -48,10 +49,14 @@ export async function runQuotationAi<T>(kind: string, work: () => Promise<T>): P
 /** Meter provider operations, not downloads or retries of ledger writes. Unit fixtures may inject fetch without a request scope. */
 export async function quotationFetch(input: string | URL | Request, init?: RequestInit): Promise<Response> {
   const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+  const isOpenRouterGeneration = url.hostname === "openrouter.ai" && /\/v1\/(?:chat\/completions|responses)$/.test(url.pathname);
+  const send = () => isOpenRouterGeneration && !(input instanceof Request)
+    ? fetchOpenRouter(url.href, init)
+    : globalThis.fetch(input, init);
   const context = quotationContexts.getStore();
-  if (!context || url.hostname !== "openrouter.ai" || !/\/v1\/(?:chat\/completions|responses)$/.test(url.pathname)) return globalThis.fetch(input, init);
+  if (!context || !isOpenRouterGeneration) return send();
   assertQuotationPermission("quotation-ai:manage");
-  if (context.aiMaintenance) return globalThis.fetch(input, init);
+  if (context.aiMaintenance) return send();
   let model = "";
   try { model = JSON.parse(typeof init?.body === "string" ? init.body : "{}").model || ""; } catch { /* Provider validation handles malformed JSON. */ }
   const billingDepth = getAiUsageContext()?.billingDepth;
@@ -59,7 +64,7 @@ export async function quotationFetch(input: string | URL | Request, init?: Reque
     let rejectedResponse: Response | undefined;
     try {
       return await billAiCall(`quotation.${context.aiKind || "document"}`, model, async () => {
-        const response = await globalThis.fetch(input, init);
+        const response = await send();
         if (!response.ok) {
           rejectedResponse = response;
           const busy = [429, 502, 503, 504].includes(response.status);

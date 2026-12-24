@@ -1,4 +1,4 @@
-export const STRATEGY_BATCH_SIZE = 10;
+export const STRATEGY_BATCH_SIZE = 3;
 export type ReportProgress = (message: string) => Promise<void>;
 
 export function temporaryPlanningError(error: unknown) {

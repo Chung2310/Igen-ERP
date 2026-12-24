@@ -10,7 +10,7 @@
 import { DEFAULT_IMAGE_MODEL, IMAGE_EDIT_MODEL, META_MUSE_IMAGE_MODEL, NANO_BANANA_21_MODEL, RECRAFT_ASPECT_RATIOS, RECRAFT_IMAGE_MODEL, TRANSPARENT_IMAGE_EDIT_MODEL, generateImageViaImagesApi, generateRecraftImage } from "./openrouter-image-api";
 import { canonicalAssistantLinkUrl, safeAssistantHttpUrl } from "../../src/components/common/assistant-link-utils";
 import { AI_PROVIDER_TEMPORARY_ERROR } from "../../src/shared/ai-provider-error";
-import { ERP_ASSISTANT_LLM_FALLBACK_MODEL, ERP_LLM_MODEL, ERP_LLM_FALLBACK_MODEL, llmSamplingParameters, shouldFallbackLlm } from "../../shared/llm-model";
+import { ERP_ASSISTANT_LLM_FALLBACK_MODEL, ERP_LLM_MODEL, ERP_LLM_FALLBACK_MODEL, ERP_LLM_FALLBACK_MODELS, llmSamplingParameters, shouldFallbackLlm } from "../../shared/llm-model";
 import { billAiCall, getAiUsageContext } from "../modules/marketing-suite/shared/service/ai-subscription.service";
 import { withAssistantRequestControl, assertAssistantExecutionActive } from "../assistant/execution-control";
 import { createHash } from 'node:crypto';
@@ -31,6 +31,7 @@ export function openRouterConfigurationDiagnostics() {
     keyFingerprint: key ? createHash('sha256').update(key).digest('hex').slice(0, 16) : null,
     model: ERP_LLM_MODEL,
     fallbackModel: ERP_LLM_FALLBACK_MODEL,
+    fallbackModels: [...ERP_LLM_FALLBACK_MODELS],
     endpoint: `${OPENROUTER_BASE_URL}/chat/completions`,
     transport: process.env.OPENROUTER_PROXY_URL?.trim() ? 'configured-proxy' : 'direct',
   };
@@ -184,19 +185,18 @@ export async function openrouterChat(params: OpenRouterChatParams): Promise<{ te
   const jsonRequested = Boolean(jsonMode || responseSchema);
 
   const allowFallback = params.allowFallback !== false;
-  const deadlineAt = Date.now() + (params.timeoutMs ?? 40_000);
-  const run = (model: string, retries: number, timeoutMs: number) => {
-    const action = () => chatWithRetries(OPENROUTER_BASE_URL, apiKey, model, messages, temperature, jsonRequested, retries, params.webSearch, params.webSearchMode, maxTokens, timeoutMs, allowFallback);
+  const run = (model: string, retries: number, timeoutMs: number, failoverOnUnavailable: boolean) => {
+    const action = () => chatWithRetries(OPENROUTER_BASE_URL, apiKey, model, messages, temperature, jsonRequested, retries, params.webSearch, params.webSearchMode, maxTokens, timeoutMs, failoverOnUnavailable);
     return context ? billAiCall("text", model, action) : action();
   };
   try {
-    return await run(mappedModel, maxRetries, params.timeoutMs ?? 40_000);
+    return await run(mappedModel, maxRetries, params.timeoutMs ?? 40_000, allowFallback);
   } catch (error) {
     await assertAssistantExecutionActive();
-    const remainingMs = deadlineAt - Date.now();
-    if (!allowFallback || !shouldFallbackLlm(error) || remainingMs <= 0) throw error;
+    const status = (error as { status?: number } | null)?.status;
+    if (!allowFallback || status || !shouldFallbackLlm(error)) throw error;
     console.warn(`[OpenRouter] Primary unavailable; using fallback model=${fallbackModel}`);
-    return run(fallbackModel, 1, remainingMs);
+    return run(fallbackModel, 1, params.timeoutMs ?? 40_000, false);
   }
 }
 
@@ -257,6 +257,7 @@ async function chatWithRetries(
           headers: buildHeaders(apiKey),
           body: JSON.stringify(body),
           signal:attemptSignal,
+          modelFallback: failoverOnUnavailable,
         });
 
         if (!response.ok) {
