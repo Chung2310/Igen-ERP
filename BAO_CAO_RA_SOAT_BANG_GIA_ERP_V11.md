@@ -25,6 +25,7 @@ Hệ thống **chưa khớp hoàn toàn với bảng giá v11**. Các chênh l�
 | Tạo voice ElevenLabs | V4: 3,24; Turbo: 1,62 credit/1.000 ký tự, tối thiểu 1 credit/lần | Tính theo số ký tự thực tế và hỗ trợ bước credit 0,01. |
 | Video dùng ví sáng tạo | Tối đa 20% ví sáng tạo mỗi tháng | Đã giới hạn lượng video được trừ từ phần ví sáng tạo bao gồm trong gói. |
 | Quà video khi kích hoạt | Cơ bản 60; Nâng cao 150; Toàn diện 300 credit, dùng trong 60 ngày | Tự cấp một lần theo lần kích hoạt; quà hiển thị số dư và ngày hết hạn, chỉ dùng cho video. |
+| Fallback AI chiến dịch khi gặp 403 | Có model dự phòng theo cấu hình OpenRouter | Luồng nghiên cứu và lập kế hoạch thử `anthropic/claude-haiku-5.5` sau khi model chính bị OpenRouter từ chối 403. Nếu 403 do ngân sách chung hoặc chính sách áp dụng cho cả API key, fallback vẫn có thể bị từ chối. |
 
 Các mức nạp credit theo tháng/năm và hạn mức tài khoản mạng xã hội 3/10 tài khoản ở Nâng cao/Toàn diện đã được đối chiếu với code hiện có; đợt này không thay cấu hình đang khớp đó.
 

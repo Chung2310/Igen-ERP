@@ -40,6 +40,7 @@ Hãy viết báo cáo bằng tiếng Việt, định dạng Markdown rõ ràng, 
         temperature: 0.5,
         maxRetries: 1,
         timeoutMs: 25_000,
+        fallbackOnForbidden: true,
       });
 
       const researchText = response.text || "";
@@ -667,6 +668,7 @@ Trả về JSON đúng schema.`;
         images: input.images,
         maxRetries: 1,
         timeoutMs: 60_000,
+        fallbackOnForbidden: true,
       });
 
       const parsed = safeParseJson(response.text || "{}");
