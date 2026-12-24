@@ -1,6 +1,6 @@
 import type { PostLocks } from './campaignMediaAssignments';
 import { useRef, useState } from 'react';
-import { ArrowLeft, CheckCircle2, ChevronRight, CircleAlert, Film, LayoutList, Plus, Search, SlidersHorizontal } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, ChevronRight, CircleAlert, Film, Plus, Search } from 'lucide-react';
 import { ErpModal } from '../../../../../components/common/ErpModal';
 import { cn } from '../../../../../modules/student-management/lib/utils';
 import { draftStyle, normalizeSearch, parsePostTargets, RenderForm, renderInputs, videoRenderInput, usesVideoSource, hasVideoSource, stylePoster, type VideoDraft } from './CampaignRenderVideos';
@@ -143,12 +143,6 @@ export function CampaignVideoEditor({ allowMissingSource, sourceForPost, initial
           className="h-1.5 w-full max-w-xl overflow-hidden rounded-full bg-surface-container-high">
           <div className="h-full rounded-full bg-primary" style={{width: (100 * assignedCount / (count || 1)) + '%'}} />
         </div>
-      </div>
-      <div role="group" aria-label="Chế độ xem" className="grid w-full grid-cols-2 rounded-xl bg-surface-container-low p-1 sm:w-auto">
-        {[{title:'Thiết lập', Icon:SlidersHorizontal}, {title:'Tổng quan', Icon:LayoutList}].map(({ title, Icon }, i) =>
-          <button key={title} type="button" aria-pressed={overview === Boolean(i)}
-            className={cn(button, overview === Boolean(i) && 'bg-surface-container-lowest shadow-sm')}
-            onClick={() => setOverview(Boolean(i))}><Icon size={16} aria-hidden="true" />{title}</button>)}
       </div>
     </div>
     {overview ? <div className="flex min-h-0 flex-1 flex-col">
