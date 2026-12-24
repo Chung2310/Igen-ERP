@@ -3,11 +3,11 @@ import { MarketingCampaignModel } from "./model/marketing-campaign.model";
 import { companyModuleEnabled } from "../shared/access";
 import { SocialIntegrationModel } from "../shared/model/social-integration.model";
 
-export async function guardCampaignSlot(slotId: string, lockId: string) {
+export async function guardCampaignSlot(slotId: string, lockId: string, allowPreparing = false) {
   const slot = await MarketingCampaignSlotModel.findOne({ _id: slotId, lockId }).lean();
   if (!slot) return false;
   const campaign = await MarketingCampaignModel.findOne({ _id: slot.campaignId, companyCode: slot.companyCode }).select("status").lean();
-  if (campaign?.status !== "active") {
+  if (campaign?.status !== "active" && !(allowPreparing && campaign?.status === "preparing")) {
     await MarketingCampaignSlotModel.updateOne({ _id: slotId, companyCode: slot.companyCode, lockId }, {
       $set: { lockId: null, lockedAt: null, lockExpiresAt: null, ...(campaign?.status === "paused" ? {} : { status: "cancelled" }) },
     });

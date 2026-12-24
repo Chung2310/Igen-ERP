@@ -4,6 +4,7 @@ import { MarketingContentModel } from "../model/marketing-content.model";
 import { campaignQueueService } from "../queue/campaign-queue";
 import { recordFacebookPublication } from "./facebook-publication.service";
 import { broadcastEvent } from "../../shared/socket";
+import { finalizeCampaignContentPreparation } from "./campaign-review-state.service";
 
 const RECOVERY_BATCH_LIMIT = 100;
 const FACEBOOK_CALLBACK_TIMEOUT_MS = 30 * 60_000;
@@ -12,7 +13,7 @@ const PREPARE_PHASES = ["generating", "researching", "writing", "scoring"] as co
 /** Recover persisted work; provider requests with an unknown outcome require review. */
 export async function recoverCampaignSlots(options?: { campaignId?: string }) {
   const now = new Date();
-  const campaigns = await MarketingCampaignModel.find({ status: "active", ...(options?.campaignId ? { _id: options.campaignId } : {}) }).select("_id companyCode").lean();
+  const campaigns = await MarketingCampaignModel.find({ status: { $in: ["active", "preparing"] }, ...(options?.campaignId ? { _id: options.campaignId } : {}) }).select("_id companyCode").lean();
   if (!campaigns.length) return;
   const scope = { $or: campaigns.map((campaign) => ({ campaignId: campaign._id, companyCode: campaign.companyCode })) };
   const unlocked = [{ lockExpiresAt: null }, { lockExpiresAt: { $lte: now } }];
@@ -20,7 +21,7 @@ export async function recoverCampaignSlots(options?: { campaignId?: string }) {
   for (const slot of expired) {
     const terminal = (slot.attemptCount || 0) >= 2;
     const status = terminal ? "needs_attention" : "retrying";
-    await MarketingCampaignSlotModel.updateOne(
+    const changed = await MarketingCampaignSlotModel.updateOne(
       { _id: slot._id, companyCode: slot.companyCode, status: slot.status, lockId: slot.lockId || null, $or: unlocked },
       {
         $set: { status, prepareAt: now, lockId: null, lockedAt: null, lockExpiresAt: null, lastError: { type: terminal ? "terminal" : "retryable", message: "Worker chuẩn bị nội dung đã hết lease; khôi phục từ dữ liệu đã lưu.", occurredAt: now } },
@@ -28,6 +29,7 @@ export async function recoverCampaignSlots(options?: { campaignId?: string }) {
         $push: { transitions: { from: slot.status, to: status, reason: "Recovered expired prepare worker lease", at: now } },
       }
     );
+    if (changed.modifiedCount && terminal) await finalizeCampaignContentPreparation(String(slot.campaignId), slot.companyCode);
   }
 
   const pending = await MarketingCampaignSlotModel.find({ $and: [scope, { $or: unlocked }], status: { $in: ["generating_media", "verifying"] } }).limit(RECOVERY_BATCH_LIMIT).lean();

@@ -887,13 +887,13 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
       const result = await marketingCampaignService.create({ ...input, studioPlans: prepared.length ? prepared : undefined, images, renderVideos, postMedia }, setCreationProgress);
       const { campaign } = result;
       let nextStep = campaign.status === 'draft'
-        ? 'Bạn có thể xem lại lịch, phân công từng bài rồi xác nhận khởi chạy.'
+        ? 'Nội dung các bài đã được chuẩn bị. Bạn có thể xem lại, chỉnh sửa nếu cần rồi xác nhận khởi chạy.'
         : '';
       if (renderVideos.length) {
         nextStep = result.onlineDevices === 0
           ? 'Đang chờ iGenCut. Hãy mở iGenCut trên máy tính và đăng nhập bằng tài khoản đã tạo chiến dịch để bắt đầu dựng video.'
           : `Video đã vào hàng chờ dựng trên iGenCut. Bạn có ${result.onlineDevices} máy đang kết nối.`;
-      } else if (isSinglePost) {
+      } else if (isSinglePost && campaign.status !== 'draft') {
         nextStep = result.preparation.deferred > 0 ? 'Bài đang chờ được xử lý.' : 'Mình đang chuẩn bị nội dung.';
         if (!isTikTokCampaign) nextStep += ` Bài sẽ được đăng lên ${selectedPlatform === 'Zalo' ? 'Zalo OA' : 'Facebook'} ngay khi sẵn sàng.`;
       }
@@ -972,7 +972,7 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
   };
 
   const statusLabel: Record<CampaignStatus, string> = {
-    draft: 'Bản nháp', active: 'Đang chạy', paused: 'Tạm dừng', completed: 'Hoàn thành', cancelled: 'Đã hủy', failed: 'Có lỗi',
+    draft: 'Bản nháp', preparing: 'Đang chuẩn bị nội dung', active: 'Đang chạy', paused: 'Tạm dừng', completed: 'Hoàn thành', cancelled: 'Đã hủy', failed: 'Có lỗi',
   };
   const activeSetupSteps = isSinglePost ? ['media'] : ['schedule', 'media'];
   const currentSetupStepIndex = activeSetupSteps.indexOf(setupStep);
@@ -990,6 +990,7 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
   const statusFilterOptions: StyledSelectOption[] = [
     { value: 'all', label: 'Tất cả' },
     { value: 'draft', label: 'Bản nháp' },
+    { value: 'preparing', label: 'Đang chuẩn bị nội dung' },
     { value: 'active', label: 'Đang chạy' },
     { value: 'paused', label: 'Tạm dừng' },
     { value: 'completed', label: 'Hoàn thành' },

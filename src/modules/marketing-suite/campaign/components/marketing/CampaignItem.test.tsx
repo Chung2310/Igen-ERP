@@ -15,7 +15,7 @@ it.each([
 ])('shows published progress for %i posts, %i published and %i failed', (totalSlots, publishedSlots, failedSlots, percent) => {
   const campaign = { title: 'Demo', status: 'active', statistics: { totalSlots, publishedSlots, failedSlots } } as MarketingCampaignSummary;
   render(<CampaignItem compact campaign={campaign} onLifecycle={vi.fn()} onOpenDetail={vi.fn()}
-    statusLabel={{ draft: '', active: 'Đang chạy', paused: '', completed: '', cancelled: '', failed: '' }} />);
+    statusLabel={{ draft: '', preparing: '', active: 'Đang chạy', paused: '', completed: '', cancelled: '', failed: '' }} />);
   expect(screen.getByText('Đã đăng').textContent).toBe('Đã đăng ' + publishedSlots);
   expect(screen.getByText('Chưa đăng').textContent).toBe('Chưa đăng ' + (totalSlots - publishedSlots));
   expect(screen.getByText(percent + '%')).toBeTruthy();
