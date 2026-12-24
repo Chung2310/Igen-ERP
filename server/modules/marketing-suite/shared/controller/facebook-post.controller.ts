@@ -349,14 +349,18 @@ export const facebookPostController = {
         `);
       }
 
-      // Tự động lưu các pages vào DB ngay tại backend (đảm bảo đồng bộ 100% không phụ thuộc trình duyệt)
+      // Chỉ báo kết nối thành công sau khi lưu từng Fanpage.
       let quotaFailure: SocialQuotaError | undefined;
       let webhookFailure: FacebookWebhookSubscriptionError | undefined;
+      const failures = new Set<string>();
       const savedPages: typeof pages = [];
       if (companyCode) {
         console.log(`[FB OAuth Callback] Bắt đầu tự động lưu ${pages.length} Pages vào DB cho company: ${companyCode}...`);
         for (const page of pages) {
-          if (!page.id || !page.access_token || !page.facebookUserId) continue;
+          if (!page.id || !page.access_token || !page.facebookUserId) {
+            failures.add("Facebook chưa cấp đủ quyền truy cập Fanpage.");
+            continue;
+          }
           try {
             await assertMarketingAccountOwnership(companyCode, "Facebook", page.id);
             await withSocialQuota(companyCode, [{ platform: "Facebook", username: page.id }], async () => {
@@ -384,6 +388,10 @@ export const facebookPostController = {
           } catch (pageError: unknown) {
             if (pageError instanceof SocialQuotaError) quotaFailure = pageError;
             if (pageError instanceof FacebookWebhookSubscriptionError) webhookFailure = pageError;
+            if (pageError instanceof SocialQuotaError) failures.add(pageError.message);
+            else if (pageError instanceof FacebookWebhookSubscriptionError) failures.add("Facebook chưa xác nhận đăng ký nhận sự kiện cho một số Fanpage.");
+            else if ((pageError as { status?: number })?.status === 409) failures.add("Có Fanpage đã liên kết với doanh nghiệp khác.");
+            else failures.add("Không thể lưu một số Fanpage. Vui lòng thử lại.");
             console.error(`[FB OAuth Callback] Kết nối Page ${page.id} thất bại:`, pageError instanceof Error ? pageError.name : typeof pageError);
           }
         }
@@ -392,8 +400,11 @@ export const facebookPostController = {
         console.warn(`[FB OAuth Callback] Bỏ qua lưu tự động do không xác định được companyCode.`);
       }
 
+      const warning = savedPages.length < pages.length
+        ? "Đã kết nối " + savedPages.length + "/" + pages.length + " Fanpage. " + [...failures].join(" ")
+        : "";
       if (savedPages.length === 0) {
-        return sendErrorHtml(quotaFailure?.message || webhookFailure?.message || "Không thể lưu Fanpage vào hệ thống. Vui lòng thử lại.");
+        return sendErrorHtml(quotaFailure?.message || webhookFailure?.message || [...failures][0] || "Không thể lưu Fanpage vào hệ thống. Vui lòng thử lại.");
       }
 
       // Trả về giao diện đồng bộ tự động và thông báo thành công
@@ -464,6 +475,7 @@ export const facebookPostController = {
 
             try {
               const pages = ${JSON.stringify(savedPages)};
+              const warning = ${JSON.stringify(warning)};
               const integrationId = ${JSON.stringify(integrationId)};
               
               // 1. Gửi message cập nhật giao diện ngay lập tức
@@ -472,7 +484,7 @@ export const facebookPostController = {
                   console.log("[FB Popup] Gửi postMessage tới cửa sổ cha...");
                   window.opener.postMessage({
                     type: 'FACEBOOK_PAGES_SELECTED',
-                    pages: pages,
+                    pages: pages, warning,
                     integrationId: integrationId
                   }, '*');
                 }
@@ -485,7 +497,7 @@ export const facebookPostController = {
                 console.log("[FB Popup] Lưu kết quả vào localStorage...");
                 localStorage.setItem('fb_oauth_result', JSON.stringify({
                   type: 'FACEBOOK_PAGES_SELECTED',
-                  pages: pages,
+                  pages: pages, warning,
                   integrationId: integrationId
                 }));
               } catch (stErr) {
