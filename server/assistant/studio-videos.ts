@@ -229,8 +229,8 @@ export async function submitStudioVideoGeneration(input: StudioVideoSubmitInput)
       model: STUDIO_VIDEO_MODEL_LABEL,
       modelId: job.modelUsed ?? input.modelId ?? STUDIO_VIDEO_MODEL_ID,
       aspectRatio: input.aspectRatio,
-      resolution: input.resolution,
-      duration: input.duration,
+      resolution: job.resolutionUsed ?? input.resolution,
+      duration: job.durationUsed ?? input.duration,
     };
   } catch (error) {
     if (error instanceof AssistantError) throw error;
