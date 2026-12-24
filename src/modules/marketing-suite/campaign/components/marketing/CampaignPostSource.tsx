@@ -166,7 +166,7 @@ export function CampaignPostSource({ videoRow, imagePlan, children, className, p
               {limit(source)}
             </div>
           </>}
-          {(!source || sourceForPosting(source, platform)) && picker(() => input.current?.click())}
+          {!source && picker(() => input.current?.click())}
           {source && <>
             <button type="button" onClick={() => input.current?.click()} aria-label={'Đổi tệp gốc bài ' + post} className={button}>
               <Images size={18} className="shrink-0 text-primary" aria-hidden="true" />Đổi tệp
