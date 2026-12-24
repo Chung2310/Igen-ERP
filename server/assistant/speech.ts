@@ -4,6 +4,7 @@ import {
   assistantSpeechVoiceProfiles,
   assistantSpeechVoices,
   defaultAssistantSpeechVoice,
+  getAssistantSpeechVoiceProfile,
   getPortraitIndexForGender,
   isAssistantSpeechVoice,
   type AssistantSpeechVoice,
@@ -13,6 +14,11 @@ import type { AssistantSpeechControls } from "../../src/shared/assistant-speech"
 
 const SPEECH_URL = "https://openrouter.ai/api/v1/audio/speech";
 const SPEECH_MODEL = "elevenlabs/eleven-flash-v2.5";
+const SPEECH_FALLBACK_MODELS = [
+  "elevenlabs/eleven-turbo-v2.5",
+  "elevenlabs/eleven-v4",
+  "qwen/qwen-audio-3.1-tts-flash",
+];
 const VBEE_TTS_URL = "https://vbee.vn/api/v1/tts";
 const VBEE_VOICES_URL = "https://vbee.vn/api/public/v1/voices?voice_ownership=VBEE&language_code=vi-VN&limit=100";
 const MAX_AUDIO_BYTES = 20_000_000;
@@ -221,48 +227,79 @@ async function synthesizeWithOpenRouter(
   signal?: AbortSignal,
   controls?: AssistantSpeechControls,
 ): Promise<Buffer> {
-  const input = controls ? applySpeechControls(rawInput, controls) : rawInput;
   const fallbackVoice = resolveOpenRouterFallbackVoice(selectedVoice);
+  const modelChain = [SPEECH_MODEL, ...SPEECH_FALLBACK_MODELS];
+  let lastStatus = 0;
+  let lastError: unknown;
 
-  let response: Response;
-  try {
-    response = await fetch(SPEECH_URL, {
-      method: "POST",
-      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(120_000)]) : AbortSignal.timeout(120_000),
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: SPEECH_MODEL,
-        input,
-        voice: fallbackVoice,
-        response_format: "mp3",
-        provider: { options: { elevenlabs: { language_code: "vi", ...(controls ? { voice_settings: { speed: controls.speed } } : {}) } } },
-      }),
-    });
-  } catch (error) {
-    if (signal?.aborted) throw error;
-    console.error("[assistant speech] OpenRouter request failed", error);
-    throw new AssistantError("Không kết nối được dịch vụ tạo giọng nói. Hãy thử lại sau.", 503);
+  for (const [index, model] of modelChain.entries()) {
+    const isQwen = model.startsWith("qwen/");
+    const input = controls && !isQwen ? applySpeechControls(rawInput, controls) : rawInput;
+    const voiceProfile = getAssistantSpeechVoiceProfile(selectedVoice);
+    const body = {
+      model,
+      input,
+      voice: isQwen ? "qwen-audio-3.1-tts-flash-may_vi" : fallbackVoice,
+      response_format: "mp3",
+      ...(isQwen
+        ? {
+            ...(controls ? { speed: Math.min(2, Math.max(0.5, Number(controls.speed) || 1)) } : {}),
+            instructions: `Read naturally in Vietnamese with a ${voiceProfile.gender === "Nam" ? "male" : "female"} voice.`,
+          }
+        : {
+            provider: {
+              options: {
+                elevenlabs: {
+                  language_code: "vi",
+                  ...(controls ? { voice_settings: { speed: Math.min(1.2, Math.max(0.7, Number(controls.speed) || 1)) } } : {}),
+                },
+              },
+            },
+          }),
+    };
+
+    try {
+      console.info(`[assistant speech] OpenRouter TTS attempt ${index + 1}/${modelChain.length} | model=${model}`);
+      const response = await fetch(SPEECH_URL, {
+        method: "POST",
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(120_000)]) : AbortSignal.timeout(120_000),
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+      });
+
+      if (!response.ok) {
+        lastStatus = response.status;
+        lastError = new Error(`OpenRouter TTS HTTP ${response.status}`);
+        console.warn(`[assistant speech] TTS model unavailable | model=${model} | status=${response.status}`);
+        if (response.status === 401 || response.status === 402) break;
+        continue;
+      }
+
+      const mimeType = response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+      if (mimeType !== "audio/mpeg" && mimeType !== "audio/mp3" && mimeType !== "application/octet-stream") {
+        lastError = new Error(`OpenRouter TTS returned unsupported content type: ${mimeType || "missing"}`);
+        continue;
+      }
+      const contentLength = Number(response.headers.get("content-length") || 0);
+      if (contentLength > MAX_AUDIO_BYTES) throw new AssistantError("Tệp âm thanh vượt quá dung lượng cho phép.", 502);
+      const audio = Buffer.from(await response.arrayBuffer());
+      if (!audio.length || audio.length > MAX_AUDIO_BYTES) throw new AssistantError("Tệp âm thanh trả về không hợp lệ.", 502);
+      return audio;
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      if (error instanceof AssistantError) throw error;
+      lastError = error;
+      console.warn(`[assistant speech] TTS model request failed | model=${model} | error=${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
-  if (!response.ok) {
-    console.error("[assistant speech] OpenRouter returned HTTP", response.status);
-    if (response.status === 402) throw new AssistantError(AI_PROVIDER_TEMPORARY_ERROR, 503);
-    if (response.status === 429) throw new AssistantError("Dịch vụ tạo giọng nói đang quá tải. Hãy thử lại sau.", 429);
-    throw new AssistantError("OpenRouter không tạo được giọng nói. Hãy kiểm tra khóa API và giọng đã chọn.", 503);
-  }
-
-  const mimeType = response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
-  if (mimeType !== "audio/mpeg" && mimeType !== "audio/mp3" && mimeType !== "application/octet-stream") {
-    throw new AssistantError("OpenRouter không trả về tệp âm thanh MP3 hợp lệ.", 502);
-  }
-  const contentLength = Number(response.headers.get("content-length") || 0);
-  if (contentLength > MAX_AUDIO_BYTES) throw new AssistantError("Tệp âm thanh vượt quá dung lượng cho phép.", 502);
-  const audio = Buffer.from(await response.arrayBuffer());
-  if (!audio.length || audio.length > MAX_AUDIO_BYTES) throw new AssistantError("Tệp âm thanh trả về không hợp lệ.", 502);
-  return audio;
+  if (lastStatus === 402) throw new AssistantError(AI_PROVIDER_TEMPORARY_ERROR, 503);
+  if (lastStatus === 429) throw new AssistantError("Dịch vụ tạo giọng nói đang quá tải. Hãy thử lại sau.", 429);
+  console.error("[assistant speech] All OpenRouter TTS models failed", lastError);
+  throw new AssistantError("OpenRouter không tạo được giọng nói. Hãy thử lại sau.", 503);
 }
 
 export async function synthesizeVietnameseSpeech(text: string, signal?: AbortSignal, voice?: AssistantSpeechVoice, controls?: AssistantSpeechControls): Promise<Buffer> {

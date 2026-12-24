@@ -26,7 +26,12 @@ it("starts a fixed-model image-to-video task through OpenRouter", async () => {
     referenceImage: "data:image/jpeg;base64,aGVsbG8=",
   });
 
-  expect(result).toEqual({ id: "video-job-1", status: "pending" });
+  expect(result).toEqual({
+    id: "video-job-1",
+    status: "pending",
+    modelUsed: "google/veo-3.1",
+    fallbackModels: ["bytedance/seedance-2.6-flash", "bytedance/seedance-2.0", "google/veo-3.1-fast", "google/gemini-omni-1.2-flash"],
+  });
   expect(providerFetch).toHaveBeenCalledWith("https://openrouter.ai/api/v1/videos", expect.objectContaining({
     method: "POST",
     body: JSON.stringify({
@@ -39,6 +44,24 @@ it("starts a fixed-model image-to-video task through OpenRouter", async () => {
       frame_images: [{ type: "image_url", image_url: { url: "data:image/jpeg;base64,aGVsbG8=" }, frame_type: "first_frame" }],
     }),
   }));
+});
+
+it("retries architecture video submission on the next model after a provider outage", async () => {
+  providerFetch.mockResolvedValueOnce(new Response("temporary provider outage", { status: 503 }));
+  providerFetch.mockResolvedValueOnce(Response.json({ id: "video-job-fallback", status: "pending" }, { status: 202 }));
+
+  const result = await startArchitectureVideo({
+    model: "google/veo-3.1",
+    prompt: "Camera moves slowly through a house",
+    aspectRatio: "16:9",
+    duration: 4,
+    resolution: "720p",
+    generateAudio: false,
+  });
+
+  expect(result.modelUsed).toBe("bytedance/seedance-2.6-flash");
+  expect(providerFetch).toHaveBeenCalledTimes(2);
+  expect(JSON.parse(String(providerFetch.mock.calls[1][1]?.body)).model).toBe("bytedance/seedance-2.6-flash");
 });
 
 it("polls a job and only downloads content from the OpenRouter video path", async () => {

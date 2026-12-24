@@ -19,7 +19,7 @@ describe("generateStudioImages", () => {
     vi.stubEnv("IGENAI_IMAGE_MODEL", "recraft/recraft-v4.1-flash");
     vi.mocked(openrouterGenerateImage).mockResolvedValue({ url: "data:image/png;base64,YQ==" });
     await generateStudioImages({ ...input, count: 1 });
-    expect(openrouterGenerateImage).toHaveBeenCalledWith(expect.objectContaining({ model: "google/gemini-nano-banana-2.1", resolution: "1K", useImagesApi: true, exactModel: true, referenceImages: undefined, allowFallback: false }));
+    expect(openrouterGenerateImage).toHaveBeenCalledWith(expect.objectContaining({ model: "google/gemini-nano-banana-2.1", resolution: "1K", useImagesApi: true, exactModel: true, referenceImages: undefined }));
   });
   it("uses Nano Banana 2.1 with the ratio and reference for every requested image", async () => {
     vi.stubEnv("OPENROUTER_API_KEY", "test-key");
@@ -28,7 +28,7 @@ describe("generateStudioImages", () => {
     const result = await generateStudioImages({ ...input, referenceImage: "data:image/png;base64,YQ==" });
     expect(result.images).toHaveLength(2);
     expect(openrouterGenerateImage).toHaveBeenCalledTimes(2);
-    expect(openrouterGenerateImage).toHaveBeenCalledWith(expect.objectContaining({ model: "google/gemini-nano-banana-2.1", resolution: "1K", useImagesApi: true, exactModel: true, aspectRatio: "16:9", referenceImages: ["data:image/png;base64,YQ=="], allowFallback: false }));
+    expect(openrouterGenerateImage).toHaveBeenCalledWith(expect.objectContaining({ model: "google/gemini-nano-banana-2.1", resolution: "1K", useImagesApi: true, exactModel: true, aspectRatio: "16:9", referenceImages: ["data:image/png;base64,YQ=="] }));
     expect(result.model).toBe("iGenAI");
   });
 

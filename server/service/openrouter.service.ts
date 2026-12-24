@@ -7,7 +7,7 @@
  * Model tạo/chỉnh ảnh và fallback ảnh được cấu hình riêng.
  */
 
-import { DEFAULT_IMAGE_MODEL, IMAGE_EDIT_MODEL, META_MUSE_IMAGE_MODEL, NANO_BANANA_21_MODEL, RECRAFT_ASPECT_RATIOS, RECRAFT_IMAGE_MODEL, TRANSPARENT_IMAGE_EDIT_MODEL, generateImageViaImagesApi, generateRecraftImage } from "./openrouter-image-api";
+import { DEFAULT_IMAGE_MODEL, IMAGE_EDIT_MODEL, META_MUSE_IMAGE_MODEL, NANO_BANANA_21_MODEL, RECRAFT_ASPECT_RATIOS, RECRAFT_IMAGE_MODEL, TRANSPARENT_IMAGE_EDIT_MODEL, generateImageViaImagesApi, generateRecraftImage, withImageModelFallback } from "./openrouter-image-api";
 import { canonicalAssistantLinkUrl, safeAssistantHttpUrl } from "../../src/components/common/assistant-link-utils";
 import { AI_PROVIDER_TEMPORARY_ERROR } from "../../src/shared/ai-provider-error";
 import { ERP_ASSISTANT_LLM_FALLBACK_MODEL, ERP_LLM_MODEL, ERP_LLM_FALLBACK_MODEL, ERP_LLM_FALLBACK_MODELS, llmSamplingParameters, shouldFallbackLlm } from "../../shared/llm-model";
@@ -56,16 +56,6 @@ export function mapModelName(modelName: string): string {
   if (modelName.startsWith("gpt-")) return `openai/${modelName}`;
 
   return modelName;
-}
-
-function getFallbackImageModel(): string {
-  return mapModelName(process.env.OPENROUTER_FALLBACK_IMAGE_MODEL || "google/gemini-3.1-flash-image");
-}
-
-/** Lỗi mà đổi model cũng không cứu được (sai key / hết credit) → không fallback */
-function isNonFallbackableError(error: any): boolean {
-  const status = error?.status ?? 0;
-  return status === 401 || status === 402;
 }
 
 function buildHeaders(apiKey: string): Record<string, string> {
@@ -422,7 +412,25 @@ async function openrouterGenerateImageUnmetered(params: OpenRouterImageParams): 
 
   console.log(`[OpenRouter Image] model=${model} | promptLen=${params.prompt.length} | aspectRatio=${ratioKey} | hasReference=${Boolean(params.referenceImages?.length)}`);
 
-  try {
+  return withImageModelFallback(model, async (attemptModel) => {
+    if (attemptModel !== model) {
+      const resolution = ["512", "1K", "2K", "4K"].includes(params.resolution || "")
+        ? params.resolution as "512" | "1K" | "2K" | "4K"
+        : "1K";
+      return generateImageViaImagesApi(
+        apiKey,
+        attemptModel,
+        params.preserveInputAspectRatio || autoAspectRatio ? params.prompt : finalPrompt,
+        requestAspectRatio,
+        params.quality,
+        {
+          ...(params.background ? { background: params.background } : {}),
+          outputFormat: params.outputFormat ?? "png",
+          inputReferences: params.referenceImages,
+          resolution,
+        },
+      );
+    }
     if (params.useImagesApi) {
       const resolution = ["512", "1K", "2K", "4K"].includes(params.resolution || "")
         ? params.resolution as "512" | "1K" | "2K" | "4K"
@@ -456,15 +464,7 @@ async function openrouterGenerateImageUnmetered(params: OpenRouterImageParams): 
     if (!params.referenceImages?.length && model === DEFAULT_IMAGE_MODEL) return await generateImageViaImagesApi(apiKey, model, params.prompt, autoAspectRatio ? undefined : ratioKey, "low");
     if (!params.referenceImages?.length && model === RECRAFT_IMAGE_MODEL) return await generateRecraftImage(apiKey, params.prompt, autoAspectRatio ? undefined : ratioKey);
     return await generateImageWithRetries(apiKey, model, content, params.preserveInputAspectRatio || autoAspectRatio ? undefined : ratioKey, 3);
-  } catch (error: any) {
-    const fallbackModel = getFallbackImageModel();
-    if (model === META_MUSE_IMAGE_MODEL || (!params.referenceImages?.length && (model === DEFAULT_IMAGE_MODEL || model === RECRAFT_IMAGE_MODEL)) || params.allowFallback === false || isNonFallbackableError(error) || fallbackModel === model) throw error;
-
-    console.warn(
-      `[OpenRouter Image] Model ${model} thất bại, fallback sang ${fallbackModel}. Lỗi: ${error?.message || error}`
-    );
-    return await generateImageWithRetries(apiKey, fallbackModel, content, params.preserveInputAspectRatio || autoAspectRatio ? undefined : ratioKey, 2);
-  }
+  }, { enabled: params.allowFallback !== false, transparent: params.background === "transparent" });
 }
 
 async function generateImageWithRetries(

@@ -14,7 +14,7 @@ import { billAiCall } from "../modules/marketing-suite/shared/service/ai-subscri
 export const STUDIO_VIDEO_BUSY_MESSAGE = "Hệ thống đang bận, vui lòng thử lại sau.";
 
 export const STUDIO_VIDEO_MODEL_ID = GEMINI_OMNI_VIDEO_MODEL;
-export const STUDIO_VIDEO_BACKUP_MODEL_ID = "google/gemini-omni-1.1-flash";
+export const STUDIO_VIDEO_BACKUP_MODEL_ID = "bytedance/seedance-2.6-flash";
 export const STUDIO_VIDEO_MODEL_LABEL = "iGenAI";
 export const studioVideoAspectRatios = ["16:9", "9:16"] as const;
 export const studioVideoResolutions = ["360p", "720p", "1080p", "4K"] as const;
@@ -224,7 +224,7 @@ export async function submitStudioVideoGeneration(input: StudioVideoSubmitInput)
       jobId: job.id,
       status: job.status,
       model: STUDIO_VIDEO_MODEL_LABEL,
-      modelId: input.modelId ?? STUDIO_VIDEO_MODEL_ID,
+      modelId: job.modelUsed ?? input.modelId ?? STUDIO_VIDEO_MODEL_ID,
       aspectRatio: input.aspectRatio,
       resolution: input.resolution,
       duration: input.duration,

@@ -25,3 +25,22 @@ it("sends the extracted last frame as the new video's first frame", async () => 
     frame_images: [{ type: "image_url", image_url: { url: "data:image/jpeg;base64,AAAA" }, frame_type: "first_frame" }],
   });
 });
+
+it("retries video submission with a different model after a provider failure", async () => {
+  const fetchSpy = vi.fn()
+    .mockResolvedValueOnce(new Response("temporary provider outage", { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ id: "gen-vid-fallback", status: "pending" }, { status: 202 }));
+  vi.stubGlobal("fetch", fetchSpy);
+
+  const result = await openrouterSubmitVideoGeneration("test-key", {
+    prompt: "Cáº£nh giá»›i thiá»‡u sáº£n pháº©m",
+    aspectRatio: "16:9",
+    resolution: "720p",
+    duration: 8,
+  });
+
+  expect(result.modelUsed).toBe("bytedance/seedance-2.6-flash");
+  expect(result.fallbackModels).toEqual(["bytedance/seedance-2.0"]);
+  expect(fetchSpy).toHaveBeenCalledTimes(2);
+  expect(JSON.parse(String(fetchSpy.mock.calls[1][1]?.body)).model).toBe("bytedance/seedance-2.6-flash");
+});

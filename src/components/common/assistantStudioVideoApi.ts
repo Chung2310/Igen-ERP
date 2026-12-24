@@ -1,7 +1,7 @@
 import { getAccessToken } from "../../services/authService";
 
 export const studioVideoModelId = "google/gemini-omni-1.2-flash" as const;
-export const studioVideoBackupModelId = "google/gemini-omni-1.1-flash" as const;
+export const studioVideoBackupModelId = "bytedance/seedance-2.6-flash" as const;
 export const studioVideoModelLabel = "iGenAI" as const;
 export const studioVideoAspectRatios = ["16:9", "9:16"] as const;
 export const studioVideoResolutions = ["360p", "720p", "1080p", "4K"] as const;

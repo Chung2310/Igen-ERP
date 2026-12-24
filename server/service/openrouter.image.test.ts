@@ -58,22 +58,28 @@ it("sends Meta Muse reference images through the Images API", async () => {
   });
 });
 
-it("never falls back from Meta Muse Image to Recraft", async () => {
+it("falls back from an unavailable Meta Muse model", async () => {
   vi.stubEnv("OPENROUTER_API_KEY", "test-key");
-  vi.stubEnv("OPENROUTER_FALLBACK_IMAGE_MODEL", "recraft/recraft-v4.1-flash");
-  const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(new Response("unavailable", { status: 503 })));
+  vi.stubEnv("OPENROUTER_FALLBACK_IMAGE_MODEL", "microsoft/mai-image-2.7-flash");
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce(new Response("unavailable", { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ data: [{ b64_json: "Yg==", media_type: "image/png" }] }));
   vi.stubGlobal("fetch", fetchMock);
-  await expect(openrouterGenerateImage({ prompt: "Một khu vườn", model: "meta/muse-image" })).rejects.toThrow("Images API lỗi 503");
-  expect(fetchMock).toHaveBeenCalledTimes(1);
+  const result = await openrouterGenerateImage({ prompt: "Một khu vườn", model: "meta/muse-image" });
+  expect(result.url).toBe("data:image/png;base64,Yg==");
+  expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body)).model).toBe("microsoft/mai-image-2.7-flash");
 });
 
-it("does not switch to a different model when default image model fails", async () => {
+it("tries a compatible fallback when the default image model fails", async () => {
   vi.stubEnv("OPENROUTER_API_KEY", "test-key");
   vi.stubEnv("OPENROUTER_IMAGE_MODEL", DEFAULT_IMAGE_MODEL);
-  const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(new Response("unavailable", { status: 503 })));
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce(new Response("unavailable", { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ data: [{ b64_json: "Yg==", media_type: "image/png" }] }));
   vi.stubGlobal("fetch", fetchMock);
-  await expect(openrouterGenerateImage({ prompt: "Một khu vườn" })).rejects.toThrow("Images API lỗi 503");
-  expect(fetchMock).toHaveBeenCalledTimes(1);
+  const result = await openrouterGenerateImage({ prompt: "Một khu vườn" });
+  expect(result.url).toBe("data:image/png;base64,Yg==");
+  expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body)).model).toBe("google/gemini-3.1-flash-image");
 });
 
 it("uses an image-capable model when a reference is provided", async () => {

@@ -27,7 +27,6 @@ it("requires real alpha transparency for the remove-background result", async ()
     outputFormat: "png",
     quality: "medium",
     referenceImages: [imageDataUrl(source)],
-    allowFallback: false,
   }));
   expect(result.image.url).toMatch(/^data:image\/png;base64,/);
   const output = Buffer.from(result.image.url.slice("data:image/png;base64,".length), "base64");

@@ -99,7 +99,6 @@ export async function generateStudioImages(input: StudioImageInput) {
         exactModel: true,
         aspectRatio: input.aspectRatio,
         referenceImages: input.referenceImage ? [input.referenceImage] : undefined,
-        allowFallback: false,
       });
       if (!result.url.startsWith("data:image/") && !/^https:\/\//.test(result.url)) {
         throw new Error("OpenRouter trả về đường dẫn ảnh không hợp lệ.");

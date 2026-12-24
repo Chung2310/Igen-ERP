@@ -116,11 +116,12 @@ const generateVideoSchema = {
     prompt: Joi.string().trim().min(1).max(30_000).required(),
     durationSeconds: Joi.number().integer().min(1).max(30).optional(),
     aspectRatio: Joi.string().valid("16:9", "9:16", "1:1").optional(),
-    modelName: Joi.string().valid("google/veo-3.1-fast", "bytedance/seedance-2.0", "google/veo-3.1-lite").optional(),
+    modelName: Joi.string().valid("google/veo-3.1-fast", "bytedance/seedance-2.0", "bytedance/seedance-2.6-flash", "google/gemini-omni-1.2-flash", "google/veo-3.1-lite").optional(),
     resolution: Joi.string().valid("720p", "1080p").optional(),
     referenceVideoUri: Joi.string().max(2_000_000).allow("").optional(),
     referenceImageUris: Joi.array().items(Joi.string().max(2_000_000)).max(2).optional(),
     frameMode: Joi.string().valid("standard", "first_last").optional(),
+    generateAudio: Joi.boolean().optional(),
     activeCardId: Joi.string().max(100).allow("").optional(),
   }),
 };

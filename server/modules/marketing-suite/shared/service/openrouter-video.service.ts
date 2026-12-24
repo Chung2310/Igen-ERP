@@ -3,9 +3,17 @@ import { cloudinaryService } from "./cloudinary.service.ts";
 
 const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 const DEFAULT_VIDEO_MODEL = "google/veo-3.1-fast";
+const VIDEO_FALLBACK_MODELS = [
+  "bytedance/seedance-2.6-flash",
+  "google/gemini-omni-1.2-flash",
+  "bytedance/seedance-2.0",
+  "google/veo-3.1-fast",
+];
 const ALLOWED_VIDEO_MODELS = new Set([
   "google/veo-3.1-fast",
   "bytedance/seedance-2.0",
+  "bytedance/seedance-2.6-flash",
+  "google/gemini-omni-1.2-flash",
 ]);
 
 export interface OpenRouterVideoCreateOptions {
@@ -79,10 +87,10 @@ export const openrouterVideoService = {
     modelName: string | undefined,
     durationSeconds: number,
     options?: OpenRouterVideoCreateOptions
-  ): Promise<{ jobId: string; pollingUrl?: string }> {
+  ): Promise<{ jobId: string; pollingUrl?: string; modelUsed: string; fallbackModels: string[]; referenceImageUris: string[] }> {
     const inputImageUris = (options?.referenceImageUris || []).filter(Boolean);
     if (options?.frameMode === "first_last" && inputImageUris.length < 2) {
-      throw new Error("Chế độ khung hình đầu/cuối cần đủ hai ảnh tham chiếu.");
+      throw new Error("First/last frame mode requires two reference images.");
     }
     const referenceImages = await Promise.all(
       inputImageUris.map(async (uri) => {
@@ -97,8 +105,9 @@ export const openrouterVideoService = {
         frame_type: index === 1 ? "last_frame" : "first_frame",
       }));
 
+    const primaryModel = normalizeModel(modelName);
+    const models = [...new Set([primaryModel, ...VIDEO_FALLBACK_MODELS])];
     const payload = {
-      model: normalizeModel(modelName),
       prompt,
       duration: Math.max(1, Math.round(Number(durationSeconds) || 8)),
       ...(options?.aspectRatio ? { aspect_ratio: options.aspectRatio } : {}),
@@ -107,26 +116,48 @@ export const openrouterVideoService = {
       ...(frameImages.length ? { frame_images: frameImages } : {}),
     };
 
-    console.log(
-      `[OpenRouter Video] Submitting | model=${payload.model} | duration=${payload.duration} | resolution=${options?.resolution || "default"}`
-    );
-    const response = await fetch(`${OPENROUTER_BASE_URL}/videos`, {
-      method: "POST",
-      headers: headers(true),
-      body: JSON.stringify(payload),
-    });
-    if (!response.ok) {
-      throw new Error(`OpenRouter Video API lỗi ${response.status}: ${await readError(response)}`);
-    }
+    let lastError: Error | undefined;
+    for (const [index, model] of models.entries()) {
+      console.log(`[OpenRouter Video] Submitting | model=${model} | duration=${payload.duration} | resolution=${options?.resolution || "default"}`);
+      let response: Response;
+      try {
+        response = await fetch(`${OPENROUTER_BASE_URL}/videos`, {
+          method: "POST",
+          headers: headers(true),
+          body: JSON.stringify({ ...payload, model }),
+          signal: AbortSignal.timeout(120_000),
+        });
+      } catch (error) {
+        lastError = error instanceof Error ? error : new Error(String(error));
+        if (index < models.length - 1) continue;
+        throw lastError;
+      }
+      if (!response.ok) {
+        const detail = await readError(response);
+        const providerError = new Error(`OpenRouter Video API returned HTTP ${response.status}: ${detail}`) as Error & { status?: number };
+        providerError.status = response.status;
+        lastError = providerError;
+        if (response.status === 401 || response.status === 402 || /safety|moderation|prohibited|celebrity|copyright|policy|blocked/i.test(detail)) {
+          throw providerError;
+        }
+        if (index < models.length - 1) {
+          console.warn(`[OpenRouter Video] Model ${model} unavailable (HTTP ${response.status}); trying ${models[index + 1]}.`);
+          continue;
+        }
+        throw providerError;
+      }
 
-    const result = await response.json() as any;
-    const jobId = String(result?.id || "").trim();
-    if (!jobId) {
-      throw new Error("OpenRouter đã nhận yêu cầu nhưng không trả về mã job video.");
+      const result = await response.json() as any;
+      const jobId = String(result?.id || "").trim();
+      if (!jobId) {
+        lastError = new Error("OpenRouter accepted the video request without returning a job id.");
+        if (index < models.length - 1) continue;
+        throw lastError;
+      }
+      return { jobId, pollingUrl: result?.polling_url, modelUsed: model, fallbackModels: models.slice(index + 1), referenceImageUris: referenceImages };
     }
-    return { jobId, pollingUrl: result?.polling_url };
+    throw lastError ?? new Error("No video generation model is available.");
   },
-
   async getTaskStatus(jobId: string): Promise<OpenRouterVideoStatus> {
     const response = await fetch(`${OPENROUTER_BASE_URL}/videos/${encodeURIComponent(jobId)}`, {
       headers: headers(),
