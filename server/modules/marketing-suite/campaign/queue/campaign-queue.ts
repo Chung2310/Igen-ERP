@@ -5,6 +5,7 @@ import { randomUUID } from "crypto";
 import { MarketingCampaignSlotModel } from "../model/marketing-campaign-slot.model.ts";
 import { MarketingCampaignModel } from "../model/marketing-campaign.model.ts";
 import { CampaignOrchestratorService } from "../service/agents/campaign-orchestrator.service.ts";
+import { finalizeCampaignContentPreparation } from "../service/campaign-review-state.service";
 
 const redisConfig = {
   host: process.env.REDIS_HOST || "127.0.0.1",
@@ -116,7 +117,7 @@ async function runDirectFallback(slotId: string, type: 'prepare' | 'media' | 've
       const campaignIsActive = slotScope && await MarketingCampaignModel.exists({
         _id: slotScope.campaignId,
         companyCode: slotScope.companyCode,
-        status: "active",
+        status: { $in: type === "publish" ? ["active"] : ["active", "preparing"] },
       });
       if (!campaignIsActive) return;
     }
@@ -159,7 +160,11 @@ async function runDirectFallback(slotId: string, type: 'prepare' | 'media' | 've
     console.log(`[Campaign Queue Direct Fallback] Starting direct ${type} task for slot ${slotId}`);
     await orchestratorFn.call(CampaignOrchestratorService, slotId, lockId);
 
-    const campaignIsActive = await MarketingCampaignModel.exists({ _id: claimed.campaignId, companyCode: claimed.companyCode, status: "active" });
+    const campaignIsActive = await MarketingCampaignModel.exists({
+      _id: claimed.campaignId,
+      companyCode: claimed.companyCode,
+      status: { $in: ["active", "preparing"] },
+    });
     if (campaignIsActive && (type === "prepare" || type === "media")) {
       const updatedSlot = await MarketingCampaignSlotModel.findById(slotId)
         .select("status")
@@ -169,6 +174,9 @@ async function runDirectFallback(slotId: string, type: 'prepare' | 'media' | 've
       } else if (updatedSlot?.status === "verifying") {
         await campaignQueueService.addVerifyJob(slotId);
       }
+    }
+    if (type === "prepare" || type === "media" || type === "verify") {
+      await finalizeCampaignContentPreparation(String(claimed.campaignId), claimed.companyCode);
     }
   } catch (error) {
     console.error(`[Campaign Queue Direct Fallback Error] Failed to execute direct ${type} on slot ${slotId}:`, error);
