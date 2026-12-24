@@ -107,7 +107,7 @@ export class CandidateSelectionService {
       const scored = await bounded(valid, async (candidate) => {
         if (candidate.evaluationStatus === "scored") return candidate;
         return billed(candidate.variant, "score", async (completed) => {
-          const scores = await geminiService.scoreCampaignCandidate({ sourceBrief: brief, businessKnowledgeAvailable, objective: slot.objective, platform: slot.platform, title: candidate.title, bodyText: candidate.bodyText, recentTitles: recent.map((item) => item.title) });
+          const scores = await geminiService.scoreCampaignCandidate({ sourceBrief: brief, topicBrief: slot.topicBrief, businessKnowledgeAvailable, objective: slot.objective, platform: slot.platform, title: candidate.title, bodyText: candidate.bodyText, recentTitles: recent.map((item) => item.title) });
           completed();
           candidate.scoreDetails = normalizeScores(scores);
           candidate.score = Object.values(candidate.scoreDetails).reduce((sum, value) => sum + value, 0);

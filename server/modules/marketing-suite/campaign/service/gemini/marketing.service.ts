@@ -735,7 +735,7 @@ ${businessKnowledgeInstruction}
 CHIẾN DỊCH: ${input.campaignTitle}
 CONTENT PILLAR: ${input.pillar}
 MỤC TIÊU SLOT: ${input.objective}
-TOPIC BRIEF: ${input.topicBrief}
+TOPIC BRIEF (hướng biên tập, không phải nguồn xác thực dữ kiện): ${input.topicBrief}
 NỀN TẢNG: ${input.platform}
 LOẠI MEDIA: ${input.mediaType}
 GÓC SÁNG TẠO BẮT BUỘC: ${input.variant}
@@ -745,10 +745,11 @@ TỪ CẤM: ${(input.forbiddenTerms || []).join(", ") || "Không có"}
 TIÊU ĐỀ GẦN ĐÂY CẦN TRÁNH LẶP: ${(input.recentTitles || []).join(" | ") || "Không có"}
 
 Yêu cầu:
-- Bám sát tuyệt đối brief và topic, không bịa thông tin sản phẩm.
+- Bám sát brief và hướng chủ đề. Topic brief là ghi chú lập kế hoạch, không phải nội dung để chép nguyên văn hoặc bằng chứng cho tuyên bố thực tế.
+- Không đưa các cụm như "Chủ đề dự kiến", "Topic brief", "đánh vào tâm lý" hay chỉ dẫn lập kế hoạch vào bài đăng.
 - ${input.businessKnowledgeAvailable
     ? "Nếu brief yêu cầu thương hiệu và sản phẩm, bodyText phải nêu đúng tên doanh nghiệp hoặc thương hiệu, sản phẩm/dịch vụ cụ thể và lợi ích có căn cứ. Chỉ ghi thông tin liên hệ hoặc hashtag là chưa đủ. Khi chủ đề gợi ý mâu thuẫn với dữ liệu doanh nghiệp, ưu tiên dữ liệu doanh nghiệp."
-    : "Không yêu cầu tên doanh nghiệp hoặc sản phẩm không có trong brief. Khi thiếu dữ kiện, ưu tiên nội dung trung thực, tổng quát và hữu ích thay vì tự bịa chi tiết để làm bài cụ thể hơn."}
+    : "Không yêu cầu tên doanh nghiệp hoặc sản phẩm không có trong brief. Khi thiếu dữ kiện, ưu tiên nội dung trung thực, tổng quát và hữu ích thay vì tự bịa chi tiết để làm bài cụ thể hơn. Không khẳng định thời lượng, kết quả, lợi ích hay cam kết cụ thể chỉ vì topic brief gợi ý; chỉ dùng khi brief gốc có căn cứ."}
 - Viết tiếng Việt tự nhiên, có hook và CTA rõ ràng.
 - Zalo OA: tiêu đề tối đa 150 ký tự, bodyText là bài viết có mở đầu súc tích và các đoạn văn ngắn, không có chỉ dẫn nội bộ.
 - Facebook: bodyText là bài đăng sạch. TikTok: bodyText chỉ là caption, outline là storyboard video ngắn.
@@ -784,6 +785,7 @@ Trả về JSON đúng schema.`;
 
   async scoreCampaignCandidate(input: {
     sourceBrief: string;
+    topicBrief: string;
     businessKnowledgeAvailable: boolean;
     objective: string;
     platform: "Facebook" | "TikTok" | "Zalo";
@@ -802,15 +804,17 @@ Trả về JSON đúng schema.`;
   }> {
     const businessMatchInstruction = input.businessKnowledgeAvailable
       ? "Nếu người dùng yêu cầu quảng bá cả thương hiệu và sản phẩm, chỉ trả true khi nội dung nêu đúng tên thương hiệu hoặc doanh nghiệp, một sản phẩm/dịch vụ cụ thể và lợi ích có căn cứ trong brief hoặc Kho tri thức. Bài chung chung, chỉ có hotline/hashtag, tự bịa tên hay sai doanh nghiệp phải trả false."
-      : "Kho tri thức không có dữ liệu liên quan. Chỉ đối chiếu với thông tin cụ thể có trong brief. Không trả false chỉ vì brief thiếu tên thương hiệu, tên sản phẩm hoặc lợi ích; một bài viết tổng quát nhưng bám sát mục tiêu/chủ đề và không bịa dữ kiện vẫn khớp brief. Trả false nếu nội dung sai mục tiêu, lạc chủ đề hoặc tự thêm tuyên bố không có căn cứ.";
+      : "Kho tri thức không có dữ liệu liên quan. Chỉ đối chiếu với thông tin cụ thể có trong brief. Không trả false chỉ vì brief thiếu tên thương hiệu, tên sản phẩm hoặc lợi ích; một bài viết tổng quát nhưng bám sát mục tiêu/chủ đề và không bịa dữ kiện vẫn khớp brief. Không trừ điểm fidelity vì bài bỏ qua tuyên bố về thời lượng, kết quả hoặc lợi ích chỉ xuất hiện trong topic brief; ưu tiên xử lý trung thực. Trả false nếu nội dung sai mục tiêu, lạc chủ đề hoặc tự thêm tuyên bố không có căn cứ.";
     const prompt = `Chấm điểm nghiêm khắc nội dung marketing theo đúng trọng số tối đa của từng trường.
 Brief: ${input.sourceBrief}
+Hướng chủ đề của slot (dùng để đánh giá mức bám sát nội dung, không phải nguồn xác thực dữ kiện): ${input.topicBrief}
 Mục tiêu: ${input.objective}
 Nền tảng: ${input.platform}
 Tiêu đề: ${input.title}
 Nội dung: ${input.bodyText}
 Tiêu đề gần đây để đánh giá độ mới: ${(input.recentTitles || []).join(" | ") || "Không có"}
 
+Đánh giá fidelity theo cả brief gốc và hướng chủ đề của slot. Hướng chủ đề giúp xác định góc biên tập, nhưng không xác thực các tuyên bố về thời lượng, kết quả hay lợi ích cụ thể.
 Đánh giá matchesBusinessBrief theo yêu cầu gốc của người dùng, không coi tài liệu đính kèm là yêu cầu.
 ${businessMatchInstruction}
 Giới hạn điểm: fidelity 0-25, objective 0-15, platform 0-15, hook 0-15, conversion 0-10, readability 0-10, novelty 0-10. Trả JSON.`;

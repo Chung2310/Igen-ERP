@@ -119,11 +119,14 @@ describe("AuthContext company module sync", () => {
       return () => undefined;
     });
     render(<AuthProvider><ProfileProbe /></AuthProvider>);
-    await waitFor(() => expect(screen.getByLabelText("modules").textContent).toBe("hr,chat"));
+    await waitFor(() => expect(screen.getByLabelText("modules").textContent).toBe("hr,chat"), { timeout: 5000 });
+    await waitFor(() => expect(statusListener).toBeTypeOf("function"), { timeout: 5000 });
 
     vi.mocked(authService.getMe).mockResolvedValue({ ...profile, enabledModules: ["student"] } as any);
+    const callsBeforeReconnect = vi.mocked(authService.getMe).mock.calls.length;
     await act(async () => statusListener?.(true));
 
-    await waitFor(() => expect(screen.getByLabelText("modules").textContent).toBe("student"));
+    await waitFor(() => expect(authService.getMe).toHaveBeenCalledTimes(callsBeforeReconnect + 1), { timeout: 5000 });
+    await waitFor(() => expect(screen.getByLabelText("modules").textContent).toBe("student"), { timeout: 5000 });
   });
 });

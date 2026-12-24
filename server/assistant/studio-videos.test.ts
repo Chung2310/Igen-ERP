@@ -150,4 +150,18 @@ describe("studio-videos", () => {
     const polled = await getStudioVideoJobStatus("vid_failed");
     expect(polled.error).toBe(STUDIO_VIDEO_BUSY_MESSAGE);
   });
+
+  it("explains when the video provider has storage disabled", async () => {
+    vi.spyOn(openrouterVideoApi, "openrouterSubmitVideoGeneration").mockRejectedValue(
+      Object.assign(new Error("OpenRouter Videos API lỗi 400: Storage is off for this project"), { status: 400 }),
+    );
+    await expect(
+      submitStudioVideoGeneration({
+        prompt: "Tạo video giới thiệu sản phẩm trong cửa hàng",
+        aspectRatio: "16:9",
+        resolution: "720p",
+        duration: 5,
+      }),
+    ).rejects.toThrow("Hãy bật Storage trong Google AI Studio");
+  });
 });
