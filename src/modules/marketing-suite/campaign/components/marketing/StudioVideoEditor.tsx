@@ -90,7 +90,7 @@ export function StudioVideoEditor({ onBack }: { onBack: () => void }) {
         change={rows => { setDraft(rows[0] ?? emptyVideo()); setError(''); setNotice(''); }} />
       {error && <p role="alert" className="text-pretty text-sm text-error">{error}</p>}
       {notice && <p role="status" className="text-pretty text-sm">{notice}</p>}
-      <button type="button" disabled={busy} onClick={() => void submit()}
+      <button type="button" disabled={busy || draft.machine?.online === false || draft.unavailable} onClick={() => void submit()}
         className="min-h-11 w-full rounded-lg bg-primary px-4 text-sm font-medium text-on-primary hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50">
         {busy ? 'Đang gửi video…' : 'Dựng video'}
       </button>
@@ -106,7 +106,7 @@ export function StudioVideoEditor({ onBack }: { onBack: () => void }) {
           const canCancel = (task.status === 'waiting' || task.status === 'running') && !task.finalizing;
           const canRetry = task.status === 'failed' || task.status === 'cancelled';
           return <article key={task._id} className="space-y-2 rounded-xl border border-outline-variant p-3">
-          <h3 className="text-balance font-medium">{IGENCUT_RENDER_STYLE_LIBRARY.find(style => style.id === task.style)?.name || 'Video iGenCut'}</h3>
+          <h3 className="text-balance font-medium">{task.styleName || IGENCUT_RENDER_STYLE_LIBRARY.find(style => style.id === task.style)?.name || 'Video iGenCut'}</h3>
           <p className="text-pretty text-xs tabular-nums text-on-surface-variant">{new Date(task.createdAt).toLocaleString('vi-VN')} · {task.workerDeviceName || task.targetDeviceName || 'iGenCut'}</p>
           <span role="status" className="block tabular-nums">{task.status === 'done' ? 'Đã dựng xong' : task.status === 'cancelled' ? 'Đã hủy' : task.status === 'failed' ? 'Dựng thất bại' : task.finalizing ? 'Đang lưu video' : task.status === 'running' ? 'Đang dựng · ' + task.progress + '%' : 'Đang chờ máy dựng'}</span>
           {(canCancel || canRetry) && <button type="button" className={cn(action, canCancel && 'text-error')} disabled={updating}

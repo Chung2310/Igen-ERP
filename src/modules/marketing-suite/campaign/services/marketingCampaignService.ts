@@ -618,7 +618,7 @@ export interface CreateMarketingCampaignInput {
 }
 
 export type RenderVideoInput = { posts: number[]; sourceId?: string; aspectRatio?: "9:16" | "16:9"; clipId?: string; style: string; notes: string; targetDevice?: string };
-export type RenderDeviceOption = { device: string; name: string; busy: boolean };
+export type RenderDeviceOption = import('../../../../../shared/marketing-suite/igencut-render-styles').IGenCutDevice;
 export type IGenCutPairing = { pairingToken: string; expiresAt: number };
 export type RenderSourceMedia = {
   _id: string;
@@ -632,7 +632,7 @@ export type RenderVideoState = {
   status: string; progress: number; delivering?: boolean; error?: string; result?: string;
   targetDeviceName?: string; workerDeviceName?: string | null;
 };
-export type StudioRenderTask = Omit<RenderVideoState, 'posts' | 'slots' | 'skippedPosts'> & {style:string; createdAt:string; generation:number; finalizing?:boolean};
+export type StudioRenderTask = Omit<RenderVideoState, 'posts' | 'slots' | 'skippedPosts'> & {style:string; styleName?:string; createdAt:string; generation:number; finalizing?:boolean};
 type CreationResult = {
   campaign: MarketingCampaignSummary;
   onlineDevices?: number;

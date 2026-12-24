@@ -18,11 +18,12 @@ import { planNames, type StudioPlans } from './CampaignStudioPlanForm';
 import { CampaignStudioDialog } from './CampaignStudioDialog';
 import { CampaignCreateAction } from './CampaignCreateAction';
 import { CampaignDailyScheduleDialog } from './CampaignDailyScheduleDialog';
+import { videoWithoutAI, type PostSource } from './CampaignPostSource';
 import { CampaignPostFiles } from './CampaignIgenDrive';
 import { copyDriveMedia, fileType, type PostFiles } from './campaignMediaFiles';
 import { CampaignVideoEditor } from './CampaignVideoEditor';
 import { mediaAssignments } from './campaignMediaAssignments';
-import { prepareCampaignVideos, type VideoDraft } from './CampaignRenderVideos';
+import { hasVideoSource, usesVideoSource, replaceVideoSource, prepareCampaignVideos, type VideoDraft } from './CampaignRenderVideos';
 import CampaignDetailModal, { CampaignSlot } from './CampaignDetailModal';
 import CampaignItem from './CampaignItem';
 import { SocialAccountMultiSelect } from './SocialAccountMultiSelect';
@@ -125,6 +126,7 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
   const quick = setupStep === 'quick';
   const [quickMedia, setQuickMedia] = useState<'1:1' | '9:16' | '16:9' | 'video'>('1:1');
   const [videoDrafts,setVideoDrafts] = useState<VideoDraft[]>([]);
+  const [videoKey, setVideoKey] = useState<string>();
   const [editingVideos, setEditingVideos] = useState<VideoDraft[] | null>(null);
   const [pendingVideos, setPendingVideos] = useState<VideoDraft[] | null>(null);
   const [showSetup, setShowSetup] = useState(false);
@@ -172,6 +174,7 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
   const [uploadedImageBase64, setUploadedImageBase64] = useState('');
   const [loadingDoc, setLoadingDoc] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  const [sources, setSources] = useState<Record<number, PostSource>>({});
   const [uploadedFiles, setUploadedFiles] = useState<PostFiles>({});
   const [studioFiles, setStudioFiles] = useState<PostFiles>({});
   const [mediaTab, setMediaTab] = useState<'ai' | 'order' | 'edit'>('order');
@@ -546,6 +549,7 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
     setUploadedDocName('');
     setUploadedDocText('');
     setUploadedImageBase64('');
+    setSources({});
     setUploadedFiles({});
     setStudioFiles({});
     setMediaTab('order');
@@ -677,21 +681,26 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
   }, [isSinglePost, allDatesInRange, customSchedule, postingTimes]);
 
   const displayDate = (date: string) => date.split('-').reverse().join('/');
-  const postLabels = allDatesInRange.flatMap(date => (customSchedule[date] || postingTimes).map(time => displayDate(date) + ' · ' + time))
-    .map((label,i) => label + ' · ' + (selectedPlatforms[i % selectedPlatforms.length] || ''));
-  const studioPosts = isSinglePost ? [selectedPlatform] : postLabels;
+  const schedule = allDatesInRange.flatMap(date => (customSchedule[date] || postingTimes).map(time => ({ date, time })));
+  const studioPosts = isSinglePost ? [selectedPlatform] : schedule.map(({ date, time }, i) =>
+    displayDate(date) + ' · ' + time + ' · ' + (selectedPlatforms[i % selectedPlatforms.length] || ''));
   const customPlans: StudioPlans = {};
+  const studioLocks = new Map(assigned.studioLocks);
   studioPosts.forEach((label, i) => {
     const post = i + 1;
+    if (selectedPlatforms[i % selectedPlatforms.length] === 'Zalo') assigned.videoLocks.set(post, 'Zalo OA chỉ dùng ảnh');
+    if (!isSinglePost && videoWithoutAI(sources[post]) && !studioLocks.has(post)) {
+      studioLocks.set(post, 'Video vượt quá 15 MB');
+    }
     const saved = plansByLabel[label];
-    if (!saved || assigned.owners.has(post) || assigned.studioLocks.has(post)) return;
+    if (!saved || assigned.owners.has(post) || studioLocks.has(post)) return;
     customPlans[post] = { ...saved, post };
     const lock = 'AI Studio · ' + planNames[saved.tool];
     assigned.uploadLocks.set(post, lock);
     assigned.videoLocks.set(post, lock);
   });
-  function studioWeeks() {
-    if (isSinglePost || studioPosts.length < 2) return [];
+  function mediaWeeks() {
+    if (isSinglePost || !schedule.length) return [];
     const calendar = campaignWeeks({ startDate, endDate, timezone: 'Asia/Ho_Chi_Minh' });
     let offset = 0;
     return calendar.ranges.map((range, index) => {
@@ -710,17 +719,22 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
     if (platform === 'Zalo') return 'image';
     const plan = customPlans[i + 1];
     if (plan) return studioMedium(plan.tool);
+    if (!isSinglePost && sources[i + 1]?.kind === 'video') return 'video';
     if (quick) return quickVideo ? 'video' : 'image';
     return aiChoices[label] ?? 'image';
   });
   const suppliedPosts = [...assigned.owners.keys()].sort((a,b) => a - b);
-  const autoTypes = aiMediaTypes.filter((_, index) => !assigned.owners.has(index + 1) && !assigned.studioLocks.has(index + 1) && !customPlans[index + 1]);
+  const autoTypes = aiMediaTypes.filter((_, index) => !assigned.owners.has(index + 1) && !studioLocks.has(index + 1) && !customPlans[index + 1]);
   const studioPlans = aiMediaTypes.flatMap((type, i) => {
     const post = i + 1;
-    if (assigned.owners.has(post) || assigned.studioLocks.has(post)) return [];
+    if (assigned.owners.has(post) || studioLocks.has(post)) return [];
     if (customPlans[post]) return [customPlans[post]];
     if (isSinglePost && (!quick || type !== 'video')) return [];
-    return quick || imageMode === 'ai' ? [defaultStudioPlan(post, type, imageRatio)] : [];
+    if (!quick && imageMode !== 'ai') return [];
+    const plan = defaultStudioPlan(post, type, imageRatio);
+    const ref = !isSinglePost && sources[post]?.reference;
+    if (ref && (type === 'video' || ref.kind === 'image')) plan.refs = [ref];
+    return [plan];
   });
   const usesStudio = isSinglePost ? imageMode === 'ai' || (quick && !assigned.owners.has(1)) : studioPlans.length > 0;
   const quickMediaLabel = isSinglePost ? 'Media AI cho bài đăng' : 'Media AI cho bài chưa gán';
@@ -730,6 +744,13 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
   };
 
   const editingMode = videoDrafts.length > 0;
+  const videoRows = new Map<number, VideoDraft>();
+  for (const row of videoDrafts) {
+    if (usesVideoSource(row)) {
+      for (const post of row.targets.split(',').map(Number)) videoRows.set(post, row);
+    }
+  }
+  const needsVideo = videoDrafts.some(row => usesVideoSource(row) && !hasVideoSource(row));
   const hasPersonalFacebook = Boolean(userProfile?.facebookIntegration?.isConnected && userProfile?.facebookIntegration?.pageId);
   function buildCampaignInput(): Parameters<typeof marketingCampaignService.create>[0] {
     const integrationIdsPayload: Partial<Record<'Facebook' | 'TikTok' | 'Zalo', string[]>> = {};
@@ -775,6 +796,7 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
     if (!initialBrief.trim()) return toast.warning('Vui lòng nhập mục tiêu hoặc brief chiến dịch.');
     if ((!isSinglePost && !dayCount) || totalPosts > 450) return toast.warning('Chiến dịch phải có ngày hợp lệ và tối đa 450 bài.');
     if (Object.keys(postFiles).some(key => Number(key) > (isSinglePost ? 1 : totalPosts))) return toast.warning('Có bài đã chọn tệp nằm ngoài lịch. Hãy kiểm tra lại bước chọn media.');
+    if (needsVideo) return toast.warning('Hãy thêm video nguồn cho các bài cần dựng.');
     if (assigned.conflicts.size) return toast.warning('Gỡ media trùng ở bài ' + [...assigned.conflicts].join(', ') + ' trước khi tạo chiến dịch.');
     for (const [key, files] of Object.entries(postFiles)) {
       if (usesStudio && files.some(file => fileType(file) !== aiMediaTypes[Number(key) - 1])) {
@@ -880,6 +902,7 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
       setUploadedDocName('');
       setUploadedDocText('');
       setUploadedImageBase64('');
+      setSources({});
       setUploadedFiles({});
       setStudioFiles({});
       setMediaTab('order');
@@ -988,11 +1011,25 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
       },
     };
   };
-  function openVideoEditor() {
-    const free = studioPosts.findIndex((_, i) => !assigned.videoLocks.has(i + 1));
-    setEditingVideos(pendingVideos ?? (editingMode ? videoDrafts : free < 0 ? [] : [
-      { key: crypto.randomUUID(), targets: String(free + 1), style: 'amber-talk', notes: '' },
-    ]));
+  function videoSource(post: number) {
+    const source = sources[post];
+    return !isSinglePost && source?.kind === 'video' ? source.localFile : undefined;
+  }
+  function openVideoEditor(post?: number) {
+    const rows = pendingVideos ?? videoDrafts;
+    const existing = rows.find(row => row.targets.split(',').map(Number).includes(post ?? 0));
+    const target = post ?? (rows.length ? 0 : studioPosts.findIndex((_, i) => !assigned.videoLocks.has(i + 1)) + 1);
+    const added: VideoDraft | undefined = target && !existing && !assigned.videoLocks.has(target)
+      ? { key: crypto.randomUUID(), targets: String(target), style: 'amber-talk', notes: '', file: videoSource(target) } : undefined;
+    setVideoKey(existing?.key ?? added?.key);
+    if (existing && !existing.file && !existing.sourceId && !existing.sourceMedia && !existing.driveVideo && videoSource(target)) {
+      setEditingVideos(rows.map(row => row === existing ? { ...row, file: videoSource(target) } : row));
+    } else setEditingVideos(added ? [...rows, added] : rows);
+  }
+  function uploadButton(post: number, chooseSource?: () => void) {
+    return <CampaignPostFiles chooseSource={chooseSource} source={isSinglePost ? undefined : sources[post]} post={post} label={studioPosts[post - 1]} single={isSinglePost}
+      platform={selectedPlatforms[(post - 1) % selectedPlatforms.length]} value={uploadedFiles}
+      change={setUploadedFiles} locked={assigned.uploadLocks.get(post)} disabled={loading} />;
   }
   function saveVideoEditor() {
     if (!editingVideos) return;
@@ -1008,13 +1045,13 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
   ] as const;
   const showTimeline = setupStep === 'media' && !isSinglePost;
   const mediaPicker = (
-    <section aria-label="Chọn chức năng media" className="w-full min-w-0 space-y-3">
-    <h4 className="text-balance text-sm font-semibold">Chọn chức năng media</h4>
+    <section aria-label="Chọn chức năng media" className={cn('w-full min-w-0 space-y-3 empty:hidden', showTimeline && 'p-4 sm:px-6')}>
+    {isSinglePost && <h4 className="text-balance text-sm font-semibold">Chọn chức năng media</h4>}
     {selectedPlatforms.includes('Zalo') && <p className="text-pretty text-sm text-on-surface-variant">
       Zalo OA dùng ảnh đầu tiên làm ảnh bìa. Mỗi ảnh tối đa 1 MB.
       {integrations.some(item => item.isMock && integrationIds.Zalo?.includes(item._id)) && ' OA giả lập chỉ dùng để xem thử, không đăng bài thật.'}
     </p>}
-    <div className={cn("grid w-full gap-1 rounded-xl bg-surface-container-low p-1", selectedPlatforms.includes('Zalo') ? 'grid-cols-2' : 'grid-cols-3')}>
+    {isSinglePost && <div className={cn("grid w-full gap-1 rounded-xl bg-surface-container-low p-1", selectedPlatforms.includes('Zalo') ? 'grid-cols-2' : 'grid-cols-3')}>
       {mediaChoices.filter(choice => choice.mode !== 'edit' || !selectedPlatforms.includes('Zalo')).map(({ mode, icon: Icon, title }) => {
         const selected = mode === mediaTab;
         return <button key={mode} type="button" aria-pressed={selected}
@@ -1027,16 +1064,16 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
           <span className="text-balance">{title}</span>
         </button>;
       })}
-    </div>
+    </div>}
     {!isSinglePost && !!Object.keys(aiChoices).length && autoTypes.length > 0 && <label className="flex min-h-10 items-center gap-2 text-sm">
       <input type="checkbox" className="size-4 accent-primary" checked={imageMode === 'ai'} disabled={loading}
         onChange={e => setImageMode(e.target.checked ? 'ai' : 'order')} />
       Dùng AI cho {autoTypes.length} bài chưa gán
     </label>}
     {pendingVideos && <button type="button" className="min-h-10 text-sm font-medium text-on-surface underline underline-offset-2"
-      onClick={openVideoEditor} disabled={loading}>Tiếp tục bản nháp video ({pendingVideos.length})</button>}
-    {studioTarget !== null && <CampaignStudioDialog initialPost={studioTarget} singlePost={isSinglePost} weeks={studioWeeks()} posts={studioPosts} platforms={selectedPlatforms}
-      credits={studioCredits} canUseVisualTools={userProfile?.canUseAssistantVisualTools} plans={customPlans} fill={imageMode === 'ai'} ratio={studioImageRatio} types={aiMediaTypes} files={studioFiles} locked={assigned.studioLocks} canUseMarketingTools={canUseMarketingTools}
+      onClick={() => openVideoEditor()} disabled={loading}>Tiếp tục bản nháp video ({pendingVideos.length})</button>}
+    {studioTarget !== null && <CampaignStudioDialog sources={isSinglePost ? undefined : sources} initialPost={studioTarget} singlePost={isSinglePost} weeks={mediaWeeks()} posts={studioPosts} platforms={selectedPlatforms}
+      credits={studioCredits} canUseVisualTools={userProfile?.canUseAssistantVisualTools} plans={customPlans} fill={imageMode === 'ai'} ratio={studioImageRatio} types={aiMediaTypes} files={studioFiles} locked={studioLocks} canUseMarketingTools={canUseMarketingTools}
       close={() => setStudioTarget(null)}
       apply={(types, ratio, files, plans = {}, fill, stayOpen) => {
         setMediaTab('ai');
@@ -1048,12 +1085,14 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
         if (!stayOpen) setStudioTarget(null);
       }}
       />}
-    {mediaTab === 'order' && <CampaignPostFiles
-      posts={isSinglePost ? ['Bài đăng'] : postLabels} platforms={selectedPlatforms}
-      value={uploadedFiles} change={setUploadedFiles} locked={assigned.uploadLocks} disabled={loading}
-    />}
+    {isSinglePost && mediaTab === 'order' && uploadButton(1)}
+    {Object.keys(uploadedFiles).map(Number).filter(post => post > studioPosts.length).map(post =>
+      <button key={post} type="button" className="block text-sm text-error underline" disabled={loading}
+        onClick={() => setUploadedFiles(current => { const next = { ...current }; delete next[post]; return next; })}>
+        Gỡ tệp của bài {post} đã nằm ngoài lịch
+      </button>)}
     {editingMode && <button type="button" aria-haspopup="dialog" disabled={loading}
-      onClick={openVideoEditor} className="block min-h-9 text-sm font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary">
+      onClick={() => openVideoEditor()} className="block min-h-9 text-sm font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary">
       Chỉnh sửa {videoDrafts.length} video
     </button>}
     {!!studioPlans.length && <p className="text-pretty text-xs text-on-surface-variant">
@@ -1238,14 +1277,14 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
 
       </div>
 
-      {editingVideos && <CampaignVideoEditor rows={editingVideos} locked={assigned.videoLocks} labels={studioPosts} brief={initialBrief} busy={loading}
+      {editingVideos && <CampaignVideoEditor allowMissingSource={!isSinglePost} sourceForPost={videoSource} initialKey={videoKey} rows={editingVideos} locked={assigned.videoLocks} labels={studioPosts} brief={initialBrief} busy={loading}
         change={setEditingVideos} save={saveVideoEditor}
         close={() => { setPendingVideos(editingVideos); setEditingVideos(null); }}
         cancel={() => { setPendingVideos(null); setEditingVideos(null); }} />}
       {showSetup && <MarketingDialog open labelledBy="campaign-setup-title" onClose={() => { if (!loading) closeSetup(); }} className="p-2 sm:p-4">
         <section className={cn('max-h-full w-full overflow-hidden rounded-2xl border border-outline-variant bg-surface-container-lowest text-on-surface shadow-xl [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-primary',
-          showTimeline ? 'flex flex-col md:grid md:h-160 md:max-w-6xl md:grid-cols-12 md:grid-rows-[auto_minmax(0,1fr)_auto]' : 'flex max-w-2xl flex-col')}>
-          <header className="col-span-7 shrink-0 space-y-4 border-b border-outline-variant p-4 sm:px-6">
+          'flex flex-col', showTimeline ? 'max-w-4xl' : 'max-w-2xl')}>
+          <header className="shrink-0 space-y-4 border-b border-outline-variant p-4 sm:px-6">
             <div className="flex items-center justify-between gap-3">
               <h2 id="campaign-setup-title" className="text-balance text-lg font-semibold">{quick ? (isSinglePost ? 'Thiết lập nhanh · Một bài' : 'Thiết lập nhanh · Nhiều bài') : isSinglePost ? 'Tạo bài đăng' : 'Tạo chiến dịch'}</h2>
               <button type="button" onClick={closeSetup} disabled={loading} aria-label="Đóng thiết lập" className="rounded-lg p-2 text-on-surface-variant hover:bg-surface-container"><X size={18} aria-hidden="true" /></button>
@@ -1264,9 +1303,9 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
               ))}
             </ol>}
           </header>
-          <div key={setupStep} className={cn('min-h-0 overflow-y-auto overscroll-contain', showTimeline && 'md:contents')}>
-          <div className={cn('min-w-0 space-y-4 p-4 sm:p-6', showTimeline && 'md:col-span-7 md:min-h-0 md:overflow-y-auto md:overscroll-contain md:p-4 lg:p-6')}>
-            {!quick && <h3 aria-live="polite" className="text-balance text-base font-semibold">{setupStep === 'schedule' ? 'Chọn ngày và giờ đăng' : 'Chuẩn bị ảnh và video'}</h3>}
+          <div key={setupStep} className="min-h-0 overflow-y-auto overscroll-contain">
+          <div className={cn('min-w-0 space-y-4', !showTimeline && 'p-4 sm:px-6')}>
+            {!quick && !showTimeline && <h3 aria-live="polite" className="text-balance text-base font-semibold">{setupStep === 'schedule' ? 'Chọn ngày và giờ đăng' : 'Chuẩn bị ảnh và video'}</h3>}
             {setupStep !== 'media' && <fieldset disabled={loading} className="min-w-0 space-y-4">
                 {!isSinglePost && <>
                   <div className="grid gap-3 sm:grid-cols-2">
@@ -1357,16 +1396,6 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
                 />}
             </fieldset>}
             {setupStep === 'media' && <>
-              {!isSinglePost && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-surface-container-low p-3 text-sm">
-                <div className="flex items-center gap-2">
-                  <CalendarClock size={18} aria-hidden="true" className="shrink-0 text-primary" />
-                  <div className="tabular-nums">
-                    <p className="font-semibold">{totalPosts} bài · {dayCount} ngày</p>
-                    <p className="text-xs text-on-surface-variant">{displayDate(startDate)} – {displayDate(endDate)}</p>
-                  </div>
-                </div>
-                <button type="button" disabled={loading} className="rounded-lg px-2 py-1 font-medium hover:underline" onClick={() => setSetupStep('schedule')}>Sửa lịch</button>
-              </div>}
               {isSinglePost && isTikTokCampaign && <p className="text-pretty text-sm text-on-surface-variant">Bạn cần xác nhận video trước khi đăng lên TikTok.</p>}
               {mediaPicker}
               {isSinglePost && mediaCount > 0 && <p role="status" className="text-pretty text-sm tabular-nums text-on-surface-variant">
@@ -1375,6 +1404,28 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
             </>}
           </div>
           {setupStep === 'media' && (!isSinglePost || suppliedPosts.length > 0 || studioPlans.length > 0) && <CampaignMediaOverview
+                sources={sources} videoRows={videoRows} changeSource={(post, value) => {
+                  if (videoRows.has(post)) {
+                    const key = crypto.randomUUID();
+                    setVideoDrafts(rows => replaceVideoSource(rows, post, key, value?.localFile));
+                    setPendingVideos(rows => rows && replaceVideoSource(rows, post, key, value?.localFile));
+                  }
+                  const label = studioPosts[post - 1];
+                  if (customPlans[post]?.tool === 'image') {
+                    setPlansByLabel(current => {
+                      const plan = current[label];
+                      if (plan?.tool !== 'image') return current;
+                      return { ...current, [label]: { ...plan, refs: value?.reference ? [value.reference] : undefined } };
+                    });
+                  }
+                  setSources(current => {
+                    const next = { ...current };
+                    if (value) next[post] = value;
+                    else delete next[post];
+                    return next;
+                  });
+                }}
+                weeks={mediaWeeks()} schedule={schedule} platforms={selectedPlatforms} upload={uploadButton}
                 locked={assigned.studioLocks}
                 posts={studioPosts} owners={assigned.owners} files={postFiles} plans={studioPlans} custom={customPlans}
                 credits={studioCredits} busy={loading} single={isSinglePost} openStudio={setStudioTarget} editVideo={openVideoEditor}
@@ -1384,7 +1435,7 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
                   if (isSinglePost) setImageMode('order');
                 }} />}
           </div>
-          <footer className="col-span-7 shrink-0 space-y-3 border-t border-outline-variant p-4 sm:px-6">
+          <footer className="shrink-0 space-y-3 border-t border-outline-variant p-4 sm:px-6">
             {creationProgress && <p role="status" className="text-pretty text-sm tabular-nums text-on-surface">{creationProgress}</p>}
             {creationError && <p role="alert" className="text-pretty wrap-anywhere text-sm text-error">{creationError}</p>}
             {quickInvalid && <p role="status" className="text-pretty text-sm text-on-surface-variant">
@@ -1394,15 +1445,22 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
             {!isSinglePost && (setupStep !== 'media' || scheduleError) && <div role="status" className="text-sm tabular-nums">
               {scheduleError ? <p className="text-pretty text-error">{scheduleError}</p> :
                 <p className="flex items-center gap-2"><CalendarClock size={17} aria-hidden="true" className="text-primary" />{dayCount} ngày · <strong>{totalPosts} bài đăng</strong></p>}
-              {!quick && !!mediaCount && <p className="mt-1 text-xs text-on-surface-variant">Tệp đã chọn được giữ theo số thứ tự bài. Kiểm tra lại ở bước tiếp theo nếu bạn đổi lịch.</p>}
+              {!quick && (!!mediaCount || Object.keys(sources).length > 0) && <p className="mt-1 text-xs text-on-surface-variant">Tệp đã chọn được giữ theo số thứ tự bài. Kiểm tra lại ở bước tiếp theo nếu bạn đổi lịch.</p>}
             </div>}
-            <div className="flex items-center justify-between gap-2">
-              <button type="button" disabled={loading} onClick={() => quick || currentSetupStepIndex === 0 ? closeSetup() : setSetupStep('schedule')}
-                className="shrink-0 rounded-lg border border-outline-variant px-4 py-2 text-sm font-medium hover:bg-surface-container-low disabled:opacity-50">
-                {quick ? 'Đóng' : 'Quay lại'}
-              </button>
+            {showTimeline && needsVideo && <p role="status" className="text-pretty text-sm text-on-surface-variant">Thêm video nguồn cho bài {Array.from(videoRows).filter(([, row]) => !hasVideoSource(row)).map(([post]) => post).join(', ')} để tạo chiến dịch.</p>}
+            <div className={cn('flex items-center justify-between gap-2', showTimeline && 'flex-wrap [&>div:last-child]:ml-auto')}>
+              <div className="flex flex-wrap items-center gap-2">
+                <button type="button" disabled={loading} onClick={() => quick || currentSetupStepIndex === 0 ? closeSetup() : setSetupStep('schedule')}
+                  className="shrink-0 rounded-lg border border-outline-variant px-4 py-2 text-sm font-medium hover:bg-surface-container-low disabled:opacity-50">
+                  {quick ? 'Đóng' : 'Quay lại'}
+                </button>
+                {showTimeline && studioPosts.some((_, i) => !videoWithoutAI(sources[i + 1])) && <button type="button" aria-haspopup="dialog" disabled={loading} onClick={() => setStudioTarget(0)}
+                  className="inline-flex items-center gap-2 rounded-lg border border-outline-variant px-3 py-2 text-sm font-medium hover:bg-surface-container-low disabled:opacity-50">
+                  <Sparkles size={16} aria-hidden="true" />Thiết lập AI hàng loạt
+                </button>}
+              </div>
               {setupStep !== 'schedule' ? (
-                <CampaignCreateAction onCredits={setStudioCredits} input={buildCampaignInput()} loading={loading} scheduleInvalid={!!scheduleError || quickInvalid}
+                <CampaignCreateAction onCredits={setStudioCredits} input={buildCampaignInput()} loading={loading} scheduleInvalid={!!scheduleError || quickInvalid || needsVideo}
                   label={quick && !isSinglePost ? 'Chạy' : isSinglePost ? (isTikTokCampaign ? 'Tạo nội dung TikTok' : 'Tạo và đăng ngay') : 'Tạo chiến dịch'}
                   onCreate={handleCreateCampaign} />
               ) : (

@@ -9,7 +9,32 @@ export type IGenCutRenderStyle = {
   requiresClip?: boolean;
   previewFile?: string;
   posterFile?: string;
+  previewUrl?: string;
+  posterUrl?: string;
+  noPoster?: boolean;
 };
+
+export type IGenCutDevice = {
+  device: string;
+  name: string;
+  busy: boolean;
+  online?: boolean;
+  version?: string;
+  styles?: IGenCutRenderStyle[];
+};
+
+export function deviceStyles(devices: IGenCutDevice[], target?: string) {
+  if (target) return devices.find(item => item.device === target)?.styles ?? IGENCUT_RENDER_STYLE_LIBRARY;
+  const online = devices.filter(item => item.online !== false);
+  if (!online.length) return IGENCUT_RENDER_STYLE_LIBRARY;
+  const unique = new Map<string,IGenCutRenderStyle>();
+  for (const device of online) {
+    for (const style of device.styles ?? IGENCUT_RENDER_STYLE_LIBRARY) {
+      if (!unique.has(style.id)) unique.set(style.id,style);
+    }
+  }
+  return [...unique.values()];
+}
 
 /** iGenCut built-in styles plus the bundled reference style. */
 export const IGENCUT_RENDER_STYLE_LIBRARY: IGenCutRenderStyle[] = [

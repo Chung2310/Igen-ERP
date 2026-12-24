@@ -1,9 +1,10 @@
+import { sourceForPosting, type PostSource } from './CampaignPostSource';
 import { studioMedium } from '../../../../../../shared/marketing-suite/campaign-studio';
-import { planNames, type StudioPlans } from './CampaignStudioPlanForm';
+import { planNames, StudioReferenceImages, type StudioPlans } from './CampaignStudioPlanForm';
 import type { PostLocks } from './campaignMediaAssignments';
 import { lazy, Suspense, useId, useState } from 'react';
 import { StyledSelect } from '../../../../../components/common/StyledSelect';
-import { X, ChevronLeft, ChevronRight, SlidersHorizontal, FolderOpen } from 'lucide-react';
+import { X, ChevronLeft, ChevronRight, SlidersHorizontal } from 'lucide-react';
 import { cn } from '../../../../student-management/lib/utils';
 import { MarketingDialog } from '../../../shared/components/common/MarketingDialog';
 import { CampaignAiMediaChoices, type StudioWeek } from './CampaignAiMediaChoices';
@@ -19,10 +20,28 @@ const primary = 'min-h-10 rounded-lg bg-primary px-4 text-sm font-medium text-on
 type Ratio = '1:1' | '9:16' | '16:9';
 type Medium = 'image' | 'video';
 
+function planForPost(template: StudioPlans[number], post: number, platform: string, source?: PostSource) {
+  const medium = studioMedium(template.tool);
+  if (platform === 'TikTok' && medium !== 'video') return;
+  if (platform === 'Zalo' && medium !== 'image') return;
+  const ref = source?.reference;
+  const plan = { ...template, post };
+  if (platform === 'TikTok' && plan.tool === 'video') plan.ratio = '9:16';
+  if (!ref) return plan;
+  if (plan.tool === 'image-motion') {
+    if (ref.kind === 'video' && !['video/mp4', 'video/quicktime'].includes(ref.mime)) return;
+    plan.refs = plan.refs?.map(item => item.kind === ref.kind ? ref : item);
+  } else if (plan.tool === 'video' || (ref.kind === 'image' && (plan.tool === 'image' || plan.tool === 'edit-image'))) {
+    plan.refs = [ref];
+  } else if (ref.kind === 'video') return;
+  return plan;
+}
+
 export function CampaignStudioDialog(props: {
   locked?: PostLocks;
   weeks: StudioWeek[]; posts: string[]; platforms: string[]; types: Medium[]; ratio: Ratio; files: PostFiles;
   initialPost?: number;
+  sources?: Record<number, PostSource>;
   singlePost: boolean; canUseVisualTools?: boolean; credits?: Record<number, number>;
   canUseMarketingTools: boolean; close: () => void;
   plans?: StudioPlans;
@@ -45,6 +64,9 @@ export function CampaignStudioDialog(props: {
     const free = props.posts.findIndex((_, i) => !props.locked?.has(i + 1) && !props.files[i + 1]?.length && !plans[i + 1]);
     return free >= 0 ? free : Math.max(0, props.posts.findIndex((_, i) => !props.locked?.has(i + 1)));
   });
+  const bulk = !props.singlePost && props.initialPost === 0;
+  const [overrides, setOverrides] = useState(new Set<number>());
+  const [templatePost, setTemplatePost] = useState<number>();
   const [automatic, setAutomatic] = useState(false);
   const [toolKind, setToolKind] = useState<Medium>('image');
   const [saving, setSaving] = useState(false);
@@ -57,8 +79,9 @@ export function CampaignStudioDialog(props: {
   const post = index + 1;
   const platform = props.platforms[index % props.platforms.length];
   const locked = props.locked?.get(post);
+  const source = props.sources?.[post];
+  const videoOnly = platform === 'TikTok' || source?.kind === 'video';
   const attached = files[post] || [];
-  const remaining = props.posts.filter((_, i) => !props.locked?.has(i + 1) && !files[i + 1]?.length && !plans[i + 1]).length;
   function savePlan(value?: StudioPlans[number]) {
     const next = { ...plans };
     const nextTypes = [...types];
@@ -69,10 +92,33 @@ export function CampaignStudioDialog(props: {
     setPlans(next);
     setTypes(nextTypes);
     setStudio(null);
-    props.apply(nextTypes, ratio, files, next, fill, !props.singlePost || !value);
+    if (bulk) {
+      if (value && !templatePost) setTemplatePost(post);
+      if (templatePost && templatePost !== post) setOverrides(previous => new Set(previous).add(post));
+      if (!value && templatePost === post) {
+        setTemplatePost(undefined);
+        setOverrides(new Set());
+      }
+    } else props.apply(nextTypes, ratio, files, next, fill, !props.singlePost || !value);
+  }
+  const template = templatePost && plans[templatePost];
+  const appliedPlans = { ...plans };
+  const appliedTypes = [...types];
+  let affected = 0;
+  if (template) {
+    props.posts.forEach((_, i) => {
+      const target = i + 1;
+      if (props.locked?.has(target) || files[target]?.length) return;
+      const individual = target === templatePost || overrides.has(target);
+      const plan = individual ? plans[target] : planForPost(template, target, props.platforms[i % props.platforms.length], props.sources?.[target]);
+      if (!plan) return;
+      appliedPlans[target] = plan;
+      appliedTypes[i] = studioMedium(plan.tool);
+      affected++;
+    });
   }
   const options = props.posts.map((label, i) => {
-    const status = props.locked?.get(i + 1) || (files[i + 1]?.length ? 'Đã gắn ' + files[i + 1].length + ' tệp' : plans[i + 1] ? planNames[plans[i + 1].tool] + ' · Đã cấu hình' : fill ? 'Tự động' : 'Chưa gắn');
+    const status = props.locked?.get(i + 1) || (files[i + 1]?.length ? 'Đã gắn ' + files[i + 1].length + ' tệp' : appliedPlans[i + 1] ? planNames[appliedPlans[i + 1].tool] + ' · Đã cấu hình' : fill ? 'Tự động' : 'Chưa gắn');
     return { value: String(i + 1), label: 'Bài ' + (i + 1) + ' · ' + label + ' · ' + status };
   });
   function choosePost(i: number) {
@@ -137,11 +183,11 @@ export function CampaignStudioDialog(props: {
       </div>}
       <div key={automatic ? 'settings' : post} className="min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-5">
         {automatic ? (
-          <CampaignAiMediaChoices locked={props.locked} weeks={props.weeks} posts={props.posts} platforms={props.platforms} types={types} onChange={next => { setTypes(next); setFill(true); }}
-            postStatus={i => files[i + 1]?.length ? files[i + 1].length + ' tệp' : plans[i + 1] ? planNames[plans[i + 1].tool] + ' · Đã cấu hình' : ''}
+          <CampaignAiMediaChoices sources={props.sources} locked={props.locked} weeks={props.weeks} posts={props.posts} platforms={props.platforms} types={appliedTypes} onChange={next => { setTypes(next); setFill(true); }}
+            postStatus={i => files[i + 1]?.length ? files[i + 1].length + ' tệp' : appliedPlans[i + 1] ? planNames[appliedPlans[i + 1].tool] + ' · Đã cấu hình' : ''}
             onEdit={choosePost} ratio={ratio} onRatioChange={next => { setRatio(next); setFill(true); }} disabled={false} />
         ) : locked ? <p role="status" className="text-pretty text-sm">
-          Bài {post} · {locked}. Gỡ trong mục đã gán trước khi chọn media khác.
+          Bài {post} · {locked}. {source?.kind === 'video' && !source.reference ? 'Chọn video tối đa 15 MB để dùng AI.' : 'Gỡ trong mục đã gán trước khi chọn media khác.'}
         </p> : attached.length ? <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
             <p role="status" className="mr-auto text-sm font-medium">Bài {post} · Đã gắn {attached.length} tệp</p>
@@ -155,15 +201,17 @@ export function CampaignStudioDialog(props: {
             </li>)}
           </ul>
         </div> : <>
-          {(!props.singlePost || plans[post]) && <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
-            {plans[post] ? <>
-              <strong>{planNames[plans[post].tool]} · Đã lưu{props.credits?.[post] != null && ' · ' + props.credits[post] + ' Credit'}</strong>
+          {(!props.singlePost || appliedPlans[post]) && <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+            {appliedPlans[post] ? <>
+              <StudioReferenceImages plan={appliedPlans[post]} />
+              <strong>{planNames[appliedPlans[post].tool]} · Đã lưu{props.credits?.[post] != null && ' · ' + props.credits[post] + ' Credit'}</strong>
               <button type="button" className={action} onClick={() => savePlan()}>Gỡ cấu hình</button>
               <span>Chọn lại công cụ để sửa hoặc lưu công cụ khác để thay thế.</span>
-            </> : 'Chọn công cụ để thiết lập cho bài ' + post + '. AI chỉ chạy khi bạn xác nhận tạo chiến dịch.'}
+            </> : bulk && !template ? 'Chọn công cụ để thiết lập cho tất cả bài phù hợp.' : 'Chọn công cụ để thiết lập cho bài ' + post + '. AI chỉ chạy khi bạn xác nhận tạo chiến dịch.'}
           </div>}
           <CampaignStudioTools canUseVisualTools={props.canUseVisualTools} embedded canUseMarketingTools={props.canUseMarketingTools}
-            campaignKind={platform === 'Facebook' ? undefined : platform === 'TikTok' ? 'video' : 'image'}
+            campaignKind={videoOnly ? 'video' : platform === 'Zalo' ? 'image' : undefined}
+            videoSourceMime={source?.kind === 'video' ? source.reference?.mime : undefined}
             onSelect={chosen => {
               setToolKind(chosen.category === 'Video' ? 'video' : 'image');
               setDirectToolId(chosen.id);
@@ -174,13 +222,8 @@ export function CampaignStudioDialog(props: {
         </>}
       </div>
       {!props.singlePost && <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-outline-variant p-3 sm:px-5">
-        {!!remaining && <label className="mr-auto flex min-h-10 items-center gap-2 text-sm">
-          <input type="checkbox" className="size-4 accent-primary" checked={fill} onChange={e => setFill(e.target.checked)} />
-          Tự tạo cho {remaining} bài còn trống
-        </label>}
-        {!automatic && !locked && !attached.length && !plans[post] && <button type="button" className={cn(action, 'mr-auto')} aria-haspopup="dialog"
-          aria-label={'Gắn tệp cho bài ' + post} onClick={() => setPicker(index)}><FolderOpen size={15} aria-hidden="true" />Gắn tệp</button>}
-        <button type="button" onClick={() => props.apply(types, ratio, files, plans, fill)} className={primary}>Áp dụng thiết lập</button>
+        {template && <span role="status" className="mr-auto text-sm tabular-nums">Áp dụng cho {affected}/{props.posts.length} bài</span>}
+        <button type="button" onClick={() => props.apply(appliedTypes, ratio, files, appliedPlans, fill || (automatic && !template))} className={primary}>Áp dụng thiết lập</button>
       </footer>}
     </section>
     {studio !== null && <MarketingDialog open labelledBy={toolTitle} onClose={() => { if (!saving) setStudio(null); }} className="p-2 sm:p-4">
@@ -190,7 +233,7 @@ export function CampaignStudioDialog(props: {
           <button type="button" className={action} disabled={saving} aria-label="Đóng công cụ" onClick={() => setStudio(null)}><X size={18} aria-hidden="true" /></button>
         </header>
         <Suspense fallback={<p className="p-4 text-sm" role="status">Đang mở công cụ…</p>}>
-          <StudioPostContext.Provider value={{ batch: { post, current: plans[post], save: savePlan }, prompt: '',
+          <StudioPostContext.Provider value={{ batch: { post, current: appliedPlans[post], source: source?.reference, save: savePlan }, prompt: '',
             vertical: props.platforms[studio % props.platforms.length] === 'TikTok', select: selectResult }}>
             <Studio canUseVisualTools={props.canUseVisualTools} campaignMedia campaignKind={toolKind} canUseMarketingTools={props.canUseMarketingTools}
               initialToolRequest={directToolId ? { toolId: directToolId, requestId: 1 } : undefined}
@@ -207,8 +250,8 @@ export function CampaignStudioDialog(props: {
       </section>
     </MarketingDialog>}
     {picker !== null && <CampaignMediaPicker title={'Bài ' + (picker + 1) + ' · ' + props.posts[picker]}
-      initial={files[picker + 1]}
-      videoOnly={platform === 'TikTok'}
+      initial={files[picker + 1] ?? sourceForPosting(props.sources?.[picker + 1], platform)}
+      videoOnly={videoOnly}
       imageOnly={platform === 'Zalo'}
       onClose={() => setPicker(null)} onConfirm={items => assign(picker, items)} />}
   </MarketingDialog>;

@@ -2,8 +2,10 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import AiSubscriptionsPage from "./AiSubscriptionsPage";
+import { MODULE_OPTIONS } from "../../../config/modules";
 
 const api = vi.hoisted(() => ({
+  save: vi.fn(async () => undefined),
   plans: vi.fn(async () => []), purchaseOrders: vi.fn(async () => []),
   current: vi.fn<() => Promise<unknown>>(async () => null),
   assignStandard: vi.fn(async () => ({ result: { contract: { revision: "new" } } })),
@@ -13,6 +15,8 @@ vi.mock("../../../services/superAdminTenantService", () => ({
   superAdminTenantService: { list: async () => [{ code: "ACME", name: "Acme" }] },
 }));
 vi.mock("../../../components/ErpLimitsPanel", () => ({
+  LimitFields: () => null,
+  readLimits: () => undefined,
   ErpLimitsPanel: ({ company }: { company: string }) => <p>Hạn mức {company}</p>,
 }));
 vi.mock("./SubscriptionAssignmentPanel", () => ({ default: () => null }));
@@ -23,6 +27,30 @@ afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 const change = (label: RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+
+it("shows full custom access only with every module selected and saves the module keys", async () => {
+  render(<AiSubscriptionsPage />);
+  click("Gói tùy chỉnh");
+  await screen.findByText(/Chưa có gói tùy chỉnh/);
+  click("Tạo gói dịch vụ");
+  const form = screen.getByRole("form", { name: "Tạo gói dịch vụ" });
+  const fields = within(form);
+  change(/Tên gói/, "Toàn bộ");
+  change(/Mã gói/, "CUSTOM");
+  change(/Giá \(VND\)/, "100000");
+  change(/Lý do thay đổi/, "Kiểm tra gói");
+  const checks = within(fields.getByRole("group", { name: "Phân hệ trong gói" })).getAllByRole("checkbox");
+  for (const check of checks) fireEvent.click(check);
+  expect(fields.getByText(/đầy đủ chức năng/)).toBeTruthy();
+  fireEvent.click(checks[0]);
+  expect(fields.queryByText(/đầy đủ chức năng/)).toBeNull();
+  fireEvent.click(checks[0]);
+  fireEvent.submit(form);
+  await screen.findByText("Đã tạo gói dịch vụ.");
+  expect(api.save).toHaveBeenCalledWith(expect.objectContaining({
+    priceVnd: 100000, modules: expect.arrayContaining(MODULE_OPTIONS.flatMap(option => [...option.moduleKeys])),
+  }), undefined);
+});
 
 it("shows standard ERP plans without an AI catalog and hides invalid quotes", () => {
   render(<AiSubscriptionsPage />);

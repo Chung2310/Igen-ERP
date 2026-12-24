@@ -40,9 +40,11 @@ export function KlingMotionWorkspace({
 }) {
   const batch = useStudioBatch();
   const saved = batch?.current?.tool === "image-motion" ? batch.current : undefined;
-  const [characterImage, setCharacterImage] = useState<string | null>(saved?.refs?.[0]?.dataUrl ?? null);
-  const [motionVideo, setMotionVideo] = useState<string | null>(saved?.refs?.[1]?.dataUrl ?? null);
-  const [motionVideoName, setMotionVideoName] = useState<string>(saved?.refs?.[1]?.name ?? "");
+  const initialPhoto = saved ? saved.refs?.[0] : batch?.source?.kind === "image" ? batch.source : undefined;
+  const initialClip = saved ? saved.refs?.[1] : batch?.source?.kind === "video" && ["video/mp4", "video/quicktime"].includes(batch.source.mime) ? batch.source : undefined;
+  const [characterImage, setCharacterImage] = useState<string | null>(initialPhoto?.dataUrl ?? null);
+  const [motionVideo, setMotionVideo] = useState<string | null>(initialClip?.dataUrl ?? null);
+  const [motionVideoName, setMotionVideoName] = useState<string>(initialClip?.name ?? "");
   const [prompt, setPrompt] = useState(saved?.prompt ?? "");
 
   const [modelName, setModelName] = useState<string>(saved?.motion.modelName ?? "kling-v2-6");
@@ -50,6 +52,17 @@ export function KlingMotionWorkspace({
   const [characterOrientation, setCharacterOrientation] = useState<"video" | "image">(saved?.motion.characterOrientation ?? "video");
   const [keepOriginalSound, setKeepOriginalSound] = useState(saved?.motion.keepOriginalSound ?? false);
   const [videoDuration, setVideoDuration] = useState<number>(saved?.motion.videoDuration ?? 0);
+
+  useEffect(() => {
+    if (!motionVideo || motionVideo !== initialClip?.dataUrl || videoDuration) return;
+    const video = document.createElement("video");
+    video.preload = "metadata";
+    video.onloadedmetadata = () => {
+      if (Number.isFinite(video.duration)) setVideoDuration(video.duration);
+    };
+    video.src = motionVideo;
+    return () => { video.onloadedmetadata = null; video.removeAttribute("src"); };
+  }, [motionVideo, initialClip?.dataUrl, videoDuration]);
 
   const [isGenerating, setIsGenerating] = useState(false);
   const [generatedVideoUrl, setGeneratedVideoUrl] = useState<string | null>(null);
