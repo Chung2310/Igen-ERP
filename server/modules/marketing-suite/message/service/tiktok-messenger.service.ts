@@ -10,12 +10,16 @@ import { scheduleHumanAutoResume } from "./human-auto-resume";
 import { SocialIntegrationModel } from "../../shared/model/social-integration.model";
 import { canProcessMessengerWebhook } from "../webhook-access";
 
-async function resolveInboxAccount(receiver: string) {
+async function resolveInboxAccount(receiver: string, legacyUsername?: string) {
   if (!receiver) return;
   // OAuth returns an open_id, while existing CRM conversations use the username.
   const [company, personal] = await Promise.all([
     SocialIntegrationModel.distinct("username", {
-      platform: "TikTok", isConnected: true, $or: [{ tiktokOpenId: receiver }, { username: receiver }],
+      platform: "TikTok", isConnected: true, $or: [
+        { tiktokOpenId: receiver }, { username: receiver },
+        // Connections created before open_id was stored can match the signed recipient handle.
+        ...(legacyUsername ? [{ username: legacyUsername, tiktokOpenId: { $in: [null, ""] }, isMock: { $ne: true } }] : []),
+      ],
     }),
     UserModel.distinct("tiktokIntegration.username", {
       disabledAt: null, "tiktokIntegration.isConnected": true,
@@ -35,8 +39,8 @@ export const tiktokMessengerService = {
    */
   async handleWebhookEvent(body: any) {
     const eventType = String(body.event || body.data?.event || body.type || body.event_type || "").toLowerCase();
-    if (eventType === "receive_message" || eventType === "message") {
-      await this.processIncomingMessage(body);
+    if (eventType === "im_receive_msg" || eventType === "receive_message" || eventType === "message") {
+      await this.processIncomingMessage(body, eventType === "im_receive_msg");
     }
   },
 
@@ -44,18 +48,24 @@ export const tiktokMessengerService = {
    * Xử lý tin nhắn đến từ TikTok user
    * Lưu vào DB, emit Socket.IO, trigger AI auto-reply
    */
-  async processIncomingMessage(event: any) {
+  async processIncomingMessage(event: any, businessEvent = false) {
     try {
       // Parse payload - TikTok Business Messaging API webhook format
       const raw = event.content || event.data || event;
       const data = typeof raw === "string" ? JSON.parse(raw) : raw;
       const content = typeof data?.message === "object" ? { ...data, ...data.message } : data;
       if (!content || typeof content !== "object") return;
-      const senderOpenId = content.sender?.open_id || content.open_id || content.from_user_id || content.sender_id || "";
-      const messageText = content.text || content.message_text || content.content?.text || "";
+      if (businessEvent && (!content.message_id || !content.conversation_id ||
+          (content.to_user?.role && String(content.to_user.role).toLowerCase() !== "business_account") ||
+          (event.user_openid && content.to_user?.id && event.user_openid !== content.to_user.id))) return;
+      const senderOpenId = content.from_user?.id || content.unique_identifier || content.sender?.open_id ||
+        content.open_id || content.from_user_id || content.sender_id || "";
+      const messageText = content.text?.body ?? content.text ?? content.message_text ?? content.content?.text ?? "";
       const messageId = String(content.msg_id || content.message_id || content.server_message_id || `tt_in_${randomUUID()}`);
-      const timestamp = content.create_time ? new Date(content.create_time * 1000) : new Date();
-      const senderName = content.sender?.display_name || content.sender?.nickname || "Khách hàng TikTok";
+      const sentAt = Number(content.timestamp || content.create_time || event.create_time);
+      const timestamp = new Date(sentAt > 0 && sentAt < 1e13 ? sentAt * (sentAt < 1e12 ? 1000 : 1) : Date.now());
+      const senderName = content.sender?.display_name || content.sender?.nickname ||
+        (typeof content.from === "string" && content.from.trim()) || "Khách hàng TikTok";
       const avatarUrl = content.sender?.avatar_url || content.sender?.avatar || "";
       const conversationId = content.conversation_id || content.conversation_short_id || "";
 
@@ -63,10 +73,11 @@ export const tiktokMessengerService = {
       const businessAccountId = content.receiver?.open_id || content.to_user_id || content.business_id ||
         event.receiver?.open_id || event.to_user_id || event.business_id || "";
 
-      const receiver = businessAccountId || event.user_openid;
+      const receiver = businessEvent ? event.user_openid || content.to_user?.id : businessAccountId || event.user_openid;
       if (typeof senderOpenId !== "string" || !senderOpenId.trim() || typeof messageText !== "string" ||
           typeof receiver !== "string" || receiver === senderOpenId) return;
-      const resolvedBusinessAccountId = await resolveInboxAccount(receiver.trim());
+      const legacyUsername = businessEvent && typeof content.to === "string" ? content.to.trim().replace(/^@/, "") : undefined;
+      const resolvedBusinessAccountId = await resolveInboxAccount(receiver.trim(), legacyUsername);
       if (!resolvedBusinessAccountId) {
         console.warn("[TikTok Messenger] No unique authorized inbox for webhook receiver.");
         return;
