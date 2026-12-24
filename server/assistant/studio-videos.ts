@@ -10,6 +10,7 @@ import {
 import { AssistantError } from "./policy";
 import { STUDIO_IMAGE_SYSTEM_ERROR_MESSAGE, studioImageSystemError } from "./studio-image-errors";
 import { billAiCall } from "../modules/marketing-suite/shared/service/ai-subscription.service";
+import { AI_PROVIDER_TEMPORARY_ERROR } from "../../src/shared/ai-provider-error";
 
 export const STUDIO_VIDEO_BUSY_MESSAGE = "Hệ thống đang bận, vui lòng thử lại sau.";
 
@@ -89,6 +90,9 @@ function mapStudioVideoUpstreamError(error: unknown, scope: string): AssistantEr
   const translated = translateStudioVideoFailureReason(rawMessage);
   if (translated) {
     return new AssistantError(translated, 400);
+  }
+  if (status === 402) {
+    return new AssistantError(AI_PROVIDER_TEMPORARY_ERROR, 503);
   }
   if (status === 400 || status === 422) {
     return new AssistantError(

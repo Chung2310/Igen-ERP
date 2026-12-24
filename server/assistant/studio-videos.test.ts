@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AI_PROVIDER_TEMPORARY_ERROR } from "../../src/shared/ai-provider-error";
 import * as openrouterVideoApi from "../service/openrouter-video-api";
 import {
   getStudioVideoJobStatus,
@@ -163,5 +164,22 @@ describe("studio-videos", () => {
         duration: 5,
       }),
     ).rejects.toThrow("Hãy bật Storage trong Google AI Studio");
+  });
+
+  it("reports provider credit exhaustion instead of mapping it to a bad gateway", async () => {
+    vi.spyOn(openrouterVideoApi, "openrouterSubmitVideoGeneration").mockRejectedValue(
+      Object.assign(new Error(AI_PROVIDER_TEMPORARY_ERROR), { status: 402 }),
+    );
+    await expect(
+      submitStudioVideoGeneration({
+        prompt: "Tạo video giới thiệu sản phẩm trong cửa hàng",
+        aspectRatio: "16:9",
+        resolution: "720p",
+        duration: 8,
+      }),
+    ).rejects.toMatchObject({
+      message: AI_PROVIDER_TEMPORARY_ERROR,
+      status: 503,
+    });
   });
 });
