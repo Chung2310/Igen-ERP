@@ -19,6 +19,7 @@ const FacebookIntegrationSchema = new Schema(
 const TikTokIntegrationSchema = new Schema(
   {
     isConnected: { type: Boolean, default: false },
+    tiktokOpenId: { type: String, index: true },
     username: { type: String, default: "" },
     displayName: { type: String, default: "" },
     avatarUrl: { type: String },

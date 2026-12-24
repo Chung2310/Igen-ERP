@@ -7,6 +7,7 @@ const SocialIntegrationSchema = new Schema<ISocialIntegration>({
   companyCode: { type: String, required: true, index: true },
   platform: { type: String, enum: ["Facebook", "TikTok", "Zalo"], required: true, index: true },
   displayName: { type: String, required: true },
+  tiktokOpenId: { type: String, index: true },
   username: { type: String, index: true },
   avatarUrl: { type: String },
   isConnected: { type: Boolean, default: true, index: true },

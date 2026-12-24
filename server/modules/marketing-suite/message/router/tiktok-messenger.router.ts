@@ -1,9 +1,11 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { Router } from "express";
+import { tiktokCommentRouter } from "./tiktok-comment.router";
 import { tiktokMessengerController } from "../controller/tiktok-messenger.controller.ts";
 import { requireAuth, requirePermission } from "../../shared/middleware/auth";
 
 export const tiktokMessengerRouter = Router();
+tiktokMessengerRouter.use("/comments", tiktokCommentRouter);
 
 tiktokMessengerRouter.get("/webhook", tiktokMessengerController.verifyWebhook);
 tiktokMessengerRouter.post("/webhook", tiktokMessengerController.receiveWebhookEvent);
