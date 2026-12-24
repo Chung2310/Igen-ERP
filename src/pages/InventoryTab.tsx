@@ -11,6 +11,7 @@ import { ConfirmDialog } from "../components/inventory/InventoryConfirmDialog";
 import { SummaryCard } from "../components/inventory/SummaryCard";
 import "./inventory-workspace.css";
 import { useAuth } from "../context/AuthContext";
+import { ForecastOptions, ServiceForecastPanel } from "../components/inventory/ServiceForecastPanel";
 import { useBranch } from "../context/BranchContext";
 import { inventoryCategoryService } from "../services/inventoryCategoryService";
 import { inventoryProductService } from "../services/inventoryProductService";
@@ -74,7 +75,8 @@ export default function InventoryTab() {
 }
 
 function InventoryWorkspace() {
-  const { user, hasPermission } = useAuth();
+  const { user, userProfile, hasPermission } = useAuth();
+  const [forecastKind, setForecastKind] = useState<"goods" | "services">("goods");
   const { activeBranchId, activeBranch, branches, loading: branchLoading } = useBranch();
   const [subTab, setSubTab] = useSubTabRouter<InventorySubTabType>(INVENTORY_SUB_TAB_ROUTES, "SẢN PHẨM");
   const [receivingPrefill, setReceivingPrefill] = useState<{ sku: string; qty: number; seq: number } | null>(null);
@@ -82,7 +84,7 @@ function InventoryWorkspace() {
   const [workspaceError, setWorkspaceError] = useState(false);
   const workspaceRequest = useRef<AbortController | null>(null);
   const showStock = Boolean(workspace && workspace.mode !== "services");
-  const isHiddenStockTab = Boolean(workspace && (workspace.mode === "services"
+  const isHiddenStockTab = Boolean(workspace && ((workspace.mode === "services" && subTab !== "DỰ BÁO")
     || (subTab === "IMEI / SERIAL" && !workspace.hasSerial)));
   const isCatalogTab = subTab === "SẢN PHẨM" || isHiddenStockTab || (!workspace && workspaceError);
   const catalogLabel = workspace?.mode === "services" ? "Dịch vụ" : workspace?.mode === "mixed" ? "Sản phẩm & dịch vụ" : "Hàng hóa";
@@ -720,7 +722,6 @@ function InventoryWorkspace() {
           { id: "ĐIỀU CHUYỂN", label: "Điều chuyển", icon: ArrowLeftRight },
           { id: "GIAO DỊCH KHO", label: "Giao dịch kho", icon: ClipboardList },
           ...(workspace.hasSerial ? [{ id: "IMEI / SERIAL", label: "IMEI / Serial", icon: Barcode }] : []),
-          { id: "DỰ BÁO", label: "Dự báo", icon: TrendingUp },
         ].map((tab) => {
           const Icon = tab.icon;
           return (
@@ -735,6 +736,9 @@ function InventoryWorkspace() {
           );
           })}
         </>}
+        {workspace && <ModuleNavigationButton active={subTab === "DỰ BÁO"} icon={<TrendingUp />} onClick={() => setSubTab("DỰ BÁO")}>
+          Dự báo
+        </ModuleNavigationButton>}
       </ModuleNavigation>
 
       <div className="inventory-workspace min-h-0 flex-1 overflow-y-auto rounded-xl border border-outline-variant bg-surface-container-lowest p-3 sm:p-4" id="inventory_tab_content">
@@ -952,7 +956,17 @@ function InventoryWorkspace() {
               onDeleteTransaction={handleDeleteTransaction}
             />
           )}
-          {subTab === "DỰ BÁO" && (
+        </Suspense>
+        </>}
+        {workspace && subTab === "DỰ BÁO" && <Suspense fallback={<TabLoader label="Đang tải dự báo…" />}>
+          {workspace.mode === "mixed" && <div className="mb-4">
+            <ForecastOptions<"goods" | "services"> label="Loại dự báo" value={forecastKind} onChange={setForecastKind}
+              options={[{ value: "goods", label: "Hàng hóa" }, { value: "services", label: "Dịch vụ" }]} />
+          </div>}
+          {workspace.mode === "services" || (workspace.mode === "mixed" && forecastKind === "services") ? (
+            <ServiceForecastPanel key={userProfile?.companyCode} companyCode={userProfile?.companyCode || ""}
+              branchId={branchLoading ? undefined : activeBranchId} branchName={activeBranch?.name} />
+          ) : (
             <AiForecastPanel
               forecast={forecastSummary}
               stockLogs={stockLogs}
@@ -968,8 +982,7 @@ function InventoryWorkspace() {
               }}
             />
           )}
-        </Suspense>
-        </>}
+        </Suspense>}
       </div>
 
       {showCategoryModal && (
