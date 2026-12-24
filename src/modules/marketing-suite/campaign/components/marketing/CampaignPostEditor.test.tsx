@@ -107,6 +107,7 @@ it('keeps approved schedules and TikTok media read-only, and hides editing on pu
   cleanup();
   setup('published');
   expect(screen.queryByText('Sửa bài viết')).toBeNull();
+  expect(screen.queryByText('Prompt AI')).toBeNull();
 });
 
 it('discards a proposed schedule without changing the campaign', async () => {
@@ -181,12 +182,13 @@ it.each([
   expect(api.setPostMedia).toHaveBeenCalledWith('campaign', 'post', ['https://media.test/result'], 'v1');
 });
 
-it('opens the saved prompt before the planning suggestion and saves only the edited video prompt', async () => {
+it('hides prompts from post details but keeps them editable in the post editor', async () => {
   const saved = { key: 'studioImagePrompt', value: 'Ảnh đã lưu', locked: false, source: 'user' as const, updatedBy: 'me', updatedAt: 'v1' };
   render(<CampaignPostEditor campaign={campaign} post={post} images={[]} onSaved={vi.fn()}
     row={{ ...row, fields: { studioImagePrompt: saved }, system: { ...row.system, studioImagePrompt: 'Ảnh dự kiến', studioVideoPrompt: 'Video dự kiến' } }} />);
+  expect(screen.queryByText('Prompt AI')).toBeNull();
+  click('Sửa bài viết');
   fireEvent.click(screen.getByText('Prompt AI'));
-  click('Chỉnh sửa prompt');
   expect(input(/^Prompt tạo ảnh/).value).toBe('Ảnh đã lưu');
   expect(input(/^Prompt tạo video/).value).toBe('Video dự kiến');
   fireEvent.change(input(/^Prompt tạo video/), { target: { value: 'Cảnh quay mới' } });
