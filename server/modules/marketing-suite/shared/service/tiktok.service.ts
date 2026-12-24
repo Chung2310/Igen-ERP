@@ -1382,7 +1382,7 @@ export const tiktokService = {
     const parsed = extractTikTokWebhookIdentifiers(payload);
     const normalizedEvent = parsed.eventType.toLowerCase();
 
-    if (normalizedEvent === "receive_message" || normalizedEvent === "message") {
+    if (normalizedEvent === "im_receive_msg" || normalizedEvent === "receive_message" || normalizedEvent === "message") {
       const { tiktokMessengerService } = await import("../../message/service/tiktok-messenger.service");
       await tiktokMessengerService.handleWebhookEvent(payload);
       return { status: "success", type: "message", matchedCardId: null };
