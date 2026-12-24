@@ -27,7 +27,7 @@ import { startDomainEventWorker } from "./server/integrations/shared/domain-even
 import { startHealthcareImportWorker } from "./server/modules/healthcare/import-worker";
 import { shareExistingApiBoxChunks } from "./server/modules/legal-reference/services/legal-document.service";
 import { watchBackfill } from "./server/modules/legal-reference/services/apibox-backfill.service";
-import { startApiBoxSyncScheduler } from "./server/modules/legal-reference/services/apibox-sync.service";
+import { startApiBoxSyncScheduler } from "./server/modules/legal-reference/services/legal-daily";
 import { startQuotationWorker } from "./server/modules/quotation/jobs";
 import { startZbsWorker } from "./server/modules/marketing-suite/message/zbs/worker";
 import { startCampaignRuntime } from "./server/modules/marketing-suite/campaign/runtime";

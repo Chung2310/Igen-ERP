@@ -47,5 +47,5 @@ it("reports the failing range without exposing upstream payloads", async () => {
   });
   expect(creationFailure(new DOMException("Timed out", "TimeoutError"), "step")).toContain("quá lâu");
   expect(creationFailure(Object.assign(new Error("OpenRouter API lỗi 403"), { status: 403 }), "step"))
-    .toContain("kiểm tra ngân sách");
+    .toContain("kiểm tra quyền API key");
 });
