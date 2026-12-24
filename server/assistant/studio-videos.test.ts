@@ -31,6 +31,8 @@ describe("studio-videos", () => {
       id: "vid_001",
       status: "pending",
       pollingUrl: "/api/v1/videos/vid_001",
+      modelUsed: STUDIO_VIDEO_MODEL_ID,
+      fallbackModels: [],
     });
 
     const result = await submitStudioVideoGeneration({
@@ -77,7 +79,7 @@ describe("studio-videos", () => {
 
   it("submits the previous video's last frame as the first frame of a new job", async () => {
     const submitSpy = vi.spyOn(openrouterVideoApi, "openrouterSubmitVideoGeneration").mockResolvedValue({
-      id: "vid_extended", status: "pending", pollingUrl: "/api/v1/videos/vid_extended",
+      id: "vid_extended", status: "pending", pollingUrl: "/api/v1/videos/vid_extended", modelUsed: STUDIO_VIDEO_MODEL_ID, fallbackModels: [],
     });
     await submitStudioVideoGeneration({
       prompt: "Nhân vật bước tiếp vào căn phòng", aspectRatio: "16:9", resolution: "720p", duration: 8,
@@ -91,7 +93,7 @@ describe("studio-videos", () => {
 
   it("submits the requested backup model and reports the model actually used", async () => {
     const submitSpy = vi.spyOn(openrouterVideoApi, "openrouterSubmitVideoGeneration").mockResolvedValue({
-      id: "vid_backup", status: "pending", pollingUrl: "/api/v1/videos/vid_backup",
+      id: "vid_backup", status: "pending", pollingUrl: "/api/v1/videos/vid_backup", modelUsed: STUDIO_VIDEO_BACKUP_MODEL_ID, fallbackModels: [],
     });
     const result = await submitStudioVideoGeneration({
       prompt: "Video giới thiệu sản phẩm", modelId: STUDIO_VIDEO_BACKUP_MODEL_ID,

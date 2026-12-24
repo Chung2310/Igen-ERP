@@ -11,7 +11,7 @@ import { fetchOpenRouter } from '../../../../service/openrouter-transport';
 
 import { beginChatAiAttempt } from "../../message/service/chat-ai-trace";
 import { billAiCall } from "./ai-subscription.service";
-import { DEFAULT_IMAGE_MODEL, IMAGE_EDIT_MODEL, NANO_BANANA_21_MODEL, RECRAFT_ASPECT_RATIOS, RECRAFT_IMAGE_MODEL, generateImageViaImagesApi, generateRecraftImage } from "../../../../service/openrouter-image-api";
+import { DEFAULT_IMAGE_MODEL, IMAGE_EDIT_MODEL, NANO_BANANA_21_MODEL, RECRAFT_ASPECT_RATIOS, RECRAFT_IMAGE_MODEL, generateImageViaImagesApi, generateRecraftImage, withImageModelFallback } from "../../../../service/openrouter-image-api";
 
 const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 
@@ -104,19 +104,41 @@ export interface OpenRouterChatDiagnostics {
 export async function openrouterChat(params: OpenRouterChatParams): Promise<{ text: string }> {
   const apiKey = params.keyScope === "chat-message" ? requireChatMessageOpenRouterKey() : getApiKey();
   const allowFallback = !params.fallbackOnly && params.allowFallback !== false;
-  const deadlineAt = Math.min(params.deadlineAt ?? Infinity, Date.now() + (params.timeoutMs ?? 45_000));
-  const canUseFallback = (error: unknown) => shouldFallbackLlm(error)
-    || (params.fallbackOnForbidden && (error as { status?: number } | null)?.status === 403);
-  const run = (model: string, primary: boolean) => billAiCall('text', model, () => openrouterChatUnmetered({
-    ...params, model, deadlineAt, ...(primary ? {} : { maxRetries: 1 }),
-    timeoutMs: Math.max(1, Math.floor(Math.min(params.timeoutMs ?? 45_000, primary && allowFallback ? (deadlineAt - Date.now()) / 2 : deadlineAt - Date.now()))),
-  }, apiKey, primary && allowFallback, params.fallbackOnForbidden));
+  const timeoutMs = params.timeoutMs ?? 45_000;
+  const deadlineAt = Math.min(params.deadlineAt ?? Infinity, Date.now() + timeoutMs);
+  const canUseFallback = (error: unknown) => {
+    const failure = error as { status?: number; message?: string; providerMessage?: string } | null;
+    const regionRestricted = failure?.status === 403 && /not available in your region|unavailable in your region/i.test(`${failure.message ?? ""} ${failure.providerMessage ?? ""}`);
+    return (!failure?.status && shouldFallbackLlm(error))
+      || (params.fallbackOnForbidden && failure?.status === 403 && !regionRestricted);
+  };
+  const run = (model: string, primary: boolean, attemptDeadlineAt = deadlineAt) => {
+    return billAiCall('text', model, () => openrouterChatUnmetered(
+      {
+        ...params,
+        model,
+        deadlineAt: attemptDeadlineAt,
+        ...(primary ? {} : { maxRetries: 1 }),
+        timeoutMs: Math.max(1, Math.floor(Math.min(
+          timeoutMs,
+          primary && allowFallback ? (attemptDeadlineAt - Date.now()) / 2 : attemptDeadlineAt - Date.now(),
+        ))),
+      },
+      apiKey,
+      primary && allowFallback,
+      params.fallbackOnForbidden,
+    ));
+  };
   try {
     return await run(params.fallbackOnly ? ERP_LLM_FALLBACK_MODEL : ERP_LLM_MODEL, !params.fallbackOnly);
   } catch (error) {
     if (!allowFallback || !canUseFallback(error) || Date.now() >= deadlineAt) throw error;
+    // Give the fallback its own configured timeout after the primary spends its
+    // share. An explicit caller deadline remains the hard upper bound.
+    const fallbackDeadlineAt = Math.min(params.deadlineAt ?? Infinity, Date.now() + timeoutMs);
+    if (Date.now() >= fallbackDeadlineAt) throw error;
     console.warn(`[OpenRouter] Primary unavailable; using fallback model=${ERP_LLM_FALLBACK_MODEL}`);
-    return run(ERP_LLM_FALLBACK_MODEL, false);
+    return run(ERP_LLM_FALLBACK_MODEL, false, fallbackDeadlineAt);
   }
 }
 
@@ -202,6 +224,7 @@ async function openrouterChatUnmetered(params: OpenRouterChatParams, apiKey: str
 
       const response = await fetchOpenRouter(`${OPENROUTER_BASE_URL}/chat/completions`, {
         method: "POST",
+        modelFallback: failoverOnUnavailable,
         signal: timeoutMs || remainingMs !== undefined
           ? AbortSignal.timeout(Math.max(1, Math.min(timeoutMs || Infinity, remainingMs ?? Infinity))) : undefined,
         headers: {
@@ -506,43 +529,6 @@ async function openrouterGenerateImageUnmetered(params: OpenRouterImageParams): 
     : primaryModel;
   const finalPrompt = `${params.prompt}${buildReferenceCompositionInstruction(referenceImages.length, params.prompt, referenceImageRoles)}\n\n${aspectRatioInstruction}`;
 
-  const tryFluxSchnell = async (prompt: string): Promise<{ url: string }> => {
-    console.log("[OpenRouter Image] Trying fallback to black-forest-labs/flux-schnell via /api/v1/images...");
-    const response = await fetch(`${OPENROUTER_BASE_URL}/images`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-        "HTTP-Referer": process.env.APP_URL || "https://igen-erp.app",
-        "X-Title": "iGen Marketing",
-      },
-      body: JSON.stringify({
-        model: "black-forest-labs/flux-schnell",
-        prompt,
-      }),
-    });
-
-    if (!response.ok) {
-      const errText = await response.text();
-      throw new Error(`[Flux Fallback] API error ${response.status}: ${errText}`);
-    }
-
-    const data = await response.json();
-    const url = data.data?.[0]?.url || data?.[0]?.url || data?.url;
-    if (!url) throw new Error("[Flux Fallback] Response has no image URL");
-    return { url };
-  };
-
-  if (params.useImagesApi || primaryModel === NANO_BANANA_21_MODEL) {
-    const resolution = ["512", "1K", "2K", "4K"].includes(params.resolution || "")
-      ? params.resolution as "512" | "1K" | "2K" | "4K"
-      : "1K";
-    return generateImageViaImagesApi(apiKey, primaryModel, params.prompt, ratioKey, undefined, {
-      inputReferences: referenceImages,
-      resolution,
-    });
-  }
-
   const tryGemini = async (model: string, prompt: string): Promise<{ url: string }> => {
     const headers = {
       "Content-Type": "application/json",
@@ -579,7 +565,9 @@ async function openrouterGenerateImageUnmetered(params: OpenRouterImageParams): 
 
     if (!response.ok) {
       const errText = await response.text();
-      throw new Error(`[Gemini] API error ${response.status}: ${errText}`);
+      const error = new Error(`[Gemini] API error ${response.status}: ${errText}`) as Error & { status?: number };
+      error.status = response.status;
+      throw error;
     }
 
     const data = await response.json();
@@ -616,44 +604,42 @@ async function openrouterGenerateImageUnmetered(params: OpenRouterImageParams): 
     throw new Error("Image response không chứa ảnh.");
   };
 
-  // Reference-image composition must never fall back to text-only Flux, because it
-  // would lose the source products/logos that the user asked to preserve.
-  try {
-    return generationModel === RECRAFT_IMAGE_MODEL
-      ? await generateRecraftImage(apiKey, params.prompt, ratioKey)
-      : await tryGemini(generationModel, finalPrompt);
-  } catch (error) {
-    if (generationModel === RECRAFT_IMAGE_MODEL) throw error;
-    console.warn(`[OpenRouter Image] Primary Gemini generation failed: ${getErrorMessage(error)}. Trying fallback...`);
-
-    if (referenceImages.length > 0) {
-      const retryPrompt = shouldSanitizePrompt(error)
-        ? `${sanitizePrompt(params.prompt)}${buildReferenceCompositionInstruction(referenceImages.length, params.prompt, referenceImageRoles)}\n\n${aspectRatioInstruction}`
-        : finalPrompt;
-      console.log(`[OpenRouter Image] Retrying reference composition | sanitized=${retryPrompt !== finalPrompt}`);
-      try {
-        return await tryGemini(generationModel, retryPrompt);
-      } catch (retryError) {
-        console.error(`[OpenRouter Image] Reference composition retry failed: ${getErrorMessage(retryError)}`);
-        throw error;
-      }
+  const attemptModel = async (model: string, prompt: string): Promise<{ url: string }> => {
+    const resolution = ["512", "1K", "2K", "4K"].includes(params.resolution || "")
+      ? params.resolution as "512" | "1K" | "2K" | "4K"
+      : "1K";
+    if (model === generationModel && params.useImagesApi) {
+      return generateImageViaImagesApi(apiKey, model, prompt, ratioKey, undefined, {
+        inputReferences: referenceImages,
+        resolution,
+      });
     }
+    if (model === RECRAFT_IMAGE_MODEL && referenceImages.length === 0) {
+      return generateRecraftImage(apiKey, prompt, ratioKey);
+    }
+    if (model.startsWith("google/")) {
+      if (model === NANO_BANANA_21_MODEL) {
+        return generateImageViaImagesApi(apiKey, model, prompt, ratioKey, undefined, {
+          inputReferences: referenceImages,
+          resolution,
+        });
+      }
+      return tryGemini(model, prompt);
+    }
+    return generateImageViaImagesApi(apiKey, model, prompt, ratioKey, undefined, {
+      inputReferences: referenceImages,
+      resolution,
+    });
+  };
 
-    // Attempt Flux Schnell via Images API
+  return withImageModelFallback(generationModel, async (model) => {
     try {
-      return await tryFluxSchnell(finalPrompt);
-    } catch (fluxError) {
-      console.warn(`[OpenRouter Image] Flux Schnell fallback failed: ${getErrorMessage(fluxError)}. Retrying Gemini with sanitized prompt...`);
-
-      // Attempt Gemini again with sanitized prompt
-      const sanitized = sanitizePrompt(finalPrompt);
-      console.log(`[OpenRouter Image] Retrying Gemini with sanitized prompt: "${sanitized}"`);
-      try {
-        return await tryGemini(generationModel === RECRAFT_IMAGE_MODEL ? IMAGE_EDIT_MODEL : generationModel, sanitized);
-      } catch (retryError) {
-        console.error(`[OpenRouter Image] All image generation options failed. Final error: ${getErrorMessage(retryError)}`);
-        throw error;
-      }
+      return await attemptModel(model, finalPrompt);
+    } catch (error) {
+      if (!shouldSanitizePrompt(error)) throw error;
+      const sanitizedPrompt = `${sanitizePrompt(params.prompt)}${buildReferenceCompositionInstruction(referenceImages.length, params.prompt, referenceImageRoles)}\n\n${aspectRatioInstruction}`;
+      console.warn(`[OpenRouter Image] Model ${model} rejected the original prompt; retrying with a sanitized prompt.`);
+      return attemptModel(model, sanitizedPrompt);
     }
-  }
+  });
 }

@@ -16,6 +16,7 @@ it("accepts all campaign Studio tools with reference metadata", () => {
     { post: 6, tool: "long-to-short", ratio: "9:16", clip: { videoUrl: "https://example.org/source.mp4" } },
     { post: 7, tool: "infographic", ratio: "3:4", layout: "auto", tier: "nano-banana-21-1k" },
     { post: 8, tool: "video", ratio: "16:9", model: "google/gemini-omni-1.2-flash", duration: 8, resolution: "720p", refs: [video,image] },
+    { post: 9, tool: "video", ratio: "9:16", model: "bytedance/seedance-2.6-flash", duration: 8, resolution: "1080p" },
   ];
   for (const plan of plans) expect(studioPlansSchema.validate([plan]).error, plan.tool).toBeUndefined();
 });

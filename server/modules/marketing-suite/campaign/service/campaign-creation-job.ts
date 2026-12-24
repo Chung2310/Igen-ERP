@@ -29,7 +29,8 @@ export function creationFailure(error: unknown, stage: string) {
   if (e?.providerCode === "INVALID_JSON_COMPLETION" || error instanceof SyntaxError) return "AI trả về kế hoạch sai định dạng. Vui lòng thử lại.";
   if (e?.status === 429) return "Dịch vụ AI đang giới hạn lượt gọi. Vui lòng thử lại sau ít phút.";
   if (e?.status === 402) return "Dịch vụ AI đã hết hạn mức. Vui lòng liên hệ quản trị viên.";
-  if (e?.status === 403 && /OpenRouter/i.test(message)) return "OpenRouter từ chối yêu cầu. Quản trị viên hãy kiểm tra ngân sách, quyền API key và chính sách truy cập model.";
+  if (e?.status === 403 && /not available in your region|unavailable in your region/i.test(message)) return "Các model AI không khả dụng tại khu vực của request. Hệ thống đã thử model dự phòng; quản trị viên cần kiểm tra model và định tuyến OpenRouter.";
+  if (e?.status === 403 && /OpenRouter/i.test(message)) return "OpenRouter từ chối yêu cầu. Quản trị viên hãy kiểm tra quyền API key và chính sách truy cập model.";
   if (/OPENROUTER_API_KEY/.test(message) || e?.status === 401) return "Quản trị viên cần kiểm tra cấu hình kết nối dịch vụ AI.";
   if (/timeout|deadline|timed out/i.test(message + e?.name)) return "AI phản hồi quá lâu. Hãy thử lại hoặc giảm số bài.";
   if (temporaryPlanningError(error) || /OpenRouter|fetch failed/i.test(message)) return "Kết nối với dịch vụ AI bị gián đoạn. Vui lòng thử lại sau.";

@@ -29,6 +29,10 @@ export interface IAIMedia extends Document {
     thumbnailUrl?: string;
     piapiTaskId?: string;
     openrouterVideoJobId?: string;
+    openrouterVideoFallbackModels?: string[];
+    openrouterVideoPrompt?: string;
+    videoFrameMode?: "standard" | "first_last";
+    generateAudio?: boolean;
     activeCardId?: string;
     progress?: number;
     error?: string;

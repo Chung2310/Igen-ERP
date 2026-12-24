@@ -109,7 +109,6 @@ export async function editStudioImage(input: StudioEditInput): Promise<{ image: 
       referenceImages: [reference],
       preserveInputAspectRatio: true,
       ...(removeBackground ? { background: "transparent" as const, outputFormat: "png" as const, quality: "medium" as const } : {}),
-      allowFallback: false,
     });
     if (!target) {
       if (!IMAGE_DATA_URL.test(result.url)) throw new Error("Invalid image response");

@@ -2,6 +2,7 @@
 import { AIMediaModel } from "../../model/ai-media.model.ts";
 import { cloudinaryService } from "../cloudinary.service.ts";
 import { openrouterVideoService } from "../openrouter-video.service.ts";
+import { geminiVideoService } from "./video.service.ts";
 import { saveUserGeneratedFileUrlToIgenDrive } from "../../../../../service/igen-drive-generated.service";
 
 export class GeminiMediaHistoryService {
@@ -50,11 +51,20 @@ export class GeminiMediaHistoryService {
                     await MarketingContentModel.findByIdAndUpdate(activeCardId, { videoUrl: cloudinaryUrl });
                   }
                 } else if (result.status === "failed") {
-                  await AIMediaModel.updateOne(
-                    { _id: record._id },
-                    { "metadata.status": "failed", "metadata.error": result.error || "Failed", "metadata.progress": 0 }
-                  );
-                  record.metadata = { ...record.metadata, status: "failed", error: result.error, progress: 0 };
+                  const retry = await geminiVideoService.retryFailedVideoRecord(String(record._id), userId, jobId);
+                  if (retry === "exhausted") {
+                    await AIMediaModel.updateOne(
+                      { _id: record._id, "metadata.openrouterVideoJobId": jobId, "metadata.status": "processing" },
+                      { "metadata.status": "failed", "metadata.error": result.error || "OpenRouter video generation failed.", "metadata.progress": 0 }
+                    );
+                    record.metadata = { ...record.metadata, status: "failed", error: result.error, progress: 0 };
+                  } else {
+                    const latest = await AIMediaModel.findById(record._id).lean();
+                    if (latest) {
+                      record.url = latest.url;
+                      record.metadata = latest.metadata;
+                    }
+                  }
                 } else {
                   const currentProgress = result.progress !== undefined ? result.progress : 0;
                   await AIMediaModel.updateOne(

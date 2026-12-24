@@ -1,4 +1,5 @@
 import { ERP_LLM_MODEL } from "../../../../shared/llm-model";
+import { fetchOpenRouter } from "../../../service/openrouter-transport";
 import { logger } from "../config/logger";
 import { Student } from "../models/student.model";
 import { Exam } from "../models/exam.model";
@@ -134,7 +135,7 @@ QUY TẮC PHẢN HỒI:
     };
 
     try {
-      const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      const response = await fetchOpenRouter("https://openrouter.ai/api/v1/chat/completions", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
