@@ -1,4 +1,4 @@
-import { seedStatus, startSeed, uploadPart, uploadPlan } from "../modules/legal-reference/services/legal-seed";
+import { pauseSeed, seedStatus, startSeed, uploadPart, uploadPlan } from "../modules/legal-reference/services/legal-seed";
 import { dailyStatus, toggleDaily, runDaily } from "../modules/legal-reference/services/legal-daily";
 import { getBackfillStatus, startBackfill } from "../modules/legal-reference/services/apibox-backfill.service";
 import { Router, raw } from "express";
@@ -138,6 +138,7 @@ superAdminRouter.put("/legal-library/upload/:index", raw({ type: "application/oc
 superAdminRouter.post("/legal-library/:action", async (req, res) => {
   try {
     switch (req.params.action) {
+      case "pause": await pauseSeed(); break;
       case "import":
         if ((await uploadPlan()).length) return res.status(409).json({ message: "Chưa tải đủ dữ liệu." });
         await startSeed(true);

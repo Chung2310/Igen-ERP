@@ -26,3 +26,17 @@ it("allows retry without selecting a file after upload", async () => {
   expect(await screen.findByText("Tiếp tục nhập")).toBeTruthy();
   expect(screen.queryByLabelText(/Chọn Igen/)).toBeNull();
 });
+
+it("pauses and resumes a running import without uploading again", async () => {
+  const state = (status: string) => ({ ...initial, seed: { ...initial.seed, status, available: true } });
+  request.mockImplementation(async (path: string) => {
+    if (path.endsWith("/pause")) { paused = true; return {}; }
+    return state(paused ? "paused" : "running");
+  });
+  let paused = false;
+  render(<LegalLibrary />);
+  fireEvent.click(await screen.findByRole("button", { name: "Tạm dừng nhập" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Tiếp tục nhập" }));
+  await waitFor(() => expect(request).toHaveBeenCalledWith(expect.stringMatching(/library\/import$/), expect.objectContaining({ method: "POST" })));
+  expect(screen.queryByLabelText(/Chọn Igen/)).toBeNull();
+});

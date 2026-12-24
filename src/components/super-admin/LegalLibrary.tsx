@@ -23,6 +23,7 @@ export function LegalLibrary() {
   const upload = useRef<AbortController | null>(null);
   const seed = state?.seed, daily = state?.daily;
   const importing = seed?.status === "running";
+  const paused = seed?.status === "paused";
   const active = importing || daily?.running;
   useEffect(() => () => upload.current?.abort(), []);
   useEffect(() => {
@@ -83,8 +84,15 @@ export function LegalLibrary() {
     {seed && <section className={card} aria-labelledby="initial-title">
       <h3 id="initial-title" className={heading}>Dữ liệu ban đầu ngày 23/07/2026</h3>
       <p>Trích từ <a className="text-primary underline" href="https://huggingface.co/datasets/th1nhng0/vietnamese-legal-documents">Vietnamese Legal Documents</a> của Thịnh Ngô (<a className="text-primary underline" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>). Kho dùng chung cho doanh nghiệp đã bật module Pháp luật.</p>
-      <p role="status" className="tabular-nums">{seed.status === "completed" ? "Đã đưa vào Hỏi đáp" : importing ? "Đang nhập ngầm" : seed.status === "failed" ? "Nhập bị gián đoạn" : seed.available ? "Đã tải đủ dữ liệu" : "Chờ tải lên"} · {seed.page}/171 lô · {format(seed.documents)}/53.204 văn bản · {format(seed.chunks)} đoạn</p>
-      {seed.status !== "completed" && !importing && <>
+      <p role="status" className="tabular-nums">{seed.status === "completed" ? "Đã đưa vào Hỏi đáp" : importing ? "Đang nhập ngầm" : paused ? "Đã tạm dừng nhập" : seed.status === "failed" ? "Nhập bị gián đoạn" : seed.available ? "Đã tải đủ dữ liệu" : "Chờ tải lên"} · {seed.page}/171 lô · {format(seed.documents)}/53.204 văn bản · {format(seed.chunks)} đoạn</p>
+      {(importing || paused) && <>
+        <p id="legal-import-help">Tiến độ được lưu sau mỗi 50 đoạn. Bạn có thể tạm dừng khi máy chủ bận và tiếp tục mà không cần tải lại tệp.</p>
+        <button type="button" className={primaryCreateButtonClass} aria-describedby="legal-import-help"
+          aria-disabled={busy} onClick={() => { if (!busy) void run(paused ? "import" : "pause"); }}>
+          {paused ? "Tiếp tục nhập" : "Tạm dừng nhập"}
+        </button>
+      </>}
+      {seed.status !== "completed" && !importing && !paused && <>
         {!seed.available && <>
           <label className="block font-medium text-on-surface" htmlFor="legal-file">Chọn Igen-Legal-RAG-20260723.zip</label>
           <input id="legal-file" type="file" accept=".zip" className="block w-full min-w-0 text-sm" disabled={busy} aria-describedby="legal-upload-help" onChange={e => setFile(e.target.files?.[0])} />
