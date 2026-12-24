@@ -35,6 +35,15 @@ it('reuses the request id after a lost acknowledgement and polls through complet
   expect(sessionStorage.length).toBe(0);
 });
 
+it('creates a quick single post through the background job endpoint', async () => {
+  fetcher.mockImplementationOnce((_url, options) => Response.json({ data: { jobId: options.headers['Idempotency-Key'] } }))
+    .mockResolvedValueOnce(Response.json({ data: { state: 'completed', campaign: { _id: 'single-post' }, preparation: { enqueued: 0, deferred: 0 } } }));
+  const done = await marketingCampaignService.create({ ...input, campaignType: 'single' });
+  expect(fetcher.mock.calls[0][0]).toContain('/creation-jobs');
+  expect(fetcher.mock.calls[1][0]).toContain('/creation-jobs/' + fetcher.mock.calls[0][1].headers['Idempotency-Key']);
+  expect(done.campaign._id).toBe('single-post');
+});
+
 it('surfaces field details, nested errors, gateway limits and timeouts', async () => {
   fetcher.mockResolvedValueOnce(Response.json({ message: 'Sai', errors: { body: ['sourceBrief quá dài'] } }, { status: 400 }))
     .mockResolvedValueOnce(Response.json({ error: { message: 'Thiếu quyền', requestId: 'req1' } }, { status: 403 }))
