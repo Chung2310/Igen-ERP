@@ -21,6 +21,7 @@ type Summary = {
   next?: { plan: string; startsAt: string; expiresAt: string };
   contract?: Contract; plan?: string; startsAt?: string; expiresAt?: string; status?: string;
   extraStorage?: number; used: Limits; reserved?: Partial<Limits>; resetsAt?: string;
+  videoCredit?: { used: number; limit: number; reserved: number };
   history?: Array<{ createdAt: string; actorId: string; auditEvent: { reason: string }; result: { before?: Contract; after: Contract } }>;
 };
 type Preview = { amount: number; expiresAt: string; quotedAt: number; limits: Limits };
@@ -120,6 +121,9 @@ export function ErpLimitsPanel({ company, onUsage }: { company?: string; onUsage
     {data && <>
       {data.status === "cancelled" ? <p>Đã thu hồi gói {data.plan}. Hạn mức bên dưới thuộc gói cũ.</p> :
         <p>{data.plan || "Chưa có gói dịch vụ"}{data.expiresAt && " · Hạn dùng " + date(data.expiresAt)}{data.resetsAt && " · Làm mới credit " + date(data.resetsAt)}</p>}
+      {data.videoCredit && <p className="text-pretty text-on-surface-variant tabular-nums">
+        Video dùng {number.format(data.videoCredit.used)} / {number.format(data.videoCredit.limit)} credit từ ví sáng tạo trong kỳ (tối đa 20%).
+      </p>}
       {!contract && <p className="text-on-surface-variant">Chưa xác định hạn mức. Hệ thống đang ghi nhận mức sử dụng.</p>}
       <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {metrics.map(k => {

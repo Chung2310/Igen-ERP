@@ -94,33 +94,33 @@ export const elevenlabsService = {
     try {
       const targetVoice = mode === "multi" ? speakerA || "Aoede" : voiceName || "Aoede";
       const mappedVoiceId = resolveElevenLabsVoiceId(targetVoice);
-      generatedAudio = await billAiCall("voice", modelName || "eleven_v3", async () => {
-      const response = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${mappedVoiceId}`, {
-        method: "POST",
-        signal: AbortSignal.timeout(120_000),
-        headers: {
-          "Content-Type": "application/json",
-          "xi-api-key": apiKey.trim(),
-        },
-        body: JSON.stringify({
-          text: textToSpeak,
-          model_id: modelName || "eleven_v3",
-          voice_settings: {
-            stability: typeof stability === "number" ? stability : 0.5,
-            similarity_boost: typeof similarityBoost === "number" ? similarityBoost : 0.75,
-            use_speaker_boost: typeof useSpeakerBoost === "boolean" ? useSpeakerBoost : true,
+      generatedAudio = await billAiCall("voice", modelName || "eleven_v4", async () => {
+        const response = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${mappedVoiceId}`, {
+          method: "POST",
+          signal: AbortSignal.timeout(120_000),
+          headers: {
+            "Content-Type": "application/json",
+            "xi-api-key": apiKey.trim(),
           },
-        }),
-      });
+          body: JSON.stringify({
+            text: textToSpeak,
+            model_id: modelName || "eleven_v4",
+            voice_settings: {
+              stability: typeof stability === "number" ? stability : 0.5,
+              similarity_boost: typeof similarityBoost === "number" ? similarityBoost : 0.75,
+              use_speaker_boost: typeof useSpeakerBoost === "boolean" ? useSpeakerBoost : true,
+            },
+          }),
+        });
 
-      if (!response.ok) {
-        const errText = await response.text();
-        throw new Error(`ElevenLabs API error: ${response.status} - ${errText}`);
-      }
+        if (!response.ok) {
+          const errText = await response.text();
+          throw new Error(`ElevenLabs API error: ${response.status} - ${errText}`);
+        }
 
-      const arrayBuffer = await response.arrayBuffer();
-      return Buffer.from(arrayBuffer);
-      });
+        const arrayBuffer = await response.arrayBuffer();
+        return Buffer.from(arrayBuffer);
+      }, { characterCount: textToSpeak.length });
       cloudinaryUrl = await cloudinaryService.uploadMediaBuffer(generatedAudio, "igen_erp/marketing/voice");
     } catch (err: any) {
       console.error("[elevenlabsService.generateVoice] Failed to generate voice via ElevenLabs API", err);
@@ -153,7 +153,7 @@ export const elevenlabsService = {
       metadata: {
         voiceName: mode === "multi" ? `Multi (${speakerA} & ${speakerB})` : voiceName,
         duration: estimateAudioDuration(textToSpeak),
-        resolution: modelName || "eleven_v3",
+        resolution: modelName || "eleven_v4",
         title: title || undefined,
         description: description || undefined,
       },
@@ -342,7 +342,7 @@ export const elevenlabsService = {
 
       const arrayBuffer = await response.arrayBuffer();
       return { generatedVoiceId, buffer: Buffer.from(arrayBuffer) };
-      });
+      }, { characterCount: input.text.length });
       const mediaUrl = await cloudinaryService.uploadMediaBuffer(buffer, "igen_erp/marketing/voice_previews");
       const owner = await UserModel.findById(userId).select("companyCode").lean();
       await saveGeneratedFileBufferToIgenDrive({

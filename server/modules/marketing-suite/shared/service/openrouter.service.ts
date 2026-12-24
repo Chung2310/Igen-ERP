@@ -65,6 +65,8 @@ export type OpenRouterContentPart =
 export interface OpenRouterChatParams {
   model: string;
   allowFallback?: boolean;
+  /** Allow scoped callers to try the configured fallback when OpenRouter denies the primary model. */
+  fallbackOnForbidden?: boolean;
   /** Internal recovery for structured output; never accepts an arbitrary model. */
   fallbackOnly?: boolean;
   messages: OpenRouterMessage[];
@@ -103,20 +105,23 @@ export async function openrouterChat(params: OpenRouterChatParams): Promise<{ te
   const apiKey = params.keyScope === "chat-message" ? requireChatMessageOpenRouterKey() : getApiKey();
   const allowFallback = !params.fallbackOnly && params.allowFallback !== false;
   const deadlineAt = Math.min(params.deadlineAt ?? Infinity, Date.now() + (params.timeoutMs ?? 45_000));
+  const canUseFallback = (error: unknown) => shouldFallbackLlm(error)
+    || (params.fallbackOnForbidden && (error as { status?: number } | null)?.status === 403);
   const run = (model: string, primary: boolean) => billAiCall('text', model, () => openrouterChatUnmetered({
     ...params, model, deadlineAt, ...(primary ? {} : { maxRetries: 1 }),
     timeoutMs: Math.max(1, Math.floor(Math.min(params.timeoutMs ?? 45_000, primary && allowFallback ? (deadlineAt - Date.now()) / 2 : deadlineAt - Date.now()))),
-  }, apiKey, primary && allowFallback));
+  }, apiKey, primary && allowFallback, params.fallbackOnForbidden));
   try {
     return await run(params.fallbackOnly ? ERP_LLM_FALLBACK_MODEL : ERP_LLM_MODEL, !params.fallbackOnly);
   } catch (error) {
-    if (!allowFallback || !shouldFallbackLlm(error) || Date.now() >= deadlineAt) throw error;
+    if (!allowFallback || !canUseFallback(error) || Date.now() >= deadlineAt) throw error;
     console.warn(`[OpenRouter] Primary unavailable; using fallback model=${ERP_LLM_FALLBACK_MODEL}`);
     return run(ERP_LLM_FALLBACK_MODEL, false);
   }
 }
 
-async function openrouterChatUnmetered(params: OpenRouterChatParams, apiKey: string, failoverOnUnavailable = false): Promise<{ text: string }> {
+async function openrouterChatUnmetered(params: OpenRouterChatParams, apiKey: string, failoverOnUnavailable = false,
+  fallbackOnForbidden = false): Promise<{ text: string }> {
   const {
     model,
     temperature = 0.7,
@@ -261,7 +266,8 @@ async function openrouterChatUnmetered(params: OpenRouterChatParams, apiKey: str
     } catch (error: any) {
       finishAttempt(false);
       lastError = error;
-      if (failoverOnUnavailable && shouldFallbackLlm(error)) break;
+      if (failoverOnUnavailable && (shouldFallbackLlm(error)
+        || (fallbackOnForbidden && error?.status === 403))) break;
       const status = error?.status ?? 0;
       const msg = error?.message || String(error);
       const isRetryable =

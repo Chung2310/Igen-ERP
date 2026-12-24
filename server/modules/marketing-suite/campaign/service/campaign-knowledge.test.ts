@@ -46,6 +46,7 @@ it("retries only the incomplete batch, preserving channel rotation, dates and ca
     prompt: brief, startDate: "2030-04-01", endDate: "2030-04-11",
     postingTimes: ["09:00"], postsPerDay: 1, channels: ["Facebook", "Zalo", "TikTok"], report: progress,
   });
+  expect(mocks.generate.mock.calls.every(([, , config]) => config.fallbackOnForbidden === true)).toBe(true);
   expect(plan.campaignTitle).toBe("Mộc");
   expect(plan.slots).toHaveLength(11);
   expect(plan.slots[10]).toMatchObject({ channel: "Zalo", scheduledDate: "2030-04-11", topicBrief: "Trúc0" });

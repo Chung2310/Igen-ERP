@@ -17,7 +17,8 @@ import { quotationScopeId } from "./context";
 import { quotationCollectionName } from "./db";
 import * as estimateEngine from "./quote-estimate-adjustment";
 import * as quotationJobs from "./jobs";
-import { aiSubscriptionService } from "../../service/ai-usage.service";
+import * as aiUsageService from "../../service/ai-usage.service";
+const { aiSubscriptionService } = aiUsageService;
 import type { Quote } from "./types";
 
 describe("quotation routes use ERP scope and capability checks", () => {
@@ -30,12 +31,15 @@ describe("quotation routes use ERP scope and capability checks", () => {
   beforeAll(async () => {
     mongo = await MongoMemoryReplSet.create({ replSet: { count: 1, dbName: "quotation_http" } });
     await mongoose.connect(mongo.getUri());
-    await CompanyModel.collection.insertOne({ code: companyCode, name: "QA", ownerEmail: "qa@example.test", lifecycleStatus: "active", enabledModules: ["quotation"] });
+    const completeSubscription = { status: "active", startsAt: new Date(0), expiresAt: new Date(Date.now() + 86400000),
+      contract: { revision: "quotation-route-test", pricing: { plan: "complete" }, monitor: [],
+        limits: { employees: 1000, operators: 1000, sales: 1000, branches: 1000, storage: 100e9, chat: 1000, creative: 1000 } } };
+    await CompanyModel.collection.insertOne({ code: companyCode, name: "QA", ownerEmail: "qa@example.test", lifecycleStatus: "active", enabledModules: ["quotation"], serviceSubscription: completeSubscription });
     await BranchModel.collection.insertMany([{ _id: new mongoose.Types.ObjectId(branch), companyCode, code: "MAIN", name: "A", isActive: true }, { _id: new mongoose.Types.ObjectId(otherBranch), companyCode, code: "SECOND", name: "B", isActive: true }]);
     await UserModel.collection.insertMany([{ _id: new mongoose.Types.ObjectId(manager), email: "quotation.manager@example.test", role: "admin", companyCode, branchId: branch }, { _id: new mongoose.Types.ObjectId(viewer), email: "quotation.viewer@example.test", role: "quote_viewer", companyCode, branchId: branch }]);
     await RolePermissionModel.collection.insertOne({ companyCode, role: "quote_viewer", level: 10, permissions: ["quotation:read"] });
     await RolePermissionModel.collection.insertOne({ companyCode, role: "quote_editor", level: 10, permissions: ["quotation:read", "quotation:manage"] });
-    await CompanyModel.collection.insertOne({ code: unicodeCode, name: "QA Unicode", ownerEmail: "unicode@example.test", lifecycleStatus: "active", enabledModules: ["quotation"] });
+    await CompanyModel.collection.insertOne({ code: unicodeCode, name: "QA Unicode", ownerEmail: "unicode@example.test", lifecycleStatus: "active", enabledModules: ["quotation"], serviceSubscription: completeSubscription });
     await BranchModel.collection.insertOne({ _id: new mongoose.Types.ObjectId(unicodeBranch), companyCode: unicodeCode, code: "MAIN", name: "QA", isActive: true });
     await UserModel.collection.insertMany([{ _id: new mongoose.Types.ObjectId(editor), email: "editor@example.test", role: "quote_editor", companyCode, branchId: branch }, { _id: new mongoose.Types.ObjectId(unicodeActor), email: "unicode@example.test", role: "admin", companyCode: unicodeCode, branchId: unicodeBranch }]);
     const now = new Date(1000), scope = { companyCode, branchId: branch, companyId: quotationScopeId(companyCode, branch) };
@@ -55,6 +59,7 @@ describe("quotation routes use ERP scope and capability checks", () => {
   const request = (path: string, actor = "manager", init: RequestInit = {}) => fetch(`${base}${path}`, { ...init, headers: { "Content-Type": "application/json", "x-test-actor": actor, ...init.headers } });
   const scope = () => ({ companyCode, branchId: branch, companyId: quotationScopeId(companyCode, branch) });
   const collection = (name: string) => mongoose.connection.db!.collection(quotationCollectionName(name));
+  const bypassAiCreditBilling = () => vi.spyOn(aiUsageService, "billAiCall").mockImplementation(async (_kind, _model, action) => action());
   it.each(["customer", "estimate"])("clones an approved %s into an independent draft for a new customer", async kind => {
     const original = await collection("quotes").findOne({ _id: quoteId });
     const queue = vi.spyOn(quotationJobs, "queueQuotationExport").mockResolvedValue({ jobId: String(new ObjectId()), status: "queued" } as never);
@@ -169,6 +174,7 @@ describe("quotation routes use ERP scope and capability checks", () => {
     await collection("quoteRequests").insertOne({ ...scope(), _id: source, requestText: "Dịch vụ QA", suggestedProducts: [{ name: "Hạng mục cũ", quantity: 1, unit: "cái" }] });
     await collection("quotes").updateOne({ _id: estimate._id }, { $set: { requestId: String(source) } });
     vi.spyOn(aiSubscriptionService, "available").mockResolvedValue(undefined as never);
+    bypassAiCreditBilling();
     const ai = vi.spyOn(estimateEngine, "adjustEstimateWithRequirements").mockImplementation(async (quote, prompt) => {
       expect(prompt).toContain("4 giờ"); expect(quote.informationNeeded).toEqual([]);
       return estimateEngine.applyAdjustment(quote, estimateEngine.validateAdjustment({ changes: [{ index: 0, quantity: 4 }], additions: [], questions: [] }, quote.lines.length));
@@ -201,6 +207,7 @@ describe("quotation routes use ERP scope and capability checks", () => {
   it("rejects a late AI result if another tab edits or approves the estimate", async () => {
     const estimate = await seedEstimate();
     vi.spyOn(aiSubscriptionService, "available").mockResolvedValue(undefined as never);
+    bypassAiCreditBilling();
     vi.spyOn(estimateEngine, "adjustEstimateWithRequirements").mockImplementation(async quote => {
       await collection("quotes").updateOne({ _id: estimate._id }, { $set: { status: "approved", total: 999, updatedAt: new Date(2000) } });
       return { ...quote, total: 1 };
@@ -441,6 +448,40 @@ describe("quotation routes use ERP scope and capability checks", () => {
     expect((await (await post()).json()).quote._id).toBe(quote._id);
     expect(await collection("quotes").countDocuments({ idempotencyKey: body.idempotencyKey })).toBe(1);
   });
+  it("enforces v11 estimate gates and custom-template limits by plan", async () => {
+    const company = await CompanyModel.findOne({ code: companyCode }).lean();
+    const originalSubscription = company?.serviceSubscription;
+    const templateCompanyId = scope().companyId;
+    const fillers: ObjectId[] = [];
+    try {
+      await CompanyModel.updateOne({ code: companyCode }, { $set: { serviceSubscription: {
+        status: "active", startsAt: new Date(0), expiresAt: new Date(Date.now() + 86400000), assignedBy: "test",
+        contract: { revision: "plan-gate-test", pricing: { plan: "basic" } },
+      } } });
+      const basicUsage = await (await request("/usage")).json();
+      expect(basicUsage.templates).toMatchObject({ limit: 0, remaining: 0 });
+      expect((await request("/quotes/direct", "manager", { method: "POST", body: "{}" })).status).toBe(403);
+      expect((await request("/quotes/from-customer", "manager", { method: "POST", body: "{}" })).status).toBe(403);
+
+      await CompanyModel.updateOne({ code: companyCode }, { $set: { "serviceSubscription.contract.pricing.plan": "advanced" } });
+      const advancedUsage = await (await request("/usage")).json();
+      expect(advancedUsage.templates.limit).toBe(5);
+      const existing = await collection("quoteTemplates").countDocuments({ companyId: templateCompanyId, deletedAt: { $exists: false } });
+      const missing = Math.max(0, 5 - existing);
+      for (let index = 0; index < missing; index += 1) fillers.push(new ObjectId());
+      if (fillers.length) await collection("quoteTemplates").insertMany(fillers.map(_id => ({ _id, companyId: templateCompanyId, createdAt: new Date() })));
+      const upload = await request("/quote-template", "manager", {
+        method: "POST",
+        headers: { "Content-Type": "application/octet-stream" },
+        body: new Uint8Array([1]),
+      });
+      expect(upload.status).toBe(429);
+    } finally {
+      if (originalSubscription) await CompanyModel.updateOne({ code: companyCode }, { $set: { serviceSubscription: originalSubscription } });
+      else await CompanyModel.updateOne({ code: companyCode }, { $unset: { serviceSubscription: 1 } });
+      if (fillers.length) await collection("quoteTemplates").deleteMany({ _id: { $in: fillers } });
+    }
+  });
   it("saves the requirements once and defers export through a retry", async () => {
     const { template, product } = await seedProducts();
     const queue = vi.spyOn(quotationJobs, "queueQuotationExport");
@@ -475,6 +516,7 @@ describe("quotation routes use ERP scope and capability checks", () => {
     const requirement = "Lắp đặt trọn gói, giao hàng tại Hà Nội trước ngày 30/11.";
     vi.spyOn(aiSubscriptionService, "available").mockResolvedValue(undefined as never);
     const adjust = vi.spyOn(estimateEngine, "adjustEstimateWithRequirements").mockImplementation(async estimate => estimate);
+    bypassAiCreditBilling();
     const converted = await request("/quotes/from-customer", "manager", { method: "POST", body: JSON.stringify({ sourceQuoteId: saved._id, templateId: String(estimateTemplateId), sourceRequirements: requirement, idempotencyKey: String(new ObjectId()) }) });
     expect(converted.status).toBe(201); const estimate = (await converted.json()).quote;
     expect(estimate).toMatchObject({ currency: "USD", subtotal: 10, total: 10, sourceRequirements: requirement }); expect(estimate.lines[0].unitPrice).toBe(10);

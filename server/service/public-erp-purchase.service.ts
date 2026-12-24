@@ -15,6 +15,7 @@ import { ensureDefaultPayrollPolicy } from "./payroll-policy-operations.service"
 import { createCompanyAdminUser } from "../utils/company-admin-user";
 import { createAccountSetupCredential, sendAccountSetupEmail } from "./account-setup.service";
 import { resolvePublicErpPurchaseModules } from "./public-erp-purchase-entitlements";
+import { grantVideoActivationGift } from "./erp-top-up";
 
 const httpError = (message: string, statusCode = 400) => Object.assign(new Error(message), { statusCode });
 const tokenHash = (token: string) => createHash("sha256").update(token).digest("hex");
@@ -279,6 +280,7 @@ export const publicErpPurchaseService = {
         },
       });
       await company.save({ session });
+      await grantVideoActivationGift(companyCode, order.planCode, "system:payos", String(order.orderCode), startsAt, session);
       await createCompanyAdminUser({
         companyCode,
         companyName: order.customer.companyName,

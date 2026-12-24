@@ -348,7 +348,7 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
   };
 
   // Backend đã lưu trực tiếp vào DB khi OAuth callback — chỉ cần refresh UI
-  const handleFacebookPagesSelected = async (pages: any[]) => {
+  const handleFacebookPagesSelected = async (pages: any[], warning?: string) => {
     console.log("[Facebook OAuth] Backend đã lưu DB, refresh UI với", pages?.length, "pages.");
     const count = pages?.length || 0;
     if (count > 0) {
@@ -384,7 +384,8 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
 
         return nextIntegrations;
       });
-      toast.success(`Đã kết nối thành công ${count} Fanpage! Đang cập nhật danh sách...`);
+      if (warning) toast.warning(warning, 10000);
+      else toast.success(`Đã kết nối thành công ${count} Fanpage! Đang cập nhật danh sách...`);
     }
     // Backend đã upsert tất cả pages vào DB trong oauthCallback
     // Chỉ cần gọi lại API để lấy danh sách mới nhất và cập nhật UI
@@ -478,7 +479,7 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
             } else if (result.type === "FACEBOOK_PAGES_SELECTED") {
               alreadyRefreshed = true;
               clearInterval(checkInterval);
-              void handleFacebookPagesSelected(result.pages || []);
+              void handleFacebookPagesSelected(result.pages || [], result.warning);
             }
           } catch (_) { /* bỏ qua lỗi parse */ }
         }
@@ -512,7 +513,7 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
 
       if (event.data && event.data.type === "FACEBOOK_PAGES_SELECTED") {
         console.log("[Facebook OAuth] Nhận postMessage PAGES_SELECTED, đồng bộ giao diện.");
-        void handleFacebookPagesSelected(event.data.pages || []);
+        void handleFacebookPagesSelected(event.data.pages || [], event.data.warning);
       } else if (event.data && event.data.type === "FACEBOOK_PAGE_SELECTED") {
         const page = event.data.page;
         handleFacebookPageSelected(page);

@@ -60,6 +60,37 @@ function runIntegrationWrite(method: "post" | "patch", body: Record<string, unkn
   });
 }
 
+function mockFacebookLogin() {
+  const request = vi.fn()
+    .mockResolvedValueOnce(Response.json({ access_token: "short" }))
+    .mockResolvedValueOnce(Response.json({ access_token: "long" }))
+    .mockResolvedValueOnce(Response.json({ id: "sender-1" }));
+  vi.stubGlobal("fetch", request);
+  return request;
+}
+
+it("connects Pages across all Facebook batches once, including after an empty batch", async () => {
+  const request = mockFacebookLogin()
+    .mockResolvedValueOnce(Response.json({ data: [validPage], paging: { next: "https://graph.facebook.com/me/accounts?after=A" } }))
+    .mockResolvedValueOnce(Response.json({ data: [], paging: { next: "next", cursors: { after: "B" } } }))
+    .mockResolvedValueOnce(Response.json({ data: [validPage, rejectedPage], paging: { cursors: { after: "C" } } }))
+    .mockImplementation(async () => Response.json({ success: true }));
+  const { send } = await runCallback();
+  expect(send.mock.calls[0][0]).toContain("2/2 Fanpage đã kết nối");
+  expect(SocialIntegrationModel.findOneAndUpdate).toHaveBeenCalledTimes(2);
+  expect(request.mock.calls.slice(3, 6).map(([url]) => new URL(url).searchParams.get("after"))).toEqual([null, "A", "B"]);
+  expect(request.mock.calls[5][1].headers.Authorization).toBe("Bearer long");
+});
+
+it.each(["repeated cursor", "failed request"])("does not save an incomplete list on %s", async reason => {
+  const batch = { data: [validPage], paging: { next: "next", cursors: { after: "A" } } };
+  mockFacebookLogin().mockResolvedValueOnce(Response.json(batch))
+    .mockResolvedValueOnce(reason === "failed request" ? new Response(null, { status: 503 }) : Response.json(batch));
+  const { send } = await runCallback();
+  expect(send.mock.calls[0][0]).toContain("FACEBOOK_OAUTH_FAILED");
+  expect(SocialIntegrationModel.findOneAndUpdate).not.toHaveBeenCalled();
+});
+
 it("saves and reports only OAuth Pages that Meta confirmed", async () => {
   vi.spyOn(facebookPostService, "exchangeCodeForPagesWithCreds").mockResolvedValue([validPage, rejectedPage]);
   const fetch = vi.fn().mockImplementation(async (url: URL) =>
@@ -75,6 +106,7 @@ it("saves and reports only OAuth Pages that Meta confirmed", async () => {
   expect(fetch.mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(SocialIntegrationModel.findOneAndUpdate).mock.invocationCallOrder[0]);
   const html = send.mock.calls[0][0];
   expect(html).toContain("1/2 Fanpage đã kết nối");
+  expect(html).toContain("Đã kết nối 1/2 Fanpage. Facebook chưa xác nhận");
   expect(html).toContain(validPage.id);
   expect(html).not.toContain(rejectedPage.id);
   expect(html).not.toContain(validPage.access_token);

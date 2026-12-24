@@ -9,7 +9,7 @@ import { CompanyModel } from "../model/company.model";
 import { ResourceItemModel } from "../model/resource-item.model";
 import { AiUsageModel } from "../modules/marketing-suite/shared/model/ai-subscription.model";
 import { aiSubscriptionService } from "../modules/marketing-suite/shared/service/ai-subscription.service";
-import { createTopUp, recordTopUp, topUpBalance, reserveTopUp } from "./erp-top-up";
+import { createTopUp, grantVideoActivationGift, recordTopUp, topUpBalance, reserveTopUp } from "./erp-top-up";
 
 let replica: MongoMemoryReplSet;
 beforeAll(async () => {
@@ -37,6 +37,24 @@ it("uses V5 tiers for credit and storage", async () => {
   expect([1,50,100].map(n => quoteTopUp(storage,n)?.amount)).toEqual([15000,675000,1275000]);
   await expect(make("credit", 500, 1)).rejects.toThrow();
   expect(provider.paymentRequests.create).not.toHaveBeenCalled();
+});
+
+it("grants each plan its one-time video gift, expires it after 60 days and reserves it only for video", async () => {
+  const startsAt = new Date();
+  const basic = await grantVideoActivationGift("GIFT", "basic", "system", "activation-basic", startsAt);
+  const advanced = await grantVideoActivationGift("GIFT", "advanced", "system", "activation-advanced", startsAt);
+  await grantVideoActivationGift("GIFT", "advanced", "system", "activation-advanced", startsAt);
+  const complete = await grantVideoActivationGift("GIFT", "complete", "system", "activation-complete", startsAt);
+  expect([basic?.quantity, advanced?.quantity, complete?.quantity]).toEqual([60, 150, 300]);
+  expect(+advanced!.expiresAt! - +startsAt).toBe(60 * 86400000);
+  expect(await ErpTopUp.countDocuments({ companyCode: "GIFT", kind: "video-gift" })).toBe(3);
+  expect(await topUpBalance("GIFT")).toMatchObject({ "video-gift": 510, videoGiftExpiresAt: new Date(+startsAt + 60 * 86400000) });
+  await expect(aiSubscriptionService.available("GIFT", 1)).rejects.toThrow("chưa có gói AI");
+  await expect(aiSubscriptionService.available("GIFT", 1, undefined, "video")).resolves.toMatchObject({ billingScope: "credit" });
+  expect(await mongoose.connection.transaction(session => reserveTopUp("GIFT", false, 1, session, "image"))).toEqual([]);
+  const videoDebit = await mongoose.connection.transaction(session => reserveTopUp("GIFT", false, 1.45, session, "video"));
+  expect(videoDebit.reduce((sum, debit) => sum + debit.amount, 0)).toBe(1.45);
+  expect((await topUpBalance("GIFT"))["video-gift"]).toBe(508.55);
 });
 
 it("requires exact amount and link, retries safely, uses multiple purchases and refunds once", async () => {

@@ -83,6 +83,8 @@ export function QuoteTemplatePanel({
   const uploadBlocked = usageLoading || usageError || !templateUsage || templateLimitReached;
   const uploadBlockedMessage = usageError
     ? "Không thể kiểm tra hạn mức mẫu. Hãy tải lại để tiếp tục."
+    : templateUsage?.limit === 0
+    ? "Gói Cơ bản không hỗ trợ tải mẫu tài liệu tùy chọn."
     : templateLimitReached && templateUsage
     ? `Gói hiện tại đã dùng hết ${templateUsage.limit} mẫu tài liệu.`
     : "Đang kiểm tra hạn mức mẫu…";
@@ -258,7 +260,9 @@ export function QuoteTemplatePanel({
                 : `${stats.total}`}
             </span>
             <span className="qt-kpi-sub">
-              {templateUsage?.limit
+              {templateUsage?.limit === 0
+                ? "Gói Cơ bản không hỗ trợ tải mẫu tùy chọn"
+                : templateUsage?.limit
                 ? `Còn lại ${templateUsage.remaining ?? 0} lượt tải mẫu`
                 : "Không giới hạn số lượng mẫu"}
             </span>
