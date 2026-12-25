@@ -1,8 +1,10 @@
+import { createHash } from "node:crypto";
+import { gzipSync } from "node:zlib";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import mongoose from "mongoose";
 import { runDaily, scheduledDay, dailyStatus, toggleDaily } from "./legal-daily";
-import { uploadPlan, uploadPart, seedMatches } from "./legal-seed";
+import { seedRows, pauseSeed, startSeed, seedStatus, uploadPlan, uploadPart, seedMatches } from "./legal-seed";
 
 let mongo: MongoMemoryServer;
 beforeAll(async () => {
@@ -28,6 +30,34 @@ it("rejects corrupt slices and skips previously saved parts", async () => {
   const { ranges } = await import("./legal-seed-index");
   await mongoose.connection.db!.collection<{ _id: string }>("legal_seed_upload").insertOne({ _id: ranges[0][3] });
   expect(await uploadPlan()).toEqual(plan.slice(1));
+});
+
+it("streams split UTF-8 records, ignores excluded lines and verifies the compressed shard", async () => {
+  const row = { id: "42", title: "Nghị định", status: "effective", effectiveDate: "2026-01-02" };
+  const packed = gzipSync("excluded\n" + JSON.stringify(row) + "\n");
+  const manifest = { "rag/001.jsonl.gz": { sha256: createHash("sha256").update(packed).digest("hex") } };
+  async function* source() {
+    for (let i = 0; i < packed.length; i += 5) yield packed.subarray(i, i + 5);
+  }
+  async function collect() {
+    const results = [];
+    for await (const value of seedRows(1, { ids: new Map([[1002, "42"]]), manifest }, source)) results.push(value);
+    return results;
+  }
+  expect(await collect()).toEqual([row]);
+  manifest["rag/001.jsonl.gz"].sha256 = "invalid";
+  await expect(collect()).rejects.toThrow("Checksum");
+});
+
+it("revokes the worker lease on pause and retains its batch across scheduler ticks", async () => {
+  const db = mongoose.connection.db!;
+  const jobs = db.collection<{ _id: string; status: string; owner: string; page: number; chunks: number; offset: number; until: Date }>("legal_seed_jobs");
+  await jobs.insertOne({ _id: "seed-20260723", owner: "old", status: "running", page: 2, chunks: 5000, offset: 50, until: new Date(0) });
+  await pauseSeed();
+  await startSeed(false);
+  expect(await seedStatus()).toMatchObject({ status: "paused", page: 2, chunks: 5050 });
+  expect(await jobs.findOne({ owner: "old" })).toBeNull();
+  await jobs.deleteOne({ _id: "seed-20260723" });
 });
 
 it("keeps the snapshot private until published and filters the effective date", async () => {

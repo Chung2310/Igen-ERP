@@ -2,7 +2,7 @@ import mongoose from "mongoose";
 import { createHash, randomUUID } from "node:crypto";
 import { ranges } from "./legal-seed-index";
 import { inflateRawSync, createGunzip } from "node:zlib";
-import { createInterface } from "node:readline";
+import { setTimeout as delay, setImmediate as yieldTurn } from "node:timers/promises";
 import { Readable } from "node:stream";
 import { LegalDocumentModel } from "../models/legal-reference.model";
 import { embedLegalText, legalEmbeddingSimilarity, scoreLegalMatch } from "./legal-reference.service";
@@ -18,21 +18,24 @@ export async function uploadPart(index: number, bytes: Buffer) {
   await files().updateOne({ _id: range[3] }, { $set: { bytes } }, { upsert: true });
   return true;
 }
-async function readPart(name: string) {
-  const chunks: Buffer[] = [];
+async function* slices(name: string) {
   for (const [file, , , key] of ranges) {
     if (file !== name) continue;
     const part = await files().findOne({ _id: key }, { promoteBuffers: true });
     if (!part || hash(part.bytes) !== key) throw Error("Upload");
-    chunks.push(part.bytes);
+    yield part.bytes;
   }
+}
+async function readPart(name: string) {
+  const chunks: Buffer[] = [];
+  for await (const bytes of slices(name)) chunks.push(bytes);
   const packed = Buffer.concat(chunks);
   return name === "selection.jsonl" ? inflateRawSync(packed, { maxOutputLength: 6000000 }) : packed;
 }
 const digest = "a0ee93e5b2aacf71a518e8127f503208d21996643a204657a85a89bc72775fbc";
 const hash = (data: Buffer) => createHash("sha256").update(data).digest("hex");
 const jobId = "seed-20260723";
-type Job = { _id: string; page: number; documents: number; chunks: number; status: string; owner?: string; until?: Date };
+type Job = { _id: string; page: number; documents: number; chunks: number; status: string; offset?: number; owner?: string; until?: Date };
 type Row = {
   id: string; symbol: string; title: string; issuingAuthority: string; field: string; scope: string;
   effectiveDate: string; expiryDate: string | null; sourceUrl: string; status: string;
@@ -42,10 +45,10 @@ type Part = Omit<Row, "chunks" | "scope"> & Omit<Row["chunks"][number], "embeddi
   { _id: string; jurisdiction: string; vector: Buffer };
 const jobs = () => mongoose.connection.db!.collection<Job>("legal_seed_jobs");
 const parts = () => mongoose.connection.db!.collection<Part>("legal_seed_20260723");
-const initial = { page: 0, documents: 0, chunks: 0, status: "idle" };
+const initial = { offset: 0, page: 0, documents: 0, chunks: 0, status: "idle" };
 export async function seedStatus() {
   const job = await jobs().findOne({ _id: jobId }) || initial;
-  return { available: (await files().countDocuments()) === new Set(ranges.map(r => r[3])).size, page: job.page, documents: job.documents, chunks: job.chunks, status: job.status };
+  return { available: job.status !== "idle" || !(await uploadPlan()).length, page: job.page, documents: job.documents, chunks: job.chunks + (job.offset || 0), status: job.status };
 }
 
 export async function readSelection(read = readPart) {
@@ -54,35 +57,82 @@ export async function readSelection(read = readPart) {
   const manifest = JSON.parse(raw.toString());
   const selected = await read("selection.jsonl");
   if (hash(selected) !== manifest["selection.jsonl"].sha256) throw Error("Selection");
-  const ids = new Map<string, string>();
-  for (const line of selected.toString().trim().split("\n")) {
-    const [id, page, index, bucket] = JSON.parse(line);
-    if (bucket === "current") ids.set(page + ":" + index, id);
+  const ids = new Map<number, string>();
+  let lines = 0;
+  for (let start = 0; start < selected.length;) {
+    const end = selected.indexOf(10, start);
+    const [id, page, index, bucket] = JSON.parse(selected.toString("utf8", start, end < 0 ? selected.length : end));
+    if (bucket === "current") ids.set(page * 1000 + index, id);
+    if (end < 0) break;
+    start = end + 1;
+    if (++lines % 2000 === 0) await yieldTurn();
   }
   if (ids.size !== 53204) throw Error("Count");
   return { ids, manifest };
 }
 
-export async function* seedRows(page: number, selection: Awaited<ReturnType<typeof readSelection>>, read = readPart) {
+// Pull compressed slices only as the writer consumes rows. Never buffer a full
+// decompressed shard or decode the text of excluded documents.
+export async function* seedRows(page: number, selection: Awaited<ReturnType<typeof readSelection>>,
+  source: (name: string) => AsyncIterable<Buffer> = slices) {
   const file = "rag/" + String(page).padStart(3, "0") + ".jsonl.gz";
-  const packed = await read(file);
-  if (hash(packed) !== selection.manifest[file].sha256) throw Error("Checksum");
-  const input = Readable.from([packed]).pipe(createGunzip());
-  let line = 0;
-  for await (const value of createInterface({ input, crlfDelay: Infinity })) {
-    const id = selection.ids.get(page + ":" + ++line);
-    if (!id) continue;
-    const row: Row = JSON.parse(value);
-    if (row.id !== id || row.status !== "effective" || !row.effectiveDate) throw Error("Record");
-    yield row;
+  const digest = createHash("sha256");
+  async function* verified() {
+    for await (const bytes of source(file)) {
+      digest.update(bytes);
+      yield bytes;
+    }
+    if (digest.digest("hex") !== selection.manifest[file].sha256) throw Error("Checksum");
   }
+  const compressed = Readable.from(verified(), { highWaterMark: 1 });
+  const input = createGunzip();
+  compressed.on("error", error => input.destroy(error));
+  compressed.pipe(input);
+  let line = 1;
+  let fragments: Buffer[] = [];
+  let length = 0;
+  try {
+    for await (const bytes of input) {
+      let start = 0;
+      while (start < bytes.length) {
+        const newline = bytes.indexOf(10, start);
+        const end = newline < 0 ? bytes.length : newline;
+        const id = selection.ids.get(page * 1000 + line);
+        if (id) {
+          length += end - start;
+          if (length > 4 * 1024 * 1024) throw Error("Oversized row");
+          fragments.push(bytes.subarray(start, end));
+        }
+        if (newline < 0) break;
+        start = newline + 1;
+        line++;
+        if (!id) continue;
+        const row: Row = JSON.parse(Buffer.concat(fragments, length).toString());
+        fragments = [];
+        length = 0;
+        if (row.id !== id || row.status !== "effective" || !row.effectiveDate) throw Error("Record");
+        yield row;
+      }
+    }
+    if (length) throw Error("Incomplete line");
+  } finally {
+    compressed.destroy();
+    input.destroy();
+  }
+}
+
+const batchSize = 50;
+export async function pauseSeed() {
+  await jobs().updateOne({ _id: jobId, status: "running" }, {
+    $set: { status: "paused" }, $unset: { owner: "", until: "" },
+  });
 }
 
 async function loadSeed(job: Job) {
   const lock = { _id: jobId, owner: job.owner };
   const save = async (status = "running") => {
     const result = await jobs().updateOne(lock, { $set: {
-      status, page: job.page, documents: job.documents, chunks: job.chunks, until: new Date(Date.now() + 180000),
+      status, page: job.page, offset: job.offset || 0, documents: job.documents, chunks: job.chunks, until: new Date(Date.now() + 180000),
     } });
     if (!result.matchedCount) throw Error("Lease");
   };
@@ -92,33 +142,40 @@ async function loadSeed(job: Job) {
     for (; job.page < 171;) {
       let batch: Part[] = [];
       let documents = 0, chunks = 0;
+      const resumeAt = job.offset || 0;
       const flush = async () => {
         if (!batch.length) return;
+        const started = Date.now();
         await parts().bulkWrite(batch.map(part => ({ replaceOne: { filter: { _id: part._id }, replacement: part, upsert: true } })), { ordered: false });
         batch = [];
-        if (!(await jobs().updateOne(lock, { $set: { until: new Date(Date.now() + 180000) } })).matchedCount) throw Error("Lease");
+        job.offset = chunks;
+        await save();
+        // Leave time for interactive traffic and back off further on slow writes.
+        await delay(Math.min(1500, Math.max(150, 2 * (Date.now() - started))));
       };
       for await (const row of seedRows(job.page, selection)) {
         documents++;
         const { id, symbol, title, issuingAuthority, field, effectiveDate, expiryDate, sourceUrl, status } = row;
         const jurisdiction = row.scope === "Địa phương" ? "local" : /^Bộ\s/i.test(issuingAuthority) ? "ministry" : "central";
         for (const [i, { embedding, ...chunk }] of row.chunks.entries()) {
+          if (++chunks <= resumeAt) continue;
           if (embedding.length !== 96) throw Error("Vector");
           batch.push({ _id: id + ":" + i, id, symbol, title, issuingAuthority, field, effectiveDate, expiryDate,
             sourceUrl, status, jurisdiction, ...chunk, vector: Buffer.from(Float32Array.from(embedding).buffer) });
-          chunks++;
-          if (batch.length >= 300) await flush();
+          if (batch.length >= batchSize) await flush();
         }
       }
       await flush();
+      job.offset = 0;
       job.page++;
       job.documents += documents;
       job.chunks += chunks;
       await save();
     }
-    if (job.documents !== 53204 || job.chunks !== 1886096 || await parts().countDocuments() !== job.chunks) throw Error("Incomplete");
+    if (job.documents !== 53204 || job.chunks !== 1886096 || await parts().countDocuments({}, { hint: "_id_" }) !== job.chunks) throw Error("Incomplete");
     await save("completed");
   } catch (error) {
+    if (error instanceof Error && error.message === "Lease") return;
     console.error("[LegalSeed]", error instanceof Error ? error.name : "Error", job.page);
     await jobs().updateOne(lock, { $set: { status: "failed" } });
   }
@@ -128,7 +185,7 @@ export async function startSeed(manual = false) {
   if (manual) await jobs().updateOne({ _id: jobId }, { $setOnInsert: initial }, { upsert: true });
   const job = await jobs().findOneAndUpdate({ _id: jobId, $or: [
     { status: "running", until: { $lt: new Date() } },
-    ...(manual ? [{ status: { $in: ["idle", "failed"] } }] : []),
+    ...(manual ? [{ status: { $in: ["idle", "failed", "paused"] } }] : []),
   ] }, { $set: { owner: randomUUID(), status: "running", until: new Date(Date.now() + 180000) } }, { returnDocument: "after" });
   if (job) void loadSeed(job).catch(() => console.error("[LegalSeed] Cannot save checkpoint"));
 }
