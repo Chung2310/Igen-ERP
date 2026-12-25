@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { quoteErp, quoteErpV5 } from "./erpPricing";
+import { quotePublicErp, initialIndustryPricingSelection, quoteErp, quoteErpV5 } from "./erpPricing";
 
 it.each([
   ["5", "1", "0", "1", [500000, 940000, 1470000]],
@@ -24,4 +24,13 @@ it("giữ phụ phí trả tháng cho hợp đồng v5 và tính quota theo quy 
 it.each([{ employees: "301" }, { employees: "5.5" }, { operators: "10" },
   { sales: "" }, { branches: "0" }])("ẩn giá cho cấu hình không hợp lệ %o", change => {
   expect(quoteErp({ ...scale, ...change }, "year").quotes).toEqual([]);
+});
+
+it("keeps the renewal basis and other public quotes unchanged during the Basic checkout test", () => {
+  const original = quoteErp(scale, "year").quotes;
+  const test = quotePublicErp(scale, "year", initialIndustryPricingSelection).quotes;
+  expect(test[0]).toMatchObject({ code: "basic", due: 10000, contractDue: original[0].due });
+  expect(test.slice(1).map(p => p.due)).toEqual(original.slice(1).map(p => p.due));
+  expect(quotePublicErp(scale, "two-years", initialIndustryPricingSelection).quotes[0].testPrice).toBe(false);
+  expect(quotePublicErp(scale, "year", { ...initialIndustryPricingSelection, industryPackage: "gym" }).quotes[0].testPrice).toBe(false);
 });
