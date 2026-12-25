@@ -155,7 +155,8 @@ export async function releaseWithFailure(
       const validation = (error as { code?: string })?.code === "CAMPAIGN_MEDIA_NOT_READY";
       const reconnect = (error as { code?: string })?.code === "FACEBOOK_RECONNECT";
       const unavailable = (error as { code?: string })?.code === "FACEBOOK_CHECK_UNAVAILABLE";
-      const terminal = reconnect || unavailable || budget || validation || slot.attemptCount >= 2;
+      const tiktokFailure = (error as { code?: string })?.code === "TIKTOK_POST_FAILED";
+      const terminal = tiktokFailure || reconnect || unavailable || budget || validation || slot.attemptCount >= 2;
       const targetStatus = terminal ? "needs_attention" : slot.status;
 
       const result = await MarketingCampaignSlotModel.updateOne(
@@ -166,7 +167,7 @@ export async function releaseWithFailure(
             lockId: null,
             lockedAt: null,
             lockExpiresAt: null,
-            lastError: { type: reconnect ? "authentication" : unavailable ? "provider" : budget ? "budget" : validation ? "validation" : terminal ? "terminal" : "provider", message, occurredAt: new Date() },
+            lastError: { type: reconnect ? "authentication" : unavailable || tiktokFailure ? "provider" : budget ? "budget" : validation ? "validation" : terminal ? "terminal" : "provider", message, occurredAt: new Date() },
           },
           $inc: { attemptCount: 1 },
           $push: {

@@ -26,9 +26,9 @@ it("uses integration management for Facebook validation and TikTok validation/OA
   expect(permissions(tiktokRouter, "/validate-token", "post")).toEqual(["social-integration:manage"]);
   expect(permissions(tiktokRouter, "/oauth/start", "get")).toEqual(["social-integration:manage"]);
 });
-it("does not expose direct social publishing routes", () => {
+it("requires posting permission for TikTok and keeps Facebook direct publishing disabled", () => {
   expect(hasRoute(facebookPostRouter, "/publish", "post")).toBe(false);
-  expect(hasRoute(tiktokRouter, "/publish", "post")).toBe(false);
+  expect(permissions(tiktokRouter, "/publish", "post")).toEqual(["marketing:post"]);
   expect(hasRoute(facebookPostRouter, "/login-credentials", "post")).toBe(true);
   expect(hasRoute(facebookPostRouter, "/n8n-callback", "post")).toBe(true);
   expect(hasRoute(tiktokRouter, "/creator-info", "post")).toBe(true);
