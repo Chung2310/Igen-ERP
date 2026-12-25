@@ -843,15 +843,15 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
                 </div>
               </div>
             ))
-          ) : (
+          ) : (() => {
+            const filteredCustomers = inboxCustomers.filter((c) => {
+              const matchesSearch = c.name.toLowerCase().includes(filterInbox.toLowerCase());
+              const matchesChannel = (activeChannel as string) === "all" || c.channel === activeChannel;
+              return matchesSearch && matchesChannel;
+            });
+            return (
             <>
-              {inboxCustomers
-                .filter((c) => {
-                  const matchesSearch = c.name.toLowerCase().includes(filterInbox.toLowerCase());
-                  const matchesChannel = (activeChannel as string) === "all" || c.channel === activeChannel;
-                  return matchesSearch && matchesChannel;
-                })
-                .map((cust) => {
+              {filteredCustomers.map((cust) => {
                   const isActive = activeCustomer?.id === cust.id && activeCustomer.channel === cust.channel && activeCustomer.accountId === cust.accountId;
                   return (
                     <div
@@ -918,14 +918,17 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
                   );
                 })}
 
-              {inboxCustomers.length === 0 && (
+              {filteredCustomers.length === 0 && (
                 <div className="flex flex-col items-center gap-1 p-6 text-center text-xs text-[#6b7280]">
-                  <HrEmptyIllustration kind="notification" className="h-16 w-28" />
-                  Chưa có cuộc hội thoại nào.
+                  <HrEmptyIllustration kind={inboxCustomers.length > 0 && filterInbox.trim() ? "search" : "chat"} className="h-16 w-28" />
+                  {inboxCustomers.length > 0 && filterInbox.trim()
+                    ? "Không tìm thấy cuộc hội thoại phù hợp."
+                    : "Chưa có cuộc hội thoại nào."}
                 </div>
               )}
             </>
-          )}
+            );
+          })()}
         </div>
       </div>}
 
@@ -942,7 +945,7 @@ export const OmniChatTab: React.FC<OmniChatTabProps> = ({
           </div>
         ) : !activeCustomer ? (
           <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-slate-400 bg-[#f3f5f8]">
-            <HrEmptyIllustration kind="notification" className="mb-2 h-24 w-40" />
+            <HrEmptyIllustration kind="chat" className="mb-2 h-24 w-40" />
             <h4 className="mb-1 text-sm font-medium text-[#111827]">Chưa chọn cuộc hội thoại</h4>
             <p className="max-w-xs text-pretty text-xs leading-normal text-[#6b7280]">Vui lòng chọn một cuộc trò chuyện từ danh sách bên trái để bắt đầu.</p>
           </div>

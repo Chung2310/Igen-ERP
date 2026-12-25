@@ -1004,7 +1004,7 @@ export default function ResourceTab() {
     target: { folderId: string | null; ownerId?: string; roomId?: string },
     signal?: AbortSignal,
   ) => {
-    await resourceService.uploadFile(file, target.folderId, target.ownerId, target.roomId, signal);
+    return await resourceService.uploadFile(file, target.folderId, target.ownerId, target.roomId, signal);
   };
 
   /** Đưa nhiều tệp vào hàng đợi tải lên (cho phép thêm tệp mới khi đang tải). */
@@ -1032,6 +1032,25 @@ export default function ResourceTab() {
       onSuccess: () => {
         if (isLocal) setRefreshTrigger((prev) => prev + 1);
         else void fetchResources();
+      },
+      createLocateHandler: (_file, result) => {
+        const uploaded = result as { _id?: string; parentId?: string | null } | undefined;
+        if (!isLocal || !uploaded?._id) return undefined;
+        const itemId = uploaded._id;
+        const folderId = uploaded.parentId ?? localTarget.folderId ?? null;
+        return () => {
+          setSubTab("TÀI LIỆU KHÁC");
+          setViewingTrash(false);
+          setSearchQuery("");
+          setFilterType("");
+          setFilterStartDate("");
+          setFilterEndDate("");
+          window.dispatchEvent(
+            new CustomEvent("igen-drive-locate-file", {
+              detail: { itemId, folderId, nonce: Date.now() },
+            })
+          );
+        };
       },
     });
   };

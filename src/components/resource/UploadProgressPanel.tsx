@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { ChevronDown, ChevronUp, Sparkles, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Folder, Sparkles, X } from "lucide-react";
 import { cn } from "../../modules/student-management/lib/utils";
 
 export interface UploadQueueItem {
@@ -8,6 +8,7 @@ export interface UploadQueueItem {
   detail?: string;
   status: "pending" | "uploading" | "done" | "error" | "canceled";
   error?: string;
+  onLocate?: () => void;
 }
 
 /** Biểu tượng loại tệp theo bộ minh hoạ gốc của Google Drive. */
@@ -441,7 +442,31 @@ export default function UploadProgressPanel({
                     </>
                   )}
 
-                  {f.status === "done" && <DriveSuccessBadge />}
+                  {f.status === "done" &&
+                    (f.onLocate ? (
+                      <button
+                        type="button"
+                        onClick={f.onLocate}
+                        aria-label={`Hiển thị vị trí tệp ${f.name}`}
+                        title="Hiển thị vị trí tệp"
+                        className="relative -mr-1.5 inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--drive-upload-link)]"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="inline-flex size-5.5 items-center justify-center transition-opacity duration-150 group-hover:opacity-0 group-focus-within:opacity-0 motion-reduce:transition-none"
+                        >
+                          <DriveSuccessBadge />
+                        </span>
+                        <span
+                          aria-hidden="true"
+                          className="absolute inset-0 flex items-center justify-center rounded-full bg-[var(--drive-upload-icon-hover)] text-[var(--drive-upload-icon)] opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100 motion-reduce:transition-none"
+                        >
+                          <Folder className="size-4.5 stroke-[1.8]" />
+                        </span>
+                      </button>
+                    ) : (
+                      <DriveSuccessBadge />
+                    ))}
 
                   {f.status === "error" &&
                     (onCancelItem && f.id ? (

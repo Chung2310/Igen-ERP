@@ -219,6 +219,7 @@ export default function ChatTab() {
   const [isRecording, setIsRecording] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [uploadingAudio, setUploadingAudio] = useState(false);
+  const [pendingVoiceUploads, setPendingVoiceUploads] = useState<Array<{ id: string; roomId: string; previewUrl: string }>>([]);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const audioMimeTypeRef = useRef<string | undefined>(undefined);
@@ -1662,6 +1663,8 @@ export default function ChatTab() {
   const stopRecording = () => {
     const recorder = mediaRecorderRef.current;
     if (!recorder || !activeRoom) return;
+    const targetRoomId = activeRoom._id;
+    const capturedReplyId = replyingMessage?._id;
 
     recorder.onstop = async () => {
       // Dừng track micro sau khi Safari/trình duyệt đã xả hết dữ liệu ghi âm vào ondataavailable
@@ -1680,14 +1683,20 @@ export default function ChatTab() {
         return;
       }
       const audioFile = new File([audioBlob], `voice-${Date.now()}.${audioExt}`, { type: audioType });
+      const pendingId = `voice-pending-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const previewUrl = URL.createObjectURL(audioBlob);
       try {
         setUploadingAudio(true);
-        const attachment = await internalChatService.uploadAttachment(audioFile);
-        await internalChatService.sendMessage(activeRoom._id, "", [attachment], replyingMessage?._id);
+        setPendingVoiceUploads((prev) => [...prev, { id: pendingId, roomId: targetRoomId, previewUrl }]);
+        requestAnimationFrame(() => messageEndRef.current?.scrollIntoView({ behavior: "smooth" }));
+        const attachment = await internalChatService.uploadAttachment(audioFile, { trackGlobalUpload: false });
+        await internalChatService.sendMessage(targetRoomId, "", [attachment], capturedReplyId);
         setReplyingMessage(null);
       } catch (error: any) {
         toast.error(error.message || "Không thể gửi tin nhắn thoại.");
       } finally {
+        setPendingVoiceUploads((prev) => prev.filter((item) => item.id !== pendingId));
+        URL.revokeObjectURL(previewUrl);
         setUploadingAudio(false);
       }
     };
@@ -2940,7 +2949,19 @@ export default function ChatTab() {
                                           >
                                             <audio
                                               controls={!isUploadFailed}
+                                              preload="metadata"
                                               src={file.url}
+                                              onLoadedMetadata={(e) => {
+                                                const el = e.currentTarget;
+                                                if (el.duration === Infinity || Number.isNaN(el.duration)) {
+                                                  const resetToStart = () => {
+                                                    el.removeEventListener("timeupdate", resetToStart);
+                                                    el.currentTime = 0;
+                                                  };
+                                                  el.addEventListener("timeupdate", resetToStart);
+                                                  el.currentTime = 1e101;
+                                                }
+                                              }}
                                               className="block h-10 w-full max-w-full"
                                               style={{ colorScheme: "normal" }}
                                             />
@@ -3192,6 +3213,39 @@ export default function ChatTab() {
                       );
                     })
                   )}
+                  {pendingVoiceUploads
+                    .filter((item) => item.roomId === activeRoom._id)
+                    .map((item) => (
+                      <div key={item.id} className="mt-3 mb-1 flex items-center justify-end gap-2.5" role="status" aria-live="polite">
+                        <span
+                          className="inline-flex items-center justify-center text-primary"
+                          aria-label="Đang gửi tin nhắn thoại"
+                          title="Đang gửi..."
+                        >
+                          <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                        </span>
+                        <div className="w-[min(280px,calc(100vw-7rem))] max-w-full overflow-hidden rounded-xl border border-primary/30 bg-surface-container-lowest opacity-80">
+                          <audio
+                            controls
+                            preload="metadata"
+                            src={item.previewUrl}
+                            onLoadedMetadata={(e) => {
+                              const el = e.currentTarget;
+                              if (el.duration === Infinity || Number.isNaN(el.duration)) {
+                                const resetToStart = () => {
+                                  el.removeEventListener("timeupdate", resetToStart);
+                                  el.currentTime = 0;
+                                };
+                                el.addEventListener("timeupdate", resetToStart);
+                                el.currentTime = 1e101;
+                              }
+                            }}
+                            className="block h-10 w-full max-w-full"
+                            style={{ colorScheme: "normal" }}
+                          />
+                        </div>
+                      </div>
+                    ))}
                   <div ref={messageEndRef} />
                 </div>
 

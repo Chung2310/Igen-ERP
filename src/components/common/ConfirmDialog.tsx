@@ -15,7 +15,7 @@ type ConfirmDialogProps = {
   onConfirm: () => void | Promise<void>;
   showCancel?: boolean;
   title: string;
-  tone?: "danger" | "warning";
+  tone?: "danger" | "warning" | "primary";
 };
 
 const toneStyles = {
@@ -26,6 +26,10 @@ const toneStyles = {
   warning: {
     accent: "bg-orange-50 text-orange-600",
     button: "bg-orange-500 hover:bg-orange-600 focus:ring-orange-500",
+  },
+  primary: {
+    accent: "bg-primary-container text-primary",
+    button: "bg-primary text-on-primary hover:bg-primary/90 focus:ring-primary",
   },
 };
 
@@ -105,44 +109,44 @@ export function ConfirmDialog({
 
   if (appearance === "erp") {
     const content = (
-        <div ref={dialogRef} className="max-h-[calc(100dvh-2rem)] w-full max-w-[480px] overflow-y-auto rounded-2xl border border-outline-variant bg-surface-container-lowest text-left text-on-surface shadow-xl" role={useNative ? undefined : "dialog"} aria-modal={useNative ? undefined : true} aria-labelledby={useNative ? undefined : "confirm-dialog-title"} aria-describedby={useNative ? undefined : "confirm-dialog-description"}>
-          <div className="flex items-center justify-between gap-3 border-b border-outline-variant px-5 py-4">
-            <div className="flex min-w-0 items-center gap-3">
-              <span className="h-5 w-1 shrink-0 rounded-full bg-primary" aria-hidden="true" />
-              <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary-container text-on-primary-container" aria-hidden="true">
-                <DialogIcon className="size-4" />
-              </span>
-              <h3 id="confirm-dialog-title" className="text-sm font-medium text-on-surface text-balance">{title}</h3>
-            </div>
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={isSubmitting}
-              className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#E8F4FF] text-[#087BDF] transition-colors hover:bg-[#D9EDFF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00ADFC]/30 disabled:cursor-not-allowed disabled:opacity-50"
-              aria-label="Đóng"
-             data-erp-modal-close>
-              <X className="h-4 w-4" />
-            </button>
+      <div ref={dialogRef} className="max-h-[calc(100dvh-2rem)] w-full max-w-[480px] overflow-y-auto rounded-2xl border border-outline-variant bg-surface-container-lowest text-left text-on-surface shadow-xl" role={useNative ? undefined : "dialog"} aria-modal={useNative ? undefined : true} aria-labelledby={useNative ? undefined : "confirm-dialog-title"} aria-describedby={useNative ? undefined : "confirm-dialog-description"}>
+        <div className="flex items-center justify-between gap-3 border-b border-outline-variant px-5 py-4">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="h-5 w-1 shrink-0 rounded-full bg-primary" aria-hidden="true" />
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary-container text-on-primary-container" aria-hidden="true">
+              <DialogIcon className="size-4" />
+            </span>
+            <h3 id="confirm-dialog-title" className="text-sm font-medium text-on-surface text-balance">{title}</h3>
           </div>
-          <p id="confirm-dialog-description" className="px-5 py-5 text-sm leading-6 text-on-surface-variant text-pretty">{description}</p>
-          {error && <p ref={errorRef} tabIndex={-1} role="alert" className="px-5 pb-4 text-pretty text-sm text-error">{error}</p>}
-          <div className="flex justify-end gap-2 border-t border-outline-variant px-5 py-4">
-            {showCancel && (
-              <button type="button" onClick={onClose} disabled={isSubmitting} className="inline-flex h-10 min-w-20 cursor-pointer items-center justify-center rounded-xl border border-outline-variant px-4 text-sm font-medium text-on-surface-variant transition-colors hover:bg-surface-container focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50">
-                {cancelLabel}
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => void onConfirm()}
-              disabled={isSubmitting}
-              className={`inline-flex h-10 min-w-24 cursor-pointer items-center justify-center gap-2 rounded-xl px-4 text-sm font-medium text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 ${styles.button}`}
-            >
-              {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" />}
-              {isSubmitting ? "Đang xử lý..." : confirmLabel}
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={isSubmitting}
+            className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#E8F4FF] text-[#087BDF] transition-colors hover:bg-[#D9EDFF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00ADFC]/30 disabled:cursor-not-allowed disabled:opacity-50"
+            aria-label="Đóng"
+            data-erp-modal-close>
+            <X className="h-4 w-4" />
+          </button>
         </div>
+        <p id="confirm-dialog-description" className="px-5 py-5 text-sm leading-6 text-on-surface-variant text-pretty">{description}</p>
+        {error && <p ref={errorRef} tabIndex={-1} role="alert" className="px-5 pb-4 text-pretty text-sm text-error">{error}</p>}
+        <div className="flex justify-end gap-2 border-t border-outline-variant px-5 py-4">
+          {showCancel && (
+            <button type="button" onClick={onClose} disabled={isSubmitting} className="inline-flex h-10 min-w-20 cursor-pointer items-center justify-center rounded-xl border border-outline-variant px-4 text-sm font-medium text-on-surface-variant transition-colors hover:bg-surface-container focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50">
+              {cancelLabel}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => void onConfirm()}
+            disabled={isSubmitting}
+            className={`inline-flex h-10 min-w-24 cursor-pointer items-center justify-center gap-2 rounded-xl px-4 text-sm font-medium text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 ${styles.button}`}
+          >
+            {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" />}
+            {isSubmitting ? "Đang xử lý..." : confirmLabel}
+          </button>
+        </div>
+      </div>
     );
     if (useNative) {
       return <dialog ref={nativeRef} role="alertdialog" aria-labelledby="confirm-dialog-title" aria-describedby="confirm-dialog-description"
@@ -184,7 +188,7 @@ export function ConfirmDialog({
             disabled={isSubmitting}
             className="w-7 h-7 rounded-full bg-rose-500 hover:bg-rose-600 active:scale-95 text-white flex items-center justify-center transition-all cursor-pointer shadow-xs shrink-0 disabled:cursor-not-allowed disabled:opacity-50"
             aria-label="Đóng"
-           data-erp-modal-close>
+            data-erp-modal-close>
             <X className="w-4 h-4 stroke-[2.5]" />
           </button>
         </div>

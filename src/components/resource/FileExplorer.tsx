@@ -176,6 +176,9 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
   const [deleting, setDeleting] = useState(false);
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
   const [previewItem, setPreviewItem] = useState<ResourceItem | null>(null);
+  const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
+  const [locateNonce, setLocateNonce] = useState(0);
+  const pendingLocateIdRef = useRef<string | null>(null);
 
   // Pagination for list view
   const LIST_PAGE_SIZE = 20;
@@ -717,8 +720,25 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
 
   const openFolder = (id: string) => {
     setMenuOpenId(null);
+    setSelectedItemId(null);
     setCurrentFolder(id);
   };
+
+  useEffect(() => {
+    const handleLocateFile = (event: Event) => {
+      const detail = (event as CustomEvent<{ itemId?: string; folderId?: string | null }>).detail;
+      if (!detail?.itemId) return;
+      const targetFolder = detail.folderId ?? null;
+      pendingLocateIdRef.current = detail.itemId;
+      setSelectedItemId(detail.itemId);
+      setLocateNonce((n) => n + 1);
+      if (currentFolder !== targetFolder) {
+        setCurrentFolder(targetFolder);
+      }
+    };
+    window.addEventListener("igen-drive-locate-file", handleLocateFile);
+    return () => window.removeEventListener("igen-drive-locate-file", handleLocateFile);
+  }, [currentFolder]);
 
   const handleCreateFolder = async () => {
     const name = newFolderName.trim();
@@ -758,9 +778,22 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
 
       enqueueFiles(arr, {
         upload: (file, signal) =>
-          resourceService.uploadFile(file, targetFolder, targetOwnerId, targetRoomId, signal).then(() => undefined),
+          resourceService.uploadFile(file, targetFolder, targetOwnerId, targetRoomId, signal),
         onSuccess: () => {
           void load(targetFolder);
+        },
+        createLocateHandler: (_file, result) => {
+          const uploaded = result as ResourceItem | undefined;
+          if (!uploaded?._id) return undefined;
+          const itemId = uploaded._id;
+          const folderId = uploaded.parentId ?? targetFolder ?? null;
+          return () => {
+            window.dispatchEvent(
+              new CustomEvent("igen-drive-locate-file", {
+                detail: { itemId, folderId, nonce: Date.now() },
+              })
+            );
+          };
         },
       });
     },
@@ -839,6 +872,31 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
 
   // Pagination logic for list view
   const allListItems = [...folders, ...files];
+
+  useEffect(() => {
+    const targetId = pendingLocateIdRef.current;
+    if (!targetId || loading) return;
+    const index = allListItems.findIndex((item) => item._id === targetId);
+    if (index === -1) return;
+
+    if (viewMode === "list") {
+      const targetPage = Math.floor(index / LIST_PAGE_SIZE) + 1;
+      if (listPage !== targetPage) {
+        setListPage(targetPage);
+        return;
+      }
+    }
+
+    const frame = requestAnimationFrame(() => {
+      const escapedId = typeof CSS !== "undefined" && typeof CSS.escape === "function" ? CSS.escape(targetId) : targetId;
+      const node = document.querySelector(`[data-resource-id="${escapedId}"]`);
+      if (node instanceof HTMLElement) {
+        node.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+      pendingLocateIdRef.current = null;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [locateNonce, items, viewMode, listPage, loading, allListItems]);
   const listTotalPages = Math.max(1, Math.ceil(allListItems.length / LIST_PAGE_SIZE));
   const safeListPage = Math.min(listPage, listTotalPages);
   const pagedListItems = allListItems.slice((safeListPage - 1) * LIST_PAGE_SIZE, safeListPage * LIST_PAGE_SIZE);
@@ -1002,7 +1060,13 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
                     return (
                       <div
                         key={item._id}
-                        className="group relative flex items-center px-5 py-3 hover:bg-primary/5 transition text-left text-sm"
+                        data-resource-id={item._id}
+                        onClick={() => setSelectedItemId(item._id)}
+                        className={`group relative flex items-center px-5 py-3 transition text-left text-sm ${
+                          selectedItemId === item._id
+                            ? "bg-primary/10 ring-1 ring-inset ring-primary/40"
+                            : "hover:bg-primary/5"
+                        }`}
                       >
                         {/* Name - clickable */}
                         <div
@@ -1131,7 +1195,13 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
                     return (
                       <div
                         key={item._id}
-                        className="group relative flex items-center px-5 py-3 hover:bg-primary/5 transition text-left text-sm"
+                        data-resource-id={item._id}
+                        onClick={() => setSelectedItemId(item._id)}
+                        className={`group relative flex items-center px-5 py-3 transition text-left text-sm ${
+                          selectedItemId === item._id
+                            ? "bg-primary/10 ring-1 ring-inset ring-primary/40"
+                            : "hover:bg-primary/5"
+                        }`}
                       >
                         {/* Name - clickable */}
                         <div
@@ -1397,6 +1467,8 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
                 <ResourceCard
                   key={item._id}
                   item={item}
+                  selected={selectedItemId === item._id}
+                  onSelect={() => setSelectedItemId(item._id)}
                   menuOpen={menuOpenId === item._id}
                   onToggleMenu={(e) => {
                     e.stopPropagation();
@@ -2426,6 +2498,8 @@ export const FileExplorer: React.FC<FileExplorerProps> = ({
 /** Thẻ hiển thị một mục (thư mục hoặc tệp) trong lưới. */
 const ResourceCard: React.FC<{
   item: ResourceItem;
+  selected?: boolean;
+  onSelect?: () => void;
   menuOpen: boolean;
   onToggleMenu: (e: React.MouseEvent) => void;
   onOpen: () => void;
@@ -2445,6 +2519,8 @@ const ResourceCard: React.FC<{
   onSendToChat?: () => void;
 }> = ({
   item,
+  selected = false,
+  onSelect,
   menuOpen,
   onToggleMenu,
   onOpen,
@@ -2490,6 +2566,8 @@ const ResourceCard: React.FC<{
 
   return (
     <div
+      data-resource-id={item._id}
+      onClick={onSelect}
       onDoubleClick={onOpen}
       draggable={canMutate && !showTrash}
       onDragStart={onDragStart}
@@ -2497,10 +2575,12 @@ const ResourceCard: React.FC<{
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
       onDrop={onDrop}
-      className={`group relative flex min-h-44 w-44 cursor-pointer select-none flex-col items-center justify-between rounded-xl border bg-surface-container-lowest p-3.5 text-center transition-colors hover:border-primary/40 hover:bg-primary/5 ${
+      className={`group relative flex min-h-44 w-44 cursor-pointer select-none flex-col items-center justify-between rounded-xl border p-3.5 text-center transition-colors ${
         isDraggedOver
           ? "border-dashed border-primary bg-primary/10"
-          : "border-outline-variant/80"
+          : selected
+            ? "border-primary bg-primary/10 ring-2 ring-primary/25"
+            : "border-outline-variant/80 bg-surface-container-lowest hover:border-primary/40 hover:bg-primary/5"
       } ${menuOpen ? "z-50" : "z-0"}`}
     >
       {/* Badge chia sẻ */}

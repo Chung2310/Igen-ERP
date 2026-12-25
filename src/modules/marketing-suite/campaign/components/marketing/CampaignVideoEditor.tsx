@@ -3,7 +3,7 @@ import { useRef, useState } from 'react';
 import { ArrowLeft, CheckCircle2, ChevronRight, CircleAlert, Film, Plus, Search } from 'lucide-react';
 import { ErpModal } from '../../../../../components/common/ErpModal';
 import { cn } from '../../../../../modules/student-management/lib/utils';
-import { draftStyle, normalizeSearch, parsePostTargets, RenderForm, renderInputs, videoRenderInput, usesVideoSource, hasVideoSource, stylePoster, type VideoDraft } from './CampaignRenderVideos';
+import { draftStyle, normalizeSearch, parsePostTargets, RenderForm, renderInputs, videoRenderInput, usesVideoSource, hasVideoSource, StyleThumbnailPreview, type VideoDraft } from './CampaignRenderVideos';
 
 const button = 'inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-3 text-sm font-medium hover:bg-surface-container-high disabled:opacity-50';
 const primary = 'inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg bg-primary px-3 text-sm font-medium text-on-primary hover:bg-primary/90 disabled:opacity-50';
@@ -194,7 +194,7 @@ export function CampaignVideoEditor({ allowMissingSource, sourceForPost, imageFo
               item === current ? 'border-primary bg-primary/5' : 'border-outline-variant')}
             onClick={() => select(item.row.key)}>
             {item.row.finished && <Film size={22} aria-hidden="true" className="shrink-0 text-primary" />}
-            {item.style && !item.style.noPoster && <img className="h-16 w-11 shrink-0 rounded-md object-cover" src={stylePoster(item.style)} alt="" loading="lazy" />}
+            {item.style && <StyleThumbnailPreview style={item.style} />}
             <span className="min-w-0 flex-1">
               <span className="block truncate font-semibold">{item.title} · {item.description}</span>
               <span className="block truncate text-xs tabular-nums text-on-surface-variant">{item.posts.length ? 'Bài ' + item.posts.join(', ') : 'Chưa gán bài'}</span>

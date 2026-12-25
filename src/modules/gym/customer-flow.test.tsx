@@ -126,7 +126,7 @@ it("renders 3S-parity compact Nutrition tab in CustomerDetail (published + empty
   );
 
   fireEvent.click(screen.getByRole("button", { name: /Thực đơn Dinh dưỡng/i }));
-  expect(await screen.findByText("Kế hoạch Thực đơn Dinh dưỡng (1)")).toBeTruthy();
+  expect(await screen.findByText("Thực đơn Dinh dưỡng (1)")).toBeTruthy();
   expect(screen.getByText("Thực Đơn Dinh Dưỡng - Trần Thị Mai Phương")).toBeTruthy();
   expect(screen.getByText("Protein: 175g")).toBeTruthy();
   expect(screen.getByText("Carbs: 195g")).toBeTruthy();
@@ -181,7 +181,7 @@ it("shows 3S empty state in CustomerDetail Nutrition tab when no published plan 
   );
 
   fireEvent.click(screen.getByRole("button", { name: /Thực đơn Dinh dưỡng/i }));
-  expect(await screen.findByText("Kế hoạch Thực đơn Dinh dưỡng (0)")).toBeTruthy();
+  expect(await screen.findByText("Thực đơn Dinh dưỡng (0)")).toBeTruthy();
   expect(
     screen.getByText("Học viên chưa có thực đơn dinh dưỡng nào được công bố áp dụng."),
   ).toBeTruthy();

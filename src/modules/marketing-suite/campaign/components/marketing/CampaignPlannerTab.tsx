@@ -1485,7 +1485,7 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
                 </button>
                 {showTimeline && studioPosts.some((_, i) => !videoWithoutAI(sources[i + 1])) && <button type="button" aria-haspopup="dialog" disabled={loading} onClick={() => setStudioTarget(0)}
                   className="inline-flex items-center gap-2 rounded-lg border border-outline-variant px-3 py-2 text-sm font-medium hover:bg-surface-container-low disabled:opacity-50">
-                  <Sparkles size={16} aria-hidden="true" />Thiết lập AI hàng loạt
+                  <Sparkles size={16} aria-hidden="true" />Tạo nội dung AI hàng loạt
                 </button>}
               </div>
               {setupStep !== 'schedule' ? (

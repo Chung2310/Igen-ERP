@@ -38,3 +38,17 @@ it("does not offer public posting to read-only users", async () => {
   expect(screen.queryByRole("button", { name: "Trả lời Lan" })).toBeNull();
   expect((screen.getByRole("checkbox") as HTMLInputElement).disabled).toBe(true);
 });
+
+it("renders illustrated empty states when disconnected or when no comments exist", async () => {
+  const disconnected = render(<TikTokComments accounts={[]} canManage />);
+  expect(screen.getByText("Vào Tích hợp Marketing để kết nối tài khoản TikTok doanh nghiệp.")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Mở Tích hợp Marketing" }).getAttribute("href")).toBe("/tich-hop-marketing");
+  expect(disconnected.container.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+  disconnected.unmount();
+
+  vi.stubGlobal("fetch", async () => Response.json({ enabled: false, rows: [], hasMore: false }));
+  const emptyComments = render(<TikTokComments accounts={accounts} canManage />);
+  await screen.findByText("Chưa có bình luận mới. Hãy thử bình luận từ tài khoản khác trên video công khai.");
+  expect(screen.getByRole("button", { name: "Làm mới bình luận" })).toBeTruthy();
+  expect(emptyComments.container.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+});

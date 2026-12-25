@@ -7,6 +7,7 @@ import type { AcceptanceRecord, Contract, Quote } from "./types";
 import { TaskProgress } from "./Feedback";
 import VietnameseDatePicker from "./VietnameseDatePicker";
 import ThemedSelect from "./ThemedSelect";
+import { TimeInput24 } from "../../components/common/TimeInput24";
 import "./document-dialogs.css";
 
 type CompanyPrefill = { name: string; address: string; taxId: string; representativeName: string; phone: string; email: string };
@@ -363,6 +364,14 @@ export function AcceptanceCreationDialog({ contract, onClose, onCreated, notify 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (busy || templatesLoading || templateError || contractLinesLoading || contractLinesError || !contractLines.length || !quantities.some((quantity) => quantity > 0)) return;
+    if (!startTime || !endTime) {
+      notify("Vui lòng chọn giờ bắt đầu và giờ kết thúc.", "error");
+      return;
+    }
+    if (endTime < startTime) {
+      notify("Giờ kết thúc phải sau hoặc bằng giờ bắt đầu.", "error");
+      return;
+    }
     setBusy(true);
     try {
       const { record } = createdRecordId ? { record: { _id: createdRecordId } as AcceptanceRecord } : await api<{ record: AcceptanceRecord }>("/api/acceptance-records", {
@@ -432,7 +441,7 @@ export function AcceptanceCreationDialog({ contract, onClose, onCreated, notify 
           })}
         </div>: <p className="document-dialog-note">Hợp đồng chưa có sản phẩm hoặc hạng mục để nghiệm thu.</p>}
         <div className="document-dialog-grid"><div className="document-dialog-date-field"><span>Ngày nghiệm thu *</span><VietnameseDatePicker label="Ngày nghiệm thu" value={acceptedDate} onChange={setAcceptedDate} min={contract.signedDate ?? undefined} required clearable={false} /></div><label>Địa điểm nghiệm thu *<input required maxLength={250} value={location} onChange={(event) => setLocation(event.target.value)} /></label></div>
-        <div className="document-dialog-grid"><label>Giờ bắt đầu *<input type="time" required value={startTime} onChange={(event) => setStartTime(event.target.value)} /></label><label>Giờ kết thúc *<input type="time" required min={startTime} value={endTime} onChange={(event) => setEndTime(event.target.value)} /></label></div>
+        <div className="document-dialog-grid"><div className="document-dialog-date-field"><span>Giờ bắt đầu *</span><TimeInput24 ariaLabel="Giờ bắt đầu" required value={startTime} onChange={setStartTime} className="w-full" /></div><div className="document-dialog-date-field"><span>Giờ kết thúc *</span><TimeInput24 ariaLabel="Giờ kết thúc" required value={endTime} onChange={setEndTime} className="w-full" /></div></div>
         <label>Hồ sơ / sản phẩm đã bàn giao *<textarea required maxLength={4000} rows={3} value={handoverDetails} onChange={(event) => setHandoverDetails(event.target.value)} placeholder={contract.deliverables || "Danh mục hồ sơ, định dạng và số lượng"} /></label>
         <label>Đánh giá chất lượng *<textarea required maxLength={2000} rows={3} value={qualityAssessment} onChange={(event) => setQualityAssessment(event.target.value)} /></label>
         <label>Kết quả nghiệm thu *<textarea required maxLength={2000} rows={3} value={result} onChange={(event) => setResult(event.target.value)} placeholder="Đạt yêu cầu, cần bổ sung, hoặc kết luận khác" /></label>

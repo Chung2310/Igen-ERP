@@ -33,7 +33,10 @@ describe("useUploadQueue", () => {
     expect(result.current.isUploading).toBe(false);
     await act(async () => { first.resolve(); await first.promise; });
     expect(upload).toHaveBeenCalledTimes(1);
-    expect(result.current.uploadQueue).toEqual([]);
+    expect(result.current.uploadQueue).toEqual([
+      expect.objectContaining({ name: "active.pdf", status: "canceled" }),
+      expect.objectContaining({ name: "waiting.pdf", status: "canceled" }),
+    ]);
     expect(onSuccess).not.toHaveBeenCalled();
     expect(onBatchComplete).not.toHaveBeenCalled();
   });
@@ -46,7 +49,10 @@ describe("useUploadQueue", () => {
     act(() => result.current.cancelUploadQueue());
     act(() => result.current.enqueueFiles([makeFile("new.pdf")], { upload: () => newUpload.promise }));
     await act(async () => { oldUpload.reject(new DOMException("Cancelled", "AbortError")); await Promise.resolve(); });
-    expect(result.current.uploadQueue).toEqual([expect.objectContaining({ name: "new.pdf", status: "uploading" })]);
+    expect(result.current.uploadQueue).toEqual([
+      expect.objectContaining({ name: "old.pdf", status: "canceled" }),
+      expect.objectContaining({ name: "new.pdf", status: "uploading" }),
+    ]);
     expect(onBatchComplete).not.toHaveBeenCalled();
     await act(async () => { newUpload.resolve(); await newUpload.promise; });
     expect(onBatchComplete).toHaveBeenCalledExactlyOnceWith({ succeeded: 1, failed: 0, total: 1 });
@@ -157,7 +163,7 @@ describe("useUploadQueue", () => {
     expect(result.current.isUploading).toBe(false);
   });
 
-  it("xử lý lỗi từng tệp độc lập và làm mới hàng đợi khi bắt đầu đợt tải mới", async () => {
+  it("xử lý lỗi từng tệp độc lập và giữ lại tệp cũ (kể cả tệp lỗi) khi tải thêm đợt mới cho tới khi đóng bảng", async () => {
     const onBatchComplete = vi.fn();
     const { result } = renderHook(() => useUploadQueue({ concurrency: 2, onBatchComplete }));
 
@@ -176,7 +182,7 @@ describe("useUploadQueue", () => {
     ]);
     expect(onBatchComplete).toHaveBeenCalledWith({ succeeded: 1, failed: 1, total: 2 });
 
-    // Đợt tải mới sau khi đợt cũ đã xong sẽ thay thế danh sách đã hoàn thành
+    // Đợt tải mới sau khi đợt cũ đã xong sẽ cộng dồn vào danh sách (giữ nguyên tệp lỗi & tệp đã xong)
     const nextDeferred = createDeferred();
     act(() => {
       result.current.enqueueFiles([makeFile("moi.docx")], {
@@ -184,17 +190,17 @@ describe("useUploadQueue", () => {
       });
     });
 
-    expect(result.current.uploadQueue).toHaveLength(1);
-    expect(result.current.uploadQueue[0]).toMatchObject({
-      name: "moi.docx",
-      status: "uploading",
-    });
+    expect(result.current.uploadQueue).toEqual([
+      expect.objectContaining({ name: "ok.txt", status: "done" }),
+      expect.objectContaining({ name: "bad.txt", status: "error", error: "Dung lượng vượt giới hạn" }),
+      expect.objectContaining({ name: "moi.docx", status: "uploading" }),
+    ]);
 
     // Không cho xóa hàng đợi khi vẫn đang tải
     act(() => {
       result.current.clearUploadQueue();
     });
-    expect(result.current.uploadQueue).toHaveLength(1);
+    expect(result.current.uploadQueue).toHaveLength(3);
 
     await act(async () => {
       nextDeferred.resolve();
@@ -227,19 +233,25 @@ describe("useUploadQueue", () => {
     const thirdId = result.current.uploadQueue[2].id!;
     const firstSignal = upload.mock.calls[0][1];
 
-    // Hủy tệp đang chờ (c.pdf)
+    // Hủy tệp đang chờ (c.pdf) -> giữ lại trong danh sách với trạng thái canceled
     act(() => {
       result.current.cancelUploadItem(thirdId);
     });
-    expect(result.current.uploadQueue.map((item) => item.name)).toEqual(["a.pdf", "b.pdf"]);
+    expect(result.current.uploadQueue.map((item) => [item.name, item.status])).toEqual([
+      ["a.pdf", "uploading"],
+      ["b.pdf", "pending"],
+      ["c.pdf", "canceled"],
+    ]);
 
-    // Hủy tệp đang tải (a.pdf) -> abort signal và tự động đẩy b.pdf lên tải
+    // Hủy tệp đang tải (a.pdf) -> abort signal, giữ lại với trạng thái canceled và tự động đẩy b.pdf lên tải
     act(() => {
       result.current.cancelUploadItem(firstId);
     });
     expect(firstSignal.aborted).toBe(true);
-    expect(result.current.uploadQueue).toEqual([
-      expect.objectContaining({ name: "b.pdf", status: "uploading" }),
+    expect(result.current.uploadQueue.map((item) => [item.name, item.status])).toEqual([
+      ["a.pdf", "canceled"],
+      ["b.pdf", "uploading"],
+      ["c.pdf", "canceled"],
     ]);
 
     // Tệp đã hủy reject muộn không làm lỗi hoặc ảnh hưởng batch
@@ -257,7 +269,7 @@ describe("useUploadQueue", () => {
     expect(onBatchComplete).toHaveBeenCalledExactlyOnceWith({ succeeded: 1, failed: 0, total: 1 });
   });
 
-  it("xóa hàng đợi và không gọi onBatchComplete khi hủy tệp duy nhất đang tải", async () => {
+  it("giữ lại mục đã huỷ trong danh sách và không gọi onBatchComplete khi hủy tệp duy nhất đang tải", async () => {
     const first = createDeferred();
     const onBatchComplete = vi.fn();
     const { result } = renderHook(() => useUploadQueue({ concurrency: 1, onBatchComplete }));
@@ -271,7 +283,9 @@ describe("useUploadQueue", () => {
       result.current.cancelUploadItem(onlyId);
     });
 
-    expect(result.current.uploadQueue).toEqual([]);
+    expect(result.current.uploadQueue).toEqual([
+      expect.objectContaining({ name: "only.pdf", status: "canceled" }),
+    ]);
     expect(result.current.isUploading).toBe(false);
     await act(async () => {
       first.resolve();
@@ -299,6 +313,7 @@ describe("useUploadQueue", () => {
 
     await expect(p1).rejects.toMatchObject({ name: "AbortError" });
     expect(result.current.uploadQueue).toEqual([
+      expect.objectContaining({ name: "doc1.pdf", status: "canceled" }),
       expect.objectContaining({ name: "doc2.pdf", status: "uploading" }),
     ]);
 
@@ -306,6 +321,38 @@ describe("useUploadQueue", () => {
       second.resolve("https://cdn.example/doc2.pdf");
       await expect(p2).resolves.toBe("https://cdn.example/doc2.pdf");
     });
+  });
+
+  it("giữ lại tệp đã tải xong và đánh dấu tệp chưa xong là canceled khi bấm hủy toàn bộ hàng đợi", async () => {
+    const first = createDeferred();
+    const second = createDeferred();
+    const { result } = renderHook(() => useUploadQueue({ concurrency: 1 }));
+
+    act(() => {
+      result.current.enqueueFiles([makeFile("done.pdf"), makeFile("pending.pdf")], {
+        upload: (file) => (file.name === "done.pdf" ? first.promise : second.promise),
+      });
+    });
+
+    await act(async () => {
+      first.resolve();
+      await first.promise;
+    });
+
+    act(() => {
+      result.current.cancelUploadQueue();
+    });
+
+    expect(result.current.isUploading).toBe(false);
+    expect(result.current.uploadQueue.map((item) => [item.name, item.status])).toEqual([
+      ["done.pdf", "done"],
+      ["pending.pdf", "canceled"],
+    ]);
+
+    act(() => {
+      result.current.clearUploadQueue();
+    });
+    expect(result.current.uploadQueue).toEqual([]);
   });
 });
 
@@ -455,5 +502,21 @@ describe("UploadProgressPanel", () => {
 
     expect(screen.getByText("Đã huỷ tải 1 mục lên")).toBeTruthy();
     expect(screen.getByText("Đã huỷ tải lên")).toBeTruthy();
+  });
+
+  it("hiển thị nút thư mục định vị tệp khi có onLocate trên mục đã tải xong và gọi callback khi bấm", () => {
+    const onLocate = vi.fn();
+    render(
+      <UploadProgressPanel
+        queue={[{ id: "d1", name: "de-nghi-chi-phi.xlsx", status: "done", onLocate }]}
+        onClose={vi.fn()}
+      />
+    );
+
+    const locateBtn = screen.getByRole("button", { name: "Hiển thị vị trí tệp de-nghi-chi-phi.xlsx" });
+    act(() => {
+      locateBtn.click();
+    });
+    expect(onLocate).toHaveBeenCalledTimes(1);
   });
 });

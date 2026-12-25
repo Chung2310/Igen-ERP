@@ -41,7 +41,8 @@ it("shows the shared quota and keeps existing accounts manageable after a downgr
   expect(await screen.findByText(/doanh nghiệp 4\/3/)).toBeTruthy();
   expect(screen.getByText(/Đã hết hạn mức/)).toBeTruthy();
   fireEvent.click(screen.getByRole("radio", { name: "Facebook" }));
-  expect(screen.getByRole("button", { name: "Sửa Page" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Xóa Page" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Sửa Page" })).toBeNull();
 });
 
 async function editAccount(platform: SocialIntegration["platform"]) {
@@ -52,7 +53,7 @@ async function editAccount(platform: SocialIntegration["platform"]) {
   render(<CompanyIntegrationsTab userProfile={{ email: "user@erp.test", companyCode: "ERP", role: "admin" }} />);
   await waitFor(() => expect(socialIntegrationService.getIntegrations).toHaveBeenCalled());
   fireEvent.click(screen.getByRole("radio", { name: platform }));
-  fireEvent.click(await screen.findByRole("button", { name: "Sửa Original name" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Sửa", hidden: true }));
   return screen.getByRole("button", { name: "Cập nhật" }).closest("form")!;
 }
 
@@ -128,13 +129,17 @@ it("switches Facebook and Zalo forms with existing connected accounts", async ()
   expect(screen.queryByRole("button", { name: "Xem danh sách tài khoản" })).toBeNull();
   fireEvent.click(screen.getByRole("radio", { name: "Facebook" }));
   const fbList = screen.getByRole("list", { name: "Danh sách kênh Facebook đã kết nối" });
+  expect(screen.getByRole("button", { name: "Thêm Fanpage" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Đổi tài khoản / Trang" })).toBeNull();
   expect(within(fbList).getByText("Fanpage A")).toBeTruthy();
   expect(within(fbList).getByText("ID: 123456")).toBeTruthy();
   fireEvent.click(screen.getByRole("radio", { name: "Zalo" }));
   const zaloList = screen.getByRole("list", { name: "Danh sách kênh Zalo đã kết nối" });
+  const addZaloBtn = screen.getByRole("button", { name: "Thêm tài khoản Zalo OA" });
+  expect(addZaloBtn.compareDocumentPosition(zaloList) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.queryByText("Kết nối Zalo Official Account để gửi tin nhắn và đồng bộ hội thoại.")).toBeNull();
   expect(within(zaloList).getByText("Zalo OA")).toBeTruthy();
   expect(within(zaloList).getByText("ID: 654321")).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Thêm tài khoản Zalo OA" })).toBeTruthy();
   expect(screen.queryByPlaceholderText("Vi du: Zalo OA Shop")).toBeNull();
   expect(screen.queryByRole("button", { name: "Lưu liên kết" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Nhập token thủ công" })).toBeNull();

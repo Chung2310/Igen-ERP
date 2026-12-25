@@ -3,10 +3,12 @@ import { Response } from "express";
 import type { AuthenticatedRequest } from "../middleware/auth";
 import { cloudinaryService } from "../service/cloudinary.service";
 import { managedUploadService } from "../service/managed-upload.service";
+import { DEFAULT_MEDIA_UPLOAD_LIMITS, getMediaUploadLimits, type MediaUploadLimits } from "../service/media-upload-limits";
 
 interface MediaControllerDependencies {
   cloudinary: Pick<typeof cloudinaryService, "uploadMedia">;
   managedUpload: Pick<typeof managedUploadService, "createPendingUpload">;
+  getUploadLimits?: () => Promise<MediaUploadLimits>;
 }
 
 function formatMegabytes(bytes: number): string {
@@ -16,11 +18,11 @@ function formatMegabytes(bytes: number): string {
 
 function isVideoUpload(mimeType?: unknown, fileName?: unknown, file?: unknown): boolean {
   const mime = String(mimeType || "").trim().toLowerCase();
-  if (mime.startsWith("video/")) return true;
+  if (mime.startsWith("video/") || mime.startsWith("audio/")) return true;
   const dataUri = String(file || "").slice(0, 64).toLowerCase();
-  if (dataUri.startsWith("data:video/")) return true;
+  if (dataUri.startsWith("data:video/") || dataUri.startsWith("data:audio/")) return true;
   const name = String(fileName || "").trim().toLowerCase();
-  return /\.(mp4|mov|webm|avi|mkv|m4v|wmv)$/i.test(name);
+  return /\.(mp4|mov|webm|avi|mkv|m4v|wmv|mp3|wav|flac|aac|m4a|ogg|opus|aiff)$/i.test(name);
 }
 
 function estimateBase64Bytes(file?: unknown): number | null {
@@ -33,9 +35,20 @@ function estimateBase64Bytes(file?: unknown): number | null {
   return Math.max(0, Math.floor((base64Length * 3) / 4) - padding);
 }
 
+function uploadMaxBytes(meta: { mimeType?: unknown; fileName?: unknown; file?: unknown }, limits: MediaUploadLimits) {
+  if (isVideoUpload(meta.mimeType, meta.fileName, meta.file)) return limits.video;
+  const isImage = String(meta.mimeType || "").startsWith("image/")
+    || meta.mimeType === "application/pdf"
+    || String(meta.file || "").startsWith("data:image/")
+    || String(meta.file || "").startsWith("data:application/pdf;")
+    || /\.(png|jpe?g|webp|gif|bmp|svg|tiff?|avif|heic|pdf)$/i.test(String(meta.fileName || ""));
+  return isImage ? limits.image : limits.raw;
+}
+
 function formatMediaSizeLimitError(
   errorMessage: string,
   meta?: { size?: unknown; mimeType?: unknown; fileName?: unknown; file?: unknown },
+  limits: MediaUploadLimits = DEFAULT_MEDIA_UPLOAD_LIMITS,
 ): string | null {
   const isExplicitSizeError =
     /file size too large|request entity too large|payload too large|entity too large|maximum.*size|exceeds.*limit|\b413\b/i.test(
@@ -52,9 +65,7 @@ function formatMediaSizeLimitError(
       ? meta.size
       : estimateBase64Bytes(meta?.file);
 
-  const inferredMaxBytes = isVideoUpload(meta?.mimeType, meta?.fileName, meta?.file)
-    ? 100 * 1024 * 1024
-    : 10 * 1024 * 1024;
+  const inferredMaxBytes = uploadMaxBytes(meta || {}, limits);
   const maxBytes = maxMatch ? Number(maxMatch[1]) : inferredMaxBytes;
 
   if (!isExplicitSizeError && !(isTransportFailure && gotBytes && gotBytes > inferredMaxBytes)) {
@@ -72,17 +83,22 @@ function formatMediaSizeLimitError(
 
 export function createMediaController(dependencies: MediaControllerDependencies) {
   return {
+    async uploadLimits(_req: AuthenticatedRequest, res: Response) {
+      const limits = await dependencies.getUploadLimits?.() || DEFAULT_MEDIA_UPLOAD_LIMITS;
+      return res.status(200).json({ status: "success", limits });
+    },
     /** POST /api/v1/media/upload */
     async upload(req: AuthenticatedRequest, res: Response) {
+      let limits = DEFAULT_MEDIA_UPLOAD_LIMITS;
       try {
+        limits = await dependencies.getUploadLimits?.() || DEFAULT_MEDIA_UPLOAD_LIMITS;
         const { file, folder, sourceType, name, fileName, mimeType, size, companyCode } = req.body;
-        const gotBytes =
+        const declaredBytes =
           typeof size === "number" && Number.isFinite(size) && size > 0
             ? size
             : estimateBase64Bytes(file);
-        const inferredMaxBytes = isVideoUpload(mimeType, fileName || name, file)
-          ? 100 * 1024 * 1024
-          : 10 * 1024 * 1024;
+        const gotBytes = Math.max(declaredBytes || 0, estimateBase64Bytes(file) || 0);
+        const inferredMaxBytes = uploadMaxBytes({ mimeType, fileName: fileName || name, file }, limits);
         if (gotBytes && gotBytes > inferredMaxBytes) {
           return res.status(413).json({
             status: "error",
@@ -120,7 +136,7 @@ export function createMediaController(dependencies: MediaControllerDependencies)
         }
 
         const secureUrl = await withUploadQuota(req.user?.companyCode || "", estimateBase64Bytes(file) || gotBytes || 0,
-          () => dependencies.cloudinary.uploadMedia(file, folder), url => ({ url }));
+          () => dependencies.cloudinary.uploadMedia(file, folder, { fileName: fileName || name, mimeType }), url => ({ url }));
         return res.status(200).json({ status: "success", url: secureUrl });
       } catch (error: any) {
         if (error?.code === "ERP_LIMIT") return res.status(error.statusCode).json({ status: "error", message: error.message, code: error.code });
@@ -137,7 +153,7 @@ export function createMediaController(dependencies: MediaControllerDependencies)
           mimeType: req.body?.mimeType,
           fileName: req.body?.fileName || req.body?.name,
           file: req.body?.file,
-        });
+        }, limits);
         if (sizeLimitMessage) {
           return res.status(413).json({
             status: "error",
@@ -156,4 +172,5 @@ export function createMediaController(dependencies: MediaControllerDependencies)
 export const mediaController = createMediaController({
   cloudinary: cloudinaryService,
   managedUpload: managedUploadService,
+  getUploadLimits: getMediaUploadLimits,
 });

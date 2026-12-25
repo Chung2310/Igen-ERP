@@ -85,7 +85,7 @@ const MEAL_COUNT_OPTIONS = [
   { value: 3, label: "3 Bữa" },
   { value: 4, label: "4 Bữa" },
   { value: 5, label: "5 Bữa" },
-  { value: 2, label: "2 Bữa (IF 16/8)" },
+  { value: 2, label: "2 Bữa" },
 ] as const;
 
 const SCHEDULE_PRESETS = [
@@ -929,7 +929,7 @@ export default function NutritionPlanStudio({
         title={
           effectiveCustomerName
             ? `Thực Đơn: ${effectiveCustomerName}`
-            : "Thiết Kế Thực Đơn Dinh Dưỡng"
+            : "Thiết kế thực đơn"
         }
         maxWidth="max-w-6xl"
         onClose={back}
@@ -1007,24 +1007,6 @@ export default function NutritionPlanStudio({
             <span className="inline-flex items-center rounded-full border border-outline-variant bg-surface-container-low px-3 py-1 text-xs font-normal tabular-nums text-on-surface-variant">
               Áp dụng {durationDays} ngày: Từ {formatDisplayDate(startDate)} đến {formatDisplayDate(endDate)}
             </span>
-            {(studioView !== "manual" || isEditingExistingPlan) && (
-              <button
-                type="button"
-                disabled={aiBusy}
-                aria-expanded={showConfigStudio && !aiBusy}
-                aria-controls={showConfigStudio && !aiBusy ? configId : undefined}
-                onClick={() => setStudioView(view => view === "ai-expanded" ? "ai-collapsed" : "ai-expanded")}
-                className={cn(
-                  "inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary",
-                  showConfigStudio
-                    ? "border-primary/40 bg-primary/10 text-primary hover:bg-primary/15"
-                    : "border-outline-variant bg-surface-container-lowest text-on-surface hover:bg-surface-container-low",
-                )}
-              >
-                <Sliders className="size-3.5" aria-hidden="true" />
-                {showConfigStudio ? "Thu gọn" : "Nhu cầu dinh dưỡng"}
-              </button>
-            )}
           </div>
         </div>
 
@@ -1105,7 +1087,28 @@ export default function NutritionPlanStudio({
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant/60 pb-3">
             <div className="flex items-center gap-2.5">
               <span className="inline-flex size-8 items-center justify-center rounded-lg bg-primary text-on-primary">
-                <Sparkles className="size-4" aria-hidden="true" />
+                <svg viewBox="0 0 24 24" fill="none" className="size-4.5" aria-hidden="true">
+                  <path
+                    d="M4.5 13.5h15a7.5 7.5 0 0 1-15 0Z"
+                    fill="currentColor"
+                  />
+                  <path
+                    d="M3.5 13.5h17"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                  />
+                  <path
+                    d="M12 11V7.2c0-2.1 1.7-3.7 4-3.7h1.5V5c0 2.3-1.6 4-3.7 4H12Z"
+                    fill="currentColor"
+                    fillOpacity="0.92"
+                  />
+                  <path
+                    d="M12 10.5C12 8.8 10.7 7.5 9 7.5H7.5v1.3c0 1.7 1.3 3 3 3H12Z"
+                    fill="currentColor"
+                    fillOpacity="0.7"
+                  />
+                </svg>
               </span>
               <h2 className="text-sm font-semibold text-on-surface">
                 Cấu Hình Nhu Cầu Dinh Dưỡng
@@ -1335,37 +1338,26 @@ export default function NutritionPlanStudio({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              disabled={aiBusy}
-              onClick={() => void runInlineAi()}
-              className={cn(
-                primary,
-                "min-h-11 flex-1 justify-center rounded-xl text-sm font-semibold shadow-xs",
-              )}
-            >
-              {aiBusy ? (
-                <RefreshCw className="size-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <Wand2 className="size-4" aria-hidden="true" />
-              )}
-              {aiBusy ? "AI đang thiết kế thực đơn..." : "Tạo thực đơn bằng AI"}
-            </button>
-            {!hasAnyMeals && isEditingExistingPlan && (
+          {!isEditingExistingPlan && (
+            <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
                 disabled={aiBusy}
-                onClick={() => {
-                  setStudioView("manual");
-                  handleAddMealBlock();
-                }}
-                className={cn(secondary, "min-h-11 rounded-xl px-4 text-sm")}
+                onClick={() => void runInlineAi()}
+                className={cn(
+                  primary,
+                  "min-h-11 flex-1 justify-center rounded-xl text-sm font-semibold shadow-xs",
+                )}
               >
-                + Tạo thủ công
+                {aiBusy ? (
+                  <RefreshCw className="size-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Wand2 className="size-4" aria-hidden="true" />
+                )}
+                {aiBusy ? "AI đang thiết kế thực đơn..." : "Tạo thực đơn bằng AI"}
               </button>
-            )}
-          </div>
+            </div>
+          )}
         </section>
       )}
 
@@ -1553,30 +1545,18 @@ export default function NutritionPlanStudio({
           <h3 className="text-balance text-base font-bold text-on-surface">
             {effectiveCustomerName
               ? `Chưa có thực đơn cho ${effectiveCustomerName}`
-              : studioView === "ai-collapsed"
-                ? "Sẵn sàng thiết kế thực đơn bằng AI"
-                : "Chưa có bữa ăn nào"}
+              : "Sẵn sàng thiết kế thực đơn bằng AI"}
           </h3>
           <div className="mt-1 flex flex-wrap justify-center gap-2.5">
-            {studioView === "ai-collapsed" ? (
-              <button
-                type="button"
-                disabled={aiBusy}
-                onClick={() => void runInlineAi()}
-                className={cn(primary, "min-h-9")}
-              >
-                <Wand2 className="size-4" aria-hidden="true" />
-                AI Sinh Thực Đơn Ngay
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={handleAddMealBlock}
-                className={cn(primary, "min-h-9")}
-              >
-                + Tạo bữa ăn thủ công
-              </button>
-            )}
+            <button
+              type="button"
+              disabled={aiBusy}
+              onClick={() => void runInlineAi()}
+              className={cn(primary, "min-h-9")}
+            >
+              <Wand2 className="size-4" aria-hidden="true" />
+              AI Sinh Thực Đơn Ngay
+            </button>
           </div>
         </div>
       )}
@@ -1590,7 +1570,7 @@ export default function NutritionPlanStudio({
                 htmlFor="gym-meal-plan-title"
                 className="text-xs font-medium uppercase text-on-surface-variant"
               >
-                TÊN KẾ HOẠCH THỰC ĐƠN
+                TÊN THỰC ĐƠN
               </label>
             </div>
             <input
@@ -1973,7 +1953,7 @@ export default function NutritionPlanStudio({
                         onChange={(e) =>
                           updateMeal(mealIndex, { name: e.target.value })
                         }
-                        className="w-full bg-transparent text-sm font-bold text-on-surface outline-none focus:underline"
+                        className="w-full rounded border border-transparent bg-transparent px-1 -mx-1 text-sm font-bold text-on-surface outline-none focus:border-primary"
                       />
                       <div className="mt-0.5 flex items-center gap-1 text-xs text-on-surface-variant">
                         <Clock className="size-3" aria-hidden="true" />
@@ -2120,7 +2100,7 @@ export default function NutritionPlanStudio({
                                   })
                                 }
                                 placeholder="Tên món ăn..."
-                                className="min-w-0 flex-1 bg-transparent text-xs font-bold text-on-surface outline-none focus:underline"
+                                className="min-w-0 flex-1 rounded border border-transparent bg-transparent px-1 -mx-1 text-xs font-bold text-on-surface outline-none focus:border-primary"
                               />
                               <div className="flex shrink-0 items-center gap-1.5">
                                 <div className="inline-flex items-center gap-1 rounded-md border border-outline-variant bg-surface-container-lowest px-1.5 py-0.5 tabular-nums">
@@ -2360,7 +2340,6 @@ export default function NutritionPlanStudio({
                 onClick={() => void save(isEditingExistingPlan ? undefined : true)}
                 className={cn(primary, "min-h-10 px-5 font-medium")}
               >
-                <Save className="size-4" aria-hidden="true" />
                 {busy
                   ? isEditingExistingPlan
                     ? "Đang Cập Nhật..."
@@ -2389,19 +2368,25 @@ export default function NutritionPlanStudio({
               ? current?.meals[swapTarget.meal]?.items[swapTarget.food]
               : undefined
           }
+          meals={current?.meals.map((meal) => ({
+            id: meal.id,
+            name: meal.name,
+            timeSlot: meal.timeSlot,
+          }))}
           libraryFoods={libraryFoods}
           onLibraryUpdated={() => setLibraryRevision((v) => v + 1)}
           onClose={() => {
             setSwapTarget(undefined);
             setSwapOpenStandalone(false);
           }}
-          onApplySwap={(swapped) => {
+          onApplySwap={(swapped, targetMealIndex) => {
             if (swapTarget && swapTarget.food !== undefined) {
               updateFood(swapTarget.meal, swapTarget.food, swapped);
               setSwapTarget(undefined);
             } else {
-              if (current?.meals.length) {
-                updateMeal(0, { items: [...current.meals[0].items, swapped] });
+              const mealIdx = targetMealIndex ?? 0;
+              if (current?.meals[mealIdx]) {
+                updateMeal(mealIdx, { items: [...current.meals[mealIdx].items, swapped] });
               }
               setSwapOpenStandalone(false);
             }

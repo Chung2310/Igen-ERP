@@ -727,7 +727,7 @@ export default function NutritionPage({
           {canWrite && activeTab === "plans" && (
             <button
               type="button"
-              className="inline-flex min-h-9 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-primary/40 bg-primary/5 px-3 text-xs font-semibold text-primary transition-colors hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-primary"
+              className={cn(primaryCreateButtonClass, "min-h-9")}
               onClick={() => {
                 setStudioVersion(v => v + 1);
                 setEditor({
@@ -742,24 +742,45 @@ export default function NutritionPage({
                 });
               }}
             >
-              <Sparkles className="size-3.5" aria-hidden="true" />
-              AI tạo thực đơn
+              <svg viewBox="0 0 24 24" fill="none" className="size-4 shrink-0" aria-hidden="true">
+                <path
+                  d="M4 15.5a8 8 0 0 1 13.6-5.7"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M2.5 16.5h19a1 1 0 0 1 0 2h-19a1 1 0 0 1 0-2Z"
+                  fill="currentColor"
+                />
+                <path
+                  d="M12 7.5V6m-1.5 0h3"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M18.5 3.2c.25 1.75 1.05 2.55 2.8 2.8-1.75.25-2.55 1.05-2.8 2.8-.25-1.75-1.05-2.55-2.8-2.8 1.75-.25 2.55-1.05 2.8-2.8Z"
+                  fill="currentColor"
+                />
+              </svg>
+              Tạo thực đơn AI
             </button>
           )}
-          {canWrite && (activeTab === "plans" || activeTab === "logs") && (
+          {canWrite && activeTab === "logs" && (
             <button
               type="button"
               className={cn(primaryCreateButtonClass, "min-h-9")}
               onClick={() => {
                 setStudioVersion(v => v + 1);
                 setEditor({
-                  entity: activeTab === "logs" ? "nutrition-logs" : "nutrition-plans",
+                  entity: "nutrition-logs",
                   mode: "manual",
                 });
               }}
             >
               <Plus className="size-3.5 stroke-[2.5]" aria-hidden="true" />
-              {activeTab === "logs" ? "Ghi nhật ký" : "Tạo thực đơn"}
+              Ghi nhật ký
             </button>
           )}
         </div>
@@ -1416,184 +1437,184 @@ export default function NutritionPage({
             <GymEmptyState
               kind="task"
               filtered={Boolean(customerId)}
-              title="Chưa có kế hoạch thực đơn nào."
+              title="Chưa có thực đơn nào."
             />
           )}
           {!plansQuery.loading && !plansQuery.error && (plansQuery.data?.data || []).length > 0 && (
             <div className="flex-1">
               <div className="grid gap-4 lg:grid-cols-2">
-              {(plansQuery.data?.data || []).map(row => {
-                const isPub = row.status === "PUBLISHED";
-                const isHierarchical = Array.isArray(row.menu) && row.menu.length > 0 && Boolean(row.menu[0]?.days);
-                const weeksCount = isHierarchical ? row.menu.length : 1;
-                const previewMeals: any[] = isHierarchical
-                  ? (row.menu[0]?.days?.[0]?.meals || [])
-                  : Array.isArray(row.dailyPlans) && row.dailyPlans.length > 0
-                    ? (row.dailyPlans[0]?.meals || [])
-                    : (Array.isArray(row.menu) ? row.menu : []);
-                const mealsCount = previewMeals.length;
-                const savedMacros = {
-                  protein: Number(row.macros?.protein || 0),
-                  carbs: Number(row.macros?.carbs || 0),
-                  fat: Number(row.macros?.fat || 0),
-                };
-                const displayMacros = (() => {
-                  if (savedMacros.protein || savedMacros.carbs || savedMacros.fat) return savedMacros;
-                  const allDays: any[][] = isHierarchical
-                    ? row.menu.flatMap((week: any) => (week.days || []).map((day: any) => day.meals || []))
+                {(plansQuery.data?.data || []).map(row => {
+                  const isPub = row.status === "PUBLISHED";
+                  const isHierarchical = Array.isArray(row.menu) && row.menu.length > 0 && Boolean(row.menu[0]?.days);
+                  const weeksCount = isHierarchical ? row.menu.length : 1;
+                  const previewMeals: any[] = isHierarchical
+                    ? (row.menu[0]?.days?.[0]?.meals || [])
                     : Array.isArray(row.dailyPlans) && row.dailyPlans.length > 0
-                      ? row.dailyPlans.map((day: any) => day.meals || [])
-                      : [previewMeals];
-                  const dayStats = allDays
-                    .map((dayMeals) => {
-                      const items = dayMeals.flatMap((m: any) => (Array.isArray(m?.items) ? m.items : [m]));
-                      return {
-                        protein: items.reduce((s: number, it: any) => s + Number(it?.protein || 0), 0),
-                        carbs: items.reduce((s: number, it: any) => s + Number(it?.carbs || 0), 0),
-                        fat: items.reduce((s: number, it: any) => s + Number(it?.fat || 0), 0),
-                      };
-                    })
-                    .filter((d) => d.protein || d.carbs || d.fat);
-                  if (!dayStats.length) return savedMacros;
-                  return {
-                    protein: Math.round(dayStats.reduce((s, d) => s + d.protein, 0) / dayStats.length),
-                    carbs: Math.round(dayStats.reduce((s, d) => s + d.carbs, 0) / dayStats.length),
-                    fat: Math.round(dayStats.reduce((s, d) => s + d.fat, 0) / dayStats.length),
+                      ? (row.dailyPlans[0]?.meals || [])
+                      : (Array.isArray(row.menu) ? row.menu : []);
+                  const mealsCount = previewMeals.length;
+                  const savedMacros = {
+                    protein: Number(row.macros?.protein || 0),
+                    carbs: Number(row.macros?.carbs || 0),
+                    fat: Number(row.macros?.fat || 0),
                   };
-                })();
-                const cleanNotes = String(row.notes || "")
-                  .replace(/^(?:💡\s*)?(?:Lời khuyên(?:\s+dinh dưỡng)?|Ghi chú|Lưu ý)\s*:\s*/i, "")
-                  .trim();
-                const isLongNote = cleanNotes.length > 85 || cleanNotes.includes("\n");
-                const isNoteExpanded = Boolean(expandedNotes[row._id]);
+                  const displayMacros = (() => {
+                    if (savedMacros.protein || savedMacros.carbs || savedMacros.fat) return savedMacros;
+                    const allDays: any[][] = isHierarchical
+                      ? row.menu.flatMap((week: any) => (week.days || []).map((day: any) => day.meals || []))
+                      : Array.isArray(row.dailyPlans) && row.dailyPlans.length > 0
+                        ? row.dailyPlans.map((day: any) => day.meals || [])
+                        : [previewMeals];
+                    const dayStats = allDays
+                      .map((dayMeals) => {
+                        const items = dayMeals.flatMap((m: any) => (Array.isArray(m?.items) ? m.items : [m]));
+                        return {
+                          protein: items.reduce((s: number, it: any) => s + Number(it?.protein || 0), 0),
+                          carbs: items.reduce((s: number, it: any) => s + Number(it?.carbs || 0), 0),
+                          fat: items.reduce((s: number, it: any) => s + Number(it?.fat || 0), 0),
+                        };
+                      })
+                      .filter((d) => d.protein || d.carbs || d.fat);
+                    if (!dayStats.length) return savedMacros;
+                    return {
+                      protein: Math.round(dayStats.reduce((s, d) => s + d.protein, 0) / dayStats.length),
+                      carbs: Math.round(dayStats.reduce((s, d) => s + d.carbs, 0) / dayStats.length),
+                      fat: Math.round(dayStats.reduce((s, d) => s + d.fat, 0) / dayStats.length),
+                    };
+                  })();
+                  const cleanNotes = String(row.notes || "")
+                    .replace(/^(?:💡\s*)?(?:Lời khuyên(?:\s+dinh dưỡng)?|Ghi chú|Lưu ý)\s*:\s*/i, "")
+                    .trim();
+                  const isLongNote = cleanNotes.length > 85 || cleanNotes.includes("\n");
+                  const isNoteExpanded = Boolean(expandedNotes[row._id]);
 
-                return (
-                  <article
-                    key={row._id}
-                    className={cn(
-                      "flex flex-col justify-between rounded-xl border bg-surface-container-lowest p-4 shadow-2xs transition-colors",
-                      isPub ? "border-change-up/40" : "border-outline-variant",
-                    )}
-                  >
-                    <div className="space-y-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span
-                          className={cn(
-                            "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold uppercase",
-                            isPub
-                              ? "border-change-up/30 bg-change-up/10 text-change-up"
-                              : "border-tertiary/30 bg-tertiary-container/40 text-tertiary",
-                          )}
-                        >
-                          {isPub ? "ĐÃ CÔNG BỐ" : "BẢN NHÁP"}
-                        </span>
-                        <span className="text-xs tabular-nums text-on-surface-variant">
-                          Tạo: {dateLabel(row.createdAt)}
-                        </span>
-                      </div>
-
-                      {row.startDate && (
-                        <div>
-                          <span className="inline-flex items-center gap-1.5 rounded-md border border-primary/25 bg-primary/5 px-2.5 py-1 text-xs font-semibold tabular-nums text-primary">
-                            <Calendar className="size-3.5" aria-hidden="true" />
-                            Lịch ăn: {dateLabel(row.startDate)} - {dateLabel(row.endDate)} ({row.durationDays || 7} ngày)
+                  return (
+                    <article
+                      key={row._id}
+                      className={cn(
+                        "flex flex-col justify-between rounded-xl border bg-surface-container-lowest p-4 shadow-2xs transition-colors",
+                        isPub ? "border-change-up/40" : "border-outline-variant",
+                      )}
+                    >
+                      <div className="space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span
+                            className={cn(
+                              "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold uppercase",
+                              isPub
+                                ? "border-change-up/30 bg-change-up/10 text-change-up"
+                                : "border-tertiary/30 bg-tertiary-container/40 text-tertiary",
+                            )}
+                          >
+                            {isPub ? "ĐÃ CÔNG BỐ" : "BẢN NHÁP"}
+                          </span>
+                          <span className="text-xs tabular-nums text-on-surface-variant">
+                            Tạo: {dateLabel(row.createdAt)}
                           </span>
                         </div>
-                      )}
 
-                      <h4 className="text-balance text-base font-bold text-on-surface">{row.title}</h4>
+                        {row.startDate && (
+                          <div>
+                            <span className="inline-flex items-center gap-1.5 rounded-md border border-primary/25 bg-primary/5 px-2.5 py-1 text-xs font-semibold tabular-nums text-primary">
+                              <Calendar className="size-3.5" aria-hidden="true" />
+                              Lịch ăn: {dateLabel(row.startDate)} - {dateLabel(row.endDate)} ({row.durationDays || 7} ngày)
+                            </span>
+                          </div>
+                        )}
 
-                      <div className="flex items-center justify-between gap-3 rounded-lg border border-outline-variant/60 bg-surface-container-low/50 px-3.5 py-2.5 tabular-nums">
-                        <div>
-                          <span className="block text-[10px] font-bold uppercase text-on-surface-variant">TỔNG CALO</span>
-                          <strong className="text-base font-bold text-change-up">{row.targetCalories} kcal</strong>
+                        <h4 className="text-balance text-base font-bold text-on-surface">{row.title}</h4>
+
+                        <div className="flex items-center justify-between gap-3 rounded-lg border border-outline-variant/60 bg-surface-container-low/50 px-3.5 py-2.5 tabular-nums">
+                          <div>
+                            <span className="block text-[10px] font-bold uppercase text-on-surface-variant">TỔNG CALO</span>
+                            <strong className="text-base font-bold text-change-up">{row.targetCalories} kcal</strong>
+                          </div>
+                          <div className="flex gap-3 text-center">
+                            <div>
+                              <span className="block text-[10px] font-bold uppercase text-on-surface-variant">ĐẠM (P)</span>
+                              <strong className="text-sm font-bold text-primary">{displayMacros.protein}g</strong>
+                            </div>
+                            <div>
+                              <span className="block text-[10px] font-bold uppercase text-on-surface-variant">CARB (C)</span>
+                              <strong className="text-sm font-bold text-tertiary">{displayMacros.carbs}g</strong>
+                            </div>
+                            <div>
+                              <span className="block text-[10px] font-bold uppercase text-on-surface-variant">FAT (F)</span>
+                              <strong className="text-sm font-bold text-error">{displayMacros.fat}g</strong>
+                            </div>
+                          </div>
                         </div>
-                        <div className="flex gap-3 text-center">
-                          <div>
-                            <span className="block text-[10px] font-bold uppercase text-on-surface-variant">ĐẠM (P)</span>
-                            <strong className="text-sm font-bold text-primary">{displayMacros.protein}g</strong>
+
+                        {mealsCount > 0 && (
+                          <div className="space-y-1.5">
+                            <p className="text-xs font-bold text-on-surface">
+                              {weeksCount} Tuần ({row.durationDays || 7} Ngày) • {mealsCount} Bữa/Ngày:
+                            </p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {previewMeals.map((m, idx) => (
+                                <span key={idx} className="rounded-md bg-surface-container px-2 py-0.5 text-xs font-medium text-on-surface-variant">
+                                  {m.name || `Bữa ${idx + 1}`} ({Array.isArray(m.items) ? m.items.length : 1} món)
+                                </span>
+                              ))}
+                            </div>
                           </div>
-                          <div>
-                            <span className="block text-[10px] font-bold uppercase text-on-surface-variant">CARB (C)</span>
-                            <strong className="text-sm font-bold text-tertiary">{displayMacros.carbs}g</strong>
+                        )}
+
+                        {cleanNotes && (
+                          <div className="rounded-lg border border-tertiary/30 bg-tertiary-container/25 px-3 py-2 text-xs text-on-surface-variant">
+                            <div className="flex items-start justify-between gap-2">
+                              <p className={cn("flex-1", !isNoteExpanded && "line-clamp-2")}>
+                                <strong className="text-tertiary">Lời khuyên: </strong>
+                                {cleanNotes}
+                              </p>
+                              {isLongNote && (
+                                <button
+                                  type="button"
+                                  onClick={() => setExpandedNotes(prev => ({ ...prev, [row._id]: !prev[row._id] }))}
+                                  className="shrink-0 cursor-pointer font-semibold text-primary hover:underline"
+                                >
+                                  {isNoteExpanded ? "Thu gọn" : "Xem thêm"}
+                                </button>
+                              )}
+                            </div>
                           </div>
-                          <div>
-                            <span className="block text-[10px] font-bold uppercase text-on-surface-variant">FAT (F)</span>
-                            <strong className="text-sm font-bold text-error">{displayMacros.fat}g</strong>
-                          </div>
-                        </div>
+                        )}
                       </div>
 
-                      {mealsCount > 0 && (
-                        <div className="space-y-1.5">
-                          <p className="text-xs font-bold text-on-surface">
-                            {weeksCount} Tuần ({row.durationDays || 7} Ngày) • {mealsCount} Bữa/Ngày:
-                          </p>
-                          <div className="flex flex-wrap gap-1.5">
-                            {previewMeals.map((m, idx) => (
-                              <span key={idx} className="rounded-md bg-surface-container px-2 py-0.5 text-xs font-medium text-on-surface-variant">
-                                {m.name || `Bữa ${idx + 1}`} ({Array.isArray(m.items) ? m.items.length : 1} món)
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-
-                      {cleanNotes && (
-                        <div className="rounded-lg border border-tertiary/30 bg-tertiary-container/25 px-3 py-2 text-xs text-on-surface-variant">
-                          <div className="flex items-start justify-between gap-2">
-                            <p className={cn("flex-1", !isNoteExpanded && "line-clamp-2")}>
-                              <strong className="text-tertiary">Lời khuyên: </strong>
-                              {cleanNotes}
-                            </p>
-                            {isLongNote && (
-                              <button
-                                type="button"
-                                onClick={() => setExpandedNotes(prev => ({ ...prev, [row._id]: !prev[row._id] }))}
-                                className="shrink-0 cursor-pointer font-semibold text-primary hover:underline"
-                              >
-                                {isNoteExpanded ? "Thu gọn" : "Xem thêm"}
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="mt-4 flex items-center justify-between gap-2 border-t border-outline-variant/70 pt-3">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (canWrite) {
-                            setStudioVersion(v => v + 1);
-                            setEditor({ entity: "nutrition-plans", record: row, mode: "manual" });
-                          } else {
-                            setDetail(row);
-                          }
-                        }}
-                        className="inline-flex min-h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-bold text-on-primary transition-colors hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-primary"
-                      >
-                        <Pencil className="size-3.5" aria-hidden="true" />
-                        {canWrite ? "Xem & Sửa Thực Đơn" : "Xem Thực Đơn"}
-                      </button>
-                      {canWrite && (
+                      <div className="mt-4 flex items-center justify-between gap-2 border-t border-outline-variant/70 pt-3">
                         <button
                           type="button"
-                          aria-label="Xóa thực đơn"
-                          title="Xóa thực đơn này"
-                          className={dangerIconActionClass}
                           onClick={() => {
-                            setError("");
-                            setDeleting({ entity: "nutrition-plans", record: row });
+                            if (canWrite) {
+                              setStudioVersion(v => v + 1);
+                              setEditor({ entity: "nutrition-plans", record: row, mode: "manual" });
+                            } else {
+                              setDetail(row);
+                            }
                           }}
+                          className="inline-flex min-h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-bold text-on-primary transition-colors hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-primary"
                         >
-                          <Trash2 className="size-4" aria-hidden="true" />
+                          <Pencil className="size-3.5" aria-hidden="true" />
+                          {canWrite ? "Xem & Sửa Thực Đơn" : "Xem Thực Đơn"}
                         </button>
-                      )}
-                    </div>
-                  </article>
-                );
-              })}
+                        {canWrite && (
+                          <button
+                            type="button"
+                            aria-label="Xóa thực đơn"
+                            title="Xóa thực đơn này"
+                            className={dangerIconActionClass}
+                            onClick={() => {
+                              setError("");
+                              setDeleting({ entity: "nutrition-plans", record: row });
+                            }}
+                          >
+                            <Trash2 className="size-4" aria-hidden="true" />
+                          </button>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -1606,7 +1627,7 @@ export default function NutritionPage({
               totalItems={plansQuery.data.meta.total}
               pageSizeOptions={[15]}
               onPageChange={setPlanPage}
-              onPageSizeChange={() => {}}
+              onPageSizeChange={() => { }}
             />
           )}
         </div>
@@ -1828,115 +1849,115 @@ export default function NutritionPage({
             ) : (
               <div className="flex-1">
                 <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                {pagedFoods.map(item => {
-                  const foodTone =
-                    item.category === "PROTEIN"
-                      ? "cyan"
-                      : item.category === "CARB"
-                        ? "orange"
-                        : item.category === "VEGGIE"
-                          ? "green"
-                          : item.category === "FAT"
-                            ? "red"
-                            : "blue";
-                  return (
-                  <article
-                    key={item._id}
-                    className={cn(
-                      "gym-food-card flex flex-col justify-between rounded-md border shadow-2xs transition-colors",
-                      `gym-food-card--${foodTone}`,
-                    )}
-                  >
-                    <div className="flex items-start justify-between gap-3 p-3">
-                      <div className="min-w-0 flex-1 space-y-1.5 text-left">
-                        <h4 className="truncate text-sm font-semibold text-on-surface" title={item.name}>
-                          {item.name}
-                        </h4>
-                        {item.servingLabel && (
-                          <p className="truncate text-xs text-on-surface-variant">{item.servingLabel}</p>
+                  {pagedFoods.map(item => {
+                    const foodTone =
+                      item.category === "PROTEIN"
+                        ? "cyan"
+                        : item.category === "CARB"
+                          ? "orange"
+                          : item.category === "VEGGIE"
+                            ? "green"
+                            : item.category === "FAT"
+                              ? "red"
+                              : "blue";
+                    return (
+                      <article
+                        key={item._id}
+                        className={cn(
+                          "gym-food-card flex flex-col justify-between rounded-md border shadow-2xs transition-colors",
+                          `gym-food-card--${foodTone}`,
                         )}
-                        {item.cookingNote && (
-                          <p className="line-clamp-2 text-xs text-on-surface-variant">{item.cookingNote}</p>
-                        )}
-                        <div className="flex flex-wrap gap-1 pt-0.5 text-xs font-medium tabular-nums">
-                          <span className="rounded bg-primary/10 px-1.5 py-0.5 text-primary">P {item.protein ?? 0}g</span>
-                          <span className="rounded bg-tertiary-container/60 px-1.5 py-0.5 text-on-tertiary-container">C {item.carbs ?? 0}g</span>
-                          <span className="rounded bg-error-container/50 px-1.5 py-0.5 text-error">F {item.fat ?? 0}g</span>
-                        </div>
-                      </div>
+                      >
+                        <div className="flex items-start justify-between gap-3 p-3">
+                          <div className="min-w-0 flex-1 space-y-1.5 text-left">
+                            <h4 className="truncate text-sm font-semibold text-on-surface" title={item.name}>
+                              {item.name}
+                            </h4>
+                            {item.servingLabel && (
+                              <p className="truncate text-xs text-on-surface-variant">{item.servingLabel}</p>
+                            )}
+                            {item.cookingNote && (
+                              <p className="line-clamp-2 text-xs text-on-surface-variant">{item.cookingNote}</p>
+                            )}
+                            <div className="flex flex-wrap gap-1 pt-0.5 text-xs font-medium tabular-nums">
+                              <span className="rounded bg-primary/10 px-1.5 py-0.5 text-primary">P {item.protein ?? 0}g</span>
+                              <span className="rounded bg-tertiary-container/60 px-1.5 py-0.5 text-on-tertiary-container">C {item.carbs ?? 0}g</span>
+                              <span className="rounded bg-error-container/50 px-1.5 py-0.5 text-error">F {item.fat ?? 0}g</span>
+                            </div>
+                          </div>
 
-                      {item.imageUrl && (
-                        <button
-                          type="button"
-                          aria-label={`Xem ảnh ${item.name}`}
-                          onClick={() => setPreviewFood(item)}
-                          className="shrink-0 cursor-pointer overflow-hidden rounded-lg border border-outline-variant/70 bg-surface-container-low shadow-2xs transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                        >
-                          <img
-                            src={item.imageUrl}
-                            alt={item.name}
-                            loading="lazy"
-                            className="size-24 object-cover sm:size-28"
-                          />
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="px-3 pb-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-outline-variant/60 pt-2">
-                        <div className="flex items-center gap-1.5">
-                          <span className="gym-food-card__badge inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold leading-4">
-                            {FOOD_CATEGORY_SHORT[item.category] || item.category || "Other"}
-                          </span>
-                          {item.calories != null && (
-                            <span className="gym-food-card__kcal text-xs font-semibold tabular-nums">
-                              {item.calories} kcal
-                            </span>
+                          {item.imageUrl && (
+                            <button
+                              type="button"
+                              aria-label={`Xem ảnh ${item.name}`}
+                              onClick={() => setPreviewFood(item)}
+                              className="shrink-0 cursor-pointer overflow-hidden rounded-lg border border-outline-variant/70 bg-surface-container-low shadow-2xs transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                            >
+                              <img
+                                src={item.imageUrl}
+                                alt={item.name}
+                                loading="lazy"
+                                className="size-24 object-cover sm:size-28"
+                              />
+                            </button>
                           )}
                         </div>
 
-                        {canWrite && (
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => startEditFood(item)}
-                              className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-primary/30 bg-primary/5 px-2 py-1 text-xs font-semibold text-primary hover:bg-primary/15"
-                            >
-                              <Pencil className="size-3" aria-hidden="true" />
-                              Sửa
-                            </button>
-                            <button
-                              type="button"
-                              disabled={Boolean(imageActionId)}
-                              onClick={() => void regenerateFoodImage(item)}
-                              className={cn(secondary, "min-h-7 px-2 py-1 text-xs disabled:opacity-50")}
-                            >
-                              <Sparkles className="size-3" aria-hidden="true" />
-                              {imageActionId === String(item._id) ? "Đang tạo..." : item.imageUrl ? "Tạo lại ảnh" : "Tạo ảnh AI"}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setError("");
-                                setDeleting({ entity: "food-images", record: item });
-                              }}
-                              className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-error/30 bg-error-container/20 px-2 py-1 text-xs font-semibold text-error hover:bg-error-container/40"
-                            >
-                              <Trash2 className="size-3" aria-hidden="true" />
-                              Xóa
-                            </button>
+                        <div className="px-3 pb-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-outline-variant/60 pt-2">
+                            <div className="flex items-center gap-1.5">
+                              <span className="gym-food-card__badge inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold leading-4">
+                                {FOOD_CATEGORY_SHORT[item.category] || item.category || "Other"}
+                              </span>
+                              {item.calories != null && (
+                                <span className="gym-food-card__kcal text-xs font-semibold tabular-nums">
+                                  {item.calories} kcal
+                                </span>
+                              )}
+                            </div>
+
+                            {canWrite && (
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => startEditFood(item)}
+                                  className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-primary/30 bg-primary/5 px-2 py-1 text-xs font-semibold text-primary hover:bg-primary/15"
+                                >
+                                  <Pencil className="size-3" aria-hidden="true" />
+                                  Sửa
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={Boolean(imageActionId)}
+                                  onClick={() => void regenerateFoodImage(item)}
+                                  className={cn(secondary, "min-h-7 px-2 py-1 text-xs disabled:opacity-50")}
+                                >
+                                  <Sparkles className="size-3" aria-hidden="true" />
+                                  {imageActionId === String(item._id) ? "Đang tạo..." : item.imageUrl ? "Tạo lại ảnh" : "Tạo ảnh AI"}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setError("");
+                                    setDeleting({ entity: "food-images", record: item });
+                                  }}
+                                  className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-error/30 bg-error-container/20 px-2 py-1 text-xs font-semibold text-error hover:bg-error-container/40"
+                                >
+                                  <Trash2 className="size-3" aria-hidden="true" />
+                                  Xóa
+                                </button>
+                              </div>
+                            )}
                           </div>
-                        )}
-                      </div>
-                      {imageActionError?.id === String(item._id) && (
-                        <div className="mt-2">
-                          <Feedback error={imageActionError.message} />
+                          {imageActionError?.id === String(item._id) && (
+                            <div className="mt-2">
+                              <Feedback error={imageActionError.message} />
+                            </div>
+                          )}
                         </div>
-                      )}
-                    </div>
-                  </article>
-                  );
-                })}
+                      </article>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -2053,7 +2074,7 @@ export default function NutritionPage({
                 totalItems={logsQuery.data.meta.total}
                 pageSizeOptions={[15]}
                 onPageChange={setLogPage}
-                onPageSizeChange={() => {}}
+                onPageSizeChange={() => { }}
               />
             )}
             <StickyHorizontalScrollbar target={logsTableScrollEl} />
@@ -2086,14 +2107,14 @@ export default function NutritionPage({
           initialValues={
             editor.prefill
               ? {
-                  ...(editor.prefill.title ? { title: editor.prefill.title } : {}),
-                  ...(editor.prefill.bmr != null ? { bmr: editor.prefill.bmr } : {}),
-                  ...(editor.prefill.tdee != null ? { tdee: editor.prefill.tdee } : {}),
-                  ...(editor.prefill.targetCalories != null ? { targetCalories: editor.prefill.targetCalories } : {}),
-                  ...(editor.prefill.startDate ? { startDate: editor.prefill.startDate } : {}),
-                  ...(editor.prefill.endDate ? { endDate: editor.prefill.endDate } : {}),
-                  ...(editor.prefill.notes ? { notes: editor.prefill.notes } : {}),
-                }
+                ...(editor.prefill.title ? { title: editor.prefill.title } : {}),
+                ...(editor.prefill.bmr != null ? { bmr: editor.prefill.bmr } : {}),
+                ...(editor.prefill.tdee != null ? { tdee: editor.prefill.tdee } : {}),
+                ...(editor.prefill.targetCalories != null ? { targetCalories: editor.prefill.targetCalories } : {}),
+                ...(editor.prefill.startDate ? { startDate: editor.prefill.startDate } : {}),
+                ...(editor.prefill.endDate ? { endDate: editor.prefill.endDate } : {}),
+                ...(editor.prefill.notes ? { notes: editor.prefill.notes } : {}),
+              }
               : undefined
           }
           initialMacros={editor.prefill?.macros}

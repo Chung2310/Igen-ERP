@@ -15,7 +15,19 @@ vi.mock("cloudinary", () => ({
   },
 }));
 
-import { cloudinaryService, normalizeCloudinaryUploadSource } from "./cloudinary.service";
+import { cloudinaryService, normalizeCloudinaryUploadSource, mediaUploadOptions } from "./cloudinary.service";
+
+describe('raw document delivery metadata', () => {
+  it.each(['doc', 'docx', 'xlsx', 'pptx', 'zip'])('preserves the %s extension for browser MIME detection', (extension) => {
+    const result = mediaUploadOptions('training', 'data:application/octet-stream;base64,QQ==', { fileName: `Tài liệu.${extension}`, mimeType: 'application/octet-stream' });
+    expect(result.resource_type).toBe('raw');
+    expect(result.public_id).toMatch(new RegExp(`^[a-z0-9-]+\\.${extension}$`));
+  });
+  it('keeps PDF and media on the existing automatic route', () => {
+    expect(mediaUploadOptions('training', 'data:application/pdf;base64,QQ==', { fileName: 'test.pdf' }).resource_type).toBe('auto');
+    expect(mediaUploadOptions('training', 'data:image/png;base64,QQ==').resource_type).toBe('auto');
+  });
+});
 
 describe("normalizeCloudinaryUploadSource", () => {
   it("removes MediaRecorder codec parameters from audio data URIs", () => {

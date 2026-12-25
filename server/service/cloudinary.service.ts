@@ -1,4 +1,5 @@
 import { v2 as cloudinary } from "cloudinary";
+import { randomUUID } from "node:crypto";
 
 let isConfigured = false;
 
@@ -35,6 +36,18 @@ export function normalizeCloudinaryUploadSource(source: string): string {
   return `${dataUriHeader[1]};base64,${source.slice(dataUriHeader[0].length)}`;
 }
 
+export function mediaUploadOptions(folder: string, fileStr: string, metadata?: { fileName?: string; mimeType?: string }) {
+  const mime = (metadata?.mimeType || fileStr.match(/^data:([^;,]+)/i)?.[1] || '').toLowerCase();
+  const extension = metadata?.fileName?.match(/\.[a-z0-9]{1,10}$/i)?.[0]?.toLowerCase();
+  const raw = mime && !/^(image|video|audio)\//.test(mime) && mime !== 'application/pdf';
+  return {
+    folder: folder || 'igen_erp',
+    resource_type: raw ? 'raw' as const : 'auto' as const,
+    ...(raw && extension ? { public_id: `${randomUUID()}${extension}` } : {}),
+    timeout: 600000,
+  };
+}
+
 export const cloudinaryService = {
   /**
    * Tải tệp tin (Base64 hoặc URL công khai) lên Cloudinary
@@ -42,7 +55,7 @@ export const cloudinaryService = {
    * @param folder Thư mục lưu trữ trên Cloudinary
    * @returns URL công khai bảo mật (secure_url)
    */
-  async uploadMediaAsset(fileStr: string, folder: string): Promise<PublicMediaAsset> {
+  async uploadMediaAsset(fileStr: string, folder: string, metadata?: { fileName?: string; mimeType?: string }): Promise<PublicMediaAsset> {
     if (
       !process.env.CLOUDINARY_CLOUD_NAME ||
       !process.env.CLOUDINARY_API_KEY ||
@@ -54,11 +67,7 @@ export const cloudinaryService = {
     ensureConfigured();
 
     try {
-      const response = await cloudinary.uploader.upload(normalizeCloudinaryUploadSource(fileStr), {
-        folder: folder || "igen_erp",
-        resource_type: "auto", // Tự động nhận diện ảnh/video
-        timeout: 600000, // Tăng timeout lên 10 phút cho video dung lượng lớn
-      });
+      const response = await cloudinary.uploader.upload(normalizeCloudinaryUploadSource(fileStr), mediaUploadOptions(folder, fileStr, metadata));
       return {
         secureUrl: response.secure_url,
         publicId: response.public_id,
@@ -75,8 +84,8 @@ export const cloudinaryService = {
     }
   },
 
-  async uploadMedia(fileStr: string, folder: string): Promise<string> {
-    return (await this.uploadMediaAsset(fileStr, folder)).secureUrl;
+  async uploadMedia(fileStr: string, folder: string, metadata?: { fileName?: string; mimeType?: string }): Promise<string> {
+    return (await this.uploadMediaAsset(fileStr, folder, metadata)).secureUrl;
   },
 
   async deletePublicMedia(publicId: string, resourceType = "image"): Promise<void> {
