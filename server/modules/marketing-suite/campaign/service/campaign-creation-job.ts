@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { model, Schema } from "mongoose";
 import type { ReportProgress } from "./campaign-planning";
-import { temporaryPlanningError } from "./campaign-planning";
+import { creationIdleTimeoutMs, temporaryPlanningError } from "./campaign-planning";
 
 // Persist progress across API replicas. Never keep the brief, attachments or access token here.
 const jobs = model("CampaignCreationJob", new Schema({
@@ -19,7 +19,6 @@ const jobs = model("CampaignCreationJob", new Schema({
 type Owner = { userId: string; companyCode: string };
 type Result = { campaignId: string; onlineDevices?: number };
 const initial = "Đang kiểm tra lịch đăng, tài khoản và hạn mức AI…";
-const staleMs = 5 * 60_000;
 
 export function creationFailure(error: unknown, stage: string) {
   const e = error as { status?: number; code?: string; providerCode?: string; name?: string };
@@ -44,7 +43,7 @@ export async function readCreation(owner: Owner, id: string) {
   const scope = { _id: id, ...owner };
   const job = await jobs.findOne(scope).lean();
   if (!job) return null;
-  if (job.state === "running" && Date.now() - job.updatedAt.getTime() > staleMs) {
+  if (job.state === "running" && Date.now() - job.updatedAt.getTime() > creationIdleTimeoutMs) {
     const message = "Tiến trình đã ngừng phản hồi. Kiểm tra danh sách chiến dịch trước khi tạo lại.";
     const changed = await jobs.updateOne({ ...scope, state: "running", updatedAt: job.updatedAt },
       { $set: { state: "failed", message } });

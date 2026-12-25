@@ -699,7 +699,9 @@ it('quotes and submits a Facebook campaign without media when text only is selec
   render(<CampaignPlannerTab userProfile={null} />);
   fireEvent.change(screen.getByPlaceholderText('Mô tả chiến dịch bạn muốn tạo...'), { target: { value: 'Thông báo nghỉ lễ' } });
   fireEvent.click(screen.getByRole('button', { name: 'Thiết lập nhanh' }));
-  fireEvent.click(screen.getByRole('checkbox', { name: /Chỉ đăng văn bản/ }));
+  const textOnly = screen.getByRole('checkbox', { name: /Chỉ đăng văn bản.*Bài Facebook chưa có ảnh/ });
+  expect(textOnly.closest('footer')).toBeTruthy();
+  fireEvent.click(textOnly);
   expect(screen.queryByRole('button', { name: 'Media AI cho bài chưa gán' })).toBeNull();
   const run = screen.getByRole('button', { name: 'Tạo chiến dịch' }) as HTMLButtonElement;
   await waitFor(() => expect(run.disabled).toBe(false));

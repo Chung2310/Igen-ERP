@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, prefer-const */
 import { loadAgentSkill } from "../agents/campaign-utils";
-import { planInBatches, type ReportProgress } from "../campaign-planning";
+import { planningTimeouts, planInBatches, type ReportProgress } from "../campaign-planning";
 import {
   buildFaithfulVisualGuardrail,
   extractSourceBrief,
@@ -671,7 +671,7 @@ Trả về JSON đúng schema.`;
         },
         images: input.images,
         maxRetries: 1,
-        timeoutMs: 60_000,
+        ...planningTimeouts(),
         fallbackOnForbidden: true,
       });
 

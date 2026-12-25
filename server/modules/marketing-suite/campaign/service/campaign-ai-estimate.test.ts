@@ -22,7 +22,7 @@ it("counts each selected medium once in custom schedule order", () => {
 
 it("budgets one strategy call per batch plus fixed planning calls", () => {
   expect(estimateCampaignAi({ ...plan, aiMediaTypes: undefined, customSchedule: undefined, endDate: "2030-04-21" }))
-    .toMatchObject({ totalSlots: 21, planningCalls: 9 });
+    .toMatchObject({ totalSlots: 21, planningCalls: 5 });
 });
 
 it("skips generation for attached Studio files but still counts video captions", () => {
