@@ -4,6 +4,7 @@ import { randomUUID } from "crypto";
 import { MarketingCampaignSlotModel } from "../model/marketing-campaign-slot.model.ts";
 import { MarketingCampaignModel } from "../model/marketing-campaign.model.ts";
 import { CampaignOrchestratorService } from "../service/agents/campaign-orchestrator.service.ts";
+import { finalizeCampaignContentPreparation } from "../service/campaign-review-state.service";
 import { campaignQueueService } from "./campaign-queue";
 
 const redisConfig = {
@@ -59,11 +60,11 @@ export function initCampaignWorkers() {
             .select("campaignId companyCode awaitingIgenCut")
             .lean();
         if (slotScope?.awaitingIgenCut) return {status:"waiting_for_igencut"};
-          const campaignIsActive = slotScope && await MarketingCampaignModel.exists({
+        const campaignIsActive = slotScope && await MarketingCampaignModel.exists({
             _id: slotScope.campaignId,
             companyCode: slotScope.companyCode,
-            status: "active",
-          });
+          status: { $in: jobName === "publish" ? ["active"] : ["active", "preparing"] },
+        });
         if (!campaignIsActive) return { status: "skipped_inactive_campaign" };
 
         if (jobName === "prepare") {
@@ -106,7 +107,7 @@ export function initCampaignWorkers() {
 
             // Auto-chaining next phase
             const updatedSlot = await MarketingCampaignSlotModel.findById(slotId);
-            if (!await MarketingCampaignModel.exists({ _id: slotScope.campaignId, companyCode: slotScope.companyCode, status: "active" })) return { status: "skipped_inactive_campaign" };
+            if (!await MarketingCampaignModel.exists({ _id: slotScope.campaignId, companyCode: slotScope.companyCode, status: { $in: ["active", "preparing"] } })) return { status: "skipped_inactive_campaign" };
             if (updatedSlot) {
               if (updatedSlot.status === "retrying" || updatedSlot.status === "needs_attention") {
                 console.warn(
@@ -120,6 +121,7 @@ export function initCampaignWorkers() {
                 await campaignQueueService.addVerifyJob(slotId);
               }
             }
+            await finalizeCampaignContentPreparation(String(slotScope.campaignId), slotScope.companyCode);
 
             console.log(`[Campaign Worker] Hoàn thành prepare cho slot: ${slotId}`);
             return { status: "success" };
@@ -151,10 +153,11 @@ export function initCampaignWorkers() {
             console.log(`[Campaign Worker] Hoàn thành media cho slot: ${slotId}`);
 
             const updatedSlot = await MarketingCampaignSlotModel.findById(slotId);
-            if (!await MarketingCampaignModel.exists({ _id: slotScope.campaignId, companyCode: slotScope.companyCode, status: "active" })) return { status: "skipped_inactive_campaign" };
+            if (!await MarketingCampaignModel.exists({ _id: slotScope.campaignId, companyCode: slotScope.companyCode, status: { $in: ["active", "preparing"] } })) return { status: "skipped_inactive_campaign" };
             if (updatedSlot && updatedSlot.status === "verifying") {
               await campaignQueueService.addVerifyJob(slotId);
             }
+            await finalizeCampaignContentPreparation(String(slotScope.campaignId), slotScope.companyCode);
 
             return { status: "success" };
           } catch (err: unknown) {
@@ -182,6 +185,7 @@ export function initCampaignWorkers() {
 
           try {
             await CampaignOrchestratorService.orchestrateVerify(slotId, lockId);
+            await finalizeCampaignContentPreparation(String(slotScope.campaignId), slotScope.companyCode);
             console.log(`[Campaign Worker] Hoàn thành verify cho slot: ${slotId}`);
             return { status: "success" };
           } catch (err: unknown) {

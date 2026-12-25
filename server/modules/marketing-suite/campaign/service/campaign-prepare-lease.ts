@@ -19,7 +19,7 @@ export function createCampaignPrepareLease(slot: IMarketingCampaignSlot, lockId:
     status: { $in: PREPARE_STATUSES }, lockExpiresAt: { $gt: new Date() },
   });
   const assertActive = async () => {
-    if (lost || !await guardCampaignSlot(String(slot._id), lockId) || !await MarketingCampaignSlotModel.exists(scope())) {
+    if (lost || !await guardCampaignSlot(String(slot._id), lockId, true) || !await MarketingCampaignSlotModel.exists(scope())) {
       lost = true;
       throw lostLease();
     }

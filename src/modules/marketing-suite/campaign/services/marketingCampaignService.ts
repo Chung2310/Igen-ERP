@@ -1,7 +1,7 @@
 import { getAccessToken } from '../../shared/services/authService';
 import type { CampaignAiEstimate } from '../../../../../shared/marketing-suite/subscription';
 
-export type CampaignStatus = 'draft' | 'active' | 'paused' | 'completed' | 'cancelled' | 'failed';
+export type CampaignStatus = 'draft' | 'preparing' | 'active' | 'paused' | 'completed' | 'cancelled' | 'failed';
 
 export type CampaignActivationIssue = {
   code: string;

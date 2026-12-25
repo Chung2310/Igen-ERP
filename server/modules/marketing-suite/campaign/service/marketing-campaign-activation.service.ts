@@ -55,8 +55,8 @@ export function collectCampaignDraftActivationIssues(input: {
   for (const [index, slot] of input.slots.entries()) {
     const slotId = slot._id ? String(slot._id) : undefined;
     const slotLabel = `Bài #${index + 1}`;
-    if (slot.status !== "planned") {
-      issues.push({ code: "SLOT_NOT_PLANNED", slotId, message: `${slotLabel} không còn ở trạng thái lên kế hoạch. Hãy tải lại dữ liệu trước khi khởi chạy.` });
+    if (!["planned", "awaiting_assets", "pending_approval", "ready_to_publish", "needs_attention", "failed"].includes(slot.status)) {
+      issues.push({ code: "SLOT_NOT_READY", slotId, message: `${slotLabel} vẫn đang được chuẩn bị. Hãy đợi nội dung hoàn tất trước khi khởi chạy.` });
     }
     if (!input.enabledPlatforms.includes(slot.platform)) {
       issues.push({ code: "PLATFORM_NOT_ENABLED", slotId, message: `${slotLabel} dùng ${slot.platform} nhưng nền tảng này chưa được chọn trong phần thiết lập.` });
@@ -64,7 +64,8 @@ export function collectCampaignDraftActivationIssues(input: {
     if (slot.platform === "TikTok" && !["video", "human-video"].includes(slot.mediaType)) {
       issues.push({ code: "TIKTOK_VIDEO_REQUIRED", slotId, message: `${slotLabel} trên TikTok phải dùng video trước khi khởi chạy chiến dịch.` });
     }
-    if (!input.immediate && slot.scheduledAt.getTime() - now.getTime() < MINIMUM_ACTIVATION_LEAD_MS) {
+    const requiresContentPreparation = !["pending_approval", "ready_to_publish"].includes(slot.status);
+    if (!input.immediate && requiresContentPreparation && slot.scheduledAt.getTime() - now.getTime() < MINIMUM_ACTIVATION_LEAD_MS) {
       issues.push({ code: "SCHEDULE_TOO_SOON", slotId, message: `${slotLabel} lúc ${formatScheduledAt(slot.scheduledAt, input.timezone)} cần cách hiện tại ít nhất 15 phút để worker chuẩn bị nội dung.` });
     }
   }

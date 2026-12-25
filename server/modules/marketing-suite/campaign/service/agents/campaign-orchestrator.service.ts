@@ -266,14 +266,14 @@ export class CampaignOrchestratorService {
       if (!scope) return;
       return withAiUsage({ companyCode: scope.companyCode, campaignId: String(scope.campaignId), slotId }, () => this.orchestratePrepare(slotId, lockId));
     }
-    if (!await guardCampaignSlot(slotId, lockId)) return;
+    if (!await guardCampaignSlot(slotId, lockId, true)) return;
     const slot = await MarketingCampaignSlotModel.findOne({ _id: slotId, lockId, status: "generating" });
     if (!slot) return;
 
     const campaign = await MarketingCampaignModel.findOne({
       _id: slot.campaignId,
       companyCode: slot.companyCode,
-      status: "active",
+      status: { $in: ["active", "preparing"] },
     });
     if (!campaign) {
       await releaseWithFailure(slotId, lockId, "prepare", new Error("Chiến dịch liên kết không hoạt động hoặc không tồn tại."));
@@ -414,7 +414,7 @@ export class CampaignOrchestratorService {
       await lease.assertActive();
       // Serialize the final content/order/slot commit with cancellation and lease recovery.
       const nextStatus = await MarketingCampaignSlotModel.db.transaction(async (session) => {
-        if (!await MarketingCampaignModel.exists({ _id: campaign._id, companyCode: slot.companyCode, status: "active" }).session(session)) return null;
+        if (!await MarketingCampaignModel.exists({ _id: campaign._id, companyCode: slot.companyCode, status: { $in: ["active", "preparing"] } }).session(session)) return null;
         const fenced = await MarketingCampaignSlotModel.updateOne(lease.scope(), { $set: { lockedAt: new Date() } }, { session });
         if (!fenced.matchedCount) return null;
         // Create Marketing Content once; retries reuse the record for this slot.
@@ -598,7 +598,7 @@ export class CampaignOrchestratorService {
       if (!scope) return;
       return withAiUsage({ companyCode: scope.companyCode, campaignId: String(scope.campaignId), slotId }, () => this.orchestrateMedia(slotId, lockId));
     }
-    if (!await guardCampaignSlot(slotId, lockId)) return;
+    if (!await guardCampaignSlot(slotId, lockId, true)) return;
     const slot = await MarketingCampaignSlotModel.findOne({
       _id: slotId,
       lockId,
@@ -609,7 +609,7 @@ export class CampaignOrchestratorService {
     const campaign = await MarketingCampaignModel.findOne({
       _id: slot.campaignId,
       companyCode: slot.companyCode,
-      status: "active",
+      status: { $in: ["active", "preparing"] },
     });
     if (!campaign) {
       await releaseWithFailure(slotId, lockId, "media", new Error("Chiến dịch liên kết không hoạt động hoặc không tồn tại."));
@@ -723,7 +723,7 @@ export class CampaignOrchestratorService {
         // Run Media Creator Agent (AI Generation)
         await MediaCreatorAgentService.createMedia(slot, campaign, async () => {
           const [active, owned] = await Promise.all([
-            MarketingCampaignModel.exists({ _id: campaign._id, companyCode: slot.companyCode, status: "active" }),
+            MarketingCampaignModel.exists({ _id: campaign._id, companyCode: slot.companyCode, status: { $in: ["active", "preparing"] } }),
             MarketingCampaignSlotModel.exists({ _id: slotId, lockId, status: "generating_media" }),
           ]);
           if (!active || !owned) throw new Error("Đã dừng nối video vì chiến dịch hoặc bài đăng không còn hoạt động.");
@@ -774,7 +774,7 @@ export class CampaignOrchestratorService {
       if (!scope) return;
       return withAiUsage({ companyCode: scope.companyCode, campaignId: String(scope.campaignId), slotId }, () => this.orchestrateVerify(slotId, lockId));
     }
-    if (!await guardCampaignSlot(slotId, lockId)) return;
+    if (!await guardCampaignSlot(slotId, lockId, true)) return;
     const slot = await MarketingCampaignSlotModel.findOne({
       _id: slotId,
       lockId,
@@ -785,7 +785,7 @@ export class CampaignOrchestratorService {
     const campaign = await MarketingCampaignModel.findOne({
       _id: slot.campaignId,
       companyCode: slot.companyCode,
-      status: "active",
+      status: { $in: ["active", "preparing"] },
     });
     if (!campaign) {
       await releaseWithFailure(slotId, lockId, "verify", new Error("Chiến dịch liên kết không hoạt động hoặc không tồn tại."));
