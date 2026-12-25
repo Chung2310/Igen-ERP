@@ -29,6 +29,7 @@ export type PublicErpPurchaseStatus = {
 export type PublicErpPurchasePayment = {
   orderCode: number;
   token: string;
+  setupToken?: string;
   checkoutUrl: string;
   amountVnd: number;
   qrImage: string;
@@ -53,6 +54,13 @@ export const publicErpPurchaseService = {
       body: JSON.stringify(input),
     });
     return parseResponse<PublicErpPurchasePayment>(response);
+  },
+  setInitialPassword: async (orderCode: number, setupToken: string, password: string) => {
+    const response = await fetch(`/api/v1/public/erp-purchase/${orderCode}/initial-password`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ setupToken, password }),
+    });
+    return parseResponse<{ accountPasswordSet: boolean }>(response);
   },
   status: async (orderCode: string, token: string) => {
     const params = new URLSearchParams({ token });
