@@ -67,6 +67,7 @@ export interface OpenRouterChatParams {
   allowFallback?: boolean;
   /** Allow scoped callers to try the configured fallback when OpenRouter denies the primary model. */
   fallbackOnForbidden?: boolean;
+  beforeAttempt?: () => Promise<void>;
   /** Internal recovery for structured output; never accepts an arbitrary model. */
   fallbackOnly?: boolean;
   messages: OpenRouterMessage[];
@@ -74,6 +75,8 @@ export interface OpenRouterChatParams {
   temperature?: number;
   maxTokens?: number;
   timeoutMs?: number;
+  /** Give each model the full timeout, still bounded by deadlineAt. */
+  timeoutPerModel?: boolean;
   deadlineAt?: number;
   /** Return JSON object (response_format: json_object) */
   jsonMode?: boolean;
@@ -121,7 +124,7 @@ export async function openrouterChat(params: OpenRouterChatParams): Promise<{ te
         ...(primary ? {} : { maxRetries: 1 }),
         timeoutMs: Math.max(1, Math.floor(Math.min(
           timeoutMs,
-          primary && allowFallback ? (attemptDeadlineAt - Date.now()) / 2 : attemptDeadlineAt - Date.now(),
+          primary && allowFallback && !params.timeoutPerModel ? (attemptDeadlineAt - Date.now()) / 2 : attemptDeadlineAt - Date.now(),
         ))),
       },
       apiKey,
@@ -132,7 +135,8 @@ export async function openrouterChat(params: OpenRouterChatParams): Promise<{ te
   try {
     return await run(params.fallbackOnly ? ERP_LLM_FALLBACK_MODEL : ERP_LLM_MODEL, !params.fallbackOnly);
   } catch (error) {
-    if (!allowFallback || !canUseFallback(error) || Date.now() >= deadlineAt) throw error;
+    if (!allowFallback || !canUseFallback(error)) throw error;
+    if (!params.timeoutPerModel && Date.now() >= deadlineAt) throw error;
     // Give the fallback its own configured timeout after the primary spends its
     // share. An explicit caller deadline remains the hard upper bound.
     const fallbackDeadlineAt = Math.min(params.deadlineAt ?? Infinity, Date.now() + timeoutMs);
@@ -214,6 +218,7 @@ async function openrouterChatUnmetered(params: OpenRouterChatParams, apiKey: str
     message.role === "user" && Array.isArray(message.content) && message.content.some(part => part.type === "image_url"));
 
   for (let attempt = 1; attempt <= totalAttempts; attempt++) {
+    if (params.beforeAttempt) await params.beforeAttempt();
     const remainingMs = deadlineAt === undefined ? undefined : deadlineAt - Date.now();
     if (remainingMs !== undefined && remainingMs <= 0) throw new Error("[OpenRouter] Reply deadline exceeded");
     const finishAttempt = beginChatAiAttempt(mappedModel, hasImagePayload, params.operation);

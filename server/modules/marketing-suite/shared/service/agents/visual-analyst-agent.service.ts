@@ -1,3 +1,4 @@
+import { campaignModelTimeouts, isCampaignTimeout } from "../../../campaign/service/campaign-planning";
 import { ERP_LLM_MODEL } from "../../../../../../shared/llm-model";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { createHash } from "crypto";
@@ -223,7 +224,8 @@ export class VisualAnalystAgentService {
 
   public static async analyze(
     slot: IMarketingCampaignSlot,
-    campaign: IMarketingCampaign
+    campaign: IMarketingCampaign,
+    beforeAttempt?: () => Promise<void>,
   ): Promise<VisualAnalysis> {
     const driveUrls = slot.realImageDriveUrls || [];
     const directUrls = slot.realImageDirectUrls || [];
@@ -303,6 +305,9 @@ Chỉ ghi nhận những gì thực sự nhìn thấy. Đọc chính xác chữ 
       let result;
       try {
         result = await openrouterChat({
+          ...campaignModelTimeouts(),
+          beforeAttempt,
+          maxRetries: 1,
           model,
           messages: [
             {
@@ -316,9 +321,13 @@ Chỉ ghi nhận những gì thực sự nhìn thấy. Đọc chính xác chữ 
           responseSchema,
         });
       } catch (err: any) {
+        if (isCampaignTimeout(err) || err?.code === "CAMPAIGN_SLOT_LEASE_LOST") throw err;
         console.warn(`[VisualAnalyst] Gọi model ${model} thất bại: ${err?.message || err}. Thử lại với ${ERP_LLM_MODEL}...`);
         try {
           result = await openrouterChat({
+            ...campaignModelTimeouts(),
+            beforeAttempt,
+            maxRetries: 1,
             model: ERP_LLM_MODEL,
             messages: [
               {
@@ -332,6 +341,7 @@ Chỉ ghi nhận những gì thực sự nhìn thấy. Đọc chính xác chữ 
             responseSchema,
           });
         } catch (fallbackErr: any) {
+          if (isCampaignTimeout(fallbackErr) || fallbackErr?.code === "CAMPAIGN_SLOT_LEASE_LOST") throw fallbackErr;
           console.error(`[VisualAnalyst] Cả model fallback cũng thất bại: ${fallbackErr?.message || fallbackErr}. Sử dụng tri thức mặc định.`);
           const staticFallback = {
             summary: defaultFallbackText,

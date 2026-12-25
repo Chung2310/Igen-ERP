@@ -18,10 +18,12 @@ export interface GenerateTextConfig {
   images?: string[];
   maxRetries?: number;
   timeoutMs?: number;
+  timeoutPerModel?: boolean;
   deadlineAt?: number;
   fallbackModel?: string;
   allowImageFallback?: boolean;
   fallbackOnForbidden?: boolean;
+  beforeAttempt?: OpenRouterChatParams["beforeAttempt"];
   fallbackMaxRetries?: number;
   fallbackTimeoutMs?: number;
   maxTokens?: number;

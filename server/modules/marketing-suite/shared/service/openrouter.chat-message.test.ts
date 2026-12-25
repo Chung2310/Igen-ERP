@@ -1,3 +1,4 @@
+import { campaignModelTimeouts } from "../../campaign/service/campaign-planning";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { generateReplyCompletion } from "../../message/service/ai-reply-provider";
 import { readTelecomInvoice } from "../../message/service/telecom-invoice-ocr";
@@ -125,4 +126,32 @@ it("uses OPENROUTER_API_KEY for knowledge uploads that require AI extraction", a
   expect(status).toHaveBeenCalledWith(200);
   expect(json).toHaveBeenCalledWith(expect.objectContaining({ text: "Kịch bản tư vấn mẫu." }));
   expect(usedKeys()).toEqual(["Bearer erp-test-key"]);
+});
+
+it("does not send a fallback request after campaign pause", async () => {
+  const stopped = Object.assign(new Error("paused"), { code: "CAMPAIGN_SLOT_LEASE_LOST" });
+  const beforeAttempt = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(stopped);
+  fetchMock.mockRejectedValueOnce(new DOMException("timed out", "TimeoutError"));
+  await expect(generateText("test/model", "post", { beforeAttempt, maxRetries: 1 })).rejects.toBe(stopped);
+  expect(beforeAttempt).toHaveBeenCalledTimes(2);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+it("allows five minutes per campaign model even when the primary uses all five minutes", async () => {
+  const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+  const timer = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => new AbortController().signal);
+  try {
+    fetchMock.mockImplementationOnce(async () => {
+      now.mockReturnValue(1_300_000);
+      throw new DOMException("timed out", "TimeoutError");
+    }).mockResolvedValueOnce(reply("recovered"));
+    const limits = campaignModelTimeouts();
+    expect(limits.deadlineAt).toBe(1_600_000);
+    const result = await generateText("test/model", "post", { ...limits, maxRetries: 1 });
+    expect(result.text).toBe("recovered");
+    expect(timer.mock.calls).toEqual([[300_000], [300_000]]);
+  } finally {
+    timer.mockRestore();
+    now.mockRestore();
+  }
 });

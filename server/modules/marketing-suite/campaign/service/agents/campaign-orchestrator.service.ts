@@ -1,3 +1,4 @@
+import { isCampaignTimeout } from "../campaign-planning";
 import { createHash } from "crypto";
 import mongoose from "mongoose";
 import { getAiUsageContext, withAiUsage } from "../../../shared/service/ai-subscription.service";
@@ -148,13 +149,14 @@ async function getResearchContext(
   slot: InstanceType<typeof MarketingCampaignSlotModel>,
   campaign: InstanceType<typeof MarketingCampaignModel>,
   save: () => Promise<void>,
+  assertActive: () => Promise<void>,
 ): Promise<{ context: string; knowledge: string }> {
   const fingerprint = ResearcherAgentService.fingerprint(slot, campaign);
   let analysis = slot.researchAnalysis;
 
   if (!analysis || analysis.fingerprint !== fingerprint) {
     await walletService.checkBalance(campaign.createdBy, API_COSTS.CAMPAIGN_RESEARCH);
-    analysis = await ResearcherAgentService.research(slot, campaign);
+    analysis = await ResearcherAgentService.research(slot, campaign, assertActive);
     slot.researchAnalysis = analysis;
     slot.transitions.push({
       from: slot.status,
@@ -222,6 +224,7 @@ async function getVisualContext(
   slot: InstanceType<typeof MarketingCampaignSlotModel>,
   campaign: InstanceType<typeof MarketingCampaignModel>,
   save: () => Promise<void>,
+  assertActive: () => Promise<void>,
 ): Promise<string> {
   const fingerprint = VisualAnalystAgentService.fingerprint(slot, campaign);
   let analysis = slot.visualAnalysis;
@@ -230,7 +233,7 @@ async function getVisualContext(
     const imageCount = slot.ingestedMedia?.length || slot.realImageDirectUrls?.length || 0;
     const expectedCost = API_COSTS.CAMPAIGN_VISION * Math.ceil(imageCount / 8);
     await walletService.checkBalance(campaign.createdBy, expectedCost);
-    analysis = await VisualAnalystAgentService.analyze(slot, campaign);
+    analysis = await VisualAnalystAgentService.analyze(slot, campaign, assertActive);
     slot.visualAnalysis = analysis;
     slot.transitions.push({
       from: slot.status,
@@ -328,9 +331,9 @@ export class CampaignOrchestratorService {
         let researchContext = { context: "", knowledge: "" };
         let visualContext = "";
         if (!manualBodyText) {
-          researchContext = await getResearchContext(slot, campaign, lease.save);
+          researchContext = await getResearchContext(slot, campaign, lease.save, lease.assertActive);
           await lease.assertActive();
-          visualContext = await getVisualContext(slot, campaign, lease.save);
+          visualContext = await getVisualContext(slot, campaign, lease.save, lease.assertActive);
         }
 
         slot.status = "writing";
@@ -375,7 +378,7 @@ export class CampaignOrchestratorService {
         emitSlotUpdate(slot);
 
         // Run Researcher Agent
-        const researchContext = await getResearchContext(slot, campaign, lease.save);
+        const researchContext = await getResearchContext(slot, campaign, lease.save, lease.assertActive);
 
         // Step B: Move to "writing" status
         slot.status = "writing";
@@ -545,22 +548,25 @@ export class CampaignOrchestratorService {
       }
     } catch (error: unknown) {
       if (isPrepareLeaseLost(error)) return;
-      const msg = error instanceof Error ? error.message : String(error);
+      const timedOut = isCampaignTimeout(error);
+      const msg = timedOut
+        ? "Quá thời gian chờ khi chuẩn bị bài. Hệ thống đã dừng tự thử lại. Thử lại thủ công có thể phát sinh thêm phí AI."
+        : error instanceof Error ? error.message : String(error);
       const statusCode = typeof error === "object" && error !== null
         ? Number((error as { statusCode?: unknown }).statusCode || 0)
         : 0;
       const isBudgetError = statusCode === 402;
       const attemptsExhausted = slot.attemptCount >= 2;
-      const targetStatus = isBudgetError || attemptsExhausted ? "needs_attention" : "retrying";
-      const errorType = isBudgetError ? "budget" : attemptsExhausted ? "terminal" : "retryable";
-      console.error(`[Orchestrator] Error during slot ${slotId} prepare phase:`, error);
+      const targetStatus = timedOut || isBudgetError || attemptsExhausted ? "needs_attention" : "retrying";
+      const errorType = timedOut ? "provider" : isBudgetError ? "budget" : attemptsExhausted ? "terminal" : "retryable";
+      console.error(`[Orchestrator] Error during slot ${slotId} prepare phase (${slot.status}):`, error);
       // Retry transient failures with a cap; budget exhaustion requires user attention.
       const changed = await MarketingCampaignSlotModel.updateOne(
         lease.scope(),
         {
           $set: {
             status: targetStatus,
-            prepareAt: new Date(Date.now() + 5 * 60000), // Retry in 5 minutes
+            ...(targetStatus === "retrying" && { prepareAt: new Date(Date.now() + 5 * 60000) }),
             lockId: null,
             lockedAt: null,
             lockExpiresAt: null,
