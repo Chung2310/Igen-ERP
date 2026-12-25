@@ -19,12 +19,12 @@ it("hides the employee range hint visually while preserving accessible validatio
   expect(screen.queryByRole("button", { name: /Khôi phục quy mô mẫu/ })).toBeNull();
 });
 
-it("shows the temporary total for the default annual Basic package only", () => {
+it("shows the standard Basic monthly and annual prices for the default scale", () => {
   render(<LandingPricing />);
-  expect(screen.getByText("10.000")).toBeTruthy();
-  expect(screen.getByText("Tổng 10.000 đ / 12 tháng")).toBeTruthy();
+  expect(screen.getByText("750.000")).toBeTruthy();
+  expect(screen.getByText("Tổng 9.000.000 đ / 12 tháng")).toBeTruthy();
   fireEvent.change(screen.getByLabelText("Nhân sự"), { target: { value: "11" } });
-  expect(screen.queryByText("Tổng 10.000 đ / 12 tháng")).toBeNull();
+  expect(screen.queryByText("Tổng 9.000.000 đ / 12 tháng")).toBeNull();
 });
 
 it("lets the purchaser set a password in the checkout popup if the email fails", async () => {
@@ -37,7 +37,7 @@ it("lets the purchaser set a password in the checkout popup if the email fails",
     }
     return Response.json({ data: {
       orderCode: 12345678, token: "status-only", setupToken: "one-time", customer: body.customer,
-      transferContent: "IGERP012345ABCDEF", amountVnd: 10000, qrImage: "data:image/png;base64,AA==",
+      transferContent: "IGERP012345ABCDEF", amountVnd: 9_000_000, qrImage: "data:image/png;base64,AA==",
       status: "activated", accountSetupEmailStatus: "failed", accountPasswordSet: false,
     } });
   });

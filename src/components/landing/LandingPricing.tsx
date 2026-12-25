@@ -4,7 +4,7 @@ import {
   initialIndustryPricingSelection,
   industryPackages,
   industryModulePrices,
-  quotePublicErp,
+  quoteErp,
   scaleFields,
   type IndustryPackage,
   type IndustryModuleCode,
@@ -168,16 +168,16 @@ export function LandingPricing() {
   const [payment, setPayment] = useState<Payment>("year");
   const [checkoutSelection, setCheckoutSelection] = useState<CheckoutSelection | null>(null);
 
-  const liveResult = quotePublicErp(scale, payment, industryPricing);
+  const liveResult = quoteErp(scale, payment, industryPricing);
   const isScaleValid = liveResult.quotes.length > 0;
   const effectiveScale = isScaleValid ? scale : validScale;
-  const { quotes } = isScaleValid ? liveResult : quotePublicErp(validScale, payment, industryPricing);
+  const { quotes } = isScaleValid ? liveResult : quoteErp(validScale, payment, industryPricing);
   const recommendedQuote = quotes.find(plan => plan.code === "advanced") ?? quotes[0] ?? null;
 
   const handleScaleChange = (field: ScaleField, rawValue: string) => {
     const next: Scale = { ...scale, [field]: rawValue };
     setScale(next);
-    if (quotePublicErp(next, payment, industryPricing).quotes.length) {
+    if (quoteErp(next, payment, industryPricing).quotes.length) {
       setValidScale(next);
     }
   };
@@ -429,10 +429,10 @@ export function LandingPricing() {
 
                   <p className="mt-1 tabular-nums" aria-live="polite" aria-atomic="true">
                     <strong className="text-3xl font-extrabold text-primary sm:text-4xl">
-                      {number.format(plan.testPrice ? plan.due : plan.monthly)}
+                      {number.format(plan.monthly)}
                     </strong>
                   </p>
-                  <p className="mt-0.5 text-xs text-on-surface-variant">{plan.testPrice ? "VNĐ/năm" : "VNĐ/tháng"}</p>
+                  <p className="mt-0.5 text-xs text-on-surface-variant">VNĐ/tháng</p>
 
                   <p className="mt-1 text-xs text-on-surface-variant tabular-nums">
                     Tổng {number.format(plan.due)} đ / {plan.months} tháng

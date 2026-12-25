@@ -251,7 +251,7 @@ it("activates a new tenant and charges exactly one operator for its first admin"
   expect(await sourceUsage("User", company!.code)).toEqual({ employees: 1, operators: 1, sales: 0 });
 });
 
-it("charges the temporary public Basic total through PayOS while retaining standard renewal pricing", async () => {
+it("charges the standard annual Basic price through PayOS", async () => {
   const create = vi.fn().mockResolvedValue({
     checkoutUrl: "https://example.test/checkout", accountName: "ERP", accountNumber: "1", qrCode: "qr",
   });
@@ -259,10 +259,10 @@ it("charges the temporary public Basic total through PayOS while retaining stand
     planCode: "basic", payment: "year", scale: seats, industryPackage: "none",
     customer: { companyName: "Demo", contactName: "Admin", email: "basic-test@example.test", phone: "0123456789" },
   }, "https://example.test", { paymentRequests: { create } });
-  expect(create).toHaveBeenCalledWith(expect.objectContaining({ amount: 10000 }));
-  expect(order.amountVnd).toBe(10000);
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({ amount: 9_000_000 }));
+  expect(order.amountVnd).toBe(9_000_000);
   const saved = await PublicErpPurchaseOrderModel.findOne({ orderCode: order.orderCode });
-  expect(saved?.amountVnd).toBe(10000);
+  expect(saved?.amountVnd).toBe(9_000_000);
   expect(saved?.contract?.pricing?.due).toBe(quote.due);
 });
 
@@ -297,6 +297,7 @@ it("matches public registration by the exact SePay QR reference and activates on
     expect(order.transferContent).toMatch(/^IGERP[A-F0-9]{12}$/);
     const qr = new URL(order.qrImage);
     expect(qr.searchParams.get("addInfo")).toBe(order.transferContent);
+    expect(order.amountVnd).toBe(9_000_000);
     expect(qr.searchParams.get("amount")).toBe(String(order.amountVnd));
     expect(order.checkoutUrl).toBe("");
     expect(order.setupToken).toMatch(/^[a-f0-9]{64}$/);

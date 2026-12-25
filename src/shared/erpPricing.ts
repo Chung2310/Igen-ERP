@@ -199,23 +199,6 @@ export function quoteErp(scale: Scale, payment: Payment, selectionInput: Selecti
   return { errors, quotes };
 }
 
-// Temporary public checkout test. Keep the standard contract basis for renewals.
-const publicBasicTestTotal: number | null = 10_000;
-
-export function quotePublicErp(scale: Scale, payment: Payment, selection: IndustryPricingSelection) {
-  const result = quoteErp(scale, payment, selection);
-  const testTotal = publicBasicTestTotal;
-  const defaultAnnual = payment === "year" && scale.employees === "10" && scale.operators === "3" &&
-    scale.sales === "1" && scale.branches === "1" && selection.industryPackage === "none" &&
-    selection.secondIndustryPackage === "none" && selection.extraModules.length === 0;
-  return { ...result, quotes: result.quotes.map(plan => {
-    const testPrice = testTotal !== null && defaultAnnual && plan.code === "basic";
-    const due = testPrice ? testTotal : plan.due;
-    return { ...plan, contractDue: plan.due, testPrice, due, monthly: due / plan.months,
-      baseDue: due - plan.industryPackageDue, listMonthly: testPrice ? due / plan.months : plan.listMonthly };
-  }) };
-}
-
 /** Retains the original v5 calculation for existing contracts and renewal checks. */
 export function quoteErpV5(scale: Scale, payment: Payment, industryPackage: LegacyIndustryPackage = "none") {
   const errors: Partial<Record<ScaleField, string>> = {};
