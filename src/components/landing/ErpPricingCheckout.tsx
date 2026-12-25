@@ -237,7 +237,7 @@ export function ErpPricingCheckout({ selection, onClose }: { selection: Checkout
               <p className="text-center text-sm font-medium text-on-surface">Quét mã để thanh toán đơn #{paymentOrder.orderCode}</p>
             </div>
             <dl className="grid content-start gap-3 rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 text-sm sm:p-5">
-              <div className="border-b border-outline-variant pb-2"><dt className="text-on-surface-variant">Ngân hàng · BIN</dt><dd className="mt-0.5 font-medium tabular-nums text-on-surface">{paymentOrder.bankBin}</dd></div>
+              <div className="border-b border-outline-variant pb-2"><dt className="text-on-surface-variant">Ngân hàng</dt><dd className="mt-0.5 font-medium tabular-nums text-on-surface">{paymentOrder.bankBin}</dd></div>
               <div className="border-b border-outline-variant pb-2"><dt className="text-on-surface-variant">Số tài khoản</dt><dd className="mt-0.5 font-medium tabular-nums text-on-surface">{paymentOrder.accountNumber}</dd></div>
               <div className="border-b border-outline-variant pb-2"><dt className="text-on-surface-variant">Chủ tài khoản</dt><dd className="mt-0.5 font-medium text-on-surface">{paymentOrder.accountName}</dd></div>
               <div className="border-b border-outline-variant pb-2"><dt className="text-on-surface-variant">Số tiền chuyển</dt><dd className="mt-0.5 font-semibold tabular-nums text-on-surface">{number.format(paymentOrder.amountVnd)} đ</dd></div>
@@ -245,9 +245,9 @@ export function ErpPricingCheckout({ selection, onClose }: { selection: Checkout
             </dl>
           </div>
           <CustomerDetailsSummary customer={paymentOrder.customer} />
-          <a href={paymentOrder.checkoutUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-10 items-center justify-center rounded-lg border border-outline-variant px-3 py-2 text-sm font-medium text-on-surface-variant hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+          {paymentOrder.checkoutUrl && <a href={paymentOrder.checkoutUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-10 items-center justify-center rounded-lg border border-outline-variant px-3 py-2 text-sm font-medium text-on-surface-variant hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
             Mở trang thanh toán PayOS (thẻ mới)
-          </a>
+          </a>}
           <ErpPurchaseReturnStatus payment={paymentOrder} onStatusChange={status => {
             setPaymentStatus(status.status);
             setAccountSetupEmailStatus(status.accountSetupEmailStatus);
