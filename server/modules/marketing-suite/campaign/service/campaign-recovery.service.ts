@@ -1,4 +1,5 @@
 import { MarketingCampaignModel } from "../model/marketing-campaign.model";
+import { campaignWorkFilter } from "../campaign-work";
 import { MarketingCampaignSlotModel } from "../model/marketing-campaign-slot.model";
 import { MarketingContentModel } from "../model/marketing-content.model";
 import { campaignQueueService } from "../queue/campaign-queue";
@@ -13,7 +14,7 @@ const PREPARE_PHASES = ["generating", "researching", "writing", "scoring"] as co
 /** Recover persisted work; provider requests with an unknown outcome require review. */
 export async function recoverCampaignSlots(options?: { campaignId?: string }) {
   const now = new Date();
-  const campaigns = await MarketingCampaignModel.find({ status: { $in: ["active", "preparing"] }, ...(options?.campaignId ? { _id: options.campaignId } : {}) }).select("_id companyCode").lean();
+  const campaigns = await MarketingCampaignModel.find({ ...campaignWorkFilter("prepare"), ...(options?.campaignId ? { _id: options.campaignId } : {}) }).select("_id companyCode status").lean();
   if (!campaigns.length) return;
   const scope = { $or: campaigns.map((campaign) => ({ campaignId: campaign._id, companyCode: campaign.companyCode })) };
   const unlocked = [{ lockExpiresAt: null }, { lockExpiresAt: { $lte: now } }];
@@ -51,6 +52,9 @@ export async function recoverCampaignSlots(options?: { campaignId?: string }) {
   }
 
   const cutoff = new Date(now.getTime() - FACEBOOK_CALLBACK_TIMEOUT_MS);
+  scope.$or = campaigns.filter(campaign => campaign.status === "active")
+    .map(campaign => ({ campaignId: campaign._id, companyCode: campaign.companyCode }));
+  if (!scope.$or.length) return;
   const waiting = await MarketingCampaignSlotModel.find({ $and: [scope, { $or: unlocked }], platform: "Facebook", status: "publishing", publishRequestedAt: { $lte: cutoff } }).limit(RECOVERY_BATCH_LIMIT).lean();
   for (const slot of waiting) {
     const content = slot.marketingContentId && await MarketingContentModel.findOne({ _id: slot.marketingContentId, companyCode: slot.companyCode, campaignSlotId: slot._id }).lean();

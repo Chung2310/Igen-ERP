@@ -67,6 +67,7 @@ export interface UploadedSlotMediaInput {
   mediaType: "image" | "video";
   contentId?: string;
   expectedUpdatedAt?: Date;
+  postMediaUpload?: boolean;
 }
 
 export async function assertUploadedSlotMediaInput(input: UploadedSlotMediaInput) {
@@ -119,7 +120,12 @@ export async function syncUploadedSlotMedia(input: UploadedSlotMediaInput, persi
       // A retry can reconstruct the card from these inputs after a partial save.
       $set: { realImageDriveUrls: [], realImageDirectUrls: urls, mediaSource: "upload", mediaType: input.mediaType, status: nextStatus, lockId, lockedAt: now, lockExpiresAt: new Date(now.getTime() + 20 * 60_000), ...(contentId ? { marketingContentId: contentId } : {}) },
       $unset: Object.fromEntries(resetFields.map((key) => [key, 1])),
-      $push: { transitions: { from: slot.status, to: nextStatus, reason: "Đã ghi nhận nguồn media mới trước khi đồng bộ Order và bài đăng.", at: now } },
+      $push: { transitions: {
+        from: slot.status, to: nextStatus, at: now,
+        ...(input.postMediaUpload && slot.status === "awaiting_assets" && nextStatus === "generating_media"
+          ? { postMediaUpload: true, reason: "Đã bổ sung tệp cho bài đang chờ media." }
+          : { reason: "Đã ghi nhận nguồn media mới trước khi đồng bộ Order và bài đăng." }),
+      } },
     },
     { returnDocument: "after" }
   ).lean();

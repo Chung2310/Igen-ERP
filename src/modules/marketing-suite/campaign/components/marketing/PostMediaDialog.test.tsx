@@ -52,6 +52,16 @@ it('saves only the chosen slot, sends the album in display order and does not cl
   expect(onClose).toHaveBeenCalledOnce();
 });
 
+it.each([false, true])('explains scheduling only when saving will queue the post (TikTok: %s)', async videoOnly => {
+  vi.mocked(resourceService.list).mockResolvedValue([]);
+  render(<PostMediaDialog campaignId="campaign" slotId="third" title="Bài 3" updatedAt="v1"
+    status="awaiting_assets" videoOnly={videoOnly} existing={[]} onSaved={vi.fn()} onClose={vi.fn()} />);
+  const button = await screen.findByRole('button', { name: videoOnly ? 'Lưu tệp' : 'Lưu và xếp hàng đăng' });
+  expect(button.hasAttribute('disabled')).toBe(true);
+  expect(button.hasAttribute('aria-describedby')).toBe(!videoOnly);
+  expect(Boolean(screen.queryByText(/Bài sẽ tự động đăng theo lịch/))).toBe(!videoOnly);
+});
+
 it('does not offer edits while publishing or processing', () => {
   expect(canChooseMedia('planned')).toBe(true);
   expect(canChooseMedia('awaiting_assets')).toBe(true);

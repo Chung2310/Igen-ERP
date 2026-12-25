@@ -233,7 +233,7 @@ function CampaignDetail({
                 className="ml-auto inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-xs text-on-primary hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {activating ? <Loader2 size={14} aria-hidden="true" className="motion-safe:animate-spin" /> : <Play size={14} aria-hidden="true" />}
-                Xác nhận & khởi chạy
+                Khởi chạy
               </button>
             )}
           </CampaignWeeks>
@@ -249,6 +249,14 @@ function CampaignDetail({
             </div>
           ) : campaignDetail ? (
             <>
+              {campaignStatus === 'draft' && campaignDetail.campaign.prepareInDraft && (
+                <p role="status" className="mb-3 text-pretty text-sm tabular-nums text-on-surface-variant">
+                  Đã có nội dung cho {campaignDetail.slots.filter(slot => slot.content?.bodyText?.trim()).length}/{campaignDetail.slots.length} bài.
+                  {campaignDetail.campaign.campaignType === 'single'
+                    ? ' Bạn có thể chỉnh sửa bản nháp trước khi bấm “Khởi chạy”.'
+                    : ' Chưa bài nào được đăng. Khi bạn khởi chạy, các bài sẵn sàng sẽ được đăng theo lịch.'}
+                </p>
+              )}
               {activationIssues.length > 0 && (
                 <div role="alert" className="mb-5 rounded-xl border border-error/20 bg-error/5 p-4 text-xs text-error">
                   <p>Chưa thể khởi chạy chiến dịch. Hãy xử lý các mục sau:</p>
@@ -273,7 +281,7 @@ function CampaignDetail({
                       </button>
                     ))}
                   </div>
-                  {onRetryAll && campaignDetail.campaign.status === 'active' && (
+                  {onRetryAll && (campaignDetail.campaign.status === 'active' || campaignDetail.campaign.prepareInDraft) && (
                     <button
                       type="button"
                       disabled={retryingAll}

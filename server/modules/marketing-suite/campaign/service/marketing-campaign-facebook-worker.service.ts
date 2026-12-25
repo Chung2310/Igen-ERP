@@ -1,4 +1,6 @@
 import { randomUUID } from "crypto";
+import { MarketingCampaignModel } from "../model/marketing-campaign.model";
+import { campaignWorkFilter } from "../campaign-work";
 import { Types } from "mongoose";
 import { MarketingCampaignSlotStatus } from "../interface/marketing-campaign-slot.interface.ts";
 import type { MarketingCampaignPlatform } from "../interface/marketing-campaign.interface.ts";
@@ -50,6 +52,7 @@ async function claimSlots(input: {
   const now = new Date();
   const leaseFilter = [{ lockExpiresAt: { $exists: false } }, { lockExpiresAt: null }, { lockExpiresAt: { $lte: now } }];
   const baseFilter = {
+    campaignId: { $in: await MarketingCampaignModel.distinct("_id", campaignWorkFilter(input.nextStatus === "publishing" ? "publish" : "media")) },
     awaitingIgenCut: { $ne:true },
     status: { $in: input.statuses },
     $or: leaseFilter,

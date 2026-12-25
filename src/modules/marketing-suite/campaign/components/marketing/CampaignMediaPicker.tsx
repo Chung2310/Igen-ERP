@@ -10,6 +10,7 @@ import { validateEditorMediaMetadata } from '../../../shared/services/videoProje
 import { fileType, MediaFileName, MediaPreview, type MediaFile } from './campaignMediaFiles';
 
 type PickerProps = {
+  queueOnSave?: boolean;
   chooseSource?: () => void;
   title: string;
   videoOnly: boolean;
@@ -26,7 +27,7 @@ const focus = 'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-vis
 const iconButton = cn('inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-on-surface-variant hover:bg-surface-container', focus);
 const primaryButton = cn('inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-on-primary enabled:hover:bg-primary/90', focus);
 
-export function CampaignMediaPicker({ chooseSource, title, videoOnly, renderSource, imageOnly, restrictToImages, initial = [], existing, onClose, onConfirm }: PickerProps) {
+export function CampaignMediaPicker({ queueOnSave, chooseSource, title, videoOnly, renderSource, imageOnly, restrictToImages, initial = [], existing, onClose, onConfirm }: PickerProps) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState(initial);
@@ -262,10 +263,13 @@ export function CampaignMediaPicker({ chooseSource, title, videoOnly, renderSour
         </aside>
       </div>
       {error && <p role="alert" className="px-4 py-2 text-sm text-error">{error}</p>}
+      {queueOnSave && <p id={id + '-queue'} className="shrink-0 px-4 py-2 text-pretty text-sm text-on-surface-variant sm:px-6">
+        Bài sẽ tự động đăng theo lịch. Nếu đã đến giờ, bài sẽ được đăng ngay khi tệp sẵn sàng.
+      </p>}
       <footer className="flex shrink-0 justify-end gap-3 border-t border-outline-variant px-4 py-3 sm:px-6">
         <button type="button" disabled={saving} onClick={onClose} className={cn('rounded-lg px-4 font-medium hover:bg-surface-container', focus)}>Hủy</button>
-        <button type="button" disabled={saving || (!files.length && (savedPost || !initial.length))} onClick={confirm} className={primaryButton}>
-          {saving ? 'Đang lưu…' : savedPost ? existing?.length ? 'Thay tệp' : 'Lưu tệp' : 'Xác nhận'}
+        <button type="button" aria-describedby={queueOnSave ? id + '-queue' : undefined} disabled={saving || (!files.length && (savedPost || !initial.length))} onClick={confirm} className={primaryButton}>
+          {saving ? 'Đang lưu…' : queueOnSave ? 'Lưu và xếp hàng đăng' : savedPost ? existing?.length ? 'Thay tệp' : 'Lưu tệp' : 'Xác nhận'}
         </button>
       </footer>
     </section>

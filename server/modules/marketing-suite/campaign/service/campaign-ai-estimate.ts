@@ -53,7 +53,7 @@ export function estimateCampaignAi(input: CampaignAiEstimateInput, durations = n
   const batches = Math.ceil(slots.length / STRATEGY_BATCH_SIZE);
   const planningCalls = 2 + batches; // Research, strategy batches, content matrix.
   const researchCalls = slots.length;
-  const verificationCalls = slots.length;
+  const verificationCalls = 0; // Readiness checks do not call an AI model.
   const candidateCalls = slots.length * candidates * 2; // Generate and score each candidate.
   for (const { post, image, video } of input.studioPrompts || []) {
     const slot = slots[post - 1];
@@ -101,10 +101,12 @@ export function estimateCampaignAi(input: CampaignAiEstimateInput, durations = n
       if (slots[post - 1].platform === "TikTok" && plan.tool !== "image-motion" && plan.ratio !== "9:16") throw new Error("TikTok cần video dọc 9:16.");
     }
   }
-  const generated = types?.filter((_, index) => !supplied.has(index + 1) && (!input.studioPlans || plans.has(index + 1)));
+  const needsMedia = (platform: string) => input.mediaPolicy !== "text" || platform !== "Facebook";
+  const generated = types?.filter((_, index) => !supplied.has(index + 1) &&
+    (input.studioPlans ? plans.has(index + 1) : needsMedia(slots[index].platform)));
   const videoCalls = generated?.filter(type => type === "video").length ?? 0;
   const imageCalls = generated ? generated.length - videoCalls + (input.studioPlans ?? []).reduce((extra, plan) => extra + (plan.tool === "image" || plan.tool === "infographic" ? (plan.count ?? 1) - 1 : 0), 0) : input.imageMode === "ai" && input.mediaPolicy !== "video"
-    ? slots.filter((slot) => slot.platform !== "TikTok").length : 0;
+    ? slots.filter((slot) => slot.platform !== "TikTok" && needsMedia(slot.platform)).length : 0;
   const captionCalls = input.captionMode && input.captionMode !== "none"
     ? (types ? types.filter(type => type === "video").length : slots.length) * (input.captionMode === "combined" ? 2 : 1) : 0;
   const estimatedCalls = planningCalls + researchCalls + verificationCalls + candidateCalls + imageCalls + videoCalls + captionCalls;

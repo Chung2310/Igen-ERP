@@ -1,4 +1,5 @@
 import { CompanyModel } from "../../../../model/company.model";
+import { campaignWorkFilter } from "../campaign-work";
 import { includesCompleteFeatures } from "../../../../service/erp-features";
 import { MarketingCampaignSlotModel } from "../model/marketing-campaign-slot.model.ts";
 import { MarketingCampaignModel } from "../model/marketing-campaign.model.ts";
@@ -145,7 +146,7 @@ export async function scanAndEnqueueDueSlots(options?: {
 }): Promise<{ enqueued: number; deferred: number; slotIds: string[] }> {
   const now = new Date();
   await migrateLegacyMonthlyPreparationSchedules(options?.campaignId);
-  const campaignFilter: Record<string, unknown> = { status: { $in: ["active", "preparing"] } };
+  const campaignFilter: Record<string, unknown> = campaignWorkFilter("prepare");
   if (options?.campaignId) campaignFilter._id = options.campaignId;
   if (options?.platform) campaignFilter.platforms = options.platform;
 

@@ -143,6 +143,7 @@ export interface IMarketingCampaignSlot extends Document {
     occurredAt: Date;
   };
   transitions: Array<{
+    postMediaUpload?: boolean;
     from?: MarketingCampaignSlotStatus;
     to: MarketingCampaignSlotStatus;
     reason?: string;

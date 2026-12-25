@@ -685,6 +685,7 @@ export default function CampaignContentSheet({ campaign, labels }: CampaignConte
           }} />}
       </CampaignTimeline>
       {mediaTarget?.slotUpdatedAt && <PostMediaDialog
+        status={campaign.status === 'active' ? String(mediaTarget.system.status) : undefined}
         campaignId={campaignId} slotId={mediaTarget.slotId} updatedAt={mediaTarget.slotUpdatedAt}
         title={String(mediaTarget.system.title || mediaTarget.system.topicBrief || mediaTarget.system.platform)}
         videoOnly={mediaTarget.system.platform === 'TikTok'} imageOnly={mediaTarget.system.platform === 'Zalo'} existing={mediaTarget.mediaUrls || []}

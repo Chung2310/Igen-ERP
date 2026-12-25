@@ -2,6 +2,22 @@ import { getCampaignMediaUploadFolder } from "../../shared/campaign-media-upload
 
 export type PostMedia = { post: number; urls: string[] };
 
+export function resolveInitialMediaType(input: {
+  platform: string;
+  suggested: "image" | "video" | "human-video" | "text";
+  upload?: "image" | "video";
+  hasVideo: boolean;
+  hasPlan: boolean;
+  mediaPolicy?: string;
+}) {
+  if (input.platform === "Zalo") return "image";
+  if (input.upload) return input.upload;
+  if (input.hasVideo) return "video";
+  if (input.platform === "TikTok") return input.suggested === "human-video" ? "human-video" : "video";
+  if (input.platform === "Facebook" && input.mediaPolicy === "text" && !input.hasPlan) return "text";
+  return input.suggested;
+}
+
 export function resolvePostMedia(company: string, owner: string, entries: PostMedia[], schedule: { platform: string }[], allowed: boolean, renderPosts: ReadonlySet<number> = new Set()) {
   const slots = new Map<number, { type: "image" | "video"; urls: string[] }>();
   for (const { post, urls } of entries) {

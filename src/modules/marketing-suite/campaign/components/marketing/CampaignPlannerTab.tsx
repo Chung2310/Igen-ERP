@@ -123,6 +123,7 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
   const [imageMode, setImageMode] = useState<'ai' | 'order'>('order');
   const [setupStep, setSetupStep] = useState<'schedule' | 'media' | 'quick'>('schedule');
   const quick = setupStep === 'quick';
+  const [textOnly, setTextOnly] = useState(false);
   const [quickMedia, setQuickMedia] = useState<'1:1' | '9:16' | '16:9' | 'video'>('1:1');
   const [videoDrafts,setVideoDrafts] = useState<VideoDraft[]>([]);
   const [videoKey, setVideoKey] = useState<string>();
@@ -257,21 +258,24 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
 
   // Polling for campaign detail modal
   useEffect(() => {
-    if (!selectedCampaignId || !campaignDetail || campaignDetail.campaign.status !== 'active') return;
-
+    if (!selectedCampaignId || !campaignDetail) return;
+    const preparingDraft = campaignDetail.campaign.status === 'draft' && campaignDetail.campaign.prepareInDraft;
+    if (!preparingDraft && campaignDetail.campaign.status !== 'active') return;
+    let current = true;
     const interval = setInterval(() => {
       if (document.hidden) return; // Skip if tab is in background
       marketingCampaignService.detail(selectedCampaignId)
         .then((res) => {
+          if (!current) return;
           setCampaignDetail({
             campaign: res.campaign,
             slots: res.slots as CampaignSlot[],
           });
         })
         .catch(console.error);
-    }, 60000); // 60 seconds
+    }, preparingDraft ? 10000 : 60000);
 
-    return () => clearInterval(interval);
+    return () => { current = false; clearInterval(interval); };
   }, [selectedCampaignId, campaignDetail]);
 
   async function loadCampaigns(page = 1) {
@@ -614,6 +618,7 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
       return;
     }
     setInitialBrief(message);
+    setTextOnly(false);
     setShowChannels(false);
     setCreationError('');
     setBriefWarning(null);
@@ -745,11 +750,16 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
     return aiChoices[label] ?? 'image';
   });
   const suppliedPosts = [...supplied].sort((a,b) => a - b);
-  const autoTypes = aiMediaTypes.filter((_, index) => !supplied.has(index + 1) && !studioLocks.has(index + 1) && !customPlans[index + 1]);
+  const unassigned = (index: number) => !supplied.has(index + 1) && !studioLocks.has(index + 1) && !customPlans[index + 1];
+  const facebookPost = (index: number) => selectedPlatforms[index % selectedPlatforms.length] === 'Facebook';
+  const canUseText = aiMediaTypes.some((_, index) => unassigned(index) && facebookPost(index));
+  const useText = textOnly && canUseText;
+  const autoTypes = aiMediaTypes.filter((_, index) => unassigned(index) && !(useText && facebookPost(index)));
   const studioPlans = aiMediaTypes.flatMap((type, i) => {
     const post = i + 1;
     if (supplied.has(post) || studioLocks.has(post)) return [];
     if (customPlans[post]) return [customPlans[post]];
+    if (useText && facebookPost(i)) return [];
     if (isSinglePost && (!quick || type !== 'video')) return [];
     if (!quick && imageMode !== 'ai') return [];
     const plan = defaultStudioPlan(post, type, imageRatio);
@@ -757,7 +767,7 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
     if (ref && (type === 'video' || ref.kind === 'image')) plan.refs = [ref];
     return [plan];
   });
-  const usesStudio = isSinglePost ? imageMode === 'ai' || (quick && !supplied.has(1)) : studioPlans.length > 0;
+  const usesStudio = isSinglePost ? !useText && (imageMode === 'ai' || (quick && !supplied.has(1))) : studioPlans.length > 0;
   const quickMediaLabel = isSinglePost ? 'Media AI cho bài đăng' : 'Media AI cho bài chưa gán';
   const changePostsPerDay = (value: number) => {
     setPostsPerDay(value);
@@ -798,13 +808,13 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
       candidateCount: 3,
       qualityMode,
       publishMode: isTikTokOnly ? 'manual' : (isSinglePost ? 'auto' : publishMode),
-      publishNow: isSinglePost,
+      publishOnLaunch: isSinglePost,
       imageMode: usesStudio ? 'ai' : 'order',
       studioPlans: studioPlans.length ? studioPlans.map(plan => ({ ...plan, refs: plan.refs?.map(({kind, name, mime}) => ({kind, name, mime})) })) : undefined,
       studioImageRatio: usesStudio && aiMediaTypes.includes('image') ? imageRatio : undefined,
       studioFilePosts: usesStudio && suppliedPosts.length ? suppliedPosts : undefined,
       aiMediaTypes: usesStudio ? aiMediaTypes : undefined,
-      mediaPolicy: isTikTokOnly ? 'video' : 'auto',
+      mediaPolicy: isTikTokOnly ? 'video' : useText ? 'text' : 'auto',
       customSchedule: !isSinglePost && Object.keys(customSchedule).length > 0 ? customSchedule : undefined,
       apifySources: CAMPAIGN_RESEARCH_SOURCES,
     };
@@ -886,18 +896,15 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
       }
       const result = await marketingCampaignService.create({ ...input, studioPlans: prepared.length ? prepared : undefined, images, renderVideos, postMedia }, setCreationProgress);
       const { campaign } = result;
-      let nextStep = campaign.status === 'draft'
-        ? 'Nội dung các bài đã được chuẩn bị. Bạn có thể xem lại, chỉnh sửa nếu cần rồi xác nhận khởi chạy.'
-        : '';
+      let nextStep = isSinglePost
+        ? 'AI đang viết bài. Bạn có thể xem và chỉnh sửa bản nháp trước khi bấm “Khởi chạy”.'
+        : 'AI đang viết nội dung từng bài. Bạn có thể xem và chỉnh sửa trong chi tiết chiến dịch. Bài chỉ được đăng sau khi bạn khởi chạy.';
       if (renderVideos.length) {
-        nextStep = result.onlineDevices === 0
+        nextStep += (nextStep ? ' ' : '') + (result.onlineDevices === 0
           ? 'Đang chờ iGenCut. Hãy mở iGenCut trên máy tính và đăng nhập bằng tài khoản đã tạo chiến dịch để bắt đầu dựng video.'
-          : `Video đã vào hàng chờ dựng trên iGenCut. Bạn có ${result.onlineDevices} máy đang kết nối.`;
-      } else if (isSinglePost && campaign.status !== 'draft') {
-        nextStep = result.preparation.deferred > 0 ? 'Bài đang chờ được xử lý.' : 'Mình đang chuẩn bị nội dung.';
-        if (!isTikTokCampaign) nextStep += ` Bài sẽ được đăng lên ${selectedPlatform === 'Zalo' ? 'Zalo OA' : 'Facebook'} ngay khi sẵn sàng.`;
+          : `Video đã vào hàng chờ dựng trên iGenCut. Bạn có ${result.onlineDevices} máy đang kết nối.`);
       }
-      if (input.studioPlans?.length && campaign.status === 'active') {
+      if (input.studioPlans?.length) {
         nextStep += (nextStep ? ' ' : '') + 'AI đang chuẩn bị media cho ' + input.studioPlans.length + ' bài theo cấu hình đã lưu.';
       }
       if (isTikTokCampaign) {
@@ -1099,7 +1106,7 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
       Chỉnh sửa {videoDrafts.length} video
     </button>}
     {!!studioPlans.length && <p className="text-pretty text-xs text-on-surface-variant">
-      {isSinglePost && !isTikTokCampaign ? 'Đã lưu cấu hình. AI sẽ tạo media khi bạn bấm “Tạo và đăng ngay”.' : 'AI chỉ tạo media sau khi bạn xác nhận tạo chiến dịch.'}
+      {isSinglePost ? 'Đã lưu cấu hình. AI sẽ tạo media khi bạn bấm “Tạo bản nháp”.' : 'AI chỉ tạo media sau khi bạn xác nhận tạo chiến dịch.'}
     </p>}
     </section>
   );
@@ -1256,7 +1263,7 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
                     <h3 className="pt-1 font-semibold">iGen AI</h3>
                     {campaign && message.created && <>
                       <p className="text-pretty">
-                        Mình đã tạo {single ? 'yêu cầu đăng bài' : 'kế hoạch cho chiến dịch'} <strong>“{campaign.title}”</strong>{single && <> trên {campaign.platforms.join(' và ')}</>}.
+                        Mình đã tạo {single ? 'bản nháp' : 'kế hoạch cho chiến dịch'} <strong>“{campaign.title}”</strong>{single && <> trên {campaign.platforms.join(' và ')}</>}.
                       </p>
                       {!single && <p className="text-pretty tabular-nums">
                         Kế hoạch gồm <strong>{campaign.statistics.totalSlots} bài</strong> trên <strong>{campaign.platforms.join(' và ')}</strong>,{' '}
@@ -1390,7 +1397,7 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
                   {(suppliedPosts.length > 0 || Object.keys(customPlans).length > 0) && <p className="text-xs tabular-nums text-on-surface-variant">Giữ media và cấu hình đã chọn cho {suppliedPosts.length + Object.keys(customPlans).length} bài.</p>}
                 </div>}
                 {isSinglePost ? !isTikTokOnly && <p className="text-pretty text-sm text-on-surface-variant">
-                  Bài sẽ được đăng ngay khi nội dung và media sẵn sàng.
+                  AI sẽ viết bài để bạn xem và chỉnh sửa. Bài chỉ được đăng sau khi bạn bấm “Khởi chạy”.
                 </p> : isTikTokOnly ? !quick && <p className="text-sm text-on-surface-variant">Mỗi video TikTok cần bạn xác nhận trước khi đăng.</p> :
                   <label className="flex items-center gap-2 text-sm">
                     <input type="checkbox" checked={publishMode === 'auto'} onChange={event => setPublishMode(event.target.checked ? 'auto' : 'manual')} className="size-4 accent-primary" />
@@ -1408,6 +1415,13 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
                   onApply={next => { setCustomSchedule(next); setShowCustomSchedule(false); }}
                 />}
             </fieldset>}
+            {(quick || setupStep === 'media') && canUseText && (
+              <label className="flex min-h-10 items-center gap-2 text-pretty text-sm">
+                <input type="checkbox" checked={textOnly} disabled={loading} className="size-4 shrink-0 accent-primary"
+                  onChange={event => setTextOnly(event.target.checked)} />
+                {isSinglePost ? 'Chỉ đăng văn bản trên Facebook' : 'Chỉ đăng văn bản cho các bài Facebook chưa gán ảnh hoặc video'}
+              </label>
+            )}
             {setupStep === 'media' && <>
               {isSinglePost && isTikTokCampaign && <p className="text-pretty text-sm text-on-surface-variant">Bạn cần xác nhận video trước khi đăng lên TikTok.</p>}
               {mediaPicker}
@@ -1471,7 +1485,7 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
               </div>
               {setupStep !== 'schedule' ? (
                 <CampaignCreateAction onCredits={setStudioCredits} input={buildCampaignInput()} loading={loading} scheduleInvalid={!!scheduleError || quickInvalid || needsVideo}
-                  label={quick && !isSinglePost ? 'Chạy' : isSinglePost ? (isTikTokCampaign ? 'Tạo nội dung TikTok' : 'Tạo và đăng ngay') : 'Tạo chiến dịch'}
+                  label={isSinglePost ? 'Tạo bản nháp' : 'Tạo chiến dịch'}
                   onCreate={handleCreateCampaign} />
               ) : (
                 <button type="button" disabled={loading || !!scheduleError} onClick={() => setSetupStep('media')}
@@ -1618,7 +1632,7 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
           scoring: 'AI đang đánh giá chất lượng...',
           awaiting_assets: 'Chờ bổ sung media',
           generating_media: 'AI đang chuẩn bị media...',
-          verifying: 'AI đang kiểm tra chất lượng...',
+          verifying: 'Đang chuẩn bị đăng',
           pending_approval: 'Chờ duyệt',
           ready_to_publish: 'Sẵn sàng đăng',
           publishing: 'Đang kết nối nền tảng để đăng...',
@@ -1633,15 +1647,15 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
           const result = await marketingCampaignService.activate(campaignId);
           setCampaigns((current) => current.map((item) => item._id === result.campaign._id ? result.campaign : item));
           setChatCampaign((current) => current?._id === result.campaign._id ? result.campaign : current);
+          const launchMessage = result.campaign.campaignType === 'single'
+            ? result.campaign.platforms.includes('TikTok') ? 'Đã khởi chạy. Bạn cần xác nhận video trước khi đăng lên TikTok.' : 'Đã khởi chạy. Bài sẽ được đăng khi sẵn sàng.'
+            : 'Chiến dịch đã khởi chạy. Các bài sẵn sàng sẽ được đăng theo lịch.';
           setChatMessages((current) => chatCampaign?._id === result.campaign._id
-            ? [...current, { role: 'assistant', text: 'Chiến dịch đã khởi chạy. Mình sẽ chuẩn bị các bài theo lịch bạn đã xác nhận.', campaignId }]
+            ? [...current, { role: 'assistant', text: launchMessage, campaignId }]
             : current);
           const detail = await marketingCampaignService.detail(campaignId);
           setCampaignDetail({ campaign: detail.campaign, slots: detail.slots as CampaignSlot[] });
-          const preparationMessage = result.preparation.enqueued > 0
-            ? ` ${result.preparation.enqueued} bài đã được đưa vào hàng đợi chuẩn bị.`
-            : ' Các bài sẽ được chuẩn bị theo lịch đã xác nhận.';
-          toast.success(`Đã khởi chạy chiến dịch.${preparationMessage}`);
+          toast.success(launchMessage);
           void loadCampaigns(1);
         }}
         onRetrySlot={async (campaignId, slotId) => {

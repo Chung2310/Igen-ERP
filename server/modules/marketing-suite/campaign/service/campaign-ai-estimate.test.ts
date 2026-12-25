@@ -8,8 +8,14 @@ const plan: CampaignAiEstimateInput = {
   aiMediaTypes: ["video", "video", "image"],
 };
 
+it("skips media costs for text-only Facebook posts while retaining TikTok video", () => {
+  expect(estimateCampaignAi({ ...plan, mediaPolicy: "text" })).toMatchObject({ videoCalls: 1, imageCalls: 0 });
+  expect(estimateCampaignAi({ ...plan, mediaPolicy: "text", platforms: ["Facebook"], aiMediaTypes: undefined }))
+    .toMatchObject({ imageCalls: 0, videoCalls: 0, mediaCredits: 0 });
+});
+
 it("counts each selected medium once in custom schedule order", () => {
-  expect(estimateCampaignAi(plan)).toMatchObject({ videoCalls: 2, imageCalls: 1, estimatedCalls: 30, estimatedCredits: 31, maximumCalls: 63 });
+  expect(estimateCampaignAi(plan)).toMatchObject({ videoCalls: 2, imageCalls: 1, verificationCalls: 0, estimatedCalls: 27, estimatedCredits: 28, maximumCalls: 60 });
   expect(estimateCampaignAi({ ...plan, captionMode: "combined" }).captionCalls).toBe(4);
   expect(estimateCampaignAi({ ...plan, aiMediaTypes: undefined })).toMatchObject({ videoCalls: 0, imageCalls: 2 });
 });
@@ -20,10 +26,10 @@ it("budgets one strategy call per batch plus fixed planning calls", () => {
 });
 
 it("skips generation for attached Studio files but still counts video captions", () => {
-  expect(estimateCampaignAi({ ...plan, studioFilePosts: [1, 2, 3] })).toMatchObject({ mediaCredits: 0, estimatedCredits: 27 });
-  expect(estimateCampaignAi({ ...plan, aiMediaTypes: undefined, imageMode: "order" })).toMatchObject({ mediaCredits: 0, estimatedCredits: 27 });
+  expect(estimateCampaignAi({ ...plan, studioFilePosts: [1, 2, 3] })).toMatchObject({ mediaCredits: 0, estimatedCredits: 24 });
+  expect(estimateCampaignAi({ ...plan, aiMediaTypes: undefined, imageMode: "order" })).toMatchObject({ mediaCredits: 0, estimatedCredits: 24 });
   expect(estimateCampaignAi({ ...plan, studioFilePosts: [2, 3], captionMode: "combined" }))
-    .toMatchObject({ videoCalls: 1, imageCalls: 0, captionCalls: 4, estimatedCredits: 32 });
+    .toMatchObject({ videoCalls: 1, imageCalls: 0, captionCalls: 4, estimatedCredits: 29 });
   expect(() => estimateCampaignAi({ ...plan, studioFilePosts: [4] })).toThrow(/ngoài lịch/);
   expect(() => estimateCampaignAi({ ...plan, postMedia: [{ post: 2 }] })).toThrow(/media AI/);
 });
@@ -72,7 +78,7 @@ it("prices explicit Studio settings only and rejects conflicts with supplied med
     { post: 3, tool: "infographic" as const, ratio: "1:1" as const, tier: "nano-banana-pro-2k" as const },
   ];
   expect(estimateCampaignAi({ ...plan, studioPlans })).toMatchObject({
-    videoCalls: 1, imageCalls: 1, mediaCredits: 35, estimatedCalls: 29, estimatedCredits: 62,
+    videoCalls: 1, imageCalls: 1, mediaCredits: 35, estimatedCalls: 26, estimatedCredits: 59,
   });
   expect(() => estimateCampaignAi({ ...plan, studioPlans, studioFilePosts: [3] })).toThrow(/đã gắn/);
   expect(() => estimateCampaignAi({ ...plan, studioPlans: [studioPlans[0], studioPlans[0]] })).toThrow();

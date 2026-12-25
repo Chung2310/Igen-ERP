@@ -1,6 +1,11 @@
 import type { MarketingCampaignPlatform } from "../interface/marketing-campaign.interface.ts";
 
 const MINIMUM_ACTIVATION_LEAD_MS = 15 * 60 * 1000;
+const DRAFT_SLOT_STATES = new Set([
+  "planned", "queued", "generating", "researching", "writing", "scoring", "retrying",
+  "awaiting_assets", "generating_media", "verifying", "pending_approval", "ready_to_publish",
+  "needs_attention", "failed",
+]);
 
 export interface CampaignActivationSlot {
   _id?: unknown;
@@ -39,6 +44,7 @@ function formatScheduledAt(value: Date, timezone: string) {
 }
 
 export function collectCampaignDraftActivationIssues(input: {
+  prepareInDraft?: boolean;
   immediate?: boolean;
   slots: CampaignActivationSlot[];
   enabledPlatforms: MarketingCampaignPlatform[];
@@ -55,7 +61,7 @@ export function collectCampaignDraftActivationIssues(input: {
   for (const [index, slot] of input.slots.entries()) {
     const slotId = slot._id ? String(slot._id) : undefined;
     const slotLabel = `Bài #${index + 1}`;
-    if (!["planned", "awaiting_assets", "pending_approval", "ready_to_publish", "needs_attention", "failed"].includes(slot.status)) {
+    if (input.prepareInDraft ? !DRAFT_SLOT_STATES.has(slot.status) : !["planned", "awaiting_assets", "pending_approval", "ready_to_publish", "needs_attention", "failed"].includes(slot.status)) {
       issues.push({ code: "SLOT_NOT_READY", slotId, message: `${slotLabel} vẫn đang được chuẩn bị. Hãy đợi nội dung hoàn tất trước khi khởi chạy.` });
     }
     if (!input.enabledPlatforms.includes(slot.platform)) {
@@ -64,8 +70,9 @@ export function collectCampaignDraftActivationIssues(input: {
     if (slot.platform === "TikTok" && !["video", "human-video"].includes(slot.mediaType)) {
       issues.push({ code: "TIKTOK_VIDEO_REQUIRED", slotId, message: `${slotLabel} trên TikTok phải dùng video trước khi khởi chạy chiến dịch.` });
     }
-    const requiresContentPreparation = !["pending_approval", "ready_to_publish"].includes(slot.status);
-    if (!input.immediate && requiresContentPreparation && slot.scheduledAt.getTime() - now.getTime() < MINIMUM_ACTIVATION_LEAD_MS) {
+    if (!input.immediate && input.prepareInDraft && slot.scheduledAt <= now) {
+      issues.push({ code: "SCHEDULE_TOO_SOON", slotId, message: `${slotLabel} đã qua giờ đăng. Hãy chọn giờ mới trước khi khởi chạy.` });
+    } else if (!input.immediate && !input.prepareInDraft && !["pending_approval", "ready_to_publish"].includes(slot.status) && slot.scheduledAt.getTime() - now.getTime() < MINIMUM_ACTIVATION_LEAD_MS) {
       issues.push({ code: "SCHEDULE_TOO_SOON", slotId, message: `${slotLabel} lúc ${formatScheduledAt(slot.scheduledAt, input.timezone)} cần cách hiện tại ít nhất 15 phút để worker chuẩn bị nội dung.` });
     }
   }
@@ -73,6 +80,7 @@ export function collectCampaignDraftActivationIssues(input: {
 }
 
 export function assertCampaignDraftCanActivate(input: {
+  prepareInDraft?: boolean;
   immediate?: boolean;
   slots: CampaignActivationSlot[];
   enabledPlatforms: MarketingCampaignPlatform[];
