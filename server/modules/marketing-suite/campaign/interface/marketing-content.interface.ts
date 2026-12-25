@@ -31,6 +31,10 @@ export interface IMarketingContent extends Document {
   publishError?: string | null;
   zaloArticleId?: string;
   tiktokPostId?: string;
+  tiktokDeliveries?: Array<{
+    integrationId: string; userId?: string; status: string; publishId?: string;
+    postId?: string; shareUrl?: string; error?: string;
+  }>;
   tiktokPublishId?: string;
   tiktokShareUrl?: string;
   tiktokProvider?: string;

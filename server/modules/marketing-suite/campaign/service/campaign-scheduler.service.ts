@@ -410,10 +410,23 @@ export async function syncCampaignMetricsIfDue(now = Date.now()) {
   }
 }
 
+let checkingTikTok = false;
+async function reconcileTikTok() {
+  if (checkingTikTok) return;
+  checkingTikTok = true;
+  try {
+    const { tiktokService } = await import("../../shared/service/tiktok.service");
+    await tiktokService.reconcilePendingPublishes({ limit: 10 });
+  } finally {
+    checkingTikTok = false;
+  }
+}
+
 async function runCampaignScan() {
   if (scanRunning) return;
   scanRunning = true;
   try {
+    void reconcileTikTok().catch(() => console.warn("[Campaign Scheduler] TikTok status check unavailable"));
     void checkDueFacebookPages().catch(() => console.warn("[Campaign Scheduler] Facebook verification unavailable"));
     void syncCampaignMetricsIfDue().catch(error => console.error("[Campaign Scheduler] Metrics sync error:", error));
     await recoverCampaignSlots();
