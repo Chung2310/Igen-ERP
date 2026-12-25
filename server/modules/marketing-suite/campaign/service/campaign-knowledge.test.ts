@@ -129,6 +129,9 @@ it("uses Page-scoped brand and product facts in planning, writing and scoring a 
     "Xu hướng trên mạng", undefined, knowledge,
   );
   expect(mocks.generate).toHaveBeenCalledTimes(5);
+  for (const [, , config] of mocks.generate.mock.calls.slice(1)) {
+    expect(config).toMatchObject({ timeoutMs: 300_000, timeoutPerModel: true, maxRetries: 1, beforeAttempt: expect.any(Function) });
+  }
   for (const [, prompt] of mocks.generate.mock.calls) expect(prompt).toContain(plan);
   expect(winner.bodyText).toBe(grounded);
   expect(winner.score).toBe(95);

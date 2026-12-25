@@ -5,7 +5,7 @@ import { marketingCampaignService } from "./marketing-campaign.service";
 import { CampaignOrchestratorService } from "./agents/campaign-orchestrator.service";
 import { MarketingCampaignSlotModel } from "../model/marketing-campaign-slot.model";
 import { MarketingContentModel } from "../model/marketing-content.model";
-import { scanAndEnqueueDuePublishSlots } from "./campaign-scheduler.service";
+import { scanAndEnqueueDuePublishSlots, scanAndEnqueueDueSlots } from "./campaign-scheduler.service";
 import { marketingCampaignFacebookWorkerService } from "./marketing-campaign-facebook-worker.service";
 import { defaultStudioPlan } from "../../../../../shared/marketing-suite/campaign-studio";
 
@@ -110,6 +110,34 @@ it.each([
     expect(await MarketingCampaignSlotModel.findById(writing!._id).lean()).toMatchObject({ status: "writing", lockId: "test" });
     expect(mocks.prepare).toHaveBeenCalledTimes(2);
     expect(mocks.publish).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.unstubAllEnvs();
+    await mongoose.disconnect();
+    await mongo.stop();
+  }
+}, 120000);
+
+it("stops automatic preparation after a provider timeout and waits for manual retry", async () => {
+  vi.clearAllMocks();
+  const mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
+  vi.stubEnv("DISABLE_LOCAL_MOCKS", "true");
+  try {
+    await mongoose.connect(mongo.getUri());
+    const { campaign } = await marketingCampaignService.create("TEST", "tester", {
+      campaignType: "campaign", startDate: "2099-01-01", endDate: "2099-01-01", postingTimes: ["09:00"],
+      postsPerDay: 1, platforms: ["Facebook"], sourceBrief: "Test", imageMode: "order", mediaPolicy: "text", publishMode: "auto",
+    });
+    const id = mocks.prepare.mock.calls[0][0];
+    mocks.write.mockRejectedValueOnce(new DOMException("timed out", "TimeoutError"));
+    await MarketingCampaignSlotModel.updateOne({ _id: id }, { $set: { status: "generating", lockId: "test", lockExpiresAt: new Date(Date.now() + 60000) } });
+    await CampaignOrchestratorService.orchestratePrepare(id, "test");
+    expect(await MarketingCampaignSlotModel.findById(id).lean()).toMatchObject({
+      status: "needs_attention", lockId: null, lastError: { type: "provider", message: expect.stringContaining("phí AI") },
+    });
+    await MarketingCampaignSlotModel.updateOne({ _id: id }, { $set: { prepareAt: new Date(0) } });
+    await scanAndEnqueueDueSlots({ campaignId: String(campaign._id) });
+    expect(mocks.prepare).toHaveBeenCalledOnce();
+    expect(mocks.publish).not.toHaveBeenCalled();
   } finally {
     vi.unstubAllEnvs();
     await mongoose.disconnect();

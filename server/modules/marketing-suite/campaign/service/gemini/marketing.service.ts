@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, prefer-const */
 import { loadAgentSkill } from "../agents/campaign-utils";
-import { planningTimeouts, planInBatches, type ReportProgress } from "../campaign-planning";
+import { campaignModelTimeouts, planningTimeouts, planInBatches, type ReportProgress } from "../campaign-planning";
 import {
   buildFaithfulVisualGuardrail,
   extractSourceBrief,
@@ -731,6 +731,7 @@ Trả về JSON đúng schema.`;
   }
 
   async generateCampaignCandidate(input: {
+    beforeAttempt?: () => Promise<void>;
     videoDirection?: string;
     sourceBrief: string;
     businessKnowledgeAvailable: boolean;
@@ -782,6 +783,9 @@ ${input.videoDirection ? `- Tạo video AI theo hướng dẫn: ${input.videoDir
 - Không chứa placeholder hoặc ghi chú nội bộ.
 Trả về JSON đúng schema.`;
     const response = await generateText(input.model || GEMINI_HEAVY_MODEL, prompt, {
+      ...campaignModelTimeouts(),
+      beforeAttempt: input.beforeAttempt,
+      maxRetries: 1,
       responseMimeType: "application/json",
       responseSchema: {
         type: Type.OBJECT,
@@ -806,6 +810,7 @@ Trả về JSON đúng schema.`;
   }
 
   async scoreCampaignCandidate(input: {
+    beforeAttempt?: () => Promise<void>;
     sourceBrief: string;
     topicBrief: string;
     businessKnowledgeAvailable: boolean;
@@ -841,6 +846,9 @@ Tiêu đề gần đây để đánh giá độ mới: ${(input.recentTitles || 
 ${businessMatchInstruction}
 Giới hạn điểm: fidelity 0-25, objective 0-15, platform 0-15, hook 0-15, conversion 0-10, readability 0-10, novelty 0-10. Trả JSON.`;
     const response = await generateText(GEMINI_HEAVY_MODEL, prompt, {
+      ...campaignModelTimeouts(),
+      beforeAttempt: input.beforeAttempt,
+      maxRetries: 1,
       responseMimeType: "application/json",
       responseSchema: {
         type: Type.OBJECT,

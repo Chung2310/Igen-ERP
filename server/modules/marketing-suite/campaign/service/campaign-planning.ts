@@ -4,6 +4,11 @@ const modelTimeoutMs = 4 * 60_000;
 const attemptBudgetMs = modelTimeoutMs + modelTimeoutMs / 2;
 export const creationIdleTimeoutMs = attemptBudgetMs + 2 * 60_000;
 
+export function campaignModelTimeouts() {
+  const timeoutMs = 5 * 60_000;
+  return { timeoutMs, timeoutPerModel: true, deadlineAt: Date.now() + 2 * timeoutMs };
+}
+
 export function planningTimeouts() {
   return { timeoutMs: modelTimeoutMs, deadlineAt: Date.now() + attemptBudgetMs };
 }
@@ -60,4 +65,10 @@ export async function planInBatches<S, T extends { topicBrief: string }>(
     }
   }
   return plan;
+}
+
+export function isCampaignTimeout(error: unknown) {
+  const e = error as { name?: string; code?: string; message?: string; status?: number };
+  return e?.name === "TimeoutError" || e?.code === "ETIMEDOUT" || e?.status === 408 || e?.status === 504
+    || /deadline exceeded|timed out/i.test(e?.message ?? "");
 }

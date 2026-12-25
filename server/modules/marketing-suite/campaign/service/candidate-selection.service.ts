@@ -1,3 +1,4 @@
+import { isCampaignTimeout } from "./campaign-planning";
 import { createHash } from "node:crypto";
 import { geminiService } from "../../shared/service/gemini.service";
 import { walletService, API_COSTS } from "../../shared/service/wallet.service";
@@ -67,6 +68,7 @@ export class CandidateSelectionService {
         if (cached) return cached;
         return billed(variant, "generate", async (completed) => {
           const draft = await geminiService.generateCampaignCandidate({
+            beforeAttempt: assertActive,
             sourceBrief: `${brief}\n\nBỐI CẢNH BỔ SUNG (web chỉ dùng để tham khảo xu hướng, không xác định thương hiệu):\n${context}`,
             businessKnowledgeAvailable,
             campaignTitle: campaign.title, pillar: slot.pillar, objective: slot.objective,
@@ -107,7 +109,7 @@ export class CandidateSelectionService {
       const scored = await bounded(valid, async (candidate) => {
         if (candidate.evaluationStatus === "scored") return candidate;
         return billed(candidate.variant, "score", async (completed) => {
-          const scores = await geminiService.scoreCampaignCandidate({ sourceBrief: brief, topicBrief: slot.topicBrief, businessKnowledgeAvailable, objective: slot.objective, platform: slot.platform, title: candidate.title, bodyText: candidate.bodyText, recentTitles: recent.map((item) => item.title) });
+          const scores = await geminiService.scoreCampaignCandidate({ beforeAttempt: assertActive, sourceBrief: brief, topicBrief: slot.topicBrief, businessKnowledgeAvailable, objective: slot.objective, platform: slot.platform, title: candidate.title, bodyText: candidate.bodyText, recentTitles: recent.map((item) => item.title) });
           completed();
           candidate.scoreDetails = normalizeScores(scores);
           candidate.score = Object.values(candidate.scoreDetails).reduce((sum, value) => sum + value, 0);
@@ -133,6 +135,9 @@ export class CandidateSelectionService {
         winner.selected = true; await winner.save();
         return winner;
       }
+      // A timed-out request may already have been charged. Do not start another paid round.
+      const timeout = [...generated, ...scored].find(r => r.status === "rejected" && isCampaignTimeout(r.reason));
+      if (timeout?.status === "rejected") throw timeout.reason;
       if (round > 0 || !ranked.some((candidate) => candidate.score >= 65)) break;
     }
     await assertActive();
