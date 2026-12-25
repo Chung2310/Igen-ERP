@@ -33,6 +33,8 @@ export interface PublicErpPurchaseOrderRecord {
   paymentLinkId: string;
   checkoutUrl: string;
   publicTokenHash: string;
+  checkoutSetupHash?: string;
+  activatedAdminId?: string;
   paidAt: Date | null;
   activatedAt: Date | null;
   activatedBy: string;
@@ -83,6 +85,8 @@ const schema = new Schema<PublicErpPurchaseOrderRecord>({
   sepayTransactionId: String,
   paymentLinkId: { type: String, default: "" },
   checkoutUrl: { type: String, default: "" },
+  checkoutSetupHash: { type: String, select: false },
+  activatedAdminId: { type: String, select: false },
   publicTokenHash: { type: String, required: true, select: false },
   paidAt: { type: Date, default: null },
   activatedAt: { type: Date, default: null },

@@ -51,11 +51,25 @@ export const publicErpPurchaseRouter = Router();
 publicErpPurchaseRouter.post("/", validateRequest({ body: createSchema }), async (req, res) => {
   try {
     const origin = trustedPublicAppOrigin(req.get("origin"));
+    res.setHeader("Cache-Control", "no-store");
     const data = await publicErpPurchaseService.create(req.body as PublicErpPurchaseInput, origin);
     return res.status(201).json({ data });
   } catch (error) {
     return fail(res, error);
   }
+});
+
+publicErpPurchaseRouter.post("/:orderCode/initial-password", authRateLimiter, validateRequest({
+  params: statusSchema.params,
+  body: Joi.object({
+    setupToken: Joi.string().hex().length(64).required(),
+    password: Joi.string().min(8).max(72, "utf8").required(),
+  }),
+}), async (req, res) => {
+  try {
+    const data = await publicErpPurchaseService.setRegistrationPassword(Number(req.params.orderCode), req.body.setupToken, req.body.password);
+    return res.json({ data });
+  } catch (error) { return fail(res, error); }
 });
 
 publicErpPurchaseRouter.post("/:orderCode/account-setup-email", authRateLimiter, validateRequest(resendAccountSetupSchema), async (req, res) => {

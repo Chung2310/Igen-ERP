@@ -1,3 +1,4 @@
+import bcrypt from "bcryptjs";
 import { buildVietQrImageUrl } from "../modules/marketing-suite/message/service/company-sepay.service";
 import { AiCreditPurchaseModel } from "../modules/marketing-suite/shared/model/ai-credit.model";
 import { HeyGenAvatarSetupOrderModel } from "../modules/marketing-suite/shared/model/heygen-avatar-setup.model";
@@ -139,6 +140,8 @@ export const publicErpPurchaseService = {
     const webOrigin = appOrigin(origin);
     const orderCode = await nextOrderCode();
     const token = randomBytes(32).toString("hex");
+    // Never reuse the status token, which travels in polling URLs, to set credentials.
+    const setupToken = transfer ? randomBytes(32).toString("hex") : undefined;
     const order = await PublicErpPurchaseOrderModel.create({
       orderCode,
       planCode: quote.code,
@@ -164,12 +167,13 @@ export const publicErpPurchaseService = {
       customer: safeCustomer(input.customer),
       status: "pending_payment",
       publicTokenHash: tokenHash(token),
+      checkoutSetupHash: setupToken && tokenHash(setupToken),
     });
 
     if (transfer) {
       const { bankId, accountNumber, accountName, paymentCode } = transfer;
       return {
-        orderCode, token, checkoutUrl: "", amountVnd: amount, accountNumber, accountName,
+        orderCode, token, setupToken, checkoutUrl: "", amountVnd: amount, accountNumber, accountName,
         bankBin: bankId, transferContent: paymentCode, customer: order.customer,
         qrImage: buildVietQrImageUrl(bankId, accountNumber, accountName, amount, paymentCode),
       };
@@ -330,7 +334,7 @@ export const publicErpPurchaseService = {
       });
       await company.save({ session });
       await grantVideoActivationGift(companyCode, order.planCode, actor, String(order.orderCode), startsAt, session);
-      await createCompanyAdminUser({
+      const createdAdmin = await createCompanyAdminUser({
         companyCode,
         companyName: order.customer.companyName,
         ownerName: order.customer.contactName,
@@ -344,6 +348,7 @@ export const publicErpPurchaseService = {
       order.activatedAt = now;
       order.activatedBy = actor;
       order.activatedCompanyCode = companyCode;
+      order.activatedAdminId = String(createdAdmin._id);
       order.activationReason = "Tự động tạo doanh nghiệp, admin và cấp gói sau khi xác nhận thanh toán.";
       order.accountSetupEmailStatus = "pending";
       order.accountSetupEmailAttemptedAt = now;
@@ -382,6 +387,28 @@ export const publicErpPurchaseService = {
         .catch((error) => console.error("[publicErpPurchaseService] Default payroll policy seed failed", { orderCode, error }));
     }
     return { matched: outcome.matched, accepted: outcome.accepted };
+  },
+
+  async setRegistrationPassword(orderCode: number, setupToken: string, password: string) {
+    const expired = () => httpError("Phiên đặt mật khẩu không còn hiệu lực. Nếu đã đặt mật khẩu, hãy đăng nhập. Nếu chưa, hãy kiểm tra email hoặc liên hệ hỗ trợ.", 409);
+    const order = await PublicErpPurchaseOrderModel.findOne({
+      orderCode, status: "activated", checkoutSetupHash: tokenHash(setupToken),
+      activatedAt: { $gt: new Date(Date.now() - 30 * 60_000) },
+      change: { $exists: false },
+    }).select("+activatedAdminId activatedCompanyCode customer.email").lean();
+    if (!order?.activatedAdminId || !order.activatedCompanyCode) throw expired();
+    const passwordHash = await bcrypt.hash(password, 10);
+    // The email link and checkout compete for the same one-time passwordless state.
+    const result = await UserModel.updateOne({
+      _id: order.activatedAdminId, companyCode: order.activatedCompanyCode,
+      role: "admin", email: order.customer.email, password: null,
+      accountSetupTokenExpiresAt: { $gt: new Date() },
+    }, {
+      $set: { password: passwordHash },
+      $unset: { accountSetupTokenHash: 1, accountSetupTokenExpiresAt: 1 },
+    });
+    if (!result.modifiedCount) throw expired();
+    return { accountPasswordSet: true };
   },
 
   async resendAccountSetupEmail(orderCode: number, token: string) {

@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { LandingPricing } from "./LandingPricing";
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 it("hides the employee range hint visually while preserving accessible validation", () => {
   render(<LandingPricing />);
@@ -25,4 +25,34 @@ it("shows the temporary total for the default annual Basic package only", () => 
   expect(screen.getByText("Tổng 10.000 đ / 12 tháng")).toBeTruthy();
   fireEvent.change(screen.getByLabelText("Nhân sự"), { target: { value: "11" } });
   expect(screen.queryByText("Tổng 10.000 đ / 12 tháng")).toBeNull();
+});
+
+it("lets the purchaser set a password in the checkout popup if the email fails", async () => {
+  const save = vi.fn();
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    const body = init?.body ? JSON.parse(String(init.body)) : {};
+    if (url.endsWith("/initial-password")) {
+      save(body);
+      return Response.json({ data: { accountPasswordSet: true } });
+    }
+    return Response.json({ data: {
+      orderCode: 12345678, token: "status-only", setupToken: "one-time", customer: body.customer,
+      transferContent: "IGERP012345ABCDEF", amountVnd: 10000, qrImage: "data:image/png;base64,AA==",
+      status: "activated", accountSetupEmailStatus: "failed", accountPasswordSet: false,
+    } });
+  });
+  render(<LandingPricing />);
+  fireEvent.click(screen.getAllByRole("button", { name: "Mua ngay" })[0]);
+  fireEvent.submit(screen.getByRole("button", { name: /Tạo mã QR chuyển khoản/ }).closest("form")!);
+  const password = await screen.findByLabelText("Mật khẩu mới");
+  fireEvent.change(password, { target: { value: "example-password" } });
+  const submit = screen.getByRole("button", { name: "Lưu mật khẩu" });
+  fireEvent.submit(submit.closest("form")!);
+  expect(screen.getByRole("alert").textContent).toContain("chưa khớp");
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText("Nhập lại mật khẩu"), { target: { value: "example-password" } });
+  fireEvent.click(submit);
+  expect(await screen.findByRole("link", { name: "Đến trang đăng nhập" })).toBeTruthy();
+  expect(save).toHaveBeenCalledWith({ setupToken: "one-time", password: "example-password" });
+  expect(screen.queryByLabelText("Mật khẩu mới")).toBeNull();
 });
