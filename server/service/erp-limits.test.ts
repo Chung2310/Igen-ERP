@@ -265,3 +265,58 @@ it("charges the temporary public Basic total through PayOS while retaining stand
   expect(saved?.amountVnd).toBe(10000);
   expect(saved?.contract?.pricing?.due).toBe(quote.due);
 });
+
+it("matches public registration by the exact SePay QR reference and activates only once", async () => {
+  const { default: express } = await import("express");
+  const { webhookRouter } = await import("../router/webhook.router");
+  const { publicErpPurchaseRouter } = await import("../router/public-erp-purchase.router");
+  const app = express();
+  app.use(express.json());
+  app.use("/webhook", webhookRouter);
+  app.use("/purchase", publicErpPurchaseRouter);
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise<void>(resolve => server.once("listening", resolve));
+  const base = "http://127.0.0.1:" + (server.address() as { port: number }).port;
+  const accountNumber = "0123456789";
+  vi.stubEnv("VITE_APP_URL", "https://example.test");
+  vi.stubEnv("AI_CREDIT_SEPAY_BANK_ID", "MB");
+  vi.stubEnv("AI_CREDIT_SEPAY_ACCOUNT_NUMBER", accountNumber);
+  vi.stubEnv("AI_CREDIT_SEPAY_ACCOUNT_NAME", "DEMO");
+  vi.stubEnv("AI_CREDIT_SEPAY_API_KEY", "test-only");
+  try {
+    const response = await fetch(base + "/purchase", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        planCode: "basic", payment: "year", scale: seats, industryPackage: "none", acceptsNoRefund: true,
+        customer: { companyName: "Demo", contactName: "Admin", email: "register@example.com", phone: "0123456789" },
+      }),
+    });
+    const result = await response.json();
+    expect(response.status, result.message).toBe(201);
+    const order = result.data;
+    expect(order.transferContent).toMatch(/^IGERP[A-F0-9]{12}$/);
+    const qr = new URL(order.qrImage);
+    expect(qr.searchParams.get("addInfo")).toBe(order.transferContent);
+    expect(qr.searchParams.get("amount")).toBe(String(order.amountVnd));
+    expect(order.checkoutUrl).toBe("");
+    const send = (patch = {}, auth = "Apikey test-only") => fetch(base + "/webhook/sepay/ai-credit", {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: auth },
+      body: JSON.stringify({ id: 912345, transferType: "in", transferAmount: order.amountVnd, accountNumber,
+        content: "MB " + order.transferContent + " FT", ...patch }),
+    });
+    expect((await send({}, "Apikey wrong")).status).toBe(401);
+    await send({ accountNumber: "999" });
+    await send({ transferAmount: order.amountVnd + 1 });
+    await send({ code: "IGERP000000000000" });
+    expect((await publicErpPurchaseService.recordVerifiedPayment(order.orderCode, order.amountVnd, "00")).accepted).toBe(false);
+    const find = () => PublicErpPurchaseOrderModel.findOne({ orderCode: order.orderCode });
+    expect((await find())?.status).toBe("pending_payment");
+    expect((await send()).status).toBe(200);
+    expect((await send()).status).toBe(200);
+    expect(await find()).toMatchObject({ status: "activated", activatedBy: "system:sepay", sepayTransactionId: "912345" });
+    expect(await CompanyModel.countDocuments({ ownerEmail: "register@example.com" })).toBe(1);
+  } finally {
+    vi.unstubAllEnvs();
+    server.close();
+  }
+}, 45000);

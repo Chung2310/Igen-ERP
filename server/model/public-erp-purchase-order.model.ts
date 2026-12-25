@@ -27,6 +27,9 @@ export interface PublicErpPurchaseOrderRecord {
   accountSetupEmailStatus: AccountSetupEmailStatus;
   accountSetupEmailAttemptedAt: Date | null;
   provisioningIssue: string;
+  paymentCode?: string;
+  sepayAccountNumber?: string;
+  sepayTransactionId?: string;
   paymentLinkId: string;
   checkoutUrl: string;
   publicTokenHash: string;
@@ -75,6 +78,9 @@ const schema = new Schema<PublicErpPurchaseOrderRecord>({
   accountSetupEmailStatus: { type: String, enum: ["not_required", "pending", "sent", "failed"], default: "not_required" },
   accountSetupEmailAttemptedAt: { type: Date, default: null },
   provisioningIssue: { type: String, default: "", maxlength: 500 },
+  paymentCode: { type: String, match: /^IGERP[A-F0-9]{12}$/, immutable: true },
+  sepayAccountNumber: { type: String, immutable: true },
+  sepayTransactionId: String,
   paymentLinkId: { type: String, default: "" },
   checkoutUrl: { type: String, default: "" },
   publicTokenHash: { type: String, required: true, select: false },
@@ -85,6 +91,8 @@ const schema = new Schema<PublicErpPurchaseOrderRecord>({
   activationReason: { type: String, default: "", maxlength: 500 },
 }, { timestamps: true });
 
+schema.index({ paymentCode: 1 }, { unique: true, sparse: true });
+schema.index({ sepayTransactionId: 1 }, { unique: true, sparse: true });
 schema.index({ status: 1, createdAt: -1 });
 schema.index({ activatedCompanyCode: 1, status: 1, activatedAt: -1 });
 

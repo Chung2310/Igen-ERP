@@ -1,3 +1,4 @@
+import { publicErpPurchaseService } from "../service/public-erp-purchase.service";
 import { timingSafeEqual } from 'node:crypto';
 import { Router } from 'express';
 import { WebhookController } from '../modules/student-management/controllers/webhook.controller';
@@ -48,6 +49,13 @@ webhookRouter.post('/sepay/ai-credit', async (req, res, next) => {
       return res.status(400).json({ success: false });
     }
     if (paymentCode.startsWith('IGERP')) {
+      const registration = await publicErpPurchaseService.processSePayPayment({
+        paymentCode, accountNumber: tx.accountNumber.trim(), transactionId: String(tx.id),
+      }, tx.transferAmount);
+      if (registration.matched) {
+        if (!registration.accepted) console.warn('[ERP registration] SePay reconciliation required', tx.id);
+        return res.json({ success: true });
+      }
       const setupResult = await heygenAvatarSetupService.processSePayPayment({
         paymentCode,
         accountNumber: tx.accountNumber.trim(),
