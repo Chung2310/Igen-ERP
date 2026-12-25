@@ -1,4 +1,13 @@
-export const STRATEGY_BATCH_SIZE = 3;
+export const STRATEGY_BATCH_SIZE = 7;
+// The shared client gives the primary half of timeoutMs and the fallback a fresh timeoutMs.
+const modelTimeoutMs = 4 * 60_000;
+const attemptBudgetMs = modelTimeoutMs + modelTimeoutMs / 2;
+export const creationIdleTimeoutMs = attemptBudgetMs + 2 * 60_000;
+
+export function planningTimeouts() {
+  return { timeoutMs: modelTimeoutMs, deadlineAt: Date.now() + attemptBudgetMs };
+}
+
 export type ReportProgress = (message: string) => Promise<void>;
 
 export function temporaryPlanningError(error: unknown) {

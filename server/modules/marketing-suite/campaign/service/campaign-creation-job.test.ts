@@ -49,3 +49,12 @@ it("reports the failing range without exposing upstream payloads", async () => {
   expect(creationFailure(Object.assign(new Error("OpenRouter API lỗi 403"), { status: 403 }), "step"))
     .toContain("kiểm tra quyền API key");
 });
+
+it("allows slow fallback calls but expires a job after eight idle minutes", async () => {
+  const id = randomUUID();
+  const jobs = mongoose.model<{ _id: string; companyCode: string; userId: string; state: string; updatedAt: Date }>("CampaignCreationJob");
+  await jobs.updateOne({ _id: id }, { $set: { ...owner, state: "running", updatedAt: new Date(Date.now() - 6 * 60_000) } }, { upsert: true, timestamps: false });
+  expect((await readCreation(owner, id))?.state).toBe("running");
+  await jobs.updateOne({ _id: id }, { $set: { updatedAt: new Date(Date.now() - 8 * 60_000 - 1000) } }, { timestamps: false });
+  expect((await readCreation(owner, id))?.state).toBe("failed");
+});

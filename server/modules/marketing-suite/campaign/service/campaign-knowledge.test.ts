@@ -33,18 +33,13 @@ vi.mock("../model/marketing-candidate.model", () => ({
 }));
 
 const brief = "tạo chiến dịch có thương hiệu của doanh nghiệp và marketing các sản phẩm";
-it("keeps the valid slot when the model returns only one post twice in the middle batch of seven", async () => {
+it("keeps the valid slot when the model returns only one of seven posts twice", async () => {
   vi.stubEnv("OPENROUTER_API_KEY", "test-only");
   const onePost = { text: JSON.stringify({
     campaignTitle: "Bình Trúc", contentPillars: ["Sản phẩm"],
     slots: [{ scheduledDate: "2030-04-04", scheduledTime: "09:00", topicBrief: "Cách giữ nhiệt" }],
   }) };
-  const complete = (...indices: number[]) => ({ text: JSON.stringify({
-    campaignTitle: "Campaign", contentPillars: ["Product"],
-    slots: indices.map(index => ({ topicBrief: "Góc nhìn " + index })),
-  }) });
-  mocks.generate.mockResolvedValueOnce(complete(0, 1, 2)).mockResolvedValueOnce(onePost)
-    .mockResolvedValueOnce(onePost).mockResolvedValueOnce(complete(6));
+  mocks.generate.mockResolvedValueOnce(onePost).mockResolvedValueOnce(onePost);
   const fillMissingTopic = vi.fn(async (index: number) => ({
     pillar: "Sử dụng", objective: "Hướng dẫn", topicBrief: "Góc nhìn " + index,
   }));
@@ -52,10 +47,15 @@ it("keeps the valid slot when the model returns only one post twice in the middl
     prompt: brief, startDate: "2030-04-01", endDate: "2030-04-07",
     postingTimes: ["09:00"], postsPerDay: 1, channels: ["Facebook", "TikTok", "Zalo"], fillMissingTopic,
   });
-  expect(mocks.generate).toHaveBeenCalledTimes(4);
-  expect(mocks.generate.mock.calls[2][1]).not.toContain("2030-04-04");
-  expect(mocks.generate.mock.calls[2][2].responseSchema.properties.slots).toMatchObject({ minItems: 2, maxItems: 2 });
-  expect(fillMissingTopic).toHaveBeenCalledTimes(2);
+  expect(mocks.generate).toHaveBeenCalledTimes(2);
+  const [first, retry] = mocks.generate.mock.calls.map(call => call[2]);
+  expect(first.timeoutMs).toBe(240_000);
+  expect(retry.timeoutMs).toBe(first.timeoutMs);
+  expect(retry.deadlineAt).toBeGreaterThan(first.deadlineAt);
+  expect(retry.deadlineAt).toBeLessThanOrEqual(Date.now() + 360_000);
+  expect(mocks.generate.mock.calls[1][1]).not.toContain("2030-04-04");
+  expect(mocks.generate.mock.calls[1][2].responseSchema.properties.slots).toMatchObject({ minItems: 6, maxItems: 6 });
+  expect(fillMissingTopic).toHaveBeenCalledTimes(6);
   expect(plan.slots.map(slot => slot.topicBrief)).toEqual([
     "Góc nhìn 0", "Góc nhìn 1", "Góc nhìn 2", "Cách giữ nhiệt", "Góc nhìn 4", "Góc nhìn 5", "Góc nhìn 6",
   ]);
@@ -69,9 +69,8 @@ it("retries only the incomplete batch, preserving channel rotation, dates and ca
     campaignTitle: title, contentPillars: ["Bình Trúc"],
     slots: Array.from({ length: count }, (_, i) => ({ topicBrief: title + i })),
   }) });
-  mocks.generate.mockResolvedValueOnce(batch(3, "Mộc")).mockResolvedValueOnce(batch(3, "B"))
-    .mockResolvedValueOnce(batch(3, "C")).mockResolvedValueOnce(batch(0, "Sai"))
-    .mockResolvedValueOnce(batch(2, "Trúc"));
+  mocks.generate.mockResolvedValueOnce(batch(7, "Mộc")).mockResolvedValueOnce(batch(0, "Sai"))
+    .mockResolvedValueOnce(batch(4, "Trúc"));
   const progress = vi.fn(async () => {});
   const plan = await geminiMarketingService.generateScheduledCampaign({
     prompt: brief, startDate: "2030-04-01", endDate: "2030-04-11",
@@ -80,8 +79,8 @@ it("retries only the incomplete batch, preserving channel rotation, dates and ca
   expect(mocks.generate.mock.calls.every(([, , config]) => config.fallbackOnForbidden === true)).toBe(true);
   expect(plan.campaignTitle).toBe("Mộc");
   expect(plan.slots).toHaveLength(11);
-  expect(plan.slots[10]).toMatchObject({ channel: "Zalo", scheduledDate: "2030-04-11", topicBrief: "Trúc1" });
-  expect(mocks.generate.mock.calls[4][1]).toContain("C2");
+  expect(plan.slots[10]).toMatchObject({ channel: "Zalo", scheduledDate: "2030-04-11", topicBrief: "Trúc3" });
+  expect(mocks.generate.mock.calls[2][1]).toContain("Mộc6");
   expect(progress).toHaveBeenLastCalledWith(expect.stringMatching(/thử lại.*11/));
 });
 

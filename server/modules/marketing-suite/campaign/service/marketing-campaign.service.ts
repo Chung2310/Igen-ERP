@@ -386,14 +386,14 @@ export const marketingCampaignService = {
       : "";
     const planningBrief = withCampaignKnowledge(input.sourceBrief, planningKnowledge);
     await report?.("Đang nghiên cứu chủ đề chiến dịch…");
-    const researchReport = await geminiService.conductWebResearch(input.sourceBrief);
-    let matrix: ReturnType<typeof CampaignMatrixGeneratorService.generateMatrix> | undefined;
-    const getMatrix = () => matrix ??= CampaignMatrixGeneratorService.generateMatrix(planningBrief, schedule.length);
+    const [researchReport, contentMatrix] = await Promise.all([
+      geminiService.conductWebResearch(input.sourceBrief),
+      CampaignMatrixGeneratorService.generateMatrix(planningBrief, schedule.length),
+    ]);
     const matrixSlots = new Set<number>();
     const aiStrategy = await geminiService.generateScheduledCampaign({
       async fillMissingTopic(index: number) {
-        const pillars = await getMatrix();
-        const angles = pillars.flatMap(p => p.angles.map(angle => ({
+        const angles = contentMatrix.flatMap(p => p.angles.map(angle => ({
           pillar: p.pillar, objective: p.direction, topicBrief: angle.title,
         }))).filter(item => item.topicBrief?.trim());
         if (!angles.length) return;
@@ -433,9 +433,6 @@ export const marketingCampaignService = {
         }))
         : aiStrategy.slots,
     };
-
-    await report?.("Đang phân bổ chủ đề cho các bài đăng…");
-    const contentMatrix = await getMatrix();
 
     // Flatten all angles with their funnel tags
     const allAngles = contentMatrix.flatMap((p) => p.angles);

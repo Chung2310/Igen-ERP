@@ -1415,13 +1415,6 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
                   onApply={next => { setCustomSchedule(next); setShowCustomSchedule(false); }}
                 />}
             </fieldset>}
-            {(quick || setupStep === 'media') && canUseText && (
-              <label className="flex min-h-10 items-center gap-2 text-pretty text-sm">
-                <input type="checkbox" checked={textOnly} disabled={loading} className="size-4 shrink-0 accent-primary"
-                  onChange={event => setTextOnly(event.target.checked)} />
-                {isSinglePost ? 'Chỉ đăng văn bản trên Facebook' : 'Chỉ đăng văn bản cho các bài Facebook chưa gán ảnh hoặc video'}
-              </label>
-            )}
             {setupStep === 'media' && <>
               {isSinglePost && isTikTokCampaign && <p className="text-pretty text-sm text-on-surface-variant">Bạn cần xác nhận video trước khi đăng lên TikTok.</p>}
               {mediaPicker}
@@ -1472,6 +1465,18 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
               {!quick && (!!mediaCount || Object.keys(sources).length > 0) && <p className="mt-1 text-xs text-on-surface-variant">Tệp đã chọn được giữ theo số thứ tự bài. Kiểm tra lại ở bước tiếp theo nếu bạn đổi lịch.</p>}
             </div>}
             {setupStep === 'media' && needsVideo && <p role="status" className="text-pretty text-sm text-on-surface-variant">Thêm video nguồn cho bài {Array.from(videoRows).filter(([, row]) => !hasVideoSource(row)).map(([post]) => post).join(', ')} để {isSinglePost ? 'tạo bài đăng' : 'tạo chiến dịch'}.</p>}
+            {(quick || setupStep === 'media') && canUseText && (
+              <label className="flex min-h-10 w-fit items-center gap-2 text-pretty text-sm">
+                <input type="checkbox" checked={textOnly} disabled={loading} className="size-4 shrink-0 accent-primary focus-visible:outline-2 focus-visible:outline-primary"
+                  onChange={event => setTextOnly(event.target.checked)} />
+                {isSinglePost ? 'Chỉ đăng văn bản trên Facebook' : (
+                  <span className="flex flex-wrap items-baseline gap-x-2">
+                    <span>Chỉ đăng văn bản</span>
+                    <span className="text-xs text-on-surface-variant">Bài Facebook chưa có ảnh/video</span>
+                  </span>
+                )}
+              </label>
+            )}
             <div className={cn('flex items-center justify-between gap-2', showTimeline && 'flex-wrap [&>div:last-child]:ml-auto')}>
               <div className="flex flex-wrap items-center gap-2">
                 <button type="button" onClick={() => loading ? hideSetupDuringCreation() : quick || currentSetupStepIndex === 0 ? closeSetup() : setSetupStep('schedule')}
