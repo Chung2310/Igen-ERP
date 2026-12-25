@@ -250,3 +250,93 @@ it("activates a new tenant and charges exactly one operator for its first admin"
   expect(company?.enabledModules).toEqual(expect.arrayContaining(["retail", "retail-partner", "inventory", "repair"]));
   expect(await sourceUsage("User", company!.code)).toEqual({ employees: 1, operators: 1, sales: 0 });
 });
+
+it("charges the temporary public Basic total through PayOS while retaining standard renewal pricing", async () => {
+  const create = vi.fn().mockResolvedValue({
+    checkoutUrl: "https://example.test/checkout", accountName: "ERP", accountNumber: "1", qrCode: "qr",
+  });
+  const order = await publicErpPurchaseService.create({
+    planCode: "basic", payment: "year", scale: seats, industryPackage: "none",
+    customer: { companyName: "Demo", contactName: "Admin", email: "basic-test@example.test", phone: "0123456789" },
+  }, "https://example.test", { paymentRequests: { create } });
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({ amount: 10000 }));
+  expect(order.amountVnd).toBe(10000);
+  const saved = await PublicErpPurchaseOrderModel.findOne({ orderCode: order.orderCode });
+  expect(saved?.amountVnd).toBe(10000);
+  expect(saved?.contract?.pricing?.due).toBe(quote.due);
+});
+
+it("matches public registration by the exact SePay QR reference and activates only once", async () => {
+  const { default: express } = await import("express");
+  const { webhookRouter } = await import("../router/webhook.router");
+  const { publicErpPurchaseRouter } = await import("../router/public-erp-purchase.router");
+  const app = express();
+  app.use(express.json());
+  app.use("/webhook", webhookRouter);
+  app.use("/purchase", publicErpPurchaseRouter);
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise<void>(resolve => server.once("listening", resolve));
+  const base = "http://127.0.0.1:" + (server.address() as { port: number }).port;
+  const accountNumber = "0123456789";
+  vi.stubEnv("VITE_APP_URL", "https://example.test");
+  vi.stubEnv("AI_CREDIT_SEPAY_BANK_ID", "MB");
+  vi.stubEnv("AI_CREDIT_SEPAY_ACCOUNT_NUMBER", accountNumber);
+  vi.stubEnv("AI_CREDIT_SEPAY_ACCOUNT_NAME", "DEMO");
+  vi.stubEnv("AI_CREDIT_SEPAY_API_KEY", "test-only");
+  try {
+    const response = await fetch(base + "/purchase", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        planCode: "basic", payment: "year", scale: seats, industryPackage: "none", acceptsNoRefund: true,
+        customer: { companyName: "Demo", contactName: "Admin", email: "register@example.com", phone: "0123456789" },
+      }),
+    });
+    const result = await response.json();
+    expect(response.status, result.message).toBe(201);
+    const order = result.data;
+    expect(order.transferContent).toMatch(/^IGERP[A-F0-9]{12}$/);
+    const qr = new URL(order.qrImage);
+    expect(qr.searchParams.get("addInfo")).toBe(order.transferContent);
+    expect(qr.searchParams.get("amount")).toBe(String(order.amountVnd));
+    expect(order.checkoutUrl).toBe("");
+    expect(order.setupToken).toMatch(/^[a-f0-9]{64}$/);
+    expect(order.setupToken).not.toBe(order.token);
+    const initPassword = (setupToken: string, password = "demo-password-123") => fetch(base + "/purchase/" + order.orderCode + "/initial-password", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ setupToken, password }),
+    });
+    expect((await initPassword(order.setupToken)).status).toBe(409);
+    const send = (patch = {}, auth = "Apikey test-only") => fetch(base + "/webhook/sepay/ai-credit", {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: auth },
+      body: JSON.stringify({ id: 912345, transferType: "in", transferAmount: order.amountVnd, accountNumber,
+        content: "MB " + order.transferContent + " FT", ...patch }),
+    });
+    expect((await send({}, "Apikey wrong")).status).toBe(401);
+    await send({ accountNumber: "999" });
+    await send({ transferAmount: order.amountVnd + 1 });
+    await send({ code: "IGERP000000000000" });
+    expect((await publicErpPurchaseService.recordVerifiedPayment(order.orderCode, order.amountVnd, "00")).accepted).toBe(false);
+    const find = () => PublicErpPurchaseOrderModel.findOne({ orderCode: order.orderCode });
+    expect((await find())?.status).toBe("pending_payment");
+    expect((await send()).status).toBe(200);
+    expect((await send()).status).toBe(200);
+    expect(await find()).toMatchObject({ status: "activated", activatedBy: "system:sepay", sepayTransactionId: "912345" });
+    expect(await CompanyModel.countDocuments({ ownerEmail: "register@example.com" })).toBe(1);
+    expect((await initPassword(order.token)).status).toBe(409);
+    expect((await initPassword(order.setupToken, "short")).status).toBe(400);
+    const status = await publicErpPurchaseService.publicStatus(order.orderCode, order.token);
+    expect(status).not.toHaveProperty("setupToken");
+    expect(status).not.toHaveProperty("checkoutSetupHash");
+    expect(status.accountPasswordSet).toBe(false);
+    const attempts = await Promise.all([initPassword(order.setupToken), initPassword(order.setupToken)]);
+    expect(attempts.map(r => r.status).sort()).toEqual([200, 409]);
+    expect((await initPassword(order.setupToken, "another-password")).status).toBe(409);
+    const admin = await UserModel.findOne({ email: "register@example.com" }).select("+accountSetupTokenHash password");
+    expect(admin?.accountSetupTokenHash).toBeUndefined();
+    expect(await (await import("bcryptjs")).compare("demo-password-123", admin!.password!)).toBe(true);
+    expect((await publicErpPurchaseService.publicStatus(order.orderCode, order.token)).accountPasswordSet).toBe(true);
+  } finally {
+    vi.unstubAllEnvs();
+    server.close();
+  }
+}, 45000);

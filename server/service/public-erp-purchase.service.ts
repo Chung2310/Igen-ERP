@@ -1,9 +1,13 @@
+import bcrypt from "bcryptjs";
+import { buildVietQrImageUrl } from "../modules/marketing-suite/message/service/company-sepay.service";
+import { AiCreditPurchaseModel } from "../modules/marketing-suite/shared/model/ai-credit.model";
+import { HeyGenAvatarSetupOrderModel } from "../modules/marketing-suite/shared/model/heygen-avatar-setup.model";
 import { benefits, monthAt, type Contract } from "../../src/shared/erpLimits";
 import { randomUUID, createHash, randomBytes, randomInt } from "node:crypto";
 import type { ClientSession } from "mongoose";
 import { Types } from "mongoose";
 import QRCode from "qrcode";
-import { normalizeIndustryPricingSelection, quoteErp, type IndustryPricingSelection, type IndustryPackage, type Payment, type PlanCode, type Scale } from "../../src/shared/erpPricing";
+import { normalizeIndustryPricingSelection, quotePublicErp, type IndustryPricingSelection, type IndustryPackage, type Payment, type PlanCode, type Scale } from "../../src/shared/erpPricing";
 import { CompanyModel } from "../model/company.model";
 import { UserModel } from "../model/user.model";
 import { PublicErpPurchaseOrderModel, type PublicErpPurchaseOrderRecord } from "../model/public-erp-purchase-order.model";
@@ -46,7 +50,7 @@ function serializeQuote(input: PublicErpPurchaseInput) {
     sales: String(input.scale.sales), branches: String(input.scale.branches),
   };
   const selection = normalizeIndustryPricingSelection(input);
-  const { errors, quotes } = quoteErp(scale, input.payment, selection);
+  const { errors, quotes } = quotePublicErp(scale, input.payment, selection);
   if (Object.keys(errors).length) throw httpError("Thông số quy mô không hợp lệ. Vui lòng kiểm tra lại bảng giá.");
   const quote = quotes.find(item => item.code === input.planCode);
   if (!quote || !Number.isSafeInteger(quote.due) || quote.due < 2000) throw httpError("Không thể xác định giá gói đã chọn.");
@@ -100,8 +104,28 @@ function appOrigin(value: string) {
   }
 }
 
+async function registrationTransfer() {
+  const bankId = process.env.AI_CREDIT_SEPAY_BANK_ID?.trim();
+  const accountNumber = process.env.AI_CREDIT_SEPAY_ACCOUNT_NUMBER?.trim();
+  const accountName = process.env.AI_CREDIT_SEPAY_ACCOUNT_NAME?.trim();
+  if (!bankId || !accountNumber || !accountName || !process.env.AI_CREDIT_SEPAY_API_KEY?.trim()) {
+    throw httpError("Chưa cấu hình thanh toán SePay cho đăng ký tài khoản.", 503);
+  }
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const paymentCode = "IGERP" + randomBytes(6).toString("hex").toUpperCase();
+    const collisions = await Promise.all([
+      AiCreditPurchaseModel.exists({ paymentCode }), HeyGenAvatarSetupOrderModel.exists({ paymentCode }),
+      PublicErpPurchaseOrderModel.exists({ paymentCode }),
+    ]);
+    if (!collisions.some(Boolean)) return { bankId, accountNumber, accountName, paymentCode };
+  }
+  throw httpError("Không tạo được mã chuyển khoản. Vui lòng thử lại.", 503);
+}
+
+type SePayReceipt = { paymentCode: string; accountNumber: string; transactionId: string };
+
 export const publicErpPurchaseService = {
-  async create(input: PublicErpPurchaseInput, origin: string, payOS: any, amendment?: {
+  async create(input: PublicErpPurchaseInput, origin: string, payOS?: any, amendment?: {
     change: NonNullable<PublicErpPurchaseOrderRecord["change"]>; contract: Contract; amount: number; modules: string[];
   }) {
     const { quote, scale, selection } = serializeQuote(input);
@@ -110,11 +134,14 @@ export const publicErpPurchaseService = {
       revision: randomUUID(), limits: benefits(scale, quote), monitor: [],
       pricing: { version: 11, plan: quote.code, industry: selection.industryPackage, included: quote.primaryIncludedModuleCodes,
         secondIndustry: selection.secondIndustryPackage, completeIndustryPackage: selection.completeIndustryPackage,
-        extraModules: selection.extraModules, seats: scale, payment: input.payment, due: quote.due },
+        extraModules: selection.extraModules, seats: scale, payment: input.payment, due: quote.contractDue },
     };
+    const transfer = !amendment && !payOS ? await registrationTransfer() : null;
     const webOrigin = appOrigin(origin);
     const orderCode = await nextOrderCode();
     const token = randomBytes(32).toString("hex");
+    // Never reuse the status token, which travels in polling URLs, to set credentials.
+    const setupToken = transfer ? randomBytes(32).toString("hex") : undefined;
     const order = await PublicErpPurchaseOrderModel.create({
       orderCode,
       planCode: quote.code,
@@ -131,6 +158,7 @@ export const publicErpPurchaseService = {
       industrySelection: selection,
       contract, change: amendment?.change,
       entitledModules: amendment ? sanitizeModuleKeys(amendment.modules) : resolvePublicErpPurchaseModules(quote.code, selection),
+      ...(transfer && { paymentCode: transfer.paymentCode, sepayAccountNumber: transfer.accountNumber }),
       publicAppOrigin: webOrigin,
       listMonthlyVnd: quote.listMonthly,
       discountRate: quote.discountRate,
@@ -139,8 +167,17 @@ export const publicErpPurchaseService = {
       customer: safeCustomer(input.customer),
       status: "pending_payment",
       publicTokenHash: tokenHash(token),
+      checkoutSetupHash: setupToken && tokenHash(setupToken),
     });
 
+    if (transfer) {
+      const { bankId, accountNumber, accountName, paymentCode } = transfer;
+      return {
+        orderCode, token, setupToken, checkoutUrl: "", amountVnd: amount, accountNumber, accountName,
+        bankBin: bankId, transferContent: paymentCode, customer: order.customer,
+        qrImage: buildVietQrImageUrl(bankId, accountNumber, accountName, amount, paymentCode),
+      };
+    }
     const returnUrl = `${webOrigin}/?serviceOrder=${orderCode}&token=${encodeURIComponent(token)}`;
     const cancelUrl = `${webOrigin}/?serviceOrder=${orderCode}&token=${encodeURIComponent(token)}&paymentCancelled=1`;
     try {
@@ -196,10 +233,26 @@ export const publicErpPurchaseService = {
     return { ...publicOrder, accountPasswordSet: Boolean(admin?.password) };
   },
 
-  async recordVerifiedPayment(orderCode: number, amount: number, code: string) {
+  async processSePayPayment(receipt: SePayReceipt, amount: number) {
+    const order = await PublicErpPurchaseOrderModel.findOne({ paymentCode: receipt.paymentCode }).select("orderCode").lean();
+    if (!order) return { matched: false, accepted: false };
+    return publicErpPurchaseService.recordVerifiedPayment(order.orderCode, amount, "00", receipt);
+  },
+
+  async recordVerifiedPayment(orderCode: number, amount: number, code: string, receipt?: SePayReceipt) {
+    const actor = receipt ? "system:sepay" : "system:payos";
     const outcome: VerifiedPaymentOutcome = await PublicErpPurchaseOrderModel.db.transaction(async (session): Promise<VerifiedPaymentOutcome> => {
       const order = await PublicErpPurchaseOrderModel.findOne({ orderCode }).session(session);
       if (!order) return { matched: false, accepted: true };
+      if (receipt) {
+        if (order.paymentCode !== receipt.paymentCode || order.sepayAccountNumber !== receipt.accountNumber ||
+            (order.sepayTransactionId && order.sepayTransactionId !== receipt.transactionId)) {
+          return { matched: true, accepted: false };
+        }
+        order.sepayTransactionId = receipt.transactionId;
+      } else if (order.paymentCode) {
+        return { matched: true, accepted: false };
+      }
       if (code !== "00") {
         if (order.status === "pending_payment") {
           order.status = "payment_failed";
@@ -208,7 +261,7 @@ export const publicErpPurchaseService = {
         return { matched: true, accepted: true };
       }
       if (Number(amount) !== order.amountVnd) {
-        console.error("[publicErpPurchaseService.recordVerifiedPayment] PayOS amount mismatch", { orderCode });
+        console.error("[publicErpPurchaseService.recordVerifiedPayment] Payment amount mismatch", { orderCode });
         return { matched: true, accepted: false };
       }
       if (order.status === "activated") return { matched: true, accepted: true };
@@ -230,7 +283,7 @@ export const publicErpPurchaseService = {
         const next = {
           planId: new Types.ObjectId(), contract: order.contract, planName: order.planName,
           priceVnd: order.contract.pricing!.due, modules: orderModules(order), status: "active" as const,
-          startsAt: sub.expiresAt > now ? sub.expiresAt : now, expiresAt, assignedBy: "system:payos",
+          startsAt: sub.expiresAt > now ? sub.expiresAt : now, expiresAt, assignedBy: actor,
         };
         if (kind === "next" && sub.expiresAt > now) {
           sub.next = next;
@@ -243,7 +296,7 @@ export const publicErpPurchaseService = {
         await company.save({ session });
         order.status = "activated";
         order.activatedAt = now;
-        order.activatedBy = "system:payos";
+        order.activatedBy = actor;
         order.activatedCompanyCode = companyCode;
         order.provisioningIssue = "";
         await order.save({ session });
@@ -276,12 +329,12 @@ export const publicErpPurchaseService = {
           startsAt,
           expiresAt: monthAt(startsAt, order.months),
           status: "active",
-          assignedBy: "system:payos",
+          assignedBy: actor,
         },
       });
       await company.save({ session });
-      await grantVideoActivationGift(companyCode, order.planCode, "system:payos", String(order.orderCode), startsAt, session);
-      await createCompanyAdminUser({
+      await grantVideoActivationGift(companyCode, order.planCode, actor, String(order.orderCode), startsAt, session);
+      const createdAdmin = await createCompanyAdminUser({
         companyCode,
         companyName: order.customer.companyName,
         ownerName: order.customer.contactName,
@@ -293,8 +346,9 @@ export const publicErpPurchaseService = {
 
       order.status = "activated";
       order.activatedAt = now;
-      order.activatedBy = "system:payos";
+      order.activatedBy = actor;
       order.activatedCompanyCode = companyCode;
+      order.activatedAdminId = String(createdAdmin._id);
       order.activationReason = "Tự động tạo doanh nghiệp, admin và cấp gói sau khi xác nhận thanh toán.";
       order.accountSetupEmailStatus = "pending";
       order.accountSetupEmailAttemptedAt = now;
@@ -333,6 +387,28 @@ export const publicErpPurchaseService = {
         .catch((error) => console.error("[publicErpPurchaseService] Default payroll policy seed failed", { orderCode, error }));
     }
     return { matched: outcome.matched, accepted: outcome.accepted };
+  },
+
+  async setRegistrationPassword(orderCode: number, setupToken: string, password: string) {
+    const expired = () => httpError("Phiên đặt mật khẩu không còn hiệu lực. Nếu đã đặt mật khẩu, hãy đăng nhập. Nếu chưa, hãy kiểm tra email hoặc liên hệ hỗ trợ.", 409);
+    const order = await PublicErpPurchaseOrderModel.findOne({
+      orderCode, status: "activated", checkoutSetupHash: tokenHash(setupToken),
+      activatedAt: { $gt: new Date(Date.now() - 30 * 60_000) },
+      change: { $exists: false },
+    }).select("+activatedAdminId activatedCompanyCode customer.email").lean();
+    if (!order?.activatedAdminId || !order.activatedCompanyCode) throw expired();
+    const passwordHash = await bcrypt.hash(password, 10);
+    // The email link and checkout compete for the same one-time passwordless state.
+    const result = await UserModel.updateOne({
+      _id: order.activatedAdminId, companyCode: order.activatedCompanyCode,
+      role: "admin", email: order.customer.email, password: null,
+      accountSetupTokenExpiresAt: { $gt: new Date() },
+    }, {
+      $set: { password: passwordHash },
+      $unset: { accountSetupTokenHash: 1, accountSetupTokenExpiresAt: 1 },
+    });
+    if (!result.modifiedCount) throw expired();
+    return { accountPasswordSet: true };
   },
 
   async resendAccountSetupEmail(orderCode: number, token: string) {

@@ -238,8 +238,10 @@ export function initCampaignWorkers() {
       console.error("[Campaign Worker] Redis connection error:", err.message);
     });
 
-    worker.on("completed", (job) => {
-      console.log(`[Campaign Worker] Job ${job.id} hoàn thành thành công.`);
+    worker.on("completed", (job, result) => {
+      const status = result && typeof result === "object" && "status" in result && typeof result.status === "string"
+        ? result.status : "unknown";
+      console.log(`[Campaign Worker] Job ${job.id} kết thúc với trạng thái ${status}.`);
     });
 
     worker.on("failed", (job, err) => {

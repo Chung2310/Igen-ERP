@@ -1,3 +1,4 @@
+import { campaignModelTimeouts } from "../../../campaign/service/campaign-planning";
 import { ERP_LLM_MODEL } from "../../../../../../shared/llm-model";
 import { createHash } from "crypto";
 import { IMarketingCampaignSlot } from "../../../campaign/interface/marketing-campaign-slot.interface.ts";
@@ -44,7 +45,8 @@ export class ResearcherAgentService {
 
   public static async research(
     slot: IMarketingCampaignSlot,
-    campaign: IMarketingCampaign
+    campaign: IMarketingCampaign,
+    beforeAttempt?: () => Promise<void>,
   ): Promise<SlotResearchAnalysis> {
     const skillContent = loadAgentSkill("researcher");
 
@@ -138,6 +140,9 @@ ${evidenceContext || "Không có evidence Apify khả dụng. Chỉ dùng brief 
 
     console.log(`[ResearcherAgent] Researching slot ${slot._id} for campaign "${campaign.title}"...`);
     const result = await openrouterChat({
+      ...campaignModelTimeouts(),
+      beforeAttempt,
+      maxRetries: 1,
       model,
       messages: [
         { role: "system", content: systemInstruction },

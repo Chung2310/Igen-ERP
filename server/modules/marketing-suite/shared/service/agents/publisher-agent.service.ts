@@ -1,3 +1,4 @@
+import { requireFacebookPage, reportFacebookRejection } from "../facebook-page-health";
 import { IMarketingCampaignSlot } from "../../../campaign/interface/marketing-campaign-slot.interface.ts";
 import { IMarketingCampaign } from "../../../campaign/interface/marketing-campaign.interface.ts";
 import { MarketingContentModel } from "../../../campaign/model/marketing-content.model.ts";
@@ -154,6 +155,16 @@ export class PublisherAgentService {
       return { status: "publishing" };
     } else {
       // Default to Facebook — publish the same post to all selected Facebook Pages
+      const targets = await Promise.all(targetIntegrationIds.map(async targetIntegrationId => {
+        const credentials = await resolveFacebookCredentials({
+          companyCode: slot.companyCode,
+          createdBy: campaign.createdBy,
+          integrationId: targetIntegrationId,
+        });
+        const localMock = credentials.isMock && credentials.pageId.startsWith("mock_local_") && process.env.NODE_ENV !== "production";
+        if (!localMock) await requireFacebookPage(slot.companyCode, credentials.pageId, credentials.accessToken);
+        return { targetIntegrationId, credentials, localMock };
+      }));
       const isRetry = !!slot.publishRequestedAt;
       slot.publishRequestedAt = new Date();
       await slot.save();
@@ -170,19 +181,9 @@ export class PublisherAgentService {
       let lastErrorMessage = "";
       let lastError: unknown;
 
-      for (const targetIntegrationId of targetIntegrationIds) {
+      for (const { targetIntegrationId, credentials, localMock } of targets) {
         try {
-          const credentials = await resolveFacebookCredentials({
-            companyCode: slot.companyCode,
-            createdBy: campaign.createdBy,
-            integrationId: targetIntegrationId,
-          });
-
-          if (
-            credentials.isMock
-            && credentials.pageId.startsWith("mock_local_")
-            && process.env.NODE_ENV !== "production"
-          ) {
+          if (localMock) {
             const postId = `mock-local-${slot._id}-${targetIntegrationId || "default"}-${Date.now()}`;
             const postUrl = `http://localhost:3000/mock-facebook/${postId}`;
             publishedCount += 1;
@@ -228,6 +229,10 @@ export class PublisherAgentService {
             processingCount += 1;
           }
         } catch (error) {
+          if ((error as { code?: string })?.code === "FACEBOOK_RECONNECT") {
+            await reportFacebookRejection(slot.companyCode, credentials.pageId, credentials.accessToken)
+              .catch(() => console.warn("[Facebook] Không thể cập nhật trạng thái kết nối."));
+          }
           lastError = error;
           lastErrorMessage = error instanceof Error ? error.message : "Không thể gửi yêu cầu đăng Facebook qua n8n.";
           console.error(`[PublisherAgent] Facebook publish failed for account ${targetIntegrationId || "default"}:`, error);
@@ -238,6 +243,7 @@ export class PublisherAgentService {
         const current = await recordFacebookPublication(String(content._id), {
           status: "failed",
           error: lastErrorMessage || "Đăng Facebook thất bại.",
+          requiresReconnect: (lastError as { code?: string })?.code === "FACEBOOK_RECONNECT",
         }, slot.companyCode);
         if (current?.status === "published") {
           await marketingCampaignService.syncCampaignStatusAndStats(campaign._id);

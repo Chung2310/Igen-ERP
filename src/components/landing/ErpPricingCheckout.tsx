@@ -1,3 +1,4 @@
+import { InitialPasswordForm } from "../common/InitialPasswordForm";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { industryModulePrices, industryPackages } from "../../shared/erpPricing";
 import type { IndustryPricingSelection, Payment, Scale } from "../../shared/erpPricing";
@@ -110,6 +111,11 @@ export function ErpPricingCheckout({ selection, onClose }: { selection: Checkout
   const [paymentStatus, setPaymentStatus] = useState<PublicErpPurchaseStatus["status"] | null>(null);
   const [accountSetupEmailStatus, setAccountSetupEmailStatus] = useState<PublicErpPurchaseStatus["accountSetupEmailStatus"]>("not_required");
   const [accountPasswordSet, setAccountPasswordSet] = useState(false);
+  const setupHeadingRef = useRef<HTMLHeadingElement>(null);
+  const setupActive = Boolean(paymentOrder?.setupToken && paymentStatus === "activated");
+  useEffect(() => {
+    if (setupActive) setupHeadingRef.current?.focus();
+  }, [setupActive, accountPasswordSet]);
   const transferHeadingRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
@@ -157,6 +163,39 @@ export function ErpPricingCheckout({ selection, onClose }: { selection: Checkout
   if (!selection) return null;
   const { quote, payment, scale } = selection;
 
+  if (setupActive && paymentOrder?.setupToken) {
+    const { orderCode, setupToken, customer: buyer } = paymentOrder;
+    async function savePassword(password: string) {
+      setBusy(true);
+      try {
+        await publicErpPurchaseService.setInitialPassword(orderCode, setupToken!, password);
+        setAccountPasswordSet(true);
+      } finally { setBusy(false); }
+    }
+    return (
+      <ErpModal native title={accountPasswordSet ? "Tài khoản đã sẵn sàng" : "Đặt mật khẩu quản trị viên"}
+        onClose={onClose} closeDisabled={busy} className="space-y-4">
+        <h3 ref={setupHeadingRef} tabIndex={-1} className="text-balance font-semibold text-primary focus:outline-none">
+          {accountPasswordSet ? "Đã lưu mật khẩu" : "Thanh toán thành công"}
+        </h3>
+        <p className="break-words text-pretty text-sm text-on-surface">
+          {accountPasswordSet ? "Đăng nhập bằng email " : "Tạo mật khẩu cho tài khoản "}
+          <strong>{buyer.email}</strong>{accountPasswordSet ? " và mật khẩu vừa đặt." : ". Bạn không cần mở email."}
+        </p>
+        {accountPasswordSet ? (
+          <a href="/dang-nhap" className="inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-on-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+            Đến trang đăng nhập
+          </a>
+        ) : (
+          <>
+            <p className="text-pretty text-sm text-on-surface-variant">Hãy lưu mật khẩu trước khi đóng cửa sổ. Bạn có 30 phút kể từ khi tài khoản được kích hoạt.</p>
+            <InitialPasswordForm onSave={savePassword} />
+          </>
+        )}
+      </ErpModal>
+    );
+  }
+
   return (
     <ErpModal
       native
@@ -172,7 +211,7 @@ export function ErpPricingCheckout({ selection, onClose }: { selection: Checkout
     >
       <section className="space-y-4" aria-busy={busy}>
         <CheckoutProgress hasOrder={Boolean(paymentOrder)} activated={paymentStatus === "activated"} />
-        {paymentOrder && paymentStatus !== "activated" && paymentStatus !== "payment_failed" && <p role="status" className="rounded-xl border border-outline-variant bg-surface-container-lowest px-3.5 py-3 text-pretty text-sm text-on-surface-variant">Giữ popup này mở để theo dõi thanh toán và quá trình kích hoạt tài khoản admin.</p>}
+        {paymentOrder && paymentStatus !== "activated" && paymentStatus !== "payment_failed" && <p role="status" className="rounded-xl border border-outline-variant bg-surface-container-lowest px-3.5 py-3 text-pretty text-sm text-on-surface-variant">Giữ cửa sổ này mở để đặt mật khẩu ngay sau khi thanh toán thành công.</p>}
         {paymentOrder && paymentStatus === "activated" && !accountPasswordSet && accountSetupEmailStatus === "pending" && <p role="status" className="rounded-xl border border-outline-variant bg-surface-container-lowest px-3.5 py-3 text-pretty text-sm text-on-surface-variant">Đang gửi liên kết thiết lập mật khẩu. Popup sẽ mở lại sau khi email được xử lý.</p>}
         {paymentOrder && paymentStatus === "activated" && !accountPasswordSet && accountSetupEmailStatus === "failed" && <p role="alert" className="rounded-xl border border-error bg-error-container px-3.5 py-3 text-pretty text-sm text-on-error-container">Chưa gửi được email thiết lập mật khẩu. Hãy gửi lại liên kết bên dưới để tiếp tục.</p>}
         <CheckoutOrderSummary quote={quote} payment={payment} scale={scale} totalDue={paymentOrder?.amountVnd ?? quote.due} />
@@ -237,7 +276,7 @@ export function ErpPricingCheckout({ selection, onClose }: { selection: Checkout
               <p className="text-center text-sm font-medium text-on-surface">Quét mã để thanh toán đơn #{paymentOrder.orderCode}</p>
             </div>
             <dl className="grid content-start gap-3 rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 text-sm sm:p-5">
-              <div className="border-b border-outline-variant pb-2"><dt className="text-on-surface-variant">Ngân hàng · BIN</dt><dd className="mt-0.5 font-medium tabular-nums text-on-surface">{paymentOrder.bankBin}</dd></div>
+              <div className="border-b border-outline-variant pb-2"><dt className="text-on-surface-variant">Ngân hàng</dt><dd className="mt-0.5 font-medium tabular-nums text-on-surface">{paymentOrder.bankBin}</dd></div>
               <div className="border-b border-outline-variant pb-2"><dt className="text-on-surface-variant">Số tài khoản</dt><dd className="mt-0.5 font-medium tabular-nums text-on-surface">{paymentOrder.accountNumber}</dd></div>
               <div className="border-b border-outline-variant pb-2"><dt className="text-on-surface-variant">Chủ tài khoản</dt><dd className="mt-0.5 font-medium text-on-surface">{paymentOrder.accountName}</dd></div>
               <div className="border-b border-outline-variant pb-2"><dt className="text-on-surface-variant">Số tiền chuyển</dt><dd className="mt-0.5 font-semibold tabular-nums text-on-surface">{number.format(paymentOrder.amountVnd)} đ</dd></div>
@@ -245,9 +284,9 @@ export function ErpPricingCheckout({ selection, onClose }: { selection: Checkout
             </dl>
           </div>
           <CustomerDetailsSummary customer={paymentOrder.customer} />
-          <a href={paymentOrder.checkoutUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-10 items-center justify-center rounded-lg border border-outline-variant px-3 py-2 text-sm font-medium text-on-surface-variant hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+          {paymentOrder.checkoutUrl && <a href={paymentOrder.checkoutUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-10 items-center justify-center rounded-lg border border-outline-variant px-3 py-2 text-sm font-medium text-on-surface-variant hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
             Mở trang thanh toán PayOS (thẻ mới)
-          </a>
+          </a>}
           <ErpPurchaseReturnStatus payment={paymentOrder} onStatusChange={status => {
             setPaymentStatus(status.status);
             setAccountSetupEmailStatus(status.accountSetupEmailStatus);

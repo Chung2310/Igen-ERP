@@ -1,6 +1,5 @@
 import { Router } from "express";
 import Joi from "joi";
-import { payOS, isPayOSConfigured } from "../config/payos";
 import { validateRequest } from "../middleware/validation";
 import { authRateLimiter } from "../middleware/rate-limit";
 import { industryModulePrices, industryPackages } from "../../src/shared/erpPricing";
@@ -50,14 +49,27 @@ function fail(res: any, error: unknown) {
 export const publicErpPurchaseRouter = Router();
 
 publicErpPurchaseRouter.post("/", validateRequest({ body: createSchema }), async (req, res) => {
-  if (!isPayOSConfigured || !payOS) return res.status(503).json({ message: "Thanh toán PayOS hiện chưa sẵn sàng. Vui lòng chọn tư vấn gói." });
   try {
     const origin = trustedPublicAppOrigin(req.get("origin"));
-    const data = await publicErpPurchaseService.create(req.body as PublicErpPurchaseInput, origin, payOS);
+    res.setHeader("Cache-Control", "no-store");
+    const data = await publicErpPurchaseService.create(req.body as PublicErpPurchaseInput, origin);
     return res.status(201).json({ data });
   } catch (error) {
     return fail(res, error);
   }
+});
+
+publicErpPurchaseRouter.post("/:orderCode/initial-password", authRateLimiter, validateRequest({
+  params: statusSchema.params,
+  body: Joi.object({
+    setupToken: Joi.string().hex().length(64).required(),
+    password: Joi.string().min(8).max(72, "utf8").required(),
+  }),
+}), async (req, res) => {
+  try {
+    const data = await publicErpPurchaseService.setRegistrationPassword(Number(req.params.orderCode), req.body.setupToken, req.body.password);
+    return res.json({ data });
+  } catch (error) { return fail(res, error); }
 });
 
 publicErpPurchaseRouter.post("/:orderCode/account-setup-email", authRateLimiter, validateRequest(resendAccountSetupSchema), async (req, res) => {

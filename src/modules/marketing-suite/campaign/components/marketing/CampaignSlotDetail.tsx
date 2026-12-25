@@ -234,6 +234,7 @@ export const CampaignSlotDetail: React.FC<CampaignSlotDetailProps> = ({
   const video = activeSlot.platform === 'TikTok' ? tiktokPreviewVideoUrl : activeSlot.content?.videoUrl
     || (['video', 'human-video'].includes(activeSlot.content?.mediaType || activeSlot.mediaType || '') ? images[0] : undefined);
   const singleTikTok = campaign.campaignType === 'single' && activeSlot.platform === 'TikTok';
+  const facebookReconnect = activeSlot.platform === "Facebook" && activeSlot.lastError?.type === "authentication";
   const autoPost = campaign.campaignType === 'single' && campaign.publishMode === 'auto' && !singleTikTok;
   const actionBusy = isApproving || isPublishingNow || isRejecting || retryingSlotId === activeSlot._id;
   const scheduledDate = new Date(activeSlot.scheduledAt);
@@ -272,7 +273,7 @@ export const CampaignSlotDetail: React.FC<CampaignSlotDetailProps> = ({
         {campaign.status !== 'draft' && (['pending_approval', 'needs_attention', 'failed'].includes(activeSlot.status)
           || (!autoPost && activeSlot.status === 'ready_to_publish')) && (
           <div role="group" aria-label="Thao tác bài viết" aria-busy={actionBusy} className="flex flex-wrap items-center gap-2">
-            {!singleTikTok && ['pending_approval', 'needs_attention', 'failed'].includes(activeSlot.status) && (
+            {!facebookReconnect && !singleTikTok && ['pending_approval', 'needs_attention', 'failed'].includes(activeSlot.status) && (
               <button
                 type="button"
                 disabled={actionBusy}
@@ -283,7 +284,7 @@ export const CampaignSlotDetail: React.FC<CampaignSlotDetailProps> = ({
                 {autoPost ? 'Duyệt bài viết' : 'Duyệt theo lịch'}
               </button>
             )}
-            {!autoPost && (
+            {(!autoPost || facebookReconnect) && (
               <button
                 type="button"
                 disabled={actionBusy}
@@ -306,7 +307,7 @@ export const CampaignSlotDetail: React.FC<CampaignSlotDetailProps> = ({
                 Từ chối
               </button>
             )}
-            {['needs_attention', 'failed'].includes(activeSlot.status) && onRetrySlot && campaign.status === 'active' && (
+            {['needs_attention', 'failed'].includes(activeSlot.status) && !facebookReconnect && onRetrySlot && campaign.status === 'active' && (
               <button
                 type="button"
                 disabled={actionBusy}

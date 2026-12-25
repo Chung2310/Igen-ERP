@@ -414,6 +414,8 @@ export async function generateText(
       allowFallback: !(hasImages && config?.allowImageFallback === false),
       keyScope: config?.keyScope,
       fallbackOnForbidden: config?.fallbackOnForbidden,
+      beforeAttempt: config?.beforeAttempt,
+      timeoutPerModel: config?.timeoutPerModel,
       jsonMode: needsJson, responseSchema: config?.responseSchema,
       maxRetries, timeoutMs, deadlineAt: config?.deadlineAt,
       maxTokens: config?.maxTokens, reasoning: config?.reasoning, operation,

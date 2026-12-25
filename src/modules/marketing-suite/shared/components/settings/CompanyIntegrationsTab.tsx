@@ -1,3 +1,4 @@
+import { ConnectionStatus, FacebookReconnectNotice } from "./ConnectionStatus";
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars, react-hooks/exhaustive-deps */
 import React, { useState, useEffect, useRef } from "react";
 import {
@@ -812,6 +813,8 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
             </div>
           )}
 
+          {!editingIntegrationId && <FacebookReconnectNotice items={companyIntegrations} onLogin={handleFacebookOAuth} />}
+
           {quota && quota.limit !== null && (
             <div role="status" className="mb-4 space-y-1 text-pretty text-sm text-on-surface">
               <p className="font-medium tabular-nums">Tài khoản đã kết nối của doanh nghiệp {quota.used}/{quota.limit}</p>
@@ -930,15 +933,7 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
                           ID: {item.username || "—"}
                         </p>
                       </div>
-                      <span
-                        className={`shrink-0 rounded-full px-3 py-1 text-xs font-medium ${
-                          item.isConnected !== false
-                            ? "bg-primary/10 text-primary"
-                            : "border border-outline-variant bg-surface-container-lowest text-on-surface-variant"
-                        }`}
-                      >
-                        {item.isConnected !== false ? "Đã kết nối" : "Chưa kết nối"}
-                      </span>
+                      <ConnectionStatus item={item} />
                       <div className="flex shrink-0 items-center gap-1.5">
                         <button
                           type="button"

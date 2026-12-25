@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { FacebookReconnectNotice } from "./ConnectionStatus";
 import React from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -184,4 +185,15 @@ it("warns when Facebook connects only part of the selection", async () => {
   }));
   await waitFor(() => expect(toast.warning).toHaveBeenCalledWith(warning, 10000));
   expect(toast.success).not.toHaveBeenCalled();
+});
+
+it("offers Facebook login for an expired Page and removes the warning after reconnect", () => {
+  const onLogin = vi.fn();
+  const page: SocialIntegration = { _id: "page", platform: "Facebook", username: "42", displayName: "Demo Page", isConnected: true, createdBy: "user" };
+  const view = render(<FacebookReconnectNotice items={[{ ...page, facebookPublishHealth: "reconnect" }]} onLogin={onLogin} />);
+  expect(screen.getByRole("status").textContent).toContain("Demo Page");
+  fireEvent.click(screen.getByRole("button", { name: "Đăng nhập lại Facebook" }));
+  expect(onLogin).toHaveBeenCalledOnce();
+  view.rerender(<FacebookReconnectNotice items={[{ ...page, facebookPublishHealth: "valid" }]} onLogin={onLogin} />);
+  expect(screen.queryByRole("button", { name: "Đăng nhập lại Facebook" })).toBeNull();
 });
