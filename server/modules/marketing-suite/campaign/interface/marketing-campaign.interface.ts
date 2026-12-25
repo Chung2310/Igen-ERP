@@ -49,6 +49,7 @@ export interface IMarketingCampaign extends Document {
   qualityMode?: "premium" | "budget";
   publishMode?: "auto" | "manual";
   publishWhenReady?: boolean;
+  prepareInDraft?: boolean;
   studioImageRatio?: "1:1" | "9:16" | "16:9";
   imageMode?: "ai" | "real" | "order";
   googleDriveFolderUrl?: string;

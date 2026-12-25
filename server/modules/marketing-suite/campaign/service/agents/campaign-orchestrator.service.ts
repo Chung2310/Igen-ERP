@@ -2,6 +2,7 @@ import { createHash } from "crypto";
 import mongoose from "mongoose";
 import { getAiUsageContext, withAiUsage } from "../../../shared/service/ai-subscription.service";
 import { guardCampaignSlot } from "../../worker-access";
+import { campaignWorkFilter } from "../../campaign-work";
 import { createCampaignPrepareLease, isPrepareLeaseLost } from "../campaign-prepare-lease";
 import { MarketingCampaignModel } from "../../model/marketing-campaign.model.ts";
 import { MarketingCampaignSlotModel } from "../../model/marketing-campaign-slot.model.ts";
@@ -266,14 +267,14 @@ export class CampaignOrchestratorService {
       if (!scope) return;
       return withAiUsage({ companyCode: scope.companyCode, campaignId: String(scope.campaignId), slotId }, () => this.orchestratePrepare(slotId, lockId));
     }
-    if (!await guardCampaignSlot(slotId, lockId, true)) return;
+    if (!await guardCampaignSlot(slotId, lockId)) return;
     const slot = await MarketingCampaignSlotModel.findOne({ _id: slotId, lockId, status: "generating" });
     if (!slot) return;
 
     const campaign = await MarketingCampaignModel.findOne({
       _id: slot.campaignId,
       companyCode: slot.companyCode,
-      status: { $in: ["active", "preparing"] },
+      ...campaignWorkFilter("prepare"),
     });
     if (!campaign) {
       await releaseWithFailure(slotId, lockId, "prepare", new Error("Chiến dịch liên kết không hoạt động hoặc không tồn tại."));
@@ -414,7 +415,7 @@ export class CampaignOrchestratorService {
       await lease.assertActive();
       // Serialize the final content/order/slot commit with cancellation and lease recovery.
       const nextStatus = await MarketingCampaignSlotModel.db.transaction(async (session) => {
-        if (!await MarketingCampaignModel.exists({ _id: campaign._id, companyCode: slot.companyCode, status: { $in: ["active", "preparing"] } }).session(session)) return null;
+        if (!await MarketingCampaignModel.exists({ _id: campaign._id, companyCode: slot.companyCode, ...campaignWorkFilter("prepare") }).session(session)) return null;
         const fenced = await MarketingCampaignSlotModel.updateOne(lease.scope(), { $set: { lockedAt: new Date() } }, { session });
         if (!fenced.matchedCount) return null;
         // Create Marketing Content once; retries reuse the record for this slot.
@@ -598,7 +599,7 @@ export class CampaignOrchestratorService {
       if (!scope) return;
       return withAiUsage({ companyCode: scope.companyCode, campaignId: String(scope.campaignId), slotId }, () => this.orchestrateMedia(slotId, lockId));
     }
-    if (!await guardCampaignSlot(slotId, lockId, true)) return;
+    if (!await guardCampaignSlot(slotId, lockId)) return;
     const slot = await MarketingCampaignSlotModel.findOne({
       _id: slotId,
       lockId,
@@ -609,7 +610,7 @@ export class CampaignOrchestratorService {
     const campaign = await MarketingCampaignModel.findOne({
       _id: slot.campaignId,
       companyCode: slot.companyCode,
-      status: { $in: ["active", "preparing"] },
+      ...campaignWorkFilter("media"),
     });
     if (!campaign) {
       await releaseWithFailure(slotId, lockId, "media", new Error("Chiến dịch liên kết không hoạt động hoặc không tồn tại."));
@@ -636,11 +637,15 @@ export class CampaignOrchestratorService {
     heartbeat.unref?.();
 
     try {
-      const nextStatus = slot.platform === "TikTok" || campaign.publishMode !== "auto"
-        ? "pending_approval"
-        : "verifying";
-
       const source = resolveSlotMediaSource(slot, campaign);
+      // Only an explicit file selection on a waiting post completes that post's setup.
+      // A worker retry can append same-status transitions after the upload.
+      const entry = [...slot.transitions].reverse().find(step => step.from !== step.to);
+      const postUpload = source === "upload" && entry?.from === "awaiting_assets"
+        && entry.to === "generating_media" && entry.postMediaUpload === true;
+      const queueOnUpload = postUpload && slot.platform !== "TikTok" && !slot.awaitingIgenCut;
+      const nextStatus = queueOnUpload || (slot.platform !== "TikTok" && campaign.publishMode === "auto")
+        ? "verifying" : "pending_approval";
       if (source !== "ai" && (slot.mediaType === "video" || slot.mediaType === "human-video") && !(slot.realImageDirectUrls || []).some(Boolean)) {
         const content = await MarketingContentModel.findOne({ _id: slot.marketingContentId, companyCode: slot.companyCode });
         if (content?.videoUrl && /^https:\/\//i.test(content.videoUrl)) {
@@ -658,13 +663,13 @@ export class CampaignOrchestratorService {
         }
       }
       if (source !== "ai") {
-        await ingestRealMedia(slot, campaign);
+        // A post upload has already been validated and stored in the owner's Cloudinary folder.
+        const uploadedUrls = postUpload ? (slot.realImageDirectUrls || []).filter(Boolean) : await ingestRealMedia(slot, campaign);
         const content = await MarketingContentModel.findOne({
           _id: slot.marketingContentId,
           companyCode: slot.companyCode,
         });
         if (content) {
-          const uploadedUrls = (slot.ingestedMedia || []).map((item) => item.url);
           if (uploadedUrls.length === 0) {
             throw new Error("Media thật chưa được ingest lên Cloudinary.");
           }
@@ -692,69 +697,34 @@ export class CampaignOrchestratorService {
             });
           }
         }
-
-        await MarketingCampaignSlotModel.updateOne(
-          { _id: slot._id, lockId },
-          {
-            $set: {
-              status: nextStatus,
-              lockId: null,
-              lockedAt: null,
-              lockExpiresAt: null,
-            },
-            $push: {
-              transitions: {
-                from: "generating_media",
-                to: nextStatus,
-                reason: `Đã tải lên và gán liên kết ảnh thật CDN Cloudinary. Chuyển sang bước: ${nextStatus}.`,
-                at: new Date(),
-              },
-            },
-          }
-        );
-        console.log(`[Orchestrator] Slot ${slotId} uploaded and linked real images from Drive/Cloudinary. Next status: ${nextStatus}`);
-        emitSlotUpdate({ _id: slot._id, campaignId: slot.campaignId, companyCode: slot.companyCode, status: nextStatus });
-
-        // Fire-and-forget: gửi thông báo phê duyệt qua Telegram nếu slot cần duyệt
-        if (nextStatus === "pending_approval") {
-          approvalNotifierService.notifyPendingApproval(slot, campaign).catch(() => undefined);
-        }
       } else {
         // Run Media Creator Agent (AI Generation)
         await MediaCreatorAgentService.createMedia(slot, campaign, async () => {
           const [active, owned] = await Promise.all([
-            MarketingCampaignModel.exists({ _id: campaign._id, companyCode: slot.companyCode, status: { $in: ["active", "preparing"] } }),
+            MarketingCampaignModel.exists({ _id: campaign._id, companyCode: slot.companyCode, ...campaignWorkFilter("media") }),
             MarketingCampaignSlotModel.exists({ _id: slotId, lockId, status: "generating_media" }),
           ]);
           if (!active || !owned) throw new Error("Đã dừng nối video vì chiến dịch hoặc bài đăng không còn hoạt động.");
         });
+      }
 
-        await MarketingCampaignSlotModel.updateOne(
-          { _id: slot._id, lockId },
-          {
-            $set: {
-              status: nextStatus,
-              lockId: null,
-              lockedAt: null,
-              lockExpiresAt: null,
-            },
-            $push: {
-              transitions: {
-                from: "generating_media",
-                to: nextStatus,
-                reason: `Đã tạo ${slot.mediaType === "video" ? "video" : "ảnh"} thành công. Chuyển sang bước: ${nextStatus}.`,
-                at: new Date(),
-              },
-            },
-          }
-        );
-        console.log(`[Orchestrator] Slot ${slotId} media phase completed. Next status: ${nextStatus}`);
-        emitSlotUpdate({ _id: slot._id, campaignId: slot.campaignId, companyCode: slot.companyCode, status: nextStatus });
+      if (nextStatus === "verifying") {
+        await CampaignOrchestratorService.finishVerification(slot, campaign, lockId, "generating_media", queueOnUpload);
+        return;
+      }
 
-        // Fire-and-forget: gửi thông báo phê duyệt qua Telegram nếu slot cần duyệt
-        if (nextStatus === "pending_approval") {
-          approvalNotifierService.notifyPendingApproval(slot, campaign).catch(() => undefined);
+      const saved = await MarketingCampaignSlotModel.updateOne(
+        { _id: slot._id, lockId, status: "generating_media" },
+        {
+          $set: { status: nextStatus, lockId: null, lockedAt: null, lockExpiresAt: null },
+          $push: { transitions: {
+            from: "generating_media", to: nextStatus, reason: "Media đã sẵn sàng. Chờ duyệt đăng bài.", at: new Date(),
+          } },
         }
+      );
+      if (saved.modifiedCount) {
+        emitSlotUpdate({ _id: slot._id, campaignId: slot.campaignId, companyCode: slot.companyCode, status: nextStatus });
+        approvalNotifierService.notifyPendingApproval(slot, campaign).catch(() => undefined);
       }
     } catch (error: unknown) {
       console.error(`[Orchestrator] Error during slot ${slotId} media phase:`, error);
@@ -766,15 +736,10 @@ export class CampaignOrchestratorService {
   }
 
   /**
-   * Pipeline 3: Quality Control & Verifying (QC Agent)
+   * Technical readiness for text posts and previously queued jobs
    */
   public static async orchestrateVerify(slotId: string, lockId: string): Promise<void> {
-    if (getAiUsageContext()?.slotId !== slotId) {
-      const scope = await MarketingCampaignSlotModel.findById(slotId).select("companyCode campaignId").lean();
-      if (!scope) return;
-      return withAiUsage({ companyCode: scope.companyCode, campaignId: String(scope.campaignId), slotId }, () => this.orchestrateVerify(slotId, lockId));
-    }
-    if (!await guardCampaignSlot(slotId, lockId, true)) return;
+    if (!await guardCampaignSlot(slotId, lockId)) return;
     const slot = await MarketingCampaignSlotModel.findOne({
       _id: slotId,
       lockId,
@@ -785,32 +750,42 @@ export class CampaignOrchestratorService {
     const campaign = await MarketingCampaignModel.findOne({
       _id: slot.campaignId,
       companyCode: slot.companyCode,
-      status: { $in: ["active", "preparing"] },
+      ...campaignWorkFilter("verify"),
     });
     if (!campaign) {
       await releaseWithFailure(slotId, lockId, "verify", new Error("Chiến dịch liên kết không hoạt động hoặc không tồn tại."));
       return;
     }
 
-    try {
-      // Run QC Agent verification
-      const qcResult = await QcAgentService.verify(slot, campaign);
+    await CampaignOrchestratorService.finishVerification(slot, campaign, lockId, "verifying");
+  }
 
-      if (qcResult.passed) {
+  private static async finishVerification(
+    slot: InstanceType<typeof MarketingCampaignSlotModel>,
+    campaign: InstanceType<typeof MarketingCampaignModel>,
+    lockId: string,
+    from: "generating_media" | "verifying",
+    queueOnUpload = false,
+  ) {
+    const slotId = String(slot._id);
+    try {
+      const readiness = await QcAgentService.verify(slot, campaign);
+
+      if (readiness.passed) {
         const readyAt = new Date();
-        const publishWhenReady = campaign.publishWhenReady && campaign.campaignType === "single"
-          && campaign.publishMode === "auto" && slot.platform !== "TikTok"
+        const immediatePost = campaign.publishWhenReady && campaign.campaignType === "single" && campaign.publishMode === "auto";
+        const publishWhenReady = campaign.status === "active" && (queueOnUpload || immediatePost) && slot.platform !== "TikTok"
           && !slot.awaitingIgenCut && slot.scheduledAt <= readyAt;
         const session = await mongoose.startSession();
         let changed = false;
         try {
           await session.withTransaction(async () => {
             const result = await MarketingCampaignSlotModel.updateOne(
-              { _id: slot._id, lockId, status: "verifying" },
+              { _id: slot._id, lockId, status: from },
               {
                 $set: {
                   status: "ready_to_publish",
-                  // For immediate posts the late-publish window starts after media and QC finish.
+                  // A late attachment starts a fresh publish window. Future posts keep their schedule.
                   ...(publishWhenReady && { scheduledAt: readyAt }),
                   lockId: null,
                   lockedAt: null,
@@ -819,9 +794,9 @@ export class CampaignOrchestratorService {
                 },
                 $push: {
                   transitions: {
-                    from: "verifying",
+                    from,
                     to: "ready_to_publish",
-                    reason: `QC Agent đã duyệt bài viết (Score: ${qcResult.score}/10). Sẵn sàng đăng bài.`,
+                    reason: queueOnUpload ? "Đã bổ sung media. Bài đã vào hàng đợi đăng." : "Bài viết đã sẵn sàng đăng.",
                     at: new Date(),
                   },
                 },
@@ -834,7 +809,7 @@ export class CampaignOrchestratorService {
         } finally {
           await session.endSession();
         }
-        console.log(`[Orchestrator] Slot ${slotId} QC passed. Status transitioned to ready_to_publish.`);
+        console.log(`[Orchestrator] Slot ${slotId} ready. Status transitioned to ready_to_publish.`);
         if (changed) {
           emitSlotUpdate({ _id: slot._id, campaignId: slot.campaignId, companyCode: slot.companyCode, status: "ready_to_publish" });
           if (publishWhenReady) {
@@ -848,14 +823,13 @@ export class CampaignOrchestratorService {
           }
         }
       } else {
-        // Did not pass QC validation
-        const failureReason = qcResult.reasons.join("; ") || "Nội dung không đạt kiểm duyệt. Vui lòng kiểm tra và duyệt lại.";
+        const failureReason = readiness.reasons.join("; ") || "Bài viết chưa sẵn sàng đăng.";
         const session = await mongoose.startSession();
         let changed = false;
         try {
           await session.withTransaction(async () => {
             const result = await MarketingCampaignSlotModel.updateOne(
-              { _id: slot._id, lockId },
+              { _id: slot._id, lockId, status: from },
               {
                 $set: {
                   status: "needs_attention",
@@ -866,9 +840,9 @@ export class CampaignOrchestratorService {
                 },
                 $push: {
                   transitions: {
-                    from: "verifying",
+                    from,
                     to: "needs_attention",
-                    reason: `QC Agent từ chối duyệt: ${failureReason}`,
+                    reason: failureReason,
                     at: new Date(),
                   },
                 },
@@ -881,7 +855,7 @@ export class CampaignOrchestratorService {
         } finally {
           await session.endSession();
         }
-        console.log(`[Orchestrator] Slot ${slotId} QC failed: ${failureReason}`);
+        console.log(`[Orchestrator] Slot ${slotId} not ready: ${failureReason}`);
         if (changed) emitSlotUpdate({ _id: slot._id, campaignId: slot.campaignId, companyCode: slot.companyCode, status: "needs_attention" });
       }
     } catch (error: unknown) {
@@ -895,7 +869,7 @@ export class CampaignOrchestratorService {
    * Pipeline 4: Publishing (Publisher Agent)
    */
   public static async orchestratePublish(slotId: string, lockId: string): Promise<void> {
-    if (!await guardCampaignSlot(slotId, lockId)) return;
+    if (!await guardCampaignSlot(slotId, lockId, "publish")) return;
     const slot = await MarketingCampaignSlotModel.findOne({
       _id: slotId,
       lockId,

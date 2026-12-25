@@ -42,7 +42,7 @@ const DEFAULT_SLOT_STATUS_LABEL: Record<string, string> = {
   scoring: 'Đang chấm điểm AI',
   awaiting_assets: 'Chờ ảnh thiết kế',
   generating_media: 'Đang thiết kế ảnh',
-  verifying: 'Đang kiểm duyệt',
+  verifying: 'Đang chuẩn bị đăng',
   pending_approval: 'Chờ duyệt',
   ready_to_publish: 'Sẵn sàng đăng',
   publishing: 'Đang đăng',
@@ -122,7 +122,7 @@ const getSlotProgress = (status: string): { percentage: number; label: string } 
     case 'generating_media':
       return { percentage: 75, label: 'Đang tạo ảnh' };
     case 'verifying':
-      return { percentage: 85, label: 'Đang duyệt bài' };
+      return { percentage: 85, label: 'Đang chuẩn bị đăng' };
     case 'ready_to_publish':
       return { percentage: 95, label: 'Sẵn sàng đăng' };
     case 'publishing':

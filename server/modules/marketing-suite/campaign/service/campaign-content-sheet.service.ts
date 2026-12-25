@@ -552,7 +552,7 @@ export const campaignContentSheetService = {
       companyCode,
       campaignId,
       scheduledAt,
-      prepareAt: resolveMonthlyPrepareAt({
+      prepareAt: campaign.prepareInDraft ? new Date() : resolveMonthlyPrepareAt({
         campaignStartDate: campaign.startDate,
         slotDate: input.date,
         timezone: campaign.timezone,
@@ -709,7 +709,8 @@ export const campaignContentSheetService = {
       if (hasNonScheduleConfigChange && !CONFIGURABLE_SLOT_STATUSES.has(slot.status)) {
         throw httpError("Cấu hình bài đăng đã bị khóa sau khi bắt đầu duyệt hoặc đăng.", 409, "SLOT_CONFIGURATION_LOCKED");
       }
-      if (hasScheduleChange && !RESCHEDULABLE_SLOT_STATUSES.has(slot.status)) {
+      if (hasScheduleChange && !RESCHEDULABLE_SLOT_STATUSES.has(slot.status)
+        && !(campaign.prepareInDraft && slot.status === "ready_to_publish")) {
         throw httpError("Không thể đổi giờ đăng sau khi bài đã duyệt hoặc đang đăng.", 409, "SLOT_CONFIGURATION_LOCKED");
       }
       const nextPlatform = String(canonicalUpdates.platform || slot.platform);
@@ -756,7 +757,7 @@ export const campaignContentSheetService = {
       }
       if (schedule) {
         canonicalUpdates.scheduledAt = schedule.scheduledAt;
-        canonicalUpdates.prepareAt = resolveMonthlyPrepareAt({
+        canonicalUpdates.prepareAt = campaign.prepareInDraft ? new Date() : resolveMonthlyPrepareAt({
           campaignStartDate: campaign.startDate,
           slotDate: schedule.date,
           timezone: campaign.timezone,
@@ -806,7 +807,9 @@ export const campaignContentSheetService = {
         const synced = await MarketingContentModel.updateOne({ _id: content._id, companyCode, campaignSlotId: slot._id }, { $set: finalChanges }, { session });
         if (!synced.matchedCount) throw httpError("Không tìm thấy nội dung bài viết.", 409);
         canonicalUpdates.marketingContentId = content._id;
-        canonicalUpdates.status = "pending_approval";
+        const keepDraftState = campaign.prepareInDraft && (slot.status === "awaiting_assets"
+          || (slot.status === "ready_to_publish" && slot.platform !== "TikTok"));
+        canonicalUpdates.status = keepDraftState ? slot.status : "pending_approval";
         canonicalUpdates.approvedBy = null;
         canonicalUpdates.approvedAt = null;
         canonicalUpdates.tiktokPublishOptions = null;
@@ -816,7 +819,8 @@ export const campaignContentSheetService = {
       const changed = await MarketingCampaignSlotModel.updateOne(
         { _id: slotId, campaignId, companyCode, lockId: slot.lockId, status: slot.status },
         { $set: canonicalUpdates, ...(canonicalUpdates.status ? {
-          $push: { transitions: { from: slot.status, to: canonicalUpdates.status, reason: "Nội dung Sheet đã thay đổi; cần duyệt lại.", at: now } },
+          $push: { transitions: { from: slot.status, to: canonicalUpdates.status, reason: campaign.prepareInDraft
+            ? "Đã cập nhật nội dung bản nháp." : "Nội dung Sheet đã thay đổi; cần duyệt lại.", at: now } },
         } : {}) }, { session },
       );
       if (!changed.matchedCount) throw httpError("Slot đã thay đổi. Hãy tải lại trước khi lưu.", 409, "REVISION_CONFLICT");
@@ -932,7 +936,8 @@ export const campaignContentSheetService = {
     // Time suggestions are single-post previews. Never enable scheduling for bulk AI jobs.
     const suggestTime = !!input.postDraft && input.overwritePolicy === "suggest_only" && input.targetFieldKeys.length === 1
       && input.targetFieldKeys[0] === "scheduledAt";
-    if (suggestTime && !RESCHEDULABLE_SLOT_STATUSES.has(slot.status)) {
+    if (suggestTime && !RESCHEDULABLE_SLOT_STATUSES.has(slot.status)
+      && !(campaign.prepareInDraft && slot.status === "ready_to_publish")) {
       throw httpError("Bài viết không còn cho phép đổi lịch.", 409);
     }
     const targetColumns = input.targetFieldKeys.map((rawKey) => {

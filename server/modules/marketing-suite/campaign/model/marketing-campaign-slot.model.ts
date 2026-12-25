@@ -137,6 +137,7 @@ const MarketingCampaignSlotSchema = new Schema<IMarketingCampaignSlot>(
       occurredAt: { type: Date },
     },
     transitions: [{
+      postMediaUpload: { type: Boolean },
       from: { type: String },
       to: { type: String, required: true },
       reason: { type: String },

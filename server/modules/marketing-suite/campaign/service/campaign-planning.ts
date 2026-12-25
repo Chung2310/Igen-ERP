@@ -14,30 +14,35 @@ type Plan<T> = { campaignTitle: string; contentPillars: string[]; slots: T[] };
 
 export async function planInBatches<S, T extends { topicBrief: string }>(
   schedule: S[],
-  generate: (batch: S[], context: string) => Promise<Plan<T>>,
+  generate: (batch: S[], context: string, retry: boolean) => Promise<Plan<T>>,
   report?: ReportProgress,
 ): Promise<Plan<T>> {
   const plan: Plan<T> = { campaignTitle: "", contentPillars: [], slots: [] };
   for (let i = 0; i < schedule.length; i += STRATEGY_BATCH_SIZE) {
     const batch = schedule.slice(i, i + STRATEGY_BATCH_SIZE);
     const range = `bài ${i + 1}–${i + batch.length} trong ${schedule.length} bài`;
-    const context = i === 0 ? "" : `Giữ chủ đề và các trụ cột trước đó, tránh lặp ý: ${JSON.stringify({
-      campaignTitle: plan.campaignTitle, contentPillars: plan.contentPillars,
-      recentTopics: plan.slots.slice(-10).map(slot => slot.topicBrief.slice(0, 180)),
-    })}`;
+    const saved = new Map<number, T>();
     for (let attempt = 0; attempt < 2; attempt++) {
-      await report?.(`${attempt ? "Đang thử lại" : "Đang lập kế hoạch cho"} ${range}…`);
+      const pending = batch.map((_, index) => index).filter(index => !saved.has(index));
+      const context = !plan.slots.length && !saved.size ? "" : `Giữ chủ đề và các trụ cột trước đó, tránh lặp ý: ${JSON.stringify({
+        campaignTitle: plan.campaignTitle, contentPillars: plan.contentPillars,
+        recentTopics: [...plan.slots.slice(-10), ...saved.values()].slice(-10).map(slot => slot.topicBrief.slice(0, 180)),
+      })}`;
+      await report?.(attempt ? `Đang thử lại ${pending.length} bài còn thiếu trong nhóm ${range}…` : `Đang lập kế hoạch cho ${range}…`);
       try {
-        const result = await generate(batch, `Đây là nhóm ${range}. ${context}`);
-        const complete = result.slots.filter(slot => slot.topicBrief.trim()).length;
-        if (result.slots.length !== batch.length || complete !== batch.length) {
-          throw Object.assign(new Error(`AI trả về ${complete}/${batch.length} bài có chủ đề.`), { providerCode: "INCOMPLETE_PLAN" });
-        }
-        if (!i) {
+        const result = await generate(pending.map(index => batch[index]),
+          `Chiến dịch gồm ${schedule.length} bài. Chỉ lập ${pending.length} bài trong lịch bên dưới. ${context}`, attempt > 0);
+        result.slots.forEach((slot, index) => {
+          if (index < pending.length && slot.topicBrief.trim()) saved.set(pending[index], slot);
+        });
+        if (!plan.campaignTitle && saved.size) {
           plan.campaignTitle = result.campaignTitle;
           plan.contentPillars = result.contentPillars;
         }
-        plan.slots.push(...result.slots);
+        if (saved.size !== batch.length) {
+          throw Object.assign(new Error(`AI trả về ${saved.size}/${batch.length} bài có chủ đề.`), { providerCode: "INCOMPLETE_PLAN" });
+        }
+        plan.slots.push(...batch.map((_, index) => saved.get(index)!));
         break;
       } catch (error) {
         if (schedule.length === 1 || !temporaryPlanningError(error) || attempt) throw error;

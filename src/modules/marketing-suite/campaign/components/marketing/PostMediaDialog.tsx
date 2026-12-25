@@ -7,15 +7,17 @@ export function canChooseMedia(status: string) {
   return ['planned', 'queued', 'awaiting_assets', 'pending_approval', 'needs_attention', 'failed', 'retrying'].includes(status);
 }
 
-export default function PostMediaDialog({ campaignId, slotId, updatedAt, title, videoOnly, imageOnly, initial, existing, onClose, onSaved }: {
+export default function PostMediaDialog({ campaignId, slotId, updatedAt, status, title, videoOnly, imageOnly, initial, existing, onClose, onSaved }: {
+  status?: string;
   campaignId: string; slotId: string; updatedAt: string; title: string; videoOnly: boolean; imageOnly?: boolean;
   initial?: MediaFile[]; existing: string[]; onClose: () => void; onSaved: () => void;
 }) {
-  return <CampaignMediaPicker title={title} initial={initial} videoOnly={videoOnly} imageOnly={imageOnly} existing={existing} onClose={onClose}
+  const queueOnSave = status === 'awaiting_assets' && !videoOnly;
+  return <CampaignMediaPicker queueOnSave={queueOnSave} title={title} initial={initial} videoOnly={videoOnly} imageOnly={imageOnly} existing={existing} onClose={onClose}
     onConfirm={async files => {
       const urls = await copyDriveMedia(files, videoOnly);
       await marketingCampaignService.setPostMedia(campaignId, slotId, urls, updatedAt);
-      toast.success('Đã lưu tệp cho bài viết.');
+      toast.success(queueOnSave ? 'Đã lưu tệp. Bài sẽ tự động vào hàng đợi khi media sẵn sàng.' : 'Đã lưu tệp cho bài viết.');
       onSaved();
     }} />;
 }

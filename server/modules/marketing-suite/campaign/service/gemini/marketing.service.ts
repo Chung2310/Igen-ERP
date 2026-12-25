@@ -529,6 +529,7 @@ Trả về kết quả ở định dạng JSON phù hợp chính xác với cấ
 
   async generateScheduledCampaign(input: {
     report?: ReportProgress;
+    fillMissingTopic?: (index: number) => Promise<{ pillar: string; objective: string; topicBrief: string } | undefined>;
     prompt: string;
     startDate: string;
     endDate: string;
@@ -610,7 +611,8 @@ Trả về kết quả ở định dạng JSON phù hợp chính xác với cấ
       (input.rules.allowTextOnlyFallback !== undefined ? `- Cho phép bài viết chỉ có chữ (text-only fallback): ${input.rules.allowTextOnlyFallback ? "Có" : "Không"}\n` : "")
       : "";
 
-    return planInBatches(slots, async (batch, context) => {
+    const usedTopics = new Set<string>();
+    return planInBatches(slots, async (batch, context, retry) => {
       const prompt = `${skillPrefix}Bạn là chiến lược gia marketing đa kênh.
 Từ brief duy nhất bên dưới, hãy lập chiến lược và brief riêng cho đúng các slot đăng đã định sẵn.
 KHÔNG viết nội dung bài đăng hoàn chỉnh, caption hay outline quay ở bước này.
@@ -646,6 +648,8 @@ Trả về JSON đúng schema.`;
             contentPillars: { type: Type.ARRAY, items: { type: Type.STRING } },
             slots: {
               type: Type.ARRAY,
+              minItems: batch.length,
+              maxItems: batch.length,
               items: {
                 type: Type.OBJECT,
                 properties: {
@@ -672,13 +676,31 @@ Trả về JSON đúng schema.`;
       });
 
       const parsed = safeParseJson(response.text || "{}");
-      const generatedSlots = Array.isArray(parsed.slots) ? parsed.slots : [];
-      if (generatedSlots.length !== batch.length) {
-        throw Object.assign(new Error(`AI trả về ${generatedSlots.length}/${batch.length} bài.`), { providerCode: "INCOMPLETE_PLAN" });
+      const generatedSlots = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.slots) ? parsed.slots : [];
+      // Keep the requested schedule authoritative even when the model skips or reorders dates.
+      const byIndex = new Map<number, Record<string, unknown>>();
+      for (const [position, item] of generatedSlots.entries()) {
+        if (typeof item?.topicBrief !== "string" || !item.topicBrief.trim()) continue;
+        const index = item.scheduledDate && item.scheduledTime
+          ? batch.findIndex(slot => slot.scheduledDate === item.scheduledDate && slot.scheduledTime === item.scheduledTime)
+          : position;
+        if (index < 0 || index >= batch.length || byIndex.has(index)) continue;
+        const topic = item.topicBrief.trim().toLowerCase();
+        if (retry && usedTopics.has(topic)) continue;
+        usedTopics.add(topic);
+        byIndex.set(index, item);
+      }
+      if (retry && usedTopics.size && input.fillMissingTopic && byIndex.size < batch.length) {
+        await input.report?.(`Đang phân bổ chủ đề cho ${batch.length - byIndex.size} bài còn thiếu…`);
+        for (const [index, slot] of batch.entries()) {
+          if (byIndex.has(index)) continue;
+          const topic = await input.fillMissingTopic(slots.indexOf(slot));
+          if (topic) byIndex.set(index, topic);
+        }
       }
 
       const plannedSlots = batch.map((slot, index) => {
-        const item = generatedSlots[index] || {};
+        const item = byIndex.get(index) || {};
         const channel: "Facebook" | "TikTok" | "Zalo" = slot.channel === "TikTok" ? "TikTok" : slot.channel === "Zalo" ? "Zalo" : "Facebook";
         const requestedMediaType = String(item.mediaType || "").trim();
         const mediaType = channel === "Zalo" ? "image" : channel === "TikTok"
@@ -696,12 +718,12 @@ Trả về JSON đúng schema.`;
         };
       });
 
-      const contentPillars = (Array.isArray(parsed.contentPillars) ? parsed.contentPillars : [])
+      const contentPillars = (Array.isArray(parsed?.contentPillars) ? parsed.contentPillars : [])
         .map((pillar: unknown) => String(pillar || "").trim())
         .filter(Boolean)
         .slice(0, 6);
       return {
-        campaignTitle: String(parsed.campaignTitle || "Chiến dịch AI").trim(),
+        campaignTitle: String(parsed?.campaignTitle || "Chiến dịch AI").trim(),
         contentPillars: contentPillars.length > 0 ? contentPillars : ["Nội dung cốt lõi"],
         slots: plannedSlots,
       };

@@ -1,5 +1,16 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { resolveCampaignUploads, resolvePostMedia } from "./campaign-initial-media";
+import { resolveCampaignUploads, resolveInitialMediaType, resolvePostMedia } from "./campaign-initial-media";
+
+it("uses text only for unassigned Facebook slots and preserves explicit media", () => {
+  const slot = { platform: "Facebook", suggested: "image", mediaPolicy: "text", hasVideo: false, hasPlan: false } as const;
+  expect(resolveInitialMediaType(slot)).toBe("text");
+  expect(resolveInitialMediaType({ ...slot, suggested: "video" })).toBe("text");
+  expect(resolveInitialMediaType({ ...slot, upload: "image" })).toBe("image");
+  expect(resolveInitialMediaType({ ...slot, hasVideo: true })).toBe("video");
+  expect(resolveInitialMediaType({ ...slot, hasPlan: true })).toBe("image");
+  expect(resolveInitialMediaType({ ...slot, platform: "TikTok" })).toBe("video");
+  expect(resolveInitialMediaType({ ...slot, platform: "Zalo", suggested: "text" })).toBe("image");
+});
 
 it("assigns albums to explicit posts without shifting empty slots or applying TikTok restrictions to Facebook", () => {
   vi.stubEnv("CLOUDINARY_CLOUD_NAME", "test");
