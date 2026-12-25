@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { StyledSelect } from "../../../../../components/common/StyledSelect";
 import { primaryCreateButtonClass } from "../../../../../components/common/primaryCreateButton";
+import { HrEmptyIllustration } from "../../../../../components/hr/HrEmptyIllustration";
 import { getAccessToken } from "../../../shared/services/authService";
 
 type Row = {
@@ -16,7 +17,25 @@ export function TikTokComments({ accounts, canManage }: {
 }) {
   const [picked, setPicked] = useState("");
   const current = accounts.find(a => a.username === picked) || accounts[0];
-  if (!current) return <p className="p-5 text-sm text-on-surface">Vào Tích hợp Marketing để kết nối tài khoản TikTok doanh nghiệp.</p>;
+  if (!current) {
+    return (
+      <section aria-label="Bình luận TikTok" className="flex h-full min-h-80 items-center justify-center bg-surface p-6 text-sm text-on-surface">
+        <div className="mx-auto flex max-w-md flex-col items-center gap-2 text-center">
+          <HrEmptyIllustration kind="chat" />
+          <h2 className="text-balance text-base font-semibold text-on-surface">Chưa kết nối tài khoản TikTok</h2>
+          <p className="text-pretty text-sm text-on-surface-variant">
+            Vào Tích hợp Marketing để kết nối tài khoản TikTok doanh nghiệp.
+          </p>
+          <a
+            href="/tich-hop-marketing"
+            className="mt-1 inline-flex min-h-9 items-center justify-center rounded-xl border border-primary/30 bg-primary/10 px-3.5 text-xs font-medium text-primary no-underline transition-colors hover:bg-primary hover:text-on-primary focus-visible:outline-2 focus-visible:outline-primary"
+          >
+            Mở Tích hợp Marketing
+          </a>
+        </div>
+      </section>
+    );
+  }
   return <section aria-label="Bình luận TikTok" className="h-full overflow-y-auto bg-surface text-sm text-on-surface">
     <div className="mx-auto max-w-4xl space-y-4 p-3 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -95,7 +114,17 @@ function AccountComments({ username, canManage }: { username: string; canManage:
     <p role="status" className="text-xs tabular-nums text-on-surface-variant">
       {!data ? !error && "Đang tải bình luận…" : data.startedAt && "Nhận bình luận từ " + date.format(new Date(data.startedAt))}
     </p>
-    {data && !data.rows.length && <p className="py-6 text-center">Chưa có bình luận mới. Hãy thử bình luận từ tài khoản khác trên video công khai.</p>}
+    {data && !data.rows.length ? (
+      <div className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-outline-variant bg-surface-container-lowest px-6 py-12 text-center">
+        <HrEmptyIllustration kind="chat" />
+        <p className="max-w-md text-pretty text-sm text-on-surface-variant">
+          Chưa có bình luận mới. Hãy thử bình luận từ tài khoản khác trên video công khai.
+        </p>
+        <button type="button" className={secondary} disabled={!!busy} onClick={() => void load()}>
+          Làm mới bình luận
+        </button>
+      </div>
+    ) : (
     <ul className="divide-y divide-outline-variant rounded-xl bg-surface-container-lowest">
       {data?.rows.map(row => <li key={row._id} className="space-y-2 break-words p-4">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -133,6 +162,7 @@ function AccountComments({ username, canManage }: { username: string; canManage:
         </>}
       </li>)}
     </ul>
+    )}
     {(page > 0 || data?.hasMore) && <div className="flex items-center justify-center gap-3">
       <button type="button" className={secondary} disabled={!page || !!busy || !!editing} onClick={() => changePage(page - 1)}>Trang trước</button>
       <span className="tabular-nums">{page + 1}</span>

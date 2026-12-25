@@ -78,7 +78,7 @@ export interface PendingUploadRepository {
 }
 
 export interface ManagedUploadStorage {
-  upload(file: string, folder: string): Promise<PublicMediaAsset>;
+  upload(file: string, folder: string, metadata?: { fileName?: string; mimeType?: string }): Promise<PublicMediaAsset>;
   delete(asset: Pick<PendingUploadRecord, "storagePublicId" | "storageResourceType">): Promise<void>;
 }
 
@@ -129,7 +129,7 @@ const mongooseRepository: PendingUploadRepository = {
 };
 
 const cloudinaryStorage: ManagedUploadStorage = {
-  upload: (file, folder) => cloudinaryService.uploadMediaAsset(file, folder),
+  upload: (file, folder, metadata) => cloudinaryService.uploadMediaAsset(file, folder, metadata),
   async delete(asset) {
     if (!asset.storagePublicId) return;
     await cloudinaryService.deletePublicMedia(asset.storagePublicId, asset.storageResourceType || "image");
@@ -202,6 +202,7 @@ export function createManagedUploadService(dependencies: ManagedUploadDependenci
       const asset = await dependencies.storage.upload(
         required(input.file, "Dữ liệu tệp"),
         storageFolder(companyCode, sourceType),
+        { fileName: input.fileName, mimeType: input.mimeType },
       );
       const expiresAt = new Date(createdAt.getTime() + 24 * 60 * 60 * 1000);
       try {

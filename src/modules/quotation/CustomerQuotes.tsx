@@ -24,11 +24,11 @@ const statusLabels: Record<QuoteStatus, string> = {
 };
 
 const statusStyles: Record<QuoteStatus, string> = {
-  draft: "neutral",
-  needs_info: "amber",
-  pending_review: "blue",
-  approved: "green",
-  rejected: "rose",
+  draft: "border border-[#DCDCDC] bg-[#F3F4F6] text-[#555555]",
+  needs_info: "bg-[#D9EDF7] text-[#286090]",
+  pending_review: "bg-[#F0AD4E] text-white",
+  approved: "bg-[#5CB85C] text-white",
+  rejected: "bg-[#E06666] text-white",
 };
 
 export default function CustomerQuotes({
@@ -289,9 +289,6 @@ export default function CustomerQuotes({
                     }}>
                       <td>
                         <span className="cq-number-badge">
-                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                          </svg>
                           {quote.quoteNumber}
                         </span>
                       </td>
@@ -310,10 +307,6 @@ export default function CustomerQuotes({
 
                       <td>
                         <span className="cq-items-chip">
-                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                            <rect x="2" y="7" width="20" height="14" rx="2" ry="2" />
-                            <path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" />
-                          </svg>
                           {quote.lines.length} sản phẩm
                         </span>
                       </td>
@@ -330,8 +323,7 @@ export default function CustomerQuotes({
                       </td>
 
                       <td>
-                        <span className={`status-pill ${statusStyles[quote.status]}`}>
-                          <span className="status-dot" />
+                        <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-semibold leading-4 uppercase ${statusStyles[quote.status]}`}>
                           {statusLabels[quote.status]}
                         </span>
                       </td>

@@ -137,6 +137,22 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
   const isNewZalo = compPlatform === "Zalo" && !editingIntegrationId;
   const isZaloOAuth = isNewZalo && !zaloManual;
 
+  const handleZaloOAuth = async () => {
+    setConnectingZalo(true);
+    setZaloNotice(null);
+    try {
+      const url = await socialIntegrationService.startZaloOAuth({ appMode: "default" });
+      window.location.assign(url);
+    } catch (failure) {
+      setZaloNotice({
+        message: failure instanceof Error ? failure.message : "Không thể mở trang cấp quyền Zalo OA.",
+        success: false,
+      });
+    } finally {
+      setConnectingZalo(false);
+    }
+  };
+
   useEffect(() => {
     const url = new URL(window.location.href);
     if (!url.searchParams.has("zalo_oauth")) return;
@@ -895,9 +911,19 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
                     <button
                       type="button"
                       onClick={handleFacebookOAuth}
-                      className="text-xs font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary cursor-pointer"
+                      className="text-xs font-medium text-primary no-underline transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-primary cursor-pointer"
                     >
-                      Đổi tài khoản / Trang
+                      Thêm Fanpage
+                    </button>
+                  )}
+                  {isZaloOAuth && !full && (
+                    <button
+                      type="button"
+                      disabled={connectingZalo}
+                      onClick={() => void handleZaloOAuth()}
+                      className="text-xs font-medium text-primary no-underline transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
+                    >
+                      {connectingZalo ? "Đang mở trang cấp quyền…" : "Thêm tài khoản Zalo OA"}
                     </button>
                   )}
                 </div>
@@ -937,15 +963,6 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
                       <div className="flex shrink-0 items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() => handleEditCompanyIntegration(item)}
-                          disabled={!item._id || deletingId === item._id}
-                          aria-label={`Sửa ${item.displayName}`}
-                          className="flex size-9 items-center justify-center rounded-lg border border-outline-variant bg-surface-container-lowest text-on-surface-variant hover:border-primary hover:text-primary focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50 cursor-pointer"
-                        >
-                          <FileEdit className="size-4" aria-hidden="true" />
-                        </button>
-                        <button
-                          type="button"
                           onClick={(event) => { event.currentTarget.focus(); setDeleteError(""); setDeleteTarget(item); }}
                           disabled={deletingId === item._id}
                           title="Xóa"
@@ -964,15 +981,15 @@ export default function CompanyIntegrationsTab({ userProfile }: CompanyIntegrati
             {editingIntegrationId && compPlatform === "Zalo" && editingIntegration && (
               <ZaloAppConnection integration={editingIntegration} />
             )}
-            {isNewZalo && (
+            {isNewZalo && (zaloNotice || (isZaloOAuth && !full && currentPlatformChannels.length === 0) || SHOW_ADVANCED_INTEGRATION_SETTINGS) && (
               <div className="space-y-3">
                 {zaloNotice && (
                   <p role={zaloNotice.success ? "status" : "alert"} className={zaloNotice.success ? "text-sm text-on-surface" : "text-sm text-error"}>
                     {zaloNotice.message}
                   </p>
                 )}
-                {isZaloOAuth && !full && (
-                  <ZaloAppConnection onBusyChange={setConnectingZalo} hasConnected={currentPlatformChannels.length > 0} />
+                {isZaloOAuth && !full && currentPlatformChannels.length === 0 && (
+                  <ZaloAppConnection onBusyChange={setConnectingZalo} />
                 )}
                 {SHOW_ADVANCED_INTEGRATION_SETTINGS && (
                   <button

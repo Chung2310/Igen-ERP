@@ -95,6 +95,7 @@ describe("ManagedUploadService", () => {
     expect(upload).toHaveBeenCalledWith(
       "data:application/pdf;base64,QQ==",
       "igen_erp/managed/acme/hr/contract",
+      { fileName: 'hop-dong.pdf', mimeType: 'application/pdf' },
     );
     expect(pending).toMatchObject({ token: "token-1", companyCode: "ACME", actorId: "user-1", sourceType: "hr.contract" });
     expect(pending.expiresAt.toISOString()).toBe("2026-08-09T00:00:00.000Z");

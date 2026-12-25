@@ -713,7 +713,7 @@ export default function CustomerDetail({
         <div className="space-y-3 rounded-md border border-outline-variant bg-surface-container-lowest p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-base font-semibold text-on-surface">
-              Kế hoạch Thực đơn Dinh dưỡng ({publishedNutritionPlans.length})
+              Thực đơn Dinh dưỡng ({publishedNutritionPlans.length})
             </h3>
             {publishedNutritionPlans.length > 0 && (
               <button

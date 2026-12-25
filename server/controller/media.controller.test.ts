@@ -12,6 +12,45 @@ function response() {
 }
 
 describe("mediaController managed upload", () => {
+  it("returns only effective per-type limits for client preflight checks", async () => {
+    const limits = { image: 1024, video: 4096, raw: 2048 };
+    const controller = createMediaController({
+      cloudinary: { uploadMedia: vi.fn() },
+      managedUpload: { createPendingUpload: vi.fn() },
+      getUploadLimits: async () => limits,
+    });
+    const res = response();
+    await controller.uploadLimits({} as any, res);
+    expect(res.body).toEqual({ status: "success", limits });
+  });
+
+  it("uses account limits instead of hard-coded limits when rejecting a resource upload", async () => {
+    const uploadMedia = vi.fn();
+    const controller = createMediaController({
+      cloudinary: { uploadMedia },
+      managedUpload: { createPendingUpload: vi.fn() },
+      getUploadLimits: async () => ({ image: 1024 ** 2, video: 4 * 1024 ** 2, raw: 2 * 1024 ** 2 }),
+    });
+    const res = response();
+    await controller.upload({ body: { file: "data:application/zip;base64,QQ==", size: 3 * 1024 ** 2, fileName: "document.docx" } } as any, res);
+    expect(res.statusCode).toBe(413);
+    expect(res.body.message).toContain("2 MB");
+    expect(uploadMedia).not.toHaveBeenCalled();
+  });
+
+  it("checks the encoded file even if the declared size is smaller", async () => {
+    const uploadMedia = vi.fn();
+    const controller = createMediaController({
+      cloudinary: { uploadMedia },
+      managedUpload: { createPendingUpload: vi.fn() },
+      getUploadLimits: async () => ({ image: 2, video: 2, raw: 2 }),
+    });
+    const res = response();
+    await controller.upload({ body: { file: "data:application/pdf;base64,QUJD", size: 1 } } as any, res);
+    expect(res.statusCode).toBe(413);
+    expect(uploadMedia).not.toHaveBeenCalled();
+  });
+
   it("explains when the uploaded file exceeds Cloudinary's per-type size limit", async () => {
     const controller = createMediaController({
       cloudinary: { uploadMedia: vi.fn() },
@@ -160,7 +199,7 @@ describe("mediaController managed upload", () => {
 
     await controller.upload(req, res);
 
-    expect(uploadMedia).toHaveBeenCalledWith(req.body.file, "igen_erp/legacy");
+    expect(uploadMedia).toHaveBeenCalledWith(req.body.file, "igen_erp/legacy", { fileName: undefined, mimeType: undefined });
     expect(res.body).toEqual({ status: "success", url: "https://res.cloudinary.com/acme/legacy.png" });
   });
 

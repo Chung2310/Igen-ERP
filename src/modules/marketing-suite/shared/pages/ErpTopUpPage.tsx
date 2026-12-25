@@ -1,22 +1,45 @@
 import { useEffect, useState } from "react";
 import { ConfirmDialog } from "../../../../components/common/ConfirmDialog";
 import { ErpRefreshButton } from "../../../../components/common/ErpRefreshButton";
+import { StyledSelect } from "../../../../components/common/StyledSelect";
 import { getAccessToken } from "../../../../services/authService";
 import { quoteTopUp, topUpTerm, topUpKinds, topUpLabels, type TopUpLedgerKind, type TopUpKind, type TopUpOffer, type TopUpSummary } from "../../../../shared/erpTopUp";
 
-const fmt = (n: number) => n.toLocaleString("vi-VN");
+const fmt = (n: number | undefined | null) => Number(n ?? 0).toLocaleString("vi-VN");
 const when = (iso: string) => new Date(iso).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "short" });
 const unit = (key: TopUpLedgerKind) => key === "storage" ? "GB" : "credit";
-const descriptions = {
-  assistant: "Dùng cho các tác vụ của Trợ lý AI.",
-  credit: "Dùng chung cho các tác vụ AI, gồm cả Trợ lý AI.",
-  storage: "Cộng vào dung lượng lưu trữ của doanh nghiệp.",
+const descriptions: Record<TopUpLedgerKind, string> = {
+  assistant: "Dùng cho các tác vụ của Trợ lý AI",
+  credit: "Dùng chung cho các tác vụ AI, gồm cả Trợ lý AI",
+  storage: "Cộng vào dung lượng lưu trữ của doanh nghiệp",
+  "video-gift": "Tặng theo gói, chỉ dùng tạo video (hạn 60 ngày)",
+};
+const formatHeroQuantity = (kind: TopUpKind, qty: number) => {
+  if (!Number.isFinite(qty) || qty <= 0) return topUpLabels[kind];
+  if (kind === "storage") return `${fmt(qty)} GB`;
+  const formatted = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 }).format(qty / 1000);
+  return `${formatted}K Credit`;
+};
+const presetsForOffer = (offer: TopUpOffer) => {
+  const candidates = offer.kind === "storage"
+    ? [10, 50, 100]
+    : [1, 2, 5, 10].map(mult => offer.minimum * mult);
+  return candidates.filter(n => n >= offer.minimum && n <= offer.maximum && n % offer.step === 0);
 };
 const statusLabels = { pending: "Chờ thanh toán", paid: "Đã thanh toán", failed: "Tạo đơn thất bại", cancelled: "Đã hủy" };
+const statusBadgeClass = {
+  pending: "bg-surface-container text-on-surface-variant",
+  paid: "bg-primary/10 text-primary",
+  failed: "bg-error-container text-on-error-container",
+  cancelled: "bg-surface-container text-on-surface-variant",
+};
 const message = (error: unknown) => error instanceof Error ? error.message : "Không thể tải dữ liệu.";
+
 async function api(body?: unknown, signal?: AbortSignal) {
   const response = await fetch("/api/v1/erp-limits/top-ups", {
-    method: body ? "POST" : "GET", signal, headers: { Authorization: "Bearer " + getAccessToken(), "Content-Type": "application/json" },
+    method: body ? "POST" : "GET",
+    signal,
+    headers: { Authorization: "Bearer " + getAccessToken(), "Content-Type": "application/json" },
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await response.json();
@@ -24,20 +47,46 @@ async function api(body?: unknown, signal?: AbortSignal) {
   return data;
 }
 
-function Purchase({ offers, ready, company }: { offers: TopUpOffer[]; ready: boolean; company: string }) {
-  const [months, setMonths] = useState(1);
+function PurchaseCard({
+  kind,
+  offers,
+  ready,
+  company,
+  preferredMonths,
+}: {
+  kind: TopUpKind;
+  offers: TopUpOffer[];
+  ready: boolean;
+  company: string;
+  preferredMonths: 1 | 12;
+}) {
+  const [months, setMonths] = useState<number>(preferredMonths);
   const offer = offers.find(p => p.months === months) ?? offers[0];
-  const [value, setValue] = useState(String(offers[0].minimum));
+  const [value, setValue] = useState(String(offer.minimum));
   const [requestId, setRequestId] = useState("");
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (kind === "storage") return;
+    const matched = offers.find(o => o.months === preferredMonths);
+    if (matched) {
+      setMonths(matched.months);
+      setValue(String(matched.minimum));
+      setRequestId("");
+    }
+    // Only sync when the top-level Theo tháng / Theo năm toggle changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preferredMonths]);
+
   const quantity = Number(value);
   const quote = quoteTopUp(offer, quantity);
   const valid = !!quote;
   const amount = quote?.amount ?? 0;
-  const kind = offer.kind;
   const label = topUpLabels[kind];
+  const presets = presetsForOffer(offer);
+
   async function submit() {
     if (!valid || busy || !ready) return;
     setBusy(true);
@@ -47,44 +96,147 @@ function Purchase({ offers, ready, company }: { offers: TopUpOffer[]; ready: boo
       window.location.assign(result.checkoutUrl);
     } catch (e) { setError(message(e)); setBusy(false); }
   }
-  return <div className="mt-auto space-y-3 pt-4">
-    {kind !== "storage" && <label className="block font-medium">Kỳ nạp {label}
-      <select className="mt-1 min-h-11 w-full rounded-xl border border-outline-variant bg-surface-container-lowest px-3 text-on-surface focus:border-primary focus:outline-none"
-        value={months} onChange={event => {
-          const term = Number(event.target.value);
-          setMonths(term);
-          setValue(String(offers.find(o => o.months === term)!.minimum));
-          setRequestId("");
-        }}>
-        {offers.map(o => <option key={o.months} value={o.months}>{o.months === 1 ? "Gói tháng" : "Gói năm"} · {topUpTerm(o)}</option>)}
-      </select>
-    </label>}
-    <p>{fmt(offer.unitPrice)} đ/{unit(kind)}{kind === "storage" && "/tháng · 50 GB giảm 10%, 100 GB giảm 15%"}</p>
-    <label className="block font-medium">Số {unit(kind)} cần nạp
-      <input type="number" required step={offer.step} min={offer.minimum} max={offer.maximum} value={value}
-        aria-label={"Số " + unit(kind) + " cần nạp · " + label} aria-invalid={!valid} aria-describedby={"range-" + kind}
-        className="mt-1 min-h-11 w-full rounded-xl border border-outline-variant bg-surface-container-lowest px-3 tabular-nums text-on-surface focus:border-primary focus:outline-none"
-        onChange={e => { setValue(e.target.value); setRequestId(""); }} />
-    </label>
-    <p id={"range-" + kind} className="text-xs text-on-surface-variant">Từ {fmt(offer.minimum)} đến {fmt(offer.maximum)}, mỗi bước {fmt(offer.step)} {unit(kind)}.</p>
-    {quote && quote.discount > 0 && <p>Đã giảm {quote.discount}% · {fmt(quote.unitPrice)} đ/GB</p>}
-    <p aria-live="polite" className="text-lg font-semibold tabular-nums">{valid ? fmt(amount) + " đ" : "Số lượng chưa hợp lệ"}</p>
-    <button type="button" disabled={!ready || !valid || busy} aria-label={"Nạp " + label + " qua PayOS"}
-      className="min-h-11 w-full rounded-lg bg-primary px-4 text-sm font-semibold text-on-primary hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-50"
-      onClick={() => { if (!requestId) setRequestId(crypto.randomUUID()); setOpen(true); setError(""); }}>Nạp qua PayOS</button>
-    <ConfirmDialog native appearance="erp" tone="warning" icon="question" title={"Nạp " + label} isOpen={open}
-      description={company + " · " + fmt(quantity) + " " + unit(kind) + " · " + fmt(amount) + " đ. Hiệu lực " + topUpTerm(offer) + " từ khi thanh toán thành công." + (kind === "storage" ? "" : " Credit chưa dùng hết sẽ hết hạn và không hoàn lại.")}
-      confirmLabel="Đến PayOS" isSubmitting={busy} error={error} onClose={() => setOpen(false)} onConfirm={submit} />
-  </div>;
+
+  return (
+    <article className="flex min-w-0 flex-col rounded-2xl border border-primary/20 bg-primary/[0.03] p-5 transition-colors hover:border-primary/60 sm:p-6">
+      <div className="space-y-1.5">
+        <p className="text-sm leading-relaxed text-on-surface-variant">
+          <span className="text-base font-semibold text-on-surface">{label}</span>{" "}
+          <span>({descriptions[kind]})</span>
+        </p>
+        <h3 className="text-balance !text-3xl !leading-tight font-bold tabular-nums text-primary">
+          {valid ? formatHeroQuantity(kind, quantity) : label}
+        </h3>
+        {kind === "storage" && (
+          <p className="text-pretty text-xs text-on-surface-variant">
+            50 GB giảm 10%, 100 GB giảm 15%.
+          </p>
+        )}
+      </div>
+
+      <div className="mt-4 space-y-3">
+        {presets.length > 0 && (
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label={`Chọn nhanh số ${unit(kind)} cho ${label}`}>
+            {presets.map(preset => {
+              const active = quantity === preset;
+              return (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => { setValue(String(preset)); setRequestId(""); }}
+                  className={`cursor-pointer rounded-full border px-3 py-1 text-xs font-medium tabular-nums transition-colors ${active
+                    ? "border-primary bg-primary text-on-primary"
+                    : "border-outline-variant bg-surface-container-lowest text-on-surface hover:border-primary/50"
+                    }`}
+                >
+                  {fmt(preset)} {unit(kind)}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        <div className={`grid gap-3 ${kind !== "storage" ? "sm:grid-cols-2" : ""}`}>
+          {kind !== "storage" && (
+            <div className="block text-xs font-medium text-on-surface-variant">
+              <span className="mb-1 block">Kỳ nạp {label}</span>
+              <StyledSelect
+                ariaLabel={`Kỳ nạp ${label}`}
+                value={String(months)}
+                options={offers.map(o => ({
+                  value: String(o.months),
+                  label: `${o.months === 1 ? "Gói tháng" : "Gói năm"} · ${topUpTerm(o)}`,
+                }))}
+                onChange={nextValue => {
+                  const term = Number(nextValue);
+                  setMonths(term);
+                  setValue(String(offers.find(o => o.months === term)!.minimum));
+                  setRequestId("");
+                }}
+                className="min-h-10 rounded-xl py-2"
+              />
+            </div>
+          )}
+
+          <label className="block text-xs font-medium text-on-surface-variant">
+            Số {unit(kind)} cần nạp
+            <input
+              type="number"
+              required
+              step={offer.step}
+              min={offer.minimum}
+              max={offer.maximum}
+              value={value}
+              aria-label={"Số " + unit(kind) + " cần nạp · " + label}
+              aria-invalid={!valid}
+              aria-describedby={"range-" + kind}
+              className="mt-1 min-h-10 w-full rounded-xl border border-outline-variant bg-surface-container-lowest px-3 text-sm tabular-nums text-on-surface focus:border-primary focus:outline-none"
+              onChange={e => { setValue(e.target.value); setRequestId(""); }}
+            />
+          </label>
+        </div>
+
+        <p id={"range-" + kind} className="text-xs text-on-surface-variant tabular-nums">
+          Từ {fmt(offer.minimum)} đến {fmt(offer.maximum)}, mỗi bước {fmt(offer.step)} {unit(kind)}.
+        </p>
+
+        {quote && quote.discount > 0 && (
+          <span className="inline-flex rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary tabular-nums">
+            Đã giảm {quote.discount}% · {fmt(quote.unitPrice)} đ/GB
+          </span>
+        )}
+      </div>
+
+      <div className="mt-auto pt-5">
+        <div className="mb-3 flex items-baseline justify-between gap-2">
+          <p aria-live="polite" className="text-2xl font-bold tabular-nums text-on-surface">
+            {valid ? fmt(amount) + " đ" : "Số lượng chưa hợp lệ"}
+          </p>
+          {valid && (
+            <span className="text-xs text-on-surface-variant">
+              {topUpTerm(offer)}
+            </span>
+          )}
+        </div>
+
+        <button
+          type="button"
+          disabled={!ready || !valid || busy}
+          aria-label={"Nạp " + label + " qua PayOS"}
+          className="min-h-11 w-full cursor-pointer rounded-full border border-primary bg-surface-container-lowest px-4 text-sm font-semibold text-primary transition-colors hover:bg-primary hover:text-on-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50"
+          onClick={() => { if (!requestId) setRequestId(crypto.randomUUID()); setOpen(true); setError(""); }}
+        >
+          {kind === "storage" ? "Nạp dung lượng" : "Nạp Credit"}
+        </button>
+
+        <ConfirmDialog
+          native
+          appearance="erp"
+          tone="primary"
+          icon="question"
+          title={"Nạp " + label}
+          isOpen={open}
+          description={company + " · " + fmt(quantity) + " " + unit(kind) + " · " + fmt(amount) + " đ. Hiệu lực " + topUpTerm(offer) + " từ khi thanh toán thành công." + (kind === "storage" ? "" : " Credit chưa dùng hết sẽ hết hạn và không hoàn lại.")}
+          confirmLabel="Nạp credit"
+          isSubmitting={busy}
+          error={error}
+          onClose={() => setOpen(false)}
+          onConfirm={submit}
+        />
+      </div>
+    </article>
+  );
 }
 
 export function ErpTopUpPage({ company }: { company: string }) {
   const [data, setData] = useState<TopUpSummary>();
   const [error, setError] = useState("");
   const [version, setVersion] = useState(0);
+  const [preferredMonths, setPreferredMonths] = useState<1 | 12>(1);
   const params = new URLSearchParams(window.location.search);
   const returned = Number(params.get("topUpOrder"));
   const cancelled = params.get("cancelled") === "1";
+
   useEffect(() => {
     const controller = new AbortController();
     let timer: number | undefined;
@@ -102,47 +254,155 @@ export function ErpTopUpPage({ company }: { company: string }) {
     void load();
     return () => { controller.abort(); window.clearTimeout(timer); };
   }, [version, returned, cancelled]);
+
   const order = data?.orders.find(o => o.orderCode === returned);
-  return <section className="space-y-5 text-sm text-on-surface" aria-labelledby="top-up-heading">
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <h2 id="top-up-heading" className="text-balance text-lg font-semibold">Nạp thêm ngoài gói</h2>
-      <ErpRefreshButton onClick={() => setVersion(n => n + 1)}>Kiểm tra giao dịch</ErpRefreshButton>
-    </div>
-    {error && <p role="alert" className="text-error">{error}</p>}
-    {!data && !error && <p role="status">Đang tải số dư và bảng giá…</p>}
-    {data && <>
-      {order && <p role="status">Đơn {order.orderCode} · {order.status === "pending" && cancelled ? "Bạn đã rời trang thanh toán. Đơn chưa được cộng quyền lợi." : statusLabels[order.status]}</p>}
-      <p className="text-pretty text-on-surface-variant">{company} · Giá chưa bao gồm VAT. Quyền lợi mua thêm có thời hạn riêng và giữ nguyên gói ERP hiện tại.</p>
-      {!data.ready && <p role="status">PayOS chưa sẵn sàng để nhận thanh toán.</p>}
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {topUpKinds.map(kind => {
-          const offers = data.offers.filter(item => item.kind === kind);
-          return <article key={kind} className="flex min-w-0 flex-col rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 shadow-sm sm:p-5">
-            <h3 className="text-balance text-base font-semibold">{topUpLabels[kind]}</h3>
-            <p className="my-2 text-xl font-semibold tabular-nums">Còn {fmt(data.balance[kind])} {unit(kind)}</p>
-            <p className="text-pretty text-on-surface-variant">{descriptions[kind]}</p>
-            {offers.length > 0 ? <Purchase offers={offers} ready={data.ready} company={company} /> :
-              <p className="mt-auto pt-4 text-on-surface-variant">Chưa mở bán cho doanh nghiệp này.</p>}
-          </article>;
-        })}
-        <article className="flex min-w-0 flex-col rounded-2xl border border-outline-variant bg-surface-container-lowest p-4 shadow-sm sm:p-5">
-          <h3 className="text-balance text-base font-semibold">{topUpLabels["video-gift"]}</h3>
-          <p className="my-2 text-xl font-semibold tabular-nums">Còn {fmt(data.balance["video-gift"])} credit</p>
-          <p className="text-pretty text-on-surface-variant">Credit tặng theo gói, chỉ dùng tạo video và hết hạn sau 60 ngày kể từ khi kích hoạt.</p>
-          {data.videoGiftExpiresAt && <p className="mt-2 text-on-surface-variant">Lô sắp hết hạn: {when(data.videoGiftExpiresAt)}</p>}
-        </article>
-      </div>
-      <h3 className="text-base font-semibold">Lịch sử nạp thêm</h3>
-      {!data.orders.length && <p className="text-on-surface-variant">Chưa có đơn nạp thêm.</p>}
-      <ul className="divide-y divide-outline-variant">
-        {data.orders.map(o => <li key={o.orderCode} className="flex flex-wrap items-center justify-between gap-3 py-3 tabular-nums">
-          <div><strong>{topUpLabels[o.kind]} · {fmt(o.quantity)} {unit(o.kind)}</strong>
-            <p className="text-on-surface-variant">Đơn {o.orderCode} · {when(o.createdAt)} · {fmt(o.amount)} đ</p>
-            {o.expiresAt && <p>{Date.parse(o.expiresAt) <= Date.now() ? "Đã hết hạn" : "Còn " + fmt(o.remaining) + " " + unit(o.kind) + " đến " + when(o.expiresAt)}</p>}
+  const purchasableKinds = data
+    ? topUpKinds.filter(kind => data.offers.some(item => item.kind === kind))
+    : [];
+  const hasAnnualCreditOffer = Boolean(data?.offers.some(item => item.kind !== "storage" && item.months === 12));
+
+  return (
+    <section className="mx-auto max-w-5xl space-y-6 text-sm text-on-surface" aria-labelledby="top-up-heading">
+      <header className="relative flex flex-col items-center gap-2 text-center">
+        <div className="sm:absolute sm:top-0 sm:right-0">
+          <ErpRefreshButton onClick={() => setVersion(n => n + 1)}>Kiểm tra giao dịch</ErpRefreshButton>
+        </div>
+        <h2 id="top-up-heading" className="text-balance !text-3xl !leading-tight font-bold text-primary">
+          Nạp thêm ngoài gói
+        </h2>
+        <p className="max-w-xl text-pretty text-sm text-on-surface-variant">
+          {company} · Giá chưa bao gồm VAT. Quyền lợi mua thêm có thời hạn riêng và giữ nguyên gói ERP hiện tại.
+        </p>
+
+        {hasAnnualCreditOffer && (
+          <div
+            className="mt-2 inline-flex rounded-xl border border-outline-variant bg-surface-container-lowest p-1 shadow-xs"
+            role="group"
+            aria-label="Chọn chu kỳ nạp Credit"
+          >
+            <button
+              type="button"
+              aria-pressed={preferredMonths === 1}
+              onClick={() => setPreferredMonths(1)}
+              className={`min-h-9 cursor-pointer rounded-lg px-4 text-sm font-semibold transition-colors ${preferredMonths === 1 ? "bg-primary text-on-primary" : "text-on-surface hover:bg-primary/5"
+                }`}
+            >
+              Theo tháng
+            </button>
+            <button
+              type="button"
+              aria-pressed={preferredMonths === 12}
+              onClick={() => setPreferredMonths(12)}
+              className={`min-h-9 cursor-pointer rounded-lg px-4 text-sm font-semibold transition-colors ${preferredMonths === 12 ? "bg-primary text-on-primary" : "text-on-surface hover:bg-primary/5"
+                }`}
+            >
+              Theo năm
+            </button>
           </div>
-          <div>{statusLabels[o.status]}{o.checkoutUrl && <a className="ml-3 font-semibold text-primary underline" href={o.checkoutUrl}>Thanh toán đơn {o.orderCode}</a>}</div>
-        </li>)}
-      </ul>
-    </>}
-  </section>;
+        )}
+      </header>
+
+      {error && (
+        <p role="alert" className="rounded-xl border border-error/30 bg-error-container px-4 py-3 text-sm text-on-error-container">
+          {error}
+        </p>
+      )}
+      {!data && !error && (
+        <p role="status" className="rounded-2xl border border-outline-variant bg-surface px-5 py-6 text-center text-on-surface-variant">
+          Đang tải số dư và bảng giá…
+        </p>
+      )}
+
+      {data && (
+        <>
+          {order && (
+            <p role="status" className="rounded-xl border border-primary/25 bg-primary/5 px-4 py-3 text-sm text-on-surface">
+              Đơn {order.orderCode} · {order.status === "pending" && cancelled ? "Bạn đã rời trang thanh toán. Đơn chưa được cộng quyền lợi." : statusLabels[order.status]}
+            </p>
+          )}
+          {!data.ready && (
+            <p role="status" className="rounded-xl border border-outline-variant bg-surface px-4 py-3 text-sm text-on-surface-variant">
+              PayOS chưa sẵn sàng để nhận thanh toán.
+            </p>
+          )}
+
+          {/* Dải số dư gọn gàng, đều chiều cao */}
+          <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {(["assistant", "credit", "storage", "video-gift"] as const).map(kind => (
+              <div
+                key={kind}
+                className="rounded-2xl border border-outline-variant/80 bg-surface px-4 py-3.5"
+              >
+                <dt className="text-xs font-medium text-on-surface-variant">{topUpLabels[kind]}</dt>
+                <dd className="mt-1.5 flex items-baseline gap-1.5 tabular-nums">
+                  <strong className="text-xl font-semibold text-on-surface">{fmt(data.balance[kind])}</strong>
+                  <span className="text-xs text-on-surface-variant">{unit(kind)} còn lại</span>
+                </dd>
+                {kind === "video-gift" && data.videoGiftExpiresAt && (
+                  <p className="mt-1 text-[11px] text-on-surface-variant tabular-nums">
+                    Hết hạn: {when(data.videoGiftExpiresAt)}
+                  </p>
+                )}
+              </div>
+            ))}
+          </dl>
+
+          {/* Chỉ hiển thị các gói có thể nạp thành lưới cân đối, không còn thẻ trống */}
+          {purchasableKinds.length > 0 && (
+            <div className={`grid gap-5 ${purchasableKinds.length >= 3 ? "md:grid-cols-2 lg:grid-cols-3" : "md:grid-cols-2"}`}>
+              {purchasableKinds.map(kind => (
+                <PurchaseCard
+                  key={kind}
+                  kind={kind}
+                  offers={data.offers.filter(item => item.kind === kind)}
+                  ready={data.ready}
+                  company={company}
+                  preferredMonths={preferredMonths}
+                />
+              ))}
+            </div>
+          )}
+
+          <div className="rounded-2xl border border-outline-variant bg-surface-container-lowest p-5">
+            <h3 className="text-base font-semibold text-on-surface">Lịch sử nạp thêm</h3>
+            {!data.orders.length ? (
+              <p className="mt-2.5 text-sm text-on-surface-variant">Chưa có đơn nạp thêm.</p>
+            ) : (
+              <ul className="mt-3 divide-y divide-outline-variant/70">
+                {data.orders.map(o => (
+                  <li key={o.orderCode} className="flex flex-wrap items-center justify-between gap-3 py-3.5 tabular-nums">
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="font-semibold text-on-surface">
+                        {topUpLabels[o.kind]} · {fmt(o.quantity)} {unit(o.kind)}
+                      </p>
+                      <p className="text-xs text-on-surface-variant">
+                        Đơn {o.orderCode} · {when(o.createdAt)} · {fmt(o.amount)} đ
+                      </p>
+                      {o.expiresAt && (
+                        <p className="text-xs text-on-surface-variant">
+                          {Date.parse(o.expiresAt) <= Date.now()
+                            ? "Đã hết hạn"
+                            : "Còn " + fmt(o.remaining) + " " + unit(o.kind) + " đến " + when(o.expiresAt)}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${statusBadgeClass[o.status]}`}>
+                        {statusLabels[o.status]}
+                      </span>
+                      {o.checkoutUrl && (
+                        <a className="text-xs font-semibold text-primary no-underline transition-opacity hover:opacity-80" href={o.checkoutUrl}>
+                          Thanh toán đơn {o.orderCode}
+                        </a>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </>
+      )}
+    </section>
+  );
 }

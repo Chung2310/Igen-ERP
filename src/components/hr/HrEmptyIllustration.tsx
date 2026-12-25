@@ -15,6 +15,7 @@ export type HrEmptyIllustrationKind =
   | "worker"
   | "project"
   | "notification"
+  | "chat"
   | "search";
 
 function Subject({ kind }: { kind: HrEmptyIllustrationKind }) {
@@ -47,6 +48,8 @@ function Subject({ kind }: { kind: HrEmptyIllustrationKind }) {
       return <><rect x="43" y="31" width="74" height="43" rx="5" /><path d="M64 31v-8h32v8M43 46h74M73 45v8h14v-8" /></>;
     case "notification":
       return <><path d="M80 22c-12 0-20 9-20 22v11c0 5-3 8-7 11h54c-4-3-7-6-7-11V44c0-13-8-22-20-22Z" /><path d="M74 72c1 5 3 7 6 7s5-2 6-7" /></>;
+    case "chat":
+      return <><path d="M46 28a6 6 0 0 1 6-6h42a6 6 0 0 1 6 6v24a6 6 0 0 1-6 6H66l-12 10v-10h-2a6 6 0 0 1-6-6V28Z" /><path d="M58 36h28M58 45h18" /><path d="M100 40h8a6 6 0 0 1 6 6v20a6 6 0 0 1-6 6h-3v8l-10-8H76a6 6 0 0 1-6-6v-2" /></>;
     case "search":
       return <><path d="M55 22h34l12 12v39a5 5 0 0 1-5 5H55a5 5 0 0 1-5-5V27a5 5 0 0 1 5-5Z" /><path d="M89 22v12h12M61 43h24M61 52h17" /><circle cx="93" cy="63" r="10" /><path d="m100 70 9 9" /></>;
   }

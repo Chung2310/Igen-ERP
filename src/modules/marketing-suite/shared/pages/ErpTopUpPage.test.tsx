@@ -12,7 +12,8 @@ it("quotes annual and storage tiers before sending a payment request", async () 
   vi.stubGlobal("fetch", send);
   render(<AiSubscriptionPage />);
   const button = await screen.findByRole("button", { name: "Nạp Dung lượng lưu trữ qua PayOS" });
-  fireEvent.change(screen.getByLabelText("Kỳ nạp Credit Trợ lý AI"), { target: { value: "12" } });
+  fireEvent.click(screen.getByRole("button", { name: "Kỳ nạp Credit Trợ lý AI" }));
+  fireEvent.click(screen.getByRole("option", { name: "Gói năm · 365 ngày" }));
   expect(screen.getByText("6.000.000 đ")).toBeTruthy();
   const size = screen.getByRole("spinbutton", { name: /Số GB/ });
   fireEvent.change(size, { target: { value: "50" } });
@@ -22,7 +23,7 @@ it("quotes annual and storage tiers before sending a payment request", async () 
   const dialog = within(screen.getByRole("alertdialog"));
   expect(dialog.getByText(/1\.275\.000 đ/)).toBeTruthy();
   expect(send).toHaveBeenCalledTimes(1);
-  fireEvent.click(dialog.getByRole("button", { name: "Đến PayOS" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Nạp credit" }));
   expect(await dialog.findByRole("alert")).toBeTruthy();
   expect(JSON.parse(send.mock.calls[1][1].body)).toMatchObject({ kind: "storage", quantity: 100, expectedAmount: 1275000 });
 });

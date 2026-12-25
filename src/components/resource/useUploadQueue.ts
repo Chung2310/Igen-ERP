@@ -6,7 +6,8 @@ interface QueuedUploadTask {
   file: File;
   upload: (file: File, signal: AbortSignal) => Promise<unknown>;
   controller: AbortController;
-  onSuccess?: () => void;
+  onSuccess?: (result?: unknown) => void;
+  createLocateHandler?: (file: File, result: unknown) => (() => void) | undefined;
   resolveResult?: (value: unknown) => void;
   rejectResult?: (reason?: unknown) => void;
   cleanupExternalSignal?: () => void;
@@ -32,9 +33,11 @@ export interface UseUploadQueueOptions {
 
 export interface EnqueueUploadOptions {
   /** Hàm tải 1 tệp; ném lỗi nếu thất bại. */
-  upload: (file: File, signal: AbortSignal) => Promise<void>;
+  upload: (file: File, signal: AbortSignal) => Promise<unknown>;
   /** Gọi ngay sau khi từng tệp tải thành công. */
-  onSuccess?: () => void;
+  onSuccess?: (result?: unknown) => void;
+  /** Tạo callback định vị tệp sau khi tải lên thành công (giống icon thư mục trên Google Drive). */
+  createLocateHandler?: (file: File, result: unknown) => (() => void) | undefined;
 }
 
 /**
@@ -70,12 +73,17 @@ export function useUploadQueue(options: UseUploadQueueOptions = {}) {
           const result = await task.upload(task.file, task.controller.signal);
           if (task.controller.signal.aborted || batchId !== batchIdRef.current) return;
           batchStatsRef.current.succeeded += 1;
+          const onLocate = task.createLocateHandler?.(task.file, result);
           setUploadQueue((prev) =>
-            prev.map((item) => (item.id === task.id ? { ...item, status: "done" } : item))
+            prev.map((item) =>
+              item.id === task.id
+                ? { ...item, status: "done", ...(onLocate ? { onLocate } : {}) }
+                : item
+            )
           );
           task.cleanupExternalSignal?.();
           task.resolveResult?.(result);
-          task.onSuccess?.();
+          task.onSuccess?.(result);
         } catch (err: unknown) {
           if (task.controller.signal.aborted || batchId !== batchIdRef.current) return;
           batchStatsRef.current.failed += 1;
@@ -118,6 +126,7 @@ export function useUploadQueue(options: UseUploadQueueOptions = {}) {
           controller: new AbortController(),
           upload: enqueueOptions.upload,
           onSuccess: enqueueOptions.onSuccess,
+          createLocateHandler: enqueueOptions.createLocateHandler,
         };
       });
 
@@ -129,11 +138,10 @@ export function useUploadQueue(options: UseUploadQueueOptions = {}) {
 
       if (isBatchIdle) {
         batchStatsRef.current = { succeeded: 0, failed: 0, total: newTasks.length };
-        setUploadQueue(newItems);
       } else {
         batchStatsRef.current.total += newTasks.length;
-        setUploadQueue((prev) => [...prev, ...newItems]);
       }
+      setUploadQueue((prev) => [...prev, ...newItems]);
 
       pendingTasksRef.current.push(...newTasks);
       pumpQueue();
@@ -163,7 +171,13 @@ export function useUploadQueue(options: UseUploadQueueOptions = {}) {
     activeTasksRef.current.clear();
     activeCountRef.current = 0;
     batchStatsRef.current = { succeeded: 0, failed: 0, total: 0 };
-    setUploadQueue([]);
+    setUploadQueue((prev) =>
+      prev.map((item) =>
+        item.status === "pending" || item.status === "uploading"
+          ? { ...item, status: "canceled" }
+          : item
+      )
+    );
   }, []);
 
   const cancelUploadItem = useCallback(
@@ -175,7 +189,9 @@ export function useUploadQueue(options: UseUploadQueueOptions = {}) {
         removed.controller.abort();
         removed.rejectResult?.(createUploadAbortError());
         batchStatsRef.current.total = Math.max(0, batchStatsRef.current.total - 1);
-        setUploadQueue((prev) => prev.filter((item) => item.id !== id));
+        setUploadQueue((prev) =>
+          prev.map((item) => (item.id === id ? { ...item, status: "canceled" } : item))
+        );
         return;
       }
 
@@ -191,7 +207,9 @@ export function useUploadQueue(options: UseUploadQueueOptions = {}) {
       activeTask.rejectResult?.(createUploadAbortError());
       activeCountRef.current = Math.max(0, activeCountRef.current - 1);
       batchStatsRef.current.total = Math.max(0, batchStatsRef.current.total - 1);
-      setUploadQueue((prev) => prev.filter((item) => item.id !== id));
+      setUploadQueue((prev) =>
+        prev.map((item) => (item.id === id ? { ...item, status: "canceled" } : item))
+      );
 
       if (pendingTasksRef.current.length > 0) {
         pumpQueue();
@@ -245,11 +263,10 @@ export function useUploadQueue(options: UseUploadQueueOptions = {}) {
 
         if (isBatchIdle) {
           batchStatsRef.current = { succeeded: 0, failed: 0, total: 1 };
-          setUploadQueue([item]);
         } else {
           batchStatsRef.current.total += 1;
-          setUploadQueue((prev) => [...prev, item]);
         }
+        setUploadQueue((prev) => [...prev, item]);
 
         pendingTasksRef.current.push(task);
         pumpQueue();

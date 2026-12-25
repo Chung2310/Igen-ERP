@@ -7,6 +7,7 @@ import { ConfirmDialog } from "../../../../../components/common/ConfirmDialog";
 import { StyledSelect } from "../../../../../components/common/StyledSelect";
 import { TableFilterToolbar } from "../../../../../components/common/TableFilterToolbar";
 import { primaryCreateButtonClass } from "../../../../../components/common/primaryCreateButton";
+import { HrEmptyIllustration } from "../../../../../components/hr/HrEmptyIllustration";
 import { cn } from "../../../../student-management/lib/utils";
 import { formatAssistantTemporalValue } from "../../../../../shared/assistant-date";
 import { countZbsRows, readableZbsReason, zbsResultLabel, zbsBatchLabels, zbsRowLabels, type ZbsRowCounts, type ZbsBatch, type ZbsBatchSummary, type ZbsMapping, type ZbsMethod, type ZbsTemplate } from "../../../../../../shared/marketing-suite/zbs";
@@ -146,7 +147,12 @@ function Rows({ batch, historyLeadId }: { batch: ZbsBatch; historyLeadId?: strin
           <td className="px-4 py-3 align-top text-xs tabular-nums">{time(row.readAt || row.deliveredAt || row.sentAt)}</td>
         </tr>)}</tbody>
       </table>
-      {!rows.length && <p className="p-4 text-pretty text-sm text-on-surface-variant">Không có kết quả phù hợp.</p>}
+      {!rows.length && (
+        <div className="flex flex-col items-center justify-center gap-2 px-6 py-10 text-center">
+          <HrEmptyIllustration kind="search" />
+          <p className="text-pretty text-sm text-on-surface-variant">Không có kết quả phù hợp.</p>
+        </div>
+      )}
     </div>
   </div>;
 }
@@ -352,9 +358,10 @@ export default function ZaloZbsTab({ canManage, initialLeadIds = [], initialOaId
       {!accounts.length && <button hidden type="button" className={secondaryBtnClass} disabled={loading || busy} onClick={() => setAccountRetry(r => r + 1)}>Tải lại kết nối OA</button>}</div>}
     {notice && <p role="status" className="text-pretty text-sm">{notice}</p>}
     {loading && (!accounts.length || view !== "templates") && <p role="status" className="text-sm text-on-surface-variant">Đang tải Zalo ZBS…</p>}
-    {!loading && !error && !accounts.length && view === "templates" && <div className="rounded-xl border border-outline-variant bg-surface-container-lowest p-5 text-pretty">
-      <p>Chưa có OA được kết nối. Kết nối OA tại Kết nối mạng xã hội để đồng bộ mẫu và gửi tin từ danh sách Lead.</p>
-      <a href="/tich-hop-marketing" className={cn(secondaryBtnClass, "mt-3")}>Mở Kết nối mạng xã hội</a>
+    {!loading && !error && !accounts.length && view === "templates" && <div className="flex flex-1 flex-col items-center justify-center gap-2.5 rounded-2xl border border-outline-variant bg-surface-container-lowest px-6 py-12 text-center text-pretty">
+      <HrEmptyIllustration kind="chat" />
+      <p className="max-w-md text-sm text-on-surface-variant">Chưa có OA được kết nối. Kết nối OA tại Kết nối mạng xã hội để đồng bộ mẫu và gửi tin từ danh sách Lead.</p>
+      <a href="/tich-hop-marketing" className={cn(secondaryBtnClass, "mt-1 no-underline")}>Mở Kết nối mạng xã hội</a>
     </div>}
     {(accounts.length > 0 || view !== "templates") && <>
       {accounts.length > 0 && view !== "templates" && !historyLeadId && <Field label="OA gửi tin"><StyledSelect ariaLabel="OA gửi tin" value={oaId} options={accounts.map(a => ({ value: a.oaId, label: a.name }))}
@@ -395,9 +402,10 @@ export default function ZaloZbsTab({ canManage, initialLeadIds = [], initialOaId
             </tr>)}</tbody>
           </table>
           {loading && <div role="status" className="space-y-3 p-4 text-sm text-on-surface-variant"><p>Đang đồng bộ danh sách mẫu…</p><div aria-hidden="true" className="h-9 rounded-md bg-surface-container-low" /><div aria-hidden="true" className="h-9 rounded-md bg-surface-container-low" /></div>}
-          {!loading && !visibleTemplates.length && <div className="space-y-2 px-4 py-10 text-center text-sm text-on-surface-variant">
+          {!loading && !visibleTemplates.length && <div className="flex flex-col items-center gap-2 px-4 py-10 text-center text-sm text-on-surface-variant">
+            <HrEmptyIllustration kind={templates.length ? "search" : "contract"} />
             <p className="text-pretty font-medium text-on-surface">{!templates.length ? templateSyncError || error ? "Chưa tải được danh sách mẫu" : "OA này chưa có mẫu" : "Không có mẫu khớp bộ lọc"}</p>
-            {!templates.length ? <p className="text-pretty">{templateSyncError || error ? "Kiểm tra thông báo lỗi và thử đồng bộ lại." : canManage ? "Chọn đúng OA hoặc đồng bộ lại sau khi mẫu được tạo trên Zalo." : "Nhờ người có quyền quản lý đồng bộ mẫu."}</p>
+            {!templates.length ? <p className="max-w-md text-pretty">{templateSyncError || error ? "Kiểm tra thông báo lỗi và thử đồng bộ lại." : canManage ? "Chọn đúng OA hoặc đồng bộ lại sau khi mẫu được tạo trên Zalo." : "Nhờ người có quyền quản lý đồng bộ mẫu."}</p>
               : <button type="button" className={secondaryBtnClass} onClick={() => { setTemplateSearch(""); setTemplateStatus(""); }}>Xóa bộ lọc mẫu</button>}
           </div>}
         </div>
@@ -468,7 +476,12 @@ export default function ZaloZbsTab({ canManage, initialLeadIds = [], initialOaId
                 {!["draft", "completed", "cancelled"].includes(b.status) && <span id={`zbs-delete-help-${b.id}`} className="sr-only">Mở phiên để hủy phần chưa gửi trước khi xóa.</span>}</td>}
             </tr>)}</tbody>
           </table>
-          {!batches.length && <p className="p-4 text-pretty text-sm text-on-surface-variant">Chưa có phiên gửi. Bạn có thể gửi mẫu cho khách từ danh sách Lead.</p>}
+          {!batches.length && (
+            <div className="flex flex-col items-center justify-center gap-2 px-6 py-12 text-center">
+              <HrEmptyIllustration kind="chat" />
+              <p className="max-w-md text-pretty text-sm text-on-surface-variant">Chưa có phiên gửi. Bạn có thể gửi mẫu cho khách từ danh sách Lead.</p>
+            </div>
+          )}
         </div>
         <div className="mt-auto flex items-center gap-2"><button type="button" className={secondaryBtnClass} disabled={page <= 1} onClick={() => setPage(p => p - 1)}>Trang trước</button><span className="text-xs tabular-nums">Trang {page}</span><button type="button" className={secondaryBtnClass} disabled={!hasMore} onClick={() => setPage(p => p + 1)}>Trang sau</button></div>
       </section>}
