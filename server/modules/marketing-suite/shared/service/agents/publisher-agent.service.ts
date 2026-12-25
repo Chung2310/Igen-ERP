@@ -77,82 +77,24 @@ export class PublisherAgentService {
 
     // 4. Platform specific publishing
     if (slot.platform === "TikTok") {
-      console.log(`[PublisherAgent] Publishing slot ${slot._id} to ${targetIntegrationIds.length} TikTok account(s)...`);
-      slot.publishRequestedAt = new Date();
-      await slot.save();
-
-      const postOptions = slot.tiktokPublishOptions;
-      if (!postOptions?.consentAccepted || !postOptions.privacyLevel || !postOptions.videoDurationSeconds) {
-        throw new Error("Cần mở màn hình đăng TikTok để chọn quyền riêng tư, xác nhận điều khoản và kiểm tra thời lượng video trước khi đăng.");
-      }
-
-      let firstPostId = "";
-      let firstPostUrl = "";
-      let firstPublishId = "";
-      let publishedCount = 0;
-      let processingCount = 0;
-      let lastError: unknown;
-
-      for (const targetIntegrationId of targetIntegrationIds) {
-        try {
-          const result = await tiktokService.publishVideo(
-            String(content._id),
-            postOptions.caption,
-            content.videoUrl || "",
-            postOptions.privacyLevel,
-            undefined,
-            undefined,
-            undefined,
-            targetIntegrationId,
-            slot.companyCode,
-            postOptions
-          );
-
-          if (result.status === "success" && result.data?.success) {
-            publishedCount += 1;
-            if (!firstPostId) firstPostId = String(result.data.postId || "").trim();
-            if (!firstPostUrl) firstPostUrl = String(result.data.shareUrl || "").trim();
-          } else {
-            processingCount += 1;
-            if (!firstPublishId && result.data?.publishId) {
-              firstPublishId = String(result.data.publishId);
-            }
-          }
-        } catch (error) {
-          lastError = error;
-          console.error(`[PublisherAgent] TikTok publish failed for account ${targetIntegrationId || "default"}:`, error);
+      const options = slot.tiktokPublishOptions;
+      try {
+        if (!options?.consentAccepted || !options.privacyLevel || !options.videoDurationSeconds) {
+          throw new Error("Hãy chọn quyền riêng tư và xác nhận điều khoản đăng TikTok.");
         }
+        const result = await tiktokService.submitPost({
+          cardId: String(content._id), companyCode: slot.companyCode, slotId: String(slot._id),
+          caption: options.caption, videoUrl: content.videoUrl || "", privacyLevel: options.privacyLevel,
+          options, integrationIds: targetIntegrationIds,
+        });
+        if (result.status === "success") {
+          return { status: "published", postId: result.data.postId, postUrl: result.data.shareUrl };
+        }
+        await slot.updateOne({ $set: { publishRequestedAt: new Date() } });
+        return { status: "publishing" };
+      } catch (error) {
+        throw Object.assign(error instanceof Error ? error : new Error("Không thể đăng TikTok."), { code: "TIKTOK_POST_FAILED" });
       }
-
-      if (publishedCount === 0 && processingCount === 0) {
-        throw lastError instanceof Error ? lastError : new Error("Đăng TikTok thất bại.");
-      }
-
-      if (processingCount === 0 && publishedCount > 0) {
-        content.status = "published";
-        content.publishedAt = new Date();
-        content.tiktokPostId = firstPostId;
-        content.tiktokShareUrl = firstPostUrl;
-        await content.save();
-
-        slot.status = "published";
-        slot.publishedPostId = firstPostId;
-        slot.publishedUrl = firstPostUrl;
-        await slot.save();
-
-        await marketingCampaignService.syncCampaignStatusAndStats(campaign._id);
-        console.log(`[PublisherAgent] Published slot ${slot._id} successfully to ${publishedCount}/${targetIntegrationIds.length} TikTok account(s).`);
-        return { status: "published", postId: firstPostId, postUrl: firstPostUrl };
-      }
-
-      content.status = "processing";
-      if (firstPublishId) {
-        content.tiktokPublishId = firstPublishId;
-      }
-      await content.save();
-
-      console.log(`[PublisherAgent] TikTok publish requested for slot ${slot._id}, awaiting processing/webhook...`);
-      return { status: "publishing" };
     } else {
       // Default to Facebook — publish the same post to all selected Facebook Pages
       const targets = await Promise.all(targetIntegrationIds.map(async targetIntegrationId => {

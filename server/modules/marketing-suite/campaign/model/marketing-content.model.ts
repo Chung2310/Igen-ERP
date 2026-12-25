@@ -36,6 +36,11 @@ const MarketingContentSchema = new Schema<IMarketingContent>(
     publishError: { type: String },
     zaloArticleId: { type: String },
     tiktokPostId: { type: String },
+    tiktokDeliveries: { type: [{
+      _id: false, integrationId: String, userId: String, publishId: { type: String, index: true },
+      status: { type: String, enum: ["sending", "processing", "published", "failed"] },
+      postId: String, shareUrl: String, error: String,
+    }], default: undefined },
     tiktokPublishId: { type: String, index: true },
     tiktokShareUrl: { type: String },
     tiktokProvider: { type: String },

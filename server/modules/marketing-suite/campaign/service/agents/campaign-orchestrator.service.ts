@@ -919,6 +919,10 @@ export class CampaignOrchestratorService {
             },
           }
         );
+        if (transitioned.modifiedCount && slot.platform === "TikTok") {
+          const { marketingCampaignService } = await import("../marketing-campaign.service");
+          await marketingCampaignService.syncCampaignStatusAndStats(slot.campaignId);
+        }
         console.log(`[Orchestrator] Slot ${slotId} published successfully.`);
         if (transitioned.modifiedCount) emitSlotUpdate({ _id: slot._id, campaignId: slot.campaignId, companyCode: slot.companyCode, status: "published" });
       } else {
