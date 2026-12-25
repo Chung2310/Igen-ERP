@@ -47,6 +47,7 @@ export function ConfirmDialog({
 }: ConfirmDialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const nativeRef = useRef<HTMLDialogElement>(null);
+  const errorRef = useRef<HTMLParagraphElement>(null);
   const useNative = native && appearance === "erp";
   useLayoutEffect(() => {
     const dialog = nativeRef.current;
@@ -68,6 +69,10 @@ export function ConfirmDialog({
       }
     };
   }, [isOpen, useNative]);
+  useLayoutEffect(() => {
+    // Disabling all actions during submission can leave focus on the document body.
+    if (isOpen && useNative && error && !isSubmitting) errorRef.current?.focus();
+  }, [isOpen, useNative, error, isSubmitting]);
   useEffect(() => {
     if (!isOpen || useNative) return;
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -120,7 +125,7 @@ export function ConfirmDialog({
             </button>
           </div>
           <p id="confirm-dialog-description" className="px-5 py-5 text-sm leading-6 text-on-surface-variant text-pretty">{description}</p>
-          {error && <p role="alert" className="px-5 pb-4 text-sm text-error">{error}</p>}
+          {error && <p ref={errorRef} tabIndex={-1} role="alert" className="px-5 pb-4 text-pretty text-sm text-error">{error}</p>}
           <div className="flex justify-end gap-2 border-t border-outline-variant px-5 py-4">
             {showCancel && (
               <button type="button" onClick={onClose} disabled={isSubmitting} className="inline-flex h-10 min-w-20 cursor-pointer items-center justify-center rounded-xl border border-outline-variant px-4 text-sm font-medium text-on-surface-variant transition-colors hover:bg-surface-container focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50">

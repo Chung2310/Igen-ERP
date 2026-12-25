@@ -203,7 +203,7 @@ it('saves batch Studio plans, estimates before confirmation and submits only con
   fireEvent.click(screen.getByText('Hủy'));
   fireEvent.click(await screen.findByRole('button', { name: 'Tạo chiến dịch' }));
   await waitFor(() => expect(marketingCampaignService.create).toHaveBeenCalledWith(
-    expect.objectContaining({ studioPlans: expected, imageMode: 'ai', publishNow: false }), expect.any(Function)));
+    expect.objectContaining({ studioPlans: expected, imageMode: 'ai', publishOnLaunch: false }), expect.any(Function)));
 });
 
 it('offers single-post image and video tools directly, then applies the chosen medium', async () => {
@@ -226,7 +226,7 @@ it('offers single-post image and video tools directly, then applies the chosen m
   fireEvent.submit(form);
   expect(screen.queryByLabelText('Đóng AI Studio')).toBeNull();
   await waitFor(() => expect(estimateAi).toHaveBeenLastCalledWith(expect.objectContaining({
-    campaignType: 'single', publishMode: 'auto', publishNow: true, aiMediaTypes: ['video'], imageMode: 'ai', studioPlans: [expect.objectContaining({ post: 1, tool: 'video' })],
+    campaignType: 'single', publishMode: 'auto', publishOnLaunch: true, aiMediaTypes: ['video'], imageMode: 'ai', studioPlans: [expect.objectContaining({ post: 1, tool: 'video' })],
   })));
 });
 
@@ -299,7 +299,7 @@ it('saves a manual single-post image plan and queues it only on final submission
   fireEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình' }));
   expect(screen.queryByLabelText('Đóng AI Studio')).toBeNull();
   const expected = {
-    campaignType: 'single', publishMode: 'auto', publishNow: true, aiMediaTypes: ['image'], imageMode: 'ai',
+    campaignType: 'single', publishMode: 'auto', publishOnLaunch: true, aiMediaTypes: ['image'], imageMode: 'ai',
     studioPlans: [expect.objectContaining({ post: 1, tool: 'image', ratio: '16:9', prompt: 'Ảnh sản phẩm mới' })],
   };
   await waitFor(() => expect(estimateAi).toHaveBeenLastCalledWith(expect.objectContaining(expected)));
@@ -310,7 +310,7 @@ it('saves a manual single-post image plan and queues it only on final submission
   fireEvent.click(screen.getByLabelText('Đóng công cụ'));
   fireEvent.click(screen.getByLabelText('Đóng AI Studio'));
   expect(imageApi.requestStudioImages).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: 'Tạo và đăng ngay' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Tạo bản nháp' }));
   await waitFor(() => expect(marketingCampaignService.create).toHaveBeenCalledWith(expect.objectContaining(expected), expect.any(Function)));
   expect(imageApi.requestStudioImages).not.toHaveBeenCalled();
 });
@@ -500,7 +500,7 @@ it.each(['single', 'campaign'] as const)('posts the dropped file directly in %s 
   await screen.findByLabelText('Đổi tệp gốc bài 1');
   expect(screen.queryByText('Dùng tệp này')).toBeNull();
   expect(copy).not.toHaveBeenCalled();
-  const submit = screen.getByRole('button', { name: mode === 'single' ? 'Tạo và đăng ngay' : 'Tạo chiến dịch' });
+  const submit = screen.getByRole('button', { name: mode === 'single' ? 'Tạo bản nháp' : 'Tạo chiến dịch' });
   await waitFor(() => expect(submit.hasAttribute('disabled')).toBe(false));
   fireEvent.click(submit);
   await waitFor(() => expect(service.create).toHaveBeenCalledWith(expect.objectContaining({
@@ -533,7 +533,7 @@ it('accepts a video after single-post editing setup and blocks posting until it 
   openSetup(undefined, 'single');
   fireEvent.click(screen.getByLabelText('Dựng video cho bài 1'));
   fireEvent.click(screen.getByText('Lưu thiết lập'));
-  const submit = screen.getByRole('button', { name: 'Tạo và đăng ngay' });
+  const submit = screen.getByRole('button', { name: 'Tạo bản nháp' });
   expect(submit.hasAttribute('disabled')).toBe(true);
   const source = screen.getByLabelText('Thêm video nguồn bài 1');
   fireEvent.drop(source, { dataTransfer: { files: [new File(['clip'], 'single.mp4', { type: 'video/mp4' })] } });
@@ -544,9 +544,9 @@ it('accepts a video after single-post editing setup and blocks posting until it 
   expect(within(screen.getByRole('group', { name: 'Chọn nguồn video cho video 1' })).getByText('single.mp4')).toBeTruthy();
 });
 
-it('skips scheduling for an immediate single post', () => {
+it('skips scheduling for a single draft awaiting launch', () => {
   openSetup(undefined, 'single');
-  expect(screen.getByText('Tạo và đăng ngay')).toBeTruthy();
+  expect(screen.getByText('Tạo bản nháp')).toBeTruthy();
   expect(screen.queryByText('Lịch đăng')).toBeNull();
 });
 
@@ -685,7 +685,35 @@ it('keeps uploaded media, automatic AI and video jobs on separate posts across t
   })));
 });
 
-it('starts a quick campaign using the quoted settings without opening the media step', async () => {
+it('allows an immediate text-only Facebook post from detailed setup', async () => {
+  openSetup(undefined, 'single');
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Chỉ đăng văn bản trên Facebook' }));
+  await waitFor(() => expect(estimateAi).toHaveBeenLastCalledWith(expect.objectContaining({
+    campaignType: 'single', publishOnLaunch: true, mediaPolicy: 'text', imageMode: 'order',
+  })));
+});
+
+it('quotes and submits a Facebook campaign without media when text only is selected', async () => {
+  const { marketingCampaignService } = await import('../../services/marketingCampaignService');
+  vi.mocked(marketingCampaignService.create).mockClear();
+  render(<CampaignPlannerTab userProfile={null} />);
+  fireEvent.change(screen.getByPlaceholderText('Mô tả chiến dịch bạn muốn tạo...'), { target: { value: 'Thông báo nghỉ lễ' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Thiết lập nhanh' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: /Chỉ đăng văn bản/ }));
+  expect(screen.queryByRole('button', { name: 'Media AI cho bài chưa gán' })).toBeNull();
+  const run = screen.getByRole('button', { name: 'Tạo chiến dịch' }) as HTMLButtonElement;
+  await waitFor(() => expect(run.disabled).toBe(false));
+  const expected = { mediaPolicy: 'text', imageMode: 'order' };
+  const quote = estimateAi.mock.calls.at(-1)?.[0];
+  expect(quote).toMatchObject(expected);
+  expect(quote?.aiMediaTypes).toBeUndefined();
+  expect(quote?.studioPlans).toBeUndefined();
+  fireEvent.click(run);
+  await waitFor(() => expect(marketingCampaignService.create).toHaveBeenCalledTimes(1));
+  expect(vi.mocked(marketingCampaignService.create).mock.calls[0][0]).toMatchObject({ ...expected, postMedia: [] });
+});
+
+it('creates a quick campaign draft using the quoted settings without opening the media step', async () => {
   const { marketingCampaignService } = await import('../../services/marketingCampaignService');
   vi.mocked(marketingCampaignService.create).mockClear();
   estimateAi.mockClear();
@@ -697,7 +725,7 @@ it('starts a quick campaign using the quoted settings without opening the media 
   expect(estimateAi).not.toHaveBeenCalled();
   fireEvent.change(brief, { target: { value: 'Bộ sưu tập mới' } });
   fireEvent.click(screen.getByRole('button', { name: 'Thiết lập nhanh' }));
-  const run = screen.getByRole('button', { name: 'Chạy' }) as HTMLButtonElement;
+  const run = screen.getByRole('button', { name: 'Tạo chiến dịch' }) as HTMLButtonElement;
   expect(run.disabled).toBe(true);
   expect(screen.queryByText('Chọn ảnh và video')).toBeNull();
   expect(screen.queryByLabelText('Mục tiêu chiến dịch')).toBeNull();
@@ -711,7 +739,7 @@ it('starts a quick campaign using the quoted settings without opening the media 
   await waitFor(() => expect(run.disabled).toBe(false));
   const quote = estimateAi.mock.calls.at(-1)?.[0];
   expect(quote).toMatchObject({ campaignType: 'campaign', sourceBrief: 'Bộ sưu tập mới', publishMode: 'manual',
-    publishNow: false, postingTimes: ['09:00'], imageMode: 'ai', aiMediaTypes: Array(7).fill('video') });
+    publishOnLaunch: false, postingTimes: ['09:00'], imageMode: 'ai', aiMediaTypes: Array(7).fill('video') });
   expect(marketingCampaignService.create).not.toHaveBeenCalled();
   fireEvent.click(run);
   await waitFor(() => expect(marketingCampaignService.create).toHaveBeenCalledTimes(1));
@@ -726,7 +754,7 @@ it('keeps creation running and shows its progress after the setup dialog is hidd
   render(<CampaignPlannerTab userProfile={null} />);
   fireEvent.change(screen.getByPlaceholderText('Mô tả chiến dịch bạn muốn tạo...'), { target: { value: 'Bài viết nổi bật' } });
   fireEvent.click(screen.getByRole('button', { name: 'Thiết lập nhanh' }));
-  const run = await screen.findByRole('button', { name: 'Chạy' }) as HTMLButtonElement;
+  const run = await screen.findByRole('button', { name: 'Tạo chiến dịch' }) as HTMLButtonElement;
   await waitFor(() => expect(run.disabled).toBe(false));
   fireEvent.click(run);
   await waitFor(() => expect(marketingCampaignService.create).toHaveBeenCalledTimes(1));
@@ -764,15 +792,15 @@ it('keeps the brief and opens quick setup next to platforms in either mode', asy
   const { marketingCampaignService } = await import('../../services/marketingCampaignService');
   vi.mocked(marketingCampaignService.create).mockClear();
   await waitFor(() => expect(estimateAi).toHaveBeenLastCalledWith(expect.objectContaining({
-    campaignType: 'single', sourceBrief: 'Mùa hè xanh', platforms: ['Facebook'], imageMode: 'ai', aiMediaTypes: ['image'], studioImageRatio: '1:1', publishNow: true,
+    campaignType: 'single', sourceBrief: 'Mùa hè xanh', platforms: ['Facebook'], imageMode: 'ai', aiMediaTypes: ['image'], studioImageRatio: '1:1', publishOnLaunch: true,
   })));
   fireEvent.click(screen.getByRole('button', { name: 'Media AI cho bài đăng' }));
   fireEvent.click(screen.getByRole('option', { name: /Video dọc/ }));
-  const submit = screen.getByRole('button', { name: 'Tạo và đăng ngay' }) as HTMLButtonElement;
+  const submit = screen.getByRole('button', { name: 'Tạo bản nháp' }) as HTMLButtonElement;
   await waitFor(() => expect(submit.disabled).toBe(false));
   fireEvent.click(submit);
   await waitFor(() => expect(marketingCampaignService.create).toHaveBeenCalledWith(expect.objectContaining({
-    campaignType: 'single', imageMode: 'ai', aiMediaTypes: ['video'], publishNow: true, publishMode: 'auto', studioPlans: [expect.objectContaining({ post: 1, tool: 'video' })],
+    campaignType: 'single', imageMode: 'ai', aiMediaTypes: ['video'], publishOnLaunch: true, publishMode: 'auto', studioPlans: [expect.objectContaining({ post: 1, tool: 'video' })],
   }), expect.any(Function)));
 });
 

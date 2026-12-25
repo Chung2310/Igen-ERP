@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { Queue } from "bullmq";
 import net from "net";
+import { campaignWorkFilter } from "../campaign-work";
 import { randomUUID } from "crypto";
 import { MarketingCampaignSlotModel } from "../model/marketing-campaign-slot.model.ts";
 import { MarketingCampaignModel } from "../model/marketing-campaign.model.ts";
@@ -117,7 +118,7 @@ async function runDirectFallback(slotId: string, type: 'prepare' | 'media' | 've
       const campaignIsActive = slotScope && await MarketingCampaignModel.exists({
         _id: slotScope.campaignId,
         companyCode: slotScope.companyCode,
-        status: { $in: type === "publish" ? ["active"] : ["active", "preparing"] },
+        ...campaignWorkFilter(type),
       });
       if (!campaignIsActive) return;
     }
@@ -160,11 +161,7 @@ async function runDirectFallback(slotId: string, type: 'prepare' | 'media' | 've
     console.log(`[Campaign Queue Direct Fallback] Starting direct ${type} task for slot ${slotId}`);
     await orchestratorFn.call(CampaignOrchestratorService, slotId, lockId);
 
-    const campaignIsActive = await MarketingCampaignModel.exists({
-      _id: claimed.campaignId,
-      companyCode: claimed.companyCode,
-      status: { $in: ["active", "preparing"] },
-    });
+    const campaignIsActive = await MarketingCampaignModel.exists({ _id: claimed.campaignId, companyCode: claimed.companyCode, ...campaignWorkFilter(type) });
     if (campaignIsActive && (type === "prepare" || type === "media")) {
       const updatedSlot = await MarketingCampaignSlotModel.findById(slotId)
         .select("status")

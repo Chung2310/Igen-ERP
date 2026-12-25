@@ -6,6 +6,7 @@ import { CampaignSlot } from './CampaignDetailModal';
 import PostMediaDialog, { canChooseMedia } from './PostMediaDialog';
 import { MarketingCampaignSummary, marketingCampaignService, type TikTokCampaignPublishOptions } from '../../services/marketingCampaignService';
 import { toast } from '../../../../../pages/Toast';
+import { ConfirmDialog } from '../../../../../components/common/ConfirmDialog';
 import TikTokPublishModal from './TikTokPublishModal';
 import type { ContentApprovalCard } from '../../types/marketing';
 
@@ -39,7 +40,7 @@ const DEFAULT_SLOT_STATUS_LABEL: Record<string, string> = {
   scoring: 'Đang chấm điểm AI',
   awaiting_assets: 'Chờ bổ sung media',
   generating_media: 'Đang kiểm tra media',
-  verifying: 'Đang kiểm duyệt',
+  verifying: 'Đang chuẩn bị đăng',
   pending_approval: 'Chờ duyệt',
   ready_to_publish: 'Sẵn sàng đăng',
   publishing: 'Đang đăng',
@@ -78,6 +79,8 @@ export const CampaignSlotDetail: React.FC<CampaignSlotDetailProps> = ({
 }) => {
   const [isApproving, setIsApproving] = useState(false);
   const [isPublishingNow, setIsPublishingNow] = useState(false);
+  const [confirmPublish, setConfirmPublish] = useState(false);
+  const [publishError, setPublishError] = useState('');
   const [isRejecting, setIsRejecting] = useState(false);
   const [mediaTarget, setMediaTarget] = useState<CampaignSlot | null>(null);
   const [retryingSlotId, setRetryingSlotId] = useState<string | null>(null);
@@ -134,7 +137,7 @@ export const CampaignSlotDetail: React.FC<CampaignSlotDetailProps> = ({
   };
 
   // Handle Instant Publish (Đăng ngay)
-  const handlePublishNowSlot = async () => {
+  const handlePublishNowSlot = () => {
     if (activeSlot.platform === 'TikTok') {
       if (!tiktokCard) {
         toast.warning('TikTok cần video hoàn chỉnh trước khi đăng.');
@@ -143,24 +146,29 @@ export const CampaignSlotDetail: React.FC<CampaignSlotDetailProps> = ({
       setTiktokAction('publish');
       return;
     }
-    if (!window.confirm('Bạn có chắc chắn muốn phát bài viết này lên Trang ngay lập tức không?')) return;
+    setPublishError('');
+    setConfirmPublish(true);
+  };
+
+  const publishConfirmed = async () => {
+    if (!confirmPublish || isPublishingNow) return;
     setIsPublishingNow(true);
-    if (onUpdateSlot) {
-      onUpdateSlot(activeSlot._id, { status: 'publishing' });
-    }
+    setPublishError('');
     try {
       await marketingCampaignService.publishNowSlot(campaign._id, activeSlot._id);
-      toast.success('Đã kích hoạt xuất bản bài viết lên Trang ngay lập tức!');
-      if (onRefresh) {
-        await onRefresh();
-      }
     } catch (error: unknown) {
-      toast.error(error instanceof Error ? error.message : 'Không thể xuất bản bài viết ngay.');
-      if (onRefresh) {
-        await onRefresh();
-      }
+      setPublishError(error instanceof Error ? error.message : 'Không thể đăng bài ngay. Vui lòng thử lại.');
+      return;
     } finally {
       setIsPublishingNow(false);
+    }
+    setConfirmPublish(false);
+    onUpdateSlot?.(activeSlot._id, { status: 'publishing' });
+    toast.success('Đã gửi yêu cầu đăng bài.');
+    try {
+      await onRefresh?.();
+    } catch {
+      toast.error('Đã gửi yêu cầu đăng bài. Hãy tải lại để xem trạng thái mới nhất.');
     }
   };
 
@@ -252,12 +260,13 @@ export const CampaignSlotDetail: React.FC<CampaignSlotDetailProps> = ({
           statusColor={slotStatusColors[activeSlot.status]}
           images={images} video={video} />
         {mediaTarget?.updatedAt && mediaTarget._id === activeSlot._id && <PostMediaDialog
+          status={campaign.status === 'active' ? mediaTarget.status : undefined}
           campaignId={campaign._id} slotId={mediaTarget._id} updatedAt={mediaTarget.updatedAt}
           title={mediaTarget.content?.title || mediaTarget.topicBrief || dateFormatted} videoOnly={mediaTarget.platform === 'TikTok'} imageOnly={mediaTarget.platform === 'Zalo'}
           existing={mediaTarget.realImageDirectUrls?.length ? mediaTarget.realImageDirectUrls : mediaTarget.content?.mediaUrls || []}
           onClose={() => setMediaTarget(null)} onSaved={() => void onRefresh?.()}
         />}
-        {autoPost && campaign.status === 'active' && activeSlot.status === 'ready_to_publish' && (
+        {campaign.status === 'active' && activeSlot.status === 'ready_to_publish' && (
           <p role="status" className="text-pretty text-sm text-on-surface-variant">Bài viết đã sẵn sàng và sẽ được đăng tự động.</p>
         )}
         {campaign.status !== 'draft' && (['pending_approval', 'needs_attention', 'failed'].includes(activeSlot.status)
@@ -279,6 +288,7 @@ export const CampaignSlotDetail: React.FC<CampaignSlotDetailProps> = ({
                 type="button"
                 disabled={actionBusy}
                 onClick={handlePublishNowSlot}
+                aria-haspopup="dialog"
                 className={`${slotAction} border border-outline-variant bg-surface-container-lowest text-on-surface enabled:hover:bg-surface-container-low`}
               >
                 {isPublishingNow ? <Loader2 size={14} aria-hidden="true" className="hidden motion-safe:animate-spin @sm:block" /> : <Zap size={14} aria-hidden="true" className="hidden @sm:block" />}
@@ -319,6 +329,16 @@ export const CampaignSlotDetail: React.FC<CampaignSlotDetailProps> = ({
             )}
           </div>
         )}
+        <ConfirmDialog
+          native appearance="erp" tone="warning" icon="question"
+          isOpen={confirmPublish && activeSlot.platform !== 'TikTok'}
+          title={`Đăng ngay lên ${activeSlot.platform === 'Zalo' ? 'Zalo OA' : activeSlot.platform}?`}
+          description={`Bài “${copy.title || activeSlot.topicBrief || dateFormatted}” sẽ được gửi đăng ngay, không chờ đến giờ đã lên lịch.`}
+          cancelLabel="Hủy" confirmLabel="Đăng ngay"
+          isSubmitting={isPublishingNow} error={publishError}
+          onClose={() => setConfirmPublish(false)}
+          onConfirm={publishConfirmed}
+        />
         {campaign.status !== 'draft' && activeSlot.status === 'pending_approval' && activeSlot.platform === 'TikTok' && (
           <div className="border-t border-slate-100 pt-2 text-[10px] font-semibold leading-relaxed text-indigo-650">
             TikTok cần duyệt tại màn hình này để xem video và chọn quyền riêng tư, tương tác, thời lượng cùng điều khoản đăng.

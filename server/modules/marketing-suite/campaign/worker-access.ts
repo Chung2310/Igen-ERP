@@ -3,13 +3,14 @@ import { MarketingCampaignModel } from "./model/marketing-campaign.model";
 import { companyModuleEnabled } from "../shared/access";
 import { SocialIntegrationModel } from "../shared/model/social-integration.model";
 
-export async function guardCampaignSlot(slotId: string, lockId: string, allowPreparing = false) {
+export async function guardCampaignSlot(slotId: string, lockId: string, operation: "prepare" | "publish" = "prepare") {
   const slot = await MarketingCampaignSlotModel.findOne({ _id: slotId, lockId }).lean();
   if (!slot) return false;
-  const campaign = await MarketingCampaignModel.findOne({ _id: slot.campaignId, companyCode: slot.companyCode }).select("status").lean();
-  if (campaign?.status !== "active" && !(allowPreparing && campaign?.status === "preparing")) {
+  const campaign = await MarketingCampaignModel.findOne({ _id: slot.campaignId, companyCode: slot.companyCode }).select("status prepareInDraft").lean();
+  const canPrepare = operation === "prepare" && (campaign?.status === "preparing" || (campaign?.status === "draft" && campaign.prepareInDraft));
+  if (campaign?.status !== "active" && !canPrepare) {
     await MarketingCampaignSlotModel.updateOne({ _id: slotId, companyCode: slot.companyCode, lockId }, {
-      $set: { lockId: null, lockedAt: null, lockExpiresAt: null, ...(campaign?.status === "paused" ? {} : { status: "cancelled" }) },
+      $set: { lockId: null, lockedAt: null, lockExpiresAt: null, ...(campaign?.status === "paused" || campaign?.status === "draft" ? {} : { status: "cancelled" }) },
     });
     return false;
   }

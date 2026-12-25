@@ -29,7 +29,7 @@ vi.mock("../../../shared/service/metrics-sync.service", () => ({ MetricsSyncServ
 
 const verify = () => CampaignOrchestratorService.orchestrateVerify("s", "lock");
 const slot = { _id: "s", campaignId: "c", companyCode: "org", platform: "Facebook", scheduledAt: new Date(0) };
-const campaign = { publishWhenReady: true, campaignType: "single", publishMode: "auto" };
+const campaign = { status: "active", publishWhenReady: true, campaignType: "single", publishMode: "auto" };
 
 beforeEach(() => {
   vi.spyOn(mongoose, "startSession").mockResolvedValue({

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { marketingCampaignService } from '../../services/marketingCampaignService';
 import { afterEach, expect, it, vi } from 'vitest';
 import CampaignDetailModal from './CampaignDetailModal';
 import { campaignWeeks } from './CampaignWeeks';
@@ -28,7 +29,42 @@ function detail(count = 3, isOpen = true, single = false, auto = false) {
   };
   return <CampaignDetailModal {...props} />;
 }
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+it('opens an ERP confirmation and cancels without publishing by Escape or Hủy', () => {
+  const publish = vi.spyOn(marketingCampaignService, 'publishNowSlot').mockResolvedValue({});
+  render(detail(1, true, false, true));
+  const trigger = screen.getByRole('button', { name: 'Đăng ngay' });
+  trigger.focus();
+  fireEvent.click(trigger);
+  const dialog = screen.getByRole('alertdialog', { name: 'Đăng ngay lên Facebook?' });
+  expect(dialog.textContent).toContain('Post 0');
+  fireEvent.keyDown(dialog, { key: 'Escape' });
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(document.activeElement).toBe(trigger);
+  fireEvent.click(trigger);
+  fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Hủy' }));
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(publish).not.toHaveBeenCalled();
+});
+
+it('sends only after confirmation, shows errors inside the popup and closes after success', async () => {
+  const publish = vi.spyOn(marketingCampaignService, 'publishNowSlot')
+    .mockRejectedValueOnce(new Error('Kênh chưa kết nối')).mockResolvedValue({});
+  render(detail(1, true, false, true));
+  fireEvent.click(screen.getByRole('button', { name: 'Đăng ngay' }));
+  const popup = within(screen.getByRole('alertdialog'));
+  const submit = popup.getByRole('button', { name: 'Đăng ngay' });
+  expect(publish).not.toHaveBeenCalled();
+  fireEvent.click(submit);
+  expect(submit.hasAttribute('disabled')).toBe(true);
+  expect((await popup.findByRole('alert')).textContent).toBe('Kênh chưa kết nối');
+  expect(document.activeElement).toBe(popup.getByRole('alert'));
+  expect(publish).toHaveBeenCalledExactlyOnceWith('demo', '0');
+  fireEvent.click(submit);
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  expect(publish).toHaveBeenCalledTimes(2);
+});
 
 it('shows automatic posting progress instead of a second publish action for a single post', () => {
   render(detail(1, true, true, true));
@@ -183,6 +219,22 @@ it('shares the post preview and editing controls with multi-post drafts and pres
   expect(screen.getByRole('article', { name: 'Xem trước Facebook' }).textContent).toContain('Caption 0');
   fireEvent.click(screen.getByRole('button', { name: /Tuần 2/ }));
   expect(screen.getByRole('article', { name: 'Xem trước Zalo OA' }).textContent).toContain('Caption 2');
-  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận & khởi chạy' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Khởi chạy' }));
   await waitFor(() => expect(onActivate).toHaveBeenCalledWith('demo'));
+});
+
+it('shows prepared copy before launch without exposing the immediate publish action', async () => {
+  const modal = detail(1, true, false, true);
+  const data = modal.props.campaignDetail;
+  const onActivate = vi.fn().mockResolvedValue(undefined);
+  render(React.cloneElement(modal, {
+    campaignDetail: { ...data, campaign: { ...data.campaign, status: 'draft', prepareInDraft: true } },
+    onActivate,
+  }));
+  expect(screen.getByText(/Đã có nội dung cho 1\/1 bài/)).toBeTruthy();
+  expect(screen.getByText('Caption 0')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Đăng ngay' })).toBeNull();
+  expect(onActivate).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Khởi chạy' }));
+  await waitFor(() => expect(onActivate).toHaveBeenCalledExactlyOnceWith('demo'));
 });

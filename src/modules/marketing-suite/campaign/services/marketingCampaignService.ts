@@ -39,6 +39,7 @@ export type TikTokBatchPublishOptions = Omit<
 >;
 
 export interface MarketingCampaignSummary {
+  prepareInDraft?: boolean;
   renderCount?: number;
   waitingForIgenCut?: boolean;
   _id: string;
@@ -604,7 +605,7 @@ export interface CreateMarketingCampaignInput {
   aiMediaTypes?: ('image' | 'video')[];
   studioImageRatio?: '1:1' | '9:16' | '16:9';
   imageMode?: 'ai' | 'real' | 'order';
-  publishNow?: boolean;
+  publishOnLaunch?: boolean;
   renderVideos?: RenderVideoInput[];
   initialVideoUrl?: string;
   initialMediaUrls?: string[];

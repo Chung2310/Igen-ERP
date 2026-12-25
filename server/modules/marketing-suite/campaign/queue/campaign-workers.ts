@@ -1,5 +1,6 @@
 import { SuiteWorker as Worker } from "../../shared/queue-runtime";
 import { Job } from "bullmq";
+import { campaignWorkFilter } from "../campaign-work";
 import { randomUUID } from "crypto";
 import { MarketingCampaignSlotModel } from "../model/marketing-campaign-slot.model.ts";
 import { MarketingCampaignModel } from "../model/marketing-campaign.model.ts";
@@ -63,8 +64,8 @@ export function initCampaignWorkers() {
         const campaignIsActive = slotScope && await MarketingCampaignModel.exists({
             _id: slotScope.campaignId,
             companyCode: slotScope.companyCode,
-          status: { $in: jobName === "publish" ? ["active"] : ["active", "preparing"] },
-        });
+            ...campaignWorkFilter(jobName),
+          });
         if (!campaignIsActive) return { status: "skipped_inactive_campaign" };
 
         if (jobName === "prepare") {
@@ -107,7 +108,7 @@ export function initCampaignWorkers() {
 
             // Auto-chaining next phase
             const updatedSlot = await MarketingCampaignSlotModel.findById(slotId);
-            if (!await MarketingCampaignModel.exists({ _id: slotScope.campaignId, companyCode: slotScope.companyCode, status: { $in: ["active", "preparing"] } })) return { status: "skipped_inactive_campaign" };
+            if (!await MarketingCampaignModel.exists({ _id: slotScope.campaignId, companyCode: slotScope.companyCode, ...campaignWorkFilter(jobName) })) return { status: "skipped_inactive_campaign" };
             if (updatedSlot) {
               if (updatedSlot.status === "retrying" || updatedSlot.status === "needs_attention") {
                 console.warn(
@@ -153,7 +154,7 @@ export function initCampaignWorkers() {
             console.log(`[Campaign Worker] Hoàn thành media cho slot: ${slotId}`);
 
             const updatedSlot = await MarketingCampaignSlotModel.findById(slotId);
-            if (!await MarketingCampaignModel.exists({ _id: slotScope.campaignId, companyCode: slotScope.companyCode, status: { $in: ["active", "preparing"] } })) return { status: "skipped_inactive_campaign" };
+            if (!await MarketingCampaignModel.exists({ _id: slotScope.campaignId, companyCode: slotScope.companyCode, ...campaignWorkFilter(jobName) })) return { status: "skipped_inactive_campaign" };
             if (updatedSlot && updatedSlot.status === "verifying") {
               await campaignQueueService.addVerifyJob(slotId);
             }

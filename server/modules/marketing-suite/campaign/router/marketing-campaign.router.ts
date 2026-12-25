@@ -66,6 +66,7 @@ const createSchema = {
     studioImageRatio: Joi.string().valid("1:1", "9:16", "16:9").optional(),
     imageMode: Joi.string().valid("ai", "real", "order").default("ai"),
     publishNow: Joi.boolean().default(false),
+    publishOnLaunch: Joi.boolean().default(false),
     renderVideos: Joi.array().max(450).items(Joi.object({
       posts: Joi.array().items(Joi.number().integer().min(1)).unique().min(1).max(450).required(),
       style: Joi.string().max(100).required(), notes: Joi.string().trim().allow("").max(3000).default(""),

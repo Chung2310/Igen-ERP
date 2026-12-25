@@ -210,6 +210,7 @@ function PostStudio({ post, row, campaign, preview, images, video, canUseMarketi
       </footer>
     </section>
     {selection && <PostMediaDialog campaignId={campaign._id} slotId={post._id} updatedAt={row.slotUpdatedAt!}
+      status={campaign.status === 'active' ? post.status : undefined}
       title={draft.title || post.topicBrief} videoOnly={videoOnly} imageOnly={imageOnly} initial={selection} existing={images}
       onClose={() => setSelection(undefined)} onSaved={() => { close(); void onSaved(); }} />}
   </MarketingDialog>;
@@ -228,7 +229,7 @@ function EditDialog({ post, campaign, images, row, preview, mode, onSaved, onClo
   const [generated, setGenerated] = useState('');
   const [originalImages] = useState(images);
   const imageMode = mode === 'image';
-  const canSchedule = canChooseMedia(post.status) && !row.fields.scheduledAt?.locked;
+  const canSchedule = (canChooseMedia(post.status) || (campaign.prepareInDraft && post.status === 'ready_to_publish')) && !row.fields.scheduledAt?.locked;
   const editable = (['title', 'bodyText'] as const).filter(key => !row.fields[key]?.locked);
   const changes = (Object.keys(original) as (keyof Draft)[]).filter(key => draft[key] !== original[key])
     .map(key => ({ key, value: draft[key] }));

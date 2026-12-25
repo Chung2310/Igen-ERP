@@ -97,7 +97,7 @@ export const marketingCampaignController = {
       const file = validatePostFiles(companyCode, userId, urls);
       await syncUploadedSlotMedia({
         companyCode, campaignId: req.params.id, slotId: req.params.slotId, urls, mediaType: file.type,
-        expectedUpdatedAt: new Date(updatedAt),
+        expectedUpdatedAt: new Date(updatedAt), postMediaUpload: true,
       });
       return res.json({ status: "success", data: true });
     } catch (error) {
