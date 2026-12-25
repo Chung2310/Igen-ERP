@@ -250,3 +250,18 @@ it("activates a new tenant and charges exactly one operator for its first admin"
   expect(company?.enabledModules).toEqual(expect.arrayContaining(["retail", "retail-partner", "inventory", "repair"]));
   expect(await sourceUsage("User", company!.code)).toEqual({ employees: 1, operators: 1, sales: 0 });
 });
+
+it("charges the temporary public Basic total through PayOS while retaining standard renewal pricing", async () => {
+  const create = vi.fn().mockResolvedValue({
+    checkoutUrl: "https://example.test/checkout", accountName: "ERP", accountNumber: "1", qrCode: "qr",
+  });
+  const order = await publicErpPurchaseService.create({
+    planCode: "basic", payment: "year", scale: seats, industryPackage: "none",
+    customer: { companyName: "Demo", contactName: "Admin", email: "basic-test@example.test", phone: "0123456789" },
+  }, "https://example.test", { paymentRequests: { create } });
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({ amount: 10000 }));
+  expect(order.amountVnd).toBe(10000);
+  const saved = await PublicErpPurchaseOrderModel.findOne({ orderCode: order.orderCode });
+  expect(saved?.amountVnd).toBe(10000);
+  expect(saved?.contract?.pricing?.due).toBe(quote.due);
+});

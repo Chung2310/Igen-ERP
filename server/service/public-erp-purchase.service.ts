@@ -3,7 +3,7 @@ import { randomUUID, createHash, randomBytes, randomInt } from "node:crypto";
 import type { ClientSession } from "mongoose";
 import { Types } from "mongoose";
 import QRCode from "qrcode";
-import { normalizeIndustryPricingSelection, quoteErp, type IndustryPricingSelection, type IndustryPackage, type Payment, type PlanCode, type Scale } from "../../src/shared/erpPricing";
+import { normalizeIndustryPricingSelection, quotePublicErp, type IndustryPricingSelection, type IndustryPackage, type Payment, type PlanCode, type Scale } from "../../src/shared/erpPricing";
 import { CompanyModel } from "../model/company.model";
 import { UserModel } from "../model/user.model";
 import { PublicErpPurchaseOrderModel, type PublicErpPurchaseOrderRecord } from "../model/public-erp-purchase-order.model";
@@ -46,7 +46,7 @@ function serializeQuote(input: PublicErpPurchaseInput) {
     sales: String(input.scale.sales), branches: String(input.scale.branches),
   };
   const selection = normalizeIndustryPricingSelection(input);
-  const { errors, quotes } = quoteErp(scale, input.payment, selection);
+  const { errors, quotes } = quotePublicErp(scale, input.payment, selection);
   if (Object.keys(errors).length) throw httpError("Thông số quy mô không hợp lệ. Vui lòng kiểm tra lại bảng giá.");
   const quote = quotes.find(item => item.code === input.planCode);
   if (!quote || !Number.isSafeInteger(quote.due) || quote.due < 2000) throw httpError("Không thể xác định giá gói đã chọn.");
@@ -110,7 +110,7 @@ export const publicErpPurchaseService = {
       revision: randomUUID(), limits: benefits(scale, quote), monitor: [],
       pricing: { version: 11, plan: quote.code, industry: selection.industryPackage, included: quote.primaryIncludedModuleCodes,
         secondIndustry: selection.secondIndustryPackage, completeIndustryPackage: selection.completeIndustryPackage,
-        extraModules: selection.extraModules, seats: scale, payment: input.payment, due: quote.due },
+        extraModules: selection.extraModules, seats: scale, payment: input.payment, due: quote.contractDue },
     };
     const webOrigin = appOrigin(origin);
     const orderCode = await nextOrderCode();
