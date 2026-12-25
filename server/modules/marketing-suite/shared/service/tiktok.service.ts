@@ -234,6 +234,7 @@ function translateTikTokError(errorMsg: string, errorCode?: string): string {
   const code = String(errorCode || "").trim().toLowerCase();
   const msg = String(errorMsg || "").toLowerCase();
 
+  if (code === "invalid_grant") return "Phiên đăng nhập TikTok không còn hợp lệ. Hãy đăng nhập lại TikTok.";
   if (code === "spam_risk_too_many_posts") return "Tài khoản đã đạt giới hạn đăng bài trong ngày của TikTok. Vui lòng thử lại sau.";
   if (code === "spam_risk_user_banned_from_posting") return "TikTok đang chặn tài khoản này đăng bài. Vui lòng kiểm tra trạng thái tài khoản trên TikTok.";
   if (code === "scope_not_authorized") return "Thiếu quyền đăng video (video.publish). Vào Marketing → Tích hợp Marketing → MXH Doanh nghiệp, kết nối lại TikTok và cấp quyền đăng video.";
@@ -247,7 +248,7 @@ function translateTikTokError(errorMsg: string, errorCode?: string): string {
   }
 
   if (code === "access_token_invalid" || code === "invalid_access_token" || msg.includes("access_token") || msg.includes("token is invalid")) {
-    return "Liên kết kết nối với tài khoản TikTok của bạn đã hết hạn, bị thu hồi hoặc không hợp lệ. Vui lòng truy cập Cài đặt -> Liên kết MXH trên hệ thống ERP để hủy kết nối cũ và liên kết lại tài khoản TikTok của bạn.";
+    return "Phiên đăng nhập TikTok đã hết hạn hoặc bị thu hồi. Hãy đăng nhập lại TikTok trong Tích hợp Marketing.";
   }
 
   if (msg.includes("scope_not_authorized") || msg.includes("scope")) {
@@ -327,6 +328,7 @@ async function refreshCompanyTikTokToken(integrationId: string, integration: any
     headers: {
       "Content-Type": "application/x-www-form-urlencoded",
     },
+    signal: AbortSignal.timeout(15000),
     body: bodyParams.toString(),
   });
 
@@ -335,11 +337,12 @@ async function refreshCompanyTikTokToken(integrationId: string, integration: any
   try {
     data = JSON.parse(text);
   } catch {
-    throw new Error(`TikTok token refresh response is not JSON: ${text}`);
+    throw new Error("TikTok không trả về dữ liệu làm mới phiên đăng nhập hợp lệ.");
   }
 
   if (!response.ok || (data.error?.code !== "ok" && !data.access_token)) {
-    const errCode = data.error?.code || response.status;
+    const errCode = data.error?.code || (typeof data.error === "string" ? data.error : response.status);
+    if (errCode === "invalid_grant") throw postingError("invalid_grant", "Cần đăng nhập lại TikTok để tiếp tục.");
     const errMsg = data.error?.message || "Unknown TikTok refresh token error";
     throw new Error(`TikTok token refresh failed [${errCode}]: ${errMsg}`);
   }
@@ -384,6 +387,7 @@ async function refreshUserTikTokToken(userId: string, integration: any): Promise
     headers: {
       "Content-Type": "application/x-www-form-urlencoded",
     },
+    signal: AbortSignal.timeout(15000),
     body: bodyParams.toString(),
   });
 
@@ -392,11 +396,12 @@ async function refreshUserTikTokToken(userId: string, integration: any): Promise
   try {
     data = JSON.parse(text);
   } catch {
-    throw new Error(`TikTok token refresh response is not JSON: ${text}`);
+    throw new Error("TikTok không trả về dữ liệu làm mới phiên đăng nhập hợp lệ.");
   }
 
   if (!response.ok || (data.error?.code !== "ok" && !data.access_token)) {
-    const errCode = data.error?.code || response.status;
+    const errCode = data.error?.code || (typeof data.error === "string" ? data.error : response.status);
+    if (errCode === "invalid_grant") throw postingError("invalid_grant", "Cần đăng nhập lại TikTok để tiếp tục.");
     const errMsg = data.error?.message || "Unknown TikTok refresh token error";
     throw new Error(`TikTok token refresh failed [${errCode}]: ${errMsg}`);
   }
@@ -453,22 +458,9 @@ async function resolveDirectCredentials(
       try {
         resolvedAccessToken = await refreshCompanyTikTokToken(integrationId, integration);
       } catch (err: any) {
-        console.warn(`[TikTok Service] Tự động refresh company token gặp lỗi: ${err.message}. Sử dụng token cũ.`);
+        if (err.reconnect) throw err;
+        if (expiryTime && expiryTime <= now) throw new Error("Chưa thể làm mới phiên TikTok. Vui lòng thử lại sau.");
         resolvedAccessToken = integration.accessToken;
-
-        // Gửi cảnh báo về Telegram và đánh dấu ngắt kết nối
-        const errMsg = String(err.message || "").toLowerCase();
-        if (errMsg.includes("refresh_token") || errMsg.includes("token refresh failed") || errMsg.includes("invalid_grant") || errMsg.includes("expired")) {
-          await SocialIntegrationModel.findByIdAndUpdate(integrationId, { isConnected: false });
-          const { telegramService } = require("./telegram.service.ts");
-          await telegramService.sendIntegrationDisconnectAlert(
-            "TikTok",
-            integration.displayName || "TikTok Account",
-            integration.username || "unknown",
-            integration.companyCode || "SYSTEM",
-            `Không thể tự động làm mới Refresh Token TikTok. Chi tiết: ${err.message || err}`
-          ).catch((e: any) => console.error("[TikTok Service] Không thể gửi cảnh báo lỗi Token về Telegram:", e));
-        }
       }
     } else {
       resolvedAccessToken = integration.accessToken;
@@ -477,6 +469,7 @@ async function resolveDirectCredentials(
   } else if (userId) {
     const user = await UserModel.findById(userId);
     const integration = user?.tiktokIntegration;
+    if (companyCode && user?.companyCode !== companyCode) throw new Error("Tài khoản TikTok không thuộc doanh nghiệp này.");
     if (integration && integration.isConnected) {
       const expiryTime = integration.tokenExpiredAt ? new Date(integration.tokenExpiredAt).getTime() : 0;
       const now = Date.now();
@@ -484,21 +477,9 @@ async function resolveDirectCredentials(
         try {
           resolvedAccessToken = await refreshUserTikTokToken(userId, integration);
         } catch (err: any) {
-          console.warn(`[TikTok Service] Tu dong refresh user token gap loi: ${err.message}. Su dung token cu.`);
+          if (err.reconnect) throw err;
+          if (expiryTime && expiryTime <= now) throw new Error("Chưa thể làm mới phiên TikTok. Vui lòng thử lại sau.");
           resolvedAccessToken = integration.accessToken || accessToken;
-
-          const errMsg = String(err.message || "").toLowerCase();
-          if (errMsg.includes("refresh_token") || errMsg.includes("token refresh failed") || errMsg.includes("invalid_grant") || errMsg.includes("expired")) {
-            await UserModel.findByIdAndUpdate(userId, { "tiktokIntegration.isConnected": false });
-            const { telegramService } = require("./telegram.service.ts");
-            await telegramService.sendIntegrationDisconnectAlert(
-              "TikTok",
-              `TikTok Account (User: ${user?.email || "unknown"})`,
-              integration.username || "unknown",
-              user?.companyCode || "SYSTEM",
-              `Không thể tự động làm mới Refresh Token TikTok cá nhân. Chi tiết: ${err.message || err}`
-            ).catch((e: any) => console.error("[TikTok Service] Không thể gửi cảnh báo lỗi Token về Telegram:", e));
-          }
         }
       } else {
         resolvedAccessToken = integration.accessToken || accessToken;
@@ -615,6 +596,7 @@ async function exchangeCodeForOAuthToken(code: string, credentials?: { clientKey
     headers: {
       "Content-Type": "application/x-www-form-urlencoded",
     },
+    signal: AbortSignal.timeout(15000),
     body: bodyParams.toString(),
   });
 
@@ -627,7 +609,7 @@ async function exchangeCodeForOAuthToken(code: string, credentials?: { clientKey
   }
 
   if (!response.ok || (!data.access_token && data.error)) {
-    const errCode = data.error?.code || response.status;
+    const errCode = data.error?.code || (typeof data.error === "string" ? data.error : response.status);
     const errMsg = data.error?.message || data.description || "Unknown TikTok OAuth error";
     throw new Error(`TikTok OAuth failed [${errCode}]: ${errMsg}`);
   }
@@ -758,8 +740,8 @@ async function saveCompanyTikTokOAuthIntegration(params: {
     verifyToken: params.clientKey || existingVerifyToken || getTikTokClientKey(),
     isConnected: true,
     createdBy: params.email || params.userId,
-    isMock: false,
     connectedAt: new Date(),
+    isMock: false,
   };
   await assertMarketingAccountOwnership(resolvedCompanyCode, "TikTok", payload.username);
   await withSocialQuota(resolvedCompanyCode, [{ platform: "TikTok", username: payload.username }], async () => {
@@ -786,6 +768,32 @@ async function saveCompanyTikTokOAuthIntegration(params: {
         setDefaultsOnInsert: true,
       }
     );
+  });
+}
+
+function postingError(code: string, message: string) {
+  const reconnect = ["access_token_invalid", "invalid_access_token", "scope_not_authorized", "invalid_grant"].includes(code);
+  return Object.assign(new Error(translateTikTokError(message, code)), { reconnect });
+}
+
+async function notifyTikTokReconnect(companyCode: string, integrationId?: string, userId?: string) {
+  const account = integrationId ? await SocialIntegrationModel.findOne({
+    _id: integrationId, companyCode, platform: "TikTok",
+  }).select("createdBy displayName connectedAt").lean() : null;
+  const owner = account?.createdBy || userId;
+  if (!owner) return;
+  const recipient = await UserModel.findOne({
+    companyCode, disabledAt: null, ...(/^[a-f0-9]{24}$/i.test(owner) ? { _id: owner } : { email: owner.toLowerCase() }),
+  }).select("_id tiktokIntegration.connectedAt").lean();
+  if (!recipient) return;
+  const { notificationService } = await import("../../../../service/notification.service");
+  const connectedAt = account?.connectedAt || recipient.tiktokIntegration?.connectedAt;
+  await notificationService.createNotification({
+    companyCode, recipientUid: String(recipient._id), type: "he-thong",
+    title: "Cần đăng nhập lại TikTok",
+    body: "Hãy đăng nhập lại " + (account?.displayName || "tài khoản TikTok") + " và cấp quyền đăng video để tiếp tục.",
+    action: { tab: "TÍCH HỢP MARKETING" },
+    idempotencyKey: "tiktok-reconnect:" + (integrationId || userId) + ":" + (connectedAt?.getTime() || 0),
   });
 }
 
@@ -952,6 +960,78 @@ export const tiktokService = {
 </html>`;
   },
 
+  // The campaign orchestrator holds a slot lock. The content claim also serializes direct requests.
+  async submitPost(input: {
+    cardId: string; companyCode: string; videoUrl: string; caption: string;
+    privacyLevel: string; options: TikTokDirectPostOptions;
+    integrationIds: Array<string | undefined>; userId?: string; slotId?: string;
+  }) {
+    const { cardId, companyCode, videoUrl, userId, slotId } = input;
+    if (!companyCode || !videoUrl || (!slotId && !userId)) {
+      throw Object.assign(new Error("Thiếu thông tin xác nhận đăng TikTok."), { statusCode: 400 });
+    }
+    const targets = [...new Set(input.integrationIds)];
+    if (!targets.length || (slotId && targets.some(id => !id))) throw new Error("Hãy chọn tài khoản TikTok trước khi đăng.");
+    const card = await MarketingContentModel.findOneAndUpdate({
+      _id: cardId, companyCode, channel: "TikTok", videoUrl,
+      status: { $nin: ["processing", "published"] }, publishedAt: null,
+      ...(slotId ? { campaignSlotId: slotId } : { campaignSlotId: null, campaignId: null }),
+    }, {
+      $set: { status: "processing", tiktokWebhookUpdatedAt: new Date() },
+      $unset: { publishError: 1, tiktokPublishId: 1 },
+    }, { returnDocument: "after" }).lean();
+    if (!card) throw Object.assign(new Error("Bài đã được gửi, video đã thay đổi hoặc cần đăng từ chi tiết chiến dịch."), { statusCode: 409 });
+
+    const previous = card.tiktokDeliveries || [];
+    const deliveries = targets.map(id => {
+      const integrationId = id || "";
+      const done = previous.find(item => item.integrationId === integrationId && item.status === "published");
+      return done || { integrationId, userId: integrationId ? undefined : userId, status: "sending" };
+    });
+    const scope = { _id: cardId, companyCode, status: "processing" } as const;
+    await MarketingContentModel.updateOne(scope, { $set: { tiktokDeliveries: deliveries } });
+    for (const [index, target] of deliveries.entries()) {
+      if (target.status === "published") continue;
+      let result;
+      try {
+        result = await this.publishVideo(cardId, input.caption, videoUrl, input.privacyLevel,
+          undefined, undefined, undefined, target.integrationId || undefined, companyCode, input.options, userId);
+      } catch (error) {
+        if ((error as { reconnect?: boolean })?.reconnect) {
+          await notifyTikTokReconnect(companyCode, target.integrationId, userId).catch(error => {
+            if (error?.code !== 11000) console.warn("[TikTok] Không thể tạo thông báo kết nối lại.");
+          });
+        }
+        const message = error instanceof Error ? error.message : "Không thể đăng video TikTok.";
+        await MarketingContentModel.updateOne(scope, { $set: {
+          ["tiktokDeliveries." + index]: { ...target, status: "failed", error: message },
+        } });
+        continue;
+      }
+      const { publishId, postId, shareUrl, success } = result.data;
+      await MarketingContentModel.updateOne(scope, { $set: {
+        ["tiktokDeliveries." + index]: { ...target, status: success ? "published" : "processing", publishId, postId, shareUrl },
+        tiktokPublishId: publishId, tiktokProvider: result.provider, tiktokWebhookUpdatedAt: new Date(),
+      } });
+    }
+    const current = await MarketingContentModel.findOne({ _id: cardId, companyCode }).lean();
+    if (!current) throw new Error("Không tìm thấy bài đăng TikTok.");
+    const items = current.tiktokDeliveries || [];
+    const failed = items.find(item => item.status === "failed");
+    const waiting = items.some(item => item.status === "processing" || item.status === "sending");
+    if (waiting) return { status: "pending", data: { success: false, publishId: current.tiktokPublishId } };
+    if (failed) {
+      await MarketingContentModel.updateOne(scope, { $set: { status: "failed", publishError: failed.error } });
+      throw Object.assign(new Error(failed.error || "Đăng TikTok thất bại."), { statusCode: 422 });
+    }
+    if (!items.length) throw new Error("Chưa xác nhận được kết quả đăng TikTok.");
+    const first = items[0];
+    await MarketingContentModel.updateOne(scope, { $set: {
+      status: "published", publishedAt: new Date(), tiktokPostId: first?.postId, tiktokShareUrl: first?.shareUrl,
+    } });
+    return { status: "success", data: { success: true, postId: first?.postId, shareUrl: first?.shareUrl } };
+  },
+
   async publishVideo(
     cardId: string,
     caption: string,
@@ -965,10 +1045,6 @@ export const tiktokService = {
     postOptions: TikTokDirectPostOptions = {},
     requestUserId?: string
   ) {
-    throw Object.assign(
-      new Error("Đăng video TikTok đã tắt. iGen ERP hiện chỉ hỗ trợ tin nhắn và bình luận."),
-      { statusCode: 410 },
-    );
     void scheduledTime;
 
     const supportedPrivacyLevels = new Set([
@@ -1045,7 +1121,12 @@ export const tiktokService = {
       throw new Error("Quyền riêng tư đã chọn không còn khả dụng. Vui lòng mở lại màn đăng TikTok và chọn lại.");
     }
 
+    const source = new URL(videoUrl);
+    if (source.origin !== "https://res.cloudinary.com" || !/^\/[^/]+\/video\/upload\//.test(source.pathname) || source.username || source.password) {
+      throw new Error("Hãy tải video TikTok lên hệ thống để xác minh thời lượng và đường dẫn video.");
+    }
     const verifiedVideoDuration = await cloudinaryService.getVideoDurationSeconds(videoUrl);
+    if (!Number.isFinite(verifiedVideoDuration) || verifiedVideoDuration <= 0) throw new Error("Không xác minh được thời lượng video TikTok.");
     if (verifiedVideoDuration > maxDuration) {
       throw new Error(`Video dài ${Math.ceil(verifiedVideoDuration)} giây, vượt giới hạn ${maxDuration} giây của tài khoản TikTok này.`);
     }
@@ -1096,6 +1177,7 @@ export const tiktokService = {
       const initResponse = await (globalThis as any).fetch(`${TIKTOK_API_BASE}/v2/post/publish/video/init/`, {
         method: "POST",
         headers,
+        signal: AbortSignal.timeout(30000),
         body: JSON.stringify(initPayload),
       });
 
@@ -1110,8 +1192,7 @@ export const tiktokService = {
       if (!initResponse.ok || initData.error?.code !== "ok") {
         const errCode = initData.error?.code || initResponse.status;
         const errMsg = initData.error?.message || "Unknown TikTok API error";
-        const translatedMsg = translateTikTokError(errMsg, String(errCode));
-        throw new Error(`Khoi tao bai dang TikTok that bai: ${translatedMsg}`);
+        throw postingError(String(errCode), errMsg);
       }
 
       publishId = String(initData.data?.publish_id || "").trim();
@@ -1119,122 +1200,8 @@ export const tiktokService = {
         throw new Error("TikTok API did not return publish_id.");
       }
     } catch (error: any) {
-      console.error("[tiktokService.publishVideo] Direct init error:", error);
-
-      const errMsg = String(error.message || "").toLowerCase();
-      const isTokenError = errMsg.includes("access_token") || errMsg.includes("token is invalid") || errMsg.includes("hết hạn, bị thu hồi") || errMsg.includes("unauthorized");
-      if (isTokenError) {
-        if (integrationId) {
-          await SocialIntegrationModel.findByIdAndUpdate(integrationId, { isConnected: false });
-          const integration = await SocialIntegrationModel.findById(integrationId);
-          const { telegramService } = require("./telegram.service.ts");
-          await telegramService.sendIntegrationDisconnectAlert(
-            "TikTok",
-            integration?.displayName || "TikTok Account",
-            integration?.username || "unknown",
-            integration?.companyCode || "SYSTEM",
-            `Mất kết nối Token TikTok khi đang đăng video. Chi tiết: ${error.message}`
-          ).catch((e: any) => console.error("[TikTok Service] Không thể gửi cảnh báo lỗi Token về Telegram:", e));
-        } else if (userId) {
-          await UserModel.findByIdAndUpdate(userId, { "tiktokIntegration.isConnected": false });
-          const user = await UserModel.findById(userId);
-          const integration = user?.tiktokIntegration;
-          const { telegramService } = require("./telegram.service.ts");
-          await telegramService.sendIntegrationDisconnectAlert(
-            "TikTok",
-            `TikTok Account (User: ${user?.email || "unknown"})`,
-            integration?.username || "unknown",
-            user?.companyCode || "SYSTEM",
-            `Mất kết nối Token TikTok cá nhân khi đang đăng video. Chi tiết: ${error.message}`
-          ).catch((e: any) => console.error("[TikTok Service] Không thể gửi cảnh báo lỗi Token về Telegram:", e));
-        }
-      }
-
-      if (error.message.startsWith("Khoi tao bai dang TikTok that bai:")) {
-        throw error;
-      }
-      const translatedMsg = translateTikTokError(error.message);
-      throw new Error(`Khoi tao bai dang TikTok that bai: ${translatedMsg}`);
-    }
-
-    const maxPolls = 10;
-    const pollIntervalMs = 3000;
-
-    for (let attempt = 1; attempt <= maxPolls; attempt++) {
-      await new Promise((resolve) => setTimeout(resolve, pollIntervalMs));
-
-      try {
-        const statusResponse = await (globalThis as any).fetch(`${TIKTOK_API_BASE}/v2/post/publish/status/fetch/`, {
-          method: "POST",
-          headers,
-          body: JSON.stringify({ publish_id: publishId }),
-        });
-
-        const statusText = await statusResponse.text();
-        let statusData: any = {};
-        try {
-          statusData = JSON.parse(statusText);
-        } catch {
-          console.warn(`[TikTok Service] Poll #${attempt}: response is not JSON`);
-          continue;
-        }
-
-        if (!statusResponse.ok || statusData.error?.code !== "ok") {
-          const errCode = statusData.error?.code || statusResponse.status;
-          const errMsg = statusData.error?.message || "Unknown TikTok API error";
-          const translatedMsg = translateTikTokError(errMsg, String(errCode));
-          throw new Error(`Lay trang thai TikTok that bai: ${translatedMsg}`);
-        }
-
-        const publishStatus = String(statusData.data?.status || "").trim();
-        const videoId = String(statusData.data?.publicaly_available_post_id?.[0] || "").trim();
-        const shareUrl = videoId
-          ? `https://www.tiktok.com/@${credentials.username || "user"}/video/${videoId}`
-          : "";
-
-        if (publishStatus === "PUBLISH_COMPLETE") {
-          // Gửi thông báo tự động tới Telegram với link video TikTok
-          const telegramChatId = process.env.TELEGRAM_CHAT_ID;
-          if (telegramChatId && shareUrl) {
-            const cardTitle = card?.title || caption || "Không có tiêu đề";
-            const message = [
-              "📢 <b>ĐÃ ĐĂNG VIDEO LÊN TIKTOK!</b> 📢",
-              "=============================",
-              `📝 <b>Tiêu đề:</b> ${cardTitle}`,
-              `🔗 <b>Đường dẫn video:</b>`,
-              `<a href="${shareUrl}">${shareUrl}</a>`,
-              "=============================",
-            ].join("\n");
-            telegramService.sendMessage(telegramChatId, message).catch((err) => {
-              console.error("[Telegram Bot] Lỗi gửi thông báo đăng bài TikTok:", err);
-            });
-          }
-
-          return {
-            status: "success",
-            message: "Dang video len TikTok thanh cong",
-            provider: "tiktok_direct",
-            data: {
-              publishId,
-              postId: videoId,
-              shareUrl,
-              publishStatus,
-              success: true,
-            },
-          };
-        }
-
-        if (publishStatus === "FAILED") {
-          const failReason = statusData.data?.fail_reason || "Khong ro ly do";
-          const translatedMsg = translateTikTokError(failReason);
-          throw new Error(`TikTok tu choi dang video: ${translatedMsg}`);
-        }
-      } catch (error: any) {
-        if (String(error.message || "").includes("TikTok")) {
-          throw error;
-        }
-        console.warn(`[TikTok Service] Poll #${attempt} network issue: ${error.message}`);
-      }
+      if (error.reconnect !== undefined) throw error;
+      throw new Error("Chưa xác nhận được TikTok đã nhận video. Kiểm tra tài khoản trước khi thử lại để tránh đăng trùng.");
     }
 
     return {
@@ -1244,6 +1211,7 @@ export const tiktokService = {
       data: {
         publishId,
         shareUrl: "",
+        postId: "",
         publishStatus: "PROCESSING",
         success: false,
       },
@@ -1283,7 +1251,7 @@ export const tiktokService = {
       status: "processing",
       tiktokPublishId: { $exists: true, $ne: "" },
     })
-      .select("_id companyCode authorUid integrationId tiktokPublishId tiktokWebhookUpdatedAt")
+      .select("_id companyCode authorUid integrationId tiktokPublishId tiktokDeliveries tiktokWebhookUpdatedAt")
       .sort({ tiktokWebhookUpdatedAt: 1, _id: 1 })
       .limit(limit)
       .lean();
@@ -1291,80 +1259,84 @@ export const tiktokService = {
     const results: Array<Record<string, unknown>> = [];
     for (const content of pendingContents) {
       const cardId = String(content._id);
-      const publishId = String(content.tiktokPublishId || "").trim();
-
-      try {
-        const credentials = await resolveDirectCredentials(
-          content.integrationId ? String(content.integrationId) : undefined,
-          content.companyCode,
-          undefined,
-          undefined,
-          content.authorUid
-        );
-        const response = await (globalThis as any).fetch(`${TIKTOK_API_BASE}/v2/post/publish/status/fetch/`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json; charset=UTF-8",
-            Authorization: `Bearer ${credentials.accessToken}`,
-          },
-          body: JSON.stringify({ publish_id: publishId }),
-        });
-        const responseText = await response.text();
-        let data: any = {};
+      const pending = content.tiktokDeliveries?.length
+        ? content.tiktokDeliveries.filter(item => item.status === "processing" && item.publishId)
+        : [{ integrationId: String(content.integrationId || ""), userId: content.authorUid, publishId: content.tiktokPublishId }];
+      await MarketingContentModel.updateOne({ _id: content._id, status: "processing" }, {
+        $set: { tiktokWebhookUpdatedAt: new Date() },
+      });
+      for (const delivery of pending) {
+        const publishId = String(delivery.publishId);
         try {
-          data = JSON.parse(responseText);
-        } catch {
-          throw new Error("TikTok status response is not JSON.");
-        }
-
-        if (!response.ok || data.error?.code !== "ok") {
-          const code = String(data.error?.code || response.status);
-          const message = String(data.error?.message || "Unknown TikTok API error");
-          throw new Error(`TikTok status fetch failed [${code}]: ${translateTikTokError(message, code)}`);
-        }
-
-        const providerStatus = String(data.data?.status || "PROCESSING").trim().toUpperCase();
-        const postId = String(data.data?.publicaly_available_post_id?.[0] || "").trim();
-        const shareUrl = postId && credentials.username
-          ? `https://www.tiktok.com/@${credentials.username}/video/${postId}`
-          : "";
-
-        if (providerStatus === "PUBLISH_COMPLETE") {
-          await this.processWebhook({
-            event: "post.publish.complete",
-            content: JSON.stringify({
-              publish_id: publishId,
-              publicaly_available_post_id: postId ? [postId] : [],
-              share_url: shareUrl,
-              status: providerStatus,
-            }),
+          const credentials = await resolveDirectCredentials(
+            delivery.integrationId || undefined, content.companyCode, undefined, undefined, delivery.userId
+          );
+          const response = await (globalThis as any).fetch(`${TIKTOK_API_BASE}/v2/post/publish/status/fetch/`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json; charset=UTF-8",
+              Authorization: `Bearer ${credentials.accessToken}`,
+            },
+            signal: AbortSignal.timeout(10000),
+            body: JSON.stringify({ publish_id: publishId }),
           });
-          results.push({ cardId, publishId, status: "published", providerStatus, postId, shareUrl });
-          continue;
-        }
+          const responseText = await response.text();
+          let data: any = {};
+          try {
+            data = JSON.parse(responseText);
+          } catch {
+            throw new Error("TikTok status response is not JSON.");
+          }
 
-        if (providerStatus === "FAILED") {
-          const failReason = String(data.data?.fail_reason || "TikTok rejected the video.");
-          await this.processWebhook({
-            event: "post.publish.failed",
-            content: JSON.stringify({
-              publish_id: publishId,
-              fail_reason: failReason,
-              status: providerStatus,
-            }),
+          if (!response.ok || data.error?.code !== "ok") {
+            const code = String(data.error?.code || response.status);
+            const message = String(data.error?.message || "Unknown TikTok API error");
+            throw new Error(`TikTok status fetch failed [${code}]: ${translateTikTokError(message, code)}`);
+          }
+
+          const providerStatus = String(data.data?.status || "PROCESSING").trim().toUpperCase();
+          const postId = String(data.data?.publicaly_available_post_id?.[0] || "").trim();
+          const shareUrl = postId && credentials.username
+            ? `https://www.tiktok.com/@${credentials.username}/video/${postId}`
+            : "";
+
+          if (providerStatus === "PUBLISH_COMPLETE") {
+            await this.processWebhook({
+              event: "post.publish.complete",
+              content: JSON.stringify({
+                publish_id: publishId,
+                publicaly_available_post_id: postId ? [postId] : [],
+                share_url: shareUrl,
+                status: providerStatus,
+              }),
+            });
+            results.push({ cardId, publishId, status: "published", providerStatus, postId, shareUrl });
+            continue;
+          }
+
+          if (providerStatus === "FAILED") {
+            const failReason = String(data.data?.fail_reason || "TikTok rejected the video.");
+            await this.processWebhook({
+              event: "post.publish.failed",
+              content: JSON.stringify({
+                publish_id: publishId,
+                fail_reason: failReason,
+                status: providerStatus,
+              }),
+            });
+            results.push({ cardId, publishId, status: "failed", providerStatus, error: failReason });
+            continue;
+          }
+
+          results.push({ cardId, publishId, status: "processing", providerStatus });
+        } catch (error: any) {
+          results.push({
+            cardId,
+            publishId,
+            status: "error",
+            error: error instanceof Error ? error.message : String(error),
           });
-          results.push({ cardId, publishId, status: "failed", providerStatus, error: failReason });
-          continue;
         }
-
-        results.push({ cardId, publishId, status: "processing", providerStatus });
-      } catch (error: any) {
-        results.push({
-          cardId,
-          publishId,
-          status: "error",
-          error: error instanceof Error ? error.message : String(error),
-        });
       }
     }
 
@@ -1391,14 +1363,13 @@ export const tiktokService = {
       return { status: "ignored", reason: "missing_publish_identifiers" };
     }
 
-    const matchedCard = parsed.cardId
-      ? await MarketingContentModel.findById(parsed.cardId)
-      : await MarketingContentModel.findOne({
-        $or: [
-          ...(parsed.publishId ? [{ tiktokPublishId: parsed.publishId }] : []),
-          ...(parsed.postId ? [{ tiktokPostId: parsed.postId }] : []),
-        ],
-      });
+    const matchedCard = await MarketingContentModel.findOne({
+      channel: "TikTok",
+      ...(parsed.cardId ? { _id: parsed.cardId } : {}),
+      ...(parsed.publishId
+        ? { $or: [{ tiktokPublishId: parsed.publishId }, { "tiktokDeliveries.publishId": parsed.publishId }] }
+        : parsed.postId ? { tiktokPostId: parsed.postId } : {}),
+    });
 
     if (!matchedCard) {
       return {
@@ -1410,12 +1381,44 @@ export const tiktokService = {
       };
     }
 
-    const mappedStatus = mapWebhookStatusToCardStatus(parsed.status || parsed.eventType);
+    let mappedStatus = mapWebhookStatusToCardStatus(parsed.status || parsed.eventType);
+    const tracked = Boolean(matchedCard.tiktokDeliveries?.length);
+    if (tracked) {
+      if (!parsed.publishId || !matchedCard.tiktokDeliveries?.some(entry => entry.publishId === parsed.publishId)) {
+        return { status: "ignored", reason: "stale_publish_id" };
+      }
+      if (mappedStatus !== "published" && mappedStatus !== "failed") {
+        return { status: "ignored", reason: "not_terminal" };
+      }
+      const changes: Record<string, unknown> = { "tiktokDeliveries.$.status": mappedStatus };
+      if (parsed.postId) changes["tiktokDeliveries.$.postId"] = parsed.postId;
+      if (parsed.shareUrl) changes["tiktokDeliveries.$.shareUrl"] = parsed.shareUrl;
+      if (mappedStatus === "failed") changes["tiktokDeliveries.$.error"] = parsed.messageText || "TikTok đã từ chối video.";
+      const updated = await MarketingContentModel.findOneAndUpdate({
+        _id: matchedCard._id, companyCode: matchedCard.companyCode,
+        tiktokDeliveries: { $elemMatch: { publishId: parsed.publishId,
+          status: { $in: mappedStatus === "published" ? ["processing", "published"] : ["processing"] } } },
+      }, { $set: changes }, { returnDocument: "after" }).lean();
+      const items = updated?.tiktokDeliveries;
+      if (!items?.length) return { status: "ignored", reason: "stale_delivery" };
+      if (items.some(entry => entry.status === "processing" || entry.status === "sending")) {
+        return { status: "processing", type: "publish" };
+      }
+      const failure = items.find(entry => entry.status === "failed");
+      mappedStatus = failure ? "failed" : "published";
+      parsed.messageText = failure?.error || parsed.messageText;
+      const first = items.find(entry => entry.status === "published");
+      parsed.postId = first?.postId || "";
+      parsed.shareUrl = first?.shareUrl || "";
+    }
+    const cardScope = { _id: matchedCard._id, companyCode: matchedCard.companyCode,
+      ...(tracked ? { "tiktokDeliveries.publishId": parsed.publishId } : {}) };
     const updateData: Record<string, any> = {
       tiktokLastWebhookEvent: parsed.eventType,
       tiktokWebhookUpdatedAt: new Date(),
     };
 
+    if (mappedStatus === "failed") updateData.publishError = parsed.messageText || "TikTok đã từ chối video.";
     if (parsed.publishId) updateData.tiktokPublishId = parsed.publishId;
     if (parsed.postId) updateData.tiktokPostId = parsed.postId;
     if (parsed.shareUrl) updateData.tiktokShareUrl = parsed.shareUrl;
@@ -1423,9 +1426,9 @@ export const tiktokService = {
     let didTransitionCard = false;
     if (mappedStatus === "published") {
       const transitionedCard = await MarketingContentModel.findOneAndUpdate(
-        { _id: matchedCard._id, status: { $ne: "published" } },
+        { ...cardScope, status: { $ne: "published" } },
         { $set: { ...updateData, publishedAt: new Date() } },
-        { new: true }
+        { returnDocument: "after" }
       ).lean();
       didTransitionCard = Boolean(transitionedCard);
       if (didTransitionCard) {
@@ -1436,9 +1439,9 @@ export const tiktokService = {
       }
     } else if (mappedStatus === "failed") {
       const transitionedCard = await MarketingContentModel.findOneAndUpdate(
-        { _id: matchedCard._id, status: { $nin: ["published", "failed"] } },
+        { ...cardScope, status: { $nin: ["published", "failed"] } },
         { $set: updateData },
-        { new: true }
+        { returnDocument: "after" }
       ).lean();
       didTransitionCard = Boolean(transitionedCard);
       if (!didTransitionCard) delete updateData.status;
@@ -1467,10 +1470,13 @@ export const tiktokService = {
       }
     }
 
-    const updatedCard = await MarketingContentModel.findByIdAndUpdate(
-      matchedCard._id,
+    delete updateData.status;
+    delete updateData.publishedAt;
+    delete updateData.publishError;
+    const updatedCard = await MarketingContentModel.findOneAndUpdate(
+      cardScope,
       { $set: updateData },
-      { new: true }
+      { returnDocument: "after" }
     ).lean();
 
     // A provider webhook is the source of truth for an asynchronous Direct
@@ -1497,10 +1503,10 @@ export const tiktokService = {
               status: "published",
               publishedPostId,
               publishedUrl,
-              lockId: undefined,
-              lockedAt: undefined,
-              lockExpiresAt: undefined,
-              lastError: undefined,
+              lockId: null,
+              lockedAt: null,
+              lockExpiresAt: null,
+              lastError: null,
             },
             $push: {
               transitions: {
@@ -1511,17 +1517,17 @@ export const tiktokService = {
               },
             },
           },
-          { new: true }
+          { returnDocument: "after" }
         );
-      } else if (mappedStatus === "failed" && previousStatus !== "failed" && previousStatus !== "published") {
+      } else if (mappedStatus === "failed" && previousStatus === "publishing") {
         transitionedSlot = await MarketingCampaignSlotModel.findOneAndUpdate(
           { _id: campaignSlot._id, status: previousStatus },
           {
             $set: {
-              status: "failed",
-              lockId: undefined,
-              lockedAt: undefined,
-              lockExpiresAt: undefined,
+              status: "needs_attention",
+              lockId: null,
+              lockedAt: null,
+              lockExpiresAt: null,
               lastError: {
                 type: "provider",
                 message: parsed.messageText || "TikTok báo lỗi khi xử lý video.",
@@ -1531,13 +1537,13 @@ export const tiktokService = {
             $push: {
               transitions: {
                 from: previousStatus,
-                to: "failed",
+                to: "needs_attention",
                 reason: "TikTok publish failure webhook",
                 at: new Date(),
               },
             },
           },
-          { new: true }
+          { returnDocument: "after" }
         );
       }
 
@@ -1545,6 +1551,7 @@ export const tiktokService = {
         try {
           const { marketingCampaignService } = await import("../../campaign/service/marketing-campaign.service.ts");
           await marketingCampaignService.syncCampaignStatusAndStats(transitionedSlot.campaignId);
+          broadcastEvent("campaign:slot-update", { companyCode: matchedCard.companyCode, campaignId: String(transitionedSlot.campaignId), slotId: String(transitionedSlot._id), status: transitionedSlot.status });
         } catch (error) {
           console.error("[TikTok Webhook] Campaign status sync failed:", error);
         }
@@ -1552,6 +1559,7 @@ export const tiktokService = {
     }
 
     broadcastEvent("tiktok_post_updated", {
+      companyCode: matchedCard.companyCode,
       cardId: String(matchedCard._id),
       publishId: parsed.publishId,
       postId: parsed.postId,
@@ -1579,12 +1587,13 @@ export const tiktokService = {
         Authorization: `Bearer ${accessToken}`,
         "Content-Type": "application/json; charset=UTF-8",
       },
+      signal: AbortSignal.timeout(15000),
       body: "{}",
     });
     const result = await response.json().catch(() => null);
     const code = result?.error?.code;
     if (!response.ok || code !== "ok") {
-      throw new Error(translateTikTokError(result?.error?.message || "Không thể lấy quyền đăng từ TikTok. Vui lòng thử lại.", code));
+      throw postingError(code, result?.error?.message || "Không thể lấy quyền đăng từ TikTok. Vui lòng thử lại.");
     }
     const info = result.data;
     const duration = Number(info?.max_video_post_duration_sec);

@@ -526,30 +526,11 @@ export const marketingService = {
       throw new Error(resData.message || 'Lỗi không xác định từ máy chủ khi đăng TikTok.');
     }
 
-    const { postId, shareUrl, publishId } = resData.data || {};
+    const { postId, shareUrl } = resData.data || {};
     const normalizedStatus = resData.status === "pending" ? "pending" : "success";
 
-    if (normalizedStatus === "success") {
-      await this.updateCard(id, {
-        status: 'published',
-        publishedAt: new Date().toISOString(),
-        tiktokPostId: postId,
-        tiktokShareUrl: shareUrl
-      });
-
-      console.log(`[iGen Marketing TikTok]: Đã đăng video thành công. Post ID: ${postId}`);
-    } else {
-      await this.updateCard(id, {
-        status: 'processing',
-        tiktokPostId: postId || publishId || '',
-        tiktokShareUrl: shareUrl || ''
-      });
-
-      console.log(`[iGen Marketing TikTok]: Video đã được TikTok xử lý. Publish ID: ${publishId || postId || "n/a"}`);
-    }
-
     return {
-      postId: String(postId || publishId || ""),
+      postId: String(postId || ""),
       status: normalizedStatus,
       shareUrl: shareUrl || "",
     };

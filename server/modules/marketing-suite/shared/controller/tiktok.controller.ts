@@ -63,59 +63,18 @@ export const tiktokController = {
 
   async publish(req: Request, res: Response) {
     try {
-      const authReq = req as AuthenticatedRequest;
-      const companyCode = authReq.user?.companyCode;
-
-      const {
-        cardId,
-        caption,
-        videoUrl,
-        privacyLevel,
-        allowComment,
-        allowDuet,
-        allowStitch,
-        brandContentToggle,
-        brandContent,
-        brandOrganic,
-        isAigc,
-        videoDurationSeconds,
-        consentAccepted,
-        scheduledTime,
-        integrationId,
-      } = req.body;
-
-      const result = await tiktokService.publishVideo(
-        cardId,
-        caption,
-        videoUrl,
-        privacyLevel,
-        undefined,
-        undefined,
-        scheduledTime,
-        integrationId,
-        companyCode,
-        {
-          allowComment,
-          allowDuet,
-          allowStitch,
-          brandContentToggle,
-          brandContent,
-          brandOrganic,
-          isAigc,
-          videoDurationSeconds,
-          consentAccepted,
-        },
-        authReq.user?.id
-      );
-
-      await tiktokService.registerPublishTracking(cardId, result);
-      return res.status(200).json(result);
+      const actor = (req as AuthenticatedRequest).user;
+      if (!actor?.id || !actor.companyCode) return res.status(403).json({ status: "error", message: "Không xác định được doanh nghiệp." });
+      const { cardId, caption, videoUrl, privacyLevel, integrationId, ...options } = req.body;
+      const result = await tiktokService.submitPost({
+        cardId, caption, videoUrl, privacyLevel, options, integrationIds: [integrationId],
+        companyCode: actor.companyCode, userId: actor.id,
+      });
+      return res.status(result.status === "pending" ? 202 : 200).json(result);
     } catch (error: any) {
-      console.error("[tiktokController.publish] Error:", error);
-      return res.status(500).json({
+      return res.status(error.statusCode || 500).json({
         status: "error",
-        message: "Loi ket noi hoac xu ly dang bai len TikTok",
-        details: error.message,
+        message: error.statusCode ? error.message : "Không thể xác nhận kết quả đăng TikTok. Hãy tải lại bài viết.",
       });
     }
   },

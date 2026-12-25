@@ -54,7 +54,7 @@ function payload(value: unknown) {
   const result: Record<string, unknown> = {};
   for (const [key, data] of Object.entries(value)) {
     if (key.startsWith("$") || key.includes(".") || ["__proto__", "prototype", "constructor"].includes(key)) throw Object.assign(new Error("Trường dữ liệu không hợp lệ."), { statusCode: 400 });
-    if (!["_id", "companyCode", "createdBy", "createdAt", "__v", "facebookUserId", "facebookPublishHealth", "facebookCheckedAt", "connectedAt"].includes(key)) result[key] = data;
+    if (!["_id", "companyCode", "createdBy", "createdAt", "__v", "facebookUserId", "tiktokDeliveries", "facebookPublishHealth", "facebookCheckedAt", "connectedAt"].includes(key)) result[key] = data;
   }
   return result;
 }
