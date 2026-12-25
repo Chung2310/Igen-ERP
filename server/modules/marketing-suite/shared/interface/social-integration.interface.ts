@@ -12,6 +12,7 @@ export interface IOrderSheetConfig {
 }
 
 export interface ISocialIntegration extends Document {
+  tiktokOpenId?: string;
   companyCode: string;
   platform: "Facebook" | "TikTok" | "Zalo";
   displayName: string;

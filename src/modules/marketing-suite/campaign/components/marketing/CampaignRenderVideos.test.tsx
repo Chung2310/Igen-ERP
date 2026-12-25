@@ -81,6 +81,26 @@ test('picks a Drive video for editing and keeps it when cancelling a switch to d
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
+test('uses the dropped photo for a compatible slide without uploading a source video', async () => {
+  const slideImage = new File(['photo'],'opening.png',{type:'image/png'});
+  const slide = {id:'podcast-cam-hung',name:'Podcast',category:'Slide',description:'',tags:[],fromText:true,openingImage:true};
+  vi.spyOn(api,'renderDevices').mockResolvedValue([{device:'a',name:'Máy A',busy:false,styles:[slide]}]);
+  const upload = vi.spyOn(api,'uploadOpeningImage').mockResolvedValue({id:'photo-id'});
+  const source = vi.spyOn(api,'uploadRenderSource');
+  let draft: VideoDraft = {key:'draft',targets:'1',style:'chalkboard-quiz',notes:'',prompt:'Nội dung',slideImage,preferImage:true};
+  function Editor() {
+    const [row,setRow] = useState(draft);
+    return <RenderForm rows={[row]} count={1} labels={['Facebook']} busy={false} change={next=>{draft=next[0];setRow(draft);}} />;
+  }
+  render(<Editor />);
+  expect(await screen.findByText(/Ảnh hiển thị trong 3 giây/)).toBeTruthy();
+  const result = await prepareCampaignVideos([draft],1,vi.fn(),vi.fn());
+  expect(upload).toHaveBeenCalledWith(slideImage);
+  expect(source).not.toHaveBeenCalled();
+  expect(result.renderVideos[0]).toMatchObject({openingImageId:'photo-id',style:slide.id,posts:[1]});
+  expect(result.postMedia).toEqual([]);
+});
+
 test('switches catalogs and preserves offline previews without submitting a render', async () => {
   const slide = {id:'dynamic-quiz',name:'Đố vui',category:'Slide',description:'Mẫu mới',tags:[],fromText:true,imageOnly:true,posterUrl:'/preview/a'};
   const edit = {...slide,id:'dynamic-edit',name:'Video mới',fromText:false};

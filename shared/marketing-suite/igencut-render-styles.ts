@@ -5,6 +5,7 @@ export type IGenCutRenderStyle = {
   description: string;
   tags: string[];
   fromText?: boolean;
+  openingImage?: boolean;
   imageOnly?: boolean;
   requiresClip?: boolean;
   previewFile?: string;
@@ -30,7 +31,7 @@ export function deviceStyles(devices: IGenCutDevice[], target?: string) {
   const unique = new Map<string,IGenCutRenderStyle>();
   for (const device of online) {
     for (const style of device.styles ?? IGENCUT_RENDER_STYLE_LIBRARY) {
-      if (!unique.has(style.id)) unique.set(style.id,style);
+      if (!unique.has(style.id) || style.openingImage) unique.set(style.id,style);
     }
   }
   return [...unique.values()];

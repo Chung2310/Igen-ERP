@@ -17,6 +17,7 @@ import { geminiService } from "../../shared/service/gemini.service.ts";
 import { CampaignMatrixGeneratorService } from "./agents/campaign-matrix-generator.service.ts";
 import { CampaignOrchestratorService } from "./agents/campaign-orchestrator.service.ts";
 import { scanAndEnqueueDueSlots } from "./campaign-scheduler.service.ts";
+import { prepareCampaignContentForReview } from "./campaign-review-preparation.service";
 import { aiSubscriptionService, attachAiUsageToCampaign } from "../../shared/service/ai-subscription.service";
 import { estimateCampaignAi, presenterDurations } from "./campaign-ai-estimate";
 import type { ReportProgress } from "./campaign-planning";
@@ -242,6 +243,7 @@ export const marketingCampaignService = {
     const edits = input.renderVideos || [];
     const immediateSchedule = input.campaignType === "single" && input.publishNow === true;
     const activateImmediately = immediateSchedule && !edits.length;
+    const prepareBeforeReview = !activateImmediately && !edits.length;
     if (edits.length && input.initialVideoUrl) throw new Error("Chọn video hoàn chỉnh hoặc yêu cầu dựng cho bài này.");
     const requiresTikTokVideo = input.platforms.length === 1 && input.platforms[0] === "TikTok";
     const initialVideoUrl = input.initialVideoUrl?.trim() || "";
@@ -439,7 +441,7 @@ export const marketingCampaignService = {
       sourceBrief: input.sourceBrief,
       campaignType: input.campaignType || "campaign",
       researchReport,
-      status: activateImmediately ? "active" : "draft",
+      status: activateImmediately ? "active" : prepareBeforeReview ? "preparing" : "draft",
       timezone,
       startDate: input.startDate,
       endDate: input.endDate,
@@ -512,7 +514,7 @@ export const marketingCampaignService = {
           companyCode,
           campaignId: campaign._id,
           scheduledAt: finalScheduledAt,
-          prepareAt: plan ? now : finalPrepareAt,
+          prepareAt: prepareBeforeReview || plan ? now : finalPrepareAt,
           verifyAt: activateImmediately ? finalScheduledAt : scheduledSlot.verifyAt,
           platform: scheduledSlot.platform,
           integrationId,
@@ -533,7 +535,7 @@ export const marketingCampaignService = {
           publishIdempotencyKey: `${campaign._id}:${slotId}:${scheduledSlot.platform}`,
           transitions: [{
             to: "planned",
-            reason: plans.size ? "Campaign confirmed with Studio plans" : activateImmediately ? "Campaign activated (Publish Now mode)" : "Campaign draft created for setup review",
+            reason: activateImmediately ? "Campaign activated (Publish Now mode)" : prepareBeforeReview ? "Preparing campaign content before review" : "Campaign draft created for setup review",
             at: new Date(),
           }],
         };
@@ -551,11 +553,45 @@ export const marketingCampaignService = {
       }
       let preparation = { enqueued: 0, deferred: 0 };
       // Start scheduled Studio jobs only once all slots and render assignments exist.
-      if (plans.size) {
+      if (plans.size && !prepareBeforeReview) {
         campaign.status = "active";
         await campaign.save();
       }
-      if (activateImmediately || plans.size) {
+      if (prepareBeforeReview) {
+        try {
+          preparation = await prepareCampaignContentForReview({
+            campaignId: String(campaign._id),
+            companyCode,
+            slotIds: slots.map(slot => String(slot._id)),
+            report,
+          });
+        } catch (error) {
+          console.error("[Marketing Campaign] Nội dung chưa thể được chuẩn bị đầy đủ trước khi duyệt:", error);
+          const message = "Không thể hoàn tất tự động bước chuẩn bị nội dung. Hãy thử lại hoặc kiểm tra cấu hình AI.";
+          await MarketingCampaignSlotModel.updateMany(
+            {
+              campaignId: campaign._id,
+              companyCode,
+              status: { $in: ["planned", "queued", "generating", "researching", "writing", "scoring", "generating_media", "verifying", "retrying"] },
+            },
+            {
+              $set: {
+                status: "needs_attention",
+                lockId: null,
+                lockedAt: null,
+                lockExpiresAt: null,
+                lastError: { type: "retryable", message, occurredAt: new Date() },
+              },
+              $push: { transitions: { to: "needs_attention", reason: "Campaign preparation did not finish before review.", at: new Date() } },
+            },
+          );
+          await MarketingCampaignModel.updateOne(
+            { _id: campaign._id, companyCode, status: "preparing" },
+            { $set: { status: "draft" } },
+          );
+          if (report) await report("Một số bài cần kiểm tra trước khi duyệt chiến dịch.").catch(() => undefined);
+        }
+      } else if (activateImmediately || plans.size) {
         try {
           const initialBatch = await scanAndEnqueueDueSlots({
             campaignId: String(campaign._id),
@@ -570,7 +606,11 @@ export const marketingCampaignService = {
         }
       }
 
-      return { campaign: {...campaign.toObject(), waitingForIgenCut:edits.length > 0}, slots, preparation, onlineDevices };
+      const finalCampaign = await MarketingCampaignModel.findOne({ _id: campaign._id, companyCode });
+      const finalSlots = prepareBeforeReview
+        ? await MarketingCampaignSlotModel.find({ campaignId: campaign._id, companyCode })
+        : slots;
+      return { campaign: {...(finalCampaign || campaign).toObject(), waitingForIgenCut:edits.length > 0}, slots: finalSlots, preparation, onlineDevices };
     } catch (error) {
       await MarketingCampaignSlotModel.deleteMany({ campaignId: campaign._id, companyCode });
       await MarketingCampaignModel.deleteOne({ _id: campaign._id, companyCode });
@@ -774,7 +814,7 @@ export const marketingCampaignService = {
     const transitions: Record<typeof action, { from: MarketingCampaignStatus[]; to: MarketingCampaignStatus }> = {
       pause: { from: ["active"], to: "paused" },
       resume: { from: ["paused"], to: "active" },
-      cancel: { from: ["draft", "active", "paused", "failed"], to: "cancelled" },
+      cancel: { from: ["draft", "preparing", "active", "paused", "failed"], to: "cancelled" },
     };
     const transition = transitions[action];
     const campaign = await MarketingCampaignModel.findOneAndUpdate(

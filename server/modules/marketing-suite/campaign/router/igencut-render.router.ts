@@ -40,6 +40,22 @@ resources.post("/pair-device", route(async (req,res) => {
   const signature = createHmac("sha256",key).update("igencut-pair-v1:" + payload).digest("base64url");
   return res.set("Cache-Control","no-store").json({data:{pairingToken:payload+"."+signature,expiresAt}});
 }));
+resources.post("/render-sources/opening-image", express.raw({type:["image/png","image/jpeg","image/webp"],limit:"4mb"}), route(async (req,res) => {
+  const scope = ownerScope(req);
+  if (!Buffer.isBuffer(req.body) || !req.body.length) return res.sendStatus(400);
+  const {default:sharp} = await import("sharp");
+  const info = await sharp(req.body).metadata().catch(()=>null);
+  if (!info || !["png","jpeg","webp"].includes(info.format) || !req.is("image/"+info.format)) return res.sendStatus(415);
+  const bucket = sourceBucket();
+  const stream = bucket.openUploadStream("opening-image", {metadata:{...scope,mime:"image/"+info.format}});
+  try {
+    await pipeline([req.body],stream);
+    return res.status(201).json({data:{id:stream.id.toString()}});
+  } catch {
+    await bucket.delete(stream.id).catch(()=>{});
+    return res.status(400).json({message:"Không tải được ảnh mở đầu."});
+  }
+}));
 resources.post("/render-sources", route(async (req,res) => {
   const scope = ownerScope(req);
   if (!req.is(["video/mp4","video/webm","video/quicktime"]) || Number(req.headers["content-length"]) > limit) return res.sendStatus(400);
@@ -250,7 +266,7 @@ async function markOnline(req: Request, owner: string, busy=true) {
   const device = workerDevice(req);
   if (!device) return null;
   const name = typeof req.body?.deviceName === "string" ? req.body.deviceName.trim().slice(0,100) : "";
-  const revision = req.path === "/claim" ? {revision:req.body?.catalogRevision || null} : {};
+  const revision = req.path === "/claim" ? {revision:req.body?.catalogRevision || null,openingImage:req.body?.openingImage === true} : {};
   await RenderDevice.updateOne({owner,device},{ $set:{seen:new Date(),busy,...revision,...(name ? {name} : {})} },{upsert:true});
   return renderDeviceName(device,name);
 }
@@ -266,13 +282,13 @@ renderWorker.post("/claim", route(async (req,res) => {
   }
   const edits: string[] = catalog ? catalog.styles.filter((s: {fromText:boolean})=>!s.fromText).map((s:{id:string})=>s.id) : renderStyles.filter(id=>!slideStyles.includes(id));
   const slides: string[] = req.body?.slides !== true ? [] : catalog ? catalog.styles.filter((s:{fromText:boolean})=>s.fromText).map((s:{id:string})=>s.id) : slideStyles;
-  const compatible = {$or:[{style:{$in:edits},aspectRatio:null},{style:{$in:slides},aspectRatio:{$in:["9:16","16:9"]}}]};
+  const compatible = {...(req.body?.openingImage === true ? {} : {openingImageId:null}), $or:[{style:{$in:edits},aspectRatio:null},{style:{$in:slides},aspectRatio:{$in:["9:16","16:9"]}}]};
   const workerDeviceName = await markOnline(req,res.locals.owner,Boolean(resume) || req.body?.ready !== true);
   if (resume) {
     if (!objectId.test(String(resume.id)) || typeof resume.lease !== "string" || !resume.lease) return res.sendStatus(400);
     const identity = {_id:String(resume.id),owner:res.locals.owner,lease:resume.lease,...deviceScope(req)};
     const current = await RenderTask.findOneAndUpdate({...identity,...compatible,status:"running"},{$set:{until:leaseUntil(),workerDeviceName}},{returnDocument:"after"});
-    if (current) return res.json({id:current.id,lease:current.lease,style:current.style,aspectRatio:current.aspectRatio,notes:current.notes,posts:current.posts,generation:current.generation || 0});
+    if (current) return res.json({id:current.id,lease:current.lease,style:current.style,...(current.openingImageId ? {openingImage:true} : {}),aspectRatio:current.aspectRatio,notes:current.notes,posts:current.posts,generation:current.generation || 0});
     if (await RenderTask.exists({...identity,status:"done"})) return res.json({done:true});
     return res.sendStatus(409);
   }
@@ -281,17 +297,17 @@ renderWorker.post("/claim", route(async (req,res) => {
   const job = await RenderTask.findOneAndUpdate({ owner: res.locals.owner, ...deviceScope(req),
     $and:[compatible], $or: [{status:"waiting"}, {status:"running",until:{$lte:new Date()}}] },
     { $set: { status:"running", lease, until:leaseUntil(), progress:0, delivering:false, finalizing:false, workerDeviceName } }, { sort:{ _id:1 },returnDocument:"after" });
-  return res.json(job ? { id:job.id, lease, style:job.style, aspectRatio:job.aspectRatio, notes:job.notes, posts:job.posts,generation:job.generation || 0 } : null);
+  return res.json(job ? { id:job.id, lease, style:job.style, ...(job.openingImageId ? {openingImage:true} : {}), aspectRatio:job.aspectRatio, notes:job.notes, posts:job.posts,generation:job.generation || 0 } : null);
 }));
 function claim(req: Request,res: Response) {
   return { _id: String(req.params.task), owner:res.locals.owner, ...deviceScope(req), status:"running", lease:req.get("x-render-lease") || "" };
 }
 renderWorker.use("/:task", (req,res,next) => { if (!objectId.test(String(req.params.task))) { res.sendStatus(400); return; } next(); });
-renderWorker.get(["/:task/source", "/:task/clip"], route(async (req,res) => {
+renderWorker.get(["/:task/source", "/:task/clip", "/:task/opening-image"], route(async (req,res) => {
   const job = await RenderTask.findOne(claim(req,res));
   if (!job) return res.sendStatus(409);
   const bucket = sourceBucket();
-  const sourceId = req.path.endsWith("/clip") ? job.clipId : job.sourceId;
+  const sourceId = req.path.endsWith("/opening-image") ? job.openingImageId : req.path.endsWith("/clip") ? job.clipId : job.sourceId;
   if (!sourceId) return res.sendStatus(404);
   const id = new mongoose.mongo.ObjectId(sourceId);
   const source = await bucket.find({ _id:id, "metadata.owner":job.owner, "metadata.company":job.company }).next();

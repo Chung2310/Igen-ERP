@@ -1,6 +1,6 @@
 import type { PostLocks } from './campaignMediaAssignments';
 import { useRef, useState } from 'react';
-import { ArrowLeft, CheckCircle2, ChevronRight, CircleAlert, Film, LayoutList, Plus, Search, SlidersHorizontal } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, ChevronRight, CircleAlert, Film, Plus, Search } from 'lucide-react';
 import { ErpModal } from '../../../../../components/common/ErpModal';
 import { cn } from '../../../../../modules/student-management/lib/utils';
 import { draftStyle, normalizeSearch, parsePostTargets, RenderForm, renderInputs, videoRenderInput, usesVideoSource, hasVideoSource, stylePoster, type VideoDraft } from './CampaignRenderVideos';
@@ -40,6 +40,7 @@ export function campaignVideos(rows: VideoDraft[], count: number, locked?: PostL
 type EditorProps = {
   initialKey?: string;
   allowMissingSource?: boolean;
+  imageForPost?: (post: number) => File | undefined;
   sourceForPost?: (post: number) => File | undefined;
   locked?: PostLocks;
   rows: VideoDraft[];
@@ -52,7 +53,7 @@ type EditorProps = {
   save: () => void;
 };
 
-export function CampaignVideoEditor({ allowMissingSource, sourceForPost, initialKey, rows, locked, labels, brief, busy, change, close, cancel, save }: EditorProps) {
+export function CampaignVideoEditor({ allowMissingSource, sourceForPost, imageForPost, initialKey, rows, locked, labels, brief, busy, change, close, cancel, save }: EditorProps) {
   const [active, setActive] = useState(initialKey ?? rows[0]?.key);
   const [overview, setOverview] = useState(!rows.length && !!locked?.size);
   const [list, setList] = useState(false);
@@ -105,8 +106,10 @@ export function CampaignVideoEditor({ allowMissingSource, sourceForPost, initial
   }
   function add(post = free[0], template?: VideoDraft) {
     if (!post) return;
+    const slideImage = imageForPost?.(post);
     const row: VideoDraft = {
-      key: crypto.randomUUID(), targets: String(post), style: template?.style || 'amber-talk',
+      key: crypto.randomUUID(), targets: String(post), slideImage, preferImage:!!slideImage,
+      style: slideImage ? 'chalkboard-quiz' : template?.style || 'amber-talk',
       template:template?.template, machine: template?.machine, aspectRatio: template?.aspectRatio, notes: '', file: sourceForPost?.(post),
     };
     update([...rows, row]);
@@ -143,12 +146,6 @@ export function CampaignVideoEditor({ allowMissingSource, sourceForPost, initial
           className="h-1.5 w-full max-w-xl overflow-hidden rounded-full bg-surface-container-high">
           <div className="h-full rounded-full bg-primary" style={{width: (100 * assignedCount / (count || 1)) + '%'}} />
         </div>
-      </div>
-      <div role="group" aria-label="Chế độ xem" className="grid w-full grid-cols-2 rounded-xl bg-surface-container-low p-1 sm:w-auto">
-        {[{title:'Thiết lập', Icon:SlidersHorizontal}, {title:'Tổng quan', Icon:LayoutList}].map(({ title, Icon }, i) =>
-          <button key={title} type="button" aria-pressed={overview === Boolean(i)}
-            className={cn(button, overview === Boolean(i) && 'bg-surface-container-lowest shadow-sm')}
-            onClick={() => setOverview(Boolean(i))}><Icon size={16} aria-hidden="true" />{title}</button>)}
       </div>
     </div>
     {overview ? <div className="flex min-h-0 flex-1 flex-col">

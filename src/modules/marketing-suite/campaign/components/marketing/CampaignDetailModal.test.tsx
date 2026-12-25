@@ -16,7 +16,7 @@ const slots = ['2027-01-01T12:00:00Z', '2027-01-01T16:59:59Z', '2027-01-01T17:00
   ({ _id: String(i), topicBrief: 'Post ' + i, platform: ['Facebook', 'TikTok', 'Zalo'][i], content: { _id: String(i), bodyText: 'Caption ' + i }, scheduledAt, status: 'planned', pillar: '' }));
 function detail(count = 3, isOpen = true, single = false, auto = false) {
   const props: React.ComponentProps<typeof CampaignDetailModal> = {
-    isOpen, onClose: vi.fn(), loadingDetail: false, slotStatusColors: {}, slotStatusLabel: {}, statusLabel: { draft: '', active: '', paused: '', completed: '', cancelled: '', failed: '' },
+    isOpen, onClose: vi.fn(), loadingDetail: false, slotStatusColors: {}, slotStatusLabel: {}, statusLabel: { draft: '', preparing: '', active: '', paused: '', completed: '', cancelled: '', failed: '' },
     campaignDetail: {
       campaign: {
         ...dates, _id: 'demo', title: 'Demo', sourceBrief: '', status: auto ? 'active' : 'paused', publishMode: auto ? 'auto' : 'manual', platforms: ['Facebook'],

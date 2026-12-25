@@ -44,3 +44,29 @@ it("retries video submission with a different model after a provider failure", a
   expect(fetchSpy).toHaveBeenCalledTimes(2);
   expect(JSON.parse(String(fetchSpy.mock.calls[1][1]?.body)).model).toBe("bytedance/seedance-2.6-flash");
 });
+
+it("retries another video model when Google reports storage is off", async () => {
+  const fetchSpy = vi.fn()
+    .mockResolvedValueOnce(Response.json({ error: { message: "Storage is off for this project" } }, { status: 403 }))
+    .mockResolvedValueOnce(Response.json({ id: "gen-vid-storage-fallback", status: "pending" }, { status: 202 }));
+  vi.stubGlobal("fetch", fetchSpy);
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+  const result = await openrouterSubmitVideoGeneration("test-key", {
+    prompt: "A short product introduction",
+    aspectRatio: "16:9",
+    resolution: "360p",
+    duration: 3,
+  });
+
+  expect(result.modelUsed).toBe("bytedance/seedance-2.6-flash");
+  expect(result.resolutionUsed).toBe("720p");
+  expect(result.durationUsed).toBe(4);
+  expect(fetchSpy).toHaveBeenCalledTimes(2);
+  expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)).model).toBe("google/gemini-omni-1.2-flash");
+  expect(JSON.parse(String(fetchSpy.mock.calls[1][1]?.body))).toMatchObject({
+    model: "bytedance/seedance-2.6-flash",
+    resolution: "720p",
+    duration: 4,
+  });
+});

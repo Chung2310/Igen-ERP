@@ -267,6 +267,15 @@ describe("ChatbotWidget welcome", () => {
     expect(vi.mocked(assistantService.turn).mock.calls[0][0]).toMatchObject({ workflowSelection: { id: "choice-token", value: "option-token" } });
     expect(vi.mocked(assistantService.turn).mock.calls[0][0]).not.toHaveProperty("text");
   });
+  it("omits settings from desktop and mobile assistant navigation", () => {
+    const { container } = render(<ChatbotWidget storageScope="settings-navigation-test" mode="standalone" />);
+    for (const selector of [".assistant-sidebar", ".assistant-mobile-mode-nav"]) {
+      const nav = container.querySelector(selector)!;
+      expect(nav.textContent).not.toContain("Cài đặt");
+      expect(nav.querySelector('[aria-label="Cài đặt trợ lý"]')).toBeNull();
+    }
+  });
+
   it("keeps the Trợ lý AI tab locked in desktop and mobile navigation", () => {
     const { container } = render(<ChatbotWidget storageScope="agents-navigation-test" mode="standalone" />);
     const sidebar = container.querySelector(".assistant-sidebar")!;

@@ -1,4 +1,4 @@
-export type CRMSubTabType = "LEAD" | "OMNI-INBOX CHAT" | "AI COMMENT AUTO-REPLY" | "ZALO ZBS";
+export type CRMSubTabType = "LEAD" | "OMNI-INBOX CHAT" | "AI COMMENT AUTO-REPLY" | "ZALO ZBS" | "TIKTOK COMMENTS";
 
 export interface ChatMessage {
   id: string;

@@ -12,7 +12,7 @@ const MarketingCampaignSchema = new Schema<IMarketingCampaign>(
     campaignType: { type: String, enum: ["single", "campaign"], default: "campaign", index: true },
     status: {
       type: String,
-      enum: ["draft", "active", "paused", "completed", "cancelled", "failed"],
+      enum: ["draft", "preparing", "active", "paused", "completed", "cancelled", "failed"],
       default: "draft",
       index: true,
     },

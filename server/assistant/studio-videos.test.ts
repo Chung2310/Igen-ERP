@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AI_PROVIDER_TEMPORARY_ERROR } from "../../src/shared/ai-provider-error";
 import * as openrouterVideoApi from "../service/openrouter-video-api";
 import {
   getStudioVideoJobStatus,
@@ -149,5 +150,36 @@ describe("studio-videos", () => {
     });
     const polled = await getStudioVideoJobStatus("vid_failed");
     expect(polled.error).toBe(STUDIO_VIDEO_BUSY_MESSAGE);
+  });
+
+  it("explains when the video provider has storage disabled", async () => {
+    vi.spyOn(openrouterVideoApi, "openrouterSubmitVideoGeneration").mockRejectedValue(
+      Object.assign(new Error("OpenRouter Videos API lỗi 400: Storage is off for this project"), { status: 400 }),
+    );
+    await expect(
+      submitStudioVideoGeneration({
+        prompt: "Tạo video giới thiệu sản phẩm trong cửa hàng",
+        aspectRatio: "16:9",
+        resolution: "720p",
+        duration: 5,
+      }),
+    ).rejects.toThrow("Hãy bật Storage trong Google AI Studio");
+  });
+
+  it("reports provider credit exhaustion instead of mapping it to a bad gateway", async () => {
+    vi.spyOn(openrouterVideoApi, "openrouterSubmitVideoGeneration").mockRejectedValue(
+      Object.assign(new Error(AI_PROVIDER_TEMPORARY_ERROR), { status: 402 }),
+    );
+    await expect(
+      submitStudioVideoGeneration({
+        prompt: "Tạo video giới thiệu sản phẩm trong cửa hàng",
+        aspectRatio: "16:9",
+        resolution: "720p",
+        duration: 8,
+      }),
+    ).rejects.toMatchObject({
+      message: AI_PROVIDER_TEMPORARY_ERROR,
+      status: 503,
+    });
   });
 });

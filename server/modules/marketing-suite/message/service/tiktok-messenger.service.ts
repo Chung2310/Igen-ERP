@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-require-imports */
+/* eslint-disable @typescript-eslint/no-explicit-any */
 import { randomUUID } from "node:crypto";
 import { TikTokConversationModel, TikTokMessageModel } from "../model/tiktok-messenger.model.ts";
 import { AIReplyLogModel } from "../model/ai-reply-log.model.ts";
@@ -7,6 +7,30 @@ import { emitToMessengerAccount } from "../../shared/socket";
 import { aiAutoReplyService } from "./ai-auto-reply.service.ts";
 import { scheduleHumanAutoResume } from "./human-auto-resume";
 
+import { SocialIntegrationModel } from "../../shared/model/social-integration.model";
+import { canProcessMessengerWebhook } from "../webhook-access";
+
+async function resolveInboxAccount(receiver: string, legacyUsername?: string) {
+  if (!receiver) return;
+  // OAuth returns an open_id, while existing CRM conversations use the username.
+  const [company, personal] = await Promise.all([
+    SocialIntegrationModel.distinct("username", {
+      platform: "TikTok", isConnected: true, $or: [
+        { tiktokOpenId: receiver }, { username: receiver },
+        // Connections created before open_id was stored can match the signed recipient handle.
+        ...(legacyUsername ? [{ username: legacyUsername, tiktokOpenId: { $in: [null, ""] }, isMock: { $ne: true } }] : []),
+      ],
+    }),
+    UserModel.distinct("tiktokIntegration.username", {
+      disabledAt: null, "tiktokIntegration.isConnected": true,
+      $or: [{ "tiktokIntegration.tiktokOpenId": receiver }, { "tiktokIntegration.username": receiver }],
+    }),
+  ]);
+  const accounts = [...new Set([...company, ...personal].filter(Boolean))];
+  if (accounts.length !== 1 || !await canProcessMessengerWebhook("TikTok", accounts[0])) return;
+  return accounts[0];
+}
+
 export const tiktokMessengerService = {
 
   /**
@@ -14,19 +38,9 @@ export const tiktokMessengerService = {
    * Tham khảo: https://developers.tiktok.com/doc/webhooks-overview
    */
   async handleWebhookEvent(body: any) {
-    try {
-      console.log("[TikTok Messenger Webhook] Nhận event:", JSON.stringify(body).substring(0, 500));
-
-      // TikTok webhook format: { event: "receive_message", ... }
-      const eventType = body.event || body.type || body.event_type || "";
-
-      if (eventType === "receive_message" || eventType === "message") {
-        await this.processIncomingMessage(body);
-      } else {
-        console.log(`[TikTok Messenger Webhook] Bỏ qua event_type không xử lý: ${eventType}`);
-      }
-    } catch (error: any) {
-      console.error("[TikTok Messenger Webhook] Lỗi xử lý event:", error);
+    const eventType = String(body.event || body.data?.event || body.type || body.event_type || "").toLowerCase();
+    if (eventType === "im_receive_msg" || eventType === "receive_message" || eventType === "message") {
+      await this.processIncomingMessage(body, eventType === "im_receive_msg");
     }
   },
 
@@ -34,15 +48,24 @@ export const tiktokMessengerService = {
    * Xử lý tin nhắn đến từ TikTok user
    * Lưu vào DB, emit Socket.IO, trigger AI auto-reply
    */
-  async processIncomingMessage(event: any) {
+  async processIncomingMessage(event: any, businessEvent = false) {
     try {
       // Parse payload - TikTok Business Messaging API webhook format
-      const content = event.content || event.message || event;
-      const senderOpenId = content.sender?.open_id || content.open_id || content.from_user_id || content.sender_id || "";
-      const messageText = content.text || content.message_text || content.content?.text || "";
-      const messageId = content.msg_id || content.message_id || content.server_message_id || `tt_in_${randomUUID()}`;
-      const timestamp = content.create_time ? new Date(content.create_time * 1000) : new Date();
-      const senderName = content.sender?.display_name || content.sender?.nickname || "Khách hàng TikTok";
+      const raw = event.content || event.data || event;
+      const data = typeof raw === "string" ? JSON.parse(raw) : raw;
+      const content = typeof data?.message === "object" ? { ...data, ...data.message } : data;
+      if (!content || typeof content !== "object") return;
+      if (businessEvent && (!content.message_id || !content.conversation_id ||
+          (content.to_user?.role && String(content.to_user.role).toLowerCase() !== "business_account") ||
+          (event.user_openid && content.to_user?.id && event.user_openid !== content.to_user.id))) return;
+      const senderOpenId = content.from_user?.id || content.unique_identifier || content.sender?.open_id ||
+        content.open_id || content.from_user_id || content.sender_id || "";
+      const messageText = content.text?.body ?? content.text ?? content.message_text ?? content.content?.text ?? "";
+      const messageId = String(content.msg_id || content.message_id || content.server_message_id || `tt_in_${randomUUID()}`);
+      const sentAt = Number(content.timestamp || content.create_time || event.create_time);
+      const timestamp = new Date(sentAt > 0 && sentAt < 1e13 ? sentAt * (sentAt < 1e12 ? 1000 : 1) : Date.now());
+      const senderName = content.sender?.display_name || content.sender?.nickname ||
+        (typeof content.from === "string" && content.from.trim()) || "Khách hàng TikTok";
       const avatarUrl = content.sender?.avatar_url || content.sender?.avatar || "";
       const conversationId = content.conversation_id || content.conversation_short_id || "";
 
@@ -50,47 +73,15 @@ export const tiktokMessengerService = {
       const businessAccountId = content.receiver?.open_id || content.to_user_id || content.business_id ||
         event.receiver?.open_id || event.to_user_id || event.business_id || "";
 
-      const { canProcessMessengerWebhook } = await import("../webhook-access");
-      if (!await canProcessMessengerWebhook("TikTok", String(businessAccountId || ""))) return;
-      if (!senderOpenId) {
-        console.warn("[TikTok Messenger] Không tìm thấy sender open_id trong webhook payload:", JSON.stringify(content).substring(0, 300));
+      const receiver = businessEvent ? event.user_openid || content.to_user?.id : businessAccountId || event.user_openid;
+      if (typeof senderOpenId !== "string" || !senderOpenId.trim() || typeof messageText !== "string" ||
+          typeof receiver !== "string" || receiver === senderOpenId) return;
+      const legacyUsername = businessEvent && typeof content.to === "string" ? content.to.trim().replace(/^@/, "") : undefined;
+      const resolvedBusinessAccountId = await resolveInboxAccount(receiver.trim(), legacyUsername);
+      if (!resolvedBusinessAccountId) {
+        console.warn("[TikTok Messenger] No unique authorized inbox for webhook receiver.");
         return;
       }
-
-      // Tìm businessAccountId từ SocialIntegration nếu không có trong payload
-      let resolvedBusinessAccountId = businessAccountId;
-      if (!resolvedBusinessAccountId) {
-        const { SocialIntegrationModel } = require("../../shared/model/social-integration.model.ts");
-        const [companyAccountIds, personalAccountIds] = await Promise.all([
-          SocialIntegrationModel.distinct("username", {
-            platform: "TikTok",
-            isConnected: true,
-            username: { $nin: [null, ""] },
-          }),
-          UserModel.distinct("tiktokIntegration.username", {
-            "tiktokIntegration.isConnected": true,
-            "tiktokIntegration.username": { $nin: [null, ""] },
-          }),
-        ]);
-        const connectedAccountIds = Array.from(new Set(
-          [...companyAccountIds, ...personalAccountIds]
-            .map((accountId) => String(accountId || "").trim())
-            .filter(Boolean),
-        ));
-        if (connectedAccountIds.length === 1) {
-          resolvedBusinessAccountId = connectedAccountIds[0];
-        } else if (connectedAccountIds.length > 1) {
-          console.warn("[TikTok Messenger] Webhook thiếu Business Account ID và có nhiều tài khoản đang kết nối. Bỏ qua để tránh lưu nhầm hội thoại.");
-          return;
-        }
-      }
-
-      if (!resolvedBusinessAccountId) {
-        console.warn("[TikTok Messenger] Không xác định được businessAccountId, bỏ qua tin nhắn.");
-        return;
-      }
-
-      console.log(`[TikTok Messenger] Xử lý tin nhắn đến: sender=${senderOpenId}, business=${resolvedBusinessAccountId}, msgId=${messageId}, text="${messageText.substring(0, 50)}"`);
 
       // Ignore provider retries before changing unread counts or conversation state.
       const existingMsg = await TikTokMessageModel.findOne({ messageId });
@@ -161,20 +152,17 @@ export const tiktokMessengerService = {
 
       // Trigger AI Auto-Reply nếu có cấu hình
       if (messageText.trim()) {
-        try {
-          await aiAutoReplyService.triggerAutoReply(
+          void aiAutoReplyService.triggerAutoReply(
             "tiktok",
             resolvedBusinessAccountId,
             conversation._id.toString(),
             messageText,
             messageId
-          );
-        } catch (aiErr: any) {
-          console.error("[TikTok Messenger] Lỗi khi trigger AI auto-reply:", aiErr);
-        }
+          ).catch((error) => console.error("[TikTok Messenger] Lỗi khi trigger AI auto-reply:", error));
       }
     } catch (error: any) {
       console.error("[TikTok Messenger] Lỗi xử lý tin nhắn đến:", error);
+      throw error;
     }
   },
 
@@ -182,7 +170,6 @@ export const tiktokMessengerService = {
    * Lấy Access Token hợp lệ cho TikTok Business Account
    */
   async getAccessTokenByBusinessAccountId(businessAccountId: string): Promise<string | null> {
-    const { SocialIntegrationModel } = require("../../shared/model/social-integration.model.ts");
     const companyIntegration = await SocialIntegrationModel.findOne({
       platform: "TikTok",
       username: businessAccountId,
@@ -341,7 +328,6 @@ export const tiktokMessengerService = {
       aiAutoReplyService.cancelPendingReply(conversationId, "human_reply");
     }
 
-    const { SocialIntegrationModel } = require("../../shared/model/social-integration.model.ts");
     const companyIntegration = await SocialIntegrationModel.findOne({
       platform: "TikTok",
       username: businessAccountId,

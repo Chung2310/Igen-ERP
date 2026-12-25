@@ -1,7 +1,7 @@
 import { getAccessToken } from '../../shared/services/authService';
 import type { CampaignAiEstimate } from '../../../../../shared/marketing-suite/subscription';
 
-export type CampaignStatus = 'draft' | 'active' | 'paused' | 'completed' | 'cancelled' | 'failed';
+export type CampaignStatus = 'draft' | 'preparing' | 'active' | 'paused' | 'completed' | 'cancelled' | 'failed';
 
 export type CampaignActivationIssue = {
   code: string;
@@ -617,7 +617,7 @@ export interface CreateMarketingCampaignInput {
   apifySources?: string[];
 }
 
-export type RenderVideoInput = { posts: number[]; sourceId?: string; aspectRatio?: "9:16" | "16:9"; clipId?: string; style: string; notes: string; targetDevice?: string };
+export type RenderVideoInput = { posts: number[]; sourceId?: string; openingImageId?: string; aspectRatio?: "9:16" | "16:9"; clipId?: string; style: string; notes: string; targetDevice?: string };
 export type RenderDeviceOption = import('../../../../../shared/marketing-suite/igencut-render-styles').IGenCutDevice;
 export type IGenCutPairing = { pairingToken: string; expiresAt: number };
 export type RenderSourceMedia = {
@@ -725,6 +725,9 @@ export const marketingCampaignService = {
   },
   pairDevice() {
     return request<IGenCutPairing>('/api/v1/marketing-media/igencut/pair-device', { method:'POST' });
+  },
+  uploadOpeningImage(file: File) {
+    return request<{id:string}>('/api/v1/marketing-media/igencut/render-sources/opening-image', {method:'POST',headers:{'Content-Type':file.type},body:file});
   },
   uploadRenderSource(file: File) {
     return request<{id:string}>('/api/v1/marketing-media/igencut/render-sources', { method:'POST', headers:{'Content-Type':file.type || 'video/mp4'}, body:file });

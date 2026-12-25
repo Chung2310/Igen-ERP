@@ -1,3 +1,4 @@
+import { deliveryPage } from "../service/delivery-pagination";
 import { requireCompletePlan } from "../middleware/feature-plan";
 import { EMAIL_ADDRESS_OPTIONS } from "../../shared/email-policy";
 import { requireCompanyCommunications } from "../middleware/company-communications";
@@ -76,4 +77,11 @@ companyEmailRouter.patch("/celebration", async (req: any, res) => {
   } catch (e: any) { return res.status(400).json({ message: e.message }); }
 });
 companyEmailRouter.post("/celebration/preview", async (req: any, res) => { try { return res.json({ data: { subject: renderCelebrationTemplate(req.body.subject || "", { employeeName: req.user.displayName || "Nhân viên", companyName: req.user.companyName || "Công ty", holidayName: req.body.holidayName || "Ngày lễ" }), html: renderCelebrationTemplate(req.body.html || "", { employeeName: req.user.displayName || "Nhân viên", companyName: req.user.companyName || "Công ty", holidayName: req.body.holidayName || "Ngày lễ" }) } }); } catch (e: any) { return res.status(400).json({ message: e.message }); } });
-companyEmailRouter.get("/celebration/history", async (req: any, res) => res.json({ data: await CelebrationDeliveryModel.find({ companyCode: companyCode(req) }).sort({ createdAt: -1 }).limit(200).lean() }));
+companyEmailRouter.get("/celebration/history", async (req: any, res) => {
+  const page = deliveryPage(req.query, 200);
+  const query = CelebrationDeliveryModel.find({ companyCode: companyCode(req), ...page.filter });
+  if (req.query.automationType) query.where("eventType").equals(String(req.query.automationType));
+  if (req.query.status) query.where("status").equals(String(req.query.status));
+  const data = await query.sort({ createdAt: -1, _id: -1 }).limit(page.limit).lean();
+  res.json({ data });
+});

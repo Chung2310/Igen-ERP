@@ -64,19 +64,18 @@ export const tiktokMessengerController = {
   async receiveWebhookEvent(req: Request, res: Response): Promise<any> {
     try {
       const body = req.body;
+      if (body?.event === "comment.update") {
+        const { tiktokController } = await import("../../shared/controller/tiktok.controller");
+        return tiktokController.receiveWebhook(req, res);
+      }
       const { tiktokService } = await import("../../shared/service/tiktok.service");
-      if (!tiktokService.verifyWebhookRequest({ signature: req.get("tik-tok-signature"), rawBody: (req as Request & { rawBody?: string }).rawBody, relayToken: req.get("x-webhook-token") })) return res.status(401).json({ success: false, message: "Invalid TikTok webhook signature." });
+      if (!tiktokService.verifyWebhookRequest({ signature: req.get("tiktok-signature") || req.get("x-tiktok-signature") || req.get("tik-tok-signature"), rawBody: (req as Request & { rawBody?: string }).rawBody, relayToken: req.get("x-webhook-token") })) return res.status(401).json({ success: false, message: "Invalid TikTok webhook signature." });
 
-      // Phản hồi 200 OK nhanh nhất có thể để TikTok không báo timeout
+      await tiktokMessengerService.handleWebhookEvent(body);
       res.status(200).send({ success: true, message: "EVENT_RECEIVED" });
-
-      // Xử lý sự kiện ở chế độ nền (asynchronous)
-      tiktokMessengerService.handleWebhookEvent(body).catch((err) => {
-        console.error("[TikTok Messenger Webhook] Lỗi nghiêm trọng khi xử lý event dưới nền:", err);
-      });
     } catch (error: any) {
       console.error("[TikTok Messenger Webhook] Lỗi tiếp nhận webhook:", error);
-      res.status(200).send({ success: false, error: error.message });
+      res.status(500).send({ success: false });
     }
   },
 

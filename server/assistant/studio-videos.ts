@@ -10,6 +10,7 @@ import {
 import { AssistantError } from "./policy";
 import { STUDIO_IMAGE_SYSTEM_ERROR_MESSAGE, studioImageSystemError } from "./studio-image-errors";
 import { billAiCall } from "../modules/marketing-suite/shared/service/ai-subscription.service";
+import { AI_PROVIDER_TEMPORARY_ERROR } from "../../src/shared/ai-provider-error";
 
 export const STUDIO_VIDEO_BUSY_MESSAGE = "Hệ thống đang bận, vui lòng thử lại sau.";
 
@@ -55,6 +56,9 @@ const videoPromptSystemPrompt = [
 
 function translateStudioVideoFailureReason(rawMessage: string): string | null {
   const detail = rawMessage.toLowerCase();
+  if (/storage is off|storage.{0,40}(disabled|off)|zero.data.retention|\bzdr\b/.test(detail)) {
+    return "Nhà cung cấp đang tắt lưu trữ tạm thời cần thiết để tạo video. Hãy bật Storage trong Google AI Studio tại mục Logs hoặc nhờ quản trị viên bật, rồi thử lại.";
+  }
   if (/celebrity|public figure|likeness|famous|impersonat/.test(detail)) {
     return "Hình ảnh tham chiếu có vẻ là người nổi tiếng hoặc nhân vật bị hạn chế bản quyền hình ảnh nên AI không thể tạo video. Vui lòng chọn ảnh khác.";
   }
@@ -86,6 +90,9 @@ function mapStudioVideoUpstreamError(error: unknown, scope: string): AssistantEr
   const translated = translateStudioVideoFailureReason(rawMessage);
   if (translated) {
     return new AssistantError(translated, 400);
+  }
+  if (status === 402) {
+    return new AssistantError(AI_PROVIDER_TEMPORARY_ERROR, 503);
   }
   if (status === 400 || status === 422) {
     return new AssistantError(
@@ -226,8 +233,8 @@ export async function submitStudioVideoGeneration(input: StudioVideoSubmitInput)
       model: STUDIO_VIDEO_MODEL_LABEL,
       modelId: job.modelUsed ?? input.modelId ?? STUDIO_VIDEO_MODEL_ID,
       aspectRatio: input.aspectRatio,
-      resolution: input.resolution,
-      duration: input.duration,
+      resolution: job.resolutionUsed ?? input.resolution,
+      duration: job.durationUsed ?? input.duration,
     };
   } catch (error) {
     if (error instanceof AssistantError) throw error;

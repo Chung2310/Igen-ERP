@@ -1,6 +1,6 @@
 import { Document, Types } from "mongoose";
 
-export type MarketingCampaignStatus = "draft" | "active" | "paused" | "completed" | "cancelled" | "failed";
+export type MarketingCampaignStatus = "draft" | "preparing" | "active" | "paused" | "completed" | "cancelled" | "failed";
 export type MarketingCampaignPlatform = "Facebook" | "TikTok" | "Zalo";
 export type MarketingCampaignMediaPolicy = "text" | "image" | "video" | "auto";
 export type MarketingCampaignType = "single" | "campaign";

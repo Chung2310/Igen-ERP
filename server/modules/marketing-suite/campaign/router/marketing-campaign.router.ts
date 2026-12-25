@@ -69,6 +69,7 @@ const createSchema = {
     renderVideos: Joi.array().max(450).items(Joi.object({
       posts: Joi.array().items(Joi.number().integer().min(1)).unique().min(1).max(450).required(),
       style: Joi.string().max(100).required(), notes: Joi.string().trim().allow("").max(3000).default(""),
+      openingImageId: Joi.string().pattern(/^[a-f0-9]{24}$/i),
       sourceId: Joi.string().pattern(/^[a-f0-9]{24}$/i),
       aspectRatio: Joi.string().valid("9:16", "16:9"),
       clipId: Joi.string().pattern(/^[a-f0-9]{24}$/i).optional(),

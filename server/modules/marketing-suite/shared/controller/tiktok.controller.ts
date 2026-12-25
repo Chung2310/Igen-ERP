@@ -191,6 +191,11 @@ export const tiktokController = {
         });
       }
 
+      if (req.body?.event === "comment.update") {
+        const { acceptCommentWebhook } = await import("../../message/service/tiktok-comment-webhook");
+        const queued = await acceptCommentWebhook(req.body, (req as Request & { rawBody?: string }).rawBody);
+        return res.status(200).json({ status: queued ? "accepted" : "ignored" });
+      }
       const result = await tiktokService.processWebhook(req.body);
       return res.status(200).json(result);
     } catch (error: any) {

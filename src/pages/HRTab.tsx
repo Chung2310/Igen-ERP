@@ -1,3 +1,4 @@
+import { isModuleEnabled } from "../config/modules";
 import React, { useState, useEffect, lazy, Suspense } from "react";
 import { Building2 } from "lucide-react";
 import { HRSubTabType, EmployeeNode, TrainingCourse, UserProfile } from "../types";
@@ -315,7 +316,10 @@ export default function HRTab() {
             <EmployeePayslips canReconcile={canReconcile} />
           )
         )}
-        {subTab === CELEBRATION_TAB && canManageCelebration && <CelebrationEmailTab />}
+        {subTab === CELEBRATION_TAB && canManageCelebration && <CelebrationEmailTab staffLogOnly={
+          !userProfile.canUseAdvancedMarketing || !isModuleEnabled(userProfile.enabledModules, "marketing") ||
+          !(userProfile.role === "admin" || userProfile.role === "superadmin" || hasPermission("marketing:read") || hasPermission("marketing:manage"))
+        } />}
         {subTab === RECRUITMENT_TAB && hasRecruitmentAccess && <RecruitmentTab key={activeBranchId} canManage={canManageRecruitment} />}
         {advanced && subTab === "HỢP ĐỒNG" && <ContractsTab canManage={canManageOrgChart} companyCode={selectedCompanyCode} branchId={activeBranchId || undefined} />}
         {subTab === "LỊCH" && (

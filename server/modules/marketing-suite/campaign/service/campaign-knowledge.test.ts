@@ -122,7 +122,7 @@ it("allows faithful generic copy when relevant business knowledge is unavailable
   });
   const winner = await CandidateSelectionService.write(
     { _id: "slot-no-knowledge", companyCode: "ACME", lockId: "lock", lockExpiresAt: new Date(Date.now() + 60_000), status: "writing",
-      platform: "Facebook", mediaType: "image", topicBrief: "Cách chọn thiết bị phù hợp", objective: "Chia sẻ hướng dẫn" } as unknown as Parameters<typeof CandidateSelectionService.write>[0],
+      platform: "Facebook", mediaType: "image", topicBrief: "Giới thiệu thương hiệu — gợi mở cách chọn thiết bị phù hợp theo nhu cầu, tránh hứa hẹn kết quả không có căn cứ.", objective: "Chia sẻ hướng dẫn" } as unknown as Parameters<typeof CandidateSelectionService.write>[0],
     { _id: "campaign", companyCode: "ACME", createdBy: "user", sourceBrief: "Chia sẻ cách chọn thiết bị phù hợp cho nhu cầu hàng ngày.",
       candidateCount: 2, minimumScore: 70, qualityMode: "budget" } as unknown as Parameters<typeof CandidateSelectionService.write>[1],
     "Xu hướng sử dụng thiết bị", undefined, "",
@@ -132,4 +132,10 @@ it("allows faithful generic copy when relevant business knowledge is unavailable
   expect(mocks.generate).toHaveBeenCalled();
   expect(mocks.generate.mock.calls.some(([, prompt]) => prompt.includes("KHO TRI THỨC KHÔNG CÓ DỮ LIỆU LIÊN QUAN"))).toBe(true);
   expect(mocks.generate.mock.calls.some(([, prompt]) => prompt.includes("Không trả false chỉ vì brief thiếu tên thương hiệu"))).toBe(true);
+  const writingPrompt = mocks.generate.mock.calls.find(([, prompt, config]) => !config.responseSchema.required.includes("matchesBusinessBrief"))?.[1] || "";
+  const scoringPrompt = mocks.generate.mock.calls.find(([, prompt, config]) => config.responseSchema.required.includes("matchesBusinessBrief"))?.[1] || "";
+  expect(writingPrompt).toContain("Topic brief là ghi chú lập kế hoạch");
+  expect(scoringPrompt).toContain("Hướng chủ đề của slot");
+  expect(scoringPrompt).toContain("gợi mở cách chọn thiết bị phù hợp");
+  expect(scoringPrompt).toContain("Không trừ điểm fidelity vì bài bỏ qua tuyên bố");
 });

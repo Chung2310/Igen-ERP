@@ -145,7 +145,7 @@ export async function scanAndEnqueueDueSlots(options?: {
 }): Promise<{ enqueued: number; deferred: number; slotIds: string[] }> {
   const now = new Date();
   await migrateLegacyMonthlyPreparationSchedules(options?.campaignId);
-  const campaignFilter: Record<string, unknown> = { status: "active" };
+  const campaignFilter: Record<string, unknown> = { status: { $in: ["active", "preparing"] } };
   if (options?.campaignId) campaignFilter._id = options.campaignId;
   if (options?.platform) campaignFilter.platforms = options.platform;
 

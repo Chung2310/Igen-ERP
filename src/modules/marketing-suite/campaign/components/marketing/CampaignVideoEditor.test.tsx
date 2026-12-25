@@ -31,12 +31,16 @@ it('duplicates only setup on the next free post and takes the user to missing co
   expect(save.mock.calls[0][0][1]).toMatchObject({ style:slide.style, targets:'2', prompt:'Giao tiếp cơ bản', aspectRatio:'16:9' });
 });
 it('opens an unassigned post from the schedule', () => {
-  render(<Harness save={vi.fn()} />);
-  fireEvent.click(screen.getByText('Tổng quan'));
-  fireEvent.change(screen.getByLabelText('Lọc bài đăng'), {target:{value:'free'}});
-  expect(screen.queryByText('Thứ hai')).toBeNull();
+  function EmptyHarness() {
+    const [rows, change] = useState<VideoDraft[]>([]);
+    return <CampaignVideoEditor rows={rows} locked={new Map([[1, 'Video đã được gán']])} labels={labels} brief="Giao tiếp cơ bản"
+      change={change} close={vi.fn()} cancel={vi.fn()} busy={false} save={vi.fn()} />;
+  }
+  render(<EmptyHarness />);
+  expect(screen.queryByRole('button', {name: 'Thiết lập'})).toBeNull();
+  expect(screen.queryByRole('button', {name: 'Tổng quan'})).toBeNull();
   fireEvent.click(screen.getByText('Thứ năm'));
-  expect(screen.getByText(/Bài 4 · Thứ năm/)).toBeTruthy();
+  expect(screen.getByRole('region', {name: 'Thiết lập Video 1'})).toBeTruthy();
 });
 it('offers only visible desktop templates and requires narration for Đạo lý', () => {
   const edit = IGENCUT_RENDER_STYLE_LIBRARY.filter(item => !item.fromText).map(item => item.id);
