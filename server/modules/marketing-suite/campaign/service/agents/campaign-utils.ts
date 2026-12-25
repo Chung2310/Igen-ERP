@@ -86,7 +86,7 @@ export async function resolveFacebookCredentials(input: {
         isMock: !!integration.isMock,
       };
     }
-    throw new Error("Fanpage đã chọn chưa có kết nối Facebook hợp lệ. Vui lòng kết nối lại đúng Fanpage.");
+    throw Object.assign(new Error("Cần kết nối lại Facebook cho Fanpage đã chọn."), { code: "FACEBOOK_RECONNECT" });
   }
 
   // 2. Fallback: Check creator user's personal Facebook connection
@@ -153,7 +153,9 @@ export async function releaseWithFailure(
 
       const budget = (error as { code?: string })?.code === "AI_SUBSCRIPTION_LIMIT";
       const validation = (error as { code?: string })?.code === "CAMPAIGN_MEDIA_NOT_READY";
-      const terminal = budget || validation || slot.attemptCount >= 2;
+      const reconnect = (error as { code?: string })?.code === "FACEBOOK_RECONNECT";
+      const unavailable = (error as { code?: string })?.code === "FACEBOOK_CHECK_UNAVAILABLE";
+      const terminal = reconnect || unavailable || budget || validation || slot.attemptCount >= 2;
       const targetStatus = terminal ? "needs_attention" : slot.status;
 
       const result = await MarketingCampaignSlotModel.updateOne(
@@ -164,7 +166,7 @@ export async function releaseWithFailure(
             lockId: null,
             lockedAt: null,
             lockExpiresAt: null,
-            lastError: { type: budget ? "budget" : validation ? "validation" : terminal ? "terminal" : "provider", message, occurredAt: new Date() },
+            lastError: { type: reconnect ? "authentication" : unavailable ? "provider" : budget ? "budget" : validation ? "validation" : terminal ? "terminal" : "provider", message, occurredAt: new Date() },
           },
           $inc: { attemptCount: 1 },
           $push: {

@@ -1,3 +1,4 @@
+import { checkDueFacebookPages } from "../../shared/service/facebook-page-health";
 import { CompanyModel } from "../../../../model/company.model";
 import { campaignWorkFilter } from "../campaign-work";
 import { includesCompleteFeatures } from "../../../../service/erp-features";
@@ -413,6 +414,7 @@ async function runCampaignScan() {
   if (scanRunning) return;
   scanRunning = true;
   try {
+    void checkDueFacebookPages().catch(() => console.warn("[Campaign Scheduler] Facebook verification unavailable"));
     void syncCampaignMetricsIfDue().catch(error => console.error("[Campaign Scheduler] Metrics sync error:", error));
     await recoverCampaignSlots();
     await scanAndEnqueueDueSlots();

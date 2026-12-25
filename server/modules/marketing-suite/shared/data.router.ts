@@ -54,7 +54,7 @@ function payload(value: unknown) {
   const result: Record<string, unknown> = {};
   for (const [key, data] of Object.entries(value)) {
     if (key.startsWith("$") || key.includes(".") || ["__proto__", "prototype", "constructor"].includes(key)) throw Object.assign(new Error("Trường dữ liệu không hợp lệ."), { statusCode: 400 });
-    if (!["_id", "companyCode", "createdBy", "createdAt", "__v", "facebookUserId"].includes(key)) result[key] = data;
+    if (!["_id", "companyCode", "createdBy", "createdAt", "__v", "facebookUserId", "facebookPublishHealth", "facebookCheckedAt", "connectedAt"].includes(key)) result[key] = data;
   }
   return result;
 }
@@ -697,7 +697,7 @@ suiteDataRouter.delete("/omni-inbox/leads/:id", run(async (req, res) => {
 }));
 
 // Account selectors need metadata, independently of credential-management permissions.
-const accountFields = "platform displayName username avatarUrl isConnected connectedAt createdBy isMock";
+const accountFields = "platform displayName username avatarUrl isConnected connectedAt createdBy isMock facebookPublishHealth facebookCheckedAt";
 for (const prefix of ["/omni-inbox", "/marketing-campaigns", "/company-knowledge"]) {
   const fields = (hideBot: boolean) => `${accountFields}${prefix === "/omni-inbox" && !hideBot ? " aiAutoReplyConfig" : ""}${prefix === "/marketing-campaigns" ? " blotatoAccountId" : ""}`;
   suiteDataRouter.get(`${prefix}/accounts`, run(async (req, res) => {
@@ -842,6 +842,9 @@ for (const [path, rawModel] of [
       const isConnected = "isConnected" in data ? data.isConnected : existing.isConnected;
       if (isConnected !== false) additions.push({ platform: String(platform), username: String(username || "") });
       if (platform === "Facebook" && isConnected !== false && (existing.isConnected !== true || credentialsChanged)) {
+        data.connectedAt = new Date();
+        data.facebookCheckedAt = null;
+        data.facebookPublishHealth = null;
         subscribeFacebook = () => requireFacebookWebhookSubscription(username, "accessToken" in data ? data.accessToken : existing.accessToken);
       }
     }

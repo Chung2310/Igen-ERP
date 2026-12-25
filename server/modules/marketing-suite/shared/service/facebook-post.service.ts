@@ -1,3 +1,4 @@
+import { facebookPermissionError, hasFacebookPermissionError, verifyPageIdentity } from "./facebook-page-health";
 import { getMarketingAppUrl } from "../runtime-settings";
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars */
 export const facebookPostService = {
@@ -130,19 +131,21 @@ export const facebookPostService = {
         }),
       });
 
+      const textData = await response.text();
+      if (hasFacebookPermissionError(textData)) {
+        throw facebookPermissionError(pageId);
+      }
       if (!response.ok) {
-        const text = await response.text();
         throw new Error(
-          `n8n Webhook phản hồi lỗi: ${response.status} - ${text}`
+          `n8n Webhook phản hồi lỗi: ${response.status}`
         );
       }
 
       // n8n Webhook có thể trả về JSON hoặc text thuần tuý
       let responseData: any = {};
-      const textData = await response.text();
       if (textData.trim()) {
         const contentType = response.headers.get("content-type") || "";
-        if (contentType.includes("application/json")) {
+        if (contentType.includes("application/json") || textData.trimStart().startsWith("{")) {
           try {
             responseData = JSON.parse(textData);
           } catch (err) {
@@ -153,6 +156,9 @@ export const facebookPostService = {
         }
       }
 
+      if ([responseData, responseData?.data].some(result => result?.status === "error" || result?.status === "failed" || result?.success === false || result?.error)) {
+        throw new Error("n8n báo đăng Facebook thất bại.");
+      }
       const rawPostId = String(responseData?.id || responseData?.post_id || "").trim();
       const resolved = rawPostId
         ? await this.resolvePostUrl(rawPostId, accessToken, pageId)
@@ -173,108 +179,15 @@ export const facebookPostService = {
         data: responseData,
       };
     } catch (error: any) {
+      if (error.code === "FACEBOOK_RECONNECT") throw error;
       console.error("[facebookPostService.publishToPage] Error:", error);
       throw new Error(`Gửi yêu cầu đăng bài sang n8n thất bại: ${error.message}`);
     }
   },
 
-  /**
-   * Gửi yêu cầu xác thực token kết nối Facebook Page sang n8n Webhook
-   */
   async validateToken(pageId: string, accessToken: string) {
-    // 1. Thử xác thực trực tiếp bằng cách gọi Facebook Graph API
-    try {
-      console.log(`[Facebook Service] Đang xác thực trực tiếp Page ID ${pageId} qua Graph API...`);
-      const url = `https://graph.facebook.com/v25.0/${pageId}?fields=name&access_token=${accessToken}`;
-      
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 8000); // 8 giây timeout
-      
-      const response = await (globalThis as any).fetch(url, { signal: controller.signal });
-      clearTimeout(timeoutId);
-      
-      if (response.ok) {
-        const data = await response.json();
-        console.log(`[Facebook Service] Xác thực Graph API thành công! Page Name: ${data.name}`);
-        return {
-          status: "success",
-          message: "Xác thực token kết nối Facebook Page trực tiếp thành công",
-          valid: true,
-          pageName: data.name || "Facebook Page",
-        };
-      } else {
-        const errText = await response.text();
-        console.warn(`[Facebook Service] Graph API trả về lỗi: ${response.status} - ${errText}`);
-      }
-    } catch (err: any) {
-      console.warn("[Facebook Service] Lỗi kết nối trực tiếp tới Facebook Graph API hoặc Timeout:", err.message || err);
-    }
-
-    // 2. Fallback sang xác thực qua n8n (nếu có cấu hình)
-    const webhookUrl = process.env.N8N_FB_VALIDATE_URL;
-    if (!webhookUrl) {
-      console.warn("[Facebook Service] Không có N8N_FB_VALIDATE_URL. Bỏ qua xác thực để cho phép lưu.");
-      return {
-        status: "success",
-        message: "Bỏ qua xác thực do lỗi mạng và thiếu cấu hình N8N",
-        valid: true,
-        pageName: "Facebook Page",
-      };
-    }
-
-    const secretToken = process.env.N8N_WEBHOOK_SECRET;
-    const headers: Record<string, string> = {
-      "Content-Type": "application/json",
-    };
-
-    if (secretToken) {
-      headers["X-Webhook-Token"] = secretToken;
-    }
-
-    try {
-      console.log(`[Facebook Service] Gọi xác thực qua n8n: ${webhookUrl}...`);
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 8000);
-      
-      const response = await (globalThis as any).fetch(webhookUrl, {
-        method: "POST",
-        headers,
-        signal: controller.signal,
-        body: JSON.stringify({
-          pageId,
-          accessToken,
-        }),
-      });
-      clearTimeout(timeoutId);
-
-      if (!response.ok) {
-        const text = await response.text();
-        throw new Error(`n8n Webhook phản hồi lỗi: ${response.status} - ${text}`);
-      }
-
-      const data = await response.json();
-      const resultData = data.data ?? data;
-
-      if (!resultData.valid) {
-        throw new Error(resultData.message || "Token không hợp lệ.");
-      }
-
-      return {
-        status: "success",
-        message: "Xác thực token kết nối Facebook Page qua n8n thành công",
-        valid: true,
-        pageName: resultData.pageName || "Facebook Page",
-      };
-    } catch (error: any) {
-      console.error("[facebookPostService.validateToken] Error qua n8n:", error.message || error);
-      console.warn("[Facebook Service] Mạng VPS bị chặn/lỗi. Cho phép bỏ qua xác thực để lưu liên kết vào DB.");
-      return {
-        status: "success",
-        message: "Bỏ qua xác thực do lỗi mạng VPS",
-        valid: true,
-        pageName: "Facebook Page",
-      };
-    }
+    const pageName = await verifyPageIdentity(pageId, accessToken);
+    return { status: "success", valid: true, pageName, message: "Đã xác minh Fanpage." };
   },
 
   /**
