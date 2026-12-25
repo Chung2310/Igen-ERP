@@ -15,7 +15,7 @@ vi.mock('./CampaignRenderVideos', () => ({ RenderProgress: ({ children }: React.
 const dates = { startDate: '2026-12-26', endDate: '2027-01-04', timezone: 'Asia/Ho_Chi_Minh' };
 const slots = ['2027-01-01T12:00:00Z', '2027-01-01T16:59:59Z', '2027-01-01T17:00:00Z'].map((scheduledAt, i) =>
   ({ _id: String(i), topicBrief: 'Post ' + i, platform: ['Facebook', 'TikTok', 'Zalo'][i], content: { _id: String(i), bodyText: 'Caption ' + i }, scheduledAt, status: 'planned', pillar: '' }));
-function detail(count = 3, isOpen = true, single = false, auto = false) {
+function detail(count = 3, isOpen = true, single = false, auto = false, reconnect = false) {
   const props: React.ComponentProps<typeof CampaignDetailModal> = {
     isOpen, onClose: vi.fn(), loadingDetail: false, slotStatusColors: {}, slotStatusLabel: {}, statusLabel: { draft: '', preparing: '', active: '', paused: '', completed: '', cancelled: '', failed: '' },
     campaignDetail: {
@@ -24,7 +24,7 @@ function detail(count = 3, isOpen = true, single = false, auto = false) {
         campaignType: single ? 'single' : 'campaign', postsPerDay: 2, postingTimes: [], candidateCount: 1,
         contentPillars: [], createdAt: dates.startDate, statistics: { totalSlots: count, publishedSlots: 0, failedSlots: 0 },
       },
-      slots: slots.slice(0, count).map(slot => auto ? { ...slot, status: 'ready_to_publish' } : slot),
+      slots: slots.slice(0, count).map(slot => reconnect ? { ...slot, status: "needs_attention", lastError: { type: "authentication", message: "Cần kết nối lại Facebook", occurredAt: dates.startDate }, errorMessage: "Cần kết nối lại Facebook" } : auto ? { ...slot, status: 'ready_to_publish' } : slot),
     },
   };
   return <CampaignDetailModal {...props} />;
@@ -237,4 +237,11 @@ it('shows prepared copy before launch without exposing the immediate publish act
   expect(onActivate).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Khởi chạy' }));
   await waitFor(() => expect(onActivate).toHaveBeenCalledExactlyOnceWith('demo'));
+});
+
+it("allows publishing the existing single post after reconnecting Facebook", () => {
+  render(detail(1, true, true, true, true));
+  expect(screen.queryByRole("button", { name: "Duyệt bài viết" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Đăng ngay" }));
+  expect(screen.getByRole("alertdialog", { name: "Đăng ngay lên Facebook?" })).toBeTruthy();
 });

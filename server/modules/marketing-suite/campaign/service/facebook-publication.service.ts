@@ -9,6 +9,7 @@ export interface FacebookPublication {
   postId?: string;
   postUrl?: string;
   error?: string;
+  requiresReconnect?: boolean;
 }
 
 /** Atomic card updates keep a late callback or HTTP acknowledgement from undoing publication. */
@@ -51,7 +52,7 @@ export async function recordFacebookPublication(cardId: string, input: FacebookP
         {
           $set: published
             ? { status: "published", publishedPostId: postId, publishedUrl: updated.postUrl, lockId: null, lockedAt: null, lockExpiresAt: null }
-            : { status: "needs_attention", lastError: { type: "provider", message: updated.publishError, occurredAt: new Date() }, lockId: null, lockedAt: null, lockExpiresAt: null },
+            : { status: "needs_attention", lastError: { type: input.requiresReconnect ? "authentication" : "provider", message: updated.publishError, occurredAt: new Date() }, lockId: null, lockedAt: null, lockExpiresAt: null },
           $push: { transitions: { from: "publishing", to: published ? "published" : "needs_attention", reason: published ? "Facebook n8n confirmed publication" : updated.publishError, at: new Date() } },
         },
         { returnDocument: "before" }

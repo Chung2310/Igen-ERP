@@ -8,6 +8,8 @@ export interface SocialIntegration {
   username?: string;
   avatarUrl?: string;
   isConnected: boolean;
+  facebookPublishHealth?: "valid" | "reconnect" | "unverified";
+  facebookCheckedAt?: string | null;
   connectedAt?: string;
   createdBy: string;
   accessToken?: string;

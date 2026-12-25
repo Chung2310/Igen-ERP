@@ -11,6 +11,8 @@ const SocialIntegrationSchema = new Schema<ISocialIntegration>({
   username: { type: String, index: true },
   avatarUrl: { type: String },
   isConnected: { type: Boolean, default: true, index: true },
+  facebookPublishHealth: { type: String, enum: ["valid", "reconnect", "unverified"] },
+  facebookCheckedAt: { type: Date, index: true },
   connectedAt: { type: Date, default: Date.now },
   createdBy: { type: String, required: true },
   blotatoAccountId: { type: String, index: true },

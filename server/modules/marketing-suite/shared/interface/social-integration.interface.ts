@@ -19,6 +19,8 @@ export interface ISocialIntegration extends Document {
   username?: string;
   avatarUrl?: string;
   isConnected: boolean;
+  facebookPublishHealth?: "valid" | "reconnect" | "unverified";
+  facebookCheckedAt?: Date | null;
   connectedAt: Date;
   createdBy: string;
   blotatoAccountId?: string;

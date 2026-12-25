@@ -1,3 +1,4 @@
+import { requireFacebookPage } from "../../shared/service/facebook-page-health";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { Request, Response } from "express";
 import { schedulerService } from "../service/scheduler.service.ts";
@@ -60,6 +61,9 @@ export const schedulerController = {
       }
       if (["published", "processing"].includes(card.status)) {
         return res.status(409).json({ status: "error", message: "Bài đã được gửi đăng. Hãy kiểm tra kết quả trước khi lên lịch lại." });
+      }
+      if (req.body.channel === "Facebook") {
+        await requireFacebookPage(actor.companyCode, req.body.integration?.pageId, req.body.integration?.pageAccessToken);
       }
       const result = await schedulerService.sendScheduleToN8n(req.body);
       if (result?.status === "success") {

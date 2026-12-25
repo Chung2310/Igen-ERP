@@ -1,3 +1,4 @@
+import { requireFacebookPage, hasFacebookPermissionError, facebookPermissionError } from "../service/facebook-page-health";
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars */
 import { Request, Response } from "express";
 import { facebookPostService } from "../service/facebook-post.service.ts";
@@ -86,6 +87,7 @@ export const facebookPostController = {
       await MarketingContentModel.updateOne({ _id: card._id, companyCode, status: "failed" }, { $set: { status: "processing" }, $unset: { publishError: 1 } });
       let result: Awaited<ReturnType<typeof facebookPostService.publishToPage>>;
       try {
+        await requireFacebookPage(companyCode, pageId, accessToken);
         result = await facebookPostService.publishToPage(
           content, imageUrl, videoUrl, pageId, accessToken, cardId, "immediate", undefined, title || card.title,
           undefined, undefined, card.status === "failed"
@@ -377,6 +379,8 @@ export const facebookPostController = {
                     fbAppId: appId,
                     facebookUserId: page.facebookUserId,
                     isMock: false,
+                    facebookCheckedAt: null,
+                    facebookPublishHealth: null,
                     connectedAt: new Date()
                   },
                   $setOnInsert: { aiAutoReplyConfig: await getNewPageAiCareConfig("Facebook", companyCode) },
@@ -763,12 +767,14 @@ export const facebookPostController = {
       if (!cardId || typeof cardId !== "string" || !/^[0-9a-fA-F]{24}$/.test(cardId)) {
         return res.status(200).json({ status: "success", message: "Card ID không hợp lệ hoặc rỗng, bỏ qua cập nhật." });
       }
-      const publishStatus = status || "published";
+      const requiresReconnect = hasFacebookPermissionError(JSON.stringify(publishError || req.body.details || ""));
+      const publishStatus = requiresReconnect || status === "error" ? "failed" : status || "published";
       const card = await recordFacebookPublication(cardId, {
         status: publishStatus,
         postId,
         postUrl: postUrl || buildFacebookPostUrl(postId),
-        error: publishError,
+        error: requiresReconnect ? facebookPermissionError("").message : publishError,
+        requiresReconnect,
       });
       if (!card) return res.status(404).json({ status: "error", message: "Không tìm thấy bài viết tương ứng với cardId." });
       return res.status(200).json({ status: "success", message: `Cập nhật trạng thái bài viết thành công: ${card.status}` });
