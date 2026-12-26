@@ -32,8 +32,8 @@ test('keeps slide content, template and orientation across mode changes', () => 
   }
   fireEvent.click(screen.getByRole('radio', { name: 'Ngang 16:9' }));
   fireEvent.click(screen.getByText('Dùng nội dung chiến dịch'));
-  fireEvent.click(screen.getByText('Dựng video có sẵn'));
-  fireEvent.click(screen.getByText('Tạo video slide'));
+  fireEvent.click(screen.getByText('Chỉnh sửa video'));
+  fireEvent.click(screen.getByText('Tạo video theo mẫu'));
   expect(screen.getByDisplayValue('Câu hỏi giao tiếp')).toBeTruthy();
   expect(drafts[0]).toMatchObject({ style: 'chinese-saying', aspectRatio: '16:9', prompt: 'Câu hỏi giao tiếp' });
   fireEvent.change(screen.getByLabelText(/Nội dung slide/), { target: { value: 'abc' } });
@@ -115,7 +115,7 @@ test('switches catalogs and preserves offline previews without submitting a rend
   }
   render(<Editor />);
   expect(await screen.findByText('Video mới')).toBeTruthy();
-  fireEvent.click(screen.getByText('Tạo video slide'));
+  fireEvent.click(screen.getByText('Tạo video theo mẫu'));
   expect(screen.getByText('Đố vui')).toBeTruthy();
   fireEvent.click(screen.getByText('Tìm máy'));
   fireEvent.click(screen.getByRole('button',{name:/Máy B.*0.4.1/}));

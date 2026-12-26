@@ -166,7 +166,6 @@ export function CampaignStudioDialog(props: {
     <section className={cn('flex max-h-full w-full flex-col overflow-hidden rounded-2xl border border-outline-variant bg-surface-container-lowest text-on-surface shadow-xl max-w-5xl')}>
       <header className="flex shrink-0 items-center justify-between gap-2 border-b border-outline-variant p-3 sm:px-5">
         <h2 id={title} className="text-balance text-lg font-semibold">AI Studio</h2>
-        {autosave && <span role="status" className="text-pretty text-xs text-on-surface-variant">{autosave}</span>}
         <button type="button" aria-label="Đóng AI Studio" onClick={props.close} className={action}>
           <X size={18} aria-hidden="true" />
         </button>
