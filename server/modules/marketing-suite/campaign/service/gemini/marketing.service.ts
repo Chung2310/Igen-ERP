@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, prefer-const */
 import { loadAgentSkill } from "../agents/campaign-utils";
-import { formatCampaignPost, POST_FORMAT } from "../campaign-post-format";
+import { campaignWritingGuide, formatCampaignPost, POST_FORMAT, withOpeningEmoji } from "../campaign-post-format";
 import { campaignModelTimeouts, planningTimeouts, planInBatches, type ReportProgress } from "../campaign-planning";
 import {
   buildFaithfulVisualGuardrail,
@@ -768,6 +768,7 @@ Trả về JSON đúng schema.`;
     requiredHashtags?: string[];
     forbiddenTerms?: string[];
     recentTitles?: string[];
+    recentOpenings?: string[];
     model?: string;
   }): Promise<{ title: string; outline: string; bodyText: string; mediaPrompt: string; voiceScript: string }> {
     const businessKnowledgeInstruction = input.businessKnowledgeAvailable
@@ -795,7 +796,8 @@ Yêu cầu:
 - ${input.businessKnowledgeAvailable
     ? "Nếu brief yêu cầu thương hiệu và sản phẩm, bodyText phải nêu đúng tên doanh nghiệp hoặc thương hiệu, sản phẩm/dịch vụ cụ thể và lợi ích có căn cứ. Chỉ ghi thông tin liên hệ hoặc hashtag là chưa đủ. Khi chủ đề gợi ý mâu thuẫn với dữ liệu doanh nghiệp, ưu tiên dữ liệu doanh nghiệp."
     : "Không yêu cầu tên doanh nghiệp hoặc sản phẩm không có trong brief. Khi thiếu dữ kiện, ưu tiên nội dung trung thực, tổng quát và hữu ích thay vì tự bịa chi tiết để làm bài cụ thể hơn. Không khẳng định thời lượng, kết quả, lợi ích hay cam kết cụ thể chỉ vì topic brief gợi ý; chỉ dùng khi brief gốc có căn cứ."}
-- Viết tiếng Việt tự nhiên, có hook và CTA rõ ràng.
+- Viết tiếng Việt tự nhiên.
+- ${campaignWritingGuide(input.variant, input.platform, input.recentOpenings)}
 - ${POST_FORMAT}
 - Zalo OA: tiêu đề tối đa 150 ký tự, bodyText là bài viết có mở đầu súc tích và các đoạn văn ngắn, không có chỉ dẫn nội bộ.
 - Facebook: bodyText là bài đăng sạch. TikTok: bodyText chỉ là caption, outline là storyboard video ngắn.
@@ -816,17 +818,18 @@ Trả về JSON đúng schema.`;
           title: { type: Type.STRING },
           outline: { type: Type.STRING },
           bodyText: { type: Type.STRING },
+          openingEmoji: { type: Type.STRING, description: "Chọn emoji phù hợp với câu mở đầu để dùng dự phòng nếu bodyText thiếu emoji. Trả chuỗi rỗng nếu người dùng hoặc thương hiệu yêu cầu không dùng emoji." },
           mediaPrompt: { type: Type.STRING },
           voiceScript: { type: Type.STRING },
         },
-        required: ["title", "outline", "bodyText", "mediaPrompt", "voiceScript"],
+        required: ["title", "outline", "bodyText", "openingEmoji", "mediaPrompt", "voiceScript"],
       },
     });
     const parsed = safeParseJson(response.text || "{}");
     return {
       title: String(parsed.title || "").trim(),
       outline: String(parsed.outline || "").trim(),
-      bodyText: String(parsed.bodyText || "").trim(),
+      bodyText: withOpeningEmoji(String(parsed.bodyText || "").trim(), String(parsed.openingEmoji || "").trim()),
       mediaPrompt: String(parsed.mediaPrompt || "").trim(),
       voiceScript: String(parsed.voiceScript || "").trim(),
     };

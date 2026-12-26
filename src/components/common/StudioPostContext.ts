@@ -1,5 +1,5 @@
 import type { CampaignStudioPlan, StudioReference } from '../../../shared/marketing-suite/campaign-studio';
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useEffect } from 'react';
 
 export type StudioPostResult = { kind: 'image' | 'video'; url: string };
 
@@ -8,6 +8,7 @@ export const StudioPostContext = createContext<{
     post: number;
     current?: CampaignStudioPlan;
     source?: StudioReference;
+    onDraft?: (plan: CampaignStudioPlan) => void;
     save: (plan: CampaignStudioPlan) => void;
   };
   plan?: CampaignStudioPlan;
@@ -29,4 +30,13 @@ export function studioReference(kind: 'image' | 'video', name: string, dataUrl: 
 export function useStudioPost() {
   const post = useContext(StudioPostContext);
   return post?.batch ? null : post;
+}
+
+export function useCampaignToolDraft(plan: CampaignStudioPlan | undefined) {
+  const onDraft = useStudioBatch()?.onDraft;
+  // Keep unconfirmed tool inputs separate from the plan used for campaign creation.
+  const snapshot = onDraft && plan ? JSON.stringify(plan) : '';
+  useEffect(() => {
+    if (snapshot) onDraft?.(JSON.parse(snapshot));
+  }, [onDraft, snapshot]);
 }
