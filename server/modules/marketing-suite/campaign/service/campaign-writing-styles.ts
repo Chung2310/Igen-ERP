@@ -21,5 +21,5 @@ Trả nội dung đăng trong blocks theo thứ tự người đọc sẽ thấy
 Mỗi khối dùng text thuần, không Markdown. Với list, đặt từng ý trong items, không tự thêm dấu đầu dòng. Viết câu ngắn, tiếng Việt đời thường, giữ tên riêng. Tách đoạn khi đổi ý.
 Chọn emoji theo ý nghĩa của từng khối và từng mục, đặt ở trường emoji tương ứng. Để trống khi không cần. Dùng tiết chế khi kể chuyện, dùng để phân biệt các ý khi liệt kê. Không áp số lượng cố định, tôn trọng yêu cầu không dùng emoji.
 Chỉ nêu dữ kiện, kết quả và đường dẫn có trong nguồn. Không mời bấm liên kết hoặc điền biểu mẫu khi không có địa chỉ thật trong bài. Nếu thiếu đường dẫn, gợi ý hành động người đọc thực hiện được ngay.
-Đặt hashtag trong hashtags, không chèn vào cuối text. Không đưa nhãn kỹ thuật hoặc ghi chú biên tập vào nội dung.`;
+Trong hashtags, chọn các cụm từ đúng chính tả có trong tiêu đề hoặc nội dung, giữ khoảng trắng giữa các từ và dấu tiếng Việt. Đọc lại từng từ trước khi trả về. Giữ chính xác tên thương hiệu, từ viết tắt và hashtag bắt buộc. Không chèn hashtag vào cuối text. Không đưa nhãn kỹ thuật hoặc ghi chú biên tập vào nội dung.`;
 }

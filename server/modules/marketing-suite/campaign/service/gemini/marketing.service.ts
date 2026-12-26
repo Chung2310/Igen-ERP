@@ -846,7 +846,7 @@ Trả về JSON đúng schema.`;
               required: ["type", "text"],
             },
           },
-          hashtags: { type: Type.ARRAY, items: { type: Type.STRING } },
+          hashtags: { type: Type.ARRAY, items: { type: Type.STRING }, description: "Cụm từ chưa ghép, ví dụ: chiến lược nội dung. Giữ nguyên thẻ bắt buộc." },
           openingEmoji: { type: Type.STRING, description: "Emoji dự phòng nếu mọi khối thiếu emoji. Để trống nếu người dùng hoặc thương hiệu không muốn dùng." },
           mediaPrompt: { type: Type.STRING },
           voiceScript: { type: Type.STRING },
@@ -1054,7 +1054,7 @@ Trả về kết quả ở định dạng JSON phù hợp chính xác với cấ
             channel: this.normalizeMarketingChannel(post.channel),
             contentType: String(post?.contentType || "").trim(),
             outline: String(post?.outline || "").trim(),
-            bodyText: formatCampaignPost(String(post?.bodyText || ""), title),
+            bodyText: formatCampaignPost(String(post?.bodyText || ""), title, [], "", title),
             voiceScript: typeof post?.voiceScript === "string" ? post.voiceScript.trim() : "",
             motionText: typeof post?.motionText === "string" ? post.motionText.trim() : "",
             mediaPrompt: post?.mediaPrompt

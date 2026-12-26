@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { campaignWritingGuide, formatCampaignPost, withOpeningEmoji } from "./campaign-post-format";
+import { campaignWritingGuide, renderCampaignBlocks, formatCampaignPost, withOpeningEmoji } from "./campaign-post-format";
 import { validateCandidate } from "./candidate-policy";
 
 it("tách mở bài và CTA, tạo hashtag khi AI bỏ sót", () => {
@@ -88,4 +88,61 @@ it("giới hạn phần tham khảo ở câu mở của bốn bài gần nhất"
   expect(guide).not.toContain("Phần sau");
   expect(guide).not.toContain("B".repeat(141));
   expect(guide).not.toContain("Bài cũ");
+});
+
+it("sửa lỗi hashtag ở cuối bài và gộp với phiên bản đúng", () => {
+  const text = "Xây dựng chiến lược nội dung.\n\n#MarketingTheoDữLiệu #ChiếnLộchNộidung #IGEN_AI_Marketing #ChiếnLượcNộiDung";
+  const result = formatCampaignPost(text, "IGEN");
+  expect(result).toBe("Xây dựng chiến lược nội dung.\n\n#MarketingTheoDữLiệu #ChiếnLượcNộiDung #IGEN_AI_Marketing");
+  expect(formatCampaignPost(result, "IGEN")).toBe(result);
+});
+
+it("ghép cụm từ tiếng Việt và giữ tên riêng, chữ viết tắt, dấu gạch dưới", () => {
+  const caption = renderCampaignBlocks({
+    blocks: [{ type: "paragraph", text: "IGEN ứng dụng AI trong chiến lược nội dung và tối ưu vận hành." }],
+    hashtags: ["chiến lược nội dung".normalize("NFD"), "#tối ưu vận hành", "IGEN_AI_Marketing", "AI", null, "http://example.org"],
+  });
+  expect(formatCampaignPost(caption, "IGEN")).toContain("\n\n#ChiếnLượcNộiDung #TốiƯuVậnHành #IGEN_AI_Marketing #AI");
+});
+
+it("không tự sửa hashtag bắt buộc, hashtag giữa câu hoặc phần neo của URL", () => {
+  const text = "Xem #Nộidung tại https://example.org/#ChiếnLộchNộidung";
+  expect(formatCampaignPost(text + "\n\n#IGEN_Nộidung", "IGEN", ["IGEN_Nộidung"])).toBe(text + "\n\n#IGEN_Nộidung");
+});
+
+it.each([
+  ["#TốiUyVậnHành", "#TốiƯuVậnHành"],
+  ["#TốiƯyVậnHành", "#TốiƯuVậnHành"],
+  ["#ToiUyVanHanh", "#ToiUuVanHanh"],
+  ["#ToiUy", "#ToiUu"],
+  ["#TốiƯuVậnHành", "#TốiƯuVậnHành"],
+  ["#ToiUyen", "#ToiUyen"],
+])("chuẩn hóa %s thành %s", (input, expected) => {
+  expect(formatCampaignPost("IGEN\n\n" + input, "IGEN")).toBe("IGEN\n\n" + expected);
+});
+
+it("sửa cả hai lỗi trong cùng một bài và gộp thẻ trùng sau khi sửa", () => {
+  const text = "IGEN\n\n#MarketingTheoDữLiệu #ChiếnLộchNộidung #IGEN_AI_Marketing #TốiUyVậnHành #ChuyểnĐổiSốDoanhNghiệp #TốiƯuVậnHành";
+  expect(formatCampaignPost(text, "IGEN")).toBe("IGEN\n\n#MarketingTheoDữLiệu #ChiếnLượcNộiDung #IGEN_AI_Marketing #TốiƯuVậnHành #ChuyểnĐổiSốDoanhNghiệp");
+  expect(formatCampaignPost("IGEN\n\n#ToiUy", "IGEN", ["#ToiUy"])).toBe("IGEN\n\n#ToiUy");
+});
+
+it("đối chiếu từng từ với tiêu đề, chủ đề và nội dung cho mọi ngành", () => {
+  const body = "Thưởng thức cà phê rang xay cùng iGen. Hạt được chọn lọc.";
+  const result = formatCampaignPost(body + "\n\n#CàPhềRangXay #CàPhêRangXai #HatChonLoc #iGen #QuánNhỏ #TâyNguyên",
+    "Ghé quán nhỏ", ["#Brand_Official"], "", "Cà phê Tây Nguyên");
+  expect(result).toBe(body + "\n\n#Brand_Official #CàPhêRangXay #HatChonLoc #iGen #QuánNhỏ #TâyNguyên");
+});
+
+it("không đoán dấu khi một từ có nhiều cách viết trong bài", () => {
+  expect(formatCampaignPost("Bán bánh cho bạn. #BảnBánh #Bánh", "Bánh", [], "", ""))
+    .toBe("Bán bánh cho bạn.\n\n#Bánh");
+});
+
+it("ghép hashtag cho chính bài marketing thay vì nhận thẻ AI sai chính tả", () => {
+  const body = "IGEN dùng AI trong chiến lược nội dung và tối ưu vận hành.";
+  const caption = renderCampaignBlocks({ blocks: [{ type: "paragraph", text: body }],
+    hashtags: ["chiến lộch nộidung", "tối uy vận hành", "IGEN_AI_Marketing", "NộiDungSaii"] });
+  expect(formatCampaignPost(caption, "Marketing", [], "", "Marketing cho doanh nghiệp"))
+    .toBe(body + "\n\n#ChiếnLượcNộiDung #TốiƯuVậnHành #IGEN_AI_Marketing");
 });
