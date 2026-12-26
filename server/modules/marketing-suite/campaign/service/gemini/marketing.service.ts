@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, prefer-const */
 import { loadAgentSkill } from "../agents/campaign-utils";
-import { campaignWritingGuide, formatCampaignPost, POST_FORMAT, withOpeningEmoji } from "../campaign-post-format";
+import { campaignWritingGuide, distinctPostTitle, formatCampaignPost, POST_FORMAT, renderCampaignBlocks } from "../campaign-post-format";
+import { plannedStyle, writingInstructions, writingStyles } from "../campaign-writing-styles";
 import { campaignModelTimeouts, planningTimeouts, planInBatches, type ReportProgress } from "../campaign-planning";
 import {
   buildFaithfulVisualGuardrail,
@@ -529,6 +530,7 @@ Trả về kết quả ở định dạng JSON phù hợp chính xác với cấ
   }
 
   async generateScheduledCampaign(input: {
+    singlePost?: boolean;
     slideRequests?: ReadonlyMap<number, { brief: string; style: string; ratio?: string }>;
     studioRequests?: Array<{ field: "studioImagePrompt" | "studioVideoPrompt"; guidance: string } | null>;
     report?: ReportProgress;
@@ -558,6 +560,7 @@ Trả về kết quả ở định dạng JSON phù hợp chính xác với cấ
       pillar: string;
       objective: string;
       topicBrief: string;
+      writingStyle?: string;
       slideScript?: string;
       studioImagePrompt: string;
       studioVideoPrompt: string;
@@ -604,7 +607,8 @@ Trả về kết quả ở định dạng JSON phù hợp chính xác với cấ
       ? `\n\nTÀI LIỆU NGHIÊN CỨU & XU HƯỚNG TỪ GOOGLE/MXH (Sử dụng dữ liệu này để lập chiến lược sát với thực tế nhất):\n${input.researchReport}`
       : "";
 
-    const strategistSkill = loadAgentSkill("strategist");
+    const singlePost = input.singlePost && slots.length === 1;
+    const strategistSkill = singlePost ? "" : loadAgentSkill("strategist");
     const skillPrefix = strategistSkill ? `KỸ NĂNG & HƯỚNG DẪN CHIẾN LƯỢC GIA:\n${strategistSkill}\n\n` : "";
 
     const rulesSection = input.rules
@@ -642,14 +646,15 @@ ${JSON.stringify(scheduled)}
 
 Yêu cầu:
 - Viết toàn bộ nội dung hướng tới người dùng bằng tiếng Việt tự nhiên, gồm campaignTitle, contentPillars, pillar, objective và topicBrief. Không dùng câu mô tả tiếng Anh, trừ tên riêng, tên sản phẩm hoặc thuật ngữ không có cách gọi tiếng Việt phù hợp.
-- Đề xuất 3-6 content pillars xuyên suốt chiến dịch.
+- ${singlePost ? "Chỉ chuẩn bị một bài đăng. Chọn một chủ đề duy nhất theo yêu cầu, viết ngắn gọn, không xây dựng chiến lược dài hạn." : "Đề xuất 3-6 content pillars xuyên suốt chiến dịch."}
 - Trả về đúng ${batch.length} slot, theo đúng thứ tự lịch.
 - Giữ nguyên scheduledDate, scheduledTime và channel của mỗi slot.
+- Chọn writingStyle riêng cho từng bài theo ngành, người đọc, mục tiêu, kênh, brief và chủ đề. Các lựa chọn: ${Object.keys(writingStyles).join(", ")}. Thay đổi phong cách giữa các bài, tham khảo recentStyles, không xoay vòng máy móc.
 - Mỗi slot gồm pillar, objective, topicBrief, mediaType và prompt cho AI Studio bằng tiếng Việt. Mỗi prompt dài tối đa 350 ký tự, dùng được độc lập, bám sát chủ đề riêng của bài và nhận diện thương hiệu trong brief. Không bịa thông tin, không chép lại caption.
 - Chỉ tạo một prompt theo studio.guidance của chính slot đó, đặt vào trường studio.field được chỉ định. Để trống trường còn lại.
 - Nếu studio là null hoặc guidance trống, để trống cả hai trường prompt. Không chuyển yêu cầu, số liệu hay chủ đề từ bài khác sang.
 - Khi có studio, mediaType là video nếu field là studioVideoPrompt, image nếu field là studioImagePrompt.
-- Phân bổ hành trình hợp lý giữa nhận diện, cung cấp giá trị, tương tác, social proof và chuyển đổi.
+${singlePost ? "" : "- Phân bổ hành trình hợp lý giữa nhận diện, cung cấp giá trị, tương tác, social proof và chuyển đổi."}
 - topicBrief phải đủ cụ thể để sau này sinh nhiều phương án khác nhau nhưng không được là bài viết hoàn chỉnh.
 - Zalo OA dùng bài viết có ảnh bìa (mediaType image). TikTok ưu tiên mediaType video; Facebook có thể text hoặc image tùy chiến lược.
 - Đảm bảo các slot được lập lịch tuân thủ các quy tắc chiến dịch bắt buộc nếu có.
@@ -676,12 +681,13 @@ Trả về JSON đúng schema.`;
                   pillar: { type: Type.STRING },
                   objective: { type: Type.STRING },
                   topicBrief: { type: Type.STRING },
+                  writingStyle: { type: Type.STRING, enum: Object.keys(writingStyles) },
                   ...(hasSlides ? { slideScript: { type: Type.STRING } } : {}),
                   studioImagePrompt: { type: Type.STRING },
                   studioVideoPrompt: { type: Type.STRING },
                   mediaType: { type: Type.STRING },
                 },
-                required: ["scheduledDate", "scheduledTime", "channel", "pillar", "objective", "topicBrief", "mediaType", "studioImagePrompt", "studioVideoPrompt", ...(hasSlides ? ["slideScript"] : [])],
+                required: ["scheduledDate", "scheduledTime", "channel", "pillar", "objective", "topicBrief", "writingStyle", "mediaType", "studioImagePrompt", "studioVideoPrompt", ...(hasSlides ? ["slideScript"] : [])],
               },
             },
           },
@@ -689,7 +695,7 @@ Trả về JSON đúng schema.`;
         },
         images: input.images,
         maxRetries: 1,
-        ...planningTimeouts(),
+        ...(singlePost && !hasSlides ? { timeoutMs: 60_000, deadlineAt: Date.now() + 90_000 } : planningTimeouts()),
         fallbackOnForbidden: true,
       });
 
@@ -733,6 +739,7 @@ Trả về JSON đúng schema.`;
           pillar: String(item.pillar || "Nội dung cốt lõi").trim(),
           objective: String(item.objective || "Tăng nhận diện").trim(),
           topicBrief: String(item.topicBrief || "").trim(),
+          writingStyle: plannedStyle(item.writingStyle),
           ...(slideScript.length >= 4 && slideScript.length <= 3000 ? { slideScript } : {}),
           studioImagePrompt: channel === "TikTok" || (input.studioRequests && (!request?.guidance || request.field !== "studioImagePrompt")) ? "" : String(item.studioImagePrompt || "").trim().slice(0, 2000),
           studioVideoPrompt: channel === "Zalo" || (input.studioRequests && (!request?.guidance || request.field !== "studioVideoPrompt")) ? "" : String(item.studioVideoPrompt || "").trim().slice(0, 10000),
@@ -749,7 +756,7 @@ Trả về JSON đúng schema.`;
         contentPillars: contentPillars.length > 0 ? contentPillars : ["Nội dung cốt lõi"],
         slots: plannedSlots,
       };
-    }, input.report);
+    }, singlePost && input.report ? () => input.report!("Đang chuẩn bị chủ đề và thiết lập cho bài đăng…") : input.report);
   }
 
   async generateCampaignCandidate(input: {
@@ -764,6 +771,7 @@ Trả về JSON đúng schema.`;
     platform: "Facebook" | "TikTok" | "Zalo";
     mediaType: "text" | "image" | "video" | "human-video";
     variant: string;
+    writingStyle?: string;
     requiredCta?: string;
     requiredHashtags?: string[];
     forbiddenTerms?: string[];
@@ -794,13 +802,14 @@ Yêu cầu:
 - Bám sát brief và hướng chủ đề. Topic brief là ghi chú lập kế hoạch, không phải nội dung để chép nguyên văn hoặc bằng chứng cho tuyên bố thực tế.
 - Không đưa các cụm như "Chủ đề dự kiến", "Topic brief", "đánh vào tâm lý" hay chỉ dẫn lập kế hoạch vào bài đăng.
 - ${input.businessKnowledgeAvailable
-    ? "Nếu brief yêu cầu thương hiệu và sản phẩm, bodyText phải nêu đúng tên doanh nghiệp hoặc thương hiệu, sản phẩm/dịch vụ cụ thể và lợi ích có căn cứ. Chỉ ghi thông tin liên hệ hoặc hashtag là chưa đủ. Khi chủ đề gợi ý mâu thuẫn với dữ liệu doanh nghiệp, ưu tiên dữ liệu doanh nghiệp."
+    ? "Nếu brief yêu cầu thương hiệu và sản phẩm, nội dung phải nêu đúng tên doanh nghiệp hoặc thương hiệu, sản phẩm/dịch vụ cụ thể và lợi ích có căn cứ. Chỉ ghi thông tin liên hệ hoặc hashtag là chưa đủ. Khi chủ đề gợi ý mâu thuẫn với dữ liệu doanh nghiệp, ưu tiên dữ liệu doanh nghiệp."
     : "Không yêu cầu tên doanh nghiệp hoặc sản phẩm không có trong brief. Khi thiếu dữ kiện, ưu tiên nội dung trung thực, tổng quát và hữu ích thay vì tự bịa chi tiết để làm bài cụ thể hơn. Không khẳng định thời lượng, kết quả, lợi ích hay cam kết cụ thể chỉ vì topic brief gợi ý; chỉ dùng khi brief gốc có căn cứ."}
 - Viết tiếng Việt tự nhiên.
 - ${campaignWritingGuide(input.variant, input.platform, input.recentOpenings)}
-- ${POST_FORMAT}
-- Zalo OA: tiêu đề tối đa 150 ký tự, bodyText là bài viết có mở đầu súc tích và các đoạn văn ngắn, không có chỉ dẫn nội bộ.
-- Facebook: bodyText là bài đăng sạch. TikTok: bodyText chỉ là caption, outline là storyboard video ngắn.
+- ${writingInstructions(input.writingStyle, input.variant)}
+- Mỗi đoạn 1–2 câu ngắn. Chọn 3–5 hashtag sát chủ đề, ưu tiên hashtag bắt buộc. Tính cả hashtag và khoảng cách trong giới hạn ký tự (TikTok 2.200, kênh khác 10.000).
+- Zalo OA: tiêu đề tối đa 150 ký tự, nội dung là bài viết có mở đầu súc tích và các đoạn văn ngắn, không có chỉ dẫn nội bộ.
+- Facebook: nội dung là bài đăng sạch. TikTok: nội dung chỉ là caption, outline là storyboard video ngắn.
 - mediaPrompt viết bằng tiếng Anh và trung thành với nội dung.
 ${input.videoDirection ? `- Tạo video AI theo hướng dẫn: ${input.videoDirection}
 - Viết voiceScript bằng tiếng Việt, chỉ gồm lời thoại thực tế, không có mốc thời gian, hashtag hay chỉ dẫn quay. Độ dài tùy nội dung và thời lượng người dùng yêu cầu, ước tính 3 tiếng/giây, tối đa 345 tiếng. Không giới hạn lời thoại trong một đoạn 15 giây.
@@ -817,19 +826,40 @@ Trả về JSON đúng schema.`;
         properties: {
           title: { type: Type.STRING },
           outline: { type: Type.STRING },
-          bodyText: { type: Type.STRING },
-          openingEmoji: { type: Type.STRING, description: "Chọn emoji phù hợp với câu mở đầu để dùng dự phòng nếu bodyText thiếu emoji. Trả chuỗi rỗng nếu người dùng hoặc thương hiệu yêu cầu không dùng emoji." },
+          blocks: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                type: { type: Type.STRING, enum: ["hook", "heading", "paragraph", "list", "cta"] },
+                text: { type: Type.STRING },
+                emoji: { type: Type.STRING },
+                items: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: { text: { type: Type.STRING }, emoji: { type: Type.STRING } },
+                    required: ["text"],
+                  },
+                },
+              },
+              required: ["type", "text"],
+            },
+          },
+          hashtags: { type: Type.ARRAY, items: { type: Type.STRING } },
+          openingEmoji: { type: Type.STRING, description: "Emoji dự phòng nếu mọi khối thiếu emoji. Để trống nếu người dùng hoặc thương hiệu không muốn dùng." },
           mediaPrompt: { type: Type.STRING },
           voiceScript: { type: Type.STRING },
         },
-        required: ["title", "outline", "bodyText", "openingEmoji", "mediaPrompt", "voiceScript"],
+        required: ["title", "outline", "blocks", "hashtags", "openingEmoji", "mediaPrompt", "voiceScript"],
       },
     });
     const parsed = safeParseJson(response.text || "{}");
+    const bodyText = renderCampaignBlocks(parsed);
     return {
-      title: String(parsed.title || "").trim(),
+      title: distinctPostTitle(parsed.title, bodyText, input.campaignTitle, input.recentTitles),
       outline: String(parsed.outline || "").trim(),
-      bodyText: withOpeningEmoji(String(parsed.bodyText || "").trim(), String(parsed.openingEmoji || "").trim()),
+      bodyText,
       mediaPrompt: String(parsed.mediaPrompt || "").trim(),
       voiceScript: String(parsed.voiceScript || "").trim(),
     };

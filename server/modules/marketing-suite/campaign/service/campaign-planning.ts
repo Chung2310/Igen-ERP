@@ -26,7 +26,7 @@ export function temporaryPlanningError(error: unknown) {
 
 type Plan<T> = { campaignTitle: string; contentPillars: string[]; slots: T[] };
 
-export async function planInBatches<S, T extends { topicBrief: string }>(
+export async function planInBatches<S, T extends { topicBrief: string; writingStyle?: string }>(
   schedule: S[],
   generate: (batch: S[], context: string, retry: boolean) => Promise<Plan<T>>,
   report?: ReportProgress,
@@ -40,6 +40,7 @@ export async function planInBatches<S, T extends { topicBrief: string }>(
       const pending = batch.map((_, index) => index).filter(index => !saved.has(index));
       const context = !plan.slots.length && !saved.size ? "" : `Giữ chủ đề và các trụ cột trước đó, tránh lặp ý: ${JSON.stringify({
         campaignTitle: plan.campaignTitle, contentPillars: plan.contentPillars,
+        recentStyles: [...plan.slots.slice(-10), ...saved.values()].slice(-10).map(slot => slot.writingStyle).filter(Boolean),
         recentTopics: [...plan.slots.slice(-10), ...saved.values()].slice(-10).map(slot => slot.topicBrief.slice(0, 180)),
       })}`;
       await report?.(attempt ? `Đang thử lại ${pending.length} bài còn thiếu trong nhóm ${range}…` : `Đang lập kế hoạch cho ${range}…`);

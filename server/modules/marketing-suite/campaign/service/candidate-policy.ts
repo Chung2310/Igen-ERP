@@ -31,6 +31,10 @@ export function validateCandidate(
   if (draft.bodyText.length > (platform === "TikTok" ? 2200 : 10000)) errors.push("Nội dung vượt giới hạn nền tảng.");
   if (/\[(?:tên|số điện thoại|địa chỉ|link|sản phẩm|hotline|giá)[^\]]{0,80}\]/i.test(draft.bodyText)) errors.push("Nội dung còn placeholder.");
   if (platform === "TikTok" && /(?:^|\n)\s*(?:cảnh\s*\d+|scene\s*\d+|storyboard|voice[- ]?over)\s*[:：]/i.test(draft.bodyText)) errors.push("Caption TikTok chứa chỉ dẫn dựng cảnh.");
+  const pointsToLink = /(?:bấm|nhấn|nhấp|click|truy cập|điền|mở|xem|đăng ký)\s+.{0,45}(?:\blink\b|đường dẫn|liên kết|biểu mẫu|\bform\b)|(?:\blink\b|đường dẫn|liên kết|biểu mẫu|\bform\b).{0,35}(?:bên dưới|ở dưới|sau đây|tại đây|dưới đây)/iu;
+  if (pointsToLink.test(draft.bodyText) && !/(?:https?:\/\/|www\.)[^\s]+/iu.test(draft.bodyText)) {
+    errors.push("Lời kêu gọi hành động thiếu đường dẫn hoặc biểu mẫu.");
+  }
   const body = draft.bodyText.toLocaleLowerCase("vi");
   for (const term of rules.forbiddenTerms || []) if (term.trim() && body.includes(term.toLocaleLowerCase("vi"))) errors.push(`Chứa từ cấm: ${term}`);
   if (rules.requiredCta?.trim() && !body.includes(rules.requiredCta.trim().toLocaleLowerCase("vi"))) errors.push("Thiếu CTA bắt buộc.");

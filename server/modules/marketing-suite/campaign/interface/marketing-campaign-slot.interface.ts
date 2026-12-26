@@ -52,6 +52,7 @@ export interface IMarketingCampaignSlot extends Document {
     consentAccepted: boolean;
   };
   pillar: string;
+  writingStyle?: string;
   objective: string;
   topicBrief: string;
   studioPlan?: import("../../../../../shared/marketing-suite/campaign-studio").CampaignStudioPlan;

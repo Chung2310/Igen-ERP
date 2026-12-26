@@ -141,18 +141,23 @@ export async function canCompanyProcessSlot(companyCode: string): Promise<boolea
  * scans cannot enqueue the same slot and the per-company cap includes queue depth.
  */
 export async function scanAndEnqueueDueSlots(options?: {
+  immediateCompany?: string;
   slotId?: string;
   campaignId?: string;
   limit?: number;
   platform?: MarketingCampaignPlatform;
 }): Promise<{ enqueued: number; deferred: number; slotIds: string[] }> {
   const now = new Date();
-  await migrateLegacyMonthlyPreparationSchedules(options?.campaignId);
+  if (!options?.immediateCompany) await migrateLegacyMonthlyPreparationSchedules(options?.campaignId);
   const campaignFilter: Record<string, unknown> = campaignWorkFilter("prepare");
   if (options?.campaignId) campaignFilter._id = options.campaignId;
   if (options?.platform) campaignFilter.platforms = options.platform;
 
-  const activeCampaigns = await eligibleCampaigns(await MarketingCampaignModel.find(campaignFilter).select("_id companyCode").lean());
+  if (options?.immediateCompany) Object.assign(campaignFilter, {
+    companyCode: options.immediateCompany, campaignType: "single", publishWhenReady: true,
+  });
+  const activeCampaigns = await eligibleCampaigns(await MarketingCampaignModel.find(campaignFilter)
+    .select("_id companyCode campaignType publishWhenReady").lean());
   if (activeCampaigns.length === 0) return { enqueued: 0, deferred: 0, slotIds: [] };
 
   const activeCampaignIds = activeCampaigns.map((c) => c._id);
@@ -184,8 +189,12 @@ export async function scanAndEnqueueDueSlots(options?: {
     }
   );
 
-  const dueSlots = await MarketingCampaignSlotModel.find({
-    campaignId: { $in: activeCampaignIds },
+  // Apply priority before the query limit so even a long backlog leaves room for immediate posts.
+  const limit = Math.max(1, Math.min(options?.limit || SCHEDULER_BATCH_LIMIT, SCHEDULER_BATCH_LIMIT));
+  const urgent = activeCampaigns.filter(c => c.campaignType === "single" && c.publishWhenReady).map(c => c._id);
+  const regular = activeCampaigns.filter(c => c.campaignType !== "single" || !c.publishWhenReady).map(c => c._id);
+  const due = async (ids: typeof activeCampaignIds) => ids.length ? MarketingCampaignSlotModel.find({
+    campaignId: { $in: ids },
     ...canPrepareVideo,
     ...(options?.slotId ? { _id: options.slotId } : {}),
     status: { $in: ["planned", "retrying"] },
@@ -193,13 +202,15 @@ export async function scanAndEnqueueDueSlots(options?: {
     ...(options?.platform ? { platform: options.platform } : {}),
   })
     .sort({ prepareAt: 1, scheduledAt: 1 })
-    .limit(Math.max(1, Math.min(options?.limit || SCHEDULER_BATCH_LIMIT, SCHEDULER_BATCH_LIMIT)));
+    .limit(limit) : [];
+  const dueSlots = [...await due(urgent), ...await due(regular)];
 
   let enqueued = 0;
   let deferred = 0;
   const slotIds: string[] = [];
 
   for (const slot of dueSlots) {
+    if (enqueued >= limit) break;
     const companyCode = slot.companyCode || companyByCampaign.get(String(slot.campaignId)) || "";
     if (companyCode) {
       const canProceed = await canCompanyProcessSlot(companyCode);
