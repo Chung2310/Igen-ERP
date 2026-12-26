@@ -76,7 +76,9 @@ export class CandidateSelectionService {
             videoDirection, variant: ANGLES[index], ...campaign.rules, recentTitles: recent.map((item) => item.title),
           });
           completed();
-          draft.bodyText = formatCampaignPost(draft.bodyText, draft.title || campaign.title, campaign.rules?.requiredHashtags, context);
+          draft.bodyText = formatCampaignPost(draft.bodyText, draft.title || campaign.title, campaign.rules?.requiredHashtags, context, {
+            platform: slot.platform, instructions: brief, forbiddenTerms: campaign.rules?.forbiddenTerms,
+          });
           return MarketingCandidateModel.create({
             ...scope, campaignId: campaign._id, variant, ...draft, inputHash,
             contentHash: createHash("sha256").update(draft.bodyText.toLocaleLowerCase("vi").trim()).digest("hex"),

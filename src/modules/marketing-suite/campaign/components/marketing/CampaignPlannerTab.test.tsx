@@ -650,7 +650,7 @@ it('keeps uploaded media, automatic AI and video jobs on separate posts across t
   expect(modes.getAllByRole('radio').map(input => (input as HTMLInputElement).value)).toEqual(['video', 'slide']);
   expect(screen.queryByText('0 hoàn chỉnh')).toBeNull();
   fireEvent.click(modes.getByText('Tạo video slide'));
-  fireEvent.click(screen.getByText('Dùng nội dung chiến dịch'));
+  expect(screen.getByText(/Để trống nếu bạn muốn AI soạn kịch bản/)).toBeTruthy();
   fireEvent.click(screen.getByText('Lưu thiết lập'));
   expect(screen.getByLabelText('Sửa tệp cho bài 1')).toBeTruthy();
   fireEvent.click(screen.getByLabelText('Thay đổi bài 6'));
