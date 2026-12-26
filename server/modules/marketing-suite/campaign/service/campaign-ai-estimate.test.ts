@@ -38,7 +38,7 @@ it("quotes a saved single-post image configuration", () => {
   expect(estimateCampaignAi({ ...plan, endDate: plan.startDate, customSchedule: undefined,
     campaignType: "single", platforms: ["Facebook"], aiMediaTypes: ["image"],
     studioPlans: [{ post: 1, tool: "image", ratio: "16:9", count: 2, tier: "nano-banana-pro-2k" }],
-  })).toMatchObject({ imageCalls: 2, mediaCredits: 10, studioCredits: [{ post: 1, credits: 10 }] });
+  })).toMatchObject({ planningCalls: 1, imageCalls: 2, mediaCredits: 10, studioCredits: [{ post: 1, credits: 10 }] });
 });
 
 it("quotes a single scripted video plus the possible extensions separately", () => {

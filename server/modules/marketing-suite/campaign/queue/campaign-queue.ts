@@ -175,6 +175,12 @@ async function runDirectFallback(slotId: string, type: 'prepare' | 'media' | 've
     if (type === "prepare" || type === "media" || type === "verify") {
       await finalizeCampaignContentPreparation(String(claimed.campaignId), claimed.companyCode);
     }
+    // Without Redis there may be no periodic worker to pick up a deferred immediate post.
+    if (type !== "publish" && claimed.companyCode) {
+      const { scanAndEnqueueDueSlots } = await import("../service/campaign-scheduler.service");
+      await scanAndEnqueueDueSlots({ immediateCompany: claimed.companyCode, limit: 1 })
+        .catch(() => console.warn("[Campaign Queue] Immediate post scan unavailable"));
+    }
   } catch (error) {
     console.error(`[Campaign Queue Direct Fallback Error] Failed to execute direct ${type} on slot ${slotId}:`, error);
   }
