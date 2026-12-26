@@ -44,7 +44,7 @@ const focusClass = "focus-visible:outline-none focus-visible:ring-2 focus-visibl
 const igenCutShortcutTool: StudioTool = {
   id: "igencut",
   title: "Dựng video với iGenCut",
-  description: "Chọn video, phong cách và máy dựng iGenCut",
+  description: "Chọn video, phong cách và thiết bị dựng iGenCut",
   category: "Video",
   icon: Film,
   artworkImage: "/ai-studio-video.webp",

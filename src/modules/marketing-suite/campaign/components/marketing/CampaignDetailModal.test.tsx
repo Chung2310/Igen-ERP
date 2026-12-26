@@ -118,10 +118,11 @@ it('switches weeks, closes stale previews and resets on reopen', () => {
   expect(screen.getByText('Post 0')).toBeTruthy();
 });
 
-it('skips week navigation for a single post', () => {
+it('skips week navigation and redundant post list for a single post', () => {
   render(detail(1));
   expect(screen.queryByRole('combobox')).toBeNull();
-  expect(screen.getByText('Post 0')).toBeTruthy();
+  expect(screen.queryByLabelText('Lịch đăng trong ngày')).toBeNull();
+  expect(screen.getByText('Caption 0')).toBeTruthy();
 });
 
 it('skips week navigation for one quick post distributed to multiple channels', () => {
@@ -165,18 +166,17 @@ it('keeps the preview visible without AI logs even when the post has diagnostic 
   expect(screen.queryByText(/Internal diagnostic/)).toBeNull();
 });
 
-it('shows stable illustrative engagement only on Facebook and leaves short captions intact', () => {
+it('shows Facebook action bar without misleading engagement counts and leaves short captions intact', () => {
   render(detail());
   const preview = () => screen.getByRole('article').textContent;
   const first = preview();
-  expect(first).toContain('Tương tác minh họa');
-  expect(first).toMatch(/\d bình luận/);
-  expect(first).toMatch(/\d lượt chia sẻ/);
+  expect(first).not.toContain('Tương tác minh họa');
+  expect(first).toContain('Thích');
+  expect(first).toContain('Bình luận');
+  expect(first).toContain('Chia sẻ');
   expect(screen.queryByRole('button', { name: 'Xem thêm' })).toBeNull();
   fireEvent.click(screen.getByText('Post 1'));
-  expect(preview()).not.toContain('Tương tác minh họa');
-  fireEvent.click(screen.getByText('Post 0'));
-  expect(preview()).toBe(first);
+  expect(preview()).not.toContain('Thích');
 });
 
 it('expands and collapses a Facebook caption that exceeds three lines', () => {

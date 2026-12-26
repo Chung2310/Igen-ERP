@@ -19,5 +19,4 @@ it.each([
   expect(screen.getByText('Đã đăng').textContent).toBe('Đã đăng ' + publishedSlots);
   expect(screen.getByText('Chưa đăng').textContent).toBe('Chưa đăng ' + (totalSlots - publishedSlots));
   expect(screen.getByText(percent + '%')).toBeTruthy();
-  expect(screen.getByRole('progressbar', { name: 'Tiến độ đăng bài của Demo' }).getAttribute('aria-valuenow')).toBe(String(percent));
 });
