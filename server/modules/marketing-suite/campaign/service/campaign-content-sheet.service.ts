@@ -1,4 +1,5 @@
 import { hasAdvancedFeatures } from "../../../../service/erp-features";
+import { formatCampaignPost, POST_FORMAT } from "./campaign-post-format";
 import { requireCustomFields } from "../../../../service/erp-custom-fields";
 import { ERP_LLM_MODEL } from "../../../../../shared/llm-model";
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -1021,7 +1022,9 @@ export const campaignContentSheetService = {
         messages: [
           {
             role: "system",
-            content: "Bạn là trợ lý điền dữ liệu Campaign Content Sheet. Chỉ tạo các trường được yêu cầu. Không bịa giá, ưu đãi, chính sách, tồn kho, liên hệ hoặc cam kết. Trả JSON đúng schema." + (suggestTime ? " Đề xuất một giờ đăng phù hợp với nội dung và nền tảng, ưu tiên ngày đã chọn nếu không có yêu cầu khác. Chỉ chọn thời điểm trong tương lai thuộc khoảng ngày chiến dịch. Trả scheduledAt.value dạng YYYY-MM-DDTHH:mm theo timezone chiến dịch, không có hậu tố múi giờ." : ""),
+            content: "Bạn là trợ lý điền dữ liệu Campaign Content Sheet. Chỉ tạo các trường được yêu cầu. Không bịa giá, ưu đãi, chính sách, tồn kho, liên hệ hoặc cam kết. Trả JSON đúng schema."
+              + (allowedColumns.some(column => column.key === "bodyText") ? " " + POST_FORMAT : "")
+              + (suggestTime ? " Đề xuất một giờ đăng phù hợp với nội dung và nền tảng, ưu tiên ngày đã chọn nếu không có yêu cầu khác. Chỉ chọn thời điểm trong tương lai thuộc khoảng ngày chiến dịch. Trả scheduledAt.value dạng YYYY-MM-DDTHH:mm theo timezone chiến dịch, không có hậu tố múi giờ." : ""),
           },
           {
             role: "user",
@@ -1059,6 +1062,13 @@ export const campaignContentSheetService = {
         excerpt: String(item.text || "").slice(0, 300),
       },
     ]);
+    if (allowedColumns.some(column => column.key === "bodyText") && typeof generatedFields.bodyText?.value === "string") {
+      const sheetTags = fields.get("hashtags")?.value || (allowedColumns.some(column => column.key === "hashtags") && generatedFields.hashtags?.value);
+      generatedFields.bodyText.value = formatCampaignPost(
+        generatedFields.bodyText.value, slot.topicBrief || campaign.title,
+        [...(campaign.rules?.requiredHashtags || []), String(sheetTags || "")],
+      );
+    }
     const proposalFields = allowedColumns.map((column) => ({
       key: column.key,
       value: normalizeValue(column, generatedFields[column.key]?.value ?? ""),

@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, prefer-const */
 import { loadAgentSkill } from "../agents/campaign-utils";
+import { formatCampaignPost, POST_FORMAT } from "../campaign-post-format";
 import { campaignModelTimeouts, planningTimeouts, planInBatches, type ReportProgress } from "../campaign-planning";
 import {
   buildFaithfulVisualGuardrail,
@@ -783,7 +784,7 @@ NỀN TẢNG: ${input.platform}
 LOẠI MEDIA: ${input.mediaType}
 GÓC SÁNG TẠO BẮT BUỘC: ${input.variant}
 CTA BẮT BUỘC: ${input.requiredCta || "Tự đề xuất phù hợp"}
-HASHTAG BẮT BUỘC: ${(input.requiredHashtags || []).join(", ") || "Không có"}
+HASHTAG BẮT BUỘC: ${(input.requiredHashtags || []).join(", ") || "Tự chọn theo chủ đề"}
 TỪ CẤM: ${(input.forbiddenTerms || []).join(", ") || "Không có"}
 TIÊU ĐỀ GẦN ĐÂY CẦN TRÁNH LẶP: ${(input.recentTitles || []).join(" | ") || "Không có"}
 
@@ -794,6 +795,7 @@ Yêu cầu:
     ? "Nếu brief yêu cầu thương hiệu và sản phẩm, bodyText phải nêu đúng tên doanh nghiệp hoặc thương hiệu, sản phẩm/dịch vụ cụ thể và lợi ích có căn cứ. Chỉ ghi thông tin liên hệ hoặc hashtag là chưa đủ. Khi chủ đề gợi ý mâu thuẫn với dữ liệu doanh nghiệp, ưu tiên dữ liệu doanh nghiệp."
     : "Không yêu cầu tên doanh nghiệp hoặc sản phẩm không có trong brief. Khi thiếu dữ kiện, ưu tiên nội dung trung thực, tổng quát và hữu ích thay vì tự bịa chi tiết để làm bài cụ thể hơn. Không khẳng định thời lượng, kết quả, lợi ích hay cam kết cụ thể chỉ vì topic brief gợi ý; chỉ dùng khi brief gốc có căn cứ."}
 - Viết tiếng Việt tự nhiên, có hook và CTA rõ ràng.
+- ${POST_FORMAT}
 - Zalo OA: tiêu đề tối đa 150 ký tự, bodyText là bài viết có mở đầu súc tích và các đoạn văn ngắn, không có chỉ dẫn nội bộ.
 - Facebook: bodyText là bài đăng sạch. TikTok: bodyText chỉ là caption, outline là storyboard video ngắn.
 - mediaPrompt viết bằng tiếng Anh và trung thành với nội dung.
@@ -940,6 +942,7 @@ QUY TẮC PHÂN TÍCH DỮ LIỆU BẮT BUỘC CHO TỪNG KÊNH:
 2. Đối với các kênh khác (Facebook, LinkedIn, Instagram...):
    - Trường "outline": Lập dàn ý chi tiết, cụ thể và tối ưu của bài viết.
    - Trường "bodyText": Lưu bản nháp nội dung bài viết sạch hoàn chỉnh để đăng tải trực tiếp (không chứa dàn ý hay tiêu đề nháp).
+   - ${POST_FORMAT}
 3. Nếu cần tạo ảnh, sinh trường "mediaPrompt" mô tả hình ảnh bằng tiếng Anh bám sát brief. Video dùng file của khách hàng, không tạo video mới.
 4. mediaPrompt phải là bản dịch trung thành sang tiếng Anh từ dữ liệu gốc, không được đổi nghĩa, không được tự ý thêm chi tiết không có trong input hoặc tài liệu đính kèm, không được biến thành bối cảnh generic.
 
@@ -1017,7 +1020,7 @@ Trả về kết quả ở định dạng JSON phù hợp chính xác với cấ
             channel: this.normalizeMarketingChannel(post.channel),
             contentType: String(post?.contentType || "").trim(),
             outline: String(post?.outline || "").trim(),
-            bodyText: String(post?.bodyText || "").trim(),
+            bodyText: formatCampaignPost(String(post?.bodyText || ""), title),
             voiceScript: typeof post?.voiceScript === "string" ? post.voiceScript.trim() : "",
             motionText: typeof post?.motionText === "string" ? post.motionText.trim() : "",
             mediaPrompt: post?.mediaPrompt

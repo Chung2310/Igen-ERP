@@ -25,6 +25,8 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { cn } from "../../../student-management/lib/utils";
 import { ModuleNavigation, ModuleNavigationButton } from "../../../../components/common/ModuleNavigation";
 import { primaryCreateButtonClass } from "../../../../components/common/primaryCreateButton";
+import { CompanyLogo } from "../components/knowledge/CompanyLogo";
+import { CompanyFont } from "../components/knowledge/CompanyFont";
 import { useAuth } from "../../shared/context/AuthContext";
 import { useSubTabRouter } from "../../../../hooks/useSubTabRouter";
 import { FaqLearningSuggestionsPanel } from "../components/knowledge/FaqLearningSuggestionsPanel";
@@ -786,6 +788,8 @@ export default function CompanyKnowledgePage() {
 
         {activeSection === "documents" && (
           <div className="mt-4 space-y-4">
+            {selectedKnowledgeSection === "company_profile" && <CompanyLogo canManage={canManage} />}
+            {canManage && selectedKnowledgeSection === "company_profile" && <CompanyFont />}
             {!canManage && (
               <div className="flex items-center gap-2 rounded-md border border-outline-variant bg-surface-container-low px-4 py-3 text-xs text-on-surface-variant">
                 <ShieldCheck className="size-4 shrink-0 text-primary" aria-hidden="true" />
