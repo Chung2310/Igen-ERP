@@ -1633,7 +1633,7 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
           awaiting_assets: 'bg-amber-50 text-amber-700 border-amber-200',
           generating_media: 'bg-pink-50 text-pink-700 border-pink-200 animate-pulse',
           verifying: 'bg-cyan-50 text-cyan-700 border-cyan-200 animate-pulse',
-          pending_approval: 'bg-amber-50 text-amber-700 border-amber-200 animate-pulse',
+          pending_approval: 'bg-tertiary-container text-on-tertiary-container border-tertiary',
           ready_to_publish: 'bg-teal-50 text-teal-755 border-teal-200',
           publishing: 'bg-yellow-50 text-yellow-700 border-yellow-200 animate-pulse',
           published: 'bg-green-50 text-green-700 border-green-200',

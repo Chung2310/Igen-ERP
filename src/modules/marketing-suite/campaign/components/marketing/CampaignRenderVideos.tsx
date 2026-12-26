@@ -1107,6 +1107,10 @@ const SlotRenders = createContext<{
   preview: (id: string) => void;
 } | null>(null);
 
+export function useSlotRenderTasks() {
+  return useContext(SlotRenders)?.bySlot;
+}
+
 function RenderedVideo({ src, posts, expanded = false }: { src: string; posts: number[]; expanded?: boolean }) {
   const [failed, setFailed] = useState(false);
   const label = 'Video đã dựng cho bài ' + posts.join(', ');
@@ -1264,7 +1268,7 @@ export function RenderProgress({ campaign, children }: { campaign?: string; chil
       {online === null && !error && <p role="status">Đang tải tiến độ dựng video…</p>}
       {error && <p role="alert" className="text-pretty text-error">{error}</p>}
       <div className={cn('grid gap-2', rows.length > 1 && 'md:grid-cols-2')}>
-        {rows.map(row => <div key={row._id} className={cn('min-w-0 space-y-2 rounded-lg border p-3', row.status === 'running' ? 'border-primary/50 bg-primary/10' : 'border-outline-variant bg-surface')}>
+        {rows.map(row => <div key={row._id} className={cn('min-w-0 space-y-2 rounded-lg border p-3', row.status === 'awaiting_approval' ? 'border-tertiary bg-tertiary-container text-on-tertiary-container' : row.status === 'running' ? 'border-primary/50 bg-primary/10' : 'border-outline-variant bg-surface')}>
           <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
             <span className="break-words">Bài {row.posts.join(', ')}</span>
             <span className="break-words tabular-nums">{renderStatus(row)}{row.status === 'running' && ' · ' + row.progress + '%'}</span>
