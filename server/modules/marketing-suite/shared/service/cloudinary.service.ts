@@ -168,14 +168,27 @@ function probeVideoDurationWithFfmpeg(videoUrl: string): Promise<number> {
   });
 }
 
+export function logoOverlay(publicId?: string) {
+  if (!publicId) return {};
+  const layer = publicId.replaceAll("/", ":");
+  return { raw_transformation: `l_${layer},c_fit,w_0.18,h_0.12,fl_relative/fl_layer_apply,g_north_west,x_0.04,y_0.04` };
+}
+
 export const cloudinaryService = {
+  async uploadCompanyLogo(png: Buffer) {
+    ensureConfigured();
+    const asset = await cloudinary.uploader.upload("data:image/png;base64," + png.toString("base64"), {
+      resource_type: "image", folder: "igen_erp/logos", overwrite: false,
+    });
+    return { publicId: asset.public_id, url: asset.secure_url };
+  },
   /**
    * Táº£i tá»‡p tin (Base64 hoáº·c URL cÃ´ng khai) lÃªn Cloudinary
    * @param fileStr Dá»¯ liá»‡u file dáº¡ng Base64 hoáº·c URL cá»§a áº£nh/video
    * @param folder ThÆ° má»¥c lÆ°u trá»¯ trÃªn Cloudinary
    * @returns URL cÃ´ng khai báº£o máº­t (secure_url)
    */
-  async uploadMedia(fileStr: string, folder: string): Promise<string> {
+  async uploadMedia(fileStr: string, folder: string, logo?: string): Promise<string> {
     if (
       !process.env.CLOUDINARY_CLOUD_NAME ||
       !process.env.CLOUDINARY_API_KEY ||
@@ -188,6 +201,7 @@ export const cloudinaryService = {
 
     try {
       const response = await cloudinary.uploader.upload(fileStr, {
+        ...logoOverlay(logo),
         folder: folder || "igen_erp",
         resource_type: "auto", // Tá»± Ä‘á»™ng nháº­n diá»‡n áº£nh/video
         timeout: 600000, // TÄƒng timeout lÃªn 10 phÃºt cho video dung lÆ°á»£ng lá»›n
@@ -205,7 +219,7 @@ export const cloudinaryService = {
    * @param folder ThÆ° má»¥c lÆ°u trá»¯ trÃªn Cloudinary
    * @returns URL cÃ´ng khai báº£o máº­t (secure_url)
    */
-  async uploadMediaBuffer(buffer: Buffer, folder: string, publicId?: string): Promise<string> {
+  async uploadMediaBuffer(buffer: Buffer, folder: string, publicId?: string, logo?: string): Promise<string> {
     if (
       !process.env.CLOUDINARY_CLOUD_NAME ||
       !process.env.CLOUDINARY_API_KEY ||
@@ -219,6 +233,7 @@ export const cloudinaryService = {
     return new Promise((resolve, reject) => {
       const uploadStream = cloudinary.uploader.upload_stream(
         {
+          ...logoOverlay(logo),
           folder: folder || "igen_erp",
           ...(publicId ? { public_id: publicId, overwrite: true, unique_filename: false } : {}),
           resource_type: "auto",

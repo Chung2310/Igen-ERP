@@ -2,6 +2,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { IMarketingCampaignSlot } from "../../../campaign/interface/marketing-campaign-slot.interface";
 import type { IMarketingCampaign } from "../../../campaign/interface/marketing-campaign.interface";
 import { MediaCreatorAgentService } from "./media-creator-agent.service";
+import { activeLogo } from "../../../knowledge/service/company-logo";
+vi.mock("../../../knowledge/service/company-logo", () => ({ activeLogo: vi.fn() }));
 
 const video = vi.hoisted(() => ({ frame: vi.fn(), merge: vi.fn(), generate: vi.fn(), upload: vi.fn(), archive: vi.fn(), status: vi.fn(), fetch: vi.fn() }));
 vi.mock("../../../../../assistant/studio-videos", () => ({
@@ -125,15 +127,18 @@ it("keeps presenter jobs across retries without submitting a second video", asyn
 });
 
 it("passes the saved reference and keeps every image in the requested order", async () => {
+  vi.mocked(activeLogo).mockResolvedValue("logos/demo");
   const content = { save: vi.fn() };
   mocks.find.mockResolvedValue(content);
-  const slot = { mediaType: "image", studioImagePrompt: "Product", studioPlan: { post: 1, tool: "image",
+  const slot = { companyCode: "demo", mediaType: "image", studioImagePrompt: "Product", studioPlan: { post: 1, tool: "image",
     ratio: "4:3", count: 2, tier: "nano-banana-21-1k", refs: [{ kind: "image", name: "a.png", mime: "image/png" }] } } as IMarketingCampaignSlot;
   extra.refs.mockResolvedValue([{ dataUrl: "data:image/png;base64,dGVzdA==" }]);
   mocks.image.mockResolvedValue({ images: [{ url: "first" }, { url: "second" }] });
   video.upload.mockImplementation(async (name: string) => "https://example.test/" + name);
   await MediaCreatorAgentService.createMedia(slot, { createdBy: "creator", companyCode: "demo" } as IMarketingCampaign);
   expect(extra.refs).toHaveBeenCalledExactlyOnceWith(slot.studioPlan, "creator", "demo");
+  expect(activeLogo).toHaveBeenCalledWith("demo");
+  expect(video.upload.mock.calls.map(call => call[2])).toEqual(["logos/demo", "logos/demo"]);
   expect(mocks.image).toHaveBeenCalledWith(expect.objectContaining({ count: 2, referenceImage: "data:image/png;base64,dGVzdA==" }));
   expect(content).toMatchObject({ mediaUrls: ["https://example.test/first", "https://example.test/second"] });
 });
@@ -151,6 +156,7 @@ it("stops before submitting another paid segment if the worker loses the post", 
 });
 
 it.each(["single", "campaign"])("continues %s video from the last frame and resumes on retry", async campaignType => {
+  vi.mocked(activeLogo).mockResolvedValue("logos/demo");
   const voiceScript = Array.from({ length: 66 }, (_, i) => "lời" + i).join(" ");
   const content = { voiceScript, save: vi.fn() };
   mocks.find.mockResolvedValue(content);
@@ -171,6 +177,7 @@ it.each(["single", "campaign"])("continues %s video from the last frame and resu
   expect(video.frame).toHaveBeenCalledExactlyOnceWith("a");
   expect(video.merge).toHaveBeenCalledExactlyOnceWith(["a","b"], "720p", "9:16");
   expect(video.upload).toHaveBeenCalledOnce();
+  expect(video.upload.mock.calls[0][3]).toBe("logos/demo");
 });
 
 it.each(["chart", "edit-image"])("sends the revised post prompt to %s with its original settings", async tool => {

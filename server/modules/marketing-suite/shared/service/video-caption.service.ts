@@ -49,6 +49,7 @@ import {
   VideoCaptionSubtitleFormat,
 } from "./video-caption-subtitle.service.ts";
 import { createVideoCaptionRenderProvider } from "./video-caption-render.service.ts";
+import { campaignFont } from "../../knowledge/service/company-font";
 import { videoCaptionContextService } from "./video-caption-context.service.ts";
 import { saveGeneratedFileUrlToIgenDrive } from "../../../../service/igen-drive-generated.service";
 
@@ -1758,6 +1759,7 @@ export const videoCaptionService = {
           project.video.height
         );
         const rendered = await provider.render({
+          font: project.source.kind === "campaign" ? await campaignFont(project.companyCode, "caption") : null,
           videoUrl: project.source.url,
           segments: segments.map(segmentDto),
           style: project.style,
