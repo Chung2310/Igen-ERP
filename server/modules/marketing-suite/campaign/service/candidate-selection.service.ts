@@ -81,7 +81,8 @@ export class CandidateSelectionService {
             recentOpenings: recent.slice(0, 4).map((item) => item.bodyText || ""),
           });
           completed();
-          draft.bodyText = formatCampaignPost(draft.bodyText, draft.title || campaign.title, campaign.rules?.requiredHashtags, context);
+          draft.bodyText = formatCampaignPost(draft.bodyText, draft.title || campaign.title, campaign.rules?.requiredHashtags, context,
+            [campaign.title, slot.topicBrief, slot.pillar].filter(Boolean).join(" "));
           return MarketingCandidateModel.create({
             ...scope, campaignId: campaign._id, variant, ...draft, inputHash,
             contentHash: createHash("sha256").update(draft.bodyText.toLocaleLowerCase("vi").trim()).digest("hex"),
