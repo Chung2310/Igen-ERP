@@ -3,12 +3,34 @@ import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import FinancialManagementPage from "./FinancialManagementPage";
+// Load the lazy chart module before timing assertions on the period filter.
+import "../components/FinanceOverviewDashboard";
 import { financeManagement } from "../api/financeManagement.api";
 vi.mock("../api/financeManagement.api", () => ({ financeManagement: vi.fn() }));
+vi.mock("../../../context/AuthContext", () => ({ useAuth: () => ({ userProfile: { canUseCompleteFeatures: true } }) }));
 const report = { canUseFinancialReports: true, summary: { cashIn: 1000, cashOut: 400, expense: 400 }, cash: [{ code: "PT-1", date: "2026-09-23", kind: "receipt", category: "retail", amount: 1000, method: "cash" }, { code: "PC-1", date: "2026-09-23", kind: "payment", category: "rent", amount: 400, method: "transfer" }], warnings: ["Dữ liệu trong chi nhánh đang chọn"], lines: [] };
 beforeEach(() => { vi.clearAllMocks(); vi.mocked(financeManagement).mockResolvedValue(report); });
 afterEach(cleanup);
 describe("Finance management screens", () => {
+  it("shows cash movements without accrued costs or debt warnings", async () => {
+    vi.mocked(financeManagement).mockResolvedValue({
+      ...report, summary: { ...report.summary, expense: 9000, missingCostCount: 1 },
+      warnings: ["Còn khoản phải trả chưa thanh toán"],
+      cash: [{ ...report.cash[0], category: "debt" }, report.cash[1]],
+    });
+    render(<FinancialManagementPage view="cash" />);
+    expect(await screen.findByText("Thanh toán công nợ")).toBeTruthy();
+    expect(screen.getByText("Số giao dịch trong kỳ")).toBeTruthy();
+    expect(screen.queryByText("Chi phí đã ghi nhận")).toBeNull();
+    expect(screen.queryByText("Còn khoản phải trả chưa thanh toán")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+  it("shows Vietnamese categories for payments from other modules", async () => {
+    const labels = { tuition: "Học phí", "labor-partner": "Đối tác lao động", treasury: "Sổ quỹ", pos: "Két POS", "retail-voucher": "Phiếu quỹ bán lẻ" };
+    vi.mocked(financeManagement).mockResolvedValue({ ...report, cash: Object.keys(labels).map(category => ({ ...report.cash[0], category })) });
+    render(<FinancialManagementPage view="cash" />);
+    for (const label of Object.values(labels)) expect(await screen.findByText(label)).toBeTruthy();
+  });
   it("keeps voucher data without CSV export for Basic", async () => {
     vi.mocked(financeManagement).mockResolvedValue({ ...report, canUseFinancialReports: false });
     render(<FinancialManagementPage view="cash" />);

@@ -1,4 +1,10 @@
 import { FinanceDebtModel } from "../models/financial-reporting.model";
+import { FinanceCashVoucherModel } from "../models/finance-treasury.model";
+import { RepairPaymentModel } from "../../repair/repair-payment.model";
+import { CashierShiftModel } from "../../retail/models/cashier-shift.model";
+import { RetailCashVoucherModel } from "../../retail/models/retail-cash-voucher.model";
+import { Payment } from "../../student-management/models/payment.model";
+import { LaborPartnerPayoutModel } from "../../worker-management/labor-partners/models/payout.model";
 import { RetailInvoiceModel } from "../../retail/models/retail-invoice.model";
 import { FinanceTaxModel } from "../models/management.model";
 import { postDepreciationAtomic } from "./depreciation-posting";
@@ -19,8 +25,37 @@ import { GoodsReceiptModel } from "../../../model/goods-receipt.model";
 import { validateManagement } from "../validations/management.validation";
 import { agingBand, businessDay, breakEven, saleLines } from "./management-calculations";
 const scope = { companyCode: "FINANCE_TEST", branchId: "A" };
+it("reports actual branch payments once across tuition, repairs, partners, treasury and retail", async () => {
+  const branch = { ...scope, branchId: "cash-sources" };
+  const date = "2026-09-23", at = new Date("2026-09-22T17:00:00Z");
+  const tuition = { branchId: branch.branchId, ownerId: branch.branchId, studentName: "An", amount: 100, date: "23/09/2026" };
+  await Payment.collection.insertMany([tuition, { ...tuition, paidOn: new Date(date), amount: 50 },
+    { ...tuition, ownerId: "foreign" }, { ...tuition, date: "24/09/2026" }]);
+  await RepairPaymentModel.collection.insertMany([
+    { ...branch, ticketCode: "SC1", amount: 200, createdAt: at },
+    { ...branch, ticketCode: "SC2", amount: 200, createdAt: new Date(at.getTime() - 1) },
+    { ...branch, branchId: "other", amount: 500, createdAt: at },
+  ].map((p, i) => ({ ...p, idempotencyKey: "repair-" + i })));
+  await LaborPartnerPayoutModel.collection.insertMany([40, -40].map((amount, i) => ({
+    ...branch, paidAt: at, amount, method: "cash", idempotencyKey: "partner-" + i,
+  })));
+  const posted = { ...branch, status: "posted", occurredOn: date, kind: "payment", amount: 30, description: "Chi quỹ" };
+  await FinanceCashVoucherModel.collection.insertMany([posted, { ...posted, status: "pending" }, { ...posted, kind: "transfer" },
+    { ...posted, sourceKey: "debt:123:456" }].map((v, i) => ({ ...v, key: "voucher-" + i })));
+  await RetailCashVoucherModel.collection.insertOne({ ...branch, businessDate: date, amount: 20, direction: "in", reason: "Thu khác", sourceKey: "voucher:pos" });
+  const _id = new mongoose.Types.ObjectId();
+  await RetailAfterSaleModel.collection.insertOne({ ...branch, _id, businessDate: date, type: "buyback", code: "M1", totalAmount: 10 });
+  await CashierShiftModel.collection.insertOne({ ...branch, businessDate: date, cashMovements: [
+    { key: "buyback:" + _id, type: "out", amount: 10, reason: "Thu mua M1" },
+    { key: "manual", type: "out", amount: 5, reason: "Chi két" },
+  ] });
+  const report = await financeReport(branch, { from: date, to: date });
+  expect(report.summary).toMatchObject({ cashIn: 410, cashOut: 85 });
+  expect(report.cash).toHaveLength(9);
+  expect(report.cash).toContainEqual(expect.objectContaining({ source: "repair", date, code: "SC1" }));
+});
 let mongo: MongoMemoryReplSet;
-beforeAll(async () => { mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 } }); await mongoose.connect(mongo.getUri()); await Promise.all([FinanceDebtModel.init(), FinancePayableModel.init(), FinanceVoucherModel.init(), FinanceFollowupModel.init(), FinanceTaxModel.init()]); }, 120000);
+beforeAll(async () => { mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 }, instanceOpts: [{ launchTimeout: 60000 }] }); await mongoose.connect(mongo.getUri()); await Promise.all([FinanceDebtModel.init(), FinancePayableModel.init(), FinanceVoucherModel.init(), FinanceFollowupModel.init(), FinanceTaxModel.init()]); }, 120000);
 afterAll(async () => { await mongoose.disconnect(); await mongo?.stop(); });
 beforeEach(async () => { await Promise.all([FinanceDebtModel.deleteMany({}), FinancePayableModel.deleteMany({}), FinanceVoucherModel.deleteMany({}), GoodsReceiptModel.deleteMany({}), FinanceFollowupModel.deleteMany({}), RetailOrderModel.deleteMany({}), RetailAfterSaleModel.deleteMany({}), ReceivableModel.deleteMany({}), ReceivableEntryModel.deleteMany({}), FixedAssetModel.deleteMany({}), AssetDepreciationModel.deleteMany({}), RetailInvoiceModel.deleteMany({}), FinanceTaxModel.deleteMany({}), PayrollPaymentModel.deleteMany({}), RetailCommissionPayoutModel.deleteMany({})]); });
 async function debt() { return FinancePayableModel.create({ ...scope, receiptId: new mongoose.Types.ObjectId().toString(), supplierId: "SUP", originalAmount: 1000, openingPaid: 0, paidAmount: 0, balance: 1000, dueDate: "2026-09-25" }); }
@@ -35,6 +70,28 @@ describe("Finance management invariants", () => {
   it("uses business dates and live aging boundaries", () => { expect(businessDay("2026-09-22T18:00:00Z")).toBe("2026-09-23"); for (const [day, expected] of [[23,"not_due"], [22,"1-7"], [16,"1-7"], [15,"8-15"], [8,"8-15"], [7,"16-30"]] as const) expect(agingBand(`2026-09-${String(day).padStart(2,"0")}`, "2026-09-23")).toBe(expected); });
   it("allocates order discounts without inventing revenue or hiding loss", () => { const lines = saleLines({ orderDiscount: 5, items: [{ lineTotal: 10, unitCost: 10, quantity: 1 }, { lineTotal: 20, unitCost: 15, quantity: 1 }] }); expect(lines.reduce((s,r) => s+r.revenue,0)).toBe(25); expect(lines[0].grossProfit).toBeLessThan(0); });
   it("does not pretend to reach break-even with no sales or negative contribution", () => { expect(breakEven(0, 0, 100, 0, 1, 7).requiredRevenue).toBeNull(); expect(breakEven(100, -10, 100, 0, 1, 7).requiredRevenue).toBeNull(); expect(breakEven(1000, 400, 1000, 100, 10, 10).requiredRevenue).toBe(3334); });
+});
+
+it("keeps unpaid balances out of cash and reports only installments on their payment dates", async () => {
+  const first = "2026-09-23", next = "2026-09-24";
+  const sale = { ...scope, businessDate: first, status: "confirmed", items: [], grandTotal: 10_000_000 };
+  await RetailOrderModel.collection.insertMany([
+    { ...sale, orderCode: "PARTIAL", dueAmount: 7_000_000, payments: [{ businessDate: first, amount: 3_000_000 }] },
+    { ...sale, orderCode: "UNPAID", dueAmount: 10_000_000, payments: [{ businessDate: first, amount: 0 }] },
+    { ...sale, orderCode: "DRAFT", status: "draft", payments: [{ businessDate: first, amount: 500_000 }] },
+  ]);
+  const at = new Date(next + "T00:00:00+07:00");
+  await FinanceDebtModel.collection.insertMany([
+    { ...scope, direction: "receivable", reference: "PARTIAL", occurredOn: first, amount: 7_000_000, balance: 0, payments: [{ key: "collect", amount: 7_000_000, at }] },
+    { ...scope, direction: "payable", reference: "SUPPLIER", occurredOn: first, amount: 5_000_000, balance: 4_000_000, payments: [{ key: "pay", amount: 1_000_000, at }] },
+    { ...scope, direction: "payable", reference: "UNPAID", occurredOn: first, amount: 900_000, balance: 900_000, payments: [] },
+  ]);
+  const initial = await financeReport(scope, { from: first, to: first });
+  expect(initial.cash).toHaveLength(1);
+  expect(initial.summary).toMatchObject({ cashIn: 3_000_000, cashOut: 0 });
+  const settled = await financeReport(scope, { from: next, to: next });
+  expect(settled.cash).toHaveLength(2);
+  expect(settled.summary).toMatchObject({ cashIn: 7_000_000, cashOut: 1_000_000 });
 });
 
 it("reconciles discounts, return cost, cash sources and branch isolation in the report", async () => {

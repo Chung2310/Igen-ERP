@@ -33,7 +33,12 @@ const categories: [
     string,
     string
 ][] = [["rent", "Thuê mặt bằng"], ["salary", "Lương"], ["marketing", "Marketing"], ["utilities", "Điện nước"], ["repair", "Sửa chữa"], ["other_expense", "Chi khác"], ["capital", "Vốn / không tính vào lãi lỗ"], ["other_receipt", "Thu khác"]];
-const labelCategory = (v: string) => categories.find(c => c[0] === v)?.[1] || ({ depreciation: "Khấu hao tài sản", supplier: "Trả NCC", retail: "Bán hàng", refund: "Hoàn tiền", inventory: "Mua lại máy", debt: "Thu nợ" } as any)[v] || v;
+const cashCategories: Record<string, string> = {
+    depreciation: "Khấu hao tài sản", supplier: "Trả NCC", retail: "Bán hàng", refund: "Hoàn tiền",
+    inventory: "Mua lại máy", debt: "Thanh toán công nợ", commission: "Hoa hồng", tuition: "Học phí",
+    "labor-partner": "Đối tác lao động", treasury: "Sổ quỹ", "retail-voucher": "Phiếu quỹ bán lẻ", pos: "Két POS",
+};
+const labelCategory = (v: string) => categories.find(c => c[0] === v)?.[1] || cashCategories[v] || v;
 export default function FinancialManagementPage({ view }: {
     view: "overview" | "cash" | "profit" | "vat" | "breakeven";
 }) {
@@ -132,7 +137,7 @@ export default function FinancialManagementPage({ view }: {
       {loading && <p className="text-sm font-medium text-on-surface-variant">Đang tải dữ liệu tài chính…</p>}
       {error && <div role="alert" className="flex items-center gap-2 rounded-md border border-error bg-error-container p-4 text-sm font-medium text-on-error-container"><LockKeyhole size={18}/>{error}</div>}
       {data && <>
-        {canReport && s.missingCostCount > 0 && <p role="alert" className="rounded-md border border-tertiary bg-tertiary-container p-3.5 text-sm text-on-tertiary-container font-medium">Có {s.missingCostCount} dòng chưa xác định được giá vốn. Chưa đủ dữ liệu để tính tổng giá vốn, lợi nhuận và hòa vốn; cần đối chiếu chứng từ nhập/xuất liên kết.</p>}
+        {view !== "cash" && canReport && s.missingCostCount > 0 && <p role="alert" className="rounded-md border border-tertiary bg-tertiary-container p-3.5 text-sm text-on-tertiary-container font-medium">Có {s.missingCostCount} dòng chưa xác định được giá vốn. Chưa đủ dữ liệu để tính tổng giá vốn, lợi nhuận và hòa vốn; cần đối chiếu chứng từ nhập/xuất liên kết.</p>}
         {view === "overview" && <Suspense fallback={<p role="status" className="text-sm text-on-surface-variant">Đang tải biểu đồ tài chính…</p>}><FinanceOverviewDashboard report={data} period={reportPeriod} from={reportFrom} to={reportTo} comparisonShownInToolbar={embeddedOverview} /></Suspense>}
         {canReport && view === "profit" && (
           <div className="space-y-2.5">
@@ -140,7 +145,7 @@ export default function FinancialManagementPage({ view }: {
           </div>
         )}
         {view === "cash" && <>
-          <Stats values={[["Tổng thu thực tế", money(s.cashIn)], ["Tổng chi thực tế", money(s.cashOut)], ["Dòng tiền ròng", money(s.cashIn - s.cashOut)], ["Chi phí đã ghi nhận", money(s.expense)]]}/>
+          <Stats values={[["Tổng thu thực tế", money(s.cashIn)], ["Tổng chi thực tế", money(s.cashOut)], ["Dòng tiền ròng", money(s.cashIn - s.cashOut)], ["Số giao dịch trong kỳ", (data.cash || []).length.toLocaleString("vi-VN")]]}/>
           <CashFlowOverviewChart cashIn={s.cashIn} cashOut={s.cashOut} cashRows={cashRows} />
           <div className="flex flex-wrap items-center gap-3">
             <button className={`${buttonClass} inline-flex items-center gap-1.5 cursor-pointer`} onClick={() => { setIdempotencyKey(crypto.randomUUID()); setForm("voucher"); }}>
@@ -159,7 +164,7 @@ export default function FinancialManagementPage({ view }: {
               Xuất CSV
             </button>}
           </div>
-          <p className="text-xs text-on-surface-variant">Thu nợ tại Công nợ; trả nhà cung cấp tại Phải trả để tránh ghi nhận trùng.</p>
+          <p className="text-xs text-on-surface-variant">Chỉ hiển thị số tiền đã thu hoặc đã chi. Theo dõi số còn phải thu, phải trả tại tab Công nợ.</p>
           <DataTable headers={["Ngày / mã", "Thu / chi", "Danh mục", "Đối tượng", "Số tiền", "Phương thức", "Người tạo", "Điều chỉnh"]} rows={cashRows.map((r: any) => [<>{r.date}<div className="max-w-52 break-all text-xs text-on-surface-variant">{r.code}</div></>, r.kind === "receipt" ? "Thu" : "Chi", labelCategory(r.category), r.counterparty || "—", money(r.amount), r.method, r.createdByName || "—", r.source === "finance" ? r.reversalOf ? <span title={r.reversalReason}>Phiếu đảo: {r.reversalReason}</span> : r.reversedBy ? "Đã đảo" : <button className="font-semibold text-error hover:text-on-error-container cursor-pointer" onClick={() => { setReversing(r); setIdempotencyKey(crypto.randomUUID()); }}>Đảo phiếu</button> : "—"])}/>
         </>}
         {canReport && view === "profit" && <>
@@ -225,7 +230,7 @@ export default function FinancialManagementPage({ view }: {
             onConfigure={() => setForm("settings")}
           />
         </>}
-        {data.warnings.length > 0 && <details className="text-xs text-on-surface-variant"><summary className="cursor-pointer font-medium hover:text-on-surface">Nguồn dữ liệu và giới hạn báo cáo</summary><ul className="mt-2 list-disc space-y-1 pl-5">{data.warnings.map((w: string) => <li key={w}>{w}</li>)}</ul></details>}
+        {view !== "cash" && data.warnings.length > 0 && <details className="text-xs text-on-surface-variant"><summary className="cursor-pointer font-medium hover:text-on-surface">Nguồn dữ liệu và giới hạn báo cáo</summary><ul className="mt-2 list-disc space-y-1 pl-5">{data.warnings.map((w: string) => <li key={w}>{w}</li>)}</ul></details>}
       </>}
     {reversing && <EntryForm title={"Đảo phiếu " + reversing.code} fields={[{ key: "date", label: "Ngày điều chỉnh", type: "date", initial: today() }, { key: "reason", label: "Lý do đảo phiếu" }]} onClose={() => setReversing(undefined)} onSave={async values => { await financeManagement("/vouchers/" + encodeURIComponent(reversing._id) + "/reversal", { ...values, idempotencyKey }); setReversing(undefined); setRevision(v => v + 1); }} />}
     {form && <EntryForm title={form === "voucher" ? "Phiếu thu / chi" : form === "tax" ? "Hóa đơn VAT" : form === "invoice" ? "Xác nhận hóa đơn bán lẻ vào sổ VAT nội bộ" : "Cấu hình tài chính theo kỳ"} fields={fields} onClose={() => setForm(undefined)} onSave={async (values) => { if (form === "voucher")
