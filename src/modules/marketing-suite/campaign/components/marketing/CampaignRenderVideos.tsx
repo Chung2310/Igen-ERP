@@ -814,8 +814,8 @@ export function RenderForm({ videoSourceOnly, rows, change, count, busy, labels,
             <legend className="sr-only">Cách tạo video {i + 1}</legend>
             <div className="grid grid-cols-2 gap-1 rounded-xl bg-surface-container-low p-1">
               {[
-                { value: 'video', icon: Film, label: 'Dựng video có sẵn' },
-                { value: 'slide', icon: Presentation, label: 'Tạo video slide' },
+                { value: 'video', icon: Film, label: 'Chỉnh sửa video' },
+                { value: 'slide', icon: Presentation, label: 'Tạo video theo mẫu' },
               ].map(({ value, icon: Icon, label }) => (
                 <label key={label} className="relative min-w-0">
                   <input type="radio" className="peer sr-only" name={row.key + '-mode'}
