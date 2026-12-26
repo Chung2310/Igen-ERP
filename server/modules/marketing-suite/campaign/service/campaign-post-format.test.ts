@@ -23,7 +23,7 @@ it("ngắt đoạn dài không có dấu câu mà vẫn giữ nguyên từ", () 
 
 it("để hashtag sau thông tin liên hệ", () => {
   const post = formatCampaignPost("Gọi ngay! #Demo", "", [], "KHO LIÊN HỆ HIỆU LỰC\nHotline: 0901234567");
-  expect(post).toMatch(/Hotline: 0901234567\n\n#Demo$/);
+  expect(post).toBe("Gọi ngay!\n\nHotline: 0901234567\n\n#Demo");
 });
 
 it("không tạo bài rỗng hoặc cắt nội dung vượt giới hạn TikTok", () => {
@@ -32,4 +32,18 @@ it("không tạo bài rỗng hoặc cắt nội dung vượt giới hạn TikTok
   const bodyText = formatCampaignPost("a".repeat(2200), "Demo");
   expect(validateCandidate({ title: "Demo", bodyText, outline: "Demo", mediaPrompt: "Demo" }, "TikTok", {}, []))
     .toContain("Nội dung vượt giới hạn nền tảng.");
+});
+
+it.each([
+  "Bạn có bỏ lỡ tin nhắn ngoài giờ?\n\nChia sẻ khó khăn của bạn nhé!",
+  "Xin chào 👋",
+  "🎉 Ngày hội trải nghiệm\n\n📷 Chụp ảnh\n🎨 Vẽ tranh\n🎤 Hát cùng bạn bè\n\nHẹn gặp bạn nhé! 💛",
+])("giữ nguyên số lượng và vị trí emoji theo nội dung bài %s", body => {
+  const post = body + "\n\n#IGEN";
+  expect(formatCampaignPost(post, "IGEN")).toBe(post);
+});
+
+it("giữ nguyên caption vừa đủ giới hạn TikTok", () => {
+  const full = "a".repeat(2193) + "\n\n#IGEN";
+  expect(formatCampaignPost(full, "IGEN")).toBe(full);
 });
