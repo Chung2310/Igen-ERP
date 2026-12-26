@@ -787,9 +787,13 @@ export default function CompanyKnowledgePage() {
         )}
 
         {activeSection === "documents" && (
-          <div className="mt-4 space-y-4">
-            {selectedKnowledgeSection === "company_profile" && <CompanyLogo canManage={canManage} />}
-            {canManage && selectedKnowledgeSection === "company_profile" && <CompanyFont />}
+          <div className="mt-4 space-y-5">
+            {selectedKnowledgeSection === "company_profile" && (
+              <div className={cn("grid gap-4", canManage && "lg:grid-cols-2")}>
+                <CompanyLogo canManage={canManage} />
+                {canManage && <CompanyFont />}
+              </div>
+            )}
             {!canManage && (
               <div className="flex items-center gap-2 rounded-md border border-outline-variant bg-surface-container-low px-4 py-3 text-xs text-on-surface-variant">
                 <ShieldCheck className="size-4 shrink-0 text-primary" aria-hidden="true" />
@@ -907,10 +911,10 @@ export default function CompanyKnowledgePage() {
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                   placeholder="Tìm tài liệu..."
-                  className="h-10 w-full rounded-md border border-outline-variant bg-surface-container-lowest pl-9 pr-3 text-sm text-on-surface outline-none transition placeholder:text-on-surface-variant/70 focus:border-primary"
+                  className="h-10 w-full rounded-lg border border-outline-variant bg-surface-container-lowest pl-9 pr-3 text-sm text-on-surface outline-none placeholder:text-on-surface-variant/70 focus:border-primary"
                 />
               </label>
-              {canManage && (
+              {canManage && (visibleDocuments.length > 0 || !!query.trim()) && (
                 <button
                   type="button"
                   disabled={busy}
@@ -924,16 +928,18 @@ export default function CompanyKnowledgePage() {
             </div>
 
             <section aria-label="Danh sách tài liệu">
-              <div className="overflow-x-auto rounded-md border border-outline-variant bg-surface-container-lowest">
+              <div className="overflow-x-auto rounded-xl border border-outline-variant bg-surface-container-lowest">
                 {loading ? (
                   <div role="status" className="flex items-center justify-center gap-2 p-10 text-sm text-on-surface-variant">
                     <LoaderCircle className="size-5 animate-spin text-primary" aria-hidden="true" />
                     <span>Đang tải tài liệu...</span>
                   </div>
                 ) : visibleDocuments.length === 0 ? (
-                  <div className="p-10 text-center">
-                    <FileText className="mx-auto size-7 text-on-surface-variant/40" aria-hidden="true" />
-                    <p className="mt-2 text-sm font-semibold text-on-surface">
+                  <div className="px-6 py-12 text-center">
+                    <span aria-hidden="true" className="mx-auto grid size-12 place-items-center rounded-2xl bg-primary/10 text-primary">
+                      <FileText className="size-6" />
+                    </span>
+                    <p className="mt-3 text-balance text-sm font-semibold text-on-surface">
                       {query.trim() ? "Không tìm thấy tài liệu phù hợp" : "Chưa có tài liệu"}
                     </p>
                     <p className="mt-1 text-xs text-on-surface-variant text-pretty">
