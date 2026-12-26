@@ -1114,7 +1114,7 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
     </label>}
     {pendingVideos && <button type="button" className="min-h-10 text-sm font-medium text-on-surface underline underline-offset-2"
       onClick={() => openVideoEditor()} disabled={loading}>Tiếp tục bản nháp video ({pendingVideos.length})</button>}
-    {studioTarget !== null && <CampaignStudioDialog sources={sources} initialPost={studioTarget} singlePost={isSinglePost} weeks={mediaWeeks()} posts={studioPosts} platforms={selectedPlatforms}
+    {studioTarget !== null && <CampaignStudioDialog sources={sources} initialPost={studioTarget} singlePost={isSinglePost} posts={studioPosts} platforms={selectedPlatforms}
       credits={studioCredits} canUseVisualTools={userProfile?.canUseAssistantVisualTools} plans={customPlans} fill={imageMode === 'ai'} ratio={studioImageRatio} types={aiMediaTypes} files={studioFiles} locked={studioLocks} canUseMarketingTools={canUseMarketingTools}
       close={() => setStudioTarget(null)}
       apply={(types, ratio, files, plans = {}, fill, stayOpen) => {

@@ -127,9 +127,8 @@ it('offers only connected Zalo OAs and sends the selected OA with image posts', 
   expect(screen.getByText(/Zalo OA dùng ảnh/)).toBeTruthy();
   fireEvent.click(screen.getByText('Tạo nội dung AI hàng loạt'));
   expect(screen.queryByText('Tạo video')).toBeNull();
-  fireEvent.click(screen.getByText('Thiết lập tự động'));
-  expect(screen.getAllByText('Chỉ ảnh')).toHaveLength(7);
-  fireEvent.click(within(screen.getByRole('group', { name: 'Tỷ lệ ảnh' })).getAllByRole('button')[0]);
+  fireEvent.click(screen.getByText('Tạo hình ảnh'));
+  fireEvent.click(await screen.findByText('Lưu cấu hình'));
   fireEvent.click(screen.getByText('Áp dụng thiết lập'));
   await screen.findByText('59 Credit');
   expect(estimateAi).toHaveBeenLastCalledWith(expect.objectContaining({
@@ -238,7 +237,7 @@ it.each([
   ['Zalo', 'image', 'Tạo hình ảnh', 'Tạo video'],
 ] as const)('shows only compatible single-post tools on %s', (platform, medium, offered, excluded) => {
   const apply = vi.fn();
-  render(<CampaignStudioDialog singlePost weeks={[]} posts={[platform]} platforms={[platform]} types={[medium]}
+  render(<CampaignStudioDialog singlePost posts={[platform]} platforms={[platform]} types={[medium]}
     ratio="1:1" files={{}} canUseMarketingTools close={vi.fn()} apply={apply} />);
   expect(screen.getByText(offered)).toBeTruthy();
   expect(screen.queryByText(excluded)).toBeNull();
@@ -249,7 +248,7 @@ it.each([
 it('links the three advanced video tools to their own Studio pages without leaving the campaign', () => {
   const apply = vi.fn();
   const close = vi.fn();
-  render(<CampaignStudioDialog singlePost={false} weeks={[]} posts={['A','B']} platforms={['Facebook']} types={['image','image']}
+  render(<CampaignStudioDialog singlePost={false} posts={['A','B']} platforms={['Facebook']} types={['image','image']}
     ratio="1:1" files={{}} canUseMarketingTools close={close} apply={apply} />);
   for (const [title, tool] of [
     ['Tạo video người dẫn AI', 'ai-presenter'],
@@ -410,8 +409,9 @@ it('replaces the estimate after applying AI media and checks Credit separately f
     expect(preview.getAttribute('src')).toMatch(/^\/ai-studio-.*\.webp$/);
     expect(preview.alt).toBe('');
   }
-  fireEvent.click(screen.getByText('Thiết lập tự động'));
-  fireEvent.click(screen.getByLabelText('Chọn ảnh cho tất cả bài Facebook'));
+  expect(screen.queryByRole('button', { name: 'Thiết lập tự động' })).toBeNull();
+  fireEvent.click(screen.getByText('Tạo hình ảnh'));
+  fireEvent.click(await screen.findByText('Lưu cấu hình'));
   fireEvent.click(screen.getByText('Áp dụng thiết lập'));
   expect(screen.queryByText('59 Credit')).toBeNull();
   expect(create.hasAttribute('disabled')).toBe(true);
@@ -419,7 +419,10 @@ it('replaces the estimate after applying AI media and checks Credit separately f
   expect(screen.getByText('Không đủ Credit để tạo.')).toBeTruthy();
   expect(create.hasAttribute('disabled')).toBe(true);
   expect(screen.getByText('73 Credit')).toBeTruthy();
-  fireEvent.click(screen.getByRole('checkbox', {name:'Dùng AI cho 7 bài chưa gán'}));
+  fireEvent.click(screen.getByText('Tạo nội dung AI hàng loạt'));
+  fireEvent.click(screen.getByText('Tạo video'));
+  fireEvent.click(await screen.findByText('Lưu cấu hình'));
+  fireEvent.click(screen.getByText('Áp dụng thiết lập'));
   await screen.findByText('59 Credit');
   expect(create.hasAttribute('disabled')).toBe(false);
 });
@@ -460,31 +463,16 @@ it('keeps AI video choices by scheduled post and locks TikTok to video', async (
   openSetup(undefined, 'both');
   expect(screen.getByRole('checkbox', { name: /Tự động đăng các bài ngoài TikTok/, checked: true })).toBeTruthy();
   fireEvent.click(screen.getByText('Chọn ảnh và video'));
-  fireEvent.click(screen.getByText('Tạo nội dung AI hàng loạt'));
+  fireEvent.click(screen.getByLabelText('Nhờ AI tạo cho bài 1'));
   expect(screen.getByText('Tạo hình ảnh')).toBeTruthy();
   expect(screen.getByText('Tạo video')).toBeTruthy();
   fireEvent.click(screen.getByLabelText('Bài sau'));
   expect(screen.getByLabelText('Chọn bài đăng').textContent).toContain('Bài 2');
   expect(screen.queryByText('Tạo hình ảnh')).toBeNull();
   fireEvent.click(screen.getByLabelText('Bài trước'));
-  fireEvent.click(screen.getByText('Thiết lập tự động'));
-  expect(screen.getByText('4 ảnh · 3 video')).toBeTruthy();
-  expect(screen.queryByRole('group', { name: 'Loại media bài 2' })).toBeNull();
-  const first = () => within(screen.getByRole('group', { name: 'Loại media bài 1' }));
-  fireEvent.click(first().getByText('Video'));
-  fireEvent.click(screen.getByLabelText('Tùy chỉnh media bài 2'));
-  expect(screen.getByLabelText('Chọn bài đăng').textContent).toContain('Bài 2');
-  expect(screen.queryByText('Tạo hình ảnh')).toBeNull();
-  expect(screen.getByText('Tạo video')).toBeTruthy();
+  fireEvent.click(screen.getByText('Tạo video'));
+  fireEvent.click(await screen.findByText('Lưu cấu hình'));
   fireEvent.click(screen.getByText('Áp dụng thiết lập'));
-  expect(screen.queryByText('Sửa lịch')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Quay lại' }));
-  fireEvent.click(screen.getByText('Chọn ảnh và video'));
-  fireEvent.click(screen.getByText('Tạo nội dung AI hàng loạt'));
-  fireEvent.click(screen.getByText('Thiết lập tự động'));
-  expect(first().getByText('Video').getAttribute('aria-pressed')).toBe('true');
-  fireEvent.click(first().getByText('Ảnh'));
-  fireEvent.click(screen.getByLabelText('Đóng AI Studio'));
   await screen.findByText('59 Credit');
   expect(estimateAi).toHaveBeenLastCalledWith(expect.objectContaining({
     imageMode: 'ai', aiMediaTypes: ['video', 'video', 'image', 'video', 'image', 'video', 'image'],
@@ -594,7 +582,7 @@ it('applies the same AI settings across weeks while keeping each post’s refere
   }
 });
 
-it('groups Studio posts by seven calendar days and retains edits across weeks', () => {
+it('groups posts by seven calendar days and navigates across weeks in Studio', () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   try {
     vi.setSystemTime(new Date('2030-04-01T07:00:00+07:00'));
@@ -610,20 +598,10 @@ it('groups Studio posts by seven calendar days and retains edits across weeks', 
     expect(screen.queryByLabelText('Kéo thả hoặc chọn ảnh, video cho bài 8')).toBeNull();
     expect(screen.getByLabelText('Kéo thả hoặc chọn ảnh, video cho bài 9')).toBeTruthy();
     fireEvent.click(screen.getByText('Tạo nội dung AI hàng loạt'));
-    fireEvent.click(screen.getByText('Thiết lập tự động'));
-    const choices = within(screen.getByLabelText('Loại media AI từng bài'));
-    const first = choices.getByRole('button', { name: /Tuần 1 .*01\/04 – 07\/04/ });
-    const second = choices.getByRole('button', { name: /Tuần 2 .*08\/04 – 09\/04/ });
-    expect(screen.getByText('Bài 8 · Facebook')).toBeTruthy();
-    expect(screen.queryByText('Bài 9 · Facebook')).toBeNull();
-    fireEvent.click(second);
-    expect(screen.queryByText('Bài 8 · Facebook')).toBeNull();
-    expect(screen.getByText('Bài 10 · Facebook')).toBeTruthy();
-    const video = () => within(screen.getByRole('group', { name: 'Loại media bài 9' })).getByText('Video');
-    fireEvent.click(video());
-    fireEvent.click(first);
-    fireEvent.click(second);
-    expect(video().getAttribute('aria-pressed')).toBe('true');
+    for (let i = 1; i < 9; i++) fireEvent.click(screen.getByLabelText('Bài sau'));
+    expect(screen.getByLabelText('Chọn bài đăng').textContent).toContain('Bài 9');
+    fireEvent.click(screen.getByLabelText('Bài trước'));
+    expect(screen.getByLabelText('Chọn bài đăng').textContent).toContain('Bài 8');
   } finally {
     vi.useRealTimers();
   }
@@ -655,9 +633,11 @@ it('keeps uploaded media, automatic AI and video jobs on separate posts across t
   await screen.findByLabelText('Sửa tệp cho bài 2');
   fireEvent.click(screen.getByLabelText('Nhờ AI tạo cho bài 3'));
   expect(screen.getByText('Tạo hình ảnh')).toBeTruthy();
-  fireEvent.click(screen.getByText('Thiết lập tự động'));
-  fireEvent.click(screen.getByLabelText('Chọn ảnh cho tất cả bài Facebook'));
+  fireEvent.click(screen.getByLabelText('Bài sau'));
+  fireEvent.click(screen.getByText('Tạo hình ảnh'));
+  fireEvent.click(await screen.findByText('Lưu cấu hình'));
   fireEvent.click(screen.getByText('Áp dụng thiết lập'));
+  fireEvent.click(screen.getByRole('checkbox', {name:'Dùng AI cho 4 bài chưa gán'}));
   fireEvent.click(screen.getByLabelText('Thay đổi bài 3'));
   fireEvent.click(screen.getByLabelText('Dựng video cho bài 3'));
   const posts = screen.getByLabelText('Bài nhận video (chọn theo STT ngày đăng)');
@@ -679,9 +659,7 @@ it('keeps uploaded media, automatic AI and video jobs on separate posts across t
   fireEvent.click(screen.getByText('Hủy'));
   expect(screen.getByLabelText('Sửa video cho bài 3')).toBeTruthy();
   fireEvent.click(screen.getByText('Tạo nội dung AI hàng loạt'));
-  fireEvent.click(screen.getByText('Thiết lập tự động'));
-  expect(screen.queryByLabelText('Tùy chỉnh media bài 3')).toBeNull();
-  expect(screen.queryByLabelText('Tùy chỉnh media bài 2')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Thiết lập tự động' })).toBeNull();
   fireEvent.click(screen.getByLabelText('Đóng AI Studio'));
   await waitFor(() => expect(estimateAi).toHaveBeenLastCalledWith(expect.objectContaining({
     imageMode:'ai', studioFilePosts:[1,2,3], aiMediaTypes:['image','image','video','image','image','image','image'],
@@ -948,10 +926,9 @@ it('limits studio and bulk choices to compatible tools for the post with a video
   }
   fireEvent.click(screen.getByLabelText('Bài trước'));
   expect(screen.getByText('Tạo hình ảnh')).toBeTruthy();
-  fireEvent.click(screen.getByText('Thiết lập tự động'));
-  fireEvent.click(screen.getByLabelText('Chọn ảnh cho tất cả bài Facebook'));
-  expect(screen.queryByLabelText('Loại media bài 2')).toBeNull();
-  expect(screen.getByText('Chỉ video')).toBeTruthy();
+  fireEvent.click(screen.getByLabelText('Bài sau'));
+  expect(screen.queryByText('Tạo hình ảnh')).toBeNull();
+  expect(screen.getByText('Tạo video')).toBeTruthy();
 });
 
 it('keeps editing and direct use available for videos too large for AI', async () => {
