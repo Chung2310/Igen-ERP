@@ -10,6 +10,7 @@ export const RenderTask = mongoose.model("IGenCutRenderTask", new mongoose.Schem
   owner: { type: String, required: true, index: true }, company: String, studio: Boolean, campaign: { type: String, required: function(this: { studio?: boolean }) { return !this.studio; }, index: true },
   slots: [String], posts: [Number], skippedPosts: [Number], sourceId: String, openingImageId: String, aspectRatio: String, clipId: String, notes: String, style: String,
   targetDevice: String, targetDeviceName: String, workerDeviceName: String, styleName:String,
+  approvedAt: Date, slideBrief: String,
   status: { type: String, default: "waiting" }, lease: String, until: Date, finalizing: Boolean, progress: { type: Number, default: 0 },
   delivering: { type:Boolean, default:false }, generation: { type:Number, default:0 }, result: String, error: String,
 }, { timestamps: true }));
@@ -73,6 +74,18 @@ export function validateRender(edit: Omit<RenderInput, "posts">, devices: IGenCu
   } else if (!edit.sourceId || edit.aspectRatio) throw new Error("Kiểm tra video nguồn.");
   if (Boolean(style?.requiresClip) !== Boolean(edit.clipId)) throw new Error("Kiểm tra video bổ sung cho phong cách đã chọn.");
   return style;
+}
+
+// A text template can be reused, but each post must be reviewed independently.
+export function campaignRenderJobs(edits: RenderInput[], devices: IGenCutDevice[]) {
+  return edits.flatMap(edit => {
+    const style = validateRender(edit, devices);
+    const groups = style.fromText ? edit.posts.map(post => [post]) : [edit.posts];
+    return groups.map(posts => ({
+      ...edit, posts, styleName: style.name,
+      status: style.fromText ? "awaiting_approval" : "waiting",
+    }));
+  });
 }
 
 export function validateAssignments(edits: RenderInput[], count: number, devices: IGenCutDevice[] = []) {

@@ -30,9 +30,15 @@ it("uses the same literal title and status filter for pagination and results", a
   const skip = vi.fn(() => ({ limit }));
   const find = vi.spyOn(Campaign, "find").mockReturnValue({ sort: () => ({ skip }) } as never);
   const count = vi.spyOn(Campaign, "countDocuments").mockResolvedValue(0);
-  await service.list("ERP", { search: "  A+B  ", status: "draft", page: 2, limit: 20 });
-  const filter = { companyCode: "ERP", status: "draft", title: { $regex: "A\\+B", $options: "i" } };
+  await service.list("ERP", { search: "  A+B  ", status: "draft", createdFrom: "2026-12-31", createdTo: "2026-12-31", page: 2, limit: 20 });
+  const filter = { companyCode: "ERP", status: "draft",
+    createdAt: { $gte: new Date("2026-12-30T17:00:00Z"), $lt: new Date("2026-12-31T17:00:00Z") },
+    title: { $regex: "A\\+B", $options: "i" } };
   expect(find).toHaveBeenCalledWith(filter);
   expect(count).toHaveBeenCalledWith(filter);
   expect(skip).toHaveBeenCalledWith(20);
+});
+
+it("rejects reversed creation dates before querying campaigns", async () => {
+  await expect(service.list("ERP", { createdFrom: "2026-12-31", createdTo: "2026-12-30" })).rejects.toThrow("Ngày bắt đầu");
 });

@@ -34,7 +34,7 @@ export const studioPlansSchema = Joi.array().min(1).max(450).unique("post").item
     ratio: Joi.string().valid("9:16", "16:9").required(),
     prompt: Joi.string().trim().max(10000).optional(),
   }),
-  Joi.object({ post, tool: Joi.valid("edit-image").required(), ratio: original, prompt: prompt.min(3).required(),
+  Joi.object({ post, tool: Joi.valid("edit-image").required(), ratio: original, prompt: prompt.min(3).optional(),
     mode: Joi.valid("custom", "erase", "remove-background", "change-background", "enhance").required(),
     refs: Joi.array().length(1).items(ref("image")).required() }),
   Joi.object({ post, tool: Joi.valid("chart").required(), ratio: original, prompt,

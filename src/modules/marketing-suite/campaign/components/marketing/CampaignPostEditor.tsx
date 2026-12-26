@@ -1,3 +1,5 @@
+import { studioPromptSpec } from '../../../../../../shared/marketing-suite/campaign-studio-prompt';
+import type { CampaignStudioPlan } from '../../../../../../shared/marketing-suite/campaign-studio';
 import { lazy, Suspense, useId, useState } from 'react';
 import { Paperclip, Pencil, Sparkles, X } from 'lucide-react';
 import { toast } from '../../../../../pages/Toast';
@@ -25,11 +27,13 @@ type Props = {
   post: TimelinePost;
   images: string[];
   video?: boolean;
+  canUseVisualTools?: boolean;
   canUseMarketingTools?: boolean;
   awaitingIgenCut?: boolean;
   row?: CampaignSheetRow;
   preview?: {
     title?: string; caption?: string; mediaType?: string; mediaPrompt?: string;
+    studioPlan?: CampaignStudioPlan; mediaSource?: string;
     studioImagePrompt?: string; studioVideoPrompt?: string;
   };
   onChooseMedia?: () => void;
@@ -47,9 +51,11 @@ type Mode = 'copy' | 'image' | 'studio';
 function postPrompts(post: TimelinePost, preview: Props['preview'], row?: CampaignSheetRow) {
   const copy = [...new Set([preview?.title, preview?.caption].filter(Boolean))].join('\n') || post.topicBrief;
   const video = ['video', 'human-video'].includes(String(preview?.mediaType || row?.system.mediaType)) || post.platform === 'TikTok';
+  const spec = preview?.studioPlan && studioPromptSpec(preview.studioPlan);
   const legacy = preview?.mediaPrompt || row?.system.mediaPrompt;
   function resolve(key: PromptKey, matching: boolean, fallback: string, limit: number) {
-    const candidates = [row?.fields[key]?.value, row?.system[key], preview?.[key], matching && legacy];
+    const candidates = [row?.fields[key]?.value, row?.system[key], preview?.[key], spec?.field === key && preview?.studioPlan?.prompt, !spec && matching && legacy];
+    if (spec?.field === key) fallback = spec.guidance + '\n' + copy;
     const saved = candidates.find((value): value is string => typeof value === 'string' && !!value.trim());
     return (saved || fallback).slice(0, limit);
   }
@@ -161,7 +167,7 @@ export function CampaignPostEditor(props: Props) {
   );
 }
 
-function PostStudio({ post, row, campaign, preview, images, video, canUseMarketingTools, onSaved, close, editImage }: Props & {
+function PostStudio({ post, row, campaign, preview, images, video, canUseVisualTools, canUseMarketingTools, onSaved, close, editImage }: Props & {
   row: CampaignSheetRow; close: () => void; editImage: () => void;
 }) {
   const id = useId();
@@ -173,6 +179,9 @@ function PostStudio({ post, row, campaign, preview, images, video, canUseMarketi
   const imageOnly = post.platform === 'Zalo';
   const draft = initialDraft(row, post, campaign.timezone, preview);
   const prompt = videoOnly ? draft.studioVideoPrompt : draft.studioImagePrompt;
+  const imagePrompt = preview?.studioPlan && preview.studioPlan.tool !== 'image'
+    ? ['Tạo ảnh minh họa cho bài viết sau.', draft.title, draft.bodyText || post.topicBrief].filter(Boolean).join('\n')
+    : draft.studioImagePrompt;
 
   async function select(result: StudioPostResult) {
     if (loading) return;
@@ -198,9 +207,9 @@ function PostStudio({ post, row, campaign, preview, images, video, canUseMarketi
         </button>
       </header>
       <Suspense fallback={<p role="status" className="p-4 text-sm">Đang mở AI Studio…</p>}>
-        <StudioPostContext.Provider value={{ prompt, videoPrompt: draft.studioVideoPrompt, vertical: videoOnly, select }}>
+        <StudioPostContext.Provider value={{ prompt, imagePrompt, plan: preview?.studioPlan, videoPrompt: draft.studioVideoPrompt, vertical: videoOnly, select }}>
           <Studio campaignMedia campaignKind={videoOnly ? 'video' : imageOnly ? 'image' : undefined}
-            onCampaignTool={name => { setTool(name); setError(''); }} canUseMarketingTools={canUseMarketingTools} />
+            onCampaignTool={name => { setTool(name); setError(''); }} canUseVisualTools={canUseVisualTools} canUseMarketingTools={canUseMarketingTools} />
         </StudioPostContext.Provider>
       </Suspense>
       <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-outline-variant p-3 text-xs">
@@ -222,6 +231,14 @@ function EditDialog({ post, campaign, images, row, preview, mode, onSaved, onClo
   const id = useId();
   const [original] = useState(() => initialDraft(row, post, campaign.timezone || 'Asia/Ho_Chi_Minh', preview));
   const [draft, setDraft] = useState(original);
+  const spec = preview?.studioPlan && studioPromptSpec(preview.studioPlan);
+  const source = preview?.mediaSource || row.system.mediaSource;
+  const activeFields = promptFields.filter(item => {
+    if (source && source !== 'ai') return false;
+    if (preview?.studioPlan) return item.key === spec?.field;
+    if (source === 'ai') return item.key === (['video', 'human-video'].includes(String(preview?.mediaType || row.system.mediaType)) ? 'studioVideoPrompt' : 'studioImagePrompt');
+    return item.exclude !== post.platform;
+  });
   const [instruction, setInstruction] = useState('');
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -260,7 +277,7 @@ function EditDialog({ post, campaign, images, row, preview, mode, onSaved, onClo
       slotId: post._id, expectedRevision: row.revision, targetFieldKeys: [...keys],
       overwritePolicy: 'suggest_only', postDraft: { title, bodyText, scheduledAt }, idempotencyKey: crypto.randomUUID(),
       instruction: promptRequest
-        ? [guidance[target], 'Bám sát bản bài viết hiện tại và nhận diện thương hiệu. Chỉ trả về prompt, tối đa 1500 ký tự.',
+        ? [spec ? 'Viết prompt bằng tiếng Việt. ' + spec.guidance : guidance[target], 'Bám sát bản bài viết hiện tại và nhận diện thương hiệu. Chỉ trả về prompt, tối đa 1500 ký tự.',
           instruction.trim(), 'Prompt hiện tại: ' + draft[target]].join('\n').slice(0, 3000)
         : instruction.trim() || guidance[target],
     });
@@ -369,22 +386,22 @@ function EditDialog({ post, campaign, images, row, preview, mode, onSaved, onClo
               {(!canSchedule || editable.length < 2) && <p className="text-pretty text-xs text-on-surface-variant">
                 Các trường bị khóa hoặc lịch đã duyệt không thể chỉnh sửa.
               </p>}
-              <details open={draft.title !== original.title || draft.bodyText !== original.bodyText}
+              {activeFields.length > 0 && <details open={draft.title !== original.title || draft.bodyText !== original.bodyText}
                 className="space-y-3 rounded-lg border border-outline-variant p-3">
                 <summary className="cursor-pointer font-medium focus-visible:outline-2 focus-visible:outline-primary">Prompt AI</summary>
-                {promptFields.filter(item => item.exclude !== post.platform).map(({ key, label, limit }) => (
+                {activeFields.map(({ key, label, limit }) => (
                   <div key={key} className="space-y-2">
-                    <label className="block">{label}
+                    <label className="block">{spec?.label || label}
                       <textarea className={field} rows={4} maxLength={limit} value={draft[key]} disabled={row.fields[key]?.locked}
                         onChange={event => setDraft({ ...draft, [key]: event.target.value })} />
                     </label>
                     <button type="button" className={button} disabled={row.fields[key]?.locked}
                       onClick={() => void run('AI đang viết prompt…', () => suggest(key))}>
-                      AI viết lại {label.toLowerCase()}
+                      AI viết lại {(spec?.label || label).toLowerCase()}
                     </button>
                   </div>
                 ))}
-              </details>
+              </details>}
             </>
           )}
           <label className="block">{imageMode ? 'Yêu cầu cho AI (ít nhất 2 ký tự)' : 'Yêu cầu cho AI'}

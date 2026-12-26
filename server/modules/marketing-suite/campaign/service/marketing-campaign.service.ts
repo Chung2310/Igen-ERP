@@ -1,3 +1,5 @@
+import { resolveStudioPrompts, studioPromptSpec } from "../../../../../shared/marketing-suite/campaign-studio-prompt";
+import { defaultStudioPlan } from "../../../../../shared/marketing-suite/campaign-studio";
 import { CampaignSheetRowModel } from "../model/campaign-content-sheet.model";
 import { resolveInitialMediaType, resolvePostMedia, type PostMedia } from "./campaign-initial-media";
 import { companyModuleEnabled } from "../../shared/access";
@@ -6,7 +8,7 @@ import { randomUUID } from "crypto";
 import mongoose from "mongoose";
 import jwt from "jsonwebtoken";
 import { MarketingCampaignModel } from "../model/marketing-campaign.model.ts";
-import { listRenderDevices, waitingRenderCampaigns, RenderTask, validateAssignments, validateSources, type RenderInput } from "./igencut-render";
+import { campaignRenderJobs, listRenderDevices, waitingRenderCampaigns, RenderTask, validateAssignments, validateSources, type RenderInput } from "./igencut-render";
 import { MarketingCampaignSlotModel } from "../model/marketing-campaign-slot.model.ts";
 import { SocialIntegrationModel } from "../../shared/model/social-integration.model.ts";
 import { MarketingContentModel } from "../model/marketing-content.model.ts";
@@ -294,6 +296,7 @@ export const marketingCampaignService = {
     const prompts = new Map(input.studioPrompts?.map(item => [item.post, item]));
     const devices = edits.length ? await listRenderDevices(createdBy) : [];
     const videoPosts = validateAssignments(edits, schedule.length, devices);
+    const renderJobs = campaignRenderJobs(edits, devices);
     const entries = input.postMedia ?? input.initialMediaUrls?.map((url, index) => ({ post: index + 1, urls: [url] })) ?? [];
     const uploads = resolvePostMedia(companyCode, createdBy, entries, schedule,
       (input.imageMode === "order" || !!input.studioFilePosts?.length) && !initialVideoUrl, videoPosts);
@@ -391,7 +394,26 @@ export const marketingCampaignService = {
       CampaignMatrixGeneratorService.generateMatrix(planningBrief, schedule.length),
     ]);
     const matrixSlots = new Set<number>();
+    const postPlans = schedule.map((slot, index) => {
+      const post = index + 1;
+      if (uploads.has(index) || initialVideoUrl || videoPosts.has(post) || imageMode !== "ai") return;
+      if (input.studioPlans) return plans.get(post);
+      if (slot.platform === "Facebook" && input.mediaPolicy === "text") return;
+      const tool = input.aiMediaTypes?.[index] || (slot.platform === "TikTok" || input.mediaPolicy === "video" ? "video" : "image");
+      return defaultStudioPlan(post, tool, tool === "video" ? "9:16" : input.studioImageRatio || "1:1");
+    });
+    const slideRequests = new Map(renderJobs.filter(job => job.status === "awaiting_approval")
+      .map(job => [job.posts[0], { brief: job.notes, style: job.styleName, ratio: job.aspectRatio }]));
     const aiStrategy = await geminiService.generateScheduledCampaign({
+      slideRequests,
+      studioRequests: postPlans.map((plan, index) => {
+        if (!plan) return null;
+        const spec = studioPromptSpec(plan);
+        if (!spec) return null;
+        const saved = prompts.get(index + 1);
+        const supplied = spec.field === "studioVideoPrompt" ? saved?.video : saved?.image;
+        return { field: spec.field, guidance: plan.prompt?.trim() || supplied?.trim() ? "" : spec.guidance };
+      }),
       async fillMissingTopic(index: number) {
         const angles = contentMatrix.flatMap(p => p.angles.map(angle => ({
           pillar: p.pillar, objective: p.direction, topicBrief: angle.title,
@@ -443,7 +465,7 @@ export const marketingCampaignService = {
     const campaign = await MarketingCampaignModel.create({
       companyCode,
       createdBy,
-      renderCount: edits.length,
+      renderCount: renderJobs.length,
       renderOnApproval: Boolean(edits.length && immediateSchedule),
       title: strategy.campaignTitle,
       sourceBrief: input.sourceBrief,
@@ -493,6 +515,13 @@ export const marketingCampaignService = {
       const slots = await MarketingCampaignSlotModel.insertMany(schedule.map((scheduledSlot, index) => {
         const brief = strategy.slots[index];
         const plan = plans.get(index + 1);
+        const promptPlan = postPlans[index];
+        const supplied = prompts.get(index + 1);
+        const isVideo = promptPlan?.tool === "video";
+        const studioPrompts = promptPlan
+          ? resolveStudioPrompts(promptPlan, brief.topicBrief, isVideo ? brief.studioVideoPrompt : brief.studioImagePrompt,
+            isVideo ? supplied?.video : supplied?.image)
+          : { studioImagePrompt: "", studioVideoPrompt: "" };
         const integrationId = primaryIntegrationIds[scheduledSlot.platform];
         const slotId = new mongoose.Types.ObjectId();
 
@@ -527,8 +556,7 @@ export const marketingCampaignService = {
           integrationId,
           pillar: brief.pillar,
           studioPlan: plan,
-          studioImagePrompt: (plan?.tool !== "video" && plan?.prompt) || prompts.get(index + 1)?.image || brief.studioImagePrompt,
-          studioVideoPrompt: (plan?.tool === "video" && plan.prompt) || prompts.get(index + 1)?.video || brief.studioVideoPrompt,
+          ...studioPrompts,
           objective: brief.objective,
           topicBrief: matchingAngle ? `${matchingAngle.title} — ${brief.topicBrief}` : brief.topicBrief,
           funnelStage,
@@ -551,8 +579,12 @@ export const marketingCampaignService = {
       const onlineDevices = edits.length ? devices.length : undefined;
       if (edits.length) {
         await mongoose.connection.transaction(async session => {
-          await RenderTask.insertMany(edits.map(edit => ({
+          await RenderTask.insertMany(renderJobs.map(edit => ({
             ...edit, owner: createdBy, company: companyCode, campaign: String(campaign._id),
+            ...(edit.status === "awaiting_approval" ? {
+              slideBrief: edit.notes,
+              notes: strategy.slots[edit.posts[0] - 1].slideScript || "",
+            } : {}),
             targetDeviceName: edit.targetDevice ? deviceNames.get(edit.targetDevice) : undefined,
             slots: edit.posts.map(post => String(slots[post - 1]._id)),
           })), { session });
@@ -572,7 +604,7 @@ export const marketingCampaignService = {
         console.error("[Marketing Campaign] Unable to enqueue the initial batch:", error);
       }
 
-      return { campaign: {...campaign.toObject(), waitingForIgenCut:edits.length > 0}, slots, preparation, onlineDevices };
+      return { campaign: {...campaign.toObject(), waitingForIgenCut:renderJobs.some(job => job.status === "waiting")}, slots, preparation, onlineDevices };
     } catch (error) {
       await MarketingCampaignSlotModel.deleteMany({ campaignId: campaign._id, companyCode });
       await MarketingCampaignModel.deleteOne({ _id: campaign._id, companyCode });
@@ -618,7 +650,7 @@ export const marketingCampaignService = {
     return campaign;
   },
 
-  async list(companyCode: string, query?: { page?: number; limit?: number; search?: string; status?: string }) {
+  async list(companyCode: string, query?: { page?: number; limit?: number; search?: string; status?: string; createdFrom?: string; createdTo?: string }) {
     const page = Math.max(1, Number(query?.page || 1));
     const limit = Math.max(1, Math.min(100, Number(query?.limit || 10)));
     const skip = (page - 1) * limit;
@@ -626,9 +658,17 @@ export const marketingCampaignService = {
     const search = query?.search?.trim().slice(0, 100);
     const statuses: MarketingCampaignStatus[] = ["draft", "preparing", "active", "paused", "completed", "cancelled", "failed"];
     const status = statuses.find(value => value === query?.status);
+    const from = query?.createdFrom && zonedLocalTimeToUtc(query.createdFrom, "00:00", "Asia/Ho_Chi_Minh");
+    const through = query?.createdTo && zonedLocalTimeToUtc(query.createdTo, "23:59", "Asia/Ho_Chi_Minh");
+    if (from && through && from > through) throw new Error("Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.");
+    const createdAt = {
+      ...(from ? { $gte: from } : {}),
+      ...(through ? { $lt: new Date(through.getTime() + 60_000) } : {}),
+    };
     const filter = {
       companyCode,
       ...(status ? { status } : {}),
+      ...(from || through ? { createdAt } : {}),
       ...(search ? { title: { $regex: escapeRegex(search), $options: "i" } } : {}),
     };
     const [campaignDocs, total] = await Promise.all([
@@ -828,7 +868,7 @@ export const marketingCampaignService = {
     }
 
     if (action === "cancel") {
-      if (campaign.renderCount) await RenderTask.updateMany({ campaign: campaignId, company: companyCode, status: { $in: ["waiting","running","failed"] } }, { $set: { status:"cancelled",error:"Chiến dịch đã hủy." } });
+      if (campaign.renderCount) await RenderTask.updateMany({ campaign: campaignId, company: companyCode, status: { $in: ["awaiting_approval","waiting","running","failed"] } }, { $set: { status:"cancelled",error:"Chiến dịch đã hủy." } });
       await MarketingCampaignSlotModel.updateMany(
         { campaignId, companyCode, status: { $in: ACTIVE_SLOT_STATUSES } },
         {

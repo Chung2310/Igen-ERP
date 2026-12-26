@@ -224,3 +224,23 @@ test('replacing one shared video isolates its source and keeps editing settings'
   expect(rows[1].file).toBe(file);
   expect(replaceVideoSource(rows, 2, 'unused')[1].file).toBeUndefined();
 });
+
+test('reviews and submits only the edited script for the selected post', async () => {
+  const tasks = [1,2].map(n=>({_id:'task'+n, posts:[n], slots:['slot'+n], status:'awaiting_approval' as const, progress:0, notes:'Kịch bản '+n}));
+  vi.spyOn(api,'renderTasks').mockResolvedValue({online:1,busy:0,tasks});
+  const approve = vi.spyOn(api,'approveSlide').mockRejectedValueOnce(new Error('Thử lại')).mockResolvedValue(true);
+  render(<RenderProgress campaign="demo"><SlotRenderProgress slotId="slot2" /></RenderProgress>);
+  fireEvent.click(await screen.findByText('Xem và duyệt bài 2'));
+  const script = screen.getByDisplayValue('Kịch bản 2');
+  const submit = screen.getByText('Duyệt và gửi iGenCut');
+  fireEvent.change(script,{target:{value:' '}});
+  fireEvent.click(submit);
+  expect(approve).not.toHaveBeenCalled();
+  fireEvent.change(script,{target:{value:'Slide 1 đã sửa'}});
+  fireEvent.click(submit);
+  await screen.findByText('Thử lại');
+  expect(approve).toHaveBeenCalledWith('demo','task2','Slide 1 đã sửa');
+  fireEvent.click(submit);
+  await screen.findByText('Xem và duyệt bài 1');
+  expect(approve).toHaveBeenCalledTimes(2);
+});

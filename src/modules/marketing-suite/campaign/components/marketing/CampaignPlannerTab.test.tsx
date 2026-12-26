@@ -11,7 +11,6 @@ import * as videoApi from '../../../../../components/common/assistantStudioVideo
 import { CampaignStudioDialog } from './CampaignStudioDialog';
 
 vi.mock('./CampaignDetailModal', () => ({ default: ({ isOpen }: { isOpen: boolean }) => isOpen ? <div role="dialog">Chi tiết đã mở</div> : null }));
-vi.mock('./CampaignItem', () => ({ default: () => null }));
 vi.mock('../../../shared/components/common/MarketingDialog', () => ({
   MarketingDialog: ({ children }: React.PropsWithChildren) => <div role="dialog">{children}</div>,
 }));
@@ -1002,16 +1001,28 @@ it('filters the history dialog and confirms deletion with retry', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Lịch sử chiến dịch' }));
   const dialog = within(screen.getByRole('dialog', { name: 'Lịch sử chiến dịch' }));
   await dialog.findByText(/Chưa có chiến dịch nào/);
+  fireEvent.click(dialog.getByLabelText('Ngày tạo từ'));
+  fireEvent.click(dialog.getByText('Hôm nay'));
+  await waitFor(() => expect(historyApi.list).toHaveBeenLastCalledWith(1, 20, '', 'all', expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), ''));
+  fireEvent.click(dialog.getByLabelText('Ngày tạo đến'));
+  fireEvent.click(dialog.getByText('Hôm nay'));
+  await waitFor(() => expect(historyApi.list).toHaveBeenLastCalledWith(1, 20, '', 'all', expect.any(String), expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/)));
+  fireEvent.click(dialog.getByText('Xóa bộ lọc'));
   fireEvent.click(dialog.getByLabelText('Lọc theo trạng thái'));
   fireEvent.click(await screen.findByRole('option', { name: 'Bản nháp' }));
-  await waitFor(() => expect(historyApi.list).toHaveBeenLastCalledWith(1, 20, '', 'draft'));
+  await waitFor(() => expect(historyApi.list).toHaveBeenLastCalledWith(1, 20, '', 'draft', '', ''));
   historyApi.list.mockResolvedValueOnce({
-    campaigns: [{ _id: 'summer', title: 'Mùa hè', statistics: { totalSlots: 2, publishedSlots: 0 }, status: 'draft' }],
+    campaigns: [{ _id: 'summer', title: 'Mùa hè', createdAt: '2026-06-01T17:00:00Z', statistics: { totalSlots: 2, publishedSlots: 0 }, status: 'draft' }],
     pagination: { totalPages: 1, total: 1, page: 1 },
   });
   fireEvent.change(dialog.getByRole('searchbox'), { target: { value: 'Mùa' } });
   const remove = await dialog.findByRole('button', { name: 'Xóa chiến dịch Mùa hè' });
-  expect(historyApi.list).toHaveBeenLastCalledWith(1, 20, 'Mùa', 'draft');
+  expect(historyApi.list).toHaveBeenLastCalledWith(1, 20, 'Mùa', 'draft', '', '');
+  expect(remove.closest('.campaign-side-item')?.textContent).toContain('Mùa hè');
+  expect(dialog.getByText('Tạo ngày 2/6/2026')).toBeTruthy();
+  const card = within(remove.closest('li')!);
+  expect(card.getByText('Bản nháp')).toBeTruthy();
+  expect(card.getByText('2 bài')).toBeTruthy();
   fireEvent.click(remove);
   fireEvent.click(within(screen.getByRole('alertdialog')).getByText('Hủy'));
   expect(historyApi.remove).not.toHaveBeenCalled();

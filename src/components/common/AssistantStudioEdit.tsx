@@ -1,4 +1,4 @@
-import { useStudioBatch, studioReference } from "./StudioPostContext";
+import { useStudioBatch, useStudioPost, studioReference } from "./StudioPostContext";
 import { useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from "react";
 import { ChevronRight, Download, Heart, LoaderCircle, Plus, X } from "lucide-react";
 import { cn } from "../../modules/student-management/lib/utils";
@@ -88,12 +88,15 @@ export function AssistantStudioEdit({ onBack, historyItem }: { onBack: () => voi
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const initialResult = historyItem?.kind === "edit-image" ? historyItem.payload as EditedResult : null;
   const batch = useStudioBatch();
+  const post = useStudioPost();
+  const configured = post?.plan?.tool === "edit-image" ? post.plan : undefined;
+  const postPrompt = configured ? post?.prompt : undefined;
   const saved = batch?.current?.tool === "edit-image" ? batch.current : undefined;
   const initialImage = saved ? saved.refs?.[0] : batch?.source?.kind === 'image' ? batch.source : undefined;
   const [sourceImage, setSourceImage] = useState(() => initialImage?.dataUrl ?? initialResult?.source ?? "");
   const [fileName, setFileName] = useState(() => initialImage?.name ?? initialResult?.name ?? "");
-  const [mode, setMode] = useState<StudioEditMode>(() => saved?.mode ?? initialResult?.mode ?? "erase");
-  const [prompt, setPrompt] = useState(() => saved?.prompt ?? initialResult?.prompt ?? "");
+  const [mode, setMode] = useState<StudioEditMode>(() => saved?.mode ?? initialResult?.mode ?? configured?.mode ?? "erase");
+  const [prompt, setPrompt] = useState(() => saved?.prompt ?? initialResult?.prompt ?? postPrompt ?? "");
   const [result, setResult] = useState<EditedResult | null>(initialResult);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -163,7 +166,7 @@ export function AssistantStudioEdit({ onBack, historyItem }: { onBack: () => voi
     event.preventDefault();
     if (loading) return;
     if (!sourceImage) { setError("Tải ảnh cần chỉnh sửa lên trước."); return; }
-    if (prompt.trim().length < 3) { setError("Nhập yêu cầu chỉnh sửa ít nhất 3 ký tự."); return; }
+    if ((!batch || prompt.trim()) && prompt.trim().length < 3) { setError("Nhập yêu cầu chỉnh sửa ít nhất 3 ký tự."); return; }
     if (activeEditType.requiresDetails && prompt.trim() === activeEditType.prompt?.trim()) {
       setError(activeEditType.detailsHint || "Bổ sung chi tiết cần chỉnh sửa vào prompt mẫu trước khi tiếp tục.");
       promptRef.current?.focus();
@@ -191,7 +194,7 @@ export function AssistantStudioEdit({ onBack, historyItem }: { onBack: () => voi
   }
 
   function selectEditType(editType: EditType) {
-    const nextPrompt = editType.prompt ?? "";
+    const nextPrompt = batch ? "" : editType.prompt ?? "";
     if (mode === editType.id && prompt.trim() && prompt !== nextPrompt) {
       setError("");
       return;
@@ -286,7 +289,7 @@ export function AssistantStudioEdit({ onBack, historyItem }: { onBack: () => voi
             </label>
             <textarea
               id="studio-edit-prompt"
-              required
+              required={!batch}
               minLength={3}
               maxLength={2000}
               rows={6}
@@ -294,12 +297,12 @@ export function AssistantStudioEdit({ onBack, historyItem }: { onBack: () => voi
               ref={promptRef}
               onChange={e => { setPrompt(e.target.value); setResult(null); setError(""); }}
               disabled={loading}
-              placeholder={activeEditType.hint}
+              placeholder={batch ? "Để trống để AI viết yêu cầu chỉnh sửa theo từng bài…" : activeEditType.hint}
               aria-describedby="studio-edit-prompt-guidance studio-edit-prompt-count"
               className={cn(fieldClass, "min-h-32 resize-none")}
             />
             <p id="studio-edit-prompt-guidance" className="mt-1 text-pretty text-xs text-on-surface-variant">
-              {activeEditType.requiresDetails && prompt.trim() === activeEditType.prompt?.trim()
+              {batch ? "AI sẽ dựa vào nội dung bài và chế độ chỉnh sửa đã chọn." : activeEditType.requiresDetails && prompt.trim() === activeEditType.prompt?.trim()
                 ? activeEditType.detailsHint
                 : "Prompt mẫu đã điền sẵn; bạn có thể chỉnh sửa trước khi gửi."}
             </p>
@@ -313,7 +316,7 @@ export function AssistantStudioEdit({ onBack, historyItem }: { onBack: () => voi
         <div className="shrink-0 border-t border-outline-variant bg-surface-container-lowest p-4 sm:p-5">
           <button
             type="submit"
-            disabled={loading || !sourceImage || prompt.trim().length < 3}
+            disabled={loading || !sourceImage || ((!batch || !!prompt.trim()) && prompt.trim().length < 3)}
             className={cn(
               "inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50",
               focusClass
@@ -354,7 +357,9 @@ export function AssistantStudioEdit({ onBack, historyItem }: { onBack: () => voi
                 <h2 className="text-balance text-lg font-semibold">Ảnh đã chỉnh sửa</h2>
                 <p className="text-sm text-on-surface-variant">{activeEditType.label} · iGenAI</p>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
+                {post && <button type="button" className={cn("rounded-lg bg-primary px-3 py-2 text-sm font-medium text-on-primary hover:bg-primary/90", focusClass)}
+                  onClick={() => post.select({ kind: "image", url: result.url })}>Dùng ảnh cho bài viết</button>}
                 <button
                   type="button"
                   onClick={() => { setResult(null); }}

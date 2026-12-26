@@ -3,7 +3,7 @@ import { ConfirmDialog } from '../../../../../components/common/ConfirmDialog';
 import { ErpModal } from '../../../../../components/common/ErpModal';
 import { cn } from '../../../../student-management/lib/utils';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarClock, History, Loader2, Sparkles, Plus, Trash2, X, Check, ArrowRight } from 'lucide-react';
+import { CalendarClock, History, Loader2, Sparkles, Plus, X, Check, ArrowRight } from 'lucide-react';
 import { socialIntegrationService, SocialIntegration } from '../../../shared/services/socialIntegrationService';
 import { CampaignStatus, marketingCampaignService, MarketingCampaignSummary } from '../../services/marketingCampaignService';
 import { toast } from '../../../../../pages/Toast';
@@ -194,6 +194,8 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
   const [totalPages, setTotalPages] = useState(1);
   const [totalCampaigns, setTotalCampaigns] = useState(0);
   const [filterStatus, setFilterStatus] = useState<'all' | CampaignStatus>('all');
+  const [createdFrom, setCreatedFrom] = useState('');
+  const [createdTo, setCreatedTo] = useState('');
   const [historyOpen, setHistoryOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [listError, setListError] = useState('');
@@ -223,7 +225,10 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
     onConfirm: () => { },
   });
 
+  const hasHistoryFilters = Boolean(search || filterStatus !== 'all' || createdFrom || createdTo);
   const resetFilters = () => {
+    setCreatedFrom('');
+    setCreatedTo('');
     setSearch('');
     setFilterStatus('all');
   };
@@ -267,7 +272,7 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
     }, 120000); // 2 minutes
 
     return () => clearInterval(interval);
-  }, [currentPage, campaigns, search, filterStatus]);
+  }, [currentPage, campaigns, search, filterStatus, createdFrom, createdTo]);
 
   // Polling for campaign detail modal
   useEffect(() => {
@@ -296,7 +301,7 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
     setListError('');
     setLoadingCampaigns(true);
     try {
-      const result = await marketingCampaignService.list(page, CAMPAIGNS_PER_PAGE, search, filterStatus);
+      const result = await marketingCampaignService.list(page, CAMPAIGNS_PER_PAGE, search, filterStatus, createdFrom, createdTo);
       if (request !== listRequest.current) return;
       setCampaigns(result.campaigns);
       setTotalPages(result.pagination.totalPages);
@@ -371,7 +376,7 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
       clearTimeout(timer);
       listRequest.current++;
     };
-  }, [search, filterStatus, historyOpen]);
+  }, [search, filterStatus, createdFrom, createdTo, historyOpen]);
 
   const loadScript = (src: string, globalVar: string): Promise<unknown> => {
     return new Promise((resolve, reject) => {
@@ -920,7 +925,10 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
       let nextStep = isSinglePost
         ? 'AI đang viết bài. Bạn có thể xem và chỉnh sửa bản nháp trước khi bấm “Khởi chạy”.'
         : 'AI đang viết nội dung từng bài. Bạn có thể xem và chỉnh sửa trong chi tiết chiến dịch. Bài chỉ được đăng sau khi bạn khởi chạy.';
-      if (renderVideos.length) {
+      if (renderVideos.some(video => video.aspectRatio)) {
+        nextStep += ' Mở chi tiết chiến dịch để xem, sửa và duyệt kịch bản slide từng bài trước khi gửi iGenCut.';
+      }
+      if (renderVideos.some(video => !video.aspectRatio)) {
         nextStep += (nextStep ? ' ' : '') + (result.onlineDevices === 0
           ? 'Đang chờ iGenCut. Hãy mở iGenCut trên máy tính và đăng nhập bằng tài khoản đã tạo chiến dịch để bắt đầu dựng video.'
           : `Video đã vào hàng chờ dựng trên iGenCut. Bạn có ${result.onlineDevices} máy đang kết nối.`);
@@ -1533,11 +1541,24 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
             <StyledSelect ariaLabel="Lọc theo trạng thái" value={filterStatus} options={statusFilterOptions}
               onChange={value => setFilterStatus(value as 'all' | CampaignStatus)} className="h-9" />
           </div>
+          <fieldset className="grid min-w-0 grid-cols-2 gap-2">
+            <legend className="sr-only">Lọc theo ngày tạo chiến dịch</legend>
+            <div className="min-w-0">
+              <span className="mb-1 block text-xs font-medium text-on-surface-variant">Ngày tạo từ</span>
+              <DateInput24 ariaLabel="Ngày tạo từ" value={createdFrom} onChange={setCreatedFrom} max={createdTo || undefined}
+                className="rounded-lg border-outline-variant! bg-surface-container-lowest! focus-within:border-primary! focus-within:ring-0!" />
+            </div>
+            <div className="min-w-0">
+              <span className="mb-1 block text-xs font-medium text-on-surface-variant">Đến ngày</span>
+              <DateInput24 ariaLabel="Ngày tạo đến" value={createdTo} onChange={setCreatedTo} min={createdFrom || undefined}
+                className="rounded-lg border-outline-variant! bg-surface-container-lowest! focus-within:border-primary! focus-within:ring-0!" />
+            </div>
+          </fieldset>
           <div className="flex items-center justify-between gap-2 text-sm text-on-surface-variant">
             <span role="status" className="tabular-nums">
               {loadingCampaigns ? 'Đang tải chiến dịch…' : listError ? '' : totalCampaigns + ' chiến dịch'}
             </span>
-            {(search || filterStatus !== 'all') && (
+            {hasHistoryFilters && (
               <button type="button" onClick={resetFilters} className="rounded-lg px-2 py-1 font-medium text-on-surface hover:bg-surface-container focus-visible:outline-2 focus-visible:outline-primary">Xóa bộ lọc</button>
             )}
           </div>
@@ -1547,22 +1568,16 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
             </div>
           ) : !loadingCampaigns && (campaigns.length === 0 ? (
             <p className="py-8 text-center text-pretty text-sm text-on-surface-variant">
-              {search || filterStatus !== 'all' ? 'Không tìm thấy chiến dịch phù hợp. Hãy thử xóa bộ lọc.' : 'Chưa có chiến dịch nào. Nhập ý tưởng ở khung tạo chiến dịch để bắt đầu.'}
+              {hasHistoryFilters ? 'Không tìm thấy chiến dịch phù hợp. Hãy thử xóa bộ lọc.' : 'Chưa có chiến dịch nào. Nhập ý tưởng ở khung tạo chiến dịch để bắt đầu.'}
             </p>
           ) : (
             <>
-              <ul className="max-h-[50dvh] space-y-1 overflow-y-auto overscroll-contain">
+              <ul className="max-h-[50dvh] space-y-2 overflow-y-auto overscroll-contain">
                 {campaigns.map(campaign => (
-                  <li key={campaign._id} className="flex items-center gap-2">
-                    <div className="min-w-0 flex-1">
-                      <CampaignItem campaign={campaign} statusLabel={statusLabel} onOpenDetail={setSelectedCampaignId}
-                        onLifecycle={handleLifecycle} compact selected={chatCampaign?._id === campaign._id} />
-                    </div>
-                    <button type="button" title="Xóa chiến dịch" aria-label={'Xóa chiến dịch ' + campaign.title}
-                      onClick={() => { setDeleteError(''); setToDelete(campaign); }}
-                      className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-error hover:bg-error/10 focus-visible:outline-2 focus-visible:outline-primary">
-                      <Trash2 size={16} aria-hidden="true" />
-                    </button>
+                  <li key={campaign._id}>
+                    <CampaignItem campaign={campaign} statusLabel={statusLabel} onOpenDetail={setSelectedCampaignId}
+                      onDelete={() => { setDeleteError(''); setToDelete(campaign); }}
+                      onLifecycle={handleLifecycle} compact selected={chatCampaign?._id === campaign._id} />
                   </li>
                 ))}
               </ul>
@@ -1601,6 +1616,7 @@ export default function CampaignPlannerTab({ userProfile, canUseMarketingTools =
       )}
 
       <CampaignDetailModal
+        canUseVisualTools={userProfile?.canUseAssistantVisualTools}
         canUseMarketingTools={canUseMarketingTools}
         isOpen={Boolean(selectedCampaignId)}
         onClose={() => setSelectedCampaignId(null)}

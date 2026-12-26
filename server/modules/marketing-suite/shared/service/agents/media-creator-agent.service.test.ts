@@ -104,8 +104,8 @@ it("turns a configured infographic into one image using the selected tier", asyn
   expect(mocks.image).toHaveBeenCalledExactlyOnceWith({ prompt: expect.stringMatching(/infographic.*\nQuy trình/), count: 1, aspectRatio: "9:16", tier: "nano-banana-pro-2k" });
 });
 
-const extra = vi.hoisted(() => ({ submit: vi.fn(), status: vi.fn(), refs: vi.fn() }));
-vi.mock("../../../campaign/service/campaign-studio-tools", () => ({ submitVideo: extra.submit, checkVideo: extra.status }));
+const extra = vi.hoisted(() => ({ processImage: vi.fn(), submit: vi.fn(), status: vi.fn(), refs: vi.fn() }));
+vi.mock("../../../campaign/service/campaign-studio-tools", () => ({ processImage: extra.processImage, submitVideo: extra.submit, checkVideo: extra.status }));
 vi.mock("../../../campaign/service/campaign-studio-references", () => ({ readReferences: extra.refs }));
 
 it("keeps presenter jobs across retries without submitting a second video", async () => {
@@ -171,4 +171,15 @@ it.each(["single", "campaign"])("continues %s video from the last frame and resu
   expect(video.frame).toHaveBeenCalledExactlyOnceWith("a");
   expect(video.merge).toHaveBeenCalledExactlyOnceWith(["a","b"], "720p", "9:16");
   expect(video.upload).toHaveBeenCalledOnce();
+});
+
+it.each(["chart", "edit-image"])("sends the revised post prompt to %s with its original settings", async tool => {
+  mocks.find.mockResolvedValue({ save: vi.fn() });
+  extra.processImage.mockResolvedValue({ url: "data:image/png;base64,AAAA" });
+  video.upload.mockResolvedValue("https://example.test/result.png");
+  const slot = { mediaType: "image", studioImagePrompt: "Yêu cầu mới",
+    studioPlan: { post: 2, tool, ratio: "original", prompt: "Yêu cầu cũ" },
+  } as IMarketingCampaignSlot;
+  await MediaCreatorAgentService.createMedia(slot, { createdBy: "test", companyCode: "ERP" } as IMarketingCampaign);
+  expect(extra.processImage).toHaveBeenCalledWith(expect.objectContaining({ tool, post: 2, prompt: "Yêu cầu mới" }), "test", "ERP");
 });

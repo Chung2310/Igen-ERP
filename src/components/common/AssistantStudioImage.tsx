@@ -172,14 +172,15 @@ const aspectRatioOptions = studioImageRatios.map(ratio => ({
 export function AssistantStudioImage({ onBack, historyItem, initialStyleId }: { onBack: () => void; historyItem?: AssistantStudioCreationRecord | null; initialStyleId?: string | null }) {
   const initialStyle = initialStyleId ? allStyleSamples.find(sample => sample.id === initialStyleId) : undefined;
   const { favoriteIds, toggleFavorite } = useAssistantStudioStyleFavorites("create-image");
+  const campaignPost = useContext(StudioPostContext);
+  const configured = campaignPost?.plan?.tool === "image" ? campaignPost.plan : undefined;
   const batch = useStudioBatch();
   const saved = batch?.current?.tool === "image" ? batch.current : undefined;
   const initialImage = saved ? saved.refs?.[0] : batch?.source?.kind === 'image' ? batch.source : undefined;
-  const [aspectRatio, setAspectRatio] = useState<StudioImageRequest["aspectRatio"]>(saved?.ratio ?? initialStyle?.aspectRatio ?? "1:1");
-  const [count, setCount] = useState(saved?.count ?? 1);
-  const [tier, setTier] = useState<AssistantImageTier>(saved?.tier ?? "nano-banana-21-1k");
-  const campaignPost = useContext(StudioPostContext);
-  const [prompt, setPrompt] = useState(() => saved?.prompt ?? historyItem?.prompt ?? initialStyle?.prompt ?? campaignPost?.prompt.slice(0, 2000) ?? "");
+  const [aspectRatio, setAspectRatio] = useState<StudioImageRequest["aspectRatio"]>(saved?.ratio ?? configured?.ratio ?? initialStyle?.aspectRatio ?? "1:1");
+  const [count, setCount] = useState(saved?.count ?? configured?.count ?? 1);
+  const [tier, setTier] = useState<AssistantImageTier>(saved?.tier ?? configured?.tier ?? "nano-banana-21-1k");
+  const [prompt, setPrompt] = useState(() => saved?.prompt ?? historyItem?.prompt ?? initialStyle?.prompt ?? (campaignPost?.imagePrompt ?? campaignPost?.prompt)?.slice(0, 2000) ?? "");
   const [selectedStyleId, setSelectedStyleId] = useState<string | null>(initialStyle?.id ?? null);
   const [referenceImage, setReferenceImage] = useState(initialImage?.dataUrl ?? "");
   const [referenceName, setReferenceName] = useState(initialImage?.name ?? "");

@@ -1,4 +1,4 @@
-import { useStudioBatch } from "./StudioPostContext";
+import { useStudioBatch, useStudioPost } from "./StudioPostContext";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown, Download, LoaderCircle, Plus } from "lucide-react";
@@ -80,15 +80,18 @@ function EmptyArtwork() {
 }
 export function AssistantStudioInfographic({ onBack, historyItem }: { onBack: () => void; historyItem?: AssistantStudioCreationRecord | null }) {
   const batch = useStudioBatch();
+  const post = useStudioPost();
+  const configured = post?.plan?.tool === "infographic" ? post.plan : undefined;
+  const postPrompt = configured ? post?.prompt : undefined;
   const saved = batch?.current?.tool === "infographic" ? batch.current : undefined;
-  const [prompt, setPrompt] = useState(() => saved?.prompt ?? historyItem?.prompt ?? "");
-  const [layoutId, setLayoutId] = useState<Layout["id"]>((saved?.layout as Layout["id"]) ?? "auto");
+  const [prompt, setPrompt] = useState(() => saved?.prompt ?? historyItem?.prompt ?? postPrompt ?? "");
+  const [layoutId, setLayoutId] = useState<Layout["id"]>(((saved?.layout ?? configured?.layout) as Layout["id"]) ?? "auto");
   const [layoutOpen, setLayoutOpen] = useState(false);
   const [portalRoot, setPortalRoot] = useState<HTMLElement | null>(null);
   const [menuPos, setMenuPos] = useState({ top: 0, left: 0, width: 460, maxHeight: 420 });
   const layoutTriggerRef = useRef<HTMLButtonElement>(null);
   const layoutMenuRef = useRef<HTMLDivElement>(null);
-  const [ratio, setRatio] = useState<StudioImageRequest["aspectRatio"]>(saved?.ratio ?? "3:4");
+  const [ratio, setRatio] = useState<StudioImageRequest["aspectRatio"]>(saved?.ratio ?? configured?.ratio ?? "3:4");
   const [result, setResult] = useState<Result | null>(() => historyItem?.kind === "infographic" ? historyItem.payload as Result : null);
   const [history, setHistory] = useState<Result[]>(() => historyItem?.kind === "infographic" ? [historyItem.payload as Result] : []);
   const [showHistory, setShowHistory] = useState(false);
@@ -147,7 +150,7 @@ export function AssistantStudioInfographic({ onBack, historyItem }: { onBack: ()
   async function createInfographic(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const content = prompt.trim();
-    if (content.length < 3 || loading) return;
+    if (((!batch || content) && content.length < 3) || loading) return;
     setError("");
     setLoading(true);
     setShowHistory(false);
@@ -183,10 +186,10 @@ export function AssistantStudioInfographic({ onBack, historyItem }: { onBack: ()
     <form onSubmit={createInfographic} aria-label="Thiết lập tạo infographic" className="flex min-w-0 flex-col gap-4 border-b border-outline-variant bg-surface-container-lowest p-4 sm:p-5 lg:min-h-full lg:max-h-[calc(100dvh-5.5rem)] lg:overflow-y-auto lg:border-b-0 lg:border-r">
       <AssistantStudioBreadcrumb title="Tạo infographic" onBack={onBack} />
       <div>
-        <label htmlFor="studio-infographic-prompt" className="mb-1 block text-sm font-medium">Nội dung cần thể hiện <span className="text-error">*</span></label>
+        <label htmlFor="studio-infographic-prompt" className="mb-1 block text-sm font-medium">Nội dung cần thể hiện {!batch && <span className="text-error">*</span>}</label>
         <textarea
           id="studio-infographic-prompt"
-          required
+          required={!batch}
           minLength={3}
           maxLength={1500}
           rows={9}
@@ -194,7 +197,7 @@ export function AssistantStudioInfographic({ onBack, historyItem }: { onBack: ()
           onChange={event => { setPrompt(event.target.value); setError(""); }}
           disabled={loading}
           aria-describedby="studio-infographic-count"
-          placeholder="Ví dụ: Quy trình kê khai thuế của hộ kinh doanh, gồm các bước, thời hạn và lưu ý quan trọng…"
+          placeholder={batch ? "Để trống để AI viết nội dung infographic theo từng bài…" : "Ví dụ: Quy trình kê khai thuế của hộ kinh doanh, gồm các bước, thời hạn và lưu ý quan trọng…"}
           className="min-h-52 w-full resize-y rounded-md border border-outline-variant bg-surface-container-lowest px-3 py-3 text-sm text-on-surface placeholder:text-slate-400 dark:placeholder:text-on-surface-variant/55 focus:border-primary focus:outline-none"
         />
         <div className="mt-1 flex justify-end text-xs text-on-surface-variant">
@@ -276,12 +279,15 @@ export function AssistantStudioInfographic({ onBack, historyItem }: { onBack: ()
         )}
       </div>
       <div><span className="mb-1 block text-sm font-medium">Tỷ lệ khung hình</span><StyledSelect appearance="erp" ariaLabel="Tỷ lệ infographic" value={ratio} onChange={value => setRatio(value as StudioImageRequest["aspectRatio"])} disabled={loading} options={[{ value: "3:4", label: "3:4 · Dọc" }, { value: "9:16", label: "9:16 · Dọc dài" }, { value: "1:1", label: "1:1 · Vuông" }, { value: "16:9", label: "16:9 · Ngang" }, { value: "4:3", label: "4:3 · Ngang gọn" }]} className="h-10 rounded-md" /></div>
-      <button type="submit" disabled={loading || prompt.trim().length < 3} className={cn("inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50 lg:sticky lg:bottom-0 lg:z-10 lg:mt-auto", focusClass)}>{loading ? <><LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />Đang tạo infographic…</> : batch ? "Lưu cấu hình" : "Tạo infographic"}</button>
+      <button type="submit" disabled={loading || ((!batch || !!prompt.trim()) && prompt.trim().length < 3)} className={cn("inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50 lg:sticky lg:bottom-0 lg:z-10 lg:mt-auto", focusClass)}>{loading ? <><LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />Đang tạo infographic…</> : batch ? "Lưu cấu hình" : "Tạo infographic"}</button>
       {error && <p role="alert" className="text-pretty rounded-lg border border-error/30 bg-error/5 p-3 text-sm text-error">{error}</p>}
     </form>
     <section aria-label="Kết quả tạo infographic" aria-busy={loading} className="flex min-h-96 min-w-0 flex-col bg-surface-container-lowest p-4 lg:min-h-full lg:p-6"><div className="flex items-center justify-end gap-2"><button type="button" onClick={reset} className={cn("inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-outline-variant px-3 text-xs hover:bg-surface-container-low", focusClass)}><Plus className="size-4" aria-hidden="true" />Tạo mới</button><AssistantStudioHistoryAction open={showHistory} onClick={() => setShowHistory(value => !value)} /></div>
       {loading ? <div role="status" className="flex flex-1 flex-col items-center justify-center gap-4 text-center"><LoaderCircle className="size-8 animate-spin text-primary motion-reduce:animate-none" aria-hidden="true" /><p className="text-pretty text-sm text-on-surface-variant">Đang tạo infographic. Quá trình này có thể mất một lúc…</p></div>
-          : result?.content.images.length ? <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center py-6"><div className="mb-4 flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-balance text-lg font-semibold">Infographic đã tạo</h2><p className="text-sm text-on-surface-variant">{layouts.find(item => item.id === result.layout)?.label} · iGenAI · {result.content.aspectRatio}</p></div><a href={result.content.images[0].url} download="igen-infographic.png" target="_blank" rel="noopener noreferrer" className={cn("inline-flex min-h-9 items-center gap-2 rounded-lg border border-outline-variant px-3 text-sm font-medium text-primary hover:bg-primary/10", focusClass)}><Download className="size-4" aria-hidden="true" />Tải ảnh</a></div>{result.content.warning && <p role="status" className="mb-3 text-sm text-on-surface-variant">{result.content.warning}</p>}<img src={result.content.images[0].url} alt={`Infographic AI đã tạo từ nội dung: ${result.prompt.slice(0, 100)}`} className="max-h-[70dvh] w-full rounded-lg border border-outline-variant bg-surface-container-low object-contain" /></div>
+          : result?.content.images.length ? <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center py-6"><div className="mb-4 flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-balance text-lg font-semibold">Infographic đã tạo</h2><p className="text-sm text-on-surface-variant">{layouts.find(item => item.id === result.layout)?.label} · iGenAI · {result.content.aspectRatio}</p></div>
+            {post && <button type="button" className={cn("min-h-9 rounded-lg bg-primary px-3 text-sm font-medium text-on-primary hover:bg-primary/90", focusClass)}
+              onClick={() => post.select({ kind: "image", url: result.content.images[0].url })}>Dùng infographic cho bài viết</button>}
+            <a href={result.content.images[0].url} download="igen-infographic.png" target="_blank" rel="noopener noreferrer" className={cn("inline-flex min-h-9 items-center gap-2 rounded-lg border border-outline-variant px-3 text-sm font-medium text-primary hover:bg-primary/10", focusClass)}><Download className="size-4" aria-hidden="true" />Tải ảnh</a></div>{result.content.warning && <p role="status" className="mb-3 text-sm text-on-surface-variant">{result.content.warning}</p>}<img src={result.content.images[0].url} alt={`Infographic AI đã tạo từ nội dung: ${result.prompt.slice(0, 100)}`} className="max-h-[70dvh] w-full rounded-lg border border-outline-variant bg-surface-container-low object-contain" /></div>
             : <div className="flex flex-1 flex-col items-center justify-center py-6 text-center lg:py-8"><div className="space-y-2.5"><h2 className={cn("mx-auto max-w-3xl", assistantStudioTitleClass)}><span className={assistantStudioTitleAccentClass}>Biến ý tưởng</span>{" "}<span>thành infographic</span>{" "}<span className={assistantStudioTitleAccentClass}>trực quan</span></h2><p className="text-pretty text-sm text-on-surface-variant sm:text-base">Sắp xếp nội dung thành quy trình, dòng thời gian hoặc biểu đồ dễ theo dõi.</p></div><div className="my-5 flex w-full justify-center"><EmptyArtwork /></div></div>}
     </section>
     <AssistantStudioHistoryDrawer open={showHistory} title="Lịch sử infographic" onClose={() => setShowHistory(false)}>
